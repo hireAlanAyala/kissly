@@ -45,7 +45,7 @@ const std = @import("std");
 
 /// Where the project compiled into this binary finds the framework
 /// (it imports this file as `host`).
-pub const tiger_web = @import("tiger_web.zig");
+pub const dte = @import("dte.zig");
 const assert = std.debug.assert;
 
 const stdx = @import("stdx");

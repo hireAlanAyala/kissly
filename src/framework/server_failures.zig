@@ -21,7 +21,7 @@
 //! (`WorkerDispatch.Entry.reference`), and its record names its
 //! dispatch and its attempt (always 1: a run is never run again).
 //!
-//! With call records kept (`--failures=calls`, `tiger-web dev`), every
+//! With call records kept (`--failures=calls`, `kissly dev`), every
 //! CALL of a slot that the sidecar answered and the server took is
 //! recorded too, when the server is done with it and nothing failed it
 //! (`call_done`): a request's (both of two round trips, or of one
@@ -37,7 +37,7 @@
 //! (`call_answered`), or the tick the server gave up on it.
 //!
 //! With failure pages showing their record (`--development`,
-//! `tiger-web dev`), the record of a failed request is kept for its page
+//! `kissly dev`), the record of a failed request is kept for its page
 //! (`failure_page.Development`), which the server writes right after
 //! (`page_write`).
 
@@ -271,7 +271,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
         /// (`Server.failure_development`) to stop, after an assertion
         /// (class `assertion`, cause `sidecar_assertion`; piece 9.5):
         /// its record is written, then its page is sent (a request's),
-        /// then the server stops (`Server.Stop.assertion`), and `tiger-web
+        /// then the server stops (`Server.Stop.assertion`), and `kissly
         /// dev` says the record's text and starts it again at the next
         /// save. A server users reach is never started so: there the
         /// request fails, and the server goes on.

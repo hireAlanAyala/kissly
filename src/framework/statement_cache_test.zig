@@ -392,7 +392,7 @@ test "statement cache: a refusal holds on a kept statement" {
     try testing.expect(storage.execute_raw(write, "", 0));
     try testing.expect(kept(&storage, write, .handler) != null);
     storage.script_execute_framework("CREATE TRIGGER reach AFTER INSERT ON things " ++
-        "BEGIN UPDATE tiger_web_log SET marker_op = 99; END;");
+        "BEGIN UPDATE framework_log SET marker_op = 99; END;");
     storage.begin();
     try testing.expect(!storage.execute_raw(write, "", 0));
     try testing.expect(!storage.execute_raw(write, "", 0));

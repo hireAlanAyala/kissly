@@ -10,7 +10,7 @@ terms. A test can begin from such rows, kept in a file.
 Before you change the rule, name a test that makes the rows and stops:
 
 ```
-tiger-web check --keep=tests/kept/0001_january.sql tests/ann_books.test
+kissly check --keep=tests/kept/0001_january.sql tests/ann_books.test
 ```
 
 When the test passes, `check` writes what it left, a row a line:
@@ -96,7 +96,7 @@ together.
 - Begin with a worker running, or as a visitor of before.
 - Know that an `at` is later than the times in the rows.
 - Begin from your real rows. For those, restore a backup and run
-  `tiger-web dev` on it.
+  `kissly dev` on it.
 - Give the requests `check` makes up an old row: they begin from nothing.
 - Promise that a list of steps still works. One that reads a single row
   with `let` may now find two.
@@ -107,4 +107,4 @@ together.
 |---|---|
 | A calculation, over thousands of values | Your language's own test tool, on the function. A `.test` holds the way through the page at two or three edges: a test is at most 1,000 steps |
 | Rows of the past | Kept rows, above. A program in any language can write the file |
-| The real server, in real time | `tiger-web dev`, over HTTP and SQLite, from any language |
+| The real server, in real time | `kissly dev`, over HTTP and SQLite, from any language |

@@ -1,7 +1,7 @@
-// Tiger Web codegen — reads the annotation manifest from the scanner
+// Kissly codegen — reads the annotation manifest from the scanner
 // and generates handlers.generated.ts.
 //
-// Library function — called by bin/tigerweb-codegen.ts.
+// Library function — called by bin/framework-codegen.ts.
 // Generates: one import per function an annotation binds, the phases
 // table, route table, prefetch key map, OperationValues, worker
 // functions, crons, and the build's digest.
@@ -60,7 +60,7 @@ export class CodegenSetupError extends Error {
 }
 
 /** What writes every file the codegen reads. */
-const buildHelp = "Run `tiger-web build`, which writes it and then runs this.";
+const buildHelp = "Run `kissly build`, which writes it and then runs this.";
 
 /** Why the file system refused, in words: Node's code, or its message. */
 function fileSystemReason(error: unknown, writing: boolean): string {
@@ -103,7 +103,7 @@ function manifestRead(manifestPath: string): Record<string, unknown> {
 /** `text` written to `path` in one step: beside it (`<path>.next`), then
  *  renamed over it, as the build puts the copy of the handlers in place
  *  (`swap`, src/annotation_client.zig). The processes that load it are
- *  started again while a build runs (`tiger-web dev`, a process that
+ *  started again while a build runs (`kissly dev`, a process that
  *  failed to start, after its backoff): each finds the module the last
  *  build wrote or this one, whole. Written in place, one that read it
  *  between its truncation and its bytes loaded it empty, and failed for
@@ -124,9 +124,9 @@ function outputWrite(path: string, text: string): void {
   }
 }
 
-/** A manifest from an older tiger-web: the developer's to build again. */
+/** A manifest from an older Kissly: the developer's to build again. */
 function olderManifest(what: string): CodegenSetupError {
-  return new CodegenSetupError(`${what}: the manifest is from an older tiger-web. ${buildHelp}`);
+  return new CodegenSetupError(`${what}: the manifest is from an older Kissly. ${buildHelp}`);
 }
 
 /** What the codegen's command says when it fails: the developer's
@@ -507,7 +507,7 @@ const { manifestPath, outputPath, opsRegistryPath, opsOutputPath } = args;
 const projectDir = args.projectDir ?? process.cwd();
 
 // Read manifest. `body_max` is there only when the project sets it
-// (`body_max` in .tigerweb).
+// (`body_max` in .framework).
 const manifest = manifestRead(manifestPath) as {
   build_digest?: unknown; run?: unknown; body_max?: number; annotations: unknown[];
 };
@@ -577,7 +577,7 @@ if (manifest.body_max !== undefined) {
     throw new Error(`manifest: body_max ${manifest.body_max} is not a number of bytes`);
   }
   out += `
-/** \`body_max\` in .tigerweb: the most bytes of JSON a \`route\` may return. */
+/** \`body_max\` in .framework: the most bytes of JSON a \`route\` may return. */
 export const bodyMax = ${manifest.body_max};
 `;
 }

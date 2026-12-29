@@ -1,4 +1,4 @@
-// What `tiger-web check` does inside a page: find the one button, link or
+// What `kissly check` does inside a page: find the one button, link or
 // field a step names, press it or type in it, and say what a person sees.
 // One function, sent to the page as its source and called there
 // (pages.mjs): it reads the page as the page's own code does, and holds
@@ -27,7 +27,7 @@ export function pageAct(command) {
   const nameSizeMax = command.nameSizeMax
   const fold = (text) => String(text).replace(/\s+/g, ' ').trim()
   const short = (text) => (text.length > nameSizeMax ? text.slice(0, nameSizeMax) + '...' : text)
-  const developmentBox = 'kissly-development'
+  const developmentBox = 'engine-development'
 
   // Hidden by itself, whatever is above it.
   function hiddenOwn(element) {

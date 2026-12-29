@@ -17,7 +17,7 @@
 //! Here: what is refused of a `from` and of its file before any test
 //! runs (`Files`), what is said of a later migration that fails on the
 //! rows (`failed_write`), and the writer of such a file, from the
-//! database a test left (`rows_write`, `tiger-web check --keep=<file>`).
+//! database a test left (`rows_write`, `kissly check --keep=<file>`).
 //!
 //! The file is a person's to edit: any bytes. It is bounded, checked as
 //! text, and run under an authorizer that lets through INSERTs of
@@ -202,7 +202,7 @@ pub fn from_check(
             "there is no {s}",
             .{path},
         ), try std.fmt.allocPrint(arena, "write it from a test that makes the rows, on the " ++
-            "code of that day: `tiger-web check --keep={s} tests/<a test>.test`. With that " ++
+            "code of that day: `kissly check --keep={s} tests/<a test>.test`. With that " ++
             "code gone, write its INSERTs by hand, as the tables were after migration {s}", .{
             path, schema.migrations[number - 1].name,
         }));
@@ -307,7 +307,7 @@ fn rows_refuse(
                     arena,
                     "write each row as one statement, every value written out: `INSERT INTO " ++
                         "bookings (id, paid_cents) VALUES ('5f0c', 8000);`. Or have it " ++
-                        "written from a test: `tiger-web check --keep={s} tests/<a test>.test`",
+                        "written from a test: `kissly check --keep={s} tests/<a test>.test`",
                     .{path},
                 ));
             } else {
@@ -511,7 +511,7 @@ pub fn rows_write(arena: std.mem.Allocator, db: *c.sqlite3, head: []const u8) Wr
     // are other types.
     const tables = try prepare(db, "SELECT name, wr FROM pragma_table_list " ++
         "WHERE schema = 'main' AND type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' " ++
-        "AND name NOT LIKE 'tiger\\_web\\_%' ESCAPE '\\' ORDER BY name;");
+        "AND name NOT LIKE 'framework\\_%' ESCAPE '\\' ORDER BY name;");
     defer _ = c.sqlite3_finalize(tables);
 
     while (true) {
@@ -748,8 +748,8 @@ test "kept rows: a file's mistake is said at its line, with what to write" {
         "  = why: it holds rows as they were, each an INSERT of values written out, so that t" ++
         "he same file gives the same rows on every run\n" ++
         "  = help: write each row as one statement, every value written out: `INSERT INTO boo" ++
-        "kings (id, paid_cents) VALUES ('5f0c', 8000);`. Or have it written from a test: `tig" ++
-        "er-web check --keep=tests/kept/0001_january.sql tests/<a test>.test`\n" ++
+        "kings (id, paid_cents) VALUES ('5f0c', 8000);`. Or have it written from a test: `" ++
+        "kissly check --keep=tests/kept/0001_january.sql tests/<a test>.test`\n" ++
         "\n", try test_refusal(arena, 1, ann ++ "UPDATE people SET email = 'bob@example.com';\n"));
     try testing.expectEqualStrings("error[kept_row]: a kept row is not one the tables of its " ++
         "day take\n" ++
@@ -810,7 +810,7 @@ test "kept rows: a `from` is held to the files there are and to the project's mi
         .{ "kept/0004_january.sql", false, .from_migration, "`from kept/0003_...sql`" },
         .{ "kept/0002_january.sql", false, .from_unknown, "there is no tests/kept/" ++
             "0002_january.sql" },
-        .{ "kept/0002_january.sql", false, .from_unknown, "`tiger-web check --keep=tests/kept/" ++
+        .{ "kept/0002_january.sql", false, .from_unknown, "`kissly check --keep=tests/kept/" ++
             "0002_january.sql tests/<a test>.test`" },
         .{ "kept/0002_january.sql", false, .from_unknown, "after migration 0002_terms.sql" },
     };

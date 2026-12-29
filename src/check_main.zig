@@ -1,4 +1,4 @@
-//! `tiger-web check`'s own program: a project's server simulated in one
+//! `kissly check`'s own program: a project's server simulated in one
 //! process, with the project's real handlers behind it and a real
 //! database (`sim_project.zig`). The CLI builds it for the project
 //! (`cli.zig`, `cmd_check`) and becomes it.
@@ -73,7 +73,7 @@ const sqlite = @import("framework/sqlite.zig");
 
 /// Where the project compiled into this binary finds the framework
 /// (it imports this file as `host`).
-pub const tiger_web = @import("tiger_web.zig");
+pub const dte = @import("dte.zig");
 
 pub const panic = stdx.panic_bounded.panic;
 
@@ -111,10 +111,10 @@ const Arguments = struct {
 
     pub const help =
         \\Usage:
-        \\  tiger-web-check --handlers=<command> --runs=<directory> --facts=<file>
+        \\  server-check --handlers=<command> --runs=<directory> --facts=<file>
         \\      [--pages=<command>] [--keep=<file>] [-- <test> ...]
         \\
-        \\  Started by `tiger-web check`.
+        \\  Started by `kissly check`.
         \\
     ;
 };
@@ -132,7 +132,7 @@ const handlers_environment = check_units.environment;
 /// committed as it is. The new one, when it waits for a person, is beside
 /// what a failed test left, and is accepted by putting it in its place.
 const audit_path = "audit.txt";
-const audit_waiting_path = "tigerweb/check/" ++ audit_path;
+const audit_waiting_path = "framework/check/" ++ audit_path;
 const audit_accept_command = "mv " ++ audit_waiting_path ++ " " ++ audit_path;
 
 /// The most bytes read of `audit.txt`. What it bounds: the memory of the
@@ -171,7 +171,7 @@ pub fn main() !u8 {
             "played to their end\n" ++
             "  = cause: {s}\n" ++
             "  = help: when the cause is in the project or on the machine, correct it, and run " ++
-            "`tiger-web check` again; when it is neither, report it with these lines\n", .{
+            "`kissly check` again; when it is neither, report it with these lines\n", .{
             error_text(err),
         }) catch {};
         break :exit Exit.refused;
@@ -223,7 +223,7 @@ fn error_text(err: anyerror) []const u8 {
     return switch (err) {
         error.HandlersNeverReady => "the handlers' process ended or said nothing: a handler " ++
             "file throws as it is loaded, or the SDK is not installed (npm install). " ++
-            "`tiger-web dev` shows what it prints",
+            "`kissly dev` shows what it prints",
         error.RandomRunsEnded => "a process that sent random requests ended before it said what " ++
             "it found; how it ended is said above. Killed (signal 9), the machine is out of " ++
             "memory: run `check` again. Anything else is Kissly's mistake, and not yours",
@@ -238,10 +238,10 @@ fn error_text(err: anyerror) []const u8 {
             .{check_steps.lists_max},
         ),
         error.KeptRowsNotRead => "the rows `--keep` wrote are not read back as they were, so " ++
-            "no file was kept. This is a fault of tiger-web, not of the project",
+            "no file was kept. This is a fault of Kissly, not of the project",
         error.LogNotReplayed, error.LogCutShort, error.RowsAlike, error.TableNotRead => "a " ++
             "test's log, replayed, does not give the test's database, so " ++ audit_path ++
-            " was not written. This is a fault of tiger-web, not of the project",
+            " was not written. This is a fault of Kissly, not of the project",
         else => @errorName(err),
     };
 }
@@ -339,7 +339,7 @@ fn handlers_seen(arena: std.mem.Allocator, arguments: *const Arguments) ![]const
     return try std.mem.concat(arena, u8, &.{
         handlers_environment,
         // Of its own for each process: the shell becomes it.
-        "export TIGERWEB_ASSERTS_SEEN=",
+        "export FRAMEWORK_ASSERTS_SEEN=",
         arguments.runs,
         "/" ++ check_audit.asserts_seen_prefix ++ "$$; ",
         arguments.handlers,
@@ -551,7 +551,7 @@ const Suite = struct {
         }
         const newest = App.schema.migrations[App.schema.migrations.len - 1].name;
         const base = std.fs.path.basename(path);
-        const head = try std.fmt.allocPrint(arena, "-- Rows kept by `tiger-web check " ++
+        const head = try std.fmt.allocPrint(arena, "-- Rows kept by `kissly check " ++
             "--keep` from {s},\n-- as migration {s} left the tables.\n" ++
             "-- A test begins from them: `from {s}{s}` under its name,\n-- then an `at`.\n", .{
             file.path, newest, check_steps.kept_folder, base,
@@ -665,7 +665,7 @@ fn keep_takes(arena: std.mem.Allocator, path: []const u8, named: *const Named) !
         try command_error.write(stderr, .keep_one_test, "`--keep` takes one test\n" ++
             "  = why: the rows it writes are those one test leaves, on a database of its " ++
             "own\n" ++
-            "  = help: name the test whose rows are kept: `tiger-web check " ++
+            "  = help: name the test whose rows are kept: `kissly check " ++
             "--keep=tests/kept/0001_january.sql tests/ann_books.test`\n", .{});
         return false;
     }
@@ -713,7 +713,7 @@ fn tests_named(arena: std.mem.Allocator, names: *std.process.ArgIterator) !?Name
         const stat = std.fs.cwd().statFile(path) catch |err| {
             try command_error.write(stderr, .test_missing, "{s} cannot be read\n" ++
                 "  = cause: {s}\n" ++
-                "  = help: `tiger-web check` alone plays every test, and says each one's name\n", .{
+                "  = help: `kissly check` alone plays every test, and says each one's name\n", .{
                 path,
                 switch (err) {
                     error.FileNotFound => "there is no such file here",
@@ -724,7 +724,7 @@ fn tests_named(arena: std.mem.Allocator, names: *std.process.ArgIterator) !?Name
         };
         if (stat.kind == .directory) {
             try command_error.write(stderr, .test_missing, "{s} is a folder, not a test\n" ++
-                "  = help: name the tests in it: `tiger-web check {s}/<name>.test`\n", .{
+                "  = help: name the tests in it: `kissly check {s}/<name>.test`\n", .{
                 path, path,
             });
             return null;

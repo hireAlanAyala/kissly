@@ -437,10 +437,10 @@ that the operation succeeded; the page says whether it did.
   framework's failure page, applied like any answer, and then the
   promise rejects with an `Error` named `"NotConfirmed"` whose
   `nothingChanged` is true. The engine reads the notice's marker
-  (`data-tiger-web-failure`), never its words. One notice is of an
+  (`data-framework-failure`), never its words. One notice is of an
   operation that was done, "saved, but the page could not be shown":
   the promise resolves. The notice goes into the element with the id
-  `kissly-failure` (the engine keeps one at the end of the body unless
+  `engine-failure` (the engine keeps one at the end of the body unless
   the page has its own), replaced, never appended again. A page of
   another build, and an address no route takes, are answered the same
   way, each with its own notice.
@@ -449,7 +449,7 @@ that the operation succeeded; the page says whether it did.
   developer's code in the browser ("a page or toast"): a `catch`, or
   one `unhandledrejection` listener that calls `preventDefault()`. A
   page with neither is given the engine's own notice in
-  `kissly-failure`: no answer came, and it is not known whether this
+  `engine-failure`: no answer came, and it is not known whether this
   was saved (of a read: try again). (Until 2026-12-27 it was left to
   the developer alone, and a page with no `catch` said nothing: the
   visitor was left with "Saving" for good. The owner asked for the
@@ -620,7 +620,7 @@ In the build's format (`build_diagnostic.zig`).
     build reads the handler files and every file they import by a
     relative path, and the copy that runs holds those files and no
     other code. Refused at the specifier: a path outside the project,
-    into `node_modules/` or `tigerweb/`; one that finds no file; a file
+    into `node_modules/` or `framework/`; one that finds no file; a file
     that is not TypeScript or JavaScript (`.tsx`, `.jsx`, `.json`); an
     alias (`#name`, an absolute path, a URL); an `import()` or
     `require()` of anything but one plain string; and `paths` or
@@ -743,7 +743,7 @@ of its own, after the engine.
 ## Measured
 
 The fourth experiment (the server's pass, run in headless Chromium,
-outside the repository in `kissly-light-state-experiment-4`):
+outside the repository in `light-state-experiment-4`):
 
 - No policy violation and no console error under the strict policy,
   at load and at every arriving page. With no engine and no policy,
@@ -764,7 +764,7 @@ outside the repository in `kissly-light-state-experiment-4`):
   Safari, SSE.
 
 The third experiment (pages as strings in real TypeScript renders,
-`kissly-light-state-experiment-3`): the engine's first pass on 1,020
+`light-state-experiment-3`): the engine's first pass on 1,020
 elements, 290 bindings and 144 handlers took 1.6 ms. Not run there:
 select, radio, `<details>`.
 

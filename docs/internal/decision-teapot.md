@@ -47,7 +47,7 @@ the internal detail.
 **What the server cannot read, it does not answer.** An incoming request
 over the server's HTTP limits gets its connection closed: there is no
 page to give a request that was not understood. And the guarantee
-covers Tiger's own answers: a proxy or CDN placed in front can still
+covers Kissly's own answers: a proxy or CDN placed in front can still
 produce statuses of its own.
 
 **Deferred:** redirects. The March discussion allowed 3xx as well as

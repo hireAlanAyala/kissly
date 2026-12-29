@@ -183,7 +183,7 @@ pub const Process = struct {
     /// here, where its own words are; the step then fails (`error_words`).
     fn fault_say(fault: []const u8) void {
         command_error.write(std.io.getStdErr().writer(), .pages_fault, "the program that " ++
-            "runs the pages of `check` failed. This is a fault of tiger-web, not of your " ++
+            "runs the pages of `check` failed. This is a fault of Kissly, not of your " ++
             "page\n" ++
             "  = cause: {s}\n" ++
             "  = help: send us this text and the test\n", .{
@@ -989,7 +989,7 @@ pub fn error_words(err: anyerror) ?struct { label: []const u8, note: []const u8 
                 "of the page used more memory than node gives. The next test starts it anew",
         },
         error.PagesFault => .{
-            .label = "the program that runs the pages failed: a fault of tiger-web, not " ++
+            .label = "the program that runs the pages failed: a fault of Kissly, not " ++
                 "of your page",
             .note = "its words are above: send us them and this test",
         },

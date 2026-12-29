@@ -4,7 +4,7 @@ The sidecar communicates with the server over shared memory (SHM).
 This document is the complete adapter contract — everything a new
 language implementation needs. The files it names (`packages/vectors`,
 `src/framework`) are in
-[the framework's source](https://github.com/hireAlanAyala/tiger_web).
+[the framework's source](https://github.com/hireAlanAyala/kissly).
 
 What this protocol calls an **operation** is what a user of the
 framework calls an **action**: the same thing, one name in the
@@ -19,8 +19,8 @@ The server creates two SHM regions:
 
 | Region | Name | Purpose |
 |--------|------|---------|
-| Request | `tiger-{port}` | HTTP request dispatch (1-RT and 2-RT) |
-| Worker | `tiger-{port}-workers` | Async worker dispatch + QUERY sub-protocol |
+| Request | `framework-{port}` | HTTP request dispatch (1-RT and 2-RT) |
+| Worker | `framework-{port}-workers` | Async worker dispatch + QUERY sub-protocol |
 
 `{port}` is the port the server listens on. The sidecar receives the
 request SHM name as CLI arg 1. The worker SHM name is
@@ -29,7 +29,7 @@ request SHM name as CLI arg 1. The worker SHM name is
 
 The server starts the sidecar of a TypeScript project itself, in the
 project's folder (`node --import tsx
-tigerweb/node/src/bin/tigerweb-sidecar.ts <shm name> <socket path>`), and
+framework/node/src/bin/framework-sidecar.ts <shm name> <socket path>`), and
 gives it the same two values in its environment, as `SHM` and `SOCK`. A
 server started with `--sidecar=<path>` starts none and listens there:
 whoever starts the sidecar gives it both.
@@ -63,10 +63,10 @@ Socket frame: `[len: u32 BE][crc32: u32 LE][payload]`, CRC as in
   regions, 24 having brought it to the request region; since 22,
   `process` is the id the server started the process with).
 - `process` is this sidecar process's id, never 0: the one the server
-  started it with, given in its environment as `TIGERWEB_PROCESS`
+  started it with, given in its environment as `FRAMEWORK_PROCESS`
   (decimal; another each time the server starts a process). A server
-  that starts its sidecars (`tiger-web start` without `--sidecar`, and
-  `tiger-web dev`) pairs only a process it started and has not reaped: the id must
+  that starts its sidecars (`kissly start` without `--sidecar`, and
+  `kissly dev`) pairs only a process it started and has not reaped: the id must
   be one it gave, in the role it gave it with, and the kernel must put
   the process on the connection in that process's process group (it
   reads the peer's pid when the server accepts the connection, and that
@@ -82,7 +82,7 @@ Socket frame: `[len: u32 BE][crc32: u32 LE][payload]`, CRC as in
   process that leaves its group (`setsid`, a daemon) is not reached by that kill, and one that left before it
   connected, or that runs in another pid namespace (`docker run`), is
   refused. A worker process is started only so: without
-  `TIGERWEB_PROCESS` the SDK's worker host refuses to start. A request
+  `FRAMEWORK_PROCESS` the SDK's worker host refuses to start. A request
   process someone else runs (`--sidecar`) draws 64 random
   bits for itself; that server pairs it unchecked, never kills it, and
   pairs no worker process. The server refuses a READY whose id is 0 or
@@ -90,7 +90,7 @@ Socket frame: `[len: u32 BE][crc32: u32 LE][payload]`, CRC as in
   whose CALL is for this process (see [Worker Dispatch](#worker-dispatch),
   "Whose CALL").
 - A process that cannot start sends no READY: it exits. Why, it writes
-  as text (UTF-8, at most 8 KiB) in the file `TIGERWEB_START_FAILURE`
+  as text (UTF-8, at most 8 KiB) in the file `FRAMEWORK_START_FAILURE`
   names in its environment, when the server gave one, and prints nothing
   of it. The server reads the file as it reaps the process, and says one
   reason once however many starts fail for it. The server made the file,
@@ -107,12 +107,12 @@ Socket frame: `[len: u32 BE][crc32: u32 LE][payload]`, CRC as in
   handlers' source it loads, the project's lockfile and its own source
   (`packages/ts/src/fingerprint.ts`). The server never refuses on it: it
   copies it into the failure record of each CALL the process answers,
-  and `tiger-web replay` compares it with its own process's to say
+  and `kissly replay` compares it with its own process's to say
   whether a different answer comes from changed code. 0 means unknown;
   an SDK that cannot say sends 0.
 - `build_digest` names the build the sidecar's generated table is of.
   The scanner computes it when it writes the project file and the
-  manifest, and writes it into both: in `tigerweb/manifest.json` it is
+  manifest, and writes it into both: in `framework/manifest.json` it is
   `build_digest`, 32 lower-case hex digits. The adapter's codegen copies
   it from the manifest into the generated table, and the sidecar sends
   it unchanged; an adapter never computes it. The server compares it
@@ -122,10 +122,10 @@ Socket frame: `[len: u32 BE][crc32: u32 LE][payload]`, CRC as in
   queries the server runs itself or the functions bound, so the registry
   check alone would not see it. The fix is to build the project again
   and start the server that build makes. A server left running across
-  `tiger-web build` refuses the next sidecar it starts until it is
+  `kissly build` refuses the next sidecar it starts until it is
   restarted. Replay does not compare it.
 - `role` is what this process is for: 1 `requests`, 2 `worker`. The
-  server starts each process with `TIGERWEB_ROLE` in its environment,
+  server starts each process with `FRAMEWORK_ROLE` in its environment,
   beside `SHM` and `SOCK` (`requests` or `worker`; a sidecar started
   without it refuses to start), and the process sends it back here. A request process is given
   request CALLs and never a worker's; a worker process is given
@@ -383,7 +383,7 @@ panic outside a phase, an exception in its own loop) does not answer:
 it ends its process, and the server fails the CALLs that process held
 and starts another, as for any process that ends.
 
-On a server started with `--development` (what `tiger-web dev`
+On a server started with `--development` (what `kissly dev`
 passes), an `assertion` stops the server: its record is written, its
 failure page sent, then the server exits with code 3, and `dev` says
 the record's text and starts it again at the next save. A worker's
@@ -582,7 +582,7 @@ A prefetch parameter whose manifest source is `{ "source": "now" }` is
 of a 1-RT `handle_render`, and the adapter works it out from the time
 it was sent.
 
-`visitor` and `user` come from the request's signed cookie, `__Host-tiger_id`,
+`visitor` and `user` come from the request's signed cookie, `__Host-visit_id`,
 checked by the server once per request. A request without one, or
 with one that does not verify, is a new visitor: the server makes an
 id for it, the user is 0, and the response sets the cookie. The
@@ -610,7 +610,7 @@ adapter must implement it exactly and pass
 refused as a failure. Worker CALLs carry none.
 
 `dispatch_page` and `dispatch_order` are the order of dispatch (protocol
-20): a request whose `Kissly-Request` header is `<page> <order>` (the
+20): a request whose `Engine-Request` header is `<page> <order>` (the
 page as 32 lowercase hex digits, never zero; the order in decimal, 1 to
 4,294,967,295, no leading zero) carries them in every CALL; a header
 written any other way, or sent twice, makes the request invalid HTTP.
@@ -763,7 +763,7 @@ line feed, then its markup, held to html's rules; a remove item is its
 selector alone. A selector is 1 to `selector_max` (256) bytes with no
 control byte; what it says is the browser's to read. A pack item is
 the only item of its list: the name of a packed file
-(`/kissly-pack/...`, written by `src/framework/pack_name.zig`, whose
+(`/engine-pack/...`, written by `src/framework/pack_name.zig`, whose
 vectors are `packages/vectors/pack_name_vectors.json`), one line feed,
 then the name to save the file under, or nothing for a file that is
 shown: a file's name in UTF-8, at most `pack_download_max` (100) bytes,
@@ -775,8 +775,8 @@ protocol, when an item is not what it says.
 What the server sends depends on who asked
 (`docs/plans/client-travel.md`, sections 3 to 5):
 
-- **The browser's engine** (a request with `Kissly-Request` and the
-  server's own `Kissly-Build`): the list whole, as one `kissly` event,
+- **The browser's engine** (a request with `Engine-Request` and the
+  server's own `Engine-Build`): the list whole, as one `answer` event,
   every item in its order and apart from the others. A page of the
   engine (a navigation of an operation the project lists among its
   engine's pages): the html items joined, the script of the answer
@@ -785,7 +785,7 @@ What the server sends depends on who asked
   A navigation's document is the page whole, with nothing yet to place
   into: an answer to one with a placement or a remove fails, nothing
   applied (cause `items_unplaceable`). A
-  live page's stream: each render one `kissly` event, nothing sent when
+  live page's stream: each render one `answer` event, nothing sent when
   the list's sum is the last one's.
 - **A navigation of a page that does not use the engine**: the html
   items joined in order, held to `page_max`. It cannot deliver a js,
@@ -1224,7 +1224,7 @@ A column has no type of its own: read each value by its own tag.
 | `cell_value_max` | 65535 | Max text or blob value, in a row or a parameter |
 | `columns_max` | 32 | Max columns of a row set |
 | `column_name_max` | 128 | Max column name length |
-| `body_max_default` | 4096 | A route body's limit unless the project sets `body_max` (1,024 to 65,535) in `.tigerweb` |
+| `body_max_default` | 4096 | A route body's limit unless the project sets `body_max` (1,024 to 65,535) in `.framework` |
 | `items_max` | 16 | Max items of a render's list in one handle answer |
 | `pack_deletes_max` | 16 | Max packed files one handle answer deletes |
 | `json_depth_max` | 16 | Max nesting of a js or signals item, its own object counted |
@@ -1241,7 +1241,7 @@ not from this table.
 An adapter must:
 
 1. **Open SHM regions**: POSIX `shm_open` of the name given (`SHM`,
-   `/tiger-{port}`) + `mmap`; the request region twice, its request
+   `/framework-{port}`) + `mmap`; the request region twice, its request
    areas read-only from a read-only descriptor (SHM Region Layout).
    Read `slot_count` and `frame_max` from the region header.
 2. **Poll request slots** under rule H: take each assignment as the
@@ -1259,7 +1259,7 @@ An adapter must:
    - `submitted_prefetch` (name = "submitted_prefetch") — the first
      trip of an operation a worker submitted, or of a cron: run its
      `prefetch`.
-4. **Poll worker slots, in a worker process** (`TIGERWEB_ROLE=worker`): same
+4. **Poll worker slots, in a worker process** (`FRAMEWORK_ROLE=worker`): same
    protocol, different region, one run at a time. Worker CALLs name
    the worker function. A run's queries take turns in its slot
    (`turn`, `reply`); the RESULT names the operation, and a stopped

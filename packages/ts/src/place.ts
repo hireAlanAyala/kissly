@@ -1,6 +1,6 @@
 // What was thrown, and where in the developer's own files.
 //
-// The files that run are the build's copy (`tigerweb/run/`), whose lines
+// The files that run are the build's copy (`framework/run/`), whose lines
 // are the project's own: the build rewrites literals on their own lines.
 // So a place in the copy is said as the project's file and line, which
 // is the one to open: the next build writes the copy again, and a fix
@@ -14,15 +14,15 @@ import { readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** The SDK's own files. They are in tigerweb/node/ in a project, which
- *  node_modules/tigerweb-node is a link to, and this repository's tests
+/** The SDK's own files. They are in framework/node/ in a project, which
+ *  node_modules/kissly is a link to, and this repository's tests
  *  run them from beside it. */
 const sdk_directory = dirname(fileURLToPath(import.meta.url));
 
 /** Where the build's files are that this process runs, from the project's
- *  directory: `tigerweb`, or the copy of it that `check` and `replay` run
+ *  directory: `framework`, or the copy of it that `check` and `replay` run
  *  (src/build_lock.zig). */
-export const build_directory = process.env.TIGERWEB_BUILD ?? "tigerweb";
+export const build_directory = process.env.FRAMEWORK_BUILD ?? "framework";
 
 /** The causes said after a message, each the last one's: Node's `fetch`
  *  has one, and a wrapper of a wrapper two. */
@@ -39,7 +39,7 @@ export function projectPath(path: string, project: string): string | null {
   const inside = relative(project, path).split(sep);
   if (inside[0] === ".." || inside.includes("node_modules")) return null;
   // The SDK, by its links followed (`sdk_directory`).
-  if (inside[0] === "tigerweb" && inside[1] === "node") return null;
+  if (inside[0] === "framework" && inside[1] === "node") return null;
   const own = inside.join("/");
   const copied = `${build_directory}/run/`;
   return own.startsWith(copied) ? own.slice(copied.length) : own;
@@ -91,7 +91,7 @@ export function thrownPlace(error: unknown): string {
     if (dirname(path) === sdk_directory) continue;
     const own = projectPath(path, project);
     // What is generated is not the developer's to read.
-    if (own === null || own.startsWith("tigerweb/")) continue;
+    if (own === null || own.startsWith("framework/")) continue;
     return `${own}:${match[2]}:${match[3]}`;
   }
   return "";

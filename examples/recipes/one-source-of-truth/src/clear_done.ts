@@ -1,4 +1,4 @@
-import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb, RenderContext, Page } from "tigerweb-node";
+import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb, RenderContext, Page } from "kissly";
 import { board } from "./get_board.js";
 
 // [route] .clear_done

@@ -4,5 +4,5 @@
 export let engineElement = ''
 
 export function engineElementSet(build) {
-  engineElement = `<script src=/kissly-${build}.js></script>`
+  engineElement = `<script src=/engine-${build}.js></script>`
 }

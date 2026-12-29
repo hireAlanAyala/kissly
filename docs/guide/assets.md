@@ -29,7 +29,7 @@ export function render(ctx, page) {
 }
 ```
 
-`tiger-web build` compiles every file of `assets/` into the project's
+`kissly build` compiles every file of `assets/` into the project's
 server, and the server sends each from its own memory. Nothing is read
 from the disk when a request comes, and no path is taken from a
 request: a server that is deployed is one file, as before.
@@ -134,7 +134,7 @@ one written with a JavaScript escape inside code, one made in the
 browser, a relative path in a page that happens to lead to `/assets/`,
 markup a Zig handler writes, and what a file of `assets/` that is not
 a stylesheet names (an SVG's `href`, a script's `fetch`). Such a path
-is answered as any address the server does not know, and `tiger-web
+is answered as any address the server does not know, and `kissly
 dev` says in its log which path was asked for and why.
 
 ## How a file is answered
@@ -149,7 +149,7 @@ dev` says in its log which path was asked for and why.
 
 No cookie is read or set: a file is the same for every visitor.
 
-A route may not be under `/assets/` or begin `/kissly-`
+A route may not be under `/assets/` or begin `/engine-`
 (`route_pattern_reserved`): the server answers those from its files
 before it matches a route.
 

@@ -22,7 +22,7 @@ const ConnectionType = @import("framework/connection.zig").ConnectionType;
 const Bounds = @import("framework/connection_bounds.zig").Bounds;
 const ResponsePool = @import("framework/response_pool.zig").ResponsePool;
 const http_response = @import("framework/http_response.zig");
-const kissly = @import("framework/kissly.zig");
+const client_wire = @import("framework/client_wire.zig");
 const sse = @import("framework/sse.zig");
 const marks = @import("framework/marks.zig");
 
@@ -275,7 +275,7 @@ test "stream: the headers, with a cookie, and no length or close" {
     defer h.destroy();
 
     try h.request();
-    const cookie = "Set-Cookie: __Host-tiger_id=abc; Path=/; HttpOnly\r\n";
+    const cookie = "Set-Cookie: __Host-visit_id=abc; Path=/; HttpOnly\r\n";
     h.told(h.conn.stream_open_written(h.event_write("<p>a</p>"), cookie));
     try h.tick_until_sent(1);
     const received = h.received();
@@ -303,7 +303,7 @@ test "stream: a page fits a stream up to the connection's buffer, never a large 
     // The worst case: only line breaks, 8 bytes each in the event
     // ("data: +" and its line feed), after a first line of 11.
     @memset(&page_buf, '\n');
-    const breaks_max = (http_response.stream_event_max - kissly.event_empty_size - 11) / 8;
+    const breaks_max = (http_response.stream_event_max - client_wire.event_empty_size - 11) / 8;
     try std.testing.expect(page_fits(page_buf[0..breaks_max]));
     try std.testing.expect(!page_fits(page_buf[0 .. breaks_max + 1]));
 
@@ -520,7 +520,7 @@ test "stream: a refusal is the headers, a retry and the terminating chunk, and i
     const h = try Harness.create(seed_testing());
     defer h.destroy();
 
-    const cookie = "Set-Cookie: __Host-tiger_id=abc; Path=/; HttpOnly\r\n";
+    const cookie = "Set-Cookie: __Host-visit_id=abc; Path=/; HttpOnly\r\n";
     try refuse(h, 5_250, cookie);
     try h.tick_until_free();
     // Its end is the connection's own: the server is told it is closed,

@@ -30,7 +30,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 
 /// The build file a user's machine runs, and the root files of the two
-/// programs it builds: the server, and the one `tiger-web check` runs.
+/// programs it builds: the server, and the one `kissly check` runs.
 /// The `stdx` module is named in the build file, not imported by path,
 /// so it is a root too.
 const roots = [_][]const u8{

@@ -16,7 +16,7 @@ const posix = std.posix;
 
 const failure_page = @import("framework/failure_page.zig");
 
-const tiger_web: []const u8 = @import("test_options").tiger_web_exe;
+const server_exe: []const u8 = @import("test_options").server_exe;
 
 const product = "00000000000000000000000000000001";
 const stock = 1_000_000;
@@ -39,7 +39,7 @@ const Shop = struct {
         var settings_path: [std.fs.max_path_bytes]u8 = undefined;
         // No failure record: it would write past the limit too.
         const settings = try std.fs.cwd().createFile(
-            try std.fmt.bufPrint(&settings_path, "{s}/.tigerweb", .{data}),
+            try std.fmt.bufPrint(&settings_path, "{s}/.framework", .{data}),
             .{},
         );
         defer settings.close();
@@ -48,7 +48,7 @@ const Shop = struct {
         const script = "trap '' XFSZ; export SECRET_KEY=0123456789abcdef0123456789abcdef; " ++
             "cd \"$1\" && exec \"$0\" start --address=127.0.0.1 --port=0 --data=.";
         var server = std.process.Child.init(
-            &.{ "sh", "-c", script, tiger_web, data },
+            &.{ "sh", "-c", script, server_exe, data },
             std.testing.allocator,
         );
         server.stdout_behavior = .Pipe;
@@ -190,7 +190,7 @@ const Files = struct {
         const data_flag = try std.fmt.bufPrint(&flag_buffer, "--data={s}", .{files.data});
         const result = try std.process.Child.run(.{
             .allocator = std.testing.allocator,
-            .argv = &.{ tiger_web, "create", data_flag },
+            .argv = &.{ server_exe, "create", data_flag },
         });
         defer std.testing.allocator.free(result.stdout);
         defer std.testing.allocator.free(result.stderr);
@@ -337,7 +337,7 @@ test "saves: a COMMIT the disk refuses is never answered, and the next start has
 
     // From here no file of the server's grows past what SQLite's log has:
     // the next COMMIT, which adds to it, gets an error from the disk.
-    const size = (try files.tmp.dir.statFile("tiger_web.db-wal")).size;
+    const size = (try files.tmp.dir.statFile("site.db-wal")).size;
     try std.testing.expect(size > 0);
     const limit: posix.rlimit = .{ .cur = size, .max = size };
     const code = std.os.linux.prlimit(shop.server.id, .FSIZE, &limit, null);

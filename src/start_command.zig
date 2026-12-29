@@ -1,7 +1,7 @@
 //! The command that runs a site, as it is said to the person at the
 //! terminal: by `create` and by `restore`. One that is pasted has to
 //! work, so it is whole: the program by the name it was run by (on a
-//! server there is no `tiger-web` in the PATH, only the project's own),
+//! server there is no `kissly` in the PATH, only the project's own),
 //! and the address we recommend, as a start has none of its own.
 
 const std = @import("std");
@@ -20,7 +20,7 @@ pub const StartCommand = struct {
         assert(data.len > 0);
         if (deletes) assert(packs);
         return .{
-            .program = if (std.os.argv.len == 0) "tiger-web" else std.mem.span(std.os.argv[0]),
+            .program = if (std.os.argv.len == 0) "server" else std.mem.span(std.os.argv[0]),
             .data = data,
             .packs = packs,
             .deletes = deletes,
@@ -93,28 +93,28 @@ fn word_write(writer: anytype, text: []const u8) !void {
 }
 
 test "start command: it is whole, and a folder with a space in its name is one word" {
-    const words = "./tigerweb/bin/tiger-web start --address=127.0.0.1 --port=3000 --data=/srv/shop";
+    const words = "./framework/bin/server start --address=127.0.0.1 --port=3000 --data=/srv/shop";
     var command: StartCommand = .{
-        .program = "./tigerweb/bin/tiger-web",
+        .program = "./framework/bin/server",
         .data = "/srv/shop",
         .packs = false,
         .deletes = false,
     };
     try std.testing.expectFmt(words, "{}", .{command});
     command = .{
-        .program = "tiger-web",
+        .program = "kissly",
         .data = "/srv/my shop's",
         .packs = false,
         .deletes = false,
     };
     try std.testing.expectFmt(
-        "tiger-web start --address=127.0.0.1 --port=3000 --data='/srv/my shop'\\''s'",
+        "kissly start --address=127.0.0.1 --port=3000 --data='/srv/my shop'\\''s'",
         "{}",
         .{command},
     );
-    command = .{ .program = "tiger-web", .data = "/srv/shop", .packs = true, .deletes = false };
+    command = .{ .program = "kissly", .data = "/srv/shop", .packs = true, .deletes = false };
     try std.testing.expectFmt(
-        "tiger-web start --address=127.0.0.1 --port=3000 --data=/srv/shop " ++
+        "kissly start --address=127.0.0.1 --port=3000 --data=/srv/shop " ++
             "'--pack=https://<endpoint>/<bucket>' --pack-hour-site=1GiB " ++
             "--pack-hour-person=256MiB --pack-hour-strangers=512MiB",
         "{}",
@@ -122,7 +122,7 @@ test "start command: it is whole, and a folder with a space in its name is one w
     );
     command.deletes = true;
     try std.testing.expectFmt(
-        "tiger-web start --address=127.0.0.1 --port=3000 --data=/srv/shop " ++
+        "kissly start --address=127.0.0.1 --port=3000 --data=/srv/shop " ++
             "'--pack=https://<endpoint>/<bucket>' --pack-hour-site=1GiB " ++
             "--pack-hour-person=256MiB --pack-hour-strangers=512MiB " ++
             "'--pack-delete-days=<days>'",

@@ -5,11 +5,11 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "../../tiger-web build",
-    "dev": "../../tiger-web dev"
+    "build": "../../kissly build",
+    "dev": "../../kissly dev"
   },
   "dependencies": {
-    "tigerweb-node": "file:tigerweb/node"
+    "kissly": "file:framework/node"
   },
   "devDependencies": {
     "@types/node": "22.19.17",

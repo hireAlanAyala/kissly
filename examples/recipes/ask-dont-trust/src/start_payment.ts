@@ -1,4 +1,4 @@
-import type { RouteRequest, PrefetchContext, PrefetchDb, HandleContext, WriteDb, RenderContext, Page } from "tigerweb-node";
+import type { RouteRequest, PrefetchContext, PrefetchDb, HandleContext, WriteDb, RenderContext, Page } from "kissly";
 
 // The order as it is once the bank was asked to charge: that part is
 // not what this app shows, so the charge's name comes with the request.

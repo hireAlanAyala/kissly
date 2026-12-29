@@ -1,13 +1,13 @@
-//! `tiger-web replay [--call=<n>] [<record file>] [<reference>]`:
+//! `kissly replay [--call=<n>] [<record file>] [<reference>]`:
 //! the project's handlers, as they are now, given a recorded CALL again
 //! (`docs/internal/decision-failure-record.md`, "Replay").
 //!
-//! Not the log's replay tool (`replay.zig`, `tiger-replay`), which
+//! Not the log's replay tool (`replay.zig`, `wal-replay`), which
 //! applies a log of writes to a database. This one opens no database,
 //! applies nothing and runs no worker: it gives the CALLs a record kept
-//! (`--failures=calls`, which `tiger-web dev` passes, or
+//! (`--failures=calls`, which `kissly dev` passes, or
 //! `--failures=inputs`) to the project's handlers in a process of the
-//! SDK's (`tigerweb-replay`), shows what they print, and compares what
+//! SDK's (`framework-replay`), shows what they print, and compares what
 //! they answer now with what they answered then, byte for byte. A
 //! debugging tool first: the record finds the input, the developer adds
 //! a log line or an assertion, or attaches a debugger, and runs it
@@ -26,7 +26,7 @@
 //! The handlers' process is started with `sh -c <handlers>`, from the
 //! current directory: the CLI gives the TypeScript SDK's command
 //! (`cli.zig`). It is given the CALLs on its standard input and writes
-//! its answers to the descriptor `TIGER_WEB_REPLAY_FD` names, each frame
+//! its answers to the descriptor `FRAMEWORK_REPLAY_FD` names, each frame
 //! `[len: u32 LE][frame]`, a READY first (`packages/ts/src/replay.ts`).
 //! Its standard output and error are this process's: what the handlers
 //! print appears between the lines this command writes. A handler that
@@ -54,7 +54,7 @@ const Target = failure_record.Target;
 
 /// The environment variable that names the descriptor answers come back
 /// on (`replay_fd_variable` in `packages/ts/src/replay.ts`).
-pub const fd_variable = "TIGER_WEB_REPLAY_FD";
+pub const fd_variable = "FRAMEWORK_REPLAY_FD";
 
 pub const Exit = enum(u8) {
     /// Every CALL gave the recorded answer.
@@ -93,7 +93,7 @@ pub fn sole_reference(source: Target, slot_count: u32, err: anytype) !?u128 {
             if (found != header.reference) {
                 try command_error.write(err, .reference_missing, "the file holds records of " ++
                     "more than one failure\n" ++
-                    "  = help: give the reference of the one to replay: `tiger-web failures " ++
+                    "  = help: give the reference of the one to replay: `kissly failures " ++
                     "<file>` lists them\n", .{});
                 return null;
             }
@@ -102,7 +102,7 @@ pub fn sole_reference(source: Target, slot_count: u32, err: anytype) !?u128 {
     }
     if (reference == null) try command_error.write(err, .record_empty, "the file holds no " ++
         "record\n" ++
-        "  = help: `tiger-web failures <reference> --export=<file>` writes one\n", .{});
+        "  = help: `kissly failures <reference> --export=<file>` writes one\n", .{});
     return reference;
 }
 
@@ -127,7 +127,7 @@ pub fn run(
     const records = try records_read(arena, source, slot_count, reference, call_number);
     if (records.len == 0) {
         try command_error.write(out, .call_unknown, "{x:0>32} has no record of CALL {?d}\n" ++
-            "  = help: `tiger-web failures <reference>` shows the CALLs it has\n", .{
+            "  = help: `kissly failures <reference>` shows the CALLs it has\n", .{
             reference, call_number,
         });
         return .refused;
@@ -198,7 +198,7 @@ pub fn call_pick(
     const records = try records_read(arena, source, slot_count, reference, call_number);
     if (records.len == 0) {
         try command_error.write(err, .call_unknown, "{x:0>32} has no record of CALL {?d}\n" ++
-            "  = help: `tiger-web failures <reference>` shows the CALLs it has\n", .{
+            "  = help: `kissly failures <reference>` shows the CALLs it has\n", .{
             reference, call_number,
         });
         return null;
@@ -214,7 +214,7 @@ pub fn call_pick(
         try command_error.write(err, .call_unreplayable, "{x:0>32}: CALL {d} cannot be written " ++
             "as text\n" ++
             "  = cause: {s}\n" ++
-            "  = help: `tiger-web failures <reference>` shows what is kept of it\n", .{
+            "  = help: `kissly failures <reference>` shows what is kept of it\n", .{
             reference, record.header.call_number, unreplayable.reason(),
         });
         return null;
@@ -505,14 +505,14 @@ pub const TextsRun = struct {
             texts.left_out,
         });
         if (texts.different > 0) {
-            try out.print("Replay one alone to see its handlers' output: tiger-web replay " ++
+            try out.print("Replay one alone to see its handlers' output: kissly replay " ++
                 "{s}/<name>\n", .{std.mem.trimRight(u8, folder, "/")});
             return .different;
         }
         if (texts.refused > 0) return .refused;
         if (ran > 0) return .same;
         try command_error.write(out, .texts_missing, "{s} holds no CALL as text\n" ++
-            "  = help: `tiger-web failures --export-text=<file> <reference>` writes one\n", .{
+            "  = help: `kissly failures --export-text=<file> <reference>` writes one\n", .{
             folder,
         });
         return .refused;
@@ -546,7 +546,7 @@ const all_processes_max = 4;
 /// so past the first few the list repeats one cause: sixteen leave room
 /// for the first differences of several operations, and keep them and
 /// the summary within a screen or two. A CALL shown is replayed alone
-/// to see its handlers' output and stack (`tiger-web replay
+/// to see its handlers' output and stack (`kissly replay
 /// <reference>`).
 const all_differences_shown_max = 16;
 
@@ -582,7 +582,7 @@ const no_answer_text = std.fmt.comptimePrint(
     \\--- the handlers gave no answer in {d} seconds, and were stopped ---
     \\The server gives an action {d} seconds. Most often this is a loop that does not end.
     \\To see its line, replay it with a debugger, attach (chrome://inspect), let it run,
-    \\and pause it: NODE_OPTIONS=--inspect-brk tiger-web replay ...
+    \\and pause it: NODE_OPTIONS=--inspect-brk kissly replay ...
     \\
 , .{
     @divExact(all_call_timeout_ms, 1_000),
@@ -789,7 +789,7 @@ fn batch_replay(
         // started, beside the batch's others.
         var deadline = try Deadline.start(all_call_timeout_ms);
         const where = try std.fmt.allocPrint(arena_instance.allocator(), "its output is held " ++
-            "back by --all: replay one record to see it (tiger-web replay {s}{x:0>32})", .{
+            "back by --all: replay one record to see it (kissly replay {s}{x:0>32})", .{
             again,
             header.reference,
         });
@@ -963,12 +963,12 @@ fn summary_write(out: anytype, tally: *const Tally, again: []const u8) !void {
             });
         }
         try out.print("Each CALL ran in a process of its own. Replay one alone to see its " ++
-            "handlers' output:\ntiger-web replay {s}<reference>\n", .{again});
+            "handlers' output:\nkissly replay {s}<reference>\n", .{again});
     } else if (tally.same == 0) {
         try command_error.write(out, .nothing_replayed, "nothing was replayed: no record holds " ++
             "what its handlers were given, with their answer\n" ++
-            "  = why: `tiger-web dev` keeps both, and a server only with --failures=calls\n" ++
-            "  = help: do it again under `tiger-web dev`, then replay\n", .{});
+            "  = why: `kissly dev` keeps both, and a server only with --failures=calls\n" ++
+            "  = help: do it again under `kissly dev`, then replay\n", .{});
     }
 }
 
@@ -1045,7 +1045,7 @@ pub const Unreplayable = enum {
                 "there is nothing to replay",
             .no_call => "no CALL was sent for it: nothing to replay",
             .inputs_not_kept => "its inputs were not kept: the server ran without " ++
-                "--failures=inputs (tiger-web dev keeps them)",
+                "--failures=inputs (kissly dev keeps them)",
             .frames_damaged => "its frames do not match their checksum: damaged, or written " ++
                 "over by a running server",
             .call_not_sidecar => "its CALL is not one a sidecar answers",
@@ -1467,7 +1467,7 @@ fn ready_check(
     const ready = protocol.parse_ready_frame(frame) orelse {
         try command_error.write(out, .handlers_ended, "the handlers' process began with {d} " ++
             "bytes that are not its greeting\n" ++
-            "  = help: this is a fault of tiger-web, not of your project: report it, with these " ++
+            "  = help: this is a fault of Kissly, not of your project: report it, with these " ++
             "lines\n", .{frame.len});
         return null;
     };
@@ -1475,7 +1475,7 @@ fn ready_check(
         try command_error.write(out, .handlers_stale, "the handlers are of another build than " ++
             "this server\n" ++
             "  = cause: they speak version {d} of the protocol, and it speaks {d}\n" ++
-            "  = help: build the project again: `tiger-web build`, or dev\n", .{
+            "  = help: build the project again: `kissly build`, or dev\n", .{
             ready.version, protocol.protocol_version,
         });
         return null;
@@ -1484,7 +1484,7 @@ fn ready_check(
         try command_error.write(out, .handlers_stale, "the handlers are of another build than " ++
             "the record\n" ++
             "  = cause: they have the actions of {x:0>8}, and it those of {x:0>8}\n" ++
-            "  = help: build the project again: `tiger-web build`, or dev\n", .{
+            "  = help: build the project again: `kissly build`, or dev\n", .{
             ready.registry_checksum, registry_checksum,
         });
         return null;
@@ -1975,7 +1975,7 @@ test "replay: what a folder of texts came to: a difference, a refusal, nothing r
         .{
             .texts = .{ .same = 1, .different = 1, .refused = 1 },
             .exit = .different,
-            .says = "tiger-web replay kept/<name>\n",
+            .says = "kissly replay kept/<name>\n",
         },
         .{ .texts = .{ .left_out = 3 }, .exit = .refused, .says = "kept/ holds no CALL as text" },
     };

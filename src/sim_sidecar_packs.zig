@@ -35,7 +35,7 @@ const minute_ms = std.time.ms_per_min;
 
 const login_path = "/login";
 
-const engine_headers = "Kissly-Request: 00112233445566778899aabbccddeeff 3\r\n" ++
+const engine_headers = "Engine-Request: 00112233445566778899aabbccddeeff 3\r\n" ++
     sidecar_harness.engine_build_header;
 
 /// A file whose upload was allowed `age_ms` ago, and its name.
@@ -622,7 +622,7 @@ test "packs: a name in what a worker is given is judged as one in a write, and h
 fn args_with(buffer: *[256]u8, file: *const File) []const u8 {
     @memset(buffer[0..16], 1);
     const name = file.name();
-    const rest = std.fmt.bufPrint(buffer[16..], "{{\"image\":\"\\/kissly-pack\\/{s}\"}}", .{
+    const rest = std.fmt.bufPrint(buffer[16..], "{{\"image\":\"\\/engine-pack\\/{s}\"}}", .{
         name[pack_name.prefix.len..],
     }) catch unreachable;
     return buffer[0 .. 16 + rest.len];
@@ -988,7 +988,7 @@ test "packs: what an upload is refused for, in words" {
     const pass = pack_pass.pass_write(&pass_buffer, &old.object, 1, key);
     try std.testing.expectEqualStrings("too_late", (try page.done(pass)).refused);
     // The server's own address by another method is the project's to answer.
-    try std.testing.expectError(error.SyntaxError, page.post("/kissly-pack/other", "{}"));
+    try std.testing.expectError(error.SyntaxError, page.post("/engine-pack/other", "{}"));
 
     // The limits of one visitor, whose next hour is another.
     const mark = marks.check("pack: an upload refused, over the limit");

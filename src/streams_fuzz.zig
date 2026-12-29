@@ -3,7 +3,7 @@
 //! sent (`docs/internal/decision-live-updates.md`).
 //!
 //! The setup. A whole server (`ServerType` over `SimIO`, SQLite in a
-//! file, a write-ahead log), in `tiger-fuzz-sidecar`, compiled with the
+//! file, a write-ahead log), in `fuzz-sidecar`, compiled with the
 //! sidecar simulation's project. One row (`products`, account 0) is what
 //! every stream's page reads (`get_product_inventory`, live in this
 //! project); every write adds one to its version, so the version names

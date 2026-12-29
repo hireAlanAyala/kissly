@@ -6,14 +6,14 @@ picture.
 
 **A worker carries, an action decides.** Settle the amount and the key in the
 action that asks. Hand the answer on as it came, and read it in the action that
-comes after. `tiger-web check` tests what an action decides, and nothing in a
+comes after. `kissly check` tests what an action decides, and nothing in a
 worker.
 
 ## The four parts
 
 ```ts
 // 1. create_order.ts: asks. Saved with the order, or neither is.
-import { worker } from "tigerweb-node";
+import { worker } from "kissly";
 
 // [handle] .create_order
 export function handle(ctx: HandleContext, db: WriteDb): string {
@@ -26,8 +26,8 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
 
 ```ts
 // 2. charge_payment.ts: the worker, alone in its file.
-import type { WorkerContext, ReadDb } from "tigerweb-node";
-import { action } from "tigerweb-node";
+import type { WorkerContext, ReadDb } from "kissly";
+import { action } from "kissly";
 
 // [worker] .charge_payment
 // timeout 30s

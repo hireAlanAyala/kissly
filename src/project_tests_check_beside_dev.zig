@@ -1,4 +1,4 @@
-//! Project tests: `tiger-web check` while `dev` runs, as whoever writes
+//! Project tests: `kissly check` while `dev` runs, as whoever writes
 //! the code does it: a file is saved, which `dev` builds, and `check` is
 //! run at once, which builds the same; then another is saved while the
 //! tests play (`build_lock.zig`). `replay` beside `dev` too.
@@ -11,7 +11,7 @@ const builtin = @import("builtin");
 const project_tests = @import("project_tests.zig");
 const Shell = @import("shell.zig");
 
-const runs_path = "tigerweb/check/runs";
+const runs_path = "framework/check/runs";
 
 /// Each test is played by a process of its own, which loads the handlers,
 /// and eight load at once (`check_play.zig`): with the wait below, more
@@ -42,7 +42,7 @@ const hold_path = "hold";
 /// its page says.
 const action =
     \\import { existsSync } from "node:fs";
-    \\import type { RenderContext, Page } from "tigerweb-node";
+    \\import type { RenderContext, Page } from "kissly";
     \\
     \\const wait = new Int32Array(new SharedArrayBuffer(4));
     \\for (let i = 0; i < 50 && "$" === "goodbye" && existsSync("hold"); i++) {
@@ -81,8 +81,8 @@ test "scaffolded project: check and dev build the same project at the same time"
         const name = try shell.fmt("tests/home_{d}.test", .{index});
         try dir.writeFile(.{ .sub_path = name, .data = home_test });
     }
-    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", project_tests.zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
 
     var dev = try project_tests.ProjectServer.start(shell, project);
     defer dev.stop();
@@ -113,7 +113,7 @@ test "scaffolded project: check and dev build the same project at the same time"
 
         // Another `check` waits for it, and plays what is there now.
         var third = try check_start(shell, project, "third.log");
-        try said_wait(shell, dir, "third.log", "another `tiger-web check` is running");
+        try said_wait(shell, dir, "third.log", "another `kissly check` is running");
         try dir.deleteFile(hold_path);
         try check_passed(shell, dir, &second, "second.log", tests_count + 1);
         try check_passed(shell, dir, &third, "third.log", tests_count);
@@ -144,7 +144,7 @@ fn replay_check(
     child.env_map = &shell.env;
     child.stdin_behavior = .Ignore;
     try child.spawn();
-    try path_wait(dir, "tigerweb/replay/0/handlers.generated.ts");
+    try path_wait(dir, "framework/replay/0/handlers.generated.ts");
     try action_replace(shell, dir, "goodbye", "hello");
     try dev.wait_until_body(.GET, "/hello", "it is hello");
     try running_still(shell, dir, &child, "replay.log");

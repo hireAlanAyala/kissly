@@ -8,7 +8,7 @@
 //! its own on what a page means. It writes pages as bytes, has the
 //! build read them, and writes out every page the build accepted, as
 //! the file the build was given and the copy it made of it
-//! (`TIGER_CLIENT_PAGES=<file>`, a JSON object a line). The test runs
+//! (`FRAMEWORK_CLIENT_PAGES=<file>`, a JSON object a line). The test runs
 //! the copy as the server would, with a visitor's value that would be
 //! an attribute if it stood in a tag (`x data-k-h-click=0 y`), and
 //! gives the page to parse5, an implementation of HTML's tree builder
@@ -62,7 +62,7 @@ const log = std.log.scoped(.fuzz);
 
 /// The environment variable that names the file accepted pages are
 /// written to. Unset: none is written.
-pub const pages_variable = "TIGER_CLIENT_PAGES";
+pub const pages_variable = "FRAMEWORK_CLIENT_PAGES";
 
 /// The fragments of a page that follows no recipe, at most.
 const fragments_max = 12;
@@ -607,7 +607,7 @@ fn files_write(
         null;
     // Where the helper's part of the page begins.
     const cut = if (helper_path == null) pieces.len else prng.int_inclusive(usize, pieces.len);
-    try render.out.appendSlice(arena, "import { esc, value } from \"tigerweb-node\";\n");
+    try render.out.appendSlice(arena, "import { esc, value } from \"kissly\";\n");
     if (helper_path) |path| {
         try render.out.writer(arena).print("import {{ part }} from \"../{s}\";\n", .{path});
     }
@@ -621,7 +621,7 @@ fn files_write(
     try render.out.appendSlice(arena, ";\n}\n");
     var literals = render_literals;
     if (helper_path != null) {
-        try helper.out.appendSlice(arena, "import { esc } from \"tigerweb-node\";\n" ++
+        try helper.out.appendSlice(arena, "import { esc } from \"kissly\";\n" ++
             "export function part(v, c) {\n");
         const helper_literals = try helper.body(pieces[cut..]);
         try helper.out.appendSlice(arena, "  return \"\"");

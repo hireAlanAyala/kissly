@@ -2,7 +2,7 @@
 //! plays a copy of it.
 //!
 //! `build`, `dev`, `check` and `replay` write the same generated files in
-//! `tigerweb/`, and what they start reads them after: the compiler, and
+//! `framework/`, and what they start reads them after: the compiler, and
 //! each process that loads the handlers. Two at once take each other's
 //! half: the copy of the handlers `check` was making was put in place, or
 //! removed, by `dev`, and both then said that a handler file "was moved
@@ -26,22 +26,22 @@
 const std = @import("std");
 const assert = std.debug.assert;
 
-pub const build_path = "tigerweb/build.lock";
-pub const check_path = "tigerweb/check.lock";
+pub const build_path = "framework/build.lock";
+pub const check_path = "framework/check.lock";
 
 /// Where `check` runs its copy.
-pub const check_copy_path = "tigerweb/check/build";
+pub const check_copy_path = "framework/check/build";
 
 /// The variable that names a copy to the processes that load it
 /// (`build_directory`, packages/ts/src/place.ts).
-pub const copy_variable = "TIGERWEB_BUILD";
+pub const copy_variable = "FRAMEWORK_BUILD";
 
 /// The module the processes load, and the handlers it imports.
 const module_name = "handlers.generated.ts";
 const handlers_name = "run";
 
 /// There when a project has an action, and was built.
-pub const run_path = "tigerweb/" ++ handlers_name;
+pub const run_path = "framework/" ++ handlers_name;
 
 /// How many `replay`s run at once in a project; one more waits for the
 /// last folder. What it bounds: the copies left there, which the next
@@ -110,11 +110,11 @@ pub const BuildLock = struct {
         _ = try std.posix.fcntl(file.handle, std.posix.F.GETLK, @intFromPtr(&held));
         if (held.type == std.posix.F.UNLCK) return; // It ended just now.
         const what = if (std.mem.eql(u8, path, build_path))
-            "another tiger-web command is building this project"
+            "another kissly command is building this project"
         else if (std.mem.eql(u8, path, check_path))
-            "another `tiger-web check` is running in this project"
+            "another `kissly check` is running in this project"
         else
-            std.fmt.comptimePrint("{d} `tiger-web replay` are running in this project, the " ++
+            std.fmt.comptimePrint("{d} `kissly replay` are running in this project, the " ++
                 "last of them", .{replays_max});
         std.io.getStdErr().writer().print("note: {s} (process {d}): waiting for it to end\n", .{
             what, held.pid,
@@ -130,12 +130,12 @@ pub const BuildLock = struct {
 };
 
 /// Makes `to` a copy of what loads as the handlers, from the build in
-/// `tigerweb/`, whose lock the caller holds. False when there is none: the
+/// `framework/`, whose lock the caller holds. False when there is none: the
 /// project's handlers are not this SDK's, or were never built.
 pub fn copy(gpa: std.mem.Allocator, to: []const u8) !bool {
     const cwd = std.fs.cwd();
     try cwd.deleteTree(to);
-    var from_dir = try cwd.openDir("tigerweb", .{});
+    var from_dir = try cwd.openDir("framework", .{});
     defer from_dir.close();
 
     var handlers = from_dir.openDir(handlers_name, .{ .iterate = true }) catch |err| switch (err) {
@@ -175,9 +175,9 @@ pub const Replay = struct {
 
 /// A folder no other `replay` that runs has.
 pub fn replay_take() !Replay {
-    try std.fs.cwd().makePath("tigerweb/replay");
+    try std.fs.cwd().makePath("framework/replay");
     inline for (0..replays_max) |index| {
-        const path = std.fmt.comptimePrint("tigerweb/replay/{d}", .{index});
+        const path = std.fmt.comptimePrint("framework/replay/{d}", .{index});
         const lock_path = path ++ ".lock";
         if (index == replays_max - 1) {
             const lock = try BuildLock.take(lock_path, null);

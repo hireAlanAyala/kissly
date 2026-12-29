@@ -24,7 +24,7 @@ and the search for names still count.
    tried and works: sign `content-encoding: identity` too.
 6. **Zig's HTTPS client has no timeouts.** A provider that goes silent holds the call for ever. The cloud side needs a way round this,
    and none has been built or tried.
-7. **An ordinary comment that contains `/kissly-pack/` is refused whole**, as designed, and the visitor's words are not saved.
+7. **An ordinary comment that contains `/engine-pack/` is refused whole**, as designed, and the visitor's words are not saved.
 
 **What holds**
 
@@ -245,7 +245,7 @@ as long. **Not included**: checking a found name's signature and writing it to t
 
 ### When a visitor types that text into an ordinary field
 
-Tried, as designed, on the example shop: a description "I like /kissly-pack/ a lot", and one with a pasted address of a picture from
+Tried, as designed, on the example shop: a description "I like /engine-pack/ a lot", and one with a pasted address of a picture from
 another shop. Both times **the whole action is refused**: the row does not change, and the visitor reads "This could not be done.
 Nothing was changed. Trying again will not help." The same words are saved without trouble on main. The log calls it an
 infrastructure failure. So anyone who pastes the address of a public picture from another Kissly site, or half an address of this
@@ -263,7 +263,7 @@ The choice is the owner's. What each costs:
 2 keeps every promise on the design's first page but one ("refused whole" becomes "refused whole when the name is genuine"), and costs
 no more to run than 1. A genuine name pasted late by a visitor is still refused under 1 and 2, unless it was claimed.
 
-Two gaps in the search itself, under every choice but 4: JSON written by another language may hold the name as `\/kissly-pack\/` (PHP
+Two gaps in the search itself, under every choice but 4: JSON written by another language may hold the name as `\/engine-pack\/` (PHP
 does this by default) or with `\u002f`, and is then missed, so **its file would be deleted while a row still names it**; and a
 dispatch's id is 16 random bytes, which must be left out of the search.
 ## Measurement 2: S3's signed address

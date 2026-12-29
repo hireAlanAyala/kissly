@@ -1,4 +1,4 @@
-//! What `tiger-web check` holds of a project's packed files at the end of
+//! What `kissly check` holds of a project's packed files at the end of
 //! a test (`check_run.zig`) and of a run of its own (`check_random.zig`),
 //! whatever the test expects (`docs/guide/files.md`, "Deleting a file"):
 //!
@@ -215,10 +215,10 @@ fn wrong_find(arena: std.mem.Allocator, path: [:0]const u8, key: *const auth.Key
 }
 
 fn wrong_in(arena: std.mem.Allocator, db: *c.sqlite3, key: *const auth.Key) !?Wrong {
-    const deleted = try files_read(arena, db, "SELECT file FROM tiger_web_packs_deleted");
+    const deleted = try files_read(arena, db, "SELECT file FROM framework_packs_deleted");
     // Each, and whether a row names it.
-    const kept = try files_read(arena, db, "SELECT file FROM tiger_web_packs WHERE file NOT IN " ++
-        "(SELECT file FROM tiger_web_pack_holds) ORDER BY file");
+    const kept = try files_read(arena, db, "SELECT file FROM framework_packs WHERE file NOT IN " ++
+        "(SELECT file FROM framework_pack_holds) ORDER BY file");
     if (deleted.count() == 0 and kept.count() == 0) return null;
 
     // Each table of the project's, and the query of its rows: the row's key
@@ -229,7 +229,7 @@ fn wrong_in(arena: std.mem.Allocator, db: *c.sqlite3, key: *const auth.Key) !?Wr
         \\  AND 1 = (SELECT max(pk) FROM pragma_table_info(l.name))
         \\), 'NULL'), l.name)
         \\FROM pragma_table_list AS l WHERE l.schema = 'main' AND l.type = 'table'
-        \\AND l.name NOT LIKE 'sqlite!_%' ESCAPE '!' AND l.name NOT LIKE 'tiger!_web!_%' ESCAPE '!'
+        \\AND l.name NOT LIKE 'sqlite!_%' ESCAPE '!' AND l.name NOT LIKE 'framework!_%' ESCAPE '!'
         \\ORDER BY l.name
     );
     defer _ = c.sqlite3_finalize(tables);
@@ -339,11 +339,11 @@ const TestDatabase = struct {
             .arena = std.heap.ArenaAllocator.init(testing.allocator),
             .db = db.?,
         };
-        try database.run("CREATE TABLE tiger_web_packs (file TEXT PRIMARY KEY)");
-        try database.run("CREATE TABLE tiger_web_packs_deleted (file TEXT PRIMARY KEY)");
-        try database.run("CREATE TABLE tiger_web_pack_holds (file TEXT)");
+        try database.run("CREATE TABLE framework_packs (file TEXT PRIMARY KEY)");
+        try database.run("CREATE TABLE framework_packs_deleted (file TEXT PRIMARY KEY)");
+        try database.run("CREATE TABLE framework_pack_holds (file TEXT)");
         // A name in a table of the framework's is no row of the project's.
-        try database.run("CREATE TABLE tiger_web_other (file TEXT)");
+        try database.run("CREATE TABLE framework_other (file TEXT)");
         try database.run(sql);
         return database;
     }
@@ -396,10 +396,10 @@ test "check packs: a row that names a deleted file, whole or inside a text" {
     defer database.close();
 
     try testing.expectEqual(@as(?Wrong, null), try database.wrong());
-    try database.run_file("INSERT INTO tiger_web_packs_deleted VALUES ('{file}')", 1);
+    try database.run_file("INSERT INTO framework_packs_deleted VALUES ('{file}')", 1);
     // No row of the project's; another file's name; what only looks like a
     // name; and a blob.
-    try database.run_file("INSERT INTO tiger_web_other VALUES ('{name}')", 1);
+    try database.run_file("INSERT INTO framework_other VALUES ('{name}')", 1);
     try database.run_file("INSERT INTO photos VALUES ('a', '/{file}', '{name}')", 2);
     try database.run_file("INSERT INTO photos VALUES ('b', '/{file}', CAST('{name}' AS BLOB))", 1);
     try testing.expectEqual(@as(?Wrong, null), try database.wrong());
@@ -442,21 +442,21 @@ test "check packs: a kept file that no row names, unless a worker was given it" 
     defer database.close();
 
     for ([_]u8{ 1, 2, 3 }) |number| {
-        try database.run_file("INSERT INTO tiger_web_packs VALUES ('{file}')", number);
+        try database.run_file("INSERT INTO framework_packs VALUES ('{file}')", number);
     }
     // The first is named, the second held; the third is neither.
     try database.run_file("INSERT INTO photos VALUES ('a', '[\"{name}\"]')", 1);
-    try database.run_file("INSERT INTO tiger_web_pack_holds VALUES ('{file}')", 2);
+    try database.run_file("INSERT INTO framework_pack_holds VALUES ('{file}')", 2);
     const third = (try database.wrong()).?.unnamed;
     try testing.expectEqualStrings(try test_file(&database, 3), third);
     // Its name in a table of the framework's is no row's.
-    try database.run_file("INSERT INTO tiger_web_other VALUES ('{name}')", 3);
+    try database.run_file("INSERT INTO framework_other VALUES ('{name}')", 3);
     try testing.expect(try database.wrong() != null);
 
     try database.run_file("INSERT INTO photos VALUES ('c', '{name}')", 3);
     try testing.expectEqual(@as(?Wrong, null), try database.wrong());
     // The worker has ended, and nothing names what it was given.
-    try database.run("DELETE FROM tiger_web_pack_holds");
+    try database.run("DELETE FROM framework_pack_holds");
     const second = (try database.wrong()).?.unnamed;
     try testing.expectEqualStrings(try test_file(&database, 2), second);
 }

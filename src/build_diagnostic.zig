@@ -1305,9 +1305,9 @@ const texts_route = .{
     ),
     .route_pattern_reserved = error_text(
         "a route's path is one of the server's own files'",
-        "under `/assets/`, or beginning `/kissly-`",
+        "under `/assets/`, or beginning `/engine-`",
         "the server answers every request under `/assets/` and every path that begins " ++
-            "`/kissly-` from the files compiled into it, before it matches any route: " ++
+            "`/engine-` from the files compiled into it, before it matches any route: " ++
             "this route would never be reached",
         "give the route another path: `// match GET /files/:name`",
     ),
@@ -1794,7 +1794,7 @@ const texts_names = .{
 };
 
 const sdk_help = "import the SDK by name, in one statement: " ++
-    "`import { worker } from \"tigerweb-node\";`";
+    "`import { worker } from \"kissly\";`";
 const sdk_why = "the build reads every use of `worker` and `action` only when the SDK " ++
     "is imported by name";
 
@@ -1822,7 +1822,7 @@ const texts_sdk = .{
         "the SDK is exported again from a handler file",
         "`export ... from`",
         sdk_why ++ ", in each file that uses it",
-        "import from the SDK in each file itself: `import { worker } from \"tigerweb-node\";`",
+        "import from the SDK in each file itself: `import { worker } from \"kissly\";`",
     ),
     .sdk_path_imported = error_text(
         "a path into the SDK is imported",
@@ -2207,7 +2207,7 @@ const texts_sql = .{
         query_limit_why,
         "end the SQL with the most rows it may give, as a number: `ORDER BY id LIMIT 50`. " ++
             "Rows past it are not read, so where they are to be seen the page asks for the " ++
-            "next ones: `tigerweb/guide/pagination.md`. An action that acts on every row asks " ++
+            "next ones: `framework/guide/pagination.md`. An action that acts on every row asks " ++
             "for one more than it takes, and refuses when it comes. One row, a COUNT among " ++
             "them, is `db.query`",
     ),
@@ -2237,7 +2237,7 @@ const texts_queries = .{
         .label = "{name}",
         .why = queries_why,
         .help = "name a column the table has. A new column is made in `schema.sql` and in a " ++
-            "migration: `tigerweb/guide/changing-a-live-site.md`, \"Change a table\"",
+            "migration: `framework/guide/changing-a-live-site.md`, \"Change a table\"",
         .related = queries_removed,
     },
     .sql_table_unknown = Text{
@@ -2245,7 +2245,7 @@ const texts_queries = .{
         .label = "{name}",
         .why = queries_why,
         .help = "name a table the project has. A new table is made in `schema.sql` and in " ++
-            "a migration: `tigerweb/guide/changing-a-live-site.md`, \"Change a table\"",
+            "a migration: `framework/guide/changing-a-live-site.md`, \"Change a table\"",
         .related = queries_removed,
     },
     .sql_not_prepared = error_text(

@@ -42,7 +42,7 @@ jobs:
       # cp-discipline: --language=zig is an ops/secrets gate, not a code
       # gate. The build_node + publish_node paths in release.zig are
       # complete and tested; we restrict CI to .zig because secrets.NPM_TOKEN
-      # is not yet configured (deferred until tigerweb-node has an external
+      # is not yet configured (deferred until kissly has an external
       # consumer). Drop the --language flag once the secret lands; the npm
       # publish path is ready. Re-enable steps in docs/plans/todo.md item 17.
       - run: ./zig/zig build scripts -- release --language=zig --build --publish --sha=${{ github.sha }}
@@ -62,7 +62,7 @@ jobs:
       - name: Alert if anything failed
         run: |
           export URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" && \
-          # cp-discipline: TigerWeb has no Slack channel yet — alert step
+          # cp-discipline: Kissly has no Slack channel yet — alert step
           # kept as future-shape (curl + secrets.SLACK_TOKEN). Operator
           # configures channel + token before first release cut, or removes
           # this job entirely. Current channel ID is TB's; replace at

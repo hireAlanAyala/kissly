@@ -39,10 +39,10 @@ const _decoder = new TextDecoder();
 /** A handle's `ctx.packs` when its call came with no file: one object. */
 export const packsNone: Packs = Object.freeze(Object.create(null));
 
-// /kissly-pack/<p|v><time: 12 hex>-<random: 32 hex>-<size: 8 hex>-<mac: 32 hex>.<kind>
+// /engine-pack/<p|v><time: 12 hex>-<random: 32 hex>-<size: 8 hex>-<mac: 32 hex>.<kind>
 // (`src/framework/pack_name.zig`).
 const namePattern =
-  /^\/kissly-pack\/([pv])[0-9a-f]{12}-[0-9a-f]{32}-([0-9a-f]{8})-[0-9a-f]{32}\.([a-z0-9]{3,4})$/;
+  /^\/engine-pack\/([pv])[0-9a-f]{12}-[0-9a-f]{32}-([0-9a-f]{8})-[0-9a-f]{32}\.([a-z0-9]{3,4})$/;
 
 /** The names in a CALL's section of packed files, `size` bytes at `pos`:
  *  each `[name_len:1][name]`. A section that is not what the server writes

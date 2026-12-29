@@ -66,8 +66,8 @@ Holes in either design:
 - **Changed `SECRET_KEY`.** A fresh upload's mac stops holding. Today's rule refuses it; mine would store it as text, and its file
   would be deleted. Repair: sign names with a random key kept in the server's own table, not one derived from `SECRET_KEY`. This
   also stops two sites on the development default key from accepting each other's names. **My rule should not ship without it.**
-- **Escaped slashes.** PHP's `json_encode` writes `/` as `\/` by default. A search for `/kissly-pack/` in a dispatch's JSON then
-  misses a real name: unclaimed, deleted, no word. Search for `kissly-pack` and accept both forms, with a vector for every SDK.
+- **Escaped slashes.** PHP's `json_encode` writes `/` as `\/` by default. A search for `/engine-pack/` in a dispatch's JSON then
+  misses a real name: unclaimed, deleted, no word. Search for `engine-pack` and accept both forms, with a vector for every SDK.
 - **A name built into the SQL text** is not in the parameters, so it is not found. Say so in the guide, or search the SQL too.
 - **No mac can close this one**: it proves the upload finished, not that the file is in *this* folder (a restore without it).
 

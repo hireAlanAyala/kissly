@@ -28,7 +28,7 @@ const shm_process = @import("framework/shm_process.zig");
 const shm_layout = @import("framework/shm_layout.zig");
 const marks = @import("framework/marks.zig");
 const http = @import("framework/http.zig");
-const kissly = @import("framework/kissly.zig");
+const client_wire = @import("framework/client_wire.zig");
 const wal_framework = @import("framework/wal.zig");
 const EntryHeader = wal_framework.EntryHeader;
 const revocations = @import("framework/revocations.zig");
@@ -64,7 +64,7 @@ pub const build_digest_compiled: u128 = App.build_digest;
 /// The engine's build of the server under test (`App.engine_build`), as
 /// a call states it: the header line every engine's request here sends.
 pub const engine_build_header = std.fmt.comptimePrint(
-    "Kissly-Build: {x:0>32}\r\n",
+    "Engine-Build: {x:0>32}\r\n",
     .{App.engine_build},
 );
 
@@ -84,7 +84,7 @@ const constants = @import("framework/constants.zig");
 const StateMachine = App.StateMachineWithType(Storage);
 const Trace = @import("trace.zig");
 
-const test_key: *const auth.Key = &auth.Key.init("tiger-web-test-key-0123456789ab!");
+const test_key: *const auth.Key = &auth.Key.init("framework-test-key-0123456789ab!");
 
 // =====================================================================
 // SimSidecar — deterministic sidecar process simulator
@@ -379,7 +379,7 @@ pub const SimSidecar = struct {
     handle_result_data: ?[]const u8,
 
     /// The id this process gives in READY: the one its supervisor
-    /// started it with (`TIGERWEB_PROCESS`), taken by the harness each
+    /// started it with (`FRAMEWORK_PROCESS`), taken by the harness each
     /// time the supervisor starts its place again
     /// (`TestHarness.actors_follow`); 0 before.
     process: u64,
@@ -2337,7 +2337,7 @@ pub const TestHarness = struct {
     }
 
     /// Failure pages show their record, as with `--development`
-    /// (`tiger-web dev`); the commands name `db_path`.
+    /// (`kissly dev`); the commands name `db_path`.
     pub fn failures_on_page(h: *TestHarness, db_path: []const u8) void {
         assert(h.server.failure_development == null);
         h.failure_development = failure_page.Development.init(db_path);
@@ -3989,8 +3989,8 @@ pub const Answer = struct {
 /// An answer to the browser engine carries `page` whole: its one event,
 /// of one html item, is `page` with each line a data line of its own.
 pub fn expect_call_page(body: []const u8, page: []const u8) !void {
-    const items = [_]kissly.Item{.{ .kind = .html, .bytes = page }};
-    const event_buf = try std.testing.allocator.alloc(u8, kissly.event_size(&items));
+    const items = [_]client_wire.Item{.{ .kind = .html, .bytes = page }};
+    const event_buf = try std.testing.allocator.alloc(u8, client_wire.event_size(&items));
     defer std.testing.allocator.free(event_buf);
 
     try std.testing.expectEqualStrings(page_event(event_buf, page), body);

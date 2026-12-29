@@ -11,7 +11,7 @@ Mirrors TigerBeetle's CHANGELOG.md format and release-engineering discipline. Lo
 
 Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
-## TigerWeb 0.1.1
+## Kissly 0.1.1
 
 Released: 2026-05-13
 
@@ -33,7 +33,7 @@ Released: 2026-05-13
 ### TigerTracks 🎧
 - [Song Title](https://www.youtube.com/watch?v=...)
 
-## TigerWeb 0.1.0
+## Kissly 0.1.0
 
 Released: 2026-05-06
 
@@ -82,9 +82,9 @@ The cadence is mechanical, matching TB's pattern (e.g. TB 0.16.73 → 0.16.74 = 
 
 | Form | Where used | Example |
 |---|---|---|
-| `TigerWeb` (CamelCase) | Display, prose, CHANGELOG headings, log scopes, module names | `## TigerWeb 0.1.0` |
-| `tigerweb` (lowercase, no separator) | Tag prefix, npm/crates package names, build-options module | `tigerweb-{sha}`, `tigerweb_options` |
-| `tiger-web` (kebab-case) | Binary CLI name only | `./tiger-web start` |
+| `Kissly` (CamelCase) | Display, prose, CHANGELOG headings, log scopes, module names | `## Kissly 0.1.0` |
+| `framework` (lowercase, no separator) | Tag prefix, npm/crates package names, build-options module | `framework-{sha}`, `framework_options` |
+| `kissly` (kebab-case) | Binary CLI name only | `./kissly start` |
 
 Mirrors TB's `TigerBeetle` / `tigerbeetle` / `tigerbeetle` triplet.
 
@@ -92,7 +92,7 @@ Mirrors TB's `TigerBeetle` / `tigerbeetle` / `tigerbeetle` triplet.
 
 Each release pushes two refs:
 - `v{tag}` — the version tag (`v0.1.0`, `v0.1.1`, …).
-- `tigerweb-{sha}` — sha-named ref for traceability.
+- `framework-{sha}` — sha-named ref for traceability.
 
 Per `tigerbeetle/src/scripts/release.zig:824-825`. The version tag is the user-facing reference; the sha-tag is for archaeology.
 

@@ -1,4 +1,4 @@
-//! `tiger-web create --data=<folder>`: make a site's database, once. `start`
+//! `kissly create --data=<folder>`: make a site's database, once. `start`
 //! never makes one, so that a deleted database, a disk that was not
 //! mounted and a path typed wrong are each a refusal, and not a new,
 //! empty site. TigerBeetle has the same two steps, `format` and `start`.
@@ -11,7 +11,7 @@
 //!
 //! No log is made with it: a log is of the server's work, and its first
 //! start begins one (`framework/wal.zig`). What says that a database came
-//! from here is its lineage, in the table `tiger_web_log`; that it is a
+//! from here is its lineage, in the table `framework_log`; that it is a
 //! site's, and not `dev`'s, its mark (`framework/data_mark.zig`).
 
 const std = @import("std");
@@ -61,7 +61,7 @@ pub fn create(
     start_command.after_write(out, folder, .new, App.uses_pack, App.uses_pack_delete) catch {};
 }
 
-/// The database of `tiger-web dev`, which is there to be thrown away: when
+/// The database of `kissly dev`, which is there to be thrown away: when
 /// it is gone, what is left of it goes too, and a new one is made. Said on
 /// `errors`, as a start says a migration it applies.
 pub fn create_development(

@@ -64,10 +64,10 @@ comptime {
 }
 
 const imports =
-    \\import { worker, action } from "tigerweb-node";
-    \\import type { RouteRequest, RouteResult, RenderContext, Page } from "tigerweb-node";
-    \\import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "tigerweb-node";
-    \\import type { WorkerContext, ReadDb } from "tigerweb-node";
+    \\import { worker, action } from "kissly";
+    \\import type { RouteRequest, RouteResult, RenderContext, Page } from "kissly";
+    \\import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "kissly";
+    \\import type { WorkerContext, ReadDb } from "kissly";
     \\
     \\
 ;
@@ -315,8 +315,8 @@ test "a project at every limit of its size at once builds, starts and answers" {
     defer dir.close();
 
     const arena = shell.arena.allocator();
-    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", project_tests.zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
 
     try dir.deleteTree("src");
     try dir.makeDir("src");
@@ -348,7 +348,7 @@ test "a project at every limit of its size at once builds, starts and answers" {
         try std.testing.expect(std.mem.indexOf(u8, written.body, said) != null);
     }
 
-    // The program `tiger-web check` compiles, on the same project.
+    // The program `kissly check` compiles, on the same project.
     try dir.makePath("tests");
     try dir.writeFile(.{ .sub_path = "tests/largest.test", .data = try check_test(arena) });
     try shell.pushd(project);

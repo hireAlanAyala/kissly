@@ -24,7 +24,7 @@ not from taste. Where an earlier doc disagrees, this one wins.
 ## The shape
 
 ```ts
-import { operation, worker } from "tigerweb-node";
+import { operation, worker } from "kissly";
 
 // [handle] .create_order
 export function handle(ctx: HandleContext, db: WriteDb): string {
@@ -70,7 +70,7 @@ handler's SQL writes, and runs the worker afterwards.
 ## 2. `worker` is an SDK primitive, not an argument of `handle`
 
 **Owner's decision, 2026-12-05.** `worker` is imported from the SDK
-(`import { worker } from "tigerweb-node"`), and `handle` keeps its
+(`import { worker } from "kissly"`), and `handle` keeps its
 signature, `(ctx, db)`. For one day (steps 5 to 7 of the plan) `worker`
 was a third argument of `handle`, taken without the owner; that was
 reverted. The owner's constraints, which any other language's SDK
@@ -230,7 +230,7 @@ operation.payment_charged(ctx.id, { charge_id: charge.id });
 How the TypeScript SDK binds the call to its run is the adapter's
 (decision 3 of `worker-operations.md`, ruled by the owner: a global,
 not a parameter). It is imported as `worker` is (`import { operation }
-from "tigerweb-node"`), and found through one `AsyncLocalStorage` scope
+from "kissly"`), and found through one `AsyncLocalStorage` scope
 per run (`packages/ts/src/operation.ts`). A call outside a running
 worker, or after its run has ended, throws. Because a worker process
 runs one run at a time (`decision-worker-architecture.md`), the scope
@@ -363,7 +363,7 @@ pub fn handle(ctx: Context, db: anytype) t.HandleResult {
 The same name, the same two arguments, nothing returned, nothing
 passed in to `handle` (decided 2026-12-05, built the same day:
 `src/framework/worker.zig`). `worker` is the project's
-(`tiger_web.app.worker`; a prelude passes it on): one name per worker
+(`dte.app.worker`; a prelude passes it on): one name per worker
 operation, so a name that is no worker's does not compile. The body is
 a struct with named fields, written as JSON, or `.{}` for none.
 

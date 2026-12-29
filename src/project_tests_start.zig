@@ -27,8 +27,8 @@ const paths = @import("framework/testing/paths.zig");
 const project_tests = @import("project_tests.zig");
 const Shell = @import("shell.zig");
 
-const package = "tigerweb/node";
-const script = package ++ "/src/bin/tigerweb-sidecar.ts";
+const package = "framework/node";
+const script = package ++ "/src/bin/framework-sidecar.ts";
 
 pub fn check(shell: *Shell, project: []const u8) !void {
     assert(std.fs.path.isAbsolute(project));
@@ -59,7 +59,7 @@ pub fn check(shell: *Shell, project: []const u8) !void {
     // It names the program as it was typed to `create`. On the server's
     // machine that is the project's server, and the rest is the same.
     const cli = project_tests.cli_exe;
-    const program = "tigerweb/bin/tiger-web";
+    const program = "framework/bin/server";
     try std.testing.expect(std.mem.startsWith(u8, typed, cli));
     try std.testing.expect(std.mem.startsWith(u8, typed[cli.len..], " start "));
     const run = try shell.fmt("{s}{s}", .{ program, typed[cli.len..] });
@@ -75,7 +75,7 @@ pub fn check(shell: *Shell, project: []const u8) !void {
         "  = saved: nothing was changed\n" ++
         "  = why: it runs the project's handlers from the project's folder: no page could be " ++
         "answered\n" ++
-        "  = help: `cd` to the project's folder first, the one with .tigerweb in it (systemd: " ++
+        "  = help: `cd` to the project's folder first, the one with .framework in it (systemd: " ++
         "WorkingDirectory=)\n", .{site}));
 
     // In the project's, of which a part was not copied.
@@ -90,22 +90,22 @@ pub fn check(shell: *Shell, project: []const u8) !void {
         "  = saved: nothing was changed\n" ++
         "  = why: the server runs the project's handlers with " ++ script ++
         ", and it is not there: no page could be answered\n" ++
-        "  = help: build the project there with `tiger-web build`, which writes it. A copy of a " ++
-        "built project needs all of its tigerweb/\n", .{project}));
+        "  = help: build the project there with `kissly build`, which writes it. A copy of a " ++
+        "built project needs all of its framework/\n", .{project}));
 }
 
 /// The program that is handed out, and the server it built, hold no path of
 /// this machine and say which release they are of.
 fn builder_not_named(shell: *Shell, project: []const u8) !void {
     const arena = shell.arena.allocator();
-    const server = try shell.fmt("{s}/tigerweb/bin/tiger-web", .{project});
+    const server = try shell.fmt("{s}/framework/bin/server", .{project});
     const root = try std.fs.cwd().realpathAlloc(arena, ".");
     const folders = [_][]const u8{
         // The repository's, which the CLI is compiled in, and what this
         // server was compiled from and with.
         root,
         project,
-        shell.env.get("TIGERWEB_CACHE").?,
+        shell.env.get("KISSLY_CACHE").?,
         std.fs.path.dirname(project_tests.zig_exe).?,
         std.posix.getenv("HOME") orelse root,
     };
@@ -124,7 +124,7 @@ fn builder_not_named(shell: *Shell, project: []const u8) !void {
     }
 
     const cli_said = try shell.exec_stdout("{cli} --version", .{ .cli = project_tests.cli_exe });
-    try std.testing.expect(std.mem.startsWith(u8, cli_said, "tiger-web 0.1.0 ("));
+    try std.testing.expect(std.mem.startsWith(u8, cli_said, "kissly 0.1.0 ("));
     const server_said = try shell.exec_stdout("{server} --version", .{ .server = server });
     try std.testing.expectEqualStrings(cli_said, server_said);
 }
@@ -145,7 +145,7 @@ fn node_refused(shell: *Shell, project: []const u8, command: []const u8) !void {
         "page could be answered\n";
     const rest = " where the server finds it, as /usr/bin/node. A service " ++
         "has a PATH of its own, so the `node` of your terminal can be another. Its PATH is {s}. " ++
-        "tigerweb/guide/on-the-internet.md has the commands\n";
+        "framework/guide/on-the-internet.md has the commands\n";
     // The shell itself is found by its whole path.
     const run = try shell.fmt("PATH={s} {s}", .{ folder, command });
     try refused_by(shell, project, run, try shell.fmt("error[node_missing]: the server finds no " ++
@@ -251,7 +251,7 @@ fn slow_starts(shell: *Shell, project: []const u8, site: []const u8, command: []
     defer dir.close();
 
     // The built copy, which is what a server's handlers are loaded from.
-    const handler = "tigerweb/run/src/list_items.ts";
+    const handler = "framework/run/src/list_items.ts";
     const source = try dir.readFileAlloc(arena, handler, 64 * 1024);
     try dir.writeFile(.{
         .sub_path = handler,

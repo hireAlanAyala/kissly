@@ -63,8 +63,8 @@ test "scaffolded project: replay says whether the handlers are the ones that wer
         try shell.fmt("[shm] handlers {s} (fingerprint in ", .{fingerprint_short}),
     ) != null);
 
-    try shell.env.put("TIGERWEB_ZIG", zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
     try shell.pushd(project);
     defer shell.popd();
 

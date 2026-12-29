@@ -35,7 +35,7 @@ Each line points to where the thing is worked out. A line that says
   Zig, which SQLite without its locks for threads is to give back.
 - [x] A written test says what a worker was told, `given {...}`: #150,
   merged 2026-12-27.
-- [x] `tiger-web trace` says in the terminal where the time went: #149,
+- [x] `kissly trace` says in the terminal where the time went: #149,
   merged 2026-12-27.
 - [x] The errors that leave a developer stuck: #155.
 - [x] Recipes in the docs, and the first: #157, made "Chaining actions"
@@ -69,7 +69,7 @@ Each line points to where the thing is worked out. A line that says
 
 ## The order after that (owner)
 
-1. `tiger-web check`'s own random requests, its report (with the page an
+1. `kissly check`'s own random requests, its report (with the page an
    auditor reads: the rules, the steps, who changes what), a failing run
    made short and kept; then workers' ends; then `maybe` (`check.md`,
    all ruled).
@@ -512,7 +512,7 @@ The owner, 2026-12-27. What an error owes its reader:
 - [ ] Every text that can reach a developer from the running server, the
   commands, the browser and `check` is caused by a test and committed, as
   the build's are. After the 114, which change the same texts.
-- [ ] `tiger-web dev` says how long it has been compiling. A large
+- [ ] `kissly dev` says how long it has been compiling. A large
   project takes half a minute, and "building..." alone looks stuck.
 - [ ] A query that the server runs ahead of a one-trip call does not
   appear in a trace, so a slow one cannot be seen there.
@@ -676,7 +676,7 @@ developer writes (`assert`, constraints, `.expectRows`, `maybe`).
 - Being built: written tests.
 - Planned: `maybe`, random requests, simulated trouble, shortening, the
   report of what was reached, runs until stopped (`check.md`).
-- Not usable: `tiger-web benchmark` refuses every project but the Zig
+- Not usable: `kissly benchmark` refuses every project but the Zig
   shop (`ProjectHasNoBenchmarkLoad`), though the reference lists it.
 - Not planned: a guard against an application getting slower.
 

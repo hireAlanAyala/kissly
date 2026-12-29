@@ -106,7 +106,7 @@ test "random: the seed is the HMAC of the reference the failure page shows, unde
     try std.testing.expect(seeds_equal(seed_of(reference), seed));
     // Not the reference's alone: another key gives another seed.
     const other_key = handler_random.seed_derive(
-        &auth.Key.init("tiger-web-dev-default-key-0!!!!!"),
+        &auth.Key.init("framework-dev-default-key-0!!!!!"),
         reference,
     );
     try std.testing.expect(!seeds_equal(other_key, seed));

@@ -1,5 +1,5 @@
-import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "tigerweb-node";
-import { worker } from "tigerweb-node";
+import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "kissly";
+import { worker } from "kissly";
 
 // Asks again, with the same key, about a payment whose answer is not
 // known. One still `asking` after five minutes has lost its worker with

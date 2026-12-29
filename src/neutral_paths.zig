@@ -1,9 +1,9 @@
 //! Takes the folders of whoever built a program out of it.
 //!
-//! A program that is handed out (`tiger-web`, and the server a project
+//! A program that is handed out (`kissly`, and the server a project
 //! builds) says where it stopped by file and line, which the compiler
 //! writes into its debugging data by the files' whole paths: the
-//! builder's home folder, and so their name, 111 times in a `tiger-web`
+//! builder's home folder, and so their name, 111 times in a `kissly`
 //! given to someone (2026-12-28). Zig 0.14.1 has no option that writes
 //! them otherwise, and without the debugging data a failure is said with
 //! addresses alone. So the finished file is changed: in the place of a
@@ -11,8 +11,8 @@
 //! the same size, which as a path means the same. Nothing moves, so
 //! nothing else in the file changes.
 //!
-//!     /home/ada/.cache/tigerweb/source-1f2e/src/main.zig
-//!     /kissly//////////////////////////////src/main.zig
+//!     /home/ada/.cache/kissly/source-1f2e/src/main.zig
+//!     /kissly////////////////////////////src/main.zig
 //!
 //! Only ELF, Linux's: the kernel of a Mac refuses a program changed after
 //! it was signed, and what is handed out runs on Linux.
@@ -107,7 +107,7 @@ test "neutral paths: the folders of whoever built it, and nothing else, at the s
     program[loaded_offset..][0..loaded.len].* = loaded.*;
 
     try neutralize(&program, &.{
-        .{ .path = "/home/ada/x", .name = "/kissly" },
+        .{ .path = "/home/ada/x", .name = "/source" },
         .{ .path = "/home/ada", .name = "/home" },
         .{ .path = "/var/lib", .name = "/project", .debugging_only = true },
         // Each of these may be in a text of the program's own.
@@ -116,11 +116,11 @@ test "neutral paths: the folders of whoever built it, and nothing else, at the s
         .{ .path = "", .name = "/home" },
     });
     try testing.expectEqualStrings(
-        "\x00/kissly/////src/main.zig\x00/home////\x00/home/adam/x\x00/project/a\x00/app/a",
+        "\x00/source/////src/main.zig\x00/home////\x00/home/adam/x\x00/project/a\x00/app/a",
         program[debugging_offset..][0..debugging.len],
     );
     try testing.expectEqualStrings(
-        "at /kissly/////query.c:1 /home/adam /var/lib/a /app/a",
+        "at /source/////query.c:1 /home/adam /var/lib/a /app/a",
         program[loaded_offset..][0..loaded.len],
     );
 

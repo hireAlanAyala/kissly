@@ -1,8 +1,8 @@
-//! `tiger-web reset`: delete the project's development data, so that `dev`
+//! `kissly reset`: delete the project's development data, so that `dev`
 //! makes a new database from `schema.sql`.
 //!
 //! The one command that deletes a database, and so the one that asks whose
-//! it is. The folder is the project's own, as `.tigerweb` names it, which
+//! it is. The folder is the project's own, as `.framework` names it, which
 //! may be a site's: a developer had it name one to look into a fault. So
 //! the database itself is asked (`framework/data_mark.zig`). It deletes
 //! what says that `dev`, or `start --development`, made it, and nothing
@@ -103,7 +103,7 @@ pub fn reset(
     try mark_check(&work);
     try deletion_begin(&work);
     try files_delete(&work);
-    try out.print("`tiger-web dev` makes a new database. The failure record " ++
+    try out.print("`kissly dev` makes a new database. The failure record " ++
         "({s}.failures) is kept\n", .{work.db});
 }
 
@@ -159,7 +159,7 @@ fn mark_check(work: *const Reset) Error!void {
         .none => {
             try command_error.write(work.errors, .data_unmarked, "{s} does not say that it is " ++
                 "development data, so it is taken for a site's and nothing was deleted\n" ++
-                "  = why: an earlier tiger-web made it, or another program did\n" ++
+                "  = why: an earlier Kissly made it, or another program did\n" ++
                 by_hand_help, .{ work.db, work.db });
             return error.Refused;
         },
@@ -170,7 +170,7 @@ fn mark_check(work: *const Reset) Error!void {
             return kept_write(
                 work,
                 "cannot be asked whose data it is",
-                if (damaged) said else "its table tiger_web_data is not as the server writes it",
+                if (damaged) said else "its table framework_data is not as the server writes it",
             );
         },
     }
@@ -291,9 +291,9 @@ fn packs_delete(work: *const Reset) Error!void {
 
 /// What a person does who wants it gone all the same. The files by their
 /// name, and never the folder: a project's data is in the project's own
-/// folder unless `.tigerweb` says another.
+/// folder unless `.framework` says another.
 const by_hand_help = "  = help: if the project's development data is somewhere else, correct " ++
-    "`data` in .tigerweb. If every row of this one can be lost, delete it by hand: {s}, and " ++
+    "`data` in .framework. If every row of this one can be lost, delete it by hand: {s}, and " ++
     "each " ++
     "file beside it whose name begins with that one\n";
 
@@ -318,7 +318,7 @@ fn not_database_write(work: *const Reset) Error {
 fn absent_write(errors: std.io.AnyWriter, folder: []const u8) Error {
     command_error.write(errors, .database_missing, "there is no database in {s}, so nothing " ++
         "was deleted\n" ++
-        "  = help: `tiger-web dev` makes one, in the folder `data` in .tigerweb names\n", .{
+        "  = help: `kissly dev` makes one, in the folder `data` in .framework names\n", .{
         folder,
     }) catch |err| return err;
     return error.Refused;
@@ -331,7 +331,7 @@ fn stopped_write(work: *const Reset, path: []const u8, cause: []const u8) Error 
         "  = saved: not known: the database is there, and files beside it may be gone. No " ++
         "server starts on it\n" ++
         "  = cause: {s}\n" ++
-        "  = help: when that is cured, `tiger-web reset` again ends it. `ls -la {s}` says " ++
+        "  = help: when that is cured, `kissly reset` again ends it. `ls -la {s}` says " ++
         "whose the files are\n", .{ path, cause, work.folder }) catch |err| return err;
     return error.Refused;
 }
@@ -480,19 +480,19 @@ test "reset: a site's data, one with no mark and one whose mark is not read are 
     const cases = [_]struct { sql: ?[*:0]const u8, words: []const u8 }{
         .{ .sql = null, .words = "error[data_of_site]: $ is a site's data, so nothing was " ++
             "deleted\n" ++
-            "  --> $/tiger_web.db\n" ++
+            "  --> $/site.db\n" ++
             "  = why: `create` or `restore` made it, or a server without --development ran on " ++
             "it, and reset deletes only what was made to be thrown away\n" },
         .{
-            .sql = "DROP TABLE tiger_web_data;",
-            .words = "error[data_unmarked]: $/tiger_web.db does not say that it is development " ++
+            .sql = "DROP TABLE framework_data;",
+            .words = "error[data_unmarked]: $/site.db does not say that it is development " ++
                 "data, so it is taken for a site's and nothing was deleted\n",
         },
         .{
-            .sql = "UPDATE tiger_web_data SET made_as = 'dev';",
-            .words = "error[data_unsure]: $/tiger_web.db cannot be asked whose data it is, so " ++
+            .sql = "UPDATE framework_data SET made_as = 'dev';",
+            .words = "error[data_unsure]: $/site.db cannot be asked whose data it is, so " ++
                 "it is taken for a site's and nothing was deleted\n" ++
-                "  = cause: its table tiger_web_data is not as the server writes it\n",
+                "  = cause: its table framework_data is not as the server writes it\n",
         },
     };
     for (cases) |case| {
@@ -516,7 +516,7 @@ test "reset: a development's database that is damaged is kept" {
     try file.pwriteAll("\xff" ** 64, 100);
     file.close();
     try env.fill();
-    try env.refused("error[data_unsure]: $/tiger_web.db cannot be asked whose data it is, so it " ++
+    try env.refused("error[data_unsure]: $/site.db cannot be asked whose data it is, so it " ++
         "is taken for a site's and nothing was deleted\n" ++
         "  = cause: database disk image is malformed\n");
 }
@@ -612,7 +612,7 @@ test "reset: a database that something emptied is no reset that was stopped" {
 
     try env.tmp.dir.writeFile(.{ .sub_path = try env.path(""), .data = "" });
     try env.fill();
-    try env.refused("error[data_unsure]: $/tiger_web.db is empty, so it is taken for a site's " ++
+    try env.refused("error[data_unsure]: $/site.db is empty, so it is taken for a site's " ++
         "and nothing was deleted\n");
 }
 
@@ -626,7 +626,7 @@ test "reset: what is no database, a link to one and a folder in its place are ke
     for ([_][]const u8{ "{}\n", "SQLite format 3", "SQLite format 3\nand notes" }) |text| {
         try env.tmp.dir.writeFile(.{ .sub_path = try env.path(""), .data = text });
         try env.fill();
-        try env.refused("error[not_a_database]: $/tiger_web.db is not a database, so it was not " ++
+        try env.refused("error[not_a_database]: $/site.db is not a database, so it was not " ++
             "deleted\n");
     }
     try env.tmp.dir.deleteFile(try env.path(""));
@@ -667,7 +667,7 @@ test "reset: a file that cannot be deleted stops it, and the next one ends it" {
         "  = saved: not known: the database is there, and files beside it may be gone. No " ++
         "server starts on it\n" ++
         "  = cause: AccessDenied\n" ++
-        "  = help: when that is cured, `tiger-web reset` again ends it. `ls -la {1s}` says " ++
+        "  = help: when that is cured, `kissly reset` again ends it. `ls -la {1s}` says " ++
         "whose the files are\n", .{ env.db, env.data }), env.errors.items);
     try testing.expectEqual(.resetting, try env.mark());
 
@@ -693,8 +693,8 @@ test "reset: what `restore` put in place is a site's, whatever the backup said" 
         const nowhere = std.io.null_writer.any();
         switch (said) {
             .development => {},
-            .resetting => try env.sql("UPDATE tiger_web_data SET made_as = 'resetting';"),
-            .none => try env.sql("DROP TABLE tiger_web_data;"),
+            .resetting => try env.sql("UPDATE framework_data SET made_as = 'resetting';"),
+            .none => try env.sql("DROP TABLE framework_data;"),
             .site, .unreadable => unreachable,
         }
         const file = try std.fs.path.join(env.arena(), &.{ env.data, "..", "backup.db" });

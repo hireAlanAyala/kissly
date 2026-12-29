@@ -19,7 +19,7 @@ const ServerType = @import("framework/server.zig").ServerType;
 
 const Server = ServerType(App, SimIO, App.Storage);
 const Connection = @typeInfo(@TypeOf(@as(Server, undefined).connections)).pointer.child;
-const test_key: *const auth.Key = &auth.Key.init("tiger-web-test-key-0123456789ab!");
+const test_key: *const auth.Key = &auth.Key.init("framework-test-key-0123456789ab!");
 
 /// The client that behaves, and another beside it.
 const honest = 0;

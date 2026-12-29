@@ -440,11 +440,11 @@ fn start_by_hand(project: *Project) !void {
         },
         .record => wanted: {
             try by_hand(project, switch (project.prng.int_inclusive(u8, 2)) {
-                0 => "DELETE FROM tiger_web_migrations;",
-                1 => "UPDATE tiger_web_migrations SET number = number + 1 " ++
-                    "WHERE number = (SELECT max(number) FROM tiger_web_migrations);",
+                0 => "DELETE FROM framework_migrations;",
+                1 => "UPDATE framework_migrations SET number = number + 1 " ++
+                    "WHERE number = (SELECT max(number) FROM framework_migrations);",
                 else => "PRAGMA ignore_check_constraints = ON; " ++
-                    "UPDATE tiger_web_migrations SET digest = x'00' WHERE number = 1;",
+                    "UPDATE framework_migrations SET digest = x'00' WHERE number = 1;",
             });
             break :wanted .record_unreadable;
         },
@@ -678,7 +678,7 @@ fn same_check(project: *Project) !void {
 
     assert(try migrations.number_read(db) == project.applied);
     const objects = "SELECT type || ' ' || name || ' ' || tbl_name || ' ' || " ++
-        "coalesce(sql, '') FROM sqlite_master WHERE name NOT LIKE 'tiger\\_web\\_%' " ++
+        "coalesce(sql, '') FROM sqlite_master WHERE name NOT LIKE 'framework\\_%' " ++
         "ESCAPE '\\' ORDER BY type, name;";
     try same(project, db, objects);
     const names = try query(project, project.oracle, "SELECT name FROM sqlite_master " ++

@@ -80,7 +80,7 @@ const reads = [_]Text{
     .{ .sql = "SELECT datetime(?1)", .parameters = 1 },
     .{ .sql = "SELECT random()", .parameters = 0 },
     .{ .sql = "SELECT abs(-9223372036854775807 - n) FROM a ORDER BY x", .parameters = 0 },
-    .{ .sql = "SELECT marker_op FROM tiger_web_log", .parameters = 0 },
+    .{ .sql = "SELECT marker_op FROM framework_log", .parameters = 0 },
     .{ .sql = "SELECT #; SELECT 1", .parameters = 0 },
     .{ .sql = "SELECT x FROM missing WHERE x = #", .parameters = 0 },
     .{ .sql = "BEGIN", .parameters = 0 },
@@ -104,7 +104,7 @@ const writes = [_]Text{
     .{ .sql = "INSERT INTO stamped VALUES (?1, datetime(?2))", .parameters = 2 },
     .{ .sql = "INSERT INTO audit VALUES (?1)", .parameters = 1 },
     .{ .sql = "DELETE FROM audit; DELETE FROM a", .parameters = 0 },
-    .{ .sql = "UPDATE tiger_web_log SET marker_op = #", .parameters = 0 },
+    .{ .sql = "UPDATE framework_log SET marker_op = #", .parameters = 0 },
     .{ .sql = "SELECT x FROM a", .parameters = 0 },
 };
 

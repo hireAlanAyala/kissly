@@ -1011,7 +1011,7 @@ test "operation time: both round trips carry one time, and the log entry is stam
     try std.testing.expect(@divFloor(h.sm.now_ms, std.time.ms_per_s) > entry.timestamp);
 }
 
-test "order of dispatch: the Kissly-Request header reaches every CALL of its request" {
+test "order of dispatch: the Engine-Request header reaches every CALL of its request" {
     var h: TestHarness = undefined;
     try h.init();
     defer h.deinit();
@@ -1019,7 +1019,7 @@ test "order of dispatch: the Kissly-Request header reaches every CALL of its req
     h.connect_sidecar();
     h.connect_http();
     // With the server's build: the engine's call, its answer the engine's.
-    const header = "Kissly-Request: 00000000000000000000000000c0ffee 7\r\n" ++
+    const header = "Engine-Request: 00000000000000000000000000c0ffee 7\r\n" ++
         sidecar_harness.engine_build_header;
     const stated: http.Dispatch = .{ .page = 0xc0ffee, .order = 7 };
 
@@ -1049,7 +1049,7 @@ test "order of dispatch: the Kissly-Request header reaches every CALL of its req
         TestHarness.http_slot,
         "/products",
         "{}",
-        "Kissly-Request: 00000000000000000000000000c0ffee 07\r\n",
+        "Engine-Request: 00000000000000000000000000c0ffee 07\r\n",
     );
     h.run_until(http_server_closed);
     try mark.expect_hit();

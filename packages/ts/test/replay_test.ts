@@ -1,4 +1,4 @@
-// Replay (src/replay.ts, src/bin/tigerweb-replay.ts): a recorded CALL
+// Replay (src/replay.ts, src/bin/framework-replay.ts): a recorded CALL
 // given to the handlers again, through the function the live sidecar
 // answers with (src/dispatch.ts).
 //
@@ -11,7 +11,7 @@
 //
 // Then the bin itself, started as the server starts it: in a project
 // directory of its own, its CALLs on standard input and its answers on
-// the descriptor TIGER_WEB_REPLAY_FD names, a READY first.
+// the descriptor FRAMEWORK_REPLAY_FD names, a READY first.
 //
 // Run: npx tsx packages/ts/test/replay_test.ts
 
@@ -247,14 +247,14 @@ const report = (reason: string, error: unknown) => { reports.push({ reason, erro
 
 // --- The bin, as the server starts it: pipes in and out, in a project of its own.
 {
-  const project = mkdtempSync(join(tmpdir(), "tigerweb-replay-test-"));
-  mkdirSync(join(project, "tigerweb"));
+  const project = mkdtempSync(join(tmpdir(), "framework-replay-test-"));
+  mkdirSync(join(project, "framework"));
   const shared = `const table = (e: any) => Object.freeze(Object.assign(Object.create(null), e));
 export const routeTable = []; export const prefetchKeyMap = table({}); export const prefetchParams = table({}); export const crons = table({}); export const workerFunctions = table({});
 export const OperationValues = table(${JSON.stringify(OperationValues)});
 export const statuses = table({ echo: ["ok"], counter: ["ok"], thrower: ["ok"] });
 export const buildDigest = 0x5eedn;`;
-  writeFileSync(join(project, "tigerweb/handlers.generated.ts"), `${shared}
+  writeFileSync(join(project, "framework/handlers.generated.ts"), `${shared}
 let seen = 0;
 function helper(): number { return Date.now(); }
 const unrouted = { route: () => null, prefetch: () => ({}) };
@@ -274,7 +274,7 @@ export const phases = table({
     length.writeUInt32LE(frame.length);
     return [length, Buffer.from(frame)];
   }));
-  const bin = fileURLToPath(new URL("../src/bin/tigerweb-replay.ts", import.meta.url));
+  const bin = fileURLToPath(new URL("../src/bin/framework-replay.ts", import.meta.url));
   const run = spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), bin], {
     cwd: project,
     input,
@@ -316,7 +316,7 @@ export const phases = table({
     stdio: "pipe", env: { ...process.env, [replay_fd_variable]: "" },
   });
   check("the bin started by hand says who starts it", unstarted.status === 2 &&
-    String(unstarted.stderr).includes("tiger-web replay"), String(unstarted.stderr));
+    String(unstarted.stderr).includes("kissly replay"), String(unstarted.stderr));
 }
 
 if (failed > 0) {

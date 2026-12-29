@@ -48,7 +48,7 @@ fn test_check(content: []const u8, expected: []const Refusal) !void {
 
 test "call shape: the calls as they are written, and what only looks like one" {
     try test_check(
-        \\import { action, worker } from "tigerweb-node";
+        \\import { action, worker } from "kissly";
         \\// db.query("SELECT 1"), page.html(x) and worker.a(id), said in a comment.
         \\// [prefetch] .t
         \\export function prefetch(ctx, db) {
@@ -209,7 +209,7 @@ test "call shape: a statement's parameters are one list, written in place" {
 
 test "call shape: a worker's files, by the names the file imports" {
     try test_check(
-        \\import { action, pack, unpack as open } from "tigerweb-node";
+        \\import { action, pack, unpack as open } from "kissly";
         \\// [worker] .t
         \\// timeout 30s
         \\// failed .t_failed
@@ -243,7 +243,7 @@ test "call shape: a worker's files, by the names the file imports" {
 test "call shape: a worker says who may see a file it packs" {
     const missing: Kind = .worker_pack_access_missing;
     try test_check(
-        \\import { pack as keep } from "tigerweb-node";
+        \\import { pack as keep } from "kissly";
         \\await keep();
         \\await keep(a, {});
         \\await keep(b, { type: "image/png" });
@@ -274,7 +274,7 @@ test "call shape: a worker says who may see a file it packs" {
     });
     // Said; or not to be read here, and the SDK's to refuse.
     try test_check(
-        \\import { pack, unpack } from "tigerweb-node";
+        \\import { pack, unpack } from "kissly";
         \\await pack(a, { type: "image/png", public: false });
         \\await pack(a, { "public": true, type: "image/png" });
         \\await pack(a, { 'public': shared, type: "image/png" });
@@ -288,7 +288,7 @@ test "call shape: a worker says who may see a file it packs" {
     , &.{});
     // Options it cannot read are still two arguments and no third.
     try test_check(
-        \\import { pack } from "tigerweb-node";
+        \\import { pack } from "kissly";
         \\await pack(a, options, 1);
     , &.{.{ .kind = .call_argument_extra, .at = "1", .write = "pack(bytes, options)" }});
 }
@@ -297,7 +297,7 @@ test "call shape: a pack beside a regular expression, and with one in it" {
     // The tree is of the file: the call is shown as it was written, with
     // what its regular expression holds.
     try test_check(
-        \\import { pack, unpack } from "tigerweb-node";
+        \\import { pack, unpack } from "kissly";
         \\// [worker] .shrink
         \\// timeout 5s
         \\// failed .t
@@ -329,7 +329,7 @@ test "call shape: a pack beside a regular expression, and with one in it" {
 
 test "call shape: a handle's pack.delete, by the name the file imports" {
     try test_check(
-        \\import { pack as files } from "tigerweb-node";
+        \\import { pack as files } from "kissly";
         \\// [handle] .t
         \\export function handle(ctx, db) {
         \\  files.delete(ctx.prefetched.row.file, {});
@@ -376,7 +376,7 @@ test "call shape: pack.delete is a handle's, and a helper's that a handle calls"
     };
     // Each phase that is not a handle, once; its shape is not said too.
     try test_check(
-        \\import { pack } from "tigerweb-node";
+        \\import { pack } from "kissly";
         \\// [route] .t
         \\// match GET /t/:id
         \\export function route(req) { pack.delete(req.params.id, {}); return { id: req.params.id }; }
@@ -396,7 +396,7 @@ test "call shape: pack.delete is a handle's, and a helper's that a handle calls"
         \\
     , &.{ outside, outside, outside, outside });
     try test_check(
-        \\import { pack } from "tigerweb-node";
+        \\import { pack } from "kissly";
         \\// A helper: which phase calls it is known when it runs. Its shape is not.
         \\function forget(row) { pack.delete(row.file, {}); pack.delete(row.small); }
         \\
@@ -418,8 +418,8 @@ fn uses(content: []const u8) !call_shape.Uses {
 
 test "call shape: which projects have files" {
     for ([_][]const u8{
-        "import { pack } from \"tigerweb-node\";",
-        "import { type Page, unpack as open } from 'tigerweb-node';",
+        "import { pack } from \"kissly\";",
+        "import { type Page, unpack as open } from 'kissly';",
         "export function render(ctx, page) { page.pack(ctx.prefetched.file, {}); }",
     }) |content| {
         const files = try uses(content);
@@ -427,10 +427,10 @@ test "call shape: which projects have files" {
         try std.testing.expect(files.deletes.len == 0);
     }
     for ([_][]const u8{
-        "import { action, value } from \"tigerweb-node\";",
+        "import { action, value } from \"kissly\";",
         "import { pack } from \"msgpack\"; pack({}); msgpack.pack({}); pack.delete(a, {});",
-        "import type { Packed } from \"tigerweb-node\"; // page.pack(name, {})",
-        "import \"tigerweb-node\";",
+        "import type { Packed } from \"kissly\"; // page.pack(name, {})",
+        "import \"kissly\";",
     }) |content| {
         const files = try uses(content);
         try std.testing.expect(!files.pack);
@@ -440,15 +440,15 @@ test "call shape: which projects have files" {
 
 test "call shape: which projects delete files" {
     const deletes = try uses(
-        "import { pack as files } from \"tigerweb-node\"; function f(row) " ++
+        "import { pack as files } from \"kissly\"; function f(row) " ++
             "{ files.delete(row.file, {}); }",
     );
     try std.testing.expect(deletes.pack);
     try std.testing.expect(deletes.deletes.len == 1);
     for ([_][]const u8{
-        "import { unpack } from \"tigerweb-node\"; unpack.delete(a, {}); pack.delete(a, {});",
-        "import { pack } from \"tigerweb-node\"; rows.delete(a, {}); // pack.delete(a, {})",
-        "import { pack } from \"tigerweb-node\"; const said = \"pack.delete(a, {})\";",
+        "import { unpack } from \"kissly\"; unpack.delete(a, {}); pack.delete(a, {});",
+        "import { pack } from \"kissly\"; rows.delete(a, {}); // pack.delete(a, {})",
+        "import { pack } from \"kissly\"; const said = \"pack.delete(a, {})\";",
     }) |content| {
         const files = try uses(content);
         try std.testing.expect(files.pack);

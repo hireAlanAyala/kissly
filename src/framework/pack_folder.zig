@@ -295,7 +295,7 @@ pub const Folder = struct {
 const testing = std.testing;
 const pack_contract = @import("pack_contract.zig");
 
-const test_key = auth.Key.init("kissly-pack-test-key-0123456789!");
+const test_key = auth.Key.init("engine-pack-test-key-0123456789!");
 const test_now_ms: i64 = 1_798_300_800_123;
 
 const TestHarness = struct {

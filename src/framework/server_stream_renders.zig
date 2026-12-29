@@ -35,7 +35,7 @@ pub fn ServerStreamRendersType(comptime App: type, comptime Server: type) type {
         const Streams = @FieldType(Server, "live").Streams;
 
         /// At the first dispatch of a request routed to `operation`: the
-        /// engine's GET with `Kissly-Stream: 1`
+        /// engine's GET with `Engine-Stream: 1`
         /// (`docs/plans/client-travel.md`, section 5), over HTTP/1.1 to
         /// a live operation takes a place
         /// before any handler runs (`.stream`), or is refused and
@@ -121,7 +121,7 @@ pub fn ServerStreamRendersType(comptime App: type, comptime Server: type) type {
         /// when one is in flight (`place_release_unrendered`); one it
         /// replaces keeps drawing (`live.zig`, `pair_release`).
         ///
-        /// An engine's live call (`Kissly-Request` with an order) is a
+        /// An engine's live call (`Engine-Request` with an order) is a
         /// call: answered with the failure notice of `outcome`, with
         /// `reference` when it held a slot, as any call's, then the
         /// terminating chunk. The engine resolves the call and does not

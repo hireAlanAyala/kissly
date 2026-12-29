@@ -3,11 +3,11 @@
 //! action). `server_packs.zig` decides; here is only what is written and
 //! read.
 //!
-//!   POST /kissly-pack        {"size":48213,"type":"image/jpeg","ending":"jpg","public":true}
+//!   POST /engine-pack        {"size":48213,"type":"image/jpeg","ending":"jpg","public":true}
 //!     {"put":"<address>","headers":{...},"pass":"<pass>"}
 //!   PUT <address>            the bytes, with those headers
-//!   POST /kissly-pack/done   {"pass":"<pass>"}
-//!     {"name":"/kissly-pack/..."}
+//!   POST /engine-pack/done   {"pass":"<pass>"}
+//!     {"name":"/engine-pack/..."}
 //!     {"again_ms":500,"why":"not_there"}
 //!
 //! and in the place of either answer:
@@ -21,7 +21,7 @@
 //! whose it is:
 //!
 //!     <key>~<32 hex digits>
-//!     HMAC-SHA256(key, "kissly-pack.pass.v1" ++ [0] ++ visitor (16 bytes,
+//!     HMAC-SHA256(key, "engine-pack.pass.v1" ++ [0] ++ visitor (16 bytes,
 //!       big-endian) ++ key)
 //!
 //! so "done" is taken only from the visitor who was given it, and nothing
@@ -31,7 +31,7 @@
 //! that is not a provider's, one of the server's own:
 //!
 //!     /<key>?put=<32 hex digits>
-//!     HMAC-SHA256(key, "kissly-pack.put.v1" ++ [0] ++ key)
+//!     HMAC-SHA256(key, "engine-pack.put.v1" ++ [0] ++ key)
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -47,12 +47,12 @@ const Extension = pack_name.Extension;
 
 /// Where permission is asked. The framework's address: a request to it
 /// never reaches a route.
-pub const path = "/kissly-pack";
-pub const path_done = "/kissly-pack/done";
+pub const path = "/engine-pack";
+pub const path_done = "/engine-pack/done";
 
-const pass_label = "kissly-pack.pass.v1";
-const put_label = "kissly-pack.put.v1";
-const random_label = "kissly-pack.random.v1";
+const pass_label = "engine-pack.pass.v1";
+const put_label = "engine-pack.put.v1";
+const random_label = "engine-pack.random.v1";
 const mac_size = 16;
 const pass_mark = "~";
 const put_mark = "?put=";
@@ -311,7 +311,7 @@ pub const Answer = union(enum) {
 };
 
 const testing = std.testing;
-const test_key: *const auth.Key = &auth.Key.init("kissly-pack-test-key-0123456789!");
+const test_key: *const auth.Key = &auth.Key.init("engine-pack-test-key-0123456789!");
 const test_object: Object = .{
     .kind = .private,
     .time_ms = 1_798_300_800_123,
@@ -328,7 +328,7 @@ test "pack pass: taken back from its visitor alone, with no byte changed" {
     const body = try std.fmt.bufPrint(&body_buffer, "{{\"pass\":\"{s}\"}}", .{pass});
     try testing.expect(test_object.equal(&done_read(body, 5, test_key).?));
     try testing.expectEqual(null, done_read(body, 6, test_key));
-    const other_key: *const auth.Key = &auth.Key.init("kissly-pack-test-key-9876543210!");
+    const other_key: *const auth.Key = &auth.Key.init("engine-pack-test-key-9876543210!");
     try testing.expectEqual(null, done_read(body, 5, other_key));
 
     const start = std.mem.indexOf(u8, body, pass).?;

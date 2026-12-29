@@ -26,9 +26,9 @@ const Step = sim_production.Step;
 
 const Simulation = sim_project.SimulationType(Simulated);
 
-/// The example's handlers, as `tiger-web replay` runs them.
+/// The example's handlers, as `kissly replay` runs them.
 const handlers_command = "cd " ++ sim_production.project_path ++ " && exec node --import tsx " ++
-    "tigerweb/node/src/bin/tigerweb-replay.ts";
+    "framework/node/src/bin/framework-replay.ts";
 
 /// A difference put on this side on purpose, to show it is found.
 pub const Plant = union(enum) {

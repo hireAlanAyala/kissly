@@ -2,7 +2,7 @@
 //! person who wrote the application: what happened, and what to do about
 //! it. One table, because one failure is told in five places: the
 //! server's log, the failure page in development (`failure_page.zig`),
-//! `tiger-web failures`, `check` (`src/check_failure.zig`) and the guide
+//! `kissly failures`, `check` (`src/check_failure.zig`) and the guide
 //! (docs/guide/failures.md, whose list is held to it by `docs_check.zig`).
 //!
 //! `what` is of an action, a worker or a cron, said before it: "it threw".
@@ -21,8 +21,8 @@ pub const Words = struct {
 };
 
 const help_fault = "build the project again, and start it. If it comes again, it is a fault of " ++
-    "tiger-web, not of your project: report it, with these lines";
-const help_backup = "put your last backup in its place, with `tiger-web restore`";
+    "Kissly, not of your project: report it, with these lines";
+const help_backup = "put your last backup in its place, with `kissly restore`";
 const help_page = "show less at once: a part of the rows, with a link to the next";
 const help_whole_page = "answer with the whole page, `page.html(markup, {})`, when `ctx.call` " ++
     "is " ++
@@ -122,7 +122,7 @@ pub fn of(cause: Cause) Words {
         },
         .request_deadline => .{
             .what = "it waited too long for its turn, and was not run",
-            .help = "look for the actions that take long: `tiger-web trace` shows them",
+            .help = "look for the actions that take long: `kissly trace` shows them",
         },
         .items_unplaceable => .{
             .what = "its answer puts an element into a page, or takes one out, and the whole " ++
@@ -147,7 +147,7 @@ pub fn of(cause: Cause) Words {
         },
         .sidecar_limit => .{
             .what = "it went over a limit",
-            .help = "tigerweb/guide/reference-limits.md has each limit, and what to do instead",
+            .help = "framework/guide/reference-limits.md has each limit, and what to do instead",
         },
         .sidecar_call_unreadable => .{
             .what = "its handlers could not read what the server gave them, and did not run",

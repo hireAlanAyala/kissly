@@ -4,10 +4,10 @@
 //! The example shop's schema says stock is never below zero
 //! (`product_inventory_not_negative`, `examples/ecommerce-ts/schema.sql`).
 //! A handler added here sells without checking the stock, as a bug
-//! would. Under `tiger-web dev`, with the real sidecar: the oversell is
+//! would. Under `kissly dev`, with the real sidecar: the oversell is
 //! refused by SQLite, the browser is told nothing was applied, the stock
-//! is as it was, the failure page and `tiger-web failures` name the
-//! constraint, `tiger-web replay` gives back the handler's answer (the
+//! is as it was, the failure page and `kissly failures` name the
+//! constraint, `kissly replay` gives back the handler's answer (the
 //! write is the server's to refuse, not the handler's), and the server
 //! goes on serving.
 //!
@@ -29,8 +29,8 @@ const zig_exe = project_tests.zig_exe;
 /// checks that there is that much. Its SQL is relative, as the guide
 /// says to write it; the schema's CHECK is what stops it.
 const oversell_source =
-    \\import type { RouteRequest, RouteResult, RenderContext, Page } from "tigerweb-node";
-    \\import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "tigerweb-node";
+    \\import type { RouteRequest, RouteResult, RenderContext, Page } from "kissly";
+    \\import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "kissly";
     \\
     \\// [route] .oversell
     \\// match POST /products/:id/oversell
@@ -136,8 +136,8 @@ test "example shop: a handler that oversells is stopped by the schema's CHECK" {
     try std.testing.expect(std.mem.indexOf(u8, sold.body, "<div>Sold</div>") != null);
     try dev.wait_until_body(.GET, inventory_path, "<div class=\"inventory\">1</div>");
 
-    try shell.env.put("TIGERWEB_ZIG", zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
     try shell.pushd(project);
     defer shell.popd();
 

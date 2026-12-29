@@ -24,14 +24,14 @@
 //! (`table_exports`) and is taken off by its length.
 //!
 //! The modules reach this file as a module of the binary that is
-//! compiled (`packages/client/kissly_engine_sources.zig`,
+//! compiled (`packages/client/client_sources.zig`,
 //! `client_engine_add` in `build.zig`): they are outside `src/`, and a
 //! file embeds only what is under its module's root.
 
 const std = @import("std");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
-const sources = @import("kissly_engine_sources");
+const sources = @import("client_sources");
 
 pub const Module = struct {
     /// As an import names it.

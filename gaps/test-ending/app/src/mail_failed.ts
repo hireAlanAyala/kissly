@@ -1,4 +1,4 @@
-import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "tigerweb-node";
+import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "kissly";
 
 // A mail that did not go out is due again, and the cron tries it again.
 

@@ -1,11 +1,11 @@
-//! Integration tests for tiger-web. Although the term is not particularly
+//! Integration tests for kissly. Although the term is not particularly
 //! well-defined, here it means a specific thing — borrowing TB's framing
 //! (`tigerbeetle/src/integration_tests.zig`):
 //!
-//!   * the test binary itself doesn't contain any code from tiger-web,
-//!   * but it has access to a pre-built `./tiger-web` binary.
+//!   * the test binary itself doesn't contain any code from kissly,
+//!   * but it has access to a pre-built `./kissly` binary.
 //!
-//! All testing is done by interacting with a separate tiger-web process.
+//! All testing is done by interacting with a separate kissly process.
 //!
 //! This is the **CLI/binary boundary** test layer. Handler-pipeline coverage
 //! belongs in `src/sim.zig` and `src/state_machine_tests.zig` — those run
@@ -28,10 +28,10 @@ comptime {
     _ = @import("integration_packs_tests.zig");
 }
 
-const tiger_web: []const u8 = @import("test_options").tiger_web_exe;
+const server_exe: []const u8 = @import("test_options").server_exe;
 
 /// The TypeScript example's server: it starts processes for its handlers.
-const tiger_web_handlers: []const u8 = @import("test_options").tiger_web_handlers_exe;
+const server_handlers: []const u8 = @import("test_options").server_handlers_exe;
 
 // A start and the files of its database, and what a server keeps of its
 // saves, each in a file of its own.
@@ -56,7 +56,7 @@ test "start smoke" {
     var random_bytes: [4]u8 = undefined;
     std.crypto.random.bytes(&random_bytes);
     const random_suffix: [8]u8 = std.fmt.bytesToHex(random_bytes, .lower);
-    const data = try shell.fmt("./.zig-cache/tmp/tiger-web-int-{s}", .{&random_suffix});
+    const data = try shell.fmt("./.zig-cache/tmp/framework-int-{s}", .{&random_suffix});
     defer std.fs.cwd().deleteTree(data) catch {};
 
     try std.fs.cwd().makePath("./.zig-cache/tmp");
@@ -64,8 +64,8 @@ test "start smoke" {
     var port_buffer: [6]u8 = undefined;
     const spawned = try shell.spawn_server_read_port(
         &port_buffer,
-        "{tiger_web} start --development --port=0 --data={data}",
-        .{ .tiger_web = tiger_web, .data = data },
+        "{server_exe} start --development --port=0 --data={data}",
+        .{ .server_exe = server_exe, .data = data },
     );
     var child = spawned.child;
     defer {
@@ -105,7 +105,7 @@ test "start smoke" {
     try std.testing.expectEqual(@as(?failure_page.Outcome, null), failure);
 
     // The write-ahead log is this database's, beside it.
-    try std.fs.cwd().access(try shell.fmt("{s}/tiger_web.db.wal", .{data}), .{});
+    try std.fs.cwd().access(try shell.fmt("{s}/site.db.wal", .{data}), .{});
 }
 
 test "start: a process the server starts has none of its descriptors, and dies with it" {
@@ -137,7 +137,7 @@ test "start: a process the server starts has none of its descriptors, and dies w
     // sidecar does. A worker's process is started too, with the
     // same command: only the request sidecar's writes.
     try std.fs.cwd().writeFile(.{ .sub_path = script, .data = try shell.fmt(
-        \\if [ "$TIGERWEB_ROLE" = requests ] && [ ! -e {s} ]; then
+        \\if [ "$FRAMEWORK_ROLE" = requests ] && [ ! -e {s} ]; then
         \\  (exec > {s}.part; echo "pid $$"; exec ls -l /proc/$$/fd)
         \\  mv {s}.part {s}
         \\fi
@@ -221,7 +221,7 @@ const ServerCommanded = struct {
     log_path: []const u8,
 
     /// The command the server runs for the handlers, as its log says it.
-    const command = "node --import tsx tigerweb/node/src/bin/tigerweb-sidecar.ts";
+    const command = "node --import tsx framework/node/src/bin/framework-sidecar.ts";
 
     /// `node_program`: the command its `node` becomes, once it has said its
     /// version, which a start asks first; null: the PATH has no `node` when
@@ -232,7 +232,7 @@ const ServerCommanded = struct {
         try project_write(shell, project, node_program);
 
         // The program under test is named from here, not from the project.
-        const program = try std.fs.cwd().realpathAlloc(arena, tiger_web_handlers);
+        const program = try std.fs.cwd().realpathAlloc(arena, server_handlers);
         var child = std.process.Child.init(&.{
             "/bin/sh",
             "-c",
@@ -268,12 +268,12 @@ const ServerCommanded = struct {
         var folder = try std.fs.cwd().openDir(project, .{});
         defer folder.close();
 
-        try folder.makePath("tigerweb/node/src/bin");
+        try folder.makePath("framework/node/src/bin");
         try folder.makePath("node_modules/tsx");
         try folder.makePath("bin");
-        try folder.writeFile(.{ .sub_path = ".tigerweb", .data = "version = 0.1.0\n" });
+        try folder.writeFile(.{ .sub_path = ".framework", .data = "version = 0.1.0\n" });
         try folder.writeFile(.{
-            .sub_path = "tigerweb/node/src/bin/tigerweb-sidecar.ts",
+            .sub_path = "framework/node/src/bin/framework-sidecar.ts",
             .data = "",
         });
         try folder.writeFile(.{ .sub_path = "node_modules/tsx/package.json", .data = "{}" });
@@ -340,7 +340,7 @@ fn script_write(shell: *Shell, base: []const u8) !void {
     try std.fs.cwd().writeFile(.{
         .sub_path = try shell.fmt("{s}.sh", .{base}),
         .data = try shell.fmt(
-            \\[ "$TIGERWEB_ROLE" = worker ] && exec sleep 600
+            \\[ "$FRAMEWORK_ROLE" = worker ] && exec sleep 600
             \\sleep 600 &
             \\{{ cat {s}.pids 2>/dev/null; echo "$$ $!"; }} > {s}.pids.part
             \\mv {s}.pids.part {s}.pids
@@ -453,7 +453,7 @@ test "start: the project's processes are given no key of the server's or of its 
     const environments = for (0..1_000) |_| {
         const text = std.fs.cwd().readFileAlloc(arena, path, 1 << 20) catch "";
         if (std.mem.count(u8, text, "BANK_KEY=of the bank\n") == 2 and
-            std.mem.count(u8, text, "TIGERWEB_ROLE=") == 2) break text;
+            std.mem.count(u8, text, "FRAMEWORK_ROLE=") == 2) break text;
         std.time.sleep(10 * std.time.ns_per_ms);
     } else return error.TheCommandNeverStarted;
     for ([_][]const u8{ "PACK_KEY_ID", "PACK_SECRET", "s3cr3t", "SECRET_KEY", secret }) |text| {
@@ -534,7 +534,7 @@ test "start: a command that exits is reaped and started again, with no zombie, a
     try std.testing.expect(try process_gone_wait(first[1]));
     var socket_buffer: [paths.path_max]u8 = undefined;
     _ = try server.log_wait(arena, try shell.fmt(
-        "exited before it paired with the server: its command '{s} tiger-{d} {s}' " ++
+        "exited before it paired with the server: its command '{s} framework-{d} {s}' " ++
             "was ended by signal 9",
         .{
             ServerCommanded.command,
@@ -596,7 +596,7 @@ test "start: a command that cannot be executed is named, with the errno of its e
     // Said at each start that fails; the backoff between them holds.
     _ = try server.log_wait(
         shell.arena.allocator(),
-        try shell.fmt("its command '{s} tiger-{d} {s}' could not be executed: NOENT", .{
+        try shell.fmt("its command '{s} framework-{d} {s}' could not be executed: NOENT", .{
             ServerCommanded.command,
             server.port,
             paths.sidecar_socket(&socket_buffer, server.port),
@@ -614,7 +614,7 @@ test "start: in a folder its handlers cannot run in, it says which part is missi
     const base = paths.temporary(&base_buffer, "int_no_project", "");
     defer server_commanded_files_remove(shell, base);
 
-    const program = try std.fs.cwd().realpathAlloc(shell.arena.allocator(), tiger_web_handlers);
+    const program = try std.fs.cwd().realpathAlloc(shell.arena.allocator(), server_handlers);
     const project = try shell.fmt("{s}.project", .{base});
     try ServerCommanded.project_write(shell, project, "sleep 600");
     var folder = try std.fs.openDirAbsolute(project, .{});
@@ -624,9 +624,9 @@ test "start: in a folder its handlers cannot run in, it says which part is missi
     const steps = [_]struct { gone: []const u8, said: []const u8 }{
         .{ .gone = "node_modules", .said = "error[packages_missing]: the project's packages " ++
             "are not in " },
-        .{ .gone = "tigerweb", .said = "error[package_missing]: the framework's package is " ++
+        .{ .gone = "framework", .said = "error[package_missing]: the framework's package is " ++
             "not in " },
-        .{ .gone = ".tigerweb", .said = "error[project_missing]: the server was started in " },
+        .{ .gone = ".framework", .said = "error[project_missing]: the server was started in " },
     };
     for (steps) |step| {
         try folder.deleteTree(step.gone);
@@ -698,8 +698,8 @@ test "start: a sidecar socket path that is too long is refused, not a crash" {
     // error that says so. It was an assertion failure.
     const path = "/" ++ "a" ** 120 ++ ".sock";
     const result = try shell.exec_raw(
-        "{tiger_web} start --development --port=0 --data=unused --sidecar={path}",
-        .{ .tiger_web = tiger_web, .path = path },
+        "{server_exe} start --development --port=0 --data=unused --sidecar={path}",
+        .{ .server_exe = server_exe, .path = path },
     );
     errdefer said_print(result);
     try std.testing.expect(result.term == .Exited);
@@ -720,7 +720,7 @@ test "start: a sidecar socket that cannot be made stops the server" {
     // And it must leave no shared memory behind: it never got as far as
     // serving.
     try std.fs.cwd().makePath("./.zig-cache/tmp");
-    const data = "./.zig-cache/tmp/tiger-web-int-no-socket";
+    const data = "./.zig-cache/tmp/framework-int-no-socket";
     defer std.fs.cwd().deleteTree(data) catch {};
 
     // A port of its own, so that the regions looked for are this
@@ -737,9 +737,9 @@ test "start: a sidecar socket that cannot be made stops the server" {
     paths.shared_memory_remove(port);
     try std.testing.expectEqual(@as(u32, 0), try paths.shared_memory_count(port));
     const result = try shell.exec_raw(
-        "{tiger_web} start --development --port={port} --data={data} " ++
+        "{server_exe} start --development --port={port} --data={data} " ++
             "--sidecar=/no-such-directory/sidecar.sock",
-        .{ .tiger_web = tiger_web, .port = port_text, .data = data },
+        .{ .server_exe = server_exe, .port = port_text, .data = data },
     );
     errdefer said_print(result);
     try std.testing.expect(result.term == .Exited);
@@ -786,7 +786,7 @@ test "start: at the connection limit the next client gets the place idle longest
     var random_bytes: [4]u8 = undefined;
     std.crypto.random.bytes(&random_bytes);
     const base = try shell.fmt(
-        "./.zig-cache/tmp/tiger-web-int-limit-{s}",
+        "./.zig-cache/tmp/framework-int-limit-{s}",
         .{&std.fmt.bytesToHex(random_bytes, .lower)},
     );
     try std.fs.cwd().makePath("./.zig-cache/tmp");
@@ -806,7 +806,7 @@ test "start: at the connection limit the next client gets the place idle longest
         "sh",
         "-c",
         "exec \"$0\" start --development --port=0 --data=\"$1\" >\"$1.port\" 2>\"$1.log\"",
-        tiger_web,
+        server_exe,
         base,
     }, arena);
     child.stdin_behavior = .Ignore;
@@ -919,15 +919,15 @@ test "start: a request over a limit is answered whole, fast or slow; a malformed
     var random_bytes: [4]u8 = undefined;
     std.crypto.random.bytes(&random_bytes);
     const suffix: [8]u8 = std.fmt.bytesToHex(random_bytes, .lower);
-    const data = try shell.fmt("./.zig-cache/tmp/tiger-web-int-large-{s}", .{&suffix});
+    const data = try shell.fmt("./.zig-cache/tmp/framework-int-large-{s}", .{&suffix});
     try std.fs.cwd().makePath("./.zig-cache/tmp");
     defer std.fs.cwd().deleteTree(data) catch {};
 
     var port_buffer: [6]u8 = undefined;
     const spawned = try shell.spawn_server_read_port(
         &port_buffer,
-        "{tiger_web} start --development --port=0 --data={data}",
-        .{ .tiger_web = tiger_web, .data = data },
+        "{server_exe} start --development --port=0 --data={data}",
+        .{ .server_exe = server_exe, .data = data },
     );
     var child = spawned.child;
     defer {
@@ -1010,12 +1010,12 @@ test "start: a file at the log's path that is not this server's log is refused, 
     defer shell.destroy();
 
     // The log is beside the database, so its path is not typed: it is
-    // whatever `tiger_web.db.wal` already is. The server deleted a file
+    // whatever `site.db.wal` already is. The server deleted a file
     // there that did not start with its root entry and began a new log.
     const cwd = std.fs.cwd();
     try cwd.makePath("./.zig-cache/tmp");
-    const data = "./.zig-cache/tmp/tiger-web-int-not-a-log";
-    const wal_file = data ++ "/tiger_web.db.wal";
+    const data = "./.zig-cache/tmp/framework-int-not-a-log";
+    const wal_file = data ++ "/site.db.wal";
     try cwd.deleteTree(data);
     defer cwd.deleteTree(data) catch {};
 
@@ -1024,8 +1024,8 @@ test "start: a file at the log's path that is not this server's log is refused, 
     try cwd.writeFile(.{ .sub_path = wal_file, .data = contents });
 
     const result = try shell.exec_raw(
-        "{tiger_web} start --development --port=0 --data={data}",
-        .{ .tiger_web = tiger_web, .data = data },
+        "{server_exe} start --development --port=0 --data={data}",
+        .{ .server_exe = server_exe, .data = data },
     );
     errdefer said_print(result);
     try std.testing.expect(result.term == .Exited);
@@ -1043,8 +1043,8 @@ fn database_begin(shell: *Shell, data: []const u8) !void {
     var port_buffer: [6]u8 = undefined;
     const spawned = try shell.spawn_server_read_port(
         &port_buffer,
-        "{tiger_web} start --development --port=0 --data={data}",
-        .{ .tiger_web = tiger_web, .data = data },
+        "{server_exe} start --development --port=0 --data={data}",
+        .{ .server_exe = server_exe, .data = data },
     );
     var child = spawned.child;
     _ = std.posix.kill(child.id, std.posix.SIG.TERM) catch {};
@@ -1058,9 +1058,9 @@ test "start: a log that is not this database's is refused, and both files are ke
     defer shell.destroy();
 
     try std.fs.cwd().makePath("./.zig-cache/tmp");
-    const data_a = "./.zig-cache/tmp/tiger-web-int-lineage-a";
-    const data_b = "./.zig-cache/tmp/tiger-web-int-lineage-b";
-    const data_new = "./.zig-cache/tmp/tiger-web-int-lineage-new";
+    const data_a = "./.zig-cache/tmp/framework-int-lineage-a";
+    const data_b = "./.zig-cache/tmp/framework-int-lineage-b";
+    const data_new = "./.zig-cache/tmp/framework-int-lineage-new";
     const cleanup = struct {
         fn all() void {
             inline for (.{ data_a, data_b, data_new }) |data| {
@@ -1078,13 +1078,13 @@ test "start: a log that is not this database's is refused, and both files are ke
 
     // The log of A beside the database of B.
     const cwd = std.fs.cwd();
-    const log = "/tiger_web.db.wal";
+    const log = "/site.db.wal";
     try cwd.copyFile(data_a ++ log, cwd, data_b ++ log, .{});
     const log_a = try cwd.readFileAlloc(shell.arena.allocator(), data_a ++ log, 4096);
     {
         const result = try shell.exec_raw(
-            "{tiger_web} start --development --port=0 --data={data}",
-            .{ .tiger_web = tiger_web, .data = data_b },
+            "{server_exe} start --development --port=0 --data={data}",
+            .{ .server_exe = server_exe, .data = data_b },
         );
         errdefer said_print(result);
         try std.testing.expect(result.term == .Exited);
@@ -1108,8 +1108,8 @@ test "start: a log that is not this database's is refused, and both files are ke
     };
     for (commands) |command| {
         const result = try shell.exec_raw(
-            "timeout 20 {tiger_web} {command}",
-            .{ .tiger_web = tiger_web, .command = command },
+            "timeout 20 {server_exe} {command}",
+            .{ .server_exe = server_exe, .command = command },
         );
         errdefer said_print(result);
         try std.testing.expect(result.term == .Exited);
@@ -1137,13 +1137,13 @@ test "start --trace: a trace from the start, whole events, within its bound" {
     var random_bytes: [4]u8 = undefined;
     std.crypto.random.bytes(&random_bytes);
     const dir_path = try shell.fmt(
-        "./.zig-cache/tmp/tiger-web-int-trace-{s}",
+        "./.zig-cache/tmp/framework-int-trace-{s}",
         .{&std.fmt.bytesToHex(random_bytes, .lower)},
     );
     try std.fs.cwd().makePath(dir_path);
     defer std.fs.cwd().deleteTree(dir_path) catch {};
 
-    const exe = try std.fs.cwd().realpathAlloc(arena, tiger_web);
+    const exe = try std.fs.cwd().realpathAlloc(arena, server_exe);
 
     var child = std.process.Child.init(&.{
         "sh",
@@ -1235,13 +1235,13 @@ test "trace: a running server's trace ends in its summary, at the bound and at C
     var random_bytes: [4]u8 = undefined;
     std.crypto.random.bytes(&random_bytes);
     const dir_path = try shell.fmt(
-        "./.zig-cache/tmp/tiger-web-int-trace-text-{s}",
+        "./.zig-cache/tmp/framework-int-trace-text-{s}",
         .{&std.fmt.bytesToHex(random_bytes, .lower)},
     );
     try std.fs.cwd().makePath(dir_path);
     defer std.fs.cwd().deleteTree(dir_path) catch {};
 
-    const exe = try std.fs.cwd().realpathAlloc(arena, tiger_web);
+    const exe = try std.fs.cwd().realpathAlloc(arena, server_exe);
     var server = std.process.Child.init(&.{
         "sh",
         "-c",
@@ -1359,12 +1359,12 @@ test "trace: what is refused, on stderr alone, exit 1" {
     defer shell.destroy();
 
     try std.fs.cwd().makePath("./.zig-cache/tmp");
-    const not_trace = "./.zig-cache/tmp/tiger-web-int-not-a-trace.json";
+    const not_trace = "./.zig-cache/tmp/framework-int-not-a-trace.json";
     try std.fs.cwd().writeFile(.{ .sub_path = not_trace, .data = "{\"a\": 1}\n" });
     defer std.fs.cwd().deleteFile(not_trace) catch {};
 
-    const absent = "./.zig-cache/tmp/tiger-web-int-no-such-trace.json";
-    const directory = "./.zig-cache/tmp/tiger-web-int-directory.json";
+    const absent = "./.zig-cache/tmp/framework-int-no-such-trace.json";
+    const directory = "./.zig-cache/tmp/framework-int-directory.json";
     try std.fs.cwd().makePath(directory);
     defer std.fs.cwd().deleteDir(directory) catch {};
 
@@ -1386,13 +1386,13 @@ test "trace: what is refused, on stderr alone, exit 1" {
         .{ .arguments = &.{"3000"}, .said = "its name ends in .json" },
         .{
             .arguments = &.{ "--max=50mb", ":3000" },
-            .said = "`tiger-web trace --port=3000 --seconds=30 --file-max=50mb`",
+            .said = "`kissly trace --port=3000 --seconds=30 --file-max=50mb`",
         },
     };
     for (cases) |case| {
         const result = try shell.exec_raw(
-            "{tiger_web} trace {arguments}",
-            .{ .tiger_web = tiger_web, .arguments = case.arguments },
+            "{server_exe} trace {arguments}",
+            .{ .server_exe = server_exe, .arguments = case.arguments },
         );
         errdefer said_print(result);
         try std.testing.expectEqual(std.process.Child.Term{ .Exited = 1 }, result.term);
@@ -1408,7 +1408,7 @@ test "start: --trace and --trace-max are given together, with a bound that holds
     defer shell.destroy();
 
     try std.fs.cwd().makePath("./.zig-cache/tmp");
-    const data = "./.zig-cache/tmp/tiger-web-int-trace-refused";
+    const data = "./.zig-cache/tmp/framework-int-trace-refused";
     defer std.fs.cwd().deleteTree(data) catch {};
 
     const Case = struct { flags: []const []const u8, said: []const u8 };
@@ -1429,8 +1429,8 @@ test "start: --trace and --trace-max are given together, with a bound that holds
     };
     for (cases) |case| {
         const result = try shell.exec_raw(
-            "{tiger_web} start --development --port=0 --data={data} {flags}",
-            .{ .tiger_web = tiger_web, .data = data, .flags = case.flags },
+            "{server_exe} start --development --port=0 --data={data} {flags}",
+            .{ .server_exe = server_exe, .data = data, .flags = case.flags },
         );
         errdefer said_print(result);
         try std.testing.expect(result.term == .Exited);
@@ -1449,13 +1449,13 @@ test "start: a server that faults stops, says where, and lets go of its database
     defer shell.destroy();
 
     try std.fs.cwd().makePath("./.zig-cache/tmp");
-    const data = "./.zig-cache/tmp/tiger-web-int-fault";
+    const data = "./.zig-cache/tmp/framework-int-fault";
     defer std.fs.cwd().deleteTree(data) catch {};
 
     // Twice on one database: the second start is given the lock.
     for (0..2) |_| {
         var server = std.process.Child.init(
-            &.{ tiger_web, "start", "--development", "--port=0", "--data=" ++ data },
+            &.{ server_exe, "start", "--development", "--port=0", "--data=" ++ data },
             std.testing.allocator,
         );
         server.stdout_behavior = .Pipe;

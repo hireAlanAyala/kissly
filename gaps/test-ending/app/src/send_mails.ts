@@ -1,5 +1,5 @@
-import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "tigerweb-node";
-import { worker } from "tigerweb-node";
+import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "kissly";
+import { worker } from "kissly";
 
 // [cron] .send_mails
 // every 30s

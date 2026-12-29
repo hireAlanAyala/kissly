@@ -1,6 +1,6 @@
 //! Project tests: the project's own tests of plain functions under
-//! `tiger-web check` (`check_units.zig`), end to end, on a project as
-//! `tiger-web new` writes it: its `.tigerweb` names the command, and a
+//! `kissly check` (`check_units.zig`), end to end, on a project as
+//! `kissly new` writes it: its `.framework` names the command, and a
 //! test is put beside the function it is about.
 //!
 //! What only a command that misbehaves shows (its time over, what it
@@ -57,8 +57,8 @@ test "scaffolded project: check runs the tests of its functions, and gives one r
     var dir = try std.fs.openDirAbsolute(project, .{});
     defer dir.close();
 
-    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", project_tests.zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
     try shell.pushd(project);
     defer shell.popd();
 
@@ -71,7 +71,7 @@ test "scaffolded project: check runs the tests of its functions, and gives one r
     try dir.writeFile(.{ .sub_path = "src/refund.test.ts", .data = refund_test });
     try units_expect(shell, &.{}, 2, "", "2 unit tests passed\n");
     // The program that plays written tests is not compiled for them.
-    try std.testing.expectError(error.FileNotFound, dir.access("tigerweb/check/bin", .{}));
+    try std.testing.expectError(error.FileNotFound, dir.access("framework/check/bin", .{}));
 
     // Both kinds.
     const written = "tests/home.test";
@@ -117,13 +117,13 @@ test "scaffolded project: check runs the tests of its functions, and gives one r
 /// Another command, and none.
 fn commands_other(shell: *Shell, dir: std.fs.Dir) !void {
     const arena = shell.arena.allocator();
-    const settings = try dir.readFileAlloc(arena, ".tigerweb", 1 << 16);
+    const settings = try dir.readFileAlloc(arena, ".framework", 1 << 16);
     const line = "unit_tests = " ++ command ++ "\n";
     try std.testing.expect(std.mem.indexOf(u8, settings, line) != null);
 
     const passed = "1 test passed, 1 step\n";
     for ([_]struct { line: []const u8, exit: u8, last: []const u8 }{
-        .{ .line = "", .exit = 0, .last = "\nno unit tests: .tigerweb names no command for " ++
+        .{ .line = "", .exit = 0, .last = "\nno unit tests: .framework names no command for " ++
             "them. For those beside your functions, add `" ++ line[0 .. line.len - 1] ++ "`\n" },
         .{ .line = "unit_tests = true\n", .exit = 0, .last = "\nunit tests passed, and `true` " ++
             "did not say how many\n" },
@@ -137,10 +137,10 @@ fn commands_other(shell: *Shell, dir: std.fs.Dir) !void {
             "exited with 3\n" },
     }) |case| {
         const changed = try std.mem.replaceOwned(u8, arena, settings, line, case.line);
-        try dir.writeFile(.{ .sub_path = ".tigerweb", .data = changed });
+        try dir.writeFile(.{ .sub_path = ".framework", .data = changed });
         try units_expect(shell, &.{}, case.exit, passed, case.last);
     }
-    try dir.writeFile(.{ .sub_path = ".tigerweb", .data = settings });
+    try dir.writeFile(.{ .sub_path = ".framework", .data = settings });
 }
 
 /// `check` in the shell's directory: its exit code, a text it says, and

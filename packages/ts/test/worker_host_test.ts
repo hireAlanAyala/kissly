@@ -226,7 +226,7 @@ const made: string[] = [];
  *  over it. */
 function regionWithHost(): { region: Region; host: WorkerHost } {
   regions += 1;
-  const name = `tiger-worker-host-test-${process.pid}-${regions}`;
+  const name = `framework-worker-host-test-${process.pid}-${regions}`;
   const bytes = Buffer.alloc(regionSize);
   bytes.writeUInt16LE(slotCount, 0);
   bytes.writeUInt32LE(frameMax, 4);
@@ -383,7 +383,7 @@ function serverAnswer(region: Region, slot: number, queries: string[]): void {
   resultHeader.writeUInt16BE(queryId, 9);
   resultHeader[11] = fails ? SqlFault.sql : 0;
   const rows = fails ? Buffer.from("\0\x11no such column: x")
-    : mode === WorkerQueryMode.pack ? fileRow("/kissly-pack/the-name")
+    : mode === WorkerQueryMode.pack ? fileRow("/engine-pack/the-name")
     : mode === WorkerQueryMode.unpack ? fileRow(5)
     : sql.includes("huge") ? rowSet([2n ** 53n + 1n]) : rowSet([param, param + 1]);
   requestWrite(region, slot, Buffer.concat([resultHeader, rows]));
@@ -887,36 +887,36 @@ for (const [idle_ms, wait] of [[0, 0], [9.9, 0], [10, 1], [999, 1], [1_000, 5], 
   await pump(host, () => !host.running);
 }
 
-// --- What a process is, the server says in TIGERWEB_ROLE. The bin
+// --- What a process is, the server says in FRAMEWORK_ROLE. The bin
 // refuses to start without it, naming it, rather than run as a request
 // process; ROLE, a name a developer's wrapper may use, is not read.
 {
   console.log("the role, in the environment:");
-  const bin = fileURLToPath(new URL("../src/bin/tigerweb-sidecar.ts", import.meta.url));
+  const bin = fileURLToPath(new URL("../src/bin/framework-sidecar.ts", import.meta.url));
   const start = (role: Record<string, string>) => {
     const env: Record<string, string | undefined> = { ...process.env, ...role };
-    if (!("TIGERWEB_ROLE" in role)) delete env.TIGERWEB_ROLE;
-    if (!("TIGERWEB_PROCESS" in role)) delete env.TIGERWEB_PROCESS;
-    return spawnSync(process.execPath, ["--import", "tsx", bin, "tiger-test", ""],
+    if (!("FRAMEWORK_ROLE" in role)) delete env.FRAMEWORK_ROLE;
+    if (!("FRAMEWORK_PROCESS" in role)) delete env.FRAMEWORK_PROCESS;
+    return spawnSync(process.execPath, ["--import", "tsx", bin, "framework-test", ""],
       { env, encoding: "utf8", timeout: 30_000 });
   };
   const unset = start({ ROLE: "worker" });
   check("unset: an error that names it, and the process exits", unset.status === 1 &&
-    unset.stderr.includes("error: TIGERWEB_ROLE is not set"), `${unset.status} ${unset.stderr}`);
-  const wrong = start({ TIGERWEB_ROLE: "workers" });
+    unset.stderr.includes("error: FRAMEWORK_ROLE is not set"), `${unset.status} ${unset.stderr}`);
+  const wrong = start({ FRAMEWORK_ROLE: "workers" });
   check("a value that is no role: an error", wrong.status === 1 &&
-    wrong.stderr.includes("error: TIGERWEB_ROLE is \"workers\"; it is \"requests\" or \"worker\""),
+    wrong.stderr.includes("error: FRAMEWORK_ROLE is \"workers\"; it is \"requests\" or \"worker\""),
     `${wrong.status} ${wrong.stderr}`);
   // The id the server started it with: a worker process is started
   // only so, and an id that is none is refused.
-  const unsetId = start({ TIGERWEB_ROLE: "worker" });
-  check("a worker process with no TIGERWEB_PROCESS: an error that names it", unsetId.status === 1 &&
-    unsetId.stderr.includes("error: TIGERWEB_PROCESS is not set"),
+  const unsetId = start({ FRAMEWORK_ROLE: "worker" });
+  check("a worker process with no FRAMEWORK_PROCESS: an error that names it", unsetId.status === 1 &&
+    unsetId.stderr.includes("error: FRAMEWORK_PROCESS is not set"),
     `${unsetId.status} ${unsetId.stderr}`);
   for (const text of ["0", "01", "x1", "18446744073709551616", ""]) {
-    const noId = start({ TIGERWEB_ROLE: "requests", TIGERWEB_PROCESS: text });
-    check(`TIGERWEB_PROCESS ${JSON.stringify(text)}: an error`, noId.status === 1 &&
-      noId.stderr.includes(`error: TIGERWEB_PROCESS is ${JSON.stringify(text)}`),
+    const noId = start({ FRAMEWORK_ROLE: "requests", FRAMEWORK_PROCESS: text });
+    check(`FRAMEWORK_PROCESS ${JSON.stringify(text)}: an error`, noId.status === 1 &&
+      noId.stderr.includes(`error: FRAMEWORK_PROCESS is ${JSON.stringify(text)}`),
       `${noId.status} ${noId.stderr}`);
   }
 }
@@ -946,7 +946,7 @@ for (const [idle_ms, wait] of [[0, 0], [9.9, 0], [10, 1], [999, 1], [1_000, 5], 
     return { made: seen.made, queries, asked: [...storeAsked] };
   };
   const messageOf = (made: any): string => made instanceof Error ? made.message : String(made);
-  const name = "/kissly-pack/p";
+  const name = "/engine-pack/p";
   const bytes = encoder.encode("bytes");
   const jpeg = { type: "image/jpeg", public: true };
 
@@ -958,7 +958,7 @@ for (const [idle_ms, wait] of [[0, 0], [9.9, 0], [10, 1], [999, 1], [1_000, 5], 
       Buffer.from([WorkerQueryMode.unpack, 1, 0x03, 0, name.length]), Buffer.from(name),
     ]).toString("hex"), run.queries.at(-1));
   run = await filesRun(() => pack(bytes, jpeg), [{ status: 200 }]);
-  check("pack: the name", run.made === "/kissly-pack/the-name", messageOf(run.made));
+  check("pack: the name", run.made === "/engine-pack/the-name", messageOf(run.made));
   check("pack: the bytes, once, with what the address was signed for", run.asked.length === 1 &&
     run.asked[0].method === "PUT" && run.asked[0].body === "bytes" &&
     run.asked[0].headers["content-type"] === "image/jpeg" &&
@@ -980,7 +980,7 @@ for (const [idle_ms, wait] of [[0, 0], [9.9, 0], [10, 1], [999, 1], [1_000, 5], 
     return packed;
   }, ["hang up", { status: 503 }, { status: 412 }]);
   check("pack: asked again after no answer and a 503; there already is there",
-    run.made === "/kissly-pack/the-name" && run.asked.length === 3, messageOf(run.made));
+    run.made === "/engine-pack/the-name" && run.asked.length === 3, messageOf(run.made));
   check("pack: the same bytes each time", run.asked.every((one) => one.body === "first"));
   run = await filesRun(() => unpack(name, {}),
     [{ status: 200, body: "hell" }, { status: 200, body: "hello" }]);

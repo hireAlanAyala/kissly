@@ -54,7 +54,7 @@
 #                         (src/scripts/ci.zig): the CLI built, the
 #                         TypeScript example's production build
 #                         (`npm run build`), and the freshness of its
-#                         committed tigerweb/ (example_gate, below)
+#                         committed framework/ (example_gate, below)
 #   build test-project    CI's test-project job, all of its parts
 #   build test-client     the end of CI's clients job: the browser
 #                         engine's model and its tests in a headless
@@ -72,7 +72,7 @@
 # freshness check compares the scan's output with the files as they
 # were, committed or not, and tidy sees files not yet added.
 #
-# A failing gate's output is kept in .git/tiger-gates/failures/ (in a
+# A failing gate's output is kept in .git/gates/failures/ (in a
 # worktree, under that worktree's own git directory), with
 # the date, the gate and the tree it ran on: a fuzz seed in it can be
 # run again (zig build fuzz -- <fuzzer> <seed>).
@@ -87,7 +87,7 @@ cd "$(git rev-parse --show-toplevel)"
 # The repository's own directory: .git, or, in a worktree (`git
 # worktree add`), where .git points, which holds that worktree's index.
 git_dir=$(git rev-parse --git-dir)
-state=$git_dir/tiger-gates
+state=$git_dir/gates
 mkdir -p "$state/failures" "$state/logs"
 
 mode=all
@@ -159,7 +159,7 @@ gates_alone=(
 # it has read, for a week, and lists all of them at each start of Node.
 # Every test project has a path of its own, so each run left thousands:
 # on 2026-12-28 a folder that all runs had shared held 285,166 of them, a
-# start took 1.9 s instead of 0.15, and a `tiger-web check` 46 s instead
+# start took 1.9 s instead of 0.15, and a `kissly check` 46 s instead
 # of 8. A short name: a browser's socket is in it, whose whole path may
 # have 107 bytes.
 gates_tmp=$(mktemp -d "${TMPDIR:-/tmp}/gates.XXXXXX")
@@ -269,11 +269,11 @@ flock -s 9
 # and Zig count the cores a process may use, so everything below that
 # counts cores counts the share. What is started outside the gates is in
 # no slot.
-# TIGER_GATES_SLOTS changes the number for one run: 1, on a machine where
+# GATES_SLOTS changes the number for one run: 1, on a machine where
 # nothing else runs, gives it every core. The docs mode takes no slot: it
 # runs for seconds.
-gates_queue=${XDG_RUNTIME_DIR:-/tmp}/tiger-gates-queue
-gates_slots_max=${TIGER_GATES_SLOTS:-4}
+gates_queue=${XDG_RUNTIME_DIR:-/tmp}/gates-queue
+gates_slots_max=${GATES_SLOTS:-4}
 gates_cores_keep() {
     local slot=$1 cores
     # One slot has every core.
@@ -306,7 +306,7 @@ gates_slot_take() {
 [ $mode = docs ] || gates_slot_take
 
 # The TypeScript example built as CI's clients job builds it
-# (src/scripts/ci.zig, "integration"), and its committed tigerweb/
+# (src/scripts/ci.zig, "integration"), and its committed framework/
 # compared with what the build wrote. A change to packages/client or to
 # the SDK changes the example's generated files; the gates did not
 # build the example, so such a commit passed here and failed in CI with
@@ -317,7 +317,7 @@ gates_slot_take() {
 # fetches from the network, and the gates fetch nothing): missing, or
 # not what its lockfile pins, the gate fails and says what to run. The
 # build is CI's: the CLI as the tree builds it (it carries the SDK it
-# writes into the example's tigerweb/node), the repository's compiler,
+# writes into the example's framework/node), the repository's compiler,
 # and a cache under .zig-cache/, as ci.zig gives them. It runs under the
 # gates' index, so what the build changed is told against the tree as the
 # gates took it; what it wrote is left in place, to be read and added.
@@ -344,15 +344,15 @@ example_gate() {
         return 1
     fi
     ./zig/zig build cli || return 1
-    # The example's build script calls ../../tiger-web (ci.zig links it).
-    [ -e tiger-web ] || ln -s zig-out/dist/tiger-web tiger-web || return 1
-    mkdir -p .zig-cache/tmp/tigerweb-cache
+    # The example's build script calls ../../kissly (ci.zig links it).
+    [ -e kissly ] || ln -s zig-out/dist/kissly kissly || return 1
+    mkdir -p .zig-cache/tmp/framework-cache
     (
         cd "$example" &&
-            TIGERWEB_ZIG=$root/zig/zig TIGERWEB_CACHE=$root/.zig-cache/tmp/tigerweb-cache \
+            KISSLY_ZIG=$root/zig/zig KISSLY_CACHE=$root/.zig-cache/tmp/framework-cache \
                 npm run build
     ) || return 1
-    test -x "$example/tigerweb/bin/tiger-web" || return 1
+    test -x "$example/framework/bin/server" || return 1
     # What the build wrote against the gates' index, both ways a file
     # can differ from it: changed or deleted, and new. Not `git status`:
     # it also lists what differs between the index and HEAD, and the
@@ -360,15 +360,15 @@ example_gate() {
     # change to these files stale. A git command that fails is a failed
     # gate, not "nothing changed".
     local rewritten added
-    rewritten=$(git diff --name-only -- "$example/tigerweb" \
+    rewritten=$(git diff --name-only -- "$example/framework" \
         "$example/operations.json") || return 1
-    added=$(git ls-files --others --exclude-standard -- "$example/tigerweb" \
+    added=$(git ls-files --others --exclude-standard -- "$example/framework" \
         "$example/operations.json") || return 1
     changed=$rewritten${rewritten:+${added:+$'\n'}}$added
     if [ -n "$changed" ]; then
         echo "$example: generated files are stale. The build rewrote them:"
         echo "$changed"
-        git diff -- "$example/tigerweb" "$example/operations.json"
+        git diff -- "$example/framework" "$example/operations.json"
         echo "CI fails on this. The files the build wrote are in the tree: read them, add"
         echo "them to the commit, and run the gates again."
         return 1

@@ -1,6 +1,6 @@
 //! Project tests: a page that writes the client's syntax, end to end.
 //!
-//! `dev` builds the project, copies the handlers to `tigerweb/run/` with
+//! `dev` builds the project, copies the handlers to `framework/run/` with
 //! their pages rewritten, and runs the copy: the page the server sends
 //! has the build's markers where the developer wrote a handler and a
 //! `{{ }}`, and the engine's script after `<head>`; the developer's file
@@ -15,7 +15,7 @@
 //! policy header, the engine's script element), the engine's file at the
 //! address the page names (its digest the address's, its bytes what
 //! `packages/client/bundle.js` joins from the same table), the engine's
-//! call and its `kissly` event. Then the same page in a real browser
+//! call and its `answer` event. Then the same page in a real browser
 //! (`packages/client/test/project_page.js`): no browser is a failure.
 //!
 //! In a file of its own (`project_tests.zig` is near the size past which
@@ -36,7 +36,7 @@ const zig_exe = project_tests.zig_exe;
 const counter_source =
     \\import type {
     \\  RouteRequest, RouteResult, HandleContext, RenderContext, Page,
-    \\} from "tigerweb-node";
+    \\} from "kissly";
     \\
     \\// [route] .show_counter
     \\// match GET /counter
@@ -84,7 +84,7 @@ test "scaffolded project: a page of the client's runs from the rewritten copy, a
 
     const page = try dev.request(.GET, "/counter", null);
     const holds = [_][]const u8{
-        "<head><script src=/kissly-",
+        "<head><script src=/engine-",
         "<button data-k-h-click=\"0\">Clicked <!--k:0-->0<!--/k--> times</button>",
         // The signals script is the table's; the page keeps its place.
         "<script type=application/json data-k-s=0>[",
@@ -101,7 +101,7 @@ test "scaffolded project: a page of the client's runs from the rewritten copy, a
     try std.testing.expectEqualStrings(counter_source, source);
     const copy = try dir.readFileAlloc(
         shell.arena.allocator(),
-        "tigerweb/run/src/counter.ts",
+        "framework/run/src/counter.ts",
         1 << 20,
     );
     try std.testing.expectEqual(
@@ -110,13 +110,13 @@ test "scaffolded project: a page of the client's runs from the rewritten copy, a
     );
     const generated = try dir.readFileAlloc(
         shell.arena.allocator(),
-        "tigerweb/handlers.generated.ts",
+        "framework/handlers.generated.ts",
         1 << 20,
     );
     try std.testing.expect(std.mem.indexOf(u8, generated, "\"./run/src/counter.ts\"") != null);
     const client = try dir.readFileAlloc(
         shell.arena.allocator(),
-        "tigerweb/project.generated.js",
+        "framework/project.generated.js",
         1 << 20,
     );
     try std.testing.expect(std.mem.indexOf(u8, client, "\nconst development = true\n") != null);
@@ -145,8 +145,8 @@ test "scaffolded project: a page of the client's runs from the rewritten copy, a
     );
     dev.stop();
 
-    try shell.env.put("TIGERWEB_ZIG", zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
     try shell.pushd(project);
     defer shell.popd();
 
@@ -172,7 +172,7 @@ test "scaffolded project: a page of the client's runs from the rewritten copy, a
 
 /// A page whose handler tree-sitter reads as code and a browser refuses.
 const unparsed_source =
-    \\import type { RouteRequest, RouteResult, RenderContext, Page } from "tigerweb-node";
+    \\import type { RouteRequest, RouteResult, RenderContext, Page } from "kissly";
     \\
     \\// [route] .show_unparsed
     \\// match GET /unparsed
@@ -196,9 +196,9 @@ const unparsed_source =
 ;
 
 const tally_source =
-    \\import type { RouteRequest, RouteResult, RenderContext, Page } from "tigerweb-node";
-    \\import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "tigerweb-node";
-    \\import { value } from "tigerweb-node";
+    \\import type { RouteRequest, RouteResult, RenderContext, Page } from "kissly";
+    \\import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "kissly";
+    \\import { value } from "kissly";
     \\
     \\const hex32 = /^[0-9a-f]{32}$/;
     \\
@@ -394,8 +394,8 @@ test "scaffolded project: one page of the client's end to end, by HTTP and in a 
         .data = try font_find(shell.arena.allocator()),
     });
 
-    try shell.env.put("TIGERWEB_ZIG", zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
     {
         try shell.pushd(project);
         defer shell.popd();
@@ -421,9 +421,9 @@ test "scaffolded project: one page of the client's end to end, by HTTP and in a 
     // The engine's file as the build wrote it: the bytes
     // `packages/client/bundle.js` joins from the same table in node,
     // which the engine's own tests run on.
-    const engine = try dir.readFileAlloc(arena, "tigerweb/kissly.generated.js", 1 << 20);
+    const engine = try dir.readFileAlloc(arena, "framework/client.generated.js", 1 << 20);
     try shell.exec("node packages/client/bundle.js {table} {output}", .{
-        .table = try shell.fmt("{s}/tigerweb/project.generated.js", .{project}),
+        .table = try shell.fmt("{s}/framework/project.generated.js", .{project}),
         .output = try shell.fmt("{s}/bundled.js", .{project}),
     });
     const bundled = try dir.readFileAlloc(arena, "bundled.js", 1 << 20);
@@ -441,7 +441,7 @@ test "scaffolded project: one page of the client's end to end, by HTTP and in a 
     var hash: [32]u8 = undefined;
     std.crypto.hash.sha2.Sha256.hash(engine, &hash, .{});
     const build = std.fmt.bytesToHex(hash[0..16].*, .lower);
-    const address = try shell.fmt("/kissly-{s}.js", .{&build});
+    const address = try shell.fmt("/engine-{s}.js", .{&build});
 
     var server = try ProjectServer.start_built(shell, project, 0);
     defer server.stop();
@@ -477,7 +477,7 @@ test "scaffolded project: one page of the client's end to end, by HTTP and in a 
             "so far, <!--k:1-->idle<!--/k-->)</button>",
     );
     try expect_holds(page.body, try shell.fmt(
-        "</body></html><script type=\"kissly-answer\">\nat {s} ",
+        "</body></html><script type=\"engine-answer\">\nat {s} ",
         .{&build},
     ));
     try std.testing.expect(std.mem.endsWith(u8, page.body, "\n</script>"));
@@ -521,25 +521,25 @@ test "scaffolded project: one page of the client's end to end, by HTTP and in a 
     const other = try http_exchange(
         shell,
         port,
-        "GET /kissly-00000000000000000000000000000000.js HTTP/1.1\r\n" ++
+        "GET /engine-00000000000000000000000000000000.js HTTP/1.1\r\n" ++
             "Host: 127.0.0.1\r\nConnection: close\r\n\r\n",
     );
     try std.testing.expectEqualStrings("text/plain", other.header("Content-Type").?);
     try std.testing.expect(other.header("Cache-Control") == null);
 
-    // The engine's call, as the engine sends it: one `kissly` event,
+    // The engine's call, as the engine sends it: one `answer` event,
     // stamped with the build, the render's pieces in the order it wrote
     // them: its markup, a placement, a removal and its signals.
     const body = "{\"id\":\"" ++ "a" ** 32 ++ "\",\"name\":\"pear\"}";
     const call_format = "POST /tally/add HTTP/1.1\r\nHost: 127.0.0.1\r\n" ++
         "Content-Type: application/json\r\nContent-Length: {d}\r\n" ++
-        "Kissly-Request: 0123456789abcdef0123456789abcdef {d}\r\nKissly-Build: {s}\r\n" ++
+        "Engine-Request: 0123456789abcdef0123456789abcdef {d}\r\nEngine-Build: {s}\r\n" ++
         "Connection: close\r\n\r\n{s}";
     const call = try http_exchange(shell, port, try shell.fmt(call_format, .{
         body.len, 1, &build, body,
     }));
     try std.testing.expectEqualStrings("text/event-stream", call.header("Content-Type").?);
-    try expect_holds(call.body, try shell.fmt("event: kissly\ndata: at {s} ", .{&build}));
+    try expect_holds(call.body, try shell.fmt("event: answer\ndata: at {s} ", .{&build}));
     try expect_holds(call.body, "\ndata: html <p id=\"last\">Added pear.</p>\n" ++
         "data: append #log\ndata: + <li>pear</li>\n" ++
         "data: remove #hint\n" ++

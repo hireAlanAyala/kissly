@@ -100,7 +100,7 @@ assert(products.length <= items.length);
   in the code that relies on it. A failed assertion is the handler
   throwing: nothing applied, recorded with the line it failed at (it
   has no message), replayed with its stack. A handler cannot catch it
-  away. Exists today (`assert` in `tigerweb-node`,
+  away. Exists today (`assert` in `kissly`,
   `packages/ts/src/assert.ts`).
 - **Costs:** it sees the rows as prefetch read them, before the
   handler's own writes, and nothing it did not prefetch. It is correct

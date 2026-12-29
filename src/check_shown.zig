@@ -1,6 +1,6 @@
 //! Whether some test of the project shows the text a `hides` looks for.
 //! A `hides` whose text is misspelt holds whatever the page says, so
-//! `tiger-web check` refuses one that nothing shows (`hides_unshown`):
+//! `kissly check` refuses one that nothing shows (`hides_unshown`):
 //! a `shows` of the same text is what says that a page can hold it.
 //!
 //! The project's tests are read for it, and none is played: a run of one

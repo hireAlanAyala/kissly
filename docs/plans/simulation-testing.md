@@ -1244,7 +1244,7 @@ None of those belongs inside the domain sim loop.
 TB's VOPR runs N Replicas in one process with a *simulated* network
 between them — not "skip the network" but "simulate it deterministically."
 VOPR tests the Zig core. For client libraries (Node, Java, Go), TB uses
-integration tests with real subprocesses, separate from VOPR. Tiger Web
+integration tests with real subprocesses, separate from VOPR. Kissly
 does the analogous thing: the domain sim tests handler logic + dispatch
 deterministically in-process; real-process tests cover the server ↔
 sidecar boundary. Two concerns, two test loops, one determinism

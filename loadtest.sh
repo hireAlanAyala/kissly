@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Load test the tiger-web server using hey.
+# Load test the kissly server using hey.
 #
 # Prerequisites:
 #   - hey: go install github.com/rakyll/hey@latest
@@ -175,7 +175,7 @@ bench_worker() {
     echo "Starting worker (delay=0ms, poll=100ms)..."
     local START END ELAPSED_MS RATE WORKER_PID
     START=$(date +%s%N)
-    ./zig-out/bin/tiger-worker --delay-ms=0 --poll-ms=100 2>/dev/null &
+    ./zig-out/bin/framework-worker --delay-ms=0 --poll-ms=100 2>/dev/null &
     WORKER_PID=$!
 
     # Poll until no pending orders remain.
@@ -204,7 +204,7 @@ bench_wal() {
     local MUTATIONS PRODUCT_ID WAL_FILE
     MUTATIONS="${WAL_MUTATIONS:-1000}"
     PRODUCT_ID=$(printf '%032x' 1001)
-    WAL_FILE="tiger_web.db.wal"
+    WAL_FILE="site.db.wal"
 
     echo ""
     echo "=== WAL disk usage: $MUTATIONS mutations ==="

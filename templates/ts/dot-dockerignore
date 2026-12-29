@@ -1,7 +1,7 @@
 .git
 # Databases and logs of the machine that builds the image.
-**/tiger_web.db*
-# The server `tiger-web dev` runs: every check on, not what ships.
-tigerweb/dev
+**/site.db*
+# The server `kissly dev` runs: every check on, not what ships.
+framework/dev
 # The guide, for whoever builds the project.
-tigerweb/guide
+framework/guide

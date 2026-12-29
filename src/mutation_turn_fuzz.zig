@@ -13,7 +13,7 @@
 //! exactly passes; this fuzzer is the randomized test of the rule.
 //!
 //! The setup. A whole server (`ServerType` over `SimIO`, SQLite in
-//! memory, a write-ahead log on disk), in `tiger-fuzz-sidecar`, compiled
+//! memory, a write-ahead log on disk), in `fuzz-sidecar`, compiled
 //! with the sidecar simulation's project. Up to seven clients (SimIO's
 //! eight connections, less the sidecar's) send requests at once over
 //! keep-alive connections, against two to eight accounts (rows of

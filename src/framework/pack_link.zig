@@ -3,13 +3,13 @@
 //! simulator's memory (`pack_memory.zig`). A provider's is S3's signed
 //! address (`pack_sign.zig`).
 //!
-//!     /kissly-pack/<the store's key, after its prefix>?until=<seconds,
+//!     /engine-pack/<the store's key, after its prefix>?until=<seconds,
 //!     16 hex digits>&link=<mac, 32 hex digits>
 //!
 //! and before the mac, for a file that is to be saved and not shown,
 //! `&download=<its name, each byte as two hex digits>`.
 //!
-//! The mac is the first 16 bytes of HMAC-SHA256(key, "kissly-pack.link.v1"
+//! The mac is the first 16 bytes of HMAC-SHA256(key, "engine-pack.link.v1"
 //! ++ [0] ++ everything before "&link="). Whoever serves the address
 //! checks that and the time, and nothing else: no cookie, as a provider
 //! does not either.
@@ -25,7 +25,7 @@ const Object = pack_name.Object;
 
 /// Another label than a name's, under the same key: a link is never a
 /// name, nor the other way round.
-pub const mac_label = "kissly-pack.link.v1";
+pub const mac_label = "engine-pack.link.v1";
 
 const until_mark = "?until=";
 const until_digits = 16;
@@ -120,7 +120,7 @@ fn mac_of(signed: []const u8, key: *const auth.Key) [mac_size]u8 {
 }
 
 const testing = std.testing;
-const test_key: *const auth.Key = &auth.Key.init("kissly-pack-test-key-0123456789!");
+const test_key: *const auth.Key = &auth.Key.init("engine-pack-test-key-0123456789!");
 
 test "pack link: good until its time, and no byte of it can be changed" {
     const now_ms: i64 = 1_798_300_800_123;
@@ -144,7 +144,7 @@ test "pack link: good until its time, and no byte of it can be changed" {
         try testing.expect(open(address, end_ms - 1, test_key) != null);
         try testing.expectEqual(null, open(address, end_ms, test_key));
 
-        const other_key: *const auth.Key = &auth.Key.init("kissly-pack-test-key-9876543210!");
+        const other_key: *const auth.Key = &auth.Key.init("engine-pack-test-key-9876543210!");
         try testing.expectEqual(null, open(address, now_ms, other_key));
         for (buffer[0..address.len]) |*byte| {
             byte.* ^= 1;

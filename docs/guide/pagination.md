@@ -16,7 +16,7 @@ GET /browse?before=<time>&before_id=<id>    the page after that item
 ```
 
 This is an action of the app in [Your first app](your-first-app.md)
-([the whole file](https://github.com/hireAlanAyala/tiger_web/tree/main/examples/first-app/src/browse_items.ts)):
+([the whole file](https://github.com/hireAlanAyala/kissly/tree/main/examples/first-app/src/browse_items.ts)):
 every item, newest first, 20 to a page.
 
 ## The route

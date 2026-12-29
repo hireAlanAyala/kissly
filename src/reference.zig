@@ -1,7 +1,7 @@
 //! The reference pages of the guide, written from the code:
 //!
 //! - docs/guide/reference-cli.md: every command and flag of
-//!   `tiger-web`, the CLI's (`cli_arguments.zig`) and the server's it
+//!   `kissly`, the CLI's (`cli_arguments.zig`) and the server's it
 //!   passes on (`server_arguments.zig`), from the structs the command
 //!   line is parsed into and the text `--help` prints;
 //! - docs/guide/reference-limits.md: every limit a developer can meet,
@@ -93,7 +93,7 @@ fn name_in(names: []const []const u8, name: []const u8) bool {
 const cli_flags = program_flags(cli_arguments.CLIArgs);
 const server_flags = program_flags(server_arguments.Command);
 
-/// Every flag `tiger-web` takes, the CLI's and the server's.
+/// Every flag `kissly` takes, the CLI's and the server's.
 pub const flags: []const []const u8 = cli_flags ++ server_flags;
 
 fn flag_char(char: u8) bool {
@@ -186,13 +186,13 @@ const cli_head =
     \\src/cli_arguments.zig and src/server_arguments.zig. Do not edit: change
     \\the flags or the help there, and build this page again. -->
     \\
-    \\`tiger-web` is one command line over two programs. The CLI is the
+    \\`kissly` is one command line over two programs. The CLI is the
     \\program that is handed out: it makes a project, builds it and runs it
     \\while you write it. Every project gets a server of its own,
-    \\compiled by `tiger-web build`; the server's commands are passed on to
+    \\compiled by `kissly build`; the server's commands are passed on to
     \\it, so they are typed the same way.
     \\
-    \\Below is what `tiger-web --help` prints, then each command's own
+    \\Below is what `kissly --help` prints, then each command's own
     \\`--help` and its flags as the program parses them. On the machine a
     \\site runs on there is only the project's server: its `--help` lists the
     \\commands under "The project's server", in the same words. A flag is written
@@ -222,7 +222,7 @@ fn command_write(
     comptime Args: type,
 ) !void {
     const fields = @typeInfo(Args).@"struct".fields;
-    try writer.print("\n### `tiger-web {s}`\n\n", .{name});
+    try writer.print("\n### `kissly {s}`\n\n", .{name});
     try writer.print("```text\n{s}```\n\n", .{Args.help});
     comptime var named_count: usize = 0;
     comptime var positional_count: usize = 0;
@@ -525,7 +525,7 @@ fn example_expect(comptime Program: type, comptime name: []const u8, help: []con
     var count: usize = 0;
     var split = std.mem.splitScalar(u8, line, ' ');
     while (split.next()) |word| : (count += 1) words[count] = try fixed.allocator().dupeZ(u8, word);
-    try std.testing.expectEqualStrings("tiger-web", std.mem.span(words[0]));
+    try std.testing.expectEqualStrings("kissly", std.mem.span(words[0]));
 
     const child = try std.posix.fork();
     if (child == 0) {

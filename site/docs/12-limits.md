@@ -14,7 +14,7 @@ Some limits are yours to choose, right where the code is.
 - **Rows per list:** each list query sets its own `LIMIT`.
 - **Worker time limits:** each worker says how long it may run, with `// timeout`.
 - **How often a cron runs:** each cron says it with `// every`.
-- **Request body size:** set `body_max` in `.kissly`.
+- **Request body size:** set `body_max` in `.framework`.
 - **Worker processes:** choose how many run, up to 16.
 
 ## Limits Kissly sets

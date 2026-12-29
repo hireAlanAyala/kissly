@@ -1,4 +1,4 @@
-import type { HandleContext, WriteDb } from "tigerweb-node";
+import type { HandleContext, WriteDb } from "kissly";
 
 // [prefetch] .summary_failed
 export function prefetch() {

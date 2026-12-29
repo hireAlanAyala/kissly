@@ -270,7 +270,7 @@ async function main(): Promise<void> {
   const work = mkdtempSync(join(root, ".zig-cache/tmp/surface-"));
   try {
     const crate = join(work, "kissly");
-    cpSync(join(root, "packages/rust/kissly"), crate, { recursive: true });
+    cpSync(join(root, "packages/rust/sdk"), crate, { recursive: true });
     // The pin beside it, as in the tree: rustup looks upwards from the
     // crate for its toolchain, and finds the machine's default without it.
     const pin = "rust-toolchain.toml";

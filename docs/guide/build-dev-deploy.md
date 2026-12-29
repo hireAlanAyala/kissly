@@ -2,10 +2,10 @@
 
 New here? Start with [Your first app](your-first-app.md).
 
-You are handed one program, `tiger-web`. Everything on this page is a
+You are handed one program, `kissly`. Everything on this page is a
 command of it; typed alone, it lists them.
 
-Every project has its own server. `tiger-web` does not contain a
+Every project has its own server. `kissly` does not contain a
 server: it compiles one for your project, from your handlers. That is
 why a mistake in a handler (a status no `render` covers, a route that
 names no action, a write in a read) is a build error and not
@@ -14,9 +14,9 @@ something a request finds later.
 ## Start a project
 
 ```
-tiger-web new --ts myapp
+kissly new --ts myapp
 cd myapp
-tiger-web dev
+kissly dev
 ```
 
 That is all a fresh clone of a project needs too: `dev` and `build`
@@ -24,7 +24,7 @@ install the project's packages with npm when they are missing, or not
 the ones `package-lock.json` names, and write everything they generate.
 Every command works from any folder inside the project, and every path
 you give one counts from the project's own folder: the nearest one,
-going up, with a `.tigerweb` file in it.
+going up, with a `.framework` file in it.
 
 `new` writes:
 
@@ -33,14 +33,14 @@ going up, with a `.tigerweb` file in it.
 | `src/*.ts` | Your actions: `route`, `prefetch`, `handle`, `render` each. The build looks for them here and nowhere else |
 | `schema.sql` | Your tables, as they are now. It makes a new database |
 | `migrations/0001_initial.sql` | How a database gets there: the same first tables. Every later change is a new file ([Change a table](changing-a-live-site.md#change-a-table)) |
-| `.tigerweb` | Five settings, one `key = value` a line. `version` is the version of `tiger-web` the project is built with: another one refuses to build it, and says both, so two people on one project never build it differently without knowing. To move to a newer one, write its version here. `data` is the folder of the development database, the project's own if absent: `dev` runs on it, `failures` and `replay` read it, and `reset` deletes what is in it. `failures_max` is how many failures a server keeps ([When something fails](failures.md#what-is-kept-and-how-much)); it is read at each start. `body_max` is the most bytes of a request's body, and of the data a `route` returns, from 1,024 to 65,535 (4,096 if absent). A longer request body is answered with a page that says it is too large and names the limit, before any of your code runs (`failures.md`, "A request that is too large"); a longer route's data fails the request at the `route` that returned it. Each byte more costs memory per connection and per request in flight; it takes effect when the server is next built (`build`, or `dev` started again). `unit_tests` is the command that `tiger-web check` runs for the tests of your functions ([Where a test goes](testing.md#where-a-test-goes)); without the line, `check` says that none is named. A value that is not a number in the range stops the build. So does any other key, a key given twice, or a line that is neither `key = value`, blank, nor a `#` comment, with the line it is on |
-| `AGENTS.md` | How to work on the project, for an agent that writes it with you: which tool when, and the loop from a rule to a tested feature. It is yours to change; no later `tiger-web` touches it |
-| `tigerweb/guide/` | This guide, as it is for the version you run. Every build brings it up to date, and git and the container's image leave it out. Keep no notes of your own there: the next build deletes any `.md` file in it that is not a page of the guide |
+| `.framework` | Five settings, one `key = value` a line. `version` is the version of `kissly` the project is built with: another one refuses to build it, and says both, so two people on one project never build it differently without knowing. To move to a newer one, write its version here. `data` is the folder of the development database, the project's own if absent: `dev` runs on it, `failures` and `replay` read it, and `reset` deletes what is in it. `failures_max` is how many failures a server keeps ([When something fails](failures.md#what-is-kept-and-how-much)); it is read at each start. `body_max` is the most bytes of a request's body, and of the data a `route` returns, from 1,024 to 65,535 (4,096 if absent). A longer request body is answered with a page that says it is too large and names the limit, before any of your code runs (`failures.md`, "A request that is too large"); a longer route's data fails the request at the `route` that returned it. Each byte more costs memory per connection and per request in flight; it takes effect when the server is next built (`build`, or `dev` started again). `unit_tests` is the command that `kissly check` runs for the tests of your functions ([Where a test goes](testing.md#where-a-test-goes)); without the line, `check` says that none is named. A value that is not a number in the range stops the build. So does any other key, a key given twice, or a line that is neither `key = value`, blank, nor a `#` comment, with the line it is on |
+| `AGENTS.md` | How to work on the project, for an agent that writes it with you: which tool when, and the loop from a rule to a tested feature. It is yours to change; no later `kissly` touches it |
+| `framework/guide/` | This guide, as it is for the version you run. Every build brings it up to date, and git and the container's image leave it out. Keep no notes of your own there: the next build deletes any `.md` file in it that is not a page of the guide |
 | `Dockerfile`, `.dockerignore` | A container image for the built project (see Deploy) |
 | `package.json`, `tsconfig.json`, `.gitignore` | The usual |
-| `package-lock.json` | The exact packages the project runs on (tsx 4.22.5, TypeScript 5.9.3, Node's types, and what they need, down to esbuild), the ones the framework's own tests passed with. `npm install` installs those and no newer ones. Commit it. The framework's own package, `tigerweb-node`, is in it as the folder `tigerweb/node`: `tiger-web` writes that folder at each build, from itself, and npm only links to it. To move to newer packages, change the versions in `package.json` and run `npm install` |
+| `package-lock.json` | The exact packages the project runs on (tsx 4.22.5, TypeScript 5.9.3, Node's types, and what they need, down to esbuild), the ones the framework's own tests passed with. `npm install` installs those and no newer ones. Commit it. The framework's own package, `kissly`, is in it as the folder `framework/node`: `kissly` writes that folder at each build, from itself, and npm only links to it. To move to newer packages, change the versions in `package.json` and run `npm install` |
 
-`npx tsc --noEmit` checks your project's types, once `tiger-web dev` or
+`npx tsc --noEmit` checks your project's types, once `kissly dev` or
 `build` has run in it: they write the framework's package. The build itself does not check types. A project
 made before `@types/node` was in the scaffold's `package.json` needs it:
 `npm install -D @types/node@22.19.17`.
@@ -48,7 +48,7 @@ made before `@types/node` was in the scaffold's `package.json` needs it:
 ## Node.js
 
 Your handlers run in Node.js, 22 or later. The system's own package is
-often older, and `tiger-web` then stops and names the version it found. The
+often older, and `kissly` then stops and names the version it found. The
 makers' own build of the newest 22, for a PC (for a 64-bit ARM machine,
 write `arm64` for `x64`), checked and put in `/usr/local`:
 
@@ -87,12 +87,12 @@ machine yet. Five rules:
   the visitor's cookie over plain HTTP from any other address, so nobody
   stays signed in there.
 - **Ubuntu or Debian, not Alpine**, which does not have the C library
-  (glibc) that `tiger-web` needs.
+  (glibc) that `kissly` needs.
 
-## Develop: `tiger-web dev`
+## Develop: `kissly dev`
 
 ```
-tiger-web dev [--address=<ip>] [--port=<n>]
+kissly dev [--address=<ip>] [--port=<n>]
 ```
 
 Without `--port` it takes a free one, another at each start. Without
@@ -131,21 +131,21 @@ and logged-in sessions survive if `SECRET_KEY` is set. Requests in
 flight are lost.
 
 The server `dev` runs is a Debug build with every check on, kept in
-`tigerweb/dev/`. It is never the one you ship.
+`framework/dev/`. It is never the one you ship.
 
-Run `tiger-web check` beside it when you like, for as long as you like.
+Run `kissly check` beside it when you like, for as long as you like.
 A file saved while your tests run is built and served at once. The tests
 go on with the code they began with.
 
-## Build: `tiger-web build`
+## Build: `kissly build`
 
 ```
-tiger-web build
+kissly build
 ```
 
 Installs the project's packages if they are missing, scans the actions
 in `src/`, writes the generated files, and compiles the server
-you ship to `tigerweb/bin/tiger-web` (optimized, assertions on). When a
+you ship to `framework/bin/server` (optimized, assertions on). When a
 handler breaks one of the framework's rules, the build stops before it
 compiles anything and says where, why and what to write instead, once
 for each mistake: [What the build says when it refuses a
@@ -160,12 +160,12 @@ What it writes:
 | | Commit it? |
 |---|---|
 | `operations.json` | **Yes.** It gives each action the number that is stored in the write-ahead log. It only grows; a number is never reused, and a renamed action is a new one |
-| `tigerweb/` | No, nothing in it: every build writes all of it again. The `.gitignore` of a new project leaves it out |
+| `framework/` | No, nothing in it: every build writes all of it again. The `.gitignore` of a new project leaves it out |
 
-`tiger-web build --locked` fails if the build would add to
+`kissly build --locked` fails if the build would add to
 `operations.json`, and writes nothing. Run it in CI, so that a change to the
 numbers always arrives as a diff someone reviewed: when it fails, run
-`tiger-web build` and commit the file.
+`kissly build` and commit the file.
 
 ### The first build on a machine
 
@@ -187,9 +187,9 @@ itself needs a fraction of that.
 
 | | |
 |---|---|
-| Where it is kept | `$XDG_CACHE_HOME/tigerweb`, or `~/.cache/tigerweb` |
-| `TIGERWEB_CACHE=<dir>` | Keep it somewhere else |
-| `TIGERWEB_ZIG=<path>` | Use a Zig you already have instead of downloading. It has to be the exact version the build expects, and the build says so if it is not |
+| Where it is kept | `$XDG_CACHE_HOME/kissly`, or `~/.cache/kissly` |
+| `KISSLY_CACHE=<dir>` | Keep it somewhere else |
+| `KISSLY_ZIG=<path>` | Use a Zig you already have instead of downloading. It has to be the exact version the build expects, and the build says so if it is not |
 
 ## Run the built server
 
@@ -200,7 +200,7 @@ every request as saved, and loses all of it when it stops. Make the
 folder once, in the project directory:
 
 ```
-tiger-web create --data=/var/lib/shop
+kissly create --data=/var/lib/shop
 ```
 
 That makes the folder, when the one it is in is there, and a database in
@@ -208,7 +208,7 @@ it from `schema.sql`. Only the user who ran the command can read them.
 Then, each time, with the site's key in `SECRET_KEY` ([how to make one](on-the-internet.md#3-the-secret-key)):
 
 ```
-tiger-web start --address=127.0.0.1 --port=3000 --data=/var/lib/shop
+kissly start --address=127.0.0.1 --port=3000 --data=/var/lib/shop
 ```
 
 `--address` is who can reach the server: 127.0.0.1 is this machine alone, for
@@ -247,18 +247,18 @@ backup of it, and restore that into the right folder
 stopped in the middle left no database: run it again.
 
 `create`, `start`, `backup`, `restore`, `reset` and `trace` are commands of your project's server.
-`tiger-web` passes them on to `tigerweb/bin/tiger-web`, so on a machine
+`kissly` passes them on to `framework/bin/server`, so on a machine
 that has only the built project you run that file with the same
 arguments.
 
-Build again after `tiger-web dev` and before `tiger-web start`: `dev`
+Build again after `kissly dev` and before `kissly start`: `dev`
 writes the same generated files for its own server, and `start` refuses
 a server that is not of the files beside it.
 
 - Options come before the other arguments, in every command:
   `failures --calls 3f9a0c51`, not the other way round.
 - Without `--data`, `failures` and `replay` work on the project's own
-  data: the folder that `data` names in `.tigerweb`, or the project's own
+  data: the folder that `data` names in `.framework`, or the project's own
   folder. `reset` works on that one only. `create`, `start`, `backup` and `restore` are
   always told the folder.
 - One server runs on a database. A second is refused while the first
@@ -294,7 +294,7 @@ a server that is not of the files beside it.
 - One server has a port, whatever its address: a second on the same port of
   another address is refused.
 - `SECRET_KEY` is 32 bytes of your own. The server does not start
-  without it, nor with the key of `tiger-web dev`, which is in our
+  without it, nor with the key of `kissly dev`, which is in our
   source. With `--development`, for data to be thrown away, none is
   needed.
 - Your handlers and workers do not get `SECRET_KEY`: in them
@@ -311,17 +311,17 @@ option changes them:
 
 | | |
 |---|---|
-| `tiger_web.db` | The database (with SQLite's own `tiger_web.db-wal`, `tiger_web.db-shm`) |
-| `tiger_web.db.wal` | The server's write-ahead log, beside its database. Saved work of your workers is in it that is nowhere else |
-| `tiger_web.db.wal.aside-...` | Entries the server took out of its log at a start: the database did not hold what they record (the server had died in the middle of a request, or the database was put back from an older backup), or the end of the log could not be read. Kept for you to read. The server never reads them |
-| The table `tiger_web_log`, in `tiger_web.db` | One row, the server's own: which log belongs to this database, and how far the work of workers is saved. Your handlers cannot read or change it: every name that begins with `tiger_web_` (in any case) is the framework's. SQL of a handler, a worker or a prefetch that names one fails as SQL that cannot be run (the request gets the failure page, a worker's query fails), and the build stops at SQL it can read that names one. The build refuses a `schema.sql` or a migration that does |
-| The table `tiger_web_data`, in `tiger_web.db` | One row, the server's own: whether `dev` made the database, to be thrown away, or it is a site's. `tiger-web reset` reads it |
-| The tables `tiger_web_migrations` and `tiger_web_schema`, in `tiger_web.db` | The server's own as well: which migrations were applied, and the tables as the last one left them |
-| `tiger_web.db.rescued-<time>` | What a server saved, written out because its files were taken away. A start refuses until it is restored |
-| `tiger_web.db.replaced-<time>/` | What was in the folder before a restore, whole |
-| `tiger_web.db.restore-from`, `.restoring`, `.restored`, `.rescuing`, `.overwritten`, `.creating` | There while a command is at work, or because it was stopped. The next start, or `create`, says what to do |
-| `tiger_web.db.failures` | The newest 256 failures, each under the reference its failure page shows: why it failed and, with `--failures=inputs`, what the handler was given. Its whole size (130 MB at 256) is reserved on the disk at start, and only when 64 MB stay free after it: with less, the server says so and the site runs without a record. Under `dev` it takes disk only as records are written. `failures_max` in `.tigerweb` sets how many, 0 none. `dev` keeps every call, not only failures, in 4,096 (`--failures=calls`). Read it with `tiger-web failures --data=/var/lib/shop`: [When something fails](failures.md) |
-| `/dev/shm/tiger-<port>`, `tiger-<port>-workers` | Memory shared with the sidecar, about 11 MB. One pair per port: the next server on the port replaces them |
+| `site.db` | The database (with SQLite's own `site.db-wal`, `site.db-shm`) |
+| `site.db.wal` | The server's write-ahead log, beside its database. Saved work of your workers is in it that is nowhere else |
+| `site.db.wal.aside-...` | Entries the server took out of its log at a start: the database did not hold what they record (the server had died in the middle of a request, or the database was put back from an older backup), or the end of the log could not be read. Kept for you to read. The server never reads them |
+| The table `framework_log`, in `site.db` | One row, the server's own: which log belongs to this database, and how far the work of workers is saved. Your handlers cannot read or change it: every name that begins with `framework_` (in any case) is the framework's. SQL of a handler, a worker or a prefetch that names one fails as SQL that cannot be run (the request gets the failure page, a worker's query fails), and the build stops at SQL it can read that names one. The build refuses a `schema.sql` or a migration that does |
+| The table `framework_data`, in `site.db` | One row, the server's own: whether `dev` made the database, to be thrown away, or it is a site's. `kissly reset` reads it |
+| The tables `framework_migrations` and `framework_schema`, in `site.db` | The server's own as well: which migrations were applied, and the tables as the last one left them |
+| `site.db.rescued-<time>` | What a server saved, written out because its files were taken away. A start refuses until it is restored |
+| `site.db.replaced-<time>/` | What was in the folder before a restore, whole |
+| `site.db.restore-from`, `.restoring`, `.restored`, `.rescuing`, `.overwritten`, `.creating` | There while a command is at work, or because it was stopped. The next start, or `create`, says what to do |
+| `site.db.failures` | The newest 256 failures, each under the reference its failure page shows: why it failed and, with `--failures=inputs`, what the handler was given. Its whole size (130 MB at 256) is reserved on the disk at start, and only when 64 MB stay free after it: with less, the server says so and the site runs without a record. Under `dev` it takes disk only as records are written. `failures_max` in `.framework` sets how many, 0 none. `dev` keeps every call, not only failures, in 4,096 (`--failures=calls`). Read it with `kissly failures --data=/var/lib/shop`: [When something fails](failures.md) |
+| `/dev/shm/framework-<port>`, `framework-<port>-workers` | Memory shared with the sidecar, about 11 MB. One pair per port: the next server on the port replaces them |
 
 **Stopping it.** Send it SIGTERM, as `systemctl stop` and `docker stop`
 do. It takes no new caller, answers the requests it holds, for at most
@@ -350,7 +350,7 @@ systemd waits 90 by default and `docker stop` 10.
 **A new version, and going back.** Keep a folder for each version. The
 site's data is in none of them:
 
-1. Copy the project to a new folder, and run `tiger-web build` there.
+1. Copy the project to a new folder, and run `kissly build` there.
 2. If the version has a new migration, make a backup ([Backups](#backups)).
 3. Stop the old server and start the new one from the new folder, with
    the same `--data`.
@@ -396,7 +396,7 @@ a fresh one.
 ### Backups
 
 ```
-tiger-web backup --data=/var/lib/shop /mnt/backups/shop-2026-12-27.db
+kissly backup --data=/var/lib/shop /mnt/backups/shop-2026-12-27.db
 ```
 
 One file, with every row that was saved when it was made. Make it while
@@ -416,7 +416,7 @@ file, and only you can read it. A backup that was killed leaves its
 **To put it back,** stop the server, and:
 
 ```
-tiger-web restore --data=/var/lib/shop /mnt/backups/shop-2026-12-27.db
+kissly restore --data=/var/lib/shop /mnt/backups/shop-2026-12-27.db
 ```
 
 Then start it as you always do.
@@ -424,9 +424,9 @@ Then start it as you always do.
 `restore` reads the file through first. One that is damaged, not a site's, or
 from a newer version of your project is refused, and nothing is changed.
 Then what is in the folder now is moved aside together, into
-`tiger_web.db.replaced-<time>` in it, and the backup is put in its place.
+`site.db.replaced-<time>` in it, and the backup is put in its place.
 Nothing is deleted. That folder is a site's data like any other: you can
-restore from its `tiger_web.db`, or read its failures. It is no part of the
+restore from its `site.db`, or read its failures. It is no part of the
 site any more: keep it, or delete it whole.
 
 Stopped half way, by a power cut or by you, a start refuses and says the
@@ -468,11 +468,11 @@ does not say which workers had not finished.
 Somebody deletes the file, moves the folder, or puts another database in
 its place. The server sees it within a hundredth of a second. It answers
 nothing more, writes every row it saved into a new file in the folder,
-`tiger_web.db.rescued-<time>`, and stops. It says the one command to give,
+`site.db.rescued-<time>`, and stops. It says the one command to give,
 and so does every start until it is done:
 
 ```
-tiger-web restore --data=/var/lib/shop /var/lib/shop/tiger_web.db.rescued-20261227-120503-041
+kissly restore --data=/var/lib/shop /var/lib/shop/site.db.rescued-20261227-120503-041
 ```
 
 With no room for that file it does not stop, since it has the only copy.
@@ -483,12 +483,12 @@ service that does not stop (`TimeoutStopSec` of systemd) does the same.
 What it cannot save:
 
 - **A file copied over the database while the server runs** (`cp backup.db
-  /var/lib/shop/tiger_web.db`). The rows are written over where they are.
+  /var/lib/shop/site.db`). The rows are written over where they are.
   The server stops when it sees it, a start refuses, and your last backup
   is what you have. A copy as large as the database, or larger, may not be
   seen at all. Use `restore`, which refuses while a server runs.
 - A server killed in the same moment as its files went.
-- A backup copied by hand beside an old `tiger_web.db-wal`: SQLite takes
+- A backup copied by hand beside an old `site.db-wal`: SQLite takes
   the rows of the one into the other, and no start can tell. `restore`
   does not leave one there.
 
@@ -499,11 +499,11 @@ to it is to delete a file.
 
 | It says | What it is |
 |---|---|
-| there is no secret key, it is the one of `tiger-web dev`, or it has not 32 bytes | [The secret key](on-the-internet.md#3-the-secret-key) |
+| there is no secret key, it is the one of `kissly dev`, or it has not 32 bytes | [The secret key](on-the-internet.md#3-the-secret-key) |
 | the folder the server was started in is not a built project's, or the framework's package is not installed in it | The server starts your handlers from there. `cd` to the project first, or give it `WorkingDirectory=` |
 | there is no `node`, or it is too old | The server's own `PATH` counts, which for a service is not your terminal's. [Node.js](#nodejs) |
-| the folder is not there, or there is no database in it | The disk is not mounted, or `--data` is wrong. For a new site: `tiger-web create` |
-| the database is gone, and files of it are still there | Something deleted or moved `tiger_web.db` alone. [Restore](#backups) your last backup |
+| the folder is not there, or there is no database in it | The disk is not mounted, or `--data` is wrong. For a new site: `kissly create` |
+| the database is gone, and files of it are still there | Something deleted or moved `site.db` alone. [Restore](#backups) your last backup |
 | what was saved is in another file | The database was taken away under a running server, which wrote every save to that file. Restore it: the message has the command |
 | a server is still writing what was saved | The same, and it is not done. Wait, and do not kill it |
 | a server was killed while it wrote what was saved | Restore your last backup. If the database was only moved, restore that file |
@@ -540,7 +540,7 @@ worker's failure action runs with `"no_answer"`.
 
 ### When it cannot write its log
 
-`tiger_web.db.wal` holds what every worker was asked and how it ended. When a
+`site.db.wal` holds what every worker was asked and how it ended. When a
 write to it fails for another reason than a full disk, the site goes on, and
 **no worker's work does until you restart the server**: an action or a cron that
 asks for a worker is refused, no worker starts, and no result is saved. None is
@@ -592,8 +592,8 @@ when:
   back).
 
 To go on with every row of the database and a new log, restore the
-database into its own place: `tiger-web restore --data=/var/lib/shop
-/var/lib/shop/tiger_web.db`. The files that are there are kept beside it.
+database into its own place: `kissly restore --data=/var/lib/shop
+/var/lib/shop/site.db`. The files that are there are kept beside it.
 Workers that had not finished do not run again, and no failure action
 runs for them.
 
@@ -605,13 +605,13 @@ could not write while the disk was full
 ### When the sidecar cannot load your handlers
 
 The sidecar runs the functions the last build bound to your
-annotations, from `tigerweb/handlers.generated.ts`. It loads that file
+annotations, from `framework/handlers.generated.ts`. It loads that file
 when it starts, before it answers anything, and exits saying what is
 wrong when it cannot:
 
 | The sidecar says | Because |
 |---|---|
-| `error[handlers_unbuilt]: the project has not been built here` | There is no `tigerweb/handlers.generated.ts` |
+| `error[handlers_unbuilt]: the project has not been built here` | There is no `framework/handlers.generated.ts` |
 | `error[handlers_stale]: a handler file was moved or deleted since the last build` | A file the last build bound a function in is gone |
 | `error[handlers_stale]: a function was renamed since the last build, or is no longer exported` | The function the last build bound is not in its file |
 
@@ -636,9 +636,9 @@ error[handlers_threw]: a handler file threw as it loaded: Error: DATABASE_KEY is
 What is thrown and is no `Error` (`throw "no key"`) carries no line: the
 file is named.
 
-A generated table that is not as `tiger-web build` writes it is
+A generated table that is not as `kissly build` writes it is
 `error[handlers_stale]: what was built here cannot be used`, with the
-reason. `tigerweb-replay` loads the same file, and stops with
+reason. `framework-replay` loads the same file, and stops with
 the same lines.
 
 The server starts the sidecar again for as long as it does not start. It
@@ -660,9 +660,9 @@ To put a site on a server of your own, step by step:
 that rests on.
 
 What has to be on the machine that runs it: the project directory after
-`tiger-web build` (the server in `tigerweb/bin/`, the rest of
-`tigerweb/`, your `src/`, `node_modules/`, `.tigerweb`), and Node 22, as `node`
-on the `PATH` of the user that runs it. Not `tiger-web`, and not the compiler.
+`kissly build` (the server in `framework/bin/`, the rest of
+`framework/`, your `src/`, `node_modules/`, `.framework`), and Node 22, as `node`
+on the `PATH` of the user that runs it. Not `kissly`, and not the compiler.
 
 The rules today:
 
@@ -672,7 +672,7 @@ The rules today:
   that builds it, and on Linux it needs glibc 2.28 (2018) or newer. So
   it can be built on a laptop or in CI and copied to the server.
   Alpine is the exception: it has no glibc.
-- **`tiger-web build --cpu=native`** builds for the CPU of the
+- **`kissly build --cpu=native`** builds for the CPU of the
   machine doing the build instead. Checking a session cookie gets
   faster (0.6 µs to 0.2 µs per request where the CPU has SHA
   instructions); nothing else changes measurably. Such a server may
@@ -729,9 +729,9 @@ Caddy 2.11 in Chromium, Firefox and WebKitGTK:
 The scaffolded `Dockerfile` packages a built project:
 
 ```
-tiger-web build
+kissly build
 docker build -t myapp .
-docker run --rm -v myapp-data:/data myapp ./tigerweb/bin/tiger-web create --data=/data
+docker run --rm -v myapp-data:/data myapp ./framework/bin/server create --data=/data
 docker run -p 127.0.0.1:3000:3000 -v myapp-data:/data -e SECRET_KEY=<32 bytes> \
     --security-opt seccomp=unconfined myapp
 ```
@@ -758,10 +758,10 @@ docker run -p 127.0.0.1:3000:3000 -v myapp-data:/data -e SECRET_KEY=<32 bytes> \
 
 ## Move to a newer Kissly
 
-Put the new `tiger-web` in the place of the old one, and write its version
-in `.tigerweb`: until you do, it refuses to build the project, and says both
-versions. Then, in the project, run `tiger-web build` and `tiger-web check`.
-The build brings its own `tigerweb-node`, and refuses what your handlers may
+Put the new `kissly` in the place of the old one, and write its version
+in `.framework`: until you do, it refuses to build the project, and says both
+versions. Then, in the project, run `kissly build` and `kissly check`.
+The build brings its own `kissly`, and refuses what your handlers may
 no longer say.
 
 It does not read the files `new` once wrote for you, and one of them may
@@ -770,9 +770,9 @@ and compare these, and `AGENTS.md`, `.gitignore`, `.dockerignore` and
 `tsconfig.json`:
 
 ```
-tiger-web new --ts ../fresh
+kissly new --ts ../fresh
 diff ../fresh/Dockerfile Dockerfile
-diff ../fresh/.tigerweb .tigerweb
+diff ../fresh/.framework .framework
 ```
 
 A start command you wrote yourself, such as a
@@ -784,12 +784,12 @@ says which, and does not start: try it before you replace the site's.
 
 | | |
 |---|---|
-| `tiger-web failures [--data=/var/lib/shop] [<reference>]` | The failures the server kept, newest first, or one in full by its reference ([When something fails](failures.md)) |
-| `tiger-web create --data=/var/lib/shop` | Make a site's database, once ([Run the built server](#run-the-built-server)) |
-| `tiger-web reset` | Delete the project's development data: every row, the log and the files people added. `dev` makes a new one. It takes no folder, and it asks the database what it is: it deletes one that `dev` or `start --development` made. A site's is refused, whatever folder `.tigerweb` names: one that `create` or `restore` made, or that a server ran on without `--development`. So is one that does not say, as those made before 2026-12-28 do not: delete such files by hand, once |
-| `tiger-web trace --port=3000 --seconds=60` | Trace the running server on port 3000 for a minute, then say where the time went ([When a page is slow](#when-a-page-is-slow)) |
-| `tiger-web trace <file>.json` | Say it again of a trace made before |
-| `tiger-web start --log=debug ...` | Log more: `warn` (warnings and errors), `info` (what it does without the flag), `debug` or `trace` (how long each request took) |
+| `kissly failures [--data=/var/lib/shop] [<reference>]` | The failures the server kept, newest first, or one in full by its reference ([When something fails](failures.md)) |
+| `kissly create --data=/var/lib/shop` | Make a site's database, once ([Run the built server](#run-the-built-server)) |
+| `kissly reset` | Delete the project's development data: every row, the log and the files people added. `dev` makes a new one. It takes no folder, and it asks the database what it is: it deletes one that `dev` or `start --development` made. A site's is refused, whatever folder `.framework` names: one that `create` or `restore` made, or that a server ran on without `--development`. So is one that does not say, as those made before 2026-12-28 do not: delete such files by hand, once |
+| `kissly trace --port=3000 --seconds=60` | Trace the running server on port 3000 for a minute, then say where the time went ([When a page is slow](#when-a-page-is-slow)) |
+| `kissly trace <file>.json` | Say it again of a trace made before |
+| `kissly start --log=debug ...` | Log more: `warn` (warnings and errors), `info` (what it does without the flag), `debug` or `trace` (how long each request took) |
 
 ## When a page is slow
 
@@ -798,7 +798,7 @@ the work took the time. In the project directory, with the server
 running:
 
 ```
-tiger-web trace --port=3000 --seconds=60
+kissly trace --port=3000 --seconds=60
 ```
 
 Open the slow page a few times. After the seconds given, an hour at most,
@@ -833,10 +833,10 @@ server gave up on it.
   their times overlap.
 - **A `slowest` line's start** is that span's `"ts"` in the file: search
   for the number to see what the server did around it.
-- **The lines are text.** `tiger-web trace <file>.json | grep
+- **The lines are text.** `kissly trace <file>.json | grep
   create_product` is one action's; the file is the one named in the
   first line, and stays where the server was started.
 - The file is in the Chrome Tracing format. To see the spans drawn on a
   line of time, open it in a viewer such as <https://ui.perfetto.dev>.
-- A server that `tiger-web dev` started is a Debug build, slower than the
-  one you ship. Measure the one `tiger-web build` made.
+- A server that `kissly dev` started is a Debug build, slower than the
+  one you ship. Measure the one `kissly build` made.

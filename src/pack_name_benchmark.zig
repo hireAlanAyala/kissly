@@ -88,7 +88,7 @@ test "benchmark: pack_name" {
     const lookalikes: u32 = @intCast(worst_size / forged.len + 1);
     const lookalikes_took = measure(&bench, text, &key, 0, lookalikes);
 
-    fill(text, "kissly-pack");
+    fill(text, "engine-pack");
     const near_took = measure(&bench, text, &key, 0, 0);
 
     bench.report("pack_name small, {d} times = {d} ns", .{ small_count, small_took.ns });

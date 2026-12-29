@@ -47,10 +47,10 @@ const Tests = enum {
 
     fn executable(tests: Tests) []const u8 {
         return switch (tests) {
-            .sim => "./zig-out/bin/tiger-sim-test",
-            .sidecar => "./zig-out/bin/tiger-sim-sidecar-test",
-            .unit => "./zig-out/bin/tiger-unit-test",
-            .stdx => "./zig-out/bin/tiger-stdx-test",
+            .sim => "./zig-out/bin/sim-test",
+            .sidecar => "./zig-out/bin/sim-sidecar-test",
+            .unit => "./zig-out/bin/unit-test",
+            .stdx => "./zig-out/bin/stdx-test",
         };
     }
 

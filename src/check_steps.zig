@@ -679,7 +679,7 @@ fn parse_file(
 }
 
 const help_from = "name a file of tests/kept/ by the migration its rows are of: `from " ++
-    "kept/0001_january.sql`. `tiger-web check --keep=tests/kept/0001_january.sql " ++
+    "kept/0001_january.sql`. `kissly check --keep=tests/kept/0001_january.sql " ++
     "tests/<a test>.test` writes one";
 const help_from_place = "a test begins from kept rows or from none: write `from " ++
     "kept/0001_january.sql` once, on the line under `test: ...`";

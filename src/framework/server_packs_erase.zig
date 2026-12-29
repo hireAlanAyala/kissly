@@ -1,5 +1,5 @@
 //! What erases the bytes of packed files that are kept no more
-//! (`storage_packs.zig`, `tiger_web_packs_deleted`): those an action
+//! (`storage_packs.zig`, `framework_packs_deleted`): those an action
 //! deleted, once the days the site's owner gave have passed
 //! (`--pack-delete-days`), and those a worker was given, at once after its
 //! end, when no row named them.

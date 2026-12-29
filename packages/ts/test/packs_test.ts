@@ -58,7 +58,7 @@ function section(names: string[]): Uint8Array {
   throws(() => packNamesRead(bytes, 0, bytes.length - 1), "the CALL's packed files: a name of",
     "a section that is cut short");
   throws(() => packNamesRead(Buffer.from([0]), 0, 1), "a name of 0 bytes", "a name of no bytes");
-  throws(() => packNamesRead(section(["/kissly-pack/x"]), 0, 15), "has not the shape of a name",
+  throws(() => packNamesRead(section(["/engine-pack/x"]), 0, 15), "has not the shape of a name",
     "text that has not the shape of a name");
   const one = names[0];
   throws(() => packNamesRead(section([one.toUpperCase()]), 0, 1 + one.length),

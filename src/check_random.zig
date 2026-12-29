@@ -1,4 +1,4 @@
-//! The requests of its own that `tiger-web check` sends, once every
+//! The requests of its own that `kissly check` sends, once every
 //! written test has passed (`docs/plans/check.md`): random ones, from
 //! one seed, in runs on a new database each, against the project's own
 //! handlers in the simulated server.
@@ -126,12 +126,12 @@ const unreached_shown_max = 20;
 
 /// Where the tests it makes wait for a person: beside the list that
 /// waits (`check_main.zig`), and not emptied by a check.
-const found_path = "tigerweb/check/found";
+const found_path = "framework/check/found";
 /// A copy of each test in `found_path` as `check` wrote it, under the same
 /// name. A test there that is not its copy, byte for byte, is a person's
 /// work: they edit one to mend it into a test to keep. `check` deletes
 /// and writes over only what it wrote (`found_own`).
-const found_written_path = "tigerweb/check/found_written";
+const found_written_path = "framework/check/found_written";
 const tests_path = "tests";
 
 /// What went wrong, so that the same mistake found twice is shown once:
@@ -365,7 +365,7 @@ pub const Random = struct {
             command_error.write(std.io.getStdErr().writer(), .random_failed, "the random " ++
                 "requests could not be sent\n" ++
                 "  = cause: {s}\n" ++
-                "  = help: run `tiger-web check` again; if it comes again, report it with these " ++
+                "  = help: run `kissly check` again; if it comes again, report it with these " ++
                 "lines\n", .{
                 @errorName(err),
             }) catch {};

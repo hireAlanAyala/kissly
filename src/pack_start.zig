@@ -40,7 +40,7 @@ const log = std.log.scoped(.main);
 pub const env_key_id = "PACK_KEY_ID";
 pub const env_secret = "PACK_SECRET";
 
-/// Beside the database, as `tiger_web.db.packs`.
+/// Beside the database, as `site.db.packs`.
 pub const folder_suffix = ".packs";
 
 /// How far the clock may be from the store's. What it bounds: the time
@@ -100,7 +100,7 @@ pub fn delete_days_read(writer: anytype, given: *const DeleteDays) !?u32 {
             "the files its rows name\n" ++
             "  = help: --pack-delete-days=<days>, at least the age of the oldest backup you " ++
             "would put back. 0 erases them within ten minutes\n" ++
-            "  = help: `tiger-web dev` needs none: its data is there to be thrown away\n", .{});
+            "  = help: `kissly dev` needs none: its data is there to be thrown away\n", .{});
         return error.StartRefused;
     };
     if (days > delete_days_max) {
@@ -223,7 +223,7 @@ pub fn settings_read(writer: anytype, given: *const Given) !?Settings {
             "  = why: a site's files are kept in a bucket of a cloud provider, not on this " ++
             "machine\n" ++
             "  = help: " ++ settings_help ++ "\n" ++
-            "  = help: `tiger-web dev` needs none: it keeps them in a folder beside the " ++
+            "  = help: `kissly dev` needs none: it keeps them in a folder beside the " ++
             "database\n", .{});
         return error.StartRefused;
     };

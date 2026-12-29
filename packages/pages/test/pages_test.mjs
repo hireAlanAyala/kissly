@@ -84,20 +84,20 @@ await test('typing replaces the value and tells the page', async () => {
 
 await test('a fetch is told, and answered by the test; a cookie never reaches the script', async () => {
   const opened = await open('ann', `<p id=said></p><script>
-    fetch('/things', { method: 'POST', body: '{"a":1}', headers: { 'Kissly-Request': '1 1' } })
+    fetch('/things', { method: 'POST', body: '{"a":1}', headers: { 'Engine-Request': '1 1' } })
       .then((r) => r.text()).then((text) => { said.textContent = text + document.cookie })
   </script>`)
   assert.equal(opened.requests.length, 1)
   const request = opened.requests[0]
   assert.deepEqual([request.kind, request.method, request.url], ['call', 'POST', '/things'])
   assert.equal(Buffer.from(request.body, 'base64').toString(), '{"a":1}')
-  await answer(request.id, 'HTTP/1.1 200 OK\r\nSet-Cookie: tiger_id=x\r\nContent-Length: 2\r\n\r\nhi')
+  await answer(request.id, 'HTTP/1.1 200 OK\r\nSet-Cookie: visit_id=x\r\nContent-Length: 2\r\n\r\nhi')
   assert.match(await look('ann'), /<p id="said">hi<\/p>/)
 })
 
 await test('a stream comes in pieces, and ends as a failed read', async () => {
   const opened = await open('ann', `<p id=said></p><script>
-    fetch('/', { headers: { 'Kissly-Request': '1 0', 'Kissly-Stream': '1' } }).then(async (r) => {
+    fetch('/', { headers: { 'Engine-Request': '1 0', 'Engine-Stream': '1' } }).then(async (r) => {
       const reader = r.body.pipeThrough(new TextDecoderStream()).getReader()
       try { for (;;) { const { value, done } = await reader.read(); if (done) break; said.textContent += value } }
       catch { said.textContent += '!' }
@@ -211,7 +211,7 @@ await test('two people have two pages, and the same commands give the same answe
 await test('a file a page sends is refused in words', async () => {
   // The engine's `pack` asks the server where a file may go.
   await open('fay', `<button id=b>Send</button><script>
-    b.onclick = () => { fetch('/kissly-pack', { method: 'POST', body: '{}' }).catch(() => {}) }
+    b.onclick = () => { fetch('/engine-pack', { method: 'POST', body: '{}' }).catch(() => {}) }
   </script>`)
   const packed = await click('fay', 'Send')
   assert.deepEqual(packed.requests, [])

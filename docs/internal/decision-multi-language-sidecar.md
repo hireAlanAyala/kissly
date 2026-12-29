@@ -1,7 +1,7 @@
 # Decision: Multi-Language Sidecar — Uniform API, Native Syntax
 
 **Status:** accepted, 2026-05-04.
-**Scope:** the wire protocol, adapter boundary, and handler API for the tiger-web sidecar pipeline. Targets Zig (reference), TypeScript (current), Rust, Go, Ruby, PHP (future).
+**Scope:** the wire protocol, adapter boundary, and handler API for the kissly sidecar pipeline. Targets Zig (reference), TypeScript (current), Rust, Go, Ruby, PHP (future).
 **Driver:** an audit of the sidecar pipeline (commit 52acc13 and surrounding investigation) surfaced four convention leaks from Zig into TS handlers — raw `Uint8Array` UUIDs, mixed-endian framing, hand-rolled SQL placeholder counting, and source-text regex for prefetch capture. Each leak survived because the framework had no spec; the path of least resistance was "do whatever the Zig side already does." This document is the spec.
 
 ---
@@ -16,7 +16,7 @@ Three rules that follow:
 2. The API is uniform: the same four entry points (`route`, `prefetch`, `handle`, `render`), the same conceptual signatures, the same primitives (`db.query_all`, `db.execute`, `?` placeholder, status returns).
 3. The syntax is the host's: function-definition keywords, type annotations, native UUID types, native iteration, native error idioms only where the language requires them.
 
-Tiger-web is one framework that ships in multiple languages — like Stripe's SDK or gRPC — not a framework that competes with each language's ecosystem. Handlers in Rust use the tiger-web API in Rust syntax, not Rocket. Handlers in Ruby use the tiger-web API in Ruby syntax, not Rails. The framework defines its shape; languages are syntax wrappers over the same primitives.
+Kissly is one framework that ships in multiple languages — like Stripe's SDK or gRPC — not a framework that competes with each language's ecosystem. Handlers in Rust use the kissly API in Rust syntax, not Rocket. Handlers in Ruby use the kissly API in Ruby syntax, not Rails. The framework defines its shape; languages are syntax wrappers over the same primitives.
 
 ---
 
@@ -357,7 +357,7 @@ module CreateOrder
   def self.route(req)
     order = JSON.parse(req.body, symbolize_names: true) rescue nil
     return nil unless order && order[:items]&.any?
-    Tiger::Message.new(op: :create_order, id: order[:id], body: order)
+    Kissly::Message.new(op: :create_order, id: order[:id], body: order)
   end
 
   def self.prefetch(ctx, db)
@@ -396,7 +396,7 @@ end
 <?php
 namespace App\Handlers;
 
-use Tiger\{Request, Message, PrefetchCtx, HandleCtx, RenderCtx, Db};
+use Kissly\{Request, Message, PrefetchCtx, HandleCtx, RenderCtx, Db};
 
 class CreateOrder {
     public static function route(Request $req): ?Message {
@@ -479,13 +479,13 @@ These are real tradeoffs of the uniform-API approach. The team has reviewed and 
 
 4. **Ruby users get `db.query_all(sql, params)` not `Product.where(...)`.** ActiveRecord-style ORM is not built in. Rubyists who want it can wrap; the framework stays one layer below. The Ruby surface is "PDO-style, but Ruby."
 
-5. **`?` is the only placeholder, regardless of language's native DB convention.** SQLite supports `?N` and `:name`; tiger-web's API uses `?` uniformly. Framework SQL emitter handles the rest.
+5. **`?` is the only placeholder, regardless of language's native DB convention.** SQLite supports `?N` and `:name`; kissly's API uses `?` uniformly. Framework SQL emitter handles the rest.
 
 6. **`prefetch` is sync. No `await`, no async data fetching.** Sync-only is uniform across languages. Async I/O (remote API calls, webhooks) belongs in worker dispatches, not prefetches. TS handlers using `async`/`await` will fail at build-time, not silently at runtime.
 
 7. **Naming is mostly snake_case in docs.** Go's required capitalization is the exception (the language requires it for exports). Rust's `PascalCase` for type names is also language-driven. The function-name uniformity holds: `route`, `prefetch`, `handle`, `render` everywhere.
 
-These tensions are accepted because tiger-web is one framework that ships in multiple languages, not a framework that competes with each language's existing ecosystem. Just as you wouldn't write the same Express route in Fastify, you wouldn't expect tiger-web in Rust to feel like Axum. It feels like tiger-web, in Rust syntax.
+These tensions are accepted because kissly is one framework that ships in multiple languages, not a framework that competes with each language's existing ecosystem. Just as you wouldn't write the same Express route in Fastify, you wouldn't expect kissly in Rust to feel like Axum. It feels like kissly, in Rust syntax.
 
 ---
 

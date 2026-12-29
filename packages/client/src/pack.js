@@ -3,9 +3,9 @@
 // store the server names, and the call is made once every file of it is
 // there, with each file's name where its `pack` stood:
 //
-//   POST /kissly-pack        its size, type and ending: is it allowed?
+//   POST /engine-pack        its size, type and ending: is it allowed?
 //   PUT  <the store>         the bytes, at an address good for ten minutes
-//   POST /kissly-pack/done   "the upload ended": the name, or ask again
+//   POST /engine-pack/done   "the upload ended": the name, or ask again
 //   the action's own request
 //
 // So a handler is never given the name of a file that is not there, and an
@@ -127,7 +127,7 @@ export function packsTake(name, data) {
         'action for each')
     }
     taking.packs.push(value)
-    taking.marks.push(`kissly-pack ${crypto.getRandomValues(new Uint32Array(4)).join(' ')}`)
+    taking.marks.push(`engine-pack ${crypto.getRandomValues(new Uint32Array(4)).join(' ')}`)
     taking.left.push(1)
   }
   try {
@@ -179,7 +179,7 @@ async function packSend(packed, signal) {
   const ending = dot < 0 ? '' : file.name.slice(dot + 1).toLowerCase()
   let given
   try {
-    given = await ask('/kissly-pack',
+    given = await ask('/engine-pack',
       { size: file.size, type: file.type, ending, public: open }, signal)
   } catch (error) {
     if (error instanceof PackFailed) throw error
@@ -222,7 +222,7 @@ async function nameOf(given, sent, signal) {
   for (const until = performance.now() + nameMs; ;) {
     let againIn = againMs
     try {
-      const said = await ask('/kissly-pack/done', { pass: given.pass }, signal)
+      const said = await ask('/engine-pack/done', { pass: given.pass }, signal)
       if (said.name !== undefined) return said.name
       againIn = said.again_ms
       if (said.why === 'not_there' && !sent && ++notThere === notThereMax) return null

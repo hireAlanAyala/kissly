@@ -2,7 +2,7 @@
 //! (`check_audit_list.zig`): its rules and who writes each column, read
 //! from the code (`annotation_audit.zig`). The CLI writes them to a file
 //! for the program that plays the tests (`check_main.zig`), which adds
-//! what the tests reached. Between two programs of one `tiger-web check`,
+//! what the tests reached. Between two programs of one `kissly check`,
 //! never kept: so JSON of the struct itself, and no version.
 
 const std = @import("std");

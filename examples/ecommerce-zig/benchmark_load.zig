@@ -84,12 +84,12 @@ const stdx = @import("stdx");
 const PRNG = stdx.PRNG;
 const BoundedArrayType = stdx.BoundedArrayType;
 
-const tiger_web = @import("host").tiger_web;
-const framework_io = tiger_web.io;
+const dte = @import("host").dte;
+const framework_io = dte.io;
 const IO = framework_io.IO;
-const failure_page = tiger_web.failure_page;
+const failure_page = dte.failure_page;
 
-const BenchmarkArgs = tiger_web.BenchmarkArgs;
+const BenchmarkArgs = dte.BenchmarkArgs;
 const message = @import("message.zig");
 const Operation = message.Operation;
 
@@ -147,7 +147,7 @@ const tick_ns: u64 = 1 * std.time.ns_per_ms;
 
 /// Hard upper bound on `--requests`. 10M requests × ~10ms/request
 /// at typical SLA latencies ≈ 100k seconds; anything larger is
-/// almost certainly a user error (pre-DR-3 Tiger Web load tool
+/// almost certainly a user error (pre-DR-3 Kissly load tool
 /// defaulted to 100k requests).
 const requests_max: u32 = 10_000_000;
 

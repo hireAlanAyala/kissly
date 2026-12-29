@@ -4,7 +4,7 @@
 // The server's `replay` command reads the record, refuses what cannot
 // be replayed, and starts this process with two pipes: the recorded
 // CALLs come in on standard input, and the answers go out on the file
-// descriptor `TIGER_WEB_REPLAY_FD` names. Standard output and error are
+// descriptor `FRAMEWORK_REPLAY_FD` names. Standard output and error are
 // the developer's terminal: what the handlers print, and the stack of
 // what they throw, appear there between the server's lines.
 //
@@ -39,11 +39,11 @@ import { leftInRequests, leftWords } from "./left.js";
 import { ownPaths, projectDirectory, thrownPlace } from "./place.js";
 
 /** The environment variable that names the descriptor answers go to. */
-export const replay_fd_variable = "TIGER_WEB_REPLAY_FD";
+export const replay_fd_variable = "FRAMEWORK_REPLAY_FD";
 
-/** Set to 1 by `tiger-web check`, and by `replay` of a record it left
+/** Set to 1 by `kissly check`, and by `replay` of a record it left
  *  (cli.zig): `replayServe`, `leftFails`. */
-export const left_fails_variable = "TIGERWEB_LEFT_PROMISE_FAILS";
+export const left_fails_variable = "FRAMEWORK_LEFT_PROMISE_FAILS";
 
 /** The process a READY names. Replay's is never a live sidecar's: no
  *  server gives it work by this number. */
@@ -133,7 +133,7 @@ function leftAnswer(answer: Uint8Array, reason: unknown): Uint8Array {
 
 /** Write the READY, then answer every CALL read from `input` on
  *  `output`, until `input` ends. `leftFails`: a CALL whose handler left a
- *  promise that failed is answered as one that threw (`tiger-web check`,
+ *  promise that failed is answered as one that threw (`kissly check`,
  *  where a test is to fail); else it is said, and the answer is the
  *  handler's, as the live sidecar does. */
 export async function replayServe(

@@ -1,7 +1,7 @@
 //! Files fuzzer: the files a server serves from its own binary
 //! (`framework/files.zig`, `server_files.zig`, `connection_files.zig`),
 //! asked for among other requests through the whole server, in
-//! `tiger-fuzz-sidecar` (the sidecar simulation's project declares eight
+//! `fuzz-sidecar` (the sidecar simulation's project declares eight
 //! files, from no bytes to 4 MiB, three of them one send's size and a
 //! byte to either side: `sim_sidecar_project.zig`).
 //!
@@ -313,7 +313,7 @@ fn tables_check(prng: *PRNG) void {
         "/assets/a.00000000000000000000000000000002.css",
         "/assets/b/c.00000000000000000000000000000003.png",
         "/assets/b/d.00000000000000000000000000000004.png",
-        "/kissly-00000000000000000000000000000005.js",
+        "/engine-00000000000000000000000000000005.js",
     };
     var table: [names.len]files.File = undefined;
     var path: [files.path_size_max + 2]u8 = undefined;
@@ -811,7 +811,7 @@ fn too_large_send(env: *Env, io_index: usize) Expected {
     const io = &env.h.io;
     const engine = env.prng.boolean();
     const limit = env.prng.enum_uniform(http.TooLarge.Limit);
-    const engine_line = "Kissly-Request: 00000000000000000000000000c0ffee 1\r\n";
+    const engine_line = "Engine-Request: 00000000000000000000000000c0ffee 1\r\n";
     const long = "a" ** http.max_header_size;
     switch (limit) {
         .body => {

@@ -5,7 +5,7 @@
 //! docs/guide/reference-cli.md) is made from these definitions and
 //! not from a copy of them.
 //!
-//! Each command holds its own help, printed for `tiger-web <command>
+//! Each command holds its own help, printed for `kissly <command>
 //! --help`; the program's, which lists them, is made of `commands.zig`.
 //! Every one is in this order, a part left out when there is nothing to
 //! say: the command and what it does, in a line; `Usage`; an example that
@@ -41,13 +41,13 @@ pub const Command = union(enum) {
 
 pub const CreateArgs = struct {
     pub const help =
-        \\tiger-web create: make a site's data, once
+        \\kissly create: make a site's data, once
         \\
         \\Usage:
-        \\  tiger-web create --data=<folder>
+        \\  kissly create --data=<folder>
         \\
         \\Example, on the machine the site runs on:
-        \\  tiger-web create --data=/var/lib/shop
+        \\  kissly create --data=/var/lib/shop
         \\
         \\Always given:
         \\  --data=<folder>     The folder to make: on a disk of this machine, and
@@ -56,7 +56,7 @@ pub const CreateArgs = struct {
         \\It never writes in the place of a database that is there.
         \\
         \\Exit 0: made. 1: refused, and nothing was changed.
-        \\Guide: tigerweb/guide/on-the-internet.md
+        \\Guide: framework/guide/on-the-internet.md
         \\
     ;
 
@@ -95,16 +95,16 @@ pub const FailuresKept = enum {
 
 pub const StartArgs = struct {
     pub const help =
-        \\tiger-web start: run the server on a site's data
+        \\kissly start: run the server on a site's data
         \\
         \\Usage:
-        \\  tiger-web start --data=<folder> --address=<ip> [options]
+        \\  kissly start --data=<folder> --address=<ip> [options]
         \\
-        \\Example, for a site made with `tiger-web create --data=/var/lib/shop`:
-        \\  tiger-web start --data=/var/lib/shop --address=127.0.0.1 --port=3000
+        \\Example, for a site made with `kissly create --data=/var/lib/shop`:
+        \\  kissly start --data=/var/lib/shop --address=127.0.0.1 --port=3000
         \\
         \\Always given:
-        \\  --data=<folder>     The site's data, made once by `tiger-web create`
+        \\  --data=<folder>     The site's data, made once by `kissly create`
         \\  --address=<ip>      Where it listens. Recommended: 127.0.0.1, behind a proxy
         \\                      on this machine. In a container: 0.0.0.0
         \\  SECRET_KEY          In the environment: 32 bytes, kept for the site's life.
@@ -128,11 +128,11 @@ pub const StartArgs = struct {
         \\                      given if the project deletes any: at least the age of the
         \\                      oldest backup you would put back
         \\  Seldom: --trace --trace-max=<size>, --sidecar=<path>,
-        \\          --clock-is-right=<YYYY-MM-DD> (tigerweb/guide/build-dev-deploy.md)
+        \\          --clock-is-right=<YYYY-MM-DD> (framework/guide/build-dev-deploy.md)
         \\
         \\Exit: it runs until it is stopped. 1: refused, and nothing was changed.
         \\Every missing thing is said at once.
-        \\Guide: tigerweb/guide/on-the-internet.md
+        \\Guide: framework/guide/on-the-internet.md
         \\
     ;
 
@@ -141,7 +141,7 @@ pub const StartArgs = struct {
     address: ?[]const u8 = null,
     port: u16 = 3000,
     log: LogLevel = .info,
-    /// Trace from the start: what `tiger-web trace` asks of a running
+    /// Trace from the start: what `kissly trace` asks of a running
     /// server, done before the first tick (`main.trace_start`).
     trace: bool = false,
     /// The bound of `--trace`'s file, as `trace --file-max` is: given with
@@ -155,7 +155,7 @@ pub const StartArgs = struct {
     /// there is none, in any place, and each failure page shows the
     /// failure's record under its message: the operation, stage, cause,
     /// what was applied, how long its CALL took, what the handler threw,
-    /// and the commands that read and replay it. `tiger-web dev` passes
+    /// and the commands that read and replay it. `kissly dev` passes
     /// it. Without it a page says only what is known and the reference
     /// (`docs/internal/decision-teapot.md`).
     development: bool = false,
@@ -173,9 +173,9 @@ pub const StartArgs = struct {
     /// (`main.clock_said_right`). A day and not a switch: left in a
     /// deploy's command it says nothing of a clock that is wrong later.
     @"clock-is-right": ?[]const u8 = null,
-    /// What the failure record, `tiger_web.db.failures`, keeps
-    /// (`failure_record.zig`); `tiger-web dev` passes `calls`. How many
-    /// records it holds is `failures_max` in `.tigerweb`
+    /// What the failure record, `site.db.failures`, keeps
+    /// (`failure_record.zig`); `kissly dev` passes `calls`. How many
+    /// records it holds is `failures_max` in `.framework`
     /// (`project_settings.zig`).
     failures: FailuresKept = .failures,
     /// Worker processes the supervisor starts, beside the `sidecar_count`
@@ -184,20 +184,20 @@ pub const StartArgs = struct {
     /// `worker_processes_max`; none is started for a project with no
     /// worker, whatever this says. With `--sidecar` the server starts no
     /// process, and the worker processes are whichever connect with
-    /// `TIGERWEB_ROLE=worker` (`tiger-web dev` has two started).
+    /// `FRAMEWORK_ROLE=worker` (`kissly dev` has two started).
     workers: u8 = protocol.worker_processes_default,
 };
 
 pub const TraceArgs = struct {
     pub const help =
-        \\tiger-web trace: say where a running server's time goes
+        \\kissly trace: say where a running server's time goes
         \\
         \\Usage:
-        \\  tiger-web trace --port=<n> --seconds=<n> [--file-max=<size>]
-        \\  tiger-web trace <file>.json
+        \\  kissly trace --port=<n> --seconds=<n> [--file-max=<size>]
+        \\  kissly trace <file>.json
         \\
         \\Example, with a server on port 3000 (ask it for the slow page meanwhile):
-        \\  tiger-web trace --port=3000 --seconds=30
+        \\  kissly trace --port=3000 --seconds=30
         \\
         \\Always given:
         \\  --port=<n>          The port of the running server
@@ -213,7 +213,7 @@ pub const TraceArgs = struct {
         \\the slowest single ones.
         \\
         \\Exit 0: said. 1: refused, or the file is no trace.
-        \\Guide: tigerweb/guide/build-dev-deploy.md, "When a page is slow"
+        \\Guide: framework/guide/build-dev-deploy.md, "When a page is slow"
         \\
     ;
 
@@ -229,16 +229,16 @@ pub const TraceArgs = struct {
     file: ?[]const u8 = null,
 };
 
-/// `tiger-web failures`: reads the failure record (`failures_command.zig`).
+/// `kissly failures`: reads the failure record (`failures_command.zig`).
 pub const FailuresArgs = struct {
     pub const help =
-        \\tiger-web failures: list what failed, or show one by its reference
+        \\kissly failures: list what failed, or show one by its reference
         \\
         \\Usage:
-        \\  tiger-web failures [options] [<file>] [<reference>]
+        \\  kissly failures [options] [<file>] [<reference>]
         \\
         \\Example, in the project:
-        \\  tiger-web failures
+        \\  kissly failures
         \\
         \\Options:
         \\  <reference>         The one a failure's page and log line give, or its first
@@ -255,7 +255,7 @@ pub const FailuresArgs = struct {
         \\It only reads: beside a running server too.
         \\
         \\Exit 0: said, and none is an answer. 1: refused, and why is said.
-        \\Guide: tigerweb/guide/failures.md
+        \\Guide: framework/guide/failures.md
         \\
     ;
 
@@ -279,18 +279,18 @@ pub const FailuresArgs = struct {
     reference: ?[]const u8 = null,
 };
 
-/// `tiger-web replay`: a record's CALLs given to the project's handlers
+/// `kissly replay`: a record's CALLs given to the project's handlers
 /// again (`replay_command.zig`).
 pub const ReplayArgs = struct {
     pub const help =
-        \\tiger-web replay: run a failed request again, on the code as it is now
+        \\kissly replay: run a failed request again, on the code as it is now
         \\
         \\Usage:
-        \\  tiger-web replay [options] [<file>] [<reference>]
-        \\  tiger-web replay --all [--data=<folder>]
+        \\  kissly replay [options] [<file>] [<reference>]
+        \\  kissly replay --all [--data=<folder>]
         \\
-        \\Example, with a reference that `tiger-web failures` gave:
-        \\  tiger-web replay 3f9a0c51
+        \\Example, with a reference that `kissly failures` gave:
+        \\  kissly replay 3f9a0c51
         \\
         \\It says whether your actions answer as they did, and what differs. It changes
         \\no data: no database is opened and no worker is run.
@@ -307,7 +307,7 @@ pub const ReplayArgs = struct {
         \\Exit 0: every answer is the one recorded. 1: one differs. 2: refused, or
         \\nothing could be replayed. Of a text whose `answer` was taken out: 0, they
         \\answered; 1, they refused it.
-        \\Guide: tigerweb/guide/failures.md
+        \\Guide: framework/guide/failures.md
         \\
     ;
 
@@ -332,38 +332,38 @@ pub const ReplayArgs = struct {
     reference: ?[]const u8 = null,
 };
 
-/// `tiger-web reset`: the project's development data deleted
+/// `kissly reset`: the project's development data deleted
 /// (`reset_command.zig`).
 pub const ResetArgs = struct {
     pub const help =
-        \\tiger-web reset: delete the development data, to begin again
+        \\kissly reset: delete the development data, to begin again
         \\
         \\Usage:
-        \\  tiger-web reset
+        \\  kissly reset
         \\
         \\Example, in the project:
-        \\  tiger-web reset
+        \\  kissly reset
         \\
-        \\Deleted: every row, and the files people added. `tiger-web dev` makes a new
-        \\database. The folder is the one `data` names in .tigerweb, or the project's.
+        \\Deleted: every row, and the files people added. `kissly dev` makes a new
+        \\database. The folder is the one `data` names in .framework, or the project's.
         \\A site's data is refused, and so is a database that does not say which it is.
         \\
         \\Exit 0: deleted, and each file is named. 1: refused, and nothing was deleted.
-        \\Guide: tigerweb/guide/build-dev-deploy.md
+        \\Guide: framework/guide/build-dev-deploy.md
         \\
     ;
 };
 
-/// `tiger-web backup`: the database in one new file (`backup_command.zig`).
+/// `kissly backup`: the database in one new file (`backup_command.zig`).
 pub const BackupArgs = struct {
     pub const help =
-        \\tiger-web backup: copy a site's data to a file, with the server running or not
+        \\kissly backup: copy a site's data to a file, with the server running or not
         \\
         \\Usage:
-        \\  tiger-web backup --data=<folder> <file>
+        \\  kissly backup --data=<folder> <file>
         \\
-        \\Example, for a site made with `tiger-web create --data=/var/lib/shop`:
-        \\  tiger-web backup --data=/var/lib/shop /var/backups/shop-monday.db
+        \\Example, for a site made with `kissly create --data=/var/lib/shop`:
+        \\  kissly backup --data=/var/lib/shop /var/backups/shop-monday.db
         \\
         \\Always given:
         \\  --data=<folder>     The site's data
@@ -373,7 +373,7 @@ pub const BackupArgs = struct {
         \\owner may read it.
         \\
         \\Exit 0: made. 1: refused or failed, and there is no such file.
-        \\Guide: tigerweb/guide/on-the-internet.md
+        \\Guide: framework/guide/on-the-internet.md
         \\
     ;
 
@@ -383,17 +383,17 @@ pub const BackupArgs = struct {
     file: []const u8,
 };
 
-/// `tiger-web restore`: a copy put in the database's place
+/// `kissly restore`: a copy put in the database's place
 /// (`restore_command.zig`).
 pub const RestoreArgs = struct {
     pub const help =
-        \\tiger-web restore: put a backup in the data's place, with the server stopped
+        \\kissly restore: put a backup in the data's place, with the server stopped
         \\
         \\Usage:
-        \\  tiger-web restore --data=<folder> <file>
+        \\  kissly restore --data=<folder> <file>
         \\
-        \\Example, for a file `tiger-web backup` made:
-        \\  tiger-web restore --data=/var/lib/shop /var/backups/shop-monday.db
+        \\Example, for a file `kissly backup` made:
+        \\  kissly restore --data=/var/lib/shop /var/backups/shop-monday.db
         \\
         \\Always given:
         \\  --data=<folder>     The site's data
@@ -404,7 +404,7 @@ pub const RestoreArgs = struct {
         \\
         \\Exit 0: in place. 1: refused, and why is said. One that was stopped half way is
         \\ended by the same command, and a server does not start before.
-        \\Guide: tigerweb/guide/on-the-internet.md
+        \\Guide: framework/guide/on-the-internet.md
         \\
     ;
 

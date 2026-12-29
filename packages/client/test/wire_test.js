@@ -15,9 +15,9 @@ function check(name, actual, expected) {
   console.log(`${same ? 'pass' : 'FAIL'}  ${name}${same ? '' : `\n      expected ${JSON.stringify(expected)}\n      actual   ${JSON.stringify(actual)}`}`)
 }
 
-const lines = ['retry: 1500', '', ': a heartbeat', '', 'event: kissly', 'data: one', 'data:  two', 'data:', '', 'data: plain', '',
-  'event: kissly', 'data: three', ':', 'data: four', '', '']
-const expected = { events: [{ event: 'kissly', data: 'one\n two\n' }, { event: 'message', data: 'plain' }, { event: 'kissly', data: 'three\nfour' }], retry: 1500, partial: false }
+const lines = ['retry: 1500', '', ': a heartbeat', '', 'event: answer', 'data: one', 'data:  two', 'data:', '', 'data: plain', '',
+  'event: answer', 'data: three', ':', 'data: four', '', '']
+const expected = { events: [{ event: 'answer', data: 'one\n two\n' }, { event: 'message', data: 'plain' }, { event: 'answer', data: 'three\nfour' }], retry: 1500, partial: false }
 
 function read(chunks) {
   const reader = new EventReader()
@@ -43,7 +43,7 @@ for (const [name, ending] of [['LF', '\n'], ['CR LF', '\r\n'], ['CR', '\r']]) {
 }
 
 check('an event cut before its blank line is not given, and the reader says a part was read',
-  read(['event: kissly\ndata: half']), { events: [], retry: null, partial: true })
+  read(['event: answer\ndata: half']), { events: [], retry: null, partial: true })
 const over = (chunks) => { try { read(chunks); return 'read' } catch (error) { return error instanceof WireError ? 'WireError' : String(error) } }
 check('an event over the size the engine reads is refused, in one line or many, whole or in pieces',
   [over(['data: ' + 'x'.repeat(eventSizeMax)]), over(Array.from({ length: 20 }, () => 'data: ' + 'x'.repeat(eventSizeMax / 16) + '\n')), over(Array.from({ length: 40 }, () => 'x'.repeat(eventSizeMax / 32)))],

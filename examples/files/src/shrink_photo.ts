@@ -1,5 +1,5 @@
-import type { WorkerContext } from "tigerweb-node";
-import { action, pack, unpack } from "tigerweb-node";
+import type { WorkerContext } from "kissly";
+import { action, pack, unpack } from "kissly";
 import { resize } from "./resize.js";
 
 // [worker] .shrink_photo

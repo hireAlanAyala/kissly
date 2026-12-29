@@ -7,7 +7,7 @@ history is in git).
 ## The decision
 
 A project gets its own server binary, compiled from that project's
-handlers. `tiger-web build` scans the handlers, writes one generated Zig
+handlers. `kissly build` scans the handlers, writes one generated Zig
 file, and runs the pinned Zig compiler on the framework source plus that
 file.
 
@@ -29,7 +29,7 @@ run it with the real sidecar, and read the log.
 
 ## What is compiled in, and how the framework reaches it
 
-The scanner writes `tigerweb/project.generated.zig`: `Operation` (with
+The scanner writes `framework/project.generated.zig`: `Operation` (with
 `is_mutation`, `is_worker`, `from_string`), `Status`, the registry
 checksum, the route table, the queries the server runs itself, and the
 table of native Zig handlers. It imports only `std` and the project's
@@ -65,7 +65,7 @@ What follows from them:
 - A binary's root module holds the framework's files by path.
 - The project is a module, `project`. Its files reach the framework
   through one named import, `host`: the root file of the binary it is
-  compiled into, which declares `tiger_web`. The framework reaches the
+  compiled into, which declares `dte`. The framework reaches the
   project only as `@import("project")`. No file of either side imports a
   file of the other by path.
 - A project with no Zig code: the module's root is the generated file.
@@ -106,7 +106,7 @@ hub, and a rebuild of how the unit-test binaries run.
   unpacked archive.
 - **On the user's machine** (`src/toolchain.zig`): the compiler, the
   unpacked source and the compiler's caches are under the user's cache
-  directory (`TIGERWEB_CACHE` moves it, `TIGERWEB_ZIG` names a compiler
+  directory (`KISSLY_CACHE` moves it, `KISSLY_ZIG` names a compiler
   already there). The compiler is downloaded from a mirror, else from
   ziglang.org (the mirror was unreachable on 2026-12-10); its hash is
   checked before unpacking, whichever source gave it. A test holds the
@@ -119,8 +119,8 @@ hub, and a rebuild of how the unit-test binaries run.
   so building one project made the next build of another compile its
   whole server, and two builds at once ran one after the other.
 - **`build` makes the server that ships, `dev` makes its own.** `build`
-  compiles ReleaseSafe to `tigerweb/bin/tiger-web`; `dev` compiles Debug
-  (every check on) to `tigerweb/dev/` and runs that. A plain `build`
+  compiles ReleaseSafe to `framework/bin/server`; `dev` compiles Debug
+  (every check on) to `framework/dev/` and runs that. A plain `build`
   that left a Debug server to be deployed by mistake would be the wrong
   default, and `dev` must not replace the one that ships.
 
@@ -187,7 +187,7 @@ at the project's root, is checked in and:
   more is refused by the build, at the action.
 - A registry that cannot be read or is inconsistent is an error. Only a
   file that does not exist means "new project".
-- `tiger-web build --locked` fails if a build would change it.
+- `kissly build --locked` fails if a build would change it.
 - The sidecar's READY carries the registry checksum; a sidecar built
   from another registry is refused at pairing.
 
@@ -203,20 +203,20 @@ pending worker dispatch by the worker's name. Only the inspection tool
 
 ## One name, two programs
 
-The user is handed one program, `tiger-web`: `new`, `build`, `dev`, and
+The user is handed one program, `kissly`: `new`, `build`, `dev`, and
 the server's `start`, `trace`, `schema`, `benchmark`.
 
 - The CLI holds no server. It carries the source servers are built
   from, so it cannot be folded into `src/main.zig` as first planned.
 - The server's commands are passed on: the CLI replaces itself (`exec`)
-  with `tigerweb/bin/tiger-web`, arguments unchanged. `tiger-web start
+  with `framework/bin/server`, arguments unchanged. `kissly start
   ...` is then the same command line in a project directory and on the
   machine the built project is copied to.
 - So this repository builds two programs of one name:
-  `zig-out/bin/tiger-web`, the shop's server, which every test and
-  benchmark here runs, and `zig-out/dist/tiger-web` (`zig build cli`),
+  `zig-out/bin/server`, the shop's server, which every test and
+  benchmark here runs, and `zig-out/dist/kissly` (`zig build cli`),
   the one handed out.
-- The config file is `.tigerweb`, the generated directory `tigerweb/`,
+- The config file is `.framework`, the generated directory `framework/`,
   and `operations.json` is beside it.
 
 ## A project's shape (owner, 2026-12-17; built 2026-12-27)
@@ -224,28 +224,28 @@ the server's `start`, `trace`, `schema`, `benchmark`.
 - **Actions are in `src/`**, and no command takes a path to them. A
   project had one of three places, and a wrong one was found by building.
 - **Commands find the project.** The nearest folder upward with a
-  `.tigerweb` file is the project's root, and every path given to a
+  `.framework` file is the project's root, and every path given to a
   command counts from it (`project_root.zig`).
-- **`tigerweb/` is generated and ignored, all of it.** `operations.json`
+- **`framework/` is generated and ignored, all of it.** `operations.json`
   is the one file a build writes that a person commits, so it is at the
   root, where a person sees it.
-- **`.tigerweb` has no hooks.** `build =` and `start =` were one line
+- **`.framework` has no hooks.** `build =` and `start =` were one line
   each, the same in every project; the CLI and the server run them.
-- **`.tigerweb` names the version** of `tiger-web` (`version = 0.1.0`),
+- **`.framework` names the version** of `kissly` (`version = 0.1.0`),
   and a build by another one is refused, naming both.
 - **The TypeScript package comes from the program alone.** The CLI writes
-  it to `tigerweb/node/`; `package.json` names it as a local folder
-  (`"tigerweb-node": "file:tigerweb/node"`), so npm links to it and never
-  asks the registry. The lockfile has it as a link (`node_modules/tigerweb-node`,
+  it to `framework/node/`; `package.json` names it as a local folder
+  (`"kissly": "file:framework/node"`), so npm links to it and never
+  asks the registry. The lockfile has it as a link (`node_modules/kissly`,
   `"link": true`) with an entry for the folder, no hash: `npm ci` takes
   it whether or not the folder is there yet. It was written into
   `node_modules/`, where `npm ci` deleted it.
 - **`dev` and `build` install**: `npm install`, when `node_modules` is
   missing or older than `package-lock.json` or `package.json`
-  (`project_tools.install_needed`). `tiger-web dev` alone is enough in a
+  (`project_tools.install_needed`). `kissly dev` alone is enough in a
   fresh clone (`project_tests_shape.zig`).
 - **A project has the guide of its version** (owner, 2026-12-28), in
-  `tigerweb/guide/`: the CLI carries `docs/guide/`, `new` writes it and
+  `framework/guide/`: the CLI carries `docs/guide/`, `new` writes it and
   every build brings it up to date (`project_guide.zig`), so an agent
   reads what the version it runs does. Any `.md` file directly in that
   folder is the CLI's to delete; nothing is written when nothing changed.
@@ -253,7 +253,7 @@ the server's `start`, `trace`, `schema`, `benchmark`.
   2026-12-28): no build writes it, or adds it to an older project.
   `docs_check.zig` holds what it names to the code.
 - What a project had before is refused with what to write instead
-  (`arguments_gone.zig`, and `dot_tigerweb_key_gone`,
+  (`arguments_gone.zig`, and `dot_framework_key_gone`,
   `registry_misplaced`, `actions_dir_there` in `cli.zig`). Nothing old is
   still read.
 
@@ -264,13 +264,13 @@ under `dev`):
 
 - **The server starts and supervises its sidecar**, with no command
   given (owner, 2026-12-17): `node --import tsx
-  tigerweb/node/src/bin/tigerweb-sidecar.ts`, in the project's folder
+  framework/node/src/bin/framework-sidecar.ts`, in the project's folder
   (`command_typescript`, `server_processes.zig`). Until 2026-12-27 it was
   what followed `--`, which every project copied from the scaffold, and
-  the `start` hook of `.tigerweb` under `dev`: one line, never to be
+  the `start` hook of `.framework` under `dev`: one line, never to be
   changed, and every wrong copy of it a site whose pages all failed.
-- **Shared memory is named by port** (`tiger-<port>`,
-  `tiger-<port>-workers`), not by process id. One pair per port, and the
+- **Shared memory is named by port** (`framework-<port>`,
+  `framework-<port>-workers`), not by process id. One pair per port, and the
   next server on the port replaces it, so a killed server leaves nothing
   that grows.
 - **The sidecar exits when its control socket closes.** A killed server
@@ -324,7 +324,7 @@ query capped at 18 rows, a sidecar restart crashing the server.
 ## The sidecar simulation tests a real project's server
 
 `zig build test-sidecar` is compiled with the TypeScript example's
-project file, the one `tiger-web build` writes and CI compares. No
+project file, the one `kissly build` writes and CI compares. No
 native handlers, so the ordinary per-operation fork sends everything to
 the simulated sidecar, and no schema is compiled in. The
 `sim_force_sidecar_dispatch` switch is gone; with it went eleven tests
@@ -340,7 +340,7 @@ design:
   the machine that builds it (owner, 2026-12-05). TigerBeetle's
   `resolve_target`, copied into `build_project.zig`: `x86_64_v3+aes`
   (2013 and later) or `baseline+aes+neon`, and for Linux glibc 2.28
-  (2018) or newer. `tiger-web build --cpu=native` (`-Dcpu=native`)
+  (2018) or newer. `kissly build --cpu=native` (`-Dcpu=native`)
   builds for the building machine's CPU instead, for a server built
   where it runs. Measured with `zig build bench --release=safe` on a
   CPU with the SHA extensions:

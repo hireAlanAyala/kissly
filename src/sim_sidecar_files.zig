@@ -53,7 +53,7 @@ fn file_of(comptime name: []const u8) *const files.File {
     unreachable;
 }
 
-const file_engine = file_of("/kissly-");
+const file_engine = file_of("/engine-");
 const file_empty = file_of("empty");
 const file_small = file_of("small");
 const file_large = file_of("large");
@@ -500,7 +500,7 @@ test "files: HEAD of anything else is the unmapped answer's headers, and closes"
     defer h.deinit();
 
     h.connect_sidecar();
-    for ([_][]const u8{ "/", "/products", "/assets/app.css", "/kissly-00.js" }) |path| {
+    for ([_][]const u8{ "/", "/products", "/assets/app.css", "/engine-00.js" }) |path| {
         h.connect_http();
         // Its own line, as the first of a minute has (`declines.zig`).
         h.server.declines = .{};
@@ -542,7 +542,7 @@ test "files: an address that is no file's gets what an unmapped address gets" {
         "/assets/small.css",
         "/assets/",
         "/assets/../small.css",
-        "/kissly-.js",
+        "/engine-.js",
     };
     for (paths) |path| {
         h.connect_http();
@@ -579,7 +579,7 @@ test "files: a plain path under /assets/ is said in development, and only there"
         try std.testing.expectEqualStrings(unmapped_body, response.body);
         h.run_until(closed);
     }
-    h.failures_on_page("tiger_web.db");
+    h.failures_on_page("site.db");
     {
         h.connect_http();
         const mark = marks.check("is not served: a project's file");
@@ -608,16 +608,16 @@ test "files: what a page reports is a line of a development server's log, and on
         // A server users reach takes it as any address no route has.
         h.connect_http();
         const mark = marks.check("a page reports");
-        h.io.inject_post_call(client, "/kissly-report", said, App.engine_build);
+        h.io.inject_post_call(client, "/engine-report", said, App.engine_build);
         _ = h.wait_response() orelse return error.TestUnexpectedResult;
         try mark.expect_not_hit();
         h.run_until(closed);
     }
-    h.failures_on_page("tiger_web.db");
+    h.failures_on_page("site.db");
     {
         h.connect_http();
         const mark = marks.check("a page reports");
-        h.io.inject_post_call(client, "/kissly-report", said, App.engine_build);
+        h.io.inject_post_call(client, "/engine-report", said, App.engine_build);
         const response = h.wait_response() orelse return error.TestUnexpectedResult;
         // One line, with nothing a terminal acts on.
         try std.testing.expectEqualStrings(
@@ -632,7 +632,7 @@ test "files: what a page reports is a line of a development server's log, and on
         // Longer than a line is let be: cut.
         h.connect_http();
         const mark = marks.check("a page reports");
-        h.io.inject_post_call(client, "/kissly-report", "a" ** 1100, App.engine_build);
+        h.io.inject_post_call(client, "/engine-report", "a" ** 1100, App.engine_build);
         _ = h.wait_response() orelse return error.TestUnexpectedResult;
         try std.testing.expectEqualStrings("a page reports: " ++ "a" ** 1000, mark.message());
         try mark.expect_hit();
@@ -644,7 +644,7 @@ test "files: what a page reports is a line of a development server's log, and on
         h.connect_http();
         h.server.declines = .{};
         const mark = marks.check("a page reports");
-        h.io.inject_post(client, "/kissly-report", said);
+        h.io.inject_post(client, "/engine-report", said);
         _ = h.wait_response() orelse return error.TestUnexpectedResult;
         try mark.expect_not_hit();
     }

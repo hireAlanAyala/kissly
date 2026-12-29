@@ -8,7 +8,7 @@ export function render(_ctx, page) {
 <head>${engineElement}<meta charset="utf-8"><title>Own failure place</title></head>
 <body>
 <header id="top">Top</header>
-<div id="kissly-failure" class="mine"></div>
+<div id="engine-failure" class="mine"></div>
 <main id="main"><p id="para">Body</p></main>
 </body>
 </html>`, {})

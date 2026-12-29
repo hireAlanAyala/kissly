@@ -2,8 +2,8 @@
 // Dispatched by update_product when it is given an image:
 // worker.process_image(product_id, { url }).
 
-import type { WorkerContext, ReadDb } from "tigerweb-node";
-import { action } from "tigerweb-node";
+import type { WorkerContext, ReadDb } from "kissly";
+import { action } from "kissly";
 
 // Stands in for the image service. It stops when the signal is aborted,
 // as a client given the signal does.

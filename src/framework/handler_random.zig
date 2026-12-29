@@ -13,7 +13,7 @@
 //! reference when it takes its slot (`seed_derive`):
 //!
 //!   seed = HMAC-SHA256(key = the server's secret key,
-//!                      message = "tiger_web.random.v1" ++ [0]
+//!                      message = "framework.random.v1" ++ [0]
 //!                                ++ reference as 16 bytes little-endian)
 //!
 //! Why keyed: the reference is shown to whoever is given a failure page
@@ -61,7 +61,7 @@ pub const Seed = [seed_size]u8;
 /// The label the seed's message begins with, and its version: a new
 /// derivation would take a new label, so that the values of the two
 /// are never confused. Followed by one zero byte, which ends it.
-pub const seed_label = "tiger_web.random.v1";
+pub const seed_label = "framework.random.v1";
 
 /// The longest name, in bytes. What it bounds: the name a value is
 /// derived from, hashed whole on every call. Why 64: a name says what
@@ -215,7 +215,7 @@ const testing = std.testing;
 
 /// The key and reference the tests and the vectors derive their seed
 /// from: the simulation's key (`sim_io.test_key`).
-const test_secret = "tiger-web-test-key-0123456789ab!";
+const test_secret = "framework-test-key-0123456789ab!";
 const test_key: *const auth.Key = &auth.Key.init(test_secret);
 const test_reference: u128 = 0x0123456789abcdef0011223344556677;
 
@@ -228,20 +228,20 @@ fn hex_decode(comptime size: usize, comptime text: *const [2 * size]u8) [size]u8
 test "handler random: known answers, computed apart from this file" {
     // Computed with Python's hmac and hashlib (python3 -I -c), from the
     // formulas at the top of this file, not from this code:
-    //   seed = hmac.new(key, b"tiger_web.random.v1\x00"
+    //   seed = hmac.new(key, b"framework.random.v1\x00"
     //       + ref.to_bytes(16, "little"), sha256).digest()
     //   block(k, name, c) = hmac.new(seed, bytes([k])
     //       + len(name).to_bytes(2, "big") + name + c.to_bytes(4, "big"), sha256).digest()
     const seed = seed_derive(test_key, test_reference);
-    try testing.expectEqualSlices(u8, &hex_decode(32, "1566ee372ec1fe1129e05615bb8758cd" ++
-        "381ccc87706ea85704f347555a216fc3"), &seed);
+    try testing.expectEqualSlices(u8, &hex_decode(32, "ab73921567ace1122081f5abb5e77603" ++
+        "a6d0ef24f718f5fefcc2b3914b031f63"), &seed);
     const random: HandlerRandom = .{ .seed = seed };
-    try testing.expectEqual(@as(u128, 0xc619b1c70fef23eb6222922a61ad50ec), random.id("order"));
-    try testing.expectEqual(@as(u32, 777858), random.int("login_code", 1_000_000));
+    try testing.expectEqual(@as(u128, 0xe2b79dd7d560ff0a56dcebaa76cfe52d), random.id("order"));
+    try testing.expectEqual(@as(u32, 900283), random.int("login_code", 1_000_000));
     var token: [33]u8 = undefined;
     random.bytes("token", &token);
-    try testing.expectEqualSlices(u8, &hex_decode(33, "c11dd985c86e60e4b22187ffc3cc92f3" ++
-        "92e9b1b9cacc88e4f0591302d7e6831384"), &token);
+    try testing.expectEqualSlices(u8, &hex_decode(33, "dc5d823d7fb8df1476df758e02824e65" ++
+        "0952213f0e948cf9eef5bb05f0a0fafd5e"), &token);
 }
 
 test "handler random: one name gives one value; names, kinds and seeds are apart" {
@@ -279,7 +279,7 @@ test "handler random: one name gives one value; names, kinds and seeds are apart
     try testing.expect(random.id("order") != other_operation.id("order"));
     // Another key, another seed: the reference alone does not give it.
     const other_key = seed_derive(
-        &auth.Key.init("tiger-web-dev-default-key-0!!!!!"),
+        &auth.Key.init("framework-dev-default-key-0!!!!!"),
         test_reference,
     );
     try testing.expect(!std.mem.eql(u8, &random.seed, &other_key));

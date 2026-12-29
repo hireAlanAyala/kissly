@@ -175,7 +175,7 @@ case "signed_out":
 - A sign-out changes this browser's cookie. A copy of the cookie taken
   before it is still signed in until its 30 days end or its user is
   revoked, live pages included.
-- The cookie is `__Host-tiger_id`, `Secure`, `HttpOnly` and
+- The cookie is `__Host-visit_id`, `Secure`, `HttpOnly` and
   `SameSite=Lax`. A browser keeps a `Secure` cookie only over HTTPS or
   on `http://localhost`: a site served over plain HTTP to any other
   host (a phone on the local network, say) gets no cookie back, so

@@ -1,11 +1,11 @@
 // The first pages a developer meets, in a real browser: headless
-// Chromium (chromium.js) against `tiger-web dev` with its real sidecar.
+// Chromium (chromium.js) against `kissly dev` with its real sidecar.
 //
 //   node packages/client/test/first_app_page.js starter <base url>
 //   node packages/client/test/first_app_page.js first-app <base url>
 //   node packages/client/test/first_app_page.js first-feature <base url>
 //
-// `starter` is what `tiger-web new` writes (templates/ts), on an empty
+// `starter` is what `kissly new` writes (templates/ts), on an empty
 // database: its form, what it says of a name it refuses, and the items it
 // adds, which a second page shows when it is loaded again. `first-app` is
 // the app of docs/guide/your-first-app.md (examples/first-app), on the

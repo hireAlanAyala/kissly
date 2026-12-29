@@ -5,7 +5,7 @@
 //! `annotation_queries_test.zig`), and cannot see a time that arrives as
 //! a value. A handler in TypeScript, added to the example shop, gives a
 //! request's own text to SQLite's `date` and `unixepoch`. Under
-//! `tiger-web dev`, with the real sidecar: a date is taken; `now` fails
+//! `kissly dev`, with the real sidecar: a date is taken; `now` fails
 //! the action, in its query and in its write, with nothing changed, and
 //! the failure page says what to write instead.
 //!
@@ -22,8 +22,8 @@ const Shell = @import("shell.zig");
 const ProjectServer = project_tests.ProjectServer;
 
 const restock_source =
-    \\import type { RouteRequest, RouteResult, RenderContext, Page } from "tigerweb-node";
-    \\import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "tigerweb-node";
+    \\import type { RouteRequest, RouteResult, RenderContext, Page } from "kissly";
+    \\import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "kissly";
     \\
     \\// [route] .restock_on
     \\// match POST /products/:id/restock-on

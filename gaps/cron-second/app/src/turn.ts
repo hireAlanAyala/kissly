@@ -1,4 +1,4 @@
-import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "tigerweb-node";
+import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "kissly";
 
 // Ends the offers whose two minutes are over, and offers the time to
 // those who wait.

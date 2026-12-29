@@ -2,7 +2,7 @@
 //!
 //! The build reads the name of the function declared under each
 //! annotation, and the sidecar runs that function, whatever it is
-//! called and whichever file it is in. Under `tiger-web dev`, with the
+//! called and whichever file it is in. Under `kissly dev`, with the
 //! real sidecar: an operation whose phases are named otherwise than
 //! `route`, `prefetch`, `handle` and `render`, two operations in one
 //! file, and one operation across two files each answer with their own
@@ -26,8 +26,8 @@ const zig_exe = project_tests.zig_exe;
 
 /// Each phase under a name of its own, the page a constant's function.
 const save_note_source =
-    \\import type { RouteRequest, RouteResult, HandleContext, WriteDb } from "tigerweb-node";
-    \\import type { RenderContext, Page } from "tigerweb-node";
+    \\import type { RouteRequest, RouteResult, HandleContext, WriteDb } from "kissly";
+    \\import type { RenderContext, Page } from "kissly";
     \\
     \\const hex32 = /^[0-9a-f]{32}$/;
     \\
@@ -59,7 +59,7 @@ const save_note_source =
 /// Two operations in one file, the second's render an arrow whose body
 /// is one expression, the call that writes its page.
 const pair_source =
-    \\import type { RouteRequest, RouteResult, HandleContext, WriteDb, Page } from "tigerweb-node";
+    \\import type { RouteRequest, RouteResult, HandleContext, WriteDb, Page } from "kissly";
     \\
     \\const hex32 = /^[0-9a-f]{32}$/;
     \\
@@ -114,7 +114,7 @@ const pair_source =
 /// `split_b.ts` exports a `handle` and a `render`, as the scaffold's
 /// `create_item.ts` does for another operation.
 const split_a_source =
-    \\import type { RouteRequest, RouteResult } from "tigerweb-node";
+    \\import type { RouteRequest, RouteResult } from "kissly";
     \\
     \\const hex32 = /^[0-9a-f]{32}$/;
     \\
@@ -132,7 +132,7 @@ const split_a_source =
 ;
 
 const split_b_source =
-    \\import type { HandleContext, WriteDb, RenderContext, Page } from "tigerweb-node";
+    \\import type { HandleContext, WriteDb, RenderContext, Page } from "kissly";
     \\
     \\// [handle] .split_item
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
@@ -395,9 +395,9 @@ test "scaffolded project: each annotation binds the function under it, by its na
 /// What the build writes for the server and the sidecar: a refused
 /// build leaves each as it was, or absent.
 const generated_paths = [_][]const u8{
-    "tigerweb/manifest.json",
-    "tigerweb/project.generated.zig",
-    "tigerweb/handlers.generated.ts",
+    "framework/manifest.json",
+    "framework/project.generated.zig",
+    "framework/handlers.generated.ts",
 };
 
 /// The file at `path` in `dir`, or null where there is none.
@@ -408,7 +408,7 @@ fn generated_read(shell: *Shell, dir: std.fs.Dir, path: []const u8) !?[]const u8
     };
 }
 
-/// `tiger-web build` of the project with `refused_files` added fails,
+/// `kissly build` of the project with `refused_files` added fails,
 /// says each of `refused_said`, and leaves what it generates as it
 /// was. The files are removed after.
 fn build_refused_expect(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
@@ -426,8 +426,8 @@ fn build_refused_expect(shell: *Shell, project: []const u8, dir: std.fs.Dir) !vo
         }
     }
 
-    try shell.env.put("TIGERWEB_ZIG", zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
     try shell.pushd(project);
     defer shell.popd();
 

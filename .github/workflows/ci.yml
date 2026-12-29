@@ -154,7 +154,7 @@ jobs:
       - if: matrix.half == 'test-unit'
         run: bash src/scripts/handoff_checks.sh ruleh native disasm
 
-  # The Rust SDK (packages/rust/kissly/) on the toolchain
+  # The Rust SDK (packages/rust/sdk/) on the toolchain
   # packages/rust/rust-toolchain.toml pins: rustfmt, clippy with every
   # warning an error, and its tests against packages/vectors/
   # (src/scripts/test_rust.sh, `zig build test-rust` in the gates). On
@@ -291,7 +291,7 @@ jobs:
   # On PRs: exercises the pipeline in --dry-run (no upload). Catches
   #   parser regressions, missing metrics, compile breaks before they
   #   hit main. No PAT required.
-  # On main: pushes a MetricBatch entry to hireAlanAyala/tiger-web-devhubdb
+  # On main: pushes a MetricBatch entry to hireAlanAyala/kissly-devhubdb
   #   via upload_run. Requires DEVHUBDB_PAT secret registered per
   #   plan's "Blocking on human" section.
   #

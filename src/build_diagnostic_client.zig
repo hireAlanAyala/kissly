@@ -188,7 +188,7 @@ pub const texts_place = .{
         "an attribute in the framework's names",
         "`{name}`",
         "`data-k-` attributes are the markers the build writes, and the engine binds " ++
-            "every one it finds; `data-kissly` is the framework's too",
+            "every one it finds; `data-engine` is the framework's too",
         "name `{name}` another way",
     ),
     .client_script_type_encoded = error_text(
@@ -199,7 +199,7 @@ pub const texts_place = .{
         "write the type as plain text",
     ),
     .client_answer_script = error_text(
-        "a script of type kissly-answer",
+        "a script of type engine-answer",
         "the server's own",
         "the server appends the one answer script of a document",
         "remove it; send `js` and `signals` items from the render",
@@ -212,7 +212,7 @@ pub const texts_place = .{
         "remove it",
     ),
     .client_failure_element = error_text(
-        "a handler or `{{ }}` on the element of id kissly-failure",
+        "a handler or `{{ }}` on the element of id engine-failure",
         "the failure notice's element",
         "the framework swaps its failure notice into that element",
         "put the handler or `{{ }}` on an element inside or beside it",
@@ -283,8 +283,8 @@ pub const texts_place = .{
         "an import of a file that is not the project's own",
         "{name}",
         "the build reads every file the handlers import, and the handlers that run " ++
-            "are a copy under `tigerweb/run/` of exactly the files it read; a file " ++
-            "outside the project's directory, in `node_modules/` or in `tigerweb/` is " ++
+            "are a copy under `framework/run/` of exactly the files it read; a file " ++
+            "outside the project's directory, in `node_modules/` or in `framework/` is " ++
             "not one of them, and the import would fail when the server starts",
         "import it by a package's name (`node_modules` is found from the copy), or keep " ++
             "the file inside the project's directory",

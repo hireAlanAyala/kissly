@@ -1735,7 +1735,7 @@ test "RequestsMap: a store into a request area faults, and mprotect cannot lift 
     // system's shared memory (macOS).
     var server: TestServer = .{};
     var name_buf: [64]u8 = undefined;
-    const name = try std.fmt.bufPrint(&name_buf, "tiger-requests-map-test-{d}", .{
+    const name = try std.fmt.bufPrint(&name_buf, "framework-requests-map-test-{d}", .{
         std.c.getpid(),
     });
     try server.bus.create(name, TestServer.on_frame, TestServer.on_broken, &server);

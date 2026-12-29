@@ -62,7 +62,7 @@ const Plant = @import("sim_production_simulated.zig").Plant;
 
 /// Where the project compiled into this binary finds the framework (it
 /// imports this file as `host`).
-pub const tiger_web = @import("tiger_web.zig");
+pub const dte = @import("dte.zig");
 
 const EntryHeader = wal_format.EntryHeader;
 const Entries = sim_records.Entries;
@@ -149,7 +149,7 @@ pub const Run = struct {
     database: []const u8,
     /// The lineage of its log: drawn when the log was made.
     lineage: u128,
-    /// When its tables were made (`tiger_web_migrations`).
+    /// When its tables were made (`framework_migrations`).
     migrated_ms: i64,
 };
 
@@ -593,7 +593,7 @@ const Directory = struct {
             error.PathAlreadyExists => {},
             else => return err,
         };
-        return std.fmt.allocPrintZ(arena, "{s}/{s}/tiger_web.db", .{ directory.path, name });
+        return std.fmt.allocPrintZ(arena, "{s}/{s}/site.db", .{ directory.path, name });
     }
 };
 
@@ -757,14 +757,14 @@ const Reached = struct {
 /// engine digest: the production server answers its calls that the page is
 /// out of date, and steps far from the cause differ.
 fn project_current(arena: std.mem.Allocator) !void {
-    const path = project_path ++ "/tigerweb/project.generated.zig";
+    const path = project_path ++ "/framework/project.generated.zig";
     const text = try std.fs.cwd().readFileAlloc(arena, path, 4 * 1024 * 1024);
     const digest = std.fmt.comptimePrint("build_digest: u128 = 0x{x:0>32};", .{
-        tiger_web.app.build_digest,
+        dte.app.build_digest,
     });
     if (std.mem.indexOf(u8, text, digest) != null) return;
     std.debug.print("the example's generated files were out of date, and are written now " ++
-        "({s}): run this again, and commit them\n", .{project_path ++ "/tigerweb"});
+        "({s}): run this again, and commit them\n", .{project_path ++ "/framework"});
     return error.ExampleOutOfDate;
 }
 

@@ -8,7 +8,7 @@
 // Uses mmap + setImmediate polling. C addon (pollRequests) handles
 // SHM I/O, CRC, frame header parsing. JS only runs handler logic.
 //
-// Library function — called by bin/tigerweb-sidecar.ts with injected registry.
+// Library function — called by bin/framework-sidecar.ts with injected registry.
 // What a CALL is answered with is dispatch.ts's, which replay runs too;
 // this file is the transport: shared memory and the control socket. It
 // runs requests only: a process of role `requests`. Workers run in
@@ -40,7 +40,7 @@ export { registryCheck, type SidecarRegistry } from "./dispatch.js";
 /// (worker_slot.ts), so a process that takes another's place is given
 /// nothing that was the other's unless the server says so, and asks its
 /// kill by it. A server that starts its sidecars gives each its id
-/// (`TIGERWEB_PROCESS`, `processIdFromEnvironment`), and pairs no other
+/// (`FRAMEWORK_PROCESS`, `processIdFromEnvironment`), and pairs no other
 /// (protocol 22); one started by someone else draws its own here.
 export function processIdDraw(): bigint {
   for (;;) {
@@ -49,14 +49,14 @@ export function processIdDraw(): bigint {
   }
 }
 
-/// The id `TIGERWEB_PROCESS` gives (the server's supervisor started this
+/// The id `FRAMEWORK_PROCESS` gives (the server's supervisor started this
 /// process with it, in decimal: supervisor.zig, `env_process_put`); null
 /// when it is unset, an error when it is set and is no id (not decimal,
 /// 0, or past a u64).
 export function processIdFromEnvironment(text: string | undefined): bigint | null {
   if (text === undefined) return null;
   if (!/^[1-9][0-9]{0,19}$/.test(text) || BigInt(text) > 0xffff_ffff_ffff_ffffn) {
-    throw new Error(`error: TIGERWEB_PROCESS is ${JSON.stringify(text)}; it is the id the ` +
+    throw new Error(`error: FRAMEWORK_PROCESS is ${JSON.stringify(text)}; it is the id the ` +
       "server started this process with, a decimal number from 1 to 2^64 - 1");
   }
   return BigInt(text);
@@ -103,7 +103,7 @@ export function readyPayload(
 /// gone, or refused the READY (the reason is in the server's log, not
 /// on this socket). Either way nothing will arrive, and a process that
 /// stayed would poll the shared memory for ever. It exits, and whoever
-/// started it starts another (the server's supervisor, under `tiger-web dev` too).
+/// started it starts another (the server's supervisor, under `kissly dev` too).
 export function controlConnect(socketPath: string, payload: Uint8Array): void {
   const sock = net.createConnection(socketPath, () => {
     const frame = Buffer.alloc(8 + payload.length);

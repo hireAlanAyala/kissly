@@ -1,7 +1,7 @@
 //! Project tests: what a project holds for whoever builds it, an agent
-//! among them. `AGENTS.md`, which `tiger-web new` writes once and which is
+//! among them. `AGENTS.md`, which `kissly new` writes once and which is
 //! the project's from then on, and the guide of the version it is built
-//! with, `tigerweb/guide/`, which every build brings up to date
+//! with, `framework/guide/`, which every build brings up to date
 //! (`project_guide.zig`).
 
 const std = @import("std");
@@ -22,8 +22,8 @@ test "scaffolded project: the guide is its version's, and AGENTS.md is the devel
     const project = try project_tests.project_new(shell);
     defer std.fs.cwd().deleteTree(project) catch {};
 
-    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", project_tests.zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
     var dir = try std.fs.openDirAbsolute(project, .{});
     defer dir.close();
 
@@ -35,7 +35,7 @@ test "scaffolded project: the guide is its version's, and AGENTS.md is the devel
 
     // Neither git nor the container's image takes the guide: each file
     // names it, or the folder it is in, on a line of its own.
-    try expect_line(arena, dir, ".gitignore", "tigerweb/");
+    try expect_line(arena, dir, ".gitignore", "/framework/");
     try expect_line(arena, dir, ".dockerignore", guide_dir);
 
     // The project as an older version left it: a page that says

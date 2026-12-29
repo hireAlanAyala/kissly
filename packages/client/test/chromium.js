@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 
-// Where a browser is looked for, in order: the path in KISSLY_BROWSER, then
+// Where a browser is looked for, in order: the path in CLIENT_BROWSER, then
 // Google's package, then the names Linux distributions install Chromium
 // under. Chrome first: GitHub's Ubuntu runner has both, and its
 // /usr/bin/chromium is a snapshot of Chromium's main branch, not a release
@@ -17,15 +17,15 @@ export const browserPaths = [
 ]
 
 function browserFind() {
-  const given = process.env.KISSLY_BROWSER
+  const given = process.env.CLIENT_BROWSER
   if (given !== undefined && given !== '') {
-    if (!fs.existsSync(given)) throw new Error(`no browser: KISSLY_BROWSER is ${given}, which is not there`)
+    if (!fs.existsSync(given)) throw new Error(`no browser: CLIENT_BROWSER is ${given}, which is not there`)
     return given
   }
   const found = browserPaths.find((candidate) => fs.existsSync(candidate))
   if (found === undefined) {
-    throw new Error(`no browser: none of ${browserPaths.join(', ')} is there, and KISSLY_BROWSER is not set. ` +
-      'The browser tests fail without one; they do not skip. Install Chromium or Chrome, or set KISSLY_BROWSER to its path.')
+    throw new Error(`no browser: none of ${browserPaths.join(', ')} is there, and CLIENT_BROWSER is not set. ` +
+      'The browser tests fail without one; they do not skip. Install Chromium or Chrome, or set CLIENT_BROWSER to its path.')
   }
   return found
 }
@@ -35,8 +35,8 @@ function browserFind() {
 // profile, this many times in all. A start that hangs once (a loaded
 // runner, a first-run step that waits on a service that is not there) is
 // not a failed test; one that hangs every time is, with every attempt's
-// output. KISSLY_BROWSER_START_MS: another wait, for a slower machine.
-export const startMs = Number(process.env.KISSLY_BROWSER_START_MS ?? 60000)
+// output. CLIENT_BROWSER_START_MS: another wait, for a slower machine.
+export const startMs = Number(process.env.CLIENT_BROWSER_START_MS ?? 60000)
 export const attempts = 3
 const closeWaitMs = 3000
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -79,7 +79,7 @@ export function groupStop(child, profile) {
 // in the profile's DevToolsActivePort; whichever is read first. Then its
 // first page answers.
 async function start(browser, options) {
-  const profile = profileMake(browser, 'kissly-browser-')
+  const profile = profileMake(browser, 'engine-browser-')
   const flags = ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run',
     '--no-default-browser-check', '--disable-gpu', '--window-size=1000,800',
     // Nothing of a desktop session is asked for or waited on: no keyring,

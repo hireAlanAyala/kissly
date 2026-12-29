@@ -1,4 +1,4 @@
-//! The main help: what `tiger-web`, typed alone or with `--help`, says
+//! The main help: what `kissly`, typed alone or with `--help`, says
 //! there is to type. One table, and two programs whose help is made from
 //! it when they are compiled: the CLI's (`cli_arguments.zig`), with every
 //! command, and that of a project's server (`server_arguments.zig`), all
@@ -133,11 +133,11 @@ fn command_lines(comptime command: Command, comptime column: usize) []const u8 {
 
 /// The whole main help, for the commands in `names`.
 pub fn main_help(comptime names: []const []const u8) []const u8 {
-    return "tiger-web: a web application from actions you write, on a server built for it.\n" ++
-        "\nUsage: tiger-web <command> [--option=value]\n\n" ++ comptime lines(names) ++
-        \\tiger-web <command> --help  its options, an example, what its exit codes mean
-        \\tiger-web --version         which release this is, and of which commit
-        \\The guide is in every project: tigerweb/guide/start.md
+    return "kissly: a web application from actions you write, on a server built for it.\n" ++
+        "\nUsage: kissly <command> [--option=value]\n\n" ++ comptime lines(names) ++
+        \\kissly <command> --help  its options, an example, what its exit codes mean
+        \\kissly --version         which release this is, and of which commit
+        \\The guide is in every project: framework/guide/start.md
         \\
     ;
 }

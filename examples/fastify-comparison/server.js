@@ -1,5 +1,5 @@
 // Fastify comparison server — same schema, same routes, same workload
-// as tiger-web's ecommerce example. Used by tiger-load for apples-to-apples
+// as kissly's ecommerce example. Used by framework-load for apples-to-apples
 // benchmarking (same load gen, same operations, same SQLite database).
 //
 // Usage:
@@ -61,7 +61,7 @@ db.exec(`
 `);
 
 // --- UUID helpers ---
-// Tiger-web uses 128-bit UUIDs as 32-char lowercase hex strings in JSON,
+// Kissly uses 128-bit UUIDs as 32-char lowercase hex strings in JSON,
 // stored as 16-byte BLOBs in SQLite.
 
 function uuidToBlob(hex) {
@@ -108,7 +108,7 @@ app.post("/products", (req, reply) => {
   try {
     stmts.insertProduct.run(blob, name || "", description || "", price_cents || 0, inventory || 0);
   } catch {
-    // Duplicate — return 200 anyway (tiger-web always returns 200)
+    // Duplicate — return 200 anyway (kissly always returns 200)
   }
   reply.header("Content-Type", "text/html").send("ok");
 });
@@ -221,7 +221,7 @@ function renderProduct(row) {
 const address = await app.listen({ port, host: "127.0.0.1" });
 const actualPort = app.server.address().port;
 
-// tiger-load reads a bare port number from stdout for --port=0 coordination.
+// framework-load reads a bare port number from stdout for --port=0 coordination.
 if (port === 0) {
   process.stdout.write(String(actualPort) + "\n");
 }

@@ -1,7 +1,7 @@
 //! CPU profiling via perf — automated server + load + report.
 //!
 //! Spawns the server in release mode, attaches `perf record`, runs
-//! `tiger-benchmark` against it, stops both, and prints the
+//! `benchmark` against it, stops both, and prints the
 //! per-DSO + per-symbol reports. One command, reproducible results.
 //! Requires `perf` (Linux perf_events).
 //!
@@ -9,9 +9,9 @@
 //!   zig build scripts -- perf
 //!   zig build scripts -- perf --connections=128 --requests=200000
 //!
-//! **History:** originally orchestrated the pre-Phase-A `tiger-load`
+//! **History:** originally orchestrated the pre-Phase-A `framework-load`
 //! binary. Phase A deleted that binary; this script was stubbed
-//! until Phase D shipped `tiger-benchmark`. Now re-wired. The
+//! until Phase D shipped `benchmark`. Now re-wired. The
 //! server-spawn + port-read pattern is shared with
 //! `scripts/devhub.zig:run_sla_benchmark`.
 
@@ -26,7 +26,7 @@ pub const CLIArgs = struct {
     requests: u32 = 100_000,
 };
 
-const perf_data = "tiger_web_perf";
+const perf_data = "framework_perf";
 
 pub fn main(shell: *Shell, gpa: std.mem.Allocator, cli_args: CLIArgs) !void {
     _ = gpa;
@@ -45,7 +45,7 @@ pub fn main(shell: *Shell, gpa: std.mem.Allocator, cli_args: CLIArgs) !void {
     var port_buf: [6]u8 = undefined;
     const spawn_result = try shell.spawn_server_read_port(
         &port_buf,
-        "zig-out/bin/tiger-web start --development --port=0 --data={data}",
+        "zig-out/bin/server start --development --port=0 --data={data}",
         .{ .data = perf_data },
     );
     var server = spawn_result.child;
@@ -80,7 +80,7 @@ pub fn main(shell: *Shell, gpa: std.mem.Allocator, cli_args: CLIArgs) !void {
     ) catch unreachable;
     const reqs_str = std.fmt.bufPrint(&reqs_buf, "{d}", .{cli_args.requests}) catch unreachable;
     try shell.exec(
-        "zig-out/bin/tiger-benchmark --port={port} --connections={conns} --requests={reqs} " ++
+        "zig-out/bin/benchmark --port={port} --connections={conns} --requests={reqs} " ++
             "--ops=create_product:80,list_products:20",
         .{ .port = port, .conns = conns_str, .reqs = reqs_str },
     );

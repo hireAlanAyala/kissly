@@ -144,7 +144,7 @@ Code that needs it reads it from an attribute when it runs:
 A signal is for what only the page knows: what is typed, what is open. Give
 it a server's value only as the start of something the person then edits.
 
-`tiger-web dev` tells you when a page shows an old value this way: on the
+`kissly dev` tells you when a page shows an old value this way: on the
 page, in the browser's console and in its own terminal, with the signal's
 file and line. It says nothing about a signal your page's code or an
 action's answer sets, nor about one nothing on the page shows. A real site
@@ -154,7 +154,7 @@ says nothing.
 stream draws its whole body, so markup in the answer of an action called
 from it is not applied there; the stream's next page shows the change.
 Say what happened with a signal instead (`page.sig({ message: ... })`).
-`tiger-web dev` tells you in the browser's console when it left markup out.
+`kissly dev` tells you in the browser's console when it left markup out.
 
 ## A live page's render time
 
@@ -212,7 +212,7 @@ the page is told to ask again, as for any first render that fails.
   again.
 - A stream that has been silent for 70 seconds is closed by the page
   and opened again: the server writes something at least every 30.
-- After a deploy, or a save under `tiger-web dev`, that changed the
+- After a deploy, or a save under `kissly dev`, that changed the
   scripts of your pages, or moved them to other lines of their files, or
   changed an action's address, an open page is out of date. At its next
   request it says "This page is out of date. Nothing was changed. Reload
@@ -220,7 +220,7 @@ the page is told to ask again, as for any first render that fails.
   live page asks by itself, so it says so within seconds.
 - After any other deploy open pages go on working, and a live one shows
   what the new version renders: its stream ended with the old server, and
-  the page asks again after about a second. Under `tiger-web dev` a save
+  the page asks again after about a second. Under `kissly dev` a save
   that changes only markup keeps the server and the stream, and the open
   page is sent the new version as soon as the handlers run again. Pages
   are rendered one at a time, as after a write.

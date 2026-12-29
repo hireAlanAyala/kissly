@@ -77,13 +77,13 @@ export const exceptions_path = "packages/vectors/surface_exceptions.json";
 const sdks: Record<string, (root: string) => Promise<Surface> | Surface> = {
   ts: (root) => tsSurface(root),
   rust: (root) =>
-    rustSurface(join(root, "packages/rust/kissly"), root, join(root, ".zig-cache/kissly-surface")),
+    rustSurface(join(root, "packages/rust/sdk"), root, join(root, ".zig-cache/engine-surface")),
 };
 
 /** Each that is not, and what it is. */
 const not_sdks: Record<string, string> = {
   client: "the browser's engine and the build of a page's scripts",
-  pages: "the pages of `tiger-web check`, which run a page's own code in node; no handler calls it",
+  pages: "the pages of `kissly check`, which run a page's own code in node; no handler calls it",
   vectors: "the values every language is checked against",
 };
 

@@ -74,7 +74,7 @@ pub fn render(ctx: Context) []const u8 {
         \\<html>
         \\<head>
         \\<meta charset="utf-8">
-        \\<title>Tiger Web</title>
+        \\<title>Kissly</title>
         \\<style>
         \\* { box-sizing: border-box; margin: 0; padding: 0; }
         \\body { font-family: system-ui, sans-serif; background: #f5f5f5; color: #333; padding: 20px; }
@@ -92,7 +92,7 @@ pub fn render(ctx: Context) []const u8 {
         \\</style>
         \\</head>
         \\<body>
-        \\<h1>Tiger Web</h1>
+        \\<h1>Kissly</h1>
         \\<div class="cols">
         \\<div>
         \\

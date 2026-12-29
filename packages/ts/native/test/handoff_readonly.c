@@ -39,7 +39,7 @@ static void store_byte(uint8_t *at) { *(volatile uint8_t *)at = 0x5a; }
 int main(void) {
   handoff_crc_self_test();
   char name[64];
-  snprintf(name, sizeof(name), "/tiger-handoff-readonly-%d", (int)getpid());
+  snprintf(name, sizeof(name), "/framework-handoff-readonly-%d", (int)getpid());
   const uint32_t slot_count = 2, frame_max = HANDOFF_BLOCK_SIZE;
   const size_t slot_size = HANDOFF_BLOCK_SIZE + 2 * (size_t)frame_max;
   const size_t size = HANDOFF_BLOCK_SIZE + slot_count * slot_size;

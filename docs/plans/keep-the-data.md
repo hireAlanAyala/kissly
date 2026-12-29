@@ -15,7 +15,7 @@ who had only the question. What is built is ticked under "Order".
 
 ## The rules
 
-**A start never makes a database.** `tiger-web create <folder>` makes one,
+**A start never makes a database.** `kissly create <folder>` makes one,
 once, and refuses a folder that holds one. `start` only opens. So a
 deleted database, a volume that was not mounted and a path typed wrong are
 all a refusal, and not a new empty shop. TigerBeetle has the same two
@@ -46,9 +46,9 @@ start refuses and names `restore` with that file. A database that became
 smaller was written over in place: there is no true copy to save; the
 server exits, and the start names the last backup.
 
-**Two commands.** `tiger-web backup --data=<folder> <file>`: one file, whether the server
+**Two commands.** `kissly backup --data=<folder> <file>`: one file, whether the server
 runs or not, one moment, checked and synced before it has its name, never
-over another file. `tiger-web restore --data=<folder> <file>`: takes the lock, checks the
+over another file. `kissly restore --data=<folder> <file>`: takes the lock, checks the
 file, moves what is there aside together, deletes nothing. It refuses a
 file that is damaged or not ours, migrations newer than the build, and too
 little room. Stopped half way, the next start says so and names it again.

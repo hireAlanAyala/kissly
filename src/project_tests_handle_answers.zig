@@ -6,7 +6,7 @@
 //! route's match shown beside, and a render that does not cover its
 //! handle's statuses, or tests for one that is none of them. What no
 //! reading of the code sees, here a status or a session spread into the
-//! returned object, is held at run time under `tiger-web dev`, with the
+//! returned object, is held at run time under `kissly dev`, with the
 //! real sidecar: an answer with no status, one with a status the build
 //! did not read, and a GET that signs the browser out each fail, nothing
 //! of them saved, the failure page saying why.
@@ -22,9 +22,9 @@ const Shell = @import("shell.zig");
 const ProjectServer = project_tests.ProjectServer;
 
 const imports =
-    \\import type { RouteRequest, RouteResult, RenderContext, Page } from "tigerweb-node";
-    \\import type { HandleContext, WriteDb } from "tigerweb-node";
-    \\import { worker } from "tigerweb-node";
+    \\import type { RouteRequest, RouteResult, RenderContext, Page } from "kissly";
+    \\import type { HandleContext, WriteDb } from "kissly";
+    \\import { worker } from "kissly";
     \\
     \\
 ;

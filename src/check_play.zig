@@ -1,4 +1,4 @@
-//! What `tiger-web check` needs around the play of a test, a written one
+//! What `kissly check` needs around the play of a test, a written one
 //! (`check_main.zig`) or one it made (`check_random.zig`): handlers'
 //! processes started ahead of it, and what is said of one that failed.
 

@@ -68,8 +68,8 @@ test "scaffolded project: a worker whose service never answers takes no other wo
     try dir.writeFile(.{ .sub_path = "src/charge_card.ts", .data = charge_card_source });
     try dir.writeFile(.{ .sub_path = "src/send_code.ts", .data = send_code_source });
 
-    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", project_tests.zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
     try shell.env.put("BANK", try shell.fmt("http://127.0.0.1:{d}/", .{
         bank.listen_address.getPort(),
     }));
@@ -152,8 +152,8 @@ fn request_for(
 
 /// Asks for the worker that calls the bank.
 const buy_source =
-    \\import type { RouteRequest, HandleContext, WriteDb, RenderContext, Page } from "tigerweb-node";
-    \\import { worker } from "tigerweb-node";
+    \\import type { RouteRequest, HandleContext, WriteDb, RenderContext, Page } from "kissly";
+    \\import { worker } from "kissly";
     \\
     \\// [route] .buy
     \\// match POST /buy/:id
@@ -183,8 +183,8 @@ const buy_source =
 
 /// Asks for the worker that sends a code.
 const sign_in_source =
-    \\import type { RouteRequest, HandleContext, WriteDb, RenderContext, Page } from "tigerweb-node";
-    \\import { worker } from "tigerweb-node";
+    \\import type { RouteRequest, HandleContext, WriteDb, RenderContext, Page } from "kissly";
+    \\import { worker } from "kissly";
     \\
     \\// [route] .sign_in
     \\// match POST /sign-in/:id
@@ -211,8 +211,8 @@ const sign_in_source =
 /// Calls the bank, and says that it does. Its timeout is far past the
 /// test's end: no place comes back by itself.
 const charge_card_source =
-    \\import type { WorkerContext, HandleContext, WriteDb } from "tigerweb-node";
-    \\import { action } from "tigerweb-node";
+    \\import type { WorkerContext, HandleContext, WriteDb } from "kissly";
+    \\import { action } from "kissly";
     \\import { appendFileSync } from "node:fs";
     \\
     \\// [worker] .charge_card
@@ -246,8 +246,8 @@ const charge_card_source =
 ;
 
 const send_code_source =
-    \\import type { WorkerContext, HandleContext, WriteDb } from "tigerweb-node";
-    \\import { action } from "tigerweb-node";
+    \\import type { WorkerContext, HandleContext, WriteDb } from "kissly";
+    \\import { action } from "kissly";
     \\
     \\// [worker] .send_code
     \\// timeout 30s

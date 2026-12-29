@@ -17,7 +17,7 @@ travel.md`).
 
 ## Problem
 
-Tiger_web is an ecommerce server that must serve customers and be admin-manageable.
+Framework is an ecommerce server that must serve customers and be admin-manageable.
 The server returns JSON today. A Go proxy sits in front of it to translate JSON
 into HTML and manage SSE connections for live order updates via Datastar.
 

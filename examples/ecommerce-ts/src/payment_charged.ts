@@ -4,7 +4,7 @@
 // renders nothing: a page that shows the order shows it because these
 // writes committed (get_order.ts is live).
 
-import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "tigerweb-node";
+import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "kissly";
 
 // [prefetch] .payment_charged
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {

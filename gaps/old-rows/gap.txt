@@ -5,5 +5,5 @@ Sorted as ours: the rule "an old booking keeps its terms" could be written nowhe
 Right: migration 0002 adds `terms` with the first terms as its default, so a booking sold in January gets all of its price back.
 Wrong: the same migration then sets every row to the second terms, so that booking gets half.
 Found when: the right one passes and the wrong one fails in `old_terms.test`, which begins `from kept/0001_january.sql`: one booking, as migration 0001 left it, that migration 0002 then meets.
-The kept file was written by `tiger-web check --keep=tests/kept/0001_january.sql tests/ann_books.test` in this application as it was before migration 0002 (its `book` wrote no terms; the test booked `$early` 60 days ahead at 2026-01-05 10:00).
+The kept file was written by `kissly check --keep=tests/kept/0001_january.sql tests/ann_books.test` in this application as it was before migration 0002 (its `book` wrote no terms; the test booked `$early` 60 days ahead at 2026-01-05 10:00).
 The wrong one is known to be wrong, and no test from an empty database can tell: `new_terms.test` passes on both.

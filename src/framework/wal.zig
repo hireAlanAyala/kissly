@@ -75,7 +75,7 @@
 //!                         each file (`pack_fields.Names`)
 //!   [revocation]          with `revoke`: { u128 user LE, i64 before_ms LE }
 //!                         (`revocations.record_size`, 24): the cutoff the
-//!                         handle's transaction wrote to `tiger_web_revoked`
+//!                         handle's transaction wrote to `framework_revoked`
 //! A `run_ended` entry's body is its own (`RunEnded`), and no writes or
 //! dispatches.
 //!
@@ -373,7 +373,7 @@ pub const RunEnded = struct {
 /// an entry of a version it does not read is not whole to it): a
 /// downgrade is not supported. Version 6: the `migration` field, of
 /// bytes that were zero until then. A start reads it and does nothing
-/// with it: `tiger-replay` stops where it changes (`replay.zig`),
+/// with it: `wal-replay` stops where it changes (`replay.zig`),
 /// because the SQL after it was written for other tables. Version 7: a
 /// `run_ended` entry of a run that failed holds why (`RunEnded`); an
 /// entry of 5 or 6 is read without. Version 8: `pack_deletes_size`, of

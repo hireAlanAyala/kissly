@@ -2,7 +2,7 @@
 //! (docs/plans/syntax-audit.md, piece 14).
 //!
 //! A clone of a project holds what git holds: no packages, no generated
-//! file. `tiger-web dev` alone has to run it. And a project as they were
+//! file. `kissly dev` alone has to run it. And a project as they were
 //! before 2026-12-27 is refused, each line and file of it with what is
 //! written now, and nothing of it is changed.
 
@@ -13,7 +13,7 @@ const project_tests = @import("project_tests.zig");
 const ProjectServer = project_tests.ProjectServer;
 const Shell = @import("shell.zig");
 
-test "scaffolded project: a fresh clone needs `tiger-web dev` alone" {
+test "scaffolded project: a fresh clone needs `kissly dev` alone" {
     if (builtin.os.tag != .linux) return error.SkipZigTest;
 
     const shell = try Shell.create(std.testing.allocator);
@@ -23,8 +23,8 @@ test "scaffolded project: a fresh clone needs `tiger-web dev` alone" {
     const project = try project_tests.project_new(shell);
     defer std.fs.cwd().deleteTree(project) catch {};
 
-    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", project_tests.zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
     // The numbers of its actions are in the clone: git keeps them.
     {
         try shell.pushd(project);
@@ -39,7 +39,7 @@ test "scaffolded project: a fresh clone needs `tiger-web dev` alone" {
             .{ .cli = project_tests.cli_exe },
         );
         try std.testing.expectEqualStrings(
-            "built tigerweb/bin/tiger-web (2 actions)",
+            "built framework/bin/server (2 actions)",
             std.mem.trimRight(u8, built, "\n"),
         );
         try shell.exec("git init --quiet", .{});
@@ -59,7 +59,7 @@ test "scaffolded project: a fresh clone needs `tiger-web dev` alone" {
     defer dir.close();
 
     try dir.access("operations.json", .{});
-    for ([_][]const u8{ "tigerweb", "node_modules" }) |name| {
+    for ([_][]const u8{ "framework", "node_modules" }) |name| {
         try std.testing.expectError(error.FileNotFound, dir.access(name, .{}));
     }
     const lock = try dir.readFileAlloc(arena, "package-lock.json", 1 << 20);
@@ -79,14 +79,14 @@ test "scaffolded project: a fresh clone needs `tiger-web dev` alone" {
     // npm took the framework's package from the project, installed what
     // the lockfile pins, and changed nothing in it, in a folder of another
     // name than the project's.
-    const linked = try dir.readFileAlloc(arena, "node_modules/tigerweb-node/package.json", 4096);
-    try std.testing.expect(std.mem.indexOf(u8, linked, "\"tigerweb-node\"") != null);
+    const linked = try dir.readFileAlloc(arena, "node_modules/kissly/package.json", 4096);
+    try std.testing.expect(std.mem.indexOf(u8, linked, "\"kissly\"") != null);
     const lock_after = try dir.readFileAlloc(arena, "package-lock.json", 1 << 20);
     try std.testing.expectEqualStrings(lock, lock_after);
     const numbers_after = try dir.readFileAlloc(arena, "operations.json", 1 << 20);
     try std.testing.expectEqualStrings(numbers, numbers_after);
     // The database is the project's, wherever `dev` was typed.
-    try dir.access("tiger_web.db", .{});
+    try dir.access("site.db", .{});
     dev.stop();
 
     // `npm ci`, as a deployment runs it, leaves the package where it is.
@@ -95,7 +95,7 @@ test "scaffolded project: a fresh clone needs `tiger-web dev` alone" {
         defer shell.popd();
 
         try shell.exec("npm ci --prefer-offline --no-audit --no-fund", .{});
-        try shell.exec("test -f node_modules/tigerweb-node/src/index.ts", .{});
+        try shell.exec("test -f node_modules/kissly/src/index.ts", .{});
     }
 
     // Without an action there is nothing to run, though the build before
@@ -104,7 +104,7 @@ test "scaffolded project: a fresh clone needs `tiger-web dev` alone" {
     try dir.makeDir("src");
     const none = "error[actions_missing]: there is no action in src/\n" ++
         "  = why: a test and a recorded call each run the project's actions\n" ++
-        "  = help: write one: tigerweb/guide/start.md\n";
+        "  = help: write one: framework/guide/start.md\n";
     try refused(shell, clone, "check", none);
     try shell.pushd(clone);
     defer shell.popd();
@@ -124,11 +124,11 @@ fn locked_refused(shell: *Shell) !void {
     try std.testing.expectStringEndsWith(result.stderr, "error[registry_locked]: " ++
         "operations.json has no number for .create_item, .list_items, and --locked gives none\n" ++
         "  = why: the number is kept in the saved data, so a new one is read before it is used\n" ++
-        "  = help: run `tiger-web build`, and commit operations.json\n");
+        "  = help: run `kissly build`, and commit operations.json\n");
     try std.testing.expectError(error.FileNotFound, shell.cwd.access("operations.json", .{}));
 }
 
-const settings = ".tigerweb";
+const settings = ".framework";
 const settings_version = "version = 0.1.0\n";
 
 test "scaffolded project: what projects had before is refused, with what is written now" {
@@ -147,24 +147,24 @@ test "scaffolded project: what projects had before is refused, with what is writ
 
     const lines = [_]struct { text: []const u8, said: []const u8 }{
         .{
-            .text = settings_version ++ "build = npx tigerweb-codegen a b\n",
+            .text = settings_version ++ "build = npx framework-codegen a b\n",
             .said = "error[setting_gone]: the `build` line is gone\n" ++
-                "  --> .tigerweb:2\n" ++
-                "  = why: `tiger-web` runs its own code generation, and no command of the " ++
+                "  --> .framework:2\n" ++
+                "  = why: `kissly` runs its own code generation, and no command of the " ++
                 "project's\n" ++
                 "  = help: take the line out. A command of your own is run before " ++
-                "`tiger-web build`\n",
+                "`kissly build`\n",
         },
         .{
             .text = "start = exec node x\n" ++ settings_version,
             .said = "error[setting_gone]: the `start` line is gone\n" ++
-                "  --> .tigerweb:1\n" ++
+                "  --> .framework:1\n" ++
                 "  = why: the server starts the processes that run the handlers itself\n" ++
                 "  = help: take the line out\n",
         },
         .{
             .text = "body_max = 4096\n",
-            .said = "error[version_missing]: .tigerweb does not say which version of tiger-web " ++
+            .said = "error[version_missing]: .framework does not say which version of Kissly " ++
                 "the project is built with\n" ++
                 "  = why: another version may read the project otherwise, so each builds only " ++
                 "the projects that name it\n" ++
@@ -172,11 +172,11 @@ test "scaffolded project: what projects had before is refused, with what is writ
         },
         .{
             .text = "version = 0.2.0\n",
-            .said = "error[version_other]: the project is built with tiger-web 0.2.0, and this " ++
+            .said = "error[version_other]: the project is built with Kissly 0.2.0, and this " ++
                 "is 0.1.0\n" ++
-                "  --> .tigerweb\n" ++
+                "  --> .framework\n" ++
                 "  = why: another version may read the project otherwise\n" ++
-                "  = help: use tiger-web 0.2.0. Or, to move the project to this one, read what " ++
+                "  = help: use Kissly 0.2.0. Or, to move the project to this one, read what " ++
                 "changed since, and write `version = 0.1.0`\n",
         },
     };
@@ -203,20 +203,21 @@ test "scaffolded project: what projects had before is refused, with what is writ
     try dir.rename("handlers", "src");
 
     // The numbers of the actions: never given anew beside the old ones.
-    try dir.makePath("tigerweb");
-    try dir.writeFile(.{ .sub_path = "tigerweb/operations.json", .data = "{\"a\": 7}\n" });
+    try dir.makePath("framework");
+    try dir.writeFile(.{ .sub_path = "framework/operations.json", .data = "{\"a\": 7}\n" });
     try refused(shell, project, "build", "error[registry_moved]: the numbers of the project's " ++
-        "actions are in tigerweb/operations.json, and are read from operations.json in the " ++
+        "actions are in framework/operations.json, and are read from operations.json in the " ++
         "project's folder\n" ++
         "  = why: they are in the saved data, so they are committed, and everything in " ++
-        "tigerweb/ is generated and ignored\n" ++
-        "  = help: `git mv tigerweb/operations.json operations.json`, and `tigerweb/` alone in " ++
+        "framework/ is generated and ignored\n" ++
+        "  = help: `git mv framework/operations.json operations.json`, and `/framework/` alone " ++
+        "in " ++
         ".gitignore\n");
-    try dir.deleteFile("tigerweb/operations.json");
+    try dir.deleteFile("framework/operations.json");
 
     // The framework's package, not named.
     const package = try dir.readFileAlloc(arena, "package.json", 4096);
-    const named = "file:tigerweb/node";
+    const named = "file:framework/node";
     assert(std.mem.count(u8, package, named) == 1);
     try dir.writeFile(.{
         .sub_path = "package.json",
@@ -224,9 +225,9 @@ test "scaffolded project: what projects had before is refused, with what is writ
     });
     try refused(shell, project, "build", "error[package_unnamed]: package.json does not name " ++
         "the framework's package\n" ++
-        "  = why: `tiger-web` writes it to tigerweb/node, and npm takes out of node_modules/ " ++
+        "  = why: `kissly` writes it to framework/node, and npm takes out of node_modules/ " ++
         "what package.json does not name\n" ++
-        "  = help: add the line `\"tigerweb-node\": \"file:tigerweb/node\"` to " ++
+        "  = help: add the line `\"kissly\": \"file:framework/node\"` to " ++
         "\"dependencies\"\n");
     try dir.writeFile(.{ .sub_path = "package.json", .data = package });
 
@@ -240,14 +241,14 @@ test "scaffolded project: what projects had before is refused, with what is writ
     // Outside a project.
     const above = std.fs.path.dirname(project).?;
     for ([_][]const u8{ "build", "failures", "start --port=1" }) |command| {
-        try refused(shell, above, command, "error[project_missing]: there is no .tigerweb file " ++
+        try refused(shell, above, command, "error[project_missing]: there is no .framework file " ++
             "here or in a folder above, so this is not in a project\n" ++
-            "  = help: go to the project's folder, or make a project: `tiger-web new --ts " ++
+            "  = help: go to the project's folder, or make a project: `kissly new --ts " ++
             "my-app`\n");
     }
 
     // None of it wrote a thing.
-    try std.testing.expectError(error.FileNotFound, dir.access("tigerweb/node", .{}));
+    try std.testing.expectError(error.FileNotFound, dir.access("framework/node", .{}));
     try std.testing.expectError(error.FileNotFound, dir.access("operations.json", .{}));
 }
 

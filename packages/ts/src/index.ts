@@ -1,9 +1,9 @@
-// tigerweb-node — public API for TypeScript handlers.
+// kissly — public API for TypeScript handlers.
 //
-// Handlers import types and utilities from "tigerweb-node":
-//   import type { RouteRequest, HandleContext, WriteDb } from "tigerweb-node";
-//   import { assert, value } from "tigerweb-node";
-//   import { action, worker } from "tigerweb-node";
+// Handlers import types and utilities from "kissly":
+//   import type { RouteRequest, HandleContext, WriteDb } from "kissly";
+//   import { assert, value } from "kissly";
+//   import { action, worker } from "kissly";
 
 export type {
   Now,

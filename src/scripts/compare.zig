@@ -30,7 +30,7 @@
 //!
 //! It exits 0 when the head passed, 1 when it is slower, 2 when there is
 //! no verdict. (`zig build` exits 1 for both of the last; the words say
-//! which. zig-out/bin/tiger-scripts gives the code.)
+//! which. zig-out/bin/scripts gives the code.)
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -94,7 +94,7 @@ const product_body = "{\"id\":\"" ++ product_id ++ "\",\"name\":\"Product 1\"," 
 /// that answers requests on a core of its own. `COMPARE_NODE` is the
 /// machine's.
 const node_script = "#!/bin/sh\n" ++
-    "if [ \"$TIGERWEB_ROLE\" = requests ]; then\n" ++
+    "if [ \"$FRAMEWORK_ROLE\" = requests ]; then\n" ++
     "  exec taskset -c " ++ core_sidecar ++ " \"$COMPARE_NODE\" \"$@\"\n" ++
     "fi\n" ++
     "exec \"$COMPARE_NODE\" \"$@\"\n";
@@ -102,7 +102,7 @@ const node_script = "#!/bin/sh\n" ++
 /// What starts the handlers' processes of a server from before it did so
 /// itself (2026-12-27): the command after its `--`.
 const sidecar_command_before = " -- sh -c \"exec node --import tsx " ++
-    "node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts \\$SHM \\$SOCK\"";
+    "node_modules/kissly/src/bin/framework-sidecar.ts \\$SHM \\$SOCK\"";
 
 const Verdict = enum(u8) { pass = 0, slower = 1, none = 2 };
 
@@ -299,10 +299,10 @@ fn example_build(shell: *Shell, dir: []const u8) !void {
     defer shell.popd();
 
     try shell.exec("./zig/zig build cli", .{});
-    try shell.exec("ln -sfn zig-out/dist/tiger-web tiger-web", .{});
-    try shell.env.put("TIGERWEB_ZIG", try shell.fmt("{s}/zig/zig", .{dir}));
-    try shell.env.put("TIGERWEB_CACHE", try shell.fmt("{s}/.zig-cache/tmp/tigerweb-cache", .{dir}));
-    try shell.cwd.makePath(".zig-cache/tmp/tigerweb-cache");
+    try shell.exec("ln -sfn zig-out/dist/kissly kissly", .{});
+    try shell.env.put("KISSLY_ZIG", try shell.fmt("{s}/zig/zig", .{dir}));
+    try shell.env.put("KISSLY_CACHE", try shell.fmt("{s}/.zig-cache/tmp/framework-cache", .{dir}));
+    try shell.cwd.makePath(".zig-cache/tmp/framework-cache");
     try shell.pushd(example);
     defer shell.popd();
 
@@ -329,10 +329,10 @@ fn measure(shell: *Shell, name: []const u8, dir: []const u8) !u32 {
     var db_buf: [paths.path_max]u8 = undefined;
     const db = paths.temporary(&db_buf, "compare", ".db");
     // A server makes its tables as it starts, from what its build put in
-    // tigerweb/schema/. One from before that (#89, 2026-12-25) is given
+    // framework/schema/. One from before that (#89, 2026-12-25) is given
     // them by its own command, which is gone since.
-    if (!try shell.dir_exists("tigerweb/schema")) {
-        try shell.exec("tigerweb/bin/tiger-web schema --db={db} apply schema.sql", .{ .db = db });
+    if (!try shell.dir_exists("framework/schema")) {
+        try shell.exec("framework/bin/server schema --db={db} apply schema.sql", .{ .db = db });
     }
     // A server is given a folder; one from before that (2026-12-27), the
     // database's file.
@@ -362,7 +362,7 @@ fn measure(shell: *Shell, name: []const u8, dir: []const u8) !u32 {
     var log_buf: [paths.path_max]u8 = undefined;
     const server_log = paths.temporary(&log_buf, "compare", ".log");
     // `exec`: the process started is the server.
-    const script = try shell.fmt("PATH={s}:$PATH exec taskset -c {s} tigerweb/bin/tiger-web " ++
+    const script = try shell.fmt("PATH={s}:$PATH exec taskset -c {s} framework/bin/server " ++
         "start --port=0 {s}{s} 2>{s}", .{
         bin,
         core_server,
@@ -596,14 +596,14 @@ fn core_times(stat: []const u8, core: usize) !struct { total: u64, idle: u64 } {
 }
 
 /// Whether /proc/<pid>/cmdline (arguments, each ended by a zero) is
-/// `tiger-web start`, or a sidecar of the SDK's.
+/// `kissly start`, or a sidecar of the SDK's.
 fn command_is_server(command: []const u8) bool {
     var arguments = std.mem.splitScalar(u8, command, 0);
     const program = std.fs.path.basename(arguments.next().?);
     const first = arguments.next() orelse return false;
-    if (std.mem.eql(u8, program, "tiger-web")) return std.mem.eql(u8, first, "start");
+    if (std.mem.eql(u8, program, "server")) return std.mem.eql(u8, first, "start");
     if (!std.mem.eql(u8, program, "node")) return false;
-    return std.mem.indexOf(u8, command, "tigerweb-sidecar.ts") != null;
+    return std.mem.indexOf(u8, command, "framework-sidecar.ts") != null;
 }
 
 // ---------------------------------------------------------------------
@@ -658,12 +658,12 @@ test "compare: hey's output" {
 }
 
 test "compare: which processes are servers" {
-    try std.testing.expect(command_is_server("tigerweb/bin/tiger-web\x00start\x00--port=0\x00"));
+    try std.testing.expect(command_is_server("framework/bin/server\x00start\x00--port=0\x00"));
     try std.testing.expect(command_is_server(
-        "node\x00--import\x00tsx\x00tigerweb/node/src/bin/tigerweb-sidecar.ts\x00",
+        "node\x00--import\x00tsx\x00framework/node/src/bin/framework-sidecar.ts\x00",
     ));
-    try std.testing.expect(!command_is_server("tiger-web\x00build\x00"));
-    try std.testing.expect(!command_is_server("vim\x00src/bin/tigerweb-sidecar.ts\x00"));
+    try std.testing.expect(!command_is_server("kissly\x00build\x00"));
+    try std.testing.expect(!command_is_server("vim\x00src/bin/framework-sidecar.ts\x00"));
     try std.testing.expect(!command_is_server(""));
     try std.testing.expectEqual(7, stat_parent("12 (a (b) c) S 7 12 12 0"));
     try std.testing.expectEqual(null, stat_parent("12"));

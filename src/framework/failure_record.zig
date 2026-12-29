@@ -29,7 +29,7 @@
 //! (`fallocate`, as TigerBeetle reserves its data file), so that a disk
 //! too full to hold it shows when the server starts, not when a failure
 //! is being recorded, the moment a record is most wanted. With call
-//! records (`tiger-web dev`) it stays sparse: a slot costs disk only
+//! records (`kissly dev`) it stays sparse: a slot costs disk only
 //! once it is written. The owner's rule: "storage is cheap. Cheaper than
 //! failure and debugging time."
 //!
@@ -47,7 +47,7 @@
 //! does not check is skipped. At most `failure_records_per_tick_max`
 //! records are written per tick; the rest are counted as dropped.
 //!
-//! With `Options.calls` (`--failures=calls`, which `tiger-web dev`
+//! With `Options.calls` (`--failures=calls`, which `kissly dev`
 //! passes) the ring keeps a record of every CALL the sidecar answered
 //! and the server took, not only of failures: a call record
 //! (`Outcome.answered`, no cause), in the same slots and format, its
@@ -80,9 +80,9 @@ const ChecksumStream = checksum_module.ChecksumStream;
 /// `SlotHeader.call_tick_ms`).
 pub const format_version: u32 = 4;
 
-/// "tigerfai" in ASCII, as a little-endian u64: what tells a failure
+/// "failures" in ASCII, as a little-endian u64: what tells a failure
 /// file from anything else at the path.
-pub const magic: u64 = 0x6961_6672_6567_6974;
+pub const magic: u64 = 0x7365_7275_6c69_6166;
 
 /// The file header's size, and the slot header's: a page, so that every
 /// slot begins on a page and a record without inputs is one page
@@ -96,7 +96,7 @@ pub const frames_size = 2 * protocol.frame_max;
 /// A slot: its header, then the frames.
 pub const slot_size = header_size + frames_size;
 
-/// The slots when `.tigerweb` says no `failures_max`. 256 slots are 132 MiB,
+/// The slots when `.framework` says no `failures_max`. 256 slots are 132 MiB,
 /// reserved on the disk when the server starts (`Writer.open`), so that
 /// every record has its room: the largest record with inputs is 516
 /// KiB, 129 MiB when every slot holds one; diagnostics alone write 4 KiB
@@ -106,7 +106,7 @@ pub const slot_size = header_size + frames_size;
 /// for.
 pub const slots_default = 256;
 
-/// The slots `tiger-web dev` asks for, with call records kept
+/// The slots `kissly dev` asks for, with call records kept
 /// (`Options.calls`). Successes share the ring with failures there, so
 /// the ring is larger, so that a failure is still there when the
 /// developer turns to it. A developer clicking through a page makes a
@@ -149,7 +149,7 @@ pub const failure_records_per_tick_max = 8;
 /// The exit code of a server started with `--development` that
 /// stopped at an assertion (class `assertion`, cause
 /// `sidecar_assertion`; piece 9.5), once its record was written and its
-/// page sent. `tiger-web dev` reads the newest record then, says its
+/// page sent. `kissly dev` reads the newest record then, says its
 /// text (where the assertion is), and starts the server again at the
 /// next save. Any other stop of a server is 1.
 pub const assertion_stop_exit_code: u8 = 3;
@@ -906,7 +906,7 @@ pub const Writer = struct {
                 return error.FailuresUnusable;
             },
         };
-        // Development (call records, `tiger-web dev`): left sparse. Its
+        // Development (call records, `kissly dev`): left sparse. Its
         // ring is 4,096 slots, 2.0 GiB of logical size, against about 144
         // MiB a session writes (`slots_development`), on a developer's
         // machine whose disk may be scarce. Whether a failure's record
@@ -933,7 +933,7 @@ pub const Writer = struct {
         };
         writer.sequence_next = sequence_scan(writer.target, writer.slot_count);
         // What it takes of the disk, and what of the users' is in it.
-        log.info("{s}: the newest {d} {s} are kept (failures_max in .tigerweb), in {s}{d} MB; " ++
+        log.info("{s}: the newest {d} {s} are kept (failures_max in .framework), in {s}{d} MB; " ++
             "what users sent with them is {s} (--failures)", .{
             path,
             writer.slot_count,
@@ -990,7 +990,7 @@ pub const Writer = struct {
         log.mark.warn("no room for the failure record: it needs {d} MB more, {d} MB have to " ++
             "stay free after it, and {d} MB are free on the disk of {s}. The site runs " ++
             "without it: why a request failed is not kept. Make room and start again, or " ++
-            "keep fewer, with failures_max in .tigerweb: {d} take {d} MB", .{
+            "keep fewer, with failures_max in .framework: {d} take {d} MB", .{
             // Rounded up, as the free room is rounded down.
             std.math.divCeil(u64, wanted, disk.mb) catch unreachable,
             disk.free_min / disk.mb,
@@ -1522,7 +1522,7 @@ pub fn find(source: Target, slot_count: u32, reference: u128, header: *SlotHeade
 }
 
 /// The slot that holds the newest record of this cause, or null: what
-/// `tiger-web dev` reads when its server stopped at an assertion
+/// `kissly dev` reads when its server stopped at an assertion
 /// (`assertion_stop_exit_code`).
 pub fn newest_of_cause(source: Target, slot_count: u32, cause: Cause, header: *SlotHeader) ?u32 {
     var found: ?u32 = null;
@@ -1570,7 +1570,7 @@ pub fn find_all(source: Target, slot_count: u32, reference: u128, found: []Found
 }
 
 // =====================================================================
-// Copying: a record kept apart from the ring (`tiger-web failures
+// Copying: a record kept apart from the ring (`kissly failures
 // --export`), in a file of the same format.
 // =====================================================================
 

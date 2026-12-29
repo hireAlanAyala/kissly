@@ -30,7 +30,7 @@ const handler = "src/list_items.ts";
 
 const handler_last =
     \\import { appendFileSync } from "node:fs";
-    \\appendFileSync("environment.txt", (process.env.TIGERWEB_ROLE ?? "replay") + " " +
+    \\appendFileSync("environment.txt", (process.env.FRAMEWORK_ROLE ?? "replay") + " " +
     \\  (process.env.SECRET_KEY ?? "none") + " " + (process.env.PROJECT_KEY ?? "none") + "\n");
     \\
 ;

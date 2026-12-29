@@ -40,7 +40,7 @@ pub const texts = .{
             "the build parses the file as it is served, whole, before it serves it",
         "the place is in no piece of the project's code that the build can name (an " ++
             "error in a piece is said at its handler file): read the line in " ++
-            "`tigerweb/kissly.generated.js`; a comment above it, if there is one, names " ++
+            "`framework/client.generated.js`; a comment above it, if there is one, names " ++
             "the handler file, line and column it came from",
     ),
     .asset_not_found = error_text(

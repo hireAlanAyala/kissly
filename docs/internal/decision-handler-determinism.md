@@ -143,7 +143,7 @@ SQL asks for no time and no randomness".
 ## The check for what the guard cannot block: `replay --all`
 
 What is not caught above is found when a call is given again:
-`tiger-web replay --all` (`decision-failure-record.md`, "Replay of
+`kissly replay --all` (`decision-failure-record.md`, "Replay of
 every record") gives every call `dev` or a test run recorded to the
 handlers as they are now, each in a fresh process, and fails if any
 answer is not the recorded one, byte for byte. A fresh process per call

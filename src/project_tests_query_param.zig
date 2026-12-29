@@ -4,7 +4,7 @@
 //!
 //! The server reads the parameter from the request's query as the
 //! sidecar's `URLSearchParams` does (`framework/query_string.zig`). Here,
-//! under `tiger-web dev` with the real sidecar, the example shop's
+//! under `kissly dev` with the real sidecar, the example shop's
 //! `list_products` and an echo of the parameter are each asked the same
 //! queries as a copy whose `route` the build does not follow: `+`,
 //! escapes, a `%` that is none, a name given twice, a value not UTF-8
@@ -30,8 +30,8 @@ const ProjectServer = project_tests.ProjectServer;
 /// the build does not follow (two round trips). Their pages are to be
 /// the same byte for byte, whatever the query.
 const echo_query_source =
-    \\import type { RouteRequest, RouteResult, RenderContext, Page } from "tigerweb-node";
-    \\import type { PrefetchContext, PrefetchDb } from "tigerweb-node";
+    \\import type { RouteRequest, RouteResult, RenderContext, Page } from "kissly";
+    \\import type { PrefetchContext, PrefetchDb } from "kissly";
     \\
     \\// [route] .echo_query
     \\// match GET /echo
@@ -76,8 +76,8 @@ const echo_query_source =
 /// `echo_query` with its values made in a way the build does not
 /// follow: two round trips, the same page.
 const echo_query_twice_source =
-    \\import type { RouteRequest, RouteResult, RenderContext, Page } from "tigerweb-node";
-    \\import type { PrefetchContext, PrefetchDb } from "tigerweb-node";
+    \\import type { RouteRequest, RouteResult, RenderContext, Page } from "kissly";
+    \\import type { PrefetchContext, PrefetchDb } from "kissly";
     \\
     \\// [route] .echo_query_twice
     \\// match GET /echo/twice
@@ -152,7 +152,7 @@ test "example shop: a query parameter route passes on takes one trip, the page t
     // query's: one trip. The copies, built with `join`: two.
     const generated = try dir.readFileAlloc(
         shell.arena.allocator(),
-        "tigerweb/project.generated.zig",
+        "framework/project.generated.zig",
         1024 * 1024,
     );
     for ([_][]const u8{ "null, // .echo_query\n", "null, // .list_products\n" }) |two_trips| {
@@ -271,7 +271,7 @@ fn call_records_count(
     project: []const u8,
     operation: u16,
 ) !struct { records: u32, references: u32 } {
-    const path = try shell.fmt("{s}/tiger_web.db.failures", .{project});
+    const path = try shell.fmt("{s}/site.db.failures", .{project});
     const file = try std.fs.cwd().openFile(path, .{});
     defer file.close();
 

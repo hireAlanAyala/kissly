@@ -211,7 +211,7 @@ function helperThatReadsTheClock(): number {
 
 // --- A module loaded after the install: ESM named imports and require ------
 {
-  const dir = mkdtempSync(join(tmpdir(), "tiger-ambient-test-"));
+  const dir = mkdtempSync(join(tmpdir(), "framework-ambient-test-"));
   try {
     const esm = join(dir, "handler.mjs");
     writeFileSync(esm, [

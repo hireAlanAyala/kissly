@@ -1,6 +1,6 @@
 //! The sixth experiment's tests of its build, ported case by case to this
 //! build: `tests/rewrite.test.js` and `tests/build.test.js` of
-//! kissly-light-state-experiment-6. Each case keeps the experiment's
+//! light-state-experiment-6. Each case keeps the experiment's
 //! files, paths and the import line it prepends (`head_rewrite`,
 //! `head_build`); a refusal is checked by its kind (the experiment's
 //! names mapped to ours) and, where build.test.js checks it, by its
@@ -85,12 +85,12 @@ const File = diagnostic.File;
 const TestBuild = client_build.TestBuild;
 
 /// The line rewrite.test.js prepends to every file.
-const head_rewrite = "import { esc, value, html, js, signals } from \"tigerweb-node\";\n";
+const head_rewrite = "import { esc, value, html, js, signals } from \"kissly\";\n";
 /// A signals script that declares `n`: what makes a project of one
 /// file the client's, where the file's own page only reads `n`.
 const signals_n = "export const signals = `<script type=\"kissly\">sig n = 0;</script>`;\n";
 /// The line build.test.js prepends to every file.
-const head_build = "import { esc, script } from \"tigerweb-node\";\n";
+const head_build = "import { esc, script } from \"kissly\";\n";
 
 /// build.test.js's operations (the experiment's `OPERATIONS`);
 /// rewrite.test.js's project routes none.
@@ -478,18 +478,18 @@ test "client_build cases: [framework names] a comment in the marker's form" {
     try refused("handlers/x.ts", source, .client_marker_comment);
 }
 
-test "client_build cases: [framework names] a kissly-answer script" {
+test "client_build cases: [framework names] an engine-answer script" {
     const source = head_rewrite ++
         "export function render() {\n" ++
-        "  return `<p><script type=\"kissly-answer\">at x</script></p>`;\n" ++
+        "  return `<p><script type=\"engine-answer\">at x</script></p>`;\n" ++
         "}";
     try refused("handlers/x.ts", source, .client_answer_script);
 }
 
-test "client_build cases: [framework names] a handler on #kissly-failure" {
+test "client_build cases: [framework names] a handler on #engine-failure" {
     const source = head_rewrite ++
         "export function render() {\n" ++
-        "  return `<div id=\"kissly-failure\" onclick=\"go()\"></div>`;\n" ++
+        "  return `<div id=\"engine-failure\" onclick=\"go()\"></div>`;\n" ++
         "}";
     try refused("handlers/x.ts", source, .client_failure_element);
 }
@@ -1559,7 +1559,7 @@ fn expect_engine_at(
     const tag = try client_build.engine_tag(arena, result.output.digest);
     const placed = try std.mem.concat(arena, u8, &.{ before, tag, after });
     try testing.expect(std.mem.indexOf(u8, copy, placed) != null);
-    try testing.expectEqual(@as(usize, 1), std.mem.count(u8, copy, "<script src=/kissly-"));
+    try testing.expectEqual(@as(usize, 1), std.mem.count(u8, copy, "<script src=/engine-"));
 }
 
 test "client_build cases: the built cases build" {

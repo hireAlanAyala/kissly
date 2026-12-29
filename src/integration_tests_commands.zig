@@ -1,5 +1,5 @@
 //! What the commands of a project's server read and are given: the data
-//! of `.tigerweb` or another's, how much is logged, how much of what
+//! of `.framework` or another's, how much is logged, how much of what
 //! fails is kept, and which server a load is sent to
 //! (docs/plans/syntax-audit.md, piece 15). A part of the
 //! `integration_tests.zig` binary, in a file of its own.
@@ -28,7 +28,7 @@ test "commands: failures and replay read the project's data, or the one named" {
     try site.settings(try std.fmt.allocPrint(arena, "data = {s}\n", .{site.folder}));
     try site.start(&.{});
     try site.kill();
-    const record = try std.fs.path.join(arena, &.{ site.folder, "tiger_web.db.failures" });
+    const record = try std.fs.path.join(arena, &.{ site.folder, "site.db.failures" });
     const data = try std.fmt.allocPrint(arena, "--data={s}", .{site.folder});
 
     const none = try std.fmt.allocPrint(arena, "{s}: no records\n", .{record});
@@ -39,9 +39,9 @@ test "commands: failures and replay read the project's data, or the one named" {
     const reference = "0123abcd";
     const unknown = try std.fmt.allocPrint(arena, "error[reference_unknown]: {s}: '{s}': no " ++
         "record has this reference\n" ++
-        "  = why: only the newest failures are kept, as many as `failures_max` in .tigerweb " ++
+        "  = why: only the newest failures are kept, as many as `failures_max` in .framework " ++
         "says\n" ++
-        "  = help: `tiger-web failures", .{ record, reference });
+        "  = help: `kissly failures", .{ record, reference });
     const lists = "` lists them\n";
     try testing.expectEqualStrings(
         try std.mem.concat(arena, u8, &.{ unknown, lists }),
@@ -85,11 +85,11 @@ test "commands: failures and replay read the project's data, or the one named" {
     try testing.expectEqualStrings(none, try site.expect_run(&.{ "failures", data }, 0));
     try said_expect(
         try site.expect_run(&.{"failures"}, 1),
-        "error[record_missing]: . has no failure record in it\n  --> tiger_web.db.failures\n",
+        "error[record_missing]: . has no failure record in it\n  --> site.db.failures\n",
     );
     try said_expect(
         try site.expect_run(&.{"reset"}, 1),
-        ", so nothing was deleted\n  = help: `tiger-web dev` makes one",
+        ", so nothing was deleted\n  = help: `kissly dev` makes one",
     );
 }
 
@@ -100,14 +100,14 @@ test "reset: it deletes what --development made, until a start without it" {
 
     const arena = site.arena();
     try site.settings(try std.fmt.allocPrint(arena, "data = {s}\n", .{site.folder}));
-    const deleted = try std.fmt.allocPrint(arena, "deleted {s}/tiger_web.db\n", .{site.folder});
+    const deleted = try std.fmt.allocPrint(arena, "deleted {s}/site.db\n", .{site.folder});
     site.development = true;
     try site.start(&.{});
     try testing.expect(try site.save());
     try site.kill();
     // Rows are in SQLite's -wal still, as the server was killed.
     try said_expect(try site.expect_run(&.{"reset"}, 0), deleted);
-    const db = try site.path("tiger_web.db");
+    const db = try site.path("site.db");
     try testing.expectError(error.FileNotFound, std.fs.cwd().statFile(db));
     site.saved_count = 0;
 
@@ -141,9 +141,9 @@ test "reset: a site made before a database had a mark goes on, and is not delete
     const arena = site.arena();
     try site.settings(try std.fmt.allocPrint(arena, "data = {s}\n", .{site.folder}));
     // As one that `create` made then: no table of the mark's name.
-    const db = try site.path("tiger_web.db");
+    const db = try site.path("site.db");
     const pages = try std.fs.cwd().readFileAlloc(arena, db, 16 << 20);
-    try testing.expect(std.mem.replace(u8, pages, "tiger_web_data", "tiger_web_none", pages) > 0);
+    try testing.expect(std.mem.replace(u8, pages, "framework_data", "framework_none", pages) > 0);
     try std.fs.cwd().writeFile(.{ .sub_path = db, .data = pages });
     try site.start(&.{});
     try testing.expect(try site.save());
@@ -168,7 +168,7 @@ test "reset: neither kind of server starts on what one that was stopped left" {
     try site.start(&.{});
     try site.kill();
     // Stopped by what it cannot delete: a folder in the log's place.
-    const wal = try site.path("tiger_web.db.wal");
+    const wal = try site.path("site.db.wal");
     try std.fs.cwd().deleteFile(wal);
     try std.fs.cwd().makeDir(wal);
     try said_expect(try site.expect_run(&.{"reset"}, 1), "error[reset_stopped]: the reset " ++
@@ -176,11 +176,11 @@ test "reset: neither kind of server starts on what one that was stopped left" {
     try std.fs.cwd().deleteDir(wal);
     for ([_]bool{ false, true }) |development| {
         site.development = development;
-        try site.refused(&.{}, "error[reset_stopped]: a reset of $DATA/tiger_web.db was stopped " ++
+        try site.refused(&.{}, "error[reset_stopped]: a reset of $DATA/site.db was stopped " ++
             "before it was done\n" ++
             "  = saved: nothing was changed\n" ++
             "  = why: files that belong to the database may be deleted already\n" ++
-            "  = help: `tiger-web reset`, in the project, ends it\n");
+            "  = help: `kissly reset`, in the project, ends it\n");
     }
     _ = try site.expect_run(&.{"reset"}, 0);
 }
@@ -190,13 +190,13 @@ test "commands: in no project, the data has to be named" {
     try site.init(null);
     defer site.deinit();
 
-    // A folder with no `.tigerweb` in it or above it.
+    // A folder with no `.framework` in it or above it.
     try site.settings("");
-    try site.project.?.dir.deleteFile(".tigerweb");
+    try site.project.?.dir.deleteFile(".framework");
     try testing.expectEqualStrings("error[data_unnamed]: which data is not said, and this " ++
         "folder is in no project\n" ++
         "  = help: name the folder the server was started on: --data=<folder>. Or go to the " ++
-        "project's folder: its own data is in .tigerweb\n", try site.expect_run(
+        "project's folder: its own data is in .framework\n", try site.expect_run(
         &.{"failures"},
         1,
     ));
@@ -244,7 +244,7 @@ fn start_of(site: *Site, flag: []const u8) ![]const []const u8 {
     return arena.dupe([]const u8, &.{ "start", "--address=127.0.0.1", "--port=0", data, flag });
 }
 
-test "start: how many failures are kept is .tigerweb's, and --failures says what of each" {
+test "start: how many failures are kept is .framework's, and --failures says what of each" {
     var site: Site = undefined;
     try site.init(null);
     defer site.deinit();
@@ -257,7 +257,7 @@ test "start: how many failures are kept is .tigerweb's, and --failures says what
         .{ .settings = "failures_max = 5\n", .flags = &.{}, .slots = 5 },
         .{ .settings = "failures_max = 0\n", .flags = &.{}, .slots = null },
     };
-    const path = try site.path("tiger_web.db.failures");
+    const path = try site.path("site.db.failures");
     for (cases) |case| {
         std.fs.cwd().deleteFile(path) catch {};
         try site.settings(case.settings);
@@ -274,20 +274,20 @@ test "start: how many failures are kept is .tigerweb's, and --failures says what
     try site.settings("failures_max = 0\n");
     try said_expect(
         try site.expect_run(try start_of(&site, "--failures=calls"), 1),
-        "error[failures_none]: --failures=calls keeps what an action was given, and .tigerweb " ++
-            "keeps no failure\n  --> .tigerweb: `failures_max = 0`\n",
+        "error[failures_none]: --failures=calls keeps what an action was given, and .framework " ++
+            "keeps no failure\n  --> .framework: `failures_max = 0`\n",
     );
     try site.settings("failures_max = 16385\n");
     try testing.expectEqualStrings("error[setting_invalid]: `failures_max = 16385` is out of " ++
         "range\n" ++
-        "  --> .tigerweb\n" ++
+        "  --> .framework\n" ++
         "  = why: it is how many failures the server keeps, from 0 (none) to 16384\n" ++
         "  = help: correct the line, or leave it out: without it, " ++
         "256\n", try site.expect_run(try start_of(&site, "--log=info"), 1));
     try site.settings("failures = 3\n");
     try said_expect(
         try site.expect_run(try start_of(&site, "--log=info"), 1),
-        "error[setting_unknown]: there is no setting `failures`\n  --> .tigerweb:1\n",
+        "error[setting_unknown]: there is no setting `failures`\n  --> .framework:1\n",
     );
 }
 
@@ -307,7 +307,7 @@ test "benchmark: it loads a server whose data is there to be thrown away, and no
         try std.fmt.allocPrint(arena, "error[server_not_development]: the server on " ++
             "port {0d} was not started with --development, so nothing was sent\n" ++
             "  = why: a load writes rows into its database, and they stay\n" ++
-            "  = help: start one on a new folder, `tiger-web start --development " ++
+            "  = help: start one on a new folder, `kissly start --development " ++
             "--data=<folder> --port={0d}`, and delete the folder after\n", .{site.port}),
         try load_run(&site, &load, 1),
     );
@@ -330,7 +330,7 @@ test "benchmark: it loads a server whose data is there to be thrown away, and no
 
 /// Our own load program, given `arguments`: all it said.
 fn load_run(site: *Site, arguments: []const []const u8, code: u8) ![]const u8 {
-    const program: []const u8 = @import("test_options").tiger_benchmark_exe;
+    const program: []const u8 = @import("test_options").benchmark_exe;
     const argv = try std.mem.concat(site.arena(), []const u8, &.{ &.{program}, arguments });
     const result = try std.process.Child.run(.{ .allocator = site.arena(), .argv = argv });
     const said = try std.mem.concat(site.arena(), u8, &.{ result.stdout, result.stderr });

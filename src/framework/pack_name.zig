@@ -3,7 +3,7 @@
 //! vectors it writes (`packages/vectors/pack_name_vectors.json`) hold
 //! every other language to it.
 //!
-//!     /kissly-pack/<p|v><time>-<random>-<size>-<mac>.<extension>
+//!     /engine-pack/<p|v><time>-<random>-<size>-<mac>.<extension>
 //!
 //!   p | v       public, or private
 //!   time        when its upload was allowed to begin, by the server's
@@ -21,7 +21,7 @@
 //! makes the mac the one thing that decides what is a name: text of the
 //! same shape whose mac does not hold is text. It is the first 16 bytes of
 //!
-//!   HMAC-SHA256(key, "kissly-pack.name.v1" ++ [0] ++ kind (1 byte, the
+//!   HMAC-SHA256(key, "engine-pack.name.v1" ++ [0] ++ kind (1 byte, the
 //!     letter) ++ time (6 bytes) ++ random (16) ++ size (4) ++ extension
 //!     (4, its letters, then zeros))
 //!
@@ -45,7 +45,7 @@ const stdx = @import("stdx");
 const auth = @import("auth.zig");
 
 /// What a name begins with: where the browser asks for it.
-pub const prefix = "/kissly-pack/";
+pub const prefix = "/engine-pack/";
 
 /// What a store's name of it begins with, so that a bucket may hold other
 /// things beside ours.
@@ -53,11 +53,11 @@ pub const key_prefix = prefix[1..];
 
 /// What `Finder` looks for: the prefix without its slashes, which JSON
 /// may have written in another way.
-const word = "kissly-pack";
+const word = "engine-pack";
 
 /// The label the mac's message begins with, and its version, ended by one
 /// zero byte.
-pub const mac_label = "kissly-pack.name.v1";
+pub const mac_label = "engine-pack.name.v1";
 
 pub const Kind = enum(u8) {
     /// Anyone who has the name may see the file.
@@ -236,7 +236,7 @@ pub fn read(text: []const u8, key: *const auth.Key) ?Object {
 
 /// The file that `text`, whole, has the shape of a name of, whether or
 /// not its mac holds. Only for a name out of the server's own log, whose
-/// mac was judged before it was written there: `tiger-replay` has no key.
+/// mac was judged before it was written there: `wal-replay` has no key.
 pub fn read_mac_unjudged(text: []const u8) ?Object {
     if (!std.mem.startsWith(u8, text, prefix)) return null;
     const signed = signed_read(text[prefix.len..]) orelse return null;
@@ -367,7 +367,7 @@ fn word_find(text: []const u8, from: usize) ?usize {
     // fits everywhere.
     const near = 0;
     const far = 6;
-    comptime assert(word[near] == 'k');
+    comptime assert(word[near] == 'e');
     comptime assert(word[far] == '-');
 
     var at = from;
@@ -532,7 +532,7 @@ fn hex_write(target: *[2]u8, byte: u8) void {
 const testing = std.testing;
 
 /// Of the tests and the vectors. Not a secret.
-const test_secret = "kissly-pack-test-key-0123456789!";
+const test_secret = "engine-pack-test-key-0123456789!";
 const test_key: *const auth.Key = &auth.Key.init(test_secret);
 
 const test_objects = [_]Object{
@@ -564,18 +564,18 @@ const test_objects = [_]Object{
 test "pack name: known answers, computed apart from this file" {
     // With Python's hmac and hashlib, from the formula at the top of this
     // file and not from this code:
-    //   hmac.new(key, b"kissly-pack.name.v1\0" + b"p" + time.to_bytes(6, "big")
+    //   hmac.new(key, b"engine-pack.name.v1\0" + b"p" + time.to_bytes(6, "big")
     //       + random.to_bytes(16, "big") + size.to_bytes(4, "big") + b"jpg\0",
     //       hashlib.sha256).hexdigest()[:32]
     var buffer: [name_size_max]u8 = undefined;
     try testing.expectEqualStrings(
-        "/kissly-pack/p01a2b314947b-0123456789abcdef0011223344556677-0000bc55-" ++
-            "633830715a50b9bfa32cb41efab48379.jpg",
+        "/engine-pack/p01a2b314947b-0123456789abcdef0011223344556677-0000bc55-" ++
+            "126bcc73e6acdab9a16a7526ce624db9.jpg",
         write(&buffer, &test_objects[0], test_key),
     );
     try testing.expectEqualStrings(
-        "/kissly-pack/v01a2b314947b-ffeeddccbbaa99887766554433221100-01000000-" ++
-            "435f9c20cc7de6ee7df3e369753ee756.docx",
+        "/engine-pack/v01a2b314947b-ffeeddccbbaa99887766554433221100-01000000-" ++
+            "d6c6f2fec1edbd8cbc862b2f04db14e9.docx",
         write(&buffer, &test_objects[1], test_key),
     );
 }
@@ -587,7 +587,7 @@ test "pack name: written, read, and refused with any one byte changed" {
         try testing.expect(object.equal(&read(name, test_key).?));
 
         // Another key's: a name of another site.
-        const other_key: *const auth.Key = &auth.Key.init("kissly-pack-test-key-9876543210!");
+        const other_key: *const auth.Key = &auth.Key.init("engine-pack-test-key-9876543210!");
         try testing.expectEqual(null, read(name, other_key));
 
         var changed: [name_size_max + 1]u8 = undefined;
@@ -693,14 +693,14 @@ test "pack name: a store's key, which is no name" {
     // What a bucket's owner may have put there.
     for ([_][]const u8{
         "",
-        "kissly-pack/",
-        "kissly-pack/readme.txt",
-        "backups/kissly-pack/p000000000001-00000000000000000000000000000001-00000000.txt",
-        "kissly-pack/x000000000001-00000000000000000000000000000001-00000000.txt",
-        "kissly-pack/p000000000000-00000000000000000000000000000001-00000000.txt",
-        "kissly-pack/p000000000001-00000000000000000000000000000000-00000000.txt",
-        "kissly-pack/p000000000001-00000000000000000000000000000001-00000000.svg",
-        "kissly-pack/p000000000001-0000000000000000000000000000000A-00000000.txt",
+        "engine-pack/",
+        "engine-pack/readme.txt",
+        "backups/engine-pack/p000000000001-00000000000000000000000000000001-00000000.txt",
+        "engine-pack/x000000000001-00000000000000000000000000000001-00000000.txt",
+        "engine-pack/p000000000000-00000000000000000000000000000001-00000000.txt",
+        "engine-pack/p000000000001-00000000000000000000000000000000-00000000.txt",
+        "engine-pack/p000000000001-00000000000000000000000000000001-00000000.svg",
+        "engine-pack/p000000000001-0000000000000000000000000000000A-00000000.txt",
     }) |text| {
         try testing.expectEqual(null, Object.key_read(text));
     }
@@ -723,22 +723,22 @@ const find_cases = [_]FindCase{
     .{ .text = "![me]({0}) and <a href=\"https://shop.example{1}\">it</a>", .names = "01" },
     .{ .text = "{\"url\":\"{0}\",\"other\":\"{1}\"}", .names = "01" },
     // PHP's json_encode, and that inside a string of JSON, three deep.
-    .{ .text = "{\"url\":\"\\/kissly-pack\\/{0-}\"}", .names = "0" },
-    .{ .text = "\"{\\\"url\\\":\\\"\\\\\\/kissly-pack\\\\\\/{0-}\\\"}\"", .names = "0" },
-    .{ .text = "\\\\\\\\\\\\\\/kissly-pack\\\\\\\\\\\\\\/{0-}", .names = "0" },
-    .{ .text = "\\u002fkissly-pack\\u002f{0-}", .names = "0" },
-    .{ .text = "\\u002Fkissly-pack\\u002F{0-}", .names = "0" },
+    .{ .text = "{\"url\":\"\\/engine-pack\\/{0-}\"}", .names = "0" },
+    .{ .text = "\"{\\\"url\\\":\\\"\\\\\\/engine-pack\\\\\\/{0-}\\\"}\"", .names = "0" },
+    .{ .text = "\\\\\\\\\\\\\\/engine-pack\\\\\\\\\\\\\\/{0-}", .names = "0" },
+    .{ .text = "\\u002fengine-pack\\u002f{0-}", .names = "0" },
+    .{ .text = "\\u002Fengine-pack\\u002F{0-}", .names = "0" },
     // Its beginning lost: still ours, and claiming it costs a file kept.
-    .{ .text = "kissly-pack/{0-}", .names = "0" },
+    .{ .text = "engine-pack/{0-}", .names = "0" },
     // Right behind text that looks like one, and before more text.
-    .{ .text = "/kissly-pack/{0}", .names = "0", .lookalikes = 1 },
-    .{ .text = "/kissly-pack/p01a2b314947b-{0}x", .names = "0", .lookalikes = 1 },
-    .{ .text = "{0}kissly-pack{1}", .names = "01", .lookalikes = 1 },
+    .{ .text = "/engine-pack/{0}", .names = "0", .lookalikes = 1 },
+    .{ .text = "/engine-pack/p01a2b314947b-{0}x", .names = "0", .lookalikes = 1 },
+    .{ .text = "{0}engine-pack{1}", .names = "01", .lookalikes = 1 },
     // Text.
-    .{ .text = "I like /kissly-pack/ a lot", .names = "", .lookalikes = 1 },
-    .{ .text = "I like kissly-pack a lot, and \\kissly-pack\\", .names = "" },
-    .{ .text = "/kissly-pack\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\/{0-}", .names = "" },
-    .{ .text = "/KISSLY-PACK/{0-}", .names = "" },
+    .{ .text = "I like /engine-pack/ a lot", .names = "", .lookalikes = 1 },
+    .{ .text = "I like engine-pack a lot, and \\engine-pack\\", .names = "" },
+    .{ .text = "/engine-pack\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\/{0-}", .names = "" },
+    .{ .text = "/ENGINE-PACK/{0-}", .names = "" },
     .{ .text = "{0<}", .names = "", .lookalikes = 1 },
 };
 

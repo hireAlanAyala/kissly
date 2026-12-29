@@ -157,7 +157,7 @@ pub const IO = struct {
     /// Ours, not TigerBeetle's: one pass of `run_for_ns()`'s loop. Returns once
     /// completions have run, or after `nanoseconds`, whichever is first.
     ///
-    /// `run_for_ns()` holds the caller for the whole duration. Tiger Web's
+    /// `run_for_ns()` holds the caller for the whole duration. Kissly's
     /// sidecar answers over shared memory, with no completion to wake on, so
     /// the event loop must get control back as soon as a completion has sent
     /// the sidecar a request (`run_loop` in main.zig). Without this, a request
@@ -1767,7 +1767,7 @@ pub const IO = struct {
                     );
                 }
 
-                // TB: superblock zone check removed — not applicable to tiger_web.
+                // TB: superblock zone check removed — not applicable to dte.
                 // The open_file function is kept for potential Direct I/O use.
             },
         }

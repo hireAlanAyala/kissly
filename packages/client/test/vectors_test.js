@@ -1,7 +1,7 @@
 // The server's answers against the engine's reader and the stand-in
 // (docs/plans/client-travel.md, section 3), by the vectors the Zig server
 // writes (packages/vectors/answer_vectors.json, from
-// src/framework/kissly.zig): for each fixed answer, the bytes of its event,
+// src/framework/client_wire.zig): for each fixed answer, the bytes of its event,
 // its answer script and its document, and the whole HTTP answers: a call's,
 // a navigation's, a stream's opening and later event, its end, the
 // refusal for room, and each of the framework's notices. The engine must
@@ -11,7 +11,7 @@
 //
 // This test reads only the JSON file; it writes nothing and runs no Zig.
 // The Zig test in kissly.zig compares what the server writes with the
-// committed file (and rewrites it only with TIGER_WEB_VECTORS_WRITE), so a
+// committed file (and rewrites it only with FRAMEWORK_VECTORS_WRITE), so a
 // drift on the server's side fails there, and one on the engine's or the
 // stand-in's side fails here.
 //
@@ -34,7 +34,7 @@ const vectors = JSON.parse(fs.readFileSync(new URL('../../vectors/answer_vectors
 const primitives = JSON.parse(fs.readFileSync(new URL('../../vectors/primitives.json', import.meta.url), 'utf8'))
 assert.equal(eventSizeMax, primitives.constants.response_large_max, 'eventSizeMax is the server\'s response_large_max')
 assert.equal(packsMax, primitives.constants.pack_fields_max, 'packsMax is the server\'s pack_fields.fields_max')
-assert.equal(vectors.label, 'tiger_web.kissly.answers.v2')
+assert.equal(vectors.label, 'framework.answers.v2')
 assert.ok(vectors.answers.length >= 8)
 
 const asLF = (text) => text.replace(/\r\n?/g, '\n')
@@ -63,7 +63,7 @@ for (const answer of vectors.answers) {
     const reader = new EventReader()
     const events = chunks.flatMap((chunk) => reader.feed(chunk))
     assert.equal(events.length, 1, where('one event'))
-    assert.equal(events[0].event, 'kissly', where('its name'))
+    assert.equal(events[0].event, 'answer', where('its name'))
     assert.equal(reader.partial, false, where('nothing left over'))
     const read = answerRead(events[0].data)
     assert.deepEqual(read, { build: vectors.build, sum: answer.sum, items: want }, where('the engine\'s reading of the event'))
@@ -78,7 +78,7 @@ for (const answer of vectors.answers) {
     continue
   }
   assert.ok(answer.document.endsWith(answer.script), where('the document ends with its script'))
-  const text = answer.script.slice('<script type="kissly-answer">'.length, -'</script>'.length)
+  const text = answer.script.slice('<script type="engine-answer">'.length, -'</script>'.length)
   const scriptRead = answerScriptRead(text)
   assert.deepEqual(scriptRead, {
     build: vectors.build, sum: answer.sum, live: answer.live, items: want.filter((item) => item.kind !== 'html'),

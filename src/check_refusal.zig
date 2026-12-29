@@ -1,4 +1,4 @@
-//! What `tiger-web check` says of a written test it does not run: the
+//! What `kissly check` says of a written test it does not run: the
 //! mistakes in its text (`check_steps.zig`) and in what it asks of the
 //! project (`check_before.zig`). They look as the build's errors do
 //! (`build_diagnostic.zig`):

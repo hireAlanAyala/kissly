@@ -140,7 +140,7 @@ The single-writer principle protects your debugging tools (replay), not the runn
 Also not recommended, but the framework could run against a remote database (Postgres, Turso, etc.) instead of local SQLite. The `Storage` interface is comptime duck-typed — any backend that implements `get`, `put`, `update`, `delete`, `list`, `begin`, `commit` works. `begin`/`commit` are already optional by convention (`MemoryStorage` no-ops them).
 
 What degrades:
-- **Replay** — WAL still logs locally, but `tiger-replay diff` would compare against a remote DB instead of a local file
+- **Replay** — WAL still logs locally, but `wal-replay diff` would compare against a remote DB instead of a local file
 - **Prefetch latency** — synchronous prefetch over the network blocks the tick loop. At 5ms per round-trip, throughput drops from ~20,000 ops/sec to ~200. For a remote DB, prefetch would need to become async (the TigerBeetle pattern we intentionally skipped — see `plans/patterns-to-revisit.md`)
 - **Transactions** — depends on what the remote DB supports. No multi-statement transactions means no per-tick atomicity
 

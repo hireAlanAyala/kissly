@@ -60,7 +60,7 @@ This is the "is my sidecar handler pure?" answer that developers can't easily ge
 - Time-travel: "show me the state at operation N"
 - WAL shipping for backup/DR
 - Disk usage projections and alerts
-- `tiger-replay diff` — replay WAL into a fresh DB, compare against live DB (row counts, checksums per table). Detects external writes that bypassed the framework. Run periodically on the correctness dashboard to flag drift
+- `wal-replay diff` — replay WAL into a fresh DB, compare against live DB (row counts, checksums per table). Detects external writes that bypassed the framework. Run periodically on the correctness dashboard to flag drift
 
 ### Managed workers
 

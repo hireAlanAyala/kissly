@@ -1,6 +1,6 @@
 # TB 1:1 Alignment — Additional Opportunities
 
-Catalogues places where Tiger Web could more closely mirror TigerBeetle's
+Catalogues places where Kissly could more closely mirror TigerBeetle's
 practices, beyond the benchmark-tracking plan's current scope. Each
 item lists effort, payoff, and whether it's blocking anything.
 
@@ -90,7 +90,7 @@ Blocks: nothing; purely tightens future commits.
   inspect integrity) drop. Keep the triggering shape
   (`on: push: tags: [v*]`) and the job skeleton.
 - [ ] Fresh content: validate-our-artifact-shape (e.g., ship
-  `./zig-out/bin/tiger-web` with `start`/`trace`/`schema`/`benchmark`
+  `./zig-out/bin/server` with `start`/`trace`/`schema`/`benchmark`
   subcommands, run a smoke).
 - [ ] Outcome: when we tag `v0.1`, CI already has a validation
   pipeline. No retroactive workflow scramble when releases actually

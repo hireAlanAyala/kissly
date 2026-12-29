@@ -76,7 +76,7 @@ offered to another action.
 
 The rule is `src/framework/route_table.zig`. The build writes the table
 with the winner first, on every machine in one order; the server and
-`tiger-web check` take the first route that matches, and so does each
+`kissly check` take the first route that matches, and so does each
 SDK, which is held to `packages/vectors/route_table_vectors.json`. An
 SDK given a one-trip CALL for an action its own table does not find by
 the address fails the CALL: the two do not agree, and no handler runs.

@@ -158,4 +158,4 @@ export function render(ctx, page) {
 
 The limit of three lives in `handle`, and nowhere else.
 
-[See the whole app](https://github.com/hireAlanAyala/tiger_web/tree/main/examples/recipes/one-source-of-truth)
+[See the whole app](https://github.com/hireAlanAyala/kissly/tree/main/examples/recipes/one-source-of-truth)

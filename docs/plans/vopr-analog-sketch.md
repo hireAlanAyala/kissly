@@ -26,7 +26,7 @@ are kept in `fuzzing/data.json` for regression replay. VOPR is what
 lets TB claim "we believe our distributed correctness story"
 without hand-proving it.
 
-**Why we need the analog.** Tiger Web has:
+**Why we need the analog.** Kissly has:
 
 - A server + sidecar architecture with 1-RT SHM dispatch.
 - A WAL with hash-chain recovery under truncation/corruption.
@@ -109,7 +109,7 @@ Mirror TB's pattern exactly (`scripts/cfo.zig` already does this):
 
 - Each VOPR run starts from a seed.
 - Seeds that trigger failures are captured in
-  `tiger-web-devhubdb:fuzzing/data.json` alongside the CFO seeds.
+  `kissly-devhubdb:fuzzing/data.json` alongside the CFO seeds.
 - Regression replay: `zig build vopr -- <seed>` reproduces the
   exact failure.
 

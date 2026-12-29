@@ -1,4 +1,4 @@
-import { assert } from "tigerweb-node";
+import { assert } from "kissly";
 
 // An amount as the shop shows it: 1250 is "$12.50". Every amount in the
 // database is a whole number of cents, never below zero (schema.sql).

@@ -1,9 +1,9 @@
 // What the engine reads off the wire (docs/plans/client-travel.md, section
-// 3): server-sent events, the `kissly` event's lines, and the answer script
+// 3): server-sent events, the `answer` event's lines, and the answer script
 // a document ends with. No DOM.
 //
 // A call's answer and a live event, one event:
-//   event: kissly
+//   event: answer
 //   data: at <build> <sum>
 //   data: html <the first line of an item of markup>
 //   data: + <its next line>
@@ -14,7 +14,7 @@
 //   data: remove <selector>
 //   <blank line>
 // A document's answer script, appended after the document:
-//   <script type="kissly-answer">
+//   <script type="engine-answer">
 //   at <build> <sum>[ live]
 //   js {...}
 //   signals {...}
@@ -109,7 +109,7 @@ export class EventReader {
 const stampLine = /^at ([0-9a-f]{32}) ([0-9a-f]{32})$/
 const scriptStampLine = /^at ([0-9a-f]{32}) ([0-9a-f]{32})( live)?$/
 
-// The data of a `kissly` event -> { build, sum, items: [{ kind, text }] }.
+// The data of an `answer` event -> { build, sum, items: [{ kind, text }] }.
 export function answerRead(data) {
   const lines = data.split('\n')
   const stamp = stampLine.exec(lines[0])

@@ -28,4 +28,4 @@ operation, status and table.
 
 What a developer writes is their business rules, as checks on their
 data; the framework does the rest. The work on the gap is
-`docs/plans/check.md` (`tiger-web check`).
+`docs/plans/check.md` (`kissly check`).

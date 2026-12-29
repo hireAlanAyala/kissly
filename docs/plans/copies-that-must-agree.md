@@ -85,17 +85,17 @@ it, decides by it, asks for it and shows it; then the actions that do the same
 thing, with what each reads. Shape, not final wording:
 
 ```
-$ tiger-web touches charge_card
+$ kissly touches charge_card
 asked for by   reads
 book           bookings closures rooms waits
 accept_offer   bookings closures rooms waits
 pay_again      bookings                 alone: not closures, rooms, waits
 
-$ tiger-web touches mails.state
+$ kissly touches mails.state
 to dropped   from due, sending   accept_offer cancel_booking close_room and 6 more
 to dropped   from due            reopen_room                 alone
 
-$ tiger-web touches pay_again
+$ kissly touches pay_again
 decides by   bookings.state hold_until charge charge_tries
 offered by   show_booking      reads all of these but charge_tries
 ```

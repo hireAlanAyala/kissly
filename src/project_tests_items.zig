@@ -5,7 +5,7 @@
 //! action, and that action answers in signals, which only the page's
 //! script can carry. Most of these tests ask by plain HTTP, and compare a
 //! page's bytes or a table's rows, so their project reads and writes
-//! `items` with markup alone. What `tiger-web new` writes is tested as it
+//! `items` with markup alone. What `kissly new` writes is tested as it
 //! is, in a browser, by `project_tests_first_app.zig`.
 
 pub const schema =
@@ -19,7 +19,7 @@ pub const schema =
 pub const create_item =
     \\import type {
     \\  RouteRequest, RouteResult, HandleContext, WriteDb, RenderContext, Page,
-    \\} from "tigerweb-node";
+    \\} from "kissly";
     \\
     \\const hex32 = /^[0-9a-f]{32}$/;
     \\
@@ -60,7 +60,7 @@ pub const list_items =
     \\import type {
     \\  RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleContext,
     \\  RenderContext, Page,
-    \\} from "tigerweb-node";
+    \\} from "kissly";
     \\
     \\// [route] .list_items
     \\// match GET /

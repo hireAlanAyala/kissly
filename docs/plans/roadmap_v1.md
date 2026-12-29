@@ -7,7 +7,7 @@
 
 The sidecar batching investigation (round 3 audit) surfaced that several "obvious next steps" rest on primitives we don't have yet. Trying to ship batching without those primitives produces grafted shapes — Option A persisting bytes nobody reads, theatrical pair-assertions, audit-flagged WAL-contract collisions. The right fix is to build the primitives first, then the throughput work lands cleanly.
 
-The throughline: **TigerWeb claims deterministic single-writer correctness as its value proposition.** That property is structural or it's aspirational. Aspirational determinism is a marketing claim; structural determinism is built up phase-by-phase, with each layer trusting the one below it because every layer was built to be trusted (per CLAUDE.md philosophy).
+The throughline: **Kissly claims deterministic single-writer correctness as its value proposition.** That property is structural or it's aspirational. Aspirational determinism is a marketing claim; structural determinism is built up phase-by-phase, with each layer trusting the one below it because every layer was built to be trusted (per CLAUDE.md philosophy).
 
 Past pattern from MEMORY.md (`feedback_tb_port_effort_inflation`, `feedback_match_tb_optimize_default_exactly`, `feedback_diff_tb_before_extending_tidy`): **every TB shortcut compounded into 3× rework cost.** This roadmap is the no-shortcut path.
 
@@ -46,7 +46,7 @@ Four phases, in order. Each phase's substrate is the prior phase's deliverable. 
 - **CFO branch split** (cp from TB's `src/scripts/cfo.zig:690, 815-847`; 40/40/20 budget split + 3× weekend boost)
 - Devhub seed-record tagging by branch
 
-**Estimated scope:** 3-4 weeks (with TB-port effort inflation: 3.5-5 weeks). Phase 0 absorbs pre-flight inventory + `vsr` → `tiger_web` namespace mapping + `upstream-tb-sha.txt` recording + ops prereqs filing + executable-against-fixtures validation harness — real work that de-risks every later phase.
+**Estimated scope:** 3-4 weeks (with TB-port effort inflation: 3.5-5 weeks). Phase 0 absorbs pre-flight inventory + `vsr` → `dte` namespace mapping + `upstream-tb-sha.txt` recording + ops prereqs filing + executable-against-fixtures validation harness — real work that de-risks every later phase.
 
 **Out of scope:** none. Audit pass surfaced that earlier deferrals (CFO branch split, multiversion bundling, two-branch model) all had imminent triggers — deferring them was the divergence-then-burn pattern. Adopt now.
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Try Kissly's own gaps again: every case in gaps/, a right application
-# and a wrong one, each given to `tiger-web check` as a developer would
+# and a wrong one, each given to `kissly check` as a developer would
 # run it, and the case's own verdict.sh asked whether our tools found the
 # wrong one. For us, not for users. How a case is made and when one is
 # closed: docs/internal/gap-loop.md. The list: docs/plans/our-gaps.md.
@@ -49,7 +49,7 @@
 set -u
 cd "$(git rev-parse --show-toplevel)"
 root=$PWD
-cli=$root/zig-out/dist/tiger-web
+cli=$root/zig-out/dist/kissly
 list=docs/plans/our-gaps.md
 jobs=${GAPS_JOBS:-4}
 # A check of a small application takes seconds, and its first one on a
@@ -83,9 +83,9 @@ fi
 # Under the build cache, as the project tests' are; the compiler's own
 # cache is theirs too (src/project_tests.zig), held shared so that a
 # test run beside this one does not empty it.
-mkdir -p .zig-cache/tmp/tigerweb-cache
+mkdir -p .zig-cache/tmp/framework-cache
 work=$(cd .zig-cache/tmp && pwd)/gaps
-exec 9>>.zig-cache/tmp/tigerweb-cache.lock
+exec 9>>.zig-cache/tmp/framework-cache.lock
 flock -s 9
 if [ -d "$work" ]; then find "$work" -depth -delete; fi
 mkdir -p "$work"
@@ -94,10 +94,10 @@ mkdir -p "$work"
 # has grown costs each of the many starts here seconds.
 mkdir -p "$work/tmp"
 export TMPDIR=$work/tmp
-export TIGERWEB_ZIG=$root/zig/zig
-export TIGERWEB_CACHE=$root/.zig-cache/tmp/tigerweb-cache
+export KISSLY_ZIG=$root/zig/zig
+export KISSLY_CACHE=$root/.zig-cache/tmp/framework-cache
 
-# One new project, as `tiger-web new` and `npm ci` make it; each
+# One new project, as `kissly new` and `npm ci` make it; each
 # application is put into a copy of it.
 "$cli" new --ts "$work/base" >/dev/null || exit 2
 (cd "$work/base" && npm ci --prefer-offline --no-audit --no-fund >/dev/null 2>&1) || {

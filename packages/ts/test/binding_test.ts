@@ -3,7 +3,7 @@
 // `save` the operation's handle, whatever the function is called.
 //
 // Each case builds a project in a directory of its own: a hand-written
-// tigerweb/manifest.json (the scanner's, with each annotation's
+// framework/manifest.json (the scanner's, with each annotation's
 // `function`) and the handler files. It runs the codegen, imports the
 // module it generated, and answers CALLs with the sidecar's dispatch.
 //
@@ -36,14 +36,14 @@ function check(name: string, ok: boolean, detail = ""): void {
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-/** This package, which a project imports as "tigerweb-node". */
+/** This package, which a project imports as "kissly". */
 const sdkRoot = fileURLToPath(new URL("..", import.meta.url));
 
 /** A project in a directory of its own: `files` by their path in it,
  *  and a package.json that makes its files modules, as a project's
  *  does (`"type": "module"`, the scaffold's and the example's). */
 function projectMake(files: Record<string, string>, type: "module" | "commonjs" = "module"): string {
-  const project = mkdtempSync(join(tmpdir(), "tigerweb-binding-test-"));
+  const project = mkdtempSync(join(tmpdir(), "framework-binding-test-"));
   const all = { "package.json": JSON.stringify({ private: true, type }), ...files };
   for (const [path, text] of Object.entries(all)) {
     mkdirSync(dirname(join(project, path)), { recursive: true });
@@ -52,13 +52,13 @@ function projectMake(files: Record<string, string>, type: "module" | "commonjs" 
   return project;
 }
 
-/** Generate the project's tigerweb/handlers.generated.ts. `projectDir`
+/** Generate the project's framework/handlers.generated.ts. `projectDir`
  *  given, or (`cwd`) left to its default, the process's directory, run
  *  from the project's as the build does. */
 function codegen(project: string, how: "projectDir" | "cwd" = "projectDir"): string {
-  const outputPath = join(project, "tigerweb/handlers.generated.ts");
+  const outputPath = join(project, "framework/handlers.generated.ts");
   const args = {
-    manifestPath: join(project, "tigerweb/manifest.json"),
+    manifestPath: join(project, "framework/manifest.json"),
     outputPath,
     opsRegistryPath: join(project, "operations.json"),
   };
@@ -112,7 +112,7 @@ function manifestFiles(annotations: Array<Record<string, unknown>>): Record<stri
     }
   }
   return {
-    "tigerweb/manifest.json": JSON.stringify({ build_digest: buildDigestText, annotations }),
+    "framework/manifest.json": JSON.stringify({ build_digest: buildDigestText, annotations }),
     "operations.json": JSON.stringify(operations),
   };
 }
@@ -577,7 +577,7 @@ export function page(ctx, page) { page.html("<p>" + ctx.status + "</p>", {}); }
       ...submitted("note_failed", file, "failed"),
     ]),
     [file]: `
-import { action } from "tigerweb-node";
+import { action } from "kissly";
 
 // [worker] .send_note
 // timeout 45s
@@ -607,7 +607,7 @@ export function failedSave(ctx, db) {
   });
   // The project imports the SDK by its name, as a project does.
   mkdirSync(join(project, "node_modules"));
-  symlinkSync(sdkRoot, join(project, "node_modules/tigerweb-node"), "dir");
+  symlinkSync(sdkRoot, join(project, "node_modules/kissly"), "dir");
   const generated = await generate(project);
   const fixture = await projectImport(project, file);
   const answer = sidecarDispatch(registryFrom(generated), report);
@@ -726,7 +726,7 @@ export function sweepAll(ctx, db) { db.execute("DELETE FROM codes WHERE expires 
   console.log("an operation with no handlers in this sidecar:");
   const file = "src/here.ts";
   const project = projectMake({
-    "tigerweb/manifest.json": JSON.stringify({ build_digest: buildDigestText, annotations: [
+    "framework/manifest.json": JSON.stringify({ build_digest: buildDigestText, annotations: [
       ...unrouted("here", file, "here"),
       annotation("execute", "here", file, null),
       annotation("render", "here", file, "page"),
@@ -741,7 +741,7 @@ export function page(ctx, page) { page.html("<p>here</p>", {}); }
 `,
   });
   const generated = await generate(project);
-  const text = readFileSync(join(project, "tigerweb/handlers.generated.ts"), "utf-8");
+  const text = readFileSync(join(project, "framework/handlers.generated.ts"), "utf-8");
   rmSync(project, { recursive: true });
   reports.length = 0;
   const answer = sidecarDispatch(registryFrom(generated), report);
@@ -774,7 +774,7 @@ export function page(ctx, page) { page.html("<p>here</p>", {}); }
     ["a function and no name for it (an older scanner's manifest)",
       [{ phase: "execute", operation: "x", file, runtime: "sidecar", has_body: true }],
       "manifest: [handle] .x in src/x.ts has a function and no name for it: the manifest is " +
-        "from an older tiger-web. Run `tiger-web build`, which writes it and then runs this."],
+        "from an older Kissly. Run `kissly build`, which writes it and then runs this."],
     ["a function whose name is not a name",
       [annotation("execute", "x", file, "save-it")],
       "manifest.json: annotation 0: `save-it` is not a function's name"],
@@ -842,7 +842,7 @@ export function page(ctx, page) { page.html("<p>here</p>", {}); }
   for (const [name, annotations, message] of refusals) {
     const project = projectMake(manifestFiles(annotations as Array<Record<string, unknown>>));
     const error = await thrown(() => codegen(project));
-    const written = existsSync(join(project, "tigerweb/handlers.generated.ts"));
+    const written = existsSync(join(project, "framework/handlers.generated.ts"));
     rmSync(project, { recursive: true });
     check(name, error.startsWith(message) && !written, `${error} (written: ${written})`);
   }
@@ -860,7 +860,7 @@ export function page(ctx, page) { page.html("<p>here</p>", {}); }
       { ...workerAnnotation("x", file, "run", "y"), ...missing }, ...submitted("y", file, "y"),
     ]));
     const error = await thrown(() => codegen(project));
-    const written = existsSync(join(project, "tigerweb/handlers.generated.ts"));
+    const written = existsSync(join(project, "framework/handlers.generated.ts"));
     rmSync(project, { recursive: true });
     check(name, error.startsWith("manifest: [worker] .x in src/x.ts") && error.includes(word) &&
       !written, `${error} (written: ${written})`);
@@ -874,8 +874,8 @@ export function page(ctx, page) { page.html("<p>here</p>", {}); }
     `manifest: ${path}: build_digest is not 32 lower-case hex digits`;
   const digestRefusals: Array<[string, unknown, (path: string) => string]> = [
     ["a manifest with no build_digest (an older scanner's)", undefined, (path) =>
-      `manifest: ${path} has no build_digest: the manifest is from an older tiger-web. ` +
-        "Run `tiger-web build`, which writes it and then runs this."],
+      `manifest: ${path} has no build_digest: the manifest is from an older Kissly. ` +
+        "Run `kissly build`, which writes it and then runs this."],
     ["a build_digest that is not hex digits", "XYZ", notHex],
     ["a build_digest in upper case", "0000000000000000000000000000000A", notHex],
     ["a build_digest that is a number", 1, notHex],
@@ -883,12 +883,12 @@ export function page(ctx, page) { page.html("<p>here</p>", {}); }
   for (const [name, digest, message] of digestRefusals) {
     const project = projectMake({
       ...manifestFiles(digestAnnotations),
-      "tigerweb/manifest.json":
+      "framework/manifest.json":
         JSON.stringify({ build_digest: digest, annotations: digestAnnotations }),
     });
-    const manifestPath = join(project, "tigerweb/manifest.json");
+    const manifestPath = join(project, "framework/manifest.json");
     const error = await thrown(() => codegen(project));
-    const written = existsSync(join(project, "tigerweb/handlers.generated.ts"));
+    const written = existsSync(join(project, "framework/handlers.generated.ts"));
     rmSync(project, { recursive: true });
     check(name, error.startsWith(message(manifestPath)) && !written,
       `${error} (written: ${written})`);
@@ -917,8 +917,8 @@ export function page(ctx, page) { page.html("<p>here</p>", {}); }
     let error: unknown = null;
     try {
       runCodegen({
-        manifestPath: join(project, paths.manifest ?? "tigerweb/manifest.json"),
-        outputPath: join(project, paths.output ?? "tigerweb/handlers.generated.ts"),
+        manifestPath: join(project, paths.manifest ?? "framework/manifest.json"),
+        outputPath: join(project, paths.output ?? "framework/handlers.generated.ts"),
         opsRegistryPath: join(project, "operations.json"),
         projectDir: project,
       });
@@ -929,27 +929,27 @@ export function page(ctx, page) { page.html("<p>here</p>", {}); }
   }
   const setupCases: Array<[string, Record<string, string>, { manifest?: string; output?: string },
     string[]]> = [
-    ["a manifest path that leads nowhere", valid, { manifest: "tigerweb/manifests.json" },
-      ["cannot read the manifest", "tigerweb/manifests.json", "it does not exist",
-        "`tiger-web build`"]],
-    ["a manifest path that is a directory", valid, { manifest: "tigerweb" },
+    ["a manifest path that leads nowhere", valid, { manifest: "framework/manifests.json" },
+      ["cannot read the manifest", "framework/manifests.json", "it does not exist",
+        "`kissly build`"]],
+    ["a manifest path that is a directory", valid, { manifest: "framework" },
       ["cannot read the manifest", "it is a directory"]],
-    ["a file that is not JSON", { ...valid, "tigerweb/manifest.json": "not json" }, {},
-      ["is not a manifest the build wrote", "`tiger-web build`"]],
-    ["JSON that is not a manifest", { ...valid, "tigerweb/manifest.json": "{\"a\": 1}" }, {},
+    ["a file that is not JSON", { ...valid, "framework/manifest.json": "not json" }, {},
+      ["is not a manifest the build wrote", "`kissly build`"]],
+    ["JSON that is not a manifest", { ...valid, "framework/manifest.json": "{\"a\": 1}" }, {},
       ["is not a manifest the build wrote"]],
     ["an output whose directory does not exist", valid, { output: "gone/handlers.ts" },
       ["cannot write", "gone/handlers.ts", "its directory does not exist"]],
     ["an older build's manifest",
-      { ...valid, "tigerweb/manifest.json": JSON.stringify({ annotations: [] }) }, {},
-      ["has no build_digest", "older tiger-web", "`tiger-web build`"]],
+      { ...valid, "framework/manifest.json": JSON.stringify({ annotations: [] }) }, {},
+      ["has no build_digest", "older Kissly", "`kissly build`"]],
   ];
   for (const [name, files, paths, words] of setupCases) {
     const { error, project } = await failure(files, paths);
     rmSync(project, { recursive: true });
     const said = codegenFailureSay(error);
     check(name, error instanceof CodegenSetupError && said.startsWith("error: ") &&
-      !said.includes("framework") && words.every((word) => said.includes(word)), said);
+      !said.includes("in the framework") && words.every((word) => said.includes(word)), said);
   }
 
   // A manifest the build wrote that the codegen refuses: the build's own
@@ -1112,9 +1112,9 @@ export function page(ctx, page) { page.html("", {}); }
       routeTable: [{ method: "get", pattern: "/f", operation: "f", query_params: [] }],
     }, "f: a route names it, and it has no [route]"],
     ["a phases table with a prototype", { phases: { x: request } },
-      "the phases table is not as tiger-web build writes it. Run `tiger-web build`"],
+      "the phases table is not as kissly build writes it. Run `kissly build`"],
     ["no workerFunctions table", { workerFunctions: undefined },
-      "the workerFunctions table is not as tiger-web build writes it. Run `tiger-web build`"],
+      "the workerFunctions table is not as kissly build writes it. Run `kissly build`"],
     ["a handle with no statuses", { statuses: table({}) }, "x: it has a handle and no statuses"],
     ["statuses with no ok", { statuses: table({ x: ["lost"] }) },
       "x: its statuses are not a list of names with \"ok\""],
@@ -1125,7 +1125,7 @@ export function page(ctx, page) { page.html("", {}); }
     ["statuses of no operation", { statuses: table({ x: ["ok"], y: ["ok"] }) },
       "y: it has statuses and no handle"],
     ["a route table that is not an array", { routeTable: table({}) },
-      "the routeTable table is not as tiger-web build writes it. Run `tiger-web build`"],
+      "the routeTable table is not as kissly build writes it. Run `kissly build`"],
   ];
   for (const [name, over, message] of refusals) {
     const error = await thrown(load(over));
@@ -1144,26 +1144,26 @@ export function page(ctx, page) { page.html("", {}); }
     [...submittedOf(workers)].sort().join() === "f,s,x");
   check("a generated module with no phases table",
     await thrown(() => registryFrom({ modules: {}, routeTable: [] })) ===
-      "tigerweb/handlers.generated.ts has no `phases` table: it was generated by an older " +
-      "tiger-web. Run `tiger-web build`");
+      "framework/handlers.generated.ts has no `phases` table: it was generated by an older " +
+      "Kissly. Run `kissly build`");
   // A module of tables that are right, but for the build's digest.
   const generatedModule = {
     ...base, phases: table({ x: request }), statuses: table({ x: ["ok"] }),
   };
   const { buildDigest: _, ...undigested } = generatedModule;
   check("a generated module with no buildDigest", await thrown(() => registryFrom(undigested)) ===
-    "tigerweb/handlers.generated.ts has no `buildDigest`: it was generated by an older " +
-      "tiger-web. Run `tiger-web build`");
+    "framework/handlers.generated.ts has no `buildDigest`: it was generated by an older " +
+      "Kissly. Run `kissly build`");
   const { statuses: _statuses, ...unstated } = generatedModule;
   check("a generated module with no statuses", await thrown(() => registryFrom(unstated)) ===
-    "tigerweb/handlers.generated.ts has no `statuses` table: it was generated by an older " +
-      "tiger-web. Run `tiger-web build`");
+    "framework/handlers.generated.ts has no `statuses` table: it was generated by an older " +
+      "Kissly. Run `kissly build`");
   const badDigests = [["a number", 5], ["negative", -1n], ["past 128 bits", 1n << 128n]];
   for (const [name, digest] of badDigests) {
     check(`a generated module whose buildDigest is ${name}`,
       await thrown(() => registryFrom({ ...generatedModule, buildDigest: digest })) ===
-        "tigerweb/handlers.generated.ts: its `buildDigest` is not a 128-bit number. Run " +
-        "`tiger-web build`");
+        "framework/handlers.generated.ts: its `buildDigest` is not a 128-bit number. Run " +
+        "`kissly build`");
   }
   check("a generated module that is right: its digest is the registry's",
     registryFrom(generatedModule).buildDigest === 1n);
@@ -1229,13 +1229,13 @@ export function page(ctx, page) { page.html("", {}); }
   ]);
 
   const absent = projectMake({ [file]: source });
-  const absentPath = join(absent, "tigerweb/handlers.generated.ts");
+  const absentPath = join(absent, "framework/handlers.generated.ts");
   const absentError = await thrown(() => generatedLoad(absentPath));
   rmSync(absent, { recursive: true });
   check("not built: not found", absentError ===
     "error[handlers_unbuilt]: the project has not been built here\n" +
     `  --> ${absentPath}\n  = cause: there is no such file\n` +
-    "  = help: `tiger-web build`, in the project's folder, writes it", absentError);
+    "  = help: `kissly build`, in the project's folder, writes it", absentError);
 
   // Built, then the handler file deleted.
   const deleted = projectMake({ ...manifest("save"), [file]: source });
@@ -1246,7 +1246,7 @@ export function page(ctx, page) { page.html("", {}); }
   check("a handler file deleted since the build: a module not found", deletedError.startsWith(
     "error[handlers_stale]: a handler file was moved or deleted since the last build\n" +
     `  --> ${deletedPath}\n  = cause: Cannot find module `) && deletedError.endsWith(
-    "\n  = help: `tiger-web build` binds your functions as the files are now"),
+    "\n  = help: `kissly build` binds your functions as the files are now"),
   deletedError);
 
   // Built, then the function renamed.
@@ -1257,7 +1257,7 @@ export function page(ctx, page) { page.html("", {}); }
   check("a function no longer exported: named", renamedError.startsWith(
     "error[handlers_stale]: a function was renamed since the last build, or is no longer " +
     `exported\n  --> ${renamedPath}\n  = cause: `) && renamedError.includes("missing") &&
-    renamedError.endsWith("\n  = help: `tiger-web build` binds your functions as the files " +
+    renamedError.endsWith("\n  = help: `kissly build` binds your functions as the files " +
       "are now"),
   renamedError);
 
@@ -1272,7 +1272,7 @@ export function page(ctx, page) { page.html("", {}); }
   rmSync(refused, { recursive: true });
   check("handlers the sidecar refuses: failed to load", refusedError ===
     `error[handlers_stale]: what was built here cannot be used\n  --> ${refusedPath}\n` +
-    "  = cause: x: its handle is not a function\n  = help: `tiger-web build` writes it again",
+    "  = cause: x: its handle is not a function\n  = help: `kissly build` writes it again",
   refusedError);
 
   const loaded = projectMake({ ...manifest("save"), [file]: source });
@@ -1303,18 +1303,18 @@ export function page(ctx, page) { page.html("", {}); }
   // module it opened is whole and as it was (written in place, it would
   // be emptied under the reader, then filled with the other), the path
   // the other's, and nothing is left beside it.
-  const reader = openSync(join(project, "tigerweb/handlers.generated.ts"), "r");
-  const manifestPath = join(project, "tigerweb/manifest.json");
+  const reader = openSync(join(project, "framework/handlers.generated.ts"), "r");
+  const manifestPath = join(project, "framework/manifest.json");
   writeFileSync(manifestPath, readFileSync(manifestPath, "utf-8")
     .replace(buildDigestText, "00000000000000000000000000000002"));
   const other = readFileSync(codegen(project), "utf-8");
   const read = readFileSync(reader, "utf-8");
   closeSync(reader);
-  const left = existsSync(join(project, "tigerweb/handlers.generated.ts.next"));
+  const left = existsSync(join(project, "framework/handlers.generated.ts.next"));
   rmSync(project, { recursive: true });
   check("generated again as it is read: the reader's module whole and as it was",
     read === text && other !== text && other.endsWith("0002n;\n") && !left, read.slice(0, 200));
-  // The project's src/, from its tigerweb/. Built, so that tidy's check
+  // The project's src/, from its framework/. Built, so that tidy's check
   // of relative imports does not read it as one of this file's.
   const src = [".."].concat("src").join("/");
   check("imports in the manifest's order, each under its phase's and operation's name",
@@ -1398,7 +1398,7 @@ export function page(ctx, page) { page.html("<p>ok</p>", {}); }
   const fixture = await projectImport(project, file);
   const answer = sidecarDispatch(registryFrom(generated), report);
   const name = (visible: string, mac: string): string =>
-    `/kissly-pack/${visible}${"0".repeat(11)}1-${"a".repeat(32)}-00001000-${mac.repeat(32)}.jpg`;
+    `/engine-pack/${visible}${"0".repeat(11)}1-${"a".repeat(32)}-00001000-${mac.repeat(32)}.jpg`;
   const real = name("p", "b");
   const forged = name("v", "c");
   const body = JSON.stringify({ photo: real, text: forged, list: [real], note: "x" });

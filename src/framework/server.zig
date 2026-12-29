@@ -287,7 +287,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             /// A development server (`--development`) met an
             /// assertion: recorded, its page sent (piece 9.5,
             /// `Failures.AssertionStop`). Its exit code is its own, for
-            /// `tiger-web dev` to wait for the next save.
+            /// `kissly dev` to wait for the next save.
             assertion,
             /// The database's files are not the ones the server has open
             /// (`files_trouble`, `files_check`).
@@ -2276,7 +2276,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         ///   Null: no listener (sim — test sets listen_fd directly after).
         ///
         /// port: the port the server listens on, which names its shared
-        /// memory (`tiger-<port>`, `tiger-<port>-workers`). The server
+        /// memory (`framework-<port>`, `framework-<port>-workers`). The server
         /// has no shutdown: it is stopped by a signal or by its own
         /// assertions, and what it mapped stays in the system. Named
         /// for the port, the next server on that port finds the regions
@@ -2315,7 +2315,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
 
             // Wire SHM dispatch: the sole transport.
             var shm_name_buf: [64]u8 = undefined;
-            const shm_name = std.fmt.bufPrint(&shm_name_buf, "tiger-{d}", .{port}) catch
+            const shm_name = std.fmt.bufPrint(&shm_name_buf, "framework-{d}", .{port}) catch
                 unreachable;
             try server.shm_bus.create(shm_name, shm_on_frame, shm_on_broken, @ptrCast(server));
             server.shm_bus.set_ready();
@@ -2324,7 +2324,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             var worker_shm_buf: [64]u8 = undefined;
             const worker_shm_name = std.fmt.bufPrint(
                 &worker_shm_buf,
-                "tiger-{d}-workers",
+                "framework-{d}-workers",
                 .{port},
             ) catch unreachable;
             try server.worker_dispatch.create(worker_shm_name);
@@ -2782,7 +2782,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// no other load. Diverges from TB's `commit_dispatch_resume`
         /// (vsr/replica.zig:4544-4545) which clears `_entered` (TB
         /// holds it across the async interval because commits are
-        /// serial). Tiger-web's `_entered` is per-stack-frame, so
+        /// serial). Kissly's `_entered` is per-stack-frame, so
         /// nothing to clear here.
         fn commit_dispatch_resume(server: *Server, slot: *PipelineSlot) void {
             assert(slot.stage != .idle);

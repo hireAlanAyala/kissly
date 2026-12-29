@@ -1,5 +1,5 @@
 //! Project tests: the mistakes of `build_diagnostic_mistakes.zig`, each
-//! made in the project `tiger-web new` writes and given to the real
+//! made in the project `kissly new` writes and given to the real
 //! build. Each is one error, of its kind, at its place, and nothing that
 //! follows from it: a second error sends a developer to a line with
 //! nothing wrong. Then what is no mistake, in one build: ordinary words
@@ -34,7 +34,7 @@ const Mistake = struct {
 };
 
 const worker_file =
-    \\import { action, WorkerContext, ReadDb } from "tigerweb-node";
+    \\import { action, WorkerContext, ReadDb } from "kissly";
     \\
     \\// [worker] .send_note
     \\// timeout 30s
@@ -466,7 +466,7 @@ fn mistake_check(shell: *Shell, project: []const u8, mistake: Mistake) !void {
     // Refused before anything is generated.
     try std.testing.expectError(
         error.FileNotFound,
-        dir.access("tigerweb/project.generated.zig", .{}),
+        dir.access("framework/project.generated.zig", .{}),
     );
     const kind = @tagName(mistake.kind);
     const title = try shell.fmt("error[{s}]: ", .{kind});
@@ -493,8 +493,8 @@ fn mistake_check(shell: *Shell, project: []const u8, mistake: Mistake) !void {
 
 /// What the build of the project says of a mistake: all of its stderr.
 fn build_said(shell: *Shell, project: []const u8) ![]const u8 {
-    try shell.env.put("TIGERWEB_ZIG", zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
     try shell.pushd(project);
     defer shell.popd();
 
@@ -522,8 +522,8 @@ test "scaffolded project: ordinary words that are also the SDK's, SQL's or Zig's
     // number no 64-bit integer holds, pages that begin like SQL, and
     // quotes, brackets and slashes in regular expressions.
     try dir.writeFile(.{ .sub_path = "src/test.ts", .data = 
-        \\import type { RouteRequest, HandleContext, PrefetchContext } from "tigerweb-node";
-        \\import type { PrefetchDb, RenderContext, Page } from "tigerweb-node";
+        \\import type { RouteRequest, HandleContext, PrefetchContext } from "kissly";
+        \\import type { PrefetchDb, RenderContext, Page } from "kissly";
         \\
         \\// [route] .test
         \\// match POST /test/:id
@@ -552,8 +552,8 @@ test "scaffolded project: ordinary words that are also the SDK's, SQL's or Zig's
         \\}
         \\
     });
-    try shell.env.put("TIGERWEB_ZIG", zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
     try shell.pushd(project);
     defer shell.popd();
 
@@ -568,7 +568,7 @@ test "scaffolded project: ordinary words that are also the SDK's, SQL's or Zig's
             .{ .cli = cli_exe, .command = command },
         );
         try std.testing.expectEqual(@as(u32, 0), help.term.Exited);
-        const usage = try shell.fmt("tiger-web {s}: ", .{command});
+        const usage = try shell.fmt("kissly {s}: ", .{command});
         try std.testing.expect(std.mem.startsWith(u8, help.stdout, usage));
         try std.testing.expectEqual(@as(usize, 0), help.stderr.len);
     }
@@ -578,7 +578,7 @@ test "scaffolded project: ordinary words that are also the SDK's, SQL's or Zig's
         std.debug.print("stderr: {s}\n", .{build.stderr});
         return error.TestUnexpectedResult;
     }
-    const generated = try dir.readFileAlloc(arena, "tigerweb/project.generated.zig", 1 << 20);
+    const generated = try dir.readFileAlloc(arena, "framework/project.generated.zig", 1 << 20);
     try std.testing.expect(std.mem.indexOf(u8, generated, "@\"test\" = ") != null);
     try std.testing.expect(std.mem.indexOf(u8, generated, "@\"error\"") != null);
 
@@ -587,13 +587,13 @@ test "scaffolded project: ordinary words that are also the SDK's, SQL's or Zig's
     // tables, as `dev` does, `start` says so before a page fails.
     const passed = try shell.exec_raw("{cli} start --no-such-flag", .{ .cli = cli_exe });
     try std.testing.expect(std.mem.indexOf(u8, passed.stderr, "no-such-flag") != null);
-    const manifest = try dir.readFileAlloc(arena, "tigerweb/manifest.json", 1 << 20);
+    const manifest = try dir.readFileAlloc(arena, "framework/manifest.json", 1 << 20);
     const digest_at = std.mem.indexOf(u8, manifest, "\"build_digest\": \"").? + 17;
     const digest = manifest[digest_at..];
     digest[0] = if (digest[0] == '0') '1' else '0';
-    try dir.writeFile(.{ .sub_path = "tigerweb/manifest.json", .data = manifest });
+    try dir.writeFile(.{ .sub_path = "framework/manifest.json", .data = manifest });
     const stale = try shell.exec_raw("{cli} start --no-such-flag", .{ .cli = cli_exe });
     try std.testing.expectEqual(@as(u32, 1), stale.term.Exited);
     try std.testing.expect(std.mem.startsWith(u8, stale.stderr, "error[server_stale]: " ++
-        "tigerweb/bin/tiger-web is not the build of the files beside it\n"));
+        "framework/bin/server is not the build of the files beside it\n"));
 }

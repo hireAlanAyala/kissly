@@ -1,4 +1,4 @@
-//! The `tiger-web` CLI: the one program that is handed out. A single
+//! The `kissly` CLI: the one program that is handed out. A single
 //! Zig binary for project scaffolding, build, and dev.
 //!
 //! All tooling centralized in Zig per TB's principle: "Bash is not
@@ -17,7 +17,7 @@
 //! The CLI holds no server. Every project gets its own, compiled from
 //! the framework source this binary carries plus the file the scanner
 //! writes for the project (docs/internal/decision-project-compile.md). `build`
-//! leaves it at `tigerweb/bin/tiger-web`; `dev` builds a second one with
+//! leaves it at `framework/bin/server`; `dev` builds a second one with
 //! every check on and runs it as a child process.
 //!
 //! This file lives at the repository root because it embeds files from
@@ -67,30 +67,30 @@ const framework_source_id = @embedFile("framework_source_id");
 const git_commit: [40]u8 = @import("build_options").git_commit;
 
 /// What the scanner writes for a project and the compiler reads.
-const project_file_path = "tigerweb/project.generated.zig";
+const project_file_path = "framework/project.generated.zig";
 
 /// What the scanner writes for a project and the SDK's codegen reads:
 /// every annotation, by phase. `dev` reads it for whether the project
 /// has a worker (`manifest_has_worker`).
-const manifest_path = "tigerweb/manifest.json";
+const manifest_path = "framework/manifest.json";
 
 /// The project's actions, and what they import: always here.
 const actions_dir = "src";
 
 /// The number each action has in the write-ahead log. The one file the
 /// build writes that is the project's to commit, so it is not in
-/// `tigerweb/`, which is generated and ignored whole.
+/// `framework/`, which is generated and ignored whole.
 const registry_path = "operations.json";
 /// Where it was until 2026-12-27.
-const registry_path_old = "tigerweb/operations.json";
+const registry_path_old = "framework/operations.json";
 
 /// Where the framework's TypeScript package is written, out of this
-/// program: `package.json` names it (`"tigerweb-node":
-/// "file:tigerweb/node"`), so npm links it into node_modules and does
+/// program: `package.json` names it (`"kissly":
+/// "file:framework/node"`), so npm links it into node_modules and does
 /// not take it away.
-const package_dir = "tigerweb/node";
+const package_dir = "framework/node";
 
-/// The version of this program, which a project's `.tigerweb` names. The
+/// The version of this program, which a project's `.framework` names. The
 /// package it carries is of the same version.
 pub const version = "0.1.0";
 
@@ -105,7 +105,7 @@ const generated_size_max = 4 * client_closure.bytes_max;
 /// The client file the scanner writes (`table_path_default` in
 /// `src/annotation_client.zig`), and the most of it read: a handler file
 /// is at most 1 MiB, and this is every page's code of a project.
-const client_file_path = "tigerweb/project.generated.js";
+const client_file_path = "framework/project.generated.js";
 const client_file_size_max = 64 * 1024 * 1024;
 
 /// The commands and their flags (`src/cli_arguments.zig`, which the
@@ -220,7 +220,7 @@ fn command_check(gpa: std.mem.Allocator) !void {
         std.process.exit(0);
     }
     if (std.mem.eql(u8, name, "--version")) {
-        try stdout.writer().print("tiger-web {s} ({s})\n", .{ version, git_commit[0..12] });
+        try stdout.writer().print("kissly {s} ({s})\n", .{ version, git_commit[0..12] });
         std.process.exit(0);
     }
     if (std.mem.startsWith(u8, name, "-")) return;
@@ -241,11 +241,11 @@ fn command_check(gpa: std.mem.Allocator) !void {
     const commands = commands_own ++ server_commands;
     if (stdx.near(commands, name)) |near| {
         try command_error.write(stderr, .command_unknown, "`{s}` is not a command\n" ++
-            "  = help: write `tiger-web {s}`\n", .{ name, near });
+            "  = help: write `kissly {s}`\n", .{ name, near });
         std.process.exit(1);
     }
     try command_error.write(stderr, .command_unknown, "`{s}` is not a command\n" ++
-        "  = help: the commands are " ++ comptime commands_text() ++ "; `tiger-web --help` says " ++
+        "  = help: the commands are " ++ comptime commands_text() ++ "; `kissly --help` says " ++
         "what each does\n", .{name});
     std.process.exit(1);
 }
@@ -262,11 +262,11 @@ fn commands_text() []const u8 {
 /// project the one line there is to begin with.
 fn place_write() !void {
     if (!project_root.enter()) {
-        return stderr.writeAll("\nYou are not in a project. Begin: tiger-web new --ts my-app\n");
+        return stderr.writeAll("\nYou are not in a project. Begin: kissly new --ts my-app\n");
     }
     var folder_buffer: [std.fs.max_path_bytes]u8 = undefined;
     const folder = std.posix.getcwd(&folder_buffer) catch ".";
-    try stderr.print("\nThis project: {s}, tiger-web {s}\n", .{ folder, version });
+    try stderr.print("\nThis project: {s}, kissly {s}\n", .{ folder, version });
 }
 
 // =============================================================
@@ -277,20 +277,20 @@ const server_commands = arguments.server_commands;
 const server_commands_either = arguments.server_commands_either;
 
 /// How `replay` runs a TypeScript project's handlers, from the
-/// project's directory (`packages/ts/src/bin/tigerweb-replay.ts`): by
+/// project's directory (`packages/ts/src/bin/framework-replay.ts`): by
 /// `node` itself, not `npx`, so that NODE_OPTIONS (`--inspect-brk`)
 /// reaches the one process that runs them. The server's `replay` takes
 /// any command (`--handlers`); this is the SDK this program installs.
 /// `exec`, so that it is the process `replay` started, and ends with it.
 const replay_handlers_typescript =
-    "exec node --import tsx " ++ package_dir ++ "/src/bin/tigerweb-replay.ts";
+    "exec node --import tsx " ++ package_dir ++ "/src/bin/framework-replay.ts";
 
 /// The same under `check`, and for `replay` of a record it left: a promise
 /// a handler left that fails is a failure of its action, and so of the
 /// test (`left_fails_variable`, packages/ts/src/replay.ts). A live server
 /// has answered by then, and only says it.
 const check_handlers_typescript =
-    "export TIGERWEB_LEFT_PROMISE_FAILS=1; " ++ replay_handlers_typescript;
+    "export FRAMEWORK_LEFT_PROMISE_FAILS=1; " ++ replay_handlers_typescript;
 
 comptime {
     @setEvalBranchQuota(100_000);
@@ -301,7 +301,7 @@ comptime {
     // One version: this program's, its package's, and the one `new` has
     // a project expect.
     assert(std.mem.indexOf(u8, package, "\"version\": \"" ++ version ++ "\"") != null);
-    const settings = @embedFile("templates/ts/dot-tigerweb");
+    const settings = @embedFile("templates/ts/dot-framework");
     assert(std.mem.indexOf(u8, settings, "\nversion = " ++ version ++ "\n") != null);
 }
 
@@ -319,7 +319,7 @@ comptime {
 /// replaces itself with the server `build` left in the project
 /// (`exec`, not a child process: nothing stays in between to pass
 /// signals and exit codes through). The arguments go on unchanged, so
-/// `tiger-web start ...` is one command line in a project directory
+/// `kissly start ...` is one command line in a project directory
 /// and on the machine the server is copied to. A command that is
 /// the same from both takes the server `dev` left when `build` left none
 /// (`server_for`).
@@ -354,14 +354,14 @@ fn server_forward(gpa: std.mem.Allocator) !void {
                     "  --> {s}\n" ++
                     "  = why: `{s}` is a command of the project's own server, which the build " ++
                     "makes\n" ++
-                    "  = help: `tiger-web build` makes it, and `tiger-web dev` makes one and " ++
+                    "  = help: `kissly build` makes it, and `kissly dev` makes one and " ++
                     "runs it\n", .{ server_release_path, argv[1] }) catch {};
             } else {
                 command_error.write(stderr, .server_missing, "the project has no server yet\n" ++
                     "  --> {s}\n" ++
                     "  = why: `{s}` is a command of the project's own server, which the build " ++
                     "makes\n" ++
-                    "  = help: `tiger-web build` makes it\n", .{
+                    "  = help: `kissly build` makes it\n", .{
                     server_release_path, argv[1],
                 }) catch {};
             }
@@ -398,7 +398,7 @@ fn server_forward(gpa: std.mem.Allocator) !void {
     command_error.write(stderr, .program_failed, "the project's server could not be run\n" ++
         "  --> {s}\n" ++
         "  = cause: {s}\n" ++
-        "  = help: `tiger-web build` makes it again\n", .{ server_path, @errorName(err) }) catch {};
+        "  = help: `kissly build` makes it again\n", .{ server_path, @errorName(err) }) catch {};
     std.process.exit(1);
 }
 
@@ -436,7 +436,7 @@ fn replay_build(gpa: std.mem.Allocator, argv: []const [:0]const u8) ReplayBuild 
             => {},
             else => command_error.write(stderr, .build_failed, "the project could not be built\n" ++
                 "  = cause: {s}\n" ++
-                "  = help: `tiger-web build` builds it alone, and says more\n", .{
+                "  = help: `kissly build` builds it alone, and says more\n", .{
                 @errorName(err),
             }) catch {},
         }
@@ -532,14 +532,14 @@ fn start_stale_refuse(gpa: std.mem.Allocator, argv: []const [:0]const u8) void {
 
     command_error.write(stderr, .server_stale, "{s} is not the build of the files beside " ++
         "it\n" ++
-        "  = why: `tiger-web dev` ran here since, or a handler was changed and checked, or " ++
+        "  = why: `kissly dev` ran here since, or a handler was changed and checked, or " ++
         "replayed: the server would refuse the handlers, and every page would fail\n" ++
-        "  = help: run `tiger-web build` again\n", .{server_release_path}) catch {};
+        "  = help: run `kissly build` again\n", .{server_release_path}) catch {};
     std.process.exit(1);
 }
 
 /// Whether the server that ships was built from another scan than the
-/// one whose tables are in `tigerweb/` now. `build` leaves its scan's
+/// one whose tables are in `framework/` now. `build` leaves its scan's
 /// digest beside the server; a server without it (built by an older
 /// program, or copied alone) is not said to be stale, as nothing is
 /// known: at READY the server refuses other tables itself.
@@ -550,7 +550,7 @@ fn server_stale(gpa: std.mem.Allocator) bool {
 }
 
 /// Whether the server that ships is there and is known to be of the
-/// tables in `tigerweb/`. Not the opposite of `server_stale`: of a server
+/// tables in `framework/`. Not the opposite of `server_stale`: of a server
 /// without a digest neither is known.
 fn server_current(gpa: std.mem.Allocator) bool {
     if (!path_exists(server_release_path)) return false;
@@ -606,7 +606,7 @@ fn path_exists(path: []const u8) bool {
 }
 
 // =============================================================
-// tiger-web new
+// kissly new
 // =============================================================
 
 /// The new project's folder, in one that is there or is made.
@@ -645,7 +645,7 @@ fn cmd_new(args: NewArgs) !void {
     if (!args.ts) {
         command_error.write(stderr, .language_missing, "`new` is not told which language the " ++
             "project is written in\n" ++
-            "  = help: write `tiger-web new --ts {s}`: TypeScript is the one there is\n", .{
+            "  = help: write `kissly new --ts {s}`: TypeScript is the one there is\n", .{
             name,
         }) catch {};
         std.process.exit(1);
@@ -655,7 +655,7 @@ fn cmd_new(args: NewArgs) !void {
 
     try project_folder_make(name);
 
-    // Write template files. No framework code — that lives in the "tigerweb-node" npm package.
+    // Write template files. No framework code — that lives in the "kissly" npm package.
     const templates = .{
         // For the agent that builds the project. From here on it is the
         // project's, as `src/` is: no build reads, writes or adds it.
@@ -663,7 +663,7 @@ fn cmd_new(args: NewArgs) !void {
         .{ "schema.sql", @embedFile("templates/ts/schema.sql") },
         // The first migration is the first schema: the same bytes.
         .{ "migrations/0001_initial.sql", @embedFile("templates/ts/schema.sql") },
-        .{ ".tigerweb", @embedFile("templates/ts/dot-tigerweb") },
+        .{ ".framework", @embedFile("templates/ts/dot-framework") },
         .{ ".gitignore", @embedFile("templates/ts/dot-gitignore") },
         .{ "Dockerfile", @embedFile("templates/ts/Dockerfile") },
         .{ ".dockerignore", @embedFile("templates/ts/dot-dockerignore") },
@@ -681,7 +681,7 @@ fn cmd_new(args: NewArgs) !void {
     const dir = try std.fs.cwd().openDir(name, .{});
     dir.makeDir("src") catch {};
     dir.makeDir(annotation_migrations.migrations_dir) catch {};
-    // Of tigerweb/, only the guide: the rest is generated by `tiger-web build`.
+    // Of framework/, only the guide: the rest is generated by `kissly build`.
 
     var name_buffer: [std.fs.max_name_bytes + 16]u8 = undefined;
     inline for (templates) |t| {
@@ -711,7 +711,7 @@ fn cmd_new(args: NewArgs) !void {
         \\
         \\  Next steps:
         \\    cd {s}
-        \\    tiger-web dev
+        \\    kissly dev
         \\
         \\  The guide: {s}/{s}/start.md
         \\
@@ -725,7 +725,7 @@ fn cmd_new(args: NewArgs) !void {
 /// folder of another name changed a committed file by building.
 fn npm_name(path: []const u8) []const u8 {
     const name = std.fs.path.basename(path);
-    const taken = for ([_][]const u8{ "node_modules", "tigerweb-node" }) |other| {
+    const taken = for ([_][]const u8{ "node_modules", "kissly" }) |other| {
         if (std.mem.eql(u8, name, other)) break true;
     } else false;
     if (taken or name.len == 0 or name.len > 214) return "project"; // 214: npm's own.
@@ -749,19 +749,19 @@ fn folder_error(err: anyerror) []const u8 {
 }
 
 // =============================================================
-// tiger-web build
+// kissly build
 // =============================================================
 
 /// The server a user ships: optimized, cheap assertions on.
-const server_release_path = "tigerweb/bin/tiger-web";
+const server_release_path = "framework/bin/server";
 /// The digest of the scan it was compiled from (`server_stale`).
-const server_digest_path = "tigerweb/bin/build_digest";
+const server_digest_path = "framework/bin/build_digest";
 /// 128 bits as the manifest writes them: 32 hex digits.
 const build_digest_len = 32;
 /// The server `dev` runs: Debug, so the expensive checks are on too and
 /// a rebuild takes seconds. Kept apart so that `dev` never replaces
 /// the one that ships.
-const server_dev_path = "tigerweb/dev/bin/tiger-web";
+const server_dev_path = "framework/dev/bin/server";
 
 fn cmd_build(gpa: std.mem.Allocator, args: BuildArgs) !void {
     const stdout = std.io.getStdOut().writer();
@@ -852,17 +852,17 @@ fn project_generate(
     return lock;
 }
 
-/// A lock in `tigerweb/` (`build_lock.zig`), which is made when it is
+/// A lock in `framework/` (`build_lock.zig`), which is made when it is
 /// not there.
 fn build_lock_take(path: []const u8, stop: ?*const std.atomic.Value(bool)) !BuildLock {
-    std.fs.cwd().makeDir("tigerweb") catch |err| switch (err) {
+    std.fs.cwd().makeDir("framework") catch |err| switch (err) {
         error.PathAlreadyExists => {},
         else => return err,
     };
     const lock = lock: {
         // Asked first, for a file system that cannot be written: the
         // open of the lock does not name that error.
-        std.fs.cwd().access("tigerweb", .{ .mode = .read_write }) catch |err| break :lock err;
+        std.fs.cwd().access("framework", .{ .mode = .read_write }) catch |err| break :lock err;
         break :lock BuildLock.take(path, stop);
     } catch |err| switch (err) {
         error.AccessDenied, error.PermissionDenied, error.NoSpaceLeft, error.ReadOnlyFileSystem => {
@@ -875,12 +875,12 @@ fn build_lock_take(path: []const u8, stop: ?*const std.atomic.Value(bool)) !Buil
 
 /// A `replay`'s folder, refused as a lock is (`build_lock_take`).
 fn replay_folder_take() !build_lock.Replay {
-    std.fs.cwd().makeDir("tigerweb") catch |err| switch (err) {
+    std.fs.cwd().makeDir("framework") catch |err| switch (err) {
         error.PathAlreadyExists => {},
         else => return err,
     };
     const replay = replay: {
-        std.fs.cwd().access("tigerweb", .{ .mode = .read_write }) catch |err| break :replay err;
+        std.fs.cwd().access("framework", .{ .mode = .read_write }) catch |err| break :replay err;
         break :replay build_lock.replay_take();
     };
     return replay catch |err| switch (err) {
@@ -892,11 +892,11 @@ fn replay_folder_take() !build_lock.Replay {
 }
 
 fn generated_refused(err: anyerror) error{ProjectRefused} {
-    command_error.write(stderr, .folder_not_writable, "the build cannot write in tigerweb/, or " ++
+    command_error.write(stderr, .folder_not_writable, "the build cannot write in framework/, or " ++
         "operations.json\n" ++
         "  = cause: {s}\n" ++
-        "  = help: tigerweb/ may belong to another user, from a build as root or in a " ++
-        "container: `ls -ld tigerweb` says whose it is\n", .{folder_error(err)}) catch {};
+        "  = help: framework/ may belong to another user, from a build as root or in a " ++
+        "container: `ls -ld framework` says whose it is\n", .{folder_error(err)}) catch {};
     return error.ProjectRefused;
 }
 
@@ -928,8 +928,8 @@ fn tools_refused(missing: project_tools.Missing) error{ProjectRefused} {
     return error.ProjectRefused;
 }
 
-/// The program that writes `tigerweb/handlers.generated.ts` and
-/// `tigerweb/operations.ts` from the scan's manifest: the SDK's own, by
+/// The program that writes `framework/handlers.generated.ts` and
+/// `framework/operations.ts` from the scan's manifest: the SDK's own, by
 /// `node` itself. What it refuses it has said.
 fn codegen_run(allocator: std.mem.Allocator) !void {
     var environment = try secrets.project_environment(allocator);
@@ -941,9 +941,9 @@ fn codegen_run(allocator: std.mem.Allocator) !void {
 
     var child = std.process.Child.init(&.{
         "node",        "--import",
-        "tsx",         package_dir ++ "/src/bin/tigerweb-codegen.ts",
-        manifest_path, "tigerweb/handlers.generated.ts",
-        registry_path, "tigerweb/operations.ts",
+        "tsx",         package_dir ++ "/src/bin/framework-codegen.ts",
+        manifest_path, "framework/handlers.generated.ts",
+        registry_path, "framework/operations.ts",
     }, allocator);
     child.env_map = &environment;
     child.stderr_behavior = .Inherit;
@@ -965,7 +965,7 @@ fn actions_dir_there() bool {
             "`src` for `handlers` in tsconfig.json\n", .{}) catch {};
     } else {
         command_error.write(stderr, .src_missing, title ++
-            "  = help: make it, with an action in it: `tiger-web new --ts another` makes a " ++
+            "  = help: make it, with an action in it: `kissly new --ts another` makes a " ++
             "project that has two\n", .{}) catch {};
     }
     return false;
@@ -987,9 +987,9 @@ fn registry_misplaced() bool {
         "in " ++ registry_path_old ++ ", and are read from " ++ registry_path ++ " in the " ++
         "project's folder\n" ++
         "  = why: they are in the saved data, so they are committed, and everything in " ++
-        "tigerweb/ is generated and ignored\n" ++
+        "framework/ is generated and ignored\n" ++
         "  = help: `git mv " ++ registry_path_old ++ " " ++ registry_path ++ "`, and " ++
-        "`tigerweb/` alone in .gitignore\n", .{}) catch {};
+        "`/framework/` alone in .gitignore\n", .{}) catch {};
     return true;
 }
 
@@ -1038,8 +1038,8 @@ fn server_compile(
     );
     const prefix = switch (program) {
         .server => switch (optimize) {
-            .ReleaseSafe => "tigerweb",
-            .Debug => "tigerweb/dev",
+            .ReleaseSafe => "framework",
+            .Debug => "framework/dev",
         },
         .check => check_dir,
     };
@@ -1058,12 +1058,12 @@ fn server_compile(
 }
 
 // =============================================================
-// tiger-web check
+// kissly check
 // =============================================================
 
 /// Where `check` keeps its program, and the files of its runs.
-const check_dir = "tigerweb/check";
-const check_program_path = check_dir ++ "/bin/tiger-web-check";
+const check_dir = "framework/check";
+const check_program_path = check_dir ++ "/bin/server-check";
 const check_runs_path = check_dir ++ "/runs";
 /// What the build read of the project's rules, for the program that plays
 /// the tests: it writes the list an auditor reads.
@@ -1103,8 +1103,8 @@ fn check_arguments(gpa: std.mem.Allocator) !?CheckArguments {
             std.process.exit(1);
         }
         command_error.write(stderr, .argument_unknown, "`check` does not take `{s}`\n" ++
-            "  = help: it takes tests, or nothing: `tiger-web check tests/home.test`, " ++
-            "`tiger-web check`. The project's actions are in src/\n", .{argument}) catch {};
+            "  = help: it takes tests, or nothing: `kissly check tests/home.test`, " ++
+            "`kissly check`. The project's actions are in src/\n", .{argument}) catch {};
         std.process.exit(1);
     }
     if (keep != null and tests.items.len != 1) {
@@ -1112,7 +1112,7 @@ fn check_arguments(gpa: std.mem.Allocator) !?CheckArguments {
         command_error.write(stderr, .keep_one_test, "`--keep` takes one test\n" ++
             "  = why: the rows it writes are those one test leaves, on a database of its " ++
             "own\n" ++
-            "  = help: name the test whose rows are kept: `tiger-web check " ++
+            "  = help: name the test whose rows are kept: `kissly check " ++
             "--keep=tests/kept/0001_january.sql tests/ann_books.test`\n", .{}) catch {};
         std.process.exit(1);
     }
@@ -1197,16 +1197,16 @@ fn cmd_check(
         "run\n" ++
         "  --> {s}\n" ++
         "  = cause: {s}\n" ++
-        "  = help: `tiger-web check` builds it again\n", .{
+        "  = help: `kissly check` builds it again\n", .{
         check_program_path, @errorName(err),
     }) catch {};
     return error.CommandFailed;
 }
 
-/// The program of the pages, written to `tigerweb/pages/` in a project
+/// The program of the pages, written to `framework/pages/` in a project
 /// with a test that opens a page (`src/check_pages_install.zig`). The
 /// lockfile is what jsdom and what it runs on are installed from: the
-/// same bytes for every project of this `tiger-web`.
+/// same bytes for every project of this `kissly`.
 const pages_lock = @embedFile("packages/pages/package-lock.json");
 const pages_files = [_]check_pages_install.File{
     .{
@@ -1260,8 +1260,8 @@ fn pages_ready(gpa: std.mem.Allocator, tests: []const [:0]const u8) !bool {
             "not be written\n" ++
             "  --> " ++ check_pages_install.dir ++ "\n" ++
             "  = cause: {s}\n" ++
-            "  = help: tigerweb/ may belong to another user, from a build as root or in a " ++
-            "container: `ls -ld tigerweb` says whose it is\n", .{folder_error(err)}) catch {};
+            "  = help: framework/ may belong to another user, from a build as root or in a " ++
+            "container: `ls -ld framework` says whose it is\n", .{folder_error(err)}) catch {};
         return error.ProjectRefused;
     } orelse return true;
     check_pages_install.write(stderr, refused) catch {};
@@ -1305,7 +1305,7 @@ fn project_generate_quiet(
     command_error.write(stderr, .actions_missing, "there is no action in " ++ actions_dir ++
         "/\n" ++
         "  = why: a test and a recorded call each run the project's actions\n" ++
-        "  = help: write one: tigerweb/guide/start.md\n", .{}) catch {};
+        "  = help: write one: framework/guide/start.md\n", .{}) catch {};
     return error.ProjectRefused;
 }
 
@@ -1325,7 +1325,7 @@ fn client_development(gpa: std.mem.Allocator) bool {
 }
 
 // =============================================================
-// tiger-web dev
+// kissly dev
 // =============================================================
 
 fn cmd_dev(gpa: std.mem.Allocator, args: DevArgs) !void {
@@ -1475,7 +1475,7 @@ fn sidecars_status(port: u16) admin.SidecarsStatus {
 /// The project's server, which `dev` runs as production runs one
 /// (`start`): the server starts the sidecar and, for a
 /// project with a worker, its worker processes, each of which runs one
-/// worker's run at a time (`TIGERWEB_ROLE=worker`); it kills the one it
+/// worker's run at a time (`FRAMEWORK_ROLE=worker`); it kills the one it
 /// gives up on and starts each that exits again. Only the parent of a
 /// process can signal it with no risk of reaching another that took its
 /// pid. `dev` asks the server to replace them all when a handler changed
@@ -1483,7 +1483,7 @@ fn sidecars_status(port: u16) admin.SidecarsStatus {
 const DevProcesses = struct {
     gpa: std.mem.Allocator,
     data: []const u8,
-    /// `.tigerweb` says that no failure is kept.
+    /// `.framework` says that no failure is kept.
     failures_none: bool,
     /// 0 until the first server has started and said which port it
     /// got. Later servers are started on that same port, so the address
@@ -1611,7 +1611,7 @@ const DevProcesses = struct {
                 "the new build\n" ++
                 "  = cause: {s}\n" ++
                 "  = why: `dev` asks it to start the handlers again, and got no answer\n" ++
-                "  = help: end `tiger-web dev` (Ctrl-C), and start it again\n", .{
+                "  = help: end `kissly dev` (Ctrl-C), and start it again\n", .{
                 server.port, @errorName(err),
             }) catch {};
             return err;
@@ -1620,7 +1620,7 @@ const DevProcesses = struct {
             command_error.write(stderr, .restart_failed, "the server did not take the new " ++
                 "build\n" ++
                 "  = cause: {s}\n" ++
-                "  = help: end `tiger-web dev` (Ctrl-C), and start it again\n", .{
+                "  = help: end `kissly dev` (Ctrl-C), and start it again\n", .{
                 answer,
             }) catch {};
             return error.SidecarsRestartRefused;
@@ -1719,7 +1719,7 @@ fn manifest_counts(gpa: std.mem.Allocator) !Counts {
     }) catch |err| {
         command_error.write(stderr, .manifest_damaged, "{s} is not what the build wrote\n" ++
             "  = cause: {s}\n" ++
-            "  = help: run `tiger-web build` again: it writes the file anew\n", .{
+            "  = help: run `kissly build` again: it writes the file anew\n", .{
             manifest_path, @errorName(err),
         }) catch {};
         return error.ManifestInvalid;
@@ -1816,7 +1816,7 @@ const ServerChild = struct {
 
         // The server's shared memory is named after its port
         // (`wire_sidecar` in framework/server.zig).
-        const shm = std.fmt.bufPrint(&server.shm_name_buf, "tiger-{d}", .{server.port}) catch
+        const shm = std.fmt.bufPrint(&server.shm_name_buf, "framework-{d}", .{server.port}) catch
             unreachable;
         server.shm_name_len = @intCast(shm.len);
         return server;
@@ -1893,7 +1893,7 @@ const ServerChild = struct {
         _ = std.c.shm_unlink(workers.ptr);
         // Named by the port as well (`sidecar_path_default` in main.zig).
         var path_buf: [64]u8 = undefined;
-        const socket = std.fmt.bufPrint(&path_buf, "/tmp/tiger_web_sidecar_{d}.sock", .{
+        const socket = std.fmt.bufPrint(&path_buf, "/tmp/framework_sidecar_{d}.sock", .{
             server.port,
         }) catch unreachable;
         std.fs.deleteFileAbsolute(socket) catch {};
@@ -1956,7 +1956,7 @@ fn dev_watch_loop(
     }
 }
 
-/// The newest assertion's record in `tiger_web.db.failures`, said: its action,
+/// The newest assertion's record in `site.db.failures`, said: its action,
 /// its reference and its text, which says where the assertion is. A file
 /// that cannot be read says nothing more than the server's log above.
 /// `dev` runs on the project's own data, which the command reads.
@@ -1980,7 +1980,7 @@ fn assertion_say(gpa: std.mem.Allocator, data: []const u8) void {
         &header,
     ) orelse return;
     stderr.print("[server]  assertion failed: {}\n" ++
-        "           tiger-web failures {x:0>32}\n", .{
+        "           kissly failures {x:0>32}\n", .{
         std.zig.fmtEscapes(header.text()),
         header.reference,
     }) catch {};
@@ -2030,13 +2030,13 @@ fn dev_reload(gpa: std.mem.Allocator, dev: *DevProcesses) !void {
 }
 
 // =============================================================
-// The project's .tigerweb
+// The project's .framework
 // =============================================================
 
 fn no_project_write() void {
-    command_error.write(stderr, .project_missing, "there is no .tigerweb file here or in a " ++
+    command_error.write(stderr, .project_missing, "there is no .framework file here or in a " ++
         "folder above, so this is not in a project\n" ++
-        "  = help: go to the project's folder, or make a project: `tiger-web new --ts " ++
+        "  = help: go to the project's folder, or make a project: `kissly new --ts " ++
         "my-app`\n", .{}) catch {};
 }
 
@@ -2056,13 +2056,13 @@ fn settings_read(allocator: std.mem.Allocator) ?project_settings.Settings {
     };
 }
 
-/// Whether this program is the version of `tiger-web` the project
+/// Whether this program is the version of `kissly` the project
 /// expects, said on standard error when it is not, or when the project
 /// does not say.
 fn version_expected(settings: *const project_settings.Settings) bool {
     const expected = settings.values.get(.version) orelse {
-        command_error.write(stderr, .version_missing, ".tigerweb does not say which version " ++
-            "of tiger-web the project is built with\n" ++
+        command_error.write(stderr, .version_missing, ".framework does not say which version " ++
+            "of Kissly the project is built with\n" ++
             "  = why: another version may read the project otherwise, so each builds only " ++
             "the projects that name it\n" ++
             "  = help: this one is " ++ version ++ ": add the line `version = " ++ version ++
@@ -2070,23 +2070,23 @@ fn version_expected(settings: *const project_settings.Settings) bool {
         return false;
     };
     if (std.mem.eql(u8, expected, version)) return true;
-    command_error.write(stderr, .version_other, "the project is built with tiger-web {s}, and " ++
+    command_error.write(stderr, .version_other, "the project is built with Kissly {s}, and " ++
         "this is " ++ version ++ "\n" ++
-        "  --> .tigerweb\n" ++
+        "  --> .framework\n" ++
         "  = why: another version may read the project otherwise\n" ++
-        "  = help: use tiger-web {s}. Or, to move the project to this one, read what changed " ++
+        "  = help: use Kissly {s}. Or, to move the project to this one, read what changed " ++
         "since, and write `version = " ++ version ++ "`\n", .{ expected, expected }) catch {};
     return false;
 }
 
-/// `body_max` in .tigerweb, as given to the scanner: null when the line
+/// `body_max` in .framework, as given to the scanner: null when the line
 /// is absent (the framework's default). Prints the error and returns
 /// null when the value is not a number of bytes in the range.
 fn parse_body_max(settings: *const project_settings.Settings) ?struct { value: ?u32 } {
     const text = settings.values.get(.body_max) orelse return .{ .value = null };
     const value = std.fmt.parseInt(u32, text, 10) catch {
         start_error.write(stderr, .setting_invalid, "`body_max = {s}` is not a number of bytes\n" ++
-            "  --> .tigerweb\n" ++
+            "  --> .framework\n" ++
             "  = why: it is the most bytes of a request's body, and of the body a route " ++
             "returns: from {d} to {d}\n" ++
             "  = help: correct the line, or leave it out: without it, {d}\n", .{
@@ -2096,7 +2096,7 @@ fn parse_body_max(settings: *const project_settings.Settings) ?struct { value: ?
     };
     if (value < http.body_max_floor or value > http.body_max_ceiling) {
         start_error.write(stderr, .setting_invalid, "`body_max = {d}` is out of range\n" ++
-            "  --> .tigerweb\n" ++
+            "  --> .framework\n" ++
             "  = why: it is the most bytes of a request's body, and of the body a route " ++
             "returns: from {d} to {d}\n" ++
             "  = help: correct the line, or leave it out: without it, {d}\n", .{
@@ -2121,7 +2121,7 @@ fn native_platform() []const u8 {
     };
 }
 
-/// Embedded package files — written to tigerweb/node/, which package.json
+/// Embedded package files — written to framework/node/, which package.json
 /// names. The binary IS the distribution: no registry, no version skew.
 /// The native addon is selected at comptime based on the build target.
 /// Every file under packages/ts/src/ that the sidecar or codegen loads
@@ -2198,16 +2198,16 @@ const package_files = .{
         @embedFile("packages/ts/src/protocol_generated.ts"),
     },
     .{
-        package_dir ++ "/src/bin/tigerweb-sidecar.ts",
-        @embedFile("packages/ts/src/bin/tigerweb-sidecar.ts"),
+        package_dir ++ "/src/bin/framework-sidecar.ts",
+        @embedFile("packages/ts/src/bin/framework-sidecar.ts"),
     },
     .{
-        package_dir ++ "/src/bin/tigerweb-replay.ts",
-        @embedFile("packages/ts/src/bin/tigerweb-replay.ts"),
+        package_dir ++ "/src/bin/framework-replay.ts",
+        @embedFile("packages/ts/src/bin/framework-replay.ts"),
     },
     .{
-        package_dir ++ "/src/bin/tigerweb-codegen.ts",
-        @embedFile("packages/ts/src/bin/tigerweb-codegen.ts"),
+        package_dir ++ "/src/bin/framework-codegen.ts",
+        @embedFile("packages/ts/src/bin/framework-codegen.ts"),
     },
     .{
         package_dir ++ "/native/shm.node",
@@ -2223,8 +2223,8 @@ fn ensure_package() error{ProjectRefused}!void {
             "written\n" ++
             "  --> " ++ package_dir ++ "\n" ++
             "  = cause: {s}\n" ++
-            "  = help: tigerweb/ may belong to another user, from a build as root or in a " ++
-            "container: `ls -ld tigerweb` says whose it is\n", .{folder_error(err)}) catch {};
+            "  = help: framework/ may belong to another user, from a build as root or in a " ++
+            "container: `ls -ld framework` says whose it is\n", .{folder_error(err)}) catch {};
         return error.ProjectRefused;
     };
 }
@@ -2248,7 +2248,7 @@ fn package_write() !void {
     }
 }
 
-/// The guide's pages, written to a project's tigerweb/guide/. Every page
+/// The guide's pages, written to a project's framework/guide/. Every page
 /// of docs/guide/ must be listed: `zig build tidy` fails for one that is
 /// not, and the compiler for one that is gone.
 const guide_pages = pages: {
@@ -2299,8 +2299,8 @@ fn ensure_guide(project: std.fs.Dir) error{ProjectRefused}!void {
             project_guide.guide_dir ++
             "\n" ++
             "  = cause: {s}\n" ++
-            "  = help: tigerweb/ may belong to another user, from a build as root or in a " ++
-            "container: `ls -ld tigerweb` says whose it is\n", .{folder_error(err)}) catch {};
+            "  = help: framework/ may belong to another user, from a build as root or in a " ++
+            "container: `ls -ld framework` says whose it is\n", .{folder_error(err)}) catch {};
         return error.ProjectRefused;
     };
 }

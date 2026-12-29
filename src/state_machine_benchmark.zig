@@ -3,7 +3,7 @@
 //!
 //! Internal tool for framework developers. Detects regressions in core
 //! state machine logic cost. Framework users testing end-to-end
-//! throughput will use `tiger-web benchmark` (Phase D of the
+//! throughput will use `kissly benchmark` (Phase D of the
 //! benchmark-tracking plan).
 //!
 //! Bypasses HTTP, uses in-memory SQLite, single-threaded. Answers
@@ -19,7 +19,7 @@ const std = @import("std");
 
 /// Where the project compiled into this binary finds the framework
 /// (it imports this file as `host`).
-pub const tiger_web = @import("tiger_web.zig");
+pub const dte = @import("dte.zig");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
 const Duration = stdx.Duration;
@@ -27,7 +27,7 @@ const Bench = @import("framework/bench.zig");
 const message = @import("project").message;
 const state_machine = @import("state_machine.zig");
 const App = @import("app.zig");
-const tiger_worker = @import("framework/worker.zig");
+const framework_worker = @import("framework/worker.zig");
 const auth = @import("framework/auth.zig");
 const StateMachine = App.SM;
 const fuzz = @import("project").fuzz_messages;
@@ -42,7 +42,7 @@ const budget = struct {
     const update_product: Duration = .{ .ns = 200_000 }; // 200 µs
 };
 
-const bench_test_key: *const auth.Key = &auth.Key.init("tiger-web-test-key-0123456789ab!");
+const bench_test_key: *const auth.Key = &auth.Key.init("framework-test-key-0123456789ab!");
 
 /// Test pipeline helper — runs the full prefetch + commit pipeline for native handlers.
 fn pipeline_execute(sm: *StateMachine, msg: message.Message) message.Status {
@@ -60,8 +60,8 @@ fn pipeline_execute(sm: *StateMachine, msg: message.Message) message.Status {
     };
     // What the handle dispatches is committed by the server, which this
     // path does not go through.
-    var dispatches_buf: [tiger_worker.section_max]u8 = undefined;
-    var dispatches = tiger_worker.DispatchScope.init(&dispatches_buf);
+    var dispatches_buf: [framework_worker.section_max]u8 = undefined;
+    var dispatches = framework_worker.DispatchScope.init(&dispatches_buf);
     const result = handler.handler_execute(cache, msg, fw, &write_view, &dispatches);
     // The shop's handlers keep to the write limits; the server's
     // refusal of a handler that does not is tested in `sim_sidecar_native.zig`.

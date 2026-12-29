@@ -3,9 +3,9 @@
 ## Problem
 
 Commands are fragmented across three mechanisms:
-- Zig binary: `tiger-web start`, `tiger-web trace`
+- Zig binary: `kissly start`, `kissly trace`
 - zig build targets: `zig build test`, `zig build bench`, `zig build load`, `zig build scan`
-- Shell scripts: `tiger-web dev` (shell), `scripts/loadtest.sh`
+- Shell scripts: `kissly dev` (shell), `scripts/loadtest.sh`
 
 A new user can't discover available commands from one place. They
 need to know which mechanism runs which command. TB has one CLI
@@ -14,15 +14,15 @@ need to know which mechanism runs which command. TB has one CLI
 ## Target CLI
 
 ```
-tiger-web start [options] [-- sidecar-command...]
-tiger-web dev [options]
-tiger-web trace --max=<size> :<port>
-tiger-web build
-tiger-web test
-tiger-web bench
-tiger-web load [options]
-tiger-web scan <handlers-dir>
-tiger-web init <project-name>
+kissly start [options] [-- sidecar-command...]
+kissly dev [options]
+kissly trace --max=<size> :<port>
+kissly build
+kissly test
+kissly bench
+kissly load [options]
+kissly scan <handlers-dir>
+kissly init <project-name>
 ```
 
 ### Command descriptions
@@ -51,7 +51,7 @@ the production commands — no build system dependency.
 ### Help output
 
 ```
-Usage: tiger-web <command> [options]
+Usage: kissly <command> [options]
 
 Commands:
   start   Run the server
@@ -64,7 +64,7 @@ Commands:
   scan    Validate handler annotations
   init    Scaffold a new project
 
-Run 'tiger-web <command> --help' for command-specific options.
+Run 'kissly <command> --help' for command-specific options.
 ```
 
 ## Implementation strategy
@@ -115,7 +115,7 @@ In VC-driven open source, the CLI is often the monetization seam:
   (Vercel's `next` CLI, Netlify CLI, PlanetScale CLI, Turbo)
 - **Cloud hosting**: the actual business, CLI is the funnel
 
-Pattern: the server (`tiger-web start`) is open source. The dev
+Pattern: the server (`kissly start`) is open source. The dev
 tooling (`dev`, `build`, `init`, `trace`) could be source-available
 or proprietary. The CLI is the developer's daily touchpoint — it's
 what creates lock-in and justifies pricing.
@@ -130,5 +130,5 @@ open and monetize hosting (TB's model: open source DB, paid cloud).
 
 - No internal vs external CLI split. One CLI, one audience.
 - No hiding commands. `fuzz` is a subcommand, just not in the
-  summary help. Power users find it via `tiger-web fuzz --help`.
+  summary help. Power users find it via `kissly fuzz --help`.
 - No plugin system. Commands are compiled into the binary.

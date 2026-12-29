@@ -1,4 +1,4 @@
-//! `tiger-web backup --data=<folder> <file>`: the site's database, as it is
+//! `kissly backup --data=<folder> <file>`: the site's database, as it is
 //! at one moment, in one new file; while a server runs on it, or not.
 //!
 //! The copy is SQLite's own (`framework/database_copy.zig`). It is made
@@ -125,7 +125,7 @@ fn copy_check(
 
     if (!storage.log_table_exists()) {
         try command_error.write(errors, .database_not_created, "{s} was not made by " ++
-            "`tiger-web create`\n" ++
+            "`kissly create`\n" ++
             "  = saved: nothing was made\n" ++
             "  = help: correct --data: the folder the server was started on\n", .{
             db,
@@ -169,7 +169,7 @@ fn file_refused(
         try command_error.write(w, .backup_is_folder, "'{s}' is a folder, and a backup is " ++
             "one file\n" ++
             "  = saved: nothing was made\n" ++
-            "  = help: name the file: `tiger-web backup --data={s} {s}/shop.db`\n", .{
+            "  = help: name the file: `kissly backup --data={s} {s}/shop.db`\n", .{
             file, data, if (file.len == 0) "." else std.mem.trimRight(u8, file, "/"),
         });
         return true;

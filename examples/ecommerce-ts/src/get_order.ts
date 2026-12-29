@@ -1,5 +1,5 @@
-import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleContext, RenderContext, Page } from "tigerweb-node";
-import { value } from "tigerweb-node";
+import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleContext, RenderContext, Page } from "kissly";
+import { value } from "kissly";
 import { price } from "./money.js";
 
 // An order's page, live: a browser that has it open is sent it again

@@ -8,12 +8,12 @@ Linux: on Windows or a Mac, read
 
 ## What you need
 
-- **`tiger-web`**, the one program you were given, on your `PATH`. In the
+- **`kissly`**, the one program you were given, on your `PATH`. In the
   folder it is in:
 
   ```
-  sudo install -m 755 tiger-web /usr/local/bin/tiger-web
-  tiger-web --version
+  sudo install -m 755 kissly /usr/local/bin/kissly
+  kissly --version
   ```
 
 - **Node.js 22 or later.** `node --version` says what you have. The one
@@ -25,9 +25,9 @@ Linux: on Windows or a Mac, read
 ## Start it
 
 ```
-tiger-web new --ts myapp
+kissly new --ts myapp
 cd myapp
-tiger-web dev
+kissly dev
 ```
 
 It installs the project's packages, builds your server and starts it.
@@ -42,7 +42,7 @@ runs are much shorter. When it says
 ```
 
 open the address it gives (the port is another at each start;
-`tiger-web dev --port=3000` asks for one). There is a form and an empty list. Press **Add**
+`kissly dev --port=3000` asks for one). There is a form and an empty list. Press **Add**
 with nothing typed: the page says "Give the item a name." Type a name
 and press **Add**: the item is in the list.
 
@@ -318,7 +318,7 @@ write the next number.
 Make `src/add_vote.ts`:
 
 ```ts
-import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleContext, WriteDb, RenderContext, Page } from "tigerweb-node";
+import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleContext, WriteDb, RenderContext, Page } from "kissly";
 
 // [route] .add_vote
 // match POST /items/:id/votes
@@ -482,8 +482,8 @@ error[write_constraint]: .add_vote: a rule of the table refused a write
   = cause: UNIQUE constraint failed: votes.item_id, votes.visitor, in write 1: INSERT INTO votes (item_id, visitor) VALUES (?1, ?2)
 ```
 
-Under that are two commands. `tiger-web failures` prints the whole
-record, and `tiger-web replay` runs your code again on the same request
+Under that are two commands. `kissly failures` prints the whole
+record, and `kissly replay` runs your code again on the same request
 ([when something fails](failures.md)). People who use your app see only
 a reference number.
 
@@ -522,7 +522,7 @@ id the test makes. The last step reads the database.
 Run it, in the project's folder:
 
 ```
-tiger-web check
+kissly check
 ```
 
 ```output
@@ -544,7 +544,7 @@ alone in your browser. In `prefetch`, the query forgets to ask whose vote:
     vote: db.query("SELECT item_id FROM votes WHERE item_id = ?1", [ctx.id]),
 ```
 
-Run `tiger-web check`:
+Run `kissly check`:
 
 ```output
 failed: a person votes for an item once
@@ -555,7 +555,7 @@ failed: a person votes for an item once
    |                 ^^ it answered `already_voted`
    |
    = page: { message : You have already voted for Milk. }
-   = again: tiger-web replay --data=tigerweb/check/runs/one_vote 10ea073de9aa
+   = again: kissly replay --data=framework/check/runs/one_vote 10ea073de9aa
 ```
 
 It names the line, says what happened instead, and shows the page Bob
@@ -567,5 +567,5 @@ person. Put the query back, and run `check` again.
 [Start here](start.md#open-next-only-when) says which page to open, and when.
 
 On GitHub:
-[this app, finished](https://github.com/hireAlanAyala/tiger_web/tree/main/examples/first-app),
-and [a whole shop](https://github.com/hireAlanAyala/tiger_web/tree/main/examples/ecommerce-ts).
+[this app, finished](https://github.com/hireAlanAyala/kissly/tree/main/examples/first-app),
+and [a whole shop](https://github.com/hireAlanAyala/kissly/tree/main/examples/ecommerce-ts).

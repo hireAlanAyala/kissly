@@ -189,7 +189,7 @@ test "room: a program that locks the database is named, and stops the site once"
     try site.save_many(5);
     var said: Said = .{ .site = &site };
     const shm = try std.fs.cwd().openFile(
-        try site.path("tiger_web.db-shm"),
+        try site.path("site.db-shm"),
         .{ .mode = .read_write },
     );
     defer shm.close();

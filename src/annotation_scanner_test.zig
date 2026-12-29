@@ -362,11 +362,11 @@ test "pattern: rejects trailing slash" {
 
 test "pattern: rejects the paths of the server's own files" {
     const reserved: ?Kind = .route_pattern_reserved;
-    for ([_][]const u8{ "/assets/:name", "/assets/css/app.css", "/kissly-x", "/kissly-/:a" }) |p| {
+    for ([_][]const u8{ "/assets/:name", "/assets/css/app.css", "/engine-x", "/engine-/:a" }) |p| {
         try std.testing.expectEqual(reserved, validate_route_pattern(p));
     }
     // Beside them: a path that no file's address begins.
-    for ([_][]const u8{ "/assets", "/asset/:id", "/kissly", "/x/assets/:id", "/Assets/a" }) |p| {
+    for ([_][]const u8{ "/assets", "/asset/:id", "/engine", "/x/assets/:id", "/Assets/a" }) |p| {
         try std.testing.expectEqual(@as(?Kind, null), validate_route_pattern(p));
     }
 }
@@ -905,10 +905,10 @@ fn test_worker_uses(path: []const u8, content: []const u8, expected: []const Exp
 
 test "worker uses: the import and a call in a handle are what is allowed" {
     try test_worker_uses("file.ts",
-        \\import type { HandleContext, WriteDb } from "tigerweb-node";
+        \\import type { HandleContext, WriteDb } from "kissly";
         \\import {
         \\  worker,
-        \\} from "tigerweb-node";
+        \\} from "kissly";
         \\
         \\// [handle] .create_order
         \\export function handle(ctx: HandleContext, db: WriteDb): string {
@@ -925,7 +925,7 @@ test "worker uses: a helper cannot dispatch, in any of the ways it could be writ
     // A helper that dispatches, called from the handle: the indirect
     // call. Refused where the helper names `worker`, under no annotation.
     try test_worker_uses("file.ts",
-        \\import { worker } from "tigerweb-node";
+        \\import { worker } from "kissly";
         \\
         \\function charge(id: string) {
         \\  worker.charge_payment(id, {});
@@ -942,7 +942,7 @@ test "worker uses: a helper cannot dispatch, in any of the ways it could be writ
     // The handle hands `worker` to a helper, stores it, picks the name
     // at run time, or spreads it into something else.
     try test_worker_uses("file.ts",
-        \\import { worker } from "tigerweb-node";
+        \\import { worker } from "kissly";
         \\
         \\// [handle] .create_order
         \\export function handle(ctx: HandleContext): string {
@@ -984,7 +984,7 @@ test "worker uses: a helper cannot dispatch, in any of the ways it could be writ
     });
     // Another phase, and a file with no handler in it at all.
     try test_worker_uses("file.ts",
-        \\import { worker } from "tigerweb-node";
+        \\import { worker } from "kissly";
         \\
         \\// [render] .create_order
         \\export function render(ctx: RenderContext): string {
@@ -999,7 +999,7 @@ test "worker uses: a helper cannot dispatch, in any of the ways it could be writ
         .operation = "create_order",
     }});
     try test_worker_uses("file.ts",
-        \\import { worker } from "tigerweb-node";
+        \\import { worker } from "kissly";
         \\export const charge = (id: string) => worker.charge_payment(id, {});
     , &.{
         .{ .kind = .worker_used_outside_handle, .path = "file.ts", .line = 2, .column = 39 },
@@ -1008,14 +1008,14 @@ test "worker uses: a helper cannot dispatch, in any of the ways it could be writ
 
 test "worker uses: the name cannot be given to anything else" {
     try test_worker_uses("file.ts",
-        \\import { worker as jobs } from "tigerweb-node";
+        \\import { worker as jobs } from "kissly";
     , &.{.{ .kind = .worker_not_called, .path = "file.ts", .line = 1, .column = 10 }});
     try test_worker_uses("file.ts",
-        \\import type { HandleContext } from "tigerweb-node";
-        \\import { esc, worker as w } from "tigerweb-node";
+        \\import type { HandleContext } from "kissly";
+        \\import { esc, worker as w } from "kissly";
     , &.{.{ .kind = .worker_not_called, .path = "file.ts", .line = 2, .column = 15 }});
     try test_worker_uses("file.ts",
-        \\import { jobs as worker } from "tigerweb-node";
+        \\import { jobs as worker } from "kissly";
     , &.{.{ .kind = .worker_not_called, .path = "file.ts", .line = 1, .column = 18 }});
     // Another module's `worker`: the name is the SDK's.
     try test_worker_uses("file.ts",
@@ -1056,7 +1056,7 @@ test "worker uses: a member is a field of something else, not the SDK's" {
     // member, because its module is imported only by name
     // (`sdk_imports_check`).
     try test_worker_uses("file.ts",
-        \\import type { HandleContext, WorkerFailure } from "tigerweb-node";
+        \\import type { HandleContext, WorkerFailure } from "kissly";
         \\
         \\// [handle] .charge_failed
         \\export function handle(ctx: HandleContext): string {
@@ -1076,7 +1076,7 @@ test "worker uses: a member is a field of something else, not the SDK's" {
 
 test "worker uses: a call inside a template literal is refused, not missed" {
     try test_worker_uses("file.ts",
-        \\import { worker } from "tigerweb-node";
+        \\import { worker } from "kissly";
         \\
         \\// [handle] .create_order
         \\export function handle(ctx: HandleContext): string {
@@ -3054,7 +3054,7 @@ test "project_zig_text: the project file is as zig fmt writes it" {
             &targets,
             &statuses,
             body_max,
-            "tigerweb",
+            "framework",
         );
         // The worker tables: each worker's failure, and what its body
         // names in value order, as `zig fmt` spaces none, one and two.
@@ -3139,7 +3139,7 @@ test "build_digest: its vectors, and each text is framed by its length" {
     // Computed apart from the scanner: SHA-256 in Node, framed as the
     // scanner frames it.
     try std.testing.expectEqual(
-        @as(u128, 0x58757dceeff028d1e96dd074ce12acf8),
+        @as(u128, 0xcff7ff522ecf0a8ffe8ca5172b7a24a9),
         scanner.build_digest("project", "{\nmanifest"),
     );
     const digest = scanner.build_digest("project", "{\nmanifest");
@@ -3199,7 +3199,7 @@ test "build digest: a bound function renamed changes the manifest and not the pr
             &.{},
             &statuses,
             null,
-            "tigerweb",
+            "framework",
         );
         manifest.* = try scanner.manifest_text(arena, annotations.items, &.{}, &.{}, null);
     }
@@ -5191,15 +5191,15 @@ test "emit_prefetch_keys_section: each action's keys in order, empty for the res
 
 test "sql_names_reserved: a word that begins with the framework's prefix, outside a string" {
     const names_reserved = scanner.sql_names_reserved;
-    try std.testing.expect(names_reserved("SELECT marker_op FROM tiger_web_log"));
-    try std.testing.expect(names_reserved("UPDATE TIGER_WEB_LOG SET marker_op = 1"));
-    try std.testing.expect(names_reserved("DELETE FROM \"tiger_web_other\""));
-    try std.testing.expect(names_reserved("SELECT * FROM main.tiger_web_log"));
+    try std.testing.expect(names_reserved("SELECT marker_op FROM framework_log"));
+    try std.testing.expect(names_reserved("UPDATE FRAMEWORK_LOG SET marker_op = 1"));
+    try std.testing.expect(names_reserved("DELETE FROM \"framework_other\""));
+    try std.testing.expect(names_reserved("SELECT * FROM main.framework_log"));
     // Not a name: a value, and a word that only holds the prefix.
-    try std.testing.expect(!names_reserved("SELECT id FROM shops WHERE name = 'tiger_web_shop'"));
-    try std.testing.expect(!names_reserved("SELECT id FROM my_tiger_web_log"));
-    try std.testing.expect(!names_reserved("SELECT 'it''s', name FROM tiger_web"));
-    try std.testing.expect(names_reserved("SELECT 'it''s' FROM tiger_web_log"));
+    try std.testing.expect(!names_reserved("SELECT id FROM shops WHERE name = 'framework_shop'"));
+    try std.testing.expect(!names_reserved("SELECT id FROM my_framework_log"));
+    try std.testing.expect(!names_reserved("SELECT 'it''s', name FROM framework"));
+    try std.testing.expect(names_reserved("SELECT 'it''s' FROM framework_log"));
 }
 
 // --- The declaration under an annotation: `function_declared` ---

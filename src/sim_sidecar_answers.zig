@@ -482,7 +482,7 @@ test "call: a page of many lines arrives with every line" {
 
 test "call: a page of only line breaks fits by its size once encoded" {
     // The worst case: each byte a line, 8 bytes in the event
-    // (`kissly.event_size`). 8,135 fit a connection's buffer; one more
+    // (`client_wire.event_size`). 8,135 fit a connection's buffer; one more
     // borrows a large buffer; 16,327 fit that; one more is
     // refused whole, nothing applied, though it is far under the
     // budget of a page of one line.
@@ -1327,7 +1327,7 @@ test "handle answer: a GET's that writes, dispatches, deletes or changes the ses
         answer.page(16);
         const built = said == .sign_out or said == .delete;
         h.sidecar.handle_result_data = if (built) null else answer.data();
-        h.sidecar.handle_deletes = if (said == .delete) &.{"/kissly-pack/p01.jpg"} else &.{};
+        h.sidecar.handle_deletes = if (said == .delete) &.{"/engine-pack/p01.jpg"} else &.{};
         h.sidecar.session = if (said == .sign_out) .sign_out else .none;
         const mark = marks.check("answer failed, nothing applied");
         h.io.inject_get(TestHarness.http_slot, "/products");

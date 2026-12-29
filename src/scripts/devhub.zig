@@ -2,7 +2,7 @@
 //!
 //! Runs the benchmark pipeline on every merge to `main`, serializes
 //! the results as a `MetricBatch` JSON object, and appends the entry
-//! to `hireAlanAyala/tiger-web-devhubdb/devhub/data.json` via
+//! to `hireAlanAyala/kissly-devhubdb/devhub/data.json` via
 //! git-clone-reset-append-commit-push. The dashboard (Phase G) reads
 //! the same file.
 //!
@@ -35,7 +35,7 @@
 //!     (TB lines 109–127). Debug build → release build (cache
 //!     cleaned between), each wrapped in a `std.time.Timer`. Release
 //!     build's output is stat'd for size. Our binary is
-//!     `zig-out/bin/tiger-web`; TB's is the top-level `tigerbeetle`.
+//!     `zig-out/bin/server`; TB's is the top-level `tigerbeetle`.
 //!   - `replica log lines` analog — `bench_log_lines`, counted from
 //!     the SLA benchmark's stderr (TB lines 174 / 193 / 350).
 //!   - `upload_nyrkio` (TB lines 454–466). POSTs each `MetricBatch`
@@ -71,12 +71,12 @@
 //!
 //!   - `upload_run` clone URL:
 //!     `github.com/tigerbeetle/devhubdb` →
-//!     `github.com/hireAlanAyala/tiger-web-devhubdb`.
+//!     `github.com/hireAlanAyala/kissly-devhubdb`.
 //!   - `MetricBatch.attributes.git_repo` value:
 //!     `https://github.com/tigerbeetle/tigerbeetle` →
-//!     `https://github.com/hireAlanAyala/tiger_web`.
+//!     `https://github.com/hireAlanAyala/kissly`.
 //!
-//! **Written fresh for Tiger Web (no TB equivalent applies):**
+//! **Written fresh for Kissly (no TB equivalent applies):**
 //!
 //!   - `devhub_metrics` body — runs `./zig/zig build bench`, captures
 //!     stderr (where `bench.report` writes via `std.debug.print`),
@@ -88,7 +88,7 @@
 //! **Execution order note (plan 2026-04-22 revision):** at this
 //! file's ship time, `MetricBatch.metrics` carries only primitive +
 //! pipeline tiers (no SLA yet). Phase D adds the SLA tier by
-//! inserting a `./zig-out/bin/tiger-benchmark` call into
+//! inserting a `./zig-out/bin/benchmark` call into
 //! `devhub_metrics` and appending its parsed metrics.
 //!
 //! **Upload semantics:** append-only, not merge. One entry per
@@ -109,7 +109,7 @@ const log = std.log;
 
 pub const CLIArgs = struct {
     sha: []const u8,
-    /// Tiger-web addition, not in TB. **Principled divergence:** our
+    /// Our addition, not in TB. **Principled divergence:** our
     /// CI invokes this script on PR builds too (for end-to-end dry
     /// verification — see `.github/workflows/ci.yml` "devhub" job,
     /// which branches on `github.event_name`); TB's pipeline only
@@ -143,7 +143,7 @@ fn devhub_metrics(shell: *Shell, cli_args: CLIArgs) !void {
     // Principled divergence from TB: TB wraps each build in a
     // `defer shell.project_root.deleteFile("tigerbeetle")` to avoid
     // stale-binary state between builds. We skip the delete — Zig's
-    // `addInstallArtifact` step overwrites `zig-out/bin/tiger-web`
+    // `addInstallArtifact` step overwrites `zig-out/bin/server`
     // atomically on each `build install`, so there's no stale-state
     // risk. Also keeps the release binary on disk for the SLA bench
     // below (TB deletes theirs and unzips from `zig-out/dist/`).
@@ -161,7 +161,7 @@ fn devhub_metrics(shell: *Shell, cli_args: CLIArgs) !void {
         try shell.exec_zig("build --release=safe install", .{});
         break :blk .{
             timer.read() / std.time.ns_per_ms,
-            (try shell.cwd.statFile("zig-out/bin/tiger-web")).size,
+            (try shell.cwd.statFile("zig-out/bin/server")).size,
         };
     };
 
@@ -190,9 +190,9 @@ fn devhub_metrics(shell: *Shell, cli_args: CLIArgs) !void {
     const list_products_ns = try get_measurement(bench_output, "list_products", "ns");
     const update_product_ns = try get_measurement(bench_output, "update_product", "ns");
 
-    // SLA tier: start an ephemeral server, run `tiger-benchmark`,
+    // SLA tier: start an ephemeral server, run `benchmark`,
     // parse its output, kill the server. The release install above
-    // already produced `zig-out/bin/tiger-web`, so no re-build here.
+    // already produced `zig-out/bin/server`, so no re-build here.
     // Separate function so the server's teardown is guaranteed via
     // defer even on parse error.
     const sla = try run_sla_benchmark(shell);
@@ -207,7 +207,7 @@ fn devhub_metrics(shell: *Shell, cli_args: CLIArgs) !void {
     const batch = MetricBatch{
         .timestamp = commit_timestamp,
         .attributes = .{
-            .git_repo = "https://github.com/hireAlanAyala/tiger_web",
+            .git_repo = "https://github.com/hireAlanAyala/kissly",
             .git_commit = cli_args.sha,
             .branch = "main",
         },
@@ -314,8 +314,8 @@ fn devhub_metrics(shell: *Shell, cli_args: CLIArgs) !void {
 // --- SLA benchmark orchestration ---
 //
 // Written fresh (no TB equivalent — TB spawns `tigerbeetle` + runs
-// `tigerbeetle benchmark`; ours spawns `tiger-web start` + runs
-// `tiger-benchmark`). Shape borrows from the removed
+// `tigerbeetle benchmark`; ours spawns `kissly start` + runs
+// `benchmark`). Shape borrows from the removed
 // `scripts/perf.zig` orchestration at commit `67993e8~1`: start
 // with --port=0, read actual port from stdout, run tool against
 // it, SIGTERM on teardown.
@@ -342,14 +342,14 @@ const SlaMetrics = struct {
     log_lines: u64,
 };
 
-const sla_data = "tiger_web_devhub_sla";
+const sla_data = "framework_devhub_sla";
 
 fn run_sla_benchmark(shell: *Shell) !SlaMetrics {
     log.info("SLA benchmark: starting ephemeral server...", .{});
     var port_buf: [6]u8 = undefined;
     const spawn_result = try shell.spawn_server_read_port(
         &port_buf,
-        "zig-out/bin/tiger-web start --development --port=0 --data={data}",
+        "zig-out/bin/server start --development --port=0 --data={data}",
         .{ .data = sla_data },
     );
     var server = spawn_result.child;
@@ -371,11 +371,11 @@ fn run_sla_benchmark(shell: *Shell) !SlaMetrics {
     // stderr carries log output. The stderr newline count is our
     // `bench_log_lines` metric (analog of TB's `replica log lines`).
     const bench_captured = shell.exec_stdout_stderr(
-        "zig-out/bin/tiger-benchmark --port={port} --connections=64 --requests=50000 " ++
+        "zig-out/bin/benchmark --port={port} --connections=64 --requests=50000 " ++
             "--ops=create_product:80,list_products:20",
         .{ .port = port },
     ) catch |err| {
-        log.err("SLA benchmark: `tiger-benchmark` failed: {s}", .{@errorName(err)});
+        log.err("SLA benchmark: `benchmark` failed: {s}", .{@errorName(err)});
         return error.SlaBenchmarkFailed;
     };
     const bench_stdout = bench_captured[0];
@@ -424,7 +424,7 @@ fn upload_run(shell: *Shell, batch: *const MetricBatch) !void {
     const token = try shell.env_get("DEVHUBDB_PAT");
     try shell.exec(
         \\git clone --single-branch --depth 1
-        \\  https://oauth2:{token}@github.com/hireAlanAyala/tiger-web-devhubdb.git
+        \\  https://oauth2:{token}@github.com/hireAlanAyala/kissly-devhubdb.git
         \\  devhubdb
     , .{
         .token = token,

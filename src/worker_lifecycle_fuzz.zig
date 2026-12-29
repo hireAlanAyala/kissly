@@ -17,7 +17,7 @@
 //! as its tests use it: a whole server over `SimIO`, SQLite in memory,
 //! a log on disk, the simulated request process and two worker
 //! processes, or, half the seeds, the six a server starts by default
-//! (where one worker may run in two at once). In `tiger-fuzz-sidecar`, compiled with the sidecar
+//! (where one worker may run in two at once). In `fuzz-sidecar`, compiled with the sidecar
 //! simulation's project. The harness calls this fuzzer after every
 //! tick (`TestHarness.tick_observer`), the ticks its own helpers run
 //! included, so the model sees the server between any two ticks. The

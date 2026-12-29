@@ -15,7 +15,7 @@ bash src/scripts/gaps.sh
 
 This page is enough to run a round for any application, not only a booking
 site. Fill `<FOLDER>` (the round's folder), `<GUIDE>` (the guide, a copy of
-`docs/guide`) and `<TOOL>` (the `tiger-web` built from the commit the round
+`docs/guide`) and `<TOOL>` (the `kissly` built from the commit the round
 is about) in the words below, and change nothing else in them between
 rounds. `<TOOL>` is given to the builder and the menders as a small
 wrapper that keeps every call with its time, exit code and output: it is

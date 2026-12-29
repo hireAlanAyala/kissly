@@ -1,4 +1,4 @@
-import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleContext, RenderContext, Page } from "tigerweb-node";
+import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleContext, RenderContext, Page } from "kissly";
 import { price } from "./money.js";
 
 // [route] .page_load_dashboard
@@ -35,7 +35,7 @@ export function render(ctx: RenderContext, page: Page): void {
 <html>
 <head>
 <meta charset="utf-8">
-<title>Tiger Web</title>
+<title>Kissly</title>
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body { font-family: system-ui, sans-serif; background: #f5f5f5; color: #333; padding: 20px; }
@@ -73,7 +73,7 @@ async function add_collection() {
   await action.create_collection(null, { id: genId(), name: collection_name });
 }
 </script>
-<h1>Tiger Web</h1>
+<h1>Kissly</h1>
 <p id="message" role="status">{{message}}</p>
 <div class="cols">
 <div>

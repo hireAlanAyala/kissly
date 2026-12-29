@@ -1,6 +1,6 @@
 // `worker`: how a handle asks for work that waits.
 //
-//   import { worker } from "tigerweb-node";
+//   import { worker } from "kissly";
 //
 //   // [handle] .create_order
 //   export function handle(ctx: HandleContext, db: WriteDb): string {
@@ -66,7 +66,7 @@ export class DispatchScope {
 // CommonJS, and with them a second copy of this file beside the one
 // the sidecar loaded; with a store each, a handle run by one copy
 // would dispatch into the other's, where no handle is running.
-const scopes_key = Symbol.for("tigerweb-node.worker.scopes");
+const scopes_key = Symbol.for("sdk.worker.scopes");
 const scopes_holder = globalThis as { [scopes_key]?: AsyncLocalStorage<DispatchScope> };
 const scopes = (scopes_holder[scopes_key] ??= new AsyncLocalStorage<DispatchScope>());
 

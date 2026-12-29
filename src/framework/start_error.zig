@@ -24,12 +24,12 @@ pub const Name = enum {
     data_missing,
     data_name_long,
     argument_value,
-    /// `--failures` keeps more of each, and .tigerweb keeps none.
+    /// `--failures` keeps more of each, and .framework keeps none.
     failures_none,
     /// `--trace` and `--trace-max` go together.
     trace_unbounded,
 
-    // The project it is started in, and .tigerweb.
+    // The project it is started in, and .framework.
     project_missing,
     package_missing,
     packages_missing,

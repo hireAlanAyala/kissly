@@ -74,9 +74,9 @@ const Shop = struct {
                 // A page that has a script: an order's, though there is none.
                 const page = try dev.request(.GET, "/orders/" ++ id_prefix ++ "01", null);
                 const body = page.body;
-                const at = std.mem.indexOf(u8, body, "/kissly-") orelse
+                const at = std.mem.indexOf(u8, body, "/engine-") orelse
                     return error.TestUnexpectedResult;
-                break :build body[at + "/kissly-".len ..][0..32];
+                break :build body[at + "/engine-".len ..][0..32];
             },
         };
     }
@@ -149,9 +149,9 @@ const Shop = struct {
         payload: ?[]const u8,
     ) !std.json.Value {
         const answer = try shop.dev.request_headers(method, path, payload, &.{
-            .{ .name = "Kissly-Request", .value = "0123456789abcdef0123456789abcdef 1" },
-            .{ .name = "Kissly-Build", .value = shop.build },
-            .{ .name = "Cookie", .value = try shop.shell.fmt("__Host-tiger_id={s}", .{
+            .{ .name = "Engine-Request", .value = "0123456789abcdef0123456789abcdef 1" },
+            .{ .name = "Engine-Build", .value = shop.build },
+            .{ .name = "Cookie", .value = try shop.shell.fmt("__Host-visit_id={s}", .{
                 shop.cookie,
             }) },
         });
@@ -284,8 +284,8 @@ const Line = struct { product: []const u8, quantity: u64 };
 
 /// The stock of a product, deleted or not: the shop shows no deleted one.
 const stock_source =
-    \\import type { RouteRequest, RouteResult, RenderContext, Page } from "tigerweb-node";
-    \\import type { PrefetchContext, PrefetchDb, HandleContext } from "tigerweb-node";
+    \\import type { RouteRequest, RouteResult, RenderContext, Page } from "kissly";
+    \\import type { PrefetchContext, PrefetchDb, HandleContext } from "kissly";
     \\
     \\// [route] .stock
     \\// match GET /stock/:id
@@ -313,8 +313,8 @@ const stock_source =
 /// A product taken out of the table, as an owner's own tool may: the
 /// shop's delete keeps the row.
 const purge_product_source =
-    \\import type { RouteRequest, RouteResult, RenderContext, Page } from "tigerweb-node";
-    \\import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "tigerweb-node";
+    \\import type { RouteRequest, RouteResult, RenderContext, Page } from "kissly";
+    \\import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "kissly";
     \\
     \\// [route] .purge_product
     \\// match POST /products/:id/purge

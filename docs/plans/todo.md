@@ -117,9 +117,9 @@ before anyone outside is handed the framework.
     bytes, the digest last. The server refuses a sidecar of another
     build, after the registry check, and logs both digests. The sidecar
     refuses at load a generated module without a digest.
-  - A server left running across `tiger-web build` refuses the next
+  - A server left running across `kissly build` refuses the next
     sidecar it starts until it is restarted with the new build. In
-    `tiger-web dev` a manifest-only change changes the project file too,
+    `kissly dev` a manifest-only change changes the project file too,
     so the server is recompiled.
   Where it differs from the plan above: the digest covers the project
   file as well as the manifest, since the queries the server runs itself
@@ -309,13 +309,13 @@ signals it").
      `wal_op_before > 0` conditions are assertions.
      `decision-wal-dispatch-crash.md`, "When the log cannot be written".
    - [x] **A handler's SQL could read or write the log's row**
-     (`tiger_web_log`). Fixed (2026-12-11): SQLite's authorizer
+     (`framework_log`). Fixed (2026-12-11): SQLite's authorizer
      (`authorize` in `storage.zig`) denies a handler's SQL any action on
-     a name beginning with `tiger_web_`, and ATTACH, DETACH and every
+     a name beginning with `framework_`, and ATTACH, DETACH and every
      PRAGMA; a migration has its own; the scanner stops
      at SQL literals that name the prefix.
-   - [ ] **Refuse a handler's SQL a `tiger_web_` name: indirect paths
-     left open.** (1) `ALTER TABLE x RENAME TO tiger_web_y`: closed
+   - [ ] **Refuse a handler's SQL a `framework_` name: indirect paths
+     left open.** (1) `ALTER TABLE x RENAME TO framework_y`: closed
      (2026-12-25). A migration's reserved names are counted before and
      after it, and a handler's SQL may run no ALTER. (2) A Zig handler's SQL that names
      the prefix and gets past the scanner (built outside it) stops the
@@ -436,8 +436,8 @@ signals it").
    and respawns with correct argv. Not a sim test — real processes.
 
 12. **Runtime trace toggle** — DONE
-   `tiger-web start --trace --trace-max=50mb` for startup tracing.
-   `tiger-web trace --max=50mb :3000` for runtime toggle via admin socket.
+   `kissly start --trace --trace-max=50mb` for startup tracing.
+   `kissly trace --max=50mb :3000` for runtime toggle via admin socket.
    Bounded, auto-named, size limit enforced, RunState struct (no globals).
    Budget assertions in benchmark (smoke mode, ~10x actual values).
 
@@ -471,7 +471,7 @@ signals it").
    hold pool buffer pointers instead of embedded arrays.
 
 16. **Extract admin socket from main.zig** — DONE (2026-12-23)
-   The second command, `sidecars-restart` (`tiger-web dev`'s reload),
+   The second command, `sidecars-restart` (`kissly dev`'s reload),
    came with worker gaps PR D: `src/framework/admin.zig`.
 
 21. **build.zig: extract per-artifact builder functions** — DONE / promoted
@@ -496,17 +496,17 @@ signals it").
    - External pressure (someone wants to depend on it).
 
    **Cut sequence when triggered:**
-   1. Promote `CHANGELOG.md` `## TigerWeb (unreleased)` → `## TigerWeb 0.1.0`
+   1. Promote `CHANGELOG.md` `## Kissly (unreleased)` → `## Kissly 0.1.0`
       with date + TigerTracks song bullet (the release.zig script does this
       automatically when invoked with `--publish`).
    2. Trigger via `gh workflow run release.yml` (or web UI).
-   3. Verify: both tags push (`v0.1.0` + `tigerweb-{sha}`), `release` branch
+   3. Verify: both tags push (`v0.1.0` + `framework-{sha}`), `release` branch
       fast-forwards, GitHub Release publishes, `release_validate.yml` runs
       against `ref: release`, devhub picks up the version, CFO begins
       fuzzing both branches per the 40/40/20 split.
    4. Re-enable npm publish if there's an actual consumer:
       - Generate npm token on npmjs.com (granular access, write to
-        `tigerweb-node` package). Or set up trusted-publisher OIDC
+        `kissly` package). Or set up trusted-publisher OIDC
         (preferred — no long-lived token; configure on npmjs.com
         package page → GitHub Actions → repo + `release.yml` workflow).
       - `gh secret set NPM_TOKEN` (skip if using OIDC).
@@ -528,13 +528,13 @@ signals it").
    - Two-branch model adopted (`main` + `release`).
    - CFO branch split active (40/40/20 + 3× weekend release-branch boost).
    - `breaking-change` GitHub label created.
-   - `decision-package-naming.md` (locks `tigerweb-node`),
+   - `decision-package-naming.md` (locks `kissly`),
      `decision-changelog-format.md`, `decision-multiversion-format-uuid.md`.
    - `upstream-tb-sha.txt` records TB SHA `5d934474eac1c0e7bb975b9a3f23dff1b5166c55`.
 
-18. **One name: `tiger-web`** — ✅ done 2026-12-05
-   (`docs/internal/decision-project-compile.md`). The CLI is `tiger-web`,
-   the config file `.tigerweb`, the generated directory `tigerweb/`.
+18. **One name: `kissly`** — ✅ done 2026-12-05
+   (`docs/internal/decision-project-compile.md`). The CLI is `kissly`,
+   the config file `.framework`, the generated directory `framework/`.
    Not done as first planned: the CLI was not folded into
    `src/main.zig`. Every project now compiles its own server, and the
    CLI carries the source that server is built from, so it stays a
@@ -546,7 +546,7 @@ signals it").
    `multiversion.zig` is ~2200 lines cp'd from TB. `parse_elf` is
    exercised by `release.zig`'s `publish()`. The other ~80% (Mach-O
    parser, PE parser, `MultiversionOS` poll loop) has no test path in
-   tiger-web; it's executable-but-unfuzzed and will silently rot
+   kissly; it's executable-but-unfuzzed and will silently rot
    against future TB cps.
 
    **Plan:** register `parse_macho` + `parse_pe` as fuzzers in
@@ -588,7 +588,7 @@ signals it").
    Shape (rough — design when concrete):
    ```zig
    // For native Zig handler authors:
-   const sim = @import("tigerweb/sim");
+   const sim = @import("framework/sim");
    var rig = try sim.Rig.init(.{ .seed = 12345 });
    defer rig.deinit();
    try rig.post("/products", "{...}");
@@ -597,7 +597,7 @@ signals it").
    ```
    ```ts
    // For TS handler authors:
-   import { Rig } from "tigerweb-node/sim";
+   import { Rig } from "kissly/sim";
    const rig = await Rig.init({ seed: 12345 });
    await rig.post("/products", JSON.stringify({...}));
    const resp = await rig.runUntilResponse({ maxTicks: 500 });
@@ -625,7 +625,7 @@ signals it").
 
    **Estimated:** 3-5 days. The Zig-side rig is an extraction of
    sim.zig's existing harness; the TS-side rig is new work on top of
-   tigerweb-node's package. Real-sidecar spawning under sim
+   kissly's package. Real-sidecar spawning under sim
    (instead of the stub) is the main new code path.
 
 14. **Delete dead protocol code** — DONE
@@ -846,7 +846,7 @@ Fixed in that round: `src/client_build_review_test.zig`. Left:
   build now reads every file the handlers import by a relative path,
   in or out of the handlers' directory, and the copy that runs holds
   those files and no other code):
-  - `tiger-web dev` watches the handlers' directory only: a change to
+  - `kissly dev` watches the handlers' directory only: a change to
     a helper outside it (`lib/layout.ts`) is built at the next change
     inside it. Wanted: the watcher given the closure's directories.
   - A file that is not code and is outside the handlers' directory is
@@ -927,7 +927,7 @@ Fixed in that round: `src/client_build_review_test.zig`. Left:
   - `édb.execute(s)`, the same: `sql_not_literal`.
 
   Not seen by the build, and stopped at run time, in a handle under
-  `tiger-web check` (the guard, `ambient.ts`, in the build's words):
+  `kissly check` (the guard, `ambient.ts`, in the build's words):
   - `Date.now()` after a `//` comment that a lone CR ends.
   - `Date.now()` after a `//` comment that U+2028 ends.
   - `Date /* x */ .now()`.
@@ -1001,7 +1001,7 @@ rest is deferred, each with why and what would start it.
 - [x] **Records that contradicted the code**, corrected (2026-12-11).
   From here each change corrects its own records.
 - [x] **No worker dispatch without a working log; a handler's SQL
-  cannot touch `tiger_web_` tables** (2026-12-11).
+  cannot touch `framework_` tables** (2026-12-11).
 - [x] **Sessions for TypeScript handlers** (2026-12-11). One signed
   cookie holding a visitor id and a user id; every CALL carries both; a
   handle answers `session: { signIn: id }` or `session: "signOut"`;
@@ -1112,7 +1112,7 @@ In the MVP by the owner's word of 2026-12-07; each was investigated on
   today's marker with an insert and a delete at 0, 10, 25 and 100% of
   requests dispatching. Time-box the prototype. What the design must
   get right: at most `worker_dispatches_max` rows a worker, no finished rows
-  kept, created by the server at start as `tiger_web_log` is, an id
+  kept, created by the server at start as `framework_log` is, an id
   never reused, the framework's own prepared statements outside
   `writes_max`. Once it exists, a log that is off no longer needs to
   refuse dispatches.
@@ -1259,7 +1259,7 @@ written twice. What each would delete is said with it.
   what wait are written in `live.zig`, again in the engine
   (`packages/client/src`) and a third time in the stand-in server the
   browser checks run against. One table in `packages/vectors/`, written
-  by `live.zig` under `TIGER_WEB_VECTORS_WRITE` (`framework/vectors.zig`)
+  by `live.zig` under `FRAMEWORK_VECTORS_WRITE` (`framework/vectors.zig`)
   and read by the engine's tests and the stand-in. It would delete: the
   stand-in's own copy of the rules (`stand_in/server.js`: its `retry`
   values, its replace and end cases) and the constants the engine's
@@ -1307,7 +1307,7 @@ fixed in the example. These were seen on the way and are open:
   unmapped. An empty string `route` returns is still no id (the zero
   id): the scaffold's own test routes return `id: ""` for that.
 - [x] **`templates/ts/src/create_item.ts` has the same pattern**: a
-  project made with `tiger-web new` starts with it. Fixed 2026-12-12
+  project made with `kissly new` starts with it. Fixed 2026-12-12
   as the example's create_order was: an id that is not 32 lowercase
   hex digits is refused, and the row's key is `ctx.id`.
 - [x] **A comment inside a prefetch's return object drops the request
@@ -1316,7 +1316,7 @@ fixed in the example. These were seen on the way and are open:
   the word "for" in one, no longer changes how a request runs. The
   build prints a count of the operations of one trip and a line for
   each of two with its reason (`TwoTrips`, `two_trips_report`).
-- [x] **`tiger-web build` writes a generated file that fails
+- [x] **`kissly build` writes a generated file that fails
   `zig fmt --check`.** Fixed 2026-12-12: a query's parameter list of two
   or more is written with spaces inside its braces, as `zig fmt` writes
   a list (the routes' query params already were). A test renders the
@@ -1333,10 +1333,10 @@ The record is built (`docs/internal/decision-failure-record.md`); what
 it defers is listed there and in `developer-primitives.md`, phase 2.
 Seen on the way and left open:
 
-- [x] **`tiger-web failures` through the CLI needs a release build.**
-  The CLI passes the server's commands to `tigerweb/bin/tiger-web`,
-  which only `tiger-web build` makes; under `dev` only the Debug server
-  (`tigerweb/dev/bin/tiger-web`) exists, so a developer who never built
+- [x] **`kissly failures` through the CLI needs a release build.**
+  The CLI passes the server's commands to `framework/bin/server`,
+  which only `kissly build` makes; under `dev` only the Debug server
+  (`framework/dev/bin/server`) exists, so a developer who never built
   is told to build first. The guide says to run the dev server's
   binary. Falling back to it for commands that only read is the
   owner's call.
@@ -1345,9 +1345,9 @@ Seen on the way and left open:
   CLI says to run `build` or `dev`. `start`, `trace`, `schema` and
   `benchmark` still take only the release server (`server_forward` in
   `cli.zig`).
-- [ ] **`--help` after a server's subcommand is refused** (`tiger-web
-  schema --help`, `tiger-web failures --help`: "unexpected argument").
-  The commands' help is only in `tiger-web --help`.
+- [ ] **`--help` after a server's subcommand is refused** (`kissly
+  schema --help`, `kissly failures --help`: "unexpected argument").
+  The commands' help is only in `kissly --help`.
 - [ ] **A worker's run keeps no frames** in its record, with or without
   `--failures-inputs`: its CALL and RESULT are in the workers' shared
   memory, not a slot's. Starts with replay of workers, which the
@@ -1393,7 +1393,7 @@ and `docs/internal/decision-runtime-topology.md`.
   seed is fixed (123), so the cause is not an input; what is left is
   the machine (timing under load, or a file two runs share). Whoever
   sees it next: keep the log.
-  **2026-12-05, a third failure, kept** (`.git/tiger-gates/failures/
+  **2026-12-05, a third failure, kept** (`.git/gates/failures/
   20261205-022259-replay-fuzz/`: the output and the log the fuzzer
   wrote): the replay fuzzer's pending-index count after recovery
   differed from its model. It ran on work in progress that no commit
@@ -1467,7 +1467,7 @@ and `docs/internal/decision-runtime-topology.md`.
   connection after it is reused. The fix is the one streams use: shut
   the socket down and wait for both to come back.
 - **The project test "the built server runs its sidecar, and restarts
-  it" counts every `tiger-*` file in `/dev/shm`** (`src/project_tests.zig`,
+  it" counts every `framework-*` file in `/dev/shm`** (`src/project_tests.zig`,
   `shared_memory_count_all`), so the shared memory a killed server left
   behind, from any run, fails it. Remove stale regions before running
   it, or count only the test's own port.
@@ -1557,7 +1557,7 @@ Each has a recommendation; none blocks the worker work.
 
 1. ~~Build for the builder's CPU, or pin a baseline?~~ **Done**
    (2026-12-05): baseline CPU and glibc 2.28 by default,
-   `tiger-web build --cpu=native` for a server built where it runs.
+   `kissly build --cpu=native` for a server built where it runs.
    The cost is 0.4 µs per request with a session cookie, not the 6 µs
    first written here (those were Debug builds). Figures and the two
    ways to close the rest (key states kept from startup; SHA chosen at
@@ -1606,7 +1606,7 @@ An item ticked off was fixed after; how is said at its end.
   (`src/framework/sidecar_dispatch.zig:255`). With the waiter in slot
   0 it is the `unreachable` at `src/framework/server.zig:3985`, whose
   comment says `.execute_route_prefetch` never lasts across the close.
-  A sidecar crash, the 5 s response timeout, or `tiger-web dev`
+  A sidecar crash, the 5 s response timeout, or `kissly dev`
   restarting the sidecar on a save all close the link, and
   `create_order` in the TypeScript example takes two trips. Shown by
   simulation tests in a scratch copy. Fixed: the close answers the
@@ -1840,7 +1840,7 @@ An item ticked off was fixed after; how is said at its end.
 - [ ] **Sim runs at the same time break each other** (seen by the
   reviewers of the timeout fix, running tests in parallel; not rerun
   here). The worker sim tests share one log file,
-  `/tmp/tiger_sim_sidecar_worker_test.wal` (`src/sim_sidecar.zig`), so
+  `/tmp/framework_sim_sidecar_worker_test.wal` (`src/sim_sidecar.zig`), so
   a second run, say the gates beside another test run, fails a worker
   test with a lineage mismatch.
 
@@ -1896,7 +1896,7 @@ Found 2026-12-09, putting the limits in (`docs/plans/limits.md`):
   schemas are no longer meant to be the same
   (`docs/internal/decision-two-shops.md`).
 - [ ] **`cli.zig` has no test** (read): no test block and no test
-  binary, so the `.tigerweb` parser is tested only through
+  binary, so the `.framework` parser is tested only through
   `test-project`.
 - [ ] **`query_dispatch_fn` in `src/app.zig` has no caller** (read),
   kept for an interface check.
@@ -1935,7 +1935,7 @@ Reported by the same checks and not yet looked at again:
   5634944): a result longer than the slot is not written and no length
   is published; the addon throws. Test in
   `packages/ts/test/shm_poll_test.ts`.
-- ~~`tiger-web schema reset` leaves the log and SQLite's `-wal` and
+- ~~`kissly schema reset` leaves the log and SQLite's `-wal` and
   `-shm` beside the new database, and the next start is refused.~~
   Done (2026-12-25): it deletes them and empties the log
   (`src/schema_command.zig`).
@@ -2047,7 +2047,7 @@ Found 2026-12-10, with the failure page (da17a4c,
   the `wal_recovery` fuzzer passes the script's 10-minute limit**
   (run 48514195400). Metrics ran and were uploaded (6 minutes);
   coverage then ran every fuzzer under kcov at
-  `--events-max=100000`, and `kcov ... tiger-fuzz --events-max=100000
+  `--events-max=100000`, and `kcov ... fuzz --events-max=100000
   wal_recovery 92` was stopped by `shell.exec`'s default timeout
   (`ExecTimeout`, `devhub.zig` `devhub_coverage`). The fuzzer was
   added on 2026-12-05 and never ran in devhub before this push. Pages
@@ -2073,7 +2073,7 @@ Found 2026-12-10, with the failure page (da17a4c,
     it. Done: the Linux addons are built for `-linux-gnu.2.27`, as
     TigerBeetle's Node client is; they need `libc.so.6` (and
     `libpthread.so.0`, `librt.so.1`) from the link, and nothing runs
-    after it. `tiger-web build` on a user's machine never needed
+    after it. `kissly build` on a user's machine never needed
     patchelf (the CLI carries the addon; the server build does not
     touch it). Not done: no musl addon, so the sidecar does not load on
     Alpine (the musl build it used to be was renamed to glibc's anyway).
@@ -2083,7 +2083,7 @@ Found 2026-12-10, with the failure page (da17a4c,
     non-blocking (`fcntl`) after READY, and `recv` takes no flags.
   - Cross-compiled from Linux for `aarch64-macos` and `x86_64-macos`,
     after both fixes, everything clean: `zig build` (install: the CLI,
-    `tiger-web`, fuzzers, scripts, `zig-sidecar`), `native-addon`, the
+    `kissly`, fuzzers, scripts, `zig-sidecar`), `native-addon`, the
     TypeScript example's server through `build_project.zig` (Debug and
     ReleaseSafe), `unit-test-build`, and the `test-project` binary
     (compiles; cannot run here).
@@ -2091,20 +2091,20 @@ Found 2026-12-10, with the failure page (da17a4c,
   - Every test in `src/project_tests.zig` skips on anything but Linux,
     with no reason given, so on macOS `test-project` runs nothing. The
     macOS leg checks only the build, the example's build, the addon
-    rebuild, a scaffold and `tiger-web dev --timeout=3` with `sleep` as
+    rebuild, a scaffold and `kissly dev --timeout=3` with `sleep` as
     the sidecar: the real sidecar never loads the addon there, and no
     request reaches a server on a Mac in CI.
   - The SHM regions (`shm_bus.zig`, `worker_dispatch.zig`, the addon):
     `shm_open` + one `ftruncate` + `mmap`, which macOS allows once per
     object (a second `ftruncate` fails there; none is made). Names are
-    `/tiger-<port>[-workers]`, under macOS's 31-byte limit; the addon
+    `/framework-<port>[-workers]`, under macOS's 31-byte limit; the addon
     gets the same leading slash. Unverified.
   - The server's IO is kqueue (`io/darwin.zig`, TigerBeetle's); our own
     additions in `io.zig` (`try_accept`, `run_once_for_ns`) compile for
     darwin and have never run on it.
   - The sidecar's process group (`supervisor.zig`, `pgid = 0`,
     `kill(-pgid)`): POSIX, unverified on macOS.
-  - `tiger-web dev` watches by polling `stat` on macOS (inotify on
+  - `kissly dev` watches by polling `stat` on macOS (inotify on
     Linux); `dev` reloading on a Mac has never run.
   - Clocks (`time.zig`): darwin path is TigerBeetle's.
   - Linux only, outside the macOS leg: `message_bus.zig`'s test IO
@@ -2242,11 +2242,11 @@ test would have to exclude it, or would correctly report it.
   `src/project_tests.zig` does it (`project_scaffold_example` copies
   the shop's handlers and schema into a scaffolded project;
   `ProjectServer.start` runs the CLI's `dev`, `start_built` the built
-  server with `npx tigerweb-sidecar`) over real processes, real TCP
+  server with `npx framework-sidecar`) over real processes, real TCP
   and the real clock. So the TypeScript side is not deterministic: a
   failure can be reported with its seed but not replayed exactly.
   Starting the Zig shop's server the same way exists too
-  (`src/integration_tests.zig` spawns `zig-out/bin/tiger-web`). A
+  (`src/integration_tests.zig` spawns `zig-out/bin/server`). A
   deterministic TypeScript side needs the simulation of
   `docs/plans/developer-primitives.md`.
 - *Comparing pages.* Not identical bytes, and not close enough to
@@ -2389,7 +2389,7 @@ poll at CPU speed), run_for_ns(10ms) when idle. Sidecar adaptive idle
 (setImmediate → setTimeout 1ms after 1000 idle ticks). 52K req/s TS,
 64K Zig sidecar, 75K native.
 
-## Tiger Web LSP — typed handler contexts for all languages
+## Kissly LSP — typed handler contexts for all languages
 
 **Dropped** (2026-12-29, `ideas-kept-and-dropped.md`). Kept as it was written.
 
@@ -2397,7 +2397,7 @@ The correct primitive for user-space type inference. Replaces the
 per-language generated declaration files approach (7.8 + 7.9).
 
 One custom LSP serves all languages:
-1. Reads `tigerweb/manifest.json` (operations, prefetch keys, statuses)
+1. Reads `framework/manifest.json` (operations, prefetch keys, statuses)
 2. Reads `schema.sql` (column names and types per table)
 3. Maps filename → operation (`src/list_todos.ts` → `list_todos`)
 4. Provides completions + hover for `ctx.prefetched.*` and `ctx.status`
@@ -2406,7 +2406,7 @@ Language-aware only for type FORMATTING (struct vs interface vs class).
 Type EXTRACTION is language-independent (from manifest + schema).
 
 Works alongside existing language LSPs (tsserver, gopls, pyright) —
-VS Code supports multiple LSPs per file. The Tiger Web LSP provides only
+VS Code supports multiple LSPs per file. The Kissly LSP provides only
 handler-specific intelligence.
 
 Prerequisite: extend scanner to emit type information in manifest:
@@ -2476,11 +2476,11 @@ that opt in. The native handlers already exist — just need to wire them
 into the 1-RT dispatch as a "0-RT" path when the operation has a native
 renderer.
 
-## Typed schemas — SUPERSEDED by Tiger Web LSP
+## Typed schemas — SUPERSEDED by Kissly LSP
 
 Previously: generate per-language `.d.ts` / `types.go` from schema.
-Now: the Tiger Web LSP reads manifest + schema.sql and provides types inline
-for all languages via a single LSP server. See "Tiger Web LSP" section above.
+Now: the Kissly LSP reads manifest + schema.sql and provides types inline
+for all languages via a single LSP server. See "Kissly LSP" section above.
 
 ## Remote auth via worker pattern
 
@@ -2539,7 +2539,7 @@ Generalize when a second auth strategy is needed.
 - **Tidy CI gate.** `zig build tidy` ported 1:1 from TigerBeetle but
   has ~1000 violations across the codebase (long lines, defer
   blank-line, banned `@memcpy`, `@This()`, dead-code imports). Until
-  cleared, tidy is NOT in the `tiger_unit_tests.zig` aggregator and
+  cleared, tidy is NOT in the `unit_tests.zig` aggregator and
   CI doesn't gate on it. Cleaning it up is the deepest TB-1:1
   alignment work remaining. Full plan in
   `benchmark-tracking.md` "tidy.zig codebase cleanup → CI-gating"
@@ -2609,7 +2609,7 @@ Generalize when a second auth strategy is needed.
   ~10 lines in `src/fuzz_lib.zig`. Trigger: when a CI fuzz failure
   ships and the seed-from-commit shape would have made the repro
   one-line. Reference: `docs/plans/snaptest-ci.md` Phase 2.
-- **Sidecar-mode SLA bench.** `tiger-web benchmark` exercises the
+- **Sidecar-mode SLA bench.** `kissly benchmark` exercises the
   HTTP → native → SQLite path only; the 1-RT SHM sidecar dispatch
   isn't covered at SLA tier. Two shapes: `--sidecar=<cmd>` flag, or
   a second bench invocation in `scripts/devhub.zig:run_sla_benchmark`
@@ -2674,8 +2674,8 @@ Try a table sync pattern:
 microservices should have a local table of the data, write to it, and from from it.
 where theres a background job that syncs changes to the real service
 Claude said:
-  The irony: the "microservice architecture done right" looks like a monolith with async workers. Which is what Tiger is. The industry spent a decade distributing systems that should have    
-  stayed on one machine, then spent another decade building tools to cope with the distribution. Tiger skips both decades.                                                                     
+  The irony: the "microservice architecture done right" looks like a monolith with async workers. Which is what Kissly is. The industry spent a decade distributing systems that should have    
+  stayed on one machine, then spent another decade building tools to cope with the distribution. Kissly skips both decades.                                                                     
 
 ## industries capped by language speed
 shopify liquid
@@ -2717,7 +2717,7 @@ passes can review them alongside TB's existing skips.
 TB) to bridge raw-i32 callbacks → typed callbacks + add operation
 tracking. The split required editing TB's `io/linux.zig:15` to import
 from `../io_defs.zig` instead of `../io.zig`. **This is an inverted
-cp-discipline:** TB's file now contains a tiger-web-specific edit, so a
+cp-discipline:** TB's file now contains a framework-specific edit, so a
 future TB refresh of `io/linux.zig` will silently overwrite it.
 
 Two paths to resolve:
@@ -2738,7 +2738,7 @@ Two TB primitives are under-saturated relative to the reference repo;
 both are pure documentation/cross-check (no behavioral change), but both
 compound over time as the codebase grows.
 
-- **`maybe()` saturation.** TB has 265 `maybe()` calls; tiger-web has
+- **`maybe()` saturation.** TB has 265 `maybe()` calls; kissly has
   20. `maybe()` is the dual of `assert` — it documents that a condition
   is intentionally non-deterministic, distinguishing "this branch is
   expected sometimes" from "this branch is a bug." Compiles to a

@@ -1,8 +1,8 @@
 // Send the confirmation email of a completed order.
 // Dispatched by complete_order: worker.send_order_email(order_id, { email }).
 
-import type { WorkerContext, ReadDb } from "tigerweb-node";
-import { action } from "tigerweb-node";
+import type { WorkerContext, ReadDb } from "kissly";
+import { action } from "kissly";
 
 // Stands in for the mail service. It stops when the signal is aborted,
 // as a client given the signal does.

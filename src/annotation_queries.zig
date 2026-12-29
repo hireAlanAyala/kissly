@@ -932,7 +932,7 @@ test "queries: the server's refusals are the build's" {
     const database = try Database.open(.early);
     defer database.close();
 
-    database.exec("CREATE TABLE items (id); CREATE TABLE tiger_web_log (id);");
+    database.exec("CREATE TABLE items (id); CREATE TABLE framework_log (id);");
     connection_ready(database);
     var checker: Checker = .{
         .arena = arena_state.allocator(),
@@ -941,8 +941,8 @@ test "queries: the server's refusals are the build's" {
         .tables = undefined,
     };
     const denied = [_][]const u8{
-        "SELECT * FROM 'tiger_web_log'",
-        "DELETE FROM tiger_web_log",
+        "SELECT * FROM 'framework_log'",
+        "DELETE FROM framework_log",
         "CREATE TABLE more (id)",
         "DROP TABLE items",
         "ATTACH 'other.db' AS other",

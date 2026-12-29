@@ -1,4 +1,4 @@
-//! What `tiger-web check` says of a written test that failed: the step,
+//! What `kissly check` says of a written test that failed: the step,
 //! from its line to the one that does not hold, what was found in its
 //! place, and what a developer looks for next: what the page says, what
 //! the step wrote, what else ran in it, and how to run its call again.
@@ -12,7 +12,7 @@
 //!        |
 //!        = wrote: line 11, cancel_order, was the last to write what this reads:
 //!            UPDATE orders SET status = 'cancelled' WHERE id = $order
-//!        = again: tiger-web replay --data=tigerweb/check/runs/cancel 3f9a0c51d2aa
+//!        = again: kissly replay --data=framework/check/runs/cancel 3f9a0c51d2aa
 //!
 //! One that `check` made itself (`check_random.zig`) ends with how it is
 //! kept: `= keep: mv ...`.
@@ -497,7 +497,7 @@ fn again_write(
         unreachable;
     try build_diagnostic.gutter_note(writer, gutter, "again");
     const prefix = reference[0..reference_digits];
-    try writer.print("tiger-web replay --data={s} {s}\n", .{ context.data, prefix });
+    try writer.print("kissly replay --data={s} {s}\n", .{ context.data, prefix });
 }
 
 /// What a test says after `given` for a worker that was given `data`: it
@@ -708,7 +708,7 @@ test "failure: what a worker was given is shown as a test writes it" {
     const names = [_]Name{
         .{ .name = "order", .shown = "order", .value = .{ .text = id } },
         .{ .name = "code_2", .shown = "code", .value = .{ .text = "4000" } },
-        .{ .name = "photo", .shown = "photo", .value = .{ .text = "/kissly-pack/p0.jpg" } },
+        .{ .name = "photo", .shown = "photo", .value = .{ .text = "/engine-pack/p0.jpg" } },
     };
     const cases = [_][2][]const u8{
         .{ "{}", "{}" },
@@ -717,8 +717,8 @@ test "failure: what a worker was given is shown as a test writes it" {
             "{\"key\": \"$order\", \"a\": [1, 5.0, \"4000\", {\"b\": null}]}",
         },
         .{
-            "{\"photo\":\"/kissly-pack/p0.jpg\",\"other\":\"/kissly-pack/p1.jpg\"}",
-            "{\"photo\": \"$photo\", \"other\": \"/kissly-pack/p1.jpg\"}",
+            "{\"photo\":\"/engine-pack/p0.jpg\",\"other\":\"/engine-pack/p1.jpg\"}",
+            "{\"photo\": \"$photo\", \"other\": \"/engine-pack/p1.jpg\"}",
         },
         .{ "{\"" ++ id ++ "\":1}", "{\"" ++ id ++ "\": 1}" },
         .{ "{ \"a\" : \"x, y: \\\" z\" }", "{\"a\": \"x, y: \\\" z\"}" },

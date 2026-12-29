@@ -128,7 +128,7 @@ pub const Listening = struct {
     }
 };
 
-/// Where `tiger-web dev` says the site is: by the name `localhost` when
+/// Where `kissly dev` says the site is: by the name `localhost` when
 /// this machine reaches it so, else by its address.
 pub const DevUrl = struct {
     address: std.net.Address,

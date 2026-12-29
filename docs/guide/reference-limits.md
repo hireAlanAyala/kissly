@@ -19,7 +19,7 @@ whole reasoning is written beside it.
 ## Requests
 
 - **A request's body, when the project sets no `body_max`:** 4,096 bytes (4
-  KiB). The default of a project's own limit, which `body_max` in `.tigerweb`
+  KiB). The default of a project's own limit, which `body_max` in `.framework`
   sets. `body_max`
 - **The least a project's `body_max` may be:** 1,024 bytes (1 KiB). A smaller
   limit refuses ordinary forms, and is far more likely a slip than a wish.
@@ -344,14 +344,14 @@ whole reasoning is written beside it.
 
 ## The failure record
 
-- **Failures kept, when `.tigerweb` says no `failures_max`:** 256. The newest
+- **Failures kept, when `.framework` says no `failures_max`:** 256. The newest
   are kept; each has its room reserved on the disk at start. `slots_default`
-- **Records `tiger-web dev` keeps, calls and failures together:** 4,096.
+- **Records `kissly dev` keeps, calls and failures together:** 4,096.
   Successes share the ring there, so it is larger. `slots_development`
 - **The most `failures_max` may be:** 16,384. It bounds the scan at start and
   the disk a server reserves. `slots_max`
 
-## The tests of `tiger-web check`
+## The tests of `kissly check`
 
 - **Tests of a project, the files of `tests/`:** 1,000. More are refused and
   none is run, because a part run in silence would read as all of them.
@@ -388,7 +388,7 @@ whole reasoning is written beside it.
   `count(*)` or `sum(...)`. `rows_max`
 - **Values in one row of an `expect`:** 32. A longer line is past what a
   person compares. `check_steps.columns_max`
-- **The tests of functions, the command `unit_tests` of `.tigerweb`, all
+- **The tests of functions, the command `unit_tests` of `.framework`, all
   together:** 5 minutes. A function's test takes milliseconds: one in a loop
   that does not end is stopped, and fails. `check_units.timeout_ms_default`
 - **What `check` shows of the output of that command when it fails, the end of

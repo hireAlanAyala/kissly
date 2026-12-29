@@ -1,4 +1,4 @@
-//! Fuzzer of the steps `tiger-web check` makes up
+//! Fuzzer of the steps `kissly check` makes up
 //! (`check_random_steps.zig`): runs of them, against a stand-in for a
 //! project whose rows, worker and server-made codes are written here.
 //!
@@ -439,7 +439,7 @@ fn steps_make(
         .outcomes = outcomes.items,
         .names = stand.values.names.count(),
         .orders = try stand.count("SELECT count(*) FROM orders"),
-        .photos = try stand.count("SELECT count(*) FROM lamps WHERE photo LIKE '/kissly-pack/%'"),
+        .photos = try stand.count("SELECT count(*) FROM lamps WHERE photo LIKE '/engine-pack/%'"),
         .ends_how = ends_how,
         .quiet_ends = quiet_ends,
     };
@@ -597,7 +597,7 @@ const Stand = struct {
             },
             .packs => |*packs| {
                 // Another name each run, as the server's.
-                const text = try std.fmt.allocPrint(stand.arena, "/kissly-pack/{x:0>32}.{s}", .{
+                const text = try std.fmt.allocPrint(stand.arena, "/engine-pack/{x:0>32}.{s}", .{
                     stand.random.int(u128),
                     @tagName(packs.extension),
                 });

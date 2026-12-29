@@ -62,7 +62,7 @@ console.log(JSON.stringify(found));
 `;
 
 function measure(): { loader: string, files: string[], cases: { specifier: string, loads: string | null }[] } {
-  const directory = mkdtempSync(join(tmpdir(), "tiger-resolution-"));
+  const directory = mkdtempSync(join(tmpdir(), "framework-resolution-"));
   try {
     writeFileSync(join(directory, "package.json"), "{\"type\":\"module\"}\n");
     for (const file of files) {

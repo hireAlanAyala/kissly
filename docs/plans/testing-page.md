@@ -1,6 +1,6 @@
 # Plan: Testing Page
 
-Public-facing page explaining how Tiger Web is tested. Inspired by
+Public-facing page explaining how Kissly is tested. Inspired by
 SQLite's testing page, but telling our story — simulation-first, not
 coverage-first.
 

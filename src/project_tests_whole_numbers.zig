@@ -3,7 +3,7 @@
 //!
 //! SQLite's integers go to 2^63 - 1 and a JavaScript number is exact to
 //! 2^53 - 1. The SDK once gave a handler the rounded number, and nobody
-//! was told. Under `tiger-web dev`, with the real sidecar, a column holds
+//! was told. Under `kissly dev`, with the real sidecar, a column holds
 //! 9007199254740993 (2^53 + 1): every read of it as a number is refused,
 //! naming the column and the value, in a request of one trip and of two,
 //! a cron's run, a worker's own query and the action a worker names; and
@@ -36,7 +36,7 @@ const schema = project_tests_items.schema ++
 const keep_amount_source =
     \\import type {
     \\  RouteRequest, RouteResult, HandleContext, WriteDb, RenderContext, Page,
-    \\} from "tigerweb-node";
+    \\} from "kissly";
     \\
     \\// [route] .keep_amount
     \\// match POST /amounts/:id
@@ -68,7 +68,7 @@ const keep_amount_source =
 const see_amount_source =
     \\import type {
     \\  RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleContext, RenderContext, Page,
-    \\} from "tigerweb-node";
+    \\} from "kissly";
     \\
     \\// [route] .NAME
     \\// match GET /NAME/:id
@@ -111,8 +111,8 @@ const count_amount_source =
     \\import type {
     \\  RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleContext, RenderContext, Page,
     \\  WorkerContext, ReadDb,
-    \\} from "tigerweb-node";
-    \\import { action, worker } from "tigerweb-node";
+    \\} from "kissly";
+    \\import { action, worker } from "kissly";
     \\
     \\// [route] .count_amount
     \\// match POST /count/:id
@@ -166,7 +166,7 @@ const count_amount_source =
 ;
 
 const sweep_amounts_source =
-    \\import type { PrefetchContext, PrefetchDb, HandleContext } from "tigerweb-node";
+    \\import type { PrefetchContext, PrefetchDb, HandleContext } from "kissly";
     \\
     \\// [cron] .sweep_amounts
     \\// every 1s

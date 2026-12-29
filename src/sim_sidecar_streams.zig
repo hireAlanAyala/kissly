@@ -1010,7 +1010,7 @@ test "streams: a re-render states no order of dispatch; the first render, its re
     h.io.inject_get_with_headers(
         client_first,
         order_path,
-        "Kissly-Request: 0000000000000000000000000000beef 1\r\nKissly-Stream: 1\r\n" ++
+        "Engine-Request: 0000000000000000000000000000beef 1\r\nEngine-Stream: 1\r\n" ++
             sidecar_harness.engine_build_header,
     );
     for (0..ticks_max) |_| {

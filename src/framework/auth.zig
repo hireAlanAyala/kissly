@@ -59,7 +59,7 @@ pub const Key = struct {
 
 // --- Cookie-based identity ---
 //
-// One cookie, `__Host-tiger_id`, holds who a browser is: its visitor id (one
+// One cookie, `__Host-visit_id`, holds who a browser is: its visitor id (one
 // per browser, minted for anyone who arrives without a valid cookie),
 // its user id (zero when nobody is signed in) and the time it was
 // issued, signed together. Signed in is `user != 0`; there is no kind
@@ -78,8 +78,8 @@ pub const Key = struct {
 /// browsers treat as secure): a sibling subdomain cannot set or shadow
 /// it. That holds only because the parser compares a cookie's name
 /// whole (`http.cookie_pairs_scan`). A cookie under the name before
-/// (`tiger_id`) is not read: its browser is a new visitor once.
-pub const cookie_name = "__Host-tiger_id";
+/// (`visit_id`) is not read: its browser is a new visitor once.
+pub const cookie_name = "__Host-visit_id";
 
 /// Cookie value: "<32 hex visitor>.<32 hex user>.<16 hex issued>.<64
 /// hex HMAC>", 147 bytes, lowercase hex only, so that one identity has
@@ -254,7 +254,7 @@ fn hex_digit(c: u8) ?u8 {
 // Tests
 // =====================================================================
 
-const test_secret = "tiger-web-test-key-0123456789ab!";
+const test_secret = "framework-test-key-0123456789ab!";
 const test_key: *const Key = &Key.init(test_secret);
 
 test "Key: the standard library's HMAC, for any key and length of message" {
@@ -329,7 +329,7 @@ test "cookie: each byte changed, in any of its bits, is refused" {
 test "cookie: another key, another length, uppercase, a visitor or a time of zero are refused" {
     var buf: [cookie_value_max]u8 = undefined;
     _ = sign_cookie(&buf, .{ .visitor = 0xabcdef, .user = 0xfe, .issued_ms = 0xabc }, test_key);
-    const other_key = &Key.init("tiger-web-test-key-0123456789ab?");
+    const other_key = &Key.init("framework-test-key-0123456789ab?");
     try std.testing.expect(verify_cookie(&buf, other_key) == null);
     try std.testing.expect(verify_cookie(buf[0 .. cookie_value_max - 1], test_key) == null);
     try std.testing.expect(verify_cookie("", test_key) == null);
@@ -383,7 +383,7 @@ test "format_set_cookie_header: the whole header, its value verifies" {
     const identity: CookieIdentity = .{ .visitor = 42, .user = 9, .issued_ms = 1_000 };
     const hdr = format_set_cookie_header(&buf, identity, test_key);
     try std.testing.expectEqual(set_cookie_header_max, hdr.len);
-    const prefix = "Set-Cookie: __Host-tiger_id=";
+    const prefix = "Set-Cookie: __Host-visit_id=";
     try std.testing.expect(std.mem.startsWith(u8, hdr, prefix));
     try std.testing.expect(std.mem.endsWith(
         u8,

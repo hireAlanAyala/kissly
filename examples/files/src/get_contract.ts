@@ -1,4 +1,4 @@
-import type { RouteRequest, PrefetchContext, PrefetchDb, HandleContext, RenderContext, Page } from "tigerweb-node";
+import type { RouteRequest, PrefetchContext, PrefetchDb, HandleContext, RenderContext, Page } from "kissly";
 
 // [route] .get_contract
 // match GET /contracts/:id

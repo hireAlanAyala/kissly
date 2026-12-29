@@ -313,8 +313,8 @@ const CodeSeen = struct {
 // The SDK's one door
 //
 // In a sidecar's files the SDK's module (`LanguageAdapter.sdk_specifier`,
-// "tigerweb-node" for TypeScript) is reached only by a static named
-// import: `import { worker, operation } from "tigerweb-node"`, or
+// "kissly" for TypeScript) is reached only by a static named
+// import: `import { worker, operation } from "kissly"`, or
 // `import type { ... }`. So `worker` and `action` are the SDK's
 // exactly where they are bare words, and a member, `<x>.worker`, is a
 // field of something else (`failure.worker`). The two checks of the
@@ -1137,7 +1137,7 @@ pub fn at_top_level(body: []const u8, at: usize) bool {
 ///
 /// A handler writes through `db` and dispatches through `worker`, and
 /// has no other way to do either, so a body that names neither cannot.
-/// A revoke writes too (`tiger_web_revoked`, and a log entry): a body
+/// A revoke writes too (`framework_revoked`, and a log entry): a body
 /// that names `revoke` (TypeScript's `{ revoke: id }` and
 /// `{ signIn: id, revoke: true }`, Zig's `.revoke`) or `revoke_sign_in`
 /// (Zig's) may revoke. Without this a handle that only revokes is a

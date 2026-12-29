@@ -1,10 +1,10 @@
 // The pages the client's build accepts, read by a parser that is not the
 // build's: parse5, an implementation of HTML's tree builder.
 //
-//   node packages/client/test/pages_test.js <tiger-fuzz> [seed]
+//   node packages/client/test/pages_test.js <fuzz> [seed]
 //
 // `zig build test-client` runs it with a seed it prints; the same seed
-// writes the same pages (`zig-out/bin/tiger-fuzz` after `zig build`).
+// writes the same pages (`zig-out/bin/fuzz` after `zig build`).
 //
 // The build decides where a visitor's value may stand from its own
 // reading of HTML, with no tree builder; `src/client_page_fuzz.zig`
@@ -264,17 +264,17 @@ function selfTest() {
 function main() {
   const fuzzer = process.argv[2]
   if (fuzzer === undefined) {
-    console.error('usage: node packages/client/test/pages_test.js <tiger-fuzz> [seed]')
+    console.error('usage: node packages/client/test/pages_test.js <fuzz> [seed]')
     process.exit(2)
   }
   selfTest()
   const seed = process.argv[3] ?? String(Math.floor(Math.random() * 2 ** 32))
-  const directory = mkdtempSync(join(tmpdir(), 'tiger-pages-'))
+  const directory = mkdtempSync(join(tmpdir(), 'framework-pages-'))
   const file = join(directory, 'pages.jsonl')
   let lines
   try {
     const run = spawnSync(fuzzer, [`--events-max=${events}`, 'client_page', seed], {
-      env: { ...process.env, TIGER_CLIENT_PAGES: file },
+      env: { ...process.env, FRAMEWORK_CLIENT_PAGES: file },
       encoding: 'utf8',
       maxBuffer: 64 * 1024 * 1024,
     })

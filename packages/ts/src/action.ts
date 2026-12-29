@@ -1,6 +1,6 @@
 // `action`: what a worker's run did.
 //
-//   import { action } from "tigerweb-node";
+//   import { action } from "kissly";
 //
 //   // [worker] .charge_payment
 //   // timeout 30s
@@ -97,7 +97,7 @@ export class RunScope {
 // One store for the process, not one per copy of this module, for the
 // reason worker.ts gives for its own: a project loaded as CommonJS has a
 // second copy of this file beside the one the worker host loaded.
-const scopes_key = Symbol.for("tigerweb-node.operation.scopes");
+const scopes_key = Symbol.for("sdk.operation.scopes");
 const scopes_holder = globalThis as { [scopes_key]?: AsyncLocalStorage<RunScope> };
 const scopes = (scopes_holder[scopes_key] ??= new AsyncLocalStorage<RunScope>());
 
@@ -108,7 +108,7 @@ const scopes = (scopes_holder[scopes_key] ??= new AsyncLocalStorage<RunScope>())
 // a pool it set up outside the run). Such a call is refused, and the
 // run is marked: a worker that swallows the throw in that callback must
 // not end as one that named nothing.
-const open_key = Symbol.for("tigerweb-node.operation.open");
+const open_key = Symbol.for("sdk.operation.open");
 const open_holder = globalThis as { [open_key]?: { scope: RunScope | null } };
 const open = (open_holder[open_key] ??= { scope: null });
 

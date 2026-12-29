@@ -1,5 +1,5 @@
-//! Project tests: `tiger-web check`, end to end, on a project as
-//! `tiger-web new` writes it: the CLI under test generates the project's
+//! Project tests: `kissly check`, end to end, on a project as
+//! `kissly new` writes it: the CLI under test generates the project's
 //! files, compiles its simulated server from the source it carries and
 //! becomes it, with the project's own handlers behind it.
 //!
@@ -12,7 +12,7 @@ const builtin = @import("builtin");
 const project_tests = @import("project_tests.zig");
 const Shell = @import("shell.zig");
 
-/// Run `tiger-web check` in the project, and hold it to its exit code
+/// Run `kissly check` in the project, and hold it to its exit code
 /// and to text of its output.
 pub fn check_expect(
     shell: *Shell,
@@ -44,7 +44,7 @@ const items_passed: Expected = .{
 /// test of a function; and when the tests to play were named.
 pub const units_none = "no unit test ran: `node --import tsx --test --test-reporter=spec " ++
     "\"src/**/*.test.ts\"` found none\n";
-pub const units_named = "unit tests not run: `tiger-web check` with no test named runs them\n";
+pub const units_named = "unit tests not run: `kissly check` with no test named runs them\n";
 
 /// What `check` printed without that line, which it ends with however the
 /// written tests came out. Not when the build was refused: then nothing is
@@ -230,7 +230,7 @@ fn again_left_out(arena: std.mem.Allocator, text: []const u8) ![]const u8 {
     var kept: std.ArrayListUnmanaged(u8) = .empty;
     var lines = std.mem.splitScalar(u8, text, '\n');
     while (lines.next()) |line| {
-        if (std.mem.indexOf(u8, line, "= again: tiger-web replay ") != null) continue;
+        if (std.mem.indexOf(u8, line, "= again: kissly replay ") != null) continue;
         try kept.appendSlice(arena, line);
         if (lines.index != null) try kept.append(arena, '\n');
     }
@@ -260,15 +260,15 @@ test "scaffolded project: check runs its handlers in the simulated server, twice
     var dir = try std.fs.openDirAbsolute(project, .{});
     defer dir.close();
 
-    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", project_tests.zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
 
     // Nothing but the scaffold and its packages: no build came before.
     try check_expect(shell, project, 2, .{
         .stderr = "error[tests_missing]: nothing was played: the project has no .test file\n",
     });
     // Nor by it: it says so without compiling the program that plays tests.
-    try std.testing.expectError(error.FileNotFound, dir.access("tigerweb/check/bin", .{}));
+    try std.testing.expectError(error.FileNotFound, dir.access("framework/check/bin", .{}));
     try dir.makeDir("tests");
     try dir.writeFile(.{ .sub_path = "tests/items.test", .data = items_test });
     // Requests of its own too, and the same twice, the second time with
@@ -292,8 +292,8 @@ test "scaffolded project: check plays a worker's ends, the clock and crons" {
     var dir = try std.fs.openDirAbsolute(project, .{});
     defer dir.close();
 
-    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", project_tests.zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
     try items_write(dir);
     try tests_workers(shell, project, dir);
 }
@@ -310,8 +310,8 @@ test "scaffolded project: a test may end while the clock's workers run, and the 
     var dir = try std.fs.openDirAbsolute(project, .{});
     defer dir.close();
 
-    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", project_tests.zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
     try items_write(dir);
     try tests_left(shell, project, dir);
 }
@@ -328,8 +328,8 @@ test "scaffolded project: check refuses a wrong test, and runs the handlers as t
     var dir = try std.fs.openDirAbsolute(project, .{});
     defer dir.close();
 
-    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", project_tests.zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
     try items_write(dir);
     try tests_refused(shell, project, dir);
     try handlers_changed(shell, project, dir);
@@ -347,8 +347,8 @@ test "scaffolded project: a test makes a cron late, and a line that cannot is re
     var dir = try std.fs.openDirAbsolute(project, .{});
     defer dir.close();
 
-    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", project_tests.zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
     try dir.makeDir("tests");
     try dir.writeFile(.{ .sub_path = "src/count.ts", .data = count_handlers });
 
@@ -474,8 +474,8 @@ test "scaffolded project: check plays lists of steps" {
     var dir = try std.fs.openDirAbsolute(project, .{});
     defer dir.close();
 
-    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", project_tests.zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
     try dir.makeDir("tests");
     try dir.writeFile(.{ .sub_path = "tests/items.test", .data = items_test });
     try lists_refused(shell, project, dir);
@@ -497,8 +497,8 @@ test "example shop: its rules, as its own tests state them" {
     defer dir.close();
 
     const arena = shell.arena.allocator();
-    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", project_tests.zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
 
     try dir.makeDir("tests");
     var tests = try std.fs.cwd().openDir("examples/ecommerce-ts/tests", .{ .iterate = true });
@@ -534,7 +534,7 @@ test "example shop: its rules, as its own tests state them" {
     // Its test of a function runs with them.
     try std.testing.expect(std.mem.endsWith(u8, passed.stdout, "\n1 unit test passed\n"));
     // The list committed with the shop is that of its code and its tests:
-    // when it is not, `tiger-web check` there writes it again.
+    // when it is not, `kissly check` there writes it again.
     try audit_expect(arena, dir, audit);
 
     // A rule broken in a handler is found, by the test that states it.
@@ -565,7 +565,7 @@ fn audit_expect(arena: std.mem.Allocator, dir: std.fs.Dir, expected: []const u8)
     try std.testing.expectEqualStrings(expected, text);
 }
 
-/// `tiger-web check` in the shell's directory, held to its exit code.
+/// `kissly check` in the shell's directory, held to its exit code.
 /// What it says on standard error, without what it says once on a machine:
 /// which of these tests builds first is chance.
 fn audit_run(shell: *Shell, exit: u8, arguments: []const []const u8) ![]const u8 {
@@ -614,7 +614,7 @@ fn audit_kept(shell: *Shell, dir: std.fs.Dir) !void {
     try std.testing.expectEqualStrings("error[step_new]: the tests took 1 step that audit.txt " ++
         "does not have\n  " ++ step ++ " " ** 8 ++ "seen in image_lost.test, once\n" ++
         "  = why: rows now go where none was seen to go: a person says whether they may\n" ++
-        "  = help: if they may: `mv tigerweb/check/audit.txt audit.txt`; if not, correct the " ++
+        "  = help: if they may: `mv framework/check/audit.txt audit.txt`; if not, correct the " ++
         "action\n", refused);
     // While it waits the list says what the tests reach now: of the status
     // the new test reached, no longer that nothing tests it; and of the
@@ -631,7 +631,7 @@ fn audit_kept(shell: *Shell, dir: std.fs.Dir) !void {
     // Nobody accepted it by running `check` again.
     try std.testing.expectEqualStrings(refused, try audit_run(shell, 1, &.{}));
     try audit_expect(arena, dir, waits);
-    try dir.rename("tigerweb/check/audit.txt", "audit.txt");
+    try dir.rename("framework/check/audit.txt", "audit.txt");
     try std.testing.expectEqualStrings("", try audit_run(shell, 0, &.{}));
     const second = try dir.readFileAlloc(arena, "audit.txt", 1 << 20);
     try std.testing.expect(std.mem.indexOf(u8, second, step) != null);
@@ -655,7 +655,7 @@ fn audit_kept(shell: *Shell, dir: std.fs.Dir) !void {
     // With the list as it was, nothing waits any more.
     try dir.writeFile(.{ .sub_path = "audit.txt", .data = first });
     try std.testing.expectEqualStrings("", try audit_run(shell, 0, &.{}));
-    const waiting = dir.access("tigerweb/check/audit.txt", .{});
+    const waiting = dir.access("framework/check/audit.txt", .{});
     try std.testing.expectError(error.FileNotFound, waiting);
 }
 
@@ -663,7 +663,7 @@ fn audit_kept(shell: *Shell, dir: std.fs.Dir) !void {
 /// the cookie; its end, on any other shelf; and the page that lists
 /// only a person's own.
 const keep_item =
-    \\import type { RouteRequest, HandleContext, WriteDb, RenderContext, Page } from "tigerweb-node";
+    \\import type { RouteRequest, HandleContext, WriteDb, RenderContext, Page } from "kissly";
     \\
     \\// [route] .keep_item
     \\// match POST /kept/:id
@@ -694,7 +694,7 @@ const keep_item =
     \\
 ;
 const drop_item =
-    \\import type { RouteRequest, HandleContext, WriteDb, RenderContext, Page } from "tigerweb-node";
+    \\import type { RouteRequest, HandleContext, WriteDb, RenderContext, Page } from "kissly";
     \\
     \\// [route] .drop_item
     \\// match POST /:shelf/:item
@@ -721,7 +721,7 @@ const drop_item =
     \\
 ;
 const list_kept =
-    \\import type { PrefetchContext, PrefetchDb, RenderContext, Page } from "tigerweb-node";
+    \\import type { PrefetchContext, PrefetchDb, RenderContext, Page } from "kissly";
     \\
     \\// [route] .list_kept
     \\// match GET /kept
@@ -1139,7 +1139,7 @@ pub fn tests_failing(
 
     // The command a failure ends with runs that call again, in a project
     // no server was built for.
-    const again = "again: tiger-web replay ";
+    const again = "again: kissly replay ";
     const start = std.mem.indexOf(u8, first.stdout, again).? + again.len;
     const line = first.stdout[start..std.mem.indexOfScalarPos(u8, first.stdout, start, '\n').?];
     var words = std.mem.splitScalar(u8, line, ' ');
@@ -1622,7 +1622,7 @@ const failing = [_]Failing{
         \\
     ++
         "  = note: `keep_item` ran: `process.exit`, or a callback of its own that threw; " ++
-        "what the handlers print is not shown here, and `tiger-web dev` shows it\n" ++
+        "what the handlers print is not shown here, and `kissly dev` shows it\n" ++
         \\
         ,
     },
@@ -1795,8 +1795,8 @@ fn tests_left(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
 
 /// A cron that asks for a worker, whose failure action asks once more.
 const sweep_handlers =
-    \\import type { HandleContext, WriteDb } from "tigerweb-node";
-    \\import { worker } from "tigerweb-node";
+    \\import type { HandleContext, WriteDb } from "kissly";
+    \\import { worker } from "kissly";
     \\
     \\// [cron] .sweep
     \\// every 1m
@@ -1865,7 +1865,7 @@ const left_step_shown =
     \\      answer $one ends answered {...}
     \\      answer $one ends threw   (or: timed out, no answer), which runs answer_failed
     \\      under it, `given {...}`: what your rule says the worker was told; then its `->`
-    \\      running here: answer fd9feeffb644f6ff2d19a8714752019b, answer $one
+    \\      running here: answer ba16b4838e9963bcb57b945cdf972f14, answer $one
     \\
     \\1 of 1 test failed
     \\
@@ -1873,8 +1873,8 @@ const left_step_shown =
 
 /// A worker, the action that asks for it and those it runs, and a cron.
 const ask_handlers =
-    \\import type { RouteRequest, HandleContext, WriteDb, RenderContext, Page } from "tigerweb-node";
-    \\import { worker } from "tigerweb-node";
+    \\import type { RouteRequest, HandleContext, WriteDb, RenderContext, Page } from "kissly";
+    \\import { worker } from "kissly";
     \\
     \\// [route] .ask
     \\// match POST /asks/:id
@@ -1906,8 +1906,8 @@ const ask_handlers =
     \\
 ;
 const answer_handlers =
-    \\import type { WorkerContext, HandleContext, WriteDb, WorkerFailure } from "tigerweb-node";
-    \\import { action, worker } from "tigerweb-node";
+    \\import type { WorkerContext, HandleContext, WriteDb, WorkerFailure } from "kissly";
+    \\import { action, worker } from "kissly";
     \\
     \\// [worker] .answer
     \\// timeout 30s
@@ -1944,7 +1944,7 @@ const answer_handlers =
     \\
 ;
 const count_handlers =
-    \\import type { HandleContext, WriteDb } from "tigerweb-node";
+    \\import type { HandleContext, WriteDb } from "kissly";
     \\
     \\// [cron] .count
     \\// every 1m
@@ -2467,8 +2467,8 @@ const failing_workers = [_]Failing{
         \\  = this step wrote:
         \\
     ++
-        "      INSERT INTO items (id, name, created_at) VALUES ('f8ca95ad466225" ++
-        "68958ea6b4d8ba5b18', 'counted', 1798289940000)\n" ++
+        "      INSERT INTO items (id, name, created_at) VALUES ('8247a8d218ad88" ++
+        "327984f5dc49ec6f08', 'counted', 1798289940000)\n" ++
         \\  = ran: count (ok), then count (it threw) 4 times
         \\
         ,
@@ -2517,12 +2517,12 @@ const failing_workers = [_]Failing{
         \\  = wrote: line 3 was the last to write what this reads:
         \\
     ++
-        "      INSERT INTO items (id, name, created_at) VALUES ('f8ca95ad466225" ++
-        "68958ea6b4d8ba5b18', 'counted', 1767225660000)\n" ++
-        "      INSERT INTO items (id, name, created_at) VALUES ('4b23f5f4584419" ++
-        "2dc3e66bc0d1a1a71a', 'counted', 1767225720000)\n" ++
-        "      INSERT INTO items (id, name, created_at) VALUES ('9f45a7faa49971" ++
-        "5a4148eaa3aba1f127', 'counted', 1767225780000)\n" ++
+        "      INSERT INTO items (id, name, created_at) VALUES ('8247a8d218ad88" ++
+        "327984f5dc49ec6f08', 'counted', 1767225660000)\n" ++
+        "      INSERT INTO items (id, name, created_at) VALUES ('6765e698d97d54" ++
+        "63434625eac9a483de', 'counted', 1767225720000)\n" ++
+        "      INSERT INTO items (id, name, created_at) VALUES ('43b826de9696ae" ++
+        "da0306226787139d1e', 'counted', 1767225780000)\n" ++
         \\  = ran: count (ok) 3 times
         \\
         ,
@@ -2621,7 +2621,7 @@ fn tests_refused(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
         "note: not played: tests/later/home.test\n",
         "note: not played: tests/later/sum.test.ts\n" ++
             "  = `check` plays files that end in .test; a test of a function goes beside it " ++
-            "under src/, where the command `unit_tests` of .tigerweb finds it\n",
+            "under src/, where the command `unit_tests` of .framework finds it\n",
     }) |text| try check_expect(shell, project, 2, .{
         .stdout = "1 of 2 tests refused, 1 passed\n",
         .stderr = text,

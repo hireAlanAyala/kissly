@@ -598,7 +598,7 @@ fn file_write(
     const holes = generator.holes.items;
     var out: std.ArrayListUnmanaged(u8) = .{};
     const offsets = try arena.alloc(u32, holes.len);
-    try out.appendSlice(arena, "import { esc } from \"tigerweb-node\";\n");
+    try out.appendSlice(arena, "import { esc } from \"kissly\";\n");
     if (!alone) {
         try out.appendSlice(arena, "export const signals = " ++
             "`<script type=\"kissly\">sig n = 0;</script>`;\n");

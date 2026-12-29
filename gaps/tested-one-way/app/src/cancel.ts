@@ -1,5 +1,5 @@
-import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleContext, WriteDb, RenderContext, Page } from "tigerweb-node";
-import { worker } from "tigerweb-node";
+import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleContext, WriteDb, RenderContext, Page } from "kissly";
+import { worker } from "kissly";
 
 // A day or more before the start, all the money comes back. Later, half.
 // Once it has started, nothing, and it cannot be cancelled.

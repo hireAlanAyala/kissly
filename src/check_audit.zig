@@ -1,4 +1,4 @@
-//! What the tests of `tiger-web check` reached, for the list an auditor
+//! What the tests of `kissly check` reached, for the list an auditor
 //! reads (`check_audit_list.zig`): collected from each test that passed
 //! (`test_passed`), out of what its server left, before its files go.
 //!

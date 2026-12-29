@@ -33,8 +33,8 @@ test "recipe: a bank's message is a reason to ask, and one that is lost is asked
 
     // Its own tests, and what `check` makes up from them: nobody has to
     // find a mistake in code they copied.
-    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", project_tests.zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
     try project_tests_check.check_expect(shell, project, 0, .{
         .stdout = "3 tests passed, 26 steps\n" ++
             "6400 random requests in 32 runs: nothing went wrong\n",

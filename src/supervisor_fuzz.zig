@@ -18,7 +18,7 @@
 //! (`SupervisorType(SimOS)`) starting the request processes and the
 //! worker processes as the server starts, the server told of each start
 //! and reap, its kills carried out by the supervisor. In
-//! `tiger-fuzz-sidecar`.
+//! `fuzz-sidecar`.
 //!
 //! Each step, at random (weights drawn per seed: swarm testing):
 //!

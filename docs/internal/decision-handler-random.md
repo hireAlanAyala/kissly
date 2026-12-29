@@ -37,7 +37,7 @@ One per operation, 32 bytes:
 
 ```
 seed = HMAC-SHA256(key = the server's secret key,
-                   message = "tiger_web.random.v1" ++ [0x00]
+                   message = "framework.random.v1" ++ [0x00]
                              ++ reference as 16 bytes little-endian)
 ```
 

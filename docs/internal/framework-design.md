@@ -2,7 +2,7 @@
 
 ## Observation
 
-Tiger_web's user-space logic is small and pure. Of 16 operations, 13 follow
+Framework's user-space logic is small and pure. Of 16 operations, 13 follow
 identical CRUD patterns: fetch by ID, maybe check version, write, return. The
 remaining 3 have real business logic (multi-entity validation, state transitions).
 
@@ -349,10 +349,10 @@ latency, never the sidecar.
 ## Correctness and the TigerBeetle tradeoff
 
 TigerBeetle guarantees determinism by construction: control every byte, no
-external calls, no runtime, no escape hatches. Tiger makes a different tradeoff
+external calls, no runtime, no escape hatches. Kissly makes a different tradeoff
 for a different goal.
 
-Tiger's goal is domain logic correctness — the user's data is right. Not crash
+Kissly's goal is domain logic correctness — the user's data is right. Not crash
 safety, not Byzantine fault tolerance, not financial auditability. A CRUD
 framework that occasionally shows a stale value before the next SSE update
 corrects it is acceptable. A database that loses a transaction is not.
@@ -393,7 +393,7 @@ above 1000, every seed replays perfectly. The non-determinism exists but is
 never triggered. This is the same limitation TigerBeetle's fuzzer has — it can
 only find bugs on code paths it exercises. TB compensates by running millions
 of seeds continuously and designing the PRNG to explore edge cases (weighted
-enums, boundary values). Tiger does the same: more seeds, better weights,
+enums, boundary values). Kissly does the same: more seeds, better weights,
 longer sequences, run continuously.
 
 ### Purity by API design
@@ -459,7 +459,7 @@ The framework supports both. The docs say which is which.
 ### The tradeoff
 
 TigerBeetle chooses construction: control every byte, prove correctness
-mechanically. Tiger chooses convention with testing: trust the sidecar contract,
+mechanically. Kissly chooses convention with testing: trust the sidecar contract,
 verify with replay, catch violations in CI. The guarantee is weaker. The
 adoption surface is every language. That's the trade.
 
@@ -477,6 +477,6 @@ workers run outside the state machine boundary.
 ## What this gives you
 
 A compiled, zero-alloc, single-threaded Zig server with all the performance and
-deployment properties of tiger_web — but the user writes TypeScript, Python, Go,
+deployment properties of dte — but the user writes TypeScript, Python, Go,
 Ruby, or whatever they want. The framework is the engine. The sidecar is where
 the user lives.

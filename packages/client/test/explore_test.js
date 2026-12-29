@@ -11,7 +11,7 @@
 //                                        review's bounds: 420,000 states, 20 s)
 //
 // The world: a page  body > shop > inv,  body > note,  body > res,
-// body > kissly-failure. Two live keys: K draws `inv`; L draws `shop`, which
+// body > engine-failure. Two live keys: K draws `inv`; L draws `shop`, which
 // holds `inv`. Calls: R (a read, draws res), W (a write, draws note and
 // inv), X (a write, draws shop WITHOUT inv: it removes it), Y (a read, draws
 // shop WITH a copy of inv), F (a read answered by the failure notice), and

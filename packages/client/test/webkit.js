@@ -53,11 +53,11 @@ export function addressOwn() {
 // cannot open one); newPage gives the next. options.insecure: a certificate
 // nobody signed is accepted (a proxy's own, in a measurement).
 export async function launch(options = {}) {
-  const browser = find('KISSLY_WEBKIT', browserPaths, 'WebKitGTK\'s MiniBrowser')
-  const compositor = find('KISSLY_WEBKIT_COMPOSITOR', compositorPaths, 'a Wayland compositor to run it unseen')
+  const browser = find('CLIENT_WEBKIT', browserPaths, 'WebKitGTK\'s MiniBrowser')
+  const compositor = find('CLIENT_WEBKIT_COMPOSITOR', compositorPaths, 'a Wayland compositor to run it unseen')
   const pagesCount = options.pages ?? 1
   // Short: a Unix socket's path holds 107 bytes.
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'kissly-webkit-'))
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'engine-webkit-'))
   const runtime = path.join(profile, 'run')
   fs.mkdirSync(runtime, { mode: 0o700 })
   fs.writeFileSync(path.join(profile, 'sway.conf'), 'output HEADLESS-1 resolution 1000x800\n')

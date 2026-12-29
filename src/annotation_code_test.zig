@@ -79,7 +79,7 @@ const regexes = [_][]const u8{
 
 fn test_each_phase(comptime regex: []const u8, comptime after: []const u8) []const u8 {
     const line = "  const r = " ++ regex ++ ".test(ctx.s); " ++ after ++ "\n";
-    return "import { action } from \"tigerweb-node\";\n" ++
+    return "import { action } from \"kissly\";\n" ++
         "// [route] .t\n// match POST /t\nexport function route(ctx) {\n" ++ line ++
         "  return { id: ctx.params.id, data: {} };\n}\n" ++
         "// [prefetch] .t\nexport function prefetch(ctx, db) {\n" ++ line ++
@@ -137,7 +137,7 @@ test "code: a worker's files beside a regular expression" {
     inline for (regexes) |regex| {
         errdefer std.debug.print("{s}\n", .{regex});
         const refusals = try test_refusals(arena.allocator(), "import { pack, unpack } from " ++
-            "\"tigerweb-node\";\n// [worker] .w\n// timeout 5s\n// failed .t\n" ++
+            "\"kissly\";\n// [worker] .w\n// timeout 5s\n// failed .t\n" ++
             "export async function w(ctx, db) {\n" ++
             "  const photo = await unpack(ctx.data.url.replace(" ++ regex ++ ", \"\"), {});\n" ++
             "  await pack(photo, { type: ctx.s.replace(" ++ regex ++ ", \"\"), public: true }); " ++

@@ -1,6 +1,6 @@
-# Plan: Framework-provided fuzzer — `tiger-web fuzz`
+# Plan: Framework-provided fuzzer — `kissly fuzz`
 
-**2026-12-26: replaced by `docs/plans/check.md`** (`tiger-web check`).
+**2026-12-26: replaced by `docs/plans/check.md`** (`kissly check`).
 Kept for what it says about finding inputs.
 
 **Status (2026-04-30):** unshipped. Distinct from the framework-internal
@@ -37,7 +37,7 @@ valid requests:
 
 ## What the fuzzer does
 
-`tiger-web fuzz` starts the sidecar + server and sends random requests:
+`kissly fuzz` starts the sidecar + server and sends random requests:
 
 ### Level 1: Crash detection (no domain knowledge)
 - Generate random valid-shaped HTTP requests from annotations
@@ -70,9 +70,9 @@ valid requests:
 
 ```bash
 cd examples/ecommerce-ts
-tiger-web fuzz                    # random seed, runs until stopped
-tiger-web fuzz --seed=12345       # reproduce a specific failure
-tiger-web fuzz --events=10000     # limited run (CI smoke)
+kissly fuzz                    # random seed, runs until stopped
+kissly fuzz --seed=12345       # reproduce a specific failure
+kissly fuzz --events=10000     # limited run (CI smoke)
 ```
 
 Zero configuration. The framework reads annotations, generates requests,
@@ -92,7 +92,7 @@ a panic with a seed number.
 
 ### Integration with CFO
 
-The CFO already runs `tiger-web fuzz` equivalents:
+The CFO already runs `kissly fuzz` equivalents:
 ```
 ./zig/zig build fuzz -- state_machine <seed>
 ```

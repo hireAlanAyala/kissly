@@ -10,7 +10,7 @@ const MiB = stdx.MiB;
 
 const TimeOS = @import("../time.zig").TimeOS;
 const Time = @import("../time.zig").Time;
-// Tiger Web: `../io.zig` is our callback wrapper, not the per-OS switch it
+// Kissly: `../io.zig` is our callback wrapper, not the per-OS switch it
 // is in TigerBeetle, so the tests pick the implementation themselves.
 const IO = switch (builtin.target.os.tag) {
     .linux => @import("./linux.zig").IO,
@@ -1018,7 +1018,7 @@ test "cancel" {
     }.run_test();
 }
 
-// Tiger Web's, not TigerBeetle's: tests for `run_once_for_ns()`, our one
+// Kissly's, not TigerBeetle's: tests for `run_once_for_ns()`, our one
 // addition to the IO implementations.
 
 /// On Linux, every SQE that `run_once_for_ns()` submitted for itself (its

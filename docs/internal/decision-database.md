@@ -2,7 +2,7 @@
 
 Owner, 2026-12-17 (`docs/plans/syntax-audit.md`, section 13), and the
 design of 2026-12-25. It replaces the single `next_migration` function
-and `tiger-web schema apply`.
+and `kissly schema apply`.
 
 A project says its tables twice, on purpose:
 
@@ -23,15 +23,15 @@ database to it when it starts. The code: `src/framework/migrations.zig`
 |---|---|---|
 | All migrations on an empty database make what `schema.sql` makes: every table, index, trigger and view by the tokens of its SQL, every row by its value | the build, in two databases in memory | every build, and every save under `dev` |
 | Numbers run from 0001, none missing, none twice; nothing else is in `migrations/` | the build | as above |
-| A migration holds no BEGIN, COMMIT, SAVEPOINT, ATTACH, PRAGMA (but `quick_check`, which SQLite runs itself for some `ADD COLUMN`), temporary object or `tiger_web_` name | SQLite's authorizer | the build, and again at the start |
+| A migration holds no BEGIN, COMMIT, SAVEPOINT, ATTACH, PRAGMA (but `quick_check`, which SQLite runs itself for some `ADD COLUMN`), temporary object or `framework_` name | SQLite's authorizer | the build, and again at the start |
 | No column that SQLite adds only to an empty table | the build, from SQLite's own program for the statement (`EXPLAIN`) | the build |
 | Every handler's SQL can be prepared on the tables `schema.sql` makes, and is given a value for each parameter where the call's text says how many it gives | the build: SQLite, never running it, with foreign keys on and the server's own refusals (`framework/authorizer.zig`) | the build (`src/annotation_queries.zig`) |
 | A handler's SQL reads no clock and draws no randomness: what it names (`random()`, `CURRENT_TIMESTAMP`), in a view or a trigger it uses too | SQLite's authorizer (`denied` in `framework/authorizer.zig`) | the build, and the prepare |
 | The same, for what only shows when it runs: `'now'` in any form, a column's default | the connection's clock and its own `random` and `randomblob` (`authorizer.zig`) | each step |
 | No column's `DEFAULT` reads the clock or draws randomness | the build, running it as the server would (`default_refused`) | the build |
 | The files compiled into the server are the ones the build checked | their SHA-256 (`digests_verify`) | every start |
-| The database's migrations are the first of the server's, unchanged | the record, `tiger_web_migrations` | every start |
-| The tables are as the last migration left them | the copy of them, `tiger_web_schema` | every start |
+| The database's migrations are the first of the server's, unchanged | the record, `framework_migrations` | every start |
+| The tables are as the last migration left them | the copy of them, `framework_schema` | every start |
 | Each foreign key names a row | `PRAGMA foreign_key_check` | in each migration's transaction, and at every start |
 | Each write's foreign keys | `PRAGMA foreign_keys` on the server's one connection | every write |
 | One server per database | a lock on the database's own file (`database_lock.zig`) | for as long as the server runs |
@@ -42,11 +42,11 @@ server does not start.
 
 ## The record
 
-`tiger_web_migrations` has a row per migration: number, name, the
+`framework_migrations` has a row per migration: number, name, the
 SHA-256 of the file (what `sha256sum` prints), the time. The number and
 the bytes are what a migration is. Its name is only shown.
 
-`tiger_web_schema` is the project's part of `sqlite_master`, copied in
+`framework_schema` is the project's part of `sqlite_master`, copied in
 the transaction of each migration. A digest would find the same
 differences; the copy can also say which table was changed. It is a copy
 of SQLite's own words and not a second statement of the schema: nothing
@@ -55,12 +55,12 @@ reads it but the comparison.
 `PRAGMA user_version` is not used.
 
 Each entry of the write-ahead log names the last migration too. Its SQL
-is for the tables of that migration, so `tiger-replay` stops before the
+is for the tables of that migration, so `wal-replay` stops before the
 first entry of another one than the database's.
 
 ## A site's data
 
-`tiger-web create --data=<folder>` makes the database and `start` only opens it,
+`kissly create --data=<folder>` makes the database and `start` only opens it,
 as TigerBeetle's `format` and `start` do. A start that made what it did
 not find turned a disk that was not mounted, a path typed wrong and a
 deleted file into a new, empty site that answered every request
@@ -72,7 +72,7 @@ deleted file into a new, empty site that answered every request
 - **`create` makes the database under another name**, closes and syncs
   it, and then renames it, never over a file (`renameat2`). A `create`
   that was killed left no database, and the next one starts again.
-- **What `create` made is known by its lineage** (`tiger_web_log`). A
+- **What `create` made is known by its lineage** (`framework_log`). A
   database without one is refused by `start`.
 - **Refused by both**: a folder inside the project (a deployment
   replaces it), in memory, on a network or shared file system (SQLite's
@@ -85,10 +85,10 @@ deleted file into a new, empty site that answered every request
 - **What is left of a deleted database is not covered up.** With a
   `-wal` or a log beside a database that is not there, or is empty,
   both refuse: SQLite would delete that `-wal`.
-- **The database says whose it is** (`tiger_web_data`, one row,
+- **The database says whose it is** (`framework_data`, one row,
   `src/framework/data_mark.zig`): a development's, made by `dev` or `start
   --development`, or a site's, made by `create`. `reset` asks it, and
-  deletes only the first (2026-12-28: a folder named wrong in `.tigerweb`
+  deletes only the first (2026-12-28: a folder named wrong in `.framework`
   was enough to delete a site). No mark, or one that cannot be read, is
   a site's. It goes one way: `restore` writes "site" whatever the copy
   said, and so does a start without `--development`, since people's data
@@ -120,7 +120,7 @@ bytes, and what SQLite has in memory. A request pays nothing.
 - **Gone, or another file: the whole database is in the open files.**
   The server answers nothing more, kills its sidecars, closes its
   connections and its port, and writes the database out through its own
-  connection into `tiger_web.db.rescued-<time>`; then it exits with 1
+  connection into `site.db.rescued-<time>`; then it exits with 1
   (`src/rescue.zig`). A save made since the last tick is in those files,
   so a tick is soon enough. A stop signal looks first, for the same
   reason.
@@ -226,7 +226,7 @@ the rescue share, `src/framework/database_copy.zig`.
   s) and `fsync` (2 to 3 s). The name comes last, by a rename that never
   goes over a file.
 - **A copy says which workers had not finished** (table
-  `tiger_web_unfinished`, by name and count), read from the site's log at
+  `framework_unfinished`, by name and count), read from the site's log at
   the copy's marker, or from a server's own index. The database does not
   hold it, and whoever restores has to know: a restore runs none, since a
   worker may have done its work after the copy was made. The table is
@@ -431,10 +431,10 @@ deterministic, and fails on one that nobody has looked at.
 
 Yes to all seven of these; each is one place in the code.
 
-1. **The command**: `tiger-web reset`, and no other for the schema
+1. **The command**: `kissly reset`, and no other for the schema
    (`src/reset_command.zig`; `schema reset` until 2026-12-28).
 2. **The file name**: `0001_name.sql`, and the first migration is the
-   first schema, so `tiger-web new` writes it (`name_valid`).
+   first schema, so `kissly new` writes it (`name_valid`).
 3. **`dev` applies a migration when it is saved** and agrees with
    `schema.sql`. Its cost: a change to the file afterwards is refused.
 4. **SQL refused in a migration**: every PRAGMA, temporary objects, a

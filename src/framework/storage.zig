@@ -63,9 +63,9 @@ fn stmt_cache_slot(comptime sql: [*:0]const u8) comptime_int {
 /// The names the framework keeps for its own tables: every table,
 /// index, trigger and view whose name begins with this, in any case
 /// (SQLite's names are not case-sensitive). Four tables are the
-/// framework's in this file, `tiger_web_log`, `tiger_web_revoked` and,
-/// for an application that packs files, `tiger_web_pack_key` and
-/// `tiger_web_packs`; two are in `migrations.zig`, the record of the
+/// framework's in this file, `framework_log`, `framework_revoked` and,
+/// for an application that packs files, `framework_pack_key` and
+/// `framework_packs`; two are in `migrations.zig`, the record of the
 /// migrations, and one in `data_mark.zig`, whose data it is. The whole
 /// prefix is reserved so that a later one cannot meet a project's table
 /// of the same name.
@@ -336,7 +336,7 @@ fn capture_action(action: c_int, first: [*c]const u8, second: [*c]const u8) void
 /// What a project's database must hold before the server uses it.
 /// The framework has no tables of its own: these are the project's.
 /// What the database holds about the server's log (`wal.zig`), in one
-/// row of a table that is the framework's own, `tiger_web_log`:
+/// row of a table that is the framework's own, `framework_log`:
 ///
 /// - `lineage`: given once, when the database and its log begin
 ///   together, and never changed. The log's first entry carries the
@@ -1364,11 +1364,11 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         // =================================================================
 
         const log_table_exists_sql =
-            "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'tiger_web_log';";
+            "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'framework_log';";
         const log_identity_read_sql =
-            "SELECT lineage, marker_op, marker_checksum FROM tiger_web_log WHERE id = 1;";
+            "SELECT lineage, marker_op, marker_checksum FROM framework_log WHERE id = 1;";
         const log_marker_advance_sql =
-            "UPDATE tiger_web_log SET marker_op = ?1, marker_checksum = ?2 " ++
+            "UPDATE framework_log SET marker_op = ?1, marker_checksum = ?2 " ++
             "WHERE id = 1 AND marker_op < ?1;";
 
         /// The row, or null when the database has none: it has never
@@ -1422,7 +1422,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
 
             exec(self.db, "PRAGMA synchronous=FULL;");
             exec(self.db, "BEGIN IMMEDIATE;" ++
-                "CREATE TABLE tiger_web_log (" ++
+                "CREATE TABLE framework_log (" ++
                 "id INTEGER PRIMARY KEY CHECK (id = 1), " ++
                 "lineage BLOB NOT NULL, " ++
                 "marker_op INTEGER NOT NULL, " ++
@@ -1431,7 +1431,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             var stmt: ?*c.sqlite3_stmt = null;
             const rc = c.sqlite3_prepare_v2(
                 self.db,
-                "INSERT INTO tiger_web_log VALUES (1, ?1, 0, ?2);",
+                "INSERT INTO framework_log VALUES (1, ?1, 0, ?2);",
                 -1,
                 &stmt,
                 null,
@@ -1468,7 +1468,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             framework_statement_begin();
             defer framework_statement_end();
 
-            const sql = "UPDATE tiger_web_log SET lineage = ?1, marker_op = 0, " ++
+            const sql = "UPDATE framework_log SET lineage = ?1, marker_op = 0, " ++
                 "marker_checksum = zeroblob(16) WHERE id = 1;";
             var stmt: ?*c.sqlite3_stmt = null;
             const code = c.sqlite3_prepare_v2(self.db, sql, -1, &stmt, null);
@@ -1527,7 +1527,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         // The revocations of sessions (`revocations.zig`)
         // =================================================================
         //
-        // `tiger_web_revoked`: a row per revoked user, its cutoff in
+        // `framework_revoked`: a row per revoked user, its cutoff in
         // milliseconds. A cookie of the user issued at or before it
         // names nobody (`StateMachine.resolve_identity`). Written only
         // in the transaction of the handle that revoked, with the rows
@@ -1535,19 +1535,19 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         // table holds the revocations of the last
         // `constants.session_lifetime_ms` before the newest. Made at
         // `ready` in every database the server opens: it is the
-        // framework's, as `tiger_web_log` is.
+        // framework's, as `framework_log` is.
 
         const revoked_create_sql =
-            "CREATE TABLE IF NOT EXISTS tiger_web_revoked (" ++
+            "CREATE TABLE IF NOT EXISTS framework_revoked (" ++
             "user BLOB PRIMARY KEY NOT NULL, " ++
             "before_ms INTEGER NOT NULL) WITHOUT ROWID;";
         const revoke_upsert_sql =
-            "INSERT INTO tiger_web_revoked (user, before_ms) VALUES (?1, ?2) " ++
+            "INSERT INTO framework_revoked (user, before_ms) VALUES (?1, ?2) " ++
             "ON CONFLICT (user) DO UPDATE SET before_ms = max(before_ms, excluded.before_ms);";
-        const revoke_prune_sql = "DELETE FROM tiger_web_revoked WHERE before_ms < ?1;";
-        const revoked_read_sql = "SELECT before_ms FROM tiger_web_revoked WHERE user = ?1;";
+        const revoke_prune_sql = "DELETE FROM framework_revoked WHERE before_ms < ?1;";
+        const revoked_read_sql = "SELECT before_ms FROM framework_revoked WHERE user = ?1;";
         const revoked_load_sql =
-            "SELECT user, before_ms FROM tiger_web_revoked ORDER BY before_ms DESC LIMIT ?1;";
+            "SELECT user, before_ms FROM framework_revoked ORDER BY before_ms DESC LIMIT ?1;";
 
         fn revoked_prepare(self: *Storage) void {
             framework_statement_begin();
@@ -1647,7 +1647,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             const before_ms: ?i64 = switch (rc) {
                 c.SQLITE_ROW => c.sqlite3_column_int64(stmt, 0),
                 c.SQLITE_DONE => null,
-                else => @panic("storage: cannot read tiger_web_revoked"),
+                else => @panic("storage: cannot read framework_revoked"),
             };
             // Ends the read transaction the step began, if any.
             _ = c.sqlite3_reset(stmt);
@@ -1671,7 +1671,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
 
             var stmt: ?*c.sqlite3_stmt = null;
             const rc = c.sqlite3_prepare_v2(self.db, revoked_load_sql, -1, &stmt, null);
-            if (rc != c.SQLITE_OK) @panic("storage: cannot read tiger_web_revoked");
+            if (rc != c.SQLITE_OK) @panic("storage: cannot read framework_revoked");
             defer _ = c.sqlite3_finalize(stmt.?);
 
             bind_ok(c.sqlite3_bind_int64(stmt.?, 1, @intCast(out.len + 1)));
@@ -1681,12 +1681,12 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             while (true) {
                 const step = c.sqlite3_step(stmt.?);
                 if (step == c.SQLITE_DONE) break;
-                if (step != c.SQLITE_ROW) @panic("storage: cannot read tiger_web_revoked");
+                if (step != c.SQLITE_ROW) @panic("storage: cannot read framework_revoked");
                 const user = column_u128(stmt.?, 0) orelse
-                    @panic("storage: tiger_web_revoked holds a user that is not 16 bytes");
+                    @panic("storage: framework_revoked holds a user that is not 16 bytes");
                 const before_ms = c.sqlite3_column_int64(stmt.?, 1);
                 if (user == 0 or before_ms <= 0) {
-                    @panic("storage: tiger_web_revoked holds a row the server does not write");
+                    @panic("storage: framework_revoked holds a row the server does not write");
                 }
                 if (count == out.len) {
                     floor_ms = before_ms;
@@ -1702,18 +1702,18 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         // The packed files' key and names (`server_packs.zig`)
         // =================================================================
         //
-        // `tiger_web_pack_key`: one row, the key that names, passes and
+        // `framework_pack_key`: one row, the key that names, passes and
         // upload addresses are signed with. Random, made once, and the
         // database's own: a name stands in people's rows for years, so
         // what it is checked with lives and is copied with them, and not
         // with a setting that is changed (`SECRET_KEY`).
         //
-        // `tiger_web_packs`: every file that a save has named, by the
+        // `framework_packs`: every file that a save has named, by the
         // name its store keeps it under. Written in the transaction of
         // that save, so a file is here exactly when a row named it. The
         // rest are uploads nobody saved, and end.
         //
-        // `tiger_web_pack_hours`: the hours in which this server let files
+        // `framework_pack_hours`: the hours in which this server let files
         // be uploaded, each with the random number that the names of its
         // files begin with. It is what expiry has yet to go through
         // (`server_packs_expiry.zig`), and how it tells its own files from
@@ -1723,12 +1723,12 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         // All are made by the first start of an application that packs.
 
         const packs_create_sql =
-            "CREATE TABLE IF NOT EXISTS tiger_web_pack_key (" ++
+            "CREATE TABLE IF NOT EXISTS framework_pack_key (" ++
             "id INTEGER PRIMARY KEY CHECK (id = 1), " ++
             "key BLOB NOT NULL CHECK (length(key) = 32));" ++
-            "CREATE TABLE IF NOT EXISTS tiger_web_packs (" ++
+            "CREATE TABLE IF NOT EXISTS framework_packs (" ++
             "file TEXT PRIMARY KEY NOT NULL) WITHOUT ROWID;" ++
-            "CREATE TABLE IF NOT EXISTS tiger_web_pack_hours (" ++
+            "CREATE TABLE IF NOT EXISTS framework_pack_hours (" ++
             "hour INTEGER NOT NULL, tag INTEGER NOT NULL, " ++
             "looked INTEGER NOT NULL DEFAULT 0 CHECK (looked IN (0, 1)), " ++
             "PRIMARY KEY (hour, tag)) WITHOUT ROWID;" ++ storage_packs.create_sql;
@@ -1736,27 +1736,27 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         // away is not helped by another, under which no name in any row
         // is one.
         const pack_key_create_sql =
-            "INSERT OR IGNORE INTO tiger_web_pack_key (id, key) " ++
-            "SELECT 1, ?1 WHERE NOT EXISTS (SELECT 1 FROM tiger_web_packs);";
-        const pack_key_read_sql = "SELECT key FROM tiger_web_pack_key WHERE id = 1;";
-        const pack_claim_sql = "INSERT OR IGNORE INTO tiger_web_packs (file) VALUES (?1);";
-        const pack_claimed_sql = "SELECT 1 FROM tiger_web_packs WHERE file = ?1;";
+            "INSERT OR IGNORE INTO framework_pack_key (id, key) " ++
+            "SELECT 1, ?1 WHERE NOT EXISTS (SELECT 1 FROM framework_packs);";
+        const pack_key_read_sql = "SELECT key FROM framework_pack_key WHERE id = 1;";
+        const pack_claim_sql = "INSERT OR IGNORE INTO framework_packs (file) VALUES (?1);";
+        const pack_claimed_sql = "SELECT 1 FROM framework_packs WHERE file = ?1;";
 
         const pack_hour_begin_sql =
-            "INSERT INTO tiger_web_pack_hours (hour, tag) VALUES (?1, ?2);";
+            "INSERT INTO framework_pack_hours (hour, tag) VALUES (?1, ?2);";
         const pack_hour_next_sql =
-            "SELECT hour, tag, looked FROM tiger_web_pack_hours " ++
+            "SELECT hour, tag, looked FROM framework_pack_hours " ++
             "WHERE (hour, tag) > (?1, ?2) AND hour <= CASE looked WHEN 0 THEN ?3 ELSE ?4 END " ++
             "ORDER BY hour, tag LIMIT 1;";
         const pack_hour_looked_sql =
-            "UPDATE tiger_web_pack_hours SET looked = 1 WHERE hour = ?1 AND tag = ?2;";
+            "UPDATE framework_pack_hours SET looked = 1 WHERE hour = ?1 AND tag = ?2;";
         const pack_hour_end_sql =
-            "DELETE FROM tiger_web_pack_hours WHERE hour = ?1 AND tag = ?2;";
-        const pack_hours_forget_sql = "DELETE FROM tiger_web_pack_hours;";
+            "DELETE FROM framework_pack_hours WHERE hour = ?1 AND tag = ?2;";
+        const pack_hours_forget_sql = "DELETE FROM framework_pack_hours;";
 
         pub const pack_key_size = 32;
 
-        /// One hour of uploads, as `tiger_web_pack_hours` has it.
+        /// One hour of uploads, as `framework_pack_hours` has it.
         pub const PackHour = struct { hour: u32, tag: u64, looked: bool };
 
         /// The three tables, and in the first a key, `random`, when it has
@@ -1809,7 +1809,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             switch (c.sqlite3_step(read)) {
                 c.SQLITE_ROW => {},
                 c.SQLITE_DONE => return error.PackKeyMissing,
-                else => @panic("storage: cannot read tiger_web_pack_key"),
+                else => @panic("storage: cannot read framework_pack_key"),
             }
             // Its table's CHECK.
             assert(c.sqlite3_column_bytes(read, 0) == pack_key_size);
@@ -1872,7 +1872,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             return switch (c.sqlite3_step(stmt)) {
                 c.SQLITE_ROW => true,
                 c.SQLITE_DONE => false,
-                else => @panic("storage: cannot read tiger_web_packs"),
+                else => @panic("storage: cannot read framework_packs"),
             };
         }
 
@@ -1933,7 +1933,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
                     .looked = c.sqlite3_column_int(stmt, 2) == 1,
                 },
                 c.SQLITE_DONE => null,
-                else => @panic("storage: cannot read tiger_web_pack_hours"),
+                else => @panic("storage: cannot read framework_pack_hours"),
             };
         }
 
@@ -1947,7 +1947,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             framework_statement_begin();
             defer framework_statement_end();
 
-            const exists_sql = "SELECT 1 FROM sqlite_master WHERE name = 'tiger_web_pack_hours';";
+            const exists_sql = "SELECT 1 FROM sqlite_master WHERE name = 'framework_pack_hours';";
             const exists = self.pack_statement(exists_sql);
             defer _ = c.sqlite3_finalize(exists);
 
@@ -2210,7 +2210,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         }
 
         /// `query_raw` for SQL that is no handler's: a worker's
-        /// `db.query`, or the one a person gives `tiger-replay`. It may
+        /// `db.query`, or the one a person gives `wal-replay`. It may
         /// read the clock and draw randomness (`authorizer.By.worker`).
         pub fn query_raw_worker(
             self: *Storage,
@@ -4088,7 +4088,7 @@ test "schema: a project with none gets an empty database" {
     // The one table is the framework's own, of revoked sessions.
     try std.testing.expectEqual(@as(i64, 1), test_count(&s, "SELECT count(*) FROM sqlite_master"));
     try std.testing.expectEqual(@as(i64, 1), test_count(&s, "SELECT count(*) FROM sqlite_master " ++
-        "WHERE name = 'tiger_web_revoked'"));
+        "WHERE name = 'framework_revoked'"));
 }
 
 test "lookaside: the framework's statements kept for the connection's life take none of it" {
@@ -4152,7 +4152,7 @@ test "packs: one key for a database's life, and a file is claimed once" {
         // The framework's tables are no handler's.
         var buffer: [256]u8 = undefined;
         try std.testing.expectEqual(null, s.query_raw(
-            "SELECT key FROM tiger_web_pack_key",
+            "SELECT key FROM framework_pack_key",
             "",
             0,
             .query_all,
@@ -4170,7 +4170,7 @@ test "packs: one key for a database's life, and a file is claimed once" {
         framework_statement_begin();
         defer framework_statement_end();
 
-        TestStorage.exec(s.db, "DELETE FROM tiger_web_pack_key;");
+        TestStorage.exec(s.db, "DELETE FROM framework_pack_key;");
     }
     // Its files' names are no names under another key: refused.
     var s = try TestStorage.init(path);
@@ -4342,7 +4342,7 @@ test "authorizer: a handler's SQL runs no PRAGMA, one that reads or one read as 
     const tables = [_][]const u8{
         "SELECT * FROM pragma_journal_mode;",
         "SELECT * FROM pragma_table_info('things');",
-        "SELECT name FROM pragma_table_xinfo('tiger_web_revoked');",
+        "SELECT name FROM pragma_table_xinfo('framework_revoked');",
         "SELECT * FROM pragma_user_version;",
         "SELECT * FROM pragma_optimize;",
     };
@@ -4498,14 +4498,14 @@ test "lock: a write another program held back leaves nothing open, and its commi
 test "log identity: a row this server did not write is refused, not read" {
     const rows = [_][*:0]const u8{
         // No row.
-        "DELETE FROM tiger_web_log;",
+        "DELETE FROM framework_log;",
         // A lineage of the wrong size, and of zero.
-        "UPDATE tiger_web_log SET lineage = x'0102';",
-        "UPDATE tiger_web_log SET lineage = zeroblob(16);",
+        "UPDATE framework_log SET lineage = x'0102';",
+        "UPDATE framework_log SET lineage = zeroblob(16);",
         // A marker before the beginning, and a checksum for no entry.
-        "UPDATE tiger_web_log SET marker_op = -1;",
-        "UPDATE tiger_web_log SET marker_checksum = x'01000000000000000000000000000000';",
-        "UPDATE tiger_web_log SET marker_checksum = 'text';",
+        "UPDATE framework_log SET marker_op = -1;",
+        "UPDATE framework_log SET marker_checksum = x'01000000000000000000000000000000';",
+        "UPDATE framework_log SET marker_checksum = 'text';",
     };
     for (rows) |change| {
         var s = try SqliteStorageType(null).init(":memory:");
@@ -4536,17 +4536,17 @@ test "authorizer: a project's SQL cannot reach the framework's table, nor its fi
 
     // Each is refused when it is prepared: nothing of it runs.
     const writes = [_][]const u8{
-        "UPDATE tiger_web_log SET marker_op = 99;",
-        "update TIGER_WEB_LOG set marker_op = 99;",
-        "DELETE FROM main.tiger_web_log;",
-        "INSERT INTO tiger_web_log VALUES (2, x'01', 0, x'01');",
-        "DROP TABLE tiger_web_log;",
-        "ALTER TABLE tiger_web_log RENAME TO log_mine;",
-        "CREATE INDEX mine ON tiger_web_log (marker_op);",
-        "CREATE TRIGGER mine AFTER UPDATE ON tiger_web_log BEGIN SELECT 1; END;",
-        "CREATE TABLE tiger_web_other (id INTEGER);",
-        "CREATE TEMP TABLE tiger_web_log (id INTEGER);",
-        "CREATE VIEW tiger_web_view AS SELECT 1;",
+        "UPDATE framework_log SET marker_op = 99;",
+        "update FRAMEWORK_LOG set marker_op = 99;",
+        "DELETE FROM main.framework_log;",
+        "INSERT INTO framework_log VALUES (2, x'01', 0, x'01');",
+        "DROP TABLE framework_log;",
+        "ALTER TABLE framework_log RENAME TO log_mine;",
+        "CREATE INDEX mine ON framework_log (marker_op);",
+        "CREATE TRIGGER mine AFTER UPDATE ON framework_log BEGIN SELECT 1; END;",
+        "CREATE TABLE framework_other (id INTEGER);",
+        "CREATE TEMP TABLE framework_log (id INTEGER);",
+        "CREATE VIEW framework_view AS SELECT 1;",
         "ATTACH DATABASE ':memory:' AS other;",
         "PRAGMA writable_schema = ON;",
     };
@@ -4556,10 +4556,10 @@ test "authorizer: a project's SQL cannot reach the framework's table, nor its fi
         try mark.expect_hit();
     }
     const reads = [_][]const u8{
-        "SELECT marker_op FROM tiger_web_log;",
-        "SELECT count(*) FROM tiger_web_log;",
-        "SELECT (SELECT marker_op FROM tiger_web_log) AS marker;",
-        "PRAGMA table_info(tiger_web_log);",
+        "SELECT marker_op FROM framework_log;",
+        "SELECT count(*) FROM framework_log;",
+        "SELECT (SELECT marker_op FROM framework_log) AS marker;",
+        "PRAGMA table_info(framework_log);",
     };
     var out_buf: [4096]u8 = undefined;
     for (reads) |sql| {
@@ -4575,7 +4575,7 @@ test "authorizer: a project's SQL cannot reach the framework's table, nor its fi
     // Its own tables, of any other name, are the project's to use.
     s.script_execute("CREATE TABLE things (id INTEGER);");
     try std.testing.expect(s.execute_raw("INSERT INTO things VALUES (1);", &.{}, 0));
-    s.script_execute("CREATE TABLE my_tiger_web_log (id INTEGER);");
+    s.script_execute("CREATE TABLE my_framework_log (id INTEGER);");
     const rows = s.query_raw("SELECT id FROM things;", &.{}, 0, .query_all, &out_buf);
     try std.testing.expect(rows != null);
 
@@ -4599,9 +4599,9 @@ test "authorizer: a view or a trigger of the project's that reaches the table is
     s.log_identity_create(7);
     s.script_execute_framework(
         "CREATE TABLE things (id INTEGER);" ++
-            "CREATE VIEW markers AS SELECT marker_op FROM tiger_web_log;" ++
+            "CREATE VIEW markers AS SELECT marker_op FROM framework_log;" ++
             "CREATE TRIGGER reach AFTER INSERT ON things " ++
-            "BEGIN UPDATE tiger_web_log SET marker_op = 99; END;",
+            "BEGIN UPDATE framework_log SET marker_op = 99; END;",
     );
     const identity = try test_identity(&s);
 

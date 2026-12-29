@@ -94,12 +94,12 @@ per-crossing work.
 | Infrastructure (N-API, SHM poll, epoll, HTTP encode) | 5.4µs | 55% |
 | **Total** | **~10µs** | |
 
-### 7. Tiger beats Fastify on writes and lists, not trivial gets
+### 7. Kissly beats Fastify on writes and lists, not trivial gets
 
 Fastify's `get_*` operations hit 78-100K because there's zero IPC — one
-function call from HTTP parse to response. Tiger pays ~5µs fixed IPC per
+function call from HTTP parse to response. Kissly pays ~5µs fixed IPC per
 request. For trivial operations (get 1 row), IPC dominates. For complex
-operations (list 50 rows, render HTML), Tiger's native SQL + pipeline
+operations (list 50 rows, render HTML), Kissly's native SQL + pipeline
 beats Fastify's single-threaded blocking model.
 
 ### 8. 1-core VPS: 2.7K req/s (starvation)
@@ -128,7 +128,7 @@ Fastify's 38K (+52%).
 
 ## Final benchmark (2-core, 64 connections, fresh servers)
 
-| Operation | Tiger | Fastify | Delta |
+| Operation | Kissly | Fastify | Delta |
 |---|---|---|---|
 | get_product | 98K | 78K | +25% |
 | list_products | 48K | 39K | +22% |

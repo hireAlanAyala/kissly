@@ -1,4 +1,4 @@
-//! `tiger-benchmark` (`benchmark_main.zig`): the SLA-tier load generator's
+//! `benchmark` (`benchmark_main.zig`): the SLA-tier load generator's
 //! command. Ours, and in no program that is handed out: its requests are
 //! the shop's, which no other project has.
 //!
@@ -41,13 +41,13 @@ const project = @import("project");
 /// then with observed data.
 pub const BenchmarkArgs = struct {
     pub const help =
-        \\tiger-benchmark: load a server with the shop's requests, and say its throughput
+        \\benchmark: load a server with the shop's requests, and say its throughput
         \\and latencies. Ours: the requests are of examples/ecommerce-zig, and no other
         \\project has them.
         \\
         \\It writes, so it loads only a server started with --development:
-        \\  zig-out/bin/tiger-web start --development --data=<a new folder>
-        \\  zig-out/bin/tiger-benchmark --ops=create_product:80,list_products:20
+        \\  zig-out/bin/server start --development --data=<a new folder>
+        \\  zig-out/bin/benchmark --ops=create_product:80,list_products:20
         \\
         \\  --ops=<mix>          The actions and their weights. Always given
         \\  --port=<n>           The port of the server to load (3000)
@@ -80,12 +80,12 @@ pub fn run(gpa: std.mem.Allocator, cli: BenchmarkArgs) !void {
 /// they would stay: said on standard error, and nothing is sent.
 fn data_thrown_away(port: u16) bool {
     const stderr = std.io.getStdErr().writer();
-    const help = "  = help: start one on a new folder, `tiger-web start --development " ++
+    const help = "  = help: start one on a new folder, `kissly start --development " ++
         "--data=<folder> --port={d}`, and delete the folder after\n";
     if (port == 0) {
         command_error.write(stderr, .argument_value, "--port is the port of a server that " ++
             "runs, and 0 is none\n" ++
-            "  = help: give the port that `tiger-web start` said\n", .{}) catch {};
+            "  = help: give the port that `kissly start` said\n", .{}) catch {};
         return false;
     }
     var answer_buffer: [64]u8 = undefined;

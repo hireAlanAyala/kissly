@@ -29,7 +29,7 @@ const HandleRender = @import("framework/sidecar_dispatch.zig").HandleRenderType(
 
 /// Where the project compiled into this binary finds the framework
 /// (it imports this file as `host`).
-pub const tiger_web = @import("tiger_web.zig");
+pub const dte = @import("dte.zig");
 
 const Server = @import("framework/server.zig").ServerType(App, IO, App.Storage);
 const PendingIndex = App.Wal.PendingIndex;

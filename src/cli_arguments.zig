@@ -1,6 +1,6 @@
-//! The commands of the `tiger-web` CLI (`cli.zig`) and the flags each
+//! The commands of the `kissly` CLI (`cli.zig`) and the flags each
 //! takes: the structs `stdx.flags` parses the command line into and the
-//! text `tiger-web <command> --help` prints. In a file of their own so
+//! text `kissly <command> --help` prints. In a file of their own so
 //! that the reference page of the command line (`reference.zig`, written
 //! to docs/guide/reference-cli.md) is made from these definitions and not
 //! from a copy of them. The order each help is in: `server_arguments.zig`.
@@ -23,13 +23,13 @@ pub const CLIArgs = union(enum) {
 
 pub const NewArgs = struct {
     pub const help =
-        \\tiger-web new: make a project
+        \\kissly new: make a project
         \\
         \\Usage:
-        \\  tiger-web new --ts <name>
+        \\  kissly new --ts <name>
         \\
         \\Example:
-        \\  tiger-web new --ts my-app
+        \\  kissly new --ts my-app
         \\
         \\Always given:
         \\  --ts                The language of its actions: TypeScript
@@ -38,7 +38,7 @@ pub const NewArgs = struct {
         \\The files are the project's own from then on: nothing writes them again.
         \\
         \\Exit 0: made. 1: refused, and nothing was made.
-        \\Guide: tigerweb/guide/start.md, in the project
+        \\Guide: framework/guide/start.md, in the project
         \\
     ;
 
@@ -52,13 +52,13 @@ pub const NewArgs = struct {
 
 pub const BuildArgs = struct {
     pub const help =
-        \\tiger-web build: build the server you ship, tigerweb/bin/tiger-web
+        \\kissly build: build the server you ship, framework/bin/server
         \\
         \\Usage:
-        \\  tiger-web build [options]
+        \\  kissly build [options]
         \\
         \\Example:
-        \\  tiger-web build
+        \\  kissly build
         \\
         \\Options:
         \\  --locked            Refuse to build when operations.json would change: it
@@ -69,7 +69,7 @@ pub const BuildArgs = struct {
         \\                      built where it runs (baseline)
         \\
         \\Exit 0: built. 1: refused, and why is said. The server built before is left.
-        \\Guide: tigerweb/guide/build-dev-deploy.md
+        \\Guide: framework/guide/build-dev-deploy.md
         \\
     ;
 
@@ -86,13 +86,13 @@ pub const BuildArgs = struct {
 
 pub const DevArgs = struct {
     pub const help =
-        \\tiger-web dev: run the project while you write it: it builds at each save
+        \\kissly dev: run the project while you write it: it builds at each save
         \\
         \\Usage:
-        \\  tiger-web dev [options]
+        \\  kissly dev [options]
         \\
         \\Example:
-        \\  tiger-web dev --port=3000
+        \\  kissly dev --port=3000
         \\
         \\Options:
         \\  --port=<n>          The port (a free one, which is said)
@@ -101,11 +101,11 @@ pub const DevArgs = struct {
         \\                      container: 0.0.0.0
         \\  --timeout=<n>       Stop after so many seconds (0: never)
         \\
-        \\Its data is there to be thrown away: `tiger-web reset` deletes it.
+        \\Its data is there to be thrown away: `kissly reset` deletes it.
         \\
         \\Exit 0: it was stopped, or its time was over. 1: refused, or its server ended,
         \\and why is said.
-        \\Guide: tigerweb/guide/build-dev-deploy.md
+        \\Guide: framework/guide/build-dev-deploy.md
         \\
     ;
 
@@ -122,22 +122,22 @@ pub const CheckArgs = struct {
     /// beside it): the order of a run, where each kind of line goes, the
     /// exit codes and the line for CI are said here and on no page.
     pub const help =
-        \\tiger-web check: test the project: its tests, then requests of its own
+        \\kissly check: test the project: its tests, then requests of its own
         \\
         \\Usage:
-        \\  tiger-web check [tests/<name>.test ...]
-        \\  tiger-web check --keep=tests/kept/<NNNN>_<name>.sql tests/<name>.test
+        \\  kissly check [tests/<name>.test ...]
+        \\  kissly check --keep=tests/kept/<NNNN>_<name>.sql tests/<name>.test
         \\
         \\Example:
-        \\  tiger-web check
+        \\  kissly check
         \\
         \\With no test named, in this order:
         \\  every test of tests/*.test
         \\  audit.txt: the project's rules, and what reached each. Commit it
         \\  the tests it found before, that you have not kept
-        \\      (tigerweb/check/found/: keep one with mv to tests/)
+        \\      (framework/check/found/: keep one with mv to tests/)
         \\  6,400 requests of its own. A mistake is kept as a test
-        \\  the tests of your functions, by the command unit_tests of .tigerweb: 5 minutes
+        \\  the tests of your functions (unit_tests in .framework): 5 minutes
         \\The three in the middle only when every test passed. With tests named, only
         \\those are played, on data made for them, and audit.txt is left alone.
         \\
@@ -150,16 +150,16 @@ pub const CheckArgs = struct {
         \\Results, failures and the notes on tests: standard output. A refused test, and
         \\what is said of audit.txt: standard error. A refused test does not stop the
         \\others. The same code and tests give the same output. What your actions print
-        \\is not shown: tiger-web dev shows it.
+        \\is not shown: kissly dev shows it.
         \\
         \\In CI:
-        \\  tiger-web check && git diff --exit-code audit.txt
+        \\  kissly check && git diff --exit-code audit.txt
         \\
         \\Exit 0: every test passed, of both kinds, and no request of its own went wrong.
         \\     1: a test or a request of its own failed, the build refused the project,
         \\        or audit.txt waits for you: grep "NOT ACCEPTED" audit.txt
         \\     2: a test was refused (error[...]), or there is none.
-        \\Guide: tigerweb/guide/testing.md
+        \\Guide: framework/guide/testing.md
         \\
     ;
 

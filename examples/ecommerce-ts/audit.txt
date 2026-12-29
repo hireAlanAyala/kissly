@@ -1,4 +1,4 @@
-note     `tiger-web check` writes this file, from the code and from what the tests did
+note     `kissly check` writes this file, from the code and from what the tests did
 note     `reached by`: a test got there. Not that it would fail if the rule were broken
 note     `once`: one step of all the tests got there, so with one set of values
 note     `NOT REACHED`: no test got that answer, or stated what that worker was told. A rule nobody has seen work, or one that cannot happen

@@ -1007,7 +1007,7 @@ test "pack cloud: what is believed of a list" {
         .{ .keys = &.{} },
         .{ .keys = keys[0..2], .count = 2 },
         .{ .keys = keys[0..2], .truncated = "true", .count = 2, .more = true },
-        .{ .keys = &.{ "notes.txt", keys[0], "kissly-pack/v/x" }, .count = 1 },
+        .{ .keys = &.{ "notes.txt", keys[0], "engine-pack/v/x" }, .count = 1 },
         // The next hour's end this one, whatever comes after them.
         .{ .keys = keys[0..3], .truncated = "true", .count = 2 },
         .{ .keys = keys[2..3], .truncated = "true" },

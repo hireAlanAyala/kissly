@@ -1,4 +1,4 @@
-import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "tigerweb-node";
+import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "kissly";
 
 // [prefetch] .card_silent
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {

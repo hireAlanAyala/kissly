@@ -27,7 +27,7 @@
 //! Who asked decides the answer's form: a document, or the browser
 //! engine's notice. Headers that did not end within the limit may name
 //! the engine past it (an address too long comes before every header), so
-//! the refusal first looks for `Kissly-Request` in what follows, dropping
+//! the refusal first looks for `Engine-Request` in what follows, dropping
 //! it all the same, until the headers end (`Answer.asking`).
 //!
 //! No server is needed: the connection writes, sends and ends by itself.
@@ -162,7 +162,7 @@ pub fn RefusalType(
         fn report(conn: *const Connection, too_large: http.TooLarge) void {
             switch (too_large.limit) {
                 .body => log.mark.warn("request too large: a body of {d}{s} bytes, the limit " ++
-                    "is {d}: body_max in .tigerweb sets it fd={d}", .{
+                    "is {d}: body_max in .framework sets it fd={d}", .{
                     too_large.body_len,
                     if (too_large.body_len == std.math.maxInt(u32)) " or more" else "",
                     request_body_max,

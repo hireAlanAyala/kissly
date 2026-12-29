@@ -2,8 +2,8 @@
 // Dispatched by create_order and retry_payment:
 // worker.charge_payment(order_id, { amount, key }).
 
-import type { WorkerContext, ReadDb } from "tigerweb-node";
-import { action } from "tigerweb-node";
+import type { WorkerContext, ReadDb } from "kissly";
+import { action } from "kissly";
 
 // Stands in for the payment provider. It charges once per idempotency
 // key: asked again with a key it has charged, a real provider answers

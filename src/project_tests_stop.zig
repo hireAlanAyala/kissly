@@ -35,8 +35,8 @@ const Site = struct {
         const project = try project_tests.project_scaffold(shell);
         errdefer std.fs.cwd().deleteTree(project) catch {};
 
-        try shell.env.put("TIGERWEB_ZIG", zig_exe);
-        try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+        try shell.env.put("KISSLY_ZIG", zig_exe);
+        try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
         try shell.env.put("SECRET_KEY", "0123456789abcdef0123456789abcdef");
         {
             try shell.pushd(project);
@@ -45,7 +45,7 @@ const Site = struct {
             try shell.exec("{cli} build", .{ .cli = cli_exe });
         }
         const data = try shell.fmt("{s}-site", .{project});
-        try shell.exec("{project}/tigerweb/bin/tiger-web create --data={data}", .{
+        try shell.exec("{project}/framework/bin/server create --data={data}", .{
             .project = project,
             .data = data,
         });
@@ -72,7 +72,7 @@ const Site = struct {
         var child = std.process.Child.init(&.{
             "sh",
             "-c",
-            "exec ./tigerweb/bin/tiger-web start --address=127.0.0.1 --port=\"$1\" " ++
+            "exec ./framework/bin/server start --address=127.0.0.1 --port=\"$1\" " ++
                 "--data=\"$0\" >port.txt 2>>deployed.log",
             site.data,
             try shell.fmt("{d}", .{port}),
@@ -323,7 +323,7 @@ test "scaffolded project: a stop for an update answers every save, or never bega
     errdefer for (savers) |*saver| {
         if (saver.other_len > 0) std.debug.print("{s}\n", .{saver.other[0..saver.other_len]});
     };
-    if (std.process.hasEnvVarConstant("KISSLY_STOP_COUNTS")) return error.TestUnexpectedResult;
+    if (std.process.hasEnvVarConstant("STOP_COUNTS")) return error.TestUnexpectedResult;
     try std.testing.expectEqual(0, made_unanswered);
     try std.testing.expectEqual(0, answered_missing);
     try std.testing.expectEqual(0, counts.get(.other));

@@ -52,13 +52,13 @@ negligible — the value is "we found a bug you didn't know you had."
 ### Onboarding flow
 
 ```
-tiger-web setup --github        # creates devhubdb repo, configures token
-tiger-web fuzz --cloud          # connects to hosted CFO service
+kissly setup --github        # creates devhubdb repo, configures token
+kissly fuzz --cloud          # connects to hosted CFO service
 ```
 
 Or self-hosted:
 ```
-tiger-web fuzz --cfo            # runs CFO locally on their machine
+kissly fuzz --cfo            # runs CFO locally on their machine
 ```
 
 ### What the service runs

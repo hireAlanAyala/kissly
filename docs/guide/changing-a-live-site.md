@@ -37,8 +37,8 @@ ALTER TABLE items ADD COLUMN weight INTEGER NOT NULL DEFAULT 0;
 - A row it inserts is in `schema.sql` too, its values written out.
 - No default is the current time or random. Give the value in the `INSERT`.
 
-**On your own machine** `tiger-web dev` applies it at the save. To change one
-that `dev` has applied and nobody else has, `tiger-web reset` deletes the
+**On your own machine** `kissly dev` applies it at the save. To change one
+that `dev` has applied and nobody else has, `kissly reset` deletes the
 development database, and `dev` makes a new one.
 
 ### A new constraint, or a column removed or changed
@@ -82,7 +82,7 @@ Then try the whole version on real data. Restore a backup into a folder of its
 own, and start on that:
 
 ```
-tiger-web restore --data=/var/lib/shop-try /mnt/backups/shop-2026-12-27.db
+kissly restore --data=/var/lib/shop-try /mnt/backups/shop-2026-12-27.db
 ```
 
 It holds people's real data, and its crons and workers run: give it no keys of
@@ -119,8 +119,8 @@ whole.
 
 ## A newer Kissly
 
-Put the new `tiger-web` in the place of the old one, and write its version in
-`.tigerweb`. Then run `tiger-web build` and `tiger-web check`: the build says
+Put the new `kissly` in the place of the old one, and write its version in
+`.framework`. Then run `kissly build` and `kissly check`: the build says
 what your code may no longer do. A server of the new version may want a flag
 your start command does not give. It says which, and does not start: try it
 before you replace the site's.

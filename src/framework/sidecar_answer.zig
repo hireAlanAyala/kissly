@@ -305,7 +305,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
                 return self.handle_buf[self.html_offset..][0..self.html_len];
             }
             /// The list as the sidecar encoded it, kept whole
-            /// (`items_kept`): `kissly.items_of` reads it.
+            /// (`items_kept`): `client_wire.items_of` reads it.
             pub fn items(self: *const Slot) []const u8 {
                 assert(self.items_kept);
                 assert(!self.handle_pack);

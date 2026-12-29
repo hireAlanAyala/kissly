@@ -5,7 +5,7 @@ Locked 2026-05-06 as part of Roadmap v1 Phase 1 (`docs/plans/release.md`).
 ## The constant
 
 ```zig
-const multiversion_uuid = "tigerweb-multiversion-5c0e4073-4565-43c0-9d17-67e9c7ae8946";
+const multiversion_uuid = "framework-multiversion-5c0e4073-4565-43c0-9d17-67e9c7ae8946";
 ```
 
 Lives in `src/framework/multiversion.zig` (cp from `tigerbeetle@5d934474:src/multiversion.zig`).
@@ -20,7 +20,7 @@ const multiversion_uuid = "tigerbeetle-multiversion-1768a738-ef69-4605-8b5c-c6e6
 
 This UUID identifies *TigerBeetle's* multiversion binary format. It's embedded in TB's bundled binaries; tooling uses it to detect "this is a TigerBeetle multiversion artifact." It is an **identity claim**, not a code primitive.
 
-When we cp TB's multiversion machinery, we cp the *parsing/bundling code* — but the artifacts our binary produces are TigerWeb artifacts, not TigerBeetle artifacts. Reusing TB's UUID would have our binaries claim TigerBeetle identity, which is dishonest and creates concrete failure modes:
+When we cp TB's multiversion machinery, we cp the *parsing/bundling code* — but the artifacts our binary produces are Kissly artifacts, not TigerBeetle artifacts. Reusing TB's UUID would have our binaries claim TigerBeetle identity, which is dishonest and creates concrete failure modes:
 
 1. **Tooling failure mode (Safety):** TB ships customer tools that inspect multiversion bundles. Those tools UUID-detect TB format. Our binary claiming TB's UUID could pass detection but fail (or "succeed" with wrong assumptions) at processing.
 2. **Format-version coupling:** if TB rotates their UUID for a format-version bump, sharing UUIDs couples our format-version timeline to theirs.
@@ -42,13 +42,13 @@ Generated 2026-05-06 via `uuidgen`:
 5c0e4073-4565-43c0-9d17-67e9c7ae8946
 ```
 
-The full constant string follows TB's prefix-then-uuid format: `tigerweb-multiversion-<uuid>`.
+The full constant string follows TB's prefix-then-uuid format: `framework-multiversion-<uuid>`.
 
 ## Stability
 
 This UUID is **stable**. It does not rotate with package releases (those use the `Release` triple). It rotates only when:
 
-- The TigerWeb multiversion binary format itself bumps a major version (e.g., we change the on-disk layout or header schema in a non-backwards-compatible way).
+- The Kissly multiversion binary format itself bumps a major version (e.g., we change the on-disk layout or header schema in a non-backwards-compatible way).
 - A security incident requires invalidating the format namespace.
 
 If either event happens, generate a new UUID, update this doc with the rotation rationale, and treat the rotation as a major-version event in CHANGELOG.md.

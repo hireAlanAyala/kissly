@@ -7,7 +7,7 @@ limits in force are `docs/guide/reference-limits.md`.
 Status: **the limits are approved and in the code** (owner, 2026-12-07:
 "i like the limits"; put in on 2026-12-09 by the commits from "the
 pipeline slots are allocated at startup" (92f8e1e) to "an unknown key
-in .tigerweb stops the build" (10cb030), each limit's reasoning beside
+in .framework stops the build" (10cb030), each limit's reasoning beside
 its constant). **The answers are in the code too, since da17a4c
 (2026-12-10):** no 503 or 500 is left. A request the framework cannot
 carry out gets 200 and the framework's own page
@@ -49,7 +49,7 @@ otherwise, and reach the TypeScript SDK through `packages/vectors`.
 | Writes of one handle answer | 21, checked by SDK and server | server does not check; an SDK count wraps at 256 | `writes_max`, 21: the SDK at `db.execute`, the server at the RESULT, a Zig handler by refusing the request |
 | A two-trip prefetch's declarations | 128 KiB encoded | 4,113 bytes | `declarations_max`, 128 KiB, a buffer of its own in the slot, checked whole |
 | A handle answer (status, writes, dispatches, page) | one shared 256 KiB budget, no fixed shares | 105,824-byte slot buffer, 16-bit offsets | `handle_answer_max` (sidecar_answer.zig): `frame_max` less the 10-byte prefix, 262,134 bytes, 32-bit offsets |
-| A route body (TypeScript) | `body_max` settable in a TypeScript project; the 4,000-character search works with the defaults | 4,096, not settable | `body_max = N` in `.tigerweb`, 1,024 to 65,535 (default 4,096); the binding derives `request_body_max` and `body_max` (`src/app.zig`) |
+| A route body (TypeScript) | `body_max` settable in a TypeScript project; the 4,000-character search works with the defaults | 4,096, not settable | `body_max = N` in `.framework`, 1,024 to 65,535 (default 4,096); the binding derives `request_body_max` and `body_max` (`src/app.zig`) |
 | A page | 64 KiB per connection kept (a benchmarked decision); a larger page borrows a 128 KiB buffer from a small pool allocated at startup | past 64 KiB the server stops | 65,024 bytes (65,136 framed for Datastar; the full page's header reserve, 512, holds the engine's policy too) in the connection's buffer; 130,560 (130,672) in a borrowed 128 KiB buffer (`page_max` in `http_response.zig`, `response_pool.zig`). A sidecar's page is held by the SDK and the server to 130,320, the smallest of every form's budget of one line, the engine's live document (`answer_page_max`). A Datastar page's lines are data lines of their own, 15 bytes more per line break: it fits by its size once encoded (`page_fits`); a page of only line breaks fits up to 4,071 (8,167) |
 | A log entry | sized for the largest legal answer plus its 80-byte header | 256 KiB: 66 bytes short at worst | `entry_max` (wal.zig): 80 + `frame_max` = 262,224 |
 
@@ -279,5 +279,5 @@ For the owner, one line each:
   page.
 - A log written before 2026-12-09 with SQL over 4,096 bytes is no
   longer replayed by the replay tool.
-- `body_max` in `.tigerweb` was chosen as the obvious place, not
+- `body_max` in `.framework` was chosen as the obvious place, not
   decided; an unknown key there now stops the build.

@@ -23,7 +23,7 @@ ends the connection of a peer whose message is invalid.
 
 ## Problem
 
-Tiger_web returned HTTP 4xx/5xx status codes for application errors:
+Framework returned HTTP 4xx/5xx status codes for application errors:
 401 for auth failure, 404 for not found, 409 for conflicts, 410 for expired
 orders, 503 for storage errors. These status codes serve no one:
 
@@ -191,7 +191,7 @@ Additionally enforced by tests:
 ## Caching
 
 Status codes matter to caches, proxies, and CDNs — a cached 200 "not found"
-page is a cached error. Tiger_web has no caching layer, no CDN, no reverse
+page is a cached error. Framework has no caching layer, no CDN, no reverse
 proxy. Same-origin, single-process, `Cache-Control: no-cache` on every
 response. If a caching layer is added, this decision should be revisited.
 

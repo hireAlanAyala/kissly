@@ -6,7 +6,7 @@
 //! the client file the engine is joined with.
 //!
 //! The copy that runs. The developer's files are never written: the
-//! build writes `tigerweb/run/`, and the generated module imports the
+//! build writes `framework/run/`, and the generated module imports the
 //! handlers from it (the manifest's `run`). It holds, each under its
 //! path from the project's directory:
 //!
@@ -28,7 +28,7 @@
 //! `lib/`) is not in the copy, and a helper that reads one by a path
 //! relative to itself does not find it. Such a file belongs in the
 //! handlers' directory. A package is found as from the project
-//! (`node_modules/` is above `tigerweb/run/`).
+//! (`node_modules/` is above `framework/run/`).
 //!
 //! The sidecar, `replay` and the handlers' fingerprint all start from
 //! the generated module, so all three run and hash the copies, the
@@ -38,7 +38,7 @@
 //!
 //! The copy is written in two steps, around the SDK's
 //! codegen (`cli.zig`, which writes the module that imports the copies):
-//! `write` makes it whole beside the one that runs (`tigerweb/run.next`),
+//! `write` makes it whole beside the one that runs (`framework/run.next`),
 //! from the bytes the scan read, never from the directory read a second
 //! time; `swap`, after the codegen succeeded, puts it in the place of the
 //! old one in one step. A build that stops anywhere before leaves the
@@ -75,8 +75,8 @@ pub const Options = struct {
     assets: ?*const client_assets.Table = null,
 };
 
-pub const run_dir_default = "tigerweb/run";
-pub const table_path_default = "tigerweb/project.generated.js";
+pub const run_dir_default = "framework/run";
+pub const table_path_default = "framework/project.generated.js";
 
 /// What the client's checks found and what the build writes of it.
 pub const Result = struct {
@@ -310,7 +310,7 @@ pub fn write(
 /// copy and the module that imports it change together, or not at all.
 /// The copy changes places with the old one in one step where the
 /// system has it (Linux's `renameat2` with `RENAME_EXCHANGE`), so that
-/// `tigerweb/run/` is at no moment absent or half of each; elsewhere
+/// `framework/run/` is at no moment absent or half of each; elsewhere
 /// the old one is moved aside first.
 pub fn swap(arena: std.mem.Allocator, options: Options) !void {
     const cwd = std.fs.cwd();
@@ -365,7 +365,7 @@ fn exchange(arena: std.mem.Allocator, a: []const u8, b: []const u8) !bool {
 /// The scanned directory as a path from the project's directory, `/`
 /// between its parts, without `.` parts: `src`, `app/handlers`. Refused
 /// when it is the project's directory itself (the copy would hold
-/// `tigerweb/`), outside it, or under `tigerweb/`.
+/// `framework/`), outside it, or under `framework/`.
 fn scan_path_of(arena: std.mem.Allocator, scan_dir: []const u8) ![]const u8 {
     const cwd_real = try std.fs.cwd().realpathAlloc(arena, ".");
     const scan_real = try std.fs.cwd().realpathAlloc(arena, scan_dir);
@@ -373,15 +373,15 @@ fn scan_path_of(arena: std.mem.Allocator, scan_dir: []const u8) ![]const u8 {
     const refused = relative.len == 0 or
         std.mem.eql(u8, relative, "..") or
         std.mem.startsWith(u8, relative, "../") or
-        std.mem.eql(u8, relative, "tigerweb") or
-        std.mem.startsWith(u8, relative, "tigerweb/");
+        std.mem.eql(u8, relative, "framework") or
+        std.mem.startsWith(u8, relative, "framework/");
     if (refused) {
         const stderr = std.io.getStdErr().writer();
         try command_error.write(stderr, .src_outside, "the folder of actions, {s}, is not one " ++
             "of the project's\n" ++
             "  = why: the build copies it to {s}/ to rewrite its pages, and runs the copy\n" ++
             "  = help: give the folder that holds the actions, such as `src/`: inside the " ++
-            "project, and not in tigerweb/\n", .{ scan_dir, run_dir_default });
+            "project, and not in framework/\n", .{ scan_dir, run_dir_default });
         return error.ScanDirectoryRefused;
     }
     assert(!std.fs.path.isAbsolute(relative));
@@ -503,8 +503,8 @@ test "annotation_client: the manifest's run is its first field, and only with a 
         try manifest_run_add(arena.allocator(), manifest, null),
     );
     try testing.expectEqualStrings(
-        "{\n  \"run\": \"tigerweb/run\",\n  \"annotations\": []\n}\n",
-        try manifest_run_add(arena.allocator(), manifest, "tigerweb/run"),
+        "{\n  \"run\": \"framework/run\",\n  \"annotations\": []\n}\n",
+        try manifest_run_add(arena.allocator(), manifest, "framework/run"),
     );
 }
 
@@ -600,44 +600,44 @@ test "annotation_client: the copy is what the scan read, and changes places afte
     try write(arena, "handlers/", files, first, options);
 
     // Nothing runs from it yet.
-    try testing.expectError(error.FileNotFound, cwd.access("tigerweb/run", .{}));
+    try testing.expectError(error.FileNotFound, cwd.access("framework/run", .{}));
     try testing.expectError(error.FileNotFound, cwd.access(table_path_default, .{}));
     try swap(arena, options);
-    try testing.expectError(error.FileNotFound, cwd.access("tigerweb/run.next", .{}));
-    try testing.expectError(error.FileNotFound, cwd.access("tigerweb/run.old", .{}));
+    try testing.expectError(error.FileNotFound, cwd.access("framework/run.next", .{}));
+    try testing.expectError(error.FileNotFound, cwd.access("framework/run.old", .{}));
 
-    const copied = try cwd.readFileAlloc(arena, "tigerweb/run/handlers/page.ts", 1 << 20);
+    const copied = try cwd.readFileAlloc(arena, "framework/run/handlers/page.ts", 1 << 20);
     try testing.expectEqualStrings(first.output.copies[0], copied);
     try testing.expect(std.mem.indexOf(u8, copied, "<!--k:0-->") != null);
-    const gone = try cwd.readFileAlloc(arena, "tigerweb/run/handlers/deep/gone.ts", 1 << 20);
+    const gone = try cwd.readFileAlloc(arena, "framework/run/handlers/deep/gone.ts", 1 << 20);
     try testing.expectEqualStrings("export const gone = 1;\n", gone);
-    try testing.expectError(error.FileNotFound, cwd.access("tigerweb/run/handlers/new.ts", .{}));
+    try testing.expectError(error.FileNotFound, cwd.access("framework/run/handlers/new.ts", .{}));
     // What the page's file imports is in the copy, rewritten as a
     // page's file; its directory's `package.json` with it.
-    const helper = try cwd.readFileAlloc(arena, "tigerweb/run/lib/layout.mts", 1 << 20);
+    const helper = try cwd.readFileAlloc(arena, "framework/run/lib/layout.mts", 1 << 20);
     try testing.expect(std.mem.indexOf(u8, helper, "data-k-h-click=\"0\"") != null);
     try testing.expectEqualStrings(
         "export {};\n",
-        try cwd.readFileAlloc(arena, "tigerweb/run/lib/deep/base.ts", 1 << 20),
+        try cwd.readFileAlloc(arena, "framework/run/lib/deep/base.ts", 1 << 20),
     );
     try testing.expectEqualStrings(
         "{\"type\":\"module\"}\n",
-        try cwd.readFileAlloc(arena, "tigerweb/run/lib/package.json", 1 << 20),
+        try cwd.readFileAlloc(arena, "framework/run/lib/package.json", 1 << 20),
     );
     // Code the build did not read is not in the copy, in the handlers'
     // directory or outside it, nor is a way back into the project.
     const absent = [_][]const u8{
-        "tigerweb/run/handlers/more.mts", "tigerweb/run/lib/unread.ts",
-        "tigerweb/run/lib/notes.txt",     "tigerweb/run/handlers/linked",
-        "tigerweb/run/package.json",      "tigerweb/run/tigerweb",
+        "framework/run/handlers/more.mts", "framework/run/lib/unread.ts",
+        "framework/run/lib/notes.txt",     "framework/run/handlers/linked",
+        "framework/run/package.json",      "framework/run/framework",
     };
     for (absent) |path| try testing.expectError(error.FileNotFound, cwd.access(path, .{}));
     var link_buffer: [64]u8 = undefined;
     try testing.expectError(
         error.FileNotFound,
-        cwd.readLink("tigerweb/run/handlers/.#page.ts", &link_buffer),
+        cwd.readLink("framework/run/handlers/.#page.ts", &link_buffer),
     );
-    const data = try cwd.readFileAlloc(arena, "tigerweb/run/handlers/data.json", 1 << 20);
+    const data = try cwd.readFileAlloc(arena, "framework/run/handlers/data.json", 1 << 20);
     try testing.expectEqualStrings("{}\n", data);
     const table_v1 = try cwd.readFileAlloc(arena, table_path_default, 1 << 20);
     try testing.expectEqualStrings(first.output.table, table_v1);
@@ -651,7 +651,7 @@ test "annotation_client: the copy is what the scan read, and changes places afte
         try check(arena, &list, &render, codes_second, &files_second, "handlers", options);
     try testing.expectEqual(@as(u32, 0), list.errors_total);
     try write(arena, "handlers", files_second.items, second, options);
-    const still = try cwd.readFileAlloc(arena, "tigerweb/run/handlers/page.ts", 1 << 20);
+    const still = try cwd.readFileAlloc(arena, "framework/run/handlers/page.ts", 1 << 20);
     try testing.expectEqualStrings(copied, still);
     try testing.expectEqualStrings(
         table_v1,
@@ -662,17 +662,17 @@ test "annotation_client: the copy is what the scan read, and changes places afte
     try swap(arena, options);
     try testing.expectEqualStrings(
         second.output.copies[0],
-        try cwd.readFileAlloc(arena, "tigerweb/run/handlers/page.ts", 1 << 20),
+        try cwd.readFileAlloc(arena, "framework/run/handlers/page.ts", 1 << 20),
     );
     try testing.expectError(
         error.FileNotFound,
-        cwd.access("tigerweb/run/handlers/deep/gone.ts", .{}),
+        cwd.access("framework/run/handlers/deep/gone.ts", .{}),
     );
     try testing.expectEqualStrings(
         second.output.table,
         try cwd.readFileAlloc(arena, table_path_default, 1 << 20),
     );
-    try testing.expectError(error.FileNotFound, cwd.access("tigerweb/run.next", .{}));
+    try testing.expectError(error.FileNotFound, cwd.access("framework/run.next", .{}));
 
     // A project that writes none of the client's syntax is built the
     // same way: its copy is its files as they are, and its client file
@@ -688,7 +688,7 @@ test "annotation_client: the copy is what the scan read, and changes places afte
     try swap(arena, options);
     try testing.expectEqualStrings(
         page_plain,
-        try cwd.readFileAlloc(arena, "tigerweb/run/handlers/page.ts", 1 << 20),
+        try cwd.readFileAlloc(arena, "framework/run/handlers/page.ts", 1 << 20),
     );
     try testing.expectEqualStrings(
         third.output.table,
@@ -701,7 +701,7 @@ test "annotation_client: the copy is what the scan read, and changes places afte
     try testing.expect(none.scan_path == null);
     try write(arena, "handlers", files_none.items, none, options);
     try swap(arena, options);
-    try testing.expectError(error.FileNotFound, cwd.access("tigerweb/run", .{}));
+    try testing.expectError(error.FileNotFound, cwd.access("framework/run", .{}));
     try testing.expectError(error.FileNotFound, cwd.access(table_path_default, .{}));
 }
 

@@ -21,7 +21,7 @@
 //! field, generated (a name read with two encodings fails the test).
 //!
 //! Compared with the committed file on every run; written again with
-//! `TIGER_WEB_VECTORS_WRITE=1` (`framework/vectors.zig`).
+//! `FRAMEWORK_VECTORS_WRITE=1` (`framework/vectors.zig`).
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -1391,7 +1391,7 @@ const handle_answers = [_]HandleAnswer{
 };
 
 /// Of a name's shape; whose it is, the frames do not say.
-const pack_name_example = "/kissly-pack/v019b5f0a7c00-00112233445566778899aabbccddeeff-" ++
+const pack_name_example = "/engine-pack/v019b5f0a7c00-00112233445566778899aabbccddeeff-" ++
     "0000bc55-0123456789abcdef0123456789abcdef.pdf";
 
 fn json_write(arena: std.mem.Allocator, frames: []const Frame) ![]const u8 {

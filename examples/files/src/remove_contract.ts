@@ -1,5 +1,5 @@
-import type { RouteRequest, PrefetchContext, PrefetchDb, HandleContext, WriteDb, RenderContext, Page } from "tigerweb-node";
-import { pack } from "tigerweb-node";
+import type { RouteRequest, PrefetchContext, PrefetchDb, HandleContext, WriteDb, RenderContext, Page } from "kissly";
+import { pack } from "kissly";
 
 // [route] .remove_contract
 // match DELETE /contracts/:id

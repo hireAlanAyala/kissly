@@ -1,4 +1,4 @@
-//! An example of every kind of mistake `tiger-web check` refuses a test
+//! An example of every kind of mistake `kissly check` refuses a test
 //! for (`check_refusal.Kind`): a test or a list of steps of a small
 //! shop, with the one mistake in it. Each is given to the parser
 //! (`check_steps.zig`) and held to the shop (`check_before.zig`) as
@@ -428,7 +428,7 @@ const guide_head =
     \\src/check_refusal.zig and src/check_refusal_examples.zig. Do not edit:
     \\change the words there, and build this page again. -->
     \\
-    \\`tiger-web check` reads every test before it runs one. A test with a
+    \\`kissly check` reads every test before it runs one. A test with a
     \\mistake in its text, or one that asks for what your project does not
     \\have, is not run. The other tests are.
     \\

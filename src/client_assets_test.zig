@@ -474,7 +474,7 @@ test "client_assets: markup's plain paths are rewritten in attributes' values, a
     const copy = both.output.copies[0];
     try testing.expect(std.mem.indexOf(u8, copy, css) != null);
     try testing.expect(std.mem.indexOf(u8, copy, logo) != null);
-    try testing.expect(std.mem.indexOf(u8, copy, "<script src=/kissly-") != null);
+    try testing.expect(std.mem.indexOf(u8, copy, "<script src=/engine-") != null);
     try testing.expectEqual(@as(usize, 1), std.mem.count(u8, copy, css));
 }
 

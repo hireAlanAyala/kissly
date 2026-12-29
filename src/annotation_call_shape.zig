@@ -43,6 +43,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 
+const product = @import("product.zig");
 const body_checks = @import("annotation_body_checks.zig");
 const client_closure = @import("client_closure.zig");
 const diagnostic = @import("build_diagnostic.zig");
@@ -132,7 +133,7 @@ pub const Uses = struct {
 
 /// A worker's own two calls about a file, and the name of the module.
 const packs_words = [_][]const u8{ "pack", "unpack" };
-const sdk_module = "tigerweb-node";
+const sdk_module = product.package;
 
 /// The one member of `pack`: a handle's `pack.delete(name, {})`.
 const pack_delete_word = "delete";

@@ -1,4 +1,4 @@
-//! Project tests: `tiger-web dev` and a build that is refused.
+//! Project tests: `kissly dev` and a build that is refused.
 //!
 //! `dev` scans the project in its own process, with a server and a
 //! sidecar it started running beside it. A build that is refused during
@@ -24,7 +24,7 @@ const ProjectServer = project_tests.ProjectServer;
 
 /// Its render is not exported: the build refuses it.
 const refused_source =
-    \\import type { RouteRequest, RouteResult, RenderContext, Page } from "tigerweb-node";
+    \\import type { RouteRequest, RouteResult, RenderContext, Page } from "kissly";
     \\
     \\// [route] .refused
     \\export function route(req: RouteRequest): RouteResult | null {
@@ -127,7 +127,7 @@ test "scaffolded project: a build refused during dev leaves the server running, 
 }
 
 const sheet_page_source =
-    \\import type { RouteRequest, RouteResult, RenderContext, Page } from "tigerweb-node";
+    \\import type { RouteRequest, RouteResult, RenderContext, Page } from "kissly";
     \\
     \\// [route] .show_sheet
     \\// match GET /sheet

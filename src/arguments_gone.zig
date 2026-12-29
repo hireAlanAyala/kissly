@@ -41,12 +41,12 @@ const gone = [_]Gone{
         .command = "reset",
         .argument = "--data=",
         .help = "leave it out: reset deletes the project's development data, in the folder " ++
-            "`data` in .tigerweb names, and no other",
+            "`data` in .framework names, and no other",
     },
     .{
         .command = "build",
         .argument = "--check",
-        .help = "write `tiger-web build --locked`: it refuses when operations.json would change",
+        .help = "write `kissly build --locked`: it refuses when operations.json would change",
     },
     .{
         .command = "failures",
@@ -60,7 +60,7 @@ const gone = [_]Gone{
 const gone_commands = [_]struct { command: []const u8, help: []const u8 }{
     .{
         .command = "schema",
-        .help = "write `tiger-web reset`, in the project: it deletes the project's development " ++
+        .help = "write `kissly reset`, in the project: it deletes the project's development " ++
             "data, and takes no folder. A start makes the tables, from schema.sql and " ++
             "migrations/",
     },
@@ -71,7 +71,7 @@ const gone_commands = [_]struct { command: []const u8, help: []const u8 }{
     },
 };
 
-const failures_count_help = "how many failures are kept is a line of .tigerweb: " ++
+const failures_count_help = "how many failures are kept is a line of .framework: " ++
     "`failures_max = <n>`, where 0 keeps none. `--failures` says what is kept of each: " ++
     "failures, inputs or calls";
 
@@ -90,9 +90,9 @@ const Help = union(enum) {
     pub fn format(help: Help, comptime _: []const u8, _: anytype, writer: anytype) !void {
         switch (help) {
             .text => |text| try writer.writeAll(text),
-            .create => |folder| try writer.print("write `tiger-web create --data={s}`", .{folder}),
+            .create => |folder| try writer.print("write `kissly create --data={s}`", .{folder}),
             .trace => |given| {
-                try writer.print("write `tiger-web trace --port={s} --seconds=30", .{
+                try writer.print("write `kissly trace --port={s} --seconds=30", .{
                     given.port orelse "<n>",
                 });
                 if (given.size) |size| try writer.print(" --file-max={s}", .{size});
@@ -203,8 +203,8 @@ test "arguments gone: each is refused with what is typed now, and no other is" {
         .{ "start", "--failures-inputs", "`--failures=inputs`" },
         .{ "start", "--failures-calls", "`--failures=calls`" },
         .{ "start", "--failures-on-page", "`--development`" },
-        .{ "reset", "--data=/srv/shop", "in .tigerweb names, and no other" },
-        .{ "build", "--check", "`tiger-web build --locked`" },
+        .{ "reset", "--data=/srv/shop", "in .framework names, and no other" },
+        .{ "build", "--check", "`kissly build --locked`" },
         .{ "failures", "--raw", "`--export-text=<file>`" },
     };
     try std.testing.expectEqual(gone.len, typed.len);
@@ -218,7 +218,7 @@ test "arguments gone: each is refused with what is typed now, and no other is" {
         const refusal = find(line).?;
         try std.testing.expectEqual(null, refusal.argument);
         const help = refusal.help.text;
-        try std.testing.expect(std.mem.startsWith(u8, help, "write `tiger-web reset`"));
+        try std.testing.expect(std.mem.startsWith(u8, help, "write `kissly reset`"));
     }
     try std.testing.expectEqual(null, find(&.{ "benchmark", "--ops=x:1" }).?.argument);
     try std.testing.expectEqual(null, find(&.{"reset"}));
@@ -247,18 +247,18 @@ test "arguments gone: the new line has what was typed in it" {
     const cases = [_]struct { []const [*:0]const u8, []const u8 }{
         .{ &.{ "create", "/var/lib/shop" }, "error[argument_gone]: `create` does not take " ++
             "`/var/lib/shop` " ++
-            "any more\n  = help: write `tiger-web create --data=/var/lib/shop`\n" },
+            "any more\n  = help: write `kissly create --data=/var/lib/shop`\n" },
         .{ &.{ "trace", "--max=50mb", ":3000" }, "error[argument_gone]: `trace` does not take " ++
             "`--max=50mb` " ++
-            "any more\n  = help: write `tiger-web trace --port=3000 --seconds=30 " ++
+            "any more\n  = help: write `kissly trace --port=3000 --seconds=30 " ++
             "--file-max=50mb`: it ends by itself, or at Ctrl-C\n" },
         .{ &.{ "trace", ":3000" }, "error[argument_gone]: `trace` does not take `:3000` any " ++
             "more\n" ++
-            "  = help: write `tiger-web trace --port=3000 --seconds=30`: it ends by itself, " ++
+            "  = help: write `kissly trace --port=3000 --seconds=30`: it ends by itself, " ++
             "or at Ctrl-C\n" },
         .{ &.{ "trace", "--max=1gb" }, "error[argument_gone]: `trace` does not take " ++
             "`--max=1gb` any more\n" ++
-            "  = help: write `tiger-web trace --port=<n> --seconds=30 --file-max=1gb`: it ends " ++
+            "  = help: write `kissly trace --port=<n> --seconds=30 --file-max=1gb`: it ends " ++
             "by itself, or at Ctrl-C\n" },
     };
     for (cases) |case| {

@@ -1,6 +1,6 @@
 //! The limits a developer can meet outside the framework, in the words
 //! and the shape of `framework/limits.zig`: what the build reads of a
-//! project, and what `tiger-web check` runs of its tests. `all` is both
+//! project, and what `kissly check` runs of its tests. `all` is both
 //! tables in the page's order (docs/guide/reference-limits.md).
 //!
 //! A table of its own because the framework names no file outside it.
@@ -125,7 +125,7 @@ const met = [_]Limit{
         .name = "check_units.timeout_ms_default",
         .value = check_units.timeout_ms_default,
         .unit = .milliseconds,
-        .what = "The tests of functions, the command `unit_tests` of `.tigerweb`, all together",
+        .what = "The tests of functions, the command `unit_tests` of `.framework`, all together",
         .why = "A function's test takes milliseconds: one in a loop that does not end is " ++
             "stopped, and fails.",
     },

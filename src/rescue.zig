@@ -249,7 +249,7 @@ fn rescued_write(
         "  --> {s}\n" ++
         "  = saved: every save it answered is in the file above ({})\n" ++
         "  = why: what it saved from then on would have been in no file\n" ++
-        "  = help: put it in its place, then start again: `tiger-web restore --data={s} {s}`\n", .{
+        "  = help: put it in its place, then start again: `kissly restore --data={s} {s}`\n", .{
         file, what_happened(what), path, workers, folder, path,
     });
 }

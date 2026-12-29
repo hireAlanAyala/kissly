@@ -1,5 +1,5 @@
 // The example shop's forms, in a real browser: headless Chromium
-// (chromium.js) against `tiger-web dev` with its real sidecar.
+// (chromium.js) against `kissly dev` with its real sidecar.
 //
 //   node packages/client/test/shop_page.js <base url>
 //
@@ -83,14 +83,14 @@ async function home() {
     `[...document.querySelectorAll('[id^=product-]')].map((card) => card.textContent.replace(/[0-9a-f]{32}$/, ''))`,
     ['Lamp \u2014 $12.50 \u2014 inv: 3 \u2014 v1'])
 
-  // Over what the server takes in one request (.tigerweb's body_max), no
+  // Over what the server takes in one request (.framework's body_max), no
   // handler sees it: the server's notice says so.
   const endless = 'y'.repeat(9000)
   await type('name', 'Desk')
   await type('description', endless)
   await press('Add product')
   await shows('a text too long to send: the notice says so, and the limit',
-    `document.getElementById('kissly-failure').textContent`,
+    `document.getElementById('engine-failure').textContent`,
     'What was sent is too large Nothing was changed. At most 8,192 bytes can be sent at once.')
   check('and what was typed stays', await js(product), [['Desk', ''], [endless, ''], ['', ''], ['', '']])
 

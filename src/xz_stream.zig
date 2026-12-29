@@ -4,7 +4,7 @@
 //! (zig 0.14.1), with one thing changed: those keep a whole block until
 //! its end, and the compiler's archive is one block of 308 MiB, in a list
 //! that doubles. Unpacking it took 750 MB, and a machine with 1 GB of
-//! memory killed the first `tiger-web build` there, with not a word
+//! memory killed the first `kissly build` there, with not a word
 //! (found on a rented one, 2026-12-28). What a block can refer back to is
 //! its dictionary, 64 MiB for that archive, so that is all that is kept
 //! here: the bytes go on to the reader a chunk at a time, from a window

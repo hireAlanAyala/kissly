@@ -7,7 +7,7 @@ flexible to see if this name sticks".
 
 A user of the framework sees **action**: the browser's global
 (`action.<name>(id, data)`), the SDK's export a worker names its result
-with (`import { action } from "tigerweb-node"`), the context's field
+with (`import { action } from "kissly"`), the context's field
 (`ctx.action`), build errors, CLI output, the failure page, log lines a
 developer reads under `dev`, the guide, the scaffold and the example.
 

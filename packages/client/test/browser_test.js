@@ -62,7 +62,7 @@ if (!Object.hasOwn(launchers, browserName)) {
 }
 const sectionsArgument = given.find((a) => !a.startsWith('--'))
 const sections = sectionsArgument === undefined ? null : new Set(sectionsArgument.split(','))
-const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'kissly-engine-'))
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'engine-engine-'))
 const engineFile = path.join(scratch, 'kissly.js')
 fs.writeFileSync(engineFile, bundle(path.join(import.meta.dirname, 'stand_in', 'project.generated.js')))
 const { server, control } = standIn(engineFile)
@@ -130,7 +130,7 @@ async function open(url) {
   current = section + ' ' + url
   await js('window.__old = true').catch(() => {})
   await navigate(base + url)
-  await until('!window.__old && document.readyState !== "loading" && (!document.querySelector("script[src^=\'/kissly-\']") || (window.kissly && kissly.ready))', `page ${url}`)
+  await until('!window.__old && document.readyState !== "loading" && (!document.querySelector("script[src^=\'/engine-\']") || (window.kissly && kissly.ready))', `page ${url}`)
   // The engine waits a second at least before a stream is opened again
   // (the least the server says); the checks wait less (section P checks
   // the range).
@@ -259,7 +259,7 @@ async function sectionA() {
   check('a <details data-preserve-attr="open"> (the swap\'s own escape) stays open', await js(`document.getElementById('more2').open`), true)
   const head = await js(`({ title: document.title, link: document.querySelector('link[rel=stylesheet]').getAttribute('href'), style: getComputedStyle(document.body).getPropertyValue('--style-version').trim(), headScripts: document.querySelectorAll('head script').length })`)
   check('a whole document sets the title and leaves the rest of <head> (the stylesheet stays the first document\'s)', head, { title: 'Board (2)', link: '/style-1.css', style: '1', headScripts: 1 })
-  check('the engine\'s own failure place survives the whole-document event', await js(`document.querySelectorAll('#kissly-failure').length`), 1)
+  check('the engine\'s own failure place survives the whole-document event', await js(`document.querySelectorAll('#engine-failure').length`), 1)
   // A second tab of the same profile on the same address. Firefox holds a
   // second request of an address until the first has ended, unless the
   // request says cache 'no-store', as the engine's do.
@@ -383,12 +383,12 @@ async function sectionD() {
   check('the same list as an event, in the order written: B sees C as it was before C\'s piece, and D\'s value from before; then D', [await js('window.__order'), await js(`kissly.debug.value('d')`)], [[['C1', 'before'], ['C1', 'after1']], 'after2'])
   await open('/items?shape=split&n=1')
   check('a document split over two html items is refused (by the SDK, naming the render): the server\'s failure document, no engine on it',
-    await js(`({ title: document.title, failure: document.body.dataset.tigerWebFailure, engine: document.querySelectorAll('script').length, reference: /^Reference: [0-9a-f]{32}$/.test(document.querySelector('p:last-of-type').textContent) })`),
+    await js(`({ title: document.title, failure: document.body.dataset.frameworkFailure, engine: document.querySelectorAll('script').length, reference: /^Reference: [0-9a-f]{32}$/.test(document.querySelector('p:last-of-type').textContent) })`),
     { title: 'This could not be done', failure: 'failed', engine: 0, reference: true })
   await open('/items?shape=fragments&n=1')
   n = await start(`kissly.action.get_items(null, { shape: 'split', n: '3' })`)
   await settle(n)
-  check('the same list asked for by a call: the failure notice', await js(`document.getElementById('kissly-failure').textContent.includes('Trying again will not help.')`), true)
+  check('the same list asked for by a call: the failure notice', await js(`document.getElementById('engine-failure').textContent.includes('Trying again will not help.')`), true)
   await open('/items?shape=edges&n=1')
   check('a document: adjacent items, an empty item, a trailing newline, CR LF in a textarea', await js(`({ x1: document.getElementById('x1').textContent, x2: document.getElementById('x2').textContent, x3: document.getElementById('x3').textContent, x4: document.getElementById('x4').value })`), { x1: '1-1', x2: '2-1', x3: 't1', x4: 'a1\nb\nc' })
   check('the answer script: a js value holding </script>, <!--, quotes and 30 KB arrives exact; a raw U+2028 from another SDK too', await js(`[window.__edge[0] === ${JSON.stringify(hostile)}, window.__edge[0].length, window.__edge[1] === 'raw\\u2028and\\u2029']`), [true, hostile.length, true])
@@ -523,25 +523,25 @@ async function sectionF() {
   let n = await start(`kissly.action.fail(null, {})`); await settle(n)
   n = await start(`kissly.action.fail(null, {})`)
   check('a failure\'s promise rejects: nothing was changed', await settle(n), unchanged('fail'))
-  check('two failures in a row leave one notice, the second, at the end of <body>', await js(`({ count: document.querySelectorAll('#kissly-failure').length, text: document.getElementById('kissly-failure').textContent, last: document.body.lastElementChild.id })`), { count: 1, text: `This could not be done Nothing was changed. Trying again will not help. Reference: ${ctl.references.toString(16).padStart(32, '0')}`, last: 'kissly-failure' })
+  check('two failures in a row leave one notice, the second, at the end of <body>', await js(`({ count: document.querySelectorAll('#engine-failure').length, text: document.getElementById('engine-failure').textContent, last: document.body.lastElementChild.id })`), { count: 1, text: `This could not be done Nothing was changed. Trying again will not help. Reference: ${ctl.references.toString(16).padStart(32, '0')}`, last: 'engine-failure' })
   n = await start(`kissly.action.gone(null, {})`)
-  check('an address no route takes: "This could not be done", rejected', [await settle(n), await text('#kissly-failure')], [unchanged('gone'), 'This could not be done Nothing was changed.'])
+  check('an address no route takes: "This could not be done", rejected', [await settle(n), await text('#engine-failure')], [unchanged('gone'), 'This could not be done Nothing was changed.'])
   await open('/own-failure')
   n = await start(`kissly.action.fail(null, {})`); await settle(n)
-  check('a page with its own #kissly-failure gets the notice there', await js(`({ count: document.querySelectorAll('#kissly-failure').length, after: document.getElementById('kissly-failure').previousElementSibling.id, text: document.getElementById('kissly-failure').textContent.includes('Trying again will not help.') })`), { count: 1, after: 'top', text: true })
+  check('a page with its own #engine-failure gets the notice there', await js(`({ count: document.querySelectorAll('#engine-failure').length, after: document.getElementById('engine-failure').previousElementSibling.id, text: document.getElementById('engine-failure').textContent.includes('Trying again will not help.') })`), { count: 1, after: 'top', text: true })
   await open('/board')
   await untilServer(() => control.streams().some((s) => s.op === 'get_board'), 'the board stream')
   n = await start(`kissly.action.fail(null, {})`); await settle(n)
   const b0 = await decisions()
   control.commit(['board'], (db) => { db.board.version++; db.board.cards.push({ id: 'c9', text: 'x' }) })
   await nextDecision(b0)
-  check('a stream\'s whole-document event does not delete the engine\'s notice', await js(`({ count: document.querySelectorAll('#kissly-failure').length, text: document.getElementById('kissly-failure').textContent.includes('Trying again will not help.') })`), { count: 1, text: true })
-  check('a write\'s notice is applied on a live whole-document page (no stream draws #kissly-failure)', await js(`${record}.decisions.filter((d) => d.op === 'fail').map((d) => d.actions)`), [['apply']])
+  check('a stream\'s whole-document event does not delete the engine\'s notice', await js(`({ count: document.querySelectorAll('#engine-failure').length, text: document.getElementById('engine-failure').textContent.includes('Trying again will not help.') })`), { count: 1, text: true })
+  check('a write\'s notice is applied on a live whole-document page (no stream draws #engine-failure)', await js(`${record}.decisions.filter((d) => d.op === 'fail').map((d) => d.actions)`), [['apply']])
   const requests = () => ctl.log.filter((l) => l.kind === 'stream-request').length
   let r0 = requests()
   ctl.build = 'f'.repeat(32)
   n = await start(`kissly.action.board_add(null, { text: 'late' })`)
-  check('a page of another build: its call is not run, the out-of-date notice, rejected', [await settle(n), await text('#kissly-failure'), ctl.db.board.cards.some((c) => c.text === 'late')], [unchanged('board_add'), 'This page is out of date. Nothing was changed. Reload to continue.', false])
+  check('a page of another build: its call is not run, the out-of-date notice, rejected', [await settle(n), await text('#engine-failure'), ctl.db.board.cards.some((c) => c.text === 'late')], [unchanged('board_add'), 'This page is out of date. Nothing was changed. Reload to continue.', false])
   control.kill()
   await sleep(500)
   check('... and its stream is not opened again', requests() - r0, 0)
@@ -550,7 +550,7 @@ async function sectionF() {
   await untilServer(() => control.streams().some((s) => s.op === 'get_board'), 'the board stream')
   ctl.build = 'e'.repeat(32)
   control.kill()
-  await until(`document.getElementById('kissly-failure').textContent.includes('out of date')`, 'the out-of-date notice on the stream')
+  await until(`document.getElementById('engine-failure').textContent.includes('out of date')`, 'the out-of-date notice on the stream')
   r0 = requests()
   await sleep(500)
   check('a deploy under a live page: the reopening gets the notice, and nothing opens again', requests() - r0, 0)
@@ -644,7 +644,7 @@ async function sectionG() {
   ctl.throwIn.delete('get_inventory')
   const after = ctl.log.slice(l2)
   check('a live call that failed: rejected, its notice shown, sent once, no stream opened again',
-    [settled, await js(`document.getElementById('kissly-failure')?.dataset.tigerWebFailure ?? null`),
+    [settled, await js(`document.getElementById('engine-failure')?.dataset.frameworkFailure ?? null`),
       after.filter((l) => l.kind === 'stream-request').length, after.filter((l) => l.kind === 'stream-call-failed').length,
       await js(`${record}.decisions.at(-1).reason`), await js(`kissly.debug.state().streams.get_inventory?.open ?? null`)],
     [unchanged('get_inventory'), 'failed', 1, 1, 'a live call answered with the notice: no stream opened', false])
@@ -792,7 +792,7 @@ async function sectionR() {
   await js(`document.getElementById('plain').click()`)
   check('... the same words once, whatever the clicks', (await reports()).filter((r) => r.startsWith('a handler threw')).length, 2)
   await js(`void Promise.reject(new Error('left alone'))`)
-  await until(`document.getElementById('kissly-development').textContent.includes('left alone')`, 'the report of a promise nobody waits for')
+  await until(`document.getElementById('engine-development').textContent.includes('left alone')`, 'the report of a promise nobody waits for')
   check('a promise that nobody waits for is said too', (await reports()).at(-1), 'a promise that nobody waits for failed (`await` it, or catch it): Error: left alone')
   const location0 = await js('location.href')
   await js(`document.getElementById('stay').click()`)
@@ -865,7 +865,7 @@ async function sectionL() {
   ctl.db.clobber.document = names.document
   const started = await openPast('/clobber')
   check('a page whose form has a control named for every property of a form, and an image named for every property of a document: the engine starts',
-    [started, started && await js(`[${past.text('cf-v')}, ${past.byId('kissly-error')} === null]`)], [true, ['old', true]])
+    [started, started && await js(`[${past.text('cf-v')}, ${past.byId('engine-error')} === null]`)], [true, ['old', true]])
   let n = await start(`kissly.action.clobber_swap(null, {})`)
   check('... an answer\'s markup for that form is applied, its bound attribute and its text redrawn',
     [await settle(n), await js(`[${past.text('cf-v')}, ${past.attribute('cf', 'class')}, ${past.text('c-message')}]`), await js(`${record}.decisions.at(-1).actions`)],
@@ -971,7 +971,7 @@ async function sectionM() {
   l0 = ctl.log.length
   n = await start(`kissly.action.get_inventory(null, { filter: 'b' })`)
   check('a live call made after the page learnt it is out of date goes as any call, opens no stream, and rejects with the notice',
-    [await settle(n, 2000).catch(() => 'pending'), ctl.log.slice(l0).map((l) => l.kind), await text('#kissly-failure')],
+    [await settle(n, 2000).catch(() => 'pending'), ctl.log.slice(l0).map((l) => l.kind), await text('#engine-failure')],
     [unchanged('get_inventory'), ['call'], 'This page is out of date. Nothing was changed. Reload to continue.'])
   ctl.build = ctl.engineBuild
   // An answer the engine cannot apply: under a policy that lets no string
@@ -1002,11 +1002,11 @@ async function sectionX() {
   await open('/board')
   const cards = () => ctl.db.board.cards.length
   // What a `catch` or the line after the `await` finds on the page.
-  await js(`window.__then = () => document.getElementById('kissly-failure')?.dataset.tigerWebFailure ?? null`)
+  await js(`window.__then = () => document.getElementById('engine-failure')?.dataset.frameworkFailure ?? null`)
   const add = async (notice) => {
     if (notice === null) ctl.noticeFor.delete('board_add')
     else ctl.noticeFor.set('board_add', notice)
-    await js(`document.getElementById('kissly-failure').replaceWith(Object.assign(document.createElement('div'), { id: 'kissly-failure' }))`)
+    await js(`document.getElementById('engine-failure').replaceWith(Object.assign(document.createElement('div'), { id: 'engine-failure' }))`)
     const before = cards()
     const l0 = ctl.log.length
     const n = await start(`kissly.action.board_add(null, { text: 'x' }).finally(() => { window.__found = window.__then() })`)
@@ -1034,7 +1034,7 @@ async function sectionX() {
   const [older, newer] = control.held((i) => i.op === 'search')
   control.release(newer); await settle(second)
   control.release(older)
-  check('a read answered after a later call of it: ignored, and resolved', [await settle(first), await text('#results-for'), await text('#kissly-failure')], ['resolved', 'ab', ''])
+  check('a read answered after a later call of it: ignored, and resolved', [await settle(first), await text('#results-for'), await text('#engine-failure')], ['resolved', 'ab', ''])
 
   // Not caught. What the console says of these is this section's own.
   const dropSaid = () => { for (let i = logs.length - 1; i >= 0; i--) if (/action\.(fail|save_note|search)/.test(logs[i])) logs.splice(i, 1) }
@@ -1042,15 +1042,15 @@ async function sectionX() {
   const said = (from) => logs.slice(from).filter((line) => /action\.(fail|save_note)/.test(line))
   let from = logs.length
   await js(`document.getElementById('uncaught').click()`)
-  await until(`document.getElementById('kissly-failure').textContent !== ''`, 'the notice')
+  await until(`document.getElementById('engine-failure').textContent !== ''`, 'the notice')
   await sleep(200)
   check('a handler that does not catch it: the console says it once, naming the action',
     [said(from).length, said(from)[0]?.includes('action.fail: it was not done; nothing was changed')], [1, true])
   // An element as its attributes, in the order of their names, and what is in it.
   const told = `((e) => [[...e.attributes].map((a) => a.name + '=' + a.value).sort(), e.innerHTML])`
-  const notices = () => js(`[...document.querySelectorAll('[data-tiger-web-failure]')].map(${told})`)
+  const notices = () => js(`[...document.querySelectorAll('[data-framework-failure]')].map(${told})`)
   check('... the visitor sees the server\'s one notice, and the page says no fault of the code\'s; the line after the `await` did not run',
-    [(await notices()).length, await js(`document.getElementById('kissly-failure').dataset.tigerWebFailure`), await js(`document.getElementById('kissly-development')`), (await text('#seen')).includes('done')], [1, 'failed', null, false])
+    [(await notices()).length, await js(`document.getElementById('engine-failure').dataset.frameworkFailure`), await js(`document.getElementById('engine-development')`), (await text('#seen')).includes('done')], [1, 'failed', null, false])
   // No answer. The notice as the browser writes it out, of the element the
   // stand-in writes in the server's look (held to the server's own bytes
   // by vectors_test.js).
@@ -1062,7 +1062,7 @@ async function sectionX() {
   from = logs.length
   cut('fail')
   await js(`document.getElementById('uncaught').click()`)
-  await until(`document.getElementById('kissly-failure').textContent.startsWith('No answer')`, 'the notice of no answer')
+  await until(`document.getElementById('engine-failure').textContent.startsWith('No answer')`, 'the notice of no answer')
   mended()
   await sleep(200)
   check('... with no answer: the engine\'s own notice in the server\'s place and look, and the console once',
@@ -1072,7 +1072,7 @@ async function sectionX() {
     [await settle(await start(`kissly.action.search(null, { q: 'a' })`)), await notices(), ctl.log.slice(l1).length], ['resolved', [await written('no_answer')], 1])
   cut('search')
   await js(`void kissly.action.search(null, { q: 'a' })`)
-  await until(`document.getElementById('kissly-failure').textContent.includes('try again')`, 'the notice of a read')
+  await until(`document.getElementById('engine-failure').textContent.includes('try again')`, 'the notice of a read')
   mended()
   check('... a read saves nothing, and is told to try again', await notices(), [await written('no_answer_read')])
   dropSaid()
@@ -1098,7 +1098,7 @@ async function sectionX() {
   await js(`document.querySelector('textarea').value = 'kept'; document.querySelector('textarea').dispatchEvent(new Event('input', { bubbles: true }))`)
   from = logs.length
   await js(`document.querySelector('form').requestSubmit()`)
-  await until(`document.getElementById('kissly-failure').textContent !== ''`, 'the notice')
+  await until(`document.getElementById('engine-failure').textContent !== ''`, 'the notice')
   await sleep(200)
   check('a function the handler does not await: the console once, `finally` ran, what was typed stays, nothing sent again',
     [said(from).length, await js(`kissly.debug.value('sending')`), await js(`kissly.debug.value('body')`), ctl.log.filter((l) => l.op === 'save_note').length], [1, false, 'kept', 1])
@@ -1170,7 +1170,7 @@ async function sectionO() {
 
 async function sectionP() {
   section = 'P'
-  const notice = () => js(`[...document.querySelectorAll('#kissly-failure [data-kissly-notice]')].map((e) => e.textContent)`)
+  const notice = () => js(`[...document.querySelectorAll('#engine-failure [data-engine-notice]')].map((e) => e.textContent)`)
   const said = ['This page is not receiving live updates.']
   const waits = (from) => js(`${record}.waits.slice(${from})`)
   const waitCount = () => js(`${record}.waits.length`)
@@ -1191,13 +1191,13 @@ async function sectionP() {
   let w0 = await waitCount()
   control.kill()
   await untilServer(() => logged(l0, 'stream-close', 'client') >= 2, 'two silent streams closed by the engine', 15000)
-  await until(`document.querySelector('#kissly-failure [data-kissly-notice]') !== null`, 'the notice')
+  await until(`document.querySelector('#engine-failure [data-engine-notice]') !== null`, 'the notice')
   let w = await waits(w0)
   check('a stream that gives no byte for the silence\'s time is closed by the engine and opened again, though each opening brought its first event',
     [w.slice(0, 3).map((x) => [x.ended, x.failures]), (await reports()).some((r) => r.startsWith('a stream that gave nothing, not a heartbeat'))], [[['ended', 0], ['silent', 1], ['silent', 2]], true])
   check('... and after two silent in a row the page says it is not receiving live updates, in the failure notice\'s element', await notice(), said)
   ctl.heartbeatMs = 100
-  await until(`document.querySelector('#kissly-failure [data-kissly-notice]') === null`, 'the notice gone', 15000)
+  await until(`document.querySelector('#engine-failure [data-engine-notice]') === null`, 'the notice gone', 15000)
   l0 = ctl.log.length
   await sleep(1800)
   check('... until a stream is heard from again after its event (a heartbeat): the line goes and the stream is kept', [await notice(), logged(l0, 'stream-open')], [[], 0])
@@ -1219,7 +1219,7 @@ async function sectionP() {
   const failing = await start(`kissly.action.fail(null, {})`)
   await settle(failing)
   check('... a failure\'s notice, swapped into the same element, leaves the line: both are shown',
-    [await notice(), await js(`document.getElementById('kissly-failure').textContent.length > ${said[0].length}`)], [said, true])
+    [await notice(), await js(`document.getElementById('engine-failure').textContent.length > ${said[0].length}`)], [said, true])
   ctl.streamsPerVisitor = 4
   check('... given room, the stream opens, the call resolves and the line goes', [await settle(n), await notice(), await js(`document.getElementById('inventory').dataset.filter`)], ['resolved', [], 'ban'])
 
@@ -1257,7 +1257,7 @@ async function sectionP() {
   control.kill()
   for (let k = 1; k <= 2; k++) {
     await untilServer(() => logged(l0, 'stream-open') === k, `opening ${k}`, 5000)
-    control.raw((s) => s.route.op === 'get_inventory', 'event: kissly\ndata: ' + 'x'.repeat(140000))
+    control.raw((s) => s.route.op === 'get_inventory', 'event: answer\ndata: ' + 'x'.repeat(140000))
     await until(`window.__signals[${k - 1}].aborted`, `the engine closing opening ${k}`, 5000)
   }
   await until(`${record}.waits.length >= ${w0 + 3}`, 'the waits')
@@ -1272,7 +1272,7 @@ async function sectionP() {
     [closes.length, closes[0], closes.slice(1).every((why) => why === 'client' || why === 'replaced')], [3, 'killed', true])
   control.unhold(rule)
   for (const entry of control.held((i) => i.kind === 'first')) control.release(entry)
-  await until(`document.querySelector('#kissly-failure [data-kissly-notice]') === null`, 'the notice gone', 5000)
+  await until(`document.querySelector('#engine-failure [data-engine-notice]') === null`, 'the notice gone', 5000)
   check('... until an opening brings an event', await notice(), [])
 }
 
@@ -1481,7 +1481,7 @@ async function sectionY() {
   const add3 = async (data, setup) => (await add(data, setup)).slice(0, 3)
   const whole = ['pack-ask', 'pack-put', 'pack-done', 'call']
   check('a file in a call: allowed, sent, asked for its name, and then the call, which holds it',
-    await add3(`{ text: pack(${file('one')}, { public: true }) }`), ['resolved', ['/kissly-pack/name-of-one'], whole])
+    await add3(`{ text: pack(${file('one')}, { public: true }) }`), ['resolved', ['/engine-pack/name-of-one'], whole])
   const asked = ctl.log.findLast((l) => l.kind === 'pack-ask').body
   check('... its size, type, ending and whether anyone may see it', asked, { size: 3, type: 'image/jpeg', ending: 'jpg', public: true })
   const put = ctl.log.findLast((l) => l.kind === 'pack-put').headers
@@ -1490,14 +1490,14 @@ async function sectionY() {
   const several = await add(`{ text: 'two', photo_0: pack(${file('b')}, { public: false }), photo_1: pack(${file('c')}, { public: false }) }`)
   check('several, each a field of the data: each name in its place, the call once',
     [several[0], several[3], several[2].filter((kind) => kind === 'call').length, several[2].at(-1)],
-    ['resolved', [{ text: 'two', photo_0: '/kissly-pack/name-of-b', photo_1: '/kissly-pack/name-of-c' }], 1, 'call'])
+    ['resolved', [{ text: 'two', photo_0: '/engine-pack/name-of-b', photo_1: '/engine-pack/name-of-c' }], 1, 'call'])
   const twice = await add(`(() => { const p = pack(${file('d')}, { public: false }); return { text: p, again: p } })()`)
   check('one pack in two fields is one upload', [twice[0], twice[3], twice[2]],
-    ['resolved', [{ text: '/kissly-pack/name-of-d', again: '/kissly-pack/name-of-d' }], whole])
+    ['resolved', [{ text: '/engine-pack/name-of-d', again: '/engine-pack/name-of-d' }], whole])
   const eight = await add(`Object.fromEntries(['m', 'n', 'o', 'p', 'q', 'r', 's', 't'].map((text, i) => ['photo_' + i, pack(new File([text], 'a.JPG', { type: 'image/jpeg' }), { public: false })]))`)
   check('eight files in a call: each a numbered field, in the order of the data',
     [eight[0], Object.keys(eight[3][0]), Object.values(eight[3][0])],
-    ['resolved', [0, 1, 2, 3, 4, 5, 6, 7].map((i) => 'photo_' + i), ['m', 'n', 'o', 'p', 'q', 'r', 's', 't'].map((text) => '/kissly-pack/name-of-' + text)])
+    ['resolved', [0, 1, 2, 3, 4, 5, 6, 7].map((i) => 'photo_' + i), ['m', 'n', 'o', 'p', 'q', 'r', 's', 't'].map((text) => '/engine-pack/name-of-' + text)])
   // The fifth is asked for once one of the first four has its name.
   const asks = eight[2].flatMap((kind, i) => kind === 'pack-ask' ? [i] : [])
   check('... sent four at a time', [asks.length, asks[4] > eight[2].indexOf('pack-done'), asks[3] < eight[2].indexOf('pack-done')], [8, true, true])
@@ -1507,12 +1507,12 @@ async function sectionY() {
   const puts = ([settled, bodies, said]) =>
     [settled, bodies, said.filter((kind, i) => kind !== 'pack-put' || said[i - 1] !== kind)]
   check('an answer lost, and the file there: no second upload', puts(await add3(`{ text: pack(${file('e')}, { public: false }) }`, { lost: 1 })),
-    ['resolved', ['/kissly-pack/name-of-e'], whole])
+    ['resolved', ['/engine-pack/name-of-e'], whole])
   check('a file that is there late: asked again', await add3(`{ text: pack(${file('f')}, { public: false }) }`, { late: 2 }),
-    ['resolved', ['/kissly-pack/name-of-f'], ['pack-ask', 'pack-put', 'pack-done', 'pack-done', 'pack-done', 'call']])
+    ['resolved', ['/engine-pack/name-of-f'], ['pack-ask', 'pack-put', 'pack-done', 'pack-done', 'pack-done', 'call']])
   const again = await add(`{ text: pack(${file('g')}, { public: false }) }`, { cut: 1 })
   check('an upload that is cut is sent again', [again[0], again[1], again[2].filter((kind) => kind === 'pack-put').length, again[2].slice(-3)],
-    ['resolved', ['/kissly-pack/name-of-g'], 2, ['pack-put', 'pack-done', 'call']])
+    ['resolved', ['/engine-pack/name-of-g'], 2, ['pack-put', 'pack-done', 'call']])
   const rejected = (why) => `rejected: NotConfirmed true: action.board_add: ${why}; nothing was changed`
   const refused = await add3(`{ text: pack(${file('h')}, { public: false }) }`, { refused: 'This file is larger than 16 MB. Choose a smaller one.' })
   check('a file the server does not take: the call is not made, and rejects, nothing changed',
@@ -1523,9 +1523,9 @@ async function sectionY() {
   // Nobody catches it: the engine's notice, in the server's words.
   ctl.packs.refused = 'This file is larger than 16 MB. Choose a smaller one.'
   await js(`void kissly.action.board_add(null, { text: pack(${file('j')}, { public: false }) })`)
-  await until(`document.getElementById('kissly-failure')?.textContent`, 'the notice')
+  await until(`document.getElementById('engine-failure')?.textContent`, 'the notice')
   check('... and a page that does not catch it: the engine\'s notice, in the server\'s words', [
-    await text('#kissly-failure'), await js(`document.getElementById('kissly-failure').dataset.tigerWebFailure`)],
+    await text('#engine-failure'), await js(`document.getElementById('engine-failure').dataset.frameworkFailure`)],
     ['The file was not added. This file is larger than 16 MB. Choose a smaller one.', 'nothing-applied'])
   const from = ctl.log.length
   const thrownData = async (data, says) => {
@@ -1585,7 +1585,7 @@ async function sectionZ() {
   const words = 'the page shows an old value: the signal `back` (pages/stale.js:18:5) took its value from the server when the page was loaded, and an update has brought another. A signal takes the server\'s value once. Write the value itself in the markup instead of {{ }}, and let code that needs it read it from an attribute, as this.dataset.value of data-value="${...}"'
   check('an update brings another value for a signal the page shows and never set: said', [await text('#back'), await said()], ['0', [words]])
   await untilServer(() => terminal().length === 1, 'the report at the server')
-  check('... in the box on the page and at the server, for its terminal, in the same words', [await js(`document.getElementById('kissly-development').textContent.includes(${JSON.stringify(words)})`), terminal()], [true, [words]])
+  check('... in the box on the page and at the server, for its terminal, in the same words', [await js(`document.getElementById('engine-development').textContent.includes(${JSON.stringify(words)})`), terminal()], [true, [words]])
   await commit({ back: 1300 })
   check('... once a page', [await names(), terminal().length], [['back'], 1])
 
@@ -1658,9 +1658,9 @@ async function sectionI() {
   section = 'I'
   control.reset()
   await open('/board')
-  check('the document carries its answer in one inert script', await js(`document.querySelectorAll('script[type="kissly-answer"]').length`), 1)
+  check('the document carries its answer in one inert script', await js(`document.querySelectorAll('script[type="engine-answer"]').length`), 1)
   check('the policy header is the design\'s', (await fetch(base + '/board')).headers.get('content-security-policy'), policy)
-  check('the engine\'s address is cached for ever', (await fetch(base + await js(`document.querySelector('script[src^="/kissly-"]').getAttribute('src')`))).headers.get('cache-control'), 'public, max-age=31536000, immutable')
+  check('the engine\'s address is cached for ever', (await fetch(base + await js(`document.querySelector('script[src^="/engine-"]').getAttribute('src')`))).headers.get('cache-control'), 'public, max-age=31536000, immutable')
   await harvest(current)
   current = null
   check('no policy violation anywhere in this run (loads, calls, live events, every notice, the answer script)', violations, [])

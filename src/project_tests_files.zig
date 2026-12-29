@@ -20,7 +20,7 @@ const project_tests_types = @import("project_tests_types.zig");
 const Shell = @import("shell.zig");
 
 const example = "examples/files";
-const files_folder = "tiger_web.db.packs";
+const files_folder = "site.db.packs";
 
 test "scaffolded project: a file is packed by a page and a worker, and shown, in a browser" {
     if (builtin.os.tag != .linux) return error.SkipZigTest;

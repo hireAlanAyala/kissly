@@ -4,7 +4,7 @@
 //! `storage.zig` is near the blob limit. Every statement here is the
 //! framework's own (`storage.zig`, `framework_statement_begin`).
 //!
-//! `tiger_web_packs_deleted`: every file that was kept or held and is not
+//! `framework_packs_deleted`: every file that was kept or held and is not
 //! any more, by the name its store keeps it under, with the time it stopped
 //! (`at_ms`, the operation's) and where it is on its way out (`state`):
 //!
@@ -18,16 +18,16 @@
 //! (`server_packs.zig`, `claim`), whatever became of its bytes. So the table
 //! grows by one small row for each file a site deletes.
 //!
-//! `tiger_web_pack_holds`: the files that stand in the data of a worker
+//! `framework_pack_holds`: the files that stand in the data of a worker
 //! that has not ended, each with the dispatch that holds it: the log's
 //! entry (`op`) and which of its workers (`dispatch`). Written in the
 //! transaction of the handle that dispatches, taken away by whatever ends
 //! the dispatch.
 //!
-//! A file is in `tiger_web_packs` (kept), in `tiger_web_packs_deleted`, or
+//! A file is in `framework_packs` (kept), in `framework_packs_deleted`, or
 //! in neither (an upload nobody saved yet, which a hold keeps from ending).
 //!
-//! `tiger_web_pack_restored`: one row at most, the time at which this
+//! `framework_pack_restored`: one row at most, the time at which this
 //! database was put back from a copy (`restore`); none in a database that
 //! never was. A copy does not know whether it is alone: the site it was
 //! made of may run still, on the same bucket, and the database that it
@@ -45,24 +45,24 @@ const storage_file = @import("storage.zig");
 const c = sqlite.c;
 
 pub const create_sql =
-    "CREATE TABLE IF NOT EXISTS tiger_web_packs_deleted (" ++
+    "CREATE TABLE IF NOT EXISTS framework_packs_deleted (" ++
     "file TEXT PRIMARY KEY NOT NULL, at_ms INTEGER NOT NULL, " ++
     "state INTEGER NOT NULL CHECK (state IN (0, 1, 2))) WITHOUT ROWID;" ++
-    "CREATE INDEX IF NOT EXISTS tiger_web_packs_deleted_state " ++
-    "ON tiger_web_packs_deleted (state, at_ms) WHERE state < 2;" ++
-    "CREATE TABLE IF NOT EXISTS tiger_web_pack_holds (" ++
+    "CREATE INDEX IF NOT EXISTS framework_packs_deleted_state " ++
+    "ON framework_packs_deleted (state, at_ms) WHERE state < 2;" ++
+    "CREATE TABLE IF NOT EXISTS framework_pack_holds (" ++
     "op INTEGER NOT NULL, dispatch INTEGER NOT NULL, file TEXT NOT NULL, " ++
     "PRIMARY KEY (op, dispatch, file)) WITHOUT ROWID;" ++
-    "CREATE INDEX IF NOT EXISTS tiger_web_pack_holds_file ON tiger_web_pack_holds (file);" ++
+    "CREATE INDEX IF NOT EXISTS framework_pack_holds_file ON framework_pack_holds (file);" ++
     restored_create_sql;
 
 // On its own too: a copy that `restore` settles may be older than the
 // table, and is given it there.
 const restored_create_sql =
-    "CREATE TABLE IF NOT EXISTS tiger_web_pack_restored (" ++
+    "CREATE TABLE IF NOT EXISTS framework_pack_restored (" ++
     "id INTEGER PRIMARY KEY CHECK (id = 1), at_ms INTEGER NOT NULL CHECK (at_ms > 0));";
 
-/// How a file left: `tiger_web_packs_deleted.state`.
+/// How a file left: `framework_packs_deleted.state`.
 pub const State = enum(u8) { deleted = 0, unheld = 1, erased = 2 };
 
 pub const Statements = struct {
@@ -80,41 +80,41 @@ pub const Statements = struct {
     restored_read: ?*c.sqlite3_stmt = null,
 };
 
-const unkeep_sql = "DELETE FROM tiger_web_packs WHERE file = ?1;";
+const unkeep_sql = "DELETE FROM framework_packs WHERE file = ?1;";
 // A file that a worker's end let go, and an action then deletes, waits the
 // owner's days no longer than it would have: its state stays.
 const deleted_write_sql =
-    "INSERT INTO tiger_web_packs_deleted (file, at_ms, state) VALUES (?1, ?2, ?3) " ++
+    "INSERT INTO framework_packs_deleted (file, at_ms, state) VALUES (?1, ?2, ?3) " ++
     "ON CONFLICT (file) DO NOTHING;";
-const deleted_read_sql = "SELECT state FROM tiger_web_packs_deleted WHERE file = ?1;";
-const deleted_any_sql = "SELECT 1 FROM tiger_web_packs_deleted LIMIT 1;";
+const deleted_read_sql = "SELECT state FROM framework_packs_deleted WHERE file = ?1;";
+const deleted_any_sql = "SELECT 1 FROM framework_packs_deleted LIMIT 1;";
 const hold_sql =
-    "INSERT OR IGNORE INTO tiger_web_pack_holds (op, dispatch, file) VALUES (?1, ?2, ?3);";
-const held_sql = "SELECT 1 FROM tiger_web_pack_holds WHERE file = ?1 LIMIT 1;";
+    "INSERT OR IGNORE INTO framework_pack_holds (op, dispatch, file) VALUES (?1, ?2, ?3);";
+const held_sql = "SELECT 1 FROM framework_pack_holds WHERE file = ?1 LIMIT 1;";
 // The files of a dispatch that nothing else keeps: no row named them, and
 // no other worker has them.
 const holds_unheld_sql =
-    "INSERT INTO tiger_web_packs_deleted (file, at_ms, state) " ++
-    "SELECT h.file, ?3, 1 FROM tiger_web_pack_holds h " ++
+    "INSERT INTO framework_packs_deleted (file, at_ms, state) " ++
+    "SELECT h.file, ?3, 1 FROM framework_pack_holds h " ++
     "WHERE h.op = ?1 AND h.dispatch = ?2 " ++
-    "AND NOT EXISTS (SELECT 1 FROM tiger_web_packs p WHERE p.file = h.file) " ++
-    "AND NOT EXISTS (SELECT 1 FROM tiger_web_pack_holds o WHERE o.file = h.file " ++
+    "AND NOT EXISTS (SELECT 1 FROM framework_packs p WHERE p.file = h.file) " ++
+    "AND NOT EXISTS (SELECT 1 FROM framework_pack_holds o WHERE o.file = h.file " ++
     "AND (o.op != h.op OR o.dispatch != h.dispatch)) " ++
     "ON CONFLICT (file) DO NOTHING;";
-const holds_end_sql = "DELETE FROM tiger_web_pack_holds WHERE op = ?1 AND dispatch = ?2;";
+const holds_end_sql = "DELETE FROM framework_pack_holds WHERE op = ?1 AND dispatch = ?2;";
 const holds_next_sql =
-    "SELECT op, dispatch FROM tiger_web_pack_holds " ++
+    "SELECT op, dispatch FROM framework_pack_holds " ++
     "WHERE (op, dispatch) > (?1, ?2) ORDER BY op, dispatch LIMIT 1;";
 const erase_next_sql =
-    "SELECT file FROM tiger_web_packs_deleted WHERE file > ?1 AND " ++
+    "SELECT file FROM framework_packs_deleted WHERE file > ?1 AND " ++
     "((state = 0 AND at_ms <= ?2) OR (state = 1 AND at_ms <= ?3)) " ++
-    "AND NOT EXISTS (SELECT 1 FROM tiger_web_pack_holds h " ++
-    "WHERE h.file = tiger_web_packs_deleted.file) " ++
+    "AND NOT EXISTS (SELECT 1 FROM framework_pack_holds h " ++
+    "WHERE h.file = framework_packs_deleted.file) " ++
     "ORDER BY file LIMIT 1;";
-const erased_sql = "UPDATE tiger_web_packs_deleted SET state = 2 WHERE file = ?1;";
-const restored_read_sql = "SELECT at_ms FROM tiger_web_pack_restored WHERE id = 1;";
+const erased_sql = "UPDATE framework_packs_deleted SET state = 2 WHERE file = ?1;";
+const restored_read_sql = "SELECT at_ms FROM framework_pack_restored WHERE id = 1;";
 const restored_write_sql =
-    "INSERT INTO tiger_web_pack_restored (id, at_ms) VALUES (1, ?1) " ++
+    "INSERT INTO framework_pack_restored (id, at_ms) VALUES (1, ?1) " ++
     "ON CONFLICT (id) DO UPDATE SET at_ms = excluded.at_ms;";
 
 /// After the tables are there (`Storage.packs_create`), with the storage's
@@ -206,7 +206,7 @@ pub fn deleted(storage: anytype, file: []const u8) ?State {
     return switch (c.sqlite3_step(stmt)) {
         c.SQLITE_ROW => @enumFromInt(c.sqlite3_column_int(stmt, 0)),
         c.SQLITE_DONE => null,
-        else => @panic("storage: cannot read tiger_web_packs_deleted"),
+        else => @panic("storage: cannot read framework_packs_deleted"),
     };
 }
 
@@ -223,7 +223,7 @@ pub fn deleted_any(storage: anytype) bool {
     return switch (c.sqlite3_step(stmt)) {
         c.SQLITE_ROW => true,
         c.SQLITE_DONE => false,
-        else => @panic("storage: cannot read tiger_web_packs_deleted"),
+        else => @panic("storage: cannot read framework_packs_deleted"),
     };
 }
 
@@ -256,7 +256,7 @@ pub fn held(storage: anytype, file: []const u8) bool {
     return switch (c.sqlite3_step(stmt)) {
         c.SQLITE_ROW => true,
         c.SQLITE_DONE => false,
-        else => @panic("storage: cannot read tiger_web_pack_holds"),
+        else => @panic("storage: cannot read framework_pack_holds"),
     };
 }
 
@@ -313,7 +313,7 @@ pub fn holds_next(storage: anytype, after: ?Dispatch) ?Dispatch {
             .dispatch = @intCast(c.sqlite3_column_int(stmt, 1)),
         },
         c.SQLITE_DONE => null,
-        else => @panic("storage: cannot read tiger_web_pack_holds"),
+        else => @panic("storage: cannot read framework_pack_holds"),
     };
 }
 
@@ -341,7 +341,7 @@ pub fn erase_next(
     switch (c.sqlite3_step(stmt)) {
         c.SQLITE_ROW => {},
         c.SQLITE_DONE => return null,
-        else => @panic("storage: cannot read tiger_web_packs_deleted"),
+        else => @panic("storage: cannot read framework_packs_deleted"),
     }
     const size: usize = @intCast(c.sqlite3_column_bytes(stmt, 0));
     assert(size > 0);
@@ -416,7 +416,7 @@ pub fn restored_read(storage: anytype) ?i64 {
     switch (c.sqlite3_step(stmt)) {
         c.SQLITE_ROW => {},
         c.SQLITE_DONE => return null,
-        else => @panic("storage: cannot read tiger_web_pack_restored"),
+        else => @panic("storage: cannot read framework_pack_restored"),
     }
     const at_ms = c.sqlite3_column_int64(stmt, 0);
     assert(at_ms > 0); // Its table's CHECK.

@@ -254,8 +254,8 @@ is kept as an alias: a project that still writes `msg` gets
 ## 4. Cross-site writes and the cookie (piece 7)
 
 - **The cookie is read by its exact name.** Today the parser looks
-  for `tiger_id=` anywhere in the `Cookie` header, so a cookie named
-  `x__Host-tiger_id`, which a sibling subdomain can set, would be read
+  for `visit_id=` anywhere in the `Cookie` header, so a cookie named
+  `x__Host-visit_id`, which a sibling subdomain can set, would be read
   as ours and the `__Host-` prefix would protect nothing. The header
   is split on `;`, each name trimmed and compared whole; a request
   that carries our name twice is treated as carrying none. This lands
@@ -292,7 +292,7 @@ is kept as an alias: a project that still writes `msg` gets
   2026-12-25, `annotation_get_writes.zig`; it took the place of
   `live_route_writes`, which said the same of live routes only. At run
   time: cause `get_writes`, `get_refusal` in `sidecar_answer.zig`.)
-- **The cookie is `__Host-tiger_id`, always `Secure`**, `Path=/`, no
+- **The cookie is `__Host-visit_id`, always `Secure`**, `Path=/`, no
   `Domain`. A cookie under the old name is not read: every browser is
   a new visitor once, acceptable before anyone outside runs it.
   `HttpOnly` and `SameSite=Lax` stay. Checked when built: Chromium and

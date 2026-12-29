@@ -194,7 +194,7 @@ const Packs = struct {
     }
 };
 
-/// The revokes phase 1 logs, and the model of `tiger_web_revoked` they
+/// The revokes phase 1 logs, and the model of `framework_revoked` they
 /// leave: each user's cutoff (zero for none, or pruned), as a server's
 /// transactions wrote and pruned it (`revocations.prune_below_ms`).
 /// A revoke's entry is stamped six hours after the last, so that rows

@@ -1,6 +1,6 @@
 //! One server per database, by whatever name it is reached: the lock a
 //! server holds on the database's own file for as long as it runs, and
-//! `tiger-web reset` while it deletes.
+//! `kissly reset` while it deletes.
 //!
 //! Two servers on one database would each append to a log that names
 //! every entry by its place, and a new one would change the tables under
@@ -116,7 +116,10 @@ pub fn refusal_write(w: anytype, err: Error, db: []const u8) !void {
                 "  = saved: nothing was changed\n" ++
                 "  = why: two servers would write one database and one log\n" ++
                 "  = help: stop the other one first\n", .{
-                db, disk.HolderSaid{ .holder = if (holder) |*found| found else null },
+                db, disk.HolderSaid{
+                    .holder = if (holder) |*found| found else null,
+                    .named = false,
+                },
             });
         },
         error.DatabaseLinked => try start_error.write(w, .database_linked, "{s} has another " ++
@@ -158,7 +161,7 @@ test "database lock: held until its descriptor is closed, and not inherited" {
     var dir_buffer: [std.fs.max_path_bytes]u8 = undefined;
     const dir = try tmp.dir.realpath(".", &dir_buffer);
     var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
-    const path = try std.fmt.bufPrintZ(&path_buffer, "{s}/tiger_web.db", .{dir});
+    const path = try std.fmt.bufPrintZ(&path_buffer, "{s}/site.db", .{dir});
 
     const first = try acquire(path, .create);
     // A lock belongs to the open file, not to the process: a second
@@ -171,9 +174,9 @@ test "database lock: held until its descriptor is closed, and not inherited" {
     posix.close(try acquire(path, .create));
 
     // Only `create` makes the file.
-    try tmp.dir.deleteFile("tiger_web.db");
+    try tmp.dir.deleteFile("site.db");
     try std.testing.expectError(error.DatabaseUnopenable, acquire(path, .existing));
-    try std.testing.expectError(error.FileNotFound, tmp.dir.statFile("tiger_web.db"));
+    try std.testing.expectError(error.FileNotFound, tmp.dir.statFile("site.db"));
 }
 
 test "database lock: another name of the file is refused, with a server on it or not" {
@@ -183,7 +186,7 @@ test "database lock: another name of the file is refused, with a server on it or
     var dir_buffer: [std.fs.max_path_bytes]u8 = undefined;
     const dir = try tmp.dir.realpath(".", &dir_buffer);
     var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
-    const path = try std.fmt.bufPrintZ(&path_buffer, "{s}/tiger_web.db", .{dir});
+    const path = try std.fmt.bufPrintZ(&path_buffer, "{s}/site.db", .{dir});
     var other_buffer: [std.fs.max_path_bytes]u8 = undefined;
     const other = try std.fmt.bufPrintZ(&other_buffer, "{s}/other.db", .{dir});
     const linked = try std.fmt.allocPrint(
@@ -222,7 +225,7 @@ test "database lock: a start waits for the lock of a server that is ending" {
     var dir_buffer: [std.fs.max_path_bytes]u8 = undefined;
     const dir = try tmp.dir.realpath(".", &dir_buffer);
     var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
-    const path = try std.fmt.bufPrintZ(&path_buffer, "{s}/tiger_web.db", .{dir});
+    const path = try std.fmt.bufPrintZ(&path_buffer, "{s}/site.db", .{dir});
 
     // The server that is ending lets go during the wait `ends_at`, or
     // does not.

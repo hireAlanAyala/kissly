@@ -4,7 +4,7 @@
 //! the processes that answer requests, then the worker processes, each
 //! of which runs one worker's run at a time and no request handler
 //! (`docs/internal/lifecycles.md`). Both run the same command; the role
-//! reaches it as `TIGERWEB_ROLE` in its environment. The server owns the
+//! reaches it as `FRAMEWORK_ROLE` in its environment. The server owns the
 //! connections.
 //! Neither knows the other exists. main.zig (composition root) wires
 //! them by reading public state from both (`supervision.zig`, which the
@@ -24,7 +24,7 @@
 //! reaped, and to that child (`Process.kill_group`, `Process.reap_try`),
 //! or to the watcher the supervisor started beside it (`OS.reap`), and
 //! to nothing else; no pid read from anywhere is ever a target. Each child is given
-//! an id at its start (`TIGERWEB_PROCESS`), which it says in READY; the
+//! an id at its start (`FRAMEWORK_PROCESS`), which it says in READY; the
 //! server checks it against the kernel (the group of the process on the
 //! connection must be that child's), and asks for a kill by it
 //! (`kill_process`). A kill asked for a child already reaped signals
@@ -40,7 +40,7 @@
 //! how it replaces a worker process whose run did not end cleanly
 //! (`Server.Processes.worker_process_replace`): killed, and started fresh.
 //!
-//! Every process is replaced at once on `restart` (`tiger-web dev`,
+//! Every process is replaced at once on `restart` (`kissly dev`,
 //! after a handler changed: the admin socket's `sidecars-restart`), and
 //! killed with its group on `shutdown`, as the server stops. A process
 //! that exits before it ever paired with the server, unasked, failed to
@@ -800,7 +800,7 @@ pub const OS = struct {
         };
     }
 
-    /// The id the next process is started with (`TIGERWEB_PROCESS`):
+    /// The id the next process is started with (`FRAMEWORK_PROCESS`):
     /// random, so that a process that is not that child's cannot know
     /// it. Not the safety of a kill, which the kernel's group gives
     /// (`SidecarProcesses.sidecar_ready_attested`), but what a process
@@ -867,9 +867,9 @@ pub fn SupervisorType(comptime OSType: type) type {
         /// The environments the sidecars are started with, one per role:
         /// the server's own, plus what tells a sidecar which server it
         /// belongs to (`SHM`, the name of the shared memory, and `SOCK`, the
-        /// path of the socket) and which role it has (`TIGERWEB_ROLE`,
+        /// path of the socket) and which role it has (`FRAMEWORK_ROLE`,
         /// `env_role_put`; all set by main.zig), and its id
-        /// (`TIGERWEB_PROCESS`, put in at each start: `process_spawn`).
+        /// (`FRAMEWORK_PROCESS`, put in at each start: `process_spawn`).
         /// The command is run as given, with no shell in between, so the
         /// environment is how the values reach it.
         env_requests: *std.process.EnvMap,
@@ -1123,7 +1123,7 @@ pub fn SupervisorType(comptime OSType: type) type {
         /// last, unless it is another process's last, which said it (each
         /// process loads the same handlers, so one mistake fails them
         /// all); of one that goes on, a line once a minute. A process that
-        /// pairs, or a restart asked for (`tiger-web dev`, after a save),
+        /// pairs, or a restart asked for (`kissly dev`, after a save),
         /// forgets: the same failure after it is a new one.
         fn failure_say(
             self: *Supervisor,
@@ -1251,7 +1251,7 @@ pub fn SupervisorType(comptime OSType: type) type {
 
         /// Replace every process with one started now, from the command
         /// as it is on the disk: the admin socket's `sidecars-restart`
-        /// (`tiger-web dev`, after a handler changed). The server has
+        /// (`kissly dev`, after a handler changed). The server has
         /// given up on every connection first, and the kills it asked
         /// for were carried out (`Server.Processes.sidecars_restart`):
         /// what is left is each running process not killed yet (one
@@ -1346,7 +1346,7 @@ pub fn SupervisorType(comptime OSType: type) type {
             /// first and once reaped.
             child: ?posix.pid_t,
             /// The id the child last started was given
-            /// (`TIGERWEB_PROCESS`), which it says in READY and which
+            /// (`FRAMEWORK_PROCESS`), which it says in READY and which
             /// the server asks its kill by; 0 before the first. Kept
             /// after its reap, until the next start: a kill asked by it
             /// then finds the process reaped, and signals nothing.
@@ -1390,7 +1390,7 @@ pub fn SupervisorType(comptime OSType: type) type {
                 stopped,
             };
 
-            /// 5 s, in the server's ticks: as long as `tiger-web dev`
+            /// 5 s, in the server's ticks: as long as `kissly dev`
             /// waited before it started a sidecar again, when it ran
             /// them.
             pub const max_backoff_ticks: u64 = 5_000 / constants.tick_ms;
@@ -1639,22 +1639,22 @@ pub fn SupervisorType(comptime OSType: type) type {
     };
 }
 
-/// Put the role a sidecar is started in into its environment: `TIGERWEB_ROLE`,
+/// Put the role a sidecar is started in into its environment: `FRAMEWORK_ROLE`,
 /// the role's name, `requests` or `worker`, which the SDK's sidecar
-/// reads (`packages/ts/src/bin/tigerweb-sidecar.ts`). The name, and not
+/// reads (`packages/ts/src/bin/framework-sidecar.ts`). The name, and not
 /// the number READY carries, because the environment is text a shell
-/// and a person read too (`tiger-web dev` writes the same line).
+/// and a person read too (`kissly dev` writes the same line).
 pub fn env_role_put(env: *std.process.EnvMap, role: ProcessRole) !void {
     try env.put(env_role_name, @tagName(role));
     assert(std.mem.eql(u8, env.get(env_role_name).?, @tagName(role)));
 }
 
 /// The name of the environment variable that carries a sidecar's role.
-pub const env_role_name = "TIGERWEB_ROLE";
+pub const env_role_name = "FRAMEWORK_ROLE";
 
 /// Put the id a sidecar process is started with into its environment:
-/// `TIGERWEB_PROCESS`, the id in decimal, which the SDK says as READY's
-/// `process` (`packages/ts/src/bin/tigerweb-sidecar.ts`). Written over the
+/// `FRAMEWORK_PROCESS`, the id in decimal, which the SDK says as READY's
+/// `process` (`packages/ts/src/bin/framework-sidecar.ts`). Written over the
 /// last process's, at each start.
 pub fn env_process_put(env: *std.process.EnvMap, id: u64) !void {
     assert(id != 0);
@@ -1665,7 +1665,7 @@ pub fn env_process_put(env: *std.process.EnvMap, id: u64) !void {
 }
 
 /// The name of the environment variable that carries a sidecar's id.
-pub const env_process_name = "TIGERWEB_PROCESS";
+pub const env_process_name = "FRAMEWORK_PROCESS";
 
 // =====================================================================
 // Tests — exercise the pure state machine (step) without real processes.
@@ -2514,10 +2514,10 @@ test "OS: how a command ended, from its status: an exec's errno, a status, a sig
     defer env.deinit();
 
     const cases = [_]struct { argv: []const []const u8, exit: Exit }{
-        .{ .argv = &.{"/nonexistent/tiger-web-command"}, .exit = .{
+        .{ .argv = &.{"/nonexistent/framework-command"}, .exit = .{
             .exec_failed = @intFromEnum(posix.E.NOENT),
         } },
-        .{ .argv = &.{"tiger-web-no-such-command-on-the-path"}, .exit = .{
+        .{ .argv = &.{"framework-no-such-command-on-the-path"}, .exit = .{
             .exec_failed = @intFromEnum(posix.E.NOENT),
         } },
         // A directory: execvp finds it and the kernel refuses it.

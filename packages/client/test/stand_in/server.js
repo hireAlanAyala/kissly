@@ -1,17 +1,17 @@
 // The stand-in for the Zig server's answers (docs/plans/client-travel.md,
 // sections 3, 5 and 6), the engine's peer in the browser tests until step 4
 // builds the real ones against the same document:
-//   - a navigation (no Kissly-Request): the render's document, with its
+//   - a navigation (no Engine-Request): the render's document, with its
 //     answer script appended, under the policy;
-//   - a call: one `kissly` event on a response that ends;
-//   - a live action asked for with Kissly-Stream: 1: a stream keyed by
+//   - a call: one `answer` event on a response that ends;
+//   - a live action asked for with Engine-Stream: 1: a stream keyed by
 //     (visitor, page, action), which a request of the same key replaces,
 //     with heartbeats, a lifetime, the refusal for room with `retry:`, and
 //     an end with the terminating chunk; no `retry:` at its opening;
 //     over HTTP/1.0, which has no chunked response, one answer as a call's
 //     that begins with `retry:` (ctl.pollRetryMs: no browser asks so, but
 //     a proxy may);
-//   - the framework's own answers: a notice into #kissly-failure (a failure,
+//   - the framework's own answers: a notice into #engine-failure (a failure,
 //     a page of another build, an address no route takes), in the words
 //     and element of src/framework/failure_page.zig; to a navigation, the
 //     failure document or the plain answer, as the server's.
@@ -106,17 +106,17 @@ async function packAnswer(req, res, pathname, ctl) {
     return res.end()
   }
   const body = JSON.parse(bytes.toString())
-  if (pathname === '/kissly-pack') {
+  if (pathname === '/engine-pack') {
     log.push({ kind: 'pack-ask', body })
     if (packs.refused !== null) return say({ refused: 'too_large', words: packs.refused, after_s: 0 })
-    const pass = `kissly-pack/${++ctl.references}.jpg`
+    const pass = `engine-pack/${++ctl.references}.jpg`
     return say({ put: `/${pass}`, headers: { 'content-encoding': 'identity',
       'content-type': 'image/jpeg', 'if-none-match': '*' }, pass })
   }
   log.push({ kind: 'pack-done' })
   if (packs.late > 0) { packs.late--; return say({ again_ms: 20, why: 'not_there' }) }
   if (!packs.stored.has(`/${body.pass}`)) return say({ again_ms: 20, why: 'not_there' })
-  return say({ name: `/kissly-pack/name-of-${packs.stored.get(`/${body.pass}`)}` })
+  return say({ name: `/engine-pack/name-of-${packs.stored.get(`/${body.pass}`)}` })
 }
 
 function database() {
@@ -424,8 +424,8 @@ export function standIn(engineFile) {
     }
     const url = new URL(req.url, 'http://stand-in')
     const pathname = url.pathname
-    if (pathname.startsWith('/kissly-') && pathname.endsWith('.js')) {
-      if (pathname !== `/kissly-${engineBuild}.js`) { res.writeHead(404); return res.end() }
+    if (pathname.startsWith('/engine-') && pathname.endsWith('.js')) {
+      if (pathname !== `/engine-${engineBuild}.js`) { res.writeHead(404); return res.end() }
       res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'public, max-age=31536000, immutable' })
       return res.end(engineBytes)
     }
@@ -434,15 +434,15 @@ export function standIn(engineFile) {
       res.writeHead(200, { 'content-type': 'text/css', 'cache-control': 'public, max-age=31536000, immutable' })
       return res.end(`body { --style-version: ${version}; } #title { color: rgb(${(version * 40) % 256}, 0, 0); }`)
     }
-    if (pathname.startsWith('/kissly-pack')) return packAnswer(req, res, pathname, ctl)
+    if (pathname.startsWith('/engine-pack')) return packAnswer(req, res, pathname, ctl)
     if (pathname === '/favicon.ico') { res.writeHead(204); return res.end() }
-    const request = req.headers['kissly-request']
+    const request = req.headers['engine-request']
     const visitor = cookies(req).kv ?? 'anonymous'
     let body = {}
-    if (req.method === 'POST') { const text = await bodyRead(req); try { body = text === '' ? {} : JSON.parse(text) } catch { body = pathname === '/kissly-report' ? text : {} } }
+    if (req.method === 'POST') { const text = await bodyRead(req); try { body = text === '' ? {} : JSON.parse(text) } catch { body = pathname === '/engine-report' ? text : {} } }
     // A page's report, which `dev`'s server writes in its terminal
     // (`page_report` in src/framework/server_files.zig).
-    if (pathname === '/kissly-report' && req.method === 'POST' && request !== undefined) {
+    if (pathname === '/engine-report' && req.method === 'POST' && request !== undefined) {
       ctl.log.push({ kind: 'report', text: body })
       res.writeHead(200, { 'content-length': 0, connection: 'close' })
       return res.end()
@@ -475,12 +475,12 @@ export function standIn(engineFile) {
     const fields = /^([0-9a-f]{32}) (\d+)$/.exec(request)
     const page = fields === null ? 'malformed' : fields[1]
     const order = fields === null ? 0 : Number(fields[2])
-    const wantsStream = req.headers['kissly-stream'] === '1'
+    const wantsStream = req.headers['engine-stream'] === '1'
     const info = {
       kind: 'call', op: found?.route.op ?? null, id: found?.id ?? null, order, query: Object.fromEntries(url.searchParams), url: req.url, stream: wantsStream,
     }
-    ctl.log.push({ kind: wantsStream ? 'stream-request' : 'call', url: req.url, order, op: info.op, body, build: req.headers['kissly-build'] })
-    if (req.headers['kissly-build'] !== ctl.build) {
+    ctl.log.push({ kind: wantsStream ? 'stream-request' : 'call', url: req.url, order, op: info.op, body, build: req.headers['engine-build'] })
+    if (req.headers['engine-build'] !== ctl.build) {
       return callSend(res, { ...info, notice: 'out-of-date' }, eventFor(noticeItems('out_of_date', null)))
     }
     if (found === null) return callSend(res, { ...info, notice: 'no-route' }, eventFor(noticeItems('not_done', null)))

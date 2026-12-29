@@ -32,7 +32,7 @@ const zig_exe = project_tests.zig_exe;
 const http_exchange = project_tests_client.http_exchange;
 
 const styled_source =
-    \\import type { RouteRequest, RouteResult, HandleContext, RenderContext, Page } from "tigerweb-node";
+    \\import type { RouteRequest, RouteResult, HandleContext, RenderContext, Page } from "kissly";
     \\
     \\// [route] .show_styled
     \\// match GET /styled
@@ -96,7 +96,7 @@ fn served_check(shell: *Shell, port: u16, font_bytes: []const u8) !Served {
     const page = try get(shell, port, "/styled");
     // No engine: the project writes none of the client's syntax.
     try std.testing.expect(page.header("Content-Security-Policy") == null);
-    try std.testing.expect(std.mem.indexOf(u8, page.body, "kissly") == null);
+    try std.testing.expect(std.mem.indexOf(u8, page.body, "engine-") == null);
     const sheet_path = try between(page.body, "<link rel=\"stylesheet\" href=\"", "\">");
     try std.testing.expect(std.mem.startsWith(u8, sheet_path, "/assets/css/site."));
     try std.testing.expect(std.mem.endsWith(u8, sheet_path, ".css"));
@@ -168,8 +168,8 @@ test "scaffolded project: its assets/ files are served at the addresses of their
     try dir.writeFile(.{ .sub_path = "assets/.DS_Store", .data = "\x00\x01" });
     try dir.writeFile(.{ .sub_path = "src/styled.ts", .data = styled_source });
 
-    try shell.env.put("TIGERWEB_ZIG", zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
     {
         try shell.pushd(project);
         defer shell.popd();
@@ -184,9 +184,9 @@ test "scaffolded project: its assets/ files are served at the addresses of their
     try std.testing.expectEqualStrings(stylesheet, kept);
     try std.testing.expectError(
         error.FileNotFound,
-        dir.access("tigerweb/kissly.generated.js", .{}),
+        dir.access("framework/client.generated.js", .{}),
     );
-    try std.testing.expectError(error.FileNotFound, dir.access("tigerweb/assets/.DS_Store", .{}));
+    try std.testing.expectError(error.FileNotFound, dir.access("framework/assets/.DS_Store", .{}));
 
     const first = first: {
         var server = try ProjectServer.start_built(shell, project, 0);
@@ -228,7 +228,7 @@ test "scaffolded project: its assets/ files are served at the addresses of their
     // made from, and the server does not start.
     {
         const arena = shell.arena.allocator();
-        const binary = try dir.readFileAlloc(arena, "tigerweb/bin/tiger-web", 1 << 30);
+        const binary = try dir.readFileAlloc(arena, "framework/bin/server", 1 << 30);
         const marker = "body { font-family: \"Page\", sans-serif; }";
         const at = std.mem.indexOf(u8, binary, marker) orelse return error.TestExpectedEqual;
         binary[at + "body { font-family: \"".len] = 'Q';

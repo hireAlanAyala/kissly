@@ -30,7 +30,7 @@ const protocol = @import("protocol.zig");
 /// This is the discipline that lets a safety-first framework ship
 /// ReleaseSafe at production throughput. Cheap scalar asserts always run;
 /// expensive O(N) walks (`defer self.invariants()`, `pipeline.verify()`,
-/// `list.contains(...)`) are gated by this flag. Earlier tiger-web defined
+/// `list.contains(...)`) are gated by this flag. Earlier kissly defined
 /// `verify = std.debug.runtime_safety`, which left ReleaseSafe running all
 /// paranoia checks unconditionally — a 73% throughput cost vs ReleaseFast.
 /// TB's pattern recovers most of that without sacrificing fuzz-mode
@@ -171,7 +171,7 @@ pub const mutation_ahead_log_ms: i64 = 60 * std.time.ms_per_s;
 /// a copied cookie live as long as it is used. Why 30 days: a shop's
 /// customer signs in about once a month at most, and a month is the
 /// longest a stolen copy is good for even when no one revokes it. It
-/// also bounds the revocations kept (`tiger_web_revoked`): a cutoff
+/// also bounds the revocations kept (`framework_revoked`): a cutoff
 /// older than this can refuse no cookie that has not expired, and is
 /// deleted. Who checks: `StateMachine.resolve_identity`.
 pub const session_lifetime_ms: i64 = 30 * std.time.ms_per_day;
@@ -218,8 +218,8 @@ pub const tick_ms: u32 = 10;
 
 // cp-discipline: from tigerbeetle@5d934474:src/constants.zig:722-732 +
 // src/config.zig:120-127. Backoff/RTT constants used by the Timeout
-// primitive (cp'd into tiger_web.zig per docs/plans/release.md Phase 2).
-// Values verbatim TB; semantics for TigerWeb are MultiversionOS poll
+// primitive (cp'd into dte.zig per docs/plans/release.md Phase 2).
+// Values verbatim TB; semantics for Kissly are MultiversionOS poll
 // interval + backoff (TB's are VSR replica round-trip coordination, but
 // the math is the same — periodic timer with exponential backoff).
 //
@@ -262,7 +262,7 @@ pub const releases_max: u32 = 64;
 // MultiversionOS bundling these match TB's same Mac/debug semantics,
 // so the function ports verbatim.
 //
-// Calibration (tiger-web): current `tiger-web` binary measures 11 MiB
+// Calibration (kissly): current `kissly` binary measures 11 MiB
 // (ReleaseSafe x86_64-linux, measured 2026-05-07). TB's 64 MiB
 // per-platform cap fits ~5 versions worth of multiversion-bundled
 // past releases at our current size — sufficient runway for the

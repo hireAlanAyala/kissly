@@ -4,7 +4,7 @@
 //!
 //! **Which files.** Only those this server let in, which their names say: a
 //! server draws one random number for each hour in which it lets files in,
-//! writes it into the database (`tiger_web_pack_hours`), and begins the
+//! writes it into the database (`framework_pack_hours`), and begins the
 //! random part of every name with it (`pack_pass.random_of`). A bucket may
 //! be shared by mistake, by a site and a trial of it, and each would then
 //! find files there that its own database knows nothing of. It leaves them.

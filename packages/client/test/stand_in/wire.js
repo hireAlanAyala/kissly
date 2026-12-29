@@ -1,6 +1,6 @@
 // The server's side of the wire, as the stand-in writes it
 // (docs/plans/client-travel.md, sections 1 and 3): the checks on a render's
-// list, its sum, the one `kissly` event of a call and of a live event, and
+// list, its sum, the one `answer` event of a call and of a live event, and
 // a document's answer script. The Zig server does the same in step 4; the
 // engine reads what this writes.
 import crypto from 'node:crypto'
@@ -60,7 +60,7 @@ const primitive = (v) => typeof v === 'string' || typeof v === 'boolean' || (typ
 const plainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 // Markup that begins, after spaces, tabs and line breaks, with `<!doctype`
 // or `<html`, in any case: a whole document (the Zig server's
-// `document_wraps`, src/framework/kissly.zig).
+// `document_wraps`, src/framework/client_wire.zig).
 export const documentIs = (markup) => /^[ \t\n\r]*<(?:!doctype|html)/i.test(markup)
 
 // The server's checks, refusing the answer whole. It reads no markup: a
@@ -96,7 +96,7 @@ export function itemsCheck(items) {
 // A call's answer and a live event: one event. CR LF and CR in markup are
 // sent as LF; an empty line of markup is the kind or `+` alone.
 export function eventOf(stamp, items) {
-  let event = 'event: kissly\ndata: at ' + stamp + '\n'
+  let event = 'event: answer\ndata: at ' + stamp + '\n'
   const continued = (line) => 'data: +' + (line === '' ? '' : ' ' + line) + '\n'
   for (const item of items) {
     if (placements.includes(item.kind)) {
@@ -121,7 +121,7 @@ export function answerScriptOf(stamp, live, items) {
   // (`items_unplaceable`): a document is the page whole.
   if (items.some((item) => targets(item.kind))) throw new AnswerRefusal('a document places or removes nothing')
   const lines = items.filter((item) => item.kind !== 'html').map((item) => `${item.kind} ${item.text}\n`).join('')
-  return `<script type="kissly-answer">\nat ${stamp}${live ? ' live' : ''}\n${lines}</script>`
+  return `<script type="engine-answer">\nat ${stamp}${live ? ' live' : ''}\n${lines}</script>`
 }
 
 // A call's answer, whole (`sse.encode_headers`, then the event): no
@@ -175,7 +175,7 @@ export const noticeWording = {
 export function noticeItems(notice, reference) {
   const words = noticeWording[notice]
   const referenceText = reference === null ? '' : ` <span>Reference: ${reference}</span>`
-  const text = `<div id="kissly-failure" class="tiger-web-failure" role="alert" data-tiger-web-failure="${words.marker}" ` +
+  const text = `<div id="engine-failure" class="framework-failure" role="alert" data-framework-failure="${words.marker}" ` +
     'style="position:fixed;top:0;left:0;right:0;z-index:2147483647;padding:0.75rem 1rem;background:#fff4f4;color:#222;' +
     'border-bottom:1px solid #d99;font-family:system-ui,sans-serif">' +
     `<strong>${words.heading}</strong> ${words.paragraph}${referenceText}</div>`
@@ -190,7 +190,7 @@ export function failureDocument(outcome, reference) {
     '<meta name="viewport" content="width=device-width, initial-scale=1">\n' +
     `<title>${words.heading}</title>\n` +
     '<style>body{font-family:system-ui,sans-serif;line-height:1.5;max-width:32rem;margin:4rem auto;padding:0 1rem;color:#222}</style>\n' +
-    `</head>\n<body data-tiger-web-failure="${words.marker}">\n<h1>${words.heading}</h1>\n<p>${words.paragraph}</p>\n` +
+    `</head>\n<body data-framework-failure="${words.marker}">\n<h1>${words.heading}</h1>\n<p>${words.paragraph}</p>\n` +
     referenceText + '</body>\n</html>\n'
 }
 
@@ -198,6 +198,6 @@ export function failureDocument(outcome, reference) {
 // that loads the engine when they are not one, then its answer script.
 export function documentOf(build, stamp, live, items) {
   const markup = items.filter((item) => item.kind === 'html').map((item) => item.text).join('')
-  const wrap = documentIs(markup) ? '' : `<!DOCTYPE html><html><head><meta charset="utf-8"><script src=/kissly-${build}.js></script></head><body>`
+  const wrap = documentIs(markup) ? '' : `<!DOCTYPE html><html><head><meta charset="utf-8"><script src=/engine-${build}.js></script></head><body>`
   return wrap + markup + answerScriptOf(stamp, live, items)
 }

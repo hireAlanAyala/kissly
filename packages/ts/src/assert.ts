@@ -1,6 +1,6 @@
 // `assert`: what a handler or a worker relies on, and only a bug breaks.
 //
-//   import { assert } from "tigerweb-node";
+//   import { assert } from "kissly";
 //
 //   // At most one row for each product asked for.
 //   assert(products.length <= items.length);
@@ -20,7 +20,7 @@
 // Its class on the wire is `assertion` (protocol 26, failure.ts): the
 // error is marked where it is made, so an error a handler made itself,
 // of any message or name, is never one. A development server
-// (`tiger-web dev`) stops at it.
+// (`kissly dev`) stops at it.
 
 import { phaseFail } from "./ambient.js";
 import { runFail } from "./action.js";

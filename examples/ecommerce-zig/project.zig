@@ -11,7 +11,7 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
-const tiger_web = @import("host").tiger_web;
+const dte = @import("host").dte;
 const generated = @import("generated/project.generated.zig");
 
 pub const Operation = generated.Operation;
@@ -39,7 +39,7 @@ pub const message = @import("message.zig");
 pub const sql = @import("sql.zig");
 pub const fuzz_messages = @import("fuzz_messages.zig");
 
-/// The load `tiger-benchmark` drives: this app's requests. A
+/// The load `benchmark` drives: this app's requests. A
 /// project without one has no benchmark subcommand to run.
 pub const benchmark_load = @import("benchmark_load.zig");
 
@@ -67,9 +67,9 @@ comptime {
 // file is in the root module; `src/app.zig`, which binds any project,
 // holds none that name a table or an operation.
 
-const App = tiger_web.app;
-const protocol = tiger_web.protocol;
-const vectors = tiger_web.vectors;
+const App = dte.app;
+const protocol = dte.protocol;
+const vectors = dte.vectors;
 
 test "duplicate insert returns false" {
     var storage = try App.Storage.init(":memory:");
