@@ -21,16 +21,20 @@ as soon as these are done, in this order:
    own code in `check`, and whether live pages stay as they are.
 2. **What a page has** (stage 3): `shows` and `hides` take a CSS selector, and a
    count (`page-content-tests.md`).
-3. **Brand-new machines, again**, with nothing asked of us
+3. **A benchmark of one's own application** (owner, 2026-12-29: before the
+   person): `kissly benchmark` runs an earlier version and this one side by
+   side and says which action got slower (stage 4). Before experiment 2, so that
+   its agent tries it.
+4. **Brand-new machines, again**, with nothing asked of us
    (`fresh-machines.md`).
-4. **Experiment 2**: a new application from the guide alone. The rehearsal.
-5. **Clear errors**, the ones somebody new meets first (`errors.md`).
-6. **What we promise not to break**, and how they get a copy: 0.1.0
+5. **Experiment 2**: a new application from the guide alone. The rehearsal.
+6. **Clear errors**, the ones somebody new meets first (`errors.md`).
+7. **What we promise not to break**, and how they get a copy: 0.1.0
    (`versions.md`).
-7. **Problem reports by hand** (`problem-reports.md`).
+8. **Problem reports by hand** (`problem-reports.md`).
 
 After that person: the rest of stage 3, experiment 3 with the Next.js
-comparison, the comparing of two versions' speed, and rows compared with files.
+comparison, and rows compared with files.
 **Before anyone puts a site online that matters**: experiment 4, the owner's own
 application on a real server.
 
