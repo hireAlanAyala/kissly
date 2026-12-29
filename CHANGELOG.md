@@ -6,6 +6,25 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#200](https://github.com/hireAlanAyala/kissly/pull/200)
+
+  How a person will install Kissly: `curl -fsSL https://kissly.dev/install | sh`. The address
+  works from the first release on.
+
+  - The script looks whether Kissly runs on the machine before it downloads anything, and says
+    in words when it does not: a Mac, Windows, Alpine, too old a Linux, a processor without the
+    instructions Kissly is compiled for.
+  - It checks what it downloaded, puts one program in `~/.local/bin` whole or not at all, and
+    needs no `sudo`. It changes no other file: what to add to the PATH, and how to get Node.js,
+    it says. Typed again, it updates.
+  - A project built with another version of `kissly` is told which of the two is older, and
+    the line that installs the version it names.
+  - The guide says how to get `kissly`, have an older one, and remove it, and that a server
+    needs none.
+  - A release is two files, for x86-64 and 64-bit ARM Linux, and each is installed and used on
+    a machine of its kind before it is made public. What the release script had for Windows,
+    macOS, npm and Docker never ran, and is gone.
+
 - [#199](https://github.com/hireAlanAyala/kissly/pull/199)
 
   A trial runs no cron and no worker. A copy of the site charges no card and sends no mail,

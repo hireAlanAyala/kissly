@@ -662,6 +662,10 @@ pub fn build(b: *std.Build) void {
             "test-surface",
             "Hold each SDK's calls to packages/vectors/surface.json",
         ),
+        .test_install = b.step(
+            "test-install",
+            "Run the install script against a server of files on this machine",
+        ),
         .test_rust = b.step(
             "test-rust",
             "Run the Rust SDK's rustfmt, clippy and tests on the pinned toolchain",
@@ -871,6 +875,7 @@ pub fn build(b: *std.Build) void {
         .native_addon = native_addon_step,
     });
     build_rust_tests(b, .{ .test_rust = steps.test_rust });
+    build_install_tests(b, .{ .test_install = steps.test_install });
     build_surface_check(b, .{ .test_surface = steps.test_surface });
     build_client_tests(b, .{ .install = steps.install, .test_client = steps.test_client });
     build_ledger(b, .{ .ledger = steps.ledger }, .{
@@ -2295,6 +2300,19 @@ fn build_rust_tests(b: *std.Build, steps: struct { test_rust: *std.Build.Step })
     steps.test_rust.dependOn(&run.step);
 }
 
+/// The script that installs `kissly` on a person's machine
+/// (`src/scripts/install.sh`), against a server of files on this one: what
+/// it puts in place, and every machine and download it refuses
+/// (`src/scripts/install_test.ts`). It needs no build and no network.
+fn build_install_tests(b: *std.Build, steps: struct { test_install: *std.Build.Step }) void {
+    const run = b.addSystemCommand(&.{
+        "npx", "--no", "--", "tsx", "src/scripts/install_test.ts",
+    });
+    run.setName("install_test.ts");
+    run.has_side_effects = true;
+    steps.test_install.dependOn(&run.step);
+}
+
 /// Each SDK's calls, held to the one list of them
 /// (`packages/vectors/surface.json`), and the check held to what it is
 /// there to catch. It reads the TypeScript SDK with the TypeScript
@@ -2651,6 +2669,7 @@ fn build_ci(
         // Cross-language adapter tests (Level 1: binary protocol boundary).
         // They read the vectors that are committed (`packages/vectors/`).
         build_ci_step(b, step_ci, &.{"test-adapter"});
+        build_ci_step(b, step_ci, &.{"test-install"});
         // Fuzz smoke — Linux-only for now (replay fuzzer has macOS file IO issues).
         // Fuzz smoke — all fuzzers use SimIO/FuzzIO, no platform-specific syscalls.
         build_ci_step(b, step_ci, &.{ "fuzz", "--", "smoke" });

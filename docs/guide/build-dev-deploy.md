@@ -2,14 +2,37 @@
 
 New here? Start with [Your first app](your-first-app.md).
 
-You are handed one program, `kissly`. Everything on this page is a
-command of it; typed alone, it lists them.
+Kissly is one program, `kissly`. Everything on this page is a command of
+it; typed alone, it lists them.
 
 Every project has its own server. `kissly` does not contain a
 server: it compiles one for your project, from your handlers. That is
 why a mistake in a handler (a status no `render` covers, a route that
 names no action, a write in a read) is a build error and not
 something a request finds later.
+
+## Get `kissly`
+
+```
+curl -fsSL https://kissly.dev/install | sh
+```
+
+It works from the first release, 0.1.0, on. It downloads one program of 12 MB from
+[our releases](https://github.com/hireAlanAyala/kissly/releases), compares
+its SHA-256, and puts it in `~/.local/bin`, without `sudo`. It changes no
+other file, and says what is missing: that folder on your `PATH`, or
+Node.js. Read it first if you like: a browser shows it at that address.
+
+| To | Type |
+|---|---|
+| Update it | The same line again. It says from which version to which. Each project names the version it is built with (`version` in `.framework`, below), so it moves when you say |
+| Have another version | `curl -fsSL https://kissly.dev/install \| KISSLY_VERSION=0.1.0 sh` |
+| Have it in another folder | `curl -fsSL https://kissly.dev/install \| KISSLY_DIR=/opt/bin sh` |
+| Remove it | `rm -r ~/.local/bin/kissly ~/.cache/kissly`: the program, and what it downloaded and built. Your projects stay |
+
+It needs Linux with glibc 2.28 (2018) or newer, which Alpine does not have,
+and a PC's processor of 2015 or later (AVX2) or a 64-bit ARM one with AES: a
+Raspberry Pi 5, not a 4. On another machine it says so and changes nothing.
 
 ## Start a project
 

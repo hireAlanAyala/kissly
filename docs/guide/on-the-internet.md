@@ -30,6 +30,9 @@ names.
   `apt install nodejs` gives 18 on Ubuntu 24.04 and 20 on Debian 13, which
   are too old: [Node.js](build-dev-deploy.md#nodejs) has the commands. With
   an old one the server refuses to start, and names the version.
+- **Not `kissly`, and no compiler.** What you copy holds the site's own
+  server, `framework/bin/server`, and every command this page types on the
+  server is that file's.
 - **Two processor cores.** The server and your handlers are two
   processes that work at the same time. With one core they take turns:
   on a rented server we measured about 13,000 requests a second, and on
@@ -444,7 +447,7 @@ systemd starts it again.
 **When you watch it from outside**, look for a word of your own page, not
 for the code 200. A failure page is answered with 200 too.
 
-**`kissly trace`** ([When a page is slow](build-dev-deploy.md#when-a-page-is-slow))
+**`./framework/bin/server trace`** ([When a page is slow](build-dev-deploy.md#when-a-page-is-slow))
 writes its file into the version's folder, which `shop` may not do here,
 and says so. For the time of the trace: `sudo chown shop /srv/shop/releases/1`.
 

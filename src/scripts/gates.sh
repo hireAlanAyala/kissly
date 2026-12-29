@@ -46,6 +46,9 @@
 #                         toolchain, refusing any other (rustfmt, clippy,
 #                         its tests; src/scripts/test_rust.sh). Fails,
 #                         never skips, where that toolchain is missing
+#   build test-install    CI's test job: the script a person installs
+#                         `kissly` with, against a server of files here
+#                         (src/scripts/install_test.ts). No network
 #   build ledger          not in CI: the large writes of
 #                         a fixed size in the production server, against
 #                         src/write_ledger.txt (src/write_ledger.zig)
@@ -64,8 +67,8 @@
 # new project scaffolded with npm ci), the test job's npm ci at the
 # root (the gates use the root's node_modules as installed; the
 # adapter tests refuse to fetch a tsx), the fuzz job's seeded run,
-# shellcheck of zig/download.sh, and a shallow clone (tidy needs the
-# whole history; a developer's clone always has it).
+# shellcheck of zig/download.sh and the install scripts, and a shallow
+# clone (tidy needs the whole history; a developer's clone always has it).
 #
 # Every git command in a gate sees the working tree as if it were all
 # staged (GIT_INDEX_FILE, below): the tree the gates record. So the
@@ -142,6 +145,7 @@ gates_together=(
     "build test-sidecar"
     "build test-adapter"
     "build test-surface"
+    "build test-install"
     "build test-rust"
     "build test-integration"
 )

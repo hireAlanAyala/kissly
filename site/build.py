@@ -5,6 +5,10 @@
   essays/, snippets/,            sections as Markdown) and llms.txt
   template.html
   docs/guide/reference-*.md   -> the Reference sections of the same page
+  site/install.sh             -> out/install     kissly.dev/install, the script
+                                 of the newest release, as that release has it.
+                                 Not there before the first one: then neither is
+                                 the address (docs/internal/decision-install.md)
 
 Run: python3 site/build.py, with the packages of site/requirements.txt
 (pip install --require-hashes -r site/requirements.txt). The same sources
@@ -92,6 +96,17 @@ for name in landing:
     with open(os.path.join(LANDING, name), "rb") as source, open(os.path.join(SITE_OUT, name), "wb") as target:
         target.write(source.read())
 write(os.path.join(OUT, "index.html"), page)
+install = os.path.join(SITE, "install.sh")
+if os.path.exists(install):
+    script = read(install)
+    # The file of a release, not the one a release is made from.
+    if not script.startswith("#!/bin/sh\n") or re.search(r"^\w+=@", script, re.M):
+        raise SystemExit("site/install.sh is not a release's: gh release download <tag> -p install.sh")
+    write(os.path.join(SITE_OUT, "install"), script)
+    # A browser shows it, for whoever reads it first: a name without an
+    # ending is downloaded otherwise.
+    write(os.path.join(SITE_OUT, "_headers"),
+        "/install\n  Content-Type: text/plain; charset=utf-8\n")
 def demote(md):
     # one '# Title' per Markdown file (repo tidy rule): pages become '## ...'
     out, fenced = [], False

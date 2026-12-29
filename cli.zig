@@ -254,6 +254,10 @@ fn command_check(gpa: std.mem.Allocator) !void {
     }
     if (std.mem.eql(u8, name, "--version")) {
         try stdout.writer().print("kissly {s} ({s})\n", .{ version, git_commit[0..12] });
+        // As TigerBeetle's `version --verbose`: `release.zig` reads the text
+        // in the program itself too, which may be another machine's.
+        const verbose = argv.len > 2 and std.mem.eql(u8, argv[2], "--verbose");
+        if (verbose) try stdout.writeAll("build.mode=" ++ @tagName(builtin.mode) ++ "\n");
         std.process.exit(0);
     }
     if (std.mem.startsWith(u8, name, "-")) return;
@@ -2290,6 +2294,17 @@ fn settings_read(allocator: std.mem.Allocator) ?project_settings.Settings {
     };
 }
 
+/// How a version is installed over the one that is there
+/// (`src/scripts/install.sh`).
+const install_version = "curl -fsSL https://kissly.dev/install | KISSLY_VERSION={s} sh";
+const changelog_address = "https://github.com/hireAlanAyala/kissly/blob/main/CHANGELOG.md";
+
+/// This program's version against `expected`.
+fn version_order(expected: []const u8) !std.math.Order {
+    const ours = comptime std.SemanticVersion.parse(version) catch unreachable;
+    return ours.order(try std.SemanticVersion.parse(expected));
+}
+
 /// Whether this program is the version of `kissly` the project
 /// expects, said on standard error when it is not, or when the project
 /// does not say.
@@ -2304,12 +2319,31 @@ fn version_expected(settings: *const project_settings.Settings) bool {
         return false;
     };
     if (std.mem.eql(u8, expected, version)) return true;
-    command_error.write(stderr, .version_other, "the project is built with Kissly {s}, and " ++
-        "this is " ++ version ++ "\n" ++
-        "  --> .framework\n" ++
-        "  = why: another version may read the project otherwise\n" ++
-        "  = help: use Kissly {s}. Or, to move the project to this one, read what changed " ++
-        "since, and write `version = " ++ version ++ "`\n", .{ expected, expected }) catch {};
+    // Read as a version before it stands in a command that is copied: the
+    // file may be another person's.
+    const order = version_order(expected) catch {
+        command_error.write(stderr, .version_other, "`version = {s}` is no version of Kissly\n" ++
+            "  --> .framework\n" ++
+            "  = help: this one is " ++ version ++ ": write `version = " ++ version ++
+            "`\n", .{expected}) catch {};
+        return false;
+    };
+    switch (order) {
+        .lt => command_error.write(stderr, .version_other, "the project is built with Kissly " ++
+            "{s}, and this is an older one, " ++ version ++ "\n" ++
+            "  --> .framework\n" ++
+            "  = why: another version may read the project otherwise\n" ++
+            "  = help: update this one: `" ++ install_version ++ "`\n", .{
+            expected, expected,
+        }) catch {},
+        .eq, .gt => command_error.write(stderr, .version_other, "the project is built with " ++
+            "Kissly {s}, and this is a newer one, " ++ version ++ "\n" ++
+            "  --> .framework\n" ++
+            "  = why: another version may read the project otherwise\n" ++
+            "  = help: to move the project to this one, read what changed since, in " ++
+            changelog_address ++ ", and write `version = " ++ version ++ "`. Or go back to " ++
+            "{s}: `" ++ install_version ++ "`\n", .{ expected, expected, expected }) catch {},
+    }
     return false;
 }
 

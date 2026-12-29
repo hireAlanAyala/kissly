@@ -1,9 +1,13 @@
 # Start here: how do I build a first feature?
 
-This page is enough for one. The list at the end says when to open another.
+This page is enough; its last list says when to open another.
 
-You need `kissly` on your `PATH`, Node.js 22 or later, and 2 GB of memory
-(1 GB with swap).
+You need Linux, Node.js 22 or later, 2 GB of memory (1 GB with swap), and,
+once, `kissly` ([from 0.1.0 on](build-dev-deploy.md#get-kissly)):
+
+```
+curl -fsSL https://kissly.dev/install | sh
+```
 
 ```
 kissly new --ts myapp
@@ -11,16 +15,17 @@ cd myapp
 kissly dev
 ```
 
-The first run takes 1 to 7 minutes, mostly silent, and gives an address. Leave
-`dev` running: it builds at each save, and says where and why it refuses.
+The first time on a computer takes a few minutes: it downloads a compiler and
+builds the framework. It prints little while it works. After that, changes take
+seconds. Leave `dev` running: it builds at each save.
 
 | File | What it is |
 |---|---|
 | `schema.sql` | The tables, as a new database has them |
-| `migrations/0001_initial.sql` | How a database that exists gets there, a file for each step |
+| `migrations/0001_initial.sql` | How an existing database gets there, a file for each step |
 | `src/<name>.ts` | One action: one thing a person does, or one page |
 | `tests/<rule>.test` | A test for each rule |
-| `framework/` | Generated. Do not edit it |
+| `framework/` | Generated. Never edit it |
 
 The feature: people vote for an item, each once.
 
@@ -38,8 +43,8 @@ CREATE TABLE votes (
 );
 ```
 
-`dev` applies it and keeps your rows. Never change a migration that was
-applied: write the next number.
+`dev` applies it and keeps your rows. Never change an applied migration:
+write the next number.
 
 ## The action
 
@@ -96,9 +101,9 @@ export function render(ctx: RenderContext, page: Page): void {
 | `handle` | Decides, writes, returns a status | Read more rows |
 | `render` | Answers, for each status | Read or write |
 
-- `db.query` gives one row or `null`. `db.queryAll` gives a list, and its SQL
+- `db.query` gives one row or `null`. `db.queryAll` gives a list, whose SQL
   ends with `LIMIT` and a number.
-- What a person can cause is a status. Any but `"ok"` saves nothing.
+- What a person can cause is a status. Only `"ok"` saves.
 - An `INSERT` of one row stands alone. Every other write says how many rows
   it changes: `.expectRows(1)`, or `.expectRows("any")`.
 - The time is `ctx.now`. The browser's id is `ctx.visitor`.
@@ -128,7 +133,7 @@ async function vote(button) {
 
 **An action's own `render` sends back what it changed**: `page.html` a piece,
 put in place by its `id`, and `page.sig` a word. It works the new count out
-from the row it read. Keep to this. Add `// live` to a page only when other
+from its row. Keep to this. Add `// live` to a page only when other
 people's changes must appear by themselves; `page.html` cannot draw in such a
 page, and `page.sig` can.
 
@@ -153,15 +158,15 @@ bob POST /items/$milk/votes
     shows "Votes: 2"
 ```
 
-At the margin is what a person does. Under it: the action, its status, what the
-page says. `$milk` is an id the test makes.
+At the margin is what a person does. Under it: action, status, what the page
+says. `$milk` is an id the test makes.
 
 ```
 kissly check tests/one_vote.test
 kissly check
 ```
 
-The second plays every test and sends requests of its own: run it once, when
+The second plays every test and sends its own requests: run it once, when
 the feature is whole. Then, unless `AGENTS.md` says `sketch`, break the rule
 and see the test fail.
 
@@ -200,7 +205,7 @@ signed in, until you write it.
 | Test more than this | `testing.md` 1,350; it says when to open `testing-pages.md` 1,000, `testing-workers-and-time.md` 850, `testing-check.md` 800, `testing-kept-rows.md` 850, `testing-repl.md` 1,150 |
 | Find why a request failed | `failures.md` 8,250: search |
 | Change a site in use | `changing-a-live-site.md` 1,050 |
-| Put a site online, or run it | `on-the-internet.md` 3,200, `scaling.md` 450, `build-dev-deploy.md` 9,400: search |
+| Put a site online, or run it | `on-the-internet.md` 3,300, `scaling.md` 450, `build-dev-deploy.md` 9,600: search |
 | Show a long list; take files; add a style sheet | `pagination.md` 500, `files.md` 3,500, `assets.md` 1,450 |
 | Look up a flag, a limit, an error | `reference-cli.md`, `reference-limits.md`, `build-errors.md`, `testing-errors.md`: search, never read |
 

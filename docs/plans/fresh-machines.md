@@ -11,7 +11,7 @@ lost the last second, as the guide says.
 
 | Found | How bad | State |
 |---|---|---|
-| Nothing says where to get the program | stops you | with the first release, put off by the owner |
+| Nothing says where to get the program | stops you | built, waits for the first release (`../internal/decision-install.md`) |
 | The first build on 1 GB without swap is killed, or hangs the machine, without a word | stops you | being mended |
 | Ubuntu's own Caddy is old and loses saves it held while a crashed server restarts | loses a request | being mended, in the guide |
 | A version whose handlers do not load: the reason comes 30 seconds late | costs time | being mended |
@@ -37,7 +37,7 @@ Four causes hold thirteen of the sixteen findings.
 | The guide was true only on the machine it was written on | The deployment page is a test: its commands are taken out of the page and run on a new 1 GB machine while people save. It types nothing that is not in a command of the page, and its times are the ones the guide quotes | next |
 | **A start changes the database before it knows that the rest will work.** The migrations run before the handlers are loaded, so a new version with a new table and a missing key leaves a site down that only a restored backup brings back. Nobody has met it yet | Another order inside `start`: everything that can refuse comes first, then the migration, then the first visitor. Then one sentence is true: a start that failed changed nothing, point the link back | building |
 | What a command needs is found out by something else failing: the kernel, node, 47 seconds of compiling | One rule: a command checks what it needs before it downloads, compiles or changes anything, and refuses in its own words. Machines that each lack one thing hold it, in the same test | designed, `start-checks.md`; built after the start's order |
-| There is no release yet: no address, no version, the builder's folder inside | A release script | the owner says when |
+| There is no release yet: no address, no version, the builder's folder inside | A release script, and one that installs what it makes | built; the owner says when |
 
 **Before anyone else runs it** (owner, 2026-12-28, open to all of these): the first
 three above, and **a stop that finishes the requests it holds**, for at most five

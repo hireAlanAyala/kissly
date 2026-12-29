@@ -478,59 +478,18 @@ signals it").
    Done as a prerequisite of the per-operation dispatch work
    (`docs/internal/decision-runtime-topology.md`).
 
-17. **Cut v0.1.0 release** — DEFERRED (was Phase 7 of release.md)
-   All release-engineering primitives landed (Phases 0-6 + 5d of release.md,
-   commits `6013ea2..58b7d02`). Phase 7's first cut deferred — at v0.1.0
-   the framework boots and runs the ecommerce reference but isn't yet
-   demonstrably useful to a stranger. Cutting now would use the version
-   number as a CI smoke test for the release pipeline rather than mark a
-   real milestone.
+17. **Cut v0.1.0 release** — prepared, the owner says when
+   What a person types, how a release is made and by what steps:
+   `docs/internal/decision-install.md`. Nothing is public yet: no tag, no
+   branch `release`, no address. What the job had been until 2026-12-29
+   could not have run: it asked for a build option that is not there, for a
+   Windows build, and for a release before the first.
 
-   **Trigger to un-defer (any one):**
-   - A `docs/guide/` tutorial takes someone from `git clone` to running on
-     their own server.
-   - The reference app does something demonstrable end-to-end (auth flow
-     working, a SaaS-y feature, a guestbook — anything one user would try).
-   - One person other than the author has run the framework and given
-     feedback.
-   - External pressure (someone wants to depend on it).
+   Not made, though `decision-changelog-format.md` names it: the second tag,
+   `framework-{sha}`. The release's own tag names the commit.
 
-   **Cut sequence when triggered:**
-   1. Promote `CHANGELOG.md` `## Kissly (unreleased)` → `## Kissly 0.1.0`
-      with date + TigerTracks song bullet (the release.zig script does this
-      automatically when invoked with `--publish`).
-   2. Trigger via `gh workflow run release.yml` (or web UI).
-   3. Verify: both tags push (`v0.1.0` + `framework-{sha}`), `release` branch
-      fast-forwards, GitHub Release publishes, `release_validate.yml` runs
-      against `ref: release`, devhub picks up the version, CFO begins
-      fuzzing both branches per the 40/40/20 split.
-   4. Re-enable npm publish if there's an actual consumer:
-      - Generate npm token on npmjs.com (granular access, write to
-        `kissly` package). Or set up trusted-publisher OIDC
-        (preferred — no long-lived token; configure on npmjs.com
-        package page → GitHub Actions → repo + `release.yml` workflow).
-      - `gh secret set NPM_TOKEN` (skip if using OIDC).
-      - Drop `--language=zig` from `.github/workflows/release.yml` so
-        `LanguageSet.initFull()` runs all languages.
-      - Restore `NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}` env in the
-        release.yml step (or remove for OIDC, which uses `id-token: write`
-        permission already present).
-
-   **What landed already (the substrate Phase 2 of roadmap_v1 needs):**
-   - `Release` + `ReleaseTriple` types, `Multiversion`, `ReleaseList` —
-     `src/dte/multiversion.zig` (cp from TB).
-   - `-Dconfig-release` build option + comptime parse → exposed as
-     `constants.config.process.{release, release_client_min, git_commit}`.
-   - `CHANGELOG.md` initialized with TB-shape format + breaking-change
-     header + `### Internals` section listing foundation commits.
-   - `changelog.zig` + `release.zig` scripts wired into `zig build scripts`.
-   - `release.yml` + `release_validate.yml` workflows ported from TB.
-   - Two-branch model adopted (`main` + `release`).
-   - CFO branch split active (40/40/20 + 3× weekend release-branch boost).
-   - `breaking-change` GitHub label created.
-   - `decision-package-naming.md` (locks `kissly`),
-     `decision-changelog-format.md`, `decision-multiversion-format-uuid.md`.
-   - `upstream-tb-sha.txt` records TB SHA `5d934474eac1c0e7bb975b9a3f23dff1b5166c55`.
+   Later, if there is somebody for it: a package on npm (`npx kissly new`),
+   which needs an account.
 
 18. **One name: `kissly`** — ✅ done 2026-12-05
    (`docs/internal/decision-project-compile.md`). The CLI is `kissly`,

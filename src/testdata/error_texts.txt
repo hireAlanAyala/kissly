@@ -118,10 +118,19 @@ error[version_missing]: .framework does not say which version of Kissly the proj
   = why: another version may read the project otherwise, so each builds only the projects that name it
   = help: this one is <version>: add the line `version = <version>`
 
-error[version_other]: the project is built with Kissly {s}, and this is <version>
+error[version_other]: `version = {s}` is no version of Kissly
+  --> .framework
+  = help: this one is <version>: write `version = <version>`
+
+error[version_other]: the project is built with Kissly {s}, and this is an older one, <version>
   --> .framework
   = why: another version may read the project otherwise
-  = help: use Kissly {s}. Or, to move the project to this one, read what changed since, and write `version = <version>`
+  = help: update this one: `<install_version>`
+
+error[version_other]: the project is built with Kissly {s}, and this is a newer one, <version>
+  --> .framework
+  = why: another version may read the project otherwise
+  = help: to move the project to this one, read what changed since, in <changelog_address>, and write `version = <version>`. Or go back to {s}: `<install_version>`
 
 error[setting_invalid]: `body_max = {s}` is not a number of bytes
   --> .framework
