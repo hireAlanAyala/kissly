@@ -233,6 +233,7 @@ syntax, and each change would have to be made in every language.
 | One durable thing | **Closes the one storage gap: the server's own log records every save and is never shortened, so a busy site's disk fills in the end, and each start reads all of it.** The database becomes all there is to keep, and that log goes (`one-durable-thing.md`, with the sizes) | designed |
 | Lost answers | Work that was sent and never heard of again. Until then an application needs a cron that asks again, as "Ask, don't trust" has | designed |
 | Status | What the server is doing now, and a health address (`repl-and-status.md`) | designed |
+| A site code can drive | An answer for code, a command line and an MCP server made from the actions that are there (`driven-by-code.md`) | the owner's goal; not designed, and when is theirs to say |
 | When a save is saved | The answer comes after the disk has it. Until then a power cut can take the last seconds; a killed server loses nothing. Speed is measured before and after, and the owner sees it first | designed, twice reviewed; not built (`when-a-save-is-saved.md`) |
 | One core | A server of one core answered 656 requests a second, where Express did 14,300 (`mvp-2.md`, "One core"). A small mend for one core alone comes now; the whole design waits (`one-core.md`) | designed; the small mend building |
 | Audit trail | Who changed what | to be designed |
