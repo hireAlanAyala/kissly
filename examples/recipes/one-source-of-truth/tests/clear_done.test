@@ -4,6 +4,7 @@ ann POST /tasks/$tea {"name": "Tea"}
     -> add_task ok
 ann POST /tasks/$milk {"name": "Milk"}
     -> add_task ok
+    shows "Tea"
 ann PUT /tasks/$tea {"to": "done"}
     -> move_task ok
 ann DELETE /tasks/done {}

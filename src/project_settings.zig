@@ -15,7 +15,7 @@ const project_root = @import("project_root.zig");
 /// named by this enum and cannot be missing from it, and a key the
 /// file has that is not here stops the command that reads it: a
 /// misspelt key would otherwise do nothing and tell nobody.
-pub const Key = enum { version, data, body_max, failures_max };
+pub const Key = enum { version, data, body_max, failures_max, unit_tests };
 
 /// "version, data, ...", for the message about an unknown key.
 const keys_text = keys: {
@@ -36,6 +36,13 @@ pub const Settings = struct {
     /// command that is not told another by `--data` reads.
     pub fn data(settings: *const Settings) []const u8 {
         return settings.values.get(.data) orelse ".";
+    }
+
+    /// The command `check` runs beside the written tests, for the
+    /// project's tests of plain functions (`check_units.zig`). Null: the
+    /// file names none.
+    pub fn unit_tests(settings: *const Settings) ?[]const u8 {
+        return settings.values.get(.unit_tests);
     }
 
     /// Whether `failures_max` is a number the failure record takes, said
@@ -230,16 +237,18 @@ fn edit_distance(comptime length_max: usize, a: []const u8, b: []const u8) usize
 test "settings: every key is read, and what is not one is refused" {
     const words = std.io.null_writer;
     const text = "# A comment\n\nversion = 1.2.3\r\ndata=var/data\nbody_max  =  9\n" ++
-        "failures_max = 32\n";
+        "failures_max = 32\nunit_tests = node --test \"a=*.ts\"\n";
     const settings: Settings = .{ .content = text, .values = parse(words, text).? };
     try std.testing.expectEqualStrings("1.2.3", settings.values.get(.version).?);
     try std.testing.expectEqualStrings("var/data", settings.data());
     try std.testing.expectEqualStrings("9", settings.values.get(.body_max).?);
     try std.testing.expectEqual(32, try settings.failures_max(words));
+    try std.testing.expectEqualStrings("node --test \"a=*.ts\"", settings.unit_tests().?);
 
     const empty: Settings = .{ .content = "", .values = parse(words, "").? };
     try std.testing.expectEqualStrings(".", empty.data());
     try std.testing.expectEqual(null, try empty.failures_max(words));
+    try std.testing.expectEqual(null, empty.unit_tests());
 
     for ([_][]const u8{ "start = node\n", "data\n", " data = .\n", "data =\n", "x = 1\n" }) |line| {
         try std.testing.expectEqual(null, parse(words, line));

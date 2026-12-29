@@ -8,10 +8,12 @@ charge_card $first ends charge_answered {"state": "paid"}
 ann POST /payments/$second {"card": "bad card"}
     -> pay ok
 charge_card $second ends charge_answered {"state": "refused"}
+    given {"card": "bad card"}
     -> ok
 ann POST /payments/$third {"card": "slow card"}
     -> pay ok
 charge_card $third ends threw
+    given {"card": "slow card"}
     -> charge_unknown ok
 expect SELECT state FROM payments ORDER BY state
     -> paid

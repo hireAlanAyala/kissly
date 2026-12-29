@@ -317,7 +317,7 @@ fn line_end(content: []const u8, offset: u32) u32 {
 /// character, shown as `?`.
 const Character = struct { size: u3, printable: bool };
 
-fn character_at(text: []const u8) Character {
+pub fn character_at(text: []const u8) Character {
     assert(text.len > 0);
     const size = std.unicode.utf8ByteSequenceLength(text[0]) catch
         return .{ .size = 1, .printable = false };

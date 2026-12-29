@@ -487,11 +487,14 @@ tiger-web check
 ```output
 1 test passed, 5 steps
 6400 random requests in 32 runs: nothing went wrong
+no unit test ran: `node --import tsx --test --test-reporter=spec "src/**/*.test.ts"` found none
 ```
 
 Your own `route`, `prefetch`, `handle` and `render` ran, on a database
 made from your migrations. The one `dev` uses was not touched. Then
 `check` sent requests of its own, to find mistakes you did not think of.
+The last line is about the tests of your functions, and this app has
+none ([where a test goes](testing.md#where-a-test-goes)).
 
 Now make a mistake that the build accepts, and that you would not notice
 alone in your browser. In `prefetch`, the query forgets to ask whose vote:

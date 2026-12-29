@@ -235,6 +235,7 @@ const day_test =
     \\ann POST /notes/$note {"text": "hello"}
     \\    -> send_note ok
     \\note $note ends noted {"text": "hello"}
+    \\    given {"text": "hello"}
     \\    -> ok
     \\
 ;
@@ -343,13 +344,13 @@ test "scaffolded project: check finds each mistake, and shows it again until it 
     const arena = shell.arena.allocator();
     const first = try check_run(shell, 1);
     errdefer std.debug.print("{s}\n{s}\n", .{ first.stdout, first.stderr });
-    try std.testing.expect(std.mem.endsWith(u8, first.stdout, ": 4 mistakes found\n"));
+    try ends_expect(first.stdout, ": 4 mistakes found\n");
     for (&mistakes) |*mistake| try mistake_expect(arena, dir, mistake, first.stdout);
     try std.testing.expectEqual(@as(u32, mistakes.len), try files_count(dir));
 
     // Played again: the same ones, from their files, and no new file.
     const second = try check_run(shell, 1);
-    try std.testing.expect(std.mem.endsWith(u8, second.stdout, ": 4 mistakes found\n"));
+    try ends_expect(second.stdout, ": 4 mistakes found\n");
     for (&mistakes) |*mistake| try mistake_expect(arena, dir, mistake, second.stdout);
     try std.testing.expectEqual(@as(u32, mistakes.len), try files_count(dir));
 }
@@ -483,6 +484,7 @@ const held_running_note = "note: " ++ held_running ++
     "  note $note ends note_lost {...}\n" ++
     "  note $note ends noted {...}\n" ++
     "  note $note ends threw   (or: timed out, no answer), which runs note_failed\n" ++
+    "  under it, `given {...}`: what your rule says the worker was told; then its `->`\n" ++
     "  Keep it, and mend that in it: mv " ++ held_running ++ " tests/\n";
 const held_refused_note = "note: " ++ held_refused ++
     " no longer fails as it did, and does not pass as a test yet:\n" ++
@@ -507,7 +509,7 @@ fn mended_expect(shell: *Shell, dir: std.fs.Dir) !void {
     try dir.writeFile(.{ .sub_path = held_refused, .data = held_refused_text });
     const third = try check_run(shell, 0);
     errdefer std.debug.print("{s}\n{s}\n", .{ third.stdout, third.stderr });
-    try std.testing.expect(std.mem.endsWith(u8, third.stdout, ": nothing went wrong\n"));
+    try ends_expect(third.stdout, ": nothing went wrong\n");
     try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, third.stdout, never_ended));
     try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, third.stdout, "never ended"));
     for ([_][]const u8{ held_running_note, held_refused_note }) |note| {
@@ -539,25 +541,40 @@ fn kept_expect(shell: *Shell, dir: std.fs.Dir, path: []const u8, said: []const u
     defer dir.deleteFile(kept) catch {};
 
     if (!passes) {
+        // What `send_note` told it, as the test sends it.
         const row = note_running(text) orelse return error.KeptTestNeedsNothing;
         const missing = try shell.fmt("`note {s}` still runs at the end of the test\n", .{row});
         try std.testing.expect(std.mem.indexOf(u8, said, missing) != null);
-        try kept_run(shell, kept, 1);
+        _ = try kept_run(shell, kept, 1);
+        // Its end written with no `given`, the failure shows the line.
+        const end = try shell.fmt("{s}note {s} ends threw\n", .{ text, row });
+        const answer = "    -> note_failed ok\n";
+        try dir.writeFile(.{ .sub_path = kept, .data = try shell.fmt("{s}{s}", .{ end, answer }) });
+        const untold = try kept_run(shell, kept, 1);
         try dir.writeFile(.{ .sub_path = kept, .data = try shell.fmt(
-            "{s}note {s} ends threw\n    -> note_failed ok\n",
-            .{ text, row },
+            "{s}    {s}\n{s}",
+            .{ end, try given_shown(untold), answer },
         ) });
     }
-    try kept_run(shell, kept, 0);
+    _ = try kept_run(shell, kept, 0);
 }
 
-fn kept_run(shell: *Shell, path: []const u8, exit: u8) !void {
+fn kept_run(shell: *Shell, path: []const u8, exit: u8) ![]const u8 {
     const result = try shell.exec_raw("{cli} check {path}", .{
         .cli = project_tests.cli_exe,
         .path = path,
     });
     errdefer std.debug.print("{s}\n{s}\n", .{ result.stdout, result.stderr });
     try std.testing.expectEqual(std.process.Child.Term{ .Exited = exit }, result.term);
+    return result.stdout;
+}
+
+/// The line a failure says to add, as it is pasted: what the note's worker
+/// was told.
+fn given_shown(stdout: []const u8) ![]const u8 {
+    const said = "\n      given ";
+    const start = (std.mem.indexOf(u8, stdout, said) orelse return error.GivenNotShown) + 7;
+    return stdout[start..std.mem.indexOfScalarPos(u8, stdout, start, '\n').?];
 }
 
 /// The row a test asks the worker `note` for and does not end it on.
@@ -752,7 +769,7 @@ test "scaffolded project: check finds what only a late cron shows, and a test st
 
     const first = try check_run(shell, 1);
     errdefer std.debug.print("{s}\n{s}\n", .{ first.stdout, first.stderr });
-    try std.testing.expect(std.mem.endsWith(u8, first.stdout, ": 1 mistake found\n"));
+    try ends_expect(first.stdout, ": 1 mistake found\n");
     for ([_][]const u8{
         "failed: take: an `assert` in it did not hold\n",
         " --> " ++ found ++ ":",
@@ -769,7 +786,11 @@ test "scaffolded project: check finds what only a late cron shows, and a test st
     });
     errdefer std.debug.print("{s}\n{s}\n", .{ again.stdout, again.stderr });
     try std.testing.expectEqual(std.process.Child.Term{ .Exited = 1 }, again.term);
-    try std.testing.expect(std.mem.endsWith(u8, again.stdout, "\n1 of 1 test failed\n"));
+    try std.testing.expect(std.mem.endsWith(
+        u8,
+        try project_tests_check.units_left_out(again.stdout, project_tests_check.units_named),
+        "\n1 of 1 test failed\n",
+    ));
 
     // With every cron on time the hold is ended before anybody takes: the
     // lateness is the fault's cause.
@@ -795,7 +816,7 @@ test "scaffolded project: check finds what only a late cron shows, and a test st
     const right = try std.mem.replaceOwned(u8, arena, hold_source, hold_trusting, "");
     try dir.writeFile(.{ .sub_path = "src/hold.ts", .data = right });
     const mended = try check_run(shell, 0);
-    try std.testing.expect(std.mem.endsWith(u8, mended.stdout, ": nothing went wrong\n"));
+    try ends_expect(mended.stdout, ": nothing went wrong\n");
 
     // A written test stands where a hold is over and not yet ended, by
     // making the cron that ends it late. It passes on the right code and
@@ -829,11 +850,10 @@ test "scaffolded project: check finds what only a late cron shows, and a test st
         text[0 .. text.len - " ok\n".len], " okk\n",
     }) });
     const refused = try check_run(shell, 1);
-    try std.testing.expect(std.mem.endsWith(
-        u8,
+    try ends_expect(
         refused.stdout,
         ": nothing went wrong; 1 test in " ++ found_path ++ "/ refused, see above\n",
-    ));
+    );
     try std.testing.expect(std.mem.indexOf(u8, refused.stderr, "error[status_never]") != null);
 }
 
@@ -906,6 +926,10 @@ fn mistake_expect(
     try std.testing.expect(std.mem.startsWith(u8, text, name));
     try std.testing.expect(std.mem.endsWith(u8, text, mistake.last));
     try std.testing.expectEqual(mistake.steps, std.mem.count(u8, text, "\n    -> "));
+    // Each end of a worker says what the worker was told: kept, the test
+    // is held to it.
+    const ends = std.mem.count(u8, text, "\nnote $");
+    try std.testing.expectEqual(ends, std.mem.count(u8, text, "\n    given {\"text\": \""));
 }
 
 fn files_count(dir: std.fs.Dir) !u32 {
@@ -921,6 +945,13 @@ fn files_count(dir: std.fs.Dir) !u32 {
 /// `check`, whatever it comes to: what is asked of it is in its output.
 fn check_run_any(shell: *Shell) !std.process.Child.RunResult {
     return shell.exec_raw("{cli} check", .{ .cli = project_tests.cli_exe });
+}
+
+/// How a check of all the tests ended, before its line on the tests of
+/// functions, of which these projects have none.
+fn ends_expect(stdout: []const u8, last: []const u8) !void {
+    const written = try project_tests_check.units_left_out(stdout, project_tests_check.units_none);
+    try std.testing.expect(std.mem.endsWith(u8, written, last));
 }
 
 fn check_run(shell: *Shell, exit: u8) !std.process.Child.RunResult {

@@ -31,11 +31,24 @@ tiger-web check
 ```output
 1 test passed, 5 steps
 6400 random requests in 32 runs: nothing went wrong
+no unit test ran: `node --import tsx --test --test-reporter=spec "src/**/*.test.ts"` found none
 ```
 
 For one test, name it: `tiger-web check tests/one_vote.test`. When a test
-fails, `check` shows the line, what happened instead, the page the person
-got, and a command that runs that one call again.
+fails, `check` shows the line, what happened instead, the page, and a
+command that runs that one call again.
+
+## Where a test goes
+
+Does it need a person, a request, the clock or a row? Use `.test`. If not, put it beside the function.
+
+How a refund is split is a function: `src/refund.ts`, tested in
+`src/refund.test.ts`. `check` runs both kinds and fails when either
+fails. Its last line is about these. A run of one `.test` by name leaves
+them out.
+
+`unit_tests` in `.tigerweb` is the command that runs them, in at most 5
+minutes. A new project has one, for Node's test tool.
 
 ## Every step
 
@@ -63,9 +76,9 @@ What you expect of a step is indented under it.
 |---|---|---|
 | `-> create_order ok` | a request | The action that answers, and its status. Always, and first |
 | `shows "Cancelled"` | a request | The page says it |
-| `hides "39.98"` | a request | The page does not |
+| `hides "39.98"` | a request | The page does not. Some test `shows` it |
 | `-> Lamp, 5` | `expect` | One row. A line for each row |
-| `given {"amount": 3998}` | a worker's end, before `->` | The whole of what the worker was told. You may leave it out |
+| `given {"amount": 3998}` | a worker's end, before `->` | The whole of what the worker was told. Always |
 | `-> ok` | `ends <action>` | That action's status |
 | `-> payment_failed ok` | `ends threw`, `timed out`, `no answer` | The failure action, and its status |
 
@@ -86,9 +99,8 @@ Workers and time have a page of their own:
 
 - `shows` and `hides` read the page as a person reads it: the text
   without its tags, and what a field holds.
-- They do not know what a style sheet hides.
-- A `hides` with a word spelled wrong always passes. Write a `shows` of
-  the same text in another test.
+- A `hides` spelled wrong would always pass. So `check` refuses one whose
+  text no test `shows`.
 - Prefer `shows` to `expect`. The database can be right and the page
   wrong.
 
@@ -116,8 +128,8 @@ they POST /login/verify {"email": "$email", "code": "$code"}
 ```
 
 `they` is whoever plays the list. The list sees only the values its line
-gives, here `$email`. Play a list only for what the test is not about: a
-test of signing in writes its steps out.
+gives, here `$email`. Play a list only for what the test is not about.
+The request most tests begin with is the next list.
 
 ## One test for each rule
 
@@ -131,8 +143,8 @@ undo it and do it again.
   above only shows that Ann is served.
 - **A rule in two actions needs two tests.** A page that says what an
   action will answer is a second place the rule is written: open the page
-  and send the action in one test. Of 88 mistakes made on purpose in one
-  application, its 71 tests missed sixteen, most in such a place.
+  and send the action in one test. Most mistakes that tests miss are in
+  such a place.
 - **A refusal that says what to do next needs a test that does it.** "That
   code is over. Ask for a new one." The test asks for a new one, at that
   moment, and expects `ok`.
@@ -150,12 +162,10 @@ Last, see each test fail once. Break the rule in your handler, run
 - See how a page looks: its sizes, its colours, what a style sheet hides.
 - Run a worker's own code. You say how it ended.
 - Send two requests at the same moment, or stop the server half way.
-- Read your real data. A test begins with what your migrations make.
+- Read your real data. A test begins with what your migrations make
+  or [kept rows](testing-kept-rows.md).
 - Know a rule you did not write. A pass means that nothing went wrong in
   what was tried.
-
-A function that only computes is tested with your language's own tool:
-`node --import tsx --test "tests/*.test.ts"`.
 
 ## Next
 

@@ -31,6 +31,7 @@ const constants = @import("framework/constants.zig");
 const command = @import("failures_command.zig");
 const cron = @import("framework/cron.zig");
 const failure_record = @import("framework/failure_record.zig");
+const migrations = @import("framework/migrations.zig");
 const pending_dispatch = @import("framework/pending_dispatch.zig");
 const PacksMemory = @import("framework/pack_memory.zig").Memory;
 const pack_name = @import("framework/pack_name.zig");
@@ -161,6 +162,11 @@ pub const Options = struct {
     /// (`server.tick_count`). How many turns of its loop a step takes is
     /// then nothing a test can see.
     ticks_stand: bool = false,
+    /// Rows of before, which the database is made with: put in after
+    /// their migration, with every later one applied to them
+    /// (`migrations.migrate_kept`). Whoever gives them has held them to
+    /// the project (`check_kept.zig`).
+    kept: ?*const migrations.Kept = null,
 };
 
 /// The most files of a run that are there at once: a test gives each a
@@ -289,12 +295,17 @@ pub fn SimulationType(comptime Driver: type) type {
             );
             errdefer sim.wal.deinit();
 
-            const refusal = sim.storage.migrate(&.{
+            const report: migrations.Report = .{
                 .writer = std.io.null_writer.any(),
                 .db_path = sim.db,
                 .now_ms = @divFloor(sim.clock.now_us, std.time.us_per_ms),
-            });
-            if (refusal != null) return error.DatabaseRefused;
+            };
+            if (sim.options.kept) |kept| {
+                const refusal = migrations.migrate_kept(sim.storage.db, &App.schema, &report, kept);
+                if (refusal != null) return error.DatabaseRefused;
+            } else {
+                if (sim.storage.migrate(&report) != null) return error.DatabaseRefused;
+            }
             sim.storage.ready();
             sim.wal.migration = @intCast(App.schema.migrations.len);
 

@@ -74,6 +74,7 @@ const action_example = "templates/ts/src/create_item.ts";
 /// the code changes the word, the text is changed with it. A line's end in
 /// the text is a space here.
 const agents_words = [_]struct { text: []const u8, file: []const u8, code: []const u8 }{
+    .{ .text = "`given`", .file = "src/check_steps.zig", .code = "\"given\"" },
     .{ .text = "`NOT REACHED`", .file = "src/check_audit_list.zig", .code = "\"NOT REACHED\"" },
     .{ .text = "\"Reached by\"", .file = "src/check_audit_list.zig", .code = "\"reached by\"" },
     .{
@@ -124,6 +125,7 @@ const agents_words = [_]struct { text: []const u8, file: []const u8, code: []con
 /// agent write, and examples.
 const agents_own = [_][]const u8{
     "`RULES.md`",
+    "`src/refund.test.ts`",
     "`COMPLAINTS.md`",
     "`total_cents`",
     "`hold_ms`",
@@ -148,6 +150,7 @@ const flags_foreign = [_]struct { flag: []const u8, whose: []const u8 }{
     .{ .flag = "--inspect-brk", .whose = "node" },
     .{ .flag = "--import", .whose = "node" },
     .{ .flag = "--test", .whose = "node" },
+    .{ .flag = "--test-reporter", .whose = "node" },
     .{ .flag = "--strip-components", .whose = "tar" },
     .{ .flag = "--retry", .whose = "curl" },
     .{ .flag = "--retry-connrefused", .whose = "curl" },
@@ -231,6 +234,10 @@ const excused = [_]Excused{
 /// guide's app, in a browser (`project_tests_first_app.zig`), and the
 /// shop's own tests (`project_tests_check.zig`).
 const code_files = [_][]const u8{
+    // A case of gaps/ that `project_tests_check_kept.zig` runs.
+    "gaps/old-rows/app/migrations/0002_terms.sql",
+    "gaps/old-rows/app/tests/kept/0001_january.sql",
+    "gaps/old-rows/app/tests/old_terms.test",
     "templates/ts/src/list_items.ts",
     "templates/ts/src/create_item.ts",
     "examples/first-app/schema.sql",
@@ -266,6 +273,7 @@ const code_pages = [_][]const u8{
     "docs/guide/testing.md",
     "docs/guide/testing-workers-and-time.md",
     "docs/guide/testing-pages.md",
+    "docs/guide/testing-kept-rows.md",
     "docs/guide/files.md",
 };
 
@@ -299,6 +307,7 @@ const output_pages = [_][]const u8{
     "docs/guide/testing-workers-and-time.md",
     "docs/guide/testing-check.md",
     "docs/guide/testing-pages.md",
+    "docs/guide/testing-kept-rows.md",
 };
 
 /// A block of `output` that no test compares, by its first line.
@@ -325,7 +334,10 @@ const commands = [_][]const u8{ "tiger-web ", "grep ", "git ", "mv ", "node " };
 /// page about `check` has `words_max`.
 const words_max = 1300;
 const word_budgets = [_]struct { path: []const u8, words: u32 }{
-    .{ .path = "docs/guide/testing-workers-and-time.md", .words = 800 },
+    // Where both kinds of test go, and the words of `.test`.
+    .{ .path = "docs/guide/testing.md", .words = 1350 },
+    // Each end of a worker in its examples says what it was told.
+    .{ .path = "docs/guide/testing-workers-and-time.md", .words = 850 },
     .{ .path = "docs/guide/testing-check.md", .words = 800 },
 };
 /// The website's recipes, each page's code taken from the app of its own
@@ -1000,6 +1012,7 @@ const words_elsewhere = [_]struct { word: []const u8, path: []const u8 }{
     .{ .word = "types", .path = "docs/guide/testing-pages.md" },
     .{ .word = "sees", .path = "docs/guide/testing-pages.md" },
     .{ .word = "nothing", .path = "docs/guide/testing-pages.md" },
+    .{ .word = "from", .path = "docs/guide/testing-kept-rows.md" },
 };
 
 fn word_elsewhere(arena: std.mem.Allocator, word: []const u8) !bool {
@@ -1312,11 +1325,11 @@ test "docs_check: a page about `check` is counted as `wc -w` counts" {
     const before = errors_count;
     const word = "word ";
     words_check("docs/guide/testing-check.md", word ** 800);
-    words_check("docs/guide/testing.md", word ** words_max);
+    words_check("docs/guide/testing-pages.md", word ** words_max);
     words_check("docs/guide/testing-new.md", word ** words_max);
     try std.testing.expectEqual(before, errors_count);
     words_check("docs/guide/testing-check.md", word ** 801);
-    words_check("docs/guide/testing.md", word ** (words_max + 1));
+    words_check("docs/guide/testing-pages.md", word ** (words_max + 1));
     words_check("docs/guide/testing-new.md", word ** (words_max + 1));
     try std.testing.expectEqual(before + 3, errors_count);
 }

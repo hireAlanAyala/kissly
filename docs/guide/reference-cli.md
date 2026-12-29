@@ -23,7 +23,7 @@ Usage:
                                                  Scan, generate, compile the server
   tiger-web dev [--address=<ip>] [--port=N] [--timeout=N]
                                                  Build + server + sidecar + watch + reload
-  tiger-web check [tests/<name>.test ...]
+  tiger-web check [--keep=<file>] [tests/<name>.test ...]
                                                  Play the project's tests, tests/*.test,
                                                  or the ones named, against its handlers
                                                  and a database, in the simulated server.
@@ -113,9 +113,11 @@ Usage:
 ```text
 Usage:
   tiger-web check [tests/<name>.test ...]
+  tiger-web check --keep=tests/kept/<NNNN>_<name>.sql tests/<name>.test
 
   Plays the project's tests against its handlers and a database of
-  their own, in a simulated server.
+  their own, in a simulated server, and runs the tests of its
+  functions.
 
   With no test named, in this order:
     every test of tests/*.test
@@ -124,7 +126,17 @@ Usage:
         (tigerweb/check/found/: keep one with mv to tests/)
     6,400 requests of its own. A mistake is kept as a test
   All but the first only when every test passed.
-  With tests named, only those are played, and audit.txt is left alone.
+  Then, whatever came of these:
+    the tests of functions: unit_tests in .tigerweb, a command. It
+        has 5 minutes; of a failure, the last 16 KiB are shown
+  With tests named, only those are played: audit.txt is left alone,
+  and the tests of functions are not run, which is said.
+
+  --keep=<file>  With one test named: when it passed, write the rows it
+                 left as INSERTs, for a later test to begin from
+                 (`from kept/<NNNN>_<name>.sql`). NNNN is the newest
+                 migration's number. Never written over a file, nor
+                 while a worker still runs
 
   Results, failures and the notes on tests: standard output. A refused
   test, and what is said of audit.txt: standard error. A refused test
@@ -132,7 +144,8 @@ Usage:
   The same code and tests give the same output. What your handlers
   print is not shown: tiger-web dev shows it.
 
-  Exit 0  every test passed, and no request of its own went wrong
+  Exit 0  every test of both kinds passed, and no request of its own
+          went wrong
        1  a test or a request of its own failed, the build refused
           the project, or audit.txt waits for you:
           grep "NOT ACCEPTED" audit.txt
@@ -141,7 +154,9 @@ Usage:
   In CI:  tiger-web check && git diff --exit-code audit.txt
 ```
 
-No flags.
+| Flag | Takes | When not given |
+|---|---|---|
+| `--keep` | text | not set |
 
 Arguments, in order: `<tests>` (optional).
 

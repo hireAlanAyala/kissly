@@ -68,11 +68,11 @@ test "scaffolded project: check runs a page's own code" {
         "tests/live.test", "tests/many.test",
     };
     try project_tests_check.check_tests_expect(shell, project, &passing, 0, .{
-        .stdout = "5 tests passed, 103 steps\n",
+        .stdout = "5 tests passed, 102 steps\n",
         .stderr = "[npm]     installing what runs a page under `check` (jsdom, 23 MB, once)",
     });
     try project_tests_check.check_tests_expect(shell, project, &passing, 0, .{
-        .stdout = "5 tests passed, 103 steps\n",
+        .stdout = "5 tests passed, 102 steps\n",
     });
     try dir.access(pages_path ++ "/node_modules/jsdom/package.json", .{});
     // The project's files are left as a build makes them: the tests ran
@@ -199,22 +199,20 @@ const hard_test =
 ;
 
 /// A live page left open while a quarter of an hour passes, and a day:
-/// the server's signs of life reach it, so it never says that it gets no
-/// updates, and what another person then adds is on it.
+/// what another person then adds is on it. That it never says that it
+/// gets no updates is held by the last of `failing`: no test can show
+/// that text, so none can say `hides` of it.
 const live_test =
     \\test: a live page left open hears from the server while time passes
     \\
     \\bob opens /
     \\    -> list_items ok
     \\after 15m
-    \\bob sees
-    \\    hides "not receiving"
     \\after 24h
     \\ann POST /items/$item {"name": "Lamp"}
     \\    -> create_item ok
     \\bob sees
     \\    shows "Lamp"
-    \\    hides "not receiving"
     \\
 ;
 
@@ -533,6 +531,9 @@ const failing = [_]Failing{
         \\ann clicks "Up"
         \\    -> nothing
         \\    hides "count: 1"
+        \\ann clicks "Up"
+        \\    -> nothing
+        \\    shows "count: 1"
         \\
         ,
         .shown =
@@ -943,6 +944,37 @@ const failing = [_]Failing{
         \\      Terms Again
         \\      Photo
         \\      (2 more lines)
+        \\
+        ,
+    },
+    // The whole of what a live page says that was left open while a quarter
+    // of an hour passed, and a day: the server's signs of life reach it, so
+    // it does not say that it gets no updates.
+    .{
+        .written =
+        \\test: a live page left open hears from the server while time passes
+        \\
+        \\bob opens /
+        \\    -> list_items ok
+        \\after 15m
+        \\after 24h
+        \\bob sees
+        \\    shows "Lamp"
+        \\
+        ,
+        .shown =
+        \\failed: a live page left open hears from the server while time passes
+        \\ --> {file}:8:11
+        \\  |
+        \\7 | bob sees
+        \\8 |     shows "Lamp"
+        \\  |           ^^^^^^ the page does not say it
+        \\  |
+        \\  = page:
+        \\      Items
+        \\      Name
+        \\      Add
+        \\      No items yet.
         \\
         ,
     },

@@ -4,12 +4,15 @@ ann POST /orders/$order {"charge": "ch_1"}
     -> start_payment ok
 after 2m
 ask_bank $order ends no answer
+    given {"charge": "ch_1"}
     -> bank_silent ok
 after 2m
 ask_bank $order ends payment_answered {"status": "pending"}
+    given {"charge": "ch_1"}
     -> still_open
 after 2m
 ask_bank $order ends payment_answered {"status": "declined"}
+    given {"charge": "ch_1"}
     -> ok
 ann GET /orders/$order
     -> get_order ok

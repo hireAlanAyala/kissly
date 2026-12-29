@@ -2,13 +2,14 @@
 //! that look like tests and are not played. Said by the program that plays
 //! the tests; and when there is none at all, by the CLI (`cli.zig`), which
 //! would else compile that program first, 47 s on a small machine, to say
-//! that there is nothing for it to do.
+//! that there is nothing for it to do. The tests of functions are run
+//! all the same, by either (`check_units.zig`, `run_say`).
 
 const std = @import("std");
 
 const tests_path = "tests";
 
-pub const none_said = "nothing checked: the project has no tests. " ++
+pub const none_said = "nothing played: the project has no .test file. " ++
     "Write tests/home.test, three lines: `test: the home page opens`, `ann GET /`, " ++
     "`    -> <the action's name> ok`\n";
 
@@ -60,8 +61,8 @@ pub fn left_out_say(arena: std.mem.Allocator, stderr: anytype) !void {
         }
     }
     try left_out_write(stderr, functions.items, "`check` plays files that end in .test; a test " ++
-        "of the project's functions is node's to run: `node --import tsx --test " ++
-        "\"tests/*.test.ts\"`");
+        "of a function goes beside it under src/, where the command `unit_tests` of " ++
+        ".tigerweb finds it");
     try left_out_write(stderr, elsewhere.items, "`check` plays the files of tests/ itself, not " ++
         "of a folder in it; name one to play it");
 }

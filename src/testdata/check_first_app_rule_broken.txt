@@ -8,3 +8,4 @@ failed: a person votes for an item once
    = page: { message : You have already voted for Milk. }
 
 1 of 1 test failed
+no unit test ran: `node --import tsx --test --test-reporter=spec "src/**/*.test.ts"` found none

@@ -35,7 +35,8 @@
 #   gap.txt     its first line is `open` or `closed`; the rest says what
 #               the gap is, where it was seen, the right and the wrong
 #   app/        the application: schema.sql, src/, tests/ (the one
-#               migration is made here from schema.sql)
+#               migration is made here from schema.sql, unless the case
+#               has a migrations/ of its own)
 #   right/      files laid over app/ for the right one (may be absent)
 #   wrong/      files laid over app/ for the wrong one
 #   verdict.sh  prints `found` or `missed`, given right_exit, wrong_exit
@@ -115,7 +116,10 @@ check_one() {
     cp -a "$work/base" "$project"
     cp -R "$case_folder/app/." "$project"
     if [ -d "$case_folder/$version" ]; then cp -R "$case_folder/$version/." "$project"; fi
-    cp "$project/schema.sql" "$project/migrations/0001_initial.sql"
+    # A case about rows of before has migrations of its own.
+    if [ ! -d "$case_folder/app/migrations" ]; then
+        cp "$project/schema.sql" "$project/migrations/0001_initial.sql"
+    fi
     (cd "$project" && timeout "$check_seconds_max" "$cli" check 9>&-) \
         >"$work/$name/$version.out" 2>&1
     echo $? >"$work/$name/$version.exit"

@@ -11,6 +11,12 @@ note     `left running`: the clock asked for the worker and the test ended first
 note     `ends`: a worker's end after which nothing happens, as the code says it. The work it was asked for is left as it was, in silence
 note     `held by the database`: SQLite refuses every write that breaks it. No test is asked for
 note     `writes` and `deletes`: the actions whose SQL writes a column or deletes rows, tested or not
+note     `query`: how SQLite finds the rows of each query in the code, tested or not, and of the triggers and foreign keys it sets off. A fact, and no fault: a small table may well be read whole
+note     `query` is planned on the tables of schema.sql. In a database where somebody ran ANALYZE, SQLite may do otherwise. An INSERT of VALUES, and the row an ON CONFLICT finds, have no line
+note     `finds by`: an index leads to the rows with that value. `a range of`: to those from one value to another, which can be most of them
+note     `reads all of`: no index leads to the rows. The table is read row after row, until the query has enough
+note     `sorts for`: no index has that order. Every row found is taken and sorted before the first is given
+note     `NOT KNOWN`: how the query finds its rows hangs on more than the code, or SQLite said it in words `check` does not read
 note     `step`: seen in a test, not all that can be. Migrations and other programs are not seen
 note     `step` is about columns whose CHECK lists their values. No other column's are looked at
 note     `NOT SEEN`, `NEVER ENTERED`, `NEVER LEFT`: no test saw the action change the column, or a row take or leave the value. It may still be possible
@@ -107,7 +113,7 @@ rule     verify_login_code invalid_code  src/verify_login_code.ts       reached 
 rule     verify_login_code code_expired  src/verify_login_code.ts       reached by code_expires.test, purge_late.test
 rule     verify_login_code too_many_guesses  src/verify_login_code.ts   reached by code_guesses.test, once
 rule     verify_login_code ok  src/verify_login_code.ts                 reached by code_expires.test, code_guesses.test, code_once.test and more
-rule     charge_payment given  src/charge_payment.ts                    reached by confirmation_email.test, order_keeps_price.test, order_within_stock.test and more
+rule     charge_payment given  src/charge_payment.ts                    reached by cancel_charged.test, cancel_returns_stock.test, confirm_paid.test and more
 rule     charge_payment ends payment_charged not_found  src/payment_charged.ts  nothing saved, and `payment_failed` did not run
 rule     charge_payment ends payment_charged ignored  src/payment_charged.ts  nothing saved, and `payment_failed` did not run
 rule     charge_payment ends payment_declined not_found  src/payment_declined.ts  nothing saved, and `payment_failed` did not run
@@ -232,6 +238,73 @@ writes   users.user_id verify_login_code  src/verify_login_code.ts      in a new
 writes   users.email verify_login_code  src/verify_login_code.ts        in a new row
 deletes  login_codes purge_login_codes  src/purge_login_codes.ts        its rows
 deletes  login_codes verify_login_code  src/verify_login_code.ts        its rows
+query    add_collection_member collection  src/add_collection_member.ts  finds by collections.id
+query    add_collection_member product  src/add_collection_member.ts    finds by products.id
+query    cancel_order order  src/cancel_order.ts                        finds by orders.id
+query    cancel_order items  src/cancel_order.ts                        finds by order_items.order_id
+query    cancel_order UPDATE orders  src/cancel_order.ts                finds by orders.id
+query    cancel_order UPDATE products  src/cancel_order.ts              finds by products.id
+query    charge_payment order  src/charge_payment.ts                    finds by orders.id
+query    complete_order order  src/complete_order.ts                    finds by orders.id
+query    complete_order items  src/complete_order.ts                    finds by order_items.order_id
+query    complete_order UPDATE orders  src/complete_order.ts            finds by orders.id
+query    complete_order UPDATE products  src/complete_order.ts          finds by products.id
+query    complete_order UPDATE orders #2  src/complete_order.ts         finds by orders.id
+query    create_collection existing  src/create_collection.ts           finds by collections.id
+query    create_order existing  src/create_order.ts                     finds by orders.id
+query    create_order products  src/create_order.ts                     finds by products.id
+query    create_order UPDATE products  src/create_order.ts              finds by products.id
+query    create_product existing  src/create_product.ts                 finds by products.id
+query    delete_collection collection  src/delete_collection.ts         finds by collections.id
+query    delete_collection UPDATE collections  src/delete_collection.ts  finds by collections.id
+query    delete_product product  src/delete_product.ts                  finds by products.id
+query    delete_product UPDATE products  src/delete_product.ts          finds by products.id
+query    get_collection collection  src/get_collection.ts               finds by collections.id
+query    get_order order  src/get_order.ts                              finds by orders.id
+query    get_product product  src/get_product.ts                        finds by products.id
+query    get_product_inventory product  src/get_product_inventory.ts    finds by products.id
+query    image_failed product  src/image_failed.ts                      finds by products.id
+query    image_failed UPDATE products  src/image_failed.ts              finds by products.id
+query    image_processed product  src/image_processed.ts                finds by products.id
+query    image_processed UPDATE products  src/image_processed.ts        finds by products.id
+query    list_collections collections  src/list_collections.ts          reads all of collections
+query    list_orders orders  src/list_orders.ts                         reads all of orders
+query    list_products products  src/list_products.ts                   reads all of products
+query    order_email_failed order  src/order_email_failed.ts            finds by orders.id
+query    order_email_failed UPDATE orders  src/order_email_failed.ts    finds by orders.id
+query    order_email_sent order  src/order_email_sent.ts                finds by orders.id
+query    order_email_sent UPDATE orders  src/order_email_sent.ts        finds by orders.id
+query    page_load_dashboard products  src/page_load_dashboard.ts       reads all of products
+query    page_load_dashboard collections  src/page_load_dashboard.ts    reads all of collections
+query    page_load_dashboard orders  src/page_load_dashboard.ts         reads all of orders
+query    page_load_login account  src/page_load_login.ts                finds by users.user_id
+query    payment_charged order  src/payment_charged.ts                  finds by orders.id
+query    payment_charged UPDATE orders  src/payment_charged.ts          finds by orders.id
+query    payment_declined order  src/payment_declined.ts                finds by orders.id
+query    payment_declined UPDATE orders  src/payment_declined.ts        finds by orders.id
+query    payment_failed order  src/payment_failed.ts                    finds by orders.id
+query    payment_failed UPDATE orders  src/payment_failed.ts            finds by orders.id
+query    process_image product  src/process_image.ts                    finds by products.id
+query    purge_login_codes expired  src/purge_login_codes.ts            reads all of login_codes
+query    purge_login_codes expired  src/purge_login_codes.ts            sorts for ORDER BY
+query    purge_login_codes DELETE login_codes  src/purge_login_codes.ts  finds by login_codes.email
+query    remove_collection_member collection  src/remove_collection_member.ts  finds by collections.id
+query    remove_collection_member UPDATE collection_members  src/remove_collection_member.ts  finds by collection_members.collection_id, collection_members.product_id
+query    retry_payment order  src/retry_payment.ts                      finds by orders.id
+query    retry_payment UPDATE orders  src/retry_payment.ts              finds by orders.id
+query    retry_payment UPDATE orders #2  src/retry_payment.ts           finds by orders.id
+query    send_order_email order  src/send_order_email.ts                finds by orders.id
+query    transfer_inventory source  src/transfer_inventory.ts           finds by products.id
+query    transfer_inventory target  src/transfer_inventory.ts           finds by products.id
+query    transfer_inventory UPDATE products  src/transfer_inventory.ts  finds by products.id
+query    transfer_inventory UPDATE products #2  src/transfer_inventory.ts  finds by products.id
+query    update_product product  src/update_product.ts                  finds by products.id
+query    update_product UPDATE products  src/update_product.ts          finds by products.id
+query    update_product UPDATE products #2  src/update_product.ts       finds by products.id
+query    verify_login_code login_code  src/verify_login_code.ts         finds by login_codes.email
+query    verify_login_code user  src/verify_login_code.ts               finds by users.email
+query    verify_login_code UPDATE login_codes  src/verify_login_code.ts  finds by login_codes.email
+query    verify_login_code DELETE login_codes  src/verify_login_code.ts  finds by login_codes.email
 step     products.active (new) -> 1 create_product                      seen in cancel_charged.test, cancel_returns_stock.test, collection_members.test and more
 step     products.active 1 -> 0 delete_product                          seen in collection_members.test, deleted_product.test
 step     products.active 0                                              NEVER LEFT in a test
