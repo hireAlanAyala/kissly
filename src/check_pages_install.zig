@@ -1,14 +1,14 @@
-//! What `tiger-web check` needs in a project to run a page's own code
+//! What `kissly check` needs in a project to run a page's own code
 //! (`check_pages.zig`), and whether it needs it: the program of the
 //! pages (`packages/pages`), written out of the CLI into
-//! `tigerweb/pages/`, and its one dependency, jsdom, which npm installs
+//! `framework/pages/`, and its one dependency, jsdom, which npm installs
 //! there from the lockfile this repository commits.
 //!
 //! Only a project with a test that opens a page gets any of it, the first
-//! time `check` plays such a test (`wanted`): 29 packages, 23 MB, in `tigerweb/`,
+//! time `check` plays such a test (`wanted`): 29 packages, 23 MB, in `framework/`,
 //! which is no part of the project's own packages and never of a server.
 //! They are installed again only when the lockfile the CLI carries is
-//! another: a new `tiger-web`.
+//! another: a new `kissly`.
 
 const std = @import("std");
 const command_error = @import("command_error.zig");
@@ -21,14 +21,14 @@ const tests_path = "tests";
 /// page: as much as `check` reads of one (`check_steps.zig`).
 const test_size_max = 2 * 1024 * 1024;
 
-pub const dir = "tigerweb/pages";
+pub const dir = "framework/pages";
 
 /// How `check` starts the pages' process, from the project's folder.
 pub const command = "exec node " ++ dir ++ "/src/pages.mjs";
 
 /// The lockfile the packages there were installed from: beside them, so
 /// that removing `node_modules` installs them again.
-const installed_path = dir ++ "/node_modules/.tigerweb-installed";
+const installed_path = dir ++ "/node_modules/.framework-installed";
 
 pub const File = struct { path: []const u8, content: []const u8 };
 
@@ -135,8 +135,8 @@ pub fn write(writer: anytype, refused: Refused) !void {
         "  --> " ++ dir ++ "\n";
     const rest = "  = why: a test that opens a page (`opens`) runs the page's own script in " ++
         "node, on the package jsdom, which only `check` uses\n" ++
-        "  = help: it is downloaded once; with no network, run `tiger-web check` where there " ++
-        "is one. A test that opens no page is run without it, by its name: `tiger-web check " ++
+        "  = help: it is downloaded once; with no network, run `kissly check` where there " ++
+        "is one. A test that opens no page is run without it, by its name: `kissly check " ++
         "tests/<name>.test`\n";
     try switch (refused) {
         .npm => command_error.write(writer, .pages_uninstalled, title ++

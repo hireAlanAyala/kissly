@@ -9,7 +9,7 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { profileMake, groupStop, startMs, attempts } from './chromium.js'
 
-// Where Firefox is looked for, in order: the path in KISSLY_FIREFOX, then
+// Where Firefox is looked for, in order: the path in CLIENT_FIREFOX, then
 // the names Linux distributions install it under (GitHub's Ubuntu runner
 // has /usr/bin/firefox, from Mozilla's package, not the snap) and macOS's.
 export const browserPaths = [
@@ -18,15 +18,15 @@ export const browserPaths = [
 ]
 
 function browserFind() {
-  const given = process.env.KISSLY_FIREFOX
+  const given = process.env.CLIENT_FIREFOX
   if (given !== undefined && given !== '') {
-    if (!fs.existsSync(given)) throw new Error(`no browser: KISSLY_FIREFOX is ${given}, which is not there`)
+    if (!fs.existsSync(given)) throw new Error(`no browser: CLIENT_FIREFOX is ${given}, which is not there`)
     return given
   }
   const found = browserPaths.find((candidate) => fs.existsSync(candidate))
   if (found === undefined) {
-    throw new Error(`no browser: none of ${browserPaths.join(', ')} is there, and KISSLY_FIREFOX is not set. ` +
-      'Firefox was asked for: the browser tests fail without it; they do not skip. Install Firefox, or set KISSLY_FIREFOX to its path.')
+    throw new Error(`no browser: none of ${browserPaths.join(', ')} is there, and CLIENT_FIREFOX is not set. ` +
+      'Firefox was asked for: the browser tests fail without it; they do not skip. Install Firefox, or set CLIENT_FIREFOX to its path.')
   }
   return found
 }
@@ -111,7 +111,7 @@ function keysOf(text) {
 async function start(browser, options) {
   // A snap's Firefox sees a /tmp of its own: its profile goes under the
   // home directory (chromium.js, profileMake).
-  const profile = profileMake(browser, 'kissly-firefox-')
+  const profile = profileMake(browser, 'engine-firefox-')
   const all = { ...preferences, ...(options.preferences ?? {}) }
   fs.writeFileSync(path.join(profile, 'user.js'),
     Object.entries(all).map(([name, value]) => `user_pref(${JSON.stringify(name)}, ${JSON.stringify(value)});\n`).join(''))

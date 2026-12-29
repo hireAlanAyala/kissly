@@ -1,5 +1,5 @@
-import type { RouteRequest, PrefetchContext, PrefetchDb, HandleContext, WriteDb, RenderContext, Page } from "tigerweb-node";
-import { worker } from "tigerweb-node";
+import type { RouteRequest, PrefetchContext, PrefetchDb, HandleContext, WriteDb, RenderContext, Page } from "kissly";
+import { worker } from "kissly";
 
 // [route] .save_note
 // match POST /notes/:id

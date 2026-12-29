@@ -1,4 +1,4 @@
-//! `tiger-web trace <file>.json`, and the end of `tiger-web trace
+//! `kissly trace <file>.json`, and the end of `kissly trace
 //! --port=<n> --seconds=<n>`: reads a trace the tracer wrote
 //! (`trace.zig`) and prints, as text, where the time went and what was slowest.
 //!
@@ -518,7 +518,7 @@ fn line_refuse(line_number: u64, diagnostic: *Diagnostic) error{Refused} {
     if (line_number == 1) {
         return diagnostic.refuse("not a trace: it does not begin with a line of `[`", .{});
     }
-    return diagnostic.refuse("line {d}: not an event as tiger-web writes it: the file is " ++
+    return diagnostic.refuse("line {d}: not an event as kissly writes it: the file is " ++
         "damaged, or another program's", .{line_number});
 }
 
@@ -726,7 +726,7 @@ pub fn run(
     const file = std.fs.cwd().openFile(path, .{}) catch |err| {
         try command_error.write(stderr, .trace_unread, "{s} cannot be read\n" ++
             "  = cause: {s}\n" ++
-            "  = help: name a file that `tiger-web trace --port=<n> --seconds=<n>` made, as it " ++
+            "  = help: name a file that `kissly trace --port=<n> --seconds=<n>` made, as it " ++
             "made it\n", .{ path, switch (err) {
             error.FileNotFound => "there is no such file",
             else => @errorName(err),
@@ -738,7 +738,7 @@ pub fn run(
     const stat = try file.stat();
     if (stat.kind != .file) {
         try command_error.write(stderr, .trace_unread, "{s} is not a file\n" ++
-            "  = help: name a file that `tiger-web trace --port=<n> --seconds=<n>` made, as it " ++
+            "  = help: name a file that `kissly trace --port=<n> --seconds=<n>` made, as it " ++
             "made it\n", .{path});
         return .refused;
     }
@@ -756,7 +756,7 @@ pub fn run(
         };
         try command_error.write(stderr, .trace_unread, "{s} is not a trace that can be read\n" ++
             "  = cause: {s}\n" ++
-            "  = help: name a file that `tiger-web trace --port=<n> --seconds=<n>` made, as it " ++
+            "  = help: name a file that `kissly trace --port=<n> --seconds=<n>` made, as it " ++
             "made it\n", .{
             path, said,
         });
@@ -1006,7 +1006,7 @@ test "trace: a file cut anywhere is read up to its last whole event" {
 }
 
 test "trace: what our tracer does not write is refused, at its line" {
-    const not_event = "not an event as tiger-web writes it";
+    const not_event = "not an event as kissly writes it";
     try refused_expect("", "the file is empty");
     try refused_expect("{\"traceEvents\":[]}\n", "not a trace");
     try refused_expect("[" ++ event_begin, "not a trace");

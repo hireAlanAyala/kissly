@@ -5,7 +5,7 @@
 ## What each shop is for
 
 - `examples/ecommerce-zig/` (the Zig shop) is the native reference.
-  The simulation (`zig build test`), the shop's fuzzers (`tiger-fuzz`),
+  The simulation (`zig build test`), the shop's fuzzers (`fuzz`),
   the benchmarks and the integration test (`test-integration`, which
   spawns the shop's server) run on it. It holds only what those tests
   and benchmarks use.
@@ -15,7 +15,7 @@
   owner's MVP, 2026-12-07: Zig parity is not required). It is the
   end-to-end test of the SDK (`test-project` runs it with the real
   sidecar), and the sidecar simulation (`test-sidecar`, and the
-  `sidecar_answer` fuzzer in `tiger-fuzz-sidecar`) is compiled from its
+  `sidecar_answer` fuzzer in `fuzz-sidecar`) is compiled from its
   generated project file.
 
 ## The decision
@@ -54,7 +54,7 @@ workers.
 - **Native handlers:** `src/sim.zig` (`zig build test`: the shop's
   server under `SimIO`, PRNG-driven HTTP requests with faults),
   `src/state_machine_test.zig` (in `unit-test`), the shop's own tests
-  (`shop-test`), the `tiger-fuzz` fuzzers that run the shop
+  (`shop-test`), the `fuzz` fuzzers that run the shop
   (`state_machine`, `codec`, `render`), `src/integration_tests.zig`,
   and the benchmarks (`state_machine_benchmark.zig`,
   `benchmark_load.zig`).

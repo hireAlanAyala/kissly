@@ -13,7 +13,7 @@ const std = @import("std");
 
 /// Where the project compiled into this binary finds the framework
 /// (it imports this file as `host`).
-pub const tiger_web = @import("tiger_web.zig");
+pub const dte = @import("dte.zig");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
 const wal_mod = @import("framework/wal.zig");
@@ -60,7 +60,7 @@ const CliArgs = union(enum) {
     query: QueryArgs,
 
     pub const help =
-        \\Usage: tiger-replay <command> [options]
+        \\Usage: wal-replay <command> [options]
         \\
         \\Commands:
         \\  verify   Validate WAL checksums and hash chain
@@ -523,7 +523,7 @@ fn migration_other_write(w: anytype, hdr: *const EntryHeader, number: u16) !void
     } else {
         // The log is replayed from its first entry, so no database takes
         // both sides of a migration.
-        try w.print("`tiger-replay inspect --verbose --after={d}` shows it and what follows\n", .{
+        try w.print("`wal-replay inspect --verbose --after={d}` shows it and what follows\n", .{
             hdr.op - 1,
         });
     }
@@ -552,7 +552,7 @@ pub fn entry_replays(hdr: *const EntryHeader) bool {
 
 /// Replay one whole entry in a transaction of its own, as the server
 /// committed it: its writes, the packed files it deleted, then the
-/// revocation it recorded (`tiger_web_revoked`, pruned by what the entry
+/// revocation it recorded (`framework_revoked`, pruned by what the entry
 /// carries, as the server pruned it: `revocations.prune_below_ms`).
 /// Rolled back, and false, when a write fails or the entry is not one a
 /// server writes. False with nothing begun when it deletes packed files
@@ -864,7 +864,7 @@ test "replay stops where the log's migration changes, and says why" {
     // none: the log is replayed from its first.
     for ([_]struct { u16, i64, u64, []const u8 }{
         .{ 1, 2, 3, "stopped before op 3: it was written under migration 2, and the database is " ++
-            "at migration 1: its SQL is for other tables. `tiger-replay inspect --verbose " ++
+            "at migration 1: its SQL is for other tables. `wal-replay inspect --verbose " ++
             "--after=2` shows it and what follows\n" },
         .{ 2, 0, 1, "stopped before op 1: it was written under migration 1, and the database is " ++
             "at migration 2: its SQL is for other tables. Give a copy of the database made " ++

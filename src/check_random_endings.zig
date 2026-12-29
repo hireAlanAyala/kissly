@@ -1,4 +1,4 @@
-//! How the runs of `tiger-web check` end the workers their requests ask
+//! How the runs of `kissly check` end the workers their requests ask
 //! for (`check_random.zig`, `check_random_steps.zig`): the list of each
 //! worker's endings, made once before the runs, and which of them each
 //! run gives first.

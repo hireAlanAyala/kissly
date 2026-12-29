@@ -13,7 +13,7 @@ const stdx = @import("stdx");
 const assert = std.debug.assert;
 const http = @import("framework/http.zig");
 const failure_page = @import("framework/failure_page.zig");
-const kissly = @import("framework/kissly.zig");
+const client_wire = @import("framework/client_wire.zig");
 const App = @import("app.zig");
 const auth = @import("framework/auth.zig");
 const PRNG = @import("stdx").PRNG;
@@ -127,7 +127,7 @@ pub const SimIO = struct {
     /// a test of what the server does with bytes that arrive together
     /// (a request whose headers end inside the read that passes a limit).
     recv_whole: bool,
-    /// The `__Host-tiger_id` cookie every injected request sends: one this
+    /// The `__Host-visit_id` cookie every injected request sends: one this
     /// key signed for these ids (by default a visitor and a user, both
     /// 1), these bytes as they are (a forged or old cookie), or none.
     cookie: RequestCookie,
@@ -234,7 +234,7 @@ pub const SimIO = struct {
     /// `init` where the SimIO already is. Ours: a SimIO is megabytes
     /// (its clients' buffers), and built by value it takes twice that
     /// of the stack, past the default 8 MiB of a fuzzer run directly
-    /// (`tiger-fuzz-sidecar mutation_turn <seed>`), where `zig build`
+    /// (`fuzz-sidecar mutation_turn <seed>`), where `zig build`
     /// raises the limit. A fuzzer whose SimIO is on the heap uses this.
     pub fn init_in_place(sim: *SimIO, seed: u64) void {
         // Field by field: a struct literal is built on the stack first.
@@ -358,7 +358,7 @@ pub const SimIO = struct {
         self.inject_with_body(client_index, "POST ", path, body, "");
     }
 
-    /// A POST by the browser engine, a call: `Kissly-Request` with an
+    /// A POST by the browser engine, a call: `Engine-Request` with an
     /// order, and `build`, the build of the server under test.
     pub fn inject_post_call(
         self: *SimIO,
@@ -390,12 +390,12 @@ pub const SimIO = struct {
                 page,
                 0,
                 build,
-                "Kissly-Stream: 1\r\n",
+                "Engine-Stream: 1\r\n",
             }),
         } catch unreachable;
     }
 
-    const engine_headers_format = "Kissly-Request: {x:0>32} {d}\r\nKissly-Build: {x:0>32}\r\n{s}";
+    const engine_headers_format = "Engine-Request: {x:0>32} {d}\r\nEngine-Build: {x:0>32}\r\n{s}";
     const engine_headers_max = 128;
 
     /// Inject an HTTP POST with `extra_headers` (each line ending in
@@ -481,7 +481,7 @@ pub const SimIO = struct {
     }
 
     /// A page's own stream, as the browser engine asks for it: order 0
-    /// and `Kissly-Stream`, on the page's address.
+    /// and `Engine-Stream`, on the page's address.
     pub fn inject_get_stream(
         self: *SimIO,
         client_index: usize,
@@ -565,7 +565,7 @@ pub const SimIO = struct {
     pub const HttpResponse = struct {
         status_code: u16,
         body: []const u8,
-        /// The value of the `__Host-tiger_id` cookie the response sets,
+        /// The value of the `__Host-visit_id` cookie the response sets,
         /// or null when it sets none.
         set_cookie: ?[]const u8,
 
@@ -625,7 +625,7 @@ pub const SimIO = struct {
         ) !void {
             try std.testing.expectEqual(@as(u16, 200), self.status_code);
             try std.testing.expectEqual(@as(?failure_page.Outcome, outcome), self.failure());
-            try std.testing.expect(std.mem.startsWith(u8, self.body, "event: kissly\ndata: at "));
+            try std.testing.expect(std.mem.startsWith(u8, self.body, "event: answer\ndata: at "));
         }
     };
 
@@ -1154,9 +1154,9 @@ pub const SimIO = struct {
 
 // --- Helpers used by SimIO methods ---
 
-pub const test_secret = "tiger-web-test-key-0123456789ab!";
+pub const test_secret = "framework-test-key-0123456789ab!";
 /// The key of the simulated servers' packed files (`server_packs.zig`).
-pub const test_pack_key: [32]u8 = "kissly-pack-test-key-0123456789!".*;
+pub const test_pack_key: [32]u8 = "engine-pack-test-key-0123456789!".*;
 pub const test_key: *const auth.Key = &auth.Key.init(test_secret);
 
 /// The time the cookies of the tests are stamped with: the simulated
@@ -1167,9 +1167,9 @@ pub const cookie_issued_ms: i64 = 1_700_000_000 * std.time.ms_per_s;
 /// The event of an answer of one html item, `page`, by the server of
 /// `build`: written into `buf`, for what an engine's client is sent.
 pub fn page_event(buf: []u8, build: u128, page: []const u8) []const u8 {
-    const items = [_]kissly.Item{.{ .kind = .html, .bytes = page }};
-    const stamp: kissly.Stamp = .{ .build = build, .sum = kissly.sum(&items) };
-    return buf[0..kissly.event_write(buf, stamp, &items)];
+    const items = [_]client_wire.Item{.{ .kind = .html, .bytes = page }};
+    const stamp: client_wire.Stamp = .{ .build = build, .sum = client_wire.sum(&items) };
+    return buf[0..client_wire.event_write(buf, stamp, &items)];
 }
 
 /// Write "Cookie: <name>=<signed_value>\r\n" into buf. Returns bytes written.
@@ -1188,7 +1188,7 @@ pub fn write_cookie_header(cookie: SimIO.RequestCookie, buf: []u8) usize {
     return prefix.len + value.len + crlf.len;
 }
 
-/// The `__Host-tiger_id` value a response's headers set, or null.
+/// The `__Host-visit_id` value a response's headers set, or null.
 fn set_cookie_value(headers: []const u8) ?[]const u8 {
     const marker = "\r\nSet-Cookie: " ++ auth.cookie_name ++ "=";
     assert(std.mem.indexOf(u8, headers, marker) ==

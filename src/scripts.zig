@@ -1,4 +1,4 @@
-//! Automation scripts for Tiger Web.
+//! Automation scripts for Kissly.
 //!
 //! Design rationale (from TigerBeetle):
 //! - Bash is not cross platform, suffers from high accidental complexity, and is a second language.

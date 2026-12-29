@@ -1,4 +1,4 @@
-//! A project's settings, its `.tigerweb` file: what may be in it, read
+//! A project's settings, its `.framework` file: what may be in it, read
 //! by the CLI (`cli.zig`) and by the project's server (`main.zig`), so
 //! that a line one of them refuses the other does not take. The CLI
 //! reads the version and the limits a build is made with; the server
@@ -12,7 +12,7 @@ const stdx = @import("stdx");
 const failure_record = @import("framework/failure_record.zig");
 const project_root = @import("project_root.zig");
 
-/// The keys of a .tigerweb file: the one list. The file is read into a
+/// The keys of a .framework file: the one list. The file is read into a
 /// value per key (`Settings.values`), so a key the code reads is
 /// named by this enum and cannot be missing from it, and a key the
 /// file has that is not here stops the command that reads it: a
@@ -28,7 +28,7 @@ const keys_text = keys: {
     break :keys text;
 };
 
-/// A .tigerweb file, read and checked. The values are slices of
+/// A .framework file, read and checked. The values are slices of
 /// `content`, which the caller frees.
 pub const Settings = struct {
     content: []const u8,
@@ -53,7 +53,7 @@ pub const Settings = struct {
         const text = settings.values.get(.failures_max) orelse return null;
         const value = std.fmt.parseInt(u32, text, 10) catch {
             start_error.write(writer, .setting_invalid, "`failures_max = {s}` is not a number\n" ++
-                "  --> .tigerweb\n" ++
+                "  --> .framework\n" ++
                 "  = why: it is how many failures the server keeps, from 0 (none) to {d}\n" ++
                 "  = help: correct the line, or leave it out: without it, {d}\n", .{
                 text, failure_record.slots_max, failure_record.slots_default,
@@ -62,7 +62,7 @@ pub const Settings = struct {
         };
         if (value <= failure_record.slots_max) return value;
         start_error.write(writer, .setting_invalid, "`failures_max = {d}` is out of range\n" ++
-            "  --> .tigerweb\n" ++
+            "  --> .framework\n" ++
             "  = why: it is how many failures the server keeps, from 0 (none) to {d}\n" ++
             "  = help: correct the line, or leave it out: without it, {d}\n", .{
             value, failure_record.slots_max, failure_record.slots_default,
@@ -80,9 +80,9 @@ pub fn read(allocator: std.mem.Allocator, writer: anytype) error{Refused}!?Setti
             error.FileNotFound => return null,
             else => {},
         }
-        start_error.write(writer, .settings_unread, ".tigerweb could not be read\n" ++
+        start_error.write(writer, .settings_unread, ".framework could not be read\n" ++
             "  = cause: {s}\n" ++
-            "  = help: `ls -l .tigerweb` says whose it is and how large: it is at most 4096 " ++
+            "  = help: `ls -l .framework` says whose it is and how large: it is at most 4096 " ++
             "bytes\n", .{@errorName(err)}) catch {};
         return error.Refused;
     };
@@ -93,7 +93,7 @@ pub fn read(allocator: std.mem.Allocator, writer: anytype) error{Refused}!?Setti
     return .{ .content = content, .values = values };
 }
 
-/// The lines of a .tigerweb file. A line is blank, a comment (`#` in
+/// The lines of a .framework file. A line is blank, a comment (`#` in
 /// its first column), or `key = value`: the key in the first column,
 /// one of `Key`, at most once in the file, and a value that
 /// is not empty. Spaces around `=` and at the end of the line are not
@@ -125,11 +125,11 @@ fn parse(writer: anytype, content: []const u8) ?std.EnumArray(Key, ?[]const u8) 
             if (key_gone(writer, line_number, key_text)) return null;
             if (key_near(key_text)) |near| {
                 start_error.write(writer, .setting_unknown, "there is no setting `{s}`\n" ++
-                    "  --> .tigerweb:{d}\n" ++
+                    "  --> .framework:{d}\n" ++
                     "  = help: write `{s}`\n", .{ key_text, line_number, @tagName(near) }) catch {};
             } else {
                 start_error.write(writer, .setting_unknown, "there is no setting `{s}`\n" ++
-                    "  --> .tigerweb:{d}\n" ++
+                    "  --> .framework:{d}\n" ++
                     "  = help: the settings are " ++ keys_text ++ "\n", .{
                     key_text, line_number,
                 }) catch {};
@@ -138,8 +138,8 @@ fn parse(writer: anytype, content: []const u8) ?std.EnumArray(Key, ?[]const u8) 
         };
         if (values.get(key) != null) {
             start_error.write(writer, .setting_twice, "`{s}` is given twice\n" ++
-                "  --> .tigerweb:{d}\n" ++
-                "  --> .tigerweb:{d}\n" ++
+                "  --> .framework:{d}\n" ++
+                "  --> .framework:{d}\n" ++
                 "  = help: leave one of the two lines\n", .{
                 key_text, lines_given.get(key), line_number,
             }) catch {};
@@ -147,7 +147,7 @@ fn parse(writer: anytype, content: []const u8) ?std.EnumArray(Key, ?[]const u8) 
         }
         if (value.len == 0) {
             start_error.write(writer, .setting_empty, "`{s}` has no value\n" ++
-                "  --> .tigerweb:{d}\n" ++
+                "  --> .framework:{d}\n" ++
                 "  = help: write one after the `=`, or take the line out\n", .{
                 key_text, line_number,
             }) catch {};
@@ -164,16 +164,16 @@ fn parse(writer: anytype, content: []const u8) ?std.EnumArray(Key, ?[]const u8) 
 fn key_gone(writer: anytype, line_number: u32, key_text: []const u8) bool {
     if (std.mem.eql(u8, key_text, "build")) {
         start_error.write(writer, .setting_gone, "the `build` line is gone\n" ++
-            "  --> .tigerweb:{d}\n" ++
-            "  = why: `tiger-web` runs its own code generation, and no command of the " ++
+            "  --> .framework:{d}\n" ++
+            "  = why: `kissly` runs its own code generation, and no command of the " ++
             "project's\n" ++
             "  = help: take the line out. A command of your own is run before " ++
-            "`tiger-web build`\n", .{line_number}) catch {};
+            "`kissly build`\n", .{line_number}) catch {};
         return true;
     }
     if (std.mem.eql(u8, key_text, "start")) {
         start_error.write(writer, .setting_gone, "the `start` line is gone\n" ++
-            "  --> .tigerweb:{d}\n" ++
+            "  --> .framework:{d}\n" ++
             "  = why: the server starts the processes that run the handlers itself\n" ++
             "  = help: take the line out\n", .{line_number}) catch {};
         return true;
@@ -184,7 +184,7 @@ fn key_gone(writer: anytype, line_number: u32, key_text: []const u8) bool {
 fn line_form_write(writer: anytype, line_number: u32, line: []const u8) void {
     assert(line_number > 0);
     start_error.write(writer, .setting_form, "a line is not `key = value`: `{s}`\n" ++
-        "  --> .tigerweb:{d}\n" ++
+        "  --> .framework:{d}\n" ++
         "  = help: begin it with the key, in the first column, or with `#` for a comment\n", .{
         line, line_number,
     }) catch {};

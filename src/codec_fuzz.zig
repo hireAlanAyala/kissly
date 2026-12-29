@@ -133,14 +133,14 @@ fn json_body_write(prng: *PRNG, out: []u8) usize {
 /// none.
 const cookie_cases = [_]struct { header: []const u8, value: ?[]const u8 }{
     .{ .header = "", .value = null },
-    .{ .header = "Cookie: __Host-tiger_id=abc\r\n", .value = "abc" },
-    .{ .header = "Cookie: a=1; __Host-tiger_id = abc ;b=2\r\n", .value = "abc" },
-    .{ .header = "Cookie: x__Host-tiger_id=evil\r\n", .value = null },
-    .{ .header = "Cookie: x__Host-tiger_id=evil; __Host-tiger_id=ok\r\n", .value = "ok" },
-    .{ .header = "Cookie: tiger_id=old\r\n", .value = null },
-    .{ .header = "Cookie: __Host-tiger_id=a; __Host-tiger_id=a\r\n", .value = null },
-    .{ .header = "Cookie: __Host-tiger_id=a\r\nCookie: __Host-tiger_id=b\r\n", .value = null },
-    .{ .header = "Cookie: __Host-tiger_id=\r\n", .value = null },
+    .{ .header = "Cookie: __Host-visit_id=abc\r\n", .value = "abc" },
+    .{ .header = "Cookie: a=1; __Host-visit_id = abc ;b=2\r\n", .value = "abc" },
+    .{ .header = "Cookie: x__Host-visit_id=evil\r\n", .value = null },
+    .{ .header = "Cookie: x__Host-visit_id=evil; __Host-visit_id=ok\r\n", .value = "ok" },
+    .{ .header = "Cookie: visit_id=old\r\n", .value = null },
+    .{ .header = "Cookie: __Host-visit_id=a; __Host-visit_id=a\r\n", .value = null },
+    .{ .header = "Cookie: __Host-visit_id=a\r\nCookie: __Host-visit_id=b\r\n", .value = null },
+    .{ .header = "Cookie: __Host-visit_id=\r\n", .value = null },
 };
 
 /// Cross-site headers, and the decision for a request that is not a
@@ -350,7 +350,7 @@ fn over_generate(prng: *PRNG, out: []u8, over: *?http.TooLarge) usize {
         2 => .after,
         else => unreachable,
     };
-    const engine_line = "KISSLY-Request: 000000000000000000000000000000ff 7\r\n";
+    const engine_line = "ENGINE-Request: 000000000000000000000000000000ff 7\r\n";
     const head = limit != .body and prng.chance(PRNG.ratio(1, 4));
     const broken_lines = [_][]const u8{
         "Transfer-Encoding: chunked\r\n", "No colon\r\n",          "Bad name: x\r\n",

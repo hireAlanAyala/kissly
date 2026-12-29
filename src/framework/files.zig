@@ -4,7 +4,7 @@
 //! when the project's server is compiled, and each is served at an
 //! address that holds the digest of its bytes:
 //!
-//!     /kissly-<digest>.js                     the engine's file
+//!     /engine-<digest>.js                     the engine's file
 //!     /assets/<path>.<digest>.<extension>     a project's file
 //!
 //! so a browser may keep it for ever (`cache_control`) and an address
@@ -113,7 +113,7 @@ comptime {
     assert(assets_entries_max >= assets_max + assets_directories_max * 3);
 }
 
-pub const engine_prefix = "/kissly-";
+pub const engine_prefix = "/engine-";
 pub const engine_suffix = ".js";
 pub const assets_prefix = "/assets/";
 pub const digest_hex_size = 32;
@@ -454,7 +454,7 @@ test "files: find takes a whole address and nothing else" {
     const table = [_]File{
         test_file("/assets/a.00000000000000000000000000000000.css", "a"),
         test_file("/assets/b/c.00000000000000000000000000000000.css", "c"),
-        test_file("/kissly-00000000000000000000000000000000.js", "k"),
+        test_file("/engine-00000000000000000000000000000000.js", "k"),
     };
     for (&table) |*file| try testing.expectEqual(@as(?*const File, file), find(&table, file.path));
     const absent = [_][]const u8{
@@ -465,9 +465,9 @@ test "files: find takes a whole address and nothing else" {
         "/assets/a.00000000000000000000000000000000.css?v=1",
         "/assets/a.00000000000000000000000000000000.cs",
         "/assets/a.00000000000000000000000000000000.csss",
-        "/kissly-00000000000000000000000000000001.js",
-        "/kissly-.js",
-        "/kissly",
+        "/engine-00000000000000000000000000000001.js",
+        "/engine-.js",
+        "/engine",
         "/zzz",
     };
     for (absent) |path| try testing.expectEqual(@as(?*const File, null), find(&table, path));
@@ -475,14 +475,14 @@ test "files: find takes a whole address and nothing else" {
 }
 
 test "files: prefixed is the two prefixes" {
-    try testing.expect(prefixed("/kissly-x"));
+    try testing.expect(prefixed("/engine-x"));
     try testing.expect(prefixed("/assets/x"));
     try testing.expect(prefixed("/assets/"));
     try testing.expect(!prefixed("/assets"));
-    try testing.expect(!prefixed("/kissly_"));
+    try testing.expect(!prefixed("/engine_"));
     try testing.expect(!prefixed("/asserts/"));
     try testing.expect(!prefixed("/"));
-    try testing.expect(!prefixed("/k"));
+    try testing.expect(!prefixed("/e"));
 }
 
 test "files: the address of a project's file" {
@@ -496,7 +496,7 @@ test "files: the address of a project's file" {
         asset_path(&buffer, "fonts/inter.min.woff2", 0x0123456789abcdef0011223344556677),
     );
     try testing.expectEqualStrings(
-        "/kissly-0123456789abcdef0011223344556677.js",
+        "/engine-0123456789abcdef0011223344556677.js",
         &engine_path(0x0123456789abcdef0011223344556677),
     );
 }
@@ -504,7 +504,7 @@ test "files: the address of a project's file" {
 test "files: the headers of a response" {
     var buffer: [header_size_max]u8 = undefined;
     const file: File = .{
-        .path = "/kissly-00000000000000000000000000000000.js",
+        .path = "/engine-00000000000000000000000000000000.js",
         .content_type = engine_content_type,
         .digest = 0,
         .bytes = "0123456789",

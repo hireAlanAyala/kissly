@@ -34,17 +34,17 @@ function relative(path: string): string {
   return "." + "/" + path;
 }
 
-const scratch = mkdtempSync(join(tmpdir(), "tigerweb-fingerprint-test-"));
+const scratch = mkdtempSync(join(tmpdir(), "framework-fingerprint-test-"));
 
 /** A project: a registry importing two handlers' functions by name, as
  *  the generated one does, one of which imports a helper, with a
  *  lockfile and a file nothing imports. */
 function project(name: string): string {
   const root = join(scratch, name);
-  mkdirSync(join(root, "tigerweb"), { recursive: true });
+  mkdirSync(join(root, "framework"), { recursive: true });
   mkdirSync(join(root, "handlers"), { recursive: true });
   mkdirSync(join(root, "node_modules/left"), { recursive: true });
-  writeFileSync(join(root, "tigerweb/handlers.generated.ts"),
+  writeFileSync(join(root, "framework/handlers.generated.ts"),
     `import { render as render__a } from '.${relative("handlers/a.ts")}';\n` +
     `import { load as handle__b } from ".${relative("handlers/b")}";\n` +
     "function table(entries) { return Object.freeze(Object.assign(Object.create(null), " +
@@ -86,13 +86,13 @@ check("a copy elsewhere gives the same value: no absolute path is in it",
   // The copy `check` and `replay` run, whose directory is read as the
   // process starts.
   const built = join(scratch, "built");
-  mkdirSync(join(built, "tigerweb/run/src"), { recursive: true });
-  writeFileSync(join(built, "tigerweb/handlers.generated.ts"),
+  mkdirSync(join(built, "framework/run/src"), { recursive: true });
+  writeFileSync(join(built, "framework/handlers.generated.ts"),
     `import { a } from "${relative("run/src/a.ts")}";\n`);
-  writeFileSync(join(built, "tigerweb/run/src/a.ts"), "export const a = 1;\n");
-  const copy = "tigerweb/check/build";
+  writeFileSync(join(built, "framework/run/src/a.ts"), "export const a = 1;\n");
+  const copy = "framework/check/build";
   for (const name of ["handlers.generated.ts", "run"]) {
-    cpSync(join(built, "tigerweb", name), join(built, copy, name), { recursive: true });
+    cpSync(join(built, "framework", name), join(built, copy, name), { recursive: true });
   }
   const module = join(import.meta.dirname, "../src/fingerprint.ts");
   const program = `import(${JSON.stringify(module)}).then((of) => ` +
@@ -100,11 +100,11 @@ check("a copy elsewhere gives the same value: no absolute path is in it",
   const run = (env: Record<string, string>) => spawnSync(process.execPath,
     ["--import", "tsx", "-e", program], { encoding: "utf8", env: { ...process.env, ...env } });
   const own = run({});
-  const copied = run({ TIGERWEB_BUILD: copy });
+  const copied = run({ FRAMEWORK_BUILD: copy });
   check("the copy of the build gives the build's value",
     /^\d+\n$/.test(own.stdout) && own.stdout === copied.stdout, own.stderr + copied.stderr);
-  rmSync(join(built, "tigerweb/handlers.generated.ts"));
-  check("and is what is read", run({ TIGERWEB_BUILD: copy }).stdout === own.stdout);
+  rmSync(join(built, "framework/handlers.generated.ts"));
+  check("and is what is read", run({ FRAMEWORK_BUILD: copy }).stdout === own.stdout);
 }
 check("it is a u128, never 0", value > 0n && value < 1n << 128n);
 
@@ -163,7 +163,7 @@ check("a file of the SDK that is not TypeScript is not in it",
 
 // --- The order files are found in, and the framing.
 const files = [
-  { path: "tigerweb/handlers.generated.ts", bytes: Buffer.from("registry") },
+  { path: "framework/handlers.generated.ts", bytes: Buffer.from("registry") },
   { path: "handlers/a.ts", bytes: Buffer.from("a") },
   { path: "handlers/b.ts", bytes: Buffer.from("b") },
 ];
@@ -192,7 +192,7 @@ const vector = fingerprintOf([
   [2, [{ path: "package-lock.json", bytes: Buffer.from("{}") }]],
   [3, [{ path: "index.ts", bytes: Buffer.from("export {};") }]],
 ]);
-check("the vector", vector === 0x5255dbc3ab41a9bbb819046eb4e0654fn, `0x${vector.toString(16)}`);
+check("the vector", vector === 0x9d6d4bee940cbd44729a10acfc0c220fn, `0x${vector.toString(16)}`);
 
 // --- The bounds.
 {

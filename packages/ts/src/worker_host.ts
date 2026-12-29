@@ -2,7 +2,7 @@
 // run at a time and nothing else.
 //
 // The server starts worker processes beside the request sidecars
-// (`TIGERWEB_ROLE=worker`, bin/tigerweb-sidecar.ts). Each opens the worker region
+// (`FRAMEWORK_ROLE=worker`, bin/framework-sidecar.ts). Each opens the worker region
 // (`<shm>-workers`), not the request region, sends READY with its role,
 // and polls the slots for a CALL that is its own to run (rule H, through
 // the native code: worker_slot.ts). A run
@@ -43,7 +43,7 @@
 // taken back (`assignment` no longer the run's: the server reclaims a
 // slot when it reads its `done`). The server sees the control
 // connection close, and whoever started the process starts a fresh one
-// (supervisor.zig, under `tiger-web dev` too), as it does for a process
+// (supervisor.zig, under `kissly dev` too), as it does for a process
 // the server killed.
 
 import {
@@ -595,7 +595,7 @@ export function lookWait(running: boolean, idle_ms: number): number {
 
 /** Start a worker process: open the worker region, send READY with the
  *  role `worker` and the id the server started it with (`processId`,
- *  from `TIGERWEB_PROCESS`: a server pairs a worker process only if it
+ *  from `FRAMEWORK_PROCESS`: a server pairs a worker process only if it
  *  started it), and poll. */
 export function createWorkerHost(
   shmName: string, socketPath: string, registry: SidecarRegistry, handlersFingerprint: bigint,

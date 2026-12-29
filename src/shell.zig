@@ -646,7 +646,7 @@ pub fn spawn(
     return child;
 }
 
-/// Tiger-web addition (no TB analog): spawn a `tiger-web start --port=0` and
+/// Our addition (no TB analog): spawn a `kissly start --port=0` and
 /// return the child plus the port string written to its stdout. Centralizes
 /// the spawn-and-read-port pattern shared by `scripts/perf.zig` and
 /// `scripts/devhub.zig:run_sla_benchmark`.
@@ -704,12 +704,12 @@ pub fn git_env_setup(shell: *Shell, options: struct { use_hostname: bool }) !voi
         try shell.env.put("GIT_AUTHOR_NAME", hostname);
         try shell.env.put("GIT_COMMITTER_NAME", hostname);
     } else {
-        try shell.env.put("GIT_AUTHOR_NAME", "Tiger Web Bot");
-        try shell.env.put("GIT_COMMITTER_NAME", "Tiger Web Bot");
+        try shell.env.put("GIT_AUTHOR_NAME", "Kissly Bot");
+        try shell.env.put("GIT_COMMITTER_NAME", "Kissly Bot");
     }
 
-    try shell.env.put("GIT_AUTHOR_EMAIL", "bot@tiger-web.dev");
-    try shell.env.put("GIT_COMMITTER_EMAIL", "bot@tiger-web.dev");
+    try shell.env.put("GIT_AUTHOR_EMAIL", "bot@kissly.dev");
+    try shell.env.put("GIT_COMMITTER_EMAIL", "bot@kissly.dev");
 }
 
 pub fn git_commit_timestamp(shell: *Shell, sha: []const u8) !stdx.InstantUnix {

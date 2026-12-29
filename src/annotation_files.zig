@@ -4,7 +4,7 @@
 //! for the server's compile to embed.
 //!
 //! The engine's file (`client_engine.zig`) is written to
-//! `kissly.generated.js` beside the project file, which embeds it: the
+//! `client.generated.js` beside the project file, which embeds it: the
 //! project file is the root of the project's module, and a file embeds
 //! only what is under its module's root. The project file then holds
 //!
@@ -451,8 +451,8 @@ pub fn project_text(
         try w.writeAll(
             \\
             \\/// The browser engine's build: the first 16 bytes of the SHA-256 of
-            \\/// the engine's file (`kissly.generated.js`, beside this file), which
-            \\/// is served at `/kissly-<build>.js`. Every answer to the engine is
+            \\/// the engine's file (`client.generated.js`, beside this file), which
+            \\/// is served at `/engine-<build>.js`. Every answer to the engine is
             \\/// stamped with it, and every call of the engine states it.
             \\
         );
@@ -602,7 +602,7 @@ test "annotation_files: the project file's text for an engine, as zig fmt writes
         \\
     , .{digest});
     try testing.expect(std.mem.indexOf(u8, text, expected) != null);
-    try testing.expect(std.mem.indexOf(u8, text, "@embedFile(\"kissly.generated.js\")") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "@embedFile(\"client.generated.js\")") != null);
 
     // After a project file's text, it is still what `zig fmt` writes.
     const source = try std.mem.concatWithSentinel(arena, u8, &.{ "const a = 1;\n", text }, 0);

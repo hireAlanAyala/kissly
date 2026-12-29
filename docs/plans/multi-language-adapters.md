@@ -158,7 +158,7 @@ Rust against TypeScript, read on main at `ae01978b`:
 
 - [ ] A cron: `// [cron] .sweep` with `// every 1h` under it in
   TypeScript, which is what the scanner reads. The Rust sample
-  (`packages/rust/kissly/tests/compile/project.rs`) writes
+  (`packages/rust/sdk/tests/compile/project.rs`) writes
   `// cron every 1h` under `[prefetch]`. Rust changes.
 - [ ] A render is given its page and returns nothing in TypeScript
   (`render(ctx, page)`). In Rust it makes one (`Page::new()`) and
@@ -239,7 +239,7 @@ Rust against TypeScript, read on main at `ae01978b`:
 
 **Steps:**
 
-1. Create `packages/rust/` Cargo workspace with `tiger-core` (wire format, lifecycle), `tiger-sdk` (handler API surface), and `tiger-example-ecommerce` (one ported handler — start with `get_product`, simplest read path).
+1. Create `packages/rust/` Cargo workspace with `framework-core` (wire format, lifecycle), `framework-sdk` (handler API surface), and `framework-example-ecommerce` (one ported handler — start with `get_product`, simplest read path).
 2. Implement wire-format encode/decode against the spec. Validate against committed test vectors from `packages/ts/test/`.
 3. Implement the synchronous capture proxy for prefetch (returns typed sentinel; framework pairs sentinels with captured queries by struct field iteration).
 4. Port `create_order.ts` to Rust. This is the spec's hardest test — IN-clause SQL, multi-step prefetch, write batch.

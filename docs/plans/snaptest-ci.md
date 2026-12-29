@@ -151,7 +151,7 @@ CI scripts use exit codes to classify failures in dashboards.
 
 ## TB utilities not yet ported
 
-These exist in TigerBeetle's testing toolkit but are not in Tiger Web.
+These exist in TigerBeetle's testing toolkit but are not in Kissly.
 Each has a specific trigger for when to add it — don't add speculatively.
 
 | Utility | TB location | What it does | When to add |

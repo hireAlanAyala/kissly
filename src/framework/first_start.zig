@@ -40,7 +40,7 @@ pub const first_start_max_ms: u32 = 30_000;
 
 /// The same on a development server, which then accepts, so that its pages
 /// say what is wrong, and does not stop: the developer saves a fix. Ten
-/// times what the handlers take; `tiger-web dev` says at the same time
+/// times what the handlers take; `kissly dev` says at the same time
 /// that they are slow.
 pub const first_start_development_max_ms: u32 = 10_000;
 

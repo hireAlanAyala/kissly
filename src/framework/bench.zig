@@ -1,7 +1,7 @@
 //! **Port note:** verbatim cp from TigerBeetle's
 //! `src/testing/bench.zig`. One surgical addition — `assert_budget`
 //! at the bottom — marked with its own comment. Every other function
-//! is TB's code unchanged. The earlier Tiger Web version of this file
+//! is TB's code unchanged. The earlier Kissly version of this file
 //! was written "in the style of" TB's and lost specific decisions
 //! (`TimeOS`/`Duration` simplified to raw `std.time.Timer`) — this
 //! re-port restores those. See docs/plans/benchmark-tracking.md
@@ -84,7 +84,7 @@ instant_start: ?Instant = null,
 const Bench = @This();
 
 pub fn init() Bench {
-    // Tiger Web addition: a figure says which build it came from. A
+    // Kissly addition: a figure says which build it came from. A
     // Debug figure is several times a release one (benchmark-budgets.md),
     // and `zig build bench` without `--release` is Debug.
     if (mode == .benchmark) std.debug.print("build: {s}\n", .{@tagName(builtin.mode)});
@@ -163,7 +163,7 @@ pub fn report(_: *const Bench, comptime fmt: []const u8, args: anytype) void {
 }
 
 // =============================================================
-// Tiger Web surgical addition — not in TB
+// Kissly surgical addition — not in TB
 // =============================================================
 //
 // TB lists "automatic regression detection" as an explicit non-goal

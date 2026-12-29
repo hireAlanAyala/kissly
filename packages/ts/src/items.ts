@@ -211,7 +211,7 @@ export function pageMake(): Page {
       if (typeof name !== "string" || !packName.test(name)) {
         throw new Error(
           `${what}: name is ${typeof name === "string" ? "no file's name" : describe(name)}; it ` +
-          `is what pack(...) gave, as the row holds it (/kissly-pack/...). Where a row may have ` +
+          `is what pack(...) gave, as the row holds it (/engine-pack/...). Where a row may have ` +
           `no file, ask that first and write something else on the page`);
       }
       const download = downloadRead(what, shown);
@@ -277,7 +277,7 @@ function push(state: PageState, kind: RenderItemKind, text: string, what: string
 /// The shape of a packed file's name (src/framework/pack_name.zig). Whose
 /// it is, the server says, which made it.
 const packName =
-  /^\/kissly-pack\/[pv][0-9a-f]{12}-[0-9a-f]{32}-[0-9a-f]{8}-[0-9a-f]{32}\.[a-z]{3,4}$/;
+  /^\/engine-pack\/[pv][0-9a-f]{12}-[0-9a-f]{32}-[0-9a-f]{8}-[0-9a-f]{32}\.[a-z]{3,4}$/;
 
 /// The name to save a file under, or empty: a file's name and not a
 /// path, as `pack_store.download_check` holds it to at the server.

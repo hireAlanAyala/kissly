@@ -33,7 +33,7 @@
 //!
 //! Ours, not TigerBeetle's:
 //!
-//!     $ copyhound writes --bytes=4096 < tiger-web.ll
+//!     $ copyhound writes --bytes=4096 < server.ll
 //!
 //! Prints `bytes kind function` for every fill (memset), copy (memcpy) and move (memmove) of a
 //! compile-time-known size over `--bytes`. The fills are the ones that cost a server 45% of its

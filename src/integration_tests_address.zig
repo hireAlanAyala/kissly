@@ -177,8 +177,8 @@ test "start: a site says where its data is, what is kept and where it listens, a
     const listening = "listening on 127.0.0.1:{d}, which only this machine reaches: a " ++
         "container, or a proxy on another machine, needs another --address\n";
     const version = try site.expect_run(&.{"--version"}, 0);
-    const kept = "info(failure_record): {0s}/tiger_web.db.failures: " ++
-        "the newest 256 failures are kept (failures_max in .tigerweb), in 130 MB; what " ++
+    const kept = "info(failure_record): {0s}/site.db.failures: " ++
+        "the newest 256 failures are kept (failures_max in .framework), in 130 MB; what " ++
         "users sent with them is not kept (--failures)\n" ++
         "info(main): {1s}" ++
         "info(main): data: {0s}\n";

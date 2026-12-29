@@ -1,5 +1,5 @@
-import type { WorkerContext } from "tigerweb-node";
-import { action } from "tigerweb-node";
+import type { WorkerContext } from "kissly";
+import { action } from "kissly";
 import { card } from "./card.js";
 
 // A yes and a no are passed on. Any other answer is not a no: the worker

@@ -5,7 +5,7 @@ const assert = std.debug.assert;
 
 /// Where the project compiled into this binary finds the framework
 /// (it imports this file as `host`).
-pub const tiger_web = @import("tiger_web.zig");
+pub const dte = @import("dte.zig");
 const stdx = @import("stdx");
 pub const build_options = @import("build_options");
 const IO = @import("framework/io.zig").IO;
@@ -128,14 +128,14 @@ pub fn main() !void {
     }
 }
 
-/// The version of the `tiger-web` that built this server, and the commit
-/// that was made from: what `tiger-web --version` says of itself.
+/// The version of the `kissly` that built this server, and the commit
+/// that was made from: what `kissly --version` says of itself.
 /// The log of a start says it too.
 const Version = struct {
     pub fn format(_: Version, comptime _: []const u8, _: anytype, writer: anytype) !void {
         const process = constants.config.process;
         const commit = process.git_commit orelse [_]u8{'0'} ** 40;
-        try writer.print("tiger-web {} ({s})", .{ process.release, commit[0..12] });
+        try writer.print("kissly {} ({s})", .{ process.release, commit[0..12] });
     }
 };
 
@@ -153,7 +153,7 @@ fn help_asked() void {
     }
 }
 
-/// `tiger-web create`.
+/// `kissly create`.
 fn cmd_create(cli: arguments.CreateArgs) void {
     const stdout = std.io.getStdOut().writer();
     const stderr = std.io.getStdErr().writer();
@@ -173,7 +173,7 @@ fn cmd_create(cli: arguments.CreateArgs) void {
     };
 }
 
-/// `tiger-web backup` and `tiger-web restore`.
+/// `kissly backup` and `kissly restore`.
 fn cmd_copy(command: enum { backup, restore }, data: []const u8, file: []const u8) void {
     const stdout = std.io.getStdOut().writer().any();
     const stderr = std.io.getStdErr().writer().any();
@@ -209,7 +209,7 @@ fn cmd_copy(command: enum { backup, restore }, data: []const u8, file: []const u
 fn unexpected_write(writer: anytype, name: []const u8, err: anyerror) void {
     command_error.write(writer, .command_failed, "`{s}` could not go on\n" ++
         "  = cause: {s}\n" ++
-        "  = help: this is a fault of tiger-web, not of your project: report it, with these " ++
+        "  = help: this is a fault of Kissly, not of your project: report it, with these " ++
         "lines\n", .{ name, @errorName(err) }) catch {};
 }
 
@@ -242,7 +242,7 @@ pub fn cmd_start(cli: StartArgs) void {
                 "the server could not go on\n" ++
                     "  = cause: {s}\n" ++
                     "  = help: the lines above say what it was doing. When neither they nor the " ++
-                    "machine explain it, it is a fault of tiger-web: report it, with them\n",
+                    "machine explain it, it is a fault of Kissly: report it, with them\n",
                 .{@errorName(err)},
             ) catch {},
         }
@@ -291,7 +291,7 @@ fn data_missing_write(writer: anytype) void {
     start_error.write(writer, .data_missing, "start needs --data=<folder>, the folder the " ++
         "site's data is in\n" ++
         "  = why: which disk it is on, and what is backed up, is yours to say\n" ++
-        "  = help: a new site, once: `tiger-web create --data=/var/lib/shop`, which says the " ++
+        "  = help: a new site, once: `kissly create --data=/var/lib/shop`, which says the " ++
         "command that runs it\n", .{}) catch {};
 }
 
@@ -320,7 +320,7 @@ pub const ServerOptions = struct {
     trace_max: ?[]const u8 = null,
     /// What the failure record (`<db>.failures`) keeps.
     failures: arguments.FailuresKept = .failures,
-    /// The project's `.tigerweb`: how many failures are kept. Null in a
+    /// The project's `.framework`: how many failures are kept. Null in a
     /// folder that has none.
     settings: ?project_settings.Settings = null,
     /// Worker processes the supervisor starts (`StartArgs.workers`).
@@ -338,7 +338,7 @@ pub const ServerOptions = struct {
     }
 };
 
-/// The project's `.tigerweb`, read from the working directory, which is
+/// The project's `.framework`, read from the working directory, which is
 /// the project's folder when there is one. Ends the program when it does
 /// not read: said by the reader.
 fn project_settings_read() ?project_settings.Settings {
@@ -346,7 +346,7 @@ fn project_settings_read() ?project_settings.Settings {
     return project_settings.read(gpa.allocator(), stderr) catch std.process.exit(1);
 }
 
-/// How many records the failure record holds: `.tigerweb`'s, or what the
+/// How many records the failure record holds: `.framework`'s, or what the
 /// kind kept is given.
 fn failures_max_of(opts: *const ServerOptions) error{InvalidConfig}!u32 {
     const stderr = std.io.getStdErr().writer();
@@ -864,7 +864,7 @@ fn packs_wire(
                 "packed files are named with\n" ++
                 "  = why: rows name files, and with a new key the server would take those " ++
                 "names for text, and delete the files\n" ++
-                "  = help: put back a backup: tiger-web restore\n", .{db});
+                "  = help: put back a backup: kissly restore\n", .{db});
             return error.StartRefused;
         },
     };
@@ -917,7 +917,7 @@ fn clock_said_right(wal: *App.Wal, day: saves.Day, now_ms: i64) void {
     wal.clock_is_right(@divFloor(now_ms, std.time.ms_per_s));
 }
 
-/// `start --trace`: the admin socket's `start_trace` (`tiger-web trace`)
+/// `start --trace`: the admin socket's `start_trace` (`kissly trace`)
 /// taken before the first tick, with no client to answer: one
 /// mechanism, one file rule, one bound (`trace_start`).
 fn trace_from_start(state: *RunState, trace_max_bytes: ?u64) !void {
@@ -931,7 +931,7 @@ fn trace_from_start(state: *RunState, trace_max_bytes: ?u64) !void {
 /// The environment the supervisor starts a sidecar of `role` in: the
 /// server's own without its secrets (`secrets.zig`), plus what tells the
 /// sidecar which server it belongs to (`SHM`, `SOCK`) and what it is
-/// started for (`TIGERWEB_ROLE`, `supervisor.env_role_put`).
+/// started for (`FRAMEWORK_ROLE`, `supervisor.env_role_put`).
 fn sidecar_env_init(
     allocator: std.mem.Allocator,
     server: *const Server,
@@ -952,7 +952,7 @@ fn sidecar_env_init(
     try supervisor.env_role_put(&env, role);
     // What its processes say of themselves is a debug server's to log
     // (`debugSay`, shm_client.ts).
-    if (log_level_runtime == .debug) try env.put("TIGERWEB_LOG", "debug");
+    if (log_level_runtime == .debug) try env.put("FRAMEWORK_LOG", "debug");
     return env;
 }
 
@@ -1007,10 +1007,10 @@ fn cmd_trace(cli: TraceArgs) void {
 const TraceMake = struct { port: u16, seconds: u32, size_max: u64 };
 const TraceWanted = union(enum) { file: []const u8, make: TraceMake };
 
-/// What a line of `tiger-web trace` asks for. Refused before the server is
+/// What a line of `kissly trace` asks for. Refused before the server is
 /// asked, everything that is missing at once.
 fn trace_wanted(stderr: anytype, cli: TraceArgs) !TraceWanted {
-    const example = "`tiger-web trace --port=3000 --seconds=30`";
+    const example = "`kissly trace --port=3000 --seconds=30`";
     if (cli.file) |file| {
         if (!std.mem.endsWith(u8, file, ".json")) {
             try command_error.write(stderr, .trace_name, "{s} is not a trace: its name ends " ++
@@ -1023,7 +1023,7 @@ fn trace_wanted(stderr: anytype, cli: TraceArgs) !TraceWanted {
         }
         try command_error.write(stderr, .trace_or_file, "a trace is made of a running " ++
             "server, or {s}, made before, is read: not both\n" ++
-            "  = help: to read it, `tiger-web trace {s}`\n", .{ file, file });
+            "  = help: to read it, `kissly trace {s}`\n", .{ file, file });
         return error.Refused;
     }
     if (cli.port == null or cli.seconds == null) {
@@ -1065,7 +1065,7 @@ fn trace_summary(path: []const u8, bound: @import("trace_command.zig").Bound) no
     const exit = command.run(gpa.allocator(), path, &operation_name, bound) catch |err| {
         command_error.write(std.io.getStdErr().writer(), .trace_unread, "{s} cannot be read\n" ++
             "  = cause: {s}\n" ++
-            "  = help: name a file that `tiger-web trace` wrote: it says which as it ends\n", .{
+            "  = help: name a file that `kissly trace` wrote: it says which as it ends\n", .{
             path, @errorName(err),
         }) catch {};
         std.process.exit(@intFromEnum(command.Exit.refused));
@@ -1238,13 +1238,13 @@ pub const RecordCommand = union(enum) {
 
 fn cmd_failures(cli: FailuresArgs) void {
     failures_run(gpa.allocator(), cli) catch |err| switch (err) {
-        // Whoever reads it has enough: `tiger-web failures | head -5`.
+        // Whoever reads it has enough: `kissly failures | head -5`.
         error.BrokenPipe => {},
         else => {
             command_error.write(std.io.getStdErr().writer(), .command_failed, "the failures " ++
                 "could not be shown\n" ++
                 "  = cause: {s}\n" ++
-                "  = help: this is a fault of tiger-web, not of your project: report it, with " ++
+                "  = help: this is a fault of Kissly, not of your project: report it, with " ++
                 "these lines\n", .{@errorName(err)}) catch {};
             std.process.exit(1);
         },
@@ -1345,7 +1345,7 @@ fn data_of(given: ?[]const u8) ?[]const u8 {
     command_error.write(std.io.getStdErr().writer(), .data_unnamed, "which data is not " ++
         "said, and this folder is in no project\n" ++
         "  = help: name the folder the server was started on: --data=<folder>. Or go to the " ++
-        "project's folder: its own data is in .tigerweb\n", .{}) catch {};
+        "project's folder: its own data is in .framework\n", .{}) catch {};
     return null;
 }
 
@@ -1363,8 +1363,8 @@ fn lookup_refused_write(
         error.NotFound => try command_error.write(stderr, .reference_unknown, "{s}: '{s}': " ++
             "no record has this reference\n" ++
             "  = why: only the newest failures are kept, as many as `failures_max` in " ++
-            ".tigerweb says\n" ++
-            "  = help: `tiger-web failures{s}{s}` lists them\n", .{
+            ".framework says\n" ++
+            "  = help: `kissly failures{s}{s}` lists them\n", .{
             named.path,
             prefix,
             if (named.again.len == 0) "" else " ",
@@ -1406,7 +1406,7 @@ fn record_open(stderr: anytype, named: *const RecordNamed) !?std.fs.File {
         } else {
             try command_error.write(stderr, .record_missing, "{s} has no failure record in it\n" ++
                 "  --> {s}\n" ++
-                "  = why: a server makes one as it starts, unless .tigerweb says `failures_max " ++
+                "  = why: a server makes one as it starts, unless .framework says `failures_max " ++
                 "= 0`\n" ++
                 "  = help: name the folder the server was started on, --data=<folder>, or a " ++
                 "record's own file\n", .{ named.data.?, path });
@@ -1449,7 +1449,7 @@ fn failures_run(allocator: std.mem.Allocator, cli: FailuresArgs) !void {
         if (cli.call != null or cli.@"export" != null or cli.export_text != null) {
             try command_error.write(stderr, .reference_missing, "--call, --export and " ++
                 "--export-text are of one failure, and none is named\n" ++
-                "  = help: give its reference too: `tiger-web failures` lists them\n", .{});
+                "  = help: give its reference too: `kissly failures` lists them\n", .{});
             std.process.exit(1);
         }
         const count = try command.list(allocator, source, slot_count, names, cli.calls, stdout);
@@ -1506,7 +1506,7 @@ fn failures_reference_run(
                 error.NotFound => command_error.write(stderr, .call_unknown, "{x:0>32} has no " ++
                     "record of CALL {?d}\n" ++
                     "  --> {s}\n" ++
-                    "  = help: `tiger-web failures <reference>`, with no --call, shows all it " ++
+                    "  = help: `kissly failures <reference>`, with no --call, shows all it " ++
                     "has\n", .{ reference, cli.call, path }),
                 error.FramesDamaged => command_error.write(stderr, .record_damaged, "{x:0>32} " ++
                     "cannot be copied: a part of its record is damaged\n" ++
@@ -1514,15 +1514,15 @@ fn failures_reference_run(
                     "  = saved: nothing was written\n" ++
                     "  = why: a running server writes over the oldest records, or the disk " ++
                     "changed it\n" ++
-                    "  = help: `tiger-web failures <reference>` shows what is whole of it\n", .{
+                    "  = help: `kissly failures <reference>` shows what is whole of it\n", .{
                     reference, path,
                 }),
                 else => export_refused_write(stderr, export_path, err),
             };
             std.process.exit(1);
         };
-        try stdout.print("{s}: {d} record{s} of {x:0>32}. Read with: tiger-web failures " ++
-            "{s}; replay with: tiger-web replay {s}\n", .{
+        try stdout.print("{s}: {d} record{s} of {x:0>32}. Read with: kissly failures " ++
+            "{s}; replay with: kissly replay {s}\n", .{
             export_path,
             count,
             if (count == 1) "" else "s",
@@ -1544,7 +1544,7 @@ fn failures_reference_run(
     if (shown == 0) {
         try command_error.write(stderr, .call_unknown, "{x:0>32} has no record of CALL {?d}\n" ++
             "  --> {s}\n" ++
-            "  = help: `tiger-web failures <reference>`, with no --call, shows all it has\n", .{
+            "  = help: `kissly failures <reference>`, with no --call, shows all it has\n", .{
             reference, cli.call, path,
         });
         std.process.exit(1);
@@ -1578,7 +1578,7 @@ fn export_refused_write(stderr: anytype, export_path: []const u8, err: anyerror)
 
 /// `failures --export-text=<file>`: one record's CALL, and the answer
 /// recorded, written as text (`call_text.zig`) to a new file, to read,
-/// edit and run with `tiger-web replay <file>`. False when refused, said
+/// edit and run with `kissly replay <file>`. False when refused, said
 /// on stderr.
 fn failures_export_text(
     allocator: std.mem.Allocator,
@@ -1619,7 +1619,7 @@ fn failures_export_text(
                 "given cannot be written as text\n" ++
                 "  = saved: nothing was written\n" ++
                 "  = cause: {s}\n" ++
-                "  = help: `--export=<file>` copies the record as it is, and `tiger-web replay` " ++
+                "  = help: `--export=<file>` copies the record as it is, and `kissly replay` " ++
                 "plays that\n", .{
                 reference, diagnostic.message,
             });
@@ -1633,7 +1633,7 @@ fn failures_export_text(
     defer file.close();
 
     try file.writeAll(text);
-    try stdout.print("{s}: the CALL of {x:0>32} as text{s}. Run it with: tiger-web replay {s}\n" ++
+    try stdout.print("{s}: the CALL of {x:0>32} as text{s}. Run it with: kissly replay {s}\n" ++
         "It holds the request's own data, its user's too: take out what is private before " ++
         "you keep it as a test.\n", .{
         export_path,
@@ -1688,7 +1688,7 @@ fn cmd_replay(cli: ReplayArgs) void {
         command_error.write(std.io.getStdErr().writer(), .command_failed, "the replay could not " ++
             "go on\n" ++
             "  = cause: {s}\n" ++
-            "  = help: this is a fault of tiger-web, not of your project: report it, with these " ++
+            "  = help: this is a fault of Kissly, not of your project: report it, with these " ++
             "lines\n", .{@errorName(err)}) catch {};
         std.process.exit(@intFromEnum(@import("replay_command.zig").Exit.refused));
     };
@@ -1715,7 +1715,7 @@ fn replay_run(allocator: std.mem.Allocator, cli: ReplayArgs) !@import("replay_co
     const handlers = cli.handlers orelse {
         try command_error.write(stderr, .handlers_unnamed, "--handlers is not given: the " ++
             "command that runs the project's handlers\n" ++
-            "  = help: run `tiger-web replay` in the project: it gives its own\n", .{});
+            "  = help: run `kissly replay` in the project: it gives its own\n", .{});
         return .refused;
     };
     if (try replay_folder_named(allocator, stderr, &cli)) |folder| {
@@ -1732,8 +1732,8 @@ fn replay_run(allocator: std.mem.Allocator, cli: ReplayArgs) !@import("replay_co
         .record_other => |version| {
             try command_error.write(stderr, .record_format, "{s}: a failure record of format " ++
                 "{d}, and this build reads {d}\n" ++
-                "  = help: replay it with the tiger-web that wrote it, the one its project's " ++
-                ".tigerweb named then\n", .{ path, version, failure_record.format_version });
+                "  = help: replay it with the Kissly that wrote it, the one its project's " ++
+                ".framework named then\n", .{ path, version, failure_record.format_version });
             return .refused;
         },
         .text => {
@@ -1748,7 +1748,7 @@ fn replay_run(allocator: std.mem.Allocator, cli: ReplayArgs) !@import("replay_co
         .neither => {
             try command_error.write(stderr, .record_unknown, "{s}: neither a failure record " ++
                 "nor a CALL as text\n" ++
-                "  = help: `tiger-web failures` writes both: --export=<file> a record, and " ++
+                "  = help: `kissly failures` writes both: --export=<file> a record, and " ++
                 "--export-text=<file> a text\n", .{path});
             return .refused;
         },
@@ -1903,7 +1903,7 @@ fn replay_text_run(
         try command_error.write(stderr, .text_refused, "{s} is not a CALL the handlers can be " ++
             "given\n" ++
             "  = cause: {s}\n" ++
-            "  = help: correct that field. `tiger-web failures <reference> " ++
+            "  = help: correct that field. `kissly failures <reference> " ++
             "--export-text=<file>` writes a whole one\n", .{ path, why });
         return .refused;
     };
@@ -1942,7 +1942,7 @@ fn replay_text_read(
     return .{ .call = frame[0..imported.len], .answer = imported.answer };
 }
 
-/// `tiger-web reset`: the project's own data, and no other.
+/// `kissly reset`: the project's own data, and no other.
 fn cmd_reset() void {
     const stdout = std.io.getStdOut().writer();
     const stderr = std.io.getStdErr().writer();
@@ -2075,7 +2075,7 @@ fn listening_say(listening: *const start_address.Listening, development: bool) v
 fn log_startup_opts(opts: ServerOptions, actual_port: u16, processor_one: bool) void {
     // cp-discipline: from tigerbeetle@5d934474:src/tigerbeetle/main.zig:331-334.
     // Stamps the binary's identity at startup. release_client_min is the
-    // minimum compatible adapter package version (TigerWeb's analog to TB's
+    // minimum compatible adapter package version (Kissly's analog to TB's
     // minimum compatible client SDK). releases_bundled is a Tracked
     // follow-up — wired once the server loads its own multiversion binary
     // on startup (currently multiversion code is present but not invoked
@@ -2086,7 +2086,7 @@ fn log_startup_opts(opts: ServerOptions, actual_port: u16, processor_one: bool) 
     log.debug("git_commit={?s}", .{constants.config.process.git_commit});
     log.info("data: {s}", .{opts.data});
     if (failures_max_of(&opts) catch unreachable == 0) {
-        log.info("failure record: none (failures_max = 0 in .tigerweb)", .{});
+        log.info("failure record: none (failures_max = 0 in .framework)", .{});
     }
     log.debug("tick_interval={d}ms connections={d}", .{
         tick_ns / std.time.ns_per_ms,
@@ -2112,7 +2112,7 @@ fn log_startup_opts(opts: ServerOptions, actual_port: u16, processor_one: bool) 
                 });
             } else {
                 log.debug(
-                    "worker processes: those that connect with TIGERWEB_ROLE=worker, at most {d}",
+                    "worker processes: those that connect with FRAMEWORK_ROLE=worker, at most {d}",
                     .{constants.worker_processes_max},
                 );
             }
@@ -2130,12 +2130,12 @@ const failures_suffix = failure_record.file_suffix;
 /// The database has no table of the server's: `create` did not make it.
 /// Its log would be begun by the start, and its tables made: a new site.
 fn not_created_write(w: anytype, db: []const u8) !void {
-    try start_error.write(w, .database_not_created, "{s} was not made by `tiger-web " ++
+    try start_error.write(w, .database_not_created, "{s} was not made by `kissly " ++
         "create`\n" ++
         "  = saved: nothing was changed\n" ++
         "  = why: it has no tables, and a start on it would be a new, empty site\n" ++
         "  = help: if this is the wrong folder, correct --data. A new site is made in a " ++
-        "folder of its own: `tiger-web create --data=<folder>`\n", .{db});
+        "folder of its own: `kissly create --data=<folder>`\n", .{db});
 }
 
 /// Why the server does not start on this database, as the last thing
@@ -2155,7 +2155,7 @@ fn database_refused(refusal: *const migrations.Refusal, db: []const u8) error{St
 fn site_mark(w: anytype, storage: *App.Storage, db: []const u8) error{StartRefused}!void {
     if (storage.mark_read() != .development) return;
     if (storage.mark_write(.site)) |refusal| return database_refused(&refusal, db);
-    w.print("{s}: was development data, and is a site's from now on: `tiger-web reset` does " ++
+    w.print("{s}: was development data, and is a site's from now on: `kissly reset` does " ++
         "not delete it\n", .{db}) catch {};
 }
 
@@ -2172,8 +2172,8 @@ fn build_differs(name: []const u8) void {
         "  = saved: nothing was changed\n" ++
         "  = why: it is compiled into this server, and the build noted it otherwise: it was " ++
         "changed in between\n" ++
-        "  = help: build the project again, `tiger-web build`, and edit nothing under " ++
-        "tigerweb/\n", .{name}) catch {};
+        "  = help: build the project again, `kissly build`, and edit nothing under " ++
+        "framework/\n", .{name}) catch {};
 }
 
 /// Why the server does not start on this database and this log. It
@@ -2194,7 +2194,7 @@ fn log_open_refused(
             "  = saved: nothing was changed\n" ++
             "  = why: the log of {s} is kept there, and another file is in its place\n" ++
             "  = help: to go on with every row of the database and a new log, restore the " ++
-            "database into its own place: `tiger-web restore --data={s} {s}`. It keeps these " ++
+            "database into its own place: `kissly restore --data={s} {s}`. It keeps these " ++
             "files, in a folder beside it, and does not run the workers that had not finished\n", .{
             log_path, db, folder, db,
         }),
@@ -2205,7 +2205,7 @@ fn log_open_refused(
             "warning above\n" ++
             "  = help: the version that wrote it can still start on it\n" ++
             "  = help: to go on with every row of the database and a new log, restore the " ++
-            "database into its own place: `tiger-web restore --data={s} {s}`. It keeps these " ++
+            "database into its own place: `kissly restore --data={s} {s}`. It keeps these " ++
             "files, in a folder beside it, and does not run the workers that had not finished\n", .{
             log_path,
             App.Wal.entry_format_version_oldest_read,
@@ -2219,7 +2219,7 @@ fn log_open_refused(
             "  = why: a server of another build wrote it: the entry is in the warning above\n" ++
             "  = help: that build can still start on it\n" ++
             "  = help: to go on with every row of the database and a new log, restore the " ++
-            "database into its own place: `tiger-web restore --data={s} {s}`. It keeps these " ++
+            "database into its own place: `kissly restore --data={s} {s}`. It keeps these " ++
             "files, in a folder beside it, and does not run the workers that had not finished\n", .{
             log_path, folder, db,
         }),
@@ -2228,7 +2228,7 @@ fn log_open_refused(
             "  = saved: nothing was changed\n" ++
             "  = why: one of the two files came from somewhere else\n" ++
             "  = help: to go on with every row of the database and a new log, restore the " ++
-            "database into its own place: `tiger-web restore --data={s} {s}`. It keeps these " ++
+            "database into its own place: `kissly restore --data={s} {s}`. It keeps these " ++
             "files, in a folder beside it, and does not run the workers that had not finished\n", .{
             log_path, db, folder, db,
         }),
@@ -2237,7 +2237,7 @@ fn log_open_refused(
             "  = saved: nothing was changed\n" ++
             "  = why: the database is new, or not the one this log was written for\n" ++
             "  = help: to go on with every row of the database and a new log, restore the " ++
-            "database into its own place: `tiger-web restore --data={s} {s}`. It keeps these " ++
+            "database into its own place: `kissly restore --data={s} {s}`. It keeps these " ++
             "files, in a folder beside it, and does not run the workers that had not finished\n", .{
             log_path, db, folder, db,
         }),
@@ -2247,7 +2247,7 @@ fn log_open_refused(
             "  = why: they began together, and the log holds another entry than the last one " ++
             "the database saved for a worker: one of the two was put back from a copy\n" ++
             "  = help: to go on with every row of the database and a new log, restore the " ++
-            "database into its own place: `tiger-web restore --data={s} {s}`. It keeps these " ++
+            "database into its own place: `kissly restore --data={s} {s}`. It keeps these " ++
             "files, in a folder beside it, and does not run the workers that had not finished\n", .{
             log_path, db, folder, db,
         }),
@@ -2260,7 +2260,7 @@ fn log_open_refused(
         error.LogIdentityUnreadable => {
             return start_error.write(w, .log_unnamed, "{s} does not say which log is its own\n" ++
                 "  = saved: nothing was changed\n" ++
-                "  = why: its table tiger_web_log, which is the server's, does not hold the row " ++
+                "  = why: its table framework_log, which is the server's, does not hold the row " ++
                 "the server wrote\n" ++
                 "  = help: {}\n", .{ db, migrations.Restore{ .folder = folder } });
         },
@@ -2269,11 +2269,11 @@ fn log_open_refused(
 
 /// Where the processes the server starts for the handlers connect: named
 /// by the server's port, as its shared memory is
-/// (`/dev/shm/tiger-<port>`), so each server on a machine has its own.
+/// (`/dev/shm/framework-<port>`), so each server on a machine has its own.
 /// One fixed name was shared by every server started so: the second took
 /// the socket over, and the first's sidecars, started again, connected to
 /// the second, which refused to pair with them.
-const sidecar_path_prefix = "/tmp/tiger_web_sidecar_";
+const sidecar_path_prefix = "/tmp/framework_sidecar_";
 const sidecar_path_suffix = ".sock";
 /// The longest path: a port has at most 5 digits. Under the 107 bytes a
 /// Unix socket's path holds (`io.zig` asserts it at the listen).
@@ -2329,8 +2329,8 @@ fn validate_config_opts(opts: ServerOptions) error{InvalidConfig}!*const [auth.k
     const failures_none = try failures_max_of(&opts) == 0;
     if (failures_none and opts.failures != .failures) {
         start_error.write(stderr, .failures_none, "--failures={s} keeps what an action was " ++
-            "given, and .tigerweb keeps no failure\n" ++
-            "  --> .tigerweb: `failures_max = 0`\n" ++
+            "given, and .framework keeps no failure\n" ++
+            "  --> .framework: `failures_max = 0`\n" ++
             "  = help: take that line out, or leave out --failures\n", .{
             @tagName(opts.failures),
         }) catch {};
@@ -2363,7 +2363,7 @@ fn validate_config_opts(opts: ServerOptions) error{InvalidConfig}!*const [auth.k
     if (opts.trace_max != null and !opts.trace) {
         start_error.write(stderr, .trace_unbounded, "--trace-max is of --trace, which is not " ++
             "given\n" ++
-            "  = help: write both. To trace a server that runs: `tiger-web trace --port=<n> " ++
+            "  = help: write both. To trace a server that runs: `kissly trace --port=<n> " ++
             "--seconds=<n>`\n", .{}) catch {};
         return error.InvalidConfig;
     }
@@ -2388,7 +2388,7 @@ fn validate_config_opts(opts: ServerOptions) error{InvalidConfig}!*const [auth.k
 /// The port, as a bare number on a line of its own: the first thing the
 /// server writes to stdout, once its port is its own and, if it has a
 /// sidecar, the shared memory the sidecar attaches to exists. Whoever
-/// started the server (`tiger-web dev`, the benchmark and integration
+/// started the server (`kissly dev`, the benchmark and integration
 /// harnesses) waits for it.
 ///
 /// Whoever connects from then on is answered, with a page: one that comes
@@ -2468,7 +2468,7 @@ const TracePath = [trace_path_len:0]u8;
 /// Begin writing the tracer's events to a new file in the working
 /// directory, named for the time it begins (`generate_trace_path`), of
 /// at most `max_bytes`: what `start --trace` does before the first tick
-/// and the admin socket's `start_trace` (`tiger-web trace`) does on a
+/// and the admin socket's `start_trace` (`kissly trace`) does on a
 /// running server, for `client`. A file of that name is not written
 /// over: of two traces begun in one second, the second is refused. Why
 /// there is none is said on `words` (`trace_file.zig`).
@@ -2674,13 +2674,13 @@ fn runtime_trace_start(state: *RunState, client: admin.Client, max_bytes: u64) v
         var refused = std.io.fixedBufferStream(&refused_buf);
         command_error.write(refused.writer(), .trace_running, "this server is being traced " ++
             "already\n" ++
-            "  = why: one trace at a time, and another `tiger-web trace`, or `start --trace`, " ++
+            "  = why: one trace at a time, and another `kissly trace`, or `start --trace`, " ++
             "began one\n" ++
             "  = help: end that one, or wait until it ends\n", .{}) catch unreachable;
         state.admin.respond(client, refused.getWritten());
         return;
     }
-    // From outside the server: `tiger-web trace` refuses it first
+    // From outside the server: `kissly trace` refuses it first
     // (`trace_size_parse`); anything else on the socket may not.
     if (max_bytes < trace_size_min) {
         state.admin.respond(client, "error: the bound is below one event\n");
@@ -2714,7 +2714,7 @@ fn sidecars_status(state: *const RunState) admin.SidecarsStatus {
 
 /// `sidecars-restart`: every sidecar process this server started is
 /// replaced by one started now, from the command as it is on the disk
-/// (`tiger-web dev`, after a handler changed): `Supervision.restart`.
+/// (`kissly dev`, after a handler changed): `Supervision.restart`.
 /// Refused by a server that started no process (`--sidecar`, or
 /// a project in Zig): whoever started its sidecars restarts them.
 fn sidecars_restart(state: *RunState, client: admin.Client) void {
@@ -2826,7 +2826,7 @@ fn stop_signal_store(signal: c_int) callconv(.C) void {
 /// process group killed and its leader reaped (`Supervisor.shutdown`).
 /// Left to see their sockets close, as a sidecar does, one stuck in a
 /// handler's loop would see nothing and run on with no server, and
-/// under `tiger-web dev` every reload of the server would leave one.
+/// under `kissly dev` every reload of the server would leave one.
 /// A stop writes nothing of its own (`stop_check`): after its sidecars
 /// the server dies by the signal that came, as it did with none caught.
 /// But first it looks at the database's files, with sidecars or without: whoever

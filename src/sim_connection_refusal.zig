@@ -35,7 +35,7 @@ const Page = failure_page.TooLargeType(body_max, build);
 const client = 0;
 const listen_fd: SimIO.fd_t = 1;
 
-const engine_header = "Kissly-Request: 00000000000000000000000000c0ffee 1\r\n";
+const engine_header = "Engine-Request: 00000000000000000000000000c0ffee 1\r\n";
 /// What a request behind another would be, were anything of what is
 /// dropped read as one.
 const smuggled = "GET /smuggled HTTP/1.1\r\n\r\n";
@@ -372,7 +372,7 @@ test "refusal: who asked is found past the limit, wherever the bytes are cut" {
     const cases = [_]Case{
         .{
             .request = "GET /?q=" ++ long ++ " HTTP/1.1\r\nHost: x\r\n" ++
-                "kISSLY-rEQUEST: 00000000000000000000000000c0ffee 1\r\nX: y\r\n\r\n",
+                "eNGINE-rEQUEST: 00000000000000000000000000c0ffee 1\r\nX: y\r\n\r\n",
             .limit = .address,
             .who = .engine,
         },
@@ -395,8 +395,8 @@ test "refusal: who asked is found past the limit, wherever the bytes are cut" {
         // Not a header's name: in the address, in a value, in a longer
         // name, past the headers' end.
         .{
-            .request = "GET /?Kissly-Request:" ++ long ++ " HTTP/1.1\r\n" ++
-                "Host: Kissly-Request:\r\nX-Kissly-Request: 1\r\n\r\n",
+            .request = "GET /?Engine-Request:" ++ long ++ " HTTP/1.1\r\n" ++
+                "Host: Engine-Request:\r\nX-Engine-Request: 1\r\n\r\n",
             .limit = .address,
             .who = .navigation,
         },

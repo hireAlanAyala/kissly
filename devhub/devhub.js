@@ -1,4 +1,4 @@
-// Code powering "developer dashboard" aka devhub, at <https://hirealanayala.github.io/tiger_web>.
+// Code powering "developer dashboard" aka devhub, at <https://hirealanayala.github.io/kissly>.
 //
 // **Ported from TigerBeetle `src/devhub/devhub.js`** at TB commit 58b48aa9d
 // via whole-file `cp` + surgical remove/change pass (Phase G.1). Every
@@ -16,15 +16,15 @@
 // **Removed vs TB:**
 //   - `main_release_rotation()` + `get_release_manager()` helpers and
 //     their `Promise.all` invocation. TB rotates a hardcoded roster of
-//     team members as "this week's release manager"; tiger-web is a
+//     team members as "this week's release manager"; kissly is a
 //     solo project with no analog. `get_week()` helper retained — it's
 //     dead code for now but kept as a free primitive in case a future
 //     release-rotation lands.
 //
 // **Surgical edits vs TB (all URLs):**
-//   - `tigerbeetle/devhubdb` → `hireAlanAyala/tiger-web-devhubdb` (fuzz +
+//   - `tigerbeetle/devhubdb` → `hireAlanAyala/kissly-devhubdb` (fuzz +
 //     metrics data URLs, logs base, tree-raw-data anchors).
-//   - `tigerbeetle/tigerbeetle` → `hireAlanAyala/tiger_web` (issues API,
+//   - `tigerbeetle/tigerbeetle` → `hireAlanAyala/kissly` (issues API,
 //     commit links, branch-identity check, release-tree check, PR prefix).
 //
 // **Preserved verbatim even when inert:**
@@ -50,11 +50,11 @@ function assert(condition) {
 
 async function main_seeds() {
   const data_url =
-    "https://raw.githubusercontent.com/hireAlanAyala/tiger-web-devhubdb/main/fuzzing/data.json";
+    "https://raw.githubusercontent.com/hireAlanAyala/kissly-devhubdb/main/fuzzing/data.json";
   const issues_url =
-    "https://api.github.com/repos/hireAlanAyala/tiger_web/issues?per_page=200";
+    "https://api.github.com/repos/hireAlanAyala/kissly/issues?per_page=200";
   const logs_base =
-    "https://raw.githubusercontent.com/hireAlanAyala/tiger-web-devhubdb/main/";
+    "https://raw.githubusercontent.com/hireAlanAyala/kissly-devhubdb/main/";
 
   const [records, issues] = await Promise.all([
     fetch_json(data_url),
@@ -164,7 +164,7 @@ async function main_seeds() {
     const log_link = record.log ? ` <a href="${logs_base + record.log}">(log)</a>` : "";
     row_dom.innerHTML = `
           <td>
-            <a href="https://github.com/hireAlanAyala/tiger_web/commit/${record.commit_sha}"><code>${
+            <a href="https://github.com/hireAlanAyala/kissly/commit/${record.commit_sha}"><code>${
       record.commit_sha.substring(0, 7)
     }</code></a>
             ${commit_extra}
@@ -211,7 +211,7 @@ async function main_seeds() {
 
 async function main_metrics() {
   const data_url =
-    "https://raw.githubusercontent.com/hireAlanAyala/tiger-web-devhubdb/main/devhub/data.json";
+    "https://raw.githubusercontent.com/hireAlanAyala/kissly-devhubdb/main/devhub/data.json";
   const data = await (await fetch(data_url)).text();
   const max_batches = 200;
   const batches = data.split("\n")
@@ -225,16 +225,16 @@ async function main_metrics() {
 }
 
 function is_main(record) {
-  return record.branch === "https://github.com/hireAlanAyala/tiger_web";
+  return record.branch === "https://github.com/hireAlanAyala/kissly";
 }
 
 function is_release(record) {
   return record.branch ===
-    "https://github.com/hireAlanAyala/tiger_web/tree/release";
+    "https://github.com/hireAlanAyala/kissly/tree/release";
 }
 
 function pull_request_number(record) {
-  const pr_prefix = "https://github.com/hireAlanAyala/tiger_web/pull/";
+  const pr_prefix = "https://github.com/hireAlanAyala/kissly/pull/";
   if (record.branch.startsWith(pr_prefix)) {
     const pr_number = record.branch.substring(
       pr_prefix.length,
@@ -371,7 +371,7 @@ function plot_series(series_list, root_node, batch_count) {
         events: {
           dataPointSelection: (event, chartContext, { dataPointIndex }) => {
             window.open(
-              "https://github.com/hireAlanAyala/tiger_web/commit/" +
+              "https://github.com/hireAlanAyala/kissly/commit/" +
                 series.git_commit[dataPointIndex],
             );
           },

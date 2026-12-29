@@ -142,7 +142,7 @@ is not seen.
 
 **Built, second part** (2026-12-27):
 
-- [x] The key, random and once, in the database (`tiger_web_pack_key`).
+- [x] The key, random and once, in the database (`framework_pack_key`).
 - [x] The claim (`framework/server_packs.zig`), in the save's transaction and
   before the log's entry. By ruling 1 it asks the mac and the table, never the
   store: an upload that is not finished has no name to save. A save without a
@@ -161,7 +161,7 @@ is not seen.
 
 - [x] The build writes `uses_pack` when a page's `pack`, a worker's `pack` or
   `unpack`, or a render's `page.pack` is there, and an application without
-  them is compiled without any of this. A route under `/kissly-` was refused
+  them is compiled without any of this. A route under `/engine-` was refused
   already.
 - [x] The engine's `pack` (`packages/client/src/pack.js`): the files first,
   then the action. A file that cannot be sent is the one error of any call,
@@ -208,7 +208,7 @@ Not built, and known:
   show it.
 - [ ] `check` says nothing of an action that refuses its own second arrival
   (`pack_not_read`): it cannot tell it from a visitor's stolen name yet.
-- [ ] `tiger-web pack list`, `copy` and `test`, to move a site between
+- [ ] `kissly pack list`, `copy` and `test`, to move a site between
   buckets and to look at one.
 - [ ] The three words in Rust (`multi-language-adapters.md`).
 - [ ] A bucket's CORS rule is the operator's to set, from the guide, and
@@ -261,14 +261,14 @@ export function render(ctx: RenderContext, page: Page): void {
 ```
 
 Three words: `pack` (page and worker), `unpack` (worker only), `page.pack` (a render answers with a file). The value a handler sees
-is one string, `/kissly-pack/<name>`, about 110 bytes, the same in a row whichever store holds the bytes.
+is one string, `/engine-pack/<name>`, about 110 bytes, the same in a row whichever store holds the bytes.
 
 ## The setting
 
 - **Nothing set**: a folder beside the database, `app.db.packs/`. This is `dev`, and a small production.
-- **Cloud storage**: `tiger-web start --pack=https://<endpoint>/<bucket>`, with `PACK_KEY_ID` and `PACK_SECRET` in the environment,
+- **Cloud storage**: `kissly start --pack=https://<endpoint>/<bucket>`, with `PACK_KEY_ID` and `PACK_SECRET` in the environment,
   where `SECRET_KEY` already is. Any store that speaks S3's protocol and can refuse to replace a file.
-- **Moving later**: `tiger-web pack copy` to the bucket, then start with `--pack`. No row changes.
+- **Moving later**: `kissly pack copy` to the bucket, then start with `--pack`. No row changes.
 
 ## Promised, by both stores
 
@@ -324,7 +324,7 @@ What differs, and who could notice:
 | | Folder | Cloud |
 |---|---|---|
 | Durable means | file synced, renamed without replacing, directory synced; a name found at start is synced before it is answered "exists"; a failed sync refuses the upload and stops the store process (TigerBeetle) | the provider answered 200 |
-| Bytes checked on read | yes: a SHA-256 kept after the bytes, checked by every `unpack` and by `tiger-web pack verify` | no: the size only |
+| Bytes checked on read | yes: a SHA-256 kept after the bytes, checked by every `unpack` and by `kissly pack verify` | no: the size only |
 | The browser fetches a picture from | the application's own address | the provider's address, after a redirect (a page's content policy must allow it) |
 | A full store | refused at admission, space reserved from the stated size first, so the database's disk is never the one that fills | no such limit but the count of bytes named |
 | Slow senders | a minimum rate, 8 at once | the provider's concern |
@@ -333,26 +333,26 @@ What differs, and who could notice:
 
 ## 2. The path, and claiming
 
-1. **Pass.** The engine draws 128 random bits once for each `pack` value and asks the server: `POST /kissly-pack` with size, type
+1. **Pass.** The engine draws 128 random bits once for each `pack` value and asks the server: `POST /engine-pack` with size, type
    and public or not. The server checks the cookie, the cross-site rule and the limits, counts the bytes against the hour, and
    answers a pass. Arithmetic only. A refusal here is the server's answer, so it is the framework's failure page with its own notice
    ("too large", "the store is full": nothing applied) and the promise rejects, nothing changed (read: `client-light-state.md`).
 2. **Bytes.** Folder: a PUT to the same address; the server admits it and hands the connection to the store process. Cloud: a PUT
    straight to the bucket, at the address the pass holds.
 3. **Finished.** The store process answers the finished name. Folder: after its syncs, as the PUT's answer. Cloud: the engine asks
-   `POST /kissly-pack/<id>/done`; the store process asks the bucket for the object's size (one HEAD, outside the server) and, when
+   `POST /engine-pack/<id>/done`; the store process asks the bucket for the object's size (one HEAD, outside the server) and, when
    it is the stated size, answers the name. A wrong size is deleted at once.
 4. **The action**, as today, with the name in its data.
 
-**The finished name is its own receipt.** `/kissly-pack/<p|v><time>-<random>-<size>-<mac>.<ext>`: the mac is an HMAC over the rest,
+**The finished name is its own receipt.** `/engine-pack/<p|v><time>-<random>-<size>-<mac>.<ext>`: the mac is an HMAC over the rest,
 under a key derived from `SECRET_KEY`, made only by the store process and only at step 3. So "this upload finished" is something the
 server checks by arithmetic wherever a name appears, with nothing else to carry: no header, no change to a worker's answer, and a
 test can make one. This is how the server knows a cloud upload finished without asking the network.
 
 **The claim.** When a handle's writes and dispatches come back, the server looks in their text parameters and data for the prefix.
 For each name: its mac must hold, and a browser's upload must have begun under an hour ago by the server's clock, or the name is
-already in the table `tiger_web_packs`. Otherwise the handle is refused whole and recorded. Each name is inserted into that table in
-the handle's own transaction, as a revoke is (read: `tiger_web_revoked`). A power cut that undoes the commit undoes the claim.
+already in the table `framework_packs`. Otherwise the handle is refused whole and recorded. Each name is inserted into that table in
+the handle's own transaction, as a revoke is (read: `framework_revoked`). A power cut that undoes the commit undoes the claim.
 A project that never calls `pack` is compiled without the search.
 
 A worker's `pack` makes a name of its own kind: the developer's code made it, no attacker did, so it has no hour and never expires,
@@ -367,13 +367,13 @@ its `nothingChanged` true (false means nobody knows). Several packs in one call:
 |---|---|---|---|
 | A temporary file (folder) | at the store process's start, under the folder's lock | - | the store process |
 | A cloud upload of the wrong size | at step 3 | - | the store process |
-| A browser's upload no commit named | two hours after its pass | the server: the store process lists an old hour and asks, name by name, over its socket; the server looks in `tiger_web_packs`, a few a tick | the store process |
+| A browser's upload no commit named | two hours after its pass | the server: the store process lists an old hour and asks, name by name, over its socket; the server looks in `framework_packs`, a few a tick | the store process |
 | Anything a commit named; anything a worker packed | never by itself | the operator | by hand |
 
 No name can be claimed after an hour and none is deleted before two, both by the server's clock (kept from stepping back as the
 revocations' is), so no commit races a deletion. The server answers from the database it is running on, so a reset, a restored copy
 or a second copy beside the folder cannot make every file look unused. With credentials that may not delete, nothing is deleted and
-the start says so. `tiger-web pack list` gives the totals; `pack verify` checks every claimed name against its file.
+the start says so. `kissly pack list` gives the totals; `pack verify` checks every claimed name against its file.
 
 An attacker who completes an action that names a file has claimed it for good. That is bounded by the application's own rules
 (who may do the action, how often), not by the store: said in the guide.
@@ -390,7 +390,7 @@ An attacker who completes an action that names a file has claimed it for good. T
 
 A render never holds a link. It holds the name, or says `page.pack(name, {...})`; the server makes the link when it answers the
 browser. So a recorded CALL and its answer hold nothing that ends, and a replay gives the same bytes. With the folder there is no
-link at all: the server hands the connection over with the name. A GET for a private name at `/kissly-pack/` is answered as an
+link at all: the server hands the connection over with the name. A GET for a private name at `/engine-pack/` is answered as an
 address nobody has. A public file is cached for good; a private one is `no-store`. The name is random, not a hash of the content: a
 payslip's hash can be guessed from its template (both reviews), and two uploads never share a file.
 
@@ -417,14 +417,14 @@ that one client; none learns S3. The worker's `pack` gets its finished name from
 
 The bucket's secret is held by the server (it signs passes and links, arithmetic) and by the store process (it asks the bucket).
 It is given in the environment and taken out of the environment handed to the start hook's processes; whether `SECRET_KEY` is
-taken out today I did not establish, and it should be. It is never in `.tigerweb`. A CALL, a failure record and the log hold names
+taken out today I did not establish, and it should be. It is never in `.framework`. A CALL, a failure record and the log hold names
 only. A page holds names only. The one place a signature shows is the address a browser is redirected to, which ends; the server
 logs the name it redirected, never the address.
 
 ## 7. Tests
 
 - **The contract test**: one set of cases every store runs. The folder runs it on a simulated disk that tears writes, loses what
-  was not synced and fails syncs (TigerBeetle's storage simulator is the model). `tiger-web pack test` runs it against the
+  was not synced and fails syncs (TigerBeetle's storage simulator is the model). `kissly pack test` runs it against the
   operator's own bucket, and prints the CORS rule the bucket needs: a correctness tool handed to the user.
 - **The simulator**: the server with the memory store. Three properties: an answered upload survives a crash; nothing claimed is
   ever deleted; no commit names an upload that did not finish.
@@ -437,7 +437,7 @@ logs the name it redirected, never the address.
 ## 8. Configuration and moving
 
 Nothing to set for the folder. For a bucket: the address, two secrets, and a CORS rule the tool prints. At start the server runs
-the contract's refusals against the bucket (put twice, wrong size) and stops with words if one fails. To move: `tiger-web pack
+the contract's refusals against the bucket (put twice, wrong size) and stops with words if one fails. To move: `kissly pack
 copy` reads the claimed names from the table, puts each (never replacing, so it can be run again), verifies, and reports; then
 start with `--pack`. Names hold no host and no store, so no row changes. Moving back is the same command the other way.
 
@@ -477,7 +477,7 @@ Where they disagreed: **who serves the bytes** is the store process behind the s
 | 4 | The engine: `pack`, the pass, the PUT, `NotSent`, the notices | 400 | `engine.js` |
 | 5 | TypeScript: `unpack` and `pack` over the socket; the build's refusals; `surface.json` | 400 | SDK, `annotation_body_checks.zig` |
 | 6 | `page.pack` and private files | 300 | `protocol.zig`, `sidecar_answer.zig`, SDK |
-| 7 | Expiry; `tiger-web pack list`, `verify`, `copy`, `test` | 500 | the store process, `cli.zig` |
+| 7 | Expiry; `kissly pack list`, `verify`, `copy`, `test` | 500 | the store process, `cli.zig` |
 | 8 | Cloud: S3's signature held to the provider's published vectors, the HTTPS client, step 3, the links, the start's test | 1,200 | new files |
 | 9 | `packs` in tests, `check`, the shop's photo, the guide, the limits' reference | 600 | |
 

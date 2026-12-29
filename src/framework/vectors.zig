@@ -6,7 +6,7 @@
 //! them to `check`, which compares them with the committed file and
 //! fails on any difference. The file is written only when asked:
 //!
-//!     TIGER_WEB_VECTORS_WRITE=1 ./zig/zig build unit-test
+//!     FRAMEWORK_VECTORS_WRITE=1 ./zig/zig build unit-test
 //!
 //! run from the repository's root. A test run never changes a committed
 //! file on its own: a wire form that changed shows as a failure here,
@@ -18,7 +18,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 
 /// What turns a run into the one that writes the files.
-pub const write_variable = "TIGER_WEB_VECTORS_WRITE";
+pub const write_variable = "FRAMEWORK_VECTORS_WRITE";
 
 /// The most bytes of a vector file. Why 4 MiB: the largest today
 /// (`query_param_vectors.json`) is under 1 MiB, and tidy refuses a blob over 256 KiB
@@ -31,7 +31,7 @@ pub const Form = enum { text, binary };
 /// source generated from the server's declarations, which its tests then
 /// compare with the vector files (`rust_constants.zig`).
 const generated_sources = [_][]const u8{
-    "packages/rust/kissly/src/protocol_generated.rs",
+    "packages/rust/sdk/src/protocol_generated.rs",
 };
 
 /// `generated` is the committed file at `path` (from the repository's

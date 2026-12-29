@@ -1,4 +1,4 @@
-import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleContext, WriteDb, RenderContext, Page } from "tigerweb-node";
+import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleContext, WriteDb, RenderContext, Page } from "kissly";
 
 // [route] .remove_collection_member
 // match DELETE /collections/:id/members/:sub_id

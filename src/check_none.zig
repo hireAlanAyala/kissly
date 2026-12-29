@@ -1,4 +1,4 @@
-//! What `tiger-web check` says of a project with no tests, and of files
+//! What `kissly check` says of a project with no tests, and of files
 //! that look like tests and are not played. Said by the program that plays
 //! the tests; and when there is none at all, by the CLI (`cli.zig`), which
 //! would else compile that program first, 47 s on a small machine, to say
@@ -66,7 +66,7 @@ pub fn left_out_say(arena: std.mem.Allocator, stderr: anytype) !void {
     }
     try left_out_write(stderr, functions.items, "`check` plays files that end in .test; a test " ++
         "of a function goes beside it under src/, where the command `unit_tests` of " ++
-        ".tigerweb finds it");
+        ".framework finds it");
     try left_out_write(stderr, elsewhere.items, "`check` plays the files of tests/ itself, not " ++
         "of a folder in it; name one to play it");
 }

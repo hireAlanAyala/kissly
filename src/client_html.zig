@@ -6,7 +6,7 @@
 //! client's pieces and to refuse what it cannot place.
 //!
 //! Ported from the sixth experiment's `build/html.js`
-//! (`kissly-light-state-experiment-6`, outside the repository), which
+//! (`light-state-experiment-6`, outside the repository), which
 //! ran 3,078 attack pages against Chromium.
 //!
 //! Holes are opaque: the build assumes a hole's text leaves the state as

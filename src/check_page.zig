@@ -430,7 +430,7 @@ const testing = std.testing;
 
 const document_head = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n\r\n";
 const event_head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n" ++
-    "event: kissly\ndata: at 00 00\n";
+    "event: answer\ndata: at 00 00\n";
 
 fn text_expect(expected: []const u8, response: []const u8) !void {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);

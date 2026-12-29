@@ -1,6 +1,6 @@
 // `pack` and `unpack`: a worker's files, too large for a request.
 //
-//   import { action, pack, unpack } from "tigerweb-node";
+//   import { action, pack, unpack } from "kissly";
 //
 //   // [worker] .process_image
 //   // timeout 2m
@@ -15,7 +15,7 @@
 // The server is asked for an address (over the run's slot, as a query is,
 // and counted as one), and the bytes go between this process and the
 // store, as they do between a browser and the store: a bucket, or under
-// `tiger-web dev` the server itself. The process holds no key.
+// `kissly dev` the server itself. The process holds no key.
 //
 // A store is a machine somewhere else: it is asked again when it did not
 // answer, or answered that it could not. That is safe, for a name means
@@ -58,7 +58,7 @@ export async function unpack(name: string, options: Record<string, never>): Prom
   if (refusal !== null) throw new Error(`${what}: ${refusal}`);
   if (typeof name !== "string") {
     throw new Error(`${what}: name is ${described(name)}; it is what pack(...) gave, as the row ` +
-      `holds it (/kissly-pack/...)`);
+      `holds it (/engine-pack/...)`);
   }
   optionsCheck(what, options, [], "it is {}");
   const files = runFiles("unpack");
@@ -94,7 +94,7 @@ export interface Pack {
 /** A name's shape, as a row holds it (`src/framework/pack_name.zig`).
  *  Whether it is a name of this server only the server can tell. */
 const nameShape =
-  /^\/kissly-pack\/[pv][0-9a-f]{12}-[0-9a-f]{32}-[0-9a-f]{8}-[0-9a-f]{32}\.[a-z0-9]{3,4}$/;
+  /^\/engine-pack\/[pv][0-9a-f]{12}-[0-9a-f]{32}-[0-9a-f]{8}-[0-9a-f]{32}\.[a-z0-9]{3,4}$/;
 
 function packDelete(name: string, options: Record<string, never>): void {
   const what = "pack.delete(name, options)";
@@ -116,7 +116,7 @@ function packDelete(name: string, options: Record<string, never>): void {
   if (typeof name !== "string" || !nameShape.test(name)) {
     const said = typeof name === "string" ? JSON.stringify(name.slice(0, 120)) : described(name);
     throw new Error(
-      `${what}: name is ${said}; it is a file's name as a row holds it (/kissly-pack/...), ` +
+      `${what}: name is ${said}; it is a file's name as a row holds it (/engine-pack/...), ` +
       `read by this action's prefetch. For a row with no file, ask first: ` +
       `if (row.photo) pack.delete(row.photo, {})`);
   }

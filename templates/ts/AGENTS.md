@@ -4,7 +4,7 @@ Kissly takes care of the plumbing: a save is whole or did not happen, and
 two people never overwrite each other. Your work is the business rules:
 writing them, testing them, and finding the ones nobody wrote.
 
-The guide is in `tigerweb/guide/`. **Read its `start.md` before you write
+The guide is in `framework/guide/`. **Read its `start.md` before you write
 code.** It is enough for a first feature, and its last table says which page to
 open when, and how long each is. Open a page when you are about to write that
 part, and no other.
@@ -32,10 +32,10 @@ Use the quickest one that can answer the question.
 
 | When | Run | It tells you |
 |---|---|---|
-| Always, while you write | `tiger-web dev` | What the build refuses, at each save |
-| After each rule | `tiger-web check tests/<rule>.test` | Whether that rule holds. Seconds |
-| When something failed | `tiger-web replay <reference>` | The same call again, on the code as it is now |
-| Once, when the feature is whole | `tiger-web check` | Every rule you tested, and some requests nobody wrote |
+| Always, while you write | `kissly dev` | What the build refuses, at each save |
+| After each rule | `kissly check tests/<rule>.test` | Whether that rule holds. Seconds |
+| When something failed | `kissly replay <reference>` | The same call again, on the code as it is now |
+| Once, when the feature is whole | `kissly check` | Every rule you tested, and some requests nobody wrote |
 | Then | `git diff audit.txt` | What the feature changed in the rules |
 | When the feature is whole | New agents that read it, one a part (step 5) | What is wrong in one part or between two, and which rule no test holds |
 | Before you say it is done, if it is risky | A new agent that attacks it (step 6) | The rules nobody wrote |
@@ -69,7 +69,7 @@ cost money or cannot be undone.
   refusal with a status of its own.
 - What one value may be is a `CHECK` in the schema.
 - Write it as "How the code is written" below says.
-- Run `tiger-web dev` while you work.
+- Run `kissly dev` while you work.
 
 ### 3. Test it
 
@@ -79,17 +79,17 @@ cost money or cannot be undone.
 - The request most tests begin with is the next list of steps
   (`testing.md`). A test about that request writes it out.
 - When a rule changes for new rows only, keep rows from before the change
-  and begin a test from them (`tigerweb/guide/testing-kept-rows.md`).
+  and begin a test from them (`framework/guide/testing-kept-rows.md`).
 - When a page tells people what to do next, open the page in a test and do
   it. It must not be refused.
 - Does it need a person, a request, the clock or a row? Use `.test`. If not,
   put it beside the function: `src/refund.test.ts`.
 - When `check` shows a `given` to add, read each amount in it against the rule
   before you paste it. It is what the code did, not what is right.
-- Run `tiger-web check`. It runs both kinds, and sends requests of its own.
+- Run `kissly check`. It runs both kinds, and sends requests of its own.
 - Break each new rule in the code and see its test fail. Put it back.
 - When a page's own script holds a rule or sends an action, test it by using
-  the page: `ann opens`, `ann clicks` (`tigerweb/guide/testing-pages.md`).
+  the page: `ann opens`, `ann clicks` (`framework/guide/testing-pages.md`).
 - A worker's own code runs in no test. Try it against the service's test
   account.
 
@@ -238,14 +238,14 @@ line does.
 - Do not add a queue, a cache, a lock or a state library.
 - Nothing is retried for you. A worker that failed is asked for again by a
   person, or by a cron, with the same key, so nobody pays twice.
-- Do not edit `tigerweb/`: it is generated.
+- Do not edit `framework/`: it is generated.
 - Never put a secret in the project, and never start a public site with
   `--development`.
 
 ## Done means
 
 - Every rule in `RULES.md` has a test you have seen fail.
-- `tiger-web check` exits with 0, and `audit.txt` is read and committed.
+- `kissly check` exits with 0, and `audit.txt` is read and committed.
 - You tried the page in a browser.
 - You told the person: the rules you added, what you assumed, what the
   attack found, and what is not tested.

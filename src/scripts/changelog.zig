@@ -2,14 +2,14 @@
 // src/scripts/changelog.zig. Phase 4 of docs/plans/release.md.
 //
 // Stage 1 (this commit): verbatim cp.
-// Stage 2 (separate commit): adapt — project name TigerBeetle → TigerWeb,
+// Stage 2 (separate commit): adapt — project name TigerBeetle → Kissly,
 //   keep TigerTracks verbatim (locked decision), keep
 //   origin/release..origin/main git command verbatim (two-branch model
 //   adopted at v0.1.0), wire into zig build scripts -- changelog. Adjust
-//   import paths for TigerWeb's framework/multiversion.zig location.
+//   import paths for Kissly's framework/multiversion.zig location.
 //   Content swap: TB's "Subscribe to tracking issue #2231" sentence in
 //   the auto-inserted boilerplate body becomes "see GitHub issues labeled
-//   `breaking-change`" (Principled — TigerWeb tracks breaking changes via
+//   `breaking-change`" (Principled — Kissly tracks breaking changes via
 //   a label, not a single tracking issue; see decision-changelog-format).
 
 const std = @import("std");
@@ -87,9 +87,9 @@ fn format_changelog(buffer: std.ArrayList(u8).Writer, options: struct {
             .minor = release.triple().minor,
             .patch = release.triple().patch + 1,
         });
-        try buffer.print("## TigerWeb {}\n\n", .{release_next});
+        try buffer.print("## Kissly {}\n\n", .{release_next});
     } else {
-        try buffer.print("## TigerWeb (unreleased)\n\n", .{});
+        try buffer.print("## Kissly (unreleased)\n\n", .{});
     }
     try buffer.print("Released: {s}\n\n", .{options.today});
 
@@ -98,7 +98,7 @@ fn format_changelog(buffer: std.ArrayList(u8).Writer, options: struct {
         const merge = try format_changelog_cut_single_merge(&merges_left) orelse break;
 
         try buffer.print(
-            \\- [#{d}](https://github.com/hireAlanAyala/tiger_web/pull/{d})
+            \\- [#{d}](https://github.com/hireAlanAyala/kissly/pull/{d})
             \\
             \\  {s}
             \\
@@ -146,7 +146,7 @@ fn format_changelog_cut_single_merge(merges_left: *[]const u8) !?struct {
     //    Author: protty <45520026+kprotty@users.noreply.github.com>
     //    Date:   Fri Feb 9 18:37:04 2024 +0000
     //
-    //    Merge pull request #1523 from hireAlanAyala/tiger_web-feature-branch
+    //    Merge pull request #1523 from hireAlanAyala/a-feature-branch
     //
     //    framework: add example feature
 
@@ -183,7 +183,7 @@ pub const ChangelogIterator = struct {
         const start_index = std.mem.indexOf(u8, rest, "##").?;
         assert(rest[start_index - 1] == '\n');
         rest = rest[start_index..];
-        assert(std.mem.startsWith(u8, rest, "## TigerWeb"));
+        assert(std.mem.startsWith(u8, rest, "## Kissly"));
 
         return .{
             .all_entries = rest,
@@ -193,7 +193,7 @@ pub const ChangelogIterator = struct {
 
     pub fn next_changelog(it: *ChangelogIterator) ?Entry {
         if (it.done()) return null;
-        assert(std.mem.startsWith(u8, it.rest, "## TigerWeb"));
+        assert(std.mem.startsWith(u8, it.rest, "## Kissly"));
         // Ours, not TB's: the oldest entry is the last thing in the
         // file. TB's changelog always has its old-style releases
         // after the entries, so TB can require a following section.
@@ -224,15 +224,15 @@ pub const ChangelogIterator = struct {
     }
 
     fn parse_entry(text_full: []const u8) Entry {
-        assert(std.mem.startsWith(u8, text_full, "## TigerWeb"));
+        assert(std.mem.startsWith(u8, text_full, "## Kissly"));
         assert(std.mem.endsWith(u8, text_full, "\n"));
         assert(!std.mem.endsWith(u8, text_full, "\n\n"));
 
         const first_line, var body = stdx.cut(text_full, "\n").?;
-        const release = if (std.mem.eql(u8, first_line, "## TigerWeb (unreleased)"))
+        const release = if (std.mem.eql(u8, first_line, "## Kissly (unreleased)"))
             null
         else
-            Release.parse(stdx.cut_prefix(first_line, "## TigerWeb ").?) catch
+            Release.parse(stdx.cut_prefix(first_line, "## Kissly ").?) catch
                 @panic("invalid changelog");
 
         // Ours, not TB's: an unreleased entry has no "Released:" line
@@ -256,7 +256,7 @@ test ChangelogIterator {
         \\
         \\Some preamble here
         \\
-        \\## TigerWeb 1.2.3
+        \\## Kissly 1.2.3
         \\
         \\Released: 2024-10-23
         \\
@@ -266,7 +266,7 @@ test ChangelogIterator {
         \\
         \\- a cool PR
         \\
-        \\## TigerWeb 1.2.2
+        \\## Kissly 1.2.2
         \\
         \\Released: 2024-10-16
         \\
@@ -283,7 +283,7 @@ test ChangelogIterator {
         .patch = 3,
     });
     try std.testing.expectEqualStrings(entry.text_full,
-        \\## TigerWeb 1.2.3
+        \\## Kissly 1.2.3
         \\
         \\Released: 2024-10-23
         \\

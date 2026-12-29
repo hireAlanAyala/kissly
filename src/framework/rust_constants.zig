@@ -1,4 +1,4 @@
-//! The Rust SDK's constants (`packages/rust/kissly/src/protocol_generated.rs`),
+//! The Rust SDK's constants (`packages/rust/sdk/src/protocol_generated.rs`),
 //! written from the declarations they name: the protocol's tags, version
 //! and limits (`protocol.zig`, and the few it takes from `http.zig`,
 //! `http_response.zig` and `json_validate.zig`), the shared memory's
@@ -23,7 +23,7 @@ const shm_layout = @import("shm_layout.zig");
 const handler_random = @import("handler_random.zig");
 
 /// Where the file is, from the repository's root.
-pub const path = "packages/rust/kissly/src/protocol_generated.rs";
+pub const path = "packages/rust/sdk/src/protocol_generated.rs";
 
 /// The generated file's size bound: under 16 KiB today.
 const file_size_max = 64 * 1024;
@@ -438,7 +438,7 @@ fn handoff_write(writer: anytype) !void {
     try writer.writeAll("}\n");
 }
 
-test "vector: the Rust SDK's constants, packages/rust/kissly/src/protocol_generated.rs" {
+test "vector: the Rust SDK's constants, packages/rust/sdk/src/protocol_generated.rs" {
     var buffer: [file_size_max]u8 = undefined;
     var stream = std.io.fixedBufferStream(&buffer);
     try write(stream.writer());

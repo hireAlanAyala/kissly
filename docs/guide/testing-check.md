@@ -1,6 +1,6 @@
 # What `check` finds on its own
 
-When all your tests pass, `tiger-web check` goes on. It sends requests
+When all your tests pass, `kissly check` goes on. It sends requests
 of its own, keeps each mistake they find as a test, and writes
 `audit.txt`.
 
@@ -13,11 +13,11 @@ ends each worker in every way it can end, with the data your tests gave:
 it does not make up what a bank answers. In half the runs, crons are
 late.
 
-[The shop](https://github.com/hireAlanAyala/tiger_web/tree/main/examples/ecommerce-ts), with one rule forgotten:
+[The shop](https://github.com/hireAlanAyala/kissly/tree/main/examples/ecommerce-ts), with one rule forgotten:
 
 ```output
 failed: complete_order: an `assert` in it did not hold
- --> tigerweb/check/found/complete_order_assert.test:8:23
+ --> framework/check/found/complete_order_assert.test:8:23
   |
 3 | zoe POST /products {"id": "$product_1", "name": "Lamp", "price_cents": 1999, "inventory": 5}
 4 |     -> create_product ok
@@ -28,8 +28,8 @@ failed: complete_order: an `assert` in it did not hold
   |                       ^^ `complete_order` gave no status: an `assert` in it did not hold
   |
   = complete_order: [handle] .complete_order: assertion failed (at src/complete_order.ts:45:3)
-  = again: tiger-web replay --data=tigerweb/check/runs/complete_order_assert 10ea073de9aa
-  = keep: mv tigerweb/check/found/complete_order_assert.test tests/
+  = again: kissly replay --data=framework/check/runs/complete_order_assert 10ea073de9aa
+  = keep: mv framework/check/found/complete_order_assert.test tests/
 ```
 
 **It can find** what your code says is wrong:
@@ -53,7 +53,7 @@ They take up to a minute.
 ## Keep a test it found
 
 `check` takes out every step the mistake does not need. It writes the
-rest to `tigerweb/check/found/`.
+rest to `framework/check/found/`.
 
 1. Mend your code, and run `check`.
 2. Read the test's last `->`: what your action answers now. Is it right?

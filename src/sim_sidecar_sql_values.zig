@@ -186,9 +186,9 @@ test "SQL that names the framework's table is refused as SQL that cannot be run;
     const op_before = h.wal.?.op;
 
     const refused = "prepare_raw: refused";
-    try expect_second_write_fails(&h, "UPDATE tiger_web_log SET marker_op = 0;", &.{}, refused);
-    try expect_second_write_fails(&h, "DELETE FROM Tiger_Web_Log;", &.{}, refused);
-    try expect_declaration_fails(&h, "SELECT marker_op FROM tiger_web_log", refused);
+    try expect_second_write_fails(&h, "UPDATE framework_log SET marker_op = 0;", &.{}, refused);
+    try expect_second_write_fails(&h, "DELETE FROM Framework_Log;", &.{}, refused);
+    try expect_declaration_fails(&h, "SELECT marker_op FROM framework_log", refused);
 
     try std.testing.expectEqual(identity, (try h.storage.log_identity_read()).?);
     // Nothing of the refused requests was logged; the requests served

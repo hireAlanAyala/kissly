@@ -1,6 +1,6 @@
 //! Project tests: the failure page in development, end to end.
 //!
-//! `tiger-web dev` starts its server with `--development`: a
+//! `kissly dev` starts its server with `--development`: a
 //! request whose handler throws gets a failure page that shows the
 //! failure's record under its message, what the handler threw with it,
 //! and the commands that read and replay the record. The commands are
@@ -58,7 +58,7 @@ test "scaffolded project: under dev a failure's page shows its record, and its c
     const reference = failure_page.reference_of(page) orelse return error.TestUnexpectedResult;
     const hex = try shell.fmt("{x:0>32}", .{reference});
     for ([_][]const u8{
-        "<section data-tiger-web-record ",
+        "<section data-framework-record ",
         // The SDK's text names where it threw after it: the place here.
         "error[sidecar_failed]: .request_stamp: it threw&#10;  --&gt; src/request_stamp.ts:24:",
         "&#10;  = saved: nothing&#10;  = cause: [handle] .request_stamp: handle failed after " ++
@@ -66,21 +66,21 @@ test "scaffolded project: under dev a failure's page shows its record, and its c
         "&#10;&#10;stage      handle_pending&#10;call took  ",
     }) |part| try page_expect(page, part);
 
-    const failures_command = try command_of(shell, page, "tiger-web failures ");
-    const replay_command = try command_of(shell, page, "tiger-web replay ");
+    const failures_command = try command_of(shell, page, "kissly failures ");
+    const replay_command = try command_of(shell, page, "kissly replay ");
     try std.testing.expectEqualStrings(
-        try shell.fmt("tiger-web failures {s}", .{hex}),
+        try shell.fmt("kissly failures {s}", .{hex}),
         failures_command,
     );
     try std.testing.expectEqualStrings(
-        try shell.fmt("tiger-web replay {s}", .{hex}),
+        try shell.fmt("kissly replay {s}", .{hex}),
         replay_command,
     );
 
     // The commands as the page gives them, run by the shell from the
-    // project's directory, with `tiger-web` the CLI under test.
-    try shell.env.put("TIGERWEB_ZIG", zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    // project's directory, with `kissly` the CLI under test.
+    try shell.env.put("KISSLY_ZIG", zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
     const path = shell.env.get("PATH") orelse "/usr/bin:/bin";
     try shell.env.put("PATH", try shell.fmt("{s}:{s}", .{
         std.fs.path.dirname(cli_exe).?,

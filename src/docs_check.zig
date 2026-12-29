@@ -2,7 +2,7 @@
 //! website's chapters (site/docs) and the guide (docs/guide). What a
 //! page says in these three forms must exist:
 //!
-//! - a flag, `--name`: one `tiger-web` takes (`reference.flags`);
+//! - a flag, `--name`: one `kissly` takes (`reference.flags`);
 //! - a build error, `error[name]`: a kind the build has
 //!   (`build_diagnostic.Kind`);
 //! - a number with its unit, `4,096 bytes`, `5 seconds`, `64 KB`: the
@@ -16,16 +16,16 @@
 //! of code is one a test runs: its text, whole, is in one of the files
 //! that test builds. A recipe's (`recipes`) is in its own app.
 //!
-//! The guide is also in every project, as `tigerweb/guide/`
+//! The guide is also in every project, as `framework/guide/`
 //! (`project_guide.zig`), so a link of its pages goes to another of them
 //! or to the web, and a page is named by where a project has it.
 //!
-//! And `AGENTS.md`, which `tiger-web new` writes into a project, is read
+//! And `AGENTS.md`, which `kissly new` writes into a project, is read
 //! as a page is, and each thing it names between backticks is known: a
 //! page of the guide, a command, a word the tool says (`agents_words`), or
 //! one that is the text's own (`agents_own`).
 //!
-//! And on the pages about `tiger-web check` (`docs/guide/testing*.md`):
+//! And on the pages about `kissly check` (`docs/guide/testing*.md`):
 //!
 //! - what a page shows `check` printing (a block of the language
 //!   `output`) is in a file a test compares with what it prints
@@ -73,7 +73,7 @@ const guide_root = "docs/guide";
 /// The directories read, every `.md` under them.
 const roots = [_][]const u8{ guide_root, "site/docs" };
 
-/// What `tiger-web new` writes for an agent (`cli.zig`).
+/// What `kissly new` writes for an agent (`cli.zig`).
 const agents_path = "templates/ts/AGENTS.md";
 
 const action_example = "templates/ts/src/create_item.ts";
@@ -108,11 +108,11 @@ const agents_words = [_]struct { text: []const u8, file: []const u8, code: []con
     .{ .text = "`tests/*.test`", .file = "src/cli_arguments.zig", .code = "tests/*.test" },
     .{ .text = "`.test`", .file = "src/cli_arguments.zig", .code = ".test" },
     .{ .text = "`src/<name>.ts`", .file = "cli.zig", .code = "actions_dir = \"src\"" },
-    .{ .text = "`tigerweb/`", .file = "templates/ts/dot-gitignore", .code = "\ntigerweb/\n" },
+    .{ .text = "`framework/`", .file = "templates/ts/dot-gitignore", .code = "\n/framework/\n" },
     .{
-        .text = "`tigerweb/guide/`",
+        .text = "`framework/guide/`",
         .file = "src/project_guide.zig",
-        .code = "guide_dir = \"tigerweb/guide\"",
+        .code = "guide_dir = \"framework/guide\"",
     },
     .{
         .text = "`schema.sql`",
@@ -167,7 +167,7 @@ const flags_foreign = [_]struct { flag: []const u8, whose: []const u8 }{
     .{ .flag = "--retry", .whose = "curl" },
     .{ .flag = "--retry-connrefused", .whose = "curl" },
     // The program's own too, but not one of a command, so the reference has no row for it.
-    .{ .flag = "--version", .whose = "tiger-web itself, and node" },
+    .{ .flag = "--version", .whose = "kissly itself, and node" },
     .{ .flag = "--image", .whose = "CSS: a custom property" },
     .{ .flag = "--no", .whose = "tsc: --noEmit, read up to its capital" },
 };
@@ -300,7 +300,7 @@ const code_pages = [_][]const u8{
     "docs/guide/files.md",
 };
 
-/// The pages about `tiger-web check`: every page of the guide whose name
+/// The pages about `kissly check`: every page of the guide whose name
 /// begins so, and no other.
 const testing_prefix = "docs/guide/testing";
 
@@ -315,7 +315,7 @@ const output_files = [_][]const u8{
     "src/testdata/check_page_press_failed.txt",
     "src/testdata/check_page_not_tested.txt",
 };
-const output_again = "= again: tiger-web replay ";
+const output_again = "= again: kissly replay ";
 
 /// The shop's list, written by `check` and committed: the `example` gate
 /// fails when it is stale. Each line of a block of the language `audit`
@@ -347,7 +347,7 @@ var outputs_unheld_met = [_]u32{0} ** outputs_unheld.len;
 
 /// What a line of a block of no language begins with, on a page about
 /// `check`: a command to type.
-const commands = [_][]const u8{ "tiger-web ", "grep ", "git ", "mv ", "node " };
+const commands = [_][]const u8{ "kissly ", "grep ", "git ", "mv ", "node " };
 
 /// The most words of a page, as `wc -w` counts them, code and tables too.
 /// Agents read a short page whole and cut a part out of a long one
@@ -555,7 +555,7 @@ fn page_check(path: []const u8, text: []const u8) void {
                     continue :flags;
                 }
             }
-            fail(path, line_number, "{s} is not a flag of tiger-web " ++
+            fail(path, line_number, "{s} is not a flag of Kissly " ++
                 "(docs/guide/reference-cli.md). Another program's flag is named in " ++
                 "`flags_foreign`, src/docs_check.zig", .{flag});
         }
@@ -580,7 +580,7 @@ fn page_check(path: []const u8, text: []const u8) void {
             if (std.mem.startsWith(u8, path, testing_prefix) and
                 std.meta.stringToEnum(check_refusal.Kind, name) != null) continue;
             if (excused_find(path, mention)) continue;
-            fail(path, line_number, "{s}: tiger-web has no error of that name " ++
+            fail(path, line_number, "{s}: kissly has no error of that name " ++
                 "(docs/guide/build-errors.md, src/framework/start_error.zig, " ++
                 "src/command_error.zig, src/framework/failure_record.zig)", .{mention});
         }
@@ -637,7 +637,7 @@ fn guide_page_exists(name: []const u8) bool {
 }
 
 /// A page of the guide is read in `docs/guide/` and in a project's
-/// `tigerweb/guide/`: its links work in both, and what it names is where a
+/// `framework/guide/`: its links work in both, and what it names is where a
 /// project has it.
 fn guide_check(arena: std.mem.Allocator, path: []const u8, text: []const u8) !void {
     var line_number: u32 = 0;
@@ -702,8 +702,8 @@ fn agents_known(span: []const u8) bool {
         const in_guide = std.mem.startsWith(u8, inner, guide_dir);
         return guide_page_exists(if (in_guide) inner[guide_dir.len..] else inner);
     }
-    const command = if (std.mem.startsWith(u8, inner, "tiger-web "))
-        inner["tiger-web ".len..]
+    const command = if (std.mem.startsWith(u8, inner, "kissly "))
+        inner["kissly ".len..]
     else
         inner;
     const end = std.mem.indexOfScalar(u8, command, ' ') orelse command.len;
@@ -1325,13 +1325,13 @@ pub fn main() !void {
 
 test "docs_check: what AGENTS.md may name" {
     const known = [_][]const u8{
-        "`workers.md`", "`tigerweb/guide/workers.md`",    "`tiger-web check`",
-        "`check`",      "`tiger-web replay <reference>`", "`LIMIT`",
+        "`workers.md`", "`framework/guide/workers.md`", "`kissly check`",
+        "`check`",      "`kissly replay <reference>`",  "`LIMIT`",
     };
     for (known) |span| try std.testing.expect(agents_known(span));
     const unknown = [_][]const u8{
-        "`worker.md`",  "`tigerweb/guide/worker.md`", "`tiger-web chek`",
-        "`tiger-web `", "`check this`",               "`NOT SEEN`",
+        "`worker.md`", "`framework/guide/worker.md`", "`kissly chek`",
+        "`kissly `",   "`check this`",                "`NOT SEEN`",
     };
     for (unknown) |span| try std.testing.expect(!agents_known(span));
 }
@@ -1408,7 +1408,7 @@ test "docs_check: what a page shows `check` printing is what a test holds" {
     const cases = [_]struct { u32, []const u8 }{
         .{ 0, "```output\n1 test passed\n```\n" },
         // Whole lines of a file, the line that runs a call again apart.
-        .{ 0, "A.\n\n```output\nfailed: a\n  = page: b\n  = again: tiger-web replay 1f\n```\n" },
+        .{ 0, "A.\n\n```output\nfailed: a\n  = page: b\n  = again: kissly replay 1f\n```\n" },
         .{ 1, "```output\n2 tests passed\n```\n" },
         .{ 1, "```output\n1 test\n```\n" },
         .{ 1, "```output\n```\n" },
@@ -1416,7 +1416,7 @@ test "docs_check: what a page shows `check` printing is what a test holds" {
         .{ 0, "```audit\nrule  buy ok  src/buy.ts  NOT REACHED\n```\n" },
         .{ 1, "```audit\nrule  buy ok  src/buy.ts  reached by a.test\n```\n" },
         // With no language: commands, and nothing printed.
-        .{ 0, "```\ntiger-web check\ngrep \"NOT REACHED\" audit.txt\n```\n" },
+        .{ 0, "```\nkissly check\ngrep \"NOT REACHED\" audit.txt\n```\n" },
         .{ 1, "```\n1 test passed\n```\n" },
         .{ 0, "```test\ntest: a\n```\n\n```ts\nconst a = 1;\n```\n" },
     };

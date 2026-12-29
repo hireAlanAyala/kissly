@@ -1,4 +1,4 @@
-//! Sidecar sim tests: call records (`--failures=calls`, what `tiger-web
+//! Sidecar sim tests: call records (`--failures=calls`, what `kissly
 //! dev` keeps). Every CALL the sidecar answered and the server took is
 //! recorded once, with its frames, under its operation's reference: a
 //! request's one CALL, or both of two round trips or of a reroute; a

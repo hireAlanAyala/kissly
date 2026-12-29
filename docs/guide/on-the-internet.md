@@ -1,6 +1,6 @@
 # Putting a site on the internet
 
-You have an application that works under `tiger-web dev`. This page puts
+You have an application that works under `kissly dev`. This page puts
 it on a small Linux server of your own, where it starts by itself, is
 served over https, is backed up every night and can be updated.
 
@@ -34,7 +34,7 @@ names.
   processes that work at the same time. With one core they take turns:
   on a rented server we measured about 13,000 requests a second, and on
   two about 31,000.
-- **Memory.** The small project `tiger-web new` makes took about a fifth
+- **Memory.** The small project `kissly new` makes took about a fifth
   of a gigabyte. A project with [workers](workers.md) runs six more Node
   processes, unless `--workers` says otherwise, and they take more than
   that again.
@@ -65,8 +65,8 @@ In a clean copy of the project (a new `git clone`), on the building
 machine:
 
 ```
-tiger-web build
-tar -czf shop-1.tar.gz .tigerweb package.json package-lock.json src tigerweb node_modules
+kissly build
+tar -czf shop-1.tar.gz .framework package.json package-lock.json src framework node_modules
 scp shop-1.tar.gz example.com:
 ```
 
@@ -93,7 +93,7 @@ The site only reads this folder, so it does not have to own it.
 
 ```
 cd /srv/shop/current
-sudo -u shop ./tigerweb/bin/tiger-web create --data=/var/lib/shop
+sudo -u shop ./framework/bin/server create --data=/var/lib/shop
 ```
 
 A start never makes one, so a disk that is not mounted cannot become a
@@ -111,7 +111,7 @@ echo "SECRET_KEY=$(openssl rand -hex 16)" | sudo tee /etc/shop.conf > /dev/null
 ```
 
 - Without a key the server does not start, nor with the one of
-  `tiger-web dev`, which everybody can read in our source.
+  `kissly dev`, which everybody can read in our source.
 - Keep a copy where you keep your passwords, not in the project. A server
   with another key signs everyone out.
 - What your workers need, such as the key of a payment service, goes in
@@ -133,7 +133,7 @@ StartLimitIntervalSec=0
 User=shop
 WorkingDirectory=/srv/shop/current
 EnvironmentFile=/etc/shop.conf
-ExecStart=/srv/shop/current/tigerweb/bin/tiger-web start --address=127.0.0.1 --port=3000 --data=/var/lib/shop
+ExecStart=/srv/shop/current/framework/bin/server start --address=127.0.0.1 --port=3000 --data=/var/lib/shop
 Restart=always
 RestartSec=2
 KillMode=mixed
@@ -164,7 +164,7 @@ What is not obvious in it:
 
 | Line | Why |
 |---|---|
-| `WorkingDirectory` | The project's folder: the server starts your handlers from it, and reads `.tigerweb` there. In another folder it refuses to start |
+| `WorkingDirectory` | The project's folder: the server starts your handlers from it, and reads `.framework` there. In another folder it refuses to start |
 | `Restart=always`, `StartLimitIntervalSec=0` | A server that ended is started again, however often. By default systemd gives up after a few quick tries |
 | `KillMode=mixed` | A stop is told to the server alone, which ends its own processes |
 | `TimeoutStopSec=infinity` | A stop takes 5 seconds at most ([Stopping it](build-dev-deploy.md)). But when the database was deleted under the running server, it holds the only copy and is writing it out ([more](build-dev-deploy.md#when-the-database-is-taken-away-under-a-running-server)): it must not be killed then |
@@ -181,18 +181,18 @@ as it starts:
 |---|---|---|
 | `--port` | 3000 | Keep it. A second site on the machine needs another, and one port is one server's whatever its address |
 | `--log` | `info`: warnings, errors, and what the server does | Keep it. It says how the server was started and which migrations it applied, and has no line for each page. `warn` leaves only what is wrong |
-| `failures_max`, in `.tigerweb` | 256 failures, which take 130 MB of the disk from the first start | Keep it. Each more takes half a megabyte. Raise it when a failure is written over before you have looked at it |
+| `failures_max`, in `.framework` | 256 failures, which take 130 MB of the disk from the first start | Keep it. Each more takes half a megabyte. Raise it when a failure is written over before you have looked at it |
 | `--failures` | `failures`: why each failed, and not what the user sent | Keep it, unless you may store that. With `inputs` you can [replay](failures.md#replay-run-your-handlers-again-on-a-recorded-request) a failure on your own machine, which finds most bugs at once. But whatever people typed is then in one more file, passwords too |
 | `--workers` | 6 processes, of about 55 MB each, in a project that has [workers](workers.md) | Keep it. Fewer on a machine with 1 GB. More, up to 16, when the log says that a worker's runs have to wait |
 | `--pack`, in a project with [files](files.md) | Refused: where people's files go is yours to say. In a project without files, nothing | Give a bucket, private and of this site alone: [Where files are kept](files.md#where-files-are-kept). With `--development` files go in a folder beside the database, which no backup has |
 | `--pack-hour-site`, `--pack-hour-person`, `--pack-hour-strangers`, in a project with files | Refused: how much may be added in an hour bounds your bill, and is yours to say | Begin with the recommended `1GiB`, `256MiB` and `512MiB`, which `create` prints: [How much may be added in an hour](files.md#how-much-may-be-added-in-an-hour) |
 | `--trace` | Nothing is traced | Keep it. When a page is slow, [trace the running server](build-dev-deploy.md#when-a-page-is-slow) |
-| The two sockets in `/tmp` | `tiger_web_sidecar_3000.sock` for your handlers' processes, `tiger_web_admin_3000.sock` for `tiger-web trace` | Nothing to do. They are named by the port, and only the user who runs the site can use them. With `PrivateTmp=yes` in the unit, `trace` does not find its own |
+| The two sockets in `/tmp` | `framework_sidecar_3000.sock` for your handlers' processes, `framework_admin_3000.sock` for `kissly trace` | Nothing to do. They are named by the port, and only the user who runs the site can use them. With `PrivateTmp=yes` in the unit, `trace` does not find its own |
 
 **Never on a server that people reach:** `--development` shows them what
 your code threw, and takes an empty folder for a new site.
 `--failures=calls` keeps everything everybody sends. Both are for
-`tiger-web dev`.
+`kissly dev`.
 
 ### Which address
 
@@ -265,7 +265,7 @@ a log of who asked for what, are the proxy's to do (Caddy: `log`).
 #!/bin/sh
 set -eu
 cd /srv/shop/current
-./tigerweb/bin/tiger-web backup --data=/var/lib/shop "/mnt/backups/shop-$(date -u +%Y-%m-%d-%H%M%S).db"
+./framework/bin/server backup --data=/var/lib/shop "/mnt/backups/shop-$(date -u +%Y-%m-%d-%H%M%S).db"
 find /mnt/backups -name 'shop-*.db' -mtime +30 -delete
 ```
 
@@ -323,8 +323,8 @@ your rows:
 ```
 cd /srv/shop/current
 sudo install -d -m 700 -o shop -g shop /var/lib/shop-try
-sudo -u shop ./tigerweb/bin/tiger-web restore --data=/var/lib/shop-try /mnt/backups/shop-2026-12-27-030000.db
-sudo -u shop sqlite3 /var/lib/shop-try/tiger_web.db 'SELECT count(*) FROM items'
+sudo -u shop ./framework/bin/server restore --data=/var/lib/shop-try /mnt/backups/shop-2026-12-27-030000.db
+sudo -u shop sqlite3 /var/lib/shop-try/site.db 'SELECT count(*) FROM items'
 ```
 
 ### Put it back for real
@@ -332,7 +332,7 @@ sudo -u shop sqlite3 /var/lib/shop-try/tiger_web.db 'SELECT count(*) FROM items'
 ```
 cd /srv/shop/current
 sudo systemctl stop shop
-sudo -u shop ./tigerweb/bin/tiger-web restore --data=/var/lib/shop /mnt/backups/shop-2026-12-27-030000.db
+sudo -u shop ./framework/bin/server restore --data=/var/lib/shop /mnt/backups/shop-2026-12-27-030000.db
 sudo systemctl start shop
 ```
 
@@ -350,7 +350,7 @@ it first.
 sudo install -d -m 700 -o shop -g shop /mnt/backups
 sudo install -m 600 -o shop -g shop last.db /mnt/backups/
 cd /srv/shop/current
-sudo -u shop ./tigerweb/bin/tiger-web restore --data=/var/lib/shop /mnt/backups/last.db
+sudo -u shop ./framework/bin/server restore --data=/var/lib/shop /mnt/backups/last.db
 ```
 
 **Never copy, move or delete a single file in `/var/lib/shop`.** What was
@@ -422,8 +422,8 @@ first digits are enough:
 
 ```
 cd /srv/shop/current
-sudo -u shop ./tigerweb/bin/tiger-web failures --data=/var/lib/shop
-sudo -u shop ./tigerweb/bin/tiger-web failures --data=/var/lib/shop 3f9a0c51
+sudo -u shop ./framework/bin/server failures --data=/var/lib/shop
+sudo -u shop ./framework/bin/server failures --data=/var/lib/shop 3f9a0c51
 sudo journalctl -u shop -g ref=3f9a0c51
 ```
 
@@ -441,7 +441,7 @@ systemd starts it again.
 **When you watch it from outside**, look for a word of your own page, not
 for the code 200. A failure page is answered with 200 too.
 
-**`tiger-web trace`** ([When a page is slow](build-dev-deploy.md#when-a-page-is-slow))
+**`kissly trace`** ([When a page is slow](build-dev-deploy.md#when-a-page-is-slow))
 writes its file into the version's folder, which `shop` may not do here,
 and says so. For the time of the trace: `sudo chown shop /srv/shop/releases/1`.
 
@@ -462,10 +462,10 @@ What grows:
 
 | | |
 |---|---|
-| `tiger_web.db` | Your rows |
-| `tiger_web.db.wal` | A record of every save. It is never made shorter |
-| `tiger_web.db.replaced-...` | The whole site as it was before a `restore`, one for each, of 130 MB and more. When you are sure that you do not need it, delete the folder whole |
-| `tiger_web.db.failures` | Does not grow. It has its full size from the first start |
+| `site.db` | Your rows |
+| `site.db.wal` | A record of every save. It is never made shorter |
+| `site.db.replaced-...` | The whole site as it was before a `restore`, one for each, of 130 MB and more. When you are sure that you do not need it, delete the folder whole |
+| `site.db.failures` | Does not grow. It has its full size from the first start |
 | `/srv/shop/releases`, `/mnt/backups` | Old versions and backups. Delete whole ones |
 
 ## What one server can do, and what it cannot

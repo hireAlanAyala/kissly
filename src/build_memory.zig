@@ -159,7 +159,7 @@ pub fn write(writer: anytype, free: Free, said: Answer) !void {
         "  = why: it takes about {d} MB. With less the system ends the compiler, or the " ++
         "machine answers nobody for a long time\n" ++
         "  = help: {s}build on another machine and copy the built project here " ++
-        "(tigerweb/guide/on-the-internet.md)\n";
+        "(framework/guide/on-the-internet.md)\n";
     const args = .{
         free.memory / MiB,
         free.swap / MiB,

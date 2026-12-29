@@ -1,82 +1,82 @@
-$ tiger-web failures --data=
+$ kissly failures --data=
 error[argument_empty]: `--data=` has no value
   = help: write `--data=<folder>`; a variable that is not set gives nothing
 exit 1
 
-$ tiger-web failures .
+$ kissly failures .
 error[argument_gone]: `failures` does not take `.` any more
   = help: leave it out: the project's own data is what is read. Another folder is named with `--data=<folder>`
 exit 1
 
-$ tiger-web failures $DATA/tiger_web.db
-error[record_is_database]: $DATA/tiger_web.db is a database, not its failure record
+$ kissly failures $DATA/site.db
+error[record_is_database]: $DATA/site.db is a database, not its failure record
   = help: name the folder it is in: --data=$DATA
 exit 1
 
-$ tiger-web failures gone.failures
+$ kissly failures gone.failures
 error[record_missing]: gone.failures is not there
   = help: name the folder the server was started on, --data=<folder>, or a record's own file
 exit 1
 
-$ tiger-web failures .tigerweb
-error[record_unknown]: .tigerweb is not a failure record
+$ kissly failures .framework
+error[record_unknown]: .framework is not a failure record
   = help: name the folder the server was started on, --data=<folder>, or a record's own file
 exit 1
 
-$ tiger-web start --address=127.0.0.1 --port=0 --data=$DATA/gone
+$ kissly start --address=127.0.0.1 --port=0 --data=$DATA/gone
 error[folder_missing]: the folder $DATA/gone is not there
   = saved: nothing was changed
   = why: a start never makes a database: a disk that is not mounted, or a name typed wrong, would be a new, empty site
-  = help: mount the disk, or correct --data. For a new site, once: `tiger-web create --data=$DATA/gone`
+  = help: mount the disk, or correct --data. For a new site, once: `kissly create --data=$DATA/gone`
 exit 1
 
-$ tiger-web start --address=127.0.0.1 --port=0 --data=$DATA/tiger_web.db
-error[data_is_file]: $DATA/tiger_web.db is a file, and --data names a folder
+$ kissly start --address=127.0.0.1 --port=0 --data=$DATA/site.db
+error[data_is_file]: $DATA/site.db is a file, and --data names a folder
   = saved: nothing was changed
   = why: a site's data is more than one file, and the server names them
-  = help: --data=$DATA, when its database is there as tiger_web.db
+  = help: --data=$DATA, when its database is there as site.db
 exit 1
 
-$ tiger-web start --data=$DATA
+$ kissly start --data=$DATA
 error[address_missing]: start needs --address=<ip>, the address the server listens on
   = saved: nothing was changed
   = why: who can reach the server past your proxy, without https, follows from it, so it is yours to say
   = help: recommended: --address=127.0.0.1, with the proxy on the same machine. In a container: --address=0.0.0.0, with its port published only to the proxy. With the proxy on another machine: this machine's private address, as --address=10.0.0.5
 exit 1
 
-$ tiger-web failures two.failures zzzzzzzz
+$ kissly failures two.failures zzzzzzzz
 error[reference_invalid]: `zzzzzzzz` is no reference
   = help: a reference is 32 digits, 0 to 9 and a to f, and is given by its first 8 or more
 exit 1
 
-$ tiger-web failures two.failures 0123
+$ kissly failures two.failures 0123
 error[reference_invalid]: `0123` is no reference
   = help: a reference is 32 digits, 0 to 9 and a to f, and is given by its first 8 or more
 exit 1
 
-$ tiger-web failures two.failures 01234567
+$ kissly failures two.failures 01234567
 error[reference_ambiguous]: two.failures: '01234567': more than one record's reference begins so
   = help: give more digits
 exit 1
 
-$ tiger-web failures two.failures ffffffff
+$ kissly failures two.failures ffffffff
 error[reference_unknown]: two.failures: 'ffffffff': no record has this reference
-  = why: only the newest failures are kept, as many as `failures_max` in .tigerweb says
-  = help: `tiger-web failures two.failures` lists them
+  = why: only the newest failures are kept, as many as `failures_max` in .framework says
+  = help: `kissly failures two.failures` lists them
 exit 1
 
-$ tiger-web failures --call=2 two.failures
+$ kissly failures --call=2 two.failures
 error[reference_missing]: --call, --export and --export-text are of one failure, and none is named
-  = help: give its reference too: `tiger-web failures` lists them
+  = help: give its reference too: `kissly failures` lists them
 exit 1
 
-$ tiger-web failures --call=2 one.failures 0123456789abcdef0123456789abcdef
+$ kissly failures --call=2 one.failures 0123456789abcdef0123456789abcdef
 error[call_unknown]: 0123456789abcdef0123456789abcdef has no record of CALL 2
   --> one.failures
-  = help: `tiger-web failures <reference>`, with no --call, shows all it has
+  = help: `kissly failures <reference>`, with no --call, shows all it has
 exit 1
 
-$ tiger-web failures one.failures 0123456789abcdef0123456789abcdef
+$ kissly failures one.failures 0123456789abcdef0123456789abcdef
 reference         0123456789abcdef0123456789abcdef
 error[sidecar_failed]: (1): it threw
   --> src/pay.ts:31:11
@@ -110,248 +110,248 @@ checksum frames   635037dbb2b81e9bf114d2092a5aa1ad
 frames            not kept (--failures=inputs)
 exit 0
 
-$ tiger-web failures --export=a.failures --export-text=b.json one.failures 01234567
+$ kissly failures --export=a.failures --export-text=b.json one.failures 01234567
 error[export_twice]: --export and --export-text are not given together
   = why: the first copies the record, and the second writes a text
   = help: leave one
 exit 1
 
-$ tiger-web failures --export=none/a.failures one.failures 01234567
+$ kissly failures --export=none/a.failures one.failures 01234567
 error[export_folder]: the folder none is not there
   = saved: nothing was written
   = why: a.failures would be in it, and an export makes no folder
   = help: make it first: `mkdir -p none`
 exit 1
 
-$ tiger-web failures --export=one.failures one.failures 01234567
+$ kissly failures --export=one.failures one.failures 01234567
 error[export_exists]: one.failures is there already
   = saved: nothing was written
   = why: an export never writes over a file
   = help: give another name, or delete that file first
 exit 1
 
-$ tiger-web failures --export-text=none/b.json one.failures 01234567
+$ kissly failures --export-text=none/b.json one.failures 01234567
 error[call_unreplayable]: 0123456789abcdef0123456789abcdef: CALL 1 cannot be written as text
   = cause: recorded with another registry of actions: its action numbers name other actions in this build
-  = help: `tiger-web failures <reference>` shows what is kept of it
+  = help: `kissly failures <reference>` shows what is kept of it
 exit 1
 
-$ tiger-web replay one.failures
+$ kissly replay one.failures
 error[handlers_unnamed]: --handlers is not given: the command that runs the project's handlers
-  = help: run `tiger-web replay` in the project: it gives its own
+  = help: run `kissly replay` in the project: it gives its own
 exit 2
 
-$ tiger-web replay --handlers=false two.failures
+$ kissly replay --handlers=false two.failures
 error[reference_missing]: the file holds records of more than one failure
-  = help: give the reference of the one to replay: `tiger-web failures <file>` lists them
+  = help: give the reference of the one to replay: `kissly failures <file>` lists them
 exit 2
 
-$ tiger-web replay --handlers=false empty.failures
+$ kissly replay --handlers=false empty.failures
 error[record_empty]: the file holds no record
-  = help: `tiger-web failures <reference> --export=<file>` writes one
+  = help: `kissly failures <reference> --export=<file>` writes one
 exit 2
 
-$ tiger-web replay --handlers=false .tigerweb
-error[record_unknown]: .tigerweb: neither a failure record nor a CALL as text
-  = help: `tiger-web failures` writes both: --export=<file> a record, and --export-text=<file> a text
+$ kissly replay --handlers=false .framework
+error[record_unknown]: .framework: neither a failure record nor a CALL as text
+  = help: `kissly failures` writes both: --export=<file> a record, and --export-text=<file> a text
 exit 2
 
-$ tiger-web replay --handlers=false gone.json
+$ kissly replay --handlers=false gone.json
 error[record_missing]: gone.json is not there
   = help: name the folder the server was started on, --data=<folder>, or a record's own file
 exit 2
 
-$ tiger-web replay --handlers=false texts
+$ kissly replay --handlers=false texts
 ran 0: 0 same, 0 different, 0 with no answer to compare; refused 0; left out 0
 error[texts_missing]: texts holds no CALL as text
-  = help: `tiger-web failures --export-text=<file> <reference>` writes one
+  = help: `kissly failures --export-text=<file> <reference>` writes one
 exit 2
 
-$ tiger-web replay --handlers=false texts 01234567
+$ kissly replay --handlers=false texts 01234567
 error[text_alone]: texts is a folder: every text in it is run
   = help: leave out the reference, --call and --all, or name one file of it
 exit 2
 
-$ tiger-web replay --handlers=false --all one.failures 01234567
+$ kissly replay --handlers=false --all one.failures 01234567
 error[all_alone]: --all replays every record, and one of them is named too
   = help: leave out --all, or the reference and --call
 exit 2
 
-$ tiger-web replay --handlers=false --all one.failures
+$ kissly replay --handlers=false --all one.failures
 replayed 0: 0 same, 0 different; skipped 1
   skipped 1: of another registry of actions (the project gained or lost one since)
 error[nothing_replayed]: nothing was replayed: no record holds what its handlers were given, with their answer
-  = why: `tiger-web dev` keeps both, and a server only with --failures=calls
-  = help: do it again under `tiger-web dev`, then replay
+  = why: `kissly dev` keeps both, and a server only with --failures=calls
+  = help: do it again under `kissly dev`, then replay
 exit 2
 
-$ tiger-web replay --handlers=false bad.json
+$ kissly replay --handlers=false bad.json
 error[text_refused]: bad.json is not a CALL the handlers can be given
-  = cause: tiger_web_call: missing
-  = help: correct that field. `tiger-web failures <reference> --export-text=<file>` writes a whole one
+  = cause: framework_call: missing
+  = help: correct that field. `kissly failures <reference> --export-text=<file>` writes a whole one
 exit 2
 
-$ tiger-web trace
+$ kissly trace
 error[trace_incomplete]: trace needs --port=<n>, the port of a running server, and --seconds=<n>, how long to trace
-  = help: `tiger-web trace --port=3000 --seconds=30`, and Ctrl-C ends it earlier. To read a trace made before, give its file
+  = help: `kissly trace --port=3000 --seconds=30`, and Ctrl-C ends it earlier. To read a trace made before, give its file
 exit 1
 
-$ tiger-web trace trace.txt
+$ kissly trace trace.txt
 error[trace_name]: trace.txt is not a trace: its name ends in .json
-  = help: to make one of a running server: `tiger-web trace --port=3000 --seconds=30`
+  = help: to make one of a running server: `kissly trace --port=3000 --seconds=30`
 exit 1
 
-$ tiger-web trace gone.json
+$ kissly trace gone.json
 error[trace_unread]: gone.json cannot be read
   = cause: there is no such file
-  = help: name a file that `tiger-web trace --port=<n> --seconds=<n>` made, as it made it
+  = help: name a file that `kissly trace --port=<n> --seconds=<n>` made, as it made it
 exit 1
 
-$ tiger-web trace bad.json
+$ kissly trace bad.json
 error[trace_unread]: bad.json is not a trace that can be read
   = cause: not a trace: it does not begin with a line of `[`
-  = help: name a file that `tiger-web trace --port=<n> --seconds=<n>` made, as it made it
+  = help: name a file that `kissly trace --port=<n> --seconds=<n>` made, as it made it
 exit 1
 
-$ tiger-web trace --port=1 --seconds=1 bad.json
+$ kissly trace --port=1 --seconds=1 bad.json
 error[trace_or_file]: a trace is made of a running server, or bad.json, made before, is read: not both
-  = help: to read it, `tiger-web trace bad.json`
+  = help: to read it, `kissly trace bad.json`
 exit 1
 
-$ tiger-web trace --port=0 --seconds=1
+$ kissly trace --port=0 --seconds=1
 error[argument_value]: --port is the port of a server that runs, and 0 is none
   = help: the server's first line of its log says its port
 exit 1
 
-$ tiger-web trace --port=1 --seconds=0
+$ kissly trace --port=1 --seconds=0
 error[argument_value]: --seconds is from 1 to 3600, and 0 is not
   = help: 30 is enough for most: `--seconds=30`
 exit 1
 
-$ tiger-web trace --port=1 --seconds=1
+$ kissly trace --port=1 --seconds=1
 connecting to server at :1...
 error[server_unreachable]: no server could be reached on port 1, so nothing was traced
-  --> /tmp/tiger_web_admin_1.sock
+  --> /tmp/framework_admin_1.sock
   = cause: FileNotFound
   = help: start the server, or give the port it runs on. A server that another user started is traced as that user
 exit 1
 
-$ tiger-web start --development --data=$DATA --trace
+$ kissly start --development --data=$DATA --trace
 error[trace_unbounded]: --trace needs --trace-max=<size>
   = why: such a trace ends only with the server, so its file is given a bound
   = help: write `--trace --trace-max=50mb`
 exit 1
 
-$ tiger-web start --development --data=$DATA --trace-max=1mb
+$ kissly start --development --data=$DATA --trace-max=1mb
 error[trace_unbounded]: --trace-max is of --trace, which is not given
-  = help: write both. To trace a server that runs: `tiger-web trace --port=<n> --seconds=<n>`
+  = help: write both. To trace a server that runs: `kissly trace --port=<n> --seconds=<n>`
 exit 1
 
-$ tiger-web start --development --data=$DATA --trace --trace-max=1
+$ kissly start --development --data=$DATA --trace --trace-max=1
 error[argument_value]: `--trace-max` is a size, and `1` is not one it takes
   = why: a trace's file has at least 1024 bytes: one event
   = help: write it as `--trace-max=50mb`, 100kb or 1gb
 exit 1
 
-$ tiger-web start --development --data=$DATA --workers=1000
+$ kissly start --development --data=$DATA --workers=1000
 error[argument_value]: `--workers` is a whole number, 0 to 255, and `1000` is not
   = help: write one in its place, `--workers=<n>`
 exit 1
 
-$ tiger-web start --development --data=$DATA --address=localhost
+$ kissly start --development --data=$DATA --address=localhost
 error[address_invalid]: --address=localhost is not an IP address
   = saved: nothing was changed
   = why: the server listens on the address it is given. A name can lead to several, and to another one tomorrow; the port is --port's
   = help: --address=127.0.0.1 or --address=::1 is this machine only, 0.0.0.0 every address of it, and :: every one with IPv6
 exit 1
 
-$ tiger-web start --development --data=$DATA --address=192.0.2.1
+$ kissly start --development --data=$DATA --address=192.0.2.1
 error[address_not_here]: 192.0.2.1 is not an address of this machine
   = saved: nothing was changed
   = why: a server listens on an address its own machine has
   = help: `ip address` lists them. A public address often belongs to the provider's router, and the machine has a private one
 exit 1
 
-$ tiger-web start --development --data=$DATA --port=x
+$ kissly start --development --data=$DATA --port=x
 error[argument_value]: `--port` is a whole number, 0 to 65535, and `x` is not
   = help: write one in its place, `--port=<n>`
 exit 1
 
-$ tiger-web start --development --data=$DATA --prot=1
+$ kissly start --development --data=$DATA --prot=1
 error[argument_unknown]: `start` does not take `--prot=1`
   = help: write `--port=1`
 exit 1
 
-$ tiger-web start --development --data
+$ kissly start --development --data
 error[argument_form]: `--data` is given its value with `=`
   = help: write `--data=<folder>`
 exit 1
 
-# .tigerweb: failures_max = many
-$ tiger-web start --development --data=$DATA
+# .framework: failures_max = many
+$ kissly start --development --data=$DATA
 error[setting_invalid]: `failures_max = many` is not a number
-  --> .tigerweb
+  --> .framework
   = why: it is how many failures the server keeps, from 0 (none) to 16384
   = help: correct the line, or leave it out: without it, 256
 exit 1
 
-# .tigerweb: failures_max
-$ tiger-web failures
+# .framework: failures_max
+$ kissly failures
 error[setting_form]: a line is not `key = value`: `failures_max`
-  --> .tigerweb:1
+  --> .framework:1
   = help: begin it with the key, in the first column, or with `#` for a comment
 exit 1
 
-# .tigerweb: failures_max =
-$ tiger-web failures
+# .framework: failures_max =
+$ kissly failures
 error[setting_empty]: `failures_max` has no value
-  --> .tigerweb:1
+  --> .framework:1
   = help: write one after the `=`, or take the line out
 exit 1
 
-# .tigerweb: data = a
+# .framework: data = a
 data = b
-$ tiger-web failures
+$ kissly failures
 error[setting_twice]: `data` is given twice
-  --> .tigerweb:1
-  --> .tigerweb:2
+  --> .framework:1
+  --> .framework:2
   = help: leave one of the two lines
 exit 1
 
-# .tigerweb: dta = a
-$ tiger-web failures
+# .framework: dta = a
+$ kissly failures
 error[setting_unknown]: there is no setting `dta`
-  --> .tigerweb:1
+  --> .framework:1
   = help: write `data`
 exit 1
 
-# .tigerweb: colour = a
-$ tiger-web failures
+# .framework: colour = a
+$ kissly failures
 error[setting_unknown]: there is no setting `colour`
-  --> .tigerweb:1
+  --> .framework:1
   = help: the settings are version, data, body_max, failures_max, unit_tests
 exit 1
 
-$ tiger-web strat
+$ kissly strat
 error[command_unknown]: `strat` is not a command
   = help: the commands are create, start, trace, reset, backup, restore, failures and replay
 exit 1
 
-$ tiger-web backup --data=$DATA
+$ kissly backup --data=$DATA
 error[argument_missing]: `backup` needs `<file>`
-  = help: `tiger-web backup --help` says what it is, with an example
+  = help: `server backup --help` says what it is, with an example
 exit 1
 
-$ tiger-web backup --data=$DATA $DATA
+$ kissly backup --data=$DATA $DATA
 error[backup_is_folder]: '$DATA' is a folder, and a backup is one file
   = saved: nothing was made
-  = help: name the file: `tiger-web backup --data=$DATA $DATA/shop.db`
+  = help: name the file: `kissly backup --data=$DATA $DATA/shop.db`
 exit 1
 
-$ tiger-web backup --data=$DATA/gone a.db
+$ kissly backup --data=$DATA/gone a.db
 error[folder_missing]: the folder $DATA/gone is not there
   = saved: nothing was changed
   = why: a start never makes a database: a disk that is not mounted, or a name typed wrong, would be a new, empty site
-  = help: mount the disk, or correct --data. For a new site, once: `tiger-web create --data=$DATA/gone`
+  = help: mount the disk, or correct --data. For a new site, once: `kissly create --data=$DATA/gone`
 exit 1
 

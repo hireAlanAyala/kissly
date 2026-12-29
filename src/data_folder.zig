@@ -9,7 +9,7 @@
 //!
 //! Each refusal is a way saved rows were lost, or could be: a folder that
 //! a deployment replaces, a disk that was not mounted, a file system that
-//! is gone with the machine's memory or does not hold a lock. `tiger-web
+//! is gone with the machine's memory or does not hold a lock. `kissly
 //! dev` skips those of the place: its database is there to be thrown
 //! away.
 
@@ -25,7 +25,7 @@ const log_suffix = @import("framework/wal.zig").file_suffix;
 
 /// The database's file in the folder. Everything else in it that is the
 /// server's has a name that begins with this one.
-pub const database_name = "tiger_web.db";
+pub const database_name = "site.db";
 
 /// The files of a trouble and of its cure. Each is there only until a
 /// restore has ended, and a start refuses while one is (`unsettled_find`).
@@ -149,7 +149,7 @@ pub fn resetting_write(w: anytype, db: []const u8) !void {
         "done\n" ++
         "  = saved: nothing was changed\n" ++
         "  = why: files that belong to the database may be deleted already\n" ++
-        "  = help: `tiger-web reset`, in the project, ends it\n", .{db});
+        "  = help: `kissly reset`, in the project, ends it\n", .{db});
 }
 
 /// The folder itself, or the one it will be made in.
@@ -208,7 +208,7 @@ fn folder_refused(w: anytype, folder: []const u8) !bool {
             try start_error.write(w, .folder_missing, "the folder {s} is not there\n" ++
                 "  = saved: nothing was changed\n" ++
                 missing_why ++ "  = help: mount the disk, or correct --data. For a new " ++
-                "site, once: `tiger-web create --data={s}`\n", .{ folder, folder });
+                "site, once: `kissly create --data={s}`\n", .{ folder, folder });
             return true;
         },
         else => {
@@ -251,7 +251,7 @@ fn database_missing(
     try start_error.write(w, .database_missing, "there is no database in {s}\n" ++
         "  = saved: nothing was changed\n" ++
         missing_why ++ "  = help: if the site ran before, its database is in another place: " ++
-        "mount its disk, or correct --data. For a new site, once: `tiger-web create " ++
+        "mount its disk, or correct --data. For a new site, once: `kissly create " ++
         "--data={s}`\n", .{ folder, folder });
     return true;
 }
@@ -413,7 +413,7 @@ pub fn unsettled_write(w: anytype, folder: []const u8, unsettled: *const Unsettl
                 "before it was done\n" ++
                 "  = saved: nothing is lost: what was there is kept\n" ++
                 "  = why: a start now would run on files that are partly the old ones\n" ++
-                "  = help: give it again, and it ends what it began: `tiger-web restore " ++
+                "  = help: give it again, and it ends what it began: `kissly restore " ++
                 "--data={s} {s}`\n", .{
                 folder, folder, source orelse "<your backup>",
             });
@@ -426,7 +426,7 @@ pub fn unsettled_write(w: anytype, folder: []const u8, unsettled: *const Unsettl
                 "  = why: the database was deleted, moved or replaced while a server ran on " ++
                 "it, and before it stopped the server wrote every save it had answered to that " ++
                 "file\n" ++
-                "  = help: put it in its place, then start again: `tiger-web restore " ++
+                "  = help: put it in its place, then start again: `kissly restore " ++
                 "--data={s} {s}`\n", .{
                 folder, Files{ .paths = files }, folder, files[files.len - 1],
             });
@@ -533,8 +533,8 @@ const Elsewhere = struct {
             elsewhere.folder,
         }) catch "";
         if (kind_of(db)) |_| {} else |_| return;
-        try w.print(". The database that is here gets there in two steps: `tiger-web backup " ++
-            "--data={s} shop.db`, then `tiger-web restore --data=<new folder> shop.db`", .{
+        try w.print(". The database that is here gets there in two steps: `kissly backup " ++
+            "--data={s} shop.db`, then `kissly restore --data=<new folder> shop.db`", .{
             elsewhere.folder,
         });
     }
@@ -569,14 +569,14 @@ fn folder_owner_refused(w: anytype, folder: []const u8) !bool {
 /// The project a folder is inside of: the one this server was built in,
 /// which it runs from, or the one the command was given in.
 fn project_find(arena: std.mem.Allocator, folder: []const u8) !?[]const u8 {
-    const built = "/tigerweb/bin/tiger-web";
+    const built = "/framework/bin/server";
     if (std.fs.selfExePathAlloc(arena)) |program| {
         if (std.mem.endsWith(u8, program, built)) {
             const project = program[0 .. program.len - built.len];
             if (path_inside(folder, project)) return project;
         }
     } else |_| {}
-    if (kind_of("tigerweb")) |kind| {
+    if (kind_of("framework")) |kind| {
         if (kind != .directory) return null;
         const project = try std.fs.cwd().realpathAlloc(arena, ".");
         if (path_inside(folder, project)) return project;
@@ -821,18 +821,18 @@ test "data folder: a start on what is not there names it, and how a new site is 
 
     try env.refuses(start_refused, "none/", "error[folder_missing]: the folder $/none is not " ++
         "there\n" ++ never_words ++ "  = help: mount the disk, or correct --data. For a new " ++
-        "site, once: `tiger-web create --data=$/none`\n");
+        "site, once: `kissly create --data=$/none`\n");
     try env.tmp.dir.makeDir("shop");
     try env.refuses(start_refused, "shop", "error[database_missing]: there is no database in " ++
         "$/shop\n" ++ never_words ++ "  = help: if the site ran before, its database is in " ++
-        "another place: mount its disk, or correct --data. For a new site, once: `tiger-web " ++
+        "another place: mount its disk, or correct --data. For a new site, once: `kissly " ++
         "create --data=$/shop`\n");
     try env.tmp.dir.writeFile(.{ .sub_path = "shop/app.db", .data = "x" });
     try env.refuses(start_refused, "shop/app.db", "error[data_is_file]: $/shop/app.db is a " ++
         "file, and --data names a folder\n" ++
         "  = saved: nothing was changed\n" ++
         "  = why: a site's data is more than one file, and the server names them\n" ++
-        "  = help: --data=$/shop, when its database is there as tiger_web.db\n");
+        "  = help: --data=$/shop, when its database is there as site.db\n");
 }
 
 test "data folder: files of a database that is gone are no place for a new one" {
@@ -844,21 +844,21 @@ test "data folder: files of a database that is gone are no place for a new one" 
     const left = [_][]const u8{ "-wal", ".wal" };
     inline for (left) |suffix| {
         // Empty is no loss.
-        try env.tmp.dir.writeFile(.{ .sub_path = "shop/tiger_web.db" ++ suffix, .data = "" });
+        try env.tmp.dir.writeFile(.{ .sub_path = "shop/site.db" ++ suffix, .data = "" });
         try env.accepts(create_refused, "shop");
-        try env.tmp.dir.writeFile(.{ .sub_path = "shop/tiger_web.db" ++ suffix, .data = "row" });
+        try env.tmp.dir.writeFile(.{ .sub_path = "shop/site.db" ++ suffix, .data = "row" });
         const words = "error[database_gone]: the database of $/shop is gone, and files of it " ++
             "are still there\n" ++
-            "  --> $/shop/tiger_web.db" ++ suffix ++ "\n" ++
+            "  --> $/shop/site.db" ++ suffix ++ "\n" ++
             "  = saved: nothing was changed\n" ++
-            "  = why: something deleted or moved tiger_web.db alone. Saved rows may be in what " ++
+            "  = why: something deleted or moved site.db alone. Saved rows may be in what " ++
             "is left\n" ++
-            "  = help: put your last backup in its place: `tiger-web restore --data=$/shop " ++
+            "  = help: put your last backup in its place: `kissly restore --data=$/shop " ++
             "<your backup>`. It keeps what is there now, in a folder beside it. For a new site, " ++
             "take another folder\n";
         try env.refuses(start_refused, "shop", words);
         try env.refuses(create_refused, "shop", words);
-        try env.tmp.dir.deleteFile("shop/tiger_web.db" ++ suffix);
+        try env.tmp.dir.deleteFile("shop/site.db" ++ suffix);
     }
 }
 
@@ -868,23 +868,23 @@ test "data folder: an empty database, a link to one, and one that may not be wri
     defer env.deinit();
 
     try env.tmp.dir.makeDir("shop");
-    try env.tmp.dir.writeFile(.{ .sub_path = "shop/tiger_web.db", .data = "" });
-    try env.refuses(start_refused, "shop", "error[database_empty]: $/shop/tiger_web.db is " ++
+    try env.tmp.dir.writeFile(.{ .sub_path = "shop/site.db", .data = "" });
+    try env.refuses(start_refused, "shop", "error[database_empty]: $/shop/site.db is " ++
         "empty\n" ++
         "  = saved: nothing was changed\n" ++
         "  = why: a database never is: something cut the file\n" ++
-        "  = help: put your last backup in its place: `tiger-web restore --data=$/shop <your " ++
+        "  = help: put your last backup in its place: `kissly restore --data=$/shop <your " ++
         "backup>`. It keeps what is there now, in a folder beside it\n");
 
-    try env.tmp.dir.writeFile(.{ .sub_path = "shop/tiger_web.db", .data = "pages" });
+    try env.tmp.dir.writeFile(.{ .sub_path = "shop/site.db", .data = "pages" });
     try env.accepts(start_refused, "shop");
     // A link to the folder is the folder.
     try env.tmp.dir.symLink("shop", "current", .{ .is_directory = true });
     try env.accepts(start_refused, "current/");
 
     try env.tmp.dir.makeDir("linked");
-    try env.tmp.dir.symLink("../shop/tiger_web.db", "linked/tiger_web.db", .{});
-    try env.refuses(start_refused, "linked", "error[database_link]: $/linked/tiger_web.db is a " ++
+    try env.tmp.dir.symLink("../shop/site.db", "linked/site.db", .{});
+    try env.refuses(start_refused, "linked", "error[database_link]: $/linked/site.db is a " ++
         "link to another file\n" ++
         "  = saved: nothing was changed\n" ++
         "  = why: SQLite keeps rows beside the file it leads to, and the server keeps its own " ++
@@ -894,9 +894,9 @@ test "data folder: an empty database, a link to one, and one that may not be wri
 
     // Root writes whatever the mode says.
     if (std.os.linux.geteuid() == 0) return;
-    try std.posix.fchmodat(env.tmp.dir.fd, "shop/tiger_web.db", 0o400, 0);
+    try std.posix.fchmodat(env.tmp.dir.fd, "shop/site.db", 0o400, 0);
     try env.refuses(start_refused, "shop", "error[database_not_writable]: this user may not " ++
-        "write $/shop/tiger_web.db\n" ++
+        "write $/shop/site.db\n" ++
         "  = saved: nothing was changed\n" ++
         "  = why: the server saves to the database, and to files it makes beside it\n" ++
         "  = help: `ls -la $/shop` says whose they are, and what may be done with them. If the " ++
@@ -918,7 +918,7 @@ test "data folder: create makes the last folder of a path, and never a second da
         "what leads to it\n");
     try env.tmp.dir.makeDir("shop");
     try env.accepts(create_refused, "shop");
-    try env.tmp.dir.writeFile(.{ .sub_path = "shop/tiger_web.db", .data = "pages" });
+    try env.tmp.dir.writeFile(.{ .sub_path = "shop/site.db", .data = "pages" });
     try env.refuses(create_refused, "shop/", "error[database_exists]: $/shop holds a database " ++
         "already\n" ++
         "  = saved: nothing was changed\n" ++
@@ -953,29 +953,29 @@ test "data folder: what is not settled is refused by all three, and the first th
     defer env.deinit();
 
     try env.tmp.dir.makeDir("shop");
-    const note = "tiger_web.db.replaced-1\n/backups/shop.db\n";
+    const note = "site.db.replaced-1\n/backups/shop.db\n";
     // Each beside those before it: what has to be done first is said.
     const cases = [_]struct { name: []const u8, text: []const u8 = "", words: []const u8 }{
         .{ .name = overwritten_name, .words = "was written over while a server ran on it\n" },
         .{ .name = rescuing_name, .words = "was killed while it wrote what was saved" },
-        .{ .name = rescued_prefix ++ "1", .words = "  --> $/shop/tiger_web.db.rescued-1\n  = " },
+        .{ .name = rescued_prefix ++ "1", .words = "  --> $/shop/site.db.rescued-1\n  = " },
         .{
             .name = rescued_prefix ++ "2",
-            .words = "`tiger-web restore --data=$/shop $/shop/tiger_web.db.rescued-2`",
+            .words = "`kissly restore --data=$/shop $/shop/site.db.rescued-2`",
         },
         .{
             .name = restore_from_name,
             .text = note[0..20],
-            .words = "`tiger-web restore --data=$/shop <your backup>`",
+            .words = "`kissly restore --data=$/shop <your backup>`",
         },
         .{
             .name = restore_from_name,
             .text = note,
-            .words = "`tiger-web restore --data=$/shop /backups/shop.db`",
+            .words = "`kissly restore --data=$/shop /backups/shop.db`",
         },
         .{
             .name = restored_name,
-            .words = "`tiger-web restore --data=$/shop $/shop/tiger_web.db.restored`",
+            .words = "`kissly restore --data=$/shop $/shop/site.db.restored`",
         },
     };
     for (cases) |case| {
@@ -996,15 +996,15 @@ test "data folder: what is not settled is refused by all three, and the first th
 }
 
 test "data folder: a restore's note is whole, or none" {
-    const note = "tiger_web.db.replaced-1\n/backups/shop.db\n";
+    const note = "site.db.replaced-1\n/backups/shop.db\n";
     const read = RestoreNote.read(note).?;
-    try testing.expectEqualStrings("tiger_web.db.replaced-1", read.replaced);
+    try testing.expectEqualStrings("site.db.replaced-1", read.replaced);
     try testing.expectEqualStrings("/backups/shop.db", read.source);
     for (0..note.len) |len| try testing.expectEqual(null, RestoreNote.read(note[0..len]));
     // No folder but one of its own, in the data folder.
-    try testing.expectEqual(null, RestoreNote.read("tiger_web.db.replaced-/../..\n/a\n"));
+    try testing.expectEqual(null, RestoreNote.read("site.db.replaced-/../..\n/a\n"));
     try testing.expectEqual(null, RestoreNote.read("shop\n/a\n"));
-    try testing.expectEqual(null, RestoreNote.read("tiger_web.db.replaced-1\nshop.db\n"));
+    try testing.expectEqual(null, RestoreNote.read("site.db.replaced-1\nshop.db\n"));
 }
 
 test "data folder: a disk with less than the room a server needs" {
@@ -1031,11 +1031,11 @@ test "data folder: the paths of the files, and their mode" {
     try env.init();
     defer env.deinit();
 
-    try testing.expectEqualStrings("tiger_web.db", try database_path(env.arena(), "."));
-    try testing.expectEqualStrings("tiger_web.db", try database_path(env.arena(), "./"));
-    const path = "/var/lib/shop/tiger_web.db";
+    try testing.expectEqualStrings("site.db", try database_path(env.arena(), "."));
+    try testing.expectEqualStrings("site.db", try database_path(env.arena(), "./"));
+    const path = "/var/lib/shop/site.db";
     try testing.expectEqualStrings(path, try database_path(env.arena(), "/var/lib/shop/"));
-    try testing.expectEqualStrings("/tiger_web.db", try database_path(env.arena(), "/"));
+    try testing.expectEqualStrings("/site.db", try database_path(env.arena(), "/"));
 
     const modes = [_]std.fs.File.Mode{ 0o644, 0o666, 0o600 };
     for (modes, [_][]const u8{ "", "-wal", ".wal" }) |mode, suffix| {

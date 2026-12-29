@@ -1,4 +1,4 @@
-//! `tiger-web failures [<reference>] [--calls] [--call=<n>]`:
+//! `kissly failures [<reference>] [--calls] [--call=<n>]`:
 //! reads the failure record (`framework/failure_record.zig`) and prints
 //! it.
 //!
@@ -183,7 +183,7 @@ pub const ExportError = error{ NotFound, FramesDamaged };
 /// Copy the records of `reference`, or of its CALL `call_number`,
 /// oldest first, into a new file at `path` with as many slots
 /// (`failure_record.record_copy`): the failure record's own format, so
-/// `failures` and `replay` read it as they read `tiger_web.db.failures`, and
+/// `failures` and `replay` read it as they read `site.db.failures`, and
 /// it outlives the ring. A record whose frames do not check is not
 /// copied: the export is refused whole. Returns how many were copied.
 pub fn export_records(
@@ -307,8 +307,8 @@ fn error_write(out: anytype, header: *const SlotHeader, names: Names) !void {
     };
     if (said.text.len > 0) try out.print("  = cause: {}\n", .{std.zig.fmtEscapes(said.text)});
     try out.print("  = help: {s}\n\n", .{
-        if (cause) |known| failure_words.of(known).help else "read it with the tiger-web that " ++
-            "wrote it: `tigerweb/bin/tiger-web failures`",
+        if (cause) |known| failure_words.of(known).help else "read it with the Kissly that " ++
+            "wrote it: `framework/bin/server failures`",
     });
 }
 
@@ -1642,7 +1642,7 @@ test "failures command: the packed files an answer deletes are said, and compare
     const recorded = try answer_decode(arena, "handle_render", test_handle_answer(
         &recorded_buffer,
         "ok",
-        &.{ "/kissly-pack/p01.jpg", "/kissly-pack/v02.pdf" },
+        &.{ "/engine-pack/p01.jpg", "/engine-pack/v02.pdf" },
         "<p>a</p>",
     ), version);
     var output = std.ArrayList(u8).init(testing.allocator);
@@ -1653,7 +1653,7 @@ test "failures command: the packed files an answer deletes are said, and compare
         field.value,
     });
     try expect_has(output.items, "deletes=2\n" ++
-        "delete 1=/kissly-pack/p01.jpg\ndelete 2=/kissly-pack/v02.pdf\nitems=1\n");
+        "delete 1=/engine-pack/p01.jpg\ndelete 2=/engine-pack/v02.pdf\nitems=1\n");
 
     // The handler now deletes one of them: the count and the name differ.
     output.clearRetainingCapacity();
@@ -1661,13 +1661,13 @@ test "failures command: the packed files an answer deletes are said, and compare
     const now = try answer_decode(arena, "handle_render", test_handle_answer(
         &now_buffer,
         "ok",
-        &.{"/kissly-pack/p01.jpg"},
+        &.{"/engine-pack/p01.jpg"},
         "<p>a</p>",
     ), version);
     try testing.expectEqual(@as(u32, 2), try answers_compare(output.writer(), &recorded, &now));
     try expect_has(output.items, "  deletes\n    recorded      2\n    now           1\n");
     try expect_has(output.items, "  delete 2\n" ++
-        "    recorded      /kissly-pack/v02.pdf\n    now           (none)\n");
+        "    recorded      /engine-pack/v02.pdf\n    now           (none)\n");
 
     // An answer of the protocol before has no delete section: read with
     // none, whole.
@@ -1700,12 +1700,12 @@ test "failures command: an answer that is a file says which, and the name it is 
 
     const cases = [_][2][]const u8{
         .{
-            "/kissly-pack/v01.pdf\npayslip.pdf",
-            "/kissly-pack/v01.pdf, saved as payslip.pdf",
+            "/engine-pack/v01.pdf\npayslip.pdf",
+            "/engine-pack/v01.pdf, saved as payslip.pdf",
         },
-        .{ "/kissly-pack/v01.pdf\n", "/kissly-pack/v01.pdf" },
+        .{ "/engine-pack/v01.pdf\n", "/engine-pack/v01.pdf" },
         // Of a sidecar whose answer was refused.
-        .{ "/kissly-pack/v01.pdf", "/kissly-pack/v01.pdf" },
+        .{ "/engine-pack/v01.pdf", "/engine-pack/v01.pdf" },
     };
     for (cases) |case| {
         const item, const said = case;

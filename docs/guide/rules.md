@@ -44,7 +44,7 @@ A table that exists gets a new rule by a migration:
 ## `assert`: what must always hold
 
 ```ts
-import { assert } from "tigerweb-node";
+import { assert } from "kissly";
 
 // A refund is never more than what was paid.
 assert(refund_cents >= 0);
@@ -53,7 +53,7 @@ assert(refund_cents <= booking.paid_cents);
 
 **Assert every rule that must always hold**, not only those you doubt. Most
 never fail. Each still says the rule where the next person will change it,
-stops a wrong save on the live site, and gives `tiger-web check` something to
+stops a wrong save on the live site, and gives `kissly check` something to
 notice.
 
 - Twice: before the write, on the value you save, and in the action that reads
@@ -63,7 +63,7 @@ notice.
 - It sees the rows as `prefetch` read them, not what your writes leave.
 - Not for what stops being true as time passes ("an offered room is free"),
   unless this action has just made sure.
-- It cannot be caught. Under `tiger-web dev` it stops the server, so that you
+- It cannot be caught. Under `kissly dev` it stops the server, so that you
   see it; on a live site only the request fails.
 - It is no test: it speaks only when a request gets there.
 

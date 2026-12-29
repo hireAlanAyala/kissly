@@ -1121,7 +1121,7 @@ test "requests together: two navigations of an engine's page, each its document"
     try requests_together(&h, engine_document_request, 2);
     const sim_client = &h.io.clients[TestHarness.http_slot];
     const bytes = sim_client.recv_buf[0..sim_client.recv_len];
-    try std.testing.expectEqual(@as(usize, 2), std.mem.count(u8, bytes, "kissly-answer"));
+    try std.testing.expectEqual(@as(usize, 2), std.mem.count(u8, bytes, "engine-answer"));
 }
 
 test "requests together: two calls of the engine, the first answered and the connection ended" {
@@ -1135,7 +1135,7 @@ test "requests together: two calls of the engine, the first answered and the con
     const body = h.post_body(&body_buf);
     var request_buf: [512]u8 = undefined;
     const request = try std.fmt.bufPrint(&request_buf, "POST /products HTTP/1.1\r\n" ++
-        "Kissly-Request: 0000000000000000000000000000a11e 3\r\n" ++
+        "Engine-Request: 0000000000000000000000000000a11e 3\r\n" ++
         sidecar_harness.engine_build_header ++ "Content-Length: {d}\r\n\r\n{s}", .{
         body.len,
         body,

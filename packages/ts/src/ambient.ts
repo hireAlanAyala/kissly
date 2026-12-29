@@ -61,7 +61,7 @@ interface AmbientState {
 // that is not `"type": "module"` may load a second copy as CommonJS
 // (worker.ts says when). The wrappers are installed once, by whichever
 // copy comes first, and every copy's `phaseRun` sets the flag they read.
-const state_key = Symbol.for("tigerweb-node.ambient");
+const state_key = Symbol.for("sdk.ambient");
 const state_holder = globalThis as { [state_key]?: AmbientState };
 const state = (state_holder[state_key] ??= { phase: null, failure: null, installed: false });
 
@@ -168,7 +168,7 @@ function nodeCryptoGuard(): void {
 /**
  * Replace every source with its wrapper. Once per process: the sidecar
  * calls it before it loads the handler modules
- * (bin/tigerweb-sidecar.ts), and again in `createSidecar`, for handlers
+ * (bin/framework-sidecar.ts), and again in `createSidecar`, for handlers
  * reached by another road (where a reference taken at load, before it,
  * is not covered). A second call does nothing.
  *

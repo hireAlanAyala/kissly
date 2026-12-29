@@ -50,9 +50,9 @@ const last = () => js(`document.getElementById('last').textContent`)
 try {
   await cdp('Page.navigate', { url: base + '/tally' })
   await until(`document.readyState === 'complete' && document.getElementById('add') !== null && !document.getElementById('add').textContent.includes('( so far')`, 'the page and its first fill')
-  const src = await js(`document.querySelector('script[src^="/kissly-"]').getAttribute('src')`)
-  check('the page names the engine\'s file by its digest', /^\/kissly-[0-9a-f]{32}\.js$/.test(src), true)
-  check('the document carries its answer in one inert script', await js(`document.querySelectorAll('script[type="kissly-answer"]').length`), 1)
+  const src = await js(`document.querySelector('script[src^="/engine-"]').getAttribute('src')`)
+  check('the page names the engine\'s file by its digest', /^\/engine-[0-9a-f]{32}\.js$/.test(src), true)
+  check('the document carries its answer in one inert script', await js(`document.querySelectorAll('script[type="engine-answer"]').length`), 1)
   // The project's own files, each answered with `Content-Security-Policy:
   // sandbox`: the policy of a file a page loads is the page's, not the
   // file's own, so a stylesheet, its font, an image and the engine's
@@ -82,13 +82,13 @@ try {
   await until(`document.readyState === 'complete' && document.getElementById('add') !== null && /\\d so far, idle/.test(document.getElementById('add').textContent)`, 'the page again')
   check('the page asked for again shows what the calls wrote', await button(), `Add (${total + 2} so far, idle)`)
 
-  // A call over the project's limit (.tigerweb's body_max), many times
+  // A call over the project's limit (.framework's body_max), many times
   // what a socket holds: the server answers while the browser still
   // sends, and the engine shows its notice.
   await js(`{ const sent = window.fetch; window.fetch = (url, options) => sent(url, { ...options, body: options.body + ' '.repeat(3000000) }) }`)
   await js(`document.getElementById('add').click()`)
-  await until(`document.getElementById('kissly-failure')?.textContent`, 'the notice of a call that is too large')
-  check('a call that is too large says so, and that nothing was changed', await js(`document.getElementById('kissly-failure').textContent`), 'What was sent is too large Nothing was changed. At most 8,192 bytes can be sent at once.')
+  await until(`document.getElementById('engine-failure')?.textContent`, 'the notice of a call that is too large')
+  check('a call that is too large says so, and that nothing was changed', await js(`document.getElementById('engine-failure').textContent`), 'What was sent is too large Nothing was changed. At most 8,192 bytes can be sent at once.')
 
   check('no policy violation: the page, the engine\'s file, the handler, the call and its answer', await js('window.__violations'), [])
   // The handler does not catch the call: the browser says so, once.

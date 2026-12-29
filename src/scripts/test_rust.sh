@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The Rust SDK's gate (packages/rust/kissly/): `zig build test-rust`
+# The Rust SDK's gate (packages/rust/sdk/): `zig build test-rust`
 # runs it, the gates run that, and CI's rust job runs it on x86-64 and
 # arm64 Linux.
 #
@@ -31,7 +31,7 @@
 set -eu
 cd "$(git rev-parse --show-toplevel)"
 root=$(pwd)
-crate=packages/rust/kissly
+crate=packages/rust/sdk
 
 channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' packages/rust/rust-toolchain.toml)
 if [ -z "$channel" ]; then
@@ -67,7 +67,7 @@ case "$version" in
 esac
 echo "$version"
 
-target=$root/.zig-cache/kissly-target
+target=$root/.zig-cache/engine-target
 cargo fmt --check
 cargo clippy --offline --locked --all-targets --target-dir "$target" -- -D warnings
 cargo test --offline --locked --target-dir "$target"

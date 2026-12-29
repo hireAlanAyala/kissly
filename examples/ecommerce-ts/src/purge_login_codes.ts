@@ -1,4 +1,4 @@
-import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "tigerweb-node";
+import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "kissly";
 
 // A login code lives ten minutes (request_login_code.ts). One that has
 // expired is refused at sign-in all the same (verify_login_code.ts);

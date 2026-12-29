@@ -33,7 +33,7 @@
 //!
 //! **An upload** (`docs/plans/pack.md`, ruling 4; its text: `pack_pass.zig`)
 //! is three requests of a page, none of which reaches a handler. It asks
-//! for a pass (`POST /kissly-pack`), and is answered with an address, or
+//! for a pass (`POST /engine-pack`), and is answered with an address, or
 //! with why not (`pack_admission.zig`). It sends the file there. It says
 //! "done", and is answered with the name once the store says that the file
 //! is there, whole. The page says "done" after any end of its upload, a
@@ -181,7 +181,7 @@ pub const Packs = struct {
     /// the dispatch it looked at last, and whether it is over.
     holds_after: ?storage_packs.Dispatch = null,
     holds_swept: bool = false,
-    /// Whether any file ever left (`tiger_web_packs_deleted` has a row).
+    /// Whether any file ever left (`framework_packs_deleted` has a row).
     /// Null until it is first asked, after a start: read from the table
     /// then. From then on it only becomes true, set by whatever is about
     /// to write a row there, before it writes: so false is the table's

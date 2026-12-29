@@ -182,13 +182,13 @@ test "sessions: a cross-site write is refused before it is anyone's; from the si
         defer h.deinit();
 
         try h.failures_record(16, true);
-        h.failures_on_page("tiger_web.db");
+        h.failures_on_page("site.db");
         h.connect_sidecar();
         h.connect_http();
         h.io.cookie = .none;
         h.sidecar.write_sql = row_new;
         h.sidecar.session = .{ .sign_in = user_signed_in };
-        const call = "Kissly-Request: 0000000000000000000000000000a11e 1\r\n" ++
+        const call = "Engine-Request: 0000000000000000000000000000a11e 1\r\n" ++
             sidecar_harness.engine_build_header;
         const site_other = "Host: shop.example\r\nOrigin: https://<evil>.example\r\n";
         const site_own = "Host: shop.example\r\nOrigin: https://shop.example\r\n";

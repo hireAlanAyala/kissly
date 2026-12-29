@@ -6,7 +6,7 @@ that it was saved and cannot be shown. It never shows why. The why is
 kept for you, under a reference the page shows. What your page's own
 code is told is in [when a call fails](after-a-write.md#when-a-call-fails).
 
-Under `tiger-web dev` the page shows you the why as well: what your
+Under `kissly dev` the page shows you the why as well: what your
 handler threw, and the two commands that read and replay it (below,
 "In development, the page shows the record"). A server you deploy
 never does.
@@ -25,7 +25,7 @@ it to you, and you look it up.
 
 ## In development, the page shows the record
 
-Under `tiger-web dev`, the failure page shows the failure's record
+Under `kissly dev`, the failure page shows the failure's record
 under its message. A handler that throws gives a page like this:
 
 ```
@@ -36,7 +36,7 @@ Nothing was changed. Trying again will not help.
 Reference: 3f9a0c51d27e4b8890a1c6d2e5f70b13
 
 For the developer. This server was started with --development
-(tiger-web dev starts it so): its failure pages show their record.
+(kissly dev starts it so): its failure pages show their record.
 Without it, a page ends above.
 
 error[sidecar_failed]: .create_order: it threw
@@ -50,8 +50,8 @@ call took  under 10 ms
 
 Read it in full, then run it again, in the project:
 
-tiger-web failures 3f9a0c51d27e4b8890a1c6d2e5f70b13
-tiger-web replay 3f9a0c51d27e4b8890a1c6d2e5f70b13
+kissly failures 3f9a0c51d27e4b8890a1c6d2e5f70b13
+kissly replay 3f9a0c51d27e4b8890a1c6d2e5f70b13
 ```
 
 Copy a command and run it in your project: the first
@@ -66,7 +66,7 @@ What the page says beside the record:
   reference. The page says so, and where to look: the terminal that
   runs the server.
 - What happened, and what to do about it, are the same words the
-  server's log, `tiger-web failures` and `tiger-web check` say
+  server's log, `kissly failures` and `kissly check` say
   ([every cause](#every-cause)).
 - A record that could not be kept says why: more than 8 failures in
   one tick, a write that failed, or no room on the disk when the server
@@ -79,7 +79,7 @@ it is not markup, and a line break in it cannot end the event a page's script is
 with.
 
 Only a server started with `--development` does this, and `dev` starts
-it so. A server you deploy with `tiger-web start` says only
+it so. A server you deploy with `kissly start` says only
 what is known and the reference: what your handler threw can hold
 anything your code put in it, and your users read that page.
 
@@ -92,7 +92,7 @@ reference. Each failure has one summary line:
 ref=3f9a0c51d27e4b8890a1c6d2e5f70b13: error[sidecar_failed]: request .create_order (application, handle_pending): it threw, at src/pay.ts:31:11; saved: nothing; cause: [handle] .create_order: card number missing; help: correct your code there
 ```
 
-It holds what every error of tiger-web does, in the order they all have
+It holds what every error of Kissly does, in the order they all have
 it, on one line: the cause's name, the action and the step it was in,
 what happened, your file and line, what of it is saved, what your code
 or the database said, and what to do.
@@ -114,7 +114,7 @@ The first word in brackets says whose problem it is:
 
 When your handlers' SDK answered with a failure, the cause says what
 kind it was. The SDK tells the server, with every failure, which of
-four it is; `tiger-web failures` shows it as `class`:
+four it is; `kissly failures` shows it as `class`:
 
 | Cause | Class | What happened |
 |---|---|---|
@@ -127,7 +127,7 @@ None of them costs your handlers' process: it takes the next request
 as if this one had not failed. A record written before protocol 26 has
 no class: `failures` says so, and its `sidecar_failed` was any of them.
 
-Under `tiger-web dev` an assertion stops the server, so that it is not
+Under `kissly dev` an assertion stops the server, so that it is not
 missed: its record is written, the failure page is sent, then the
 server exits, and `dev` prints the record's text (where the assertion
 is) and starts the server again when you next save a file. A worker's
@@ -215,7 +215,7 @@ sentence is about the action, the worker or the cron it names.
 |---|---|---|
 | `sidecar_failed` | it threw | correct your code there |
 | `answer_over_limit` | its answer is over a limit | show less at once: a part of the rows, with a link to the next |
-| `answer_violation` | the server cannot read what its handlers answered | build the project again, and start it. If it comes again, it is a fault of tiger-web, not of your project: report it, with these lines |
+| `answer_violation` | the server cannot read what its handlers answered | build the project again, and start it. If it comes again, it is a fault of Kissly, not of your project: report it, with these lines |
 | `query_failed` | a query of its prefetch failed | compare the names in it with your migrations |
 | `write_failed` | the database refused a write | compare the write with the rules of its table, in your migrations |
 | `handle_refused` | it wrote or dispatched more than a handle may | save less in one action, or give the rest to a worker |
@@ -234,14 +234,14 @@ sentence is about the action, the worker or the cron it names.
 | `worker_server_restarted` | the server was started again before it was done | look at what it does outside, as a payment, before it is asked for again: it may have been done |
 | `refusal_unkept` | it wrote, and then refused without `keep: true` | refuse before the first write, or give `keep: true` to save what it wrote |
 | `items_undeliverable` | its answer is for the page's script, and no script asked | answer with the whole page, `page.html(markup, {})`, when `ctx.call` is null: no call of the page's script asked |
-| `request_deadline` | it waited too long for its turn, and was not run | look for the actions that take long: `tiger-web trace` shows them |
+| `request_deadline` | it waited too long for its turn, and was not run | look for the actions that take long: `kissly trace` shows them |
 | `items_unplaceable` | its answer puts an element into a page, or takes one out, and the whole page was asked for | answer with the whole page, `page.html(markup, {})`, when `ctx.call` is null: no call of the page's script asked |
 | `query_several_rows` | a `db.query` of its prefetch found more than one row | read a list with `db.queryAll`, or have the WHERE name one row |
 | `status_unknown` | its status is not one the build read in it | write each status as a text where it is returned, `return "not_found"` |
 | `get_writes` | a GET wrote | read in it, and write in an action that a POST asks for |
 | `sidecar_assertion` | an `assert` in it did not hold | look at what it is given there: either the rows or the assertion are wrong |
-| `sidecar_limit` | it went over a limit | tigerweb/guide/reference-limits.md has each limit, and what to do instead |
-| `sidecar_call_unreadable` | its handlers could not read what the server gave them, and did not run | build the project again, and start it. If it comes again, it is a fault of tiger-web, not of your project: report it, with these lines |
+| `sidecar_limit` | it went over a limit | framework/guide/reference-limits.md has each limit, and what to do instead |
+| `sidecar_call_unreadable` | its handlers could not read what the server gave them, and did not run | build the project again, and start it. If it comes again, it is a fault of Kissly, not of your project: report it, with these lines |
 | `write_constraint` | a rule of the table refused a write | look for the row before the write, and refuse with a status of your own; or change the rule, in a migration |
 | `write_refused` | the database cannot run a write of it | compare the names in it with your migrations |
 | `write_rows_unexpected` | a write changed another number of rows than it said | read the rows first, and refuse when they are not as the write needs them |
@@ -252,8 +252,8 @@ sentence is about the action, the worker or the cron it names.
 | `route_nothing` | its route returned nothing | a path through it has no `return`: add one, of the id and data or of null |
 | `route_id_malformed` | its route returned an id that is none | an id is 32 hex digits in small letters: give the one in the address, or `null` for a new one |
 | `database_not_writable` | the server may not write the database | `ls -la` in its folder says whose the files are: run the server as that user. Or its disk is mounted to be read only |
-| `database_damaged` | the database's file is damaged | put your last backup in its place, with `tiger-web restore` |
-| `not_a_database` | the database's file is not a database any more | put your last backup in its place, with `tiger-web restore` |
+| `database_damaged` | the database's file is damaged | put your last backup in its place, with `kissly restore` |
+| `not_a_database` | the database's file is not a database any more | put your last backup in its place, with `kissly restore` |
 | `clock_behind` | the last save is more than an hour ahead of the clock | set the clock right, or start the server with --clock-is-right=<today> when it is |
 | `pack_expired` | it saved a file that was added over an hour before and never saved | have the file added again, and saved within the hour |
 | `pack_not_read` | it saved the name of a file that was saved before and that none of its rows holds | read the row that holds the file in the prefetch: that shows who may use it |
@@ -271,7 +271,7 @@ It has no reference and no record, because no action was named yet. The
 log has one line for it, which names the limit and what sets it:
 
 ```
-request too large: a body of 15000 bytes, the limit is 8192: body_max in .tigerweb sets it
+request too large: a body of 15000 bytes, the limit is 8192: body_max in .framework sets it
 ```
 
 `body_max` is yours to raise (`build-dev-deploy.md`). The 8,192 bytes of
@@ -292,7 +292,7 @@ standard error, not in the failure record:
 ```
 thread 7139 panic: reached unreachable code
 stack: 0x12cac64 0x13081cc 0x1258880 ...
-src/app.zig:528:54: 0x13081cb in commit_dispatch (tiger-web)
+src/app.zig:528:54: 0x13081cb in commit_dispatch (server)
 ...
 ```
 
@@ -303,21 +303,21 @@ then it holds its port and its database, so run it under something that
 starts it again when it has ended ([systemd](on-the-internet.md#4-run-it-with-systemd)'s
 `Restart=always`, a container's restart policy).
 
-## The failure record: `tiger-web failures`
+## The failure record: `kissly failures`
 
 The server also keeps each failure in a file beside the database,
-`tiger_web.db.failures`. This lists what the record holds, newest first:
+`site.db.failures`. This lists what the record holds, newest first:
 
 ```
-tiger-web failures
+kissly failures
 ```
 
-It reads the project's own data, the folder `data` names in `.tigerweb`
+It reads the project's own data, the folder `data` names in `.framework`
 (the project's folder when there is no such line): what `dev` runs on.
 On the machine of a site, name the site's folder, as in `start`:
 
 ```
-tiger-web failures --data=/var/lib/shop
+kissly failures --data=/var/lib/shop
 ```
 
 Each line is the time (UTC), the reference, the cause's kind and cause,
@@ -354,7 +354,7 @@ Show a reference's records in full, by the reference or its first 8 or
 more digits:
 
 ```
-tiger-web failures 3f9a0c51
+kissly failures 3f9a0c51
 ```
 
 First comes what your handler threw, at its line in `src/`. Then every
@@ -394,7 +394,7 @@ before it keeps too:
 | `--failures=inputs` | Also the request your handler was given and what it answered, for each failure. It puts your users' data (bodies, rows) in the file |
 | `--failures=calls` | Also every request that did not fail, and what your handlers answered. For development: `dev` passes it |
 
-How many are kept is a line of `.tigerweb`, read each time the server
+How many are kept is a line of `.framework`, read each time the server
 starts:
 
 ```
@@ -402,7 +402,7 @@ failures_max = 1000
 ```
 
 The newest are kept: 256 without the line, at most 16,384, and 0 keeps
-none. `tiger-web dev` keeps 4,096 without the line, as every request is
+none. `kissly dev` keeps 4,096 without the line, as every request is
 a record there.
 
 The server reserves the file's whole size on the disk when it starts
@@ -415,24 +415,24 @@ KiB, one with inputs at most 516 KiB. When the file is full, the
 oldest record is written over.
 
 A file that is not of this server's shape (another version, or another
-`failures_max`) is moved aside to `tiger_web.db.failures.aside-...`, never
-deleted. `tiger-web failures <that file>` reads it.
+`failures_max`) is moved aside to `site.db.failures.aside-...`, never
+deleted. `kissly failures <that file>` reads it.
 
-## What `tiger-web dev` keeps
+## What `kissly dev` keeps
 
 `dev` passes `--failures=calls` and `--development`: on your machine,
 every request your handlers were given and what they answered is kept, whether it failed or not, and a
 failure's page shows its record. A record that did not fail says `answered`
 where a failure says what the user was told, and has no cause. Its
-file is beside the development database, `tiger_web.db.failures`.
+file is beside the development database, `site.db.failures`.
 
-These are what `tiger-web replay`, below, runs again.
+These are what `kissly replay`, below, runs again.
 
 The listing shows failures only, as in production. Add `--calls` to
 list the rest too, each marked `call 1` or `call 2` (which trip):
 
 ```
-tiger-web failures --calls
+kissly failures --calls
 ```
 
 Successes share the file with failures, so a busy session writes over
@@ -440,22 +440,22 @@ an old failure sooner: 4,096 records are minutes to hours of clicking,
 seconds of a load test. The file stays small on disk all the same:
 each record takes 4 KiB and the size of its request and answer.
 
-`tiger-web failures` is a command of your project's server. It needs
-no `tiger-web build`: in a project only run with `dev`, it reads with
+`kissly failures` is a command of your project's server. It needs
+no `kissly build`: in a project only run with `dev`, it reads with
 the server `dev` built, so this works as it is:
 
 ```
-tiger-web failures
+kissly failures
 ```
 
 ## Replay: run your handlers again on a recorded request
 
-`tiger-web replay` gives a recorded request to your handlers as they
+`kissly replay` gives a recorded request to your handlers as they
 are now, shows what they print, and says whether they answer what they
 answered then:
 
 ```
-tiger-web replay 3f9a0c51
+kissly replay 3f9a0c51
 ```
 
 It runs your handlers in a node process of their own, through the same
@@ -468,7 +468,7 @@ It builds first, so an edit you have not built is what runs, and what
 the build refuses is shown and nothing is replayed (exit 2). That is
 half a second; after a change of your routes, queries or actions the
 server is compiled too, which takes seconds and is said. The server you
-ship (`tigerweb/bin/tiger-web`) is not touched: `tiger-web build` makes
+ship (`framework/bin/server`) is not touched: `kissly build` makes
 that one.
 
 What it prints, for each trip of the request (a request that took two
@@ -521,7 +521,7 @@ verdict of a difference says which case it is:
 The fingerprint does not see a file a handler reads at run time, the
 environment, a package changed in `node_modules` without a lockfile
 change, or an import whose path is computed or goes through a
-`tsconfig` alias. `tiger-web failures --data=/var/lib/shop <reference>` shows it as
+`tsconfig` alias. `kissly failures --data=/var/lib/shop <reference>` shows it as
 `handlers`.
 
 A difference is shown by what it is: the status, each write, each
@@ -539,11 +539,11 @@ process could not start or answer. A script or a test can rely on it.
 
 1. Under `dev` the page shows what your handler threw and the two
    commands below, with the reference filled in. A page from a server you deployed shows a
-   reference: `tiger-web failures --data=/var/lib/shop` lists the failures,
+   reference: `kissly failures --data=/var/lib/shop` lists the failures,
    newest first.
-2. Read it: `tiger-web failures 3f9a0c51` shows what your
+2. Read it: `kissly failures 3f9a0c51` shows what your
    handler was given and what it threw.
-3. Replay it: `tiger-web replay 3f9a0c51`. It fails again,
+3. Replay it: `kissly replay 3f9a0c51`. It fails again,
    with its stack.
 4. Add a `console.log` or an assertion to the handler, and replay again.
    No request, no browser, no restart: the same input every time.
@@ -551,7 +551,7 @@ process could not start or answer. A script or a test can rely on it.
    `NODE_OPTIONS`:
 
    ```
-   NODE_OPTIONS=--inspect-brk tiger-web replay 3f9a0c51
+   NODE_OPTIONS=--inspect-brk kissly replay 3f9a0c51
    ```
 
    Node waits for a debugger before it runs anything: open
@@ -567,8 +567,8 @@ The ring is written over as new requests come. To keep a record, for
 a bug report or a test, copy it to a file of its own:
 
 ```
-tiger-web failures --export=bug.failures 3f9a0c51
-tiger-web replay bug.failures
+kissly failures --export=bug.failures 3f9a0c51
+kissly replay bug.failures
 ```
 
 The file is the failure record's own format, holding only that
@@ -585,8 +585,8 @@ different input (another body, a row your query did not return, a time
 or a user), or to keep a request as a test, write it as text:
 
 ```
-tiger-web failures --export-text=lamp.json b629f562
-tiger-web replay lamp.json
+kissly failures --export-text=lamp.json b629f562
+kissly replay lamp.json
 ```
 
 That writes one trip (`--call=<n>` picks it when the request took two):
@@ -622,7 +622,7 @@ answer is bytes, and is not edited by hand.
 Put the texts in a folder, and give replay the folder:
 
 ```
-tiger-web replay kept/
+kissly replay kept/
 ```
 
 It runs every text in it, in the order of their names, each in a fresh
@@ -642,12 +642,12 @@ named. When a difference is what you meant, write the text again from a
 new request.
 
 This tests your handlers alone: the rows are the ones in the text, and
-no SQL runs. `tiger-web check` tests an action with its database.
+no SQL runs. `kissly check` tests an action with its database.
 
 #### A worked example: the example shop
 
 A product sent with its closing brace missing fails. The page says
-`Reference: b629f5621b44fb61232b155b37d1a7ca`, and `tiger-web failures`
+`Reference: b629f5621b44fb61232b155b37d1a7ca`, and `kissly failures`
 lists it:
 
 ```
@@ -657,12 +657,12 @@ lists it:
 Write it as text:
 
 ```
-tiger-web failures --export-text=lamp.json b629f562
+kissly failures --export-text=lamp.json b629f562
 ```
 
 ```json
 {
-  "tiger_web_call": 5,
+  "framework_call": 5,
   "kind": "handle_render",
   "request_id": 2,
   "operation": "create_product",
@@ -722,7 +722,7 @@ with the one you meant, as JSON:
 and run it again:
 
 ```
-tiger-web replay lamp.json
+kissly replay lamp.json
 ```
 
 ```
@@ -756,14 +756,14 @@ answer writes     0
 To step through it, attach a debugger as for any replay:
 
 ```
-NODE_OPTIONS=--inspect-brk tiger-web replay lamp.json
+NODE_OPTIONS=--inspect-brk kissly replay lamp.json
 ```
 
 #### The shape of the text
 
 | Field | What it is |
 |---|---|
-| `tiger_web_call` | The text's version: `5` |
+| `framework_call` | The text's version: `5` |
 | `kind` | `route_prefetch` (the first trip of a request of two: `route` and `prefetch`), `handle_render` (`handle` and `render`, and `route` first when it carries the request), or `submitted_prefetch` (the first trip of an action a worker submitted: its `prefetch`) |
 | `request_id` | The trip's number on the wire. Optional: 1 when left out |
 | `operation` | The action's name. Not in a `route_prefetch`: its `route` decides |
@@ -777,7 +777,7 @@ NODE_OPTIONS=--inspect-brk tiger-web replay lamp.json
 | `data`, `data_text`, `data_hex` | When it does not (the second trip, a cron's run, an action a worker submitted): the action's data, what `prefetch` and `handle` read as `ctx.data`. Exactly one of them, as for `body`. The other name is not a field of such a CALL, and is refused |
 | `packs` | In a `handle_render`, when its data has files: the names the server vouched for, which `ctx.packs` is made from. Left out when there are none. A name added by hand is taken as written: `replay` has no key to check it with |
 | `rows` | In a `handle_render`: one row set per query of the action's prefetch, in order, each named by its `key` (the name your prefetch returns it under), with its `columns` and `rows` |
-| `answer` | What was answered when the call was recorded: `{"protocol": <n>, "handlers": <32 hex digits or null>, "bytes": <hex>}`. The bytes are the whole answer, `handlers` the fingerprint of the code that gave it. Optional: deleted, or not there when none was recorded, nothing is compared. One that another version of `tiger-web` wrote with another `protocol` is refused: write the text again, or delete its `answer` |
+| `answer` | What was answered when the call was recorded: `{"protocol": <n>, "handlers": <32 hex digits or null>, "bytes": <hex>}`. The bytes are the whole answer, `handlers` the fingerprint of the code that gave it. Optional: deleted, or not there when none was recorded, nothing is compared. One that another version of `kissly` wrote with another `protocol` is refused: write the text again, or delete its `answer` |
 
 A cell is an integer, a string (text), `null`, `{"real": 2.5}`,
 `{"blob": "00ff"}` (bytes as hex), `{"text_hex": "fffe"}` (text that is
@@ -795,7 +795,7 @@ request has for rows). A refusal names the field and the limit:
 ```
 error[text_refused]: bad.json is not a CALL the handlers can be given
   = cause: operation: "create_products": no action of this build has that name
-  = help: correct that field. `tiger-web failures <reference> --export-text=<file>` writes a whole one
+  = help: correct that field. `kissly failures <reference> --export-text=<file>` writes a whole one
 ```
 
 The text writes the trip exactly: written as text and read back, it is
@@ -813,7 +813,7 @@ top of a module, a file a handler reads or the environment. Replaying
 every request your tests made finds those:
 
 ```
-tiger-web replay --all --data=../shop-test
+kissly replay --all --data=../shop-test
 ```
 
 It replays every record in the file, oldest first, each request in a
@@ -833,7 +833,7 @@ replayed 13: 12 same, 1 different (1 with the handlers recorded, 0 with handlers
 1 differ with the handlers that were recorded: a handler depends on something it
 was not given: state kept at the top of a module, the environment, a file it reads.
 Each CALL ran in a process of its own. Replay one alone to see its handlers' output:
-tiger-web replay --data=../shop-test <reference>
+kissly replay --data=../shop-test <reference>
 ```
 
 Each difference says whether your handlers changed since it was
@@ -842,7 +842,7 @@ test run, differences with the handlers recorded are the ones to look
 at; after an edit, a record of before may differ because of it.
 
 What your handlers print is not shown: replay the one named, alone,
-to see it (`tiger-web replay --data=../shop-test 9c1d0e4f`). A record that cannot
+to see it (`kissly replay --data=../shop-test 9c1d0e4f`). A record that cannot
 be replayed (the table below) is skipped and counted, not an error.
 
 Each request has 10 seconds: the 5 a handler is given live, and 5 to
@@ -866,12 +866,12 @@ your handlers' process could not start. To make it part of your tests:
 1. Build the server, and start it on a new database of its own for the
    test run (`--development` makes it, and needs no `SECRET_KEY` and
    no `--address`), keeping every request (`--failures=calls`): the
-   newest 4,096, or as many as `failures_max` in `.tigerweb` says, at
+   newest 4,096, or as many as `failures_max` in `.framework` says, at
    most 16,384:
 
    ```
-   tiger-web build
-   tiger-web start --development --port=3000 --data=../shop-test --failures=calls
+   kissly build
+   kissly start --development --port=3000 --data=../shop-test --failures=calls
    ```
 
    Before the next run, delete that folder (`rm -r ../shop-test`), and
@@ -881,12 +881,12 @@ your handlers' process could not start. To make it part of your tests:
    runs or after it stops:
 
    ```
-   tiger-web replay --all --data=../shop-test
+   kissly replay --all --data=../shop-test
    ```
 
 4. Fail the test run when it exits with anything but 0.
 
-`tiger-web dev` keeps every request too, so `tiger-web replay --all`
+`kissly dev` keeps every request too, so `kissly replay --all`
 checks a session of clicking. Its file holds earlier
 sessions' requests as well: a handler you edited since gives
 `different` for them, which is no fault. Start the check from a new

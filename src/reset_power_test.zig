@@ -1,5 +1,5 @@
 //! The machine loses its power while development data is deleted, or made:
-//! `tiger-web reset` (`reset_command.zig`) and what `dev` and `create` make
+//! `kissly reset` (`reset_command.zig`) and what `dev` and `create` make
 //! afterwards (`create_command.zig`). The real commands are run on real
 //! files, and each state that a cut after each of their steps can leave
 //! (`framework/testing/power_cut.zig`) is put on the disk and looked at.

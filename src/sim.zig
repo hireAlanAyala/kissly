@@ -9,7 +9,7 @@ const std = @import("std");
 
 /// Where the project compiled into this binary finds the framework
 /// (it imports this file as `host`).
-pub const tiger_web = @import("tiger_web.zig");
+pub const dte = @import("dte.zig");
 const stdx = @import("stdx");
 const assert = std.debug.assert;
 const message = @import("project").message;
@@ -57,7 +57,7 @@ const default_cookie: SimIO.RequestCookie = .{ .signed = .{
 } };
 
 const Server = ServerType(App, SimIO, App.Storage);
-const test_key: *const auth.Key = &auth.Key.init("tiger-web-test-key-0123456789ab!");
+const test_key: *const auth.Key = &auth.Key.init("framework-test-key-0123456789ab!");
 
 /// Run ticks until the server processes pending work.
 fn run_ticks(server: *Server, io: *SimIO, n: usize) void {
@@ -952,9 +952,9 @@ test "first request without cookie gets identity + Set-Cookie" {
         return error.TestUnexpectedResult;
     try resp.expect_ok();
     try std.testing.expect(body_contains(resp.body, "<!DOCTYPE html>"));
-    // Response headers should include Set-Cookie with __Host-tiger_id.
+    // Response headers should include Set-Cookie with __Host-visit_id.
     const full = io.clients[0].recv_buf[0..io.clients[0].recv_len];
-    assert(std.mem.indexOf(u8, full, "Set-Cookie: __Host-tiger_id=") != null);
+    assert(std.mem.indexOf(u8, full, "Set-Cookie: __Host-visit_id=") != null);
 }
 
 test "request with valid cookie — no Set-Cookie header" {
@@ -1091,7 +1091,7 @@ test "cross-site: a write from another site is refused and changes nothing; othe
 
 test "no engine: the engine's headers name no engine call: a navigation" {
     // The shop's build has no engine (`App.engine_build` is 0):
-    // `Kissly-Request` gives only the order of dispatch
+    // `Engine-Request` gives only the order of dispatch
     // (`Answers.client_of`), and the request is a navigation. No notice
     // of the engine's is ever written, nor its build checked.
     comptime assert(App.engine_build == 0);
@@ -1122,8 +1122,8 @@ test "no engine: the engine's headers name no engine call: a navigation" {
     run_ticks(&server, &io, 10);
 
     // A build that is no build of this server: not told it is out of date.
-    const kissly_headers = "Kissly-Request: 0000000000000000000000000000a11e 3\r\n" ++
-        "Kissly-Build: 00000000000000000000000000000001\r\n";
+    const engine_headers = "Engine-Request: 0000000000000000000000000000a11e 3\r\n" ++
+        "Engine-Build: 00000000000000000000000000000001\r\n";
 
     // The navigation's page, as without them.
     io.inject_get(0, "/products");
@@ -1135,7 +1135,7 @@ test "no engine: the engine's headers name no engine call: a navigation" {
     const plain_body = plain_buf[0..plain.body.len];
     stdx.copy_disjoint(.exact, u8, plain_body, plain.body);
     clear_and_reconnect(&io, &server, 0);
-    io.inject_get_with_headers(0, "/products", kissly_headers);
+    io.inject_get_with_headers(0, "/products", engine_headers);
     const page = run_until_response(&server, &io, 0, 300) orelse
         return error.TestUnexpectedResult;
     try page.expect_ok();
@@ -1149,7 +1149,7 @@ test "no engine: the engine's headers name no engine call: a navigation" {
         0,
         "/collections",
         "{\"id\":\"c2000000000000000000000000000001\",\"name\":\"Refused\"}",
-        kissly_headers ++ "Sec-Fetch-Site: cross-site\r\n",
+        engine_headers ++ "Sec-Fetch-Site: cross-site\r\n",
     );
     const refused = run_until_response(&server, &io, 0, 300) orelse
         return error.TestUnexpectedResult;

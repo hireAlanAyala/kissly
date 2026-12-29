@@ -28,7 +28,7 @@ The build has already rewritten the markup in the project's literals.
 The SDK encodes the list as items in the handle answer. The server
 checks the items, reads no markup, and sends one of three things: a document (a navigation), one event on a response that
 ends (a call), or one event on a stream (a live page). The event is
-one server-sent event named `kissly`, so an answer is applied whole or
+one server-sent event named `answer`, so an answer is applied whole or
 not at all. The engine applies its items in order, in one step.
 
 ## 1. The handle answer (sidecar to server), protocol 19
@@ -103,8 +103,8 @@ handlers that run are the rewritten copy:
 - The build refuses what it cannot place: a handler or `{{` whose
   literal does not show whether it is in text or in an attribute, a
   server value inside either, the framework's own names (`data-k-`,
-  `data-kissly`, `kissly-failure` as a handler's target, a script of
-  type `kissly-answer`).
+  `data-engine`, `engine-failure` as a handler's target, a script of
+  type `engine-answer`).
 - An adapter for a language gives what it gives for SQL, the
   literals, and a way to run the copy (an output directory or a
   loader).
@@ -198,14 +198,14 @@ Section 7 says why none is needed.
 
 ### A navigation
 
-No `Kissly-Request` header. One HTML document, Content-Length, as
+No `Engine-Request` header. One HTML document, Content-Length, as
 today: the `html` item, then one inert script the server appends:
 
 ```
-<!doctype html><html><head><script src="/kissly-<build>.js"></script>
+<!doctype html><html><head><script src="/engine-<build>.js"></script>
 ...
 </body></html>
-<script type="kissly-answer">
+<script type="engine-answer">
 at <stamp> [live]
 js {"code":"...","values":{...}}
 signals {"message":"Saved"}
@@ -235,12 +235,12 @@ signals {"message":"Saved"}
 
 ### A call
 
-The engine's request (section 6) carries `Kissly-Request`. The answer
+The engine's request (section 6) carries `Engine-Request`. The answer
 is one event on a response that ends, as a Datastar request's is
 today:
 
 ```
-event: kissly\n
+event: answer\n
 data: at <stamp>\n
 data: html <the first line of an item of markup>\n
 data: + <its next line>\n
@@ -279,7 +279,7 @@ which changed nothing (`client-light-state.md`, "Failures"; until
 2026-12-27 it resolved for each).
 
 - **A failure**, to a call: the event, with one `html` item, the
-  notice, whose element has the id `kissly-failure` and no handler.
+  notice, whose element has the id `engine-failure` and no handler.
   The engine keeps an empty element of that id at the end of `<body>`
   unless the page has one, outside what any stream draws; the notice
   is swapped into it, so a second failure replaces the first, and a
@@ -287,7 +287,7 @@ which changed nothing (`client-light-state.md`, "Failures"; until
   navigation: the document, as today. The three outcomes and the
   reference are unchanged. The development record loses its inline
   `onclick`.
-- **A page of another build** (its `Kissly-Build` is not the
+- **A page of another build** (its `Engine-Build` is not the
   server's): the notice, "This page is out of date. Nothing was
   changed. Reload to continue.", before any route runs, so an old
   page's call is never run as a new operation. Nothing reloads by
@@ -338,7 +338,7 @@ a browser fetch, and a build that passes it is refused by name.
 ## 5. A live page's stream
 
 - A stream is asked for by name: an engine GET of a live operation
-  with `Kissly-Stream: 1`. The engine sends it for the document's own
+  with `Engine-Stream: 1`. The engine sends it for the document's own
   address when the document is stamped live, and for a call of a live
   operation. Nothing else opens one.
 - The server keeps a stream's place by (visitor, page, operation). A
@@ -355,7 +355,7 @@ a browser fetch, and a build that passes it is refused by name.
   instance that was replaced or closed is ignored. A live call that
   is replaced before its first event has its promise resolved.
 - The document's own stream and every reopening send order 0 in
-  `Kissly-Request`: they are not calls.
+  `Engine-Request`: they are not calls.
 - A stream that ends is opened again with the same request, after the
   wait the server gave, held to between 1 and 120 seconds (1 second
   when it gave none).
@@ -425,8 +425,8 @@ call throws.
 It carries:
 
 ```
-Kissly-Request: <page : 32 hex> <order : decimal>
-Kissly-Build: <build : 32 hex>
+Engine-Request: <page : 32 hex> <order : decimal>
+Engine-Build: <build : 32 hex>
 ```
 
 - `page`: drawn at random by the engine when the document loads,
@@ -581,7 +581,7 @@ step 6 removes it.
    in `packages/client/bundle.js`'s form byte for byte (the engine's
    own tests still join with bundle.js in node; `test-project`
    compares the two). The build writes it to
-   `tigerweb/kissly.generated.js` and the project file embeds it
+   `framework/client.generated.js` and the project file embeds it
    (`src/annotation_files.zig`); the server serves it from its binary
    (`framework/server_files.zig`, `connection_files.zig`). Chosen in
    building it, where this document is silent:
@@ -619,7 +619,7 @@ step 6 removes it.
 
    A project's own files, built: `src/client_assets.zig` (the rules,
    pure) and `src/annotation_files.zig` (the files read, the copies
-   written under `tigerweb/assets/` and embedded); for users,
+   written under `framework/assets/` and embedded); for users,
    `docs/guide/assets.md`. Chosen in building it, where this document
    is silent:
    - The address is `/assets/<path>.<digest>.<extension>`: the
@@ -660,7 +660,7 @@ step 6 removes it.
    - Every file answer carries `X-Content-Type-Options: nosniff` and
      `Content-Security-Policy: sandbox` (the table and its reasons:
      `framework/files.zig`). A route under `/assets/` or beginning
-     `/kissly-` is refused by the build (`route_pattern_reserved`).
+     `/engine-` is refused by the build (`route_pattern_reserved`).
    - `assets` that is a link or a file, and a file or directory the
      system will not open, are refusals of the build's
      (`assets_not_directory`, `asset_unreadable`); no link is followed.
@@ -724,7 +724,7 @@ step 6 removes it.
 4. **The server's answers**: the document with its appended script
    and policy; the call; the stream and its key; the notices; the
    request deadline. Built: `framework/server_answers.zig` (the form
-   of each answer, its size, its bytes), `framework/kissly.zig` (the
+   of each answer, its size, its bytes), `framework/client_wire.zig` (the
    wire form and its vectors), the engine's notices in
    `failure_page.zig`, the engine's stream in `server_streams.zig`
    and `connection.zig` (`.ending`), `constants.request_deadline_ms`;
@@ -733,7 +733,7 @@ step 6 removes it.
    document is silent:
    - The seam the build fills: the project file declares
      `engine_build` (the digest of the engine's file, which is served
-     at `/kissly-<build>.js`) and `engine_pages` (by operation, whether
+     at `/engine-<build>.js`) and `engine_pages` (by operation, whether
      a navigation's answer is the engine's document); `src/app.zig`
      reads both, zero and none when absent. The build writes them
      (step 2, "The engine's file"); the sidecar simulation's project
@@ -741,7 +741,7 @@ step 6 removes it.
      the engine is a sidecar's GET operation; a Zig handler still
      answers an engine's call, its page an event of one html item
      (Open 4).
-   - A server with no engine answers `Kissly-Request` as any request:
+   - A server with no engine answers `Engine-Request` as any request:
      the header gives only the order of dispatch. With an engine, an
      engine's request wins over `Datastar-Request` beside it, decided
      in one place (`http.Client.of`) for the dispatch and every answer
@@ -866,7 +866,7 @@ step 6 removes it.
 - A request a browser sends twice is not remembered by the framework.
 - The policy restricts scripts and leaves styles alone.
 - The failure notice's place is an element with the id
-  `kissly-failure`.
+  `engine-failure`.
 - A call of a page's live operation replaces its stream.
 - A page of another build is told so and reloads nothing by itself.
 - A project's own files: the `assets/` directory and the plain path,

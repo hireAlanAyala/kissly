@@ -20,7 +20,7 @@
 //!      sidecar binary, its build and run arguments there).
 //!   4. devhub kcov coverage picks it up automatically.
 
-/// Run by `tiger-fuzz`, compiled with the shop.
+/// Run by `fuzz`, compiled with the shop.
 pub const names = [_][]const u8{
     "state_machine",
     "replay",
@@ -46,7 +46,7 @@ pub const names = [_][]const u8{
     "pack_store",
 };
 
-/// Run by `tiger-fuzz-sidecar`, compiled with the sidecar simulation's
+/// Run by `fuzz-sidecar`, compiled with the sidecar simulation's
 /// project: a server that sends its requests to a sidecar.
 pub const names_sidecar = [_][]const u8{
     "sidecar_answer",

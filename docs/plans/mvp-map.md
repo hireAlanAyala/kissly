@@ -75,7 +75,7 @@ own gaps"):
 | Page tests | A page's own code runs in `check`, without a browser; it presses the buttons a page offers (`page-tests.md`) | building |
 | Honest `audit.txt` | A rule tested in one way only does not read as tested; a test ends without a wait tuned by hand | building |
 | Guide's gaps | Sign-in by mail, forms, never charging twice, limits that lock somebody out | built |
-| Agent file | `AGENTS.md` in each new project: the loop of rules, code, tests, attack and mending, and TigerBeetle's practices for application code. A copy of the guide in `tigerweb/guide/` | accepted by the owner, 2026-12-28; building |
+| Agent file | `AGENTS.md` in each new project: the loop of rules, code, tests, attack and mending, and TigerBeetle's practices for application code. A copy of the guide in `framework/guide/` | accepted by the owner, 2026-12-28; building |
 | A cron that runs late | `end_overdue runs 20s late`: a test can stand between two crons; random requests make crons late by themselves | accepted by the owner, 2026-12-28; building |
 
 Its first requests are done (2026-12-28): the move to a new Kissly, a card
@@ -104,7 +104,7 @@ then what stops others from landing, then what the experiment asks for.
 | 2 | Safe updates | A start that fails changes no table; a stop finishes the requests it holds | done (#185) |
 | 3 | A reset that cannot reach a site | The database says whether it is a site's or for development | done (#187) |
 | 5 | Fresh machines, the mends | What the first round found (`fresh-machines.md`) | building |
-| 6 | The name, then the command line's words | One run of the script, when few branches are open; the help after it or with it | the words: done (#187). The name: next, after #188 |
+| 6 | The name, then the command line's words | One run of the script, when few branches are open; the help after it or with it | done: the words (#187), the name (#191), then the folder of the core, `src/dte` (#192) |
 | 7 | Experiment 1b, the rest | More time added to a booking; then two requests again with a **correctness agent** beside the main one (`specialist-agents.md`): does an agent that knows only tests, `check` and `replay` leave fewer rules untested, while the main agent reads less? | adding time: done, no hidden test shows a fault (162, two of them wrong themselves); a reader found three smaller ones. The repeats: done, once each. The agent helped where a rule changed and not with the large feature, so it is not made standard; more runs later (`specialist-agents.md`) |
 | 8 | Changing a rule, old promises kept | A recipe: the row remembers its terms, one function decides, both are tested | being written |
 | 9 | Clear errors | The ones that cost the experiment's agents the most first (`errors.md`) | one shape for every error: done (#190). Next: the line of a failed save (step 3), then the rest of the steps |
@@ -169,20 +169,19 @@ developer of a slow page before a visitor does?
 Only what the first three experiments showed.
 
 And one thing known already: **the rows and the files compared**
-(`files-for-good.md`, step 4): `tiger-web pack verify` says which rows name a file
+(`files-for-good.md`, step 4): `kissly pack verify` says which rows name a file
 that is gone, and which files no row names. Before experiment 4.
 
 Four things come before the first real server (owner, 2026-12-28; the first
 three are ranked in stage 1 and begun):
 
-- **The name.** Everything called Tiger Web becomes Kissly: the command, the
-  package, a project's folder, the tables, the cookie, the documents. One
-  script does it, run while the experiment works on a Kissly that no longer
-  changes and few branches are open. After it `tidy` refuses the old name.
-  The core gets a name of its own, as TigerBeetle's `vsr` has: **DTE**, the
-  Deterministic Transaction Engine: it does not run the application's code, as
-  node does, but asks it for decisions. The rest of the inside carries plain
-  words and never the product's name, so that another rename is one run.
+- **The name.** Done (#191, #192): the command, the package and the
+  documents say Kissly, and `tidy` refuses the old name. The core has a name of
+  its own, as TigerBeetle's `vsr` has: **DTE**, the Deterministic Transaction
+  Engine: it does not run the application's code, as node does, but asks it for
+  decisions. The rest of the inside, a project's folder, the tables and the
+  cookie carry plain words and never the product's name, so that another rename
+  is one run (`src/scripts/rename_product.py`).
 - **Fresh machines.** Someone who has only the guide installs Kissly on a
   machine that never saw it, and puts a site live on another: small memory, a
   second version with a changed table, a bad version and the way back, a

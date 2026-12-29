@@ -49,7 +49,7 @@ let regions = 0;
 /** A fresh region, as the server makes it, and the server's view of it. */
 function regionMake(): Region {
   regions += 1;
-  const name = `tiger-shm-poll-test-${process.pid}-${regions}`;
+  const name = `framework-shm-poll-test-${process.pid}-${regions}`;
   const bytes = Buffer.alloc(regionSize);
   bytes.writeUInt16LE(slotCount, 0);
   bytes.writeUInt32LE(frameMax, 4);
@@ -304,7 +304,7 @@ function poll(client: any, answer: (requestId: bigint) => Uint8Array = resultOf)
   console.log("the hand-off's vectors:");
   const cases = transportCases("requests");
   cases.forEach((c, n) => {
-    const region = transportRegion(`tiger-shm-poll-vectors-${process.pid}-${n}`, addon.mmapShm);
+    const region = transportRegion(`framework-shm-poll-vectors-${process.pid}-${n}`, addon.mmapShm);
     const clients = new Map<string, any>();
     const client = (id: string) => {
       if (!clients.has(id)) clients.set(id, addon.openRequests(`/${region.name}`, BigInt(id), HandoffRegion));
@@ -370,7 +370,7 @@ function poll(client: any, answer: (requestId: bigint) => Uint8Array = resultOf)
   check("a variable no shell filled in is said to be that",
     quoted.startsWith("the server's shared memory `$SHM` cannot be opened (shm_open ") &&
       quoted.includes(`write "$SHM" "$SOCK" in double quotes`), quoted);
-  const missing = refused(`tiger-none-${process.pid}`);
+  const missing = refused(`framework-none-${process.pid}`);
   check("a region no server made: who makes it",
     missing.includes("the server makes it when it starts") && !missing.includes("quotes"), missing);
 }

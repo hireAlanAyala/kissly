@@ -6,7 +6,7 @@
 //
 //   node packages/client/test/deployment_measure.js [--browser=chromium|firefox|webkit] [--tabs=7] [proxy|tabs]
 //
-// Needs caddy (KISSLY_CADDY, or /usr/bin/caddy). The caddy it starts has a
+// Needs caddy (CLIENT_CADDY, or /usr/bin/caddy). The caddy it starts has a
 // configuration, a storage directory and ports of its own, no admin
 // endpoint, and installs no certificate anywhere; it is stopped at the end.
 //
@@ -44,10 +44,10 @@ const insecure = {
 }[browserName]
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-const trace = (...args) => { if (process.env.KISSLY_TRACE) console.error(...args) }
+const trace = (...args) => { if (process.env.CLIENT_TRACE) console.error(...args) }
 const within = (promise, ms, otherwise) => Promise.race([promise, sleep(ms).then(() => otherwise)])
 
-const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'kissly-measure-'))
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'engine-measure-'))
 const engineFile = path.join(scratch, 'kissly.js')
 fs.writeFileSync(engineFile, bundle(path.join(import.meta.dirname, 'stand_in', 'project.generated.js')))
 const { server, control } = standIn(engineFile)
@@ -69,8 +69,8 @@ const proxies = [
 ]
 let caddy = null
 async function caddyStart() {
-  const program = process.env.KISSLY_CADDY ?? '/usr/bin/caddy'
-  if (!fs.existsSync(program)) throw new Error(`no caddy: ${program} is not there (set KISSLY_CADDY)`)
+  const program = process.env.CLIENT_CADDY ?? '/usr/bin/caddy'
+  if (!fs.existsSync(program)) throw new Error(`no caddy: ${program} is not there (set CLIENT_CADDY)`)
   let text = `{\n\tadmin off\n\tpersist_config off\n\tskip_install_trust\n\tauto_https disable_redirects\n` +
     `\tstorage file_system ${path.join(scratch, 'caddy')}\n\tservers {\n\t\tprotocols h1 h2\n\t}\n}\n`
   for (const proxy of proxies) {
@@ -171,7 +171,7 @@ async function proxyMeasure() {
         line.heartbeatEveryMs = ctl.heartbeatMs
       }
       // What the proxy sent the browser for the stream, read by a fetch of the page's own.
-      line.streamHeaders = await within(browser.js(`(async () => { const c = new AbortController(); const r = await fetch('/board', { headers: { 'Kissly-Request': '${'9'.repeat(32)} 0', 'Kissly-Build': kissly.debug.build(), 'Kissly-Stream': '1' }, signal: c.signal }); const h = {}; for (const n of ['content-type', 'content-encoding', 'x-accel-buffering']) h[n] = r.headers.get(n); c.abort(); return h })()`).catch((e) => String(e.message).split('\n').at(-1)), 4000, 'no headers within 4 s')
+      line.streamHeaders = await within(browser.js(`(async () => { const c = new AbortController(); const r = await fetch('/board', { headers: { 'Engine-Request': '${'9'.repeat(32)} 0', 'Engine-Build': kissly.debug.build(), 'Engine-Stream': '1' }, signal: c.signal }); const h = {}; for (const n of ['content-type', 'content-encoding', 'x-accel-buffering']) h[n] = r.headers.get(n); c.abort(); return h })()`).catch((e) => String(e.message).split('\n').at(-1)), 4000, 'no headers within 4 s')
       line.call = await settled(browser, `kissly.action.board_add(null, { text: 'called' })`, 5000)
       console.log(JSON.stringify(line))
       if (!target.holds) continue

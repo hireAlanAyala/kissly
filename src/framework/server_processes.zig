@@ -38,7 +38,7 @@ const log = marks.wrap_log(std.log.scoped(.server));
 /// A sidecar process the server's owner started and supervises, as it
 /// told the server (`supervised_started`): from its start to its reap.
 pub const Supervised = struct {
-    /// The id it was started with (`TIGERWEB_PROCESS`), which it says
+    /// The id it was started with (`FRAMEWORK_PROCESS`), which it says
     /// in READY.
     id: u64,
     role: protocol.ProcessRole,
@@ -162,7 +162,7 @@ pub const command_typescript = [_][]const u8{
 
 /// The program it names: the framework's package, which every build
 /// writes there (`cli.zig`, `package_dir`).
-pub const sidecar_script_typescript = "tigerweb/node/src/bin/tigerweb-sidecar.ts";
+pub const sidecar_script_typescript = "framework/node/src/bin/framework-sidecar.ts";
 
 /// What the kernel says of a connection's peer, read at accept: the
 /// process that connected (`IO.peer_pid`) and its group
@@ -358,7 +358,7 @@ pub fn SidecarProcessesType(comptime options: struct {
                 log.mark.warn("sidecar: build mismatch on slot {d}: this server is of " ++
                     "build {x:0>32}, the sidecar's generated table of build {x:0>32}. " ++
                     "Refusing to pair; requests are answered that nothing was " ++
-                    "applied. Build the project again (tiger-web build) and start " ++
+                    "applied. Build the project again (kissly build) and start " ++
                     "the server it builds.", .{
                     connection_index,
                     options.build_digest,
@@ -1008,7 +1008,7 @@ pub fn ServerProcessesType(comptime Server: type) type {
 
         /// Every sidecar process is replaced by one started now, from
         /// the code on the disk: the admin socket's `sidecars-restart`
-        /// (`tiger-web dev`, after a handler changed). Each connection
+        /// (`kissly dev`, after a handler changed). Each connection
         /// not yet closed is given up on, as one is for cause
         /// (`terminate_sidecar_connection`): not ready from now on, so
         /// that no CALL goes to the code being replaced, and its

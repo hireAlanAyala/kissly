@@ -4,22 +4,22 @@
 src/cli_arguments.zig and src/server_arguments.zig. Do not edit: change
 the flags or the help there, and build this page again. -->
 
-`tiger-web` is one command line over two programs. The CLI is the
+`kissly` is one command line over two programs. The CLI is the
 program that is handed out: it makes a project, builds it and runs it
 while you write it. Every project gets a server of its own,
-compiled by `tiger-web build`; the server's commands are passed on to
+compiled by `kissly build`; the server's commands are passed on to
 it, so they are typed the same way.
 
-Below is what `tiger-web --help` prints, then each command's own
+Below is what `kissly --help` prints, then each command's own
 `--help` and its flags as the program parses them. On the machine a
 site runs on there is only the project's server: its `--help` lists the
 commands under "The project's server", in the same words. A flag is written
 `--name` or `--name=value`, before the arguments that have no name.
 
 ```text
-tiger-web: a web application from actions you write, on a server built for it.
+kissly: a web application from actions you write, on a server built for it.
 
-Usage: tiger-web <command> [--option=value]
+Usage: kissly <command> [--option=value]
 
 Write it
   new --ts <name>       Make a project
@@ -42,23 +42,23 @@ Run it as a site: `build` on your machine, the rest on the server's
   restore --data=<folder> <file>                       Put a copy in its place;
                                                        the old is moved aside
 
-tiger-web <command> --help  its options, an example, what its exit codes mean
-tiger-web --version         which release this is, and of which commit
-The guide is in every project: tigerweb/guide/start.md
+kissly <command> --help  its options, an example, what its exit codes mean
+kissly --version         which release this is, and of which commit
+The guide is in every project: framework/guide/start.md
 ```
 
 ## The CLI
 
-### `tiger-web new`
+### `kissly new`
 
 ```text
-tiger-web new: make a project
+kissly new: make a project
 
 Usage:
-  tiger-web new --ts <name>
+  kissly new --ts <name>
 
 Example:
-  tiger-web new --ts my-app
+  kissly new --ts my-app
 
 Always given:
   --ts                The language of its actions: TypeScript
@@ -67,7 +67,7 @@ Always given:
 The files are the project's own from then on: nothing writes them again.
 
 Exit 0: made. 1: refused, and nothing was made.
-Guide: tigerweb/guide/start.md, in the project
+Guide: framework/guide/start.md, in the project
 ```
 
 | Flag | Takes | When not given |
@@ -76,16 +76,16 @@ Guide: tigerweb/guide/start.md, in the project
 
 Arguments, in order: `<name>`.
 
-### `tiger-web build`
+### `kissly build`
 
 ```text
-tiger-web build: build the server you ship, tigerweb/bin/tiger-web
+kissly build: build the server you ship, framework/bin/server
 
 Usage:
-  tiger-web build [options]
+  kissly build [options]
 
 Example:
-  tiger-web build
+  kissly build
 
 Options:
   --locked            Refuse to build when operations.json would change: it
@@ -96,7 +96,7 @@ Options:
                       built where it runs (baseline)
 
 Exit 0: built. 1: refused, and why is said. The server built before is left.
-Guide: tigerweb/guide/build-dev-deploy.md
+Guide: framework/guide/build-dev-deploy.md
 ```
 
 | Flag | Takes | When not given |
@@ -104,16 +104,16 @@ Guide: tigerweb/guide/build-dev-deploy.md
 | `--locked` | nothing | off |
 | `--cpu` | `baseline` or `native` | `baseline` |
 
-### `tiger-web dev`
+### `kissly dev`
 
 ```text
-tiger-web dev: run the project while you write it: it builds at each save
+kissly dev: run the project while you write it: it builds at each save
 
 Usage:
-  tiger-web dev [options]
+  kissly dev [options]
 
 Example:
-  tiger-web dev --port=3000
+  kissly dev --port=3000
 
 Options:
   --port=<n>          The port (a free one, which is said)
@@ -122,11 +122,11 @@ Options:
                       container: 0.0.0.0
   --timeout=<n>       Stop after so many seconds (0: never)
 
-Its data is there to be thrown away: `tiger-web reset` deletes it.
+Its data is there to be thrown away: `kissly reset` deletes it.
 
 Exit 0: it was stopped, or its time was over. 1: refused, or its server ended,
 and why is said.
-Guide: tigerweb/guide/build-dev-deploy.md
+Guide: framework/guide/build-dev-deploy.md
 ```
 
 | Flag | Takes | When not given |
@@ -135,25 +135,25 @@ Guide: tigerweb/guide/build-dev-deploy.md
 | `--port` | a number | 0 |
 | `--timeout` | a number | 0 |
 
-### `tiger-web check`
+### `kissly check`
 
 ```text
-tiger-web check: test the project: its tests, then requests of its own
+kissly check: test the project: its tests, then requests of its own
 
 Usage:
-  tiger-web check [tests/<name>.test ...]
-  tiger-web check --keep=tests/kept/<NNNN>_<name>.sql tests/<name>.test
+  kissly check [tests/<name>.test ...]
+  kissly check --keep=tests/kept/<NNNN>_<name>.sql tests/<name>.test
 
 Example:
-  tiger-web check
+  kissly check
 
 With no test named, in this order:
   every test of tests/*.test
   audit.txt: the project's rules, and what reached each. Commit it
   the tests it found before, that you have not kept
-      (tigerweb/check/found/: keep one with mv to tests/)
+      (framework/check/found/: keep one with mv to tests/)
   6,400 requests of its own. A mistake is kept as a test
-  the tests of your functions, by the command unit_tests of .tigerweb: 5 minutes
+  the tests of your functions (unit_tests in .framework): 5 minutes
 The three in the middle only when every test passed. With tests named, only
 those are played, on data made for them, and audit.txt is left alone.
 
@@ -166,16 +166,16 @@ Options:
 Results, failures and the notes on tests: standard output. A refused test, and
 what is said of audit.txt: standard error. A refused test does not stop the
 others. The same code and tests give the same output. What your actions print
-is not shown: tiger-web dev shows it.
+is not shown: kissly dev shows it.
 
 In CI:
-  tiger-web check && git diff --exit-code audit.txt
+  kissly check && git diff --exit-code audit.txt
 
 Exit 0: every test passed, of both kinds, and no request of its own went wrong.
      1: a test or a request of its own failed, the build refused the project,
         or audit.txt waits for you: grep "NOT ACCEPTED" audit.txt
      2: a test was refused (error[...]), or there is none.
-Guide: tigerweb/guide/testing.md
+Guide: framework/guide/testing.md
 ```
 
 | Flag | Takes | When not given |
@@ -187,16 +187,16 @@ Arguments, in order: `<tests>` (optional).
 
 ## The project's server
 
-### `tiger-web create`
+### `kissly create`
 
 ```text
-tiger-web create: make a site's data, once
+kissly create: make a site's data, once
 
 Usage:
-  tiger-web create --data=<folder>
+  kissly create --data=<folder>
 
 Example, on the machine the site runs on:
-  tiger-web create --data=/var/lib/shop
+  kissly create --data=/var/lib/shop
 
 Always given:
   --data=<folder>     The folder to make: on a disk of this machine, and
@@ -205,26 +205,26 @@ Always given:
 It never writes in the place of a database that is there.
 
 Exit 0: made. 1: refused, and nothing was changed.
-Guide: tigerweb/guide/on-the-internet.md
+Guide: framework/guide/on-the-internet.md
 ```
 
 | Flag | Takes | When not given |
 |---|---|---|
 | `--data` | text | required |
 
-### `tiger-web start`
+### `kissly start`
 
 ```text
-tiger-web start: run the server on a site's data
+kissly start: run the server on a site's data
 
 Usage:
-  tiger-web start --data=<folder> --address=<ip> [options]
+  kissly start --data=<folder> --address=<ip> [options]
 
-Example, for a site made with `tiger-web create --data=/var/lib/shop`:
-  tiger-web start --data=/var/lib/shop --address=127.0.0.1 --port=3000
+Example, for a site made with `kissly create --data=/var/lib/shop`:
+  kissly start --data=/var/lib/shop --address=127.0.0.1 --port=3000
 
 Always given:
-  --data=<folder>     The site's data, made once by `tiger-web create`
+  --data=<folder>     The site's data, made once by `kissly create`
   --address=<ip>      Where it listens. Recommended: 127.0.0.1, behind a proxy
                       on this machine. In a container: 0.0.0.0
   SECRET_KEY          In the environment: 32 bytes, kept for the site's life.
@@ -248,11 +248,11 @@ Options:
                       given if the project deletes any: at least the age of the
                       oldest backup you would put back
   Seldom: --trace --trace-max=<size>, --sidecar=<path>,
-          --clock-is-right=<YYYY-MM-DD> (tigerweb/guide/build-dev-deploy.md)
+          --clock-is-right=<YYYY-MM-DD> (framework/guide/build-dev-deploy.md)
 
 Exit: it runs until it is stopped. 1: refused, and nothing was changed.
 Every missing thing is said at once.
-Guide: tigerweb/guide/on-the-internet.md
+Guide: framework/guide/on-the-internet.md
 ```
 
 | Flag | Takes | When not given |
@@ -274,17 +274,17 @@ Guide: tigerweb/guide/on-the-internet.md
 | `--failures` | `failures` or `inputs` or `calls` | `failures` |
 | `--workers` | a number | 6 |
 
-### `tiger-web trace`
+### `kissly trace`
 
 ```text
-tiger-web trace: say where a running server's time goes
+kissly trace: say where a running server's time goes
 
 Usage:
-  tiger-web trace --port=<n> --seconds=<n> [--file-max=<size>]
-  tiger-web trace <file>.json
+  kissly trace --port=<n> --seconds=<n> [--file-max=<size>]
+  kissly trace <file>.json
 
 Example, with a server on port 3000 (ask it for the slow page meanwhile):
-  tiger-web trace --port=3000 --seconds=30
+  kissly trace --port=3000 --seconds=30
 
 Always given:
   --port=<n>          The port of the running server
@@ -300,7 +300,7 @@ each stage of each action, with its count, total, median, p99 and longest, then
 the slowest single ones.
 
 Exit 0: said. 1: refused, or the file is no trace.
-Guide: tigerweb/guide/build-dev-deploy.md, "When a page is slow"
+Guide: framework/guide/build-dev-deploy.md, "When a page is slow"
 ```
 
 | Flag | Takes | When not given |
@@ -311,37 +311,37 @@ Guide: tigerweb/guide/build-dev-deploy.md, "When a page is slow"
 
 Arguments, in order: `<file>` (optional).
 
-### `tiger-web reset`
+### `kissly reset`
 
 ```text
-tiger-web reset: delete the development data, to begin again
+kissly reset: delete the development data, to begin again
 
 Usage:
-  tiger-web reset
+  kissly reset
 
 Example, in the project:
-  tiger-web reset
+  kissly reset
 
-Deleted: every row, and the files people added. `tiger-web dev` makes a new
-database. The folder is the one `data` names in .tigerweb, or the project's.
+Deleted: every row, and the files people added. `kissly dev` makes a new
+database. The folder is the one `data` names in .framework, or the project's.
 A site's data is refused, and so is a database that does not say which it is.
 
 Exit 0: deleted, and each file is named. 1: refused, and nothing was deleted.
-Guide: tigerweb/guide/build-dev-deploy.md
+Guide: framework/guide/build-dev-deploy.md
 ```
 
 No flags.
 
-### `tiger-web backup`
+### `kissly backup`
 
 ```text
-tiger-web backup: copy a site's data to a file, with the server running or not
+kissly backup: copy a site's data to a file, with the server running or not
 
 Usage:
-  tiger-web backup --data=<folder> <file>
+  kissly backup --data=<folder> <file>
 
-Example, for a site made with `tiger-web create --data=/var/lib/shop`:
-  tiger-web backup --data=/var/lib/shop /var/backups/shop-monday.db
+Example, for a site made with `kissly create --data=/var/lib/shop`:
+  kissly backup --data=/var/lib/shop /var/backups/shop-monday.db
 
 Always given:
   --data=<folder>     The site's data
@@ -351,7 +351,7 @@ The copy is of one moment, is read through before it has its name, and only its
 owner may read it.
 
 Exit 0: made. 1: refused or failed, and there is no such file.
-Guide: tigerweb/guide/on-the-internet.md
+Guide: framework/guide/on-the-internet.md
 ```
 
 | Flag | Takes | When not given |
@@ -360,16 +360,16 @@ Guide: tigerweb/guide/on-the-internet.md
 
 Arguments, in order: `<file>`.
 
-### `tiger-web restore`
+### `kissly restore`
 
 ```text
-tiger-web restore: put a backup in the data's place, with the server stopped
+kissly restore: put a backup in the data's place, with the server stopped
 
 Usage:
-  tiger-web restore --data=<folder> <file>
+  kissly restore --data=<folder> <file>
 
-Example, for a file `tiger-web backup` made:
-  tiger-web restore --data=/var/lib/shop /var/backups/shop-monday.db
+Example, for a file `kissly backup` made:
+  kissly restore --data=/var/lib/shop /var/backups/shop-monday.db
 
 Always given:
   --data=<folder>     The site's data
@@ -380,7 +380,7 @@ Workers that had not finished in the backup are named, and not run.
 
 Exit 0: in place. 1: refused, and why is said. One that was stopped half way is
 ended by the same command, and a server does not start before.
-Guide: tigerweb/guide/on-the-internet.md
+Guide: framework/guide/on-the-internet.md
 ```
 
 | Flag | Takes | When not given |
@@ -389,16 +389,16 @@ Guide: tigerweb/guide/on-the-internet.md
 
 Arguments, in order: `<file>`.
 
-### `tiger-web failures`
+### `kissly failures`
 
 ```text
-tiger-web failures: list what failed, or show one by its reference
+kissly failures: list what failed, or show one by its reference
 
 Usage:
-  tiger-web failures [options] [<file>] [<reference>]
+  kissly failures [options] [<file>] [<reference>]
 
 Example, in the project:
-  tiger-web failures
+  kissly failures
 
 Options:
   <reference>         The one a failure's page and log line give, or its first
@@ -415,7 +415,7 @@ Options:
 It only reads: beside a running server too.
 
 Exit 0: said, and none is an answer. 1: refused, and why is said.
-Guide: tigerweb/guide/failures.md
+Guide: framework/guide/failures.md
 ```
 
 | Flag | Takes | When not given |
@@ -428,17 +428,17 @@ Guide: tigerweb/guide/failures.md
 
 Arguments, in order: `<file>` (optional) `<reference>` (optional).
 
-### `tiger-web replay`
+### `kissly replay`
 
 ```text
-tiger-web replay: run a failed request again, on the code as it is now
+kissly replay: run a failed request again, on the code as it is now
 
 Usage:
-  tiger-web replay [options] [<file>] [<reference>]
-  tiger-web replay --all [--data=<folder>]
+  kissly replay [options] [<file>] [<reference>]
+  kissly replay --all [--data=<folder>]
 
-Example, with a reference that `tiger-web failures` gave:
-  tiger-web replay 3f9a0c51
+Example, with a reference that `kissly failures` gave:
+  kissly replay 3f9a0c51
 
 It says whether your actions answer as they did, and what differs. It changes
 no data: no database is opened and no worker is run.
@@ -455,7 +455,7 @@ Options:
 Exit 0: every answer is the one recorded. 1: one differs. 2: refused, or
 nothing could be replayed. Of a text whose `answer` was taken out: 0, they
 answered; 1, they refused it.
-Guide: tigerweb/guide/failures.md
+Guide: framework/guide/failures.md
 ```
 
 | Flag | Takes | When not given |

@@ -15,11 +15,11 @@ and PATs manually.
 
 ## Design
 
-`tiger-web setup` creates the devhubdb repo and configures access
+`kissly setup` creates the devhubdb repo and configures access
 automatically:
 
 ```bash
-tiger-web setup --github
+kissly setup --github
 ```
 
 This:
@@ -43,7 +43,7 @@ A GitHub App installed on the user's account:
 
 No GitHub App needed:
 ```bash
-tiger-web setup --github
+kissly setup --github
 # Runs: gh repo create, gh api to create PAT, writes .env
 ```
 
@@ -52,7 +52,7 @@ to the devhubdb repo only.
 
 ## What this enables
 
-- `tiger-web fuzz` + `tiger-web setup --github` = complete fuzzing
+- `kissly fuzz` + `kissly setup --github` = complete fuzzing
   infrastructure in 2 commands
 - No manual repo creation, no manual PAT generation
 - The framework handles the plumbing, the user writes handlers
@@ -60,20 +60,20 @@ to the devhubdb repo only.
 ## Implementation
 
 ### Phase 1: CLI setup command
-- Add `setup` subcommand to `tiger-web` CLI
+- Add `setup` subcommand to `kissly` CLI
 - `--github` flag triggers devhubdb creation
 - Uses `gh` CLI for repo creation and PAT generation
 - Writes `DEVHUBDB_PAT` to `.env` (gitignored)
 - Prints the CFO start command
 
 ### Phase 2: GitHub App
-- Register a GitHub App for tiger-web
+- Register a GitHub App for kissly
 - Installation creates devhubdb repo automatically
 - App provides installation tokens for CFO
 - No PAT management for the user
 
 ### Phase 3: GitHub Actions integration
-- `tiger-web setup --github` also:
+- `kissly setup --github` also:
   - Adds `DEVHUBDB_PAT` as a repository secret
   - Creates `.github/workflows/ci.yml` if it doesn't exist
   - Adds a `devhub` job that runs on main (deploy dashboard)
@@ -82,9 +82,9 @@ to the devhubdb repo only.
 
 The setup command is the onboarding step. The experience:
 ```bash
-tiger-web setup --github    # one-time: creates devhubdb, configures tokens
-tiger-web fuzz              # run fuzzers locally
-tiger-web fuzz --cfo        # start continuous 24/7 fuzzing
+kissly setup --github    # one-time: creates devhubdb, configures tokens
+kissly fuzz              # run fuzzers locally
+kissly fuzz --cfo        # start continuous 24/7 fuzzing
 ```
 
 Three commands from zero to continuous fuzzing with seed persistence.

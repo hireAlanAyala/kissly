@@ -1,5 +1,5 @@
 //! Which route of a project's table a request is for. One rule, for the
-//! server, for the simulated server of `tiger-web check`, for the build
+//! server, for the simulated server of `kissly check`, for the build
 //! and for every SDK (owner, 2026-12-26, `docs/plans/syntax-audit.md`,
 //! "2. Route"):
 //!

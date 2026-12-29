@@ -6,8 +6,8 @@
 //! RESULT frames (operation + status + writes + html), injects via SimIO.
 //! Hardcoded responses — tests the framework pipeline, not handler logic.
 //!
-//! This binary's project is the TypeScript example's, as `tiger-web build`
-//! wrote it (`examples/ecommerce-ts/tigerweb/project.generated.zig`): the
+//! This binary's project is the TypeScript example's, as `kissly build`
+//! wrote it (`examples/ecommerce-ts/framework/project.generated.zig`): the
 //! server under test is the one a TypeScript user gets. The project
 //! has no native handlers, so the server's ordinary per-operation fork
 //! sends every request to the sidecar. Its tables are the
@@ -17,7 +17,7 @@ const std = @import("std");
 
 /// Where the project compiled into this binary finds the framework
 /// (it imports this file as `host`).
-pub const tiger_web = @import("tiger_web.zig");
+pub const dte = @import("dte.zig");
 
 pub const std_options: std.Options = .{
     .log_level = .err,

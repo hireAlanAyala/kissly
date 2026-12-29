@@ -108,7 +108,7 @@ pub fn ServerFilesType(comptime App: type, comptime Server: type) type {
 
         /// The text a page reports of itself, or null for any other
         /// request. Only the engine's own request is one: it carries
-        /// `Kissly-Request`, which a browser lets no page of another site
+        /// `Engine-Request`, which a browser lets no page of another site
         /// send. The text is the page's word and goes to a terminal, so
         /// it is cut to `report_size_max`, and every byte but printable
         /// ASCII is a `?`: no line of its own, no colour, no escape.

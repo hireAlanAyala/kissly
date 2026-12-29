@@ -131,7 +131,7 @@ pub const texts_sdk = .{
         "a name of the SDK's is used and not imported",
         "`{name}` is not defined in this file",
         "the action would throw the first time it reached this line",
-        "import it at the top of the file: `import { {name} } from \"tigerweb-node\";`",
+        "import it at the top of the file: `import { {name} } from \"kissly\";`",
     ),
     .db_method_unknown = error_text(
         "`db` has no call of this name here",

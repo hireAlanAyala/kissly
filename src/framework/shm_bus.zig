@@ -415,7 +415,7 @@ pub fn SharedMemoryBusType(comptime options: Options) type {
         /// process can write, and the server trusts only its own record
         /// (`assignments`). It holds because `create` unlinks the name,
         /// opens it exclusively and zeroes it, unless a process of the
-        /// same user opened the name (`tiger-<port>`, known) once it
+        /// same user opened the name (`framework-<port>`, known) once it
         /// existed and wrote into it between the memset and this check:
         /// then `create` refuses to start rather than stop on an
         /// assertion. (A write after the check is memory a process can

@@ -129,7 +129,7 @@ handlers (node)  <-pipe->  simulated server + runner (Zig)  <-pipe->  pages (nod
   document, a click, typing, bytes of a response, the time) and answers each with what the
   page did: the requests it made, what is seen, the engine's reports.
 - **The network** is the window's `fetch`, replaced before the engine's file runs: it hands the
-  request (with `Kissly-Request` and the person's cookie) to the runner and returns a response
+  request (with `Engine-Request` and the person's cookie) to the runner and returns a response
   whose body the runner feeds chunk by chunk. The runner gives the request to the simulated
   server as a connection and decides when each chunk returns. A stream is the same with a body
   that does not end: re-renders and heartbeats are chunks.
@@ -221,7 +221,7 @@ Outside the repository, the example shop built once, its real server on a local 
   every link; a second person's write on each live page; an answer rule 2 skips; a `page.sig`
   of an undeclared name; two answers delivered in each order.
 - **Compared** after every step, jsdom against Chromium (`chromium.js`): the requests sent
-  (method, address, body, the order in `Kissly-Request`); `kissly.record`'s decisions and reports;
+  (method, address, body, the order in `Engine-Request`); `kissly.record`'s decisions and reports;
   the page as text with `hidden` applied, and each control's value, `disabled` and `checked`.
   Timed: making a window, one step.
 - **Dropped if** any request or decision differs; or what is seen differs on more than two steps

@@ -3,7 +3,7 @@
 //! keeps every one (`--failures=calls`), and the entries of its log.
 //!
 //! Two read it: the comparison with production (`sim_production.zig`),
-//! which holds the files of both servers to each other, and `tiger-web
+//! which holds the files of both servers to each other, and `kissly
 //! check` (`check_run.zig`), which tells a developer what answered a
 //! step and what the step wrote. So what a test is told is read from
 //! what the server wrote, not from what the simulation did.

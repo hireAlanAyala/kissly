@@ -1,5 +1,5 @@
 //! Tests of `annotation_migrations.zig`: a project's `schema.sql` and
-//! `migrations/` on disk, read and checked as `tiger-web build` does,
+//! `migrations/` on disk, read and checked as `kissly build` does,
 //! with each mistake the build refuses; and both shops of this
 //! repository, whose two ways of making a database agree.
 

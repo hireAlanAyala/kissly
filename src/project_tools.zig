@@ -4,6 +4,7 @@
 //! stack of node's own files, or as a syntax error in the SDK.
 
 const std = @import("std");
+const product = @import("product.zig");
 const command_error = @import("command_error.zig");
 const assert = std.debug.assert;
 
@@ -27,9 +28,9 @@ pub const Missing = union(enum) {
     package_unnamed,
 };
 
-/// How package.json names the framework's package, which `tiger-web`
+/// How package.json names the framework's package, which `kissly`
 /// writes there (`cli.zig`, `package_dir`).
-const package_named = "\"file:tigerweb/node\"";
+const package_named = "\"file:framework/node\"";
 
 /// What is missing for the project of the current directory; null when
 /// nothing is, or when it is no node project (another language's). What
@@ -193,7 +194,7 @@ pub fn install(arena: std.mem.Allocator, environment: *const std.process.EnvMap)
 
 fn missing_of_packages(arena: std.mem.Allocator) !bool {
     const directory = std.fs.cwd().realpathAlloc(arena, ".") catch return false;
-    for ([_][]const u8{ "tsx", "esbuild", "tigerweb-node" }) |name| {
+    for ([_][]const u8{ "tsx", "esbuild", product.package }) |name| {
         if (package_missing(directory, name)) return true;
     }
     return false;
@@ -250,9 +251,9 @@ pub fn write(writer: anytype, missing: Missing) !void {
             "  = help: npm install -D tsx\n", .{}),
         .package_unnamed => try command_error.write(writer, .package_unnamed, "package.json " ++
             "does not name the framework's package\n" ++
-            "  = why: `tiger-web` writes it to tigerweb/node, and npm takes out of " ++
+            "  = why: `kissly` writes it to framework/node, and npm takes out of " ++
             "node_modules/ what package.json does not name\n" ++
-            "  = help: add the line `\"tigerweb-node\": " ++ package_named ++
+            "  = help: add the line `\"kissly\": " ++ package_named ++
             "` to \"dependencies\"\n", .{}),
     }
 }

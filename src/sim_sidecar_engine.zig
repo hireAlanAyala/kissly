@@ -1,11 +1,11 @@
 //! Sidecar sim tests: the browser engine's answers
 //! (`docs/plans/client-travel.md`, sections 3 to 5;
-//! `framework/server_answers.zig`, `framework/kissly.zig`). The project
+//! `framework/server_answers.zig`, `framework/client_wire.zig`). The project
 //! of the simulation declares an engine (`sim_sidecar_project.zig`): a
 //! build, and two pages that use it.
 //!
-//! - A call (`Kissly-Request` and the server's `Kissly-Build`): one
-//!   `kissly` event, its items apart in the list's order, js and signals
+//! - A call (`Engine-Request` and the server's `Engine-Build`): one
+//!   `answer` event, its items apart in the list's order, js and signals
 //!   delivered; the same list to a navigation of a write is refused.
 //! - A navigation of a page of the engine: its document, the answer
 //!   script appended, with the policy; `live` for a live page. Any other
@@ -30,7 +30,7 @@ const failure_record = @import("framework/failure_record.zig");
 const marks = @import("framework/marks.zig");
 const http = @import("framework/http.zig");
 const http_response = @import("framework/http_response.zig");
-const kissly = @import("framework/kissly.zig");
+const client_wire = @import("framework/client_wire.zig");
 const protocol = @import("framework/protocol.zig");
 const sse = @import("framework/sse.zig");
 const project = @import("project");
@@ -49,11 +49,11 @@ const client_first = streams_tests.client_first;
 const page_hex = "0000000000000000000000000000a11e";
 const page_other_hex = "0000000000000000000000000000b0b0";
 /// A call of the engine: its page and order, and the server's build.
-const call_headers = "Kissly-Request: " ++ page_hex ++ " 3\r\n" ++
+const call_headers = "Engine-Request: " ++ page_hex ++ " 3\r\n" ++
     sidecar_harness.engine_build_header;
-/// The page's stream: order 0, `Kissly-Stream: 1`.
+/// The page's stream: order 0, `Engine-Stream: 1`.
 fn stream_headers(comptime page: []const u8) []const u8 {
-    return "Kissly-Request: " ++ page ++ " 0\r\nKissly-Stream: 1\r\n" ++
+    return "Engine-Request: " ++ page ++ " 0\r\nEngine-Stream: 1\r\n" ++
         sidecar_harness.engine_build_header;
 }
 
@@ -70,7 +70,7 @@ comptime {
 }
 
 /// A list of items, encoded as a sidecar encodes it.
-fn list_encode(buf: []u8, items: []const kissly.Item) []const u8 {
+fn list_encode(buf: []u8, items: []const client_wire.Item) []const u8 {
     buf[0] = @intCast(items.len);
     var pos: usize = 1;
     for (items) |item| {
@@ -83,24 +83,24 @@ fn list_encode(buf: []u8, items: []const kissly.Item) []const u8 {
     return buf[0..pos];
 }
 
-fn html(bytes: []const u8) kissly.Item {
+fn html(bytes: []const u8) client_wire.Item {
     return .{ .kind = .html, .bytes = bytes };
 }
 
 /// The order case of the vectors: markup, script, markup, signals.
-const items_ordered = [_]kissly.Item{
+const items_ordered = [_]client_wire.Item{
     html("<div id=\"a\"><span>A1</span></div>"),
     .{ .kind = .js, .bytes = "{\"code\":\"window.__order = 1\",\"values\":{}}" },
     html("<div id=\"c\">C1\nline two</div>"),
     .{ .kind = .signals, .bytes = "{\"d\":\"after1\",\"n\":2.5,\"ok\":true}" },
 };
 
-fn stamp_of(items: []const kissly.Item) kissly.Stamp {
-    return .{ .build = App.engine_build, .sum = kissly.sum(items) };
+fn stamp_of(items: []const client_wire.Item) client_wire.Stamp {
+    return .{ .build = App.engine_build, .sum = client_wire.sum(items) };
 }
 
-fn event_of(buf: []u8, items: []const kissly.Item) []const u8 {
-    return buf[0..kissly.event_write(buf, stamp_of(items), items)];
+fn event_of(buf: []u8, items: []const client_wire.Item) []const u8 {
+    return buf[0..client_wire.event_write(buf, stamp_of(items), items)];
 }
 
 fn received(h: *TestHarness, client: usize) []const u8 {
@@ -185,7 +185,7 @@ test "engine: the same list to a navigation of a write: nothing saved, and its p
     h.prepare_next_request();
 
     // In development: the cause, and what the developer can do.
-    h.failures_on_page("tiger_web.db");
+    h.failures_on_page("site.db");
     h.inject_post();
     const shown = h.wait_response() orelse return error.TestUnexpectedResult;
     try shown.expect_failure(.failed);
@@ -210,7 +210,7 @@ test "engine: a navigation of an engine's page: its document, the script appende
 
     h.connect_sidecar();
     h.connect_http();
-    const items = [_]kissly.Item{
+    const items = [_]client_wire.Item{
         html("<main id=\"m\">Sign in</main>"),
         .{ .kind = .signals, .bytes = "{\"message\":\"Saved\"}" },
     };
@@ -220,10 +220,10 @@ test "engine: a navigation of an engine's page: its document, the script appende
     const response = h.wait_response() orelse return error.TestUnexpectedResult;
     try response.expect_ok();
     var document_buf: [1024]u8 = undefined;
-    const document_len = kissly.document_write(&document_buf, stamp_of(&items), false, &items);
+    const document_len = client_wire.document_write(&document_buf, stamp_of(&items), false, &items);
     const document = document_buf[0..document_len];
     try std.testing.expectEqualStrings(document, response.body);
-    try std.testing.expect(head_has(&h, kissly.policy_header));
+    try std.testing.expect(head_has(&h, client_wire.policy_header));
     // Not live: the script says so by saying nothing.
     try std.testing.expect(std.mem.indexOf(u8, response.body, " live\n") == null);
     h.prepare_next_request();
@@ -250,9 +250,9 @@ test "engine: a live page's document is stamped live" {
     h.io.inject_get(TestHarness.http_slot, collection_path);
     const response = h.wait_response() orelse return error.TestUnexpectedResult;
     try response.expect_ok();
-    const items = [_]kissly.Item{html(h.sidecar.page)};
+    const items = [_]client_wire.Item{html(h.sidecar.page)};
     var document_buf: [1024]u8 = undefined;
-    const document_len = kissly.document_write(&document_buf, stamp_of(&items), true, &items);
+    const document_len = client_wire.document_write(&document_buf, stamp_of(&items), true, &items);
     const document = document_buf[0..document_len];
     try std.testing.expectEqualStrings(document, response.body);
 }
@@ -270,9 +270,9 @@ test "engine: an answer over its buffer is refused before any write is applied" 
     defer std.testing.allocator.free(markup);
 
     for (markup, 0..) |*byte, index| byte.* = if (index % 2 == 1) '\n' else 'x';
-    const items = [_]kissly.Item{html(markup)};
+    const items = [_]client_wire.Item{html(markup)};
     comptime assert(http.response_large_max == 131_072);
-    assert(kissly.event_size(&items) > http.response_large_max);
+    assert(client_wire.event_size(&items) > http.response_large_max);
     const list = try std.testing.allocator.alloc(u8, markup.len + 16);
     defer std.testing.allocator.free(list);
 
@@ -309,8 +309,8 @@ test "engine: an answer of its large buffer's size exactly is sent; one byte mor
     const last = 1 + http.response_large_max -
         http_response.engine_event_size(&.{html("x")}) - lines * line_size;
     @memset(markup[lines * 2 ..][0 .. last + 1], 'x');
-    const at_limit = [_]kissly.Item{html(markup[0 .. lines * 2 + last])};
-    const over = [_]kissly.Item{html(markup[0 .. lines * 2 + last + 1])};
+    const at_limit = [_]client_wire.Item{html(markup[0 .. lines * 2 + last])};
+    const over = [_]client_wire.Item{html(markup[0 .. lines * 2 + last + 1])};
     try std.testing.expectEqual(
         http.response_large_max,
         http_response.engine_event_size(&at_limit),
@@ -326,7 +326,7 @@ test "engine: an answer of its large buffer's size exactly is sent; one byte mor
     call_post(&h);
     const event = h.wait_response() orelse return error.TestUnexpectedResult;
     try event.expect_ok();
-    try std.testing.expectEqual(kissly.event_size(&at_limit), event.body.len);
+    try std.testing.expectEqual(client_wire.event_size(&at_limit), event.body.len);
     h.prepare_next_request();
 
     h.sidecar.items = list_encode(list, &over);
@@ -356,19 +356,19 @@ test "engine: a page at the SDK's limit fits each form; one byte over broke the 
     const list = try std.testing.allocator.alloc(u8, markup.len + 16);
     defer std.testing.allocator.free(list);
 
-    const at_limit = [_]kissly.Item{html(markup[0..page_max])};
+    const at_limit = [_]client_wire.Item{html(markup[0..page_max])};
     h.sidecar.items = list_encode(list, &at_limit);
     // A call: its event.
     call_post(&h);
     const event = h.wait_response() orelse return error.TestUnexpectedResult;
     try event.expect_ok();
-    try std.testing.expectEqual(kissly.event_size(&at_limit), event.body.len);
+    try std.testing.expectEqual(client_wire.event_size(&at_limit), event.body.len);
     h.prepare_next_request();
     // A navigation: its document.
     h.io.inject_get(TestHarness.http_slot, login_path);
     const document = h.wait_response() orelse return error.TestUnexpectedResult;
     try document.expect_ok();
-    try std.testing.expectEqual(kissly.document_size(&at_limit, false), document.body.len);
+    try std.testing.expectEqual(client_wire.document_size(&at_limit, false), document.body.len);
     h.prepare_next_request();
     // A live page's document, the longest form, fits a large buffer
     // (the limit is its), but not a stream's event: the render's
@@ -383,7 +383,7 @@ test "engine: a page at the SDK's limit fits each form; one byte over broke the 
     h.sidecar.route_operation = null;
     h.prepare_next_request();
     // One byte over: no correct sidecar sends it.
-    const over = [_]kissly.Item{html(markup)};
+    const over = [_]client_wire.Item{html(markup)};
     h.sidecar.items = list_encode(list, &over);
     const rows_before = sidecar_harness.rows_count(&h);
     const mark = marks.check("(the SDK's page_max)");
@@ -410,18 +410,18 @@ test "engine: a call of another build is told it is out of date, before any rout
         TestHarness.http_slot,
         "/products",
         h.post_body(&body_buf),
-        "Kissly-Request: " ++ page_hex ++ " 1\r\nKissly-Build: " ++ ("0" ** 31) ++ "1\r\n",
+        "Engine-Request: " ++ page_hex ++ " 1\r\nEngine-Build: " ++ ("0" ** 31) ++ "1\r\n",
     );
     const response = h.wait_response() orelse return error.TestUnexpectedResult;
     try notice_expect(response.body, .out_of_date);
-    try std.testing.expect(std.mem.startsWith(u8, response.body, "event: kissly\ndata: at "));
+    try std.testing.expect(std.mem.startsWith(u8, response.body, "event: answer\ndata: at "));
     try std.testing.expect(std.mem.indexOf(u8, response.body, "Reload to continue.") != null);
     try std.testing.expectEqual(calls, h.sidecar.calls_processed);
     try std.testing.expectEqual(rows_before, sidecar_harness.rows_count(&h));
     h.prepare_next_request();
 
     // With no build stated: the same.
-    const no_build = "Kissly-Request: " ++ page_hex ++ " 2\r\n";
+    const no_build = "Engine-Request: " ++ page_hex ++ " 2\r\n";
     h.io.inject_get_with_headers(TestHarness.http_slot, "/products", no_build);
     const none = h.wait_response() orelse return error.TestUnexpectedResult;
     try notice_expect(none.body, .out_of_date);
@@ -453,7 +453,7 @@ test "engine: in development, a request its route turns away is told which actio
 
     h.connect_sidecar();
     h.connect_http();
-    h.failures_on_page("tiger_web.db");
+    h.failures_on_page("site.db");
     h.sidecar.route_decline = .routed;
     const words = comptime failure_page.declined_words(.returned_null);
     comptime assert(std.mem.startsWith(u8, words, "its route returned null: the page sent " ++
@@ -522,8 +522,8 @@ test "engine: a failure to a call is the notice in an event, its element the eng
     try std.testing.expectEqual(@as(?failure_page.Outcome, .failed), response.failure());
     try std.testing.expect(response.reference() != null);
     // One event of one html item, an element with no handler.
-    try std.testing.expect(std.mem.startsWith(u8, response.body, "event: kissly\ndata: at "));
-    const element = "\ndata: html <div id=\"kissly-failure\"";
+    try std.testing.expect(std.mem.startsWith(u8, response.body, "event: answer\ndata: at "));
+    const element = "\ndata: html <div id=\"engine-failure\"";
     try std.testing.expect(std.mem.indexOf(u8, response.body, element) != null);
     try std.testing.expect(std.mem.indexOf(u8, response.body, "onclick") == null);
     try std.testing.expect(std.mem.endsWith(u8, response.body, "</div>\n\n"));
@@ -556,7 +556,7 @@ test "engine: a call over a limit is told so in the engine's notice, nothing app
         const response = h.wait_response() orelse return error.TestUnexpectedResult;
         try mark.expect_hit();
         try std.testing.expect(head_has(&h, "Content-Type: text/event-stream"));
-        try std.testing.expect(std.mem.startsWith(u8, response.body, "event: kissly\ndata: at "));
+        try std.testing.expect(std.mem.startsWith(u8, response.body, "event: answer\ndata: at "));
         try notice_expect(response.body, .failed);
         try std.testing.expect(std.mem.indexOf(u8, response.body, case.heading) != null);
         try std.testing.expect(response.set_cookie == null);
@@ -614,8 +614,8 @@ fn chunks_of(bytes: []const u8, buf: []u8) !sse.StreamChunks {
 fn events_of(pages: []const []const u8, buf: []u8) []const u8 {
     var len: usize = 0;
     for (pages) |page| {
-        const items = [_]kissly.Item{html(page)};
-        len += kissly.event_write(buf[len..], stamp_of(&items), &items);
+        const items = [_]client_wire.Item{html(page)};
+        len += client_wire.event_write(buf[len..], stamp_of(&items), &items);
     }
     return buf[0..len];
 }
@@ -1085,7 +1085,7 @@ test "engine stream: a replacement at the visitor's limit is not refused for it"
 
 /// A live call of the engine: order 3 on its stream's request.
 fn live_call_headers(comptime page: []const u8) []const u8 {
-    return "Kissly-Request: " ++ page ++ " 3\r\nKissly-Stream: 1\r\n" ++
+    return "Engine-Request: " ++ page ++ " 3\r\nEngine-Stream: 1\r\n" ++
         sidecar_harness.engine_build_header;
 }
 
@@ -1102,7 +1102,7 @@ fn expect_call_notice(h: *TestHarness, client: usize, notice: failure_page.Notic
     var buf: [64 * 1024]u8 = undefined;
     const chunks = try chunks_of(received(h, client), &buf);
     try std.testing.expect(chunks.ended);
-    try std.testing.expect(std.mem.startsWith(u8, chunks.data, "event: kissly\ndata: at "));
+    try std.testing.expect(std.mem.startsWith(u8, chunks.data, "event: answer\ndata: at "));
     try std.testing.expect(std.mem.indexOf(u8, chunks.data, "retry:") == null);
     try std.testing.expect(std.mem.endsWith(u8, chunks.data, "</div>\n\n"));
     try notice_expect(chunks.data, notice);
@@ -1364,8 +1364,8 @@ test "engine native: a Zig handler's page is one kissly event of one html item" 
         try response.expect_ok();
         try std.testing.expect(head_has(&h, "Content-Type: text/event-stream"));
         const page = if (render_len == 0) "<div>cancelled</div>" else markup;
-        const items = [_]kissly.Item{html(page)};
-        const event_buf = try std.testing.allocator.alloc(u8, kissly.event_size(&items));
+        const items = [_]client_wire.Item{html(page)};
+        const event_buf = try std.testing.allocator.alloc(u8, client_wire.event_size(&items));
         defer std.testing.allocator.free(event_buf);
 
         try std.testing.expectEqualStrings(event_of(event_buf, &items), response.body);
@@ -1402,7 +1402,7 @@ test "engine native: a Zig handler's page over the engine's limit: saved, not sh
     try mark.expect_hit();
     // The commit stands, the engine is told so; no page made up for it.
     try notice_expect(response.body, .saved_not_shown);
-    try std.testing.expect(std.mem.startsWith(u8, response.body, "event: kissly\ndata: at "));
+    try std.testing.expect(std.mem.startsWith(u8, response.body, "event: answer\ndata: at "));
     try std.testing.expect(std.mem.indexOf(u8, response.body, "ppp") == null);
     try std.testing.expectEqual(op_before + 1, h.wal.?.op);
     try std.testing.expectEqual(@as(?u8, null), h.server.mutation_turn);
@@ -1486,7 +1486,7 @@ test "request deadline: the engine's call waiting for a slot is told nothing was
     const response = h.io.read_close_response(client_first) orelse
         return error.TestUnexpectedResult;
     try notice_expect(response.body, .nothing_applied);
-    try std.testing.expect(std.mem.startsWith(u8, response.body, "event: kissly\ndata: at "));
+    try std.testing.expect(std.mem.startsWith(u8, response.body, "event: answer\ndata: at "));
     // No slot: no reference.
     try std.testing.expect(std.mem.indexOf(u8, response.body, "Reference: ") == null);
     try std.testing.expectEqual(calls, h.sidecar.calls_processed);
@@ -1663,7 +1663,7 @@ test "engine HTTP/1.0: a call that fails is told no wait" {
     const request = "GET " ++ collection_path ++ " HTTP/1.0\r\n" ++ call_headers ++ "\r\n";
     h.io.inject_bytes(TestHarness.http_slot, request);
     const response = h.wait_response() orelse return error.TestUnexpectedResult;
-    try std.testing.expect(std.mem.startsWith(u8, response.body, "event: kissly\ndata: at "));
+    try std.testing.expect(std.mem.startsWith(u8, response.body, "event: answer\ndata: at "));
     try notice_expect(response.body, .nothing_applied);
 }
 
@@ -1683,7 +1683,7 @@ test "engine: a cross-site write is refused with the engine's notice, nothing ap
     const rows_before = sidecar_harness.rows_count(&h);
     const calls = h.sidecar.calls_processed;
     // A build that is not the server's, too: the site is checked first.
-    for ([_][]const u8{ call_headers, "Kissly-Request: " ++ page_hex ++ " 1\r\n" }) |headers| {
+    for ([_][]const u8{ call_headers, "Engine-Request: " ++ page_hex ++ " 1\r\n" }) |headers| {
         var headers_buf: [256]u8 = undefined;
         const cross = try std.fmt.bufPrint(
             &headers_buf,
@@ -1697,7 +1697,7 @@ test "engine: a cross-site write is refused with the engine's notice, nothing ap
         const response = h.wait_response() orelse return error.TestUnexpectedResult;
         try mark.expect_hit();
         try std.testing.expect(head_has(&h, "Content-Type: text/event-stream"));
-        try std.testing.expect(std.mem.startsWith(u8, response.body, "event: kissly\ndata: at "));
+        try std.testing.expect(std.mem.startsWith(u8, response.body, "event: answer\ndata: at "));
         try notice_expect(response.body, .failed);
         // Refused before a visitor is minted or a slot taken.
         try std.testing.expect(response.set_cookie == null);
@@ -1716,7 +1716,7 @@ test "engine: in development a cross-site write's notice names the cause and the
     try h.init();
     defer h.deinit();
 
-    h.failures_on_page("tiger_web.db");
+    h.failures_on_page("site.db");
     h.connect_sidecar();
     h.connect_http();
     const calls = h.sidecar.calls_processed;
@@ -1726,7 +1726,7 @@ test "engine: in development a cross-site write's notice names the cause and the
     h.io.inject_post_with_headers(TestHarness.http_slot, "/products", body, cross);
     const response = h.wait_response() orelse return error.TestUnexpectedResult;
     try notice_expect(response.body, .failed);
-    try std.testing.expect(std.mem.startsWith(u8, response.body, "event: kissly\ndata: at "));
+    try std.testing.expect(std.mem.startsWith(u8, response.body, "event: answer\ndata: at "));
     // One event of one html line: the section is inside the element.
     try std.testing.expectEqual(@as(usize, 4), std.mem.count(u8, response.body, "\n"));
     try std.testing.expect(std.mem.endsWith(u8, response.body, "</pre></section></div>\n\n"));
@@ -1747,7 +1747,7 @@ test "engine: in development a cross-site write's notice names the cause and the
 
 // =====================================================================
 // A whole document as an engine page's answer: not wrapped
-// (`kissly.document_wraps`).
+// (`client_wire.document_wraps`).
 // =====================================================================
 
 test "engine: a navigation whose markup is a whole document is sent unwrapped" {
@@ -1759,24 +1759,24 @@ test "engine: a navigation whose markup is a whole document is sent unwrapped" {
     h.connect_http();
     const markup_head = "\n  <!DOCTYPE html><html><head><title>t</title></head><body>";
     const markup_body = "<main id=\"m\">Sign in</main></body></html>";
-    const items = [_]kissly.Item{
+    const items = [_]client_wire.Item{
         html(markup_head),
         html(markup_body),
         .{ .kind = .signals, .bytes = "{\"message\":\"Saved\"}" },
     };
-    try std.testing.expect(!kissly.document_wraps(&items));
+    try std.testing.expect(!client_wire.document_wraps(&items));
     var list_buf: [512]u8 = undefined;
     h.sidecar.items = list_encode(&list_buf, &items);
     h.io.inject_get(TestHarness.http_slot, login_path);
     const response = h.wait_response() orelse return error.TestUnexpectedResult;
     try response.expect_ok();
     var document_buf: [1024]u8 = undefined;
-    const document_len = kissly.document_write(&document_buf, stamp_of(&items), false, &items);
+    const document_len = client_wire.document_write(&document_buf, stamp_of(&items), false, &items);
     try std.testing.expectEqualStrings(document_buf[0..document_len], response.body);
     // The markup as sent, first; no element of the server's before it.
     try std.testing.expect(std.mem.startsWith(u8, response.body, markup_head ++ markup_body));
-    try std.testing.expect(std.mem.indexOf(u8, response.body, "<script src=/kissly-") == null);
-    try std.testing.expect(head_has(&h, kissly.policy_header));
+    try std.testing.expect(std.mem.indexOf(u8, response.body, "<script src=/engine-") == null);
+    try std.testing.expect(head_has(&h, client_wire.policy_header));
 }
 
 // =====================================================================
@@ -1897,7 +1897,7 @@ fn close_case_run(
     switch (case) {
         .page => try std.testing.expect(response.failure() == null),
         .engine_document => try std.testing.expect(
-            std.mem.indexOf(u8, response.body, "kissly-answer") != null,
+            std.mem.indexOf(u8, response.body, "engine-answer") != null,
         ),
         .engine_call => try std.testing.expect(std.mem.startsWith(u8, response.body, "event: ")),
         .failure => try std.testing.expect(response.failure() != null),
@@ -1954,7 +1954,7 @@ test "connection: HTTP/1.0 asking keep-alive keeps its connection for a page" {
 
 /// Protocol 23: a list that places beside, and removes, elements its
 /// selectors name.
-const items_placed = [_]kissly.Item{
+const items_placed = [_]client_wire.Item{
     .{ .kind = .append, .bytes = "#list\n<li id=\"r3\">three\nlines</li>" },
     .{ .kind = .signals, .bytes = "{\"count\":3}" },
     .{ .kind = .remove, .bytes = "#row-1" },
@@ -1998,7 +1998,7 @@ test "engine: a navigation's answer that places or removes fails, nothing applie
     h.connect_sidecar();
     h.connect_http();
     var list_buf: [512]u8 = undefined;
-    const items = [_]kissly.Item{ html("<main id=\"m\">Sign in</main>"), items_placed[2] };
+    const items = [_]client_wire.Item{ html("<main id=\"m\">Sign in</main>"), items_placed[2] };
     h.sidecar.items = list_encode(&list_buf, &items);
     const mark = marks.check("placements or removals to a navigation");
     h.io.inject_get(TestHarness.http_slot, login_path);
@@ -2060,7 +2060,7 @@ test "engine: an item with a byte it may not hold is refused, the log saying whi
         h.connect_sidecar();
         h.connect_http();
         var list_buf: [10_000]u8 = undefined;
-        const items = [_]kissly.Item{.{ .kind = case.kind, .bytes = case.bytes }};
+        const items = [_]client_wire.Item{.{ .kind = case.kind, .bytes = case.bytes }};
         h.sidecar.items = list_encode(&list_buf, &items);
         const mark = marks.check("handle RESULT refused: item");
         call_post(&h);
@@ -2092,7 +2092,7 @@ test "engine: a placement's or a removal's selector out of the protocol is a vio
         h.connect_sidecar();
         h.connect_http();
         var list_buf: [512]u8 = undefined;
-        const items = [_]kissly.Item{.{ .kind = case.kind, .bytes = case.bytes }};
+        const items = [_]client_wire.Item{.{ .kind = case.kind, .bytes = case.bytes }};
         h.sidecar.items = list_encode(&list_buf, &items);
         const mark = marks.check("handle RESULT refused: item");
         call_post(&h);
@@ -2109,7 +2109,7 @@ test "engine: a placement's or a removal's selector out of the protocol is a vio
     h.connect_sidecar();
     h.connect_http();
     var list_buf: [512]u8 = undefined;
-    const items = [_]kissly.Item{.{ .kind = .remove, .bytes = "a" ** protocol.selector_max }};
+    const items = [_]client_wire.Item{.{ .kind = .remove, .bytes = "a" ** protocol.selector_max }};
     h.sidecar.items = list_encode(&list_buf, &items);
     call_post(&h);
     const response = h.wait_response() orelse return error.TestUnexpectedResult;

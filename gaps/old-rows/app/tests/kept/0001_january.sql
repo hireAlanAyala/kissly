@@ -1,4 +1,4 @@
--- Rows kept by `tiger-web check --keep` from tests/ann_books.test,
+-- Rows kept by `kissly check --keep` from tests/ann_books.test,
 -- as migration 0001_initial.sql left the tables.
 -- A test begins from them: `from kept/0001_january.sql` under its name,
 -- then an `at`.

@@ -36,7 +36,7 @@ const replay_expect = project_tests.replay_expect;
 const grade_item_source =
     \\import type {
     \\  RouteRequest, RouteResult, HandleContext, WriteDb, RenderContext, Page,
-    \\} from "tigerweb-node";
+    \\} from "kissly";
     \\
     \\// [route] .grade_item
     \\// match POST /grade
@@ -123,8 +123,8 @@ test "scaffolded project: a recorded CALL is written as text, edited and run" {
     const grade = try project_tests.record_newest(shell, project, grade_item, .request, true);
     const list = try project_tests.record_newest(shell, project, list_items, .request, true);
 
-    try shell.env.put("TIGERWEB_ZIG", zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
     try shell.pushd(project);
     defer shell.popd();
 
@@ -323,7 +323,7 @@ fn edited_expect(shell: *Shell, dir: std.fs.Dir, grade_hex: []const u8) !void {
     try std.testing.expect(std.mem.count(u8, said, "\n") > 0);
     try std.testing.expectEqual(
         std.mem.count(u8, said, "\n"),
-        std.mem.count(u8, said, "tigerweb-replay"),
+        std.mem.count(u8, said, "framework-replay"),
     );
 }
 
@@ -413,7 +413,7 @@ fn folder_expect(
         "different: c.json\n  it holds no answer, and the handlers refused it:\n",
         "grade_item: told to throw",
         "ran 3: 1 same, 2 different, 0 with no answer to compare; refused 1; left out 1\n",
-        "tiger-web replay kept/<name>\n",
+        "kissly replay kept/<name>\n",
     }, &.{});
 
     const called = try shell.exec_raw("{cli} replay --all kept", .{ .cli = cli_exe });
@@ -473,7 +473,7 @@ fn refusals_expect(
 ) !void {
     const arena = shell.arena.allocator();
     // Past the highest limit a project can set (`http.body_max_ceiling`),
-    // so past this one's, whatever its `.tigerweb` says (a project with a
+    // so past this one's, whatever its `.framework` says (a project with a
     // worker is sized for `protocol.worker_failure_body_max`).
     const body_long = try std.mem.concat(arena, u8, &.{
         "\"body_text\": \"",
@@ -507,8 +507,8 @@ fn refusals_expect(
         .{ "\"body\": {\"score\":80}", body_long, "body: 65536 bytes; the most is" },
         .{ "\"seed\": \"", "\"seed\": \"0", "context.seed: 64 hex digits" },
         .{ "\"method\": \"POST\"", "\"method\": \"post\"", "route.method: \"post\"" },
-        .{ "\"tiger_web_call\": 5,", "\"tiger_web_call\": 5", "not JSON, at line 3" },
-        .{ "\"tiger_web_call\": 5,", "\"tiger_web_call\": 6,", "tiger_web_call: this build reads" },
+        .{ "\"framework_call\": 5,", "\"framework_call\": 5", "not JSON, at line 3" },
+        .{ "\"framework_call\": 5,", "\"framework_call\": 6,", "framework_call: this build reads" },
         .{
             "\"call\": null",
             "\"call\": {\"page\": \"" ++ "0" ** 32 ++ "\", \"order\": 1}",
@@ -552,7 +552,7 @@ fn refusals_expect(
 /// that its text encodes back to the CALL's bytes, and would stop there.
 /// At least one of each kind of CALL.
 fn session_export_all(shell: *Shell, project: []const u8) !void {
-    const path = try shell.fmt("{s}/tiger_web.db.failures", .{project});
+    const path = try shell.fmt("{s}/site.db.failures", .{project});
     const file = try std.fs.cwd().openFile(path, .{});
     defer file.close();
 

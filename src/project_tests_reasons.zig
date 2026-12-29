@@ -1,6 +1,6 @@
 //! Project tests: why something did not happen, told where it is asked.
 //!
-//! With the real sidecar, under `tiger-web dev`: a worker's query that
+//! With the real sidecar, under `kissly dev`: a worker's query that
 //! did not run gives the database's words to the worker, to the log's
 //! line and the record of its run, and to its failure action; and a
 //! request that an action's route turned away is told, logged and
@@ -94,8 +94,8 @@ test "scaffolded project: why a query did not run and a route declined is told w
     dev.stop();
 
     // Each is in the failure record, by its cause.
-    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", project_tests.zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
     try shell.pushd(project);
     defer shell.popd();
 

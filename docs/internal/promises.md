@@ -162,7 +162,7 @@ with the server running. Putting one back deletes nothing.
 - Test: "backup: under saves without pause it holds every one answered before it began"
 
 **23. A start never makes an empty database by mistake.** `create` makes it, once.
-- Ends: `tiger-web dev`, which makes its own.
+- Ends: `kissly dev`, which makes its own.
 - Test: "create: once, and a start opens that database and makes none"
 
 ## What we do not promise

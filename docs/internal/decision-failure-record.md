@@ -2,14 +2,14 @@
 
 **2026-12-25: Datastar was deleted from the framework; the project's own
 browser engine replaced it.** The notice below is the engine's notice,
-one `kissly` event, and `items_undeliverable` is a navigation's of a
+one `answer` event, and `items_undeliverable` is a navigation's of a
 page without the engine.
 
 Decided by the owner on 2026-12-12 (`docs/plans/developer-primitives.md`,
 "The failure record: decided 2026-12-12"), built the same day. For
 users: `docs/guide/failures.md`. Code: `src/framework/failure_record.zig`
 (the file), `src/framework/server_failures.zig` (the server's side),
-`src/failures_command.zig` (`tiger-web failures`).
+`src/failures_command.zig` (`kissly failures`).
 
 ## Why
 
@@ -98,11 +98,11 @@ are joined by the dispatch both records name.
 Diagnostics by default; exact inputs only when asked for
 (`--failures=inputs`). Keeping bodies and rows makes a failure
 replayable and puts users' data in a file. That is about whose data it
-is, not about disk. `tiger-web dev` keeps them: on a
+is, not about disk. `kissly dev` keeps them: on a
 developer's machine the data is the developer's own. The file is made
 with mode 0600.
 
-`failures_max` in `.tigerweb` sets the slots, 256 by default, at most
+`failures_max` in `.framework` sets the slots, 256 by default, at most
 16,384; 0 keeps no file. The server reads it at each start, so a full
 disk is answered by a line and no build (2026-12-28; it was a flag). The slot count is part of the file's shape: a file of another
 shape, version or magic is moved aside (`<db>.failures.aside-<size>-<checksum>`),
@@ -353,7 +353,7 @@ successes recorded too, not only failures.
 - **The flag.** `--failures=calls` keeps a record of every CALL of a
   slot that the sidecar answered and the server took; it keeps
   inputs, as a call record is its frames. Off by default:
-  production is unchanged. `tiger-web dev` passes it, and the ring has
+  production is unchanged. `kissly dev` passes it, and the ring has
   4,096 slots then (`failure_record.slots_development`, its reasoning
   beside it: 2.0 GiB logical, about 144 MiB of disk for 4,096 records of
   a 2 KiB CALL and a 30 KiB page, 16 MiB of headers scanned at start).
@@ -389,13 +389,13 @@ successes recorded too, not only failures.
   800 a second; a load test against `dev` drops some, and its
   failures may be among them, which is said in the tick's line. Not
   changed: nothing measured asks for it.
-- **Reading.** `tiger-web failures` lists failures only, as
+- **Reading.** `kissly failures` lists failures only, as
   before; `--calls` lists the call records too, marked `call <n>` with
   their stage. A reference shows every record of it, oldest first.
 
 ## Replay (built 2026-12-12)
 
-`tiger-web replay [--call=<n>] [--data=<folder>] [<record file>] [<reference>]` gives
+`kissly replay [--call=<n>] [--data=<folder>] [<record file>] [<reference>]` gives
 a record's CALLs to the project's handlers as they are now, shows what
 they print, and compares each answer with the recorded one, byte for
 byte. A debugging tool first (the owner's notes: find the input, add a
@@ -420,7 +420,7 @@ not as a user reads it.
   whole stack.
 - **Where it lives.** A command of the project's server
   (`src/replay_command.zig`), and a small entry of the SDK
-  (`packages/ts/src/bin/tigerweb-replay.ts`, `replay.ts`). The server
+  (`packages/ts/src/bin/framework-replay.ts`, `replay.ts`). The server
   already reads the record (`failures`), decodes the CALL, knows the
   project's registry and which operations are native, and is what the
   CLI passes `failures` to; replay reuses all of it, and the answers'
@@ -435,7 +435,7 @@ not as a user reads it.
   handlers' command (`--handlers`, run by `sh -c` from the current
   directory; the CLI gives the TypeScript SDK's) with the CALLs on its
   standard input and the answers on a descriptor of their own, named by
-  `TIGER_WEB_REPLAY_FD`, each frame `[len: u32 LE][frame]`, a READY
+  `FRAMEWORK_REPLAY_FD`, each frame `[len: u32 LE][frame]`, a READY
   first. Its standard output and error are the terminal's, so what a
   handler prints appears between replay's own lines, and a debugger's
   prompt is not swallowed. No shared memory, no socket, no file:
@@ -464,7 +464,7 @@ not as a user reads it.
   build. When the build refuses, nothing is replayed: exit 2. The
   build's own `node` is not given `NODE_OPTIONS`, or it would wait for
   the debugger that is meant for the handlers. Run by the server
-  directly (`tigerweb/bin/tiger-web replay --handlers=...`), where there
+  directly (`framework/bin/server replay --handlers=...`), where there
   is no CLI, there is no build.
 - **The verdict.** `same` for an identical answer; for a record of a
   failure, whether it fails again with the same text, or answers as it
@@ -478,7 +478,7 @@ not as a user reads it.
 - **Exit code.** 0 when every CALL gave its recorded answer, 1 when one
   did not or had none to compare with, 2 when refused or the handlers'
   process could not answer. Tests and scripts rely on it.
-- **Export.** `tiger-web failures --export=<file> <reference>`
+- **Export.** `kissly failures --export=<file> <reference>`
   copies the reference's records (or `--call`'s one) to a new file in
   the record's own format: a file header and a slot per record, each
   copied verbatim with its checksums but for its sequence, which is
@@ -507,7 +507,7 @@ not as a user reads it.
 
 ## Replay of every record (built 2026-12-12)
 
-`tiger-web replay --all [--data=<folder>] [<record file>]` replays every record that
+`kissly replay --all [--data=<folder>] [<record file>]` replays every record that
 can be replayed, oldest first, and fails if any answer differs from the
 recorded one. The determinism of handlers is otherwise enforced only
 where a source can be blocked: the build's check and the sidecar's
@@ -711,7 +711,7 @@ that answered its CALL.
   recorded, 9f3a51c0e2d4 now (the same)`); `--all` says it under each
   difference and splits the count (`N different (S with the handlers
   recorded, C with handlers changed since[, U unknown])`), still exiting
-  1 on any difference. `tiger-web failures` shows it in a record's full
+  1 on any difference. `kissly failures` shows it in a record's full
   view.
 - **Tests.** `packages/ts/test/fingerprint_test.ts` (the same files
   give the same value in another directory; a changed byte in a
@@ -729,8 +729,8 @@ that answered its CALL.
 
 ## A CALL as text (built 2026-12-12; its answer 2026-12-28)
 
-`tiger-web failures --export-text=<file> [--call=<n>] <reference>`
-writes one recorded CALL as JSON; `tiger-web replay <file>` reads
+`kissly failures --export-text=<file> [--call=<n>] <reference>`
+writes one recorded CALL as JSON; `kissly replay <file>` reads
 it, encodes it and gives it to the handlers. The owner's goal: a CALL a
 developer can read, edit and run (`src/call_text.zig`; the user's view
 is `docs/guide/failures.md`, "Editing a request and running it").
@@ -786,7 +786,7 @@ is `docs/guide/failures.md`, "Editing a request and running it").
   handle_render and submitted_prefetch; it skips the two-trip CALLs
   whose simulated declarations are not the operation's keys); the
   end-to-end test exports every CALL of a session; `call_text_fuzz.zig`
-  (a fuzzer of its own, in `tiger-fuzz`, on a test project of every
+  (a fuzzer of its own, in `fuzz`, on a test project of every
   role, as no operation of the shop sends a CALL) makes random CALLs,
   damaged frames and damaged texts.
 - **Outside input.** Every limit the server holds its own CALLs to is
@@ -858,7 +858,7 @@ from the slot header's padding.
   for is the slow call and the timeout. A finer measure would be a
   clock read on every CALL and answer, for a figure the record's reader
   cannot act on more than this one.
-- **Shown** in `tiger-web failures`'s list (the last column) and full
+- **Shown** in `kissly failures`'s list (the last column) and full
   view (`call took`), and on the development page. Tests: a CALL
   answered after 0, 1, 7 and 120 ticks records each, as a failure and as
   a call record; a timeout records the limit; a worker's deadline its
@@ -869,11 +869,11 @@ from the slot header's padding.
 
 The owner's notes: "In dev mode record inputs and outputs and show them
 to the user for them to debug easily". On a server started with `--development`,
-as `tiger-web dev` starts it, the failure page shows the failure's record
+as `kissly dev` starts it, the failure page shows the failure's record
 under its plain message (`failure_page.write_development`): the
 operation, the stage, the cause and its kind, what was applied, how
 long the CALL took, the sidecar's error text, and the two commands to
-run next, `tiger-web failures <reference>` and `tiger-web replay
+run next, `kissly failures <reference>` and `kissly replay
 <reference>`, with `--data=<folder>` when the server runs on other data
 than the project's own. Both forms: before `</body>` in a navigation's
 document, inside the notice of a Datastar event.
@@ -933,9 +933,9 @@ document, inside the notice of a Datastar event.
   commands, read back from the page's HTML and run by the shell as
   they stand, show the record and replay the failure.
 
-## Reading it: `tiger-web failures`
+## Reading it: `kissly failures`
 
-`tiger-web failures [--data=<folder>] [<file>] [<reference>]` lists the records newest
+`kissly failures [--data=<folder>] [<file>] [<reference>]` lists the records newest
 first, or shows one in full by its reference or a prefix of at least 8
 of its digits, with the CALL and its answer decoded. `--export` copies
 the records to a file of their own (above, "Replay"), and

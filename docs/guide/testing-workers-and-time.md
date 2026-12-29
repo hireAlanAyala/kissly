@@ -5,7 +5,7 @@ You say how it ended, and your action for that end runs. The clock stands
 still until a step moves it.
 
 The examples are
-[the shop's](https://github.com/hireAlanAyala/tiger_web/tree/main/examples/ecommerce-ts/tests).
+[the shop's](https://github.com/hireAlanAyala/kissly/tree/main/examples/ecommerce-ts/tests).
 
 ```test
 ann POST /orders {"id": "$order", "items": [{"product_id": "$lamp", "quantity": 2}]}

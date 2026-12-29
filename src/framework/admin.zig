@@ -3,18 +3,18 @@
 //! command. Its commands:
 //!
 //! - `start_trace <bytes>`, `stop_trace`: the runtime trace
-//!   (`tiger-web trace`), answered `started: <path>`, `stopped: <bytes>
+//!   (`kissly trace`), answered `started: <path>`, `stopped: <bytes>
 //!   bytes`, and `stopped: limit reached` when the trace fills.
 //! - `sidecars-restart`: every sidecar process the server started is
 //!   replaced by one started now, from the command as it is on the disk
-//!   (`tiger-web dev`, after a handler changed), answered `restarting:
+//!   (`kissly dev`, after a handler changed), answered `restarting:
 //!   <n> processes`. Refused by a server that started none.
 //! - `sidecars-status`: whether a page can be served now
 //!   (`SidecarsStatus`), answered at once with the status's name.
-//!   `tiger-web dev` asks until it is `ready`, and says it is running
+//!   `kissly dev` asks until it is `ready`, and says it is running
 //!   only then.
 //! - `data-kind`: whether the server's data is there to be thrown away
-//!   (`DataKind`), answered with its name. `tiger-benchmark` asks
+//!   (`DataKind`), answered with its name. `benchmark` asks
 //!   before it writes.
 //!
 //! Anything else is answered `error: ...`. A command is one line, sent
@@ -36,7 +36,7 @@ const log = std.log.scoped(.admin);
 
 /// The longest path `path_format` writes: the port's five digits.
 pub const path_max = path_prefix.len + 5 + path_suffix.len;
-const path_prefix = "/tmp/tiger_web_admin_";
+const path_prefix = "/tmp/framework_admin_";
 const path_suffix = ".sock";
 
 /// Room for any path a socket is at: the port's (`path_format`), or a
@@ -59,12 +59,12 @@ pub fn path_format(buffer: *PathBuffer, port: u16) [:0]const u8 {
     return formatted;
 }
 
-/// The command `tiger-web dev` sends to have the sidecars replaced.
+/// The command `kissly dev` sends to have the sidecars replaced.
 pub const sidecars_restart_line = "sidecars-restart\n";
 /// What a server that takes it answers first.
 pub const sidecars_restart_answer = "restarting: ";
 
-/// The command `tiger-web dev` sends to learn whether a page can be
+/// The command `kissly dev` sends to learn whether a page can be
 /// served; the answer is a `SidecarsStatus`, by name.
 pub const sidecars_status_line = "sidecars-status\n";
 
@@ -79,7 +79,7 @@ pub const SidecarsStatus = enum {
     failed,
 };
 
-/// The command `tiger-benchmark` sends before its first request.
+/// The command `benchmark` sends before its first request.
 pub const data_kind_line = "data-kind\n";
 
 pub const DataKind = enum {
@@ -355,7 +355,7 @@ test "command_parse: each command, and what is none" {
 
 test "path_format: the port's socket, within the kernel's limit" {
     var buffer: PathBuffer = undefined;
-    const expected = "/tmp/tiger_web_admin_3000.sock";
+    const expected = "/tmp/framework_admin_3000.sock";
     try std.testing.expectEqualStrings(expected, path_format(&buffer, 3000));
     try std.testing.expectEqual(path_max, path_format(&buffer, 65535).len);
 }
@@ -371,7 +371,7 @@ test "Socket: two clients at once, each answered; a request is answered" {
 
     try std.testing.expect(socket.listen_fd >= 0);
 
-    // The first client stays connected, as `tiger-web trace` does.
+    // The first client stays connected, as `kissly trace` does.
     var address: posix.sockaddr.un = .{ .family = posix.AF.UNIX, .path = undefined };
     @memset(&address.path, 0);
     stdx.copy_disjoint(.exact, u8, address.path[0..socket_path.len], socket_path);

@@ -146,7 +146,7 @@ pub const StreamBytes = struct {
 };
 
 /// The answer that opens a stream around an event of `event_len` bytes
-/// already written at `stream_event_offset` in `buf` (a `kissly` event,
+/// already written at `stream_event_offset` in `buf` (an `answer` event,
 /// `kissly.zig`): the stream's headers and the chunk's size line before
 /// it, its CR LF after.
 pub fn stream_open_frame(
@@ -323,8 +323,8 @@ pub fn line_breaks_as_lf(content: []const u8, out: []u8) []const u8 {
 
 test "stream: the opening answer is the headers, then the event as one chunk" {
     var buf: [1024]u8 = undefined;
-    const event = "event: kissly\ndata: html <ul>\ndata: html </ul>\n\n";
-    const cookie = "Set-Cookie: __Host-tiger_id=abc; Path=/\r\n";
+    const event = "event: answer\ndata: html <ul>\ndata: html </ul>\n\n";
+    const cookie = "Set-Cookie: __Host-visit_id=abc; Path=/\r\n";
     stdx.copy_disjoint(.exact, u8, buf[stream_event_offset..][0..event.len], event);
     const encoded = stream_open_frame(&buf, cookie, event.len);
     const answer = buf[encoded.offset..][0..encoded.len];
@@ -346,7 +346,7 @@ test "stream: the opening answer is the headers, then the event as one chunk" {
 
 test "stream: an event, a heartbeat and a refusal are one chunk each" {
     var buf: [1024]u8 = undefined;
-    const content = "event: kissly\n\n";
+    const content = "event: answer\n\n";
     stdx.copy_disjoint(.exact, u8, buf[stream_event_offset..][0..content.len], content);
     const event = stream_event_frame(&buf, content.len);
     const event_chunk = "f\r\n" ++ content ++ "\r\n";

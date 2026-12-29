@@ -525,7 +525,7 @@ fn clock_ms(comptime clock: Clock) i64 {
 
 fn ClockType(comptime clock: Clock) type {
     return struct {
-        const vfs_name = "kissly-build-" ++ @tagName(clock);
+        const vfs_name = "schema-build-" ++ @tagName(clock);
         var vfs: c.sqlite3_vfs = undefined;
 
         fn time_ms(_: [*c]c.sqlite3_vfs, out: [*c]c.sqlite3_int64) callconv(.c) c_int {
@@ -1160,8 +1160,8 @@ fn migration_written(
 
     // A row that is there gets the default, which has to pass the column's
     // own CHECK: SQLite looks only at the rows there are, and here are none.
-    const probe = try std.fmt.allocPrint(arena, "CREATE TABLE kissly_probe ({s}); " ++
-        "INSERT INTO kissly_probe DEFAULT VALUES;", .{text});
+    const probe = try std.fmt.allocPrint(arena, "CREATE TABLE engine_probe ({s}); " ++
+        "INSERT INTO engine_probe DEFAULT VALUES;", .{text});
     if (migrations.script_apply(migrated.db, probe, .build) != null) return null;
     if (migrations.script_apply(migrated.db, statement, .build) != null) return null;
     const wanted = object_find(try objects_read(arena, made), table).?;

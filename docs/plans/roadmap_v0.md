@@ -16,12 +16,12 @@ the full sidecar pipeline. Annotation-driven routing is unified across
 Zig and TypeScript. Boundary fuzzers ship for codec, render, replay
 (crash-restart equivalence), message_bus, worker_dispatch, row_format,
 state_machine — all wired into CFO's roster. Devhub dashboard live at
-`https://hirealanayala.github.io/tiger_web/` with per-commit metrics
+`https://hirealanayala.github.io/kissly/` with per-commit metrics
 + kcov coverage.
 
 ## Next
 
-### devhub setup (`tiger-web setup --github`)
+### devhub setup (`kissly setup --github`)
 Automated devhubdb repo creation + PAT configuration. One command from
 zero to continuous fuzzing. See `docs/plans/devhub-setup.md`.
 
@@ -83,7 +83,7 @@ in modern apps.
 
 ### CFO as a service
 Hosted continuous fuzzing for framework users. 1 vCPU per customer,
-~2,880 seeds/day, $5/mo. Includes the framework fuzzer (`tiger-web fuzz`)
+~2,880 seeds/day, $5/mo. Includes the framework fuzzer (`kissly fuzz`)
 as the core addon — zero-config fuzzing from annotations, no test code
 required. See `docs/plans/cfo-as-service.md` and `docs/plans/framework-fuzzer.md`.
 

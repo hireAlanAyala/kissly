@@ -1,5 +1,5 @@
-import type { WorkerContext } from "tigerweb-node";
-import { action } from "tigerweb-node";
+import type { WorkerContext } from "kissly";
+import { action } from "kissly";
 import { ai } from "./ai.js";
 
 // [worker] .summarize

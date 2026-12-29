@@ -200,17 +200,17 @@ pub fn example_place(kind: Kind) ?Example {
         },
         .client_answer_script => .{
             .path = ts,
-            .source = page("<script type=\"kissly-answer\">x</script>"),
+            .source = page("<script type=\"engine-answer\">x</script>"),
             .at = "<script",
         },
         .client_engine_script => .{
             .path = ts,
-            .source = page("<head><script src=\"/kissly-1f.js\"></script></head>"),
+            .source = page("<head><script src=\"/engine-1f.js\"></script></head>"),
             .at = "<script",
         },
         .client_failure_element => .{
             .path = ts,
-            .source = page("<div id=\"kissly-failure\" onclick=\"go()\"></div>"),
+            .source = page("<div id=\"engine-failure\" onclick=\"go()\"></div>"),
             .at = "onclick",
         },
         .client_inline_script => .{

@@ -1,4 +1,4 @@
-//! What `tiger-web check` reads of a project's database to make requests
+//! What `kissly check` reads of a project's database to make requests
 //! of its own (`check_random_steps.zig`): which columns are keys, what
 //! the `CHECK`s compare a column with and which values they list, and
 //! the rows as they are between two steps.
@@ -102,12 +102,12 @@ pub const Tables = struct {
         const keys_stmt = try tables.prepare(
             \\SELECT t.name, i.name FROM sqlite_schema t, pragma_table_info(t.name) i
             \\WHERE t.type = 'table' AND t.name NOT LIKE 'sqlite\_%' ESCAPE '\'
-            \\AND t.name NOT LIKE 'tiger\_web\_%' ESCAPE '\'
+            \\AND t.name NOT LIKE 'framework\_%' ESCAPE '\'
             \\AND i.pk = 1 AND 1 = (SELECT max(pk) FROM pragma_table_info(t.name))
             \\UNION SELECT t.name, (SELECT name FROM pragma_index_info(x.name))
             \\FROM sqlite_schema t, pragma_index_list(t.name) x
             \\WHERE t.type = 'table' AND t.name NOT LIKE 'sqlite\_%' ESCAPE '\'
-            \\AND t.name NOT LIKE 'tiger\_web\_%' ESCAPE '\'
+            \\AND t.name NOT LIKE 'framework\_%' ESCAPE '\'
             \\AND x."unique" = 1 AND 1 = (SELECT count(*) FROM pragma_index_info(x.name))
             \\ORDER BY 1, 2
         );
@@ -127,7 +127,7 @@ pub const Tables = struct {
         const checks = try tables.prepare(
             \\SELECT sql FROM sqlite_schema WHERE type = 'table'
             \\AND name NOT LIKE 'sqlite\_%' ESCAPE '\'
-            \\AND name NOT LIKE 'tiger\_web\_%' ESCAPE '\' ORDER BY name
+            \\AND name NOT LIKE 'framework\_%' ESCAPE '\' ORDER BY name
         );
         defer _ = c.sqlite3_reset(checks);
 
@@ -399,7 +399,7 @@ test "random tables: the keys, the limits and the lists of a schema" {
         \\  hours INTEGER CHECK (hours BETWEEN 1 AND 4),
         \\  state TEXT CHECK (state IN ('', 'open', 'paid')), charge TEXT);
         \\CREATE UNIQUE INDEX charge_once ON orders (charge) WHERE charge != '';
-        \\CREATE TABLE tiger_web_log (id TEXT PRIMARY KEY);
+        \\CREATE TABLE framework_log (id TEXT PRIMARY KEY);
         \\CREATE TABLE tigers (id TEXT PRIMARY KEY);
     );
     defer database.deinit();

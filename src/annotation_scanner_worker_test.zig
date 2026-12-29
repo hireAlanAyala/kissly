@@ -314,7 +314,7 @@ test "action uses: called in a worker's body, imported, a field of something els
     const arena = arena_state.allocator();
 
     try test_operation_uses(arena,
-        \\import { action, type WorkerContext } from "tigerweb-node";
+        \\import { action, type WorkerContext } from "kissly";
         \\
         \\// [worker] .charge
         \\// timeout 30s
@@ -345,7 +345,7 @@ test "action uses: outside a worker's body, renamed, passed on, indexed, in a te
     // Each at the word `operation`, under the annotation whose function
     // holds it, if any.
     try test_operation_uses(arena,
-        \\import { action } from "tigerweb-node";
+        \\import { action } from "kissly";
         \\
         \\// [handle] .create
         \\export function handle(ctx, db) {
@@ -376,7 +376,7 @@ test "action uses: outside a worker's body, renamed, passed on, indexed, in a te
 
     // The template at its backtick.
     try test_operation_uses(arena,
-        \\import { action as submit } from "tigerweb-node";
+        \\import { action as submit } from "kissly";
         \\// [worker] .charge
         \\// timeout 30s
         \\// failed .charge_failed
@@ -495,8 +495,8 @@ test "action uses: the SDK's old name `operation`, imported from it, is refused 
     const arena = arena_state.allocator();
 
     try test_operation_uses(arena,
-        \\import { operation, type WorkerContext } from "tigerweb-node";
-        \\import { operation as submit } from "tigerweb-node";
+        \\import { operation, type WorkerContext } from "kissly";
+        \\import { operation as submit } from "kissly";
         \\import { operation as mine } from "./operations.ts";
         \\
         \\// [worker] .charge
@@ -540,7 +540,7 @@ test "render page: the second parameter named page, in a function, an arrow, wit
 
     const arena = arena_state.allocator();
     try test_render_page(arena,
-        \\import { esc, value, type Page, type RenderContext } from "tigerweb-node";
+        \\import { esc, value, type Page, type RenderContext } from "kissly";
         \\import { html } from "./markup.ts";
         \\
         \\// [render] .a
@@ -573,8 +573,8 @@ test "render page: another name, none, one parameter; the old list imported" {
 
     const arena = arena_state.allocator();
     try test_render_page(arena,
-        \\import { esc, html, signals } from "tigerweb-node";
-        \\import { js as code } from "tigerweb-node";
+        \\import { esc, html, signals } from "kissly";
+        \\import { js as code } from "kissly";
         \\
         \\// [render] .a
         \\export function render(ctx, out) {
@@ -695,21 +695,21 @@ test "sdk imports: a static named import is the one door" {
     try test_sdk_imports(
         \\// The order is placed: it is charged.
         \\
-        \\import type { HandleContext, WriteDb } from "tigerweb-node";
+        \\import type { HandleContext, WriteDb } from "kissly";
         \\import {
         \\  // The SDK's two primitives.
         \\  worker, action,
         \\  type WorkerContext,
-        \\} from 'tigerweb-node';
+        \\} from 'kissly';
         \\import { esc } from "./esc.ts";
-        \\// import * as tw from "tigerweb-node", said in a comment.
-        \\const note = "tigerweb-node-extra";
+        \\// import * as tw from "kissly", said in a comment.
+        \\const note = "kissly-extra";
         \\export function handle(ctx: HandleContext, db: WriteDb) {
         \\  return ctx.data.from === note ? "ok" : "invalid";
         \\}
     , &.{});
     // A native file imports no SDK: it is given the project's `worker`.
-    const files = [_]File{.{ .path = "src/a.zig", .content = "const s = \"tigerweb-node\";" }};
+    const files = [_]File{.{ .path = "src/a.zig", .content = "const s = \"kissly\";" }};
     var diagnostics: Diagnostics = .{};
     sdk_imports_check(&diagnostics, 0, .{
         .path = files[0].path,
@@ -722,73 +722,73 @@ test "sdk imports: every other door is refused, each with its own kind" {
     // Each at the module's string literal, its opening quote.
     const cases = [_]struct { content: []const u8, kind: Kind, line: u32, column: u32 }{
         .{
-            .content = "import * as tw from \"tigerweb-node\";",
+            .content = "import * as tw from \"kissly\";",
             .kind = .sdk_imported_as_namespace,
             .line = 1,
             .column = 21,
         },
         .{
-            .content = "import type * as tw from \"tigerweb-node\";",
+            .content = "import type * as tw from \"kissly\";",
             .kind = .sdk_imported_as_namespace,
             .line = 1,
             .column = 26,
         },
         .{
-            .content = "import tw from \"tigerweb-node\";",
+            .content = "import tw from \"kissly\";",
             .kind = .sdk_imported_by_default,
             .line = 1,
             .column = 16,
         },
         .{
-            .content = "import tw, { worker } from \"tigerweb-node\";",
+            .content = "import tw, { worker } from \"kissly\";",
             .kind = .sdk_imported_by_default,
             .line = 1,
             .column = 28,
         },
         .{
-            .content = "const tw = require(\"tigerweb-node\");",
+            .content = "const tw = require(\"kissly\");",
             .kind = .sdk_required,
             .line = 1,
             .column = 20,
         },
         .{
-            .content = "import tw = require( /* the SDK */ 'tigerweb-node');",
+            .content = "import tw = require( /* the SDK */ 'kissly');",
             .kind = .sdk_required,
             .line = 1,
             .column = 36,
         },
         .{
-            .content = "const tw = await import(\"tigerweb-node\");",
+            .content = "const tw = await import(\"kissly\");",
             .kind = .sdk_imported_at_run_time,
             .line = 1,
             .column = 25,
         },
         .{
-            .content = "export { worker } from \"tigerweb-node\";",
+            .content = "export { worker } from \"kissly\";",
             .kind = .sdk_exported_again,
             .line = 1,
             .column = 24,
         },
         .{
-            .content = "import { esc } from \"./esc.ts\";\nexport * from \"tigerweb-node\";",
+            .content = "import { esc } from \"./esc.ts\";\nexport * from \"kissly\";",
             .kind = .sdk_exported_again,
             .line = 2,
             .column = 15,
         },
         .{
-            .content = "import { worker } from \"tigerweb-node/src/worker.ts\";",
+            .content = "import { worker } from \"kissly/src/worker.ts\";",
             .kind = .sdk_path_imported,
             .line = 1,
             .column = 24,
         },
         .{
-            .content = "const name = \"tigerweb-node\";",
+            .content = "const name = \"kissly\";",
             .kind = .sdk_named_outside_import,
             .line = 1,
             .column = 14,
         },
         .{
-            .content = "import \"tigerweb-node\";",
+            .content = "import \"kissly\";",
             .kind = .sdk_named_outside_import,
             .line = 1,
             .column = 8,
@@ -811,7 +811,7 @@ test "sdk imports: an action reached through a namespace is refused at its impor
     const arena = arena_state.allocator();
 
     const content =
-        \\import * as tw from "tigerweb-node";
+        \\import * as tw from "kissly";
         \\
         \\// [worker] .charge
         \\// timeout 30s

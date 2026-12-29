@@ -1,4 +1,4 @@
-//! Whether `tiger-web dev` can work on this machine and in this folder,
+//! Whether `kissly dev` can work on this machine and in this folder,
 //! asked before anything is built. Two things a person on Windows (WSL)
 //! or macOS (a Linux virtual machine) meets first, and that otherwise
 //! show late and say little:
@@ -106,7 +106,7 @@ pub fn write(writer: anytype, refusal: Refusal, project_path: []const u8) !void 
             "  = why: Linux is not told of a file saved there from the other side, so `dev` " ++
             "would not build it, and a database there is not safe\n" ++
             "  = help: keep the project in Linux's own file system, in your home directory: " ++
-            "`cp -r . ~/myapp`, and run `tiger-web dev` there. Your editor can open it from " ++
+            "`cp -r . ~/myapp`, and run `kissly dev` there. Your editor can open it from " ++
             "the other side\n", .{ project_path, name }),
         .wsl_1 => try command_error.write(writer, .wsl_1, "this is WSL 1, and the server " ++
             "needs WSL 2\n" ++
@@ -221,7 +221,7 @@ pub fn site_data_warn(arena: std.mem.Allocator, writer: anytype, data: []const u
     try writer.print("warning: {s} is a site's data, and `dev` changes it: it applies each " ++
         "migration when the file is saved, and keeps what people send\n" ++
         "  = help: work on a copy. If this is one, go on: another folder is named by `data` " ++
-        "in .tigerweb\n", .{db_path});
+        "in .framework\n", .{db_path});
 }
 
 test "dev machine: a site's data is said to be one, and no other is" {
@@ -243,10 +243,10 @@ test "dev machine: a site's data is said to be one, and no other is" {
     try site_data_warn(arena, said.writer(), mine);
     // Nothing is there, and nothing is made.
     try site_data_warn(arena, said.writer(), root);
-    try std.testing.expectError(error.FileNotFound, tmp.dir.access("tiger_web.db", .{}));
+    try std.testing.expectError(error.FileNotFound, tmp.dir.access("site.db", .{}));
     try std.testing.expectEqualStrings("", said.items);
     try site_data_warn(arena, said.writer(), site);
-    const words = try std.fmt.allocPrint(arena, "warning: {s}/tiger_web.db is a site's data, " ++
+    const words = try std.fmt.allocPrint(arena, "warning: {s}/site.db is a site's data, " ++
         "and `dev` changes it: ", .{site});
     try std.testing.expectStringStartsWith(said.items, words);
 }

@@ -1,33 +1,33 @@
 # cli.zig
 
 error[command_unknown]: `{s}` is not a command
-  = help: write `tiger-web {s}`
+  = help: write `kissly {s}`
 
 error[command_unknown]: `{s}` is not a command
-  = help: the commands are <comptimecommands_text()>; `tiger-web --help` says what each does
+  = help: the commands are <comptimecommands_text()>; `kissly --help` says what each does
 
 error[server_missing]: the project has no server yet
   --> {s}
   = why: `{s}` is a command of the project's own server, which the build makes
-  = help: `tiger-web build` makes it, and `tiger-web dev` makes one and runs it
+  = help: `kissly build` makes it, and `kissly dev` makes one and runs it
 
 error[server_missing]: the project has no server yet
   --> {s}
   = why: `{s}` is a command of the project's own server, which the build makes
-  = help: `tiger-web build` makes it
+  = help: `kissly build` makes it
 
 error[program_failed]: the project's server could not be run
   --> {s}
   = cause: {s}
-  = help: `tiger-web build` makes it again
+  = help: `kissly build` makes it again
 
 error[build_failed]: the project could not be built
   = cause: {s}
-  = help: `tiger-web build` builds it alone, and says more
+  = help: `kissly build` builds it alone, and says more
 
 error[server_stale]: {s} is not the build of the files beside it
-  = why: `tiger-web dev` ran here since, or a handler was changed and checked, or replayed: the server would refuse the handlers, and every page would fail
-  = help: run `tiger-web build` again
+  = why: `kissly dev` ran here since, or a handler was changed and checked, or replayed: the server would refuse the handlers, and every page would fail
+  = help: run `kissly build` again
 
 error[folder_unmade]: the folder {s} could not be made
   = saved: nothing was made
@@ -45,94 +45,94 @@ error[folder_unmade]: the folder {s} could not be made
   = help: give a name in a folder that you may write in
 
 error[language_missing]: `new` is not told which language the project is written in
-  = help: write `tiger-web new --ts {s}`: TypeScript is the one there is
+  = help: write `kissly new --ts {s}`: TypeScript is the one there is
 
-error[folder_not_writable]: the build cannot write in tigerweb/, or operations.json
+error[folder_not_writable]: the build cannot write in framework/, or operations.json
   = cause: {s}
-  = help: tigerweb/ may belong to another user, from a build as root or in a container: `ls -ld tigerweb` says whose it is
+  = help: framework/ may belong to another user, from a build as root or in a container: `ls -ld framework` says whose it is
 
 error[src_missing]: <title>  = help: it has a handlers/, as projects had before: `git mv handlers src`, and `src` for `handlers` in tsconfig.json
 
-error[src_missing]: <title>  = help: make it, with an action in it: `tiger-web new --ts another` makes a project that has two
+error[src_missing]: <title>  = help: make it, with an action in it: `kissly new --ts another` makes a project that has two
 
 error[registry_moved]: the numbers of the project's actions are in <registry_path_old>, and are read from <registry_path> in the project's folder
-  = why: they are in the saved data, so they are committed, and everything in tigerweb/ is generated and ignored
-  = help: `git mv <registry_path_old> <registry_path>`, and `tigerweb/` alone in .gitignore
+  = why: they are in the saved data, so they are committed, and everything in framework/ is generated and ignored
+  = help: `git mv <registry_path_old> <registry_path>`, and `/framework/` alone in .gitignore
 
 error[argument_unknown]: `check` does not take `{s}`
   = help: write `--keep=<file>`, once, and the test
 
 error[argument_unknown]: `check` does not take `{s}`
-  = help: it takes tests, or nothing: `tiger-web check tests/home.test`, `tiger-web check`. The project's actions are in src/
+  = help: it takes tests, or nothing: `kissly check tests/home.test`, `kissly check`. The project's actions are in src/
 
 error[keep_one_test]: `--keep` takes one test
   = why: the rows it writes are those one test leaves, on a database of its own
-  = help: name the test whose rows are kept: `tiger-web check --keep=tests/kept/0001_january.sql tests/ann_books.test`
+  = help: name the test whose rows are kept: `kissly check --keep=tests/kept/0001_january.sql tests/ann_books.test`
 
 error[program_failed]: the program that runs the tests could not be run
   --> {s}
   = cause: {s}
-  = help: `tiger-web check` builds it again
+  = help: `kissly check` builds it again
 
 error[folder_not_writable]: what runs a page under `check` could not be written
   --> <check_pages_install.dir>
   = cause: {s}
-  = help: tigerweb/ may belong to another user, from a build as root or in a container: `ls -ld tigerweb` says whose it is
+  = help: framework/ may belong to another user, from a build as root or in a container: `ls -ld framework` says whose it is
 
 error[actions_missing]: there is no action in <actions_dir>/
   = why: a test and a recorded call each run the project's actions
-  = help: write one: tigerweb/guide/start.md
+  = help: write one: framework/guide/start.md
 
 error[restart_failed]: the server on port {d} did not take the new build
   = cause: {s}
   = why: `dev` asks it to start the handlers again, and got no answer
-  = help: end `tiger-web dev` (Ctrl-C), and start it again
+  = help: end `kissly dev` (Ctrl-C), and start it again
 
 error[restart_failed]: the server did not take the new build
   = cause: {s}
-  = help: end `tiger-web dev` (Ctrl-C), and start it again
+  = help: end `kissly dev` (Ctrl-C), and start it again
 
 error[manifest_damaged]: {s} is not what the build wrote
   = cause: {s}
-  = help: run `tiger-web build` again: it writes the file anew
+  = help: run `kissly build` again: it writes the file anew
 
-error[project_missing]: there is no .tigerweb file here or in a folder above, so this is not in a project
-  = help: go to the project's folder, or make a project: `tiger-web new --ts my-app`
+error[project_missing]: there is no .framework file here or in a folder above, so this is not in a project
+  = help: go to the project's folder, or make a project: `kissly new --ts my-app`
 
-error[version_missing]: .tigerweb does not say which version of tiger-web the project is built with
+error[version_missing]: .framework does not say which version of Kissly the project is built with
   = why: another version may read the project otherwise, so each builds only the projects that name it
   = help: this one is <version>: add the line `version = <version>`
 
-error[version_other]: the project is built with tiger-web {s}, and this is <version>
-  --> .tigerweb
+error[version_other]: the project is built with Kissly {s}, and this is <version>
+  --> .framework
   = why: another version may read the project otherwise
-  = help: use tiger-web {s}. Or, to move the project to this one, read what changed since, and write `version = <version>`
+  = help: use Kissly {s}. Or, to move the project to this one, read what changed since, and write `version = <version>`
 
 error[setting_invalid]: `body_max = {s}` is not a number of bytes
-  --> .tigerweb
+  --> .framework
   = why: it is the most bytes of a request's body, and of the body a route returns: from {d} to {d}
   = help: correct the line, or leave it out: without it, {d}
 
 error[setting_invalid]: `body_max = {d}` is out of range
-  --> .tigerweb
+  --> .framework
   = why: it is the most bytes of a request's body, and of the body a route returns: from {d} to {d}
   = help: correct the line, or leave it out: without it, {d}
 
 error[folder_not_writable]: the framework's package could not be written
   --> <package_dir>
   = cause: {s}
-  = help: tigerweb/ may belong to another user, from a build as root or in a container: `ls -ld tigerweb` says whose it is
+  = help: framework/ may belong to another user, from a build as root or in a container: `ls -ld framework` says whose it is
 
 error[folder_not_writable]: the guide could not be written
   --> <project_guide.guide_dir>
   = cause: {s}
-  = help: tigerweb/ may belong to another user, from a build as root or in a container: `ls -ld tigerweb` says whose it is
+  = help: framework/ may belong to another user, from a build as root or in a container: `ls -ld framework` says whose it is
 
 # src/annotation_client.zig
 
 error[src_outside]: the folder of actions, {s}, is not one of the project's
   = why: the build copies it to {s}/ to rewrite its pages, and runs the copy
-  = help: give the folder that holds the actions, such as `src/`: inside the project, and not in tigerweb/
+  = help: give the folder that holds the actions, such as `src/`: inside the project, and not in framework/
 
 # src/annotation_scanner.zig
 
@@ -211,7 +211,7 @@ error[registry_damaged]: {s} gives the value {d}, which is `{s}`'s, to `{s}`
 
 error[registry_locked]: {s} has no number for{}, and --locked gives none
   = why: the number is kept in the saved data, so a new one is read before it is used
-  = help: run `tiger-web build`, and commit {s}
+  = help: run `kissly build`, and commit {s}
 
 # src/arguments_gone.zig
 
@@ -229,13 +229,13 @@ error[database_damaged]: {s} is damaged, so no backup was made of it
   = why: part of the file is not what SQLite wrote: the disk changed it, or a program wrote over it
   = help: {}
 
-error[database_not_created]: {s} was not made by `tiger-web create`
+error[database_not_created]: {s} was not made by `kissly create`
   = saved: nothing was made
   = help: correct --data: the folder the server was started on
 
 error[backup_is_folder]: '{s}' is a folder, and a backup is one file
   = saved: nothing was made
-  = help: name the file: `tiger-web backup --data={s} {s}/shop.db`
+  = help: name the file: `kissly backup --data={s} {s}/shop.db`
 
 error[backup_exists]: {s} is there already, and a backup is never written over a file
   = saved: nothing was changed
@@ -262,7 +262,7 @@ error[backup_failed]: no backup was made
 # src/benchmark_driver.zig
 
 error[argument_value]: --port is the port of a server that runs, and 0 is none
-  = help: give the port that `tiger-web start` said
+  = help: give the port that `kissly start` said
 
 error[server_unreachable]: no server on port {d} could be asked what its data is, so nothing was sent
   = cause: {s}
@@ -281,7 +281,7 @@ error[name]: <format>
 
 error[check_failed]: the tests could not be played to their end
   = cause: {s}
-  = help: when the cause is in the project or on the machine, correct it, and run `tiger-web check` again; when it is neither, report it with these lines
+  = help: when the cause is in the project or on the machine, correct it, and run `kissly check` again; when it is neither, report it with these lines
 
 error[keep_failed]: {s} was not written: the test failed
   = why: the rows of a test that failed are not the ones it means to leave
@@ -300,7 +300,7 @@ error[keep_empty]: {s} was not written: {s} left no row
 
 error[keep_one_test]: `--keep` takes one test
   = why: the rows it writes are those one test leaves, on a database of its own
-  = help: name the test whose rows are kept: `tiger-web check --keep=tests/kept/0001_january.sql tests/ann_books.test`
+  = help: name the test whose rows are kept: `kissly check --keep=tests/kept/0001_january.sql tests/ann_books.test`
 
 error[keep_exists]: `--keep` does not write over {s}
   = why: a file of kept rows is what a day's code left, and that code may be gone: written again it would hold today's rows under that day's name
@@ -312,10 +312,10 @@ error[test_twice]: {s} and {s} have one name
 
 error[test_missing]: {s} cannot be read
   = cause: {s}
-  = help: `tiger-web check` alone plays every test, and says each one's name
+  = help: `kissly check` alone plays every test, and says each one's name
 
 error[test_missing]: {s} is a folder, not a test
-  = help: name the tests in it: `tiger-web check {s}/<name>.test`
+  = help: name the tests in it: `kissly check {s}/<name>.test`
 
 # src/check_none.zig
 
@@ -324,7 +324,7 @@ error[tests_missing]: nothing was played: the project has no .test file
 
 # src/check_pages.zig
 
-error[pages_fault]: the program that runs the pages of `check` failed. This is a fault of tiger-web, not of your page
+error[pages_fault]: the program that runs the pages of `check` failed. This is a fault of Kissly, not of your page
   = cause: {s}
   = help: send us this text and the test
 
@@ -338,7 +338,7 @@ error[pages_uninstalled]: <title>  = cause: `npm ci` ended with code {d}, and sa
 
 error[random_failed]: the random requests could not be sent
   = cause: {s}
-  = help: run `tiger-web check` again; if it comes again, report it with these lines
+  = help: run `kissly check` again; if it comes again, report it with these lines
 
 error[test_damaged]: {s} is not as `check` wrote it, and cannot be read as a test: it is kept as it is, and was not played
   = help: mend the line above; or, if you do not want it, `rm {s}`
@@ -347,7 +347,7 @@ error[test_damaged]: {s} is not as `check` wrote it, and cannot be read as a tes
 
 error[units_failed]: the unit tests could not be run
   = cause: {s}
-  = help: run the command by hand: it is the line `unit_tests` of .tigerweb
+  = help: run the command by hand: it is the line `unit_tests` of .framework
 
 # src/client_build.zig
 
@@ -406,7 +406,7 @@ error[database_missing]: there is no database in {s}
 error[reset_stopped]: a reset of {s} was stopped before it was done
   = saved: nothing was changed
   = why: files that belong to the database may be deleted already
-  = help: `tiger-web reset`, in the project, ends it
+  = help: `kissly reset`, in the project, ends it
 
 error[folder_missing]: the folder {s} is not there
   = saved: nothing was made
@@ -420,7 +420,7 @@ error[database_exists]: {s} holds a database already
 
 error[folder_missing]: the folder {s} is not there
   = saved: nothing was changed
-<missing_why>  = help: mount the disk, or correct --data. For a new site, once: `tiger-web create --data={s}`
+<missing_why>  = help: mount the disk, or correct --data. For a new site, once: `kissly create --data={s}`
 
 error[folder_closed]: the folder {s} cannot be looked into by this user: {s}
   = saved: nothing was changed
@@ -433,7 +433,7 @@ error[data_is_file]: {s} is a file, and --data names a folder
 
 error[database_missing]: there is no database in {s}
   = saved: nothing was changed
-<missing_why>  = help: if the site ran before, its database is in another place: mount its disk, or correct --data. For a new site, once: `tiger-web create --data={s}`
+<missing_why>  = help: if the site ran before, its database is in another place: mount its disk, or correct --data. For a new site, once: `kissly create --data={s}`
 
 error[database_gone]: the database of {s} is gone, and files of it are still there
   --> {s}
@@ -448,13 +448,13 @@ error[restore_running]: a restore is putting a backup into {s} now
 error[restore_stopped]: a restore into {s} was stopped before it was done
   = saved: nothing is lost: what was there is kept
   = why: a start now would run on files that are partly the old ones
-  = help: give it again, and it ends what it began: `tiger-web restore --data={s} {s}`
+  = help: give it again, and it ends what it began: `kissly restore --data={s} {s}`
 
 error[saves_elsewhere]: what was saved in {s} is in another file
   --> {}
   = saved: nothing was changed
   = why: the database was deleted, moved or replaced while a server ran on it, and before it stopped the server wrote every save it had answered to that file
-  = help: put it in its place, then start again: `tiger-web restore --data={s} {s}`
+  = help: put it in its place, then start again: `kissly restore --data={s} {s}`
 
 error[rescue_running]: a server is still writing what was saved in {s} to another file
   = saved: nothing was changed
@@ -530,7 +530,7 @@ error[disk_full]: the disk of {s} is almost full: {d} MB are free
 error[folder_shared]: this project is in a folder shared with another system
   --> {s} ({s})
   = why: Linux is not told of a file saved there from the other side, so `dev` would not build it, and a database there is not safe
-  = help: keep the project in Linux's own file system, in your home directory: `cp -r . ~/myapp`, and run `tiger-web dev` there. Your editor can open it from the other side
+  = help: keep the project in Linux's own file system, in your home directory: `cp -r . ~/myapp`, and run `kissly dev` there. Your editor can open it from the other side
 
 error[wsl_1]: this is WSL 1, and the server needs WSL 2
   = why: WSL 1 has no Linux kernel, and so no io_uring, which the server does its input and output with
@@ -589,10 +589,10 @@ error[database_unrecorded]: {s} has tables and no record of migrations
   --> `{s}`{}
   = saved: {}
   = why: this server did not make them, so it cannot tell what they are
-  = help: if this is the wrong folder, correct --data. A new site is made in a folder of its own: `tiger-web create --data=<folder>`
+  = help: if this is the wrong folder, correct --data. A new site is made in a folder of its own: `kissly create --data=<folder>`
 
 error[database_unrecorded]: {s}'s record of migrations cannot be read
-  --> the table tiger_web_migrations
+  --> the table framework_migrations
   = saved: {}
   = cause: {s}
   = why: the table is the server's own, and it did not write it so: it cannot tell what was applied
@@ -602,7 +602,7 @@ error[tables_changed]: the tables of {s} are not as migration {d} left them
   --> {}{}
   = saved: {}
   = why: something other than a migration changed them, and the server and its next migration were written for the tables as they were
-  = help: undo it with the sqlite3 tool (the table tiger_web_schema has each as it was), and write the change as a migration
+  = help: undo it with the sqlite3 tool (the table framework_schema has each as it was), and write the change as a migration
 
 error[database_setting]: {s} does not take the setting {s} = {s}
   --> {s} stayed {s}
@@ -659,15 +659,15 @@ error[data_unnamed]: --data is empty
 
 error[command_failed]: `{s}` could not go on
   = cause: {s}
-  = help: this is a fault of tiger-web, not of your project: report it, with these lines
+  = help: this is a fault of Kissly, not of your project: report it, with these lines
 
 error[server_failed]: the server could not go on
   = cause: {s}
-  = help: the lines above say what it was doing. When neither they nor the machine explain it, it is a fault of tiger-web: report it, with them
+  = help: the lines above say what it was doing. When neither they nor the machine explain it, it is a fault of Kissly: report it, with them
 
 error[data_missing]: start needs --data=<folder>, the folder the site's data is in
   = why: which disk it is on, and what is backed up, is yours to say
-  = help: a new site, once: `tiger-web create --data=/var/lib/shop`, which says the command that runs it
+  = help: a new site, once: `kissly create --data=/var/lib/shop`, which says the command that runs it
 
 error[database_unopened]: {s} could not be opened
   = saved: nothing was changed
@@ -676,13 +676,13 @@ error[database_unopened]: {s} could not be opened
 
 error[pack_key_lost]: {s} has lost the key that its packed files are named with
   = why: rows name files, and with a new key the server would take those names for text, and delete the files
-  = help: put back a backup: tiger-web restore
+  = help: put back a backup: kissly restore
 
 error[trace_name]: {s} is not a trace: its name ends in .json
   = help: to make one of a running server: <example>
 
 error[trace_or_file]: a trace is made of a running server, or {s}, made before, is read: not both
-  = help: to read it, `tiger-web trace {s}`
+  = help: to read it, `kissly trace {s}`
 
 error[trace_incomplete]: trace needs {s}{s}{s}
   = help: <example>, and Ctrl-C ends it earlier. To read a trace made before, give its file
@@ -695,7 +695,7 @@ error[argument_value]: --seconds is from 1 to {d}, and {d} is not
 
 error[trace_unread]: {s} cannot be read
   = cause: {s}
-  = help: name a file that `tiger-web trace` wrote: it says which as it ends
+  = help: name a file that `kissly trace` wrote: it says which as it ends
 
 error[server_unreachable]: no socket to reach the server with could be made
   = cause: {s}
@@ -715,7 +715,7 @@ error[server_ended]: the server on port {d} ended before it began the trace
 
 error[command_failed]: the failures could not be shown
   = cause: {s}
-  = help: this is a fault of tiger-web, not of your project: report it, with these lines
+  = help: this is a fault of Kissly, not of your project: report it, with these lines
 
 error[record_twice]: --data={s} and {s} each name a record
   = help: give one of them
@@ -724,14 +724,14 @@ error[record_is_folder]: {s} is a folder, and not a record's file
   = help: a server's data is named with --data={s}; with neither, the project's own is read
 
 error[data_unnamed]: which data is not said, and this folder is in no project
-  = help: name the folder the server was started on: --data=<folder>. Or go to the project's folder: its own data is in .tigerweb
+  = help: name the folder the server was started on: --data=<folder>. Or go to the project's folder: its own data is in .framework
 
 error[reference_invalid]: `{s}` is no reference
   = help: <reference_help>
 
 error[reference_unknown]: {s}: '{s}': no record has this reference
-  = why: only the newest failures are kept, as many as `failures_max` in .tigerweb says
-  = help: `tiger-web failures{s}{s}` lists them
+  = why: only the newest failures are kept, as many as `failures_max` in .framework says
+  = help: `kissly failures{s}{s}` lists them
 
 error[reference_ambiguous]: {s}: '{s}': more than one record's reference begins so
   = help: give more digits
@@ -748,14 +748,14 @@ error[record_missing]: {s} is not there
 
 error[record_missing]: {s} has no failure record in it
   --> {s}
-  = why: a server makes one as it starts, unless .tigerweb says `failures_max = 0`
+  = why: a server makes one as it starts, unless .framework says `failures_max = 0`
   = help: name the folder the server was started on, --data=<folder>, or a record's own file
 
 error[record_is_database]: {s} is a database, not its failure record
   = help: name the folder it is in: --data={s}
 
 error[reference_missing]: --call, --export and --export-text are of one failure, and none is named
-  = help: give its reference too: `tiger-web failures` lists them
+  = help: give its reference too: `kissly failures` lists them
 
 error[export_twice]: --export and --export-text are not given together
   = why: the first copies the record, and the second writes a text
@@ -763,17 +763,17 @@ error[export_twice]: --export and --export-text are not given together
 
 error[call_unknown]: {x:0>32} has no record of CALL {?d}
   --> {s}
-  = help: `tiger-web failures <reference>`, with no --call, shows all it has
+  = help: `kissly failures <reference>`, with no --call, shows all it has
 
 error[record_damaged]: {x:0>32} cannot be copied: a part of its record is damaged
   --> {s}
   = saved: nothing was written
   = why: a running server writes over the oldest records, or the disk changed it
-  = help: `tiger-web failures <reference>` shows what is whole of it
+  = help: `kissly failures <reference>` shows what is whole of it
 
 error[call_unknown]: {x:0>32} has no record of CALL {?d}
   --> {s}
-  = help: `tiger-web failures <reference>`, with no --call, shows all it has
+  = help: `kissly failures <reference>`, with no --call, shows all it has
 
 error[export_exists]: {s} is there already
   = saved: nothing was written
@@ -792,27 +792,27 @@ error[export_failed]: {s} could not be written
 error[export_failed]: {x:0>32}: what its handlers were given cannot be written as text
   = saved: nothing was written
   = cause: {s}
-  = help: `--export=<file>` copies the record as it is, and `tiger-web replay` plays that
+  = help: `--export=<file>` copies the record as it is, and `kissly replay` plays that
 
 error[record_unknown]: {s} is not a failure record
   = help: name the folder the server was started on, --data=<folder>, or a record's own file
 
 error[command_failed]: the replay could not go on
   = cause: {s}
-  = help: this is a fault of tiger-web, not of your project: report it, with these lines
+  = help: this is a fault of Kissly, not of your project: report it, with these lines
 
 error[handlers_unnamed]: --handlers is not given: the command that runs the project's handlers
-  = help: run `tiger-web replay` in the project: it gives its own
+  = help: run `kissly replay` in the project: it gives its own
 
 error[record_format]: {s}: a failure record of format {d}, and this build reads {d}
-  = help: replay it with the tiger-web that wrote it, the one its project's .tigerweb named then
+  = help: replay it with the Kissly that wrote it, the one its project's .framework named then
 
 error[text_alone]: {s} is one CALL, as text
   = why: it has no reference, and no other CALL beside it
   = help: leave out the reference, --call and --all
 
 error[record_unknown]: {s}: neither a failure record nor a CALL as text
-  = help: `tiger-web failures` writes both: --export=<file> a record, and --export-text=<file> a text
+  = help: `kissly failures` writes both: --export=<file> a record, and --export-text=<file> a text
 
 error[all_alone]: --all replays every record, and one of them is named too
   = help: leave out --all, or the reference and --call
@@ -822,7 +822,7 @@ error[text_alone]: {s} is a folder: every text in it is run
 
 error[text_refused]: {s} is not a CALL the handlers can be given
   = cause: {s}
-  = help: correct that field. `tiger-web failures <reference> --export-text=<file>` writes a whole one
+  = help: correct that field. `kissly failures <reference> --export-text=<file>` writes a whole one
 
 error[project_missing]: reset deletes a project's development data, and this folder is in no project
   = help: go to the project's folder, and give it again
@@ -831,10 +831,10 @@ error[argument_value]: `{s}` is a size, and `{s}` is not one it takes
   = why: {s}
   = help: write it as `{s}=50mb`, 100kb or 1gb
 
-error[database_not_created]: {s} was not made by `tiger-web create`
+error[database_not_created]: {s} was not made by `kissly create`
   = saved: nothing was changed
   = why: it has no tables, and a start on it would be a new, empty site
-  = help: if this is the wrong folder, correct --data. A new site is made in a folder of its own: `tiger-web create --data=<folder>`
+  = help: if this is the wrong folder, correct --data. A new site is made in a folder of its own: `kissly create --data=<folder>`
 
 error[database_moved]: {s}, or a file SQLite keeps beside it, was moved or replaced while the server started on it
   = help: end what moves it, then start again
@@ -842,39 +842,39 @@ error[database_moved]: {s}, or a file SQLite keeps beside it, was moved or repla
 error[build_differs]: {s} is not the file the build read
   = saved: nothing was changed
   = why: it is compiled into this server, and the build noted it otherwise: it was changed in between
-  = help: build the project again, `tiger-web build`, and edit nothing under tigerweb/
+  = help: build the project again, `kissly build`, and edit nothing under framework/
 
 error[log_not_ours]: {s} is not a log of this server
   = saved: nothing was changed
   = why: the log of {s} is kept there, and another file is in its place
-  = help: to go on with every row of the database and a new log, restore the database into its own place: `tiger-web restore --data={s} {s}`. It keeps these files, in a folder beside it, and does not run the workers that had not finished
+  = help: to go on with every row of the database and a new log, restore the database into its own place: `kissly restore --data={s} {s}`. It keeps these files, in a folder beside it, and does not run the workers that had not finished
 
 error[log_version]: {s} was written by another version of the server
   = saved: nothing was changed
   = why: this one reads the format's versions {d} to {d}; the one found is in the warning above
   = help: the version that wrote it can still start on it
-  = help: to go on with every row of the database and a new log, restore the database into its own place: `tiger-web restore --data={s} {s}`. It keeps these files, in a folder beside it, and does not run the workers that had not finished
+  = help: to go on with every row of the database and a new log, restore the database into its own place: `kissly restore --data={s} {s}`. It keeps these files, in a folder beside it, and does not run the workers that had not finished
 
 error[log_entry_unknown]: {s} holds an entry this server does not know
   = saved: nothing was changed
   = why: a server of another build wrote it: the entry is in the warning above
   = help: that build can still start on it
-  = help: to go on with every row of the database and a new log, restore the database into its own place: `tiger-web restore --data={s} {s}`. It keeps these files, in a folder beside it, and does not run the workers that had not finished
+  = help: to go on with every row of the database and a new log, restore the database into its own place: `kissly restore --data={s} {s}`. It keeps these files, in a folder beside it, and does not run the workers that had not finished
 
 error[log_other_database]: {s} is the log of another database than {s}
   = saved: nothing was changed
   = why: one of the two files came from somewhere else
-  = help: to go on with every row of the database and a new log, restore the database into its own place: `tiger-web restore --data={s} {s}`. It keeps these files, in a folder beside it, and does not run the workers that had not finished
+  = help: to go on with every row of the database and a new log, restore the database into its own place: `kissly restore --data={s} {s}`. It keeps these files, in a folder beside it, and does not run the workers that had not finished
 
 error[log_unexpected]: {s} is a log, and {s} has never had one
   = saved: nothing was changed
   = why: the database is new, or not the one this log was written for
-  = help: to go on with every row of the database and a new log, restore the database into its own place: `tiger-web restore --data={s} {s}`. It keeps these files, in a folder beside it, and does not run the workers that had not finished
+  = help: to go on with every row of the database and a new log, restore the database into its own place: `kissly restore --data={s} {s}`. It keeps these files, in a folder beside it, and does not run the workers that had not finished
 
 error[log_other_moment]: {s} and {s} are not of one moment
   = saved: nothing was changed
   = why: they began together, and the log holds another entry than the last one the database saved for a worker: one of the two was put back from a copy
-  = help: to go on with every row of the database and a new log, restore the database into its own place: `tiger-web restore --data={s} {s}`. It keeps these files, in a folder beside it, and does not run the workers that had not finished
+  = help: to go on with every row of the database and a new log, restore the database into its own place: `kissly restore --data={s} {s}`. It keeps these files, in a folder beside it, and does not run the workers that had not finished
 
 error[log_unsettled]: {s} could not be put in order
   = why: its last entries go to a file beside it before the server can start, and that file could not be written: the warning above says why. The log still holds them
@@ -882,7 +882,7 @@ error[log_unsettled]: {s} could not be put in order
 
 error[log_unnamed]: {s} does not say which log is its own
   = saved: nothing was changed
-  = why: its table tiger_web_log, which is the server's, does not hold the row the server wrote
+  = why: its table framework_log, which is the server's, does not hold the row the server wrote
   = help: {}
 
 error[argument_value]: --sidecar is the path of a socket, and this one has {d} bytes
@@ -897,8 +897,8 @@ error[data_name_long]: --data has {d} bytes, and with --development at most {d}
   = why: a failure's page names the folder in its commands
   = help: name a folder with a shorter path
 
-error[failures_none]: --failures={s} keeps what an action was given, and .tigerweb keeps no failure
-  --> .tigerweb: `failures_max = 0`
+error[failures_none]: --failures={s} keeps what an action was given, and .framework keeps no failure
+  --> .framework: `failures_max = 0`
   = help: take that line out, or leave out --failures
 
 error[argument_value]: --workers is at most {d}, and {d} is more
@@ -913,10 +913,10 @@ error[trace_unbounded]: --trace needs --trace-max=<size>
   = help: write `--trace --trace-max=50mb`
 
 error[trace_unbounded]: --trace-max is of --trace, which is not given
-  = help: write both. To trace a server that runs: `tiger-web trace --port=<n> --seconds=<n>`
+  = help: write both. To trace a server that runs: `kissly trace --port=<n> --seconds=<n>`
 
 error[trace_running]: this server is being traced already
-  = why: one trace at a time, and another `tiger-web trace`, or `start --trace`, began one
+  = why: one trace at a time, and another `kissly trace`, or `start --trace`, began one
   = help: end that one, or wait until it ends
 
 # src/pack_start.zig
@@ -929,7 +929,7 @@ error[pack_delete_days_missing]: this application deletes files (pack.delete), a
   = saved: nothing was changed
   = why: a deleted file is shown no more at once. Its bytes stay in the bucket for the days said here, so that a database put back from a backup still finds the files its rows name
   = help: --pack-delete-days=<days>, at least the age of the oldest backup you would put back. 0 erases them within ten minutes
-  = help: `tiger-web dev` needs none: its data is there to be thrown away
+  = help: `kissly dev` needs none: its data is there to be thrown away
 
 error[argument_value]: --pack-delete-days is {d}, and may be at most {d}
   = saved: nothing was changed
@@ -971,7 +971,7 @@ error[pack_unused]: --pack is given, and this application packs no files
 error[pack_missing]: this application keeps files that people add, and no bucket is set to keep them in
   = why: a site's files are kept in a bucket of a cloud provider, not on this machine
   = help: <settings_help>
-  = help: `tiger-web dev` needs none: it keeps them in a folder beside the database
+  = help: `kissly dev` needs none: it keeps them in a folder beside the database
 
 error[pack_key_missing]: --pack names a bucket, and {s} is not in the environment
   = help: <settings_help>
@@ -1014,48 +1014,48 @@ error[bucket_refused]: the bucket cannot be used: {}
 # src/project_settings.zig
 
 error[setting_invalid]: `failures_max = {s}` is not a number
-  --> .tigerweb
+  --> .framework
   = why: it is how many failures the server keeps, from 0 (none) to {d}
   = help: correct the line, or leave it out: without it, {d}
 
 error[setting_invalid]: `failures_max = {d}` is out of range
-  --> .tigerweb
+  --> .framework
   = why: it is how many failures the server keeps, from 0 (none) to {d}
   = help: correct the line, or leave it out: without it, {d}
 
-error[settings_unread]: .tigerweb could not be read
+error[settings_unread]: .framework could not be read
   = cause: {s}
-  = help: `ls -l .tigerweb` says whose it is and how large: it is at most 4096 bytes
+  = help: `ls -l .framework` says whose it is and how large: it is at most 4096 bytes
 
 error[setting_unknown]: there is no setting `{s}`
-  --> .tigerweb:{d}
+  --> .framework:{d}
   = help: write `{s}`
 
 error[setting_unknown]: there is no setting `{s}`
-  --> .tigerweb:{d}
+  --> .framework:{d}
   = help: the settings are <keys_text>
 
 error[setting_twice]: `{s}` is given twice
-  --> .tigerweb:{d}
-  --> .tigerweb:{d}
+  --> .framework:{d}
+  --> .framework:{d}
   = help: leave one of the two lines
 
 error[setting_empty]: `{s}` has no value
-  --> .tigerweb:{d}
+  --> .framework:{d}
   = help: write one after the `=`, or take the line out
 
 error[setting_gone]: the `build` line is gone
-  --> .tigerweb:{d}
-  = why: `tiger-web` runs its own code generation, and no command of the project's
-  = help: take the line out. A command of your own is run before `tiger-web build`
+  --> .framework:{d}
+  = why: `kissly` runs its own code generation, and no command of the project's
+  = help: take the line out. A command of your own is run before `kissly build`
 
 error[setting_gone]: the `start` line is gone
-  --> .tigerweb:{d}
+  --> .framework:{d}
   = why: the server starts the processes that run the handlers itself
   = help: take the line out
 
 error[setting_form]: a line is not `key = value`: `{s}`
-  --> .tigerweb:{d}
+  --> .framework:{d}
   = help: begin it with the key, in the first column, or with `#` for a comment
 
 # src/project_tools.zig
@@ -1081,19 +1081,19 @@ error[packages_missing]: npm installed the project's packages, and tsx is not am
   = help: npm install -D tsx
 
 error[package_unnamed]: package.json does not name the framework's package
-  = why: `tiger-web` writes it to tigerweb/node, and npm takes out of node_modules/ what package.json does not name
-  = help: add the line `"tigerweb-node": <package_named>` to "dependencies"
+  = why: `kissly` writes it to framework/node, and npm takes out of node_modules/ what package.json does not name
+  = help: add the line `"kissly": <package_named>` to "dependencies"
 
 # src/replay_command.zig
 
 error[reference_missing]: the file holds records of more than one failure
-  = help: give the reference of the one to replay: `tiger-web failures <file>` lists them
+  = help: give the reference of the one to replay: `kissly failures <file>` lists them
 
 error[record_empty]: the file holds no record
-  = help: `tiger-web failures <reference> --export=<file>` writes one
+  = help: `kissly failures <reference> --export=<file>` writes one
 
 error[call_unknown]: {x:0>32} has no record of CALL {?d}
-  = help: `tiger-web failures <reference>` shows the CALLs it has
+  = help: `kissly failures <reference>` shows the CALLs it has
 
 error[handlers_unstarted]: the process that runs the handlers could not be started
   --> {s}
@@ -1101,14 +1101,14 @@ error[handlers_unstarted]: the process that runs the handlers could not be start
   = help: run that command by hand: what stops it is said there
 
 error[call_unknown]: {x:0>32} has no record of CALL {?d}
-  = help: `tiger-web failures <reference>` shows the CALLs it has
+  = help: `kissly failures <reference>` shows the CALLs it has
 
 error[call_unnamed]: {x:0>32} has {d} CALLs, and one is written as text
   = help: name it: `--call=1` is the first
 
 error[call_unreplayable]: {x:0>32}: CALL {d} cannot be written as text
   = cause: {s}
-  = help: `tiger-web failures <reference>` shows what is kept of it
+  = help: `kissly failures <reference>` shows what is kept of it
 
 error[handlers_unstarted]: the process that runs the handlers could not be started
   --> {s}
@@ -1132,7 +1132,7 @@ error[handlers_unstarted]: the process that runs the handlers could not be start
   = help: run that command by hand: what stops it is said there
 
 error[texts_missing]: {s} holds no CALL as text
-  = help: `tiger-web failures --export-text=<file> <reference>` writes one
+  = help: `kissly failures --export-text=<file> <reference>` writes one
 
 error[handlers_unstarted]: the process that runs the handlers could not be started
   --> {s}
@@ -1140,8 +1140,8 @@ error[handlers_unstarted]: the process that runs the handlers could not be start
   = help: run that command by hand: what stops it is said there
 
 error[nothing_replayed]: nothing was replayed: no record holds what its handlers were given, with their answer
-  = why: `tiger-web dev` keeps both, and a server only with --failures=calls
-  = help: do it again under `tiger-web dev`, then replay
+  = why: `kissly dev` keeps both, and a server only with --failures=calls
+  = help: do it again under `kissly dev`, then replay
 
 error[handlers_ended]: how the handlers' process ended could not be asked
   = cause: {s}
@@ -1156,15 +1156,15 @@ error[handlers_late]: the handlers' process was not ready in {d} s
   = help: code outside a handler file's functions holds it up, as one that waits for a connection: move it into a worker
 
 error[handlers_ended]: the handlers' process began with {d} bytes that are not its greeting
-  = help: this is a fault of tiger-web, not of your project: report it, with these lines
+  = help: this is a fault of Kissly, not of your project: report it, with these lines
 
 error[handlers_stale]: the handlers are of another build than this server
   = cause: they speak version {d} of the protocol, and it speaks {d}
-  = help: build the project again: `tiger-web build`, or dev
+  = help: build the project again: `kissly build`, or dev
 
 error[handlers_stale]: the handlers are of another build than the record
   = cause: they have the actions of {x:0>8}, and it those of {x:0>8}
-  = help: build the project again: `tiger-web build`, or dev
+  = help: build the project again: `kissly build`, or dev
 
 error[handlers_ended]: the handlers' process ended before it was given the CALL
   = cause: {s}
@@ -1191,7 +1191,7 @@ error[database_lost]: {s} {s} while the server ran on it, so the server stopped
   --> {s}
   = saved: every save it answered is in the file above ({})
   = why: what it saved from then on would have been in no file
-  = help: put it in its place, then start again: `tiger-web restore --data={s} {s}`
+  = help: put it in its place, then start again: `kissly restore --data={s} {s}`
 
 # src/reset_command.zig
 
@@ -1208,7 +1208,7 @@ error[data_of_site]: {s} is a site's data, so nothing was deleted
   = why: `create` or `restore` made it, or a server without --development ran on it, and reset deletes only what was made to be thrown away
 <by_hand_help>
 error[data_unmarked]: {s} does not say that it is development data, so it is taken for a site's and nothing was deleted
-  = why: an earlier tiger-web made it, or another program did
+  = why: an earlier Kissly made it, or another program did
 <by_hand_help>
 error[data_unsure]: {s} {s}, so it is taken for a site's and nothing was deleted
   = cause: {s}
@@ -1217,20 +1217,20 @@ error[not_a_database]: {s} is not a database, so it was not deleted
   = why: it does not begin as an SQLite database does
 <by_hand_help>
 error[database_missing]: there is no database in {s}, so nothing was deleted
-  = help: `tiger-web dev` makes one, in the folder `data` in .tigerweb names
+  = help: `kissly dev` makes one, in the folder `data` in .framework names
 
 error[reset_stopped]: the reset stopped: a file could not be deleted
   --> {s}
   = saved: not known: the database is there, and files beside it may be gone. No server starts on it
   = cause: {s}
-  = help: when that is cured, `tiger-web reset` again ends it. `ls -la {s}` says whose the files are
+  = help: when that is cured, `kissly reset` again ends it. `ls -la {s}` says whose the files are
 
 # src/restore_command.zig
 
 error[restore_stopped]: the restore stopped
   = saved: nothing is lost: what was there is kept
   = cause: {}
-  = help: when that is cured, end it: `tiger-web restore --data={s} {s}`
+  = help: when that is cured, end it: `kissly restore --data={s} {s}`
 
 error[restore_stopped]: the restore stopped
   = saved: nothing was changed
@@ -1247,18 +1247,18 @@ error[folder_unmade]: {s} could not be made
   = cause: the warning above says it
   = help: `ls -la` in its folder says whose the files are: give the command as that user
 
-error[backup_not_site]: {s} is not a database of a site: it was not made by `tiger-web create`
+error[backup_not_site]: {s} is not a database of a site: it was not made by `kissly create`
   = saved: nothing was changed
   = help: name the site's backup
 
 error[backup_unread]: {s} cannot be restored from
   = saved: nothing was changed
   = cause: {s}
-  = help: name the file `tiger-web backup` made
+  = help: name the file `kissly backup` made
 
 error[backup_is_folder]: {s} is a folder, and a restore is from a file
   = saved: nothing was changed
-  = help: name the database in it: `tiger-web restore --data={s} {s}/<data_folder.database_name>`
+  = help: name the database in it: `kissly restore --data={s} {s}/<data_folder.database_name>`
 
 error[backup_unread]: {s} cannot be read
   = saved: nothing was changed
@@ -1268,7 +1268,7 @@ error[backup_unread]: {s} cannot be read
 error[not_a_database]: {s} is not a database
   = saved: nothing was changed
   = why: {s}
-  = help: name the file `tiger-web backup` made
+  = help: name the file `kissly backup` made
 
 error[backup_closed]: this user, number {d}, may not read {s}
   = saved: nothing was changed
@@ -1287,7 +1287,7 @@ error[database_newer]: {s} is newer than this build: it has migration {d} ({s}),
 
 error[database_unrecorded]: {s} does not say which migrations it has
   = saved: nothing was changed
-  = why: its table tiger_web_migrations is not as a server wrote it, and a start on it would be refused
+  = why: its table framework_migrations is not as a server wrote it, and a start on it would be refused
   = help: take another backup
 
 # src/start_address.zig
@@ -1318,7 +1318,7 @@ error[secret_key_missing]: the server has no secret key: SECRET_KEY is not set
 <why>, and without one it would use a key that is in our source
 <help>. To try the server on data to be thrown away, start it with --development, which needs none
 
-error[secret_key_known]: SECRET_KEY is the key of `tiger-web dev`, which is no secret
+error[secret_key_known]: SECRET_KEY is the key of `kissly dev`, which is no secret
   = saved: nothing was changed
 <why>, and this one is in our source
 <help>
@@ -1331,12 +1331,12 @@ error[secret_key_size]: SECRET_KEY has {d} bytes, and has to have 32
 error[project_missing]: the server was started in {s}, which is not in a project
   = saved: nothing was changed
   = why: it runs the project's handlers from the project's folder: no page could be answered
-  = help: `cd` to the project's folder first, the one with .tigerweb in it (systemd: WorkingDirectory=)
+  = help: `cd` to the project's folder first, the one with .framework in it (systemd: WorkingDirectory=)
 
 error[package_missing]: the framework's package is not in {s}
   = saved: nothing was changed
   = why: the server runs the project's handlers with <script>, and it is not there: no page could be answered
-  = help: build the project there with `tiger-web build`, which writes it. A copy of a built project needs all of its tigerweb/
+  = help: build the project there with `kissly build`, which writes it. A copy of a built project needs all of its framework/
 
 error[packages_missing]: the project's packages are not in {s}
   = saved: nothing was changed
@@ -1346,12 +1346,12 @@ error[packages_missing]: the project's packages are not in {s}
 error[node_missing]: the server finds no `node` to run your handlers with
   = saved: nothing was changed
   = why: the project's handlers run in Node.js, of version {d} or later: no page could be answered
-  = help: install it where the server finds it, as /usr/bin/node. A service has a PATH of its own, so the `node` of your terminal can be another. Its PATH is {s}. tigerweb/guide/on-the-internet.md has the commands
+  = help: install it where the server finds it, as /usr/bin/node. A service has a PATH of its own, so the `node` of your terminal can be another. Its PATH is {s}. framework/guide/on-the-internet.md has the commands
 
 error[node_old]: node {s} is too old to run your handlers
   = saved: nothing was changed
   = why: the project's handlers run in Node.js, of version {d} or later: no page could be answered
-  = help: install a newer one where the server finds it, as /usr/bin/node. A service has a PATH of its own, so the `node` of your terminal can be another. Its PATH is {s}. tigerweb/guide/on-the-internet.md has the commands
+  = help: install a newer one where the server finds it, as /usr/bin/node. A service has a PATH of its own, so the `node` of your terminal can be another. Its PATH is {s}. framework/guide/on-the-internet.md has the commands
 
 error[handlers_late]: <first>  = why: without them it can answer no page. Their process runs, and has not said that it is ready
   = help: code outside a handler file's functions holds them up, as one that waits for a connection: move it into a worker. The time is a fixed limit
@@ -1365,7 +1365,7 @@ error[handlers_late]: <first>  = cause: their command `{}` {}, the last time it 
   = help: run the command by hand in this folder: what stops it is said there, or above
 
 error[port_in_use]: port {d} is already in use
-  = why: another program listens on it, most often another `tiger-web`: `ss -ltnp 'sport = :{d}'` names it
+  = why: another program listens on it, most often another `kissly`: `ss -ltnp 'sport = :{d}'` names it
   = help: stop that one, or take another port: --port={d}
 
 error[port_denied]: this user may not listen on port {d}
@@ -1383,14 +1383,14 @@ error[compiler_download]: the compiler that builds your server could not be down
 
 error[trace_unread]: {s} cannot be read
   = cause: {s}
-  = help: name a file that `tiger-web trace --port=<n> --seconds=<n>` made, as it made it
+  = help: name a file that `kissly trace --port=<n> --seconds=<n>` made, as it made it
 
 error[trace_unread]: {s} is not a file
-  = help: name a file that `tiger-web trace --port=<n> --seconds=<n>` made, as it made it
+  = help: name a file that `kissly trace --port=<n> --seconds=<n>` made, as it made it
 
 error[trace_unread]: {s} is not a trace that can be read
   = cause: {s}
-  = help: name a file that `tiger-web trace --port=<n> --seconds=<n>` made, as it made it
+  = help: name a file that `kissly trace --port=<n> --seconds=<n>` made, as it made it
 
 # src/trace_file.zig
 

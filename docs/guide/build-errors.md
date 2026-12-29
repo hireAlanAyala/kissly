@@ -4,7 +4,7 @@
 src/build_diagnostic.zig and src/build_diagnostic_examples.zig. Do
 not edit: change the words there, and build this page again. -->
 
-`tiger-web build` reads every handler before it compiles anything. When
+`kissly build` reads every handler before it compiles anything. When
 a handler breaks one of the framework's rules, the build stops and says
 so, once for each mistake, sorted by file and place:
 
@@ -50,7 +50,7 @@ rejection.
 The build reads the handlers for the framework's own rules. It does not
 check types, so a name that is defined nowhere, a method that does not
 exist or a field spelt wrong builds, and throws when the action runs:
-`tiger-web check` and the page then show it at its line. The TypeScript
+`kissly check` and the page then show it at its line. The TypeScript
 compiler, which a new project has, finds those before: `npx tsc --noEmit`.
 
 Each section below is one kind, with an example as the build prints it.
@@ -460,10 +460,10 @@ error[route_pattern_reserved]: a route's path is one of the server's own files'
   |
 1 | // [route] .get_order
 2 | // match GET /assets/:name
-  |              ^^^^^^^^^^^^^ under `/assets/`, or beginning `/kissly-`
+  |              ^^^^^^^^^^^^^ under `/assets/`, or beginning `/engine-`
   |
   = in: [route] .get_order
-  = why: the server answers every request under `/assets/` and every path that begins `/kissly-` from the files compiled into it, before it matches any route: this route would never be reached
+  = why: the server answers every request under `/assets/` and every path that begins `/engine-` from the files compiled into it, before it matches any route: this route would never be reached
   = help: give the route another path: `// match GET /files/:name`
 ```
 
@@ -1667,11 +1667,11 @@ the SDK is imported as a namespace.
 error[sdk_imported_as_namespace]: the SDK is imported as a namespace
  --> src/orders.ts:1:22
   |
-1 | import * as sdk from "tigerweb-node";
-  |                      ^^^^^^^^^^^^^^^ `import * as`
+1 | import * as sdk from "kissly";
+  |                      ^^^^^^^^ `import * as`
   |
   = why: the build reads every use of `worker` and `action` only when the SDK is imported by name
-  = help: import the SDK by name, in one statement: `import { worker } from "tigerweb-node";`
+  = help: import the SDK by name, in one statement: `import { worker } from "kissly";`
 ```
 
 ## `sdk_imported_by_default`
@@ -1682,11 +1682,11 @@ the SDK is imported by default.
 error[sdk_imported_by_default]: the SDK is imported by default
  --> src/orders.ts:1:17
   |
-1 | import sdk from "tigerweb-node";
-  |                 ^^^^^^^^^^^^^^^ a default import
+1 | import sdk from "kissly";
+  |                 ^^^^^^^^ a default import
   |
   = why: the build reads every use of `worker` and `action` only when the SDK is imported by name
-  = help: import the SDK by name, in one statement: `import { worker } from "tigerweb-node";`
+  = help: import the SDK by name, in one statement: `import { worker } from "kissly";`
 ```
 
 ## `sdk_required`
@@ -1697,11 +1697,11 @@ the SDK is loaded with `require`.
 error[sdk_required]: the SDK is loaded with `require`
  --> src/orders.ts:1:21
   |
-1 | const sdk = require("tigerweb-node");
-  |                     ^^^^^^^^^^^^^^^ required
+1 | const sdk = require("kissly");
+  |                     ^^^^^^^^ required
   |
   = why: the build reads every use of `worker` and `action` only when the SDK is imported by name
-  = help: import the SDK by name, in one statement: `import { worker } from "tigerweb-node";`
+  = help: import the SDK by name, in one statement: `import { worker } from "kissly";`
 ```
 
 ## `sdk_imported_at_run_time`
@@ -1712,11 +1712,11 @@ the SDK is imported at run time.
 error[sdk_imported_at_run_time]: the SDK is imported at run time
  --> src/orders.ts:1:26
   |
-1 | const sdk = await import("tigerweb-node");
-  |                          ^^^^^^^^^^^^^^^ `import(...)`
+1 | const sdk = await import("kissly");
+  |                          ^^^^^^^^ `import(...)`
   |
   = why: the build reads every use of `worker` and `action` only when the SDK is imported by name
-  = help: import the SDK by name, in one statement: `import { worker } from "tigerweb-node";`
+  = help: import the SDK by name, in one statement: `import { worker } from "kissly";`
 ```
 
 ## `sdk_exported_again`
@@ -1727,11 +1727,11 @@ the SDK is exported again from a handler file.
 error[sdk_exported_again]: the SDK is exported again from a handler file
  --> src/orders.ts:1:24
   |
-1 | export { worker } from "tigerweb-node";
-  |                        ^^^^^^^^^^^^^^^ `export ... from`
+1 | export { worker } from "kissly";
+  |                        ^^^^^^^^ `export ... from`
   |
   = why: the build reads every use of `worker` and `action` only when the SDK is imported by name, in each file that uses it
-  = help: import from the SDK in each file itself: `import { worker } from "tigerweb-node";`
+  = help: import from the SDK in each file itself: `import { worker } from "kissly";`
 ```
 
 ## `sdk_path_imported`
@@ -1742,11 +1742,11 @@ a path into the SDK is imported.
 error[sdk_path_imported]: a path into the SDK is imported
  --> src/orders.ts:1:24
   |
-1 | import { worker } from "tigerweb-node/src/worker";
-  |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^ a path into the SDK
+1 | import { worker } from "kissly/src/worker";
+  |                        ^^^^^^^^^^^^^^^^^^^ a path into the SDK
   |
   = why: the SDK exports only its root, which is what the build reads
-  = help: import the SDK by name, in one statement: `import { worker } from "tigerweb-node";`
+  = help: import the SDK by name, in one statement: `import { worker } from "kissly";`
 ```
 
 ## `sdk_named_outside_import`
@@ -1757,11 +1757,11 @@ the SDK's name is written other than as the source of an import.
 error[sdk_named_outside_import]: the SDK's name is written other than as the source of an import
  --> src/orders.ts:1:14
   |
-1 | const name = "tigerweb-node";
-  |              ^^^^^^^^^^^^^^^ not an import
+1 | const name = "kissly";
+  |              ^^^^^^^^ not an import
   |
   = why: the build reads every use of `worker` and `action` only when the SDK is imported by name
-  = help: import the SDK by name, in one statement: `import { worker } from "tigerweb-node";`
+  = help: import the SDK by name, in one statement: `import { worker } from "kissly";`
 ```
 
 ## `name_imported_from_other_module`
@@ -1904,7 +1904,7 @@ error[action_call_in_template]: `action` is called inside a template literal
 error[operation_renamed]: `operation` is now called `action`
  --> src/orders.ts:1:10
   |
-1 | import { operation } from "tigerweb-node";
+1 | import { operation } from "kissly";
   |          ^^^^^^^^^ the old name of `action`
   |
   = why: the SDK exports `action`, the name a worker names what records its run with; `operation` was its name before, and the SDK has no export of that name now
@@ -1919,7 +1919,7 @@ error[operation_renamed]: `operation` is now called `action`
 error[render_list_renamed]: `html`, `js` and `signals` are now methods of `page`
  --> src/orders.ts:1:17
   |
-1 | import { value, signals } from "tigerweb-node";
+1 | import { value, signals } from "kissly";
   |                 ^^^^^^^ `signals` is no export now
   |
   = why: a render writes its answer on its second parameter, `page`, one piece per call, and the browser applies them in the order written; the SDK has no export `html`, `js` or `signals` now, and a render returns nothing
@@ -2536,18 +2536,18 @@ error[handle_sql_not_write]: a [handle]'s SQL is not an INSERT, UPDATE or DELETE
 
 ## `sql_names_reserved_table`
 
-SQL names a table whose name begins with `tiger_web_`.
+SQL names a table whose name begins with `framework_`.
 
 ```
-error[sql_names_reserved_table]: SQL names a table whose name begins with `tiger_web_`
+error[sql_names_reserved_table]: SQL names a table whose name begins with `framework_`
  --> src/orders.ts:3:27
   |
 2 | export function prefetch(ctx, db) {
-3 |   return { log: db.query("SELECT * FROM tiger_web_log", []) };
+3 |   return { log: db.query("SELECT * FROM framework_log", []) };
   |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^ a name of the framework's own
   |
   = in: [prefetch] .get_order
-  = why: tables named `tiger_web_...` are the framework's, and the server refuses a handler's SQL that names one
+  = why: tables named `framework_...` are the framework's, and the server refuses a handler's SQL that names one
   = help: give the table another name
 ```
 
@@ -2616,7 +2616,7 @@ error[query_all_without_limit]: a `db.queryAll` has no `LIMIT`
   |
   = in: [prefetch] .get_order
   = why: a table grows, and a list with no fixed length grows with it until its rows are more than an action may read: it works for a year, and then fails for everybody
-  = help: end the SQL with the most rows it may give, as a number: `ORDER BY id LIMIT 50`. Rows past it are not read, so where they are to be seen the page asks for the next ones: `tigerweb/guide/pagination.md`. An action that acts on every row asks for one more than it takes, and refuses when it comes. One row, a COUNT among them, is `db.query`
+  = help: end the SQL with the most rows it may give, as a number: `ORDER BY id LIMIT 50`. Rows past it are not read, so where they are to be seen the page asks for the next ones: `framework/guide/pagination.md`. An action that acts on every row asks for one more than it takes, and refuses when it comes. One row, a COUNT among them, is `db.query`
 ```
 
 ## `query_all_limit_not_number`
@@ -2650,7 +2650,7 @@ error[sql_column_unknown]: SQL names a column that is not there
   |
   = in: [prefetch] .get_order
   = why: the server runs this SQL on the tables `schema.sql` makes, where SQLite refuses it: whatever runs it would fail, each time
-  = help: name a column the table has. A new column is made in `schema.sql` and in a migration: `tigerweb/guide/changing-a-live-site.md`, "Change a table"
+  = help: name a column the table has. A new column is made in `schema.sql` and in a migration: `framework/guide/changing-a-live-site.md`, "Change a table"
           `orders`, last changed by 0001_initial.sql, has: id, total, state
 ```
 
@@ -2668,7 +2668,7 @@ error[sql_table_unknown]: SQL names a table that is not there
   |
   = in: [prefetch] .get_order
   = why: the server runs this SQL on the tables `schema.sql` makes, where SQLite refuses it: whatever runs it would fail, each time
-  = help: name a table the project has. A new table is made in `schema.sql` and in a migration: `tigerweb/guide/changing-a-live-site.md`, "Change a table"
+  = help: name a table the project has. A new table is made in `schema.sql` and in a migration: `framework/guide/changing-a-live-site.md`, "Change a table"
           The tables are: orders, stock
 ```
 
@@ -3004,7 +3004,7 @@ error[client_framework_attribute]: an attribute in the framework's names
 2 |   page.html(`<p data-k-a-1>x</p>`, {});
   |                 ^^^^^^^^^^ `data-k-a-1`
   |
-  = why: `data-k-` attributes are the markers the build writes, and the engine binds every one it finds; `data-kissly` is the framework's too
+  = why: `data-k-` attributes are the markers the build writes, and the engine binds every one it finds; `data-engine` is the framework's too
   = help: name `data-k-a-1` another way
 ```
 
@@ -3026,14 +3026,14 @@ error[client_script_type_encoded]: a character reference in a script's type
 
 ## `client_answer_script`
 
-a script of type kissly-answer.
+a script of type engine-answer.
 
 ```
-error[client_answer_script]: a script of type kissly-answer
+error[client_answer_script]: a script of type engine-answer
  --> src/notes.ts:2:14
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<script type="kissly-answer">x</script>`, {});
+2 |   page.html(`<script type="engine-answer">x</script>`, {});
   |              ^^^^^^^ the server's own
   |
   = why: the server appends the one answer script of a document
@@ -3049,7 +3049,7 @@ error[client_engine_script]: the engine's script element, written by hand
  --> src/notes.ts:2:20
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<head><script src="/kissly-1f.js"></script></head>`, {});
+2 |   page.html(`<head><script src="/engine-1f.js"></script></head>`, {});
   |                    ^^^^^^^ the build's own
   |
   = why: the build writes the engine's script element after <head>, with the digest of the engine it built
@@ -3058,14 +3058,14 @@ error[client_engine_script]: the engine's script element, written by hand
 
 ## `client_failure_element`
 
-a handler or `{{ }}` on the element of id kissly-failure.
+a handler or `{{ }}` on the element of id engine-failure.
 
 ```
-error[client_failure_element]: a handler or `{{ }}` on the element of id kissly-failure
+error[client_failure_element]: a handler or `{{ }}` on the element of id engine-failure
  --> src/notes.ts:2:39
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<div id="kissly-failure" onclick="go()"></div>`, {});
+2 |   page.html(`<div id="engine-failure" onclick="go()"></div>`, {});
   |                                       ^^^^^^^ the failure notice's element
   |
   = why: the framework swaps its failure notice into that element
@@ -3195,7 +3195,7 @@ error[client_import_leaves_project]: an import of a file that is not the project
 1 | import { layout } from "../../shared/layout.ts";
   |                        ^^^^^^^^^^^^^ outside the project
   |
-  = why: the build reads every file the handlers import, and the handlers that run are a copy under `tigerweb/run/` of exactly the files it read; a file outside the project's directory, in `node_modules/` or in `tigerweb/` is not one of them, and the import would fail when the server starts
+  = why: the build reads every file the handlers import, and the handlers that run are a copy under `framework/run/` of exactly the files it read; a file outside the project's directory, in `node_modules/` or in `framework/` is not one of them, and the import would fail when the server starts
   = help: import it by a package's name (`node_modules` is found from the copy), or keep the file inside the project's directory
 ```
 
@@ -4820,7 +4820,7 @@ error[sdk_name_not_imported]: a name of the SDK's is used and not imported
   |
   = in: [handle] .add_order
   = why: the action would throw the first time it reached this line
-  = help: import it at the top of the file: `import { worker } from "tigerweb-node";`
+  = help: import it at the top of the file: `import { worker } from "kissly";`
 ```
 
 ## `db_method_unknown`
@@ -5152,7 +5152,7 @@ error[schema_not_migrated]: schema.sql has what no migration makes
   |   ^^^^^^ `items.weight` is in schema.sql, and no migration makes it
   |
   = why: `schema.sql` makes a new database, and a database that exists is changed by the migrations only: after all of them it must be what `schema.sql` makes, or a new database and an old one would differ
-  = help: write the change as the next migration too, and leave the ones before it as they are. A new column goes last among its table's columns, where ALTER TABLE puts it. Anything else: `tigerweb/guide/changing-a-live-site.md`, "Change a table"
+  = help: write the change as the next migration too, and leave the ones before it as they are. A new column goes last among its table's columns, where ALTER TABLE puts it. Anything else: `framework/guide/changing-a-live-site.md`, "Change a table"
           -- migrations/0002_add_items_weight.sql
           ALTER TABLE items ADD COLUMN weight INTEGER NOT NULL DEFAULT 0;
 ```
@@ -5185,7 +5185,7 @@ error[schema_object_differs]: schema.sql and the migrations make two different t
   |                      ^^^^^ `CHECK` here, `)` after the migrations
   |
   = why: `schema.sql` makes a new database, and a database that exists is changed by the migrations only: after all of them it must be what `schema.sql` makes, or a new database and an old one would differ. They are compared word by word: the order of the columns, every default and every constraint; not the comments, the white space or the case of a word
-  = help: write the change as the next migration, or copy the words from one to the other if they mean the same. A constraint on a table that exists needs the table made again: `tigerweb/guide/changing-a-live-site.md`, "Change a table"
+  = help: write the change as the next migration, or copy the words from one to the other if they mean the same. A constraint on a table that exists needs the table made again: `framework/guide/changing-a-live-site.md`, "Change a table"
           `items` as the migrations leave it, last changed by 0001_initial.sql:
           CREATE TABLE items (
             id TEXT PRIMARY KEY,
@@ -5239,7 +5239,7 @@ error[schema_default_changes]: a column's default is another value each time
   |   ^^^^^ the default of `plans.since` reads the clock
   |
   = why: a handler's INSERT that leaves the column out would write a value no replay writes again, so the server refuses the INSERT when it runs
-  = help: take the default out, in `schema.sql` and in a migration, and give the value in the INSERT: `ctx.now` or `ctx.random`, as a parameter. SQLite changes no default in place: the table is made again, `tigerweb/guide/changing-a-live-site.md`, "Change a table"
+  = help: take the default out, in `schema.sql` and in a migration, and give the value in the INSERT: `ctx.now` or `ctx.random`, as a parameter. SQLite changes no default in place: the table is made again, `framework/guide/changing-a-live-site.md`, "Change a table"
 ```
 
 ## `schema_missing`
@@ -5299,7 +5299,7 @@ error[migration_number_twice]: two migrations have one number
   | ^ `0002_add_color.sql` has this number too
   |
   = why: the number is a migration's place in the order they are applied in, and what the database records; two branches that each add a migration often take the same
-  = help: give the one that has not been deployed the next free number. A development database that has it already is made again: `tiger-web reset`, then `tiger-web dev`
+  = help: give the one that has not been deployed the next free number. A development database that has it already is made again: `kissly reset`, then `kissly dev`
 ```
 
 ## `migration_number_missing`
@@ -5343,7 +5343,7 @@ error[migration_refused_sql]: a statement a migration may not hold
 1 | BEGIN;
   | ^^^^^ SQLite: not authorized
   |
-  = why: each migration is one transaction with its record in the database, so it may not begin, commit or roll back one, nor ATTACH a file; it may not run a PRAGMA, which would outlive it, make a temporary table, or touch a name that begins with `tiger_web_`, which are the framework's
+  = why: each migration is one transaction with its record in the database, so it may not begin, commit or roll back one, nor ATTACH a file; it may not run a PRAGMA, which would outlive it, make a temporary table, or touch a name that begins with `framework_`, which are the framework's
   = help: take the statement out. The framework begins and commits the transaction, and turns the check of foreign keys off for a migration and on after it
 ```
 
@@ -5359,7 +5359,7 @@ error[migration_needs_empty_table]: a column SQLite adds only to an empty table
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ SQLite's words: Cannot add a NOT NULL column with default value NULL
   |
   = why: the statement works here, where the tables have no rows, and fails on a database that has some: every row there needs a value for the new column, and SQLite takes only a constant for it
-  = help: give the column a constant DEFAULT (`DEFAULT 0`, `DEFAULT ''`), leave NOT NULL out, or make the table again with the rows' values written by the migration: `tigerweb/guide/changing-a-live-site.md`, "Change a table"
+  = help: give the column a constant DEFAULT (`DEFAULT 0`, `DEFAULT ''`), leave NOT NULL out, or make the table again with the rows' values written by the migration: `framework/guide/changing-a-live-site.md`, "Change a table"
 ```
 
 ## `migration_failed`
@@ -5374,7 +5374,7 @@ error[migration_failed]: SQLite cannot run a statement of the project's tables
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ SQLite: no such table: itens
   |
   = why: the build runs `schema.sql`, and the migrations one after the other, on empty databases in memory, as a server does when it starts; this one stopped there
-  = help: correct the statement. A table that is made again is made under a new name, filled, and renamed last, and a view that reads it is dropped first and made again after: `tigerweb/guide/changing-a-live-site.md`, "Change a table"
+  = help: correct the statement. A table that is made again is made under a new name, filled, and renamed last, and a view that reads it is dropped first and made again after: `framework/guide/changing-a-live-site.md`, "Change a table"
 ```
 
 ## `foreign_key_no_parent`
@@ -5490,12 +5490,12 @@ the browser's file does not parse.
 
 ```
 error[engine_file_refused]: the browser's file does not parse
- --> tigerweb/kissly.generated.js:3:25
+ --> framework/client.generated.js:3:25
   |
 2 |   // src/page.ts:3:27
 3 |   1: function (event) { /assets/a.txt },
   |                         ^ a browser stops here: Invalid regular expression flags
   |
   = why: every page of the project loads one file, the engine and the project's handlers, bindings and scripts in it, and a browser that cannot parse it runs none of it; the build parses the file as it is served, whole, before it serves it
-  = help: the place is in no piece of the project's code that the build can name (an error in a piece is said at its handler file): read the line in `tigerweb/kissly.generated.js`; a comment above it, if there is one, names the handler file, line and column it came from
+  = help: the place is in no piece of the project's code that the build can name (an error in a piece is said at its handler file): read the line in `framework/client.generated.js`; a comment above it, if there is one, names the handler file, line and column it came from
 ```

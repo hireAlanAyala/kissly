@@ -92,7 +92,7 @@ test "kept rows: rows of a migration meet every later one, and the database is t
     try testing.expect(load(&storage, 1, january) == null);
     // Migration 2 ran on Ann's row: its default is hers.
     try expect(&storage, "b01", "SELECT id FROM bookings WHERE terms = 1 AND rowid = 1;");
-    try expect(&storage, "3", "SELECT count(*) FROM tiger_web_migrations;");
+    try expect(&storage, "3", "SELECT count(*) FROM framework_migrations;");
     // No trigger ran: the file holds what the triggers of its day wrote.
     try expect(&storage, "0", "SELECT count(*) FROM seen;");
     // What a start reads of it: nothing is missing, nothing was changed.
@@ -115,7 +115,7 @@ test "kept rows: of the newest migration, and of one in the middle" {
             "VALUES ('b01', 1, 8000, 5, 2), ('b02', 1, 9000, 6, 1);\n";
         try testing.expect(load(&storage, number, rows) == null);
         try expect(&storage, "b01|b02", "SELECT id FROM bookings ORDER BY id;");
-        try expect(&storage, "3", "SELECT count(*) FROM tiger_web_migrations;");
+        try expect(&storage, "3", "SELECT count(*) FROM framework_migrations;");
     }
 }
 
@@ -161,7 +161,7 @@ test "kept rows: only INSERTs of written values, each other statement refused by
             "not an INSERT",
         },
         .{
-            "INSERT INTO tiger_web_migrations VALUES (9, 'a', X'00', 0);",
+            "INSERT INTO framework_migrations VALUES (9, 'a', X'00', 0);",
             "writes a table of the framework's own",
         },
         .{ "INSERT INTO sqlite_master VALUES (1, 2, 3, 4, 5);", "" },
@@ -198,7 +198,7 @@ test "kept rows: only INSERTs of written values, each other statement refused by
         // Refused whole: the statement before it is not kept either, and
         // the database is as migration 1 left it.
         try expect(&storage, "0", "SELECT count(*) FROM people;");
-        try expect(&storage, "1", "SELECT count(*) FROM tiger_web_migrations;");
+        try expect(&storage, "1", "SELECT count(*) FROM framework_migrations;");
         try testing.expect(c.sqlite3_get_autocommit(storage.db) != 0);
     }
 }
@@ -282,7 +282,7 @@ test "kept rows: a later migration that fails on them is said, with its number" 
     );
     // As a start leaves it: the second migration is applied, the rows are there.
     try expect(&storage, "1|1", "SELECT terms FROM bookings;");
-    try expect(&storage, "2", "SELECT count(*) FROM tiger_web_migrations;");
+    try expect(&storage, "2", "SELECT count(*) FROM framework_migrations;");
 }
 
 test "kept rows: any bytes are refused or kept whole, and the same bytes give the same rows" {

@@ -18,7 +18,7 @@
 in a checkout of January's commit, with a test that books and stops there:
 
 ```
-tiger-web check --keep=tests/kept/0001_january.sql tests/ann_books.test
+kissly check --keep=tests/kept/0001_january.sql tests/ann_books.test
 ```
 
 It writes `INSERT INTO bookings (rowid, id, starts_at, paid_cents,
@@ -128,7 +128,7 @@ most tests begin with is the next list; a test about the price writes it out.
 
 - **A step that writes a row**: ruled out already, and the "ordinary code"
   row at any point of a test. **The old code built and played by `check`**:
-  a second version of handlers, SDK and maybe `tiger-web` in one run.
+  a second version of handlers, SDK and maybe `kissly` in one run.
 - **A kept log replayed** (the rows, larger); **the schema in the file** (two
   sources); **a note for a request that opens many tests** (convenience).
 

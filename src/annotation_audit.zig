@@ -790,7 +790,7 @@ test "audit: what the schema holds, as it is written" {
 }
 
 const test_actions =
-    \\import { assert as sure, worker } from "tigerweb-node";
+    \\import { assert as sure, worker } from "kissly";
     \\// [route] .buy
     \\// match POST /buy/:id
     \\export function route(req) { return { id: req.params.id }; }
@@ -869,7 +869,7 @@ test "audit: an assert that is not the SDK's, or that is handed on" {
     try testing.expectEqual(@as(usize, 0), other.asserts.len);
     try testing.expectEqual(@as(usize, 0), other.unread.len);
     const handed = try test_facts(arena,
-        \\import { assert } from "tigerweb-node";
+        \\import { assert } from "kissly";
         \\[true].forEach(assert);
         \\assert(1 < 2);
     , test_tables);

@@ -96,11 +96,11 @@ connects and gets no answer. A second start is refused after a second,
 
 ## What has it
 
-The server, the CLI, the fuzzers, `tiger-replay`, and since 2026-12-26
+The server, the CLI, the fuzzers, `wal-replay`, and since 2026-12-26
 every test program ("Test programs", below). A test whose child is to
 stop bounds its wait.
 
-`tiger-web dev` reads a server that ended by SIGABRT as exit code 134. The
+`kissly dev` reads a server that ended by SIGABRT as exit code 134. The
 exit code by which a development server says that it stopped at an
 assertion (`failure_record.assertion_stop_exit_code`) is an ordinary exit
 and passes nothing here.

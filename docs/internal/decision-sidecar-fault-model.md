@@ -145,7 +145,7 @@ valid READY does `sidecar_connected = true`. This prevents the
 race between restart and first request.
 
 As built, the number in READY is a 64-bit id, not a pid: the one the
-supervisor started the process with (`TIGERWEB_PROCESS`, protocol 22),
+supervisor started the process with (`FRAMEWORK_PROCESS`, protocol 22),
 or, for a sidecar someone else runs, one it drew. The server tells its
 processes apart by it and asks a kill by it; no pid is ever a kill
 target (below, "Killing a sidecar: only its parent signals it").
@@ -224,8 +224,8 @@ by the time it was signalled. Kept for what it decided that stands
   makes no kill syscall: the simulation has no processes, and the
   pipeline only updates state. main.zig takes the record after every
   call into the server (`sidecar_kill_take`) and kills.
-- **Who kills what.** With a supervisor (`tiger-web start` of a
-  TypeScript project, and `tiger-web dev`, which starts the server so):
+- **Who kills what.** With a supervisor (`kissly start` of a
+  TypeScript project, and `kissly dev`, which starts the server so):
   the process group the sidecar runs in, when the supervisor started
   that group (`kill(-pgid, SIGKILL)`); the supervisor reaps it and
   starts another after its backoff. With no supervisor (`--sidecar`
@@ -277,7 +277,7 @@ race-free pidfd from a socket needs Linux 6.5, a group signal through
 one 6.9, and macOS has neither.) So:
 
 - **The supervisor issues the identity.** Each process it starts gets a
-  random non-zero u64 in its environment (`TIGERWEB_PROCESS`), which the
+  random non-zero u64 in its environment (`FRAMEWORK_PROCESS`), which the
   SDK says as READY's `process`. Random, so that a process that is not
   that child's cannot know it; distinct from every id the supervisor's
   places hold.
@@ -307,7 +307,7 @@ one 6.9, and macOS has neither.) So:
   a stale or reused peer pid names another group, and is refused. It
   replaces `sidecar_worker_unkillable` and keeps its meaning: a worker
   process is paired only if a kill of it would reach it (I7, I8).
-- **One owner in every mode.** `tiger-web dev` runs the server
+- **One owner in every mode.** `kissly dev` runs the server
   supervised (above). A server that started none (`--sidecar`) pairs a request process unchecked, kills none (whoever runs it
   ends it), and pairs no worker process.
 
@@ -437,7 +437,7 @@ of it, as above.
 
 ## Restarting every sidecar process (2026-12-23)
 
-`tiger-web dev` used to start the sidecar and the worker processes
+`kissly dev` used to start the sidecar and the worker processes
 itself, and restart them after a handler's edit by killing them and
 starting new ones. The server then knew of each death only when it read
 the connection's close, and the CLI slept twice (the bus deadline) so

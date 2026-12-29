@@ -8,6 +8,7 @@ const mem = std.mem;
 const Ast = std.zig.Ast;
 
 const stdx = @import("stdx");
+const product = @import("product.zig");
 const Shell = @import("./shell.zig");
 const guarantees = @import("./database_guarantees.zig");
 
@@ -36,14 +37,14 @@ test "tidy" {
     const file_buffer = try gpa.alloc(u8, 1 * MiB);
     defer gpa.free(file_buffer);
 
-    // Tiger-web addition: the CLI carries the TypeScript package inside
+    // Our addition: the CLI carries the TypeScript package inside
     // its binary, as an explicit list of files (see below).
     const cli_text = try std.fs.cwd().readFileAlloc(gpa, "cli.zig", 1 * MiB);
     defer gpa.free(cli_text);
 
     const paths = try list_file_paths(shell);
     for (paths) |file_path| {
-        // Principled skip — tiger-web-specific addition to TB's tidy.
+        // Principled skip — framework-specific addition to TB's tidy.
         // `vendor/sqlite3/*` is 9MB+ third-party C; exceeds the 1MB
         // file_buffer and tidy's style/AST checks don't apply to
         // imported third-party code anyway. TB doesn't have an
@@ -98,6 +99,18 @@ const Errors = struct {
         errors.emit(
             "{s}:{d}: error: {s} is banned, use {s}\n",
             .{ file.path, file.line_number(offset), banned_item, replacement },
+        );
+    }
+
+    pub fn add_product_name(
+        errors: *Errors,
+        file: SourceFile,
+        offset: usize,
+        why: []const u8,
+    ) void {
+        errors.emit(
+            "{s}:{d}: error: {s}; see src/product.zig\n",
+            .{ file.path, file.line_number(offset), why },
         );
     }
 
@@ -341,6 +354,7 @@ fn tidy_file(
     errors: *Errors,
 ) Allocator.Error!void {
     tidy_control_characters(file, errors);
+    tidy_product_name(file, errors);
     if (file.has_extension(".zig")) {
         tidy_banned(file, errors);
         tidy_lines(file, errors);
@@ -397,8 +411,154 @@ fn check_tidy_file(file_path: []const u8, file_text: [:0]const u8, want: Snap) !
     assert(errors.count == std.mem.count(u8, got, "\n"));
 }
 
+/// Ours (no TB analog): the product's name is a word on its own, for a
+/// user to read. In a name of the code's, or of what stays on a user's
+/// disk, it would make the next name a migration
+/// (docs/internal/decision-package-naming.md).
+fn tidy_product_name(file: SourceFile, errors: *Errors) void {
+    if (std.mem.eql(u8, file.path, "src/product.zig")) return;
+    for (product.files_of_old_names) |path| {
+        if (std.mem.eql(u8, file.path, path)) return;
+    }
+    tidy_retired_names(file, errors);
+
+    if (file.has_extension(".zig")) tidy_product_identifiers(file, errors);
+    // The site is the product's: its chapters and its style sheet name it.
+    if (std.mem.startsWith(u8, file.path, "site/")) return;
+    if (std.ascii.indexOfIgnoreCase(file.path, product.command) != null) {
+        errors.add_product_name(file, 0, "a file named after the product");
+    }
+    // A release's files are the product's.
+    if (std.mem.eql(u8, file.path, "src/scripts/release.zig")) return;
+    // Plans name trials and folders of their day.
+    if (std.mem.startsWith(u8, file.path, "docs/plans/")) return;
+
+    var from: usize = 0;
+    while (std.ascii.indexOfIgnoreCasePos(file.text, from, product.command)) |offset| {
+        from = offset + product.command.len;
+        const joined_after = std.mem.indexOfScalar(u8, "-_", file.text[from]) != null;
+        // `--` before it is a flag's, or a dash.
+        const joined_before = offset > 1 and
+            std.mem.indexOfScalar(u8, "-_", file.text[offset - 1]) != null and
+            std.ascii.isAlphanumeric(file.text[offset - 2]);
+        if (!joined_after and !joined_before) continue;
+        if (in_machine_path(file.text, offset)) continue;
+        if (in_page_address(file.text, offset)) continue;
+        // "A Kissly-specific rule" is prose; a header is a name.
+        if (file.text[offset] == std.ascii.toUpper(product.command[0]) and
+            file.text[from] == '-' and std.ascii.isLower(file.text[from + 1])) continue;
+        for (product.joined) |allowed| {
+            if (std.mem.startsWith(u8, file.text[offset..], allowed)) break;
+        } else errors.add_product_name(file, offset, "the product's name inside another");
+    }
+}
+
+/// A name the product had, however its words are joined; and its first
+/// word joined to any other, as in the names it once gave to programs.
+fn tidy_retired_names(file: SourceFile, errors: *Errors) void {
+    for (product.retired) |words| {
+        var from: usize = 0;
+        while (std.ascii.indexOfIgnoreCasePos(file.text, from, words[0])) |offset| {
+            from = offset + words[0].len;
+            var rest: []const u8 = file.text[from..];
+            if (in_machine_path(file.text, offset)) continue;
+            const joined = std.mem.indexOfScalar(u8, "-_", file.text[from]) != null;
+            const whole = for (words[1..]) |word| {
+                if (rest.len > 0 and std.mem.indexOfScalar(u8, "-_ ", rest[0]) != null) {
+                    rest = rest[1..];
+                }
+                if (!std.ascii.startsWithIgnoreCase(rest, word)) break false;
+                rest = rest[word.len..];
+            } else true;
+            if (whole) {
+                errors.add_product_name(file, offset, "a name the product had");
+            } else if (joined and
+                !std.ascii.startsWithIgnoreCase(file.text[from + 1 ..], "style") and
+                !std.ascii.startsWithIgnoreCase(file.text[from + 1 ..], "beetle"))
+            {
+                errors.add_product_name(file, offset, "a name the product gave");
+            }
+        }
+    }
+}
+
+/// A folder of the machine a document was written on is where it is.
+fn in_machine_path(text: []const u8, offset: usize) bool {
+    var start = offset;
+    while (start > 0 and text[start - 1] != '\n' and
+        (std.ascii.isAlphanumeric(text[start - 1]) or
+            std.mem.indexOfScalar(u8, "/._-*", text[start - 1]) != null)) start -= 1;
+    return std.mem.startsWith(u8, text[start..], "/mnt/ssd/") or
+        std.mem.startsWith(u8, text[start..], "/home/walker/");
+}
+
+/// `page.md#move-to-a-newer-kissly` and `what-kissly-promises.md`: the
+/// address of a heading, and a page's file, whose name a user reads. The
+/// next name changes both.
+fn in_page_address(text: []const u8, offset: usize) bool {
+    var start = offset;
+    while (start > 0 and is_address_byte(text[start - 1])) start -= 1;
+    var end = offset;
+    while (end < text.len and is_address_byte(text[end])) end += 1;
+    if (start == offset or start < 2) return false;
+    if (std.mem.startsWith(u8, text[end..], ".md")) return true;
+    return text[start - 1] == '#' and
+        (text[start - 2] == '(' or std.ascii.isAlphanumeric(text[start - 2]));
+}
+
+fn is_address_byte(byte: u8) bool {
+    return std.ascii.isAlphanumeric(byte) or byte == '-';
+}
+
+fn tidy_product_identifiers(file: SourceFile, errors: *Errors) void {
+    if (std.mem.indexOf(u8, file.text, product.command) == null) return;
+    var tokenizer = std.zig.Tokenizer.init(file.text);
+    while (true) {
+        const token = tokenizer.next();
+        if (token.tag == .eof) return;
+        if (token.tag != .identifier) continue;
+        const name = file.text[token.loc.start..token.loc.end];
+        if (std.mem.eql(u8, name, product.command)) {
+            errors.add_product_name(file, token.loc.start, "an identifier of the product's name");
+        }
+    }
+}
+
+test tidy_product_name {
+    const old = product.retired[product.retired.len - 1][0];
+    try check_tidy_file(
+        "a.txt",
+        old ++ "-web start; " ++ old ++ "_id\n" ++
+            old ++ "beetle, " ++ old ++ "_style\n" ++
+            "run " ++ product.command ++ " dev, " ++ product.env_zig ++ "\n" ++
+            product.command ++ "_log\n" ++
+            "data-" ++ product.command ++ "\n" ++
+            "[newer](a.md#a-newer-" ++ product.command ++ ")\n" ++
+            "'#a-newer-" ++ product.command ++ "'\n" ++
+            "docs/7-what-" ++ product.command ++ "-is.md\n",
+        snap(@src(),
+            \\a.txt:1: error: a name the product had; see src/product.zig
+            \\a.txt:1: error: a name the product gave; see src/product.zig
+            \\a.txt:4: error: the product's name inside another; see src/product.zig
+            \\a.txt:5: error: the product's name inside another; see src/product.zig
+            \\a.txt:7: error: the product's name inside another; see src/product.zig
+            \\
+        ),
+    );
+    try check_tidy_file(
+        "b.zig",
+        "// Run " ++ product.command ++ ".\n" ++
+            "const " ++ product.command ++ " = \"" ++ product.command ++ "\";\n",
+        snap(@src(),
+            \\b.zig:2: error: an identifier of the product's name; see src/product.zig
+            \\b.zig: error: 'kissly' is dead code
+            \\
+        ),
+    );
+}
+
 fn tidy_control_characters(file: SourceFile, errors: *Errors) void {
-    // Tiger-web addition: `.bin` for cross-language test vectors
+    // Our addition: `.bin` for cross-language test vectors
     // (`packages/vectors/*.bin`). Vectors are intentionally binary
     // — bytes are checksums + framed payloads. TB doesn't ship
     // committed binary fixtures of this kind.
@@ -407,7 +567,7 @@ fn tidy_control_characters(file: SourceFile, errors: *Errors) void {
         if (file.has_extension(extension)) return;
     }
 
-    // Tiger-web addition: a fixture of another project, fetched whole
+    // Our addition: a fixture of another project, fetched whole
     // and held to the digest of the file as fetched
     // (`css_tokenizer.zig`'s test): its tabs are its authors', and a
     // byte changed here would be a fixture nobody published.
@@ -497,7 +657,7 @@ fn tidy_banned(file: SourceFile, errors: *Errors) void {
     tidy_reminders(file, errors);
 }
 
-/// Tiger-web addition: split out of `tidy_banned` so that the Rust SDK's
+/// Our addition: split out of `tidy_banned` so that the Rust SDK's
 /// files (`.rs`), which take none of the Zig bans, take the reminders.
 fn tidy_reminders(file: SourceFile, errors: *Errors) void {
     if (std.mem.eql(u8, file.path, "src/tidy.zig")) return;
@@ -506,7 +666,7 @@ fn tidy_reminders(file: SourceFile, errors: *Errors) void {
     // Do use FIXME comments proactively while iterating on the code when you want to make sure
     // something is revisited before getting into the main branch.
     //
-    // Tiger-web addition: throwaway-code markers. CLAUDE.md "Don't ship known-throwaway
+    // Our addition: throwaway-code markers. CLAUDE.md "Don't ship known-throwaway
     // code" — phrases like "TODO: replace" or "placeholder until" indicate code shipped
     // expecting deletion. Fold into the same reminder mechanism as FIXME.
     inline for (.{
@@ -529,7 +689,7 @@ fn tidy_reminders(file: SourceFile, errors: *Errors) void {
     }
 }
 
-/// Tiger-web addition (no TB analog): Rust's own forms of the reminders
+/// Our addition (no TB analog): Rust's own forms of the reminders
 /// above. `dbg!` prints values, and `todo!` and `unimplemented!` are
 /// code shipped expecting to be written later.
 fn tidy_rust_reminders(file: SourceFile, errors: *Errors) void {
@@ -543,17 +703,17 @@ fn tidy_rust_reminders(file: SourceFile, errors: *Errors) void {
 
 test tidy_rust_reminders {
     try check_tidy_file(
-        "packages/rust/kissly/src/example.rs",
+        "packages/rust/sdk/src/example.rs",
         "pub fn f() -> u32 {\n    dbg!(1);\n    todo!()\n}\n",
         snap(@src(),
-            \\packages/rust/kissly/src/example.rs:2: error: leftover dbg!(, remove before merge
-            \\packages/rust/kissly/src/example.rs:3: error: leftover todo!(, remove before merge
+            \\packages/rust/sdk/src/example.rs:2: error: leftover dbg!(, remove before merge
+            \\packages/rust/sdk/src/example.rs:3: error: leftover todo!(, remove before merge
             \\
         ),
     );
 }
 
-/// Tiger-web addition (no TB analog): trailing whitespace, in a language
+/// Our addition (no TB analog): trailing whitespace, in a language
 /// whose formatter does not remove it everywhere (rustfmt does not touch
 /// comments' or string literals' text).
 fn tidy_trailing_whitespace(file: SourceFile, errors: *Errors) void {
@@ -568,10 +728,10 @@ fn tidy_trailing_whitespace(file: SourceFile, errors: *Errors) void {
 
 test tidy_trailing_whitespace {
     try check_tidy_file(
-        "packages/rust/kissly/src/example.rs",
+        "packages/rust/sdk/src/example.rs",
         "/// A comment. \npub const X: u32 = 1;\n",
         snap(@src(),
-            \\packages/rust/kissly/src/example.rs:1: error: trailing whitespace
+            \\packages/rust/sdk/src/example.rs:1: error: trailing whitespace
             \\
         ),
     );
@@ -582,8 +742,8 @@ test tidy_trailing_whitespace {
 /// each added here with it. None yet.
 const rust_unsafe_files = [_][]const u8{};
 
-/// Tiger-web addition (no TB analog): the Rust SDK's root denies
-/// `unsafe_code` (`packages/rust/kissly/src/lib.rs`), so rustc refuses
+/// Our addition (no TB analog): the Rust SDK's root denies
+/// `unsafe_code` (`packages/rust/sdk/src/lib.rs`), so rustc refuses
 /// `unsafe` in every module that does not lift the lint, and clippy's
 /// `undocumented_unsafe_blocks` requires a `// SAFETY:` comment on each
 /// block in a module that does. What neither sees is which modules lift
@@ -606,10 +766,10 @@ fn tidy_rust_unsafe(file: SourceFile, files: []const []const u8, errors: *Errors
 test tidy_rust_unsafe {
     const text = "#![deny(unsafe_code)]\n\n#[allow(unsafe_code)]\nmod shm;\n";
     try check_tidy_file(
-        "packages/rust/kissly/src/lib.rs",
+        "packages/rust/sdk/src/lib.rs",
         text,
         snap(@src(),
-            \\packages/rust/kissly/src/lib.rs:3: error: lifts deny(unsafe_code); see tidy's rust_unsafe_files
+            \\packages/rust/sdk/src/lib.rs:3: error: lifts deny(unsafe_code); see tidy's rust_unsafe_files
             \\
         ),
     );
@@ -617,12 +777,12 @@ test tidy_rust_unsafe {
     var errors: Errors = .{ .captured = .{} };
     defer errors.captured.?.deinit(std.testing.allocator);
 
-    const file: SourceFile = .{ .path = "packages/rust/kissly/src/shm.rs", .text = text };
-    tidy_rust_unsafe(file, &.{"packages/rust/kissly/src/shm.rs"}, &errors);
+    const file: SourceFile = .{ .path = "packages/rust/sdk/src/shm.rs", .text = text };
+    tidy_rust_unsafe(file, &.{"packages/rust/sdk/src/shm.rs"}, &errors);
     try std.testing.expectEqual(0, errors.count);
 }
 
-/// Tiger-web addition (no TB analog): every `*_benchmark.zig` file must
+/// Our addition (no TB analog): every `*_benchmark.zig` file must
 /// reference the budgets doc and call `bench.assert_budget`. Without
 /// the doc-ref, the budget number isn't traceable to a calibration
 /// record. Without the assert, smoke mode can't catch order-of-magnitude
@@ -641,7 +801,7 @@ fn tidy_benchmark_discipline(file: SourceFile, errors: *Errors) void {
     }
 }
 
-/// Tiger-web addition (no TB analog): the framework is compiled for
+/// Our addition (no TB analog): the framework is compiled for
 /// any project, so a file under `src/framework/` reaches a project's
 /// types only through the `App` parameter, never by importing a file
 /// outside its own directory. The exceptions are named, each with why.
@@ -657,7 +817,7 @@ fn tidy_framework_imports(file: SourceFile, errors: *Errors) void {
         .{ .file = "src/framework/server.zig", .import = "../trace.zig" },
         // cp of TB's multiversion.zig, which takes Timeout from the
         // vsr.zig hub; ours is in the hub of the same shape.
-        .{ .file = "src/framework/multiversion.zig", .import = "../tiger_web.zig" },
+        .{ .file = "src/framework/multiversion.zig", .import = "../dte.zig" },
     };
 
     // One "../" per directory below src/framework stays inside it.
@@ -682,9 +842,9 @@ fn tidy_framework_imports(file: SourceFile, errors: *Errors) void {
     }
 }
 
-/// Tiger-web addition (no TB analog): only a program's entry file ends
+/// Our addition (no TB analog): only a program's entry file ends
 /// the process. Code below an entry is also called in-process by a
-/// program that has more to do: the scanner by `tiger-web dev`, which
+/// program that has more to do: the scanner by `kissly dev`, which
 /// holds a server and a sidecar that an exit in the scanner left
 /// running with nobody to stop them. Below an entry a refusal is a
 /// returned error. The entry files are named, each with what it is.
@@ -761,51 +921,54 @@ const shared_dev_shm = "/" ++ "dev/shm";
 /// before a shared directory is found.
 const shared_path_exceptions = [_]struct { path: []const u8, literal: []const u8 }{
     // Where tests, fuzzers and scripts put what they make.
-    .{ .path = "src/framework/testing/paths.zig", .literal = "\"" ++ shared_tmp ++ "/tiger_\"" },
     .{
         .path = "src/framework/testing/paths.zig",
-        .literal = "\"" ++ shared_dev_shm ++ "/tiger-{d}{s}\"",
+        .literal = "\"" ++ shared_tmp ++ "/framework_\"",
+    },
+    .{
+        .path = "src/framework/testing/paths.zig",
+        .literal = "\"" ++ shared_dev_shm ++ "/framework-{d}{s}\"",
     },
     // Its own description of the first.
     .{
         .path = "src/framework/testing/paths.zig",
-        .literal = "\"" ++ shared_tmp ++ "/tiger_<name>.<pid><suffix>\"",
+        .literal = "\"" ++ shared_tmp ++ "/framework_<name>.<pid><suffix>\"",
     },
     // Its tests' expectations of those, which make nothing.
     .{
         .path = "src/framework/testing/paths.zig",
-        .literal = "\"" ++ shared_tmp ++ "/tiger_paths_test.\"",
+        .literal = "\"" ++ shared_tmp ++ "/framework_paths_test.\"",
     },
     .{
         .path = "src/framework/testing/paths.zig",
-        .literal = "\"" ++ shared_dev_shm ++ "/tiger-3000-workers\"",
+        .literal = "\"" ++ shared_dev_shm ++ "/framework-3000-workers\"",
     },
     .{
         .path = "src/framework/testing/paths.zig",
-        .literal = "\"" ++ shared_dev_shm ++ "/tiger-3000\"",
+        .literal = "\"" ++ shared_dev_shm ++ "/framework-3000\"",
     },
     // What an operator is told: the server's admin socket, and the
     // default of `--sidecar`, each named by the port; and the test of
     // the first, which makes nothing.
-    .{ .path = "src/framework/admin.zig", .literal = "\"" ++ shared_tmp ++ "/tiger_web_admin_\"" },
+    .{ .path = "src/framework/admin.zig", .literal = "\"" ++ shared_tmp ++ "/framework_admin_\"" },
     .{
         .path = "src/framework/admin.zig",
-        .literal = "\"" ++ shared_tmp ++ "/tiger_web_admin_3000.sock\"",
+        .literal = "\"" ++ shared_tmp ++ "/framework_admin_3000.sock\"",
     },
-    .{ .path = "src/main.zig", .literal = "\"" ++ shared_tmp ++ "/tiger_web_sidecar_\"" },
-    // The same path, for a test's own server, and for `tiger-web dev`,
+    .{ .path = "src/main.zig", .literal = "\"" ++ shared_tmp ++ "/framework_sidecar_\"" },
+    // The same path, for a test's own server, and for `kissly dev`,
     // which removes what the server it ended left.
     .{
         .path = "src/framework/testing/paths.zig",
-        .literal = "\"" ++ shared_tmp ++ "/tiger_web_sidecar_{d}.sock\"",
+        .literal = "\"" ++ shared_tmp ++ "/framework_sidecar_{d}.sock\"",
     },
-    .{ .path = "cli.zig", .literal = "\"" ++ shared_tmp ++ "/tiger_web_sidecar_{d}.sock\"" },
+    .{ .path = "cli.zig", .literal = "\"" ++ shared_tmp ++ "/framework_sidecar_{d}.sock\"" },
     // TB's file: the system's temporary directory when the environment
     // names none.
     .{ .path = "src/framework/multiversion.zig", .literal = "\"" ++ shared_tmp ++ "\")" },
 };
 
-/// Tiger-web addition (no TB analog): a test, a fuzzer or a script
+/// Our addition (no TB analog): a test, a fuzzer or a script
 /// takes a path in the machine's shared directories from one helper
 /// (`framework/testing/paths.zig`), which puts the process's id in it.
 /// A fixed name there is shared by every checkout and every run on the
@@ -857,8 +1020,8 @@ test tidy_shared_paths {
     // while the whole file was exempted.
     try check_tidy_file(
         "src/framework/admin.zig",
-        "pub const path_prefix = \"" ++ shared_tmp ++ "/tiger_web_admin_\";\n" ++
-            "pub const test_path = \"" ++ shared_tmp ++ "/tiger_web_admin_test_{d}.sock\";\n",
+        "pub const path_prefix = \"" ++ shared_tmp ++ "/framework_admin_\";\n" ++
+            "pub const test_path = \"" ++ shared_tmp ++ "/framework_admin_test_{d}.sock\";\n",
         snap(@src(),
             \\src/framework/admin.zig:2: error: names /tmp; take the path from framework/testing/paths.zig
             \\
@@ -866,7 +1029,7 @@ test tidy_shared_paths {
     );
 }
 
-/// Tiger-web addition (no TB analog): a server opens its database's file
+/// Our addition (no TB analog): a server opens its database's file
 /// once (`framework/database_lock.zig`), and SQLite does. When any other
 /// descriptor of the file is closed, the kernel drops every lock SQLite
 /// has on it (fcntl(2)), and another program may write what the server is
@@ -916,7 +1079,7 @@ test tidy_database_opens {
     ));
 }
 
-/// Tiger-web addition (no TB analog): what the server says of a request
+/// Our addition (no TB analog): what the server says of a request
 /// or a worker is found by its reference, which its page and its record
 /// show too. These files speak of nothing else at `warn` and above, but
 /// for the lines named here, which are the region's or the site's.
@@ -970,7 +1133,7 @@ test tidy_log_references {
     ));
 }
 
-/// Tiger-web addition (no TB analog): a cross-language vector file
+/// Our addition (no TB analog): a cross-language vector file
 /// (`packages/vectors/`) is compared with its committed bytes by
 /// `framework/vectors.zig` and written only when asked. A test that
 /// creates its file on every run makes the working tree the check, seen
@@ -999,7 +1162,7 @@ test tidy_vector_writes {
     );
 }
 
-/// Tiger-web addition (no TB analog): CLAUDE.md's cost discipline, for
+/// Our addition (no TB analog): CLAUDE.md's cost discipline, for
 /// the framework. An unconditional `assert` there compares scalars; one
 /// that walks bytes (`std.mem.eql`, `indexOf`, ...) is paranoia and is
 /// gated: `if (constants.verify) assert(...)`. By lines, which zig fmt
@@ -1213,8 +1376,8 @@ test tidy_banned {
     );
 }
 
-/// Tiger-web addition: codegen output, wherever it lands. The framework's
-/// own is under `examples/ecommerce-zig/generated/`; a project's is in its `tigerweb/`
+/// Our addition: codegen output, wherever it lands. The framework's
+/// own is under `examples/ecommerce-zig/generated/`; a project's is in its `framework/`
 /// directory, named `*.generated.zig`.
 fn path_is_generated(path: []const u8) bool {
     return std.mem.indexOf(u8, path, "/generated/") != null or
@@ -1224,10 +1387,10 @@ fn path_is_generated(path: []const u8) bool {
 
 fn tidy_lines(file: SourceFile, errors: *Errors) void {
     if (std.mem.endsWith(u8, file.path, "low_level_hash_vectors.zig")) return;
-    // Tiger-web addition: codegen output is not human-edited; line
+    // Our addition: codegen output is not human-edited; line
     // length is determined by the generator, not authorship.
     if (path_is_generated(file.path)) return;
-    // Tiger-web addition: state_machine_test + sim use compact table-test
+    // Our addition: state_machine_test + sim use compact table-test
     // invocations of `test_execute(&sm, message.Message.init(...))` and
     // `Server.init(...)` whose argument tuples are intentionally wide for
     // table-readability. Same shape rationale as TB's `state_machine_tests.zig`
@@ -1286,7 +1449,7 @@ fn tidy_line(file: SourceFile, line: []const u8, line_index: usize, errors: *Err
         if (std.mem.endsWith(u8, file.path, "flags.zig") and
             std.mem.startsWith(u8, string_value, "  = help: the commands are ")) return;
 
-        // Tiger-web addition: annotation_scanner's tests (in
+        // Our addition: annotation_scanner's tests (in
         // annotation_scanner_test.zig since 2026-12-10) have Zig +
         // TypeScript fixtures embedded as raw multiline strings — input
         // to the scanner under test, intentionally wide.
@@ -1296,7 +1459,7 @@ fn tidy_line(file: SourceFile, line: []const u8, line_index: usize, errors: *Err
                 std.mem.indexOf(u8, string_value, "sql:") != null or
                 std.mem.indexOf(u8, string_value, "fn prefetch_one") != null)) return;
 
-        // Tiger-web addition: handler dashboard pages embed HTML/CSS
+        // Our addition: handler dashboard pages embed HTML/CSS
         // templates as raw multi-line literals. CSS rules and HTML
         // attributes don't break naturally without breaking semantics.
         if (std.mem.indexOf(u8, file.path, "examples/ecommerce-zig/handlers/") != null and
@@ -1305,7 +1468,7 @@ fn tidy_line(file: SourceFile, line: []const u8, line_index: usize, errors: *Err
                 std.mem.indexOf(u8, string_value, "padding:") != null)) return;
     }
 
-    // Tiger-web addition: in storage.zig tests, SQL DDL/DML literals
+    // Our addition: in storage.zig tests, SQL DDL/DML literals
     // can't be wrapped without breaking the prepared-statement string.
     // Same shape rationale as TB's `state_machine_tests.zig` skip:
     // round-trip test fixtures whose readability comes from being
@@ -2122,13 +2285,13 @@ const DeadFilesDetector = struct {
     }
 
     fn is_entry_point(file: FileName) bool {
-        // Tiger-web entry points. Departs from TB's list — we don't
+        // Kissly entry points. Departs from TB's list — we don't
         // ship multiversion/jni/node bindings, but we do have:
-        //   - cli.zig at repo root (the tiger-web CLI: new, build, dev)
-        //   - tiger_web.zig vsr-style module hub (re-export only)
+        //   - cli.zig at repo root (the kissly CLI: new, build, dev)
+        //   - dte.zig vsr-style module hub (re-export only)
         //   - sim.zig / sim_sidecar.zig / fuzz_tests.zig (test entry points
         //     run via `zig build test`, not @import'd)
-        //   - tiger_unit_tests.zig (aggregator, run via `zig build unit-test-build`)
+        //   - unit_tests.zig (aggregator, run via `zig build unit-test-build`)
         //   - *_benchmark.zig (each is a build.addExecutable root)
         //   - zig_sidecar.zig (separate build target)
         //   - scripts.zig (script dispatcher root)
@@ -2136,8 +2299,8 @@ const DeadFilesDetector = struct {
         const entry_points: []const []const u8 = &.{
             "build.zig",
             "cli.zig",
-            "tiger_web.zig",
-            "tiger_unit_tests.zig",
+            "dte.zig",
+            "unit_tests.zig",
             "test_runner.zig",
             "main.zig",
             "check_main.zig",
@@ -2152,7 +2315,7 @@ const DeadFilesDetector = struct {
             "integration_packs_project.zig",
             // The root of the module that holds the browser engine's
             // sources (packages/client/), named by build.zig.
-            "kissly_engine_sources.zig",
+            "client_sources.zig",
             "fuzz_tests.zig",
             "integration_tests.zig",
             "project_tests.zig",
@@ -2188,7 +2351,7 @@ test "tidy changelog" {
     const changelog_buffer = try gpa.alloc(u8, 1 * MiB);
     defer gpa.free(changelog_buffer);
 
-    // Tracked follow-up — tiger-web hasn't shipped a CHANGELOG.md
+    // Tracked follow-up — kissly hasn't shipped a CHANGELOG.md
     // yet (no public releases). When the first release lands and a
     // CHANGELOG is added, remove this guard and let the test run.
     // TB enforces CHANGELOG hygiene as part of their release flow.
@@ -2216,7 +2379,7 @@ test "tidy changelog" {
     assert(errors.count == 0);
 }
 
-// Tiger-web addition: each test that `src/database_guarantees.zig` names
+// Our addition: each test that `src/database_guarantees.zig` names
 // is in its file once, and so is the text of each of its breaks. A test
 // that was renamed or removed proves nothing, and an edit whose text is
 // gone would break nothing.
@@ -2288,7 +2451,7 @@ const GuaranteeFiles = struct {
     }
 };
 
-// Tiger-web addition: CI's workflow starts every part of what it divides
+// Our addition: CI's workflow starts every part of what it divides
 // over machines, and the merge queue waits for every job. Lost in the
 // workflow, a part's tests run nowhere and every job is green: the build
 // checks a part that runs (`SharedCheck`, build.zig), not that all do.
@@ -2448,11 +2611,11 @@ test "tidy unix permissions" {
         "zig/download.sh",
         ".github/ci/test_aof.sh",
         "src/scripts/cfo_supervisor.sh",
-        // Tiger-web additions:
+        // Our additions:
         "loadtest.sh",
         "scripts/cfo_supervisor.sh", // ours, not under src/
-        "packages/ts/src/bin/tigerweb-codegen.ts",
-        "packages/ts/src/bin/tigerweb-sidecar.ts",
+        "packages/ts/src/bin/framework-codegen.ts",
+        "packages/ts/src/bin/framework-sidecar.ts",
     };
 
     const allocator = std.testing.allocator;
@@ -2492,15 +2655,15 @@ test "tidy extensions" {
         .{".toml"}, .{".ts"},      .{".txt"},    .{".xml"},   .{".yml"},
         .{".zig"},
         .{".zon"},
-        // Tiger-web additions:
+        // Our additions:
         .{".sh"}, // shell scripts (zig/download.sh, scripts/*.sh, loadtest.sh)
         .{".sql"}, // storage/schema.sql, templates/ts/schema.sql
         .{".mjs"}, // packages/pages: node modules run by `check` alone, with no build step
         .{".bin"}, // packages/vectors/*.bin (cross-language test vectors)
         .{".litmus"}, // docs/internal/models/handoff/*.litmus (herd7's tests of rule H)
-        .{".lock"}, // packages/rust/kissly/Cargo.lock (the Rust SDK's committed lockfile)
+        .{".lock"}, // packages/rust/sdk/Cargo.lock (the Rust SDK's committed lockfile)
         .{".steps"}, // examples/*/tests/*.steps (lists of steps that written tests play)
-        .{".test"}, // examples/*/tests/*.test (written tests that `tiger-web check` plays)
+        .{".test"}, // examples/*/tests/*.test (written tests that `kissly check` plays)
         // .dockerignore is a dotfile, not an extension — handled in exceptions below.
     });
 
@@ -2510,18 +2673,18 @@ test "tidy extensions" {
     const exceptions = std.StaticStringMap(void).initComptime(.{
         // Common dot-files preserved from TB.
         .{".gitignore"},
-        // Tiger-web specific (paths or basenames matching tracked files).
+        // Kissly specific (paths or basenames matching tracked files).
         .{"zig/download.sh"},
         .{"zig/download.ps1"},
         .{"zig/download.win.ps1"},
         // Container build files.
         .{"Dockerfile"},
         // Per-example dot-files (intentional, no extension shape).
-        .{".tigerweb"},
+        .{".framework"},
         .{".nvmrc"},
         // Templates ship dot-prefixed files as `dot-X` to avoid
         // gitignore picking them up; renamed to `.X` on scaffold.
-        .{"dot-tigerweb"},
+        .{"dot-framework"},
         .{"dot-gitignore"},
         .{"dot-dockerignore"},
     });
@@ -2561,8 +2724,8 @@ test "tidy extensions" {
     if (bad_extension) return error.BadExtension;
 }
 
-/// Tiger-web addition: every file of the TypeScript package is embedded
-/// in the CLI. It writes the package into a project's tigerweb/node
+/// Our addition: every file of the TypeScript package is embedded
+/// in the CLI. It writes the package into a project's framework/node
 /// from a list in `cli.zig`; a file missing from the list is missing in
 /// every new project, where the sidecar then fails to start. That
 /// happened to `route_request.ts` (added in 0739b67, found 2026-12-04),
@@ -2587,7 +2750,7 @@ fn check_ts_package_embedded(file: SourceFile, cli_text: []const u8, errors: *Er
     }
 }
 
-/// Tiger-web addition: every page of the guide is in the CLI, which
+/// Our addition: every page of the guide is in the CLI, which
 /// writes them into each project (`guide_pages`). A page that is not
 /// listed is missing in every project, where the pages that link to it
 /// are read. (A listed page that is gone does not compile.)
@@ -2607,7 +2770,7 @@ fn check_guide_embedded(file: SourceFile, cli_text: []const u8, errors: *Errors)
 }
 
 /// Lists all files in the repository.
-/// Tiger-web addition (no TB analog — TB has no TypeScript). Walk every
+/// Our addition (no TB analog — TB has no TypeScript). Walk every
 /// `import … from "<relative>"`, `import("<relative>")`, and
 /// `require("<relative>")` site in a `.ts` file, resolve the path
 /// against the file's directory, and assert the target exists on disk.
@@ -2665,13 +2828,13 @@ fn check_ts_imports(file: SourceFile, errors: *Errors) !void {
         // not tracked source. Source-import discipline lives in a
         // different layer.
         // So is the copy of a project's handlers that runs
-        // (`tigerweb/run/`, `annotation_client.zig`): every build
+        // (`framework/run/`, `annotation_client.zig`): every build
         // writes it, a project's generated module imports its handlers
         // from it, and it is not committed.
         if (std.mem.endsWith(u8, resolved, ".node") or
             std.mem.endsWith(u8, resolved, ".json") or
             std.mem.endsWith(u8, resolved, ".wasm") or
-            std.mem.indexOf(u8, resolved, "/tigerweb/run/") != null)
+            std.mem.indexOf(u8, resolved, "/framework/run/") != null)
         {
             rest = after_quote[close + 1 ..];
             continue;

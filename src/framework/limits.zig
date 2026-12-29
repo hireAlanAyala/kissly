@@ -10,7 +10,7 @@
 //! reasoning stays beside each constant; the sentence here is its
 //! first, for someone who writes handlers and not the framework.
 //!
-//! The limits of the build and of `tiger-web check` are beside theirs,
+//! The limits of the build and of `kissly check` are beside theirs,
 //! outside the framework (`limits_build.zig`), and are on the same page.
 //!
 //! A constant cannot be missing: every public number of
@@ -67,7 +67,7 @@ pub const Group = enum {
             .uploads => "Files that people add",
             .sessions => "Sessions",
             .failures => "The failure record",
-            .tests => "The tests of `tiger-web check`",
+            .tests => "The tests of `kissly check`",
         };
     }
 };
@@ -106,7 +106,7 @@ pub const met = [_]Limit{
     // Requests.
     of(.requests, http, "body_max", .bytes, .{
         .what = "A request's body, when the project sets no `body_max`",
-        .why = "The default of a project's own limit, which `body_max` in `.tigerweb` sets.",
+        .why = "The default of a project's own limit, which `body_max` in `.framework` sets.",
     }),
     of(.requests, http, "body_max_floor", .bytes, .{
         .what = "The least a project's `body_max` may be",
@@ -646,11 +646,11 @@ pub const met = [_]Limit{
 
     // The failure record.
     of(.failures, failure_record, "slots_default", .count, .{
-        .what = "Failures kept, when `.tigerweb` says no `failures_max`",
+        .what = "Failures kept, when `.framework` says no `failures_max`",
         .why = "The newest are kept; each has its room reserved on the disk at start.",
     }),
     of(.failures, failure_record, "slots_development", .count, .{
-        .what = "Records `tiger-web dev` keeps, calls and failures together",
+        .what = "Records `kissly dev` keeps, calls and failures together",
         .why = "Successes share the ring there, so it is larger.",
     }),
     of(.failures, failure_record, "slots_max", .count, .{

@@ -41,7 +41,7 @@ fn record_write(site: *Site, name: []const u8, references: []const u128) !void {
     try site.project.?.dir.writeFile(.{ .sub_path = name, .data = memory });
 }
 
-/// A line of `.tigerweb`, or none, and the command given in the project.
+/// A line of `.framework`, or none, and the command given in the project.
 /// `$DATA` is the site's folder.
 const Case = struct { settings: ?[]const u8 = null, command: []const u8 };
 
@@ -51,11 +51,11 @@ const cases = [_]Case{
     // Which data.
     .{ .command = "failures --data=" },
     .{ .command = "failures ." },
-    .{ .command = "failures $DATA/tiger_web.db" },
+    .{ .command = "failures $DATA/site.db" },
     .{ .command = "failures gone.failures" },
-    .{ .command = "failures .tigerweb" },
+    .{ .command = "failures .framework" },
     .{ .command = "start --address=127.0.0.1 --port=0 --data=$DATA/gone" },
-    .{ .command = "start --address=127.0.0.1 --port=0 --data=$DATA/tiger_web.db" },
+    .{ .command = "start --address=127.0.0.1 --port=0 --data=$DATA/site.db" },
     .{ .command = "start --data=$DATA" },
     // Which failure.
     .{ .command = "failures two.failures zzzzzzzz" },
@@ -74,7 +74,7 @@ const cases = [_]Case{
     .{ .command = "replay one.failures" },
     .{ .command = "replay --handlers=false two.failures" },
     .{ .command = "replay --handlers=false empty.failures" },
-    .{ .command = "replay --handlers=false .tigerweb" },
+    .{ .command = "replay --handlers=false .framework" },
     .{ .command = "replay --handlers=false gone.json" },
     .{ .command = "replay --handlers=false texts" },
     .{ .command = "replay --handlers=false texts 01234567" },
@@ -137,8 +137,8 @@ test "errors: what the server's commands refuse with is the golden file" {
             try std.fmt.allocPrint(arena, "{s}\n", .{line})
         else
             "");
-        if (case.settings) |line| try said.writer(arena).print("# .tigerweb: {s}\n", .{line});
-        try said.writer(arena).print("$ tiger-web {s}\n", .{case.command});
+        if (case.settings) |line| try said.writer(arena).print("# .framework: {s}\n", .{line});
+        try said.writer(arena).print("$ kissly {s}\n", .{case.command});
         const command = try std.mem.replaceOwned(u8, arena, case.command, "$DATA", site.folder);
         var words = std.ArrayList([]const u8).init(arena);
         var split = std.mem.tokenizeScalar(u8, command, ' ');

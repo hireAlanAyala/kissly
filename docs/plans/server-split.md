@@ -187,7 +187,7 @@ a fuzzer).
 
 - `docs/plans/mvp-2.md:65-67`: "The next change to need room starts by moving the sidecar socket's
   callbacks to `server_processes.zig`, in a commit of its own."
-- `pack.md` (worktree `tiger_web-audit-50`, line 271), step 2: "the commit path (not `server.zig`:
+- `pack.md` (worktree `framework-audit-50`, line 271), step 2: "the commit path (not `server.zig`:
   its move to `server_processes.zig` comes first)".
 - 4c6781ed kept `sidecar_kill_take` and `sidecar_kill_waits` on the server on purpose: `main.zig`,
   the fuzzers and the simulation call them as its methods, and `tick`'s check pairs with them.

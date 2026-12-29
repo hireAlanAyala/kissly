@@ -131,7 +131,7 @@ pub fn project_add(
 pub const Program = enum {
     /// Its server.
     server,
-    /// Its server simulated, for `tiger-web check`
+    /// Its server simulated, for `kissly check`
     /// (`src/check_main.zig`): a program of its own, so that nothing of
     /// the simulation is in the server.
     check,
@@ -257,7 +257,7 @@ pub const HandedOut = struct {
         try file.finish();
     }
 
-    /// The largest program there is one of: `tiger-web`, with its
+    /// The largest program there is one of: `kissly`, with its
     /// debugging data, has 40 MB, and a server grows with the files a
     /// project puts in it.
     const program_size_max = 1024 * 1024 * 1024;
@@ -357,8 +357,8 @@ pub fn target_option(b: *std.Build) std.Build.ResolvedTarget {
 
 /// The build a user's machine runs. `-Dproject` is the absolute path of
 /// the project's root file: the file the scanner wrote, or the
-/// project's own root if it has Zig code. Installs `bin/tiger-web`
-/// under the prefix, or with `-Dprogram=check`, `bin/tiger-web-check`.
+/// project's own root if it has Zig code. Installs `bin/server`
+/// under the prefix, or with `-Dprogram=check`, `bin/server-check`.
 pub fn build(b: *std.Build) void {
     const target = target_option(b);
     // No preferred mode: the CLI always says which (`-Doptimize=`), and
@@ -376,7 +376,7 @@ pub fn build(b: *std.Build) void {
     }
 
     const program = b.option(Program, "program", "server (default): the project's server. " ++
-        "check: its server simulated, for `tiger-web check`") orelse .server;
+        "check: its server simulated, for `kissly check`") orelse .server;
 
     const git_commit_str = b.option(
         []const u8,
@@ -387,8 +387,8 @@ pub fn build(b: *std.Build) void {
 
     const exe = server_add(b, .{
         .name = switch (program) {
-            .server => "tiger-web",
-            .check => "tiger-web-check",
+            .server => "server",
+            .check => "server-check",
         },
         .program = program,
         .target = target,
@@ -403,7 +403,7 @@ pub fn build(b: *std.Build) void {
             .release = b.option(
                 []const u8,
                 "release",
-                "The version of the `tiger-web` that builds",
+                "The version of the `kissly` that builds",
             ) orelse release_default,
             .release_client_min = release_client_min_default,
         }),

@@ -6,7 +6,7 @@
 # The commit is accepted when every file it holds is, byte for byte,
 # the file the gates last passed on. Files that differ from what was
 # tested and are not in the commit must be listed, one path a line, in
-# .git/tiger-gates/exempt: work of someone else's that the gates do not
+# .git/gates/exempt: work of someone else's that the gates do not
 # build, left out of the commit. Anything else differing means the
 # gates tested a tree the commit is not.
 #
@@ -28,7 +28,7 @@ top=$(git rev-parse --show-toplevel) || refuse "the repository's folder could no
 cd "$top" || refuse "the repository's folder could not be read"
 # The worktree's own git directory, as gates.sh finds it.
 git_dir=$(git rev-parse --git-dir) || refuse "the repository's git directory could not be read"
-state=$git_dir/tiger-gates
+state=$git_dir/gates
 
 [ -f "$state/passed" ] || refuse "no gate run has passed on the current files"
 read -r mode tested <"$state/passed" || refuse "the gates' record could not be read"

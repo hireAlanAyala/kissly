@@ -37,7 +37,7 @@ pub const Status = project.Status;
 /// The most bytes of an HTTP request's body the server reads. A longer
 /// body is not read: its request is answered that it is too large, with
 /// this limit (`connection_refusal.zig`). The project's, if it
-/// declares one (a TypeScript project's `body_max` in `.tigerweb`
+/// declares one (a TypeScript project's `body_max` in `.framework`
 /// declares both limits), else the framework's default, 4,096.
 ///
 /// What raising it costs: every connection's receive buffer holds a
@@ -85,7 +85,7 @@ else
 comptime {
     // The range of the request body limit (`http.body_max_floor` and
     // `http.body_max_ceiling`; the CLI refuses a `body_max` in
-    // `.tigerweb` outside it, naming the range).
+    // `.framework` outside it, naming the range).
     // The ceiling: every body length on the wire is two bytes (a CALL's
     // body_len, a route result's), so a longer body could not be sent
     // to a sidecar.
@@ -438,13 +438,13 @@ comptime {
 /// The browser engine of the project's pages (`docs/plans/client-travel.md`,
 /// `framework/server_answers.zig`). `engine_build`: the digest of the
 /// engine's file the project was built with, the build every answer of
-/// the engine is stamped with and every call states (`Kissly-Build`);
-/// the engine's file is served at `/kissly-<build>.js`. `engine_pages`:
+/// the engine is stamped with and every call states (`Engine-Build`);
+/// the engine's file is served at `/engine-<build>.js`. `engine_pages`:
 /// by operation value, whether a navigation's answer is the engine's
 /// document. Zero and none when the project declares neither: every
 /// request is answered as before the engine.
 ///
-/// `tiger-web build` writes both into the project file of a project
+/// `kissly build` writes both into the project file of a project
 /// that writes the client's syntax, from the engine's file it joins
 /// (`annotation_files.zig`); the project of the sidecar simulation
 /// declares its own (`src/sim_sidecar_project.zig`).

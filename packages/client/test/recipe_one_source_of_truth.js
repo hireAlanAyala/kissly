@@ -1,5 +1,5 @@
 // The recipe "One source of truth", in a real browser: headless
-// Chromium (chromium.js) against `tiger-web dev` with its real sidecar.
+// Chromium (chromium.js) against `kissly dev` with its real sidecar.
 //
 //   node packages/client/test/recipe_one_source_of_truth.js saves|fails <base url>
 //
@@ -83,7 +83,7 @@ async function moveFails() {
   check('Milk is shown in its new list at once', await js(drag('Milk', 'done')),
     ['Salt', 'Bread Jam', 'Milk'])
   await shows('the server says nothing was changed',
-    `document.getElementById('kissly-failure')?.getAttribute('data-tiger-web-failure')`, 'failed')
+    `document.getElementById('engine-failure')?.getAttribute('data-framework-failure')`, 'failed')
   await shows('the card is back, between the two it was between', board, before)
   check('the page does not say that no answer came', await js(message), '')
   await saved('which is what the database has', before)

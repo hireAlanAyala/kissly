@@ -1,6 +1,6 @@
 //! Project tests: a project type-checks.
 //!
-//! `npx tsc --noEmit` in a project as `tiger-web new --ts` makes it, with
+//! `npx tsc --noEmit` in a project as `kissly new --ts` makes it, with
 //! the settings and packages it writes: no error, and none in the SDK,
 //! whose types are its own source (packages/ts/src), so TypeScript checks
 //! that source under the project's settings. A developer whose own code is
@@ -66,7 +66,7 @@ pub fn mistake_check(shell: *Shell, project: []const u8) !void {
     try dir.writeFile(.{
         .sub_path = path,
         .data =
-        \\import { pack, type RouteRequest } from "tigerweb-node";
+        \\import { pack, type RouteRequest } from "kissly";
         \\import { cents } from "./mistaken_amount.ts";
         \\
         \\export function id_of(req: RouteRequest): number {

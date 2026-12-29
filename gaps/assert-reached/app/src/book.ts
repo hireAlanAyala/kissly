@@ -1,5 +1,5 @@
-import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleContext, WriteDb, RenderContext, Page } from "tigerweb-node";
-import { assert } from "tigerweb-node";
+import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleContext, WriteDb, RenderContext, Page } from "kissly";
+import { assert } from "kissly";
 
 // A room is booked for an hour, from 9 to 22, up to 30 days ahead, at the
 // price its page showed. Nobody holds more than three bookings.

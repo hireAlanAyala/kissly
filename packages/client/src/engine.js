@@ -112,7 +112,7 @@ const htmlNamespace = 'http://www.w3.org/1999/xhtml'
 const failureId = arrival.failureId
 // What a notice of the framework says was done, on its element
 // (src/framework/failure_page.zig, `marker_attribute`).
-const failureMarker = 'data-tiger-web-failure'
+const failureMarker = 'data-framework-failure'
 const handlerPrefix = 'data-k-h-'
 const attributePrefix = 'data-k-a-'
 const markerId = /^\s*(\d{1,9})\s*$/
@@ -138,7 +138,7 @@ const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key)
 // does nothing. The first leaves its mark under a symbol: the window gives
 // an element its id as a name (`<html id="kissly">` is `window.kissly`
 // before the engine sets it), and no markup names a symbol.
-const mark = Symbol.for('kissly')
+const mark = Symbol.for('engine')
 const second = globalThis[mark] === true
 
 // --- development: reports and the record -----------------------------------
@@ -170,10 +170,10 @@ function report(kind, detail) {
 }
 
 function reportLine(line) {
-  let box = dom.getElementById(document, 'kissly-development')
+  let box = dom.getElementById(document, 'engine-development')
   if (box === null) {
     box = dom.createElement(document, 'div')
-    dom.setAttribute(box, 'id', 'kissly-development')
+    dom.setAttribute(box, 'id', 'engine-development')
     dom.setAttribute(box, 'role', 'status')
     dom.insertAdjacentElement(dom.body(document), 'afterend', box)
   }
@@ -230,7 +230,7 @@ function promiseLeft(event) {
 // says nothing of whether this one was saved.
 function noticeShow({ marker, heading, paragraph }) {
   const { tops: [notice] } = markupParse(
-    `<div id="${failureId}" class="tiger-web-failure" role="alert" ` +
+    `<div id="${failureId}" class="framework-failure" role="alert" ` +
     `${failureMarker}="${marker}" style="position:fixed;top:0;left:0;right:0;` +
     'z-index:2147483647;padding:0.75rem 1rem;background:#fff4f4;color:#222;' +
     'border-bottom:1px solid #d99;font-family:system-ui,sans-serif">' +
@@ -766,7 +766,7 @@ function redraw() {
 
 // A signal takes the server's value once. Where an update of a live page
 // brings another, and the page shows the signal, it shows an old value: said
-// once a page, on the page and in the terminal of `tiger-web dev`. Read after
+// once a page, on the page and in the terminal of `kissly dev`. Read after
 // every answer; the signal's entry keeps
 //   sent    the first value the page's markup holds now
 //   newer   an update of a stream changed it
@@ -804,8 +804,8 @@ function staleSay() {
       'Write the value itself in the markup instead of {{ }}, and let code that needs it read ' +
       'it from an attribute, as this.dataset.value of data-value="${...}"'
     report(kind, detail)
-    fetch('/kissly-report', { method: 'POST', credentials: 'omit', body: `${kind}: ${detail}`,
-      headers: { 'Kissly-Request': `${pageId} 0` } }).catch(() => {})
+    fetch('/engine-report', { method: 'POST', credentials: 'omit', body: `${kind}: ${detail}`,
+      headers: { 'Engine-Request': `${pageId} 0` } }).catch(() => {})
   }
 }
 
@@ -1373,8 +1373,8 @@ function requestOf(name, id, data) {
 }
 
 function headersOf(request, callOrder, extra) {
-  return { ...request.init.headers, 'Kissly-Request': `${pageId} ${callOrder}`,
-    'Kissly-Build': build, ...extra }
+  return { ...request.init.headers, 'Engine-Request': `${pageId} ${callOrder}`,
+    'Engine-Build': build, ...extra }
 }
 
 // Every call the page made and the engine has not finished with, by its
@@ -1473,7 +1473,7 @@ async function plainAnswer(entry, request, controller, began) {
       // until its first byte), and the time to begin must not.
       began()
       for (const event of events.feed(value)) {
-        if (event.event !== 'kissly') continue
+        if (event.event !== 'answer') continue
         const answer = answerRead(event.data)
         reader.cancel().catch(() => {})
         return confirmation(name, receive(answer, 'call', entry.call, null))
@@ -1639,7 +1639,7 @@ function liveNotice() {
   }
   if (liveNoticeElement === null) {
     liveNoticeElement = dom.createElement(document, 'p')
-    dom.setAttribute(liveNoticeElement, 'data-kissly-notice', 'live')
+    dom.setAttribute(liveNoticeElement, 'data-engine-notice', 'live')
     dom.textContentSet(liveNoticeElement, liveNoticeText)
     report('a stream failed twice in a row: the page says it is not receiving live updates',
       Object.values(streams).filter((s) => !s.stopped && s.failures > 0).map((s) => s.key))
@@ -1665,7 +1665,7 @@ async function streamConnect(stream) {
   silenceArm(stream, controller)
   try {
     const response = await fetch(stream.request.url, { ...stream.request.init,
-      headers: headersOf(stream.request, callOrder, { 'Kissly-Stream': '1' }),
+      headers: headersOf(stream.request, callOrder, { 'Engine-Stream': '1' }),
       signal: controller.signal })
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
     for (;;) {
@@ -1702,7 +1702,7 @@ async function streamConnect(stream) {
 }
 
 function streamEvent(stream, instance, event) {
-  if (event.event !== 'kissly') return
+  if (event.event !== 'answer') return
   let answer
   try { answer = answerRead(event.data) } catch (error) {
     report('an event that does not parse', String(error)); return
@@ -1854,7 +1854,7 @@ function pageShow(event) {
 function fatal(error) {
   failed('this page could not start', error)
   const box = dom.createElement(document, 'div')
-  dom.setAttribute(box, 'id', 'kissly-error')
+  dom.setAttribute(box, 'id', 'engine-error')
   dom.setAttribute(box, 'role', 'alert')
   dom.textContentSet(box, `This page could not start: ${error.message ?? error}`)
   dom.prepend(dom.body(document), box)
@@ -1863,7 +1863,7 @@ function fatal(error) {
 // The answer script the server appended: the document's last node, or none
 // (a script of that type anywhere else is not the server's).
 function answerScriptFind() {
-  const all = [...dom.querySelectorAllOf(document, 'script[type="kissly-answer"]')]
+  const all = [...dom.querySelectorAllOf(document, 'script[type="engine-answer"]')]
   const script = all.pop()
   if (script === undefined || dom.namespaceURI(script) !== htmlNamespace) return null
   for (let node = script; node !== dom.documentElement(document); node = dom.parentNode(node))

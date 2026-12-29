@@ -5,7 +5,7 @@ const auth = @import("auth.zig");
 const http = @import("http.zig");
 const sse = @import("sse.zig");
 const message = @import("message.zig");
-const kissly = @import("kissly.zig");
+const client_wire = @import("client_wire.zig");
 const Identity = message.Identity;
 const SessionChange = message.SessionChange;
 
@@ -87,10 +87,10 @@ pub fn close_instead(send_buf: []u8, response: Response) Response {
 /// buffer's page; 28 for the 10 of any u32) +
 /// "Cache-Control: no-cache\r\n" (25) +
 /// "Connection: keep-alive\r\n" (24) +
-/// "Set-Cookie: __Host-tiger_id=...;...\r\n" (`auth.set_cookie_header_max`,
+/// "Set-Cookie: __Host-visit_id=...;...\r\n" (`auth.set_cookie_header_max`,
 /// 235) + "\r\n" (2) = 371 at most (a Content-Length of 10 digits), and
 /// for a document of the browser's engine its policy
-/// (`kissly.policy_header`, 80): 451. Rounded up to 512, as
+/// (`client_wire.policy_header`, 80): 451. Rounded up to 512, as
 /// `docs/plans/client-travel.md` (section 3) has it: room for one more
 /// header without moving every budget again. Checked below.
 pub const header_reserve: u32 = 512;
@@ -105,8 +105,8 @@ comptime {
         "Cache-Control: no-cache\r\n".len +
         auth.set_cookie_header_max + "\r\n".len;
     assert(headers_max == 371);
-    assert(headers_max + kissly.policy_header.len == 451);
-    assert(headers_max + kissly.policy_header.len <= header_reserve);
+    assert(headers_max + client_wire.policy_header.len == 451);
+    assert(headers_max + client_wire.policy_header.len <= header_reserve);
 }
 
 /// The buffer a response is encoded into: a connection's own
@@ -191,12 +191,12 @@ pub const answer_page_max: u32 =
 /// in a large buffer: the event's headers, its head and stamp, the
 /// item's data line.
 const engine_event_page_max: u32 = http.response_large_max - sse.headers_max -
-    (kissly.event_empty_size + kissly.html_line_overhead);
+    (client_wire.event_empty_size + client_wire.html_line_overhead);
 
 /// The same for a navigation's document, live (the longer script): the
 /// header reserve, the document's wrapping and its answer script.
 const engine_document_page_max: u32 = http.response_large_max - header_reserve -
-    @as(u32, @intCast(kissly.document_size(&.{.{ .kind = .html, .bytes = "" }}, true)));
+    @as(u32, @intCast(client_wire.document_size(&.{.{ .kind = .html, .bytes = "" }}, true)));
 
 comptime {
     assert(answer_page_max == 130_320);
@@ -247,7 +247,7 @@ pub const stream_event_max = http.send_buf_max - sse.stream_event_offset -
 /// Each line break takes a data line of its own, and each further item
 /// its framing: `stream_event_fits` is the check.
 pub const stream_page_max: u32 = stream_event_max -
-    (kissly.event_empty_size + kissly.html_line_overhead);
+    (client_wire.event_empty_size + client_wire.html_line_overhead);
 
 comptime {
     assert(sse.stream_event_offset == 391);
@@ -274,14 +274,14 @@ comptime {
 /// The bytes a call's answer takes in its buffer: the event stream's
 /// headers with room for the longest cookie (`sse.headers_max`), then
 /// its one event.
-pub fn engine_event_size(items: []const kissly.Item) usize {
-    return sse.headers_max + kissly.event_size(items);
+pub fn engine_event_size(items: []const client_wire.Item) usize {
+    return sse.headers_max + client_wire.event_size(items);
 }
 
 /// The bytes a document's answer takes: the header reserve, then the
 /// document and its script.
-pub fn engine_document_size(items: []const kissly.Item, live: bool) usize {
-    return header_reserve + kissly.document_size(items, live);
+pub fn engine_document_size(items: []const client_wire.Item, live: bool) usize {
+    return header_reserve + client_wire.document_size(items, live);
 }
 
 /// The bytes a live event takes after a stream's headers and the
@@ -289,14 +289,14 @@ pub fn engine_document_size(items: []const kissly.Item, live: bool) usize {
 /// `stream_event_max` for a live operation's every answer: its events,
 /// and its document at the navigation too, so that a page that loads is
 /// a page whose updates fit (section 3).
-pub fn stream_event_fits(items: []const kissly.Item) bool {
-    return kissly.event_size(items) <= stream_event_max;
+pub fn stream_event_fits(items: []const client_wire.Item) bool {
+    return client_wire.event_size(items) <= stream_event_max;
 }
 
 /// Write HTTP headers right-aligned into the reserved space before the body.
 /// Always 200 OK — see decisions/always-200.md. `policy`: a document of
 /// the browser's engine, sent with its Content-Security-Policy
-/// (`kissly.policy_header`).
+/// (`client_wire.policy_header`).
 pub fn backfill_headers(
     send_buf: []u8,
     body_len: usize,
@@ -337,7 +337,7 @@ pub fn backfill_headers(
     }
 
     if (policy) {
-        const header = kissly.policy_header;
+        const header = client_wire.policy_header;
         stdx.copy_disjoint(.exact, u8, hdr_buf[pos..][0..header.len], header);
         pos += header.len;
     }

@@ -8,7 +8,7 @@ A minimal reactive layer for client-side UI state. Primitive values only (boolea
 
 Most "interactivity" on the web is cosmetic — toggles, tabs, dropdowns, form input, active states. The industry routes this through application-level frameworks (React, Vue, Svelte) that introduce build steps, virtual DOMs, dependency graphs, and learning curves. None of that is necessary when the server is the application and the client is just moving values around between server responses.
 
-Tiger already renders full HTML server-side. What's missing is a way to handle the small UI state that lives between server round-trips — without adopting a framework.
+Kissly already renders full HTML server-side. What's missing is a way to handle the small UI state that lives between server round-trips — without adopting a framework.
 
 ### Design constraints
 
@@ -435,4 +435,4 @@ No derived signals means no graph. No graph means no graph problems.
 
 ## Why no arrays
 
-Arrays reintroduce mutation ambiguity (`push`, `splice`, index assignment), require Proxy trapping or immutable-update discipline, and demand loop syntax in templates plus DOM node insertion/removal. Every array use case (tag lists, multi-select, reorder) is a server swap at tiger-web's latency (~3ms). The constraint keeps the runtime trivial and pushes structural changes to where they're already solved.
+Arrays reintroduce mutation ambiguity (`push`, `splice`, index assignment), require Proxy trapping or immutable-update discipline, and demand loop syntax in templates plus DOM node insertion/removal. Every array use case (tag lists, multi-select, reorder) is a server swap at kissly's latency (~3ms). The constraint keeps the runtime trivial and pushes structural changes to where they're already solved.

@@ -2,13 +2,13 @@
 
 This page is enough for one. The list at the end says when to open another.
 
-You need `tiger-web` on your `PATH`, Node.js 22 or later, and 2 GB of memory
+You need `kissly` on your `PATH`, Node.js 22 or later, and 2 GB of memory
 (1 GB with swap).
 
 ```
-tiger-web new --ts myapp
+kissly new --ts myapp
 cd myapp
-tiger-web dev
+kissly dev
 ```
 
 The first run takes 1 to 7 minutes, mostly silent, and gives an address. Leave
@@ -20,7 +20,7 @@ The first run takes 1 to 7 minutes, mostly silent, and gives an address. Leave
 | `migrations/0001_initial.sql` | How a database that exists gets there, a file for each step |
 | `src/<name>.ts` | One action: one thing a person does, or one page |
 | `tests/<rule>.test` | A test for each rule |
-| `tigerweb/` | Generated. Do not edit it |
+| `framework/` | Generated. Do not edit it |
 
 The feature: people vote for an item, each once.
 
@@ -46,7 +46,7 @@ applied: write the next number.
 `src/add_vote.ts`. The comment above each function is code.
 
 ```ts
-import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleContext, WriteDb, RenderContext, Page } from "tigerweb-node";
+import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleContext, WriteDb, RenderContext, Page } from "kissly";
 
 // [route] .add_vote
 // match POST /items/:id/votes
@@ -110,7 +110,7 @@ A page is an action that only reads, and whose `render` writes the whole
 document. Copy `src/list_items.ts` to `src/show_item.ts`, match
 `GET /items/:id`, take the queries `item` and `votes` from
 above, and write this in the body
-([the whole file](https://github.com/hireAlanAyala/tiger_web/tree/main/examples/first-feature/src/show_item.ts)).
+([the whole file](https://github.com/hireAlanAyala/kissly/tree/main/examples/first-feature/src/show_item.ts)).
 Link to it in `item_list` of `src/list_items.ts`.
 
 ```html
@@ -157,8 +157,8 @@ At the margin is what a person does. Under it: the action, its status, what the
 page says. `$milk` is an id the test makes.
 
 ```
-tiger-web check tests/one_vote.test
-tiger-web check
+kissly check tests/one_vote.test
+kissly check
 ```
 
 The second plays every test and sends requests of its own: run it once, when
@@ -169,7 +169,7 @@ the feature is whole. Then break the rule and see the test fail.
 - **The build refuses.** It says what to write. More: search `build-errors.md`
   for the name in brackets.
 - **A request fails.** Under `dev` the page shows why, and a reference:
-  `tiger-web replay <reference>` runs that request again.
+  `kissly replay <reference>` runs that request again.
 
 ## What is done for you, and what is not
 

@@ -19,7 +19,7 @@
 //! as any tool reads it (`failure_page.outcome_of`).
 //!
 //! Needs `node` and `npm` on PATH. The CLI is given the repository's
-//! own compiler (`TIGERWEB_ZIG`), so nothing is downloaded, and a cache
+//! own compiler (`KISSLY_ZIG`), so nothing is downloaded, and a cache
 //! directory under `.zig-cache/` that later runs reuse, emptied when it
 //! is over a size (`toolchain_cache_size_max`).
 
@@ -73,7 +73,7 @@ const dev_log_size_max = 1024 * 1024;
 const archive_item_source =
     \\import type {
     \\  RouteRequest, RouteResult, HandleContext, WriteDb, RenderContext, Page,
-    \\} from "tigerweb-node";
+    \\} from "kissly";
     \\
     \\// [route] .archive_item
     \\// match POST /archive
@@ -113,8 +113,8 @@ const archive_item_source =
 /// Asked for `hang`, its `handle` never returns: a sidecar stuck in a
 /// synchronous loop, which sees nothing until it is killed.
 const find_item_source =
-    \\import type { RouteRequest, RouteResult, RenderContext, HandleContext, Page } from "tigerweb-node";
-    \\import type { PrefetchContext, PrefetchDb } from "tigerweb-node";
+    \\import type { RouteRequest, RouteResult, RenderContext, HandleContext, Page } from "kissly";
+    \\import type { PrefetchContext, PrefetchDb } from "kissly";
     \\
     \\// [route] .find_item
     \\// match GET /find
@@ -158,8 +158,8 @@ const find_item_source =
 /// written in single quotes, with an escaped quote, and in a template
 /// over lines: the build reads each as the SDK sends it.
 const count_items_source =
-    \\import type { RouteRequest, RouteResult, RenderContext, Page } from "tigerweb-node";
-    \\import type { PrefetchContext, PrefetchDb } from "tigerweb-node";
+    \\import type { RouteRequest, RouteResult, RenderContext, Page } from "kissly";
+    \\import type { PrefetchContext, PrefetchDb } from "kissly";
     \\
     \\// [route] .count_items
     \\// match GET /count
@@ -196,8 +196,8 @@ const count_items_source =
 /// for many, which read differently if they are given each other's
 /// rows.
 const count_named_source =
-    \\import type { RouteRequest, RouteResult, RenderContext, Page } from "tigerweb-node";
-    \\import type { PrefetchContext, PrefetchDb } from "tigerweb-node";
+    \\import type { RouteRequest, RouteResult, RenderContext, Page } from "kissly";
+    \\import type { PrefetchContext, PrefetchDb } from "kissly";
     \\
     \\// [route] .count_named
     \\// match GET /count/named
@@ -243,8 +243,8 @@ const count_named_source =
 /// in milliseconds. The handle writes what it was given into an item
 /// named `clock-<prefetch>-<handle>`.
 const clock_item_source =
-    \\import type { RouteRequest, RouteResult, HandleContext, WriteDb, Page } from "tigerweb-node";
-    \\import type { PrefetchContext, PrefetchDb, RenderContext } from "tigerweb-node";
+    \\import type { RouteRequest, RouteResult, HandleContext, WriteDb, Page } from "kissly";
+    \\import type { PrefetchContext, PrefetchDb, RenderContext } from "kissly";
     \\
     \\// [route] .clock_item
     \\// match POST /clock
@@ -289,8 +289,8 @@ const clock_item_source =
 /// round trips). Its `route` runs in the sidecar and passes `req.now`
 /// on in the body.
 const clock_back_source =
-    \\import type { RouteRequest, RouteResult, RenderContext, Page } from "tigerweb-node";
-    \\import type { PrefetchContext, PrefetchDb } from "tigerweb-node";
+    \\import type { RouteRequest, RouteResult, RenderContext, Page } from "kissly";
+    \\import type { PrefetchContext, PrefetchDb } from "kissly";
     \\
     \\// [route] .clock_back
     \\// match GET /clock-back
@@ -327,8 +327,8 @@ const clock_back_source =
 /// when the module loaded: the build reads the handle's body and not
 /// the helper, and the sidecar refuses it when it is called.
 const stamp_request_source =
-    \\import type { RouteRequest, RouteResult, HandleContext, WriteDb, Page } from "tigerweb-node";
-    \\import { worker } from "tigerweb-node";
+    \\import type { RouteRequest, RouteResult, HandleContext, WriteDb, Page } from "kissly";
+    \\import { worker } from "kissly";
     \\
     \\const clock = Date.now;
     \\function stamped(): number {
@@ -385,8 +385,8 @@ const stamp_request_source =
 const stamp_item_source =
     \\import type {
     \\  HandleContext, WriteDb, WorkerContext, ReadDb, WorkerFailure,
-    \\} from "tigerweb-node";
-    \\import { action } from "tigerweb-node";
+    \\} from "kissly";
+    \\import { action } from "kissly";
     \\import { appendFileSync } from "node:fs";
     \\
     \\// [worker] .stamp_item
@@ -460,8 +460,8 @@ const stamp_item_source =
 /// returns null with no id, nothing in the mode `nothing`, and otherwise
 /// the id as it was sent, whatever that is.
 const late_request_source =
-    \\import type { RouteRequest, RouteResult, HandleContext, WriteDb, Page } from "tigerweb-node";
-    \\import { worker } from "tigerweb-node";
+    \\import type { RouteRequest, RouteResult, HandleContext, WriteDb, Page } from "kissly";
+    \\import { worker } from "kissly";
     \\
     \\// [route] .request_late
     \\// match POST /late
@@ -502,8 +502,8 @@ const late_request_source =
 /// Beside it, a worker that heeds no signal and never ends: its process
 /// is killed when the grace after its timeout is up, and started again.
 const stamp_late_source =
-    \\import type { HandleContext, WriteDb, WorkerContext, WorkerFailure } from "tigerweb-node";
-    \\import { action } from "tigerweb-node";
+    \\import type { HandleContext, WriteDb, WorkerContext, WorkerFailure } from "kissly";
+    \\import { action } from "kissly";
     \\
     \\// [worker] .stamp_late
     \\// timeout 2s
@@ -556,7 +556,7 @@ const stamp_late_refused_source = stamp_late_refused: {
 const big_page_source =
     \\import type {
     \\  RouteRequest, RouteResult, HandleContext, RenderContext, WriteDb, Page,
-    \\} from "tigerweb-node";
+    \\} from "kissly";
     \\
     \\// [route] .big_page
     \\// match POST /big
@@ -588,7 +588,7 @@ const big_page_source =
 /// a value far over the 4,096 bytes a value once was, and under the
 /// limit of one, `cell_value_max` (65,535).
 const store_long_source =
-    \\import type { RouteRequest, RouteResult, HandleContext, WriteDb, Page } from "tigerweb-node";
+    \\import type { RouteRequest, RouteResult, HandleContext, WriteDb, Page } from "kissly";
     \\
     \\// [route] .store_long
     \\// match POST /long
@@ -619,7 +619,7 @@ const store_long_source =
 /// A handler that takes a request's JSON body as its own and renders
 /// the length of its `text`: a page is at most 64 KiB.
 const echo_body_source =
-    \\import type { RouteRequest, RouteResult, HandleContext, RenderContext, Page } from "tigerweb-node";
+    \\import type { RouteRequest, RouteResult, HandleContext, RenderContext, Page } from "kissly";
     \\
     \\// [route] .echo_body
     \\// match POST /echo
@@ -647,8 +647,8 @@ const echo_body_source =
 /// from the source and runs itself: the rows go in the one CALL) and
 /// renders its length, not the name: a page is at most 64 KiB.
 const read_long_source =
-    \\import type { RouteRequest, RouteResult, RenderContext, Page } from "tigerweb-node";
-    \\import type { PrefetchContext, PrefetchDb } from "tigerweb-node";
+    \\import type { RouteRequest, RouteResult, RenderContext, Page } from "kissly";
+    \\import type { PrefetchContext, PrefetchDb } from "kissly";
     \\
     \\// [route] .read_long
     \\// match GET /long/:id
@@ -678,7 +678,7 @@ const read_long_source =
 /// A handler added while `dev` runs: a new operation and route, which
 /// are compiled into the server.
 const ping_source =
-    \\import type { RouteRequest, RouteResult, RenderContext, Page } from "tigerweb-node";
+    \\import type { RouteRequest, RouteResult, RenderContext, Page } from "kissly";
     \\
     \\// [route] .ping
     \\// match GET /ping
@@ -709,8 +709,8 @@ const ping_source =
 /// writes the item again, with the worker's result. The item's id is the time
 /// in hex, so that the list (ordered by id) is in the order of the runs.
 const tick_items_source =
-    \\import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "tigerweb-node";
-    \\import { worker } from "tigerweb-node";
+    \\import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "kissly";
+    \\import { worker } from "kissly";
     \\
     \\// [cron] .tick_items
     \\// every 1s
@@ -864,8 +864,8 @@ test "scaffolded project: its own operations are executed and recorded" {
         defer dir.writeFile(.{ .sub_path = "src/stamp_late.ts", .data = stamp_late_source }) catch
             @panic("the fixture's worker could not be written back");
 
-        try shell.env.put("TIGERWEB_ZIG", zig_exe);
-        try shell.env.put("TIGERWEB_CACHE", try toolchain_cache(shell));
+        try shell.env.put("KISSLY_ZIG", zig_exe);
+        try shell.env.put("KISSLY_CACHE", try toolchain_cache(shell));
         try shell.pushd(project);
         defer shell.popd();
 
@@ -905,7 +905,7 @@ test "scaffolded project: its own operations are executed and recorded" {
     // operation the request is and what to read for it.
     const generated = try std.fs.cwd().readFileAlloc(
         shell.arena.allocator(),
-        try shell.fmt("{s}/tigerweb/project.generated.zig", .{project}),
+        try shell.fmt("{s}/framework/project.generated.zig", .{project}),
         1024 * 1024,
     );
     try std.testing.expect(std.mem.indexOf(u8, generated, "null, // .find_item") != null);
@@ -1096,14 +1096,14 @@ test "scaffolded project: its own operations are executed and recorded" {
 
 /// The failure record beside the project's database holds the thrown
 /// request's record, under the reference its page gave: the handler's
-/// failure, with the CALL and answer `tiger-web dev` keeps.
+/// failure, with the CALL and answer `kissly dev` keeps.
 fn expect_failure_recorded(
     shell: *Shell,
     project: []const u8,
     reference: u128,
     operation: u16,
 ) !void {
-    const path = try shell.fmt("{s}/tiger_web.db.failures", .{project});
+    const path = try shell.fmt("{s}/site.db.failures", .{project});
     const file = try std.fs.cwd().openFile(path, .{});
     defer file.close();
 
@@ -1138,16 +1138,16 @@ fn expect_failure_recorded(
         frames,
     ));
 
-    // `tiger-web failures` reads it back: the listing names the record,
+    // `kissly failures` reads it back: the listing names the record,
     // and its reference's first 12 digits show it in full, its CALL
     // decoded. The project has only been run with `dev` (its build was
     // refused), so the CLI passes the command to the server `dev` built.
     try shell.pushd(project);
     defer shell.popd();
 
-    const release = shell.cwd.access("tigerweb/bin/tiger-web", .{});
+    const release = shell.cwd.access("framework/bin/server", .{});
     try std.testing.expectError(error.FileNotFound, release);
-    try shell.cwd.access("tigerweb/dev/bin/tiger-web", .{});
+    try shell.cwd.access("framework/dev/bin/server", .{});
 
     const reference_hex = try shell.fmt("{x:0>32}", .{reference});
     const listing = try shell.exec_stdout("{cli} failures", .{ .cli = cli_exe });
@@ -1180,10 +1180,10 @@ fn expect_failure_recorded(
 
 /// `dev` records every call (`--failures=calls`): a successful request
 /// of `operation` has a call record, its CALL and answer kept, and its
-/// writes' log entry named. `tiger-web failures` lists it only with
+/// writes' log entry named. `kissly failures` lists it only with
 /// `--calls`, and shows it by its reference.
 fn expect_call_recorded(shell: *Shell, project: []const u8, operation: u16) !void {
-    const path = try shell.fmt("{s}/tiger_web.db.failures", .{project});
+    const path = try shell.fmt("{s}/site.db.failures", .{project});
     const file = try std.fs.cwd().openFile(path, .{});
     defer file.close();
 
@@ -1245,7 +1245,7 @@ fn expect_call_recorded(shell: *Shell, project: []const u8, operation: u16) !voi
 /// replay's comparison exists to catch. Its handle prints, as a
 /// developer's log line does.
 pub const count_seen_source =
-    \\import type { RouteRequest, RouteResult, HandleContext, RenderContext, Page } from "tigerweb-node";
+    \\import type { RouteRequest, RouteResult, HandleContext, RenderContext, Page } from "kissly";
     \\
     \\let seen = 0;
     \\
@@ -1279,8 +1279,8 @@ pub const count_seen_source =
 /// `--all`, the second CALL runs in a fresh process, where the flag was
 /// never set.
 const wait_primed_source =
-    \\import type { RouteRequest, RouteResult, RenderContext, HandleContext, Page } from "tigerweb-node";
-    \\import type { PrefetchContext, PrefetchDb } from "tigerweb-node";
+    \\import type { RouteRequest, RouteResult, RenderContext, HandleContext, Page } from "kissly";
+    \\import type { PrefetchContext, PrefetchDb } from "kissly";
     \\
     \\let primed = false;
     \\
@@ -1386,8 +1386,8 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
     const stamp_runs = try worker_runs_count(shell, dir, "stamp");
     const files_before = try project_files_digest(shell, project);
 
-    try shell.env.put("TIGERWEB_ZIG", zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", zig_exe);
+    try shell.env.put("KISSLY_CACHE", try toolchain_cache(shell));
     try shell.pushd(project);
     defer shell.popd();
 
@@ -1531,14 +1531,14 @@ test "scaffolded project: a recorded call is replayed, compared, and applies not
     // was, which `start` then does not run.
     {
         try shell.exec("{cli} build", .{ .cli = cli_exe });
-        const shipped = try dir.statFile("tigerweb/bin/tiger-web");
+        const shipped = try dir.statFile("framework/bin/server");
         try dir.writeFile(.{ .sub_path = "src/ping.ts", .data = ping_source });
         const replay = try shell.exec_raw("{cli} replay {reference}", .{
             .cli = cli_exe,
             .reference = try shell.fmt("{x:0>32}", .{create_reference}),
         });
         try replay_expect(replay, 2, &.{"recorded with another registry of actions"}, &.{});
-        const shipped_after = try dir.statFile("tigerweb/bin/tiger-web");
+        const shipped_after = try dir.statFile("framework/bin/server");
         try std.testing.expectEqual(shipped.inode, shipped_after.inode);
         try std.testing.expectEqual(shipped.mtime, shipped_after.mtime);
         const start = try shell.exec_raw("{cli} start", .{ .cli = cli_exe });
@@ -1603,8 +1603,8 @@ test "scaffolded project: replay --all gives every recorded call again, each alo
     const seen_first = try dev.request(.GET, "/seen", null);
     try std.testing.expect(std.mem.indexOf(u8, seen_first.body, "<p>seen=1</p>") != null);
 
-    try shell.env.put("TIGERWEB_ZIG", zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", zig_exe);
+    try shell.env.put("KISSLY_CACHE", try toolchain_cache(shell));
     try shell.pushd(project);
     defer shell.popd();
 
@@ -1661,7 +1661,7 @@ test "scaffolded project: replay --all gives every recorded call again, each alo
                 "since); skipped ",
             "  skipped 1: a worker's run (never replayed)\n",
             "Each CALL ran in a process of its own.",
-            "tiger-web replay <reference>",
+            "kissly replay <reference>",
         }, &.{ "count_seen handle: seen=", try shell.fmt("{x:0>32} CALL 1", .{
             primed_reference,
         }) });
@@ -1696,7 +1696,7 @@ test "scaffolded project: replay --all gives every recorded call again, each alo
     }
 }
 
-/// `tiger-web replay --all`, from the project's directory,
+/// `kissly replay --all`, from the project's directory,
 /// as `shell.exec_raw` runs it, but failed past a time limit, where
 /// `exec_raw` would wait forever for a run that never ends. The limit
 /// is the bound of the one CALL that loops (10 s) and the rest of the
@@ -1784,7 +1784,7 @@ pub fn record_newest(
     slot_kind: failure_record.SlotKind,
     answered: bool,
 ) !failure_record.SlotHeader {
-    const path = try shell.fmt("{s}/tiger_web.db.failures", .{project});
+    const path = try shell.fmt("{s}/site.db.failures", .{project});
     const file = try std.fs.cwd().openFile(path, .{});
     defer file.close();
 
@@ -1809,9 +1809,9 @@ pub fn record_newest(
 fn project_files_digest(shell: *Shell, project: []const u8) !u64 {
     var hash = std.hash.Wyhash.init(0);
     const names = [_][]const u8{
-        "tiger_web.db",
-        "tiger_web.db-wal",
-        "tiger_web.db.wal",
+        "site.db",
+        "site.db-wal",
+        "site.db.wal",
         "worker-runs.log",
     };
     for (names) |name| {
@@ -1885,7 +1885,7 @@ test "scaffolded project: a prefetch's queries are read by name, one trip or two
     // is called, as the SDK would have sent them.
     const generated = try std.fs.cwd().readFileAlloc(
         shell.arena.allocator(),
-        try shell.fmt("{s}/tigerweb/project.generated.zig", .{project}),
+        try shell.fmt("{s}/framework/project.generated.zig", .{project}),
         1024 * 1024,
     );
     try std.testing.expect(std.mem.indexOf(u8, generated, "null, // .count_items") == null);
@@ -1955,7 +1955,7 @@ test "scaffolded project: every phase is given the operation's time, and a prefe
 
     const generated = try std.fs.cwd().readFileAlloc(
         shell.arena.allocator(),
-        try shell.fmt("{s}/tigerweb/project.generated.zig", .{project}),
+        try shell.fmt("{s}/framework/project.generated.zig", .{project}),
         1024 * 1024,
     );
     try std.testing.expect(std.mem.indexOf(u8, generated, "null, // .clock_item") == null);
@@ -2005,7 +2005,7 @@ test "scaffolded project: every phase is given the operation's time, and a prefe
     // A call from a page: its order of dispatch reaches every phase, on
     // one trip and on two.
     const page_hex = "0123456789abcdef0123456789abcdef";
-    const stated = [_]std.http.Header{.{ .name = "Kissly-Request", .value = page_hex ++ " 42" }};
+    const stated = [_]std.http.Header{.{ .name = "Engine-Request", .value = page_hex ++ " 42" }};
     const clock_called = try dev.request_headers(
         .POST,
         "/clock",
@@ -2132,8 +2132,8 @@ pub fn build_refused(
     try dir.writeFile(.{ .sub_path = path, .data = refused });
     defer dir.deleteFile(path) catch @panic("the refused fixture could not be removed");
 
-    try shell.env.put("TIGERWEB_ZIG", zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", zig_exe);
+    try shell.env.put("KISSLY_CACHE", try toolchain_cache(shell));
     try shell.pushd(project);
     defer shell.popd();
 
@@ -2267,10 +2267,10 @@ test "scaffolded project: a value of 60,000 bytes is written and read back whole
     try std.testing.expect(std.mem.startsWith(u8, nameless.body, said));
 }
 
-test "scaffolded project: body_max in .tigerweb sets the body limits" {
+test "scaffolded project: body_max in .framework sets the body limits" {
     // A body of 15,000 bytes is over the scaffold's limit (8,192): the
     // server answers that it is too large. With `body_max = 20000` in
-    // .tigerweb it is read, and the handler gets all of it. A value that
+    // .framework it is read, and the handler gets all of it. A value that
     // is not a number of bytes in the range stops the build. The default
     // (4,096) builds a project with a worker: the framework makes room
     // for what its failure operation is given, with no setting.
@@ -2286,10 +2286,10 @@ test "scaffolded project: body_max in .tigerweb sets the body limits" {
     defer dir.close();
 
     try dir.writeFile(.{ .sub_path = "src/echo_body.ts", .data = echo_body_source });
-    const dot_tigerweb = try dir.readFileAlloc(shell.arena.allocator(), ".tigerweb", 4096);
-    // The file as `tiger-web new` wrote it, with no body_max.
-    assert(std.mem.endsWith(u8, dot_tigerweb, scaffold_body_max));
-    const dot_tigerweb_new = dot_tigerweb[0 .. dot_tigerweb.len - scaffold_body_max.len];
+    const dot_framework = try dir.readFileAlloc(shell.arena.allocator(), ".framework", 4096);
+    // The file as `kissly new` wrote it, with no body_max.
+    assert(std.mem.endsWith(u8, dot_framework, scaffold_body_max));
+    const dot_framework_new = dot_framework[0 .. dot_framework.len - scaffold_body_max.len];
 
     const text_len = 15_000 - "{\"text\":\"\"}".len;
     const body = try shell.fmt("{{\"text\":\"{s}\"}}", .{"e" ** text_len});
@@ -2297,12 +2297,12 @@ test "scaffolded project: body_max in .tigerweb sets the body limits" {
     const echoed = try shell.fmt("<p>echoed={d}</p>", .{text_len});
 
     // Refused by the build, naming the key, the value and the range.
-    try shell.env.put("TIGERWEB_ZIG", zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", zig_exe);
+    try shell.env.put("KISSLY_CACHE", try toolchain_cache(shell));
     for ([_][]const u8{ "banana", "70000", "1023" }) |value| {
         try dir.writeFile(.{
-            .sub_path = ".tigerweb",
-            .data = try shell.fmt("{s}body_max = {s}\n", .{ dot_tigerweb_new, value }),
+            .sub_path = ".framework",
+            .data = try shell.fmt("{s}body_max = {s}\n", .{ dot_framework_new, value }),
         });
         try shell.pushd(project);
         defer shell.popd();
@@ -2319,8 +2319,8 @@ test "scaffolded project: body_max in .tigerweb sets the body limits" {
     // file, the line, the key as written and the one it resembles.
     {
         try dir.writeFile(.{
-            .sub_path = ".tigerweb",
-            .data = try shell.fmt("{s}body_mx = 20000\n", .{dot_tigerweb_new}),
+            .sub_path = ".framework",
+            .data = try shell.fmt("{s}body_mx = 20000\n", .{dot_framework_new}),
         });
         try shell.pushd(project);
         defer shell.popd();
@@ -2328,10 +2328,10 @@ test "scaffolded project: body_max in .tigerweb sets the body limits" {
         const build = try shell.exec_raw("{cli} build", .{ .cli = cli_exe });
         try std.testing.expect(build.term == .Exited);
         try std.testing.expectEqual(@as(u8, 1), build.term.Exited);
-        const line = std.mem.count(u8, dot_tigerweb_new, "\n") + 1;
+        const line = std.mem.count(u8, dot_framework_new, "\n") + 1;
         const said = try shell.fmt(
             "error[setting_unknown]: there is no setting `body_mx`\n" ++
-                "  --> .tigerweb:{d}\n" ++
+                "  --> .framework:{d}\n" ++
                 "  = help: write `body_max`\n",
             .{line},
         );
@@ -2344,7 +2344,7 @@ test "scaffolded project: body_max in .tigerweb sets the body limits" {
     // The default is less than a worker's failure operation may be
     // given, and builds: the framework sizes the message for it.
     {
-        try dir.writeFile(.{ .sub_path = ".tigerweb", .data = dot_tigerweb_new });
+        try dir.writeFile(.{ .sub_path = ".framework", .data = dot_framework_new });
         try shell.pushd(project);
         defer shell.popd();
 
@@ -2358,7 +2358,7 @@ test "scaffolded project: body_max in .tigerweb sets the body limits" {
 
     // The scaffold's 8,192: the page says it is too large and names the
     // limit, and the log says which setting it is.
-    try dir.writeFile(.{ .sub_path = ".tigerweb", .data = dot_tigerweb });
+    try dir.writeFile(.{ .sub_path = ".framework", .data = dot_framework });
     {
         var dev = try ProjectServer.start(shell, project);
         defer dev.stop();
@@ -2372,7 +2372,7 @@ test "scaffolded project: body_max in .tigerweb sets the body limits" {
             try std.testing.expect(std.mem.indexOf(u8, over.body, text) != null);
         }
         try dev.wait_until_log_count("request too large: a body of 15000 bytes, the limit " ++
-            "is 8192: body_max in .tigerweb sets it", 1);
+            "is 8192: body_max in .framework sets it", 1);
 
         const short = try dev.request(.POST, "/echo", "{\"text\":\"abc\"}");
         try short.expect_ok();
@@ -2381,8 +2381,8 @@ test "scaffolded project: body_max in .tigerweb sets the body limits" {
 
     // `body_max = 20000`: read, and the handler sees the whole body.
     try dir.writeFile(.{
-        .sub_path = ".tigerweb",
-        .data = try shell.fmt("{s}body_max = 20000\n", .{dot_tigerweb_new}),
+        .sub_path = ".framework",
+        .data = try shell.fmt("{s}body_max = 20000\n", .{dot_framework_new}),
     });
     {
         var dev = try ProjectServer.start(shell, project);
@@ -2921,7 +2921,7 @@ test "example shop: an open order page is sent again when its order is written" 
     const build = try engine_build_of(&dev);
 
     // The page's script asks for the page itself when the document is
-    // stamped live: its own address, order 0, `Kissly-Stream`. One page
+    // stamped live: its own address, order 0, `Engine-Stream`. One page
     // (a tab) per stream: the server keys a stream by its visitor, its
     // page and its operation.
     const order_path = "/orders/" ++ order_id;
@@ -3060,13 +3060,13 @@ test "example shop: an open order page is sent again when its order is written" 
 /// A stream of the server's (`docs/internal/decision-live-updates.md`), opened over
 /// a socket as the browser's engine opens a live document's own
 /// (`docs/plans/client-travel.md`, section 5): a GET over HTTP/1.1 of
-/// the page's address with `Kissly-Request: <page> 0`, `Kissly-Stream: 1`
+/// the page's address with `Engine-Request: <page> 0`, `Engine-Stream: 1`
 /// and the engine's build. Read as it arrives: the headers, then the
 /// chunks of the body, decoded, then the body's SSE events. Every wait
 /// has a deadline.
 const LiveStream = struct {
     socket: std.net.Stream,
-    /// The `__Host-tiger_id` the stream's headers set, if they set one.
+    /// The `__Host-visit_id` the stream's headers set, if they set one.
     set_cookie: ?[]const u8,
     /// The bytes received, headers first; `chunks_pos` is the first not
     /// decoded yet.
@@ -3115,12 +3115,12 @@ const LiveStream = struct {
         errdefer stream.socket.close();
 
         const cookie_line = if (cookie) |value|
-            try dev.shell.fmt("Cookie: __Host-tiger_id={s}\r\n", .{value})
+            try dev.shell.fmt("Cookie: __Host-visit_id={s}\r\n", .{value})
         else
             "";
         try stream.socket.writeAll(try dev.shell.fmt(
             "GET {s} HTTP/1.1\r\nHost: 127.0.0.1\r\nAccept: text/event-stream\r\n" ++
-                "Kissly-Request: {x:0>32} 0\r\nKissly-Stream: 1\r\nKissly-Build: {s}\r\n" ++
+                "Engine-Request: {x:0>32} 0\r\nEngine-Stream: 1\r\nEngine-Build: {s}\r\n" ++
                 "{s}\r\n",
             .{ path, page, build, cookie_line },
         ));
@@ -3162,7 +3162,7 @@ const LiveStream = struct {
                 unbuffered = std.mem.eql(u8, value, "no");
             }
             if (std.ascii.eqlIgnoreCase(name, "set-cookie")) {
-                const prefix = "__Host-tiger_id=";
+                const prefix = "__Host-visit_id=";
                 assert(std.mem.startsWith(u8, value, prefix));
                 const value_end = std.mem.indexOfScalar(u8, value, ';') orelse value.len;
                 stream.set_cookie = try shell.arena.allocator().dupe(
@@ -3307,15 +3307,15 @@ const stream_places_per_visitor = 4;
 /// (`live_spread_percent`).
 const stream_retry_first_min_ms = 4_000;
 const stream_retry_first_max_ms = 6_000;
-/// The first line of a page's event (`src/framework/kissly.zig`).
-const patch_event_head = "event: kissly\n";
+/// The first line of a page's event (`src/framework/client_wire.zig`).
+const patch_event_head = "event: answer\n";
 
 /// The engine's build of the project `dev` serves, read where a page
-/// names the engine's file (`<script src=/kissly-<build>.js>`).
+/// names the engine's file (`<script src=/engine-<build>.js>`).
 fn engine_build_of(dev: *const ProjectServer) ![]const u8 {
     const page = try dev.request(.GET, "/", null);
     try page.expect_ok();
-    const prefix = "<script src=/kissly-";
+    const prefix = "<script src=/engine-";
     const start = (std.mem.indexOf(u8, page.body, prefix) orelse
         return error.PageNamesNoEngine) + prefix.len;
     if (page.body.len < start + 32) return error.PageNamesNoEngine;
@@ -3326,7 +3326,7 @@ fn engine_build_of(dev: *const ProjectServer) ![]const u8 {
     return try dev.shell.arena.allocator().dupe(u8, build);
 }
 
-/// A `__Host-tiger_id` cookie's value: `<visitor>.<user>.<issued>.<signature>`,
+/// A `__Host-visit_id` cookie's value: `<visitor>.<user>.<issued>.<signature>`,
 /// each id 32 hex digits, the stamp 16 (`auth.zig`).
 const cookie_value_len = 32 + 1 + 32 + 1 + 16 + 1 + 64;
 
@@ -3376,7 +3376,7 @@ pub fn login(
 /// `request_login_code.ts` holds the email and then the code, each a
 /// text parameter (`[tag][len u16 BE][bytes]`).
 pub fn login_code_read(shell: *Shell, project: []const u8, email: []const u8) ![6]u8 {
-    const path = try shell.fmt("{s}/tiger_web.db.wal", .{project});
+    const path = try shell.fmt("{s}/site.db.wal", .{project});
     const bytes = try std.fs.cwd().readFileAlloc(shell.arena.allocator(), path, wal_size_max);
     const email_at = std.mem.lastIndexOf(u8, bytes, email) orelse return error.LoginCodeMissing;
     const code_at = email_at + email.len;
@@ -3824,8 +3824,8 @@ test "scaffolded project: the CLI passes the server's commands on to the built s
     const project = try project_scaffold(shell);
     defer std.fs.cwd().deleteTree(project) catch {};
 
-    try shell.env.put("TIGERWEB_ZIG", zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", zig_exe);
+    try shell.env.put("KISSLY_CACHE", try toolchain_cache(shell));
     try shell.pushd(project);
     defer shell.popd();
 
@@ -3833,20 +3833,20 @@ test "scaffolded project: the CLI passes the server's commands on to the built s
     // does not hold. Before a build there is no server to pass it to,
     // and the CLI says so instead of calling it an unknown command.
     const reset_line = "{cli} reset";
-    const database = "tiger_web.db";
+    const database = "site.db";
     try shell.cwd.writeFile(.{ .sub_path = database, .data = "{}\n" });
     const unbuilt = try shell.exec_raw(reset_line, .{ .cli = cli_exe });
     try std.testing.expect(unbuilt.term == .Exited);
     try std.testing.expectEqual(@as(u8, 1), unbuilt.term.Exited);
-    try std.testing.expect(std.mem.indexOf(u8, unbuilt.stderr, "tiger-web build") != null);
+    try std.testing.expect(std.mem.indexOf(u8, unbuilt.stderr, "kissly build") != null);
     // The server `dev` runs would do too, for this one and for
     // `failures`: with neither, the CLI names both ways to have one.
-    try std.testing.expect(std.mem.indexOf(u8, unbuilt.stderr, "tiger-web dev") != null);
+    try std.testing.expect(std.mem.indexOf(u8, unbuilt.stderr, "kissly dev") != null);
     const unread = try shell.exec_raw("{cli} failures forwarded", .{ .cli = cli_exe });
     try std.testing.expect(unread.term == .Exited);
     try std.testing.expectEqual(@as(u8, 1), unread.term.Exited);
-    try std.testing.expect(std.mem.indexOf(u8, unread.stderr, "tiger-web build") != null);
-    try std.testing.expect(std.mem.indexOf(u8, unread.stderr, "tiger-web dev") != null);
+    try std.testing.expect(std.mem.indexOf(u8, unread.stderr, "kissly build") != null);
+    try std.testing.expect(std.mem.indexOf(u8, unread.stderr, "kissly dev") != null);
 
     try shell.exec("{cli} build", .{ .cli = cli_exe });
 
@@ -3862,7 +3862,7 @@ test "scaffolded project: the CLI passes the server's commands on to the built s
     // The command it was until 2026-12-28, whatever came after it.
     const gone = try shell.exec_raw("{cli} schema --data=. reset", .{ .cli = cli_exe });
     try std.testing.expectEqual(@as(u8, 1), gone.term.Exited);
-    try std.testing.expect(std.mem.indexOf(u8, gone.stderr, "write `tiger-web reset`") != null);
+    try std.testing.expect(std.mem.indexOf(u8, gone.stderr, "write `kissly reset`") != null);
 
     // `dev` on a site's data says whose it is, before anything is changed:
     // here before it is refused, for a project with no src/.
@@ -3870,15 +3870,15 @@ test "scaffolded project: the CLI passes the server's commands on to the built s
     defer std.fs.cwd().deleteTree(site) catch {};
 
     try shell.exec("{cli} create --data={site}", .{ .cli = cli_exe, .site = site });
-    const settings = try shell.cwd.readFileAlloc(shell.arena.allocator(), ".tigerweb", 1 << 16);
+    const settings = try shell.cwd.readFileAlloc(shell.arena.allocator(), ".framework", 1 << 16);
     try shell.cwd.writeFile(.{
-        .sub_path = ".tigerweb",
+        .sub_path = ".framework",
         .data = try shell.fmt("{s}\ndata = {s}\n", .{ settings, site }),
     });
     try shell.cwd.rename("src", "src-away");
     const warned = try shell.exec_raw("{cli} dev", .{ .cli = cli_exe });
     try std.testing.expectEqual(@as(u8, 1), warned.term.Exited);
-    const site_warning = "warning: {s}/tiger_web.db is a site's data, and `dev` changes it";
+    const site_warning = "warning: {s}/site.db is a site's data, and `dev` changes it";
     try std.testing.expectStringStartsWith(
         warned.stderr,
         try shell.fmt(site_warning, .{site}),
@@ -3901,8 +3901,8 @@ test "scaffolded project: the built server runs and restarts its sidecar and its
     defer std.fs.cwd().deleteTree(project) catch {};
 
     try project_tests_secrets.prepare(shell, project);
-    try shell.env.put("TIGERWEB_ZIG", zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", zig_exe);
+    try shell.env.put("KISSLY_CACHE", try toolchain_cache(shell));
     {
         try shell.pushd(project);
         defer shell.popd();
@@ -4041,8 +4041,8 @@ test "scaffolded project: a server held up pairs every process that connected me
     const project = try project_scaffold(shell);
     defer std.fs.cwd().deleteTree(project) catch {};
 
-    try shell.env.put("TIGERWEB_ZIG", zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", zig_exe);
+    try shell.env.put("KISSLY_CACHE", try toolchain_cache(shell));
     {
         try shell.pushd(project);
         defer shell.popd();
@@ -4105,8 +4105,8 @@ test "scaffolded project: the built server kills a sidecar stuck in a handler an
     const project = try project_scaffold(shell);
     defer std.fs.cwd().deleteTree(project) catch {};
 
-    try shell.env.put("TIGERWEB_ZIG", zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", zig_exe);
+    try shell.env.put("KISSLY_CACHE", try toolchain_cache(shell));
     {
         try shell.pushd(project);
         defer shell.popd();
@@ -4166,8 +4166,8 @@ test "scaffolded project: a `node` that is a process around node's own stops the
     const project = try project_scaffold(shell);
     defer std.fs.cwd().deleteTree(project) catch {};
 
-    try shell.env.put("TIGERWEB_ZIG", zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", zig_exe);
+    try shell.env.put("KISSLY_CACHE", try toolchain_cache(shell));
     {
         try shell.pushd(project);
         defer shell.popd();
@@ -4345,12 +4345,12 @@ fn proc_read(arena: std.mem.Allocator, path: []const u8) !?[]const u8 {
     return error.ProcFileTooLong;
 }
 
-/// The id process `pid` was started with (`TIGERWEB_PROCESS`, which it
+/// The id process `pid` was started with (`FRAMEWORK_PROCESS`, which it
 /// says in READY). Null for one that ended (or ends while it is read).
 fn process_id_read(shell: *Shell, pid: std.posix.pid_t) !?u64 {
     const path = try shell.fmt("/proc/{d}/environ", .{pid});
     const environ = try proc_read(shell.arena.allocator(), path) orelse return null;
-    const prefix = "TIGERWEB_PROCESS=";
+    const prefix = "FRAMEWORK_PROCESS=";
     var variables = std.mem.splitScalar(u8, environ, 0);
     while (variables.next()) |variable| {
         if (!std.mem.startsWith(u8, variable, prefix)) continue;
@@ -4362,13 +4362,13 @@ fn process_id_read(shell: *Shell, pid: std.posix.pid_t) !?u64 {
     return error.ProcessIdMissing;
 }
 
-/// Whether process `pid` was started with `TIGERWEB_ROLE=<role>` in its
+/// Whether process `pid` was started with `FRAMEWORK_ROLE=<role>` in its
 /// environment. False for one that ended (or ends while it is read).
 fn process_role_is(shell: *Shell, pid: std.posix.pid_t, role: []const u8) !bool {
     assert(role.len > 0);
     const path = try shell.fmt("/proc/{d}/environ", .{pid});
     const environ = try proc_read(shell.arena.allocator(), path) orelse return false;
-    const wanted = try shell.fmt("TIGERWEB_ROLE={s}", .{role});
+    const wanted = try shell.fmt("FRAMEWORK_ROLE={s}", .{role});
     var variables = std.mem.splitScalar(u8, environ, 0);
     while (variables.next()) |variable| {
         if (std.mem.eql(u8, variable, wanted)) return true;
@@ -4410,7 +4410,7 @@ pub fn project_scaffold(shell: *Shell) ![]const u8 {
     return project;
 }
 
-/// Scaffold a project in a fresh directory, as `tiger-web new` writes
+/// Scaffold a project in a fresh directory, as `kissly new` writes
 /// it, and install its dependencies. Returns the absolute path.
 pub fn project_new(shell: *Shell) ![]const u8 {
     var random_bytes: [4]u8 = undefined;
@@ -4438,19 +4438,19 @@ pub fn project_new(shell: *Shell) ![]const u8 {
     return project;
 }
 
-/// What the tests' scaffold adds to `.tigerweb`: a body limit above the
+/// What the tests' scaffold adds to `.framework`: a body limit above the
 /// default (4,096), which the body limit's test reads. (Until protocol
 /// 21 a project with a worker needed it: its failure operation is given
 /// more than the default holds, and the framework now makes room.)
 const scaffold_body_max = "body_max = 8192\n";
 
 fn body_max_append(shell: *Shell, dir: std.fs.Dir) !void {
-    const dot_tigerweb = try dir.readFileAlloc(shell.arena.allocator(), ".tigerweb", 4096);
-    assert(std.mem.indexOf(u8, dot_tigerweb, "\nbody_max") == null);
-    assert(std.mem.endsWith(u8, dot_tigerweb, "\n"));
+    const dot_framework = try dir.readFileAlloc(shell.arena.allocator(), ".framework", 4096);
+    assert(std.mem.indexOf(u8, dot_framework, "\nbody_max") == null);
+    assert(std.mem.endsWith(u8, dot_framework, "\n"));
     try dir.writeFile(.{
-        .sub_path = ".tigerweb",
-        .data = try shell.fmt("{s}{s}", .{ dot_tigerweb, scaffold_body_max }),
+        .sub_path = ".framework",
+        .data = try shell.fmt("{s}{s}", .{ dot_framework, scaffold_body_max }),
     });
 }
 
@@ -4497,7 +4497,7 @@ pub fn project_scaffold_example(shell: *Shell) ![]const u8 {
 /// Where the CLI under test keeps the framework source and what the
 /// compiler has built. Not removed afterwards: the next run then
 /// compiles only what changed.
-const toolchain_cache_path = "./.zig-cache/tmp/tigerweb-cache";
+const toolchain_cache_path = "./.zig-cache/tmp/framework-cache";
 
 /// What bounds `toolchain_cache`. Every change to the framework source
 /// gives the CLI under test a new `source-<id>` and, since the compiler
@@ -4617,7 +4617,7 @@ fn socket_remove(port: u16) void {
 }
 
 /// The project being served, by a process started in its directory:
-/// `tiger-web dev`, or the built server as a deployment starts it.
+/// `kissly dev`, or the built server as a deployment starts it.
 /// What the process logs is in `dev.log`.
 pub const ProjectServer = struct {
     shell: *Shell,
@@ -4629,7 +4629,7 @@ pub const ProjectServer = struct {
         return start_in(shell, project, ".");
     }
 
-    /// `tiger-web dev` typed in `folder`, one of the project's. More of
+    /// `kissly dev` typed in `folder`, one of the project's. More of
     /// its flags are in the environment, as `DEV_FLAGS`.
     pub fn start_in(shell: *Shell, project: []const u8, folder: []const u8) !ProjectServer {
         // A second start in the same project: not the first one's port,
@@ -4644,7 +4644,7 @@ pub const ProjectServer = struct {
             "-c",
             // Its processes say when they pair and poll, which is waited
             // for (`debugSay`, shm_client.ts).
-            "TIGERWEB_ZIG=\"$1\" TIGERWEB_CACHE=\"$2\" TIGERWEB_LOG=debug " ++
+            "KISSLY_ZIG=\"$1\" KISSLY_CACHE=\"$2\" FRAMEWORK_LOG=debug " ++
                 "exec \"$0\" dev --port=0 $DEV_FLAGS >\"$3\" 2>&1",
             cli_exe,
             zig_exe,
@@ -4680,7 +4680,7 @@ pub const ProjectServer = struct {
 
     /// The same as a site that people reach is started: `SECRET_KEY` is in
     /// the environment, and nothing is shown that is for a developer. `data`
-    /// is a folder outside the project that `tiger-web create` made.
+    /// is a folder outside the project that `kissly create` made.
     pub fn start_built_site(
         shell: *Shell,
         project: []const u8,
@@ -4744,7 +4744,7 @@ pub const ProjectServer = struct {
     }
 
     /// The process the server runs as its sidecar that answers
-    /// requests: its one child started with `TIGERWEB_ROLE=requests`. Null
+    /// requests: its one child started with `FRAMEWORK_ROLE=requests`. Null
     /// between two sidecars.
     fn sidecar_pid(server: *const ProjectServer) !?std.posix.pid_t {
         const pids = try server.children_of_role("requests");
@@ -4773,7 +4773,7 @@ pub const ProjectServer = struct {
     }
 
     /// The groups of the server's commands started with
-    /// `TIGERWEB_ROLE=<role>`: its sidecar (`requests`) or its worker
+    /// `FRAMEWORK_ROLE=<role>`: its sidecar (`requests`) or its worker
     /// processes (`worker`), each the leader of its group (`processes_of_role`).
     fn children_of_role(
         server: *const ProjectServer,
@@ -4794,14 +4794,14 @@ pub const ProjectServer = struct {
             const child = try std.fmt.parseInt(std.posix.pid_t, child_text, 10);
             const cmdline_path = try dev.shell.fmt("/proc/{d}/cmdline", .{child});
             const cmdline = try proc_read(arena, cmdline_path) orelse continue;
-            if (std.mem.indexOf(u8, cmdline, "tigerweb/dev/") == null) continue;
+            if (std.mem.indexOf(u8, cmdline, "framework/dev/") == null) continue;
             if (std.mem.indexOf(u8, cmdline, "\x00start\x00") == null) continue;
             return child;
         }
         return null;
     }
 
-    /// The processes `parent` started with `TIGERWEB_ROLE=<role>`: the
+    /// The processes `parent` started with `FRAMEWORK_ROLE=<role>`: the
     /// server's children that are its commands, each the leader of its
     /// group (`supervisor.zig`, `OS.spawn`). Its other children, each
     /// command's watcher, are forks of the server with the server's
@@ -4837,10 +4837,10 @@ pub const ProjectServer = struct {
     }
 
     /// The processes of the sidecar that answers requests, now running:
-    /// those whose command line names `tigerweb-sidecar`, that run in the
+    /// those whose command line names `framework-sidecar`, that run in the
     /// project's directory (`node`),
-    /// and that the server started with `TIGERWEB_ROLE=requests` (not its
-    /// worker processes, started the same way with `TIGERWEB_ROLE=worker`).
+    /// and that the server started with `FRAMEWORK_ROLE=requests` (not its
+    /// worker processes, started the same way with `FRAMEWORK_ROLE=worker`).
     fn sidecar_processes(dev: *const ProjectServer) ![]const std.posix.pid_t {
         const arena = dev.shell.arena.allocator();
         var pids = std.ArrayList(std.posix.pid_t).init(arena);
@@ -4853,12 +4853,12 @@ pub const ProjectServer = struct {
             const cmdline_path = try dev.shell.fmt("/proc/{d}/cmdline", .{pid});
             // A process may end while it is read.
             const cmdline = try proc_read(arena, cmdline_path) orelse continue;
-            if (std.mem.indexOf(u8, cmdline, "tigerweb-sidecar") == null) continue;
+            if (std.mem.indexOf(u8, cmdline, "framework-sidecar") == null) continue;
             var cwd_buffer: [std.fs.max_path_bytes]u8 = undefined;
             const cwd_path = try dev.shell.fmt("/proc/{d}/cwd", .{pid});
             const cwd = std.fs.readLinkAbsolute(cwd_path, &cwd_buffer) catch continue;
             if (!std.mem.eql(u8, cwd, dev.project)) continue;
-            // The server starts it with TIGERWEB_ROLE in its environment.
+            // The server starts it with FRAMEWORK_ROLE in its environment.
             if (!try process_role_is(dev.shell, pid, "requests")) continue;
             try pids.append(pid);
         }
@@ -5085,7 +5085,7 @@ pub const ProjectServer = struct {
         return dev.wait_until_body_as(method, path, null, expected);
     }
 
-    /// `wait_until_body` for the browser whose `__Host-tiger_id` is `cookie`
+    /// `wait_until_body` for the browser whose `__Host-visit_id` is `cookie`
     /// (a new visitor each time when null).
     pub fn wait_until_body_as(
         dev: *const ProjectServer,
@@ -5114,8 +5114,8 @@ pub const ProjectServer = struct {
         return error.ProjectNeverServedExpected;
     }
 
-    /// A request that sends `cookie` as its `__Host-tiger_id`, and the
-    /// `__Host-tiger_id` its response sets, if any.
+    /// A request that sends `cookie` as its `__Host-visit_id`, and the
+    /// `__Host-visit_id` its response sets, if any.
     pub fn request_with_cookie(
         dev: *const ProjectServer,
         method: std.http.Method,
@@ -5133,7 +5133,7 @@ pub const ProjectServer = struct {
         const url = try dev.shell.fmt("http://127.0.0.1:{d}{s}", .{ dev.port, path });
         const cookie_header: []const std.http.Header = if (cookie) |value| &.{.{
             .name = "Cookie",
-            .value = try dev.shell.fmt("__Host-tiger_id={s}", .{value}),
+            .value = try dev.shell.fmt("__Host-visit_id={s}", .{value}),
         }} else &.{};
         var header_buffer: [16 * 1024]u8 = undefined;
         var http_request = try client.open(method, try std.Uri.parse(url), .{
@@ -5153,7 +5153,7 @@ pub const ProjectServer = struct {
         var headers = http_request.response.iterateHeaders();
         while (headers.next()) |header| {
             if (!std.ascii.eqlIgnoreCase(header.name, "set-cookie")) continue;
-            const prefix = "__Host-tiger_id=";
+            const prefix = "__Host-visit_id=";
             assert(set_cookie == null);
             assert(std.mem.startsWith(u8, header.value, prefix));
             const end = std.mem.indexOfScalar(u8, header.value, ';') orelse header.value.len;
@@ -5264,7 +5264,7 @@ fn wal_entries_count(
     write_count: u8,
 ) !u32 {
     assert(operation != 0); // 0 is the root entry.
-    const path = try shell.fmt("{s}/tiger_web.db.wal", .{project});
+    const path = try shell.fmt("{s}/site.db.wal", .{project});
     const bytes = try std.fs.cwd().readFileAlloc(shell.arena.allocator(), path, wal_size_max);
 
     var count: u32 = 0;
@@ -5286,7 +5286,7 @@ fn wal_entries_count(
 /// The timestamp of the last WAL entry of `operation`.
 fn wal_entry_timestamp_last(shell: *Shell, project: []const u8, operation: u16) !i64 {
     assert(operation != 0); // 0 is the root entry.
-    const path = try shell.fmt("{s}/tiger_web.db.wal", .{project});
+    const path = try shell.fmt("{s}/site.db.wal", .{project});
     const bytes = try std.fs.cwd().readFileAlloc(shell.arena.allocator(), path, wal_size_max);
 
     var timestamp: ?i64 = null;

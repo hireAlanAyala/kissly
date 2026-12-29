@@ -7,7 +7,7 @@ it, so it has no route and no render, and its `id`, `visitor` and `user` are
 
 ```ts
 // purge_login_codes.ts
-import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "tigerweb-node";
+import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "kissly";
 
 // [cron] .purge_login_codes
 // every 1m

@@ -25,7 +25,7 @@ const FuzzArgs = @import("fuzz_lib.zig").FuzzArgs;
 const log = std.log.scoped(.fuzz);
 
 const text_size_max = 2048;
-const word = "kissly-pack";
+const word = "engine-pack";
 
 const Text = stdx.BoundedArrayType(u8, text_size_max);
 

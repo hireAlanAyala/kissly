@@ -4,39 +4,39 @@ Three tools, each for a different stage of investigation.
 
 ## Tools
 
-### `tiger-replay verify <wal>`
+### `wal-replay verify <wal>`
 
 Validates the WAL file: checksums, hash chain, sequential ops, mutation-only entries. Run this first — if verify fails, the file is damaged and the other tools can't trust it.
 
 ```bash
-tiger-replay verify tiger_web.db.wal
+wal-replay verify site.db.wal
 # ok: entries=4 ops=1..4 time=1773760686..1773760686 size=3920
 ```
 
-### `tiger-replay inspect [options] <wal>`
+### `wal-replay inspect [options] <wal>`
 
 Prints a filtered timeline of WAL entries. This is the primary debugging tool — most questions are answered here.
 
 ```bash
 # Everything
-tiger-replay inspect tiger_web.db.wal
+wal-replay inspect site.db.wal
 
 # What happened to this product?
-tiger-replay inspect --id=00000000000000000000000000000001 tiger_web.db.wal
+wal-replay inspect --id=00000000000000000000000000000001 site.db.wal
 
 # What did this user do?
-tiger-replay inspect --user=aabbccdd11223344aabbccdd11223344 tiger_web.db.wal
+wal-replay inspect --user=aabbccdd11223344aabbccdd11223344 site.db.wal
 
 # Only updates, with body details
-tiger-replay inspect --filter=update_product --verbose tiger_web.db.wal
+wal-replay inspect --filter=update_product --verbose site.db.wal
 
 # Time window (by op number)
-tiger-replay inspect --after=100 --before=200 tiger_web.db.wal
+wal-replay inspect --after=100 --before=200 site.db.wal
 ```
 
 Filters: `--filter` (operation name), `--id` (entity UUID), `--user` (user UUID), `--after`/`--before` (op range). `--verbose` adds key body fields (name, price, version, etc.) to each line.
 
-### `tiger-replay query <wal> <sql>`
+### `wal-replay query <wal> <sql>`
 
 Loads the WAL into an in-memory SQLite database and runs your SQL against it. The table has 5 header columns for filtering and a body column for context:
 
@@ -51,30 +51,30 @@ Loads the WAL into an in-memory SQLite database and runs your SQL against it. Th
 
 ```bash
 # Timeline for a specific entity
-tiger-replay query tiger_web.db.wal \
+wal-replay query site.db.wal \
   "SELECT op, operation, body FROM entries WHERE id='00000000000000000000000000000001'"
 
 # Count operations by type
-tiger-replay query tiger_web.db.wal \
+wal-replay query site.db.wal \
   "SELECT operation, count(*) as n FROM entries GROUP BY operation ORDER BY n DESC"
 
 # Recent mutations by a specific user
-tiger-replay query tiger_web.db.wal \
+wal-replay query site.db.wal \
   "SELECT op, operation, id FROM entries WHERE user_id='aabb...' ORDER BY op DESC LIMIT 20"
 ```
 
 The body column is for display — you read it in the output to see what values were written. The header columns are for filtering and sorting.
 
-### `tiger-replay replay [options] <wal> <snapshot>`
+### `wal-replay replay [options] <wal> <snapshot>`
 
 Replays WAL entries against a database snapshot, recreating the exact state at any point in time. Use this when you need the real database to answer a question.
 
 ```bash
 # Replay everything
-tiger-replay replay tiger_web.db.wal empty_snapshot.db
+wal-replay replay site.db.wal empty_snapshot.db
 
 # Replay up to op 47 with per-operation trace logging
-tiger-replay replay --stop-at=47 --trace tiger_web.db.wal empty_snapshot.db
+wal-replay replay --stop-at=47 --trace site.db.wal empty_snapshot.db
 ```
 
 Each entry says the last migration of the tables its SQL was written for. The replay runs only entries of the database's own migration: before the first of another one it stops, says which, and exits with 1. A new database gets the tables of the project the tool was built with.

@@ -134,7 +134,7 @@ failed: what the page of check does not have
 
 A page that only has such a thing, and a step that does not use it, is
 tested. We list what we know is missing; jsdom may differ from a
-browser in ways we have not met. Open the page in `tiger-web dev` too.
+browser in ways we have not met. Open the page in `kissly dev` too.
 
 **The page's script runs as your own code.** It is not shut in: like
 your actions, it runs on your machine with your files and environment.
@@ -143,13 +143,13 @@ Test pages whose scripts you would run yourself.
 ## What is installed
 
 The first `check` that plays a test with `opens` installs jsdom
-(29 packages, 23 MB) into `tigerweb/pages/`, with `npm ci`, from npm's
+(29 packages, 23 MB) into `framework/pages/`, with `npm ci`, from npm's
 registry or its cache on your machine.
 
-- The versions and their checksums are in a lockfile that `tiger-web`
+- The versions and their checksums are in a lockfile that `kissly`
   carries. No package's install script is run.
 - It is used by `check` alone: no part of your server, or of your
   `package.json`.
 - With no network and no cache it cannot be installed, and `check`
   says so. A test that opens no page still runs by its name:
-  `tiger-web check tests/votes.test`.
+  `kissly check tests/votes.test`.

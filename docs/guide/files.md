@@ -3,7 +3,7 @@
 A photo is larger than any request may be. So the page sends it first,
 with `pack`, to where your files are kept, and your action is given its
 **name**: a text of about 110 characters that begins with
-`/kissly-pack/`, which you save in a row as any other text.
+`/engine-pack/`, which you save in a row as any other text.
 
 There are three words, `pack`, `unpack` and `page.pack`, and what a
 handle is told of a file, `ctx.packs`:
@@ -247,7 +247,7 @@ export function handle(ctx: HandleContext, db: WriteDb) {
 }
 ```
 
-`pack` is imported from `tigerweb-node`. The file goes with the action's
+`pack` is imported from `kissly`. The file goes with the action's
 writes or not at all: an action that fails, or refuses, deletes nothing.
 
 - **Delete what a row names, never what the request sent.** The name must
@@ -275,14 +275,14 @@ put back from a backup finds the files its rows name. How long is said
 when the server starts, by an application that deletes:
 
 ```
-tiger-web start ... --pack-delete-days=30
+kissly start ... --pack-delete-days=30
 ```
 
 Give at least the age of the oldest backup you would put back. `0`
 erases them within ten minutes. There is no number the server takes when
 none is given: a start without it is refused, and says so. So a page may
 say "no longer shown, and erased within 30 days", and "deleted" only
-with `0`. `tiger-web dev` needs no days: its files are there to be
+with `0`. `kissly dev` needs no days: its files are there to be
 thrown away.
 
 **After a backup is put back, files that were there before wait 7 days.**
@@ -352,11 +352,11 @@ file.
 
 ## Where files are kept
 
-Under `tiger-web dev`, in a folder beside your database. There is
-nothing to set, and `tiger-web reset` deletes it with the database.
+Under `kissly dev`, in a folder beside your database. There is
+nothing to set, and `kissly reset` deletes it with the database.
 
 A real site keeps its files in a bucket of a cloud provider, and
-`tiger-web start` refuses to begin without one when your project uses
+`kissly start` refuses to begin without one when your project uses
 files. Your code is the same. You need:
 
 1. **A bucket**, of any provider that speaks S3's protocol and can
@@ -385,10 +385,10 @@ Then give the start the bucket. The rest of the line is as
 [on any server](on-the-internet.md#4-run-it-with-systemd):
 
 ```
-tiger-web start --address=127.0.0.1 --port=3000 --data=/var/lib/shop --pack=https://<endpoint>/<bucket> --pack-hour-site=1GiB --pack-hour-person=256MiB --pack-hour-strangers=512MiB
+kissly start --address=127.0.0.1 --port=3000 --data=/var/lib/shop --pack=https://<endpoint>/<bucket> --pack-hour-site=1GiB --pack-hour-person=256MiB --pack-hour-strangers=512MiB
 ```
 
-`tiger-web create` prints this line for your project, with the blanks
+`kissly create` prints this line for your project, with the blanks
 that only you can fill.
 
 The key's id and its secret go in the environment, as `PACK_KEY_ID` and
@@ -414,7 +414,7 @@ There is no number the server takes when none is given: a start without
 the three is refused, and says the recommended ones. They are a place to
 begin. A site for a wedding's photos wants more for a day; one where
 only staff add files wants little for strangers. They are changed by
-starting again, with no build. `tiger-web dev` takes the recommended ones.
+starting again, with no build. `kissly dev` takes the recommended ones.
 
 Why three. A visitor who is not signed in is a cookie, and a new cookie
 costs one request. Somebody who wants to can take a new one for every

@@ -12,7 +12,7 @@
 //!
 //! So a process leaves the reason with the server instead: at each start
 //! the supervisor makes an empty file beside the sidecar's socket and
-//! names it in the process's environment (`TIGERWEB_START_FAILURE`). A
+//! names it in the process's environment (`FRAMEWORK_START_FAILURE`). A
 //! process that cannot start writes why in it, as text, and exits; the
 //! supervisor reads it at the reap, says it when no process has said the
 //! same (`Supervisor.failure_say`), and removes the file. A process that
@@ -38,7 +38,7 @@ const assert = std.debug.assert;
 pub const size_max = 8 * 1024;
 
 /// The environment variable that names a process's file.
-pub const env_name = "TIGERWEB_START_FAILURE";
+pub const env_name = "FRAMEWORK_START_FAILURE";
 
 /// A socket's path is at most 107 bytes (`sockaddr_un`); what is added
 /// to it is ".start-" and a place, a u8.

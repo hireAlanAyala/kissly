@@ -1,4 +1,4 @@
-//! What `tiger-web check` says of tests that passed and may prove less
+//! What `kissly check` says of tests that passed and may prove less
 //! than they state. Two slips pass in silence otherwise:
 //!
 //!   - a field of a request's data that was only ever refused: misspelt,

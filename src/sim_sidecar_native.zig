@@ -4,7 +4,7 @@
 const std = @import("std");
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const builtin = @import("builtin");
-const tiger_web = @import("tiger_web.zig");
+const dte = @import("dte.zig");
 const assert = std.debug.assert;
 const protocol = @import("framework/protocol.zig");
 const App = @import("app.zig");
@@ -275,7 +275,7 @@ test "native worker: a body past the limit fails the request; at the limit it is
     h.connect_http();
 
     // {"text":"..."}: 11 bytes around the text.
-    const text_max = tiger_web.worker.body_max - 11;
+    const text_max = dte.worker.body_max - 11;
     native_script.body_text_len = text_max + 1;
     try native_refused(&h, "bytes of JSON", .failed);
 
@@ -331,7 +331,7 @@ test "native worker: a marker the database refuses fails the request, and nothin
     h.connect_sidecar();
     h.connect_http();
 
-    h.storage.script_execute_framework("CREATE TRIGGER refuse BEFORE UPDATE ON tiger_web_log " ++
+    h.storage.script_execute_framework("CREATE TRIGGER refuse BEFORE UPDATE ON framework_log " ++
         "BEGIN SELECT RAISE(FAIL, 'no room'); END;");
     const op_before = h.wal.?.op;
     const mark = marks.check("log marker: write refused");
@@ -371,7 +371,7 @@ test "native writes: a revoke the database refuses fails the request whole, as a
     h.sidecar.session = .{ .revoke = user };
 
     h.storage.script_execute_framework("CREATE TRIGGER refuse BEFORE INSERT ON " ++
-        "tiger_web_revoked BEGIN SELECT RAISE(FAIL, 'no room'); END;");
+        "framework_revoked BEGIN SELECT RAISE(FAIL, 'no room'); END;");
     const op_before = h.wal.?.op;
     for ([_]bool{ true, false }) |native| {
         const mark = marks.check("revoke: write refused");

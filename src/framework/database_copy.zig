@@ -1,5 +1,5 @@
-//! A database copied whole into one new file: by `tiger-web backup`, by
-//! `tiger-web restore`, and by a server that lost its files
+//! A database copied whole into one new file: by `kissly backup`, by
+//! `kissly restore`, and by a server that lost its files
 //! (`src/rescue.zig`).
 //!
 //! The copy is SQLite's own (`sqlite3_backup_step`), in one step: one
@@ -25,7 +25,7 @@ const c = sqlite.c;
 /// restore says them, and takes the table out
 /// (`src/restore_command.zig`). Needed until a dispatch is a row of the
 /// database itself (`docs/plans/workers-places-and-lost-work.md`).
-pub const unfinished_table = "tiger_web_unfinished";
+pub const unfinished_table = "framework_unfinished";
 
 /// Why there is no copy, as a person is told: which file, what of it, and
 /// the words of SQLite or the system.

@@ -13,7 +13,7 @@ const assert = std.debug.assert;
 const message = @import("project").message;
 const state_machine = @import("state_machine.zig");
 const App = @import("app.zig");
-const tiger_worker = @import("framework/worker.zig");
+const framework_worker = @import("framework/worker.zig");
 const handler_random = @import("framework/handler_random.zig");
 const auth = @import("framework/auth.zig");
 const fuzz_lib = @import("fuzz_lib.zig");
@@ -22,7 +22,7 @@ const FuzzArgs = fuzz_lib.FuzzArgs;
 const StateMachine = App.SM;
 const PRNG = @import("stdx").PRNG;
 
-const fuzz_test_key: *const auth.Key = &auth.Key.init("tiger-web-test-key-0123456789ab!");
+const fuzz_test_key: *const auth.Key = &auth.Key.init("framework-test-key-0123456789ab!");
 
 const log = std.log.scoped(.fuzz);
 
@@ -45,8 +45,8 @@ fn pipeline_execute(sm: *StateMachine, msg: message.Message) ?message.Status {
     };
     // What the handle dispatches is committed by the server, which this
     // path does not go through.
-    var dispatches_buf: [tiger_worker.section_max]u8 = undefined;
-    var dispatches = tiger_worker.DispatchScope.init(&dispatches_buf);
+    var dispatches_buf: [framework_worker.section_max]u8 = undefined;
+    var dispatches = framework_worker.DispatchScope.init(&dispatches_buf);
     const result = handler.handler_execute(cache, msg, fw, &write_view, &dispatches);
     // The shop's handlers keep to the write limits; the server's
     // refusal of a handler that does not is tested in `sim_sidecar_native.zig`.

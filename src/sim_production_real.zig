@@ -77,12 +77,12 @@ pub const Production = struct {
     /// writes there is what is committed (the gates' "example"), but
     /// for the server.
     pub fn build(shell: *Shell) !void {
-        const cache = "./.zig-cache/tmp/tigerweb-cache";
+        const cache = "./.zig-cache/tmp/framework-cache";
         try std.fs.cwd().makePath(cache);
         const arena = shell.arena.allocator();
         var environment = try std.process.getEnvMap(arena);
-        try environment.put("TIGERWEB_ZIG", test_options.zig_exe);
-        try environment.put("TIGERWEB_CACHE", try std.fs.cwd().realpathAlloc(arena, cache));
+        try environment.put("KISSLY_ZIG", test_options.zig_exe);
+        try environment.put("KISSLY_CACHE", try std.fs.cwd().realpathAlloc(arena, cache));
         const built = try std.process.Child.run(.{
             .allocator = arena,
             .argv = &.{ test_options.cli_exe, "build" },
@@ -137,7 +137,7 @@ pub const Production = struct {
         const opened = try sim_production.database_open(db);
         defer _ = c.sqlite3_close(opened);
 
-        const recorded = "SELECT recorded_at_ms FROM tiger_web_migrations";
+        const recorded = "SELECT recorded_at_ms FROM framework_migrations";
         const migrated = try sim_production.rows_read(arena, opened, recorded);
         return .{
             .steps = steps.items,
@@ -477,7 +477,7 @@ pub const Production = struct {
             const environ = try std.fs.cwd().readFileAlloc(arena, environ_path, file_size_max);
             var variables = std.mem.splitScalar(u8, environ, 0);
             const found = while (variables.next()) |variable| {
-                const name = "TIGERWEB_ROLE=";
+                const name = "FRAMEWORK_ROLE=";
                 if (!std.mem.startsWith(u8, variable, name)) continue;
                 if (std.mem.eql(u8, variable[name.len..], @tagName(role))) break true;
             } else false;

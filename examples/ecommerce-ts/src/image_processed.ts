@@ -1,7 +1,7 @@
 // A product's thumbnail is made: named by the process_image worker,
 // action.image_processed(product_id, { thumbnail_url, full_url }).
 
-import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "tigerweb-node";
+import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "kissly";
 
 // [prefetch] .image_processed
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {

@@ -4,7 +4,7 @@
 // the order says so, `failed`, and a person decides whether to send it
 // again.
 
-import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "tigerweb-node";
+import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "kissly";
 
 // [prefetch] .order_email_failed
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {

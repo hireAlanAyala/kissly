@@ -64,8 +64,8 @@ const Command = struct {
 };
 
 const commands_tests = [_]Command{
-    .{ .name = "unit-test", .program = "tiger-unit-test" },
-    .{ .name = "stdx-test", .program = "tiger-stdx-test" },
+    .{ .name = "unit-test", .program = "unit-test" },
+    .{ .name = "stdx-test", .program = "stdx-test" },
 };
 
 /// Every fuzzer of the registry, which `fuzz_tests.zig` and `cfo.zig` are
@@ -76,8 +76,8 @@ const commands_fuzz = commands: {
         fuzzers.names.len + fuzzers.names_sidecar.len);
     var commands: []const Command = &.{};
     for ([_]struct { []const u8, []const []const u8 }{
-        .{ "tiger-fuzz", &fuzzers.names },
-        .{ "tiger-fuzz-sidecar", &fuzzers.names_sidecar },
+        .{ "fuzz", &fuzzers.names },
+        .{ "fuzz-sidecar", &fuzzers.names_sidecar },
     }) |binary| {
         const program, const names = binary;
         for (names) |name| commands = commands ++ [_]Command{

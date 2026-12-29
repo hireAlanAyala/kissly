@@ -92,7 +92,7 @@ change if the owner decides otherwise.
   setting. (2026-12-23, `worker-gaps`: the other choice was taken; the
   framework sizes the message for the failure body, now with `named`.)
 - **`operation` is imported**, as `worker` is (`import { operation }
-  from "tigerweb-node"`), not a true global: TypeScript needs a
+  from "kissly"`), not a true global: TypeScript needs a
   declaration either way and the build's check is the same.
 - **Worker processes** (above): 4, `--workers`, the cost in memory.
 - **The name `operation` is taken in handler files**, as `worker` is: a
@@ -114,7 +114,7 @@ change if the owner decides otherwise.
 - **Smaller**: a submitted operation with no route may not have a
   `[render]`; no target's `[handle]` may be skipped; failure-record
   kind 2 is renamed `submitted` without a format change; the role
-  reaches the bin as `TIGERWEB_ROLE` in the environment, so no `start` line
+  reaches the bin as `FRAMEWORK_ROLE` in the environment, so no `start` line
   changes.
 
 ## Why

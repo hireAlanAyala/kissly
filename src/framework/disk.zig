@@ -88,9 +88,12 @@ pub const Holder = struct {
 /// The program that holds a database, after what it is said of.
 pub const HolderSaid = struct {
     holder: ?*const Holder,
+    /// Not of a server: what it is said of has said that it is one.
+    named: bool = true,
 
     pub fn format(shown: HolderSaid, comptime _: []const u8, _: anytype, w: anytype) !void {
         const holder = shown.holder orelse return;
+        if (!shown.named) return w.print(", process {d}", .{holder.pid});
         const name = if (holder.name().len > 0) holder.name() else "unnamed";
         try w.print(": {s} (process {d})", .{ name, holder.pid });
     }

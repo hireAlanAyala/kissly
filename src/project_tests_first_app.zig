@@ -1,6 +1,6 @@
 //! Project tests: a developer's first hour.
 //!
-//! What `tiger-web new` writes, untouched, under `dev`; then the app
+//! What `kissly new` writes, untouched, under `dev`; then the app
 //! `docs/guide/your-first-app.md` makes of it (`examples/first-app`, the
 //! files the guide's code is taken from: `docs_check.zig` holds the two
 //! together), on the same database, each used in a real browser
@@ -84,8 +84,8 @@ test "scaffolded project: the starter's page, then the guide's app, in a browser
     // Its rule as a test, as the guide's last section and
     // `docs/guide/testing.md` show it: what they say `check` prints is
     // this file (`docs_check.zig`, `output_files`).
-    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", project_tests.zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
     try project_tests_check.check_expect(shell, project, 0, .{
         .stdout = @embedFile("testdata/check_first_app.txt"),
     });
@@ -96,8 +96,8 @@ test "scaffolded project: the starter's page, then the guide's app, in a browser
     defer dev.stop();
 
     // The database the scaffold made is brought to the guide's schema.
-    try dev.wait_until_log_count("tiger_web.db: applying migration 2 (0002_add_votes.sql)", 1);
-    try dev.wait_until_log_count("tiger_web.db: migration 3 applied in ", 1);
+    try dev.wait_until_log_count("site.db: applying migration 2 (0002_add_votes.sql)", 1);
+    try dev.wait_until_log_count("site.db: migration 3 applied in ", 1);
     try browse(shell, dev.port, "first-app");
     try project_tests_types.check(shell, project);
 }
@@ -136,10 +136,10 @@ test "scaffolded project: the feature of the guide's first page, in a browser" {
 
     try dir.makeDir("tests");
     for (feature_files) |path| try feature.copyFile(path, dir, path, .{});
-    try dev.wait_until_log_count("tiger_web.db: applying migration 2 (0002_add_votes.sql)", 1);
+    try dev.wait_until_log_count("site.db: applying migration 2 (0002_add_votes.sql)", 1);
 
-    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", project_tests.zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
     const one_vote = [_][]const u8{"tests/one_vote.test"};
     try project_tests_check.check_tests_expect(shell, project, &one_vote, 0, .{
         .stdout = "1 test passed, 4 steps\n",

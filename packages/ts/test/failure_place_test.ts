@@ -2,9 +2,9 @@
 // developer's own line (src/place.ts), and a promise a handler left that
 // fails (src/left.ts).
 //
-// The real bin answers the CALLs (`tiger-web replay` and `check` start
+// The real bin answers the CALLs (`kissly replay` and `check` start
 // it) in a project of its own, as a build leaves one: the handlers' file,
-// its copy in tigerweb/run/, and the generated module over the copy.
+// its copy in framework/run/, and the generated module over the copy.
 //
 // Run: npx tsx packages/ts/test/failure_place_test.ts
 
@@ -68,15 +68,15 @@ function callFrame(requestId: bigint, operation: string): Buffer {
 function answers(
   operations: string[], environment: Record<string, string>,
 ): { texts: string[]; flags: number[]; stderr: string } {
-  const project = mkdtempSync(join(tmpdir(), "tigerweb-place-test-"));
+  const project = mkdtempSync(join(tmpdir(), "framework-place-test-"));
   try {
-    for (const directory of ["src", "tigerweb/run/src"]) {
+    for (const directory of ["src", "framework/run/src"]) {
       mkdirSync(join(project, directory), { recursive: true });
       writeFileSync(join(project, directory, "a.ts"), source);
     }
     const table = "const table = (e: any) => Object.freeze(Object.assign(Object.create(null), e));";
     const here = "." + "/";
-    writeFileSync(join(project, "tigerweb/handlers.generated.ts"), `${table}
+    writeFileSync(join(project, "framework/handlers.generated.ts"), `${table}
 import * as a from "${here}run/src/a.ts";
 const names = ${JSON.stringify(names)};
 const each = (of: (name: string) => unknown) => table(Object.fromEntries(names.map((n) => [n, of(n)])));
@@ -96,7 +96,7 @@ export const phases = each((name) => ({
       length.writeUInt32LE(frame.length);
       return [length, frame];
     }));
-    const bin = fileURLToPath(new URL("../src/bin/tigerweb-replay.ts", import.meta.url));
+    const bin = fileURLToPath(new URL("../src/bin/framework-replay.ts", import.meta.url));
     const run = spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), bin], {
       cwd: project, input, stdio: ["pipe", "pipe", "pipe", "pipe"],
       env: { ...process.env, [replay_fd_variable]: "3", ...environment },
@@ -149,7 +149,7 @@ console.log("a handler that threw:");
   check("what is refused after the handler returned has no place, and names no line of ours",
     returns.startsWith("[handle] .returns: ") && !returns.includes(" (at "), returns);
   check("the stack printed names the project's own files",
-    stderr.includes("at helper (src/a.ts:2:42)") && !stderr.includes("tigerweb/run"), stderr);
+    stderr.includes("at helper (src/a.ts:2:42)") && !stderr.includes("framework/run"), stderr);
 }
 
 console.log("a promise a handler left:");
@@ -169,13 +169,13 @@ console.log("a promise a handler left:");
 
 console.log("the line a route returns its id at:");
 {
-  const project = mkdtempSync(join(tmpdir(), "tigerweb-place-test-"));
+  const project = mkdtempSync(join(tmpdir(), "framework-place-test-"));
   const back = process.cwd();
   try {
     mkdirSync(join(project, "src"));
-    mkdirSync(join(project, "tigerweb"));
+    mkdirSync(join(project, "framework"));
     const here = "." + "/";
-    writeFileSync(join(project, "tigerweb/handlers.generated.ts"), ["one", "several", "gone"]
+    writeFileSync(join(project, "framework/handlers.generated.ts"), ["one", "several", "gone"]
       .map((name) => `import { route as route__${name} } from "${here}run/src/${name}.ts";\n`)
       .join(""));
     writeFileSync(join(project, "src/one.ts"), `// [route] .one_more
@@ -217,8 +217,8 @@ export function route(req: any) {
   // link in node_modules leads: a line of it is never the developer's.
   const paths: Array<[string, string | null]> = [
     ["/p/src/a.ts", "src/a.ts"],
-    ["/p/tigerweb/run/src/a.ts", "src/a.ts"],
-    ["/p/tigerweb/node/src/bin/tigerweb-sidecar.ts", null],
+    ["/p/framework/run/src/a.ts", "src/a.ts"],
+    ["/p/framework/node/src/bin/framework-sidecar.ts", null],
     ["/p/node_modules/tsx/index.js", null],
     ["/q/src/a.ts", null],
   ];

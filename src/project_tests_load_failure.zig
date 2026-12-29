@@ -144,7 +144,7 @@ fn server_check(
     var child = std.process.Child.init(&.{
         "sh",
         "-c",
-        "exec tigerweb/dev/bin/tiger-web start --port=0 --development --data=server --log=debug " ++
+        "exec framework/dev/bin/server start --port=0 --development --data=server --log=debug " ++
             ">server.out 2>server.log",
     }, arena);
     child.cwd = project;

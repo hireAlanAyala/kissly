@@ -146,7 +146,7 @@ reads one section and no other. Hand-written pages: 24 (25 today), about
 | Page | Its question | Budget | Made from | Cut or moved |
 |---|---|---|---|---|
 | `testing.md`, `testing-pages.md`, `testing-workers-and-time.md`, `testing-check.md`, `testing-kept-rows.md` | as today | 1,350 / 1,000 / 850 / 800 / 850 | unchanged | nothing: they are read whole, and already have budgets |
-| `failures.md` | Why did this request fail? | 1,500 | "The reference", the page in development, `tiger-web failures`, replay of one record | "The server's log" (1,638) to `operating`; what is kept to `reference-limits` |
+| `failures.md` | Why did this request fail? | 1,500 | "The reference", the page in development, `kissly failures`, replay of one record | "The server's log" (1,638) to `operating`; what is kept to `reference-limits` |
 | `replay.md` | How do I run a recorded call again, changed? | 1,500 | "Replay" of `failures` (3,490): a call as text, `--call`, `--all`, the exits | the worked transcripts, to one each |
 
 **A site in use** (whoever deploys; the main agent in every measured run)

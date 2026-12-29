@@ -34,7 +34,7 @@ cp /path/to/tigerbeetle/src/io/darwin.zig framework/io/darwin.zig
 # Same for DirectIO.
 
 # 3. Remove superblock zone check in open_file (if present)
-# Same as linux.zig — comment with "not applicable to tiger_web"
+# Same as linux.zig — comment with "not applicable to dte"
 
 # 4. Add platform switch to framework/io.zig
 # const InnerIO = switch (builtin.target.os.tag) {
@@ -56,7 +56,7 @@ Docker on macOS runs a Linux VM. This works, but:
 - Adds 6-18 seconds to startup for no framework benefit
 
 With the kqueue port:
-- `tiger-web dev` runs natively on macOS
+- `kissly dev` runs natively on macOS
 - File watching uses kqueue (sub-ms, kernel-level)
 - Errors go straight to the terminal
 - No container, no VM, no port mapping, no seccomp
@@ -69,7 +69,7 @@ Docker is for **deployment**, not development:
 - CI uses Docker for reproducible builds
 - Deployment targets (Fly.io, Railway, etc.) use the Dockerfile
 
-Developers never touch Docker. `tiger-web dev` is native.
+Developers never touch Docker. `kissly dev` is native.
 
 ## What stays from the Docker session
 

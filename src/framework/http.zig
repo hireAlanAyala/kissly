@@ -16,13 +16,13 @@ pub const max_header_size = 8192;
 pub const body_max = 4096;
 
 /// The range of a project's request body limit. The binding asserts its
-/// limit is in it and the CLI refuses a `body_max` in `.tigerweb`
+/// limit is in it and the CLI refuses a `body_max` in `.framework`
 /// outside it; the reasoning is beside the binding's assertions.
 pub const body_max_floor = 1024;
 pub const body_max_ceiling = std.math.maxInt(u16);
 
 /// The order of dispatch a call from the browser's engine states, in
-/// its `Kissly-Request` header (protocol 20): the page that called (a
+/// its `Engine-Request` header (protocol 20): the page that called (a
 /// random id the engine gives each page it loads, never zero) and the
 /// call's place among that page's calls, counted from 1. Both zero
 /// when there is none: a navigation, a form, a request of any other
@@ -56,20 +56,20 @@ pub const Dispatch = struct {
 /// accepted, and `Dispatch.none`. Anything else, and the header sent
 /// twice, makes the request invalid HTTP: the engine writes it one way,
 /// so another is no request of the engine's.
-pub const dispatch_header_name = "Kissly-Request";
+pub const dispatch_header_name = "Engine-Request";
 
 /// The build a page of the engine was made with, which a call states
-/// beside `Kissly-Request`: 32 lowercase hexadecimal digits, the digest
+/// beside `Engine-Request`: 32 lowercase hexadecimal digits, the digest
 /// of the engine's file (`docs/plans/client-travel.md`, section 6). The
 /// server answers a call whose build is not its own, or absent or of
 /// another shape, with the notice that the page is out of date, before
 /// any route runs. Sent twice, the request is invalid HTTP.
-pub const build_header_name = "Kissly-Build";
+pub const build_header_name = "Engine-Build";
 
 /// The engine asks for a live operation's stream by name: this header
 /// with the value `1` (section 5). Any other value is no stream; sent
 /// twice, the request is invalid HTTP.
-pub const stream_header_name = "Kissly-Stream";
+pub const stream_header_name = "Engine-Stream";
 
 comptime {
     // Read beside Content-Length and Sec-Fetch-Site (`parse_request`).
@@ -78,9 +78,9 @@ comptime {
     assert(stream_header_name.len == 13);
 }
 
-/// A request of the browser's engine: it carried `Kissly-Request`
+/// A request of the browser's engine: it carried `Engine-Request`
 /// (`docs/plans/client-travel.md`, sections 5 and 6). Its answer is the
-/// engine's (one `kissly` event, or a stream of them), never a document.
+/// engine's (one `answer` event, or a stream of them), never a document.
 pub const EngineRequest = struct {
     /// The page that asked, never zero: a stream's key is (visitor,
     /// page, operation).
@@ -199,10 +199,10 @@ pub const ParseResult = union(enum) {
         /// once (`cookie_pairs_scan`). Points into buf — valid only
         /// while buf is live.
         identity_cookie: ?[]const u8,
-        /// The order of dispatch its `Kissly-Request` header states, or
+        /// The order of dispatch its `Engine-Request` header states, or
         /// `Dispatch.none` without one (`dispatch_parse`).
         dispatch: Dispatch,
-        /// The engine's request, when it carried `Kissly-Request`; null
+        /// The engine's request, when it carried `Engine-Request`; null
         /// otherwise.
         engine: ?EngineRequest,
         /// The headers that say where a request comes from, for the
@@ -220,7 +220,7 @@ pub const TooLarge = struct {
     body_len: u32,
     /// Its method is HEAD: its answer has no body.
     head: bool,
-    /// Whether it carried `Kissly-Request`; null when its headers were
+    /// Whether it carried `Engine-Request`; null when its headers were
     /// not read to their end and had not shown it.
     engine: ?bool,
 
@@ -245,16 +245,16 @@ pub const Client = union(enum) {
     /// A browser's navigation, or anything that names no client: a
     /// whole document.
     navigation,
-    /// The engine's call (`Kissly-Request`, no `Kissly-Stream`): one
-    /// `kissly` event.
+    /// The engine's call (`Engine-Request`, no `Engine-Stream`): one
+    /// `answer` event.
     engine_call: EngineRequest,
-    /// The engine asks for a live operation's stream (`Kissly-Stream`):
+    /// The engine asks for a live operation's stream (`Engine-Stream`):
     /// a stream of `kissly` events where one can be given, else a
     /// call's answer.
     engine_stream: EngineRequest,
 
-    /// With an engine, a request that carries `Kissly-Request` is the
-    /// engine's; without one, `Kissly-Request` gives only the order of
+    /// With an engine, a request that carries `Engine-Request` is the
+    /// engine's; without one, `Engine-Request` gives only the order of
     /// dispatch (`Request.dispatch`), and every request is a navigation.
     pub fn of(parsed: *const Parsed, comptime engine_built: bool) Client {
         if (engine_built) {
@@ -298,7 +298,7 @@ pub const Request = struct {
     close: bool,
     identity_cookie: ?[]const u8,
     cross_site: CrossSiteHeaders,
-    /// The order of dispatch its `Kissly-Request` states, with or
+    /// The order of dispatch its `Engine-Request` states, with or
     /// without an engine; `Dispatch.none` without the header.
     dispatch: Dispatch,
     client: Client,
@@ -855,9 +855,9 @@ pub fn head_read(buf: []const u8) ?Head {
 }
 
 test "http: the head of an upload" {
-    const text = "PUT /kissly-pack/v?put=1 HTTP/1.1\r\nHost: a\r\ncontent-LENGTH:  7 \r\n\r\nbody";
+    const text = "PUT /engine-pack/v?put=1 HTTP/1.1\r\nHost: a\r\ncontent-LENGTH:  7 \r\n\r\nbody";
     const head = head_read(text).?;
-    try std.testing.expectEqualStrings("/kissly-pack/v?put=1", head.path);
+    try std.testing.expectEqualStrings("/engine-pack/v?put=1", head.path);
     try std.testing.expectEqualStrings("body", text[head.size..]);
     try std.testing.expectEqualStrings("7", head.header("Content-Length").?);
     try std.testing.expectEqual(null, head.header("Cookie"));
@@ -885,7 +885,7 @@ fn body_too_large(content_length: u32, engine: ?EngineRequest) ParseResult {
     } };
 }
 
-/// The `Kissly-Request` header's value, its spaces and tabs around it
+/// The `Engine-Request` header's value, its spaces and tabs around it
 /// trimmed, as a `Dispatch`; null when it is not exactly
 /// `<32 lowercase hex digits> <order>` (`dispatch_header_name`), the
 /// page zero, or the order past `maxInt(u32)` or written with a
@@ -903,7 +903,7 @@ pub fn dispatch_parse(value: []const u8) ?Dispatch {
     return request.dispatch();
 }
 
-/// The page and order `Kissly-Request` states, the order zero for a
+/// The page and order `Engine-Request` states, the order zero for a
 /// request that is not a call; null under the rules `dispatch_parse`
 /// says.
 fn request_parse(value: []const u8) ?struct { page: u128, order: u32 } {
@@ -938,7 +938,7 @@ fn request_parse(value: []const u8) ?struct { page: u128, order: u32 } {
     return .{ .page = page, .order = @intCast(order) };
 }
 
-/// `Kissly-Build`'s value as the build it names: exactly 32 lowercase
+/// `Engine-Build`'s value as the build it names: exactly 32 lowercase
 /// hexadecimal digits; null for anything else, which no build of ours is.
 pub fn build_parse(value: []const u8) ?u128 {
     if (value.len != 32) return null;
@@ -957,7 +957,7 @@ pub fn build_parse(value: []const u8) ?u128 {
 /// Read one Cookie header's pairs (`name=value; name=value`) into
 /// `found`: each pair trimmed, its name compared whole and with case
 /// (RFC 6265, 5.4) to `auth.cookie_name`. Never a search for the name in
-/// the header: `x__Host-tiger_id`, which a sibling subdomain can set,
+/// the header: `x__Host-visit_id`, which a sibling subdomain can set,
 /// would be read as ours, and the `__Host-` prefix would protect
 /// nothing. A pair with no `=` is no cookie of ours. Bounded by the
 /// header's bytes: one pair per `;`.
@@ -1512,7 +1512,7 @@ test "Connection header case-insensitive" {
     try std.testing.expect(result.complete.keep_alive == false);
 }
 
-test "Kissly-Request: the order of dispatch, or the request is invalid" {
+test "Engine-Request: the order of dispatch, or the request is invalid" {
     const page_hex = "0123456789abcdef0123456789abcdef";
     const page: u128 = 0x0123456789abcdef0123456789abcdef;
     const accepted = [_]struct { value: []const u8, order: u32 }{
@@ -1521,7 +1521,7 @@ test "Kissly-Request: the order of dispatch, or the request is invalid" {
         .{ .value = page_hex ++ " 1234567890", .order = 1_234_567_890 },
     };
     inline for (accepted) |case| {
-        const request = "POST /a HTTP/1.1\r\nKissly-Request: " ++ case.value ++ " \t\r\n\r\n";
+        const request = "POST /a HTTP/1.1\r\nEngine-Request: " ++ case.value ++ " \t\r\n\r\n";
         const parsed = parse_request(request, body_max).complete;
         try std.testing.expectEqual(page, parsed.dispatch.page);
         try std.testing.expectEqual(case.order, parsed.dispatch.order);
@@ -1530,7 +1530,7 @@ test "Kissly-Request: the order of dispatch, or the request is invalid" {
     try std.testing.expectEqual(@as(u128, 1), dispatch_parse(lowest).?.page);
     // Order 0, the one digit: the engine's stream, not a call. None.
     try std.testing.expectEqual(Dispatch.none, dispatch_parse(page_hex ++ " 0").?);
-    const stream = "GET /a HTTP/1.1\r\nKissly-Request: " ++ page_hex ++ " 0\r\n\r\n";
+    const stream = "GET /a HTTP/1.1\r\nEngine-Request: " ++ page_hex ++ " 0\r\n\r\n";
     try std.testing.expectEqual(Dispatch.none, parse_request(stream, body_max).complete.dispatch);
 
     const refused = [_][]const u8{
@@ -1559,10 +1559,10 @@ test "Kissly-Request: the order of dispatch, or the request is invalid" {
         try std.testing.expectEqual(@as(?Dispatch, null), dispatch_parse(value));
     }
     // In a request: invalid, as is the header sent twice.
-    const malformed = "GET / HTTP/1.1\r\nkissly-request: " ++ page_hex ++ " 00\r\n\r\n";
+    const malformed = "GET / HTTP/1.1\r\nengine-request: " ++ page_hex ++ " 00\r\n\r\n";
     try std.testing.expect(parse_request(malformed, body_max) == .invalid);
-    const twice = "GET / HTTP/1.1\r\nKissly-Request: " ++ page_hex ++ " 1\r\n" ++
-        "Kissly-Request: " ++ page_hex ++ " 1\r\n\r\n";
+    const twice = "GET / HTTP/1.1\r\nEngine-Request: " ++ page_hex ++ " 1\r\n" ++
+        "Engine-Request: " ++ page_hex ++ " 1\r\n\r\n";
     try std.testing.expect(parse_request(twice, body_max) == .invalid);
     // Absent: none.
     const absent = parse_request("GET / HTTP/1.1\r\n\r\n", body_max).complete;
@@ -1572,8 +1572,8 @@ test "Kissly-Request: the order of dispatch, or the request is invalid" {
 test "an engine's request: its page, order, build and stream" {
     const page_hex = "0123456789abcdef0123456789abcdef";
     const build_hex = "00112233445566778899aabbccddeeff";
-    const call = "POST /a HTTP/1.1\r\nKissly-Request: " ++ page_hex ++ " 3\r\n" ++
-        "kissly-build: " ++ build_hex ++ " \r\n\r\n";
+    const call = "POST /a HTTP/1.1\r\nEngine-Request: " ++ page_hex ++ " 3\r\n" ++
+        "engine-build: " ++ build_hex ++ " \r\n\r\n";
     const parsed = parse_request(call, body_max).complete;
     const engine = parsed.engine.?;
     try std.testing.expectEqual(@as(u128, 0x0123456789abcdef0123456789abcdef), engine.page);
@@ -1584,8 +1584,8 @@ test "an engine's request: its page, order, build and stream" {
 
     // Its page's stream: order 0 keeps the page (the stream's key) and
     // gives no order of dispatch.
-    const stream = "GET /a HTTP/1.1\r\nKissly-Request: " ++ page_hex ++ " 0\r\n" ++
-        "Kissly-Stream: 1\r\n\r\n";
+    const stream = "GET /a HTTP/1.1\r\nEngine-Request: " ++ page_hex ++ " 0\r\n" ++
+        "Engine-Stream: 1\r\n\r\n";
     const streamed = parse_request(stream, body_max).complete;
     try std.testing.expect(streamed.engine.?.stream);
     try std.testing.expectEqual(engine.page, streamed.engine.?.page);
@@ -1594,30 +1594,30 @@ test "an engine's request: its page, order, build and stream" {
 
     // A build of another shape is none; a stream header of another value
     // asks for none.
-    const odd = "GET /a HTTP/1.1\r\nKissly-Request: " ++ page_hex ++ " 1\r\n" ++
-        "Kissly-Build: " ++ build_hex[0..31] ++ "\r\nKissly-Stream: true\r\n\r\n";
+    const odd = "GET /a HTTP/1.1\r\nEngine-Request: " ++ page_hex ++ " 1\r\n" ++
+        "Engine-Build: " ++ build_hex[0..31] ++ "\r\nEngine-Stream: true\r\n\r\n";
     const odd_parsed = parse_request(odd, body_max).complete;
     try std.testing.expectEqual(@as(?u128, null), odd_parsed.engine.?.build);
     try std.testing.expect(!odd_parsed.engine.?.stream);
     try std.testing.expectEqual(@as(?u128, null), build_parse("00112233445566778899AABBCCDDEEFF"));
 
     // Either sent twice: invalid.
-    const builds = "GET /a HTTP/1.1\r\nKissly-Request: " ++ page_hex ++ " 1\r\n" ++
-        "Kissly-Build: " ++ build_hex ++ "\r\nKissly-Build: " ++ build_hex ++ "\r\n\r\n";
+    const builds = "GET /a HTTP/1.1\r\nEngine-Request: " ++ page_hex ++ " 1\r\n" ++
+        "Engine-Build: " ++ build_hex ++ "\r\nEngine-Build: " ++ build_hex ++ "\r\n\r\n";
     try std.testing.expect(parse_request(builds, body_max) == .invalid);
-    const streams = "GET /a HTTP/1.1\r\nKissly-Request: " ++ page_hex ++ " 0\r\n" ++
-        "Kissly-Stream: 1\r\nKissly-Stream: 1\r\n\r\n";
+    const streams = "GET /a HTTP/1.1\r\nEngine-Request: " ++ page_hex ++ " 0\r\n" ++
+        "Engine-Stream: 1\r\nEngine-Stream: 1\r\n\r\n";
     try std.testing.expect(parse_request(streams, body_max) == .invalid);
 
-    // Without Kissly-Request, no engine's request, whatever else it sends.
-    const plain = "GET /a HTTP/1.1\r\nKissly-Build: " ++ build_hex ++
-        "\r\nKissly-Stream: 1\r\n\r\n";
+    // Without Engine-Request, no engine's request, whatever else it sends.
+    const plain = "GET /a HTTP/1.1\r\nEngine-Build: " ++ build_hex ++
+        "\r\nEngine-Stream: 1\r\n\r\n";
     const plain_parsed = parse_request(plain, body_max);
     try std.testing.expectEqual(@as(?EngineRequest, null), plain_parsed.complete.engine);
 }
 
 test "identity_cookie parsed from Cookie header" {
-    const req = "GET / HTTP/1.1\r\nCookie: __Host-tiger_id=abc123\r\n\r\n";
+    const req = "GET / HTTP/1.1\r\nCookie: __Host-visit_id=abc123\r\n\r\n";
     const result = parse_request(req, body_max);
     try std.testing.expect(result == .complete);
     try std.testing.expectEqualSlices(u8, result.complete.identity_cookie.?, "abc123");
@@ -1633,28 +1633,28 @@ test "identity_cookie null when no Cookie header" {
 test "identity_cookie: the cookie's name is compared whole" {
     // Each request with what the parser must read as our cookie's
     // value, null for none. A name that only contains ours (a sibling
-    // subdomain can set `x__Host-tiger_id`), the name before the rename,
+    // subdomain can set `x__Host-visit_id`), the name before the rename,
     // ours twice (in one header or two), and an empty value name nobody.
     const cases = [_]struct { request: []const u8, value: ?[]const u8 }{
-        .{ .request = "Cookie: s=xyz; __Host-tiger_id=deadbeef; other=123", .value = "deadbeef" },
-        .{ .request = "Cookie: __Host-tiger_id=deadbeef;", .value = "deadbeef" },
-        .{ .request = "Cookie:   __Host-tiger_id = abc123 \t", .value = "abc123" },
-        .{ .request = "Cookie: a=1;__Host-tiger_id=abc;b=2", .value = "abc" },
-        .{ .request = "cookie: \t__Host-tiger_id=abc", .value = "abc" },
-        .{ .request = "Cookie: x__Host-tiger_id=evil", .value = null },
-        .{ .request = "Cookie: x__Host-tiger_id=evil; __Host-tiger_id=ok", .value = "ok" },
-        .{ .request = "Cookie: __Host-tiger_idx=evil", .value = null },
-        .{ .request = "Cookie: __host-tiger_id=evil", .value = null },
-        .{ .request = "Cookie: tiger_id=old", .value = null },
-        .{ .request = "Cookie: a=__Host-tiger_id=evil", .value = null },
-        .{ .request = "Cookie: __Host-tiger_id", .value = null },
-        .{ .request = "Cookie: __Host-tiger_id=", .value = null },
+        .{ .request = "Cookie: s=xyz; __Host-visit_id=deadbeef; other=123", .value = "deadbeef" },
+        .{ .request = "Cookie: __Host-visit_id=deadbeef;", .value = "deadbeef" },
+        .{ .request = "Cookie:   __Host-visit_id = abc123 \t", .value = "abc123" },
+        .{ .request = "Cookie: a=1;__Host-visit_id=abc;b=2", .value = "abc" },
+        .{ .request = "cookie: \t__Host-visit_id=abc", .value = "abc" },
+        .{ .request = "Cookie: x__Host-visit_id=evil", .value = null },
+        .{ .request = "Cookie: x__Host-visit_id=evil; __Host-visit_id=ok", .value = "ok" },
+        .{ .request = "Cookie: __Host-visit_idx=evil", .value = null },
+        .{ .request = "Cookie: __host-visit_id=evil", .value = null },
+        .{ .request = "Cookie: visit_id=old", .value = null },
+        .{ .request = "Cookie: a=__Host-visit_id=evil", .value = null },
+        .{ .request = "Cookie: __Host-visit_id", .value = null },
+        .{ .request = "Cookie: __Host-visit_id=", .value = null },
         .{ .request = "Cookie: session=xyz; other=123", .value = null },
-        .{ .request = "Cookie: __Host-tiger_id=a; __Host-tiger_id=b", .value = null },
-        .{ .request = "Cookie: __Host-tiger_id=a; __Host-tiger_id=a", .value = null },
-        .{ .request = "Cookie: __Host-tiger_id=a\r\nCookie: __Host-tiger_id=b", .value = null },
-        .{ .request = "Cookie: __Host-tiger_id=\r\nCookie: __Host-tiger_id=b", .value = null },
-        .{ .request = "Cookie: __Host-tiger_id=a\r\nCookie: other=b", .value = "a" },
+        .{ .request = "Cookie: __Host-visit_id=a; __Host-visit_id=b", .value = null },
+        .{ .request = "Cookie: __Host-visit_id=a; __Host-visit_id=a", .value = null },
+        .{ .request = "Cookie: __Host-visit_id=a\r\nCookie: __Host-visit_id=b", .value = null },
+        .{ .request = "Cookie: __Host-visit_id=\r\nCookie: __Host-visit_id=b", .value = null },
+        .{ .request = "Cookie: __Host-visit_id=a\r\nCookie: other=b", .value = "a" },
     };
     for (cases) |case| {
         var buffer: [256]u8 = undefined;
@@ -1846,8 +1846,8 @@ test "fuzz — parse_request at every truncation point" {
         "DELETE /x HTTP/1.0\r\n\r\n",
         "GET /path HTTP/1.1\r\nConnection: close\r\n\r\n",
         "POST /data HTTP/1.0\r\nConnection: keep-alive\r\nContent-Length: 3\r\n\r\nabc",
-        "GET / HTTP/1.1\r\nCookie: __Host-tiger_id=aabbccdd11223344\r\n\r\n",
-        "GET / HTTP/1.1\r\nCookie: session=xyz; __Host-tiger_id=aabbccdd\r\n\r\n",
+        "GET / HTTP/1.1\r\nCookie: __Host-visit_id=aabbccdd11223344\r\n\r\n",
+        "GET / HTTP/1.1\r\nCookie: session=xyz; __Host-visit_id=aabbccdd\r\n\r\n",
         "POST / HTTP/1.1\r\nHost: a\r\nOrigin: http://a\r\nSec-Fetch-Site: none\r\n\r\n",
     };
 
@@ -1863,10 +1863,10 @@ test "fuzz — parse_request at every truncation point" {
 }
 
 test "HEAD is read as a GET that wants no body; no other method is" {
-    const head = parse_request("HEAD /kissly-0.js HTTP/1.1\r\n\r\n", body_max_floor);
+    const head = parse_request("HEAD /engine-0.js HTTP/1.1\r\n\r\n", body_max_floor);
     try std.testing.expectEqual(Method.get, head.complete.method);
     try std.testing.expect(head.complete.head);
-    try std.testing.expectEqualStrings("/kissly-0.js", head.complete.path);
+    try std.testing.expectEqualStrings("/engine-0.js", head.complete.path);
     try std.testing.expect(head.complete.keep_alive);
     const get = parse_request("GET / HTTP/1.1\r\n\r\n", body_max_floor);
     try std.testing.expect(!get.complete.head);

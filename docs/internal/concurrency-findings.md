@@ -53,7 +53,7 @@ product; `mixed` nine `get` to one `write`; `order` create an order,
 which dispatches a worker that waits 10 ms and completes.
 
 The scripts and raw series are outside the repository
-(`~/.cache/tiger-conc-bench/`); they are a client of about a hundred
+(`~/.cache/framework-conc-bench/`); they are a client of about a hundred
 lines of Node and a loop over the builds.
 
 ## Figures

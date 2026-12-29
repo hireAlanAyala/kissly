@@ -1,4 +1,4 @@
-import type { RouteRequest, PrefetchContext, PrefetchDb, RenderContext, Page } from "tigerweb-node";
+import type { RouteRequest, PrefetchContext, PrefetchDb, RenderContext, Page } from "kissly";
 
 // The page: a photo that anyone may see, and a contract that only the
 // browser that added it may.

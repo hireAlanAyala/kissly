@@ -1,63 +1,51 @@
-# Decision: Package Naming Convention
+# Decision: names, the product's and ours
 
-Locked 2026-05-06 as part of Roadmap v1 Phase 1 (`docs/plans/release.md`). Mirrors TigerBeetle's `tigerbeetle-{client}` lowercase-no-separator pattern.
+Decided 2026-12-28 (owner). It replaces the convention of 2026-05-06 (`tiger-web` for the
+command, `tigerweb-node` for the package, `TigerWeb` in prose), from when the framework was called
+Tiger Web. It is called **Kissly**.
 
-## Project identity (recap)
+TigerBeetle's core is `vsr`, not `tigerbeetle`: the product's name is for its users. A name that is
+also inside the code, in a user's database and in their browser is one that can only be changed with
+a migration.
 
-| Form | Where used | Example |
+## Three kinds of name
+
+| Kind | What | Its name |
 |---|---|---|
-| `TigerWeb` (CamelCase) | Display, prose, CHANGELOG headings, log scopes, module names | `## TigerWeb 0.1.0` |
-| `tigerweb` (lowercase, no separator) | Tag prefix, npm/crates package names | `tigerweb-{sha}`, `tigerweb-node` |
-| `tiger-web` (kebab-case) | Binary CLI name only | `./tiger-web start` |
+| A. Read by a user as the product | the command, the package or crate a handler imports, the object a page's code calls (`kissly.action`) and `<script type="kissly">`, the documents, the site, messages, the two variables of the command, its cache folder, release files | `kissly`, literally |
+| B. Inside the code | modules, identifiers, files, log scopes, test programs, build steps | what the thing is: `framework`, `server`, `fuzz`, `unit-test`, `wal-replay`, `gates`. The core, which knows no application, (`decision-vocabulary.md`) is `dte` as TigerBeetle's is `vsr`: Deterministic Transaction Engine. An engine: it does not run a user's code (node does), it asks it for decisions. `dte` is only in the source |
+| C. Left on a disk or in a browser | tables, the cookie, files, shared memory, public paths, headers, the project's folder | neutral: `framework_...`, `engine-...`, or what it is |
 
-## Build-options module name
+A is changed by `src/scripts/rename_product.py "<old>" "<new>"`. It moves no data. Where code uses
+the name as a value it takes it from `src/product.zig`; a message holds the word as it is, so that
+what a user was told can be searched for in the source.
 
-**Locked: `build_options`** (Zig stdlib convention).
+Tidy holds B and C to it (`tidy_product_name`): the product's name joined to another word, in an
+identifier, or in a file's name is refused, and so is every name the product had.
 
-TB uses `vsr_options` because their public hub IS named `vsr`. TigerWeb's hub is named `tiger_web` (with underscore, snake_case Zig file naming) and the build-options module follows the generic Zig convention `build_options` to match the 47+ existing import sites in TigerWeb's source. Renaming would touch every site for purely cosmetic alignment. The doc decision is to keep the existing convention and acknowledge it explicitly.
+## Kind C, one by one
 
-## npm package — TypeScript adapter
+| | Name | Why |
+|---|---|---|
+| Tables, the reserved prefix | `framework_` | One database has one framework. The prefix says "not yours" as `sqlite_` does; a bare `log` would not, and would take the name from the application |
+| The cookie | `__Host-visit_id` | A browser does not keep ports apart: on one localhost a plain `session` or `id` is another program's too |
+| The database and what is beside it | `site.db`, `site.db.wal`, `site.db.failures` | In a folder that is the site's alone |
+| Shared memory, sockets | `/dev/shm/framework-<port>`, `/tmp/framework_admin_<port>.sock` | Folders of the whole machine: the word says whose, the port which |
+| What the engine serves, and what it and the client say to each other | `/engine-<build>.js`, `/engine-pack/`, `Engine-Request`, `#engine-failure` | The addresses of packed files are in databases and in mails: dear to change. Not `client-`, the word for the sender: `data-client-id` and `/client-list` are an application's own. No route of an application may begin `/engine-`, and the build says so |
+| The project's folder and settings | `framework/`, `.framework`, `framework/bin/server` | They are in a service's file, a Dockerfile, a `.gitignore`. A folder of the command's name would collide with the command put into the project |
+| What the server gives its processes | `FRAMEWORK_ROLE` and others | Both ends are ours |
+| `KISSLY_ZIG`, `KISSLY_CACHE`, the cache folder | the product's | Among those of every program of the machine; a name lost costs one download |
+| Labels of keys, the failure file's magic | `framework.random.v1`, `failures` | Changing one changes every value made with it |
 
-**Locked: `tigerweb-node`** (unscoped).
+`framework` has as many letters as `tiger_web` had, `engine` as `kissly`, `visit_id` as `tiger_id`. So
+no size moved, and no limit that is counted from one: the longest page is a sum that has the names of
+headers in it.
 
-Mirrors TB's `tigerbeetle-{language}` pattern 1:1 (TB has `tigerbeetle-node`, `tigerbeetle-go`, etc. — unscoped, lowercase, hyphen-separated, suffixed with the *language* not the role). Phase 7 of `release.md` revised this from the prior placeholder `tigerweb-{language}` after `release.zig` (cp from TB) landed `tigerweb-node-{tag}.tgz` as the npm tarball — surfacing the realignment as a Phase 0/3 escape resolved by adopting the TB-shape name.
+## Packages
 
-Rejected alternatives:
-- `@tigerweb/node` (scoped) — npm scopes require additional registration; the unscoped form is simpler and matches TB.
-- `@tiger-web/node` (kebab in scope) — mixes our binary-CLI form (kebab) with the package form (lowercase-no-separator), creates inconsistency.
-- `tiger-web-node` (kebab unscoped) — kebab form is reserved for the CLI binary only; package names use the lowercase-no-separator form.
-- `tigerweb` (no language suffix) — too generic; doesn't distinguish from a future `tigerweb-go`, `tigerweb-rust`, etc.
-- `tigerweb-{language}` (role suffix) — earlier placeholder; the role name varies (sidecar vs adapter vs runtime) but the *language* is canonical.
+- npm: `kissly` (`packages/ts`). It is not published: the command carries it into a project.
+- crates.io: `kissly` (`packages/rust/sdk`), the same.
+- Another language: `kissly` where its registry has names of one word.
+- All have the version of the release.
 
-## crates.io package — Rust adapter (future)
-
-**Locked (anticipatory): `tigerweb-rust`** (Cargo crate name).
-
-Cargo conventions allow hyphen-separated names; matches the npm form for cross-language consistency. When `multi-language-adapters.md` Phase 5 lands the Rust adapter, this name is reserved.
-
-## Other languages (deferred)
-
-When Go, Ruby, PHP adapters land per `multi-language-adapters.md` Phase 6:
-
-- Go: module path `github.com/<owner>/tigerweb-go` (Go modules use repo paths, not registry names; no separate registration).
-- Ruby: rubygems `tigerweb-ruby` (rubygems convention is hyphen-separated).
-- PHP: packagist `<vendor>/tigerweb-php` (composer requires vendor prefix).
-
-## Reserved-but-not-published names
-
-To prevent squatting:
-- `tigerweb` on npm — register a placeholder package pointing at `tigerweb-node` if it becomes available.
-- `tigerweb-cli` — reserved for a possible CLI distribution package.
-
-## Versioning
-
-All adapter packages version **lock-step with the framework's `Release`.** When TigerWeb 0.1.0 ships, `tigerweb-node` ships at 0.1.0. The `release_triple_client_min` in `release.zig` (cp from TB) coordinates min-compatible-adapter-version per release.
-
-This matches TB's pattern: every release publishes every adapter at the same version. No drift between framework and adapter.
-
-## See also
-
-- `docs/internal/decision-changelog-format.md` — release identity + cadence
-- `docs/plans/release.md` — Phase 5a uses these names in the multi-language orchestration
-- `docs/plans/multi-language-adapters.md` — broader multi-language adapter plan
-- `tigerbeetle/src/scripts/release.zig` — per-language publish orchestration we cp from
+The build-options module stays `build_options`, Zig's own convention.

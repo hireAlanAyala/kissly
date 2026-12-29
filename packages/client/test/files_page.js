@@ -1,7 +1,7 @@
 // The guide's app of files (examples/files, docs/guide/files.md), in a real
 // browser: headless Chromium (chromium.js) against a running site of it,
 // whose database is new. The last argument says where the site keeps its
-// files: `folder` for `tiger-web dev`, `bucket` for `tiger-web start` with
+// files: `folder` for `kissly dev`, `bucket` for `kissly start` with
 // a provider's.
 //
 //   node packages/client/test/files_page.js <base url> <folder for the files it chooses> folder|bucket
@@ -97,7 +97,7 @@ async function photos() {
   await shows('no picture: the action says so', message, 'Choose a JPEG, PNG or WebP picture.')
   await choose('photo', 'cat.exe', Buffer.from('MZ'))
   // Its words, not that it is there: a page keeps an empty one.
-  await shows('a type that is not taken: the notice says so', `document.getElementById('kissly-failure')?.textContent`,
+  await shows('a type that is not taken: the notice says so', `document.getElementById('engine-failure')?.textContent`,
     'The file was not added. Files of this kind cannot be added here.')
   check('one photo as before', (await js(widths)).length, 1)
   await cdp('Page.navigate', { url: base + '/' })

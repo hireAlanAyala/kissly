@@ -9,7 +9,7 @@
 // the code changed. It is never a reason to refuse anything.
 //
 // What is hashed, from the project's directory (the process's working
-// directory, where the bins load `tigerweb/handlers.generated.ts`):
+// directory, where the bins load `framework/handlers.generated.ts`):
 //
 // 1. The project's own source the handlers load: the generated
 //    registry, then every file a relative import reaches from it, one
@@ -63,7 +63,7 @@ export const fingerprint_files_max = 4096;
 export const fingerprint_bytes_max = 64 * 1024 * 1024;
 
 /** The registry the bins load, and where the walk begins: in the
- *  build's directory. A file there is named as in `tigerweb/`, wherever
+ *  build's directory. A file there is named as in `framework/`, wherever
  *  the copy is that runs: the same code has the same fingerprint. */
 const registry_name = "handlers.generated.ts";
 
@@ -72,7 +72,7 @@ export const fingerprint_lockfiles = [
   "bun.lock", "npm-shrinkwrap.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock",
 ];
 
-const domain = "tiger-web handlers fingerprint 1\n";
+const domain = "framework handlers fingerprint 1\n";
 
 const enum Part { project = 1, lockfiles = 2, sdk = 3 }
 
@@ -176,7 +176,7 @@ function projectSources(root: string, budget: { files: number; bytes: number }):
     const [path, bytes] = pending.pop()!;
     const own = relative(root, path).split(sep).join("/");
     const named = own.startsWith(`${build_directory}/`)
-      ? `tigerweb${own.slice(build_directory.length)}` : own;
+      ? `framework${own.slice(build_directory.length)}` : own;
     files.push(counted({ path: named, bytes }, budget));
     for (const match of bytes.toString("utf8").matchAll(importPattern)) {
       const target = importResolve(dirname(path), match[2]);

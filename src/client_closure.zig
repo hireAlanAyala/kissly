@@ -11,7 +11,7 @@
 //! from`, `import()`, `require()`, `import x = require()`; never an
 //! `import type`) is one of:
 //!
-//! - a package: a bare name (`tigerweb-node`, `node:fs`, `@scope/x/y`).
+//! - a package: a bare name (`kissly`, `node:fs`, `@scope/x/y`).
 //!   The one exception to "the build read it": a package is not the
 //!   project's code, and its files are not copied.
 //! - a relative path (`./x`, `../lib/y.ts`) that resolves, by the rules
@@ -20,7 +20,7 @@
 //! - refused at the specifier: a path that resolves to nothing
 //!   (`client_import_not_found`), to a file the build has no grammar
 //!   for (`client_import_no_grammar`: `.tsx`, `.jsx`, `.json`, any
-//!   other), outside the project or into `node_modules/` or `tigerweb/`
+//!   other), outside the project or into `node_modules/` or `framework/`
 //!   (`client_import_leaves_project`); an alias, which the loader
 //!   resolves from configuration the build does not read (`#name`, an
 //!   absolute path, a URL: `client_import_alias`); and an `import()` or
@@ -256,7 +256,7 @@ fn file_found(path: []const u8) Resolution {
 fn outside(path: []const u8) ?[]const u8 {
     var parts = std.mem.splitScalar(u8, path, '/');
     const first = parts.first();
-    if (std.mem.eql(u8, first, "tigerweb")) return "in tigerweb/, which the build writes";
+    if (std.mem.eql(u8, first, "framework")) return "in framework/, which the build writes";
     parts.reset();
     while (parts.next()) |part| {
         if (std.mem.eql(u8, part, "node_modules")) return "in node_modules/";
@@ -741,10 +741,10 @@ test "client_closure: what is a package, and what is refused before any file is 
         .{ .path = "src/a.ts", .content = "" },
         .{ .path = "lib/b.ts", .content = "" },
         .{ .path = "node_modules/p/index.js", .content = "" },
-        .{ .path = "tigerweb/run/src/a.ts", .content = "" },
+        .{ .path = "framework/run/src/a.ts", .content = "" },
     } };
     const tree = test_tree.tree();
-    const packages = [_][]const u8{ "tigerweb-node", "node:fs", "@scope/name/file.js", "a.b/c" };
+    const packages = [_][]const u8{ "kissly", "node:fs", "@scope/name/file.js", "a.b/c" };
     for (packages) |specifier| {
         try testing.expect(try resolve(arena, tree, "src/a.ts", specifier) == .package);
     }
@@ -758,7 +758,7 @@ test "client_closure: what is a package, and what is refused before any file is 
         .{ "./a.ts#x", .client_import_alias },
         .{ "../../x.ts", .client_import_leaves_project },
         .{ "../node_modules/p/index.js", .client_import_leaves_project },
-        .{ "../tigerweb/run/src/a.ts", .client_import_leaves_project },
+        .{ "../framework/run/src/a.ts", .client_import_leaves_project },
         .{ "./missing.ts", .client_import_not_found },
         .{ "./", .client_import_not_found },
     };

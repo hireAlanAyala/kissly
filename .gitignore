@@ -3,33 +3,33 @@ dev.env
 .zig-cache
 zig-out/
 zig/
-# Build artifact: scripts/ci.zig symlinks zig-out/dist/tiger-web to repo root so
-# examples/*/ci.zig can call ../../tiger-web. Convenience symlink, not content.
-/tiger-web
+# Build artifact: scripts/ci.zig symlinks zig-out/dist/kissly to repo root so
+# examples/*/ci.zig can call ../../kissly. Convenience symlink, not content.
+/kissly
 *.db
 *.db-wal
 *.db-shm
 *.wal
 *.o
-# The server `tiger-web build` compiles for a project, and the one `tiger-web dev`
-# runs. The rest of an example's tigerweb/ is committed and checked for
+# The server `kissly build` compiles for a project, and the one `kissly dev`
+# runs. The rest of an example's framework/ is committed and checked for
 # freshness in CI.
-examples/*/tigerweb/bin/
-examples/*/tigerweb/dev/
+examples/*/framework/bin/
+examples/*/framework/dev/
 # The framework's TypeScript package, which the CLI writes at each build.
-examples/*/tigerweb/node/
+examples/*/framework/node/
 # The guide, which the CLI writes at each build. Its one source is docs/guide/.
-examples/*/tigerweb/guide/
-# What `tiger-web check` builds and the files of its runs.
-examples/*/tigerweb/check/
-examples/*/tigerweb/replay/
-# What runs a page under `tiger-web check`, written and installed by it.
-examples/*/tigerweb/pages/
-examples/*/tigerweb/*.lock
+examples/*/framework/guide/
+# What `kissly check` builds and the files of its runs.
+examples/*/framework/check/
+examples/*/framework/replay/
+# What runs a page under `kissly check`, written and installed by it.
+examples/*/framework/pages/
+examples/*/framework/*.lock
 # The copy of a project's handlers and of what they import, with its
 # pages rewritten: what runs (src/annotation_client.zig).
-examples/*/tigerweb/run/
-examples/*/tigerweb/project.generated.js
+examples/*/framework/run/
+examples/*/framework/project.generated.js
 # generated/ is committed — scanner outputs are checked for freshness in CI.
 # TB pattern: generate, commit, CI verifies `git diff --exit-code`.
 # kissly.dev as built by `python3 site/build.py`; site.yml builds and
@@ -42,7 +42,6 @@ __pycache__/
 addons/shm/build/
 # Left in old checkouts by the tooling of April 2026; nothing writes them now.
 .focus/
-.tiger-web/
 # kcov output from src/scripts/coverage.zig
 coverage/
 # Older kcov output dir from pre-G.0.b runs — kept here for the

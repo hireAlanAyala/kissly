@@ -1,7 +1,7 @@
 // The confirmation email went out: named by the send_order_email worker,
 // action.order_email_sent(order_id, {}).
 
-import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "tigerweb-node";
+import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "kissly";
 
 // [prefetch] .order_email_sent
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {

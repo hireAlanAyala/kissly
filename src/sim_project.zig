@@ -7,7 +7,7 @@
 //! It names no project and no test. Two drive it: the comparison with
 //! production (`sim_production_simulated.zig`), which gives it what a
 //! production server did and so holds it to that server byte for byte,
-//! and `tiger-web check` (`check_main.zig`), a developer's own tests.
+//! and `kissly check` (`check_main.zig`), a developer's own tests.
 //!
 //! What it plays in the place of a process or of the machine: the
 //! client (`request_run`), the request process (`calls_answer`), the

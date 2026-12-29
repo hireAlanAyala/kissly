@@ -2,7 +2,7 @@
 //!
 //! We have a number of machines which run
 //!
-//!     git clone https://github.com/hireAlanAyala/tiger_web && cd tiger_web
+//!     git clone https://github.com/hireAlanAyala/kissly && cd kissly
 //!     while True:
 //!         git fetch origin && git reset --hard origin/main
 //!         zig build scripts -- cfo
@@ -29,7 +29,7 @@
 //! Every `args.refresh`, and at the end of the fuzzing loop:
 //! 1. CFO collects a list of seeds (some of which are failing),
 //! 2. merges this list into the previous set of seeds,
-//! 3. pushes the new list to https://github.com/hireAlanAyala/tiger-web-devhubdb/
+//! 3. pushes the new list to https://github.com/hireAlanAyala/kissly-devhubdb/
 //!
 //! Rules for merging:
 //!
@@ -145,7 +145,7 @@ const Fuzzer = enum {
         }
     }
 
-    /// Whether the fuzzer is in `tiger-fuzz-sidecar`, the binary
+    /// Whether the fuzzer is in `fuzz-sidecar`, the binary
     /// compiled with the sidecar simulation's project, not the shop's.
     fn sidecar(comptime fuzzer: Fuzzer) bool {
         // Every name of one list, each compared a byte at a time, for
@@ -258,7 +258,7 @@ const Fuzzer = enum {
     });
 
     // Fuzzers go through two binaries, both built from fuzz_tests.zig:
-    // tiger-fuzz (the shop's) and tiger-fuzz-sidecar (the sidecar
+    // fuzz (the shop's) and fuzz-sidecar (the sidecar
     // simulation's project; `build_fuzz` in build.zig says why), as TB
     // builds its VOPR apart. No -Drelease. `zig build fuzz -- <name>`
     // runs whichever holds the fuzzer, so the command shown on devhub
@@ -312,14 +312,14 @@ pub fn main(shell: *Shell, gpa: std.mem.Allocator, cli_args: CLIArgs) !void {
 
     try shell.exec("git --version", .{});
 
-    // Read-write token for <https://github.com/hireAlanAyala/tiger-web-devhubdb>.
+    // Read-write token for <https://github.com/hireAlanAyala/kissly-devhubdb>.
     // See `src/scripts/devhub.zig` for generation instructions.
     const devhub_token_option = shell.env_get_option("DEVHUBDB_PAT");
     if (devhub_token_option == null) {
         log.err("'DEVHUBDB_PAT' environmental variable is not set, will not upload results", .{});
     }
 
-    // Readonly token for PR metadata of <https://github.com/hireAlanAyala/tiger_web>.
+    // Readonly token for PR metadata of <https://github.com/hireAlanAyala/kissly>.
     const gh_token_option = shell.env_get_option("GH_TOKEN");
     if (gh_token_option == null) {
         log.err("'GH_TOKEN' environmental variable is not set, will not fetch pull requests", .{});
@@ -805,13 +805,13 @@ fn run_fuzzers_prepare_tasks(tasks: *Tasks, shell: *Shell, gh_token: ?[]const u8
     // cp-discipline: branch-split feature from tigerbeetle@5d934474:src/scripts/
     // cfo.zig:690 (the for-loop iterator). Phase 5d of docs/plans/release.md.
     // Approved Principled trims:
-    //   - Graceful skip when the release branch doesn't exist yet (TigerWeb's
+    //   - Graceful skip when the release branch doesn't exist yet (Kissly's
     //     release branch is created at v0.1.0 cut; before then, cloning fails).
     //     TB has the release branch always present so doesn't need this.
     //   - Drop TB's `vopr*` special-case in the fuzzer-presence check below
-    //     (TigerWeb has no VOPR fuzzers).
+    //     (Kissly has no VOPR fuzzers).
     // URL substitution: github.com/tigerbeetle/tigerbeetle → github.com/
-    // hireAlanAyala/tiger_web (URL context, per cp-discipline two-substitution
+    // hireAlanAyala/kissly (URL context, per cp-discipline two-substitution
     // rule documented in src/scripts/release.zig:7-14).
     for ([2]SeedRecord.Template.Branch{ .main, .release }) |branch| {
         // Fuzz in-place when no token is specified, for testing coordinated fuzzer changes.
@@ -862,8 +862,8 @@ fn run_fuzzers_prepare_tasks(tasks: *Tasks, shell: *Shell, gh_token: ?[]const u8
                     .fuzzer = fuzzer,
                     .branch = branch,
                     .branch_url = switch (branch) {
-                        .main => "https://github.com/hireAlanAyala/tiger_web",
-                        .release => "https://github.com/hireAlanAyala/tiger_web/tree/release",
+                        .main => "https://github.com/hireAlanAyala/kissly",
+                        .release => "https://github.com/hireAlanAyala/kissly/tree/release",
                         else => unreachable,
                     },
                 });
@@ -928,7 +928,7 @@ fn run_fuzzers_prepare_tasks(tasks: *Tasks, shell: *Shell, gh_token: ?[]const u8
                         .fuzzer = fuzzer,
                         .branch = .{ .pull = pr.number },
                         .branch_url = try shell.fmt(
-                            "https://github.com/hireAlanAyala/tiger_web/pull/{d}",
+                            "https://github.com/hireAlanAyala/kissly/pull/{d}",
                             .{pr.number},
                         ),
                     });
@@ -997,7 +997,7 @@ fn run_fuzzers_prepare_repository(shell: *Shell, target: union(enum) {
 }) !Commit {
     // When possible, reuse checkouts so that we can also reuse the zig cache.
     if (!try shell.dir_exists(".git")) {
-        try shell.exec("git clone https://github.com/hireAlanAyala/tiger_web .", .{});
+        try shell.exec("git clone https://github.com/hireAlanAyala/kissly .", .{});
     }
 
     switch (target) {
@@ -1139,7 +1139,7 @@ fn upload_results(
     _ = try shell.cwd.deleteTree("./devhubdb");
     try shell.exec(
         \\git clone --single-branch --depth 1
-        \\  https://oauth2:{token}@github.com/hireAlanAyala/tiger-web-devhubdb.git
+        \\  https://oauth2:{token}@github.com/hireAlanAyala/kissly-devhubdb.git
         \\  devhubdb
     , .{
         // Even when no token is provided, clone and modify the (local) devhubdb so that it is easy
@@ -1295,9 +1295,9 @@ const SeedRecord = struct {
             release,
             pull: u32,
 
-            const main_url = "https://github.com/hireAlanAyala/tiger_web";
-            const release_url = "https://github.com/hireAlanAyala/tiger_web/tree/release";
-            const pull_url_prefix = "https://github.com/hireAlanAyala/tiger_web/pull/";
+            const main_url = "https://github.com/hireAlanAyala/kissly";
+            const release_url = "https://github.com/hireAlanAyala/kissly/tree/release";
+            const pull_url_prefix = "https://github.com/hireAlanAyala/kissly/pull/";
 
             pub fn parse(string: []const u8) !@This() {
                 if (std.mem.eql(u8, string, main_url)) return .main;

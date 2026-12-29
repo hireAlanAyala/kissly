@@ -51,7 +51,7 @@ test "scaffolded project: under dev, a column is added as the guide says, and a 
     defer dev.stop();
 
     try dev.wait_until_serving();
-    const made = "tiger_web.db: new database, made from schema.sql (migrations 1 to 1)";
+    const made = "site.db: new database, made from schema.sql (migrations 1 to 1)";
     try dev.wait_until_log_count(made, 1);
     _ = try dev.request(.POST, "/", "{\"id\":\"" ++ item_id ++ "\",\"name\":\"anvil\"}");
 
@@ -65,9 +65,9 @@ test "scaffolded project: under dev, a column is added as the guide says, and a 
 
     // 2. The migration is saved, and applied.
     try dir.writeFile(.{ .sub_path = migration_2, .data = add_weight });
-    const applying = "tiger_web.db: applying migration 2 (0002_add_items_weight.sql)";
+    const applying = "site.db: applying migration 2 (0002_add_items_weight.sql)";
     try dev.wait_until_log_count(applying, 1);
-    try dev.wait_until_log_count("tiger_web.db: migration 2 applied in ", 1);
+    try dev.wait_until_log_count("site.db: migration 2 applied in ", 1);
     try dev.wait_until_log_count("rebuilt\n", 1);
 
     // 3. The handlers use it, on the row that was there.
@@ -93,7 +93,7 @@ test "scaffolded project: under dev, a column is added as the guide says, and a 
     // the server refuses to start, and `dev` waits for the next save.
     try dir.writeFile(.{ .sub_path = migration_2, .data = "-- grams\n" ++ add_weight });
     const refused = "error[migration_changed]: migration 2 has changed since it was applied to " ++
-        "tiger_web.db";
+        "site.db";
     try dev.wait_until_log_count(refused, 1);
     try dev.wait_until_log_count("Waiting for the next save", 1);
     try std.posix.kill(dev.child.?.id, 0);
@@ -122,8 +122,8 @@ const Built = struct {
             .project = project,
             .dir = try std.fs.openDirAbsolute(project, .{}),
         };
-        try shell.env.put("TIGERWEB_ZIG", zig_exe);
-        try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+        try shell.env.put("KISSLY_ZIG", zig_exe);
+        try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
     }
 
     fn deinit(built: *Built) void {
@@ -154,7 +154,7 @@ const Built = struct {
         defer built.shell.popd();
 
         return built.shell.exec_raw(
-            "timeout --signal=KILL 10 ./tigerweb/bin/tiger-web start --port=0 " ++
+            "timeout --signal=KILL 10 ./framework/bin/server start --port=0 " ++
                 "--development --data=built",
             .{},
         );
@@ -182,8 +182,8 @@ test "scaffolded project: one server per database, and one killed leaves it free
     try std.testing.expect(std.mem.indexOf(
         u8,
         second.stderr,
-        "error[database_in_use]: built/tiger_web.db is in use by another server: tiger-web " ++
-            "(process ",
+        "error[database_in_use]: built/site.db is in use by another server, " ++
+            "process ",
     ) != null);
     try std.testing.expect(std.mem.endsWith(
         u8,
@@ -196,10 +196,10 @@ test "scaffolded project: one server per database, and one killed leaves it free
         try shell.pushd(built.project);
         defer shell.popd();
 
-        try shell.cwd.writeFile(.{ .sub_path = ".tigerweb", .data = "data = built\n" });
-        const reset = try shell.exec_raw("./tigerweb/bin/tiger-web reset", .{});
+        try shell.cwd.writeFile(.{ .sub_path = ".framework", .data = "data = built\n" });
+        const reset = try shell.exec_raw("./framework/bin/server reset", .{});
         try std.testing.expectEqual(exited_1, reset.term);
-        const in_use = "/built/tiger_web.db is in use by another server";
+        const in_use = "/built/site.db is in use by another server";
         try std.testing.expect(std.mem.indexOf(u8, reset.stderr, in_use) != null);
     }
     try server.wait_until_body(.GET, "/", "No items yet");
@@ -243,14 +243,14 @@ test "scaffolded project: a server killed in a migration leaves it to the next, 
     var child = std.process.Child.init(&.{
         "sh",
         "-c",
-        "exec ./tigerweb/bin/tiger-web start --port=0 --development --data=built " ++
+        "exec ./framework/bin/server start --port=0 --development --data=built " ++
             ">killed.log 2>&1",
     }, shell.arena.allocator());
     child.cwd = built.project;
     try child.spawn();
     // In the middle of it: SQLite's own log has some of the rows.
     const written = for (0..1000) |_| {
-        const size = if (built.dir.statFile("built/tiger_web.db-wal")) |stat| stat.size else |_| 0;
+        const size = if (built.dir.statFile("built/site.db-wal")) |stat| stat.size else |_| 0;
         if (size > 4 * 1024 * 1024) break true;
         std.time.sleep(10 * std.time.ns_per_ms);
     } else false;
@@ -279,7 +279,7 @@ const list_weights_source =
     \\  HandleContext,
     \\  RenderContext,
     \\  Page,
-    \\} from "tigerweb-node";
+    \\} from "kissly";
     \\
     \\// [route] .list_items
     \\// match GET /
@@ -347,22 +347,22 @@ test "scaffolded project: a worker pending across a migration ends on the new ta
     // changed: were the migration applied first, neither build could be
     // started on what is left.
     const arena = shell.arena.allocator();
-    const log_kept = try built.dir.readFileAlloc(arena, "built/tiger_web.db.wal", 1 << 24);
-    try built.write("built/tiger_web.db.wal", "not a log, and longer than a header is: " ** 4);
+    const log_kept = try built.dir.readFileAlloc(arena, "built/site.db.wal", 1 << 24);
+    try built.write("built/site.db.wal", "not a log, and longer than a header is: " ** 4);
     const refused = try built.start_ends();
     try std.testing.expectEqual(exited_1, refused.term);
-    try std.testing.expect(std.mem.indexOf(u8, refused.stderr, "built/tiger_web.db.wal") != null);
+    try std.testing.expect(std.mem.indexOf(u8, refused.stderr, "built/site.db.wal") != null);
     try std.testing.expect(std.mem.indexOf(u8, refused.stderr, "applying migration") == null);
-    try built.write("built/tiger_web.db.wal", log_kept);
+    try built.write("built/site.db.wal", log_kept);
 
     var next = try built.start();
     defer next.stop();
 
-    try next.wait_until_log_count("built/tiger_web.db: applying migration 2", 1);
+    try next.wait_until_log_count("built/site.db: applying migration 2", 1);
     try next.wait_until_body(.GET, "/", "<p>late:no_answer:7</p>");
 
     // Each entry of the log says which tables its SQL was written for.
-    const log = try built.dir.readFileAlloc(arena, "built/tiger_web.db.wal", 1 << 24);
+    const log = try built.dir.readFileAlloc(arena, "built/site.db.wal", 1 << 24);
     var entries: [2]u32 = .{ 0, 0 };
     var migration_last: u32 = 0;
     var offset: usize = 0;
@@ -386,7 +386,7 @@ fn deployed_start(built: *Built, data: []const u8) !ProjectServer {
     var child = std.process.Child.init(&.{
         "sh",
         "-c",
-        "exec ./tigerweb/bin/tiger-web start --address=127.0.0.1 --port=0 --data=\"$0\" " ++
+        "exec ./framework/bin/server start --address=127.0.0.1 --port=0 --data=\"$0\" " ++
             ">port.txt 2>deployed.log",
         data,
     }, arena);
@@ -438,7 +438,7 @@ test "scaffolded project: a new version whose handlers do not load applies no mi
     const site = try shell.fmt("{s}/{s}-site", .{ data, std.fs.path.basename(built.project) });
     defer std.fs.cwd().deleteTree(site) catch {};
 
-    const program = try shell.fmt("{s}/tigerweb/bin/tiger-web", .{built.project});
+    const program = try shell.fmt("{s}/framework/bin/server", .{built.project});
     try shell.exec("{program} create --data={site}", .{ .program = program, .site = site });
     try shell.env.put("SECRET_KEY", "0123456789abcdef0123456789abcdef");
     {
@@ -455,7 +455,7 @@ test "scaffolded project: a new version whose handlers do not load applies no mi
     try built.write(migration_2, add_weight);
     try built.write("src/list_items.ts", list_weights_source);
     try built.build();
-    const run_copy = "tigerweb/run/src/list_items.ts";
+    const run_copy = "framework/run/src/list_items.ts";
     const run_source = try built.dir.readFileAlloc(arena, run_copy, 64 * 1024);
     try built.write(run_copy, try shell.fmt(
         "{s}\nthrow new Error(\"no key for the payments\");\n",
@@ -466,7 +466,7 @@ test "scaffolded project: a new version whose handlers do not load applies no mi
         defer shell.popd();
 
         const failed = try shell.exec_raw(
-            "timeout --signal=KILL 90 ./tigerweb/bin/tiger-web start --address=127.0.0.1 " ++
+            "timeout --signal=KILL 90 ./framework/bin/server start --address=127.0.0.1 " ++
                 "--port=0 --data={site}",
             .{ .site = site },
         );
@@ -537,7 +537,7 @@ test "scaffolded project: the Dockerfile's command serves the database `create` 
     const data = try shell.fmt("{s}-data", .{built.project});
     defer std.fs.cwd().deleteTree(data) catch {};
 
-    const program = try shell.fmt("{s}/tigerweb/bin/tiger-web", .{built.project});
+    const program = try shell.fmt("{s}/framework/bin/server", .{built.project});
     try shell.exec("{program} create --data={data}", .{ .program = program, .data = data });
     const argv = try arena.alloc([]const u8, command.len + 3);
     argv[0..3].* = .{ "sh", "-c", "exec \"$0\" \"$@\" >port.txt 2>dev.log" };

@@ -46,7 +46,7 @@ const std = @import("std");
 
 /// Where the project compiled into this binary finds the framework
 /// (it imports this file as `host`).
-pub const tiger_web = @import("tiger_web.zig");
+pub const dte = @import("dte.zig");
 const assert = std.debug.assert;
 
 const auth = @import("framework/auth.zig");
@@ -64,7 +64,7 @@ const budget_ns_smoke_max: stdx.Duration = .{ .ns = 30_000 };
 const budget_revocations_ns_smoke_max: stdx.Duration = .{ .ns = 6_000 };
 
 // Fixed test key. Not a secret.
-const bench_key: *const auth.Key = &auth.Key.init("tiger-web-bench-hmac-key-0123456");
+const bench_key: *const auth.Key = &auth.Key.init("framework-bench-hmac-key-0123456");
 
 test "benchmark: hmac_session" {
     var bench: Bench = .init();

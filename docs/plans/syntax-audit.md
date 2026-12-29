@@ -42,8 +42,8 @@ application.
     **Reviewed 2026-12-16.**
 13. Schema and rules: `schema.sql`, migrations, `schema apply`.
     **Reviewed 2026-12-17.**
-14. Project files: `.tigerweb`, `package.json`, the generated
-    `tigerweb/` directory.
+14. Project files: `.framework`, `package.json`, the generated
+    `framework/` directory.
     **Reviewed 2026-12-17.**
 15. The CLI and its flags.
     **Reviewed 2026-12-17.**
@@ -73,7 +73,7 @@ export function render(_ctx: RenderContext): string { ... }
 A comment above each function: the phase in brackets, a dot, the
 operation's name. Directives are further comment lines under it
 (`// match`, `// query`, `// live`, `// timeout`, `// every`). Nothing
-is registered in code; `tiger-web build` scans the comments.
+is registered in code; `kissly build` scans the comments.
 
 ### The owner's verdict, 2026-12-13
 
@@ -1262,7 +1262,7 @@ see Owed):
 - **The development key.** With `SECRET_KEY` unset the server warns and
   uses its development key (`main.zig`), with which every drawn value
   follows from a failure's reference. **Nothing refuses it:**
-  `tiger-web start` is the same command for development and
+  `kissly start` is the same command for development and
   production, and there is no production mode for a check to hang on.
 
 ### The owner's verdict, 2026-12-16
@@ -1383,7 +1383,7 @@ goes forward, nor the development key.
 As written today:
 
 ```ts
-import { assert, unreachable, price, shortId } from "tigerweb-node";
+import { assert, unreachable, price, shortId } from "kissly";
 
 assert(products.length <= items.length, "at most one row per product asked for");
 throw new Error("unreachable: " + ctx.status);   // closes every render's switch
@@ -1478,8 +1478,8 @@ does say shows where the information goes instead:
   who reads a failure has the source, and its line says more than a
   string beside it, which can drift from the condition it describes.
 
-For Tiger Web the same holds: the failure record keeps the stack, and
-`tiger-web replay` stops at the line. The three asserts in the example
+For Kissly the same holds: the failure record keeps the stack, and
+`kissly replay` stops at the line. The three asserts in the example
 lose their strings; what the strings said becomes a comment above them
 where it is not already there.
 
@@ -1871,7 +1871,7 @@ CREATE UNIQUE INDEX order_charge_once ON orders (charge_id) WHERE charge_id != '
 ```
 
 ```
-tiger-web schema --db=tiger_web.db apply migrations/2026-12-13-constraints.sql
+kissly schema --db=site.db apply migrations/2026-12-13-constraints.sql
 ```
 
 - A rule about one row, or about what must be unique, is a named
@@ -1977,34 +1977,34 @@ there, "For the owner".
 ## 14. Project files
 
 As written today (`docs/guide/build-dev-deploy.md`, `templates/ts/`,
-`cli.zig`). The template's `.tigerweb`:
+`cli.zig`). The template's `.framework`:
 
 ```
-build = npx tigerweb-codegen tigerweb/manifest.json tigerweb/handlers.generated.ts tigerweb/operations.json tigerweb/operations.ts
-start = npx tigerweb-sidecar $SHM $SOCK
+build = npx framework-codegen framework/manifest.json framework/handlers.generated.ts framework/operations.json framework/operations.ts
+start = npx framework-sidecar $SHM $SOCK
 ```
 
 ```
-tiger-web dev src/
-tiger-web start --port=3000 --db=app.db -- sh -c 'exec npx tigerweb-sidecar "$SHM" "$SOCK"'
+kissly dev src/
+kissly start --port=3000 --db=app.db -- sh -c 'exec npx framework-sidecar "$SHM" "$SOCK"'
 ```
 
-- The framework's TypeScript package, `tigerweb-node`, is not in
-  `package.json`. Every build copies it out of the `tiger-web` binary
-  into `node_modules/tigerweb-node` (`ensure_package`), so it always
+- The framework's TypeScript package, `kissly`, is not in
+  `package.json`. Every build copies it out of the `kissly` binary
+  into `node_modules/kissly` (`ensure_package`), so it always
   matches the server. npm does not know it is there.
-- `.tigerweb` holds a `build` hook, the framework's own code
-  generation naming four files in `tigerweb/`, and a `start` hook that
+- `.framework` holds a `build` hook, the framework's own code
+  generation naming four files in `framework/`, and a `start` hook that
   runs the sidecar, beside `db` and `body_max`. The sidecar command is
   written again after `--` in `start` and in the Dockerfile.
-- `tigerweb/` is generated and ignored by git, except
-  `tigerweb/operations.json`, which is committed: it gives each
+- `framework/` is generated and ignored by git, except
+  `framework/operations.json`, which is committed: it gives each
   operation its number in the write-ahead log. It only grows, a number
   is never reused, a renamed operation is a new one, and `build
   --check` fails in CI if a build would add to it.
 - Handlers are in `src/` in the template and `handlers/` in the shop;
   every command takes the folder.
-- Nothing says which version of `tiger-web` a project expects.
+- Nothing says which version of `kissly` a project expects.
 
 ### The review's questions, and the chat's answer
 
@@ -2012,7 +2012,7 @@ The review asked four things, and ChatGPT was asked them on
 2026-12-17 before the owner ruled:
 
 1. The binary stays the package's only source, but the package is
-   copied into `tigerweb/` and named in `package.json` as a local
+   copied into `framework/` and named in `package.json` as a local
    file, so that npm keeps it. The chat agreed, and pointed out that a
    fresh clone has no copy yet, so `npm install` alone would fail: the
    framework should own the order of the first steps.
@@ -2020,12 +2020,12 @@ The review asked four things, and ChatGPT was asked them on
    sidecar, and `start` takes no command after `--`. The chat agreed;
    the Dockerfile then needs no sidecar, shared memory or socket.
 3. `operations.json` moves to the project's root, so that everything
-   in `tigerweb/` is generated. The chat agreed.
+   in `framework/` is generated. The chat agreed.
 4. Handlers always live in `src/`, and commands take no path. The chat
    agreed.
 
 Of the gaps the chat listed, one is new: a project names the version
-of `tiger-web` it expects (5 below). The rest are already built: every
+of `kissly` it expects (5 below). The rest are already built: every
 build copies the package out of the binary afresh and makes the
 generated files again, and operation numbers are guarded as above.
 
@@ -2035,24 +2035,24 @@ The owner: "Record it", to the session's account after the chat's
 answer. Recorded as the verdict:
 
 1. **The binary stays the package's only source.** The package is
-   copied into `tigerweb/` and named in `package.json` as a local
-   file. `tiger-web dev` and `build` copy it out first and then run
-   `npm install` themselves, so a fresh clone needs only `tiger-web
+   copied into `framework/` and named in `package.json` as a local
+   file. `kissly dev` and `build` copy it out first and then run
+   `npm install` themselves, so a fresh clone needs only `kissly
    dev`.
-2. **`.tigerweb` has no hooks.** The framework runs its own code
+2. **`.framework` has no hooks.** The framework runs its own code
    generation and its sidecar; `start` takes no command after `--`,
    and the Dockerfile starts the server alone.
 3. **`operations.json` lives at the project's root.** Everything in
-   `tigerweb/` is generated, and all of it is ignored by git.
+   `framework/` is generated, and all of it is ignored by git.
 4. **Handlers live in `src/`.** Commands take no path.
-5. **`.tigerweb` names the version of `tiger-web` the project
+5. **`.framework` names the version of `kissly` the project
    expects**, and the build refuses another.
 
 ### Owed
 
 - Rulings 1 to 5 in `cli.zig`, the template, the shop (its
   `handlers/` becomes `src/`), the Dockerfile and the guide's tables.
-- A test that a fresh clone of the template runs with `tiger-web dev`
+- A test that a fresh clone of the template runs with `kissly dev`
   alone.
 - How npm's lock file records a local package, checked before ruling
   1's mechanism is settled.
@@ -2063,18 +2063,18 @@ As written today (`cli.zig`, the argument structs in `src/main.zig`,
 parsed by `stdx/flags.zig`, TigerBeetle's parser):
 
 ```
-tiger-web start --port=3000 --db=app.db --log-debug --failures=4096 --failures-calls --failures-on-page -- <sidecar>
-tiger-web benchmark --port=3000 --connections=128 --requests=100000 --ops=create_product:80,list_products:20
-tiger-web failures --db=app.db --calls
-tiger-web schema apply --db=app.db schema.sql
+kissly start --port=3000 --db=app.db --log-debug --failures=4096 --failures-calls --failures-on-page -- <sidecar>
+kissly benchmark --port=3000 --connections=128 --requests=100000 --ops=create_product:80,list_products:20
+kissly failures --db=app.db --calls
+kissly schema apply --db=app.db schema.sql
 ```
 
 - `cli.zig` runs `new`, `build` and `dev` itself and passes `start`,
   `trace`, `schema`, `failures`, `replay` and `benchmark` on to the
-  project's own server binary in `tigerweb/bin/`, which is compiled
+  project's own server binary in `framework/bin/`, which is compiled
   for each project.
-- The database is named three ways: `db` in `.tigerweb`, `--db` on
-  `start` with its own default of `tiger_web.db`, and a required
+- The database is named three ways: `db` in `.framework`, `--db` on
+  `start` with its own default of `site.db`, and a required
   `--db` on `failures` and `schema`.
 - Logging takes three booleans, `--log-debug`, `--log-trace` and
   `--log-quiet`, beside `--trace`, which captures a Chrome trace and
@@ -2087,14 +2087,14 @@ tiger-web schema apply --db=app.db schema.sql
   Inputs are off unless asked for; `dev` passes the other three.
 - The parser already refuses an unknown flag, a flag given twice, a
   flag missing its value and a stray argument.
-- Commands look for `.tigerweb` in the current directory only.
+- Commands look for `.framework` in the current directory only.
 
 ### The review's questions, and the chat's answer
 
 The review asked three things, and ChatGPT was asked them on
 2026-12-17 before the owner ruled:
 
-1. Every command reads the database from `.tigerweb`, and `--db` is
+1. Every command reads the database from `.framework`, and `--db` is
    the one override. The chat agreed.
 2. One `--log=warn|info|debug|trace` flag replaces the three
    booleans. The chat agreed.
@@ -2117,16 +2117,16 @@ and 5. The rest:
 The owner: "Record it", to the session's account after the chat's
 answer. Recorded as the verdict:
 
-1. **The database comes from `.tigerweb` in every command.** `--db`
+1. **The database comes from `.framework` in every command.** `--db`
    is the one override, and no command has a default of its own.
 2. **One `--log=warn|info|debug|trace` flag.** `--log-debug`,
    `--log-trace` and `--log-quiet` go.
 3. **`benchmark --ops` is required.** It has no default.
 4. **One flag says what failure recording keeps:**
    `--failures=failures|inputs|calls`, each level keeping what the one
-   before it keeps. The slot count moves to `.tigerweb`. Failure
+   before it keeps. The slot count moves to `.framework`. Failure
    details show on the failure page only in development.
-5. **Commands find `.tigerweb` by searching up from the current
+5. **Commands find `.framework` by searching up from the current
    directory**, and every path counts from the project's root.
 
 ### Owed
@@ -2142,18 +2142,18 @@ As written today (`docs/guide/failures.md`, `failures` and `replay` in
 `src/main.zig`):
 
 ```
-tiger-web failures --export=bug.failures tiger_web.db 3f9a0c51
-tiger-web failures --export=lamp.json tiger_web.db b629f562
-tiger-web failures --raw tiger_web.db 3f9a0c51
-tiger-web replay bug.failures
-tiger-web replay lamp.json
+kissly failures --export=bug.failures site.db 3f9a0c51
+kissly failures --export=lamp.json site.db b629f562
+kissly failures --raw site.db 3f9a0c51
+kissly replay bug.failures
+kissly replay lamp.json
 ```
 
 - `--export` writes the failure record's own format, with checksums,
   holding one reference's records; replay reads it as it reads the
   database's file.
 - The same flag writes one trip as editable JSON when the file's name
-  ends in `.json`: a version key `tiger_web_call: 1`, a `kind`
+  ends in `.json`: a version key `framework_call: 1`, a `kind`
   (`route_prefetch`, `handle_render`, `worker_completion`), the
   context, the route, one of `body`, `body_text` or `body_hex`, and
   the prefetch's row sets. Written and read back, it is the same
@@ -2208,7 +2208,7 @@ answer. Recorded as the verdict:
 4. **The text carries the fingerprint of the handlers that answered**,
    so that a difference says whether the code changed since, as a
    record's does.
-5. **`tiger-web replay <folder>` runs every text in it**, in the order
+5. **`kissly replay <folder>` runs every text in it**, in the order
    of their names, and exits 1 if any differs. No test language of its
    own.
 6. **Exporting a text says that the file holds the request's data**,

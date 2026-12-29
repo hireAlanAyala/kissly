@@ -52,8 +52,8 @@ export function email_of(typed: unknown): string {
 
 ```ts
 // request_code.ts
-import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleContext, WriteDb, RenderContext, Page } from "tigerweb-node";
-import { worker } from "tigerweb-node";
+import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleContext, WriteDb, RenderContext, Page } from "kissly";
+import { worker } from "kissly";
 import { codes_an_hour_max, codes_apart_ms, email_of, wrong_max } from "./login.ts";
 
 // [route] .request_code
@@ -107,8 +107,8 @@ A [worker](workers.md) sends the mail:
 
 ```ts
 // send_code.ts
-import type { WorkerContext, ReadDb } from "tigerweb-node";
-import { action } from "tigerweb-node";
+import type { WorkerContext, ReadDb } from "kissly";
+import { action } from "kissly";
 import { mail_service } from "./mail_service.ts";
 
 // [worker] .send_code
@@ -126,7 +126,7 @@ second writes `failed`:
 
 ```ts
 // code_sent.ts
-import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "tigerweb-node";
+import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "kissly";
 
 // [prefetch] .code_sent
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
@@ -147,7 +147,7 @@ the same.
 
 ```ts
 // sign_in.ts
-import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleContext, WriteDb, RenderContext, Page } from "tigerweb-node";
+import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleContext, WriteDb, RenderContext, Page } from "kissly";
 import { code_lasts_ms, email_of, wrong_max } from "./login.ts";
 
 // [route] .sign_in

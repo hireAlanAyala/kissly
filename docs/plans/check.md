@@ -1,4 +1,4 @@
-# Plan: `tiger-web check`, the application's own simulator
+# Plan: `kissly check`, the application's own simulator
 
 Where it stands in the whole: `mvp-2.md`.
 
@@ -12,7 +12,7 @@ reader and by the architecture chat; both said build, with changes.
 
 ## The owner's rulings, 2026-12-26
 
-1. **The command is `tiger-web check`**, apart from `build`, so that a
+1. **The command is `kissly check`**, apart from `build`, so that a
    build stays fast.
 2. **Rules live in `rules.sql`, beside `schema.sql`** (later, not in the
    first version: below). A rule is a query
@@ -44,7 +44,7 @@ did not? What does not help to answer that goes somewhere else.
 
 | | What it does | How long |
 |---|---|---|
-| `tiger-web check` | Plays the written tests, and a small number of random requests | Seconds, after every change |
+| `kissly check` | Plays the written tests, and a small number of random requests | Seconds, after every change |
 | The same, left running (ruling 5) | More random requests with new seeds; then breaks the project's rules, one at a time, and names each that no test noticed | Until it is stopped |
 
 - **Breaking rules is not in the short run.** It plays the tests once for
@@ -191,7 +191,7 @@ a step is wrong: a person does. A rule nobody wrote is not in it, and
 rulings left open:
 
 - **Accepting is moving a file.** A list that waits is
-  `tigerweb/check/audit.txt`, and `mv` puts it in place. No flag.
+  `framework/check/audit.txt`, and `mv` puts it in place. No flag.
 - **A constraint is "held by the database", with no test named.** A run
   that passes never broke one, so no test could be. NOT NULL is left out.
 - **An `assert` is named by its file and condition**, not its line, which
@@ -415,7 +415,7 @@ did not write"). What the rulings left open, the owner's to change:
   `dev`: tests are committed, repeat, and hold no personal data.
   `src/check_random_inputs.zig` is the one place that knows where they
   come from. An action no test sends is sent without data, and named.
-- **A found run is a test already.** It waits in `tigerweb/check/found/`,
+- **A found run is a test already.** It waits in `framework/check/found/`,
   is played first at the next check, and `mv` keeps it. No flag. Once its
   mistake is mended it is played as a kept test too, before "keep it" is
   said: it may still need how a worker it asked for ends, or have a request

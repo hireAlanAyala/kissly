@@ -41,7 +41,7 @@ interface Region { name: string; buf: Buffer; next: bigint }
 const made: string[] = [];
 
 function regionMake(slotCount = 2): Region {
-  const name = `tiger-worker-slot-test-${process.pid}-${made.length}`;
+  const name = `framework-worker-slot-test-${process.pid}-${made.length}`;
   const bytes = Buffer.alloc(HandoffRegion.regionHeaderSize + slotCount * slotSize);
   bytes.writeUInt16LE(slotCount, 0);
   bytes.writeUInt32LE(frameMax, 4);
@@ -426,7 +426,7 @@ function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer
   console.log("the hand-off's vectors:");
   const cases = transportCases("workers");
   cases.forEach((c, n) => {
-    const region = transportRegion(`tiger-worker-slot-vectors-${process.pid}-${n}`,
+    const region = transportRegion(`framework-worker-slot-vectors-${process.pid}-${n}`,
       (path, size) => shmAddon().mmapShm(path, size));
     const slots = new Map<string, WorkerSlots>();
     const slotsOf = (id: string) => {

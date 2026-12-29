@@ -1,4 +1,4 @@
-import type { RouteRequest, RouteResult, HandleContext, WriteDb, RenderContext, Page } from "tigerweb-node";
+import type { RouteRequest, RouteResult, HandleContext, WriteDb, RenderContext, Page } from "kissly";
 
 // What the form in list_items.ts calls: `action.create_item(genId(), { name })`.
 // The page makes the item's id, so the same call arriving twice adds one item.

@@ -2,7 +2,7 @@
 
 ## Measured (2026-03-26)
 
-| Events | TigerBeetle | Tiger Web | Per-event TB | Per-event ours |
+| Events | TigerBeetle | Kissly | Per-event TB | Per-event ours |
 |---|---|---|---|---|
 | 10K | 526ms | 214ms | ~53μs | ~21μs |
 | 50K | 2,235ms | 999ms | ~45μs | ~20μs |

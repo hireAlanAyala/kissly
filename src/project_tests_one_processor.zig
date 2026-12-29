@@ -48,8 +48,8 @@ test "scaffolded project: on one processor the server and the handlers give it t
     const project = try project_tests.project_scaffold(shell);
     defer std.fs.cwd().deleteTree(project) catch {};
 
-    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", project_tests.zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
     {
         try shell.pushd(project);
         defer shell.popd();

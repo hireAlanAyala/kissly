@@ -54,7 +54,7 @@ fn render(comptime markup: []const u8) []const u8 {
 pub fn example(kind: Kind) ?Example {
     return switch (kind) {
         .engine_file_refused => .{
-            .path = "tigerweb/kissly.generated.js",
+            .path = "framework/client.generated.js",
             .source = "const handlers = {\n" ++
                 "  // src/page.ts:3:27\n" ++
                 "  1: function (event) { /assets/a.txt },\n" ++

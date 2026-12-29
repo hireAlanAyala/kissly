@@ -172,7 +172,7 @@ As it would stand:
   form's place in the page, so a replayed render gives the same bytes.
   Separate from the reference the operation takes when it runs.
 - Recorded with the commit, in a table of the framework's written in
-  the write's own transaction (as `tiger_web_revoked` is): the audit
+  the write's own transaction (as `framework_revoked` is): the audit
   of "did this commit".
 - **One commit per reference.** A second write under a reference that
   committed is answered "already done" by the framework and the

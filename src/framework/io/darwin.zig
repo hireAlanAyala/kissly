@@ -81,7 +81,7 @@ pub const IO = struct {
 
     /// Ours, not TigerBeetle's: one pass of `run_for_ns()`'s loop. Returns once
     /// completions have run, or after `nanoseconds`, whichever is first. See
-    /// the Linux implementation for why Tiger Web needs it.
+    /// the Linux implementation for why Kissly needs it.
     pub fn run_once_for_ns(self: *IO, nanoseconds: u63) !void {
         assert(nanoseconds > 0);
 

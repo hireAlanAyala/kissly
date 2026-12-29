@@ -1,7 +1,7 @@
 # Test your rules
 
 A test is one business rule, written as what people do and what they then
-see. `tiger-web check` plays it against your own code and a real database.
+see. `kissly check` plays it against your own code and a real database.
 You write no code for it and start no server.
 
 `tests/one_vote.test`, the test of [your first app](your-first-app.md#write-the-rule-as-a-test):
@@ -25,7 +25,7 @@ expect SELECT count(*) FROM votes WHERE item_id = $milk
 ```
 
 ```
-tiger-web check
+kissly check
 ```
 
 ```output
@@ -34,7 +34,7 @@ tiger-web check
 no unit test ran: `node --import tsx --test --test-reporter=spec "src/**/*.test.ts"` found none
 ```
 
-For one test, name it: `tiger-web check tests/one_vote.test`. When a test
+For one test, name it: `kissly check tests/one_vote.test`. When a test
 fails, `check` shows the line, what happened instead, the page, and a
 command that runs that one call again.
 
@@ -47,7 +47,7 @@ How a refund is split is a function: `src/refund.ts`, tested in
 fails. Its last line is about these. A run of one `.test` by name leaves
 them out.
 
-`unit_tests` in `.tigerweb` is the command that runs them, in at most 5
+`unit_tests` in `.framework` is the command that runs them, in at most 5
 minutes. A new project has one, for Node's test tool.
 
 ## Every step
@@ -174,4 +174,4 @@ Last, see each test fail once. Break the rule in your handler, run
 | A worker, a cron or a deadline is in the rule | [Workers, crons and the clock in a test](testing-workers-and-time.md) |
 | `check` sent requests of its own, kept a test, or wrote `audit.txt` | [What `check` finds on its own](testing-check.md) |
 | `check` refused a test with `error[...]` | [Every error](testing-errors.md), with an example |
-| Exit codes, CI | `tiger-web check --help` |
+| Exit codes, CI | `kissly check --help` |

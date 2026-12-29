@@ -641,4 +641,4 @@ pub fn schema(comptime Schema: type, comptime Migration: type) Schema {
 /// and of the manifest written with it, as the scanner computed it.
 /// A sidecar states in READY the digest of the build its table was
 /// generated in, and the server refuses a sidecar of another build.
-pub const build_digest: u128 = 0x1a3d9fc3cc40737eb9f6f4fce8b25fc3;
+pub const build_digest: u128 = 0x67f8bae0c46b63b50e4c57aae94ce739;

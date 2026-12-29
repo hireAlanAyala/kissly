@@ -1,4 +1,4 @@
-//! Where the random requests of `tiger-web check` take their inputs from
+//! Where the random requests of `kissly check` take their inputs from
 //! (`docs/plans/check.md`): the one place, so that inputs a developer
 //! declares could join here. Today they are all inferred, and nothing is
 //! declared.

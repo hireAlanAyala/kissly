@@ -223,7 +223,7 @@ pub inline fn refused() ?SideEffect {
 }
 
 /// SQLite's name for the file system the server opens a database on.
-pub const vfs_name = "kissly";
+pub const vfs_name = "framework";
 var vfs: c.sqlite3_vfs = undefined;
 var vfs_system: *c.sqlite3_vfs = undefined;
 var vfs_once = std.once(vfs_register);

@@ -1,4 +1,4 @@
-//! Project tests: how `tiger-web dev` ends.
+//! Project tests: how `kissly dev` ends.
 //!
 //! A service manager's stop, a closed terminal and a Ctrl-C reach the
 //! server `dev` runs as well as `dev`, and the server may be gone before

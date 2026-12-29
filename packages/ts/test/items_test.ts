@@ -246,7 +246,7 @@ throws(() => handleAnswerEncode(large, largeView, 0, "op", "ok", { kind: "none" 
   `the page is ${page_max + 1} bytes`, "a placement's markup over page_max, at the encoder too");
 
 // --- a packed file
-const packed = "/kissly-pack/v019b5f0a7c00-00112233445566778899aabbccddeeff-0000bc55-" +
+const packed = "/engine-pack/v019b5f0a7c00-00112233445566778899aabbccddeeff-0000bc55-" +
   "0123456789abcdef0123456789abcdef.pdf";
 const file = (name: unknown, shown: unknown) => one((page: any) => page.pack(name, shown));
 check(file(packed, {}).kind === "pack" && file(packed, {}).text === `${packed}\n`,

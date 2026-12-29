@@ -7,13 +7,13 @@
 //! each app defines its own prelude based on its domain types.
 
 const std = @import("std");
-const tiger_web = @import("host").tiger_web;
-const sm = tiger_web.state_machine;
-const fw_parse = tiger_web.parse;
-const fw_handler = tiger_web.handler;
+const dte = @import("host").dte;
+const sm = dte.state_machine;
+const fw_parse = dte.parse;
+const fw_handler = dte.handler;
 
 // --- Framework ---
-pub const http = tiger_web.http;
+pub const http = dte.http;
 pub const parse = fw_parse;
 pub const stdx = @import("stdx");
 pub const RouteParams = fw_parse.RouteParams;
@@ -52,13 +52,13 @@ pub const payment_ref_max = message.payment_ref_max;
 pub const OrderStatus = message.OrderStatus;
 
 // --- Storage ---
-pub const Storage = tiger_web.app.Storage;
+pub const Storage = dte.app.Storage;
 
 // --- Workers ---
 //
 // `const worker = t.worker;` in a handler file, then
 // `worker.<name>(id, .{ ... })` in its handle.
-pub const worker = tiger_web.app.worker;
+pub const worker = dte.app.worker;
 pub const BoundedListType = stdx.BoundedListType;
 
 // --- Query row types ---
@@ -215,4 +215,4 @@ pub const message = @import("message.zig");
 pub const fuzz = @import("fuzz_messages.zig");
 
 // --- HTML helpers ---
-pub const html = tiger_web.html;
+pub const html = dte.html;

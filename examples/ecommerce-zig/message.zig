@@ -1,8 +1,8 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
-const tiger_web = @import("host").tiger_web;
-const fw_message = tiger_web.message;
+const dte = @import("host").dte;
+const fw_message = dte.message;
 
 pub const maybe = stdx.maybe;
 
@@ -151,8 +151,8 @@ pub const order_items_max = 10;
 pub const writes_max = 1 + 2 * order_items_max;
 
 comptime {
-    assert(writes_max <= tiger_web.protocol.writes_max);
-    assert(writes_max + 2 > tiger_web.protocol.writes_max);
+    assert(writes_max <= dte.protocol.writes_max);
+    assert(writes_max + 2 > dte.protocol.writes_max);
 }
 
 /// A single line item in an order request.
@@ -421,7 +421,7 @@ comptime {
 
 /// The request as the pipeline carries it: the framework's `Message`,
 /// bound to this app's operations and its largest body.
-pub const Message = tiger_web.app.Message;
+pub const Message = dte.app.Message;
 
 comptime {
     assert(@sizeOf(Message) == 704);
@@ -438,7 +438,7 @@ pub const list_max = 15;
 /// Maximum rendered HTML size per row type. HTML escaping expands
 /// special characters up to 6x (" → &quot;). These are worst-case
 /// upper bounds used to prove list responses fit in send_buf_max.
-const html_escape_factor = tiger_web.html.escaped_growth_max;
+const html_escape_factor = dte.html.escaped_growth_max;
 /// product card: tags(~200) + escaped_name + escaped_desc + uuid(32) + numbers(40)
 const product_card_rendered_max = 200 +
     product_name_max * html_escape_factor +
@@ -451,7 +451,7 @@ const order_row_rendered_max = 232;
 comptime {
     // A native handler renders into the connection's own buffer: it never
     // borrows a large one.
-    const response_body_max = tiger_web.app.response_body_max(.connection);
+    const response_body_max = dte.app.response_body_max(.connection);
 
     // Worst case: list_products with list_max product cards.
     // If this assertion fails, either reduce list_max or increase send_buf_max.

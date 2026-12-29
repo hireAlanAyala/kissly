@@ -9,7 +9,7 @@ No experiment of ours can show where a stranger gets stuck. This can.
 ## First: one failure, sent by hand
 
 - [ ] A command that takes a failure's reference, shows the whole text that
-  would be sent, and sends it after a yes. `tiger-web failures --export`
+  would be sent, and sends it after a yes. `kissly failures --export`
   already writes a failure to a file; what is new is the text a person can
   read, leaving out what they strike, and the sending. Its name and form are
   the owner's to choose.

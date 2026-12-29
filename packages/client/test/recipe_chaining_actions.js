@@ -1,5 +1,5 @@
 // The recipe "Chaining actions", in a real browser: headless
-// Chromium (chromium.js) against `tiger-web dev` with its real sidecar.
+// Chromium (chromium.js) against `kissly dev` with its real sidecar.
 //
 //   node packages/client/test/recipe_chaining_actions.js ready <base url> <answers folder>
 //   node packages/client/test/recipe_chaining_actions.js failed <base url> <answers folder>

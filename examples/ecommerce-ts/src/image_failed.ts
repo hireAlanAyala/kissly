@@ -4,7 +4,7 @@
 
 import type {
   PrefetchContext, PrefetchDb, HandleContext, WriteDb, WorkerFailure,
-} from "tigerweb-node";
+} from "kissly";
 
 // [prefetch] .image_failed
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {

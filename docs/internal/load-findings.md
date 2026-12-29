@@ -1,14 +1,14 @@
 # Load Test Findings
 
 > **Historical note (2026-04-22):** the `zig build load` tool and
-> `tiger-load` binary referenced below were removed in Phase A of
-> `docs/plans/benchmark-tracking.md`. `tiger-benchmark` (Phase D)
+> `framework-load` binary referenced below were removed in Phase A of
+> `docs/plans/benchmark-tracking.md`. `benchmark` (Phase D)
 > replaces them with better calibration discipline and warmup
 > semantics. Numbers in this doc remain useful as a pre-rebuild
 > baseline but are not reproducible from the current repo.
 
 Results from implementing and running the (now-removed) `zig build
-load` against the tiger-web server. i7-14700K, single core, SQLite,
+load` against the kissly server. i7-14700K, single core, SQLite,
 Linux.
 
 ## Baseline (before optimizations)
@@ -51,14 +51,14 @@ journal survives). Not safe against bare-metal power loss, but cloud
 VPS storage provides power-loss durability at the hardware level.
 **Kept as default.**
 
-### Tiger-web WAL disabled — +3%
+### Kissly WAL disabled — +3%
 
 | Config | Throughput | Change |
 |---|---|---|
 | WAL enabled | 30,574 | — |
 | WAL disabled | 31,549 | +3% |
 
-The tiger-web WAL batches all mutations per tick into one `write()`
+The kissly WAL batches all mutations per tick into one `write()`
 syscall. One write per tick is cheap — the OS page cache handles it
 asynchronously. Not worth disabling. Reverted.
 
@@ -133,7 +133,7 @@ bottleneck had shifted. SQLite was 45% of CPU, dominated by
 | Component | CPU % |
 |---|---|
 | SQLite (libsqlite3) | 45% |
-| tiger-web (our code) | 40% |
+| kissly (our code) | 40% |
 | libc (malloc, pthread) | 15% |
 
 The typed SQL API (`query`/`execute`) called `sqlite3_prepare_v2` +
@@ -187,7 +187,7 @@ WAL recording, and cookie signing. For context:
 | Express + PostgreSQL | ~8K |
 | Go + PostgreSQL | ~15K |
 | Go + SQLite (best libs) | ~15-30K |
-| **tiger-web + SQLite** | **55K** |
+| **kissly + SQLite** | **55K** |
 
 Roughly 2-3x Go + SQLite on the same workload. The advantages:
 no CGo boundary (Zig calls SQLite C API directly), no GC pauses,
@@ -319,7 +319,7 @@ the only item above 6%. Everything else is diffuse — no function above
 
 | Component | CPU % |
 |---|---|
-| tiger-web (our code) | 56% |
+| kissly (our code) | 56% |
 | SQLite | 34% |
 | libc | 9% |
 

@@ -45,21 +45,21 @@ fn run_tests(shell: *Shell) !void {
     // cache of its own under .zig-cache/, so that it shares nothing
     // with the machine's.
     const root_path = try shell.project_root.realpathAlloc(shell.arena.allocator(), ".");
-    try shell.env.put("TIGERWEB_ZIG", try shell.fmt("{s}/zig/zig", .{root_path}));
-    try shell.project_root.makePath(".zig-cache/tmp/tigerweb-cache");
+    try shell.env.put("KISSLY_ZIG", try shell.fmt("{s}/zig/zig", .{root_path}));
+    try shell.project_root.makePath(".zig-cache/tmp/framework-cache");
     try shell.env.put(
-        "TIGERWEB_CACHE",
-        try shell.fmt("{s}/.zig-cache/tmp/tigerweb-cache", .{root_path}),
+        "KISSLY_CACHE",
+        try shell.fmt("{s}/.zig-cache/tmp/framework-cache", .{root_path}),
     );
 
-    // Build the CLI — examples call ../../tiger-web from their directory.
-    // Symlink zig-out/dist/tiger-web to repo root so the path resolves.
+    // Build the CLI — examples call ../../kissly from their directory.
+    // Symlink zig-out/dist/kissly to repo root so the path resolves.
     {
         var section = try shell.open_section("build cli");
         defer section.close();
 
         try shell.exec("./zig/zig build", .{});
-        shell.exec("ln -sf zig-out/dist/tiger-web tiger-web", .{}) catch {};
+        shell.exec("ln -sf zig-out/dist/kissly kissly", .{}) catch {};
     }
 
     for (examples) |example| {
@@ -81,19 +81,19 @@ fn run_tests(shell: *Shell) !void {
             try shell.exec("npm ci", .{});
             // Scan, generate, and compile the example's own server.
             try shell.exec("npm run build", .{});
-            try shell.exec("test -x tigerweb/bin/tiger-web", .{});
+            try shell.exec("test -x framework/bin/server", .{});
 
             // Freshness: the build above rewrote the example's
             // generated files; the committed ones must be what it
             // wrote. They went stale unnoticed once (found 2026-12-04).
             const changed = try shell.exec_stdout(
-                "git status --porcelain -- tigerweb operations.json",
+                "git status --porcelain -- framework operations.json",
                 .{},
             );
             if (changed.len > 0) {
                 // The diff too: a build digest that differs says only
                 // that something did, not what.
-                const diff = try shell.exec_stdout("git diff -- tigerweb operations.json", .{});
+                const diff = try shell.exec_stdout("git diff -- framework operations.json", .{});
                 std.log.err("{s}: generated files are stale:\n{s}\n{s}", .{
                     example,
                     changed,
@@ -126,7 +126,7 @@ fn run_tests(shell: *Shell) !void {
 
         // Use absolute path — after the pushd below relative paths won't resolve.
         const root = try shell.project_root.realpathAlloc(shell.arena.allocator(), ".");
-        const cli = try shell.fmt("{s}/zig-out/dist/tiger-web", .{root});
+        const cli = try shell.fmt("{s}/zig-out/dist/kissly", .{root});
 
         // A directory of this run's own: a fixed one was shared by
         // every checkout on the machine, and one run's `rm -rf` took
@@ -150,12 +150,12 @@ fn run_tests(shell: *Shell) !void {
         try shell.exec("{cli} build", .{ .cli = cli });
 
         // Verify expected outputs exist.
-        try shell.exec("test -f tigerweb/manifest.json", .{});
+        try shell.exec("test -f framework/manifest.json", .{});
         try shell.exec("test -f operations.json", .{});
-        try shell.exec("test -f tigerweb/handlers.generated.ts", .{});
-        try shell.exec("test -f tigerweb/operations.ts", .{});
-        try shell.exec("test -f tigerweb/project.generated.zig", .{});
-        try shell.exec("test -x tigerweb/bin/tiger-web", .{});
+        try shell.exec("test -f framework/handlers.generated.ts", .{});
+        try shell.exec("test -f framework/operations.ts", .{});
+        try shell.exec("test -f framework/project.generated.zig", .{});
+        try shell.exec("test -x framework/bin/server", .{});
 
         // Dev loop: server + sidecar + watch, exits after 3s timeout.
         // Exercises: the project's server built and started as a child,

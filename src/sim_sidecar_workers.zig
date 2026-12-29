@@ -596,7 +596,7 @@ test "worker: a marker the database refuses fails the request, and nothing is di
     h.connect_sidecar();
     h.connect_http();
 
-    h.storage.script_execute_framework("CREATE TRIGGER refuse BEFORE UPDATE ON tiger_web_log " ++
+    h.storage.script_execute_framework("CREATE TRIGGER refuse BEFORE UPDATE ON framework_log " ++
         "BEGIN SELECT RAISE(FAIL, 'no room'); END;");
     const op_before = h.wal.?.op;
     try h.failures_record(8, false);
@@ -2516,7 +2516,7 @@ fn worker_socket_broken(how: TestHarness.SocketBreak) !void {
 }
 
 test "worker: every sidecar process restarted: each given up on and killed; nothing runs again" {
-    // The admin socket's `sidecars-restart` (`tiger-web dev`, after a
+    // The admin socket's `sidecars-restart` (`kissly dev`, after a
     // handler changed): the server gives up on every connection at
     // once, so that no CALL reaches the code being replaced, and asks
     // each process's kill, once. A request waiting on the sidecar is

@@ -30,7 +30,7 @@ receive that follows instead (`recv_callback`, `do_close`).
 
 ## What was run
 
-Linux 7.3.4 (Arch), ReleaseSafe server built by `tiger-web build` for a
+Linux 7.3.4 (Arch), ReleaseSafe server built by `kissly build` for a
 scaffolded TypeScript project with one added handler, `GET /big`, whose
 page is 100,000 bytes of text (100,011 with its tags): over a
 connection's 64 KiB, so it borrows a large buffer. One sidecar,

@@ -52,10 +52,10 @@ When the gate shows a line you did not expect:
    beside it:
 
    ```
-   ./zig/zig build --release=safe -Dproject=examples/ecommerce-ts/tigerweb/project.generated.zig -Demit-llvm-ir
+   ./zig/zig build --release=safe -Dproject=examples/ecommerce-ts/framework/project.generated.zig -Demit-llvm-ir
    ```
 
-   In `zig-out/bin/tiger-web.ll` search the size (`i64 262144, i1`). The
+   In `zig-out/bin/server.ll` search the size (`i64 262144, i1`). The
    line ends with `!dbg !N`; the line `!N = !DILocation(...)` has the line
    number, and its `scope` and `inlinedAt` lead to the function and to
    who it was inlined into.

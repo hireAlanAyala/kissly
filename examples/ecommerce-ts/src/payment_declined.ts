@@ -3,7 +3,7 @@
 // worker's answer, not a failure: the outcome is known, and the order's
 // page offers to try again, as a new attempt (retry_payment.ts).
 
-import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "tigerweb-node";
+import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "kissly";
 
 // [prefetch] .payment_declined
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {

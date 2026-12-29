@@ -11,7 +11,7 @@ Every browser is a **visitor**, and on it a **user** may be signed in.
 Both are 128-bit ids, held by one cookie the server signs:
 
 ```
-__Host-tiger_id=<visitor: 32 hex>.<user: 32 hex>.<issued: 16 hex>.<HMAC-SHA256: 64 hex>
+__Host-visit_id=<visitor: 32 hex>.<user: 32 hex>.<issued: 16 hex>.<HMAC-SHA256: 64 hex>
 ```
 
 147 bytes, lowercase hex only, `Path=/; Secure; HttpOnly; SameSite=Lax;
@@ -22,7 +22,7 @@ a browser keeps it only when the host itself set it over HTTPS or on
 subdomain can neither set nor shadow it. The parser reads it by its
 exact name (`http.cookie_pairs_scan`: the header split on `;`, each
 name trimmed and compared whole, with case); a request that carries
-the name twice carries none, and the name before (`tiger_id`) is not
+the name twice carries none, and the name before (`visit_id`) is not
 read, so every browser was a new visitor once. `issued` is the server's
 time in milliseconds when it wrote the cookie. The MAC is over the 40
 raw bytes of the three. A user of 0 means nobody is signed in. A cookie
@@ -112,7 +112,7 @@ A signed-in cookie names its user until one of these, checked in
   as it is, it would make the session last 30 days plus the step; NTP
   steps far less than a minute, so the margin costs no one a session in
   practice, and a larger step signs those browsers out, the safe side.
-- **At or before its user's cutoff** (`tiger_web_revoked`, below).
+- **At or before its user's cutoff** (`framework_revoked`, below).
 
 A cookie whose session ended keeps its visitor and is rewritten in the
 same response with user 0 and a new stamp (`Identity.user_ended`,
@@ -121,7 +121,7 @@ it keeps the visitor, which outlives any session.
 
 ### Revocation
 
-- **The table**: `tiger_web_revoked (user BLOB PRIMARY KEY, before_ms
+- **The table**: `framework_revoked (user BLOB PRIMARY KEY, before_ms
   INTEGER)`, created by the storage in every database, the framework's
   own (handlers cannot name it). A cookie of `user` with `issued <=
   before_ms` names nobody.
@@ -219,7 +219,7 @@ it keeps the visitor, which outlives any session.
 - **A restored copy of the database forgets later revocations.** The
   table is in the database; start-up recovery does not replay the log
   into it (`decision-wal-dispatch-crash.md`), and a copy restored from
-  before a revoke does not have it. `tiger-web replay` does apply them.
+  before a revoke does not have it. `kissly replay` does apply them.
 - **No `Secure` attribute.** The server does not know whether a proxy
   in front of it speaks TLS.
 - **The key is not hidden from the server's own user.** The processes

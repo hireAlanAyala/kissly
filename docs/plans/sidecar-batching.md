@@ -64,7 +64,7 @@ The sidecar pipeline is 98.3% saturated under load — 17.6M of 17.9M dispatch a
 
 The `multi_batch.zig` encoder *already supports variable-size batches*: `element_size = 1` makes `TrailerItem.element_count` a byte count rather than an event count, and the decoder handles `element_size = 0` as "byte-aligned, padding may be required" (`multi_batch.zig:108, 112, 194, 206`). No TB caller exercises this — the deployed code path is fixed-size events — but the capability is in the primitive.
 
-So the trailer-side departure is just one knob: **per-batch size cap.** TB's `element_count: u16` caps any single batch at 64 KiB. Tiger-web's `frame_max = 256 KiB`, and a single HTTP sub-request body can approach that. We widen the trailer item to `u32 byte_count`. Justification: `frame_max > maxInt(u16)` makes u32 the smallest type that admits any frame-max-bounded sub-request.
+So the trailer-side departure is just one knob: **per-batch size cap.** TB's `element_count: u16` caps any single batch at 64 KiB. Kissly's `frame_max = 256 KiB`, and a single HTTP sub-request body can approach that. We widen the trailer item to `u32 byte_count`. Justification: `frame_max > maxInt(u16)` makes u32 the smallest type that admits any frame-max-bounded sub-request.
 
 **Cascade:** widening `TrailerItem` from 2 to 4 bytes also widens its alignment from 2 to 4. `Postamble` stays `u16`, so the decoder's `assert(@sizeOf(Postamble) == @sizeOf(TrailerItem))` (TB `multi_batch.zig:60-61, 71-72`) no longer holds and must be replaced with explicit padding handling between postamble and trailer items. Padding range becomes 0..3 bytes (vs TB's 0..1).
 
@@ -78,7 +78,7 @@ The encoder option `element_size` is dropped from `init`; every sub-request is a
 
 TB's `execute_multi_batch()` at `state_machine.zig:2587` takes `comptime operation: Operation` — every sub-batch in a single prepare is the **same op type** (comptime-monomorphic dispatch via switch at lines 2614-2632). The same-op constraint at `tb_client/context.zig:536` (`if (root.operation != packet.operation) continue;`) exists *because* the server can't dispatch mixed ops in one prepare. This is structural, not a knob.
 
-Tiger-web's executor iterates the decoder and dispatches **a different handler per sub-request** (runtime-dispatched on the per-sub-request operation tag inside the payload). This is **not** a port — TB's server has no equivalent. We acknowledge it as novel and design it explicitly:
+Kissly's executor iterates the decoder and dispatches **a different handler per sub-request** (runtime-dispatched on the per-sub-request operation tag inside the payload). This is **not** a port — TB's server has no equivalent. We acknowledge it as novel and design it explicitly:
 
 - **Atomicity unit:** the CALL/RESULT frame, not the WAL. (See "Replay" below — the WAL has no fsync; atomicity is at the SHM-frame CRC level.)
 - **Per-request handler dispatch:** the batch executor reads `(operation, body)` from each sub-request payload (existing CALL format unchanged) and calls the appropriate handler. This is logically equivalent to N separate calls, but issued as one round trip.
@@ -105,7 +105,7 @@ At c=4 and steady-state saturation, expected batch size ≈ pending_depth / side
 
 ## Adopted from TB without modification
 
-| TB primitive | Tiger-web adoption |
+| TB primitive | Kissly adoption |
 |---|---|
 | Trailer-encoded layout (postamble + TrailerItem array + padding sentinel) | Direct port of `multi_batch.zig` structure |
 | Postamble `batch_count: u16` with `maxInt(u16)` as padding sentinel | Verbatim |
@@ -156,11 +156,11 @@ RESULT frame body has the same shape — `byte_count` per reply, postamble count
 - `state_machine.zig:2586-2644` — `execute_multi_batch()` re-runs `MultiBatchDecoder` on the *persisted* buffer; sub-batch boundaries survive replay because the trailer is inline data, not metadata.
 - `state_machine.zig:2639` — `assert(body_decoder.batch_count() == reply_encoder.batch_count)` runs on **both** fresh commit and replay paths.
 
-**Tiger-web Option A:**
+**Kissly Option A:**
 - **WAL entry shape:** `{ frame_crc: u32, frame_len: u32, frame: [N]u8 }` where `frame` is the full CALL body (payload + trailer). The trailer is inline; replay reads it via `MultiBatchDecoder`, identical to commit.
 - **Atomicity unit:** unchanged from per-request behavior — one CALL frame is one WAL entry, written before its sub-requests commit to SQLite. Either the whole frame is on disk or none of it is (CRC-checked).
 - **Replay path:** WAL recovery re-decodes each frame via `MultiBatchDecoder`, dispatches sub-requests in trailer order, runs the same `dispatch_count_delta` and `byte_count > 0` assertions. *Sub-batch boundaries are preserved because they're inline data.*
-- **Replay determinism rests on checkpoint-consistent state.** Same shape as TB at `state_machine.zig:3515-3519`: a re-executed handler that missed a row at first commit will miss it again on replay, returning the same error code. This works because tiger-web's WAL and SQLite are recovered to a common checkpoint before replay begins. If a sub-request's state dependency is also in the WAL, replay order is total (FIFO trailer order) so the dependency is materialized before its dependent. This is the tiger-web analog of TB's VSR invariant "only committed prepares are durable + LSM is checkpointed to commit_max."
+- **Replay determinism rests on checkpoint-consistent state.** Same shape as TB at `state_machine.zig:3515-3519`: a re-executed handler that missed a row at first commit will miss it again on replay, returning the same error code. This works because kissly's WAL and SQLite are recovered to a common checkpoint before replay begins. If a sub-request's state dependency is also in the WAL, replay order is total (FIFO trailer order) so the dependency is materialized before its dependent. This is the kissly analog of TB's VSR invariant "only committed prepares are durable + LSM is checkpointed to commit_max."
 - **fsync:** still none — Option A doesn't introduce durability we don't have. It only ensures that whatever the WAL does record can be replayed with batch boundaries intact. (The WAL is best-effort in-flight tracking, per `framework/wal.zig:55-58`; that contract is unchanged.)
 - **SQLite layer:** existing `handle_lock` serializes writes; batched sub-requests commit sequentially within the lock. Per-request SQL transaction boundaries unchanged.
 - **Determinism:** intra-batch order = trailer order = FIFO arrival order. The pending queue is single-threaded (server tick), so order is total and reproducible from a seed both at fresh commit and on replay.
@@ -175,7 +175,7 @@ RESULT frame body has the same shape — `byte_count` per reply, postamble count
 
 ## SSE under batching — no special handling needed
 
-Current SSE in tiger-web is short-lived request-response. Handlers return one HTML fragment (or empty string); the framework wraps it in datastar SSE framing at `app.zig:encode_response` based on `conn.is_datastar_request`, sends one event, closes the connection. Same lifecycle as any other handler — slot held only for the duration of one render+send. Datastar requests are batchable like everything else. A live page's stream (2026-12-11) keeps its connection open, but not a slot: each time it is rendered again it takes a slot for one render, like a request.
+Current SSE in kissly is short-lived request-response. Handlers return one HTML fragment (or empty string); the framework wraps it in datastar SSE framing at `app.zig:encode_response` based on `conn.is_datastar_request`, sends one event, closes the connection. Same lifecycle as any other handler — slot held only for the duration of one render+send. Datastar requests are batchable like everything else. A live page's stream (2026-12-11) keeps its connection open, but not a slot: each time it is rendered again it takes a slot for one render, like a request.
 
 Live updates were built on 2026-12-11 without a boundary of their own (`docs/internal/decision-live-updates.md`): an open page is rendered again by dispatching its request through the ordinary pipeline, one stream at a time, as a CALL like any other. Batching would carry those CALLs as it carries a request's.
 
@@ -192,7 +192,7 @@ A batch of N requests can collectively enqueue 0..N worker dispatches. Two hazar
 - Cross-path assertion: at commit time *and* on WAL replay, `wal.dispatch_count_delta_for_frame == sum(per_request_dispatch_count)` for the frame just decoded. Holds across both lifecycles because Option A persists the trailer.
 
 **Partial-failure policy: per-sub-request isolation (matches TB's non-linked default).**
-- TB's prefetch has no failure concept — it's pure cache warming (`state_machine.zig:1061-1150`). Validation happens at handler/commit time. Tiger-web follows the same shape: prefetch loads what it can; missing rows surface as handler errors at dispatch.
+- TB's prefetch has no failure concept — it's pure cache warming (`state_machine.zig:1061-1150`). Validation happens at handler/commit time. Kissly follows the same shape: prefetch loads what it can; missing rows surface as handler errors at dispatch.
 - A sub-request's **handler-time** failure (storage error, business-logic rejection, missing row) does **not** abort the batch. The failed sub-request gets an HTTP error response (always-200 with error body) in its trailer slot; siblings commit normally.
 - Worker dispatches from successful siblings *are* appended; the failing sub-request appends zero.
 - Rationale: HTTP semantics are per-request. A 500 on `GET /products/:id` shouldn't roll back an unrelated `POST /orders` that batched alongside it. Matches TB's non-linked behavior at `state_machine.zig:2962-2984`.
@@ -204,12 +204,12 @@ This is verified in the Phase 0.5 fuzzer: random dispatch counts per sub-request
 
 ## Lifecycle — port from TB's `state_machine.zig:906-2644` (framing only)
 
-| Stage | TB (`state_machine.zig`) | Tiger-web equivalent |
+| Stage | TB (`state_machine.zig`) | Kissly equivalent |
 |---|---|---|
 | Validate | `input_valid()` decodes trailer, `batch_valid()` per sub-batch (lines 906-985) | `validate_call_batch()` decodes trailer, asserts each `byte_count > 0`, total ≤ frame_max |
 | Prefetch | `prefetch()` walks `body_decoder.payload` (1061-1149) | Sidecar runs prefetch per sub-request inside the batch executor |
 | Commit | `execute_multi_batch()` iterates `body_decoder.pop()`, calls op-specific executor per sub-batch (2450-2644) | **Heterogeneous executor** (novel — see above): iterates decoder, dispatches each sub-request to its own handler, builds reply via `MultiBatchEncoder` |
-| Reply | Same trailer-encoded format; `reply_encoder.add(bytes_written)` per sub-batch | RESULT frame uses identical trailer; tiger-web demultiplexes replies to N originating connections by trailer index |
+| Reply | Same trailer-encoded format; `reply_encoder.add(bytes_written)` per sub-batch | RESULT frame uses identical trailer; kissly demultiplexes replies to N originating connections by trailer index |
 
 **Cross-path assertion:** `batch_count` measured by the encoder (write side) equals `batch_count` measured by the decoder (read side) of the *same* frame, asserted after every encode→decode round-trip. RESULT goes through the same primitive: encoder count == decoder count. Same shape as TB's `state_machine.zig:2639` (`body_decoder.batch_count() == reply_encoder.batch_count`).
 
@@ -237,7 +237,7 @@ TB pattern (`tigerbeetle.zig:450-468`, `state_machine.zig:2880-3003`): **per-eve
 
 TB also supports **linked chains** (events with the `linked` flag form an atomic group; one failure triggers `scope_close(operation, .discard)` at `state_machine.zig:2967`, rolling back the whole chain via the LSM scope mechanism).
 
-**Tiger-web — two principled departures from TB error semantics:**
+**Kissly — two principled departures from TB error semantics:**
 
 1. **Dense replies, not sparse.** Each HTTP request must produce a full HTTP response (status line + headers + body). The reply trailer encodes one `byte_count` per request, in order. Per-request errors live in the response body (always-200 framework convention; see `docs/internal/decision-always-200.md`). Justification: HTTP is dense by spec — there's no equivalent of "skip on success."
 2. **No linked-chain atomicity.** TB's `linked` flag is not ported. HTTP requests are inherently independent — a client that wanted multi-request atomicity would issue them serially within a transaction. Justification: porting `scope_open`/`scope_close` would couple the framework to LSM-style scoping that doesn't fit a per-request HTTP model. Excluded by design, not oversight.
@@ -271,7 +271,7 @@ A malformed batch frame (CRC mismatch, malformed trailer, `byte_count == 0`, dec
 ### Phase 1 — Port `multi_batch.zig`
 - 🔴 Copy `tigerbeetle/src/vsr/multi_batch.zig` to `src/framework/multi_batch.zig`
 - 🔴 Apply the named departure: `TrailerItem` from `u16 element_count` to `u32 byte_count`; drop `element_size` from `MultiBatchEncoder.init`. Justification comment: "frame_max=256KiB exceeds u16 capacity."
-- 🔴 Port the tests verbatim, plus tiger-web edge cases (heterogeneous, max-byte sub-request, `frame_max` boundary)
+- 🔴 Port the tests verbatim, plus kissly edge cases (heterogeneous, max-byte sub-request, `frame_max` boundary)
 - 🔴 Document every diff from TB at the top of the file (cp-discipline)
 - **Done when:** `framework/multi_batch.zig` round-trips through encode/decode for empty, single-batch, multi-batch, max-batch, padding-edge cases. Phase 0.5 fuzzer green on smoke.
 
@@ -292,13 +292,13 @@ A malformed batch frame (CRC mismatch, malformed trailer, `byte_count == 0`, dec
 
 ### Phase 4 — Validation (match TB's measurement shape)
 
-TB's discipline (`devhub.zig:97-180`, `benchmark_load.zig:1043-1065, 365-430`): single-pass benchmark per merge to `main`, on dedicated CI infrastructure, uploaded as one row to a trend-visualized DB. No multi-run averaging per commit; no per-PR CV thresholds. The signal lives in *infrastructure consistency* + *trend over N commits*, not per-PR statistical formalism. Tiger-web already has `src/scripts/devhub.zig` for this — we use it.
+TB's discipline (`devhub.zig:97-180`, `benchmark_load.zig:1043-1065, 365-430`): single-pass benchmark per merge to `main`, on dedicated CI infrastructure, uploaded as one row to a trend-visualized DB. No multi-run averaging per commit; no per-PR CV thresholds. The signal lives in *infrastructure consistency* + *trend over N commits*, not per-PR statistical formalism. Kissly already has `src/scripts/devhub.zig` for this — we use it.
 
 **Setup (matches TB's shape):**
 - **Hardware:** the existing reference host running devhub. No cross-host comparison.
 - **Build mode:** `--release=safe` (matches `build.zig`'s `preferred_optimize_mode = .ReleaseSafe`, per `feedback_match_tb_optimize_default_exactly`). `config_verify = false` (production shape).
 - **Baseline:** post-batching code with `batch_count_max = 1` forced via build flag — apples-to-apples (same code path, batching disabled). *Not* the pre-batching tip.
-- **Workload:** `tiger-web benchmark` closed-loop driver, ecommerce mixed-route workload, c ∈ {4, 16, 32, 64, 128, 256}.
+- **Workload:** `kissly benchmark` closed-loop driver, ecommerce mixed-route workload, c ∈ {4, 16, 32, 64, 128, 256}.
 - **Reporting:** p1/p50/p99/p100 + median rps per config, single run per commit, uploaded to devhub.
 
 **Pre-merge gate (run once on the reference host before merging Phase 3):**

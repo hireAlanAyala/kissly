@@ -7,7 +7,7 @@ SQLite. If the database is modified externally (sqlite3 CLI, migration
 script, data import, backup restore), these asserts crash the server —
 dropping all 128 connections, killing every in-flight request.
 
-Tiger-web has no replication. One process, one core. A crash means
+Kissly has no replication. One process, one core. A crash means
 the website is down. For an ecommerce server, that's lost revenue
 and lost trust. Users cannot trust a server that crashes because
 someone ran a SQL migration.

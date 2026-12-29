@@ -272,7 +272,7 @@ pub fn ServerStreamsType(comptime Connection: type, comptime operations_count: u
         }
 
         /// The open stream with the key of the engine's stream request on
-        /// `conn`, if one is: its visitor's, its page's (`Kissly-Request`)
+        /// `conn`, if one is: its visitor's, its page's (`Engine-Request`)
         /// and of `operation` (`docs/plans/client-travel.md`, section 5).
         /// A call of a page's live operation replaces its page's stream.
         /// One place a key: every open looks here first.

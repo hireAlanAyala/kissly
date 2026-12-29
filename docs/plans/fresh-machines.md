@@ -57,16 +57,16 @@ learns it at the start, one key at a time.
   table is changed (the start's order, being built): a start that lacks a key then
   changes nothing. `start-checks.md`, delivery 5.
 
-A declared list, `needs = CARD_KEY, MAIL_KEY` in `.tigerweb`, would be a little
+A declared list, `needs = CARD_KEY, MAIL_KEY` in `.framework`, would be a little
 better and waits: no application has met the mistake
 (`../internal/decision-new-primitives.md`). The design: `start-checks.md`.
 
-It needs no new primitive for settings. `.tigerweb` is the one for the whole
+It needs no new primitive for settings. `.framework` is the one for the whole
 project, and there are four places in all:
 
 | What is set | Where |
 |---|---|
-| True of the whole project | `.tigerweb`: `version`, `data`, `body_max`, `failures_max` |
+| True of the whole project | `.framework`: `version`, `data`, `body_max`, `failures_max` |
 | True of one action | beside the action: `// timeout 30s`, `// every 1m` |
 | Other on each server | the start command: address, port, folder of the data |
 | Secret | the environment |
@@ -77,7 +77,7 @@ files kept for good, which a site's owner may change, still need a place.
 
 **Weighed, and waiting:**
 
-- `tiger-web try --data=<folder>`: a new version's migrations tried on a copy of the
+- `kissly try --data=<folder>`: a new version's migrations tried on a copy of the
   site's own rows, before anything is stopped. It would find the one thing the
   new order cannot: a migration that fails on real rows, or takes minutes. A new
   word, for a mistake no application has met yet: after experiment 4, with

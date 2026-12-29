@@ -476,7 +476,7 @@ pub fn build(b: *std.Build) void {
     assert((config_release == null) == (config_release_client_min == null));
 
     // cp-discipline: from tigerbeetle@5d934474:build.zig:126-130. Build-time
-    // commit SHA stamped into binary for `tiger-web version --verbose` +
+    // commit SHA stamped into binary for `kissly version --verbose` +
     // startup log. Falls back to `git rev-parse HEAD` for local dev (matches
     // TB exactly). The release script overrides via -Dgit-commit=<sha>.
     const git_commit_str = b.option(
@@ -581,7 +581,7 @@ pub fn build(b: *std.Build) void {
     const emit_llvm_ir = b.option(
         bool,
         "emit-llvm-ir",
-        "Install the server's LLVM IR as zig-out/bin/tiger-web.ll",
+        "Install the server's LLVM IR as zig-out/bin/server.ll",
     ) orelse false;
 
     // --- Top-level steps declared up-front ---
@@ -610,13 +610,13 @@ pub fn build(b: *std.Build) void {
         .fuzz_build = b.step("fuzz:build", "Build fuzz test binary"),
         .fuzz_sidecar_build = b.step(
             "fuzz-sidecar:build",
-            "Build the fuzz binary of the sidecar's project (tiger-fuzz-sidecar)",
+            "Build the fuzz binary of the sidecar's project (fuzz-sidecar)",
         ),
         // Building the CLI and running it are two steps: `cli` with no
         // arguments is a build that succeeds, never a run that asks for
         // a subcommand.
-        .cli = b.step("cli", "Build the tiger-web CLI into zig-out/dist/tiger-web"),
-        .cli_run = b.step("cli-run", "Run the tiger-web CLI (new, build, dev): cli-run -- <args>"),
+        .cli = b.step("cli", "Build the kissly CLI into zig-out/dist/kissly"),
+        .cli_run = b.step("cli-run", "Run the kissly CLI (new, build, dev): cli-run -- <args>"),
         .scripts = b.step("scripts", "Run automation scripts"),
         .scan = b.step("scan", "Scan handlers for annotation and status exhaustiveness"),
         .build_errors = b.step(
@@ -642,7 +642,7 @@ pub fn build(b: *std.Build) void {
         ),
         .unit_test_build = b.step(
             "unit-test-build",
-            "Build unit tests as ./zig-out/bin/tiger-unit-test",
+            "Build unit tests as ./zig-out/bin/unit-test",
         ),
         .tidy = b.step("tidy", "Run tidy.zig discipline checks"),
         .test_integration = b.step(
@@ -688,7 +688,7 @@ pub fn build(b: *std.Build) void {
     // steps it populates) and `options` (shared deps). Matches TB's pattern
     // at tigerbeetle/build.zig:690-711, 1094-1135. No named SharedDeps type;
     // each builder's signature documents what it needs.
-    const exe = build_tiger_web(b, .{ .install = steps.install, .run = steps.run }, .{
+    const exe = build_framework(b, .{ .install = steps.install, .run = steps.run }, .{
         .target = target,
         .optimize = optimize,
         .stdx_module = stdx_module,
@@ -929,8 +929,8 @@ fn project_is_reference(b: *std.Build) bool {
 
 const project_reference = "examples/ecommerce-zig/project.zig";
 
-/// The TypeScript example's project file, as `tiger-web build` wrote it.
-const project_example = "examples/ecommerce-ts/tigerweb/project.generated.zig";
+/// The TypeScript example's project file, as `kissly build` wrote it.
+const project_example = "examples/ecommerce-ts/framework/project.generated.zig";
 
 /// The root file of the project to compile in: `-Dproject=`, or the
 /// shop. For a project with no Zig code it is the file the scanner
@@ -950,8 +950,8 @@ fn project_root(b: *std.Build) []const u8 {
     return State.path.?;
 }
 
-/// Main tiger-web binary + populates `install` and `run` steps.
-fn build_tiger_web(
+/// Main kissly binary + populates `install` and `run` steps.
+fn build_framework(
     b: *std.Build,
     steps: struct { install: *std.Build.Step, run: *std.Build.Step },
     options: struct {
@@ -963,7 +963,7 @@ fn build_tiger_web(
     },
 ) *std.Build.Step.Compile {
     const exe = build_project.server_add(b, .{
-        .name = "tiger-web",
+        .name = "server",
         .target = options.target,
         .optimize = options.optimize,
         .stdx_module = options.stdx_module,
@@ -974,7 +974,7 @@ fn build_tiger_web(
     if (options.emit_llvm_ir) {
         steps.install.dependOn(&b.addInstallBinFile(
             exe.getEmittedLlvmIr(),
-            "tiger-web.ll",
+            "server.ll",
         ).step);
     }
 
@@ -1000,7 +1000,7 @@ fn build_check(
     },
 ) void {
     const check_exe = build_project.server_add(b, .{
-        .name = "tiger-web-check",
+        .name = "server-check",
         .target = options.target,
         .optimize = options.optimize,
         .stdx_module = options.stdx_module,
@@ -1011,7 +1011,7 @@ fn build_check(
 
     // The other program a project is compiled into.
     const simulated_exe = build_project.server_add(b, .{
-        .name = "tiger-web-simulated",
+        .name = "server-simulated",
         .program = .check,
         .target = options.target,
         .optimize = options.optimize,
@@ -1022,7 +1022,7 @@ fn build_check(
     steps.check.dependOn(&simulated_exe.step);
 }
 
-/// `tiger-benchmark`: the shop's load, for our own measurements
+/// `benchmark`: the shop's load, for our own measurements
 /// (`src/benchmark_main.zig`). Installed beside the shop's server.
 fn build_benchmark(
     b: *std.Build,
@@ -1035,7 +1035,7 @@ fn build_benchmark(
     },
 ) *std.Build.Step.Compile {
     const exe = b.addExecutable(.{
-        .name = "tiger-benchmark",
+        .name = "benchmark",
         .root_source_file = b.path("src/benchmark_main.zig"),
         .target = options.target,
         .optimize = options.optimize,
@@ -1050,7 +1050,7 @@ fn build_benchmark(
     return exe;
 }
 
-/// `tiger-replay` binary + populates `install` and `replay` steps.
+/// `wal-replay` binary + populates `install` and `replay` steps.
 fn build_replay(
     b: *std.Build,
     steps: struct { install: *std.Build.Step, replay: *std.Build.Step },
@@ -1064,7 +1064,7 @@ fn build_replay(
     if (!project_is_reference(b)) return;
 
     const replay_exe = b.addExecutable(.{
-        .name = "tiger-replay",
+        .name = "wal-replay",
         .root_source_file = b.path("src/replay.zig"),
         .target = options.target,
         .optimize = options.optimize,
@@ -1097,7 +1097,7 @@ fn build_sim(
     if (!project_is_reference(b)) return;
 
     const sim_tests = test_add(b, .{
-        .name = "tiger-sim-test",
+        .name = "sim-test",
         .root_source_file = b.path("src/sim.zig"),
         .target = options.target,
         .optimize = options.optimize,
@@ -1117,7 +1117,7 @@ fn build_sim(
 /// caller-provided `build_options` because sidecar-sim has its own
 /// shape (config_verify always on, two sidecars, two slots).
 ///
-/// Its project is the TypeScript example's: the file `tiger-web build`
+/// Its project is the TypeScript example's: the file `kissly build`
 /// wrote for it, as a user's server gets it, with one operation given
 /// a native handler (`src/sim_sidecar_project.zig`, which says why).
 /// Every other operation has none, so the server's ordinary
@@ -1140,7 +1140,7 @@ fn build_sidecar_sim(
     if (!project_is_reference(b)) return;
 
     const sidecar_sim = test_add(b, .{
-        .name = "tiger-sim-sidecar-test",
+        .name = "sim-sidecar-test",
         .root_source_file = b.path("src/sim_sidecar.zig"),
         .target = options.target,
         .optimize = options.optimize,
@@ -1157,7 +1157,7 @@ fn build_sidecar_sim(
     if (options.test_filter != null) return;
 
     const slots_sim = test_add(b, .{
-        .name = "tiger-sim-sidecar-slots-test",
+        .name = "sim-sidecar-slots-test",
         .root_source_file = b.path("src/sim_sidecar_slots.zig"),
         .target = options.target,
         .optimize = options.optimize,
@@ -1221,7 +1221,7 @@ fn sidecar_sim_project_add(
     project.addImport("stdx", stdx_module);
     project.addImport("host", compile.root_module);
     project.addAnonymousImport("project_generated", .{
-        .root_source_file = b.path("examples/ecommerce-ts/tigerweb/project.generated.zig"),
+        .root_source_file = b.path("examples/ecommerce-ts/framework/project.generated.zig"),
     });
     compile.root_module.addImport("project", project);
 }
@@ -1229,8 +1229,8 @@ fn sidecar_sim_project_add(
 /// The fuzz binaries + populates `fuzz`, `fuzz:build` and
 /// `fuzz-sidecar:build`. Two binaries from one dispatcher
 /// (`src/fuzz_tests.zig`), because a binary has one project:
-///   - `tiger-fuzz`: the shop's (`fuzzers.names`);
-///   - `tiger-fuzz-sidecar`: the sidecar simulation's, the TypeScript
+///   - `fuzz`: the shop's (`fuzzers.names`);
+///   - `fuzz-sidecar`: the sidecar simulation's, the TypeScript
 ///     example's (`fuzzers.names_sidecar`). Its requests go to a
 ///     sidecar, which the shop's never do: a fuzzer of what the server
 ///     does with a sidecar's answers needs this server. As TigerBeetle
@@ -1261,7 +1261,7 @@ fn build_fuzz(
     if (!project_is_reference(b)) return;
 
     const fuzz_exe = b.addExecutable(.{
-        .name = "tiger-fuzz",
+        .name = "fuzz",
         .root_source_file = b.path("src/fuzz_tests.zig"),
         .target = options.target,
         .optimize = options.optimize,
@@ -1278,7 +1278,7 @@ fn build_fuzz(
     steps.install.dependOn(&b.addInstallArtifact(fuzz_exe, .{}).step);
 
     const fuzz_sidecar_exe = b.addExecutable(.{
-        .name = "tiger-fuzz-sidecar",
+        .name = "fuzz-sidecar",
         .root_source_file = b.path("src/fuzz_tests.zig"),
         .target = options.target,
         .optimize = options.optimize,
@@ -1357,7 +1357,7 @@ fn project_processes_for_machine() u32 {
     return @intCast(@max(1, most));
 }
 
-/// Project tests scaffold a project with the installed `tiger-web` CLI and
+/// Project tests scaffold a project with the installed `kissly` CLI and
 /// run it with the real sidecar. Same shape as
 /// `build_integration_tests`, but the binary under test is the CLI a
 /// user runs, so the step depends on `install` and uses the installed
@@ -1385,7 +1385,7 @@ fn build_project_tests(
     project_tests_options.addOption(
         []const u8,
         "cli_exe",
-        b.getInstallPath(cli_install_dir, "tiger-web"),
+        b.getInstallPath(cli_install_dir, "kissly"),
     );
     // The compiler this build runs with: the CLI under test builds the
     // project's server with it and downloads nothing.
@@ -1447,15 +1447,15 @@ fn build_project_tests(
     steps.test_production.dependOn(&run_production.step);
 }
 
-/// Where the CLI is installed: `zig-out/dist/tiger-web`. It is the
+/// Where the CLI is installed: `zig-out/dist/kissly`. It is the
 /// program that is handed out, and it has the same name as the server
 /// a project builds, because it passes the server's commands on to it
-/// (`cli.zig`, `server_forward`). `zig-out/bin/tiger-web` stays the
+/// (`cli.zig`, `server_forward`). `zig-out/bin/server` stays the
 /// reference app's server, which the tests, benchmarks and scripts of
 /// this repository run.
 const cli_install_dir: std.Build.InstallDir = .{ .custom = "dist" };
 
-/// The `tiger-web` CLI + populates the `cli` step. It holds no server:
+/// The `kissly` CLI + populates the `cli` step. It holds no server:
 /// it carries the source a project's server is built from, packed by
 /// `src/source_archive.zig`, and drives the compiler
 /// (docs/internal/decision-project-compile.md). That is why it is a
@@ -1498,7 +1498,7 @@ fn build_cli(
     cli_options.addOption([40]u8, "git_commit", options.git_commit);
 
     const cli_exe = b.addExecutable(.{
-        .name = "tiger-web",
+        .name = "kissly",
         .root_source_file = b.path("cli.zig"),
         .target = options.target,
         .optimize = options.optimize,
@@ -1515,10 +1515,10 @@ fn build_cli(
     // For shm_unlink: the CLI removes the shared memory of a server
     // it stopped.
     cli_exe.linkLibC();
-    // `tiger-web build` runs the project's schema.sql and migrations in
+    // `kissly build` runs the project's schema.sql and migrations in
     // memory (`annotation_migrations.zig`).
     link_sqlite(cli_exe);
-    // `tiger-web build` reads the page's JavaScript (`client_js.zig`).
+    // `kissly build` reads the page's JavaScript (`client_js.zig`).
     tree_sitter_link(b, cli_exe);
     client_engine_add(b, cli_exe);
 
@@ -1564,7 +1564,7 @@ fn build_zig_sidecar(
     steps.install.dependOn(&b.addInstallArtifact(exe, .{}).step);
 }
 
-/// `tiger-scripts` binary + populates `scripts` step. Always Debug —
+/// `scripts` binary + populates `scripts` step. Always Debug —
 /// CI orchestration; perf irrelevant. Returned for use by build_ci().
 fn build_scripts(
     b: *std.Build,
@@ -1576,7 +1576,7 @@ fn build_scripts(
     },
 ) *std.Build.Step.Compile {
     const exe = b.addExecutable(.{
-        .name = "tiger-scripts",
+        .name = "scripts",
         .root_source_file = b.path("src/scripts.zig"),
         .target = options.target,
         .optimize = .Debug,
@@ -1737,8 +1737,8 @@ fn tree_sitter_link(b: *std.Build, compile: *std.Build.Step.Compile) void {
 /// the client's build. A module of its own because they are outside
 /// `src/`, and a file embeds only what is under its module's root.
 fn client_engine_add(b: *std.Build, compile: *std.Build.Step.Compile) void {
-    compile.root_module.addAnonymousImport("kissly_engine_sources", .{
-        .root_source_file = b.path("packages/client/kissly_engine_sources.zig"),
+    compile.root_module.addAnonymousImport("client_sources", .{
+        .root_source_file = b.path("packages/client/client_sources.zig"),
     });
 }
 
@@ -1789,7 +1789,7 @@ fn build_reference(
 /// Linux-only), libc+sqlite (storage/state-machine).
 ///
 /// The per-file shape (one `b.addTest()` per module) is deliberate —
-/// runs alongside `tiger-unit-test` (the kcov-attachable aggregator
+/// runs alongside `unit-test` (the kcov-attachable aggregator
 /// binary, see build_unit_test_binary). Per-file gives faster
 /// feedback for `zig build unit-test`; aggregator gives a single
 /// install-only artifact that kcov can attach to. TB has only the
@@ -1953,8 +1953,8 @@ fn add_module_tests(
     }
 }
 
-/// Produces `zig-out/bin/tiger-unit-test`, the kcov-attachable
-/// aggregated test binary, plus `tiger-stdx-test` (separate target
+/// Produces `zig-out/bin/unit-test`, the kcov-attachable
+/// aggregated test binary, plus `stdx-test` (separate target
 /// because stdx is wired as a module — can't be imported via both
 /// module and direct path). Mirrors TigerBeetle's `test:unit:build`
 /// pattern at `tigerbeetle/build.zig:895-918`.
@@ -2011,7 +2011,7 @@ fn build_unit_test_binary(
 
     const unit_test_filters = if (options.test_filter) |*name| name[0..1] else &.{};
     const unit_test_binary =
-        unit_test_binary_add(b, options, "tiger-unit-test", unit_test_filters);
+        unit_test_binary_add(b, options, "unit-test", unit_test_filters);
     steps.unit_test_build.dependOn(&b.addInstallArtifact(unit_test_binary, .{}).step);
 
     const run_unit_test_binary = test_run(b, unit_test_binary, "unit-test");
@@ -2025,13 +2025,13 @@ fn build_unit_test_binary(
     // writes its file again. `ci -- scan` then compares the files with
     // the tree, as it does the scanner's output. The shop's two
     // (`enums.json`, `registry_checksum.json`) are its own tests'.
-    const vectors_binary = unit_test_binary_add(b, options, "tiger-vectors-test", &.{
+    const vectors_binary = unit_test_binary_add(b, options, "vectors-test", &.{
         "vector",
         "shm_layout.json is generated",
     });
     const run_vectors = test_run(b, vectors_binary, "vectors");
     run_vectors.setEnvironmentVariable("ZIG_EXE", b.graph.zig_exe);
-    run_vectors.setEnvironmentVariable("TIGER_WEB_VECTORS_WRITE", "1");
+    run_vectors.setEnvironmentVariable("FRAMEWORK_VECTORS_WRITE", "1");
     run_vectors.setCwd(b.path("."));
     run_vectors.has_side_effects = true;
     steps.vectors.dependOn(&run_vectors.step);
@@ -2041,7 +2041,7 @@ fn build_unit_test_binary(
     // `b.addTest`, separate install artifact, separate run artifact,
     // both wired into the unit-test pipeline.
     const stdx_test_binary = test_add(b, .{
-        .name = "tiger-stdx-test",
+        .name = "stdx-test",
         .root_source_file = b.path("src/framework/stdx/stdx.zig"),
         .target = options.target,
         .optimize = options.optimize,
@@ -2054,7 +2054,7 @@ fn build_unit_test_binary(
     steps.unit_test.dependOn(&run_stdx_tests.step);
 }
 
-/// The aggregated unit-test binary (`src/tiger_unit_tests.zig`), with
+/// The aggregated unit-test binary (`src/unit_tests.zig`), with
 /// the tests whose names hold one of `filters`, or every test.
 fn unit_test_binary_add(
     b: *std.Build,
@@ -2064,7 +2064,7 @@ fn unit_test_binary_add(
 ) *std.Build.Step.Compile {
     const unit_test_binary = test_add(b, .{
         .name = name,
-        .root_source_file = b.path("src/tiger_unit_tests.zig"),
+        .root_source_file = b.path("src/unit_tests.zig"),
         .target = options.target,
         .optimize = options.optimize,
         .filters = filters,
@@ -2086,7 +2086,7 @@ fn unit_test_binary_add(
     // so `b.args` is empty here regardless of how `zig build` was
     // invoked. Result: `test_options.benchmark` is always false,
     // bench files always run their smoke variant inside
-    // `tiger-unit-test` — the desired behavior. The TB-style
+    // `unit-test` — the desired behavior. The TB-style
     // `b.args` parser is preserved verbatim in case our invocation
     // shape ever grows to match TB's, so this expression doesn't
     // need to be rewritten when that happens.
@@ -2116,7 +2116,7 @@ fn build_tidy(
     },
 ) void {
     const tidy_tests = test_add(b, .{
-        .name = "tiger-tidy-test",
+        .name = "tidy-test",
         .root_source_file = b.path("src/tidy.zig"),
         .target = options.target,
         .optimize = options.optimize,
@@ -2126,13 +2126,13 @@ fn build_tidy(
     steps.tidy.dependOn(&run_tidy_tests.step);
 }
 
-/// TB-shape integration tests that spawn the pre-built tiger-web
+/// TB-shape integration tests that spawn the pre-built kissly
 /// binary and assert CLI/binary-shape properties (boots, listens,
 /// serves, exits clean). Mirrors `tigerbeetle/src/integration_tests.zig`
 /// + `tigerbeetle/build.zig:991-1018`.
 ///
-/// The test binary itself contains no tiger-web code; it spawns
-/// `./tiger-web`. Handler-pipeline coverage does NOT live here —
+/// The test binary itself contains no kissly code; it spawns
+/// `./kissly`. Handler-pipeline coverage does NOT live here —
 /// that belongs in `src/sim.zig` and `src/state_machine_tests.zig`.
 fn build_integration_tests(
     b: *std.Build,
@@ -2152,9 +2152,9 @@ fn build_integration_tests(
     },
 ) void {
     const integration_tests_options = b.addOptions();
-    integration_tests_options.addOptionPath("tiger_web_exe", options.exe.getEmittedBin());
+    integration_tests_options.addOptionPath("server_exe", options.exe.getEmittedBin());
     integration_tests_options.addOptionPath(
-        "tiger_benchmark_exe",
+        "benchmark_exe",
         options.benchmark_exe.getEmittedBin(),
     );
     const packs_exe = integration_packs_exe(b, .{
@@ -2163,18 +2163,18 @@ fn build_integration_tests(
         .stdx_module = options.stdx_module,
         .build_options = options.build_options,
     });
-    integration_tests_options.addOptionPath("tiger_web_packs_exe", packs_exe.getEmittedBin());
+    integration_tests_options.addOptionPath("server_packs_exe", packs_exe.getEmittedBin());
     // The TypeScript example's: a server that starts processes for its
     // handlers, which the shop's, all in Zig, does not.
     const handlers_exe = build_project.server_add(b, .{
-        .name = "tiger-web-handlers",
+        .name = "framework-handlers",
         .target = options.target,
         .optimize = options.optimize,
         .stdx_module = options.stdx_module,
         .build_options = options.build_options,
-        .project_root = b.path("examples/ecommerce-ts/tigerweb/project.generated.zig"),
+        .project_root = b.path("examples/ecommerce-ts/framework/project.generated.zig"),
     });
-    integration_tests_options.addOptionPath("tiger_web_handlers_exe", handlers_exe.getEmittedBin());
+    integration_tests_options.addOptionPath("server_handlers_exe", handlers_exe.getEmittedBin());
 
     const integration_tests = test_add(b, .{
         .name = "test-integration",
@@ -2203,7 +2203,7 @@ fn integration_packs_exe(b: *std.Build, options: struct {
     build_options: *std.Build.Step.Options,
 }) *std.Build.Step.Compile {
     const exe = build_project.server_add(b, .{
-        .name = "tiger-web-packs",
+        .name = "framework-packs",
         .target = options.target,
         .optimize = options.optimize,
         .stdx_module = options.stdx_module,
@@ -2283,7 +2283,7 @@ fn build_adapter_tests(
     steps.test_adapter.dependOn(&limits.step);
 }
 
-/// The Rust SDK (`packages/rust/kissly/`): on the toolchain
+/// The Rust SDK (`packages/rust/sdk/`): on the toolchain
 /// `packages/rust/rust-toolchain.toml` pins, refusing any other,
 /// `cargo fmt --check`, clippy with every warning an error, and its tests,
 /// offline and locked (`src/scripts/test_rust.sh`). Its vector tests read
@@ -2327,7 +2327,7 @@ fn build_surface_check(b: *std.Build, steps: struct { test_surface: *std.Build.S
 ///
 /// Then the pages the client's build accepts, read by parse5
 /// (packages/client/test/pages_test.js): the `client_page` fuzzer of
-/// the installed `tiger-fuzz` writes them, from a seed the test prints.
+/// the installed `fuzz` writes them, from a seed the test prints.
 /// parse5 is that test's alone, from the root's node_modules (`npm ci`).
 fn build_client_tests(
     b: *std.Build,
@@ -2365,7 +2365,7 @@ fn build_client_tests(
     firefox.has_side_effects = true;
     firefox.step.dependOn(&chromium.step);
     steps.test_client.dependOn(&firefox.step);
-    // The page process of `tiger-web check` (packages/pages/), alone: the
+    // The page process of `kissly check` (packages/pages/), alone: the
     // test is its network and its clock. jsdom is its one package, from
     // the root's node_modules (`npm ci`).
     const check_pages = b.addSystemCommand(&.{ "node", "packages/pages/test/pages_test.mjs" });
@@ -2379,7 +2379,7 @@ fn build_client_tests(
     const pages = b.addSystemCommand(&.{
         "node",
         "packages/client/test/pages_test.js",
-        b.getInstallPath(.bin, "tiger-fuzz"),
+        b.getInstallPath(.bin, "fuzz"),
     });
     pages.setName("client pages");
     pages.has_side_effects = true;
@@ -2407,7 +2407,7 @@ fn build_ledger(
     },
 ) void {
     const server = build_project.server_add(b, .{
-        .name = "tiger-web",
+        .name = "server",
         .target = build_project.resolve_target(b, "x86_64-linux", .baseline) catch
             @panic("unsupported target: see the error above"),
         .optimize = .ReleaseSafe,
@@ -2505,7 +2505,7 @@ fn build_ci(
         // knows no particular project.
         build_ci_step(b, step_ci, &.{
             "check",
-            "-Dproject=examples/ecommerce-ts/tigerweb/project.generated.zig",
+            "-Dproject=examples/ecommerce-ts/framework/project.generated.zig",
         });
         build_ci_step(b, step_ci, &.{"tidy"});
         build_ci_script(b, step_ci, options.scripts, &.{"--help"}, options.zig_exe);
@@ -2621,7 +2621,7 @@ fn build_ci(
             "diff",
             "--exit-code",
             "packages/vectors",
-            "packages/rust/kissly/src/protocol_generated.rs",
+            "packages/rust/sdk/src/protocol_generated.rs",
         });
         vectors_freshness.setName("freshness check: packages/vectors, protocol_generated.rs");
         vectors_freshness.step.dependOn(&vectors.step);

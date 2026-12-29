@@ -26,7 +26,7 @@ const one_slot_handle_pending = sidecar_harness.one_slot_handle_pending;
 
 /// Where the project compiled into this binary finds the framework
 /// (it imports this file as `host`).
-pub const tiger_web = @import("tiger_web.zig");
+pub const dte = @import("dte.zig");
 
 pub const std_options: std.Options = .{
     .log_level = .err,

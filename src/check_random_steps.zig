@@ -1,4 +1,4 @@
-//! The steps `tiger-web check` makes up (`check_random.zig`): one run's,
+//! The steps `kissly check` makes up (`check_random.zig`): one run's,
 //! from one seed, one after the other, each made from the database as the
 //! steps before it left it. They are steps of a written test
 //! (`check_steps.zig`), so that a run that fails can be kept as one.

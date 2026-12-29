@@ -1,6 +1,6 @@
 //! Project tests: a failed `assert`, end to end, and the time zone.
 //!
-//! Under `tiger-web dev`, with the real sidecar and worker processes. An
+//! Under `kissly dev`, with the real sidecar and worker processes. An
 //! assertion has no message, so what a developer is shown must name its
 //! file and line: on the page, in the server's log and in the failure
 //! record, though the handler caught it and went on; the same for a
@@ -26,9 +26,9 @@ const item_id = "0123456789abcdef0123456789abcdef";
 
 /// The handle's assertion is on line 17, the worker's on line 38.
 const weigh_source =
-    \\import type { RouteRequest, RouteResult, RenderContext, Page } from "tigerweb-node";
-    \\import type { HandleContext, WriteDb, WorkerContext } from "tigerweb-node";
-    \\import { action, assert, worker } from "tigerweb-node";
+    \\import type { RouteRequest, RouteResult, RenderContext, Page } from "kissly";
+    \\import type { HandleContext, WriteDb, WorkerContext } from "kissly";
+    \\import { action, assert, worker } from "kissly";
     \\// [route] .weigh
     \\// match POST /weigh/:id
     \\export function route(req: RouteRequest): RouteResult | null {
@@ -159,8 +159,8 @@ test "scaffolded project: a failed assertion names its line, caught or not, and 
     dev.stop();
 
     // The records on the disk, and replay in the same zone.
-    try shell.env.put("TIGERWEB_ZIG", zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
     try shell.pushd(project);
     defer shell.popd();
 

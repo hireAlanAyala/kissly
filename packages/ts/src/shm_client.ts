@@ -7,7 +7,7 @@ import { HandoffRegion } from "./protocol_generated.js";
 
 // Native addon must use require — Node.js doesn't support import for .node files.
 // Platform detection follows TigerBeetle's index.ts pattern:
-// The tiger-web CLI extracts to native/shm.node (flat path), npm distribution
+// The kissly CLI extracts to native/shm.node (flat path), npm distribution
 // uses native/dist/{arch}-{os}/shm.node (platform subdirectory).
 //
 // Loaded at the first use, not at import: a module that imports this
@@ -60,7 +60,7 @@ export function answerChecked(answer: Uint8Array, slotDataSize: number): Uint8Ar
  *  (`sidecar_env_init`, main.zig). What the project's own code prints is
  *  printed at every level. */
 export function debugSay(line: string): void {
-  if (process.env.TIGERWEB_LOG === "debug") console.log(line);
+  if (process.env.FRAMEWORK_LOG === "debug") console.log(line);
 }
 
 /**
@@ -165,7 +165,7 @@ export function sharedMemoryMissing(shmName: string, reason: string): string {
     ? "the command that starts this process names the variable in single quotes, or no shell " +
       `runs it: write "$SHM" "$SOCK" in double quotes`
     : "the server makes it when it starts, and starts this process itself: run the server, " +
-      "with `tiger-web start --address=<ip> --data=<folder>`";
+      "with `kissly start --address=<ip> --data=<folder>`";
   return `the server's shared memory \`${shmName}\` cannot be opened (${reason})\n` +
     `  = help: ${help}`;
 }

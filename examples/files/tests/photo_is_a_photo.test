@@ -1,6 +1,6 @@
 test: what is not a public picture of this site is not saved as a photo
 
-ann POST /photos/$text {"photo": "/kissly-pack/p019b5f0a7c00-00112233445566778899aabbccddeeff-0000bc55-0123456789abcdef0123456789abcdef.jpg"}
+ann POST /photos/$text {"photo": "/engine-pack/p019b5f0a7c00-00112233445566778899aabbccddeeff-0000bc55-0123456789abcdef0123456789abcdef.jpg"}
     -> add_photo not_a_photo
     shows "Choose a JPEG, PNG or WebP picture."
 ann packs $scan_file pdf 48213 public

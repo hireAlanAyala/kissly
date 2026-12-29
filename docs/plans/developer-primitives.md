@@ -1,4 +1,4 @@
-# Developer primitives: building and debugging on Tiger Web
+# Developer primitives: building and debugging on Kissly
 
 **2026-12-25: Datastar was deleted from the framework; the project's own
 browser engine replaced it.** Where it is named below, read the engine.
@@ -169,7 +169,7 @@ reproduces. Neither replaces the other.
   (the exact CALL and answer, with `--failures-inputs`), and what was
   applied. Requests, stream re-renders, completions, crons and workers'
   runs (`<db>.failures`, `failure_record.zig`).
-- [x] `tiger-web failures <db> [<reference>] [--raw]` lists the record
+- [x] `kissly failures <db> [<reference>] [--raw]` lists the record
   and shows one in full, its CALL decoded (`failures_command.zig`).
 - [x] Why a worker did not return is in that record, not in the
   completion's context (owner, 2026-12-12): whether it threw and with
@@ -184,7 +184,7 @@ reproduces. Neither replaces the other.
   record should also name the dispatch (its log entry and index) and
   how many times the worker was started.
 - [x] The teapot page shows the reference (668f863).
-- [x] In `tiger-web dev` the page shows the record (still 200, framed
+- [x] In `kissly dev` the page shows the record (still 200, framed
   for Datastar when the request is): `--failures-on-page`, which `dev`
   passes and nothing implies; production pages unchanged byte for byte
   (`decision-failure-record.md`, "The record on the page, in
@@ -203,7 +203,7 @@ reproduces. Neither replaces the other.
   same file and format (`--failures-calls`, which `dev` passes; a record
   per CALL, both trips of a request; `decision-failure-record.md`,
   "Every call, in development").
-- [x] `tiger-web replay <reference>` runs the same lifecycle function on
+- [x] `kissly replay <reference>` runs the same lifecycle function on
   the recorded inputs, locally, releasing no effects: the sidecar's own
   dispatch, given the recorded CALLs; the handlers' output, a throw's
   stack, a debugger through `NODE_OPTIONS`; the answer compared byte
@@ -220,9 +220,9 @@ reproduces. Neither replaces the other.
   handle), and a test that asserts on the answer through an API rather
   than replay's printed output and exit code. A whole CALL is run; a
   phase alone is not.
-- [x] The replay tool works for a TypeScript project (`tiger-web new`'s
+- [x] The replay tool works for a TypeScript project (`kissly new`'s
   and examples/ecommerce-ts: the CLI installs the SDK's replay entry).
-- [x] `tiger-web replay --all` replays every recorded call, each in a
+- [x] `kissly replay --all` replays every recorded call, each in a
   fresh process, and fails when any answer differs: the determinism
   check for what the build and the sidecar's guard cannot block
   (module-level state, files, the environment), run at the end of a
@@ -262,7 +262,7 @@ command. The questions for it:
   another. What must one seed repeat exactly?
 - How a failing sequence is made short, and kept as a test.
 - What it is called and what it replaces: `framework-fuzzer.md`
-  (`tiger-web fuzz`, 2026-04-30) is an earlier design of part of this.
+  (`kissly fuzz`, 2026-04-30) is an earlier design of part of this.
 
 - [ ] The framework's seeded simulation runs the application's own
   handlers: random requests, worker completions, timeouts and crashes,

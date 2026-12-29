@@ -6,7 +6,7 @@
     "node": ">=22"
   },
   "dependencies": {
-    "tigerweb-node": "file:tigerweb/node"
+    "kissly": "file:framework/node"
   },
   "devDependencies": {
     "@types/node": "22.19.17",

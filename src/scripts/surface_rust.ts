@@ -43,7 +43,7 @@ const objects: Record<string, string> = {
 /** The root's public modules that are not a developer's to name. */
 const internal = new Set([
   "answer", "call", "context", "crc", "db", "failure", "html", "id", "items", "json", "outcome",
-  "protocol_generated", "random", "route", "rows", "sha256", "value", "worker", "__kissly_glue",
+  "protocol_generated", "random", "route", "rows", "sha256", "value", "worker", "__sdk_glue",
 ]);
 
 function snake(name: string): string {

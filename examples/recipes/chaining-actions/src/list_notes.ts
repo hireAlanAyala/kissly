@@ -1,4 +1,4 @@
-import type { PrefetchContext, PrefetchDb, RenderContext, Page } from "tigerweb-node";
+import type { PrefetchContext, PrefetchDb, RenderContext, Page } from "kissly";
 
 // [route] .list_notes
 // match GET /notes

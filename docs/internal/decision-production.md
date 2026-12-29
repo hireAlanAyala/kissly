@@ -29,7 +29,7 @@ migrations' numbers are the order they are applied in.
 
 1. Stop the old binary. A new one started beside it is refused: one
    server holds a database.
-2. When there is a migration, make a backup: `tiger-web backup`
+2. When there is a migration, make a backup: `kissly backup`
    (`docs/guide/build-dev-deploy.md`, "Backups").
 3. Start the new binary. It applies the migrations it has and the
    database lacks (`decision-database.md`, "A start").
@@ -43,7 +43,7 @@ Without a migration between the two: start the old binary.
 
 With one: the old binary refuses the database, which is newer than it.
 Restore the backup made before the migration with the old binary
-(`tiger-web restore`), and start it; what was written since is not in the
+(`kissly restore`), and start it; what was written since is not in the
 backup, and is kept in the folder the restore moved it to. When that is
 too much to lose, go forward instead: a new build, with a migration that
 undoes the change. A migration may drop and rebuild tables (owner,

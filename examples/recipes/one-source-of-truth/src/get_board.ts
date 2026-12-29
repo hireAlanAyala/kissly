@@ -1,4 +1,4 @@
-import type { PrefetchContext, PrefetchDb, RenderContext, Page } from "tigerweb-node";
+import type { PrefetchContext, PrefetchDb, RenderContext, Page } from "kissly";
 
 // The board, drawn by every action that shows it. Its script is in this
 // file too: the build knows a signal in the file that declares it.

@@ -300,7 +300,7 @@ replays nothing.
 
 ### What is stored
 
-One row in a table of the framework's own, `tiger_web_log`, in the
+One row in a table of the framework's own, `framework_log`, in the
 project's database:
 
 - **The lineage**: 128 random bits, written once when a database is
@@ -606,8 +606,8 @@ of the database (or a bound on how far back a copy may be put back),
 and tests of the kind the marker has. It does nothing for plain
 mutations, like the marker.
 
-**Since 2026-12-27 nobody copies either file**: `tiger-web backup` makes
-one file of the database, and `tiger-web restore` gives it a lineage of
+**Since 2026-12-27 nobody copies either file**: `kissly backup` makes
+one file of the database, and `kissly restore` gives it a lineage of
 its own and moves the log aside with the rest, so a restored database has
 no pair to be parted from (`decision-database.md`, "Backup and restore").
 What follows is of copies made by hand.

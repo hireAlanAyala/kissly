@@ -5,7 +5,7 @@
 //!
 //! The answer is HTTP 200, as every answer is: the page is the only
 //! channel. A navigation gets a whole small document (`write`); a
-//! request of the browser's engine gets one `kissly` event whose item
+//! request of the browser's engine gets one `answer` event whose item
 //! is a notice, swapped into the page the user is on, which replacing
 //! would lose (`write_engine`). The connection is closed after it, as
 //! after every failure.
@@ -20,7 +20,7 @@
 //! ready, every slot stuck) has none, and its page none.
 //!
 //! Every page carries its outcome in the attribute
-//! `data-tiger-web-failure` (on `<body>` for a navigation, on the
+//! `data-framework-failure` (on `<body>` for a navigation, on the
 //! notice for the engine). It is how tests and tools tell a failure page
 //! from a handler's page (`outcome_of`): there is no response header
 //! for it, because the page is the one channel. The engine reads it too,
@@ -34,7 +34,7 @@
 //!
 //! In development the page also shows the failure's record
 //! (`write_development`): the server was started with
-//! `--development`, which `tiger-web dev` passes. The record is put
+//! `--development`, which `kissly dev` passes. The record is put
 //! under the plain message, in the same response: the operation, the
 //! stage, the cause and its kind, what was applied, how long the CALL
 //! took, the sidecar's error text, and the commands that read and replay
@@ -54,7 +54,7 @@ const protocol = @import("protocol.zig");
 const failure_record = @import("failure_record.zig");
 const failure_words = @import("failure_words.zig");
 const cross_site = @import("cross_site.zig");
-const kissly = @import("kissly.zig");
+const client_wire = @import("client_wire.zig");
 
 /// What the server knows about a request it could not carry out, and
 /// so what the page may tell the reader.
@@ -115,7 +115,7 @@ pub const Words = enum {
 const Wording = struct {
     heading: []const u8,
     paragraph: []const u8,
-    /// The value of `data-tiger-web-failure`.
+    /// The value of `data-framework-failure`.
     marker: []const u8,
 };
 
@@ -163,7 +163,7 @@ fn words_wording(comptime outcome: Outcome, comptime words: Words) Wording {
     };
 }
 
-const marker_attribute = "data-tiger-web-failure=\"";
+const marker_attribute = "data-framework-failure=\"";
 
 /// Before the reference's digits, on both pages.
 const reference_label = "Reference: ";
@@ -688,7 +688,7 @@ const navigation_head_after_length = "\r\nConnection: close\r\n";
 /// The section's style: set apart from the message, its text selectable,
 /// and, inside the engine's notice, held to part of the screen. No
 /// handler: an engine's page runs no inline script (its policy).
-const section_open = "<section data-tiger-web-record " ++ section_style ++ ">";
+const section_open = "<section data-framework-record " ++ section_style ++ ">";
 const section_style = "style=\"margin-top:1rem;padding-top:0.5rem;border-top:1px solid #d99;" ++
     "cursor:auto;user-select:text;max-height:70vh;overflow:auto\"";
 
@@ -696,7 +696,7 @@ const pre_open = "<pre style=\"white-space:pre-wrap;overflow-wrap:anywhere;margi
 
 /// What every section begins with: why the page shows more.
 const section_preface = "<p><strong>For the developer.</strong> This server was started " ++
-    "with <code>--development</code> (<code>tiger-web dev</code> starts it so): its " ++
+    "with <code>--development</code> (<code>kissly dev</code> starts it so): its " ++
     "failure pages show their record. Without it, a page ends above.</p>";
 
 /// The record, under the message: what went wrong, and the commands
@@ -773,7 +773,7 @@ fn section_write(
     }
     out.raw("<p>Read it in full, then run it again, in the project:</p>");
     inline for (.{ "failures", "replay" }) |command| {
-        out.raw(pre_open ++ "tiger-web " ++ command ++ " ");
+        out.raw(pre_open ++ "kissly " ++ command ++ " ");
         if (development.data_path()) |path| {
             out.raw("--data=");
             shell_word_write(out, path);
@@ -793,7 +793,7 @@ fn section_write(
 }
 
 /// Why a request with no slot was answered while no process runs the
-/// handlers: under `tiger-web dev`, most often a file that does not load.
+/// handlers: under `kissly dev`, most often a file that does not load.
 const handlers_down_help = "<p>Your handlers are not running, so nothing ran for this " ++
     "request and nothing was recorded. The terminal that runs the server says why: a file " ++
     "that does not load, with its line, or a process that is still starting. Fix it there, " ++
@@ -941,12 +941,12 @@ pub fn reference_of(body: []const u8) ?u128 {
 // =====================================================================
 // The browser engine's notices (`docs/plans/client-travel.md`, section
 // 3, "The framework's own answers"): the answer to a call of the engine
-// that the server could not carry out, or will not. One `kissly` event
+// that the server could not carry out, or will not. One `answer` event
 // (`kissly.zig`) whose one `html` item is the notice, an element with
-// the id `kissly-failure`: the engine keeps an empty element of that id
+// the id `engine-failure`: the engine keeps an empty element of that id
 // at the end of the page's body, and swaps the notice into it, so a
 // second notice replaces the first. No handler on it: the page's
-// policy runs no inline script (`kissly.policy_header`). A navigation
+// policy runs no inline script (`client_wire.policy_header`). A navigation
 // is answered as today (`write`), a document.
 // =====================================================================
 
@@ -956,7 +956,7 @@ pub const Notice = enum {
     nothing_applied,
     failed,
     saved_not_shown,
-    /// The call's page is of another build (its `Kissly-Build` is not
+    /// The call's page is of another build (its `Engine-Build` is not
     /// the server's): told before any route runs, so an old page's call
     /// is never run as another operation.
     out_of_date,
@@ -1023,7 +1023,7 @@ fn engine_element_of(comptime words: Wording, comptime with_reference: bool) []c
         " <span>" ++ reference_label ++ reference_placeholder ++ "</span>"
     else
         "";
-    const element = "<div id=\"kissly-failure\" class=\"tiger-web-failure\" role=\"alert\" " ++
+    const element = "<div id=\"engine-failure\" class=\"framework-failure\" role=\"alert\" " ++
         marker_attribute ++ words.marker ++ "\" " ++
         "style=\"position:fixed;top:0;left:0;right:0;z-index:2147483647;" ++
         "padding:0.75rem 1rem;background:#fff4f4;color:#222;" ++
@@ -1054,11 +1054,12 @@ const engine_element_size_max: u32 = size_max: {
     break :size_max size + engine_element_after.len;
 };
 
-/// The longest notice event: the one `kissly` event of the longest
-/// element, its record in it (one line: `kissly.event_size`). A call
+/// The longest notice event: the one `answer` event of the longest
+/// element, its record in it (one line: `client_wire.event_size`). A call
 /// answers it after the event stream's headers (`write_engine`), a live
 /// call as its stream's one chunk (`write_engine_event`).
-pub const engine_event_size_max: u32 = kissly.event_empty_size + kissly.html_line_overhead +
+pub const engine_event_size_max: u32 =
+    client_wire.event_empty_size + client_wire.html_line_overhead +
     engine_element_size_max + section_size_max;
 
 /// The longest answer to the engine: the event stream's headers with
@@ -1186,7 +1187,7 @@ const EngineSection = union(enum) {
     declined: struct { action: []const u8, words: []const u8 },
 };
 
-/// Write the engine's notice as one `kissly` event under `build` at the
+/// Write the engine's notice as one `answer` event under `build` at the
 /// start of `buffer`, whose one item is the element, with `reference`
 /// when the request held a slot. In development (`development` not
 /// null) a failure's element holds its record, as `write_development`'s
@@ -1260,13 +1261,13 @@ fn engine_event_write(
 fn engine_element_event_write(buffer: []u8, html: []const u8, build: u128) u32 {
     assert(html.len > 0);
 
-    const items = [_]kissly.Item{.{ .kind = .html, .bytes = html }};
-    const stamp: kissly.Stamp = .{ .build = build, .sum = kissly.sum(&items) };
-    const event_len = kissly.event_write(buffer, stamp, &items);
+    const items = [_]client_wire.Item{.{ .kind = .html, .bytes = html }};
+    const stamp: client_wire.Stamp = .{ .build = build, .sum = client_wire.sum(&items) };
+    const event_len = client_wire.event_write(buffer, stamp, &items);
     // One line: every value of the record was escaped (`Out.escaped`).
     // Checked by length, not by a scan: a line break would have given
     // the event a second data line, and a length past this one.
-    assert(event_len == kissly.event_empty_size + kissly.html_line_overhead + html.len);
+    assert(event_len == client_wire.event_empty_size + client_wire.html_line_overhead + html.len);
     assert(event_len <= engine_event_size_max);
     return @intCast(event_len);
 }
@@ -1379,7 +1380,7 @@ fn reference_offset_in(comptime bytes: []const u8) usize {
 /// The notice an engine's answer holds, read back for tests and tools,
 /// as `outcome_of`: null for an answer that is not one.
 pub fn notice_of(body: []const u8) ?Notice {
-    if (std.mem.indexOf(u8, body, "id=\"kissly-failure\"") == null) return null;
+    if (std.mem.indexOf(u8, body, "id=\"engine-failure\"") == null) return null;
     const start = std.mem.indexOf(u8, body, marker_attribute) orelse return null;
     const value_start = start + marker_attribute.len;
     const value_len = std.mem.indexOfScalar(u8, body[value_start..], '"') orelse return null;
@@ -1468,7 +1469,7 @@ test "failure page: a request over a limit is told which, in each form" {
         const event = try parse(event_bytes);
         const content_type = header(event.head, "Content-Type").?;
         try testing.expectEqualStrings("text/event-stream", content_type);
-        try testing.expect(std.mem.startsWith(u8, event.body, "event: kissly\ndata: at 0000"));
+        try testing.expect(std.mem.startsWith(u8, event.body, "event: answer\ndata: at 0000"));
         try testing.expect(std.mem.endsWith(u8, event.body, "</div>\n\n"));
         try testing.expectEqual(@as(?Outcome, .failed), outcome_of(event.body));
         for ([_][]const u8{ parsed.body, event.body }) |body| {
@@ -1508,7 +1509,7 @@ test "failure page: outcome_of finds none in a page that is not one" {
 }
 
 test "failure page: a cookie's header sits among the headers, the body unchanged" {
-    const cookie = "Set-Cookie: __Host-tiger_id=" ++ "a" ** auth.cookie_value_max ++
+    const cookie = "Set-Cookie: __Host-visit_id=" ++ "a" ** auth.cookie_value_max ++
         "; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=31536000\r\n";
     comptime assert(cookie.len == auth.set_cookie_header_max);
     var plain: [response_size_max]u8 = undefined;
@@ -1561,14 +1562,14 @@ test "failure page: production is these bytes, the record nowhere in it" {
         "<title>This could not be done</title>\n" ++
         "<style>body{font-family:system-ui,sans-serif;line-height:1.5;max-width:32rem;" ++
         "margin:4rem auto;padding:0 1rem;color:#222}</style>\n</head>\n" ++
-        "<body data-tiger-web-failure=\"failed\">\n<h1>This could not be done</h1>\n" ++
+        "<body data-framework-failure=\"failed\">\n<h1>This could not be done</h1>\n" ++
         "<p>Nothing was changed. Trying again will not help.</p>\n" ++
         "<p>Reference: 0123456789abcdeffedcba9876543210</p>\n</body>\n</html>\n";
     var buffer: [response_size_max]u8 = undefined;
     const reference: u128 = 0x0123456789abcdef_fedcba9876543210;
     const len = write(&buffer, .failed, .outcome, null, reference);
     try testing.expectEqualStrings(navigation, buffer[0..len]);
-    try testing.expect(std.mem.indexOf(u8, navigation, "data-tiger-web-record") == null);
+    try testing.expect(std.mem.indexOf(u8, navigation, "data-framework-record") == null);
 }
 
 fn test_shown(text: []const u8) Shown {
@@ -1601,8 +1602,8 @@ test "failure page: in development, the page shows the record and the commands" 
         "error[sidecar_failed]: .create_order: it threw&#10;  = saved: nothing&#10;" ++
             "  = cause: [handle] .create_order: boom&#10;  = help: ",
         "&#10;&#10;stage      handle_pending&#10;call took  about 30 ms (3 ticks)</pre>",
-        "tiger-web failures --data=shop 3f9a0c51d27e4b8890a1c6d2e5f70b13</pre>",
-        "tiger-web replay --data=shop 3f9a0c51d27e4b8890a1c6d2e5f70b13</pre>",
+        "kissly failures --data=shop 3f9a0c51d27e4b8890a1c6d2e5f70b13</pre>",
+        "kissly replay --data=shop 3f9a0c51d27e4b8890a1c6d2e5f70b13</pre>",
         "--development",
     };
     const len =
@@ -1637,8 +1638,8 @@ test "failure page: in development, the page shows the record and the commands" 
     const own_len =
         write_development(buffer, .failed, .outcome, null, shown.reference, &development_own);
     for ([_][]const u8{
-        "tiger-web failures 3f9a0c51d27e4b8890a1c6d2e5f70b13</pre>",
-        "tiger-web replay 3f9a0c51d27e4b8890a1c6d2e5f70b13</pre>",
+        "kissly failures 3f9a0c51d27e4b8890a1c6d2e5f70b13</pre>",
+        "kissly replay 3f9a0c51d27e4b8890a1c6d2e5f70b13</pre>",
     }) |command| {
         try testing.expect(std.mem.indexOf(u8, buffer[0..own_len], command) != null);
     }
@@ -1651,7 +1652,7 @@ test "failure page: in development, an error text cannot leave its place" {
     // HTML, an attribute's quotes, and line breaks. That a text cannot
     // leave the engine's event is the notice's test, below.
     const hostile = "</pre></section></div><script>alert('x')</script>\"&\n\n" ++
-        "event: kissly\r\ndata: html <p>owned</p>\n\n";
+        "event: answer\r\ndata: html <p>owned</p>\n\n";
     var development = Development.init("shop");
     development.shown_set(test_shown(hostile));
     const reference: u128 = 0x3f9a0c51d27e4b8890a1c6d2e5f70b13;
@@ -1672,7 +1673,7 @@ test "failure page: in development, a request with no slot is told it has no rec
     const body = body_of(buffer[0..len]);
     try testing.expect(std.mem.indexOf(u8, body, unplaced_help) != null);
     try testing.expect(std.mem.indexOf(u8, body, handlers_down_help) == null);
-    try testing.expect(std.mem.indexOf(u8, body, "tiger-web failures") == null);
+    try testing.expect(std.mem.indexOf(u8, body, "kissly failures") == null);
     try testing.expectEqual(@as(?u128, null), reference_of(body));
     try testing.expectEqual(@as(?Outcome, .nothing_applied), outcome_of(body));
     // No process runs the handlers: that is why, and where to look.
@@ -1757,7 +1758,7 @@ test "failure page: in development, what is not recorded says so, and replay's r
         );
         const body = body_of(buffer[0..len]);
         try testing.expect(std.mem.indexOf(u8, body, case.says) != null);
-        const commands = std.mem.indexOf(u8, body, "tiger-web replay") != null;
+        const commands = std.mem.indexOf(u8, body, "kissly replay") != null;
         try testing.expectEqual(case.written != null and case.written.? == .written, commands);
         try testing.expect(std.mem.indexOf(u8, body, "  = cause: ") == null);
         if (!case.timed) try testing.expect(std.mem.indexOf(u8, body, "no call was sent") != null);
@@ -1781,7 +1782,7 @@ test "failure page: in development, what is not recorded says so, and replay's r
 
 test "failure page: the database path is one word for the shell" {
     const cases = [_]struct { path: []const u8, word: []const u8 }{
-        .{ .path = "tiger_web.db", .word = "tiger_web.db" },
+        .{ .path = "site.db", .word = "site.db" },
         .{ .path = "/srv/shop/app.db", .word = "/srv/shop/app.db" },
         .{ .path = "my shop/app.db", .word = "&#39;my shop/app.db&#39;" },
         .{ .path = "it's.db", .word = "&#39;it&#39;\\&#39;&#39;s.db&#39;" },
@@ -1847,7 +1848,7 @@ test "failure page: the record's section: the worst case fits" {
     var longest = Out{ .buffer = &section_buffer };
     section_write(&longest, .saved_not_shown, &development.shown.?, &development);
     try testing.expect(longest.written().len <= section_size_max);
-    const cookie = "Set-Cookie: __Host-tiger_id=" ++ "a" ** auth.cookie_value_max ++
+    const cookie = "Set-Cookie: __Host-visit_id=" ++ "a" ** auth.cookie_value_max ++
         "; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=31536000\r\n";
     const saved_len = write_development(
         buffer,
@@ -1942,7 +1943,7 @@ test "failure page: a cross-site write refused, in development, names the cause 
         try testing.expectEqual(@as(?Outcome, .failed), outcome_of(page));
         try testing.expectEqual(@as(?u128, null), reference_of(page));
         try testing.expect(std.mem.indexOf(u8, page, "<code>origin_other_host</code>") != null);
-        try testing.expect(std.mem.indexOf(u8, page, "tiger-web failures") == null);
+        try testing.expect(std.mem.indexOf(u8, page, "kissly failures") == null);
         try testing.expect(std.mem.indexOf(u8, page, expected) != null);
         // The engine's notice holds the same section, in its element, on
         // its one data line; with the retry of a request that polls
@@ -1963,7 +1964,7 @@ test "failure page: a cross-site write refused, in development, names the cause 
                 body = body["retry: 1500\n\n".len..];
             }
             try testing.expectEqual(@as(?Notice, .failed), notice_of(body));
-            try testing.expect(std.mem.startsWith(u8, body, "event: kissly\ndata: at "));
+            try testing.expect(std.mem.startsWith(u8, body, "event: answer\ndata: at "));
             try testing.expectEqual(@as(usize, 4), std.mem.count(u8, body, "\n"));
             try testing.expect(std.mem.indexOfScalar(u8, body, '\r') == null);
             try testing.expect(std.mem.endsWith(u8, body, "</pre></section></div>\n\n"));
@@ -1993,7 +1994,7 @@ test "failure page: the engine's notice in development holds its record, on one 
     const build: u128 = 0x00000000000000000000000000c0ffee;
     // HTML, a line break and an event of its own: they stay in the text.
     const hostile = "</pre></section></div><script>alert('x')</script>\n\n" ++
-        "event: kissly\ndata: html <p>owned</p>\n\n";
+        "event: answer\ndata: html <p>owned</p>\n\n";
     var development = Development.init("shop");
     const shown = test_shown(hostile);
     development.shown_set(shown);
@@ -2005,7 +2006,7 @@ test "failure page: the engine's notice in development holds its record, on one 
             const body = body_of(bytes);
             try testing.expectEqual(@as(?Notice, notice), notice_of(body));
             // One event: its name, its stamp, one html line, the blank line.
-            try testing.expect(std.mem.startsWith(u8, body, "event: kissly\ndata: at "));
+            try testing.expect(std.mem.startsWith(u8, body, "event: answer\ndata: at "));
             try testing.expectEqual(@as(usize, 4), std.mem.count(u8, body, "\n"));
             try testing.expectEqual(@as(usize, 1), std.mem.count(u8, body, "\ndata: html "));
             try testing.expect(std.mem.indexOfScalar(u8, body, '\r') == null);
@@ -2017,10 +2018,10 @@ test "failure page: the engine's notice in development holds its record, on one 
                 try testing.expectEqual(@as(?u128, value), reference_of(body));
                 const parts = [_][]const u8{
                     "error[sidecar_failed]: .create_order: it threw&#10;",
-                    "tiger-web failures --data=shop 3f9a0c51d27e4b8890a1c6d2e5f70b13</pre>",
-                    "tiger-web replay --data=shop 3f9a0c51d27e4b8890a1c6d2e5f70b13</pre>",
+                    "kissly failures --data=shop 3f9a0c51d27e4b8890a1c6d2e5f70b13</pre>",
+                    "kissly replay --data=shop 3f9a0c51d27e4b8890a1c6d2e5f70b13</pre>",
                     "&lt;/pre&gt;&lt;/section&gt;&lt;/div&gt;&lt;script&gt;alert(&#39;x&#39;)" ++
-                        "&lt;/script&gt;&#10;&#10;event: kissly&#10;data: html &lt;p&gt;owned",
+                        "&lt;/script&gt;&#10;&#10;event: answer&#10;data: html &lt;p&gt;owned",
                 };
                 for (parts) |part| {
                     if (std.mem.indexOf(u8, body, part) == null) {

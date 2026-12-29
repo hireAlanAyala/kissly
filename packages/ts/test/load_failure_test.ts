@@ -2,7 +2,7 @@
 // the real loader's failures, each with the developer's own file and line.
 //
 // Each case is a project in a directory of its own, as a build leaves it:
-// the handlers, their copy in tigerweb/run/, and the generated module that
+// the handlers, their copy in framework/run/, and the generated module that
 // imports the copy, loaded by a process of its own (a module that failed
 // stays failed in the process that loaded it).
 //
@@ -50,7 +50,7 @@ interface Case {
 }
 
 function said({ source, files = {}, after }: Case, env: Record<string, string> = {}): string {
-  const project = mkdtempSync(join(tmpdir(), "tigerweb-load-test-"));
+  const project = mkdtempSync(join(tmpdir(), "framework-load-test-"));
   const write = (path: string, text: string) => {
     mkdirSync(dirname(join(project, path)), { recursive: true });
     writeFileSync(join(project, path), text);
@@ -59,13 +59,13 @@ function said({ source, files = {}, after }: Case, env: Record<string, string> =
     write("package.json", JSON.stringify({ type: "module", dependencies: { listed: "1" } }));
     for (const [path, text] of Object.entries({ "src/a.ts": source, ...files })) {
       write(path, text);
-      if (/^(src|lib)\//.test(path)) write(`tigerweb/run/${path}`, text);
+      if (/^(src|lib)\//.test(path)) write(`framework/run/${path}`, text);
     }
-    write("tigerweb/handlers.generated.ts", `import { a } from "${here}run/src/a.ts";\nexport { a };\n`);
+    write("framework/handlers.generated.ts", `import { a } from "${here}run/src/a.ts";\nexport { a };\n`);
     after?.(project);
     const run = spawnSync(process.execPath, [
-      "--import", "tsx", self, "load", join(project, "tigerweb/handlers.generated.ts"),
-    ], { encoding: "utf8", env: { ...process.env, TIGERWEB_START_FAILURE: undefined, ...env } });
+      "--import", "tsx", self, "load", join(project, "framework/handlers.generated.ts"),
+    ], { encoding: "utf8", env: { ...process.env, FRAMEWORK_START_FAILURE: undefined, ...env } });
     return run.stderr;
   } finally {
     rmSync(project, { recursive: true });
@@ -146,7 +146,7 @@ is("a package that is not installed", {
   const copy = said({
     source: `${above}import { b } from "${here}b.ts";\nconsole.log(b);\n`,
     files: { "src/b.ts": "export const b = 1;\n" },
-    after: (project) => rmSync(join(project, "tigerweb/run/src/b.ts")),
+    after: (project) => rmSync(join(project, "framework/run/src/b.ts")),
   });
   check("a file no longer in the copy",
     copy.startsWith("error[handlers_import]: a handler file's import cannot be loaded: Cannot find module " +
@@ -207,7 +207,7 @@ console.log("the project's file is not the copy's:");
   const rewritten = said({
     source,
     after: (project) => {
-      writeFileSync(join(project, "tigerweb/run/src/a.ts"), `${above}throw new Error( "x");\n`);
+      writeFileSync(join(project, "framework/run/src/a.ts"), `${above}throw new Error( "x");\n`);
       utimesSync(join(project, "src/a.ts"), 1, 1);
     },
   });
@@ -246,13 +246,13 @@ console.log("the project's file is not the copy's:");
 
 console.log("where it is said:");
 {
-  const directory = mkdtempSync(join(tmpdir(), "tigerweb-load-said-"));
+  const directory = mkdtempSync(join(tmpdir(), "framework-load-said-"));
   const path = join(directory, "said");
   const source = `${above}throw new Error("x");\n`;
-  const missing = said({ source }, { TIGERWEB_START_FAILURE: path });
+  const missing = said({ source }, { FRAMEWORK_START_FAILURE: path });
   check("the server's file is not there: printed", missing.startsWith("error[handlers_threw]: "), missing);
   writeFileSync(path, "");
-  const printed = said({ source }, { TIGERWEB_START_FAILURE: path });
+  const printed = said({ source }, { FRAMEWORK_START_FAILURE: path });
   const left = readFileSync(path, "utf8");
   rmSync(directory, { recursive: true });
   check("the server's file: written there, not printed",

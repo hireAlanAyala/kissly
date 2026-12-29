@@ -1,4 +1,4 @@
-//! `tiger-web restore --data=<folder> <file>`: put a database that was
+//! `kissly restore --data=<folder> <file>`: put a database that was
 //! copied in the place of the site's.
 //!
 //! It deletes nothing that was there, and a start on what is half done is
@@ -64,7 +64,7 @@ const Restore = struct {
             try command_error.write(work.errors, .restore_stopped, "the restore stopped\n" ++
                 "  = saved: nothing is lost: what was there is kept\n" ++
                 "  = cause: {}\n" ++
-                "  = help: when that is cured, end it: `tiger-web restore --data={s} {s}`\n", .{
+                "  = help: when that is cured, end it: `kissly restore --data={s} {s}`\n", .{
                 failure, work.folder, work.restored,
             });
         } else {
@@ -287,7 +287,7 @@ fn copy_settle(
 
     if (!storage.log_table_exists()) {
         try command_error.write(work.errors, .backup_not_site, "{s} is not a database of a " ++
-            "site: it was not made by `tiger-web create`\n" ++
+            "site: it was not made by `kissly create`\n" ++
             "  = saved: nothing was changed\n" ++
             "  = help: name the site's backup\n", .{work.file});
         return error.Refused;
@@ -457,14 +457,14 @@ fn file_refused(w: std.io.AnyWriter, data: []const u8, file: []const u8) Error!b
         try command_error.write(w, .backup_unread, "{s} cannot be restored from\n" ++
             "  = saved: nothing was changed\n" ++
             "  = cause: {s}\n" ++
-            "  = help: name the file `tiger-web backup` made\n", .{ file, reason });
+            "  = help: name the file `kissly backup` made\n", .{ file, reason });
         return true;
     };
     if (posix.S.ISDIR(stat.mode)) {
         try command_error.write(w, .backup_is_folder, "{s} is a folder, and a restore is " ++
             "from a file\n" ++
             "  = saved: nothing was changed\n" ++
-            "  = help: name the database in it: `tiger-web restore --data={s} {s}/" ++
+            "  = help: name the database in it: `kissly restore --data={s} {s}/" ++
             data_folder.database_name ++ "`\n", .{
             file, data, std.mem.trimRight(u8, file, "/"),
         });
@@ -489,7 +489,7 @@ fn file_refused(w: std.io.AnyWriter, data: []const u8, file: []const u8) Error!b
     try command_error.write(w, .not_a_database, "{s} is not a database\n" ++
         "  = saved: nothing was changed\n" ++
         "  = why: {s}\n" ++
-        "  = help: name the file `tiger-web backup` made\n", .{
+        "  = help: name the file `kissly backup` made\n", .{
         file, if (stat.size == 0)
             "it is empty"
         else
@@ -549,7 +549,7 @@ fn build_refused(work: *const Restore, refusal: *const migrations.Refusal) !bool
         => try command_error.write(w, .database_unrecorded, "{s} does not say which migrations " ++
             "it has\n" ++
             "  = saved: nothing was changed\n" ++
-            "  = why: its table tiger_web_migrations is not as a server wrote it, and a start " ++
+            "  = why: its table framework_migrations is not as a server wrote it, and a start " ++
             "on it would be refused\n" ++
             "  = help: take another backup\n", .{work.file}),
         .disk => |*said| try damaged_write(work, said.message.slice()),
@@ -636,8 +636,8 @@ test "restore: the workers that had not finished are said by name, and the site 
     try env.tool("INSERT INTO " ++ unfinished ++ " VALUES ('send_receipt', 1), " ++
         "('charge_card', 2);");
     // As an application that packs files has it (`Storage.packs_create`).
-    try env.tool("CREATE TABLE tiger_web_pack_hours (hour, tag, looked); " ++
-        "INSERT INTO tiger_web_pack_hours VALUES (1, 2, 0);");
+    try env.tool("CREATE TABLE framework_pack_hours (hour, tag, looked); " ++
+        "INSERT INTO framework_pack_hours VALUES (1, 2, 0);");
     try restore(env.arena(), env.out(), env.out(), env.data, env.file);
     try env.expect_said("\n3 workers had not finished: charge_card 2, send_receipt 1 when the " ++
         "copy was made. None is run again: one may have done its work since, and a card would " ++
@@ -657,7 +657,7 @@ test "restore: the workers that had not finished are said by name, and the site 
     // The site it was made of may be there still, on the same bucket: its
     // files are not this one's to delete.
     var count: ?*c.sqlite3_stmt = null;
-    const count_sql = "SELECT count(*) FROM tiger_web_pack_hours;";
+    const count_sql = "SELECT count(*) FROM framework_pack_hours;";
     try testing.expectEqual(c.SQLITE_OK, c.sqlite3_prepare_v2(raw, count_sql, -1, &count, null));
     defer _ = c.sqlite3_finalize(count);
 
@@ -666,7 +666,7 @@ test "restore: the workers that had not finished are said by name, and the site 
     // Nor are the files that the copy names its own alone: it knows when
     // it was put back, and erases none of them for a while.
     var restored: ?*c.sqlite3_stmt = null;
-    const restored_sql = "SELECT at_ms FROM tiger_web_pack_restored;";
+    const restored_sql = "SELECT at_ms FROM framework_pack_restored;";
     try testing.expectEqual(
         c.SQLITE_OK,
         c.sqlite3_prepare_v2(raw, restored_sql, -1, &restored, null),
@@ -687,7 +687,7 @@ test "restore: the workers that had not finished are said by name, and the site 
     try restore(env.arena(), env.out(), env.out(), env.data, env.file);
     try env.expect_said("\nevery worker had finished when the copy was made\n");
     env.said = .empty;
-    try env.tool("UPDATE tiger_web_log SET marker_op = 3;");
+    try env.tool("UPDATE framework_log SET marker_op = 3;");
     try restore(env.arena(), env.out(), env.out(), env.data, env.file);
     try env.expect_said("\nWhich workers had not finished when the copy was made is not known. " ++
         "None is run\n");
@@ -696,16 +696,16 @@ test "restore: the workers that had not finished are said by name, and the site 
 test "restore: a database of a newer build, of another program, of no migrations, and damaged" {
     const cases = [_]struct { sql: [*:0]const u8, words: []const u8 }{
         .{
-            .sql = "INSERT INTO tiger_web_migrations SELECT max(number) + 1, '9000_later.sql', " ++
-                "zeroblob(32), 0 FROM tiger_web_migrations;",
+            .sql = "INSERT INTO framework_migrations SELECT max(number) + 1, '9000_later.sql', " ++
+                "zeroblob(32), 0 FROM framework_migrations;",
             .words = " (9000_later.sql), and the build has ",
         },
         .{
-            .sql = "DROP TABLE tiger_web_log;",
-            .words = " is not a database of a site: it was not made by `tiger-web create`\n",
+            .sql = "DROP TABLE framework_log;",
+            .words = " is not a database of a site: it was not made by `kissly create`\n",
         },
         .{
-            .sql = "UPDATE tiger_web_migrations SET number = -1;",
+            .sql = "UPDATE framework_migrations SET number = -1;",
             .words = " does not say which migrations it has\n",
         },
         .{

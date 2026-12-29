@@ -18,7 +18,7 @@ fn error_text(title: []const u8, label: []const u8, why: []const u8, help: []con
 const agreement_why = "`schema.sql` makes a new database, and a database that exists is " ++
     "changed by the migrations only: after all of them it must be what `schema.sql` makes, " ++
     "or a new database and an old one would differ";
-const guide = "`tigerweb/guide/changing-a-live-site.md`, \"Change a table\"";
+const guide = "`framework/guide/changing-a-live-site.md`, \"Change a table\"";
 
 pub const texts = .{
     .schema_not_migrated = error_text(
@@ -102,7 +102,7 @@ pub const texts = .{
         "the number is a migration's place in the order they are applied in, and what the " ++
             "database records; two branches that each add a migration often take the same",
         "give the one that has not been deployed the next free number. A development " ++
-            "database that has it already is made again: `tiger-web reset`, then `tiger-web " ++
+            "database that has it already is made again: `kissly reset`, then `kissly " ++
             "dev`",
     ),
     .migration_number_missing = error_text(
@@ -126,7 +126,7 @@ pub const texts = .{
         "each migration is one transaction with its record in the database, so it may not " ++
             "begin, commit or roll back one, nor ATTACH a file; it may not run a PRAGMA, " ++
             "which would outlive it, make a temporary table, or touch a name that begins " ++
-            "with `tiger_web_`, which are the framework's",
+            "with `framework_`, which are the framework's",
         "take the statement out. The framework begins and commits the transaction, and turns " ++
             "the check of foreign keys off for a migration and on after it",
     ),

@@ -493,7 +493,7 @@ const registry: SidecarRegistry = {
     route_body: [], route_id: [], route_declines: [], time_phases: [{ params: [{ source: "now" }] }],
   }),
   OperationValues: table(OperationValues),
-  // A project's own body limit (`body_max` in .tigerweb), not the default.
+  // A project's own body limit (`body_max` in .framework), not the default.
   bodyMax: 5_000,
   crons: table({ cron_sweep: 60_000 }),
   workerFunctions: workers,
@@ -508,7 +508,7 @@ const registry: SidecarRegistry = {
 // under rule H (shm_layout.json, handoff_region).
 const slotPair = HandoffRegion.blockSize + frame_max * 2;
 const regionSize = HandoffRegion.regionHeaderSize + slotPair;
-const shmName = `tiger-sdk-limits-test-${process.pid}`;
+const shmName = `framework-sdk-limits-test-${process.pid}`;
 const shmFile = `/dev/shm/${shmName}`;
 {
   const header = Buffer.alloc(regionSize);
@@ -524,7 +524,7 @@ let assignmentNext = HandoffRegion.assignmentFirst;
 
 // The control socket: the sidecar names its process in READY, and runs
 // only the CALLs that name it.
-const socketPath = join(tmpdir(), `tiger-sdk-limits-test-${process.pid}.sock`);
+const socketPath = join(tmpdir(), `framework-sdk-limits-test-${process.pid}.sock`);
 if (existsSync(socketPath)) unlinkSync(socketPath);
 const processId = await new Promise<bigint>((resolve) => {
   const server = net.createServer((connection) => {
@@ -942,7 +942,7 @@ function writeCount(answer: { flag: number; data: Uint8Array }): number {
 {
   const max = registry.bodyMax!;
   const refused = `[route] .route_body: route returned data of ${max + 1} bytes of JSON; ` +
-    `the most is ${max} (raise it with body_max in .tigerweb, at most 65535)`;
+    `the most is ${max} (raise it with body_max in .framework, at most 65535)`;
   // {"s":"<n>"} is the n characters and 8 more.
   const fits = await call("route_prefetch", routePrefetchArgs(`/body/${max - 8}`));
   const fitsLength = fits.flag === ResultFlag.success

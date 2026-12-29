@@ -34,8 +34,8 @@ test "recipe: a board the server draws, and a card the browser moves first" {
 
     // Its own tests, and what `check` makes up from them: nobody has to
     // find a mistake in code they copied.
-    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", project_tests.zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
     try project_tests_check.check_expect(shell, project, 0, .{
         .by_chance = "never reached  add_task too_many: a refusal nobody has " ++
             "seen work, or one that cannot happen\n",

@@ -271,7 +271,7 @@ pub fn BeforeType(comptime Project: type) type {
             if (!Project.uses_pack) {
                 try before.refuse(.packs_unused, packs.name, "no file is taken here", .{}, "a " ++
                     "page adds one with `pack(input.files[0], {{ public: false }})` in the data " ++
-                    "of an action's call: tigerweb/guide/files.md", .{});
+                    "of an action's call: framework/guide/files.md", .{});
             }
             try before.name_give(packs.name);
         }

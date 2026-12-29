@@ -19,7 +19,7 @@
 
 import type {
   PrefetchContext, PrefetchDb, HandleContext, WriteDb, WorkerFailure,
-} from "tigerweb-node";
+} from "kissly";
 
 // [prefetch] .payment_failed
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {

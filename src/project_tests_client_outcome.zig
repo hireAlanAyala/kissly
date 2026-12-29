@@ -32,7 +32,7 @@ const ledger_source =
     \\import type {
     \\  RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleContext, WriteDb,
     \\  RenderContext, Page,
-    \\} from "tigerweb-node";
+    \\} from "kissly";
     \\
     \\const hex32 = /^[0-9a-f]{32}$/;
     \\
@@ -156,11 +156,11 @@ const ledger_source =
 /// The project as built, but that `add_big` has a Zig handler whose
 /// page is one byte over what the engine's call may be answered with.
 /// The server renders a sidecar's page before the commit, so only a Zig
-/// handler's page can be found too large after it; `tiger-web build`
+/// handler's page can be found too large after it; `kissly build`
 /// makes no project with both, so the test puts this into the built
 /// project's file, in place of its empty table of Zig handlers.
 const native_source =
-    \\const tiger_web = @import("host").tiger_web;
+    \\const dte = @import("host").dte;
     \\
     \\pub fn prefetch_specs(
     \\    comptime PrefetchSpec: type,
@@ -180,18 +180,18 @@ const native_source =
     \\};
     \\
     \\const big = struct {
-    \\    const Message = tiger_web.app.Message;
+    \\    const Message = dte.app.Message;
     \\
     \\    pub const Prefetch = struct {};
     \\
-    \\    pub const Context = tiger_web.handler.HandlerContextType(
+    \\    pub const Context = dte.handler.HandlerContextType(
     \\        Prefetch,
     \\        void,
-    \\        tiger_web.message.Identity,
+    \\        dte.message.Identity,
     \\        enum { ok },
     \\    );
     \\
-    \\    pub fn route(params: tiger_web.parse.RouteParams, body: []const u8) ?Message {
+    \\    pub fn route(params: dte.parse.RouteParams, body: []const u8) ?Message {
     \\        _ = body;
     \\        const text = params.get("id") orelse return null;
     \\        const id = std.fmt.parseInt(u128, text, 16) catch return null;
@@ -204,7 +204,7 @@ const native_source =
     \\        return .{};
     \\    }
     \\
-    \\    pub fn handle(ctx: Context, db: anytype) tiger_web.state_machine.HandleResult {
+    \\    pub fn handle(ctx: Context, db: anytype) dte.state_machine.HandleResult {
     \\        const id = ctx.fw.random.id("big");
     \\        const name: []const u8 = "big";
     \\        db.execute("INSERT INTO items (id, name) VALUES (?1, ?2);", .{ id, name });
@@ -236,8 +236,8 @@ test "scaffolded project: a call says done, nothing changed or not known, as the
     try dir.writeFile(.{ .sub_path = "src/ledger.ts", .data = ledger_source });
 
     const cache = try project_tests.toolchain_cache(shell);
-    try shell.env.put("TIGERWEB_ZIG", zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", cache);
+    try shell.env.put("KISSLY_ZIG", zig_exe);
+    try shell.env.put("KISSLY_CACHE", cache);
     {
         try shell.pushd(project);
         defer shell.popd();
@@ -247,7 +247,7 @@ test "scaffolded project: a call says done, nothing changed or not known, as the
 
     // The same server with the one Zig handler, over the one just built:
     // the build's own command (`server_build` in toolchain.zig).
-    const generated = "tigerweb/project.generated.zig";
+    const generated = "framework/project.generated.zig";
     const specs = "pub fn prefetch_specs(";
     try project_tests.handler_edit(shell, dir, generated, specs, "pub fn prefetch_specs_built(");
     const handlers_none = "pub const handlers = struct {};\n";
@@ -262,7 +262,7 @@ test "scaffolded project: a call says done, nothing changed or not known, as the
             .commit = "-Dgit-commit=" ++ "0" ** 40,
             .cache = try shell.fmt("{s}/zig-cache", .{cache}),
             .global = try shell.fmt("{s}/zig-global-cache", .{cache}),
-            .prefix = try shell.fmt("{s}/tigerweb", .{project}),
+            .prefix = try shell.fmt("{s}/framework", .{project}),
         },
     );
 

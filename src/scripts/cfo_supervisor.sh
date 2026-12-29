@@ -3,11 +3,11 @@
 # cp-discipline: cp from tigerbeetle@5d934474eac1c0e7bb975b9a3f23dff1b5166c55:
 # src/scripts/cfo_supervisor.sh. Phase 5d of docs/plans/release.md.
 # Adaptations:
-#   - Project name (paths + repo dir): tigerbeetle → tiger_web.
-#   - GitHub URL: tigerbeetle/tigerbeetle → hireAlanAyala/tiger_web (URL context).
+#   - Project name (paths + repo dir): tigerbeetle → kissly.
+#   - GitHub URL: tigerbeetle/tigerbeetle → hireAlanAyala/kissly (URL context).
 #   - Flaw fix: header comment "Scripts that runs" → "Script that runs"
 #     (TB has a grammar typo; trivial).
-#   - Tracked addition: `export ZIG_EXE="./zig/zig"` line — some TigerWeb
+#   - Tracked addition: `export ZIG_EXE="./zig/zig"` line — some Kissly
 #     build steps invoke ZIG_EXE-relative paths (e.g. sim test binaries
 #     spawning the build via shell). TB doesn't need this because their
 #     subprocess shape always re-derives zig from PATH.
@@ -30,15 +30,15 @@ while true
 do
     # Drop the cache every ~24 hours.
     if [ $((RANDOM % 24 )) -eq 0 ]
-    then rm -rf ./tiger_web
+    then rm -rf ./kissly
     fi
 
     (
-        if ! [ -d ./tiger_web ]
-        then git clone https://github.com/hireAlanAyala/tiger_web tiger_web
+        if ! [ -d ./kissly ]
+        then git clone https://github.com/hireAlanAyala/kissly kissly
         fi
 
-        cd tiger_web
+        cd kissly
         git fetch
         git switch --discard-changes --detach origin/main
         ./zig/download.sh

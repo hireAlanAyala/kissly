@@ -5,7 +5,7 @@
 //! path made here is the caller's own, so two test binaries, or the
 //! gates of two checkouts on one machine, run at once without meeting.
 //!
-//! - `temporary`: "/tmp/tiger_<name>.<pid><suffix>", the process's id
+//! - `temporary`: "/tmp/framework_<name>.<pid><suffix>", the process's id
 //!   in it.
 //! - `temporary_seeded`: with a fuzzer's seed after the id, for seeds
 //!   run side by side, and in turn by one process.
@@ -29,7 +29,7 @@ const suffix_max = 24;
 comptime {
     const pid_digits_max = 10;
     const seed_digits_max = 16;
-    assert("/tmp/tiger_".len + name_max + 1 + pid_digits_max + 1 + seed_digits_max +
+    assert("/tmp/framework_".len + name_max + 1 + pid_digits_max + 1 + seed_digits_max +
         suffix_max + 1 <= path_max);
 }
 
@@ -41,7 +41,7 @@ pub fn temporary(
     comptime assert(name.len > 0);
     comptime assert(name.len <= name_max);
     comptime assert(suffix.len <= suffix_max);
-    return std.fmt.bufPrintZ(buf, "/tmp/tiger_" ++ name ++ ".{d}" ++ suffix, .{
+    return std.fmt.bufPrintZ(buf, "/tmp/framework_" ++ name ++ ".{d}" ++ suffix, .{
         std.os.linux.getpid(),
     }) catch unreachable;
 }
@@ -55,7 +55,7 @@ pub fn temporary_seeded(
     comptime assert(name.len > 0);
     comptime assert(name.len <= name_max);
     comptime assert(suffix.len <= suffix_max);
-    return std.fmt.bufPrintZ(buf, "/tmp/tiger_" ++ name ++ ".{d}.{x}" ++ suffix, .{
+    return std.fmt.bufPrintZ(buf, "/tmp/framework_" ++ name ++ ".{d}.{x}" ++ suffix, .{
         std.os.linux.getpid(),
         seed,
     }) catch unreachable;
@@ -67,7 +67,7 @@ pub const SharedMemory = enum { requests, workers };
 
 pub fn shared_memory(buf: *[path_max]u8, port: u16, region: SharedMemory) [:0]const u8 {
     assert(port > 0);
-    return std.fmt.bufPrintZ(buf, "/dev/shm/tiger-{d}{s}", .{
+    return std.fmt.bufPrintZ(buf, "/dev/shm/framework-{d}{s}", .{
         port,
         switch (region) {
             .requests => "",
@@ -81,7 +81,7 @@ pub fn shared_memory(buf: *[path_max]u8, port: u16, region: SharedMemory) [:0]co
 /// server's port, so a test names it for its own server only.
 pub fn sidecar_socket(buf: *[path_max]u8, port: u16) [:0]const u8 {
     assert(port > 0);
-    return std.fmt.bufPrintZ(buf, "/tmp/tiger_web_sidecar_{d}.sock", .{port}) catch unreachable;
+    return std.fmt.bufPrintZ(buf, "/tmp/framework_sidecar_{d}.sock", .{port}) catch unreachable;
 }
 
 /// How many of the two regions of the server on `port` are there.
@@ -110,15 +110,15 @@ test "paths: each is the caller's own, by process and by seed" {
     var a_buf: [path_max]u8 = undefined;
     var b_buf: [path_max]u8 = undefined;
     const plain = temporary(&a_buf, "paths_test", ".wal");
-    try std.testing.expect(std.mem.startsWith(u8, plain, "/tmp/tiger_paths_test."));
+    try std.testing.expect(std.mem.startsWith(u8, plain, "/tmp/framework_paths_test."));
     try std.testing.expect(std.mem.endsWith(u8, plain, ".wal"));
     const seeded = temporary_seeded(&b_buf, "paths_test", 0xabc, "");
     try std.testing.expect(std.mem.startsWith(u8, seeded, plain[0 .. plain.len - ".wal".len]));
     try std.testing.expect(std.mem.endsWith(u8, seeded, ".abc"));
     try std.testing.expectEqualStrings(
-        "/dev/shm/tiger-3000-workers",
+        "/dev/shm/framework-3000-workers",
         shared_memory(&a_buf, 3000, .workers),
     );
     const requests = shared_memory(&b_buf, 3000, .requests);
-    try std.testing.expectEqualStrings("/dev/shm/tiger-3000", requests);
+    try std.testing.expectEqualStrings("/dev/shm/framework-3000", requests);
 }

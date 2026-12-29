@@ -1,6 +1,6 @@
-// tigerweb-node SDK — types and utilities for TypeScript handlers.
+// kissly SDK — types and utilities for TypeScript handlers.
 //
-// Handlers import from "tigerweb-node" which resolves here.
+// Handlers import from "kissly" which resolves here.
 // Four handler phases: route → prefetch → handle → render.
 // Prefetch is declarative SQL. Handle queues writes via db.execute().
 //
@@ -238,7 +238,7 @@ export interface HandleContext<P = any> {
 
 // --- Workers ---
 //
-//   import { action, worker } from "tigerweb-node";
+//   import { action, worker } from "kissly";
 //
 //   // [handle] .create_order
 //   export function handle(ctx: HandleContext, db: WriteDb): string {

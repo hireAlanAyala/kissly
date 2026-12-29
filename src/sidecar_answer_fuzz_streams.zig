@@ -91,11 +91,11 @@ pub fn cookie_planned(env: *Env, visitor: u128) void {
     env.io.cookie = .{ .raw = auth.sign_cookie(&request.cookie_buf, identity, test_key) };
 }
 
-/// The headers of a planned stream request: `Kissly-Stream` and the
+/// The headers of a planned stream request: `Engine-Stream` and the
 /// server's build, of its page; a call when its order is not 0.
 pub fn headers_planned(plan: StreamPlan) Headers {
     return .{
-        .kissly = .{ .page = plan.page, .order = plan.order },
+        .client_wire = .{ .page = plan.page, .order = plan.order },
         .build = .right,
         .stream = true,
     };
@@ -564,7 +564,7 @@ pub fn stream_event_check(env: *Env, stream: *StreamClient, data: []const u8) vo
     env.stats.rerenders_sent += 1;
 }
 
-/// The event a stream is sent for a page of `list`: the `kissly` event
+/// The event a stream is sent for a page of `list`: the `answer` event
 /// of its items under the list's sum. Written into `env.expected_buf`.
 pub fn stream_event_model(env: *Env, list: []const u8) []const u8 {
     var out: ModelOut = .{ .buf = env.expected_buf };

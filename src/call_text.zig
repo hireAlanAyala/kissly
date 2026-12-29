@@ -1108,12 +1108,12 @@ pub fn CallTextType(comptime Project: type) type {
                 }),
             };
             const top = try object_of(arena, d, root, "the text");
-            const version = try field_get(arena, d, top, "", "tiger_web_call");
+            const version = try field_get(arena, d, top, "", "framework_call");
             const version_text = std.fmt.comptimePrint("{d}", .{format_version});
             const version_known = version == .number_string and
                 std.mem.eql(u8, version.number_string, version_text);
             if (!version_known) {
-                return refuse(arena, d, "tiger_web_call: this build reads the text of version " ++
+                return refuse(arena, d, "framework_call: this build reads the text of version " ++
                     "{d}", .{format_version});
             }
             const kind_field = try field_get(arena, d, top, "", "kind");
@@ -1123,12 +1123,12 @@ pub fn CallTextType(comptime Project: type) type {
                     "submitted_prefetch", .{kind_name});
             };
             const fields: []const []const u8 = switch (kind) {
-                .route_prefetch => &.{ "tiger_web_call", "kind", "context", "route" },
+                .route_prefetch => &.{ "framework_call", "kind", "context", "route" },
                 .handle_render => &.{
-                    "tiger_web_call", "kind", "operation", "id", "context", "route",
+                    "framework_call", "kind", "operation", "id", "context", "route",
                     "rows",
                 },
-                .submitted_prefetch => &.{ "tiger_web_call", "kind", "operation", "id", "context" },
+                .submitted_prefetch => &.{ "framework_call", "kind", "operation", "id", "context" },
             };
             // A CALL that carries a request holds the request's own body
             // (`req.body`); one that does not, the operation's data
@@ -1683,7 +1683,7 @@ pub fn CallTextType(comptime Project: type) type {
         /// The text of a checked CALL: its fields in one order, two
         /// spaces an indent, a row to a line.
         pub fn text_write(arena: std.mem.Allocator, w: anytype, call: *const Call) !void {
-            try w.print("{{\n  \"tiger_web_call\": {d},\n", .{format_version});
+            try w.print("{{\n  \"framework_call\": {d},\n", .{format_version});
             try w.print("  \"kind\": \"{s}\",\n", .{@tagName(call.kind)});
             try w.print("  \"request_id\": {d},\n", .{call.request_id});
             if (call.operation) |operation| {
@@ -2062,7 +2062,7 @@ fn test_calls(arena: std.mem.Allocator) ![]const TestText.Call {
         .id = 0,
         .route = null,
         .body = "{\"name\":\"x\",\"n\":[1,2.5e3,-0]}",
-        .packs = &.{ test_pack, "/kissly-pack/v" },
+        .packs = &.{ test_pack, "/engine-pack/v" },
         .rows = &.{
             .{ .key = "things", .columns = &.{}, .rows = &.{} },
             .{ .key = "count", .columns = &.{"n"}, .rows = &.{&.{.{ .integer = 2 }}} },
@@ -2135,7 +2135,7 @@ fn test_calls(arena: std.mem.Allocator) ![]const TestText.Call {
 }
 
 /// Of a name's shape and length: whose file it is, the text does not ask.
-const test_pack = "/kissly-pack/p019b5f0a7c00-00112233445566778899aabbccddeeff-" ++
+const test_pack = "/engine-pack/p019b5f0a7c00-00112233445566778899aabbccddeeff-" ++
     "0000bc55-0123456789abcdef0123456789abcdef.docx";
 
 comptime {
@@ -2197,7 +2197,7 @@ test "call text: the text names its fields in a developer's terms" {
     // The files the server vouched for, which only it can tell: after
     // the data, and in no text of a CALL that has none.
     try test_contains(text, "-0]},\n  \"packs\": [\"" ++ test_pack ++
-        "\", \"/kissly-pack/v\"],\n  \"rows\": [");
+        "\", \"/engine-pack/v\"],\n  \"rows\": [");
     try testing.expect(std.mem.indexOf(u8, try TestText.export_text(
         arena,
         frame[0..try TestText.call_encode(arena, frame, &calls[0])],
@@ -2232,7 +2232,7 @@ test "call text: an edited text is encoded as edited" {
     var diagnostic: Diagnostic = .{};
     const text =
         \\{
-        \\  "tiger_web_call": 5,
+        \\  "framework_call": 5,
         \\  "kind": "handle_render",
         \\  "operation": "list_things",
         \\  "id": null,
@@ -2343,27 +2343,27 @@ test "call text: what is not a CALL is refused, naming the field" {
             "\"kind\": \"submitted_prefetch\"",
             "route: not a field",
         },
-        .{ "\"tiger_web_call\": 5", "\"tiger_web_call\": 4", "tiger_web_call:" },
+        .{ "\"framework_call\": 5", "\"framework_call\": 4", "framework_call:" },
         .{ "\"request_id\": 7", "\"request_id\": 7, \"extra\": 1", "extra: not a field" },
         .{
-            "\"packs\": [\"" ++ test_pack ++ "\", \"/kissly-pack/v\"]",
+            "\"packs\": [\"" ++ test_pack ++ "\", \"/engine-pack/v\"]",
             "\"packs\": []",
             "packs: no names are written by leaving it out",
         },
-        .{ ", \"/kissly-pack/v\"]", ", 7]", "packs[1]: a string" },
-        .{ ", \"/kissly-pack/v\"]", ", \"\"]", "packs[1]: 0 bytes; a name has 1 to 106" },
+        .{ ", \"/engine-pack/v\"]", ", 7]", "packs[1]: a string" },
+        .{ ", \"/engine-pack/v\"]", ", \"\"]", "packs[1]: 0 bytes; a name has 1 to 106" },
         .{
-            ", \"/kissly-pack/v\"]",
+            ", \"/engine-pack/v\"]",
             ", \"/Kissly\"]",
             "packs[1]: a byte that no packed file's name has (0x4b)",
         },
         .{
-            ", \"/kissly-pack/v\"]",
+            ", \"/engine-pack/v\"]",
             ", \"" ++ test_pack ++ "x\"]",
             "packs[1]: 107 bytes; a name has 1 to 106",
         },
         .{
-            ", \"/kissly-pack/v\"]",
+            ", \"/engine-pack/v\"]",
             ", \"a\", \"b\", \"c\", \"d\", \"e\", \"f\", \"g\", \"h\"]",
             "packs: 9 names; the most is 8 (pack_fields.fields_max)",
         },

@@ -25,7 +25,7 @@ const ProjectServer = project_tests.ProjectServer;
 const cli_exe = project_tests.cli_exe;
 const zig_exe = project_tests.zig_exe;
 
-const table_path = "tigerweb/handlers.generated.ts";
+const table_path = "framework/handlers.generated.ts";
 const registry_path = "operations.json";
 const generated_size_max = 1024 * 1024;
 
@@ -42,8 +42,8 @@ test "scaffolded project: the server refuses a table of another build of the sam
     defer dir.close();
 
     const arena = shell.arena.allocator();
-    try shell.env.put("TIGERWEB_ZIG", zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
     {
         try shell.pushd(project);
         defer shell.popd();

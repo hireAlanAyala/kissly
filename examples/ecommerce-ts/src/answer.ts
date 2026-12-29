@@ -1,4 +1,4 @@
-import type { RenderContext, Page } from "tigerweb-node";
+import type { RenderContext, Page } from "kissly";
 
 // An action's answer: signals of the page whose script called it, which
 // keeps the page, and what was typed in it, as it is; markup for any other

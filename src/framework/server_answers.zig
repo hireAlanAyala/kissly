@@ -11,15 +11,15 @@
 //! A project's pages use the engine when its build says so
 //! (`App.engine_build`, `App.engine_page`: the seam the build fills).
 //! A server whose build is zero has no engine: every request is
-//! answered as before it, `Kissly-Request` only giving the order of
+//! answered as before it, `Engine-Request` only giving the order of
 //! dispatch.
 //!
 //! The forms:
 //!
 //! - `page`: a navigation of a page that does not use the engine: one
 //!   document, its html items joined (`App.encode_response`).
-//! - `engine_event`: the engine's call (`Kissly-Request`), or its
-//!   stream: one `kissly` event, every item apart, in the list's order.
+//! - `engine_event`: the engine's call (`Engine-Request`), or its
+//!   stream: one `answer` event, every item apart, in the list's order.
 //! - `engine_document`: a navigation of a page that uses the engine:
 //!   the html items, then the answer script, with the policy header.
 
@@ -29,7 +29,7 @@ const constants = @import("constants.zig");
 const failure_page = @import("failure_page.zig");
 const http = @import("http.zig");
 const http_response = @import("http_response.zig");
-const kissly = @import("kissly.zig");
+const client_wire = @import("client_wire.zig");
 const protocol = @import("protocol.zig");
 const sse = @import("sse.zig");
 const marks = @import("marks.zig");
@@ -94,15 +94,15 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
         /// The items of the kept list of `slot`.
         pub fn items(
             slot: *const PipelineSlot,
-            out: *[protocol.items_max]kissly.Item,
-        ) []const kissly.Item {
-            return kissly.items_of(slot.sidecar.items(), out);
+            out: *[protocol.items_max]client_wire.Item,
+        ) []const client_wire.Item {
+            return client_wire.items_of(slot.sidecar.items(), out);
         }
 
         /// The stamp of the answer of `slot`: the server's build, and the
         /// sum the sidecar's list was read with
-        /// (`handle_items_checksum`), the same as `kissly.sum`.
-        pub fn stamp(slot: *const PipelineSlot) kissly.Stamp {
+        /// (`handle_items_checksum`), the same as `client_wire.sum`.
+        pub fn stamp(slot: *const PipelineSlot) client_wire.Stamp {
             assert(App.engine_build != 0);
             return .{ .build = App.engine_build, .sum = slot.sidecar.handle_items_checksum };
         }
@@ -111,7 +111,7 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
         /// buffer it is written into: a call's headers and event; a
         /// document's header reserve and document.
         pub fn size(slot: *const PipelineSlot, form_value: Form) usize {
-            var out: [protocol.items_max]kissly.Item = undefined;
+            var out: [protocol.items_max]client_wire.Item = undefined;
             const list = items(slot, &out);
             return switch (form_value) {
                 .engine_event => http_response.engine_event_size(list),
@@ -126,9 +126,9 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
         /// The markup bytes of the list, its html items' and its
         /// placements' past their selectors: what the SDK held to
         /// `page_max` (`answer.ts`), to tell a violation from a failure.
-        fn html_size(list: []const kissly.Item) usize {
+        fn html_size(list: []const client_wire.Item) usize {
             var total: usize = 0;
-            for (list) |item| total += kissly.markup_of(item).len;
+            for (list) |item| total += client_wire.markup_of(item).len;
             return total;
         }
 
@@ -145,7 +145,7 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
             assert(slot.stage == .handle_pending);
             assert(slot.stream == null);
             const form_value = form(conn, slot.sidecar.operation);
-            var out: [protocol.items_max]kissly.Item = undefined;
+            var out: [protocol.items_max]client_wire.Item = undefined;
             const list = items(slot, &out);
             const answer_size = size(slot, form_value);
             const live = App.is_live(slot.sidecar.operation);
@@ -158,7 +158,7 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
                 slot.reference,
                 @tagName(form_value),
                 @tagName(slot.sidecar.operation),
-                if (fits_buffer) kissly.event_size(list) else answer_size,
+                if (fits_buffer) client_wire.event_size(list) else answer_size,
                 if (fits_buffer) http_response.stream_event_max else http.response_large_max,
                 if (fits_buffer) " for a live page's event" else "",
             });
@@ -173,14 +173,14 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
         pub fn stream_refused(slot: *const PipelineSlot) ?CancelOutcome {
             assert(slot.stage == .handle_pending);
             assert(slot.stream != null);
-            var out: [protocol.items_max]kissly.Item = undefined;
+            var out: [protocol.items_max]client_wire.Item = undefined;
             const list = items(slot, &out);
             if (http_response.stream_event_fits(list)) return null;
             log.mark.warn("ref={x:0>32}: sidecar: handle RESULT refused: the event of .{s} " ++
                 "is {d} bytes, a stream's limit is {d}", .{
                 slot.reference,
                 @tagName(slot.sidecar.operation),
-                kissly.event_size(list),
+                client_wire.event_size(list),
                 http_response.stream_event_max,
             });
             // Pair: the SDK's `page_max` was held where the answer was
@@ -198,10 +198,10 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
 
         /// Pair: `item_check` (`sidecar_answer.zig`) refused a js or
         /// signals item with a line break, which would end its data line
-        /// (`kissly.event_write`), or with a `<`, which could end the
-        /// answer script (`kissly.script_write`). Walks of the items:
+        /// (`client_wire.event_write`), or with a `<`, which could end the
+        /// answer script (`client_wire.script_write`). Walks of the items:
         /// called with `constants.verify` only.
-        fn items_verify(list: []const kissly.Item) void {
+        fn items_verify(list: []const client_wire.Item) void {
             for (list) |item| {
                 switch (item.kind) {
                     .html => {},
@@ -211,7 +211,7 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
                     },
                     // Its selector is one line (`selector_length`).
                     .append, .prepend, .before, .after, .remove => {
-                        const selector = kissly.selector_of(item);
+                        const selector = client_wire.selector_of(item);
                         assert(selector.len >= 1);
                         assert(selector.len <= protocol.selector_max);
                         assert(std.mem.indexOfAny(u8, selector, "\r\n") == null);
@@ -233,7 +233,7 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
             // Pair: `StreamRenders.poll_retry` gave it, for this request.
             assert((retry_ms != null) == conn.request.?.polls());
             const form_value = form(conn, slot.sidecar.operation);
-            var out: [protocol.items_max]kissly.Item = undefined;
+            var out: [protocol.items_max]client_wire.Item = undefined;
             const list = items(slot, &out);
             // Pair: `refused` and `page_buffer_reserve` sized the buffer.
             // `size` walks the list: paranoia, verify only.
@@ -244,7 +244,7 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
             switch (form_value) {
                 .engine_event => {
                     var pos = sse.encode_headers(send_buf, set_cookie, retry_ms);
-                    pos += kissly.event_write(send_buf[pos..], stamp_value, list);
+                    pos += client_wire.event_write(send_buf[pos..], stamp_value, list);
                     assert(pos <= answer_size);
                     return .{ .offset = 0, .len = @intCast(pos), .after = .close };
                 },
@@ -252,7 +252,7 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
                     assert(retry_ms == null);
                     const live = App.is_live(slot.sidecar.operation);
                     const body = send_buf[http_response.header_reserve..];
-                    const len = kissly.document_write(body, stamp_value, live, list);
+                    const len = client_wire.document_write(body, stamp_value, live, list);
                     if (constants.verify) {
                         assert(http_response.header_reserve + len == answer_size);
                     }
@@ -268,28 +268,28 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
         /// `stream_event_written`: its length.
         pub fn stream_event_write(slot: *const PipelineSlot, conn: *Connection) usize {
             assert(conn.client() == .engine_stream);
-            var out: [protocol.items_max]kissly.Item = undefined;
+            var out: [protocol.items_max]client_wire.Item = undefined;
             const list = items(slot, &out);
             // Pair: `stream_refused` refused an event that does not fit.
             // Walks of the list, up to 64 KiB: paranoia, verify only.
             if (constants.verify) assert(http_response.stream_event_fits(list));
             if (constants.verify) items_verify(list);
-            const len = kissly.event_write(
+            const len = client_wire.event_write(
                 conn.send_buf[sse.stream_event_offset..],
                 stamp(slot),
                 list,
             );
-            if (constants.verify) assert(len == kissly.event_size(list));
+            if (constants.verify) assert(len == client_wire.event_size(list));
             return len;
         }
 
         /// Whether a native handler's page, for the engine's call, fits
-        /// a connection's buffer as one `kissly` event of one html item
+        /// a connection's buffer as one `answer` event of one html item
         /// (`native_write`). A native handler renders one page (Open 4 of
         /// `docs/plans/client-travel.md`): the engine reads it as a list
         /// of one.
         pub fn native_fits(html: []const u8) bool {
-            const list = [_]kissly.Item{.{ .kind = .html, .bytes = html }};
+            const list = [_]client_wire.Item{.{ .kind = .html, .bytes = html }};
             return http_response.engine_event_size(&list) <= http.send_buf_max;
         }
 
@@ -298,7 +298,7 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
         /// headers and the event's framing. Each line break takes a data
         /// line of its own. For the warning that names the limit.
         pub const native_page_max: u32 = http.send_buf_max - sse.headers_max -
-            (kissly.event_empty_size + kissly.html_line_overhead);
+            (client_wire.event_empty_size + client_wire.html_line_overhead);
 
         /// Write a native handler's page, rendered into the scratch
         /// buffer (`App.render_buf_for_response`), as the engine's call's
@@ -313,13 +313,13 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
             assert((retry_ms != null) == conn.request.?.polls());
             // A walk of the page: `native_fits` said so at the caller.
             if (constants.verify) assert(native_fits(html));
-            const list = [_]kissly.Item{.{ .kind = .html, .bytes = html }};
-            const stamp_value: kissly.Stamp = .{
+            const list = [_]client_wire.Item{.{ .kind = .html, .bytes = html }};
+            const stamp_value: client_wire.Stamp = .{
                 .build = App.engine_build,
-                .sum = kissly.sum(&list),
+                .sum = client_wire.sum(&list),
             };
             var pos = sse.encode_headers(&conn.send_buf, set_cookie, retry_ms);
-            pos += kissly.event_write(conn.send_buf[pos..], stamp_value, &list);
+            pos += client_wire.event_write(conn.send_buf[pos..], stamp_value, &list);
             return .{ .offset = 0, .len = @intCast(pos), .after = .close };
         }
 

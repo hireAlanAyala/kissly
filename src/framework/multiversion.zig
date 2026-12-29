@@ -3,15 +3,15 @@
 // docs/plans/release.md (Roadmap v1 Phase 1).
 //
 // Phase 1 (commit 4a6464c): verbatim cp as multiversion_full.zig with:
-//   - line 651 multiversion_uuid: TigerWeb-identity UUID per
+//   - line 651 multiversion_uuid: Kissly-identity UUID per
 //     docs/internal/decision-multiversion-format-uuid.md
-//   - 3 comment-substitution blocks (4 lines): TigerBeetle/tigerbeetle → TigerWeb/tigerweb
+//   - 3 comment-substitution blocks (4 lines): TigerBeetle/tigerbeetle → Kissly/framework
 //   - path adjustment: vsr/checksum.zig → checksum.zig (same-dir in framework/)
 //
 // Phase 2: renamed multiversion_full.zig → multiversion.zig. Matches TB's
 // file structure exactly — TB also has a single multiversion.zig containing
 // Release + ReleaseTriple + Multiversion + bundling. Earlier plan called for
-// a split; TB review correctly identified that as TigerWeb-original
+// a split; TB review correctly identified that as Kissly-original
 // rationalization (per feedback_imminent_triggers_are_rationalization). We
 // follow TB's structure.
 //
@@ -25,7 +25,7 @@
 // justification (Principled / Flaw fix / Tracked follow-up).
 //
 // Approved cp dependencies (added beyond the verbatim Phase 1 baseline):
-//   - vsr.Timeout + exponential_backoff_with_jitter (in tiger_web.zig).
+//   - vsr.Timeout + exponential_backoff_with_jitter (in dte.zig).
 
 const builtin = @import("builtin");
 const std = @import("std");
@@ -37,16 +37,16 @@ const posix = std.posix;
 const constants = @import("constants.zig");
 const IO = @import("io.zig").IO;
 // cp-discipline: TB imports Timeout from its vsr.zig (relative path).
-// TigerWeb's vsr.zig analog is tiger_web.zig (per
+// Kissly's vsr.zig analog is dte.zig (per
 // docs/plans/phase-0-namespace-map.md). Timeout struct cp'd verbatim
-// into tiger_web.zig in this same Phase 2 commit. Path rename only —
+// into dte.zig in this same Phase 2 commit. Path rename only —
 // same primitive, different file.
-const Timeout = @import("../tiger_web.zig").Timeout;
+const Timeout = @import("../dte.zig").Timeout;
 
 const elf = std.elf;
 
 // Re-export to make release code easier.
-// cp-discipline: TB has @import("vsr/checksum.zig"); TigerWeb's checksum
+// cp-discipline: TB has @import("vsr/checksum.zig"); Kissly's checksum
 // lives in src/framework/checksum.zig (same dir as this file). Path
 // rename per cp-discipline "equivalent rename" rule.
 pub const checksum = @import("checksum.zig");
@@ -689,7 +689,7 @@ test "MultiversionHeader.advertisable" {
 // generate our own per docs/internal/decision-multiversion-format-uuid.md
 // — same mechanism (UUIDs identify formats), our identity. Stable;
 // rotates only with format-version bumps.
-const multiversion_uuid = "tigerweb-multiversion-5c0e4073-4565-43c0-9d17-67e9c7ae8946";
+const multiversion_uuid = "framework-multiversion-5c0e4073-4565-43c0-9d17-67e9c7ae8946";
 
 pub const MultiversionOS = struct {
     const ArgsEnvp = if (builtin.target.os.tag == .windows) struct {
@@ -1583,7 +1583,7 @@ pub fn self_exe_path(allocator: std.mem.Allocator) ![:0]const u8 {
         std.mem.eql(u8, native_self_exe_path, "/memfd:" ++ multiversion_uuid ++ " (deleted)"))
     {
         comptime assert(builtin.target.os.tag == .linux);
-        // Technically, "/memfd:tigerweb-multiversion-... (deleted)" is a valid path at which you
+        // Technically, "/memfd:framework-multiversion-... (deleted)" is a valid path at which you
         // could place your binary - please don't!
         assert(std.fs.cwd().statFile(native_self_exe_path) catch null == null);
 
@@ -1640,8 +1640,8 @@ pub fn random_wstr() [32]u16 {
     return result;
 }
 
-// During upgrades, tigerweb dynamically re-executes itself at a different version.
-// There can be only one tigerweb instance running at a time, due to any of:
+// During upgrades, framework dynamically re-executes itself at a different version.
+// There can be only one framework instance running at a time, due to any of:
 // - data file lock,
 // - incoming port,
 // - available RAM.
@@ -1732,7 +1732,7 @@ pub fn parse_elf(buffer: []align(@alignOf(elf.Elf64_Ehdr)) const u8) !HeaderBody
     if (@sizeOf(elf.Elf64_Ehdr) > buffer.len) return error.InvalidELF;
     const elf_header = try elf.Header.parse(buffer[0..@sizeOf(elf.Elf64_Ehdr)]);
 
-    // TigerWeb only supports little endian on 64 bit platforms.
+    // Kissly only supports little endian on 64 bit platforms.
     if (elf_header.endian != .little) return error.WrongEndian;
     if (!elf_header.is_64) return error.Not64bit;
 

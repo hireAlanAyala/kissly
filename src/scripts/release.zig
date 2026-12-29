@@ -6,19 +6,19 @@
 // per-trim permission gate. Applied (two distinct substitutions —
 // must stay distinct, do NOT merge into a single sed):
 //   - Project name (paths, binary names, package names, dist subdirs):
-//     TigerBeetle → TigerWeb (CamelCase),
-//     tigerbeetle → tigerweb (lowercase, e.g. "zig-out/dist/tigerweb",
-//     "tigerweb-x86_64-linux.zip", "tigerweb-node").
+//     TigerBeetle → Kissly (CamelCase),
+//     tigerbeetle → kissly (lowercase, e.g. "zig-out/dist/kissly",
+//     "kissly-x86_64-linux.zip", "kissly").
 //   - GitHub org/repo (URL contexts ONLY: github.com/..., ghcr.io/...,
-//     git@github.com:...): tigerbeetle/tigerbeetle → hireAlanAyala/tiger_web.
+//     git@github.com:...): tigerbeetle/tigerbeetle → hireAlanAyala/kissly.
 //     Never applied to filesystem paths or binary identifiers.
-//   - Email/domain placeholder: tigerbeetle.com → tigerweb.dev.
+//   - Email/domain placeholder: tigerbeetle.com → kissly.dev.
 //   - Drop dotnet/java/python build_/publish_ functions + dispatch
 //     arms (Principled — no adapter package on multi-language-adapters.md
 //     roadmap). Same Principled rationale drops their lines from the
 //     GitHub release-notes block in publish() (only Node.js remains).
 //   - Drop build_vortex_driver_target + dispatch (Principled — no Vortex
-//     analog in TigerWeb).
+//     analog in Kissly).
 //   - Drop publish_docs + dispatch (Principled — no separate docs repo;
 //     docs live in docs/ of the main repo).
 //   - Adapt Language enum to { go, node, rust, zig, docker } with go/rust
@@ -26,13 +26,13 @@
 // Multi-language orchestration shape kept verbatim (recycled per
 // docs/plans/release.md locked decision).
 
-//! Orchestrates building and publishing a distribution of tigerweb --- a collection of (source
+//! Orchestrates building and publishing a distribution of kissly --- a collection of (source
 //! and binary) artifacts which constitutes a release and which we upload to various registries.
 //!
 //! Concretely, the artifacts are:
 //!
-//! - TigerWeb binary build for all supported architectures
-//! - TigerWeb clients build for all supported languages
+//! - Kissly binary build for all supported architectures
+//! - Kissly clients build for all supported languages
 //!
 //! This is implemented as a standalone zig script, rather as a step in build.zig, because this is
 //! a "meta" build system --- we need to orchestrate `zig build`, `go build`, `npm publish` and
@@ -214,18 +214,18 @@ fn build(shell: *Shell, languages: LanguageSet, info: VersionInfo, devhub: bool)
     var dist_dir = try shell.project_root.makeOpenPath("zig-out/dist", .{});
     defer dist_dir.close();
 
-    log.info("building TigerWeb distribution into {s}", .{
+    log.info("building Kissly distribution into {s}", .{
         try dist_dir.realpathAlloc(shell.arena.allocator(), "."),
     });
 
     if (languages.contains(.zig)) {
-        var dist_dir_tigerweb = try dist_dir.makeOpenPath("tigerweb", .{});
-        defer dist_dir_tigerweb.close();
+        var dist_dir_framework = try dist_dir.makeOpenPath("kissly", .{});
+        defer dist_dir_framework.close();
 
         if (devhub) {
-            try build_tigerweb_target(shell, info, dist_dir_tigerweb, false, "x86_64-linux");
+            try build_framework_target(shell, info, dist_dir_framework, false, "x86_64-linux");
         } else {
-            try build_tigerweb(shell, info, dist_dir_tigerweb);
+            try build_framework(shell, info, dist_dir_framework);
         }
     }
 
@@ -237,7 +237,7 @@ fn build(shell: *Shell, languages: LanguageSet, info: VersionInfo, devhub: bool)
     }
 }
 
-fn build_tigerweb(shell: *Shell, info: VersionInfo, dist_dir: std.fs.Dir) !void {
+fn build_framework(shell: *Shell, info: VersionInfo, dist_dir: std.fs.Dir) !void {
     const targets = .{
         "x86_64-linux",
         "x86_64-windows",
@@ -247,12 +247,12 @@ fn build_tigerweb(shell: *Shell, info: VersionInfo, dist_dir: std.fs.Dir) !void 
 
     inline for (.{ true, false }) |debug| {
         inline for (targets) |target| {
-            try build_tigerweb_target(shell, info, dist_dir, debug, target);
+            try build_framework_target(shell, info, dist_dir, debug, target);
         }
     }
 }
 
-fn build_tigerweb_target(
+fn build_framework_target(
     shell: *Shell,
     info: VersionInfo,
     dist_dir: std.fs.Dir,
@@ -260,11 +260,11 @@ fn build_tigerweb_target(
     comptime target: []const u8,
 ) !void {
     var section = try shell.open_section(
-        "build tigerweb - " ++ target ++ " debug=" ++ if (debug) "true" else "false",
+        "build kissly - " ++ target ++ " debug=" ++ if (debug) "true" else "false",
     );
     defer section.close();
 
-    // Build tigerweb binary for all OS/CPU combinations we support and copy the result to
+    // Build kissly binary for all OS/CPU combinations we support and copy the result to
     // `dist`.
     try shell.exec_zig(
         \\build
@@ -286,8 +286,8 @@ fn build_tigerweb_target(
     const windows = comptime std.mem.eql(u8, target, "x86_64-windows");
     const macos = comptime std.mem.eql(u8, target, "aarch64-macos");
 
-    const exe_name = "tigerweb" ++ if (windows) ".exe" else "";
-    const zip_name = "tigerweb-" ++
+    const exe_name = "kissly" ++ if (windows) ".exe" else "";
+    const zip_name = "kissly-" ++
         (if (macos) "universal-macos" else target) ++
         (if (debug) "-debug" else "") ++
         ".zip";
@@ -355,9 +355,9 @@ fn build_node(shell: *Shell, info: VersionInfo, dist_dir: std.fs.Dir) !void {
 
     try Shell.copy_path(
         shell.cwd,
-        try shell.fmt("tigerweb-node-{s}.tgz", .{info.tag}),
+        try shell.fmt("kissly-{s}.tgz", .{info.tag}),
         dist_dir,
-        try shell.fmt("tigerweb-node-{s}.tgz", .{info.tag}),
+        try shell.fmt("kissly-{s}.tgz", .{info.tag}),
     );
 }
 
@@ -401,17 +401,17 @@ fn publish(
         log.info("gh version {s}", .{gh_version});
 
         const release_included_min = blk: {
-            shell.project_root.deleteFile("tigerweb") catch {};
-            defer shell.project_root.deleteFile("tigerweb") catch {};
+            shell.project_root.deleteFile("kissly") catch {};
+            defer shell.project_root.deleteFile("kissly") catch {};
 
             try shell.unzip_executable(
-                "zig-out/dist/tigerweb/tigerweb-x86_64-linux.zip",
-                "tigerweb",
+                "zig-out/dist/kissly/kissly-x86_64-linux.zip",
+                "kissly",
             );
 
             const past_binary_contents = try shell.cwd.readFileAllocOptions(
                 shell.arena.allocator(),
-                "tigerweb",
+                "kissly",
                 multiversion_binary_size_max,
                 null,
                 8,
@@ -443,8 +443,8 @@ fn publish(
             \\## Server
             \\
             \\* Binary: Download the zip for your OS and architecture from this page and unzip.
-            \\* Docker: `docker pull ghcr.io/hireAlanAyala/tiger_web:{[tag]s}`
-            \\* Docker (debug image): `docker pull ghcr.io/hireAlanAyala/tiger_web:{[tag]s}-debug`
+            \\* Docker: `docker pull ghcr.io/hireAlanAyala/kissly:{[tag]s}`
+            \\* Docker (debug image): `docker pull ghcr.io/hireAlanAyala/kissly:{[tag]s}-debug`
             \\
             \\## Clients
             \\
@@ -456,7 +456,7 @@ fn publish(
             \\with replicas from their own release *or newer*, subject to the newer release's
             \\`Oldest supported client version`.
             \\
-            \\* Node.js: `npm install --save-exact tigerweb-node@{[tag]s}`
+            \\* Node.js: `npm install --save-exact kissly@{[tag]s}`
             \\
             \\## Changelog
             \\
@@ -482,14 +482,14 @@ fn publish(
         // Here and elsewhere for publishing we explicitly spell out the files we are uploading
         // instead of using a for loop to double-check the logic in `build`.
         const artifacts: []const []const u8 = &.{
-            "zig-out/dist/tigerweb/tigerweb-aarch64-linux-debug.zip",
-            "zig-out/dist/tigerweb/tigerweb-aarch64-linux.zip",
-            "zig-out/dist/tigerweb/tigerweb-universal-macos-debug.zip",
-            "zig-out/dist/tigerweb/tigerweb-universal-macos.zip",
-            "zig-out/dist/tigerweb/tigerweb-x86_64-linux-debug.zip",
-            "zig-out/dist/tigerweb/tigerweb-x86_64-linux.zip",
-            "zig-out/dist/tigerweb/tigerweb-x86_64-windows-debug.zip",
-            "zig-out/dist/tigerweb/tigerweb-x86_64-windows.zip",
+            "zig-out/dist/kissly/kissly-aarch64-linux-debug.zip",
+            "zig-out/dist/kissly/kissly-aarch64-linux.zip",
+            "zig-out/dist/kissly/kissly-universal-macos-debug.zip",
+            "zig-out/dist/kissly/kissly-universal-macos.zip",
+            "zig-out/dist/kissly/kissly-x86_64-linux-debug.zip",
+            "zig-out/dist/kissly/kissly-x86_64-linux.zip",
+            "zig-out/dist/kissly/kissly-x86_64-windows-debug.zip",
+            "zig-out/dist/kissly/kissly-x86_64-windows.zip",
         };
         try shell.exec("gh release upload {tag} {artifacts}", .{
             .tag = info.tag,
@@ -506,7 +506,7 @@ fn publish(
             \\  {tag}
         , .{ .tag = info.tag });
 
-        // cp-discipline: dropped publish_docs call (Principled — TigerWeb has
+        // cp-discipline: dropped publish_docs call (Principled — Kissly has
         // no separate docs repo; docs live in docs/ of the main repo).
     }
 }
@@ -518,22 +518,22 @@ fn publish_node(shell: *Shell, info: VersionInfo) !void {
     assert(try shell.dir_exists("zig-out/dist/node"));
 
     try shell.exec("npm publish {package}", .{
-        .package = try shell.fmt("zig-out/dist/node/tigerweb-node-{s}.tgz", .{
+        .package = try shell.fmt("zig-out/dist/node/kissly-{s}.tgz", .{
             info.tag,
         }),
     });
 }
 
-// Docker is not required and not recommended for running TigerWeb. A container is published
+// Docker is not required and not recommended for running Kissly. A container is published
 // just for convenience of consumers expecting one!
 fn publish_docker(shell: *Shell, info: VersionInfo) !void {
     var section = try shell.open_section("publish docker");
     defer section.close();
 
-    assert(try shell.dir_exists("zig-out/dist/tigerweb"));
+    assert(try shell.dir_exists("zig-out/dist/kissly"));
 
     try shell.exec(
-        \\docker login --username tigerweb --password {password} ghcr.io
+        \\docker login --username kissly --password {password} ghcr.io
     , .{
         .password = try shell.env_get("GITHUB_TOKEN"),
     });
@@ -548,22 +548,22 @@ fn publish_docker(shell: *Shell, info: VersionInfo) !void {
         for (triples, docker_arches) |triple, docker_arch| {
             // We need to unzip binaries from dist. For simplicity, don't bother with a temporary
             // directory.
-            shell.project_root.deleteFile("tigerweb") catch {};
+            shell.project_root.deleteFile("kissly") catch {};
 
             const zip_path = try shell.fmt(
-                "./zig-out/dist/tigerweb/tigerweb-{s}{s}.zip",
+                "./zig-out/dist/kissly/kissly-{s}{s}.zip",
                 .{ triple, if (debug) "-debug" else "" },
             );
-            try shell.unzip_executable(zip_path, "tigerweb");
+            try shell.unzip_executable(zip_path, "kissly");
 
             try shell.project_root.rename(
-                "tigerweb",
-                try shell.fmt("tigerweb-{s}", .{docker_arch}),
+                "kissly",
+                try shell.fmt("kissly-{s}", .{docker_arch}),
             );
         }
         // Build docker container by copying pre-build executable inside.
         //
-        // TigerWeb doesn't install its own signal handlers, and PID 1 doesn't have a default
+        // Kissly doesn't install its own signal handlers, and PID 1 doesn't have a default
         // SIGTERM signal handler. (See https://github.com/krallin/tini#why-tini). Using "tini" as
         // PID 1 ensures that signals work as expected, so e.g. "docker stop" will not hang.
         try shell.exec_options(
@@ -572,14 +572,14 @@ fn publish_docker(shell: *Shell, info: VersionInfo) !void {
                 \\FROM alpine:latest
                 \\RUN apk add --no-cache tini
                 \\ARG TARGETARCH
-                \\COPY tigerweb-${TARGETARCH} /tigerweb
-                \\ENTRYPOINT ["tini", "--", "/tigerweb"]
+                \\COPY kissly-${TARGETARCH} /kissly
+                \\ENTRYPOINT ["tini", "--", "/kissly"]
                 ,
             },
             \\docker buildx build
             \\   --file - .
             \\   --platform linux/amd64,linux/arm64
-            \\   --tag ghcr.io/hireAlanAyala/tiger_web:{tag}{debug}
+            \\   --tag ghcr.io/hireAlanAyala/kissly:{tag}{debug}
             \\   {tag_latest}
             \\   --push
         ,
@@ -588,7 +588,7 @@ fn publish_docker(shell: *Shell, info: VersionInfo) !void {
                 .debug = if (debug) "-debug" else "",
                 .tag_latest = @as(
                     []const []const u8,
-                    if (debug) &.{} else &.{ "--tag", "ghcr.io/hireAlanAyala/tiger_web:latest" },
+                    if (debug) &.{} else &.{ "--tag", "ghcr.io/hireAlanAyala/kissly:latest" },
                 ),
             },
         );
@@ -597,7 +597,7 @@ fn publish_docker(shell: *Shell, info: VersionInfo) !void {
         // pushing it out to the registry first. As docker testing isn't covered under not rocket
         // science rule, let's do a best effort after-the-fact testing here.
         const version_verbose = try shell.exec_stdout(
-            \\docker run ghcr.io/hireAlanAyala/tiger_web:{tag}{debug} version --verbose
+            \\docker run ghcr.io/hireAlanAyala/kissly:{tag}{debug} version --verbose
         , .{
             .tag = info.tag,
             .debug = if (debug) "-debug" else "",

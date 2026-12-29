@@ -71,7 +71,7 @@ pub const SimOS = struct {
         /// The supervisor's own child: reaped by it alone, a zombie
         /// until it is. Any other process is reaped as it exits.
         supervised: bool,
-        /// The id (`TIGERWEB_PROCESS`) of the supervisor's child it is,
+        /// The id (`FRAMEWORK_PROCESS`) of the supervisor's child it is,
         /// or that it descends from; 0 for a process of someone else's.
         instance: u64,
         /// A SIGKILL reached it and is not delivered yet (`kills_held`).

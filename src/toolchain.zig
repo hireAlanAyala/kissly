@@ -22,6 +22,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
+const product = @import("product.zig");
 const command_error = @import("command_error.zig");
 const assert = std.debug.assert;
 
@@ -32,8 +33,8 @@ const log = std.log.scoped(.toolchain);
 pub const zig_version = "0.14.1";
 
 /// Environment variables. All optional.
-pub const env_zig = "TIGERWEB_ZIG";
-pub const env_cache = "TIGERWEB_CACHE";
+pub const env_zig = product.env_zig;
+pub const env_cache = product.env_cache;
 
 /// Where the compiler archive is downloaded from, tried in order: the
 /// first that gives it is used. Its SHA-256 (below) is checked whatever
@@ -122,18 +123,18 @@ fn cache_path(arena: std.mem.Allocator, env: struct {
     if (env.xdg_cache_home) |path| {
         // The specification: a relative path is invalid and ignored.
         if (std.fs.path.isAbsolute(path)) {
-            return std.fs.path.join(arena, &.{ path, "tigerweb" });
+            return std.fs.path.join(arena, &.{ path, product.command });
         }
     }
     const home = env.home orelse return error.NoHomeDirectory;
     if (!std.fs.path.isAbsolute(home)) return error.NoHomeDirectory;
     return switch (env.os) {
-        .macos => std.fs.path.join(arena, &.{ home, "Library", "Caches", "tigerweb" }),
-        else => std.fs.path.join(arena, &.{ home, ".cache", "tigerweb" }),
+        .macos => std.fs.path.join(arena, &.{ home, "Library", "Caches", product.command }),
+        else => std.fs.path.join(arena, &.{ home, ".cache", product.command }),
     };
 }
 
-/// Absolute path of the compiler to build with: the one `TIGERWEB_ZIG`
+/// Absolute path of the compiler to build with: the one `KISSLY_ZIG`
 /// names, else the pinned one in the cache, downloaded if it is not
 /// there yet. The build file refuses a compiler of another version, so
 /// the override is not checked here.
@@ -408,8 +409,8 @@ pub fn succeeded_write(cache: std.fs.Dir, id: []const u8, kind: Kind) void {
 }
 
 /// Build the server for the project whose root file is `project_file`
-/// (absolute), and install it as `<prefix>/bin/tiger-web`; or the
-/// program `tiger-web check` runs, as `<prefix>/bin/tiger-web-check`. The
+/// (absolute), and install it as `<prefix>/bin/server`; or the
+/// program `kissly check` runs, as `<prefix>/bin/server-check`. The
 /// compiler's output, errors included, goes to this process's stderr.
 pub fn server_build(arena: std.mem.Allocator, options: struct {
     zig_exe: []const u8,
@@ -502,20 +503,20 @@ test "cache_path: override, XDG, then the platform's default" {
         .home = "/home/u",
         .os = .linux,
     }));
-    try std.testing.expectEqualStrings("/xdg/tigerweb", try cache_path(arena, .{
+    try std.testing.expectEqualStrings("/xdg/kissly", try cache_path(arena, .{
         .override = null,
         .xdg_cache_home = "/xdg",
         .home = "/home/u",
         .os = .linux,
     }));
     // A relative XDG_CACHE_HOME is invalid and ignored.
-    try std.testing.expectEqualStrings("/home/u/.cache/tigerweb", try cache_path(arena, .{
+    try std.testing.expectEqualStrings("/home/u/.cache/kissly", try cache_path(arena, .{
         .override = null,
         .xdg_cache_home = "relative",
         .home = "/home/u",
         .os = .linux,
     }));
-    try std.testing.expectEqualStrings("/Users/u/Library/Caches/tigerweb", try cache_path(arena, .{
+    try std.testing.expectEqualStrings("/Users/u/Library/Caches/kissly", try cache_path(arena, .{
         .override = null,
         .xdg_cache_home = null,
         .home = "/Users/u",

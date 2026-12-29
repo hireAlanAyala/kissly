@@ -59,8 +59,8 @@
 //! after names it; a sign-in is stamped after every cutoff committed.
 //!
 //! The answer's form (`framework/server_answers.zig`). A call of the
-//! engine (`Kissly-Request` and the server's `Kissly-Build`) is answered
-//! with one `kissly` event; a navigation routed to a page of the engine
+//! engine (`Engine-Request` and the server's `Engine-Build`) is answered
+//! with one `answer` event; a navigation routed to a page of the engine
 //! (here, two trips to the login page or the collection's, a live page)
 //! with the engine's document and its policy header; any other request
 //! as before, its html items joined into one page. The engine's forms
@@ -102,7 +102,7 @@ const failure_page = @import("framework/failure_page.zig");
 const FailureOutcome = failure_page.Outcome;
 const checksum = @import("framework/checksum.zig").checksum;
 const http_response = @import("framework/http_response.zig");
-const kissly = @import("framework/kissly.zig");
+const client_wire = @import("framework/client_wire.zig");
 const SimIO = sim_io.SimIO;
 const Trace = @import("trace.zig");
 
@@ -150,7 +150,7 @@ const route_valid_only = fuzz_answers.route_valid_only;
 const script_shape = fuzz_answers.script_shape;
 const scripts_check = fuzz_answers.scripts_check;
 
-pub const test_key: *const auth.Key = &auth.Key.init("tiger-web-fuzz-key-0123456789ab!");
+pub const test_key: *const auth.Key = &auth.Key.init("framework-fuzz-key-0123456789ab!");
 
 /// Comptime: the checksum walks the operations' names.
 const registry_checksum = protocol.registry_checksum(App.Operation);
@@ -233,11 +233,11 @@ pub const RequestForm = enum { page, engine };
 /// own (`headers_draw`), so that every combination is sent, the
 /// contradictory ones too.
 pub const Headers = struct {
-    /// `Kissly-Request: <page> <order>`: its order may be 0 (a page's
+    /// `Engine-Request: <page> <order>`: its order may be 0 (a page's
     /// stream, or its reopening: not a call).
-    kissly: ?struct { page: u128, order: u32 },
+    client_wire: ?struct { page: u128, order: u32 },
     build: BuildMode,
-    /// `Kissly-Stream: 1`, sent with or without `Kissly-Request`
+    /// `Engine-Stream: 1`, sent with or without `Engine-Request`
     /// (meaningless without it).
     stream: bool,
     /// `Connection`: not sent, `close` or `keep-alive`.
@@ -259,25 +259,25 @@ fn close_asked_model(headers: Headers, http_1_0: bool) bool {
     };
 }
 
-/// `Kissly-Build`: the server's, another (another value, or the
+/// `Engine-Build`: the server's, another (another value, or the
 /// server's in capitals, a shape no build has), or none.
 const BuildMode = enum { right, wrong, absent };
 
 /// Which client the request is, as the server must decide it, written
 /// here from the rule and not with `server_answers.client_of`: with an
 /// engine (every server of this binary has one), a request carrying
-/// `Kissly-Request` is the engine's, whatever else it says; any other
+/// `Engine-Request` is the engine's, whatever else it says; any other
 /// is a navigation.
 fn client_model(headers: Headers) RequestForm {
     comptime assert(App.engine_build != 0);
-    return if (headers.kissly != null) .engine else .page;
+    return if (headers.client_wire != null) .engine else .page;
 }
 
 /// The order of dispatch every CALL of the request must carry: the
-/// page and order `Kissly-Request` states when its order is not 0,
+/// page and order `Engine-Request` states when its order is not 0,
 /// none otherwise.
 fn dispatch_model(headers: Headers) @import("framework/http.zig").Dispatch {
-    const stated = headers.kissly orelse return .none;
+    const stated = headers.client_wire orelse return .none;
     if (stated.order == 0) return .none;
     assert(stated.page != 0);
     return .{ .page = stated.page, .order = stated.order };
@@ -475,7 +475,7 @@ pub const Verdict = enum {
 
 /// `live_read`: a GET of a collection, routed by the server to a live
 /// operation whose page uses the engine (`live_route_path`) and run in
-/// two trips; with the engine's header and `Kissly-Stream`, a stream's
+/// two trips; with the engine's header and `Engine-Stream`, a stream's
 /// request.
 const RequestKind = enum { one_trip_mutation, one_trip_read, two_trip, live_read };
 
@@ -631,7 +631,7 @@ pub const RouteField = enum {
 const Weights = struct {
     request: PRNG.EnumWeightsType(RequestKind),
     /// How often each header is sent (`headers_draw`).
-    kissly: PRNG.Ratio,
+    client_wire: PRNG.Ratio,
     stream: PRNG.Ratio,
     build: PRNG.EnumWeightsType(BuildMode),
     flag: PRNG.EnumWeightsType(FlagMode),
@@ -652,7 +652,7 @@ const Weights = struct {
     fn init(prng: *PRNG) Weights {
         var weights: Weights = .{
             .request = fuzz.random_enum_weights(prng, RequestKind),
-            .kissly = PRNG.ratio(prng.int_inclusive(u64, 4), 4),
+            .client_wire = PRNG.ratio(prng.int_inclusive(u64, 4), 4),
             .stream = PRNG.ratio(prng.int_inclusive(u64, 4), 4),
             .build = fuzz.random_enum_weights(prng, BuildMode),
             .flag = fuzz.random_enum_weights(prng, FlagMode),
@@ -963,7 +963,7 @@ const Expect = enum {
     /// build is read and before any CALL; the failure page, `.failed`,
     /// or the engine's notice; no cookie; the connection closed.
     cross_site,
-    /// Not HTTP the server reads (a malformed `Kissly-Request`, an
+    /// Not HTTP the server reads (a malformed `Engine-Request`, an
     /// engine's header twice): the connection closed with no response.
     invalid,
     /// The operation with a Zig handler: no CALL; its page in the
@@ -1055,7 +1055,7 @@ pub const Request = struct {
     /// whether that operation's page is live.
     answer_form: AnswerForm = .page,
     live: bool = false,
-    /// The order of dispatch a call states (`Kissly-Request`): every
+    /// The order of dispatch a call states (`Engine-Request`): every
     /// CALL of it carries it; none for any other request.
     dispatch: @import("framework/http.zig").Dispatch = .none,
     ticks: u32 = 0,
@@ -1126,7 +1126,7 @@ const Stats = struct {
     engine_events: u64 = 0,
     engine_documents: u64 = 0,
     out_of_date: u64 = 0,
-    /// Requests whose `Kissly-Request` stated order 0.
+    /// Requests whose `Engine-Request` stated order 0.
     order_zero: u64 = 0,
     /// Streams' first events checked, and stream requests told to ask
     /// again.
@@ -1350,7 +1350,7 @@ pub const Env = struct {
     stream_answer: []u8,
     parks: [parks_max]Park,
     pipeline: Pipeline,
-    /// The model of `tiger_web_revoked` for the pool's users (zero for
+    /// The model of `framework_revoked` for the pool's users (zero for
     /// none), from the log entries the revokes made, and the newest
     /// cutoff of any user.
     revoked_ms: [users_pool.len]i64,
@@ -1695,14 +1695,14 @@ fn engine_budgets_check(env: *Env) void {
                 for ([_]u32{ budget, budget + 1 }) |len| {
                     const bytes = letters[0..len];
                     const items = [_]ModelItem{.{ .kind = .html, .bytes = bytes }};
-                    const kissly_items = [_]kissly.Item{.{ .kind = .html, .bytes = bytes }};
+                    const engine_items = [_]client_wire.Item{.{ .kind = .html, .bytes = bytes }};
                     const sizes = engine_sizes(form, live, &items);
                     const size_server = if (form == .engine_event)
-                        http_response.engine_event_size(&kissly_items)
+                        http_response.engine_event_size(&engine_items)
                     else
-                        http_response.engine_document_size(&kissly_items, live);
+                        http_response.engine_document_size(&engine_items, live);
                     assert(sizes.size == size_server);
-                    assert(sizes.event == kissly.event_size(&kissly_items));
+                    assert(sizes.event == client_wire.event_size(&engine_items));
                     const stream_bound = form == .engine_document and live and buffer == .large;
                     const limit = if (stream_bound)
                         sizes.event <= engine_stream_event_max
@@ -1718,10 +1718,10 @@ fn engine_budgets_check(env: *Env) void {
     const budget = page_budget(.stream_event, .connection, true);
     for ([_]u32{ budget, budget + 1 }) |len| {
         const items = [_]ModelItem{.{ .kind = .html, .bytes = letters[0..len] }};
-        const kissly_items = [_]kissly.Item{.{ .kind = .html, .bytes = letters[0..len] }};
+        const engine_items = [_]client_wire.Item{.{ .kind = .html, .bytes = letters[0..len] }};
         const sizes = engine_sizes(.stream_event, true, &items);
-        assert(sizes.event == kissly.event_size(&kissly_items));
-        const fits = http_response.stream_event_fits(&kissly_items);
+        assert(sizes.event == client_wire.event_size(&engine_items));
+        const fits = http_response.stream_event_fits(&engine_items);
         assert(fits == (sizes.event <= engine_stream_event_max));
         assert(fits == (len == budget));
     }
@@ -2291,17 +2291,17 @@ pub fn request_modelled(headers: Headers, http_1_0: bool, native: bool) Request 
         .http_1_0 = http_1_0,
         .native = native,
         .close_asked = close_asked_model(headers, http_1_0),
-        .polls = http_1_0 and headers.kissly != null and headers.stream,
+        .polls = http_1_0 and headers.client_wire != null and headers.stream,
     };
     if (native) request.expect = .native;
-    if (headers.kissly != null and headers.build != .right) request.expect = .out_of_date;
+    if (headers.client_wire != null and headers.build != .right) request.expect = .out_of_date;
     return request;
 }
 
 /// Start a request: drawn, or the stream request `plan` names. Besides
 /// its kind and its headers, at rates no seed's weights change: HTTP/1.0,
 /// the operation with a Zig handler, a write's headers of another site
-/// (or of its own), and a malformed `Kissly-Request`.
+/// (or of its own), and a malformed `Engine-Request`.
 fn request_start(env: *Env, plan: ?StreamPlan) void {
     const prng = &env.prng;
     const kind = if (plan != null)
@@ -2337,7 +2337,7 @@ fn request_start(env: *Env, plan: ?StreamPlan) void {
         assert(request.stream);
         request.room_refused = stream_room_refused(env, planned);
     }
-    if (headers.kissly) |stated| {
+    if (headers.client_wire) |stated| {
         if (stated.order == 0) env.stats.order_zero += 1;
     }
     env.stats.requests += 1;
@@ -2477,7 +2477,7 @@ fn headers_extra_write(
         }) catch unreachable,
     }
     if (malformed) {
-        // A second `Kissly-Request` when there is one; otherwise one the
+        // A second `Engine-Request` when there is one; otherwise one the
         // server does not read (`http.zig`'s refused values).
         const values = [_][]const u8{
             "0123456789abcdef0123456789abcdef",
@@ -2489,11 +2489,11 @@ fn headers_extra_write(
             "0123456789ABCDEF0123456789abcdef 1",
             "0123456789abcdef0123456789abcde 1",
         };
-        const value = if (headers.kissly != null and prng.boolean())
+        const value = if (headers.client_wire != null and prng.boolean())
             "0123456789abcdef0123456789abcdef 1"
         else
             values[prng.index(&values)];
-        writer.print("Kissly-Request: {s}\r\n", .{value}) catch unreachable;
+        writer.print("Engine-Request: {s}\r\n", .{value}) catch unreachable;
     }
     return stream.getWritten();
 }
@@ -2523,12 +2523,12 @@ comptime {
 
 /// Each header drawn on its own: the engine's request, with a random
 /// page and an order that may be 0; the build, right, wrong or
-/// absent; `Kissly-Stream`.
+/// absent; `Engine-Stream`.
 pub fn headers_draw(env: *Env) Headers {
     const prng = &env.prng;
     const weights = &env.weights;
     // At a rate no seed's weights change: the engine's call, half of
-    // them of another build, or a seed with no `Kissly-Request` (or no
+    // them of another build, or a seed with no `Engine-Request` (or no
     // wrong build) never reaches the engine's answers.
     const engine = prng.chance(PRNG.ratio(1, 16));
     const build = if (engine)
@@ -2536,7 +2536,7 @@ pub fn headers_draw(env: *Env) Headers {
     else
         prng.enum_weighted(BuildMode, weights.build);
     return .{
-        .kissly = if (engine or prng.chance(weights.kissly)) .{
+        .client_wire = if (engine or prng.chance(weights.client_wire)) .{
             .page = prng.int(u128) | 1,
             .order = switch (prng.int_inclusive(u8, 3)) {
                 0 => 0,
@@ -2566,44 +2566,44 @@ pub fn headers_write(headers: Headers, buf: *[256]u8) []const u8 {
         .close => writer.writeAll("Connection: close\r\n") catch unreachable,
         .keep_alive => writer.writeAll("Connection: keep-alive\r\n") catch unreachable,
     }
-    if (headers.kissly) |stated| {
-        writer.print("Kissly-Request: {x:0>32} {d}\r\n", .{ stated.page, stated.order }) catch
+    if (headers.client_wire) |stated| {
+        writer.print("Engine-Request: {x:0>32} {d}\r\n", .{ stated.page, stated.order }) catch
             unreachable;
     }
     switch (headers.build) {
-        .right => writer.print("Kissly-Build: {x:0>32}\r\n", .{App.engine_build}) catch
+        .right => writer.print("Engine-Build: {x:0>32}\r\n", .{App.engine_build}) catch
             unreachable,
-        .wrong => if (kissly_page_parity(headers)) {
-            writer.print("Kissly-Build: {X:0>32}\r\n", .{App.engine_build}) catch unreachable;
+        .wrong => if (engine_page_parity(headers)) {
+            writer.print("Engine-Build: {X:0>32}\r\n", .{App.engine_build}) catch unreachable;
         } else {
             const other = App.engine_build ^ (headers_other_bits(headers) | 1);
-            writer.print("Kissly-Build: {x:0>32}\r\n", .{other}) catch unreachable;
+            writer.print("Engine-Build: {x:0>32}\r\n", .{other}) catch unreachable;
         },
         .absent => {},
     }
-    if (headers.stream) writer.writeAll("Kissly-Stream: 1\r\n") catch unreachable;
+    if (headers.stream) writer.writeAll("Engine-Stream: 1\r\n") catch unreachable;
     return stream.getWritten();
 }
 
 /// Which wrong build a request sends, from its page so that it needs no
 /// draw of its own: the capitals need a digit that is a letter.
-fn kissly_page_parity(headers: Headers) bool {
+fn engine_page_parity(headers: Headers) bool {
     comptime {
         const digits = std.fmt.comptimePrint("{x:0>32}", .{App.engine_build});
         assert(std.mem.indexOfAny(u8, digits, "abcdef") != null);
     }
-    const stated = headers.kissly orelse return false;
+    const stated = headers.client_wire orelse return false;
     return stated.page & 2 == 0;
 }
 
 fn headers_other_bits(headers: Headers) u128 {
-    const stated = headers.kissly orelse return 0x5a5a;
+    const stated = headers.client_wire orelse return 0x5a5a;
     return stated.page;
 }
 
 /// The request asks for a stream, as the server must decide it
 /// (`stream_open`): a GET routed to a live operation, of HTTP/1.1, from
-/// the engine with `Kissly-Stream: 1` and its build.
+/// the engine with `Engine-Stream: 1` and its build.
 fn stream_model(kind: RequestKind, headers: Headers, form: RequestForm) bool {
     if (kind != .live_read) return false;
     return switch (form) {
@@ -3078,7 +3078,7 @@ fn response_complete(env: *Env) ?SimIO.HttpResponse {
     return null;
 }
 
-/// The `__Host-tiger_id` value a response's headers set, or null; at
+/// The `__Host-visit_id` value a response's headers set, or null; at
 /// most one.
 pub fn set_cookie_of(head: []const u8) ?[]const u8 {
     const marker = "\r\nSet-Cookie: " ++ auth.cookie_name ++ "=";
@@ -4839,9 +4839,9 @@ pub fn failure_check(
     }
 }
 
-/// The engine's notice: one `kissly` event, its element the engine's.
+/// The engine's notice: one `answer` event, its element the engine's.
 pub fn notice_check(response: SimIO.HttpResponse, notice: failure_page.Notice) void {
-    assert(std.mem.startsWith(u8, response.body, "event: kissly\ndata: at "));
+    assert(std.mem.startsWith(u8, response.body, "event: answer\ndata: at "));
     assert(std.mem.endsWith(u8, response.body, "</div>\n\n"));
     assert(failure_page.notice_of(response.body) == notice);
 }
@@ -5088,7 +5088,7 @@ pub const ModelOut = struct {
     }
 };
 
-/// A call's answer: one event named `kissly`; its stamp line, `at` and
+/// A call's answer: one event named `answer`; its stamp line, `at` and
 /// the build and the sum; each item in the list's order, markup one
 /// data line a line of it (cut at CR LF, CR or LF; `html` begins an
 /// item, `+` continues it, the line after one space, none for an empty
@@ -5097,7 +5097,7 @@ pub const ModelOut = struct {
 /// selector, a js or signals item one data line of its kind and bytes;
 /// then the blank line.
 pub fn engine_event_model(out: *ModelOut, sum: u128, items: []const ModelItem) void {
-    out.raw("event: kissly\ndata: at ");
+    out.raw("event: answer\ndata: at ");
     out.stamp(sum);
     out.raw("\n");
     for (items) |item| {
@@ -5157,14 +5157,14 @@ fn markup_lines_model(out: *ModelOut, markup: []const u8, first: []const u8) voi
 /// placements and removals are left out.
 fn engine_document_model(out: *ModelOut, sum: u128, live: bool, items: []const ModelItem) void {
     if (engine_document_wraps(items)) {
-        out.raw("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><script src=/kissly-");
+        out.raw("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><script src=/engine-");
         out.hex(App.engine_build);
         out.raw(".js></script></head><body>");
     }
     for (items) |item| {
         if (item.kind == .html) out.raw(item.bytes);
     }
-    out.raw("<script type=\"kissly-answer\">\nat ");
+    out.raw("<script type=\"engine-answer\">\nat ");
     out.stamp(sum);
     if (live) out.raw(" live");
     out.raw("\n");

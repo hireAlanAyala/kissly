@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 set -eu
 
-# Tiger-web: TB has one source, ZIG_MIRROR. These are tried in order and the
+# Kissly: TB has one source, ZIG_MIRROR. These are tried in order and the
 # first that gives the archive is used. The checksum below is checked whatever
 # the source, so the second adds no trust. Two because the mirror was
 # unreachable on 2026-12-10 (CI failed in every job here); ziglang.org asks
@@ -48,7 +48,7 @@ case "$(uname)" in
         ;;
 esac
 
-# Tiger-web: the archive's name no longer comes from the URL, as the URL
+# Kissly: the archive's name no longer comes from the URL, as the URL
 # depends on the source; the checksum is looked up by name.
 ZIG_ARCHIVE="zig-${ZIG_ARCH}-${ZIG_OS}-${ZIG_RELEASE}${ZIG_EXTENSION}"
 ZIG_CHECKSUM_EXPECTED=$(echo "$ZIG_CHECKSUMS" | grep -F "$ZIG_ARCHIVE " | cut -d ' ' -f 2)
@@ -56,7 +56,7 @@ ZIG_CHECKSUM_EXPECTED=$(echo "$ZIG_CHECKSUMS" | grep -F "$ZIG_ARCHIVE " | cut -d
 # Work out the directory without the ".tar.xz" file extension:
 ZIG_DIRECTORY=$(basename "$ZIG_ARCHIVE" "$ZIG_EXTENSION")
 
-# Tiger-web: TB's download of ZIG_URL, made a function so that each source can be tried.
+# Kissly: TB's download of ZIG_URL, made a function so that each source can be tried.
 zig_download() {
     # Download, making sure we download to the same output document, without wget adding "-1" etc. if the file was previously partially downloaded:
     if command -v curl > /dev/null; then
@@ -78,7 +78,7 @@ zig_download() {
     fi
 }
 
-# Tiger-web: each source in order, until one gives the archive.
+# Kissly: each source in order, until one gives the archive.
 ZIG_DOWNLOADED=""
 for ZIG_SOURCE in $ZIG_SOURCES; do
     ZIG_URL="${ZIG_SOURCE}/${ZIG_RELEASE}/${ZIG_ARCHIVE}"

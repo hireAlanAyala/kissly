@@ -80,7 +80,7 @@ const settled = () => until(`!['', 'saving'].includes(document.getElementById('s
 const shown = async () => [
   await js(`document.getElementById('said').textContent`),
   await js(`document.getElementById('last').textContent`),
-  await js(`document.getElementById('kissly-failure')?.dataset.tigerWebFailure ?? null`),
+  await js(`document.getElementById('engine-failure')?.dataset.frameworkFailure ?? null`),
 ]
 // What the page says, what the server's notice says, and the rows and the
 // requests the call made.
@@ -112,7 +112,7 @@ try {
   // looks at the console finds the call.
   const fromBroken = logs.length
   check('one whose handler throws, by a page that does not catch it: the server\'s notice', await call('leave', 'f', 'broken'), ['ended', 'Nothing yet.', 'failed', 0, 1])
-  check('... with its reference', await js(`/ Reference: [0-9a-f]{32}$/.test(document.getElementById('kissly-failure').textContent)`), true)
+  check('... with its reference', await js(`/ Reference: [0-9a-f]{32}$/.test(document.getElementById('engine-failure').textContent)`), true)
   check('... and the console has one line, of the call', logs.slice(fromBroken).map((line) => /^EXCEPTION NotConfirmed: action\.add_row: .*nothing was changed\n/.test(line)), [true])
 
   await open()

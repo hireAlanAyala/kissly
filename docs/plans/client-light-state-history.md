@@ -1165,7 +1165,7 @@ repository.
 
 The shop's pages as strings in real TypeScript render functions, a
 build that only reads them, the engine matching each piece by its
-text, under a strict policy. In `kissly-light-state-experiment-3`,
+text, under a strict policy. In `light-state-experiment-3`,
 outside the repository. Rerun by the reviewing session: build 83 of 84 checks,
 browser 100 of 112, the rest marked as findings. 6.5 KB gzipped for
 this app; the engine's first pass on 1,020 elements, 290 bindings and
@@ -1310,7 +1310,7 @@ reload).
 One forward pass over the rendered markup in the server, before it is
 sent: a handler attribute becomes a `data-` attribute, the
 developer's `{{ }}` a marker, the page's commit number and session are
-written onto `<html>`. In `kissly-light-state-experiment-4`, outside
+written onto `<html>`. In `light-state-experiment-4`, outside
 the repository; a state machine of about 60 states after HTML's own
 tokenizer rules, written to be ported to Zig, every state bounded.
 Rerun by the reviewing session, with a seed of its own for the fuzzer.

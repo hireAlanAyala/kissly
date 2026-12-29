@@ -17,7 +17,7 @@
 // does not exist). In the last case it is looked for in the files the
 // handlers are, which are the ones the generated module reaches.
 //
-// The files that run are the build's copy (`tigerweb/run/`), whose
+// The files that run are the build's copy (`framework/run/`), whose
 // lines are the project's own: the build rewrites literals on their own
 // lines. So a place in the copy is said as the project's file and line.
 // The source shown is the copy's, which is what was loaded: a file saved
@@ -69,7 +69,7 @@ interface Failure {
 }
 
 /** The text for `error`, thrown as the generated module at `genPath`
- *  (`<project>/tigerweb/handlers.generated.ts`, its links followed, as
+ *  (`<project>/framework/handlers.generated.ts`, its links followed, as
  *  the loader names files) was imported. */
 export async function loadFailureText(error: unknown, genPath: string): Promise<string> {
   const project = join(dirname(genPath), relative(build_directory, "."));
@@ -205,7 +205,7 @@ function importFailure(error: unknown, project: string, genPath: string): Failur
       places: place === null ? [] : [{ ...place, note: "imported here" }],
       why: why_whole,
       help: "correct the import, or the package it names; if a file was moved or deleted since " +
-        "the last build, run `tiger-web build`",
+        "the last build, run `kissly build`",
     };
   }
 
@@ -495,13 +495,13 @@ function thrownText(error: unknown): string {
 }
 
 /** Leave `text`, why this process could not start, with the server that
- *  started it: in the file it named (`TIGERWEB_START_FAILURE`), which it
+ *  started it: in the file it named (`FRAMEWORK_START_FAILURE`), which it
  *  reads as this process ends, so that it says one reason once however
  *  many processes fail for it. The server made the file: one that is not
  *  there (no server that makes one, or another file system) is not
  *  made, and the reason is printed here. */
 export function startFailureSay(text: string): void {
-  const path = process.env.TIGERWEB_START_FAILURE;
+  const path = process.env.FRAMEWORK_START_FAILURE;
   if (path !== undefined) {
     try {
       writeFileSync(path, text, { flag: "r+" });

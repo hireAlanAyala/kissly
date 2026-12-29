@@ -14,7 +14,7 @@ const Shell = @import("shell.zig");
 const pack_name = @import("framework/pack_name.zig");
 const pack_store = @import("framework/pack_store.zig");
 
-const server_exe: []const u8 = @import("test_options").tiger_web_packs_exe;
+const server_exe: []const u8 = @import("test_options").server_packs_exe;
 
 /// A server with a folder of its own, its log in a file beside it.
 const Server = struct {
@@ -27,7 +27,7 @@ const Server = struct {
     fn init(shell: *Shell, name: []const u8) !Server {
         try std.fs.cwd().makePath("./.zig-cache/tmp");
         const suffix = std.fmt.bytesToHex(std.mem.toBytes(std.crypto.random.int(u32)), .lower);
-        const data = try shell.fmt("./.zig-cache/tmp/tiger-web-packs-{s}-{s}", .{ name, suffix });
+        const data = try shell.fmt("./.zig-cache/tmp/framework-packs-{s}-{s}", .{ name, suffix });
         return .{ .shell = shell, .data = data, .log_path = try shell.fmt("{s}.log", .{data}) };
     }
 
@@ -159,7 +159,7 @@ test "packs: the largest file, into a development server's folder, saved, and af
     try expect_seen(&server, done.name, bytes);
 
     // The file is there, whole, and nothing beside it.
-    const folder_path = try shell.fmt("{s}/tiger_web.db.packs", .{server.data});
+    const folder_path = try shell.fmt("{s}/site.db.packs", .{server.data});
     var folder = try std.fs.cwd().openDir(folder_path, .{ .iterate = true });
     defer folder.close();
 
@@ -177,7 +177,7 @@ test "packs: the largest file, into a development server's folder, saved, and af
     // The key is the database's: after a restart the name is a name still.
     server.stop();
     try server.start("--development");
-    const again = try server.ask_json("/kissly-pack/done", cookie, done_body);
+    const again = try server.ask_json("/engine-pack/done", cookie, done_body);
     try std.testing.expectEqualStrings(done.name, again.name);
 
     // That a row has it is known still too: a second save, which copies the
@@ -188,7 +188,7 @@ test "packs: the largest file, into a development server's folder, saved, and af
         "11112222333344445555666677779999",
         done.name,
     );
-    try std.testing.expect(std.mem.indexOf(u8, refused, "data-tiger-web-failure") != null);
+    try std.testing.expect(std.mem.indexOf(u8, refused, "data-framework-failure") != null);
     try std.testing.expect(std.mem.indexOf(u8, refused, "pack_not_read") != null);
     try expect_seen(&server, done.name, bytes);
     try expect_claims(&server, 1);
@@ -211,12 +211,12 @@ fn upload(
     const ask = try shell.fmt("{{\"size\":{d},\"type\":\"image/png\",\"public\":{}}}", .{
         bytes.len, kind == .public,
     });
-    const pass = try server.ask_json("/kissly-pack", cookie, ask);
+    const pass = try server.ask_json("/engine-pack", cookie, ask);
     const put_headers = "Content-Type: image/png\r\nContent-Encoding: identity\r\n" ++
         "If-None-Match: *\r\n";
     _ = try server.ask("PUT", pass.put, put_headers, bytes);
     const done_body = try shell.fmt("{{\"pass\":\"{s}\"}}", .{pass.pass});
-    const done = try server.ask_json("/kissly-pack/done", cookie, done_body);
+    const done = try server.ask_json("/engine-pack/done", cookie, done_body);
     try std.testing.expect(std.mem.startsWith(u8, done.name, pack_name.prefix));
     return .{ done_body, done };
 }
@@ -302,7 +302,7 @@ test "packs: a private file is seen by nobody who has its name, and dev says why
 
 fn save(server: *Server, cookie: []const u8, id: []const u8, name: []const u8) !void {
     const page = try save_ask(server, cookie, id, name);
-    if (std.mem.indexOf(u8, page, "data-tiger-web-failure") != null) {
+    if (std.mem.indexOf(u8, page, "data-framework-failure") != null) {
         std.debug.print("\nnot saved:\n{s}\n{s}\n", .{ page, try server.said() });
         return error.NotSaved;
     }
@@ -327,7 +327,7 @@ fn save_ask(
 /// The files that the server's own table says are saved: read by a copy,
 /// as an operator would.
 fn expect_claims(server: *Server, expected: u32) !void {
-    const db = try server.shell.fmt("{s}/tiger_web.db", .{server.data});
+    const db = try server.shell.fmt("{s}/site.db", .{server.data});
     const bytes = try std.fs.cwd().readFileAlloc(server.shell.arena.allocator(), db, 64 << 20);
     const wal = std.fs.cwd().readFileAlloc(
         server.shell.arena.allocator(),
@@ -383,7 +383,7 @@ test "packs: a start without a bucket is refused, and says what to set" {
     }) |text| try std.testing.expect(std.mem.indexOf(u8, refused.stderr, text) != null);
 
     // Another application is told that it needs none.
-    const shop_exe: []const u8 = @import("test_options").tiger_web_exe;
+    const shop_exe: []const u8 = @import("test_options").server_exe;
     const unused = try shell.exec_raw("{exe} start --development --port=0 --data={data} " ++
         "--pack=https://localhost/shop-files", .{ .exe = shop_exe, .data = server.data });
     try std.testing.expectEqual(1, unused.term.Exited);
@@ -459,7 +459,7 @@ test "packs: a bucket out of reach stops no start, and its secret is in no core 
     try std.testing.expect(std.mem.indexOf(u8, log, "s3cr3t") == null);
 
     // It gives passes, to the bucket's own address, and takes in no file.
-    const pass = try server.ask_json("/kissly-pack", "", "{\"size\":3,\"type\":\"image/png\"," ++
+    const pass = try server.ask_json("/engine-pack", "", "{\"size\":3,\"type\":\"image/png\"," ++
         "\"public\":true}");
     try std.testing.expect(std.mem.startsWith(u8, pass.put, "https://localhost:1/shop-files/"));
     try std.testing.expect(std.mem.indexOf(u8, pass.put, "s3cr3t") == null);

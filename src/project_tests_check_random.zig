@@ -1,4 +1,4 @@
-//! Project tests: the requests `tiger-web check` makes up
+//! Project tests: the requests `kissly check` makes up
 //! (`check_random.zig`), end to end, on a project with a mistake of each
 //! kind it can know: found, shortened, written as a test, shown again
 //! until it is mended, and then said to be. And on a project with a
@@ -20,14 +20,14 @@ const project_tests = @import("project_tests.zig");
 const project_tests_check = @import("project_tests_check.zig");
 const Shell = @import("shell.zig");
 
-const found_path = "tigerweb/check/found";
+const found_path = "framework/check/found";
 
 /// An item is taken once: what a second taking comes to was not thought
 /// of.
 const take_item =
-    \\import { assert } from "tigerweb-node";
-    \\import type { RouteRequest, PrefetchContext, PrefetchDb, HandleContext } from "tigerweb-node";
-    \\import type { WriteDb, RenderContext, Page } from "tigerweb-node";
+    \\import { assert } from "kissly";
+    \\import type { RouteRequest, PrefetchContext, PrefetchDb, HandleContext } from "kissly";
+    \\import type { WriteDb, RenderContext, Page } from "kissly";
     \\
     \\// [route] .take_item
     \\// match POST /items/:id/take
@@ -57,7 +57,7 @@ const take_item =
 ;
 /// Kept in memory from one request to the next.
 const count_visits =
-    \\import type { RenderContext, Page } from "tigerweb-node";
+    \\import type { RenderContext, Page } from "kissly";
     \\
     \\let visits = 0;
     \\
@@ -86,7 +86,7 @@ const count_visits =
 ;
 /// Ends the process that every request is answered in.
 const close_shop =
-    \\import type { RouteRequest, HandleContext, RenderContext, Page } from "tigerweb-node";
+    \\import type { RouteRequest, HandleContext, RenderContext, Page } from "kissly";
     \\
     \\// [route] .close_shop
     \\// match POST /close
@@ -114,7 +114,7 @@ const close_shop =
 
 /// Its route refuses what no page sends, which is no mistake of its.
 const ring_bell =
-    \\import type { RouteRequest, RenderContext, Page } from "tigerweb-node";
+    \\import type { RouteRequest, RenderContext, Page } from "kissly";
     \\
     \\// [route] .ring_bell
     \\// match POST /bell
@@ -145,9 +145,9 @@ const ring_bell =
 /// there is none: no test of the project ends the worker in a failure,
 /// so only the ends `check` gives it come to that.
 const send_note =
-    \\import { assert, worker, action } from "tigerweb-node";
-    \\import type { RouteRequest, HandleContext, WriteDb } from "tigerweb-node";
-    \\import type { RenderContext, Page, WorkerContext } from "tigerweb-node";
+    \\import { assert, worker, action } from "kissly";
+    \\import type { RouteRequest, HandleContext, WriteDb } from "kissly";
+    \\import type { RenderContext, Page, WorkerContext } from "kissly";
     \\
     \\// [route] .send_note
     \\// match POST /notes/:id
@@ -335,8 +335,8 @@ test "scaffolded project: check finds each mistake, and shows it again until it 
     var dir = try std.fs.openDirAbsolute(project, .{});
     defer dir.close();
 
-    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", project_tests.zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
     try mistakes_write(dir);
     try shell.pushd(project);
     defer shell.popd();
@@ -367,8 +367,8 @@ test "scaffolded project: check says what a test it made needs, once its mistake
     var dir = try std.fs.openDirAbsolute(project, .{});
     defer dir.close();
 
-    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", project_tests.zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
     try mistakes_write(dir);
     try shell.pushd(project);
     defer shell.popd();
@@ -391,8 +391,8 @@ test "scaffolded project: a test check made that a person changed is kept, and r
     var dir = try std.fs.openDirAbsolute(project, .{});
     defer dir.close();
 
-    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", project_tests.zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
     try mistakes_write(dir);
     try shell.pushd(project);
     defer shell.popd();
@@ -598,8 +598,8 @@ fn note_running(text: []const u8) ?[]const u8 {
 const hold_source =
     \\import type {
     \\  RouteRequest, HandleContext, PrefetchContext, PrefetchDb, WriteDb, RenderContext, Page,
-    \\} from "tigerweb-node";
-    \\import { assert } from "tigerweb-node";
+    \\} from "kissly";
+    \\import { assert } from "kissly";
     \\
     \\// [route] .hold
     \\// match POST /holds/:id
@@ -660,7 +660,7 @@ const hold_source =
 ;
 const hold_trusting = "  assert(item.name !== \"held\" || ctx.now < item.created_at);\n";
 const hold_crons =
-    \\import type { HandleContext, WriteDb } from "tigerweb-node";
+    \\import type { HandleContext, WriteDb } from "kissly";
     \\
     \\// What is asked for is held for a minute, and `created_at` says until when.
     \\
@@ -775,8 +775,8 @@ test "scaffolded project: check finds what only a late cron shows, and a test st
     var dir = try std.fs.openDirAbsolute(project, .{});
     defer dir.close();
 
-    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", project_tests.zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
     try dir.makeDir("tests");
     try shell.pushd(project);
     defer shell.popd();

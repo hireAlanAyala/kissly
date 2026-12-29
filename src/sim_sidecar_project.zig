@@ -1,5 +1,5 @@
 //! The project of the sidecar simulation (`sim_sidecar.zig`): the
-//! TypeScript example's, as `tiger-web build` wrote it, with one
+//! TypeScript example's, as `kissly build` wrote it, with one
 //! operation given a native handler, one more operation made a cron,
 //! and two reads made live beside the example's own.
 //!
@@ -19,7 +19,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
-const tiger_web = @import("host").tiger_web;
+const dte = @import("host").dte;
 const generated = @import("project_generated");
 
 pub const Operation = generated.Operation;
@@ -119,7 +119,7 @@ pub const live_operations = live: {
 /// The browser engine (`src/app.zig`, `engine_build`): declared here,
 /// as the build is to declare it in a project file, so that every test
 /// of the simulation runs with a server whose pages may use the engine.
-/// A request with no `Kissly-Request` is answered as before, but a
+/// A request with no `Engine-Request` is answered as before, but a
 /// navigation of one of `engine_pages`: the login page, which no other
 /// test navigates to, and `live_operation_two_trips`, a live page,
 /// which the stream tests ask for only as the engine.
@@ -201,7 +201,7 @@ pub fn files(comptime File: type) []const File {
             .bytes = file_small_bytes,
         },
         .{
-            .path = std.fmt.comptimePrint("/kissly-{x:0>32}.js", .{engine_build}),
+            .path = std.fmt.comptimePrint("/engine-{x:0>32}.js", .{engine_build}),
             .content_type = "text/javascript; charset=utf-8",
             .digest = engine_build,
             .bytes = file_pattern(file_engine_size, 1),
@@ -250,8 +250,8 @@ pub const cron_intervals_ms = intervals: {
     break :intervals intervals;
 };
 
-/// The body limits, declared as `tiger-web build` declares a `body_max`
-/// set in `.tigerweb`, but not the default (4,096), not a multiple of
+/// The body limits, declared as `kissly build` declares a `body_max`
+/// set in `.framework`, but not the default (4,096), not a multiple of
 /// 16, and not equal: every test of the simulation runs with them, so
 /// a use of the default, or of one limit for the other, fails one.
 /// A route body may be longer than a request's body, never shorter
@@ -322,9 +322,9 @@ pub const native_script = struct {
     /// The text its row holds.
     pub var insert_name: []const u8 = native_insert_name;
     /// The session change the handle answers.
-    pub var session: tiger_web.message.SessionChange = .none;
+    pub var session: dte.message.SessionChange = .none;
     /// Who the last run of the handle was told is asking.
-    pub var identity_seen: ?tiger_web.message.Identity = null;
+    pub var identity_seen: ?dte.message.Identity = null;
     /// The time (`ctx.fw.now`, seconds) the last run's handle and render had.
     pub var now_handle: i64 = 0;
     pub var now_render: i64 = 0;
@@ -381,7 +381,7 @@ pub const native_insert_name = "native";
 pub const native_update_sql = "UPDATE collections SET name = ?2 WHERE id = ?1;";
 
 /// The text an update writes: one byte more than a parameter may be.
-const native_update_text = [_]u8{'b'} ** (tiger_web.protocol.cell_value_max + 1);
+const native_update_text = [_]u8{'b'} ** (dte.protocol.cell_value_max + 1);
 
 /// What every dispatch carries when it has no text: the id and the
 /// body the simulated sidecar's handler dispatches, so that the two
@@ -390,8 +390,8 @@ pub const native_dispatch_id: u128 = 0x0f0e0d0c0b0a09080706050403020100;
 pub const native_amount: u32 = 1299;
 
 const native_handler = struct {
-    const Message = tiger_web.app.Message;
-    const worker = tiger_web.app.worker;
+    const Message = dte.app.Message;
+    const worker = dte.app.worker;
 
     /// Empty but in the read-modify-write mode.
     pub const Prefetch = struct {
@@ -405,14 +405,14 @@ const native_handler = struct {
 
     const RmwRow = struct { inventory: i64, version: i64 };
 
-    pub const Context = tiger_web.handler.HandlerContextType(
+    pub const Context = dte.handler.HandlerContextType(
         Prefetch,
         void,
-        tiger_web.message.Identity,
+        dte.message.Identity,
         enum { ok },
     );
 
-    pub fn cancel_accept(params: tiger_web.parse.RouteParams, body: []const u8) ?Message {
+    pub fn cancel_accept(params: dte.parse.RouteParams, body: []const u8) ?Message {
         _ = body;
         const id = stdx.parse_uuid(params.get("id") orelse return null) orelse
             return null;
@@ -436,7 +436,7 @@ const native_handler = struct {
 
     /// The version read, plus one, and the request's tag as who wrote
     /// it: the new value is a function of the value read.
-    fn handle_read_modify_write(ctx: Context, db: anytype) tiger_web.state_machine.HandleResult {
+    fn handle_read_modify_write(ctx: Context, db: anytype) dte.state_machine.HandleResult {
         assert(native_script.dispatch_count == 0);
         const rmw = ctx.prefetched.rmw.?;
         const row = rmw.row orelse return .{};
@@ -470,11 +470,11 @@ const native_handler = struct {
         return page;
     }
 
-    pub fn cancel_commit(ctx: Context, db: anytype) tiger_web.state_machine.HandleResult {
+    pub fn cancel_commit(ctx: Context, db: anytype) dte.state_machine.HandleResult {
         if (native_script.read_modify_write) return handle_read_modify_write(ctx, db);
         // One row per run: the write the dispatches are committed with.
         native_run += 1;
-        const text = [_]u8{'a'} ** (tiger_web.worker.body_max + 1);
+        const text = [_]u8{'a'} ** (dte.worker.body_max + 1);
         assert(native_script.body_text_len <= text.len);
         for (0..native_script.dispatch_count) |_| {
             if (native_script.body_text_len == 0) {
@@ -523,7 +523,7 @@ const native_handler = struct {
     /// A decoy: named as the phase, and bound to nothing (`handlers`
     /// binds `cancel_commit`). The framework calls the function the
     /// table binds, never one by its name.
-    pub fn handle(ctx: Context, db: anytype) tiger_web.state_machine.HandleResult {
+    pub fn handle(ctx: Context, db: anytype) dte.state_machine.HandleResult {
         _ = ctx;
         _ = db;
         @panic("native_handler.handle is bound to no phase, and was called");

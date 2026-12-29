@@ -187,10 +187,10 @@ const Env = struct {
     }
 };
 
-const restore_words = "put your last backup in its place: `tiger-web restore --data=. <your " ++
+const restore_words = "put your last backup in its place: `kissly restore --data=. <your " ++
     "backup>`. It keeps what is there now, in a folder beside it";
 const reset_words =
-    " If it is development data, whose every row can be lost: `tiger-web reset`";
+    " If it is development data, whose every row can be lost: `kissly reset`";
 
 test "migrations: a new database is made from schema.sql, with every migration recorded" {
     var env: Env = undefined;
@@ -205,14 +205,14 @@ test "migrations: a new database is made from schema.sql, with every migration r
     );
     try env.expect(
         "1 0001_initial.sql 1798107123000|2 0002_add_weight.sql 1798107123000",
-        "SELECT number || ' ' || name || ' ' || recorded_at_ms FROM tiger_web_migrations;",
+        "SELECT number || ' ' || name || ' ' || recorded_at_ms FROM framework_migrations;",
     );
     // The digest is the one `sha256sum` prints of the file.
     var digest: [32]u8 = undefined;
     std.crypto.hash.sha2.Sha256.hash(items_2, &digest, .{});
     try env.expect(
         &std.fmt.bytesToHex(digest, .lower),
-        "SELECT lower(hex(digest)) FROM tiger_web_migrations WHERE number = 2;",
+        "SELECT lower(hex(digest)) FROM framework_migrations WHERE number = 2;",
     );
     // The next start has nothing to do, and says nothing.
     try env.serves(&schema);
@@ -236,7 +236,7 @@ test "migrations: a database that is behind gets what is missing, one after the 
     try testing.expect(std.mem.startsWith(u8, lines.next().?, "app.db: migration 2 applied in "));
     try testing.expectEqualStrings("app.db: applying migration 3 (0003_fill.sql)", lines.next().?);
     try env.expect("7", "SELECT weight FROM items;");
-    try env.expect("1|2|3", "SELECT number FROM tiger_web_migrations;");
+    try env.expect("1|2|3", "SELECT number FROM framework_migrations;");
 }
 
 test "migrations: a project without tables leaves a database without them, and no record" {
@@ -245,10 +245,10 @@ test "migrations: a project without tables leaves a database without them, and n
     defer env.deinit();
 
     try env.serves(&Schema.empty);
-    try env.expect("0", "SELECT count(*) FROM sqlite_master WHERE name = 'tiger_web_migrations';");
+    try env.expect("0", "SELECT count(*) FROM sqlite_master WHERE name = 'framework_migrations';");
     // Its first migration finds a new database.
     try env.serves(&try env.schema(items_1, &one));
-    try env.expect("1", "SELECT number FROM tiger_web_migrations;");
+    try env.expect("1", "SELECT number FROM framework_migrations;");
 }
 
 test "migrations: refused, a database newer than the server" {
@@ -337,7 +337,7 @@ test "migrations: refused, a migration the rows do not allow, rolled back whole"
         "then start again\n";
     try testing.expectEqualStrings(words, (try env.start(&schema)).?);
     // The one before it stays, and is not applied again.
-    try env.expect("1|2", "SELECT number FROM tiger_web_migrations;");
+    try env.expect("1|2", "SELECT number FROM framework_migrations;");
     try env.expect("0|0", "SELECT weight FROM items;");
     try testing.expectEqualStrings(words, (try env.start(&schema)).?);
 
@@ -382,7 +382,7 @@ test "migrations: refused, a migration whose failed statement ended the transact
         "migration 2 left it\n" ++
         "  = cause: UNIQUE constraint failed: items.id\n"));
     try env.expect("a", "SELECT name FROM items;");
-    try env.expect("1|2", "SELECT number FROM tiger_web_migrations;");
+    try env.expect("1|2", "SELECT number FROM framework_migrations;");
 }
 
 test "migrations: refused, with what a killed process left in -wal still there" {
@@ -495,7 +495,7 @@ test "migrations: refused, tables without a record" {
         "  = saved: nothing was changed\n" ++
         "  = why: this server did not make them, so it cannot tell what they are\n" ++
         "  = help: if this is the wrong folder, correct --data. A new site is made in a folder " ++
-        "of its own: `tiger-web create --data=<folder>`\n";
+        "of its own: `kissly create --data=<folder>`\n";
     try env.tool(items_1);
     const schema = try env.schema(items_1, &one);
     try env.refuses_unchanged(&schema, try std.fmt.allocPrint(env.arena(), words, .{""}));
@@ -573,8 +573,8 @@ test "settings: refused, a database that cannot have SQLite's write-ahead log" {
 const journal_words = "  = why: in any other mode a program that reads the database stops the " ++
     "server's writes, and a machine that loses power can leave the file damaged\n" ++
     "  = help: SQLite's write-ahead log does not work on a network file system. Take the " ++
-    "database to a folder on a disk of this machine: `tiger-web backup --data=<folder> " ++
-    "shop.db`, then `tiger-web restore --data=<new folder> shop.db`\n";
+    "database to a folder on a disk of this machine: `kissly backup --data=<folder> " ++
+    "shop.db`, then `kissly restore --data=<new folder> shop.db`\n";
 
 test "settings: refused, a database the server may not write" {
     // Root may write to any file.
@@ -667,7 +667,7 @@ test "migrations: refused, a record that is not what the server writes" {
     const schema = try env.schema(items_after_2, &two);
     try env.serves(&schema);
     const words = "error[database_unrecorded]: app.db's record of migrations cannot be read\n" ++
-        "  --> the table tiger_web_migrations\n" ++
+        "  --> the table framework_migrations\n" ++
         "  = saved: nothing was changed\n" ++
         "  = cause: {s}\n" ++
         "  = why: the table is the server's own, and it did not write it so: it cannot tell " ++
@@ -675,18 +675,18 @@ test "migrations: refused, a record that is not what the server writes" {
         "  = help: " ++ restore_words ++ "\n";
     const damages = [_]struct { [:0]const u8, []const u8 }{
         .{
-            "UPDATE tiger_web_migrations SET name = 'x' WHERE number = 2;",
+            "UPDATE framework_migrations SET name = 'x' WHERE number = 2;",
             "row 2 does not hold what the server writes",
         },
         .{
-            "UPDATE tiger_web_migrations SET name = '0002_add_weight.sql' WHERE number = 2; " ++
-                "DELETE FROM tiger_web_migrations WHERE number = 1;",
+            "UPDATE framework_migrations SET name = '0002_add_weight.sql' WHERE number = 2; " ++
+                "DELETE FROM framework_migrations WHERE number = 1;",
             "migration 1 is absent and migration 2 is there",
         },
         // Empty is damaged, never "no record".
-        .{ "DELETE FROM tiger_web_migrations;", "the table is there and has no row" },
+        .{ "DELETE FROM framework_migrations;", "the table is there and has no row" },
         .{
-            "ALTER TABLE tiger_web_migrations RENAME COLUMN digest TO hash;",
+            "ALTER TABLE framework_migrations RENAME COLUMN digest TO hash;",
             "no such column: digest",
         },
     };
@@ -706,7 +706,7 @@ test "migrations: refused, tables that something else changed" {
     const schema = try env.schema(more, &.{.{ "0001_initial.sql", more }});
     try env.serves(&schema);
     // SQLite's own, and the framework's, are not the project's.
-    try env.tool("ANALYZE; CREATE TABLE tiger_web_other (x);");
+    try env.tool("ANALYZE; CREATE TABLE framework_other (x);");
     try env.serves(&schema);
     try env.tool("ALTER TABLE items ADD COLUMN weight INTEGER; DROP INDEX by_name; " ++
         "CREATE VIEW seen AS SELECT 1;");
@@ -717,7 +717,7 @@ test "migrations: refused, tables that something else changed" {
             "  = saved: nothing was changed\n" ++
             "  = why: something other than a migration changed them, and the server and its " ++
             "next migration were written for the tables as they were\n" ++
-            "  = help: undo it with the sqlite3 tool (the table tiger_web_schema has each as it " ++
+            "  = help: undo it with the sqlite3 tool (the table framework_schema has each as it " ++
             "was), and write the change as a migration\n",
     );
 }
@@ -755,14 +755,14 @@ test "migrations: what a script may not hold, and what it may" {
         .{ .sql = "PRAGMA writable_schema = ON;", .refused = .denied },
         .{ .sql = "PRAGMA journal_mode = DELETE;", .refused = .denied },
         .{ .sql = "PRAGMA user_version;", .refused = .denied },
-        .{ .sql = "PRAGMA QUICK_CHECK(\"tiger_web_log\");", .refused = .denied },
+        .{ .sql = "PRAGMA QUICK_CHECK(\"framework_log\");", .refused = .denied },
         .{ .sql = "CREATE TEMP TABLE t (x);", .refused = .denied },
         .{ .sql = "CREATE TEMP VIEW t AS SELECT 1;", .refused = .denied },
-        .{ .sql = "CREATE TABLE Tiger_Web_mine (x);", .refused = .denied },
-        .{ .sql = "DROP TABLE tiger_web_log;", .refused = .denied },
-        .{ .sql = "INSERT INTO tiger_web_log VALUES (1);", .refused = .denied },
-        .{ .sql = "SELECT * FROM tiger_web_log;", .refused = .denied },
-        .{ .sql = "ALTER TABLE items RENAME TO tiger_web_mine;", .refused = .reserved_name },
+        .{ .sql = "CREATE TABLE Framework_mine (x);", .refused = .denied },
+        .{ .sql = "DROP TABLE framework_log;", .refused = .denied },
+        .{ .sql = "INSERT INTO framework_log VALUES (1);", .refused = .denied },
+        .{ .sql = "SELECT * FROM framework_log;", .refused = .denied },
+        .{ .sql = "ALTER TABLE items RENAME TO framework_mine;", .refused = .reserved_name },
         .{ .sql = "VACUUM;", .refused = .statement },
         .{ .sql = "INSERT OR ROLLBACK INTO items VALUES (1, NULL);", .refused = .constraint },
         .{ .sql = "SELEC 1;", .refused = .statement },
@@ -793,7 +793,7 @@ fn script_database() !*c.sqlite3 {
     try testing.expectEqual(c.SQLITE_OK, c.sqlite3_open(":memory:", &db));
     const made = items_1 ++ "INSERT INTO items VALUES (5, 'a');" ++
         "CREATE TABLE exact (id INTEGER PRIMARY KEY) STRICT; INSERT INTO exact VALUES (1);" ++
-        "CREATE TABLE tiger_web_log (id INTEGER); BEGIN;";
+        "CREATE TABLE framework_log (id INTEGER); BEGIN;";
     try testing.expectEqual(c.SQLITE_OK, c.sqlite3_exec(db, made, null, null, null));
     return db.?;
 }

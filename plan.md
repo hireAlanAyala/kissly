@@ -1,4 +1,4 @@
-# Tiger Web — Active Work Tracker
+# Kissly — Active Work Tracker
 
 A working tracker for the multi-language sidecar effort and the bugs surfaced
 during the 2026-05-04 audit. Cross-references the formal docs but lives at
@@ -58,7 +58,7 @@ Status: ✅ fixed | 🔧 in progress | 🔴 open | 🟡 deferred
   `examples/ecommerce-ts/focus/operations.json` had different ordinal
   assignments for the same operation names (StringHashMap iteration
   order is non-deterministic, and each manifest was first scanned at
-  different times). tiger-web sent native ordinals on the wire; TS
+  different times). kissly sent native ordinals on the wire; TS
   sidecar dispatched using ecommerce-ts ordinals. Same byte meant
   different ops.
 
@@ -245,7 +245,7 @@ and is documented." Items 5-6 are multi-language enablement.
   pass that survives optimization). Documented in
   `feedback_match_tb_optimize_default_exactly.md`. One-line fix in
   build.zig (set `preferred_optimize_mode = .ReleaseSafe`) commits the
-  TB-shape default. Tiger sidecar (today, ReleaseSafe) is now
+  TB-shape default. Kissly sidecar (today, ReleaseSafe) is now
   competitive with Fastify on writes (44K vs 40K update) and within
-  20-90% on reads — close enough to MEMORY.md's "Tiger competitive
+  20-90% on reads — close enough to MEMORY.md's "Kissly competitive
   with Fastify" claim. Throughput investigation marked resolved.

@@ -1,5 +1,5 @@
 //! Tests of `annotation_queries.zig`: a project of handler files and
-//! tables, scanned and checked as `tiger-web build` does, for each
+//! tables, scanned and checked as `kissly build` does, for each
 //! statement SQLite cannot prepare on them, and for those it can, which
 //! are never refused. The gates scan this repository's own projects with
 //! it (`ci -- scan`, the example's build).
@@ -457,7 +457,7 @@ test "queries: what another check refuses is said once" {
     const arena = arena_state.allocator();
     const said = [_][]const u8{
         prefetch("db.query(\"DELETE FROM gone\", [])"),
-        prefetch("db.query(\"SELECT * FROM tiger_web_log\", [])"),
+        prefetch("db.query(\"SELECT * FROM framework_log\", [])"),
         prefetch("db.query(gone, [])"),
         prefetch("db.query(`SELECT ${gone}`, [])"),
         handle("db.execute(\"SELECT gone\", [])"),

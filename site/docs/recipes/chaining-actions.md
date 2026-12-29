@@ -161,4 +161,4 @@ Don't split writes that must be saved together. Keep those in one action.
 | Invite | `sending` | sends the email | `sent` |
 | Export | `building` | builds the file | `ready` |
 
-[See the whole app](https://github.com/hireAlanAyala/tiger_web/tree/main/examples/recipes/chaining-actions)
+[See the whole app](https://github.com/hireAlanAyala/kissly/tree/main/examples/recipes/chaining-actions)

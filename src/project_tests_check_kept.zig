@@ -1,5 +1,5 @@
 //! Project tests: a test that begins from kept rows (`check_kept.zig`),
-//! end to end, on a project as `tiger-web new` writes it. `--keep` writes
+//! end to end, on a project as `kissly new` writes it. `--keep` writes
 //! the rows a test left; a migration is added; a test begins `from` the
 //! file and reads the row as the migration made it. Then what is refused,
 //! in the file and of `--keep`, and a migration that fails on the rows.
@@ -30,8 +30,8 @@ test "scaffolded project: check keeps a test's rows, and a later test begins fro
     var dir = try std.fs.openDirAbsolute(project, .{});
     defer dir.close();
 
-    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", project_tests.zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
     try project_tests_check.items_write(dir);
     const arena = shell.arena.allocator();
 
@@ -43,7 +43,7 @@ test "scaffolded project: check keeps a test's rows, and a later test begins fro
             "0001_initial.sql left them\n1 test passed, 3 steps\n",
     });
     const kept = try dir.readFileAlloc(arena, kept_path, 1 << 20);
-    const head = "-- Rows kept by `tiger-web check --keep` from tests/items.test,\n" ++
+    const head = "-- Rows kept by `kissly check --keep` from tests/items.test,\n" ++
         "-- as migration 0001_initial.sql left the tables.\n" ++
         "-- A test begins from them: `from kept/0001_lamp.sql` under its name,\n" ++
         "-- then an `at`.\n" ++
@@ -112,8 +112,8 @@ test "kept rows: a booking of before keeps its terms, and a migration that takes
     var dir = try std.fs.openDirAbsolute(project, .{});
     defer dir.close();
 
-    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", project_tests.zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
     const arena = shell.arena.allocator();
     for ([_][]const u8{ "src", "migrations" }) |folder| {
         try dir.deleteTree(folder);
@@ -175,7 +175,7 @@ fn tree_copy(arena: std.mem.Allocator, from: []const u8, to: std.fs.Dir) !void {
     try std.testing.expect(copied > 0);
 }
 
-/// `tiger-web check` with these arguments in the project, held to its
+/// `kissly check` with these arguments in the project, held to its
 /// exit code and to text that what it said holds.
 fn check_holds(
     shell: *Shell,
@@ -440,8 +440,8 @@ const left_test =
 
 /// A cron that asks for a worker, which a test's end finds running.
 const sweep_handlers =
-    \\import type { HandleContext, WriteDb } from "tigerweb-node";
-    \\import { worker } from "tigerweb-node";
+    \\import type { HandleContext, WriteDb } from "kissly";
+    \\import { worker } from "kissly";
     \\
     \\// [cron] .sweep
     \\// every 1m
@@ -465,8 +465,8 @@ const sweep_handlers =
 ;
 
 const answer_handlers =
-    \\import type { WorkerContext, HandleContext, WriteDb } from "tigerweb-node";
-    \\import { action } from "tigerweb-node";
+    \\import type { WorkerContext, HandleContext, WriteDb } from "kissly";
+    \\import { action } from "kissly";
     \\
     \\// [worker] .answer
     \\// timeout 30s

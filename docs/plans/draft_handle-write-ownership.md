@@ -49,7 +49,7 @@ For each column written anywhere in the codebase:
   - **Undeclared write:** handler writes a column declared by another. Error names the writing handler, the writing site (file:line), the declared owner(s), and offers two fixes (declare in this handler, or remove the write).
   - **Mixed mode:** column is in `writes:` somewhere and `shared_writes:` somewhere. Error names both handlers and explains that a column must be exclusive everywhere or shared everywhere.
   - **Incomplete shared declaration:** column is in `shared_writes:` of some writers but a write site exists in a handler without the declaration. Error names the missing handler and the existing declarers, and offers two fixes (add the declaration, or remove the write).
-- [ ] **Migration helper** — `tiger-web suggest-ownership` walks the codebase, emits suggested annotations based on current write sites.
+- [ ] **Migration helper** — `kissly suggest-ownership` walks the codebase, emits suggested annotations based on current write sites.
 - [ ] **Sharedness report** — CI artifact listing columns by writer count; non-blocking, informational.
 - [ ] **Docs** — one-page guide with the four common patterns (single owner, shared timestamp, audit log, contested column resolved by consolidation).
 - [ ] **Sample migration** — annotate the ecommerce-ts handlers as a worked example.

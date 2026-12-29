@@ -87,7 +87,7 @@ shm_unlink → CloseHandle (reference counted, auto-cleanup)
 **Unknowns:**
 - Does Zig's `std.os.windows` expose `CreateFileMapping`? If not, need
   `@cImport` or extern declarations.
-- Memory-mapped file naming: `Global\\tiger-{pid}` vs `Local\\tiger-{pid}`.
+- Memory-mapped file naming: `Global\\framework-{pid}` vs `Local\\framework-{pid}`.
   Global requires SeCreateGlobalPrivilege (elevated). Local is per-session.
 - Atomics (`__atomic_load_n` in shm.c): MSVC uses `_InterlockedCompareExchange`.
   Zig's `@atomicStore`/`@atomicLoad` compile to correct intrinsics on all platforms.
@@ -124,7 +124,7 @@ SHM may not be worth the complexity. Our Linux SHM advantage is 45K vs
 - File watcher: no `inotify`, no `kqueue`. Use `ReadDirectoryChangesW`
   or `FindFirstChangeNotification`. TB doesn't have a file watcher —
   this is our code, needs Windows implementation.
-- `.tigerweb` file: same format, just path separators (`\` vs `/`)
+- `.framework` file: same format, just path separators (`\` vs `/`)
 - `shm_open` readiness probe: already replaced with atomic signal
   (lesson from macOS). No Windows-specific fix needed.
 
@@ -133,7 +133,7 @@ SHM may not be worth the complexity. Our Linux SHM advantage is 45K vs
 1. Add `windows-latest` to CI matrix (test + clients)
 2. Cross-compile all binaries for Windows in `build_native_addon`
 3. Embed `x86_64-windows/shm.node` in the CLI binary
-4. Test `tiger-web new`, `tiger-web build`, `tiger-web dev` on Windows CI
+4. Test `kissly new`, `kissly build`, `kissly dev` on Windows CI
 
 ## What we do NOT know yet
 
@@ -158,7 +158,7 @@ on real hardware first (lesson from macOS ETIMEDOUT).
 
 4. **Process management without signals.** The supervisor uses
    `SIGKILL` of a process group to stop a sidecar and `waitpid` for
-   exit detection, and `tiger-web dev` stops its server with `SIGTERM`.
+   exit detection, and `kissly dev` stops its server with `SIGTERM`.
    Windows has `TerminateProcess` and `WaitForSingleObject`, and no
    process groups (a job object is the nearest). The supervisor's `OS`
    needs a Windows code path. TB's multiversion.zig shows the pattern (named
@@ -166,7 +166,7 @@ on real hardware first (lesson from macOS ETIMEDOUT).
 
 5. **WAL file locking.** Our WAL uses `posix.open` with `O_APPEND`.
    Windows file locking is mandatory (not advisory like POSIX). Two
-   `tiger-web dev` sessions writing the same WAL might deadlock instead of
+   `kissly dev` sessions writing the same WAL might deadlock instead of
    corrupting silently. Might actually be better — but needs testing.
 
 ## Estimated effort

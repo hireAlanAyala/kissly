@@ -117,4 +117,4 @@ Don't use this for a service you can't ask. There, only its signature tells you 
 | Delivered | the courier for the parcel |
 | Signed | the signing service for the document |
 
-[See the whole app](https://github.com/hireAlanAyala/tiger_web/tree/main/examples/recipes/ask-dont-trust)
+[See the whole app](https://github.com/hireAlanAyala/kissly/tree/main/examples/recipes/ask-dont-trust)

@@ -1,6 +1,6 @@
 # Benchmark Tracking — Decisions
 
-This doc captures the decisions and findings behind Tiger Web's
+This doc captures the decisions and findings behind Kissly's
 benchmark-tracking system. It persists beyond
 `docs/plans/benchmark-tracking.md` — plans are disposable; knowledge
 is not (per `CLAUDE.md`).
@@ -192,7 +192,7 @@ subsystem (e.g., a new WAL field parser) does add a bench.
   stabilizes (tracked as follow-up).
 - Substrate utilities (`http.parse_request`, `codec.translate`,
   `parse_uuid`, `format_u32`, PRNG) — TB doesn't benchmark their
-  equivalent substrate (TCP, memcpy) because they're not Tiger Web
+  equivalent substrate (TCP, memcpy) because they're not Kissly
   domain algorithms. Regressions here show up in the pipeline tier.
 
 ## Divergences from TigerBeetle
@@ -209,7 +209,7 @@ Each divergence is one of: **principled** (our domain differs),
   rewritten.
 - **Pipeline tier exists (TB has no direct equivalent).** TB's
   architecture is thinner — VSR client library calls directly into
-  the database kernel. Tiger Web has HTTP → SHM → state machine,
+  the database kernel. Kissly has HTTP → SHM → state machine,
   three layers of framework code between the client and the kernel.
   A pipeline tier catches regressions that are ours but aren't
   visible through HTTP. **Retirement criterion:** if the primitive
@@ -386,7 +386,7 @@ const Client = vsr.ClientType(tb.Operation, MessageBus);
 
 Deleting those leaves almost nothing. Reframed from "cp verbatim,
 trim VSR, graft HTTP" to "read TB's file for histogram + percentile +
-closed-loop client-state pattern; write a Tiger Web HTTP version
+closed-loop client-state pattern; write a Kissly HTTP version
 with per-passage attribution." Phase-level plan reshaped.
 
 ### DR-4 — `devhub.zig` is ~25% survival, not 75–80%
@@ -401,7 +401,7 @@ ping). What survived into our port:
 - `upload_run` clone-reset-append-commit-push loop (~30 lines)
 
 Total: ~70 of ~280 lines = ~25% survival. The `devhub_metrics` body
-(the actual orchestrator) is tiger-web-specific and was written fresh.
+(the actual orchestrator) is framework-specific and was written fresh.
 
 ### DR on `framework/bench.zig` drift
 
@@ -491,7 +491,7 @@ The dashboard is the tool. The developer is the decision-maker.
 Built into the framework, accessible without assembling an external
 toolchain:
 
-- `tiger-benchmark` — HTTP throughput + latency (SLA tier) *(Phase D)*
+- `benchmark` — HTTP throughput + latency (SLA tier) *(Phase D)*
 - `zig build bench` — per-operation ns + algorithmic-kernel throughput
   (pipeline + primitive tiers)
 - `zig build scripts -- bench-calibrate` — regenerate the 3-run
@@ -499,7 +499,7 @@ toolchain:
 - `zig build scripts -- bench-check` — enforce calibration discipline
 - `zig build scripts -- perf` — CPU profiling with `perf` *(Phase D)*
 - Public benchmark tracking dashboard at
-  `https://hireAlanAyala.github.io/tiger-web-devhubdb` *(Phase G)*
+  `https://hireAlanAyala.github.io/kissly-devhubdb` *(Phase G)*
 
 No other web framework ships all four as first-class commands. The
 value isn't that each tool is novel — it's that they're integrated

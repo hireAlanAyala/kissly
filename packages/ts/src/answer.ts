@@ -48,7 +48,7 @@ export const params_max = 0xFF;
 export const route_body_max = 0xFFFF;
 
 /// Refuse the data `route` returned when it is longer than the project's
-/// limit: `bodyMax`, the project's `body_max` in `.tigerweb` (or the
+/// limit: `bodyMax`, the project's `body_max` in `.framework` (or the
 /// framework's default, `body_max_default`), which is the server's
 /// `App.body_max`. On two trips the body crosses to the server, which
 /// refuses a longer one; on one trip it does not, and is refused here
@@ -59,7 +59,7 @@ export function routeBodyCheck(operation: string, bodyBytes: number, bodyMax: nu
   if (bodyBytes > bodyMax) {
     throw limitError(new Error(
       `[route] .${operation}: route returned data of ${bodyBytes} bytes of JSON; ` +
-      `the most is ${bodyMax} (raise it with body_max in .tigerweb, at most ${route_body_max})`));
+      `the most is ${bodyMax} (raise it with body_max in .framework, at most ${route_body_max})`));
   }
 }
 

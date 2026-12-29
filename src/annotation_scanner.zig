@@ -55,6 +55,7 @@
 //! and the server compares it with its own.
 
 const std = @import("std");
+const product = @import("product.zig");
 const command_error = @import("command_error.zig");
 const assert = std.debug.assert;
 const parse = @import("framework/parse.zig");
@@ -495,7 +496,7 @@ pub fn parse_query_directive(line: []const u8, prefix: []const u8) ?[]const u8 {
 ///   - Segments between / must be non-empty (no //)
 ///   - Param names after : must be non-empty identifiers
 ///   - No trailing slash (except root /)
-///   - Not under `/assets/` and not beginning `/kissly-`
+///   - Not under `/assets/` and not beginning `/engine-`
 pub fn validate_route_pattern(pattern: []const u8) ?Kind {
     assert(pattern.len > 0);
     assert(pattern[0] == '/');
@@ -508,7 +509,7 @@ pub fn validate_route_pattern(pattern: []const u8) ?Kind {
     // request under either prefix is answered from them before any
     // route is matched.
     comptime assert(std.mem.eql(u8, served_files.assets_prefix, "/assets/"));
-    comptime assert(std.mem.eql(u8, served_files.engine_prefix, "/kissly-"));
+    comptime assert(std.mem.eql(u8, served_files.engine_prefix, "/engine-"));
     if (std.mem.startsWith(u8, pattern, served_files.assets_prefix)) return .route_pattern_reserved;
     if (std.mem.startsWith(u8, pattern, served_files.engine_prefix)) return .route_pattern_reserved;
 
@@ -1202,7 +1203,7 @@ pub const ts_adapter = LanguageAdapter{
         "`export const name =`",
     .type_braces = .after_type_punctuation,
     // `packages/ts/package.json`'s name, which exports only ".".
-    .sdk_specifier = "tigerweb-node",
+    .sdk_specifier = product.package,
 };
 
 const adapters = [_]LanguageAdapter{ zig_adapter, ts_adapter };
@@ -2017,13 +2018,13 @@ pub const ScanOptions = struct {
     /// Fail instead of writing when the scan would add to the registry.
     /// For CI: a registry change must arrive as a reviewed diff.
     registry_check: bool = false,
-    /// The project's body limit (`body_max` in `.tigerweb`), in bytes:
+    /// The project's body limit (`body_max` in `.framework`), in bytes:
     /// both the request body limit and the message body limit
     /// (`src/app.zig`). Null: the framework's default, and nothing is
     /// written for it. The caller has checked it is in the range.
     body_max: ?u32 = null,
     /// The client's checks, and the copy of the handlers that runs
-    /// (`annotation_client.zig`): `tiger-web build` and `dev` give it.
+    /// (`annotation_client.zig`): `kissly build` and `dev` give it.
     /// Null: neither, as for the repository's own scans.
     client: ?annotation_client.Options = null,
     /// The directory that holds the project's `schema.sql` and
@@ -2033,7 +2034,7 @@ pub const ScanOptions = struct {
     /// project with no tables.
     schema_dir: ?[]const u8 = null,
     /// Where the project's rules and who writes what are written, for the
-    /// list an auditor reads (`audit_facts.zig`): `tiger-web check` gives
+    /// list an auditor reads (`audit_facts.zig`): `kissly check` gives
     /// it. Null: nowhere.
     audit_path: ?[]const u8 = null,
 };
@@ -2087,7 +2088,7 @@ pub fn main() !u8 {
 /// Callable in-process from cli.zig (no process args dependency).
 ///
 /// `error.BuildRefused`: the project is refused, and why has been
-/// written. It is returned, never the process ended: `tiger-web dev`
+/// written. It is returned, never the process ended: `kissly dev`
 /// calls this with a server and a sidecar running, which an exit here
 /// would leave behind (`zig build tidy` refuses a call that ends the
 /// process outside the programs' entry files).
@@ -2773,7 +2774,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
     });
     if (annotations.items.len == 0) {
         try stdout.writeAll("note: no action is written there yet: " ++
-            "tigerweb/guide/start.md\n");
+            "framework/guide/start.md\n");
     }
     try two_trips_report(allocator, stdout, annotations.items);
 
@@ -4633,7 +4634,7 @@ fn registry_locked_write(stderr: anytype, path: []const u8, new: []const Operati
     try command_error.write(stderr, .registry_locked, "{s} has no number for{}, and --locked " ++
         "gives none\n" ++
         "  = why: the number is kept in the saved data, so a new one is read before it is used\n" ++
-        "  = help: run `tiger-web build`, and commit {s}\n", .{
+        "  = help: run `kissly build`, and commit {s}\n", .{
         path, ActionNames{ .actions = actions }, path,
     });
 }
@@ -5558,7 +5559,7 @@ fn generated_write(
     }
 }
 
-const build_digest_domain = "tiger-web build digest 1\n";
+const build_digest_domain = "framework build digest 1\n";
 
 /// The digest of a build: the first 16 bytes (big-endian) of SHA-256
 /// over the domain, then each text after its length (u64, little-
@@ -5648,7 +5649,7 @@ pub fn project_zig_text(
         // One number for both: the body of a request to a sidecar
         // handler is its message's on one trip (`src/app.zig`).
         try w.print(
-            \\/// `body_max` in `.tigerweb`: the most bytes of a request's body,
+            \\/// `body_max` in `.framework`: the most bytes of a request's body,
             \\/// and of the data `route` returns, as JSON.
             \\pub const request_body_max = {d};
             \\pub const body_max = {d};

@@ -1,4 +1,4 @@
-# Tiger Web
+# Kissly
 
 Full-stack web framework built in Zig, following TigerBeetle conventions.
 

@@ -4,7 +4,7 @@
 src/check_refusal.zig and src/check_refusal_examples.zig. Do not edit:
 change the words there, and build this page again. -->
 
-`tiger-web check` reads every test before it runs one. A test with a
+`kissly check` reads every test before it runs one. A test with a
 mistake in its text, or one that asks for what your project does not
 have, is not run. The other tests are.
 
@@ -354,7 +354,7 @@ error[from_form]: a `from` does not name a file of kept rows
   |      ^^^^^^^^^^^^^^^^ not a file of kept rows
   |
   = why: the file's name says which migration its rows are of: they are put in after it, and every later migration then runs on them
-  = help: name a file of tests/kept/ by the migration its rows are of: `from kept/0001_january.sql`. `tiger-web check --keep=tests/kept/0001_january.sql tests/<a test>.test` writes one
+  = help: name a file of tests/kept/ by the migration its rows are of: `from kept/0001_january.sql`. `kissly check --keep=tests/kept/0001_january.sql tests/<a test>.test` writes one
 ```
 
 ## `from_place`
@@ -520,7 +520,7 @@ error[packs_unused]: a step adds a file, and the project takes none
   |            ^^^^^ no file is taken here
   |
   = why: no page, worker or render of it calls `pack`, so its server keeps no files and nobody can add one
-  = help: a page adds one with `pack(input.files[0], { public: false })` in the data of an action's call: tigerweb/guide/files.md
+  = help: a page adds one with `pack(input.files[0], { public: false })` in the data of an action's call: framework/guide/files.md
 ```
 
 ## `path_unknown`
@@ -790,7 +790,7 @@ error[from_unknown]: a test begins from kept rows there are not
   |      ^^^^^^^^^^^^^^^^^^^^^^^^^^ there is no tests/kept/0001_frist_orders.sql
   |
   = why: a test that began from nothing instead would pass for another reason
-  = help: write it from a test that makes the rows, on the code of that day: `tiger-web check --keep=tests/kept/0001_frist_orders.sql tests/<a test>.test`. With that code gone, write its INSERTs by hand, as the tables were after migration 0001_initial.sql
+  = help: write it from a test that makes the rows, on the code of that day: `kissly check --keep=tests/kept/0001_frist_orders.sql tests/<a test>.test`. With that code gone, write its INSERTs by hand, as the tables were after migration 0001_initial.sql
 ```
 
 ## `from_migration`
@@ -820,7 +820,7 @@ error[kept_statement]: a file of kept rows holds what is no row
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ not an INSERT
   |
   = why: it holds rows as they were, each an INSERT of values written out, so that the same file gives the same rows on every run
-  = help: write each row as one statement, every value written out: `INSERT INTO bookings (id, paid_cents) VALUES ('5f0c', 8000);`. Or have it written from a test: `tiger-web check --keep=tests/kept/0001_first_orders.sql tests/<a test>.test`
+  = help: write each row as one statement, every value written out: `INSERT INTO bookings (id, paid_cents) VALUES ('5f0c', 8000);`. Or have it written from a test: `kissly check --keep=tests/kept/0001_first_orders.sql tests/<a test>.test`
 ```
 
 Also refused: a function (`random()`, `datetime('now')`), a `SELECT`, a `?`, and a column left out whose default is the clock. No trigger runs when the rows are put in: the file holds what the triggers of its day wrote.

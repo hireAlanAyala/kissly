@@ -2,7 +2,7 @@
 //! which signed-in cookies are refused because their user was revoked
 //! after they were issued (`docs/internal/decision-sessions.md`).
 //!
-//! The database holds every cutoff (`tiger_web_revoked`: a user, and
+//! The database holds every cutoff (`framework_revoked`: a user, and
 //! the time at or before which a cookie of that user names nobody);
 //! this keeps the newest `cache_max` of them and a floor, the newest
 //! cutoff it let go of. The server is the only writer of the table, so

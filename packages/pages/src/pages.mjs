@@ -1,4 +1,4 @@
-// The pages of `tiger-web check`, in node: a window for each person's
+// The pages of `kissly check`, in node: a window for each person's
 // open page, on jsdom, running the page's own code and the engine's own
 // file as the server sent them (docs/plans/page-tests.md). Used by
 // `check` alone: nothing here is part of a running site.
@@ -340,7 +340,7 @@ function pageFetch(page, input, init = {}) {
   }
   // The engine's `pack` asks here first where a file may go. The file's
   // bytes go to a store, which no test has, and no step chooses a file.
-  if (url.pathname === '/kissly-pack' || url.pathname.startsWith('/kissly-pack/')) {
+  if (url.pathname === '/engine-pack' || url.pathname.startsWith('/engine-pack/')) {
     page.lack('a file a page sends (`pack(...)`): no step of a test chooses a file')
     return Promise.reject(networkError())
   }
@@ -359,7 +359,7 @@ function pageFetch(page, input, init = {}) {
     }
   }
   const named = (name) => headers.some(([own]) => own.toLowerCase() === name)
-  const kind = named('kissly-stream') ? 'stream' : named('kissly-request') ? 'call' : 'own'
+  const kind = named('engine-stream') ? 'stream' : named('engine-request') ? 'call' : 'own'
   const signal = init.signal ?? null
   const aborted = () => new window.DOMException('The operation was aborted.', 'AbortError')
   if (signal !== null && signal.aborted) return Promise.reject(aborted())

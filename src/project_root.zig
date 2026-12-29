@@ -1,5 +1,5 @@
 //! Where a project is: the nearest folder, from the working directory
-//! up, that holds a `.tigerweb` file. Every command of a project works
+//! up, that holds a `.framework` file. Every command of a project works
 //! from there (`cli.zig`, and the project's server, `main.zig`), so one
 //! typed in `src/` is the one typed at the root, and every path a
 //! command is given counts from the root.
@@ -7,7 +7,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 
-pub const settings_name = ".tigerweb";
+pub const settings_name = ".framework";
 
 /// The most folders looked in: a path of the system's longest, of names
 /// of one letter, has fewer.
@@ -58,13 +58,13 @@ test "project root: the nearest folder upward that holds the file" {
     const outer = try tmp.dir.realpathAlloc(arena, "outer");
     try std.testing.expectEqual(null, find(deep));
 
-    try tmp.dir.writeFile(.{ .sub_path = "outer/.tigerweb", .data = "" });
+    try tmp.dir.writeFile(.{ .sub_path = "outer/.framework", .data = "" });
     try std.testing.expectEqualStrings(outer, find(deep).?);
     // The nearest, not the outermost.
-    try tmp.dir.writeFile(.{ .sub_path = "outer/inner/.tigerweb", .data = "" });
+    try tmp.dir.writeFile(.{ .sub_path = "outer/inner/.framework", .data = "" });
     try std.testing.expectEqualStrings(inner, find(deep).?);
     try std.testing.expectEqualStrings(inner, find(inner).?);
     // A folder of that name is not the file.
-    try tmp.dir.makePath("outer/inner/src/.tigerweb");
+    try tmp.dir.makePath("outer/inner/src/.framework");
     try std.testing.expectEqualStrings(inner, find(deep).?);
 }

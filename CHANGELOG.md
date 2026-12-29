@@ -2,11 +2,30 @@
 
 Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
-## TigerWeb (unreleased)
+## Kissly (unreleased)
 
 ### Safety And Performance
 
-- [#190](https://github.com/hireAlanAyala/tiger_web/pull/190)
+- [#191](https://github.com/hireAlanAyala/kissly/pull/191)
+
+  The framework is called Kissly. It was Tiger Web.
+
+  - Breaking: the command is `kissly`, and a handler imports from `"kissly"` (it was
+    `tiger-web`, and `"tigerweb-node"`). The variables of the build are `KISSLY_ZIG` and
+    `KISSLY_CACHE`.
+  - Breaking: a project's settings are in `.framework` (it was `.tigerweb`), and what a build
+    writes in `framework/` (it was `tigerweb/`), with the server at `framework/bin/server`. Change
+    them in your service's file, in `.gitignore` and in `package.json`:
+    `"kissly": "file:framework/node"`.
+  - Breaking: a site's database is `site.db` in its folder, and the framework's tables in it begin
+    `framework_`. A folder made before is not read: make a new one with `create`.
+  - Breaking: the cookie is `__Host-visit_id`, so everybody signs in again. What the
+    engine serves begins `engine-`: packed files are under `/engine-pack/`, and a notice of a
+    failure is `#engine-failure`. No route may begin `/engine-`.
+  - None of the names on your disk is the product's now: another name of it would change the
+    command and the import, and nothing of your data.
+
+- [#190](https://github.com/hireAlanAyala/kissly/pull/190)
 
   Every error of the command line, of a start and of a failed request has one shape.
 
@@ -23,7 +42,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     `mkdir` that makes it. They said `FileNotFound`.
   - When no answer came to a save, the page's notice says to look before doing it again.
 
-- [#188](https://github.com/hireAlanAyala/tiger_web/pull/188)
+- [#188](https://github.com/hireAlanAyala/kissly/pull/188)
 
   How much may be added in an hour is the owner's to say, and strangers cannot use up what
   signed-in people may add.
@@ -41,17 +60,17 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     `strangers_limit`, with words that say to sign in.
   - A stranger who is refused takes no place in the hour's count of visitors. Before, 8,200
     requests without a cookie used every place, and nobody could add a file until the hour ended.
-  - Nothing changes in a handler, a page or `.tigerweb`.
+  - Nothing changes in a handler, a page or `.framework`.
   - A start refuses a person's size under 16 MiB, strangers' under a person's or over the
     site's, and a site's over 64 GiB.
   - `docs/guide/files.md`, "How much may be added in an hour".
 
-- [#188](https://github.com/hireAlanAyala/tiger_web/pull/188)
+- [#188](https://github.com/hireAlanAyala/kissly/pull/188)
 
   An action deletes a file: `pack.delete(name, {})`.
 
   - In a handle, with its writes or not at all: `pack.delete(contract.file, {})` beside the
-    `DELETE` of the row. `pack` is imported from `tigerweb-node`. At most 16 in one handle.
+    `DELETE` of the row. `pack` is imported from `kissly`. At most 16 in one handle.
   - The name must be the whole of a column of a row that the action's `prefetch` read. What the
     request sent is refused (`pack_not_deleted`): anybody can send a name. So is a handle that
     deletes and writes nothing, and one that saves the name it deletes.
@@ -78,7 +97,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     The Rust SDK has no `pack.delete` yet.
   - Keep by default: `docs/guide/files.md`, "Deleting a file".
 
-- [#188](https://github.com/hireAlanAyala/tiger_web/pull/188)
+- [#188](https://github.com/hireAlanAyala/kissly/pull/188)
 
   A handle is told which fields of its data are files: `ctx.packs`.
 
@@ -92,12 +111,12 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - A worker's `action` is held the same way for the files its run packed.
   - A CALL written as text has a `packs` field when its data has files. Sidecar protocol 30.
 
-- [#189](https://github.com/hireAlanAyala/tiger_web/pull/189)
+- [#189](https://github.com/hireAlanAyala/kissly/pull/189)
 
   The guide has a first page that is enough for a first feature, and shorter pages behind it.
 
-  - `tigerweb/guide/start.md`: a table, an action, a page and a test, in under 1,200 words. Its last
-    table names every other page, when to open it and how long it is. `AGENTS.md`, `new` and
+  - `framework/guide/start.md`: a table, an action, a page and a test, in under 1,200 words. Its
+    last table names every other page, when to open it and how long it is. `AGENTS.md`, `new` and
     `--help` point at it.
   - It shows the recommended way for a page to show a change: the action's own `render` sends back
     the piece it changed. `// live` is for changes that other people make.
@@ -110,7 +129,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     start. The build's errors about tables name it.
   - A project you have keeps its own `AGENTS.md`: compare it with a new project's.
 
-- [#187](https://github.com/hireAlanAyala/tiger_web/pull/187)
+- [#187](https://github.com/hireAlanAyala/kissly/pull/187)
 
   A site on a server with one processor core is about twenty times faster.
 
@@ -124,15 +143,15 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     container given a share of the time of several (Docker's `--cpus=1`): it was not slowed.
   - A server whose cores are changed while it runs notices at its next start.
 
-- [#187](https://github.com/hireAlanAyala/tiger_web/pull/187)
+- [#187](https://github.com/hireAlanAyala/kissly/pull/187)
 
   `reset` deletes development data only, and asks the database what it is.
 
-  - `tiger-web schema reset` is `tiger-web reset`. It takes no `--data`: it works on the project's
+  - `kissly schema reset` is `kissly reset`. It takes no `--data`: it works on the project's
     own data, and the old line is refused with the new one.
-  - A database says how it was made, in a table of the server's own (`tiger_web_data`): `dev` and
+  - A database says how it was made, in a table of the server's own (`framework_data`): `dev` and
     `start --development` make a development's, `create` makes a site's. `reset` refuses a site's,
-    whatever folder `.tigerweb` names. There is no `--force`.
+    whatever folder `.framework` names. There is no `--force`.
   - `restore` leaves a site's, whatever the backup was of. A `start` without `--development` on a
     development's makes it a site's, once, and says so.
   - A database made before this says nothing. It goes on starting; a reset of it is refused, and
@@ -147,29 +166,29 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - `dev` on a site's data warns at its start: it applies each migration when the file is saved,
     and keeps what people send, so work on a copy.
 
-- [#187](https://github.com/hireAlanAyala/tiger_web/pull/187)
+- [#187](https://github.com/hireAlanAyala/kissly/pull/187)
 
   The command line says what to type, and less about itself.
 
-  - `tiger-web create <folder>` is `tiger-web create --data=<folder>`, as everywhere else.
-  - `tiger-web build --check` is `tiger-web build --locked`. When it fails it names the actions that
+  - `kissly create <folder>` is `kissly create --data=<folder>`, as everywhere else.
+  - `kissly build --check` is `kissly build --locked`. When it fails it names the actions that
     have no number, and the file to commit.
-  - `tiger-web trace --max=<size> :<port>` is `tiger-web trace --port=<n> --seconds=<n>`. Both are
+  - `kissly trace --max=<size> :<port>` is `kissly trace --port=<n> --seconds=<n>`. Both are
     always given; Ctrl-C still ends it earlier, and `--file-max=<size>` bounds its file.
   - Each old line is refused with the new one.
   - `benchmark` is no longer a command: it loaded our own shop, and no other application.
-  - `tiger-web` alone, or with `--help`, says every command, how it is typed, and which run on the
+  - `kissly` alone, or with `--help`, says every command, how it is typed, and which run on the
     site's machine. The server a project builds says its own in the same words. Each
     `<command> --help` has an example and what its exit codes mean.
   - A command or flag that is nearly right is answered with the right one, `--port 3000` with
     `--port=3000`, and all that is missing is said at once.
-  - `tiger-web failures | head` is no error, and the list has a heading.
+  - `kissly failures | head` is no error, and the list has a heading.
   - `start` says `listening on 127.0.0.1:3000` at every `--log`. With `--log=warn` it said nothing,
     and a deployment that waited for the line waited in vain.
   - `start`, `dev`, `build` and `new` say what they made and where, and no more; what a server says
     of its own parts is in `--log=debug`. `dev` says `rebuilt` after a save.
 
-- [#186](https://github.com/hireAlanAyala/tiger_web/pull/186)
+- [#186](https://github.com/hireAlanAyala/kissly/pull/186)
 
   `audit.txt` says how each query finds its rows.
 
@@ -182,7 +201,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     or on which of two indexes was made last, the line says `NOT KNOWN` and why.
   - The next `check` adds the lines. None of them waits for you to accept it.
 
-- [#186](https://github.com/hireAlanAyala/tiger_web/pull/186)
+- [#186](https://github.com/hireAlanAyala/kissly/pull/186)
 
   A test can begin from rows kept from before a rule changed.
 
@@ -192,7 +211,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     puts the rows in and runs every later migration on them, as a server does on a real
     database. A migration that gives an old row the wrong value fails the test; one that does
     not run on the rows fails it at the `from` line, in SQLite's words.
-  - `tiger-web check --keep=tests/kept/0001_january.sql tests/ann_books.test` writes the file
+  - `kissly check --keep=tests/kept/0001_january.sql tests/ann_books.test` writes the file
     from the rows that one test left, numbered by the newest migration. It writes no file over
     one that is there, none while a worker still runs, and none of no rows.
   - A kept file is refused whole, with its line, when it holds anything but such an `INSERT`: a
@@ -204,7 +223,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     place what to use when a `.test` is not the tool.
   - Not yet: the requests `check` makes up begin from nothing, never from kept rows.
 
-- [#186](https://github.com/hireAlanAyala/tiger_web/pull/186)
+- [#186](https://github.com/hireAlanAyala/kissly/pull/186)
 
   A test says what each worker was told, a misspelt `hides` is refused, and `check` runs the tests
   of your functions too.
@@ -216,7 +235,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - Breaking: `hides "Cancled"` is refused when no test of the project `shows` that text: a
     misspelt one passed whatever the page said. A longer text that holds it counts. Every file of
     `tests/` is read for this, also when you name one test.
-  - `unit_tests = <command>` in `.tigerweb` is the command that tests your functions. `check` runs
+  - `unit_tests = <command>` in `.framework` is the command that tests your functions. `check` runs
     it after the written tests, whatever came of them, and fails when either fails. It has 5
     minutes. The last lines say how many tests ran, that none was found, or that no command is
     named. `check tests/<name>.test` does not run it, and says so.
@@ -225,7 +244,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     "src/**/*.test.ts"`, on one line.
   - A test `check` finds by itself has every `given`.
 
-- [#185](https://github.com/hireAlanAyala/tiger_web/pull/185)
+- [#185](https://github.com/hireAlanAyala/kissly/pull/185)
 
   An update is safe to try, and loses no answer.
 
@@ -241,7 +260,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     take the `STOPSIGNAL SIGKILL` line out, and give `docker stop` more than 5 seconds.
   - Why: `docs/internal/decision-start-order.md` and `docs/internal/decision-stop.md`.
 
-- [#185](https://github.com/hireAlanAyala/tiger_web/pull/185)
+- [#185](https://github.com/hireAlanAyala/kissly/pull/185)
 
   Kissly on a machine that has never seen it.
 
@@ -252,7 +271,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - A deployed server logs why your handlers did not start at the first failure, and not after
     30 seconds. Handlers that hang as they load are named after 5. A Node that is missing or too
     old is refused at once, with its version.
-  - `tiger-web --version` works, and the server's log says the release.
+  - `kissly --version` works, and the server's log says the release.
   - The program, and the server it builds, hold no folder of the machine they were built on. A
     crash still names files and lines.
   - `check` in a project with no tests says so without compiling.
@@ -262,7 +281,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - The guide: the `PATH`, Node, Caddy from its makers and why, the firewall first, a restore on a
     new machine, and going back after a migration that failed.
 
-- [#182](https://github.com/hireAlanAyala/tiger_web/pull/182)
+- [#182](https://github.com/hireAlanAyala/kissly/pull/182)
 
   A visitor can no longer save another person's photo as their own.
 
@@ -278,7 +297,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     rule is for a value that is the name and nothing else.
   - A worker's action and a cron are not asked, as before.
 
-- [#182](https://github.com/hireAlanAyala/tiger_web/pull/182)
+- [#182](https://github.com/hireAlanAyala/kissly/pull/182)
 
   The checks of a pull request end sooner, and run what they ran.
 
@@ -291,7 +310,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     steps. It now tries one after another, and fails when it did not reach what it is for.
   - For whoever works on Kissly; nothing changes for an application.
 
-- [#182](https://github.com/hireAlanAyala/tiger_web/pull/182)
+- [#182](https://github.com/hireAlanAyala/kissly/pull/182)
 
   A test presses the page's own buttons.
 
@@ -304,7 +323,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - A step on a page that fails shows the page, the requests the pages sent with what answered, and
     what the browser's script reported.
   - The page runs in node on jsdom 31.3.0, and not in a browser. `check` installs it into
-    `tigerweb/pages/` the first time it plays a test that opens a page (29 packages, 23 MB), from
+    `framework/pages/` the first time it plays a test that opens a page (29 packages, 23 MB), from
     a lockfile with checksums, and runs no install script. It is no part of a server. A project
     with no such test gets none of it, and a test that opens no page, run by its name, needs none.
   - What jsdom does not have (sizes, `localStorage`, a canvas, a module script, `confirm()`, a
@@ -316,14 +335,14 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - `gaps/page-script` is closed: `bash src/scripts/gaps.sh` finds it.
   - How to write them: `docs/guide/testing-pages.md`.
 
-- [#182](https://github.com/hireAlanAyala/tiger_web/pull/182)
+- [#182](https://github.com/hireAlanAyala/kissly/pull/182)
 
-  The guide to `tiger-web check` is three short pages, and the tool says the rest itself.
+  The guide to `kissly check` is three short pages, and the tool says the rest itself.
 
   - `docs/guide/testing.md` was one page of 6,141 words. It is now the first test and one table
     of every step (1,262 words), `testing-workers-and-time.md` (798) and `testing-check.md`
     (798). The tutorial ends by writing its rule as a test, and seeing it fail.
-  - `tiger-web check --help` says the order of a run, where each kind of line goes, the exit
+  - `kissly check --help` says the order of a run, where each kind of line goes, the exit
     codes and the line for CI, and `reference-cli.md` shows each command's own help. The old
     help said notes are on standard error: the notes on tests are on standard output.
   - `audit.txt` explains four more of its words in its first lines: `NOT REACHED`, `NOT RUN`,
@@ -340,23 +359,23 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     step the parser takes, and each word and method of the format has a row; what a page shows
     `check` printing is a file a test compares; a page over its word budget is refused.
 
-- [#182](https://github.com/hireAlanAyala/tiger_web/pull/182)
+- [#182](https://github.com/hireAlanAyala/kissly/pull/182)
 
   A new project tells an agent how to work on it, and has the guide in it.
 
-  - `tiger-web new` writes an `AGENTS.md`: which tool to use when, how to go from a rule to a tested
+  - `kissly new` writes an `AGENTS.md`: which tool to use when, how to go from a rule to a tested
     feature, and how the code is written. It is yours from then on: no build changes it, or adds it
     to a project that has none.
-  - Every project has the guide of the version it is built with, in `tigerweb/guide/`. `new` writes
+  - Every project has the guide of the version it is built with, in `framework/guide/`. `new` writes
     it and each build brings it up to date; git leaves it out, and so does a new project's
     container image. An older project's image leaves it out with a line in `.dockerignore`:
-    `tigerweb/guide`.
+    `framework/guide`.
   - The page of the protocol between the server and the processes that run your handlers has left
     the guide: it is for whoever writes a language's adapter, and is in the framework's source,
     `docs/internal/sidecar-protocol.md`.
   - What the build and `check` say names a page where your project has it.
 
-- [#180](https://github.com/hireAlanAyala/tiger_web/pull/180)
+- [#180](https://github.com/hireAlanAyala/kissly/pull/180)
 
   The build reads a regular expression as one.
 
@@ -367,9 +386,9 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - A file that does not parse is refused with that one error, in a project with more than 64
     errors too.
 
-- [#180](https://github.com/hireAlanAyala/tiger_web/pull/180)
+- [#180](https://github.com/hireAlanAyala/kissly/pull/180)
 
-  `tiger-web dev` says when a page shows an old value of the server's.
+  `kissly dev` says when a page shows an old value of the server's.
 
   - `sig back = ${value(order.back_cents)};` takes the server's value once, when the page is
     loaded. When an update of a live page brings another and the page shows the signal, the page
@@ -381,9 +400,9 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   A save under `dev` that changes only a page's markup is shown at once in the tabs that have a
   live page open. They showed the old page until something was written.
 
-- [#180](https://github.com/hireAlanAyala/tiger_web/pull/180)
+- [#180](https://github.com/hireAlanAyala/kissly/pull/180)
 
-  A test can make a cron late, and `tiger-web check` makes them late by itself.
+  A test can make a cron late, and `kissly check` makes them late by itself.
 
   - A written test keeps all crons together: two of every 30 seconds run in one instant, so
     what one cron ends and another tidies is tidied in the same second, and no step stands
@@ -402,25 +421,25 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     Not found: such an action at the end of an hour's hold, in an application with many
     crons (`docs/plans/our-gaps.md`).
   - `gaps/cron-second` is closed: `bash src/scripts/gaps.sh` finds it.
-  - A test in `tigerweb/check/found/` that you changed and that cannot be read fails `check`,
-    and its last line now says so: "nothing went wrong; 1 test in tigerweb/check/found/
+  - A test in `framework/check/found/` that you changed and that cannot be read fails `check`,
+    and its last line now says so: "nothing went wrong; 1 test in framework/check/found/
     refused, see above". It could read "nothing went wrong" alone.
   - The guide says that a written test keeps crons together, and that an action which
     looks for lost work must call it lost only after longer than the worker's timeout.
 
-- [#180](https://github.com/hireAlanAyala/tiger_web/pull/180)
+- [#180](https://github.com/hireAlanAyala/kissly/pull/180)
 
   A test `check` made that you have edited is yours: it is never deleted, nor written over.
 
-  - A test in `tigerweb/check/found/` with a slip of the hand in it was said to "no longer fit
+  - A test in `framework/check/found/` with a slip of the hand in it was said to "no longer fit
     the project", and deleted. It is now refused as a test in `tests/` is, with the line that is
     wrong, and stays as you left it. `check` fails until it is mended, or you delete it.
   - One you edited whose mistake is then mended is not written over with the last answer.
-  - `check` knows its own by a copy of what it wrote (`tigerweb/check/found_written/`): a file
+  - `check` knows its own by a copy of what it wrote (`framework/check/found_written/`): a file
     that is not that copy, byte for byte, is yours. In doubt it is kept. One nobody touched is
     still filled in when it holds, and removed when its action is gone.
 
-- [#180](https://github.com/hireAlanAyala/tiger_web/pull/180)
+- [#180](https://github.com/hireAlanAyala/kissly/pull/180)
 
   `audit.txt` says `reached by`, not `tested by`.
 
@@ -430,12 +449,12 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     TESTED`: `grep "NOT REACHED" audit.txt`.
   - An `assert` that `ran in` many tests held in each: none of them met the case it refuses.
     The note at the top of the file and the guide say so.
-  - Your committed `audit.txt` is written anew by the next `tiger-web check`. The diff is these
+  - Your committed `audit.txt` is written anew by the next `kissly check`. The diff is these
     words on every `rule` line and in the notes at the top, and the new lines of the entries
     below. No step is new by it and none is lost, so nothing waits to be accepted: commit the
     file.
 
-- [#180](https://github.com/hireAlanAyala/tiger_web/pull/180)
+- [#180](https://github.com/hireAlanAyala/kissly/pull/180)
 
   A test may end while a worker the clock asked for still runs.
 
@@ -451,7 +470,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - The guide says what `ends timed out` does to the clock: it moves on by what was left of the
     worker's timeout, and what falls due in that time runs.
 
-- [#180](https://github.com/hireAlanAyala/tiger_web/pull/180)
+- [#180](https://github.com/hireAlanAyala/kissly/pull/180)
 
   `audit.txt` says no more than the tests saw.
 
@@ -478,7 +497,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   (`tested by` and `NOT TESTED` in this entry are `reached by` and `NOT REACHED` since the
   entry above.)
 
-- [#179](https://github.com/hireAlanAyala/tiger_web/pull/179)
+- [#179](https://github.com/hireAlanAyala/kissly/pull/179)
 
   Files too large for a request: a photo, a contract (docs/guide/files.md).
 
@@ -491,33 +510,33 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - A worker reads it with `await unpack(name, {})` and makes another with
     `await pack(bytes, { type: "image/jpeg", public: false })`, where it says who may see it too.
   - A file that no action saves within an hour is deleted.
-  - `tiger-web dev` keeps files in a folder beside the database. A real site keeps them in a
+  - `kissly dev` keeps files in a folder beside the database. A real site keeps them in a
     bucket: give `start` also `--pack=https://<endpoint>/<bucket>`, with `PACK_KEY_ID` and
     `PACK_SECRET` in the environment. It refuses to start without one when your project has files.
   - A project with no files is compiled without any of this.
   - A test adds a file with a step: `ann packs $photo jpg 48213 private`, or `public`, which is
-    always said too. `tiger-web check` adds files in its own requests. `packs` can no longer be a
+    always said too. `kissly check` adds files in its own requests. `packs` can no longer be a
     person's name in a test.
-  - An option after a command's other words, as in `tiger-web failures 3f9a0c51 --data=.`, is
+  - An option after a command's other words, as in `kissly failures 3f9a0c51 --data=.`, is
     refused with what to write.
 
-- [#179](https://github.com/hireAlanAyala/tiger_web/pull/179)
+- [#179](https://github.com/hireAlanAyala/kissly/pull/179)
 
-  `tiger-web check` says "Keep it as a test" only of a test that passes.
+  `kissly check` says "Keep it as a test" only of a test that passes.
 
-  - Once you mended what a test in `tigerweb/check/found/` showed, `check` told you to keep it,
+  - Once you mended what a test in `framework/check/found/` showed, `check` told you to keep it,
     and the test could fail in `tests/`: a worker it asked for still ran at its end, or a route
     refuses now what it sends. It is played as your own tests are first, and what it still needs
     is said, with the ways to write a worker's end. Which end is right is yours to say.
 
-- [#178](https://github.com/hireAlanAyala/tiger_web/pull/178)
+- [#178](https://github.com/hireAlanAyala/kissly/pull/178)
 
   Kissly's own gaps are cases that run. Each fault of ours that an experiment showed is a small
   application in `gaps/`, right and wrong, and `bash src/scripts/gaps.sh` says which of them
   `check` finds today. How a round finds, sorts and closes them: `docs/internal/gap-loop.md`.
   For whoever works on Kissly; nothing changes for an application.
 
-- [#177](https://github.com/hireAlanAyala/tiger_web/pull/177)
+- [#177](https://github.com/hireAlanAyala/kissly/pull/177)
 
   The guide answers what people met while building and mending a whole application.
 
@@ -526,12 +545,12 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - Workers: a refusal by the action a worker names ends the dispatch, and no failure action runs;
     how to look a charge up without charging again; how to try for days, with growing pauses.
   - Crons: what comes free by the clock and is owed to somebody. Rules: an `assert` that lets
-    `tiger-web check` notice a double booking, and a request sent twice that makes one row.
+    `kissly check` notice a double booking, and a request sent twice that makes one row.
   - Live pages: a server's value in a signal goes stale.
 
-- [#176](https://github.com/hireAlanAyala/tiger_web/pull/176)
+- [#176](https://github.com/hireAlanAyala/kissly/pull/176)
 
-  `tiger-web check` ends every worker in every way it can end.
+  `kissly check` ends every worker in every way it can end.
 
   - A worker that one of its requests asks for is ended `threw`, `no answer` and `timed out`,
     whether a test of yours ends it so or not, and in each action it names that a test ends it
@@ -561,64 +580,64 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - The report names the ends no run gave, on `never ended` lines: an action a worker names that
     no test ends it with, and a worker none of the requests asked for.
 
-- [#175](https://github.com/hireAlanAyala/tiger_web/pull/175)
+- [#175](https://github.com/hireAlanAyala/kissly/pull/175)
 
-  A project has one shape, and `tiger-web dev` alone starts it.
+  A project has one shape, and `kissly dev` alone starts it.
 
   - `dev` and `build` install the project's packages when they are missing or out of date. After
-    `tiger-web new`, or a fresh clone, there is one command to type.
-  - Breaking: `tiger-web start` runs your handlers itself. It took the command after `--`, the same
+    `kissly new`, or a fresh clone, there is one command to type.
+  - Breaking: `kissly start` runs your handlers itself. It took the command after `--`, the same
     line in every project; it takes none, and says so. Type now
-    `tiger-web start --address=127.0.0.1 --port=3000 --data=/var/lib/shop`, in your service's file
+    `kissly start --address=127.0.0.1 --port=3000 --data=/var/lib/shop`, in your service's file
     and in your Dockerfile's `CMD` too (there `--address=0.0.0.0`).
-  - Breaking: `.tigerweb` has no `build` and no `start` line, and names the version of `tiger-web`
+  - Breaking: `.framework` has no `build` and no `start` line, and names the version of `kissly`
     the project is built with. Delete the two lines and write `version = 0.1.0`. Another version
     refuses to build it.
   - Breaking: actions are in `src/`: `git mv handlers src`. `dev`, `build` and `check` take no
-    folder: `tiger-web dev`.
-  - Breaking: `operations.json` is at the project's root. `mv tigerweb/operations.json .` in a
-    project you have. Everything in `tigerweb/` is generated: do not commit it
-    (`git rm -r --cached tigerweb`, and `tigerweb/` in `.gitignore`).
-  - Breaking: `package.json` names the framework's package as `"tigerweb-node":
-    "file:tigerweb/node"`, a folder that `tiger-web` writes. `npm ci` no longer removes it.
+    folder: `kissly dev`.
+  - Breaking: `operations.json` is at the project's root. `mv framework/operations.json .` in a
+    project you have. Everything in `framework/` is generated: do not commit it
+    (`git rm -r --cached framework`, and `/framework/` in `.gitignore`).
+  - Breaking: `package.json` names the framework's package as `"kissly":
+    "file:framework/node"`, a folder that `kissly` writes. `npm ci` no longer removes it.
   - Every command works from any folder inside the project.
 
-- [#175](https://github.com/hireAlanAyala/tiger_web/pull/175)
+- [#175](https://github.com/hireAlanAyala/kissly/pull/175)
 
   Every command knows the project's data, and each choice of a command is one flag.
 
-  - `tiger-web failures`, `replay` and `schema reset` read the data of `.tigerweb` when you name no
-    folder: `tiger-web replay 3f9a0c51`. `--data=<folder>` names another.
-  - Breaking: they take no folder as a plain word. It was `tiger-web failures . 3f9a0c51`;
-    type `tiger-web failures 3f9a0c51`, or `--data=.` before the reference.
+  - `kissly failures`, `replay` and `schema reset` read the data of `.framework` when you name no
+    folder: `kissly replay 3f9a0c51`. `--data=<folder>` names another.
+  - Breaking: they take no folder as a plain word. It was `kissly failures . 3f9a0c51`;
+    type `kissly failures 3f9a0c51`, or `--data=.` before the reference.
   - Breaking: `start --log=warn|info|debug|trace`. It was `--log-quiet`, `--log-debug`, and
     `--log-debug --log-trace`.
   - Breaking: `start --failures=failures|inputs|calls`. It was `--failures-inputs` and
     `--failures-calls`, and `--failures=<n>` was a count: that is `failures_max = <n>` in
-    `.tigerweb`, read at each start, so a change of it needs no build.
+    `.framework`, read at each start, so a change of it needs no build.
   - Breaking: a failure's page shows its record on a server started with `--development`, and on no
     other. `--failures-on-page` is gone; type `--development`, never on a server users reach.
   - Breaking: `benchmark` needs `--ops`, and loads only a server started with `--development`: it
     writes thousands of rows, and they stay.
 
-- [#175](https://github.com/hireAlanAyala/tiger_web/pull/175)
+- [#175](https://github.com/hireAlanAyala/kissly/pull/175)
 
   A call kept as text is a test.
 
-  - `tiger-web failures --export-text=<file> <reference>` writes a recorded call as text, with what
-    your handlers answered. `tiger-web replay <file>` compares: `same`, exit 0, or `different`, exit
+  - `kissly failures --export-text=<file> <reference>` writes a recorded call as text, with what
+    your handlers answered. `kissly replay <file>` compares: `same`, exit 0, or `different`, exit
     1, with what differs and whether your handlers changed since. Delete `answer` from the text to
     edit the call and look at the answer.
-  - `tiger-web replay` builds first, so it runs your source as it is now. When the build refuses, it
+  - `kissly replay` builds first, so it runs your source as it is now. When the build refuses, it
     shows why and exits 2.
-  - `tiger-web replay <folder>` runs every text in it, and exits 1 when any differs.
+  - `kissly replay <folder>` runs every text in it, and exits 1 when any differs.
   - Breaking: `failures --export=<file>.json` writes a record, as any other name does.
     `--export-text` writes the text.
   - Breaking: `failures --raw` is gone. Type `--export-text=<file>`.
-  - Breaking: a text of an older `tiger-web` (`"tiger_web_call": 3`) is refused. Write it again from
+  - Breaking: a text of an older `kissly` (`"framework_call": 3`) is refused. Write it again from
     its record with `--export-text`.
 
-- [#175](https://github.com/hireAlanAyala/tiger_web/pull/175)
+- [#175](https://github.com/hireAlanAyala/kissly/pull/175)
 
   `ctx.call` says which call of which page an action is.
 
@@ -627,7 +646,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     new one. The type is `CallOrder`, which was `DispatchOrder`, in the Rust crate too.
   - Breaking: a call kept as text has it as `call`, and its version is 5.
 
-- [#175](https://github.com/hireAlanAyala/tiger_web/pull/175)
+- [#175](https://github.com/hireAlanAyala/kissly/pull/175)
 
   A server says at its start what it does that you did not ask for.
 
@@ -635,10 +654,10 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     many MB of the disk and whether with what users sent. Each names the flag that changes it.
   - The guide has every default in one table, with what to use for a real site and why ("Which
     options to give", in on-the-internet.md).
-  - `tiger-web dev --address=0.0.0.0` lets a phone or a container reach `dev`. Without it only your
+  - `kissly dev --address=0.0.0.0` lets a phone or a container reach `dev`. Without it only your
     own machine does, and `dev` says so.
 
-- [#175](https://github.com/hireAlanAyala/tiger_web/pull/175)
+- [#175](https://github.com/hireAlanAyala/kissly/pull/175)
 
   `dev`, `check` and `replay` run beside each other.
 
@@ -648,21 +667,21 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     of your handlers.
   - A second `check` waits for the first, and says so.
 
-- [#175](https://github.com/hireAlanAyala/tiger_web/pull/175)
+- [#175](https://github.com/hireAlanAyala/kissly/pull/175)
 
   The recipe "One source of truth" puts back two cards that were moved at once.
 
   - When both moves failed, one card stayed where the database does not have it. Each goes back to
     its place. If you copied the recipe, copy its `drop` again.
 
-- [#175](https://github.com/hireAlanAyala/tiger_web/pull/175)
+- [#175](https://github.com/hireAlanAyala/kissly/pull/175)
 
   The benchmark `route_match` measures how a request's route is found.
 
   - It tried every route and went on past the first match, which no request does. Do not compare its
     figures with those from before.
 
-- [#174](https://github.com/hireAlanAyala/tiger_web/pull/174)
+- [#174](https://github.com/hireAlanAyala/kissly/pull/174)
 
   Tests sign a person in with one line.
 
@@ -675,7 +694,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - `they` and `plays` are words of the format: a person of a test cannot be called either.
   - Play a list only for what the test is not about ("Steps that every test needs", in testing.md).
 
-- [#174](https://github.com/hireAlanAyala/tiger_web/pull/174)
+- [#174](https://github.com/hireAlanAyala/kissly/pull/174)
 
   One worker whose service is slow or silent no longer stops the others.
 
@@ -698,10 +717,10 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     `--workers` changes it.
   - Breaking: with `--workers=4` one worker alone runs 2 at once, where it ran 4; 6, the default,
     gives it 4. Under `dev`, which has 2 processes, a worker runs once at a time.
-  - Breaking: in `tiger-web check` one worker alone runs at most 14 times at once. A test that ends
+  - Breaking: in `kissly check` one worker alone runs at most 14 times at once. A test that ends
     a fifteenth before one of those is told that it waits to run.
 
-- [#174](https://github.com/hireAlanAyala/tiger_web/pull/174)
+- [#174](https://github.com/hireAlanAyala/kissly/pull/174)
 
   The guide says what people building a whole application had to find out.
 
@@ -712,9 +731,9 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     newer Kissly.
   - A new project takes imports that end in `.ts`, and type-checks its `tests` folder. In a project
     you have, set `noEmit` and `allowImportingTsExtensions` in `tsconfig.json`.
-  - `tiger-web check` no longer notes names of one or two letters as one letter apart.
+  - `kissly check` no longer notes names of one or two letters as one letter apart.
 
-- [#174](https://github.com/hireAlanAyala/tiger_web/pull/174)
+- [#174](https://github.com/hireAlanAyala/kissly/pull/174)
 
   A site's first start is safe, and what goes wrong in it is said once.
 
@@ -723,11 +742,11 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     `--address=127.0.0.1` with the proxy on the same machine, which we recommend; in a container
     `--address=0.0.0.0`, in your Dockerfile's `CMD` too; with the proxy on another machine, this
     machine's private address. It listened on every address, so a site was reached past its proxy,
-    without https. `tiger-web dev` is now reached from its own machine only, not from a phone.
+    without https. `kissly dev` is now reached from its own machine only, not from a phone.
   - Breaking: `start` refuses to run without `SECRET_KEY`, and with the key that is in our source.
     It ran on that one with a warning, and anybody could sign in as anybody. Make a key once with
     `openssl rand -hex 16`, and give it to the server as `SECRET_KEY`, the same at every start.
-    `tiger-web dev`, and a start with `--development`, need none. What is missing of the data
+    `kissly dev`, and a start with `--development`, need none. What is missing of the data
     folder, the address and the key is said in one go.
   - Whoever comes while a server starts is held until your handlers are ready, and gets the page.
     They got the failure page for about a second. Handlers that are not ready in 30 seconds end the
@@ -737,10 +756,10 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - A server started outside the project's folder, or without the framework's package in
     `node_modules`, says so and does not start. It ran, every page failed, and Node's own error
     came again at each retry.
-  - `tiger-web trace` says which folder the server could not write in, as which user, and why. It
+  - `kissly trace` says which folder the server could not write in, as which user, and why. It
     said "Unexpected".
 
-- [#173](https://github.com/hireAlanAyala/tiger_web/pull/173)
+- [#173](https://github.com/hireAlanAyala/kissly/pull/173)
 
   A page's code knows whether its call was done.
 
@@ -759,9 +778,9 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - The help of `sql_too_long` says that a list is given as its JSON text.
   - "In use by another server" names that server on a busy machine too, where it sometimes did not.
 
-- [#173](https://github.com/hireAlanAyala/tiger_web/pull/173)
+- [#173](https://github.com/hireAlanAyala/kissly/pull/173)
 
-  `tiger-web check` tries what you did not think of.
+  `kissly check` tries what you did not think of.
 
   - When all the tests pass, it sends 6,400 requests of its own to your handlers, made of what your
     tests send and of the rows there are: in other orders, twice, as someone else, with other
@@ -769,13 +788,13 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     requests. It adds 4 seconds to the example shop's check.
   - An error thrown, an `assert` that did not hold, a write the database refused, a limit passed and
     a handler that ended its process are each shown with the shortest steps that bring them,
-    written as a test in `tigerweb/check/found/`. `mv` it to `tests/` to keep it.
+    written as a test in `framework/check/found/`. `mv` it to `tests/` to keep it.
   - It says which statuses nothing reached, and which actions no test sends.
   - Breaking: `check` exits with 1 when one of these requests goes wrong, and when a handler
     answers a call of your own tests otherwise when it is asked the same again: it keeps something
     in a variable from one request to the next.
 
-- [#173](https://github.com/hireAlanAyala/tiger_web/pull/173)
+- [#173](https://github.com/hireAlanAyala/kissly/pull/173)
 
   Rules of the handlers' syntax that were decided and not yet held to.
 
@@ -796,7 +815,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - A cron's `prefetch` may compute what it asks with, `[ctx.now - 86_400_000]`, and may make more
     than 4 queries, as a request's may. The build refused both.
 
-- [#171](https://github.com/hireAlanAyala/tiger_web/pull/171)
+- [#171](https://github.com/hireAlanAyala/kissly/pull/171)
 
   Two more recipes. "One source of truth": the server owns the data and draws the page, and the
   browser draws first only when a hand is on it. "Ask, don't trust": another service's message is a
@@ -807,7 +826,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     answer.
   - A page of its own says why a worker is kept small.
 
-- [#168](https://github.com/hireAlanAyala/tiger_web/pull/168)
+- [#168](https://github.com/hireAlanAyala/kissly/pull/168)
 
   A server that cannot save goes on answering pages, says what is wrong once, and saves again by
   itself.
@@ -825,13 +844,13 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - A database that may not be written, one that is damaged and one that is no database any more
     are causes of their own in the failure record. All were `database_fault`.
 
-- [#167](https://github.com/hireAlanAyala/tiger_web/pull/167)
+- [#167](https://github.com/hireAlanAyala/kissly/pull/167)
 
   An error says nothing false, and its reason is where the error is.
 
   - `schema reset` that cannot delete a file says first that the database is already emptied. It
     said only that a file could not be deleted.
-  - `tiger-web dev` ends quietly when its server is stopped with it (a closed terminal, a service
+  - `kissly dev` ends quietly when its server is stopped with it (a closed terminal, a service
     manager). It printed a stack trace of our own code.
   - A save that fails says which of six things stopped it: a rule of the table, SQL the database
     cannot run, another number of rows, a locked database, a full disk, a disk that fails. Every
@@ -857,14 +876,14 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - Every line of the log about a request or a worker begins with its reference and names the
     action.
 
-- [#161](https://github.com/hireAlanAyala/tiger_web/pull/161)
+- [#161](https://github.com/hireAlanAyala/kissly/pull/161)
 
   The first recipe is "Chaining actions", and teaches what to do when a feature
   is too big for one action: save where the job is, and let the next step pick it up.
 
-- [#162](https://github.com/hireAlanAyala/tiger_web/pull/162)
+- [#162](https://github.com/hireAlanAyala/kissly/pull/162)
 
-  `tiger-web check` writes down your application's rules, for the person who has to audit them.
+  `kissly check` writes down your application's rules, for the person who has to audit them.
 
   - When all the tests pass, `audit.txt` is written beside `schema.sql`, one fact on a line: each
     status, `assert` and constraint, and the tests that reached it or `NOT TESTED`; the actions that
@@ -872,16 +891,16 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     one to another, with its action and test. Commit it: `git diff audit.txt` is then what a change
     did to the rules. Nothing is declared for it.
   - Breaking: `check` exits with 1 when the tests take a step that a committed `audit.txt` does not
-    have, or no longer reach something it says they reached. `mv tigerweb/check/audit.txt audit.txt`
-    accepts the new list.
+    have, or no longer reach something it says they reached. `mv framework/check/audit.txt
+    audit.txt` accepts the new list.
 
-- [#163](https://github.com/hireAlanAyala/tiger_web/pull/163)
+- [#163](https://github.com/hireAlanAyala/kissly/pull/163)
 
   A site is backed up and put back with two commands, and a server whose files are taken away
   saves everything first.
 
-  - `tiger-web backup --data=<folder> <file>` writes the database into one file, while the site runs
-    or not. `tiger-web restore --data=<folder> <file>` puts one in its place: it keeps what was
+  - `kissly backup --data=<folder> <file>` writes the database into one file, while the site runs
+    or not. `kissly restore --data=<folder> <file>` puts one in its place: it keeps what was
     there, refuses a file that is damaged or from a newer version, and can be stopped at any step
     and given again. It says which workers had not finished in the backup, and runs none.
   - A running server whose database is deleted, moved or replaced stops within a hundredth of a
@@ -889,7 +908,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     was lost. A start refuses until that file is restored, and says the command. Without room for
     the file the server stays, says why, and tries again.
 
-- [#159](https://github.com/hireAlanAyala/tiger_web/pull/159)
+- [#159](https://github.com/hireAlanAyala/kissly/pull/159)
 
   A running application never loses what it said was saved.
 
@@ -902,10 +921,10 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - Fixed: on a disk with too little room the failure record filled what was left. It is kept only
     when 64 MB stay free after it, and gives back what it took. A start needs 64 MB free.
   - Fixed: a failure record that a power cut left empty was moved aside, with its 130 MB.
-  - Breaking: a site's data is a folder, made once. In place of `tiger-web start --db=app.db`, type
-    `tiger-web create /var/lib/shop` once, and then `tiger-web start --data=/var/lib/shop`. In place
+  - Breaking: a site's data is a folder, made once. In place of `kissly start --db=app.db`, type
+    `kissly create /var/lib/shop` once, and then `kissly start --data=/var/lib/shop`. In place
     of `schema --db=app.db reset`, `failures app.db` and `replay app.db`, type
-    `schema --data=<folder> reset`, `failures <folder>` and `replay <folder>`. In `.tigerweb`,
+    `schema --data=<folder> reset`, `failures <folder>` and `replay <folder>`. In `.framework`,
     `data = <folder>` takes the place of `db = <file>`. `dev` still makes its own database.
   - A start never makes a database, so a disk that is not mounted or a deleted file is refused and
     not served as a new, empty site. `create` and `start` refuse a folder inside the project, in
@@ -916,7 +935,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     container on the volume are refused as the plain name is, and the message names the server. A
     database's file with a second hard link is refused.
 
-- [#158](https://github.com/hireAlanAyala/tiger_web/pull/158)
+- [#158](https://github.com/hireAlanAyala/kissly/pull/158)
 
   Every SQL statement a TypeScript action runs is now one the build has checked.
 
@@ -932,40 +951,40 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - A call written so that the build cannot find its SQL (`db?.execute(`, or `.execute(` on the next
     line) is refused. It ran unchecked.
 
-- [#157](https://github.com/hireAlanAyala/tiger_web/pull/157)
+- [#157](https://github.com/hireAlanAyala/kissly/pull/157)
 
   The docs have recipes: short answers with the whole code. The first shows that a worker is
   running. The guide on workers showed SQL joined with `+`, which the build refuses.
 
-- [#156](https://github.com/hireAlanAyala/tiger_web/pull/156)
+- [#156](https://github.com/hireAlanAyala/kissly/pull/156)
 
   The server's one thread no longer takes SQLite's lock at every call into it. A small write costs
   6% fewer instructions; measured over HTTP, about 1% more requests a second.
 
-- [#155](https://github.com/hireAlanAyala/tiger_web/pull/155)
+- [#155](https://github.com/hireAlanAyala/kissly/pull/155)
 
   What the tools say when something is wrong now leads to the place and the cure.
 
-  - Fixed: `tiger-web schema --db=<file> reset` deleted any file it was given. It refuses one that
+  - Fixed: `kissly schema --db=<file> reset` deleted any file it was given. It refuses one that
     is not an SQLite database, and one that is not there, and changes nothing. What it refuses goes
     to stderr.
   - What a handler or a worker throws is shown at the line of your own file, on the failure page, in
     the log, and by `failures`, `replay` and `check`. It was the line of a copy, or of the SDK. A
     `fetch` that fails says why, and an error in a page's script says the line of its handler file.
-  - `tiger-web failures` shows the rows a handler was given.
+  - `kissly failures` shows the rows a handler was given.
   - A promise that fails and that nobody waits for is said to be your code's, with its line and the
     action it was started in, and `check` fails the test. `replay` stops a handler that does not
     answer in 10 seconds, unless a debugger holds it. The failure page says what to look for when a
     handler never answered and when its process ended.
-  - `tiger-web <command> --help` prints the command's usage. A command, flag or folder that is
+  - `kissly <command> --help` prints the command's usage. A command, flag or folder that is
     mistyped is answered with the ones there are.
-  - `tiger-web check tests/one.test` runs that test. A test that is refused no longer keeps the
+  - `kissly check tests/one.test` runs that test. A test that is refused no longer keeps the
     others from running; the exit code is 2 as before. `check` says which `.test.ts` files it leaves
     out. When a handler file cannot be loaded, `check` shows the error at its line.
-  - `tiger-web start` and `dev` say what to do when the port is taken, the database's folder is not
+  - `kissly start` and `dev` say what to do when the port is taken, the database's folder is not
     there, or the disk is full. `start` refuses a server that is older than the files beside it, as
     `dev` leaves it, instead of serving only failure pages.
-  - `tiger-web build` says one mistake once, where it is, and what to write. A misspelt annotation
+  - `kissly build` says one mistake once, where it is, and what to write. A misspelt annotation
     or action name is shown the near one, a file that does not parse has one error, and what
     followed only from the first error is no longer said.
   - A status or an action may be named `error`, `test`, `return` or any other word Zig keeps. Text
@@ -982,16 +1001,16 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - Breaking: the build refuses a second SQL statement in one call. SQLite ran the first and passed
     over the rest in silence.
   - After "Build complete" the build says that it does not check types, and which command does.
-- [#147](https://github.com/hireAlanAyala/tiger_web/pull/147)
+- [#147](https://github.com/hireAlanAyala/kissly/pull/147)
 
-  Fixed: the address that `tiger-web dev` prints when it is ready could come out in two pieces, with
+  Fixed: the address that `kissly dev` prints when it is ready could come out in two pieces, with
   a line of your handlers' process between `http://localhost:` and the port.
-- [#153](https://github.com/hireAlanAyala/tiger_web/pull/153)
+- [#153](https://github.com/hireAlanAyala/kissly/pull/153)
 
   Fixed: with two projects on one machine, building one made the next build of the other compile
   its whole server again, though nothing in it had changed, and two builds at once ran one after
   the other. Each project now keeps its own compiled server, and they build side by side.
-- [#150](https://github.com/hireAlanAyala/tiger_web/pull/150)
+- [#150](https://github.com/hireAlanAyala/kissly/pull/150)
 
   A written test can say what a worker was told: `given {"amount": 3998, "key": "$order"}`, under
   the worker's end. Before, an action that charged for one hour and not for the four that were
@@ -1000,19 +1019,19 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - It is the whole of the data the action passed: a field too many, one missing or another value
     fails the step, which shows both. Without it a test runs as before.
   - Breaking: a person of a test can no longer be named `given`.
-- [#149](https://github.com/hireAlanAyala/tiger_web/pull/149)
+- [#149](https://github.com/hireAlanAyala/kissly/pull/149)
 
-  `tiger-web trace` says where the time went, as text in the terminal. Before, its file could only
+  `kissly trace` says where the time went, as text in the terminal. Before, its file could only
   be read in a browser's tool.
 
   - When a trace of a running server stops, it prints each kind of work (the stage and the action)
     with its count, total, median, p99 and longest, then the slowest single ones, and whether the
-    trace reached its bound. `tiger-web trace <file>.json` prints the same for a trace made before.
+    trace reached its bound. `kissly trace <file>.json` prints the same for a trace made before.
     The file is as it was.
   - At its bound the command ends by itself. Before, it waited for Ctrl-C with nothing being traced.
   - Breaking: what `trace` says while it runs goes to stderr. Stdout holds the summary only.
 
-- [#148](https://github.com/hireAlanAyala/tiger_web/pull/148)
+- [#148](https://github.com/hireAlanAyala/kissly/pull/148)
 
   Fixed: a project stopped compiling as it grew, with an error from inside the framework that named
   no line of yours. It happened at 42 actions, and sooner in a project whose actions return many
@@ -1021,8 +1040,8 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - A project's size now has limits, far above what one person keeps in their head: 1,000 actions,
     256 workers, 1,000 statuses, 64 statuses of one action, 32 actions named by one worker. A
     project at all of them at once is built, started and asked on every commit.
-  - What passes one is refused by `tiger-web build` at your line, with what to do about it. The
-    limits are in `docs/guide/reference-limits.md`, with those of `tiger-web check`'s tests.
+  - What passes one is refused by `kissly build` at your line, with what to do about it. The
+    limits are in `docs/guide/reference-limits.md`, with those of `kissly check`'s tests.
   - An action may return 64 statuses. The build crashed on the 17th.
   - A status or an action may have a name that is a word of Zig's (`error`, `resume`).
   - Refused at your line, where the compiler or the server's start said it before: a route with more
@@ -1032,7 +1051,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - An action may no longer be named `from_string`, `is_worker` or `is_mutation`. No project with
     one compiled.
 
-- [#143](https://github.com/hireAlanAyala/tiger_web/pull/143)
+- [#143](https://github.com/hireAlanAyala/kissly/pull/143)
 
   Every call you make of the TypeScript SDK takes the same arguments each time. None is optional:
   what there is nothing to say about is given empty. So there is one way to write each call, and the
@@ -1043,10 +1062,10 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     spread into it, `[...ids]`.
   - Breaking: `page.html(markup, {})`, `page.run(code, {})`, `worker.<name>(id, {})` and
     `action.<name>(id, {})`, in a page's script too. The last argument could be left out before.
-  - `tiger-web build` refuses each old call at its line and shows the call to write. One the build
+  - `kissly build` refuses each old call at its line and shows the call to write. One the build
     cannot read is refused when it is made.
 
-- [#141](https://github.com/hireAlanAyala/tiger_web/pull/141)
+- [#141](https://github.com/hireAlanAyala/kissly/pull/141)
 
   Fixed: a text value that begins with a byte order mark (U+FEFF) reached a TypeScript handler or
   worker without it. A handler that read such a value and wrote it back changed what was stored,
@@ -1064,7 +1083,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - Checking a visitor's cookie and making a request's random seed take half the work. Cookies and
     seeds are the same.
 
-- [#139](https://github.com/hireAlanAyala/tiger_web/pull/139)
+- [#139](https://github.com/hireAlanAyala/kissly/pull/139)
 
   Actions that write do less work: the server keeps the prepared statement of every write, as it
   did of reads. Before, SQLite prepared each `INSERT`, `UPDATE` and `DELETE` again at every run.
@@ -1090,7 +1109,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     | stock transfer | 13,700 | 16,540 |
     | product page   | 40,850 | 41,900 |
 
-- [#137](https://github.com/hireAlanAyala/tiger_web/pull/137)
+- [#137](https://github.com/hireAlanAyala/kissly/pull/137)
 
   A whole number that JavaScript cannot hold exactly is refused, never rounded. Before, a handler or
   a worker that read 9007199254740993 from the database was given 9007199254740992, and nobody was
@@ -1104,9 +1123,9 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     no type lost its last digits. Give a bigint, which is stored exactly.
   - The Rust SDK reads and writes every 64-bit integer exactly, as before.
 
-- [#135](https://github.com/hireAlanAyala/tiger_web/pull/135)
+- [#135](https://github.com/hireAlanAyala/kissly/pull/135)
 
-  `tiger-web check` plays your business rules as written tests: what each person does, and what they
+  `kissly check` plays your business rules as written tests: what each person does, and what they
   should see. Your own handlers run against a real database made from your migrations, in the
   simulated server, in seconds: 0.8 s for one test, 7 s for 100. A test says how a worker ends, and
   lets hours pass, without a card charged or a minute waited. A failure names the line, what
@@ -1116,7 +1135,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - The example shop's 23 rules are tests in `examples/ecommerce-ts/tests`.
   - `build`, `dev` and `check` find your actions in `src/` or `handlers/` without being told.
 
-- [#131](https://github.com/hireAlanAyala/tiger_web/pull/131)
+- [#131](https://github.com/hireAlanAyala/kissly/pull/131)
 
   Nobody can shut everyone else out by holding the server's 128 connections. Before, one person who
   opened 128 and left them open, or sent half a request on each, did: nothing ended a connection
@@ -1131,7 +1150,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - The metrics count them: `connections_ended_idle`, `connections_ended_room`,
     `connections_ended_request_late` and `connections_ended_send_slow`.
 
-- [#132](https://github.com/hireAlanAyala/tiger_web/pull/132)
+- [#132](https://github.com/hireAlanAyala/kissly/pull/132)
 
   Handlers, workers and the build hook are no longer given `SECRET_KEY`. Before, any package an
   application used could read the key the server signs logins with, and sign in as anyone.
@@ -1141,7 +1160,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     other variable still arrives.
   - If you ran a package you do not trust, set a new `SECRET_KEY`. That signs everyone out.
 
-- [#130](https://github.com/hireAlanAyala/tiger_web/pull/130)
+- [#130](https://github.com/hireAlanAyala/kissly/pull/130)
 
   The example shop says what is wrong when what a person typed is refused: a message beside each
   field, and what was typed stays. Before, a name over the limit or an empty price was answered
@@ -1151,7 +1170,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - In development, a request that every route declined is answered with the action's name and what
     a null from `route` means. Production's answer is unchanged.
 
-- [#108](https://github.com/hireAlanAyala/tiger_web/pull/108)
+- [#108](https://github.com/hireAlanAyala/kissly/pull/108)
 
   Actions that write commit in the order of their times, even when the machine's clock is set back
   and across a restart. `ctx.now` never goes back from one write to the next, and `ctx.now_us` is
@@ -1179,7 +1198,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - Breaking: a CALL written as text by an older version (`failures --export=x.json`) is refused.
     Export it again.
 
-- [#127](https://github.com/hireAlanAyala/tiger_web/pull/127)
+- [#127](https://github.com/hireAlanAyala/kissly/pull/127)
 
   A request that is too large is answered. Before, a body over the project's `body_max`, or an
   address and headers over 8,192 bytes, had its connection closed with no answer: the person saw
@@ -1191,7 +1210,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - The log has one line, `request too large: ...`, with the limit and what sets it.
   - A malformed request is closed with no answer, as before.
 
-- [#112](https://github.com/hireAlanAyala/tiger_web/pull/112)
+- [#112](https://github.com/hireAlanAyala/kissly/pull/112)
 
   A server that panics or faults stops, within 5 seconds, on every machine. Before, on 64-bit ARM
   Linux, some panics wrote one line of their stack without end: the server kept its port and its
@@ -1200,21 +1219,21 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
   - The words of a crash have a new line, `stack:`, with the bare addresses, before the functions
     and lines.
-  - The CLI and `tiger-replay` stop the same way.
+  - The CLI and `wal-replay` stop the same way.
 
-- [#111](https://github.com/hireAlanAyala/tiger_web/pull/111)
+- [#111](https://github.com/hireAlanAyala/kissly/pull/111)
 
   Every failure says which kind it is, in every language: a throw, a failed `assert`, a limit the
-  SDK refused at the call, or a CALL the SDK could not read. Under `tiger-web dev` an assertion
+  SDK refused at the call, or a CALL the SDK could not read. Under `kissly dev` an assertion
   stops the server, so that it is not missed, and a failure no longer costs a worker process.
 
   - A RESULT with the failure flag carries its class (`threw`, `assertion`, `limit`,
     `call_unreadable`) before its text, for a request's phase and for a worker's run. The failure
     record keeps it as the cause: `sidecar_failed` and `worker_failed` (a throw), and the new
-    `sidecar_assertion`, `sidecar_limit` and `sidecar_call_unreadable`. `tiger-web failures`
+    `sidecar_assertion`, `sidecar_limit` and `sidecar_call_unreadable`. `kissly failures`
     shows it as `class`, and reads each record by its own protocol: a record written before has
     no class, and says so.
-  - Under `tiger-web dev` (`--failures-on-page`), an assertion stops the server once its record is
+  - Under `kissly dev` (`--failures-on-page`), an assertion stops the server once its record is
     written and its page sent; `dev` prints where it is and starts the server again at the next
     save. A worker's assertion stops it too. A server started any other way never stops for one.
   - A worker's run that fails, of any class, keeps its process: the process runs the next worker.
@@ -1228,7 +1247,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     this server. Failure records of protocol 25 are no longer replayed, and `failures` still
     reads them.
 
-- [#107](https://github.com/hireAlanAyala/tiger_web/pull/107)
+- [#107](https://github.com/hireAlanAyala/kissly/pull/107)
 
   The build holds a render to its handle's statuses both ways: a branch for each status the handle
   returns, and none for a status it does not. A misspelled or left-over branch stops the build,
@@ -1240,7 +1259,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     a test inside a function written in the render, no longer does: write `ctx.status`.
   - `storage_error`, a status nothing ever answered, is gone from every project's list.
 
-- [#106](https://github.com/hireAlanAyala/tiger_web/pull/106)
+- [#106](https://github.com/hireAlanAyala/kissly/pull/106)
 
   The SQL of a handler or a cron reads no clock and draws no randomness, as its code already did
   not. Before, `CURRENT_TIMESTAMP` or `random()` in a write gave other values when the same action
@@ -1253,21 +1272,21 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - Breaking: the build refuses a column in `schema.sql` whose `DEFAULT` is the time or random.
   - A worker's own SQL and a migration may still use both.
 
-- [#105](https://github.com/hireAlanAyala/tiger_web/pull/105)
+- [#105](https://github.com/hireAlanAyala/kissly/pull/105)
 
   An assertion is its condition alone and cannot be caught away; the SDK holds no helper of a
   shop's; handlers and workers run in UTC.
 
   - Breaking: `assert(condition: boolean)` takes no message, and only `true` or `false`. A failure
     names the file and line, and fails the phase or the worker's run even when the code catches it.
-  - Breaking: `unreachable`, `price` and `shortId` are gone from `tigerweb-node`. Copy the ones you
+  - Breaking: `unreachable`, `price` and `shortId` are gone from `kissly`. Copy the ones you
     use.
   - Breaking for code that read the machine's time zone: it is UTC, whatever `TZ` says. Name another
     where you print a time.
 
-- [#101](https://github.com/hireAlanAyala/tiger_web/pull/101)
+- [#101](https://github.com/hireAlanAyala/kissly/pull/101)
 
-  `tiger-web dev` says at once when it cannot work where it is run, and the guide says how to run
+  `kissly dev` says at once when it cannot work where it is run, and the guide says how to run
   Kissly on Windows (WSL 2) and on a Mac (a Linux virtual machine). Before, a project in a folder
   shared with the other system started and then did not see a saved file, and a machine without
   io_uring stopped only after the first compile.
@@ -1275,7 +1294,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - `dev` refuses a project in a shared folder, WSL 1, a kernel with no io_uring, and io_uring
     turned off or blocked (Docker's default profile). Each refusal says what to do.
 
-- [#97](https://github.com/hireAlanAyala/tiger_web/pull/97)
+- [#97](https://github.com/hireAlanAyala/kissly/pull/97)
 
   Four mistakes that passed in silence stop, and say what they are.
 
@@ -1290,7 +1309,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     `SELECT ... FROM pragma_...`.
   - `zig build scripts -- seeds` runs the seeded tests from many seeds, every night on GitHub.
 
-- [#92](https://github.com/hireAlanAyala/tiger_web/pull/92)
+- [#92](https://github.com/hireAlanAyala/kissly/pull/92)
 
   Each worker slot in shared memory is held by the server or by one worker process, never both,
   as each request slot is (rule H, the hand-off). Before, a run's slot was told apart by
@@ -1323,7 +1342,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     protocol 24 is refused at READY; rebuild against this server. Failure records of protocol
     24 are no longer replayed.
 
-- [#95](https://github.com/hireAlanAyala/tiger_web/pull/95)
+- [#95](https://github.com/hireAlanAyala/kissly/pull/95)
 
   The build refuses a handler's SQL that does not fit the project's tables. Before, a misspelt
   column passed the build and failed every request that ran it.
@@ -1336,7 +1355,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     also where the handler catches it.
   - `schema_object_differs` and `schema_rows_differ` show the first difference from both sides.
 
-- [#91](https://github.com/hireAlanAyala/tiger_web/pull/91)
+- [#91](https://github.com/hireAlanAyala/kissly/pull/91)
 
   A new project type-checks, says once why its handlers do not load, and installs with no
   advisory. Before, `npx tsc --noEmit` gave 14 errors inside the SDK, and one mistake at load was
@@ -1344,12 +1363,12 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
   - A project made before this needs Node's types to type-check:
     `npm install -D @types/node@22.19.17`.
-  - A sidecar that cannot start writes why in the file `TIGERWEB_START_FAILURE` names. The server
+  - A sidecar that cannot start writes why in the file `FRAMEWORK_START_FAILURE` names. The server
     says it whole once, and in one line a minute while it goes on. Without the file it is printed
     at each start, as before.
   - tsx is 4.22.5, with esbuild 0.28.1.
 
-- [#88](https://github.com/hireAlanAyala/tiger_web/pull/88)
+- [#88](https://github.com/hireAlanAyala/kissly/pull/88)
 
   Each request slot in shared memory is held by the server or by one process, never both (rule
   H, the hand-off). Before, a slot whose CALL the server gave up (a stream's client gone) was
@@ -1373,7 +1392,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     one. A sidecar of protocol 23 is refused at READY; rebuild against this server. Failure
     records of protocol 23 are no longer replayed.
 
-- [#89](https://github.com/hireAlanAyala/tiger_web/pull/89)
+- [#89](https://github.com/hireAlanAyala/kissly/pull/89)
 
   **Breaking.** A project's tables change in numbered migrations (`migrations/0001_name.sql`),
   which a start applies, each in one transaction with its record of it, and foreign keys are
@@ -1381,14 +1400,14 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   `REFERENCES` was not checked.
 
   - A database made before this has no record of migrations and is refused, unchanged. Reset it
-    once: `tiger-web schema --db=<path> reset` deletes every row, and the next start makes a new
+    once: `kissly schema --db=<path> reset` deletes every row, and the next start makes a new
     one. `schema apply` is gone.
   - The build refuses migrations that do not make what `schema.sql` makes. A start refuses a
     database that is newer, that was changed by hand, or whose rows break a foreign key.
   - A second server on one database is refused: a deploy stops the old one first.
   - The write-ahead log's format is 6. A server from before this does not read its entries.
 
-- [#83](https://github.com/hireAlanAyala/tiger_web/pull/83)
+- [#83](https://github.com/hireAlanAyala/kissly/pull/83)
 
   A request process that sends a frame on its socket after its READY is given up on. Before,
   the server read such a frame as the answer to the CALL it names, while that CALL was still out
@@ -1400,7 +1419,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     its requests get the failure page, nothing applied, and their slots are held until it is
     reaped. The TypeScript SDK and the Zig sidecars send only READY on the socket.
 
-- [#70](https://github.com/hireAlanAyala/tiger_web/pull/70)
+- [#70](https://github.com/hireAlanAyala/kissly/pull/70)
 
   The shared memory a process held is given back only when that process is reaped. Before, a
   request slot whose process's socket closed, or whose kill was asked, was given to the next
@@ -1413,28 +1432,28 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - A server started with `--sidecar` and no `--` sees no reap: such a slot is quarantined,
     said once, and when every slot is, the server stops (exit 1).
 
-- [#69](https://github.com/hireAlanAyala/tiger_web/pull/69)
+- [#69](https://github.com/hireAlanAyala/kissly/pull/69)
 
   The server pairs only the process it started itself. Before, a READY from a process that
   process started (the `node` an `npx` or an `sh` around it had started) was paired, and the
   process the server reaps, the one whose end it can prove, was not the one that mapped the
   shared memory and ran the handlers.
 
-  - Breaking, for every TypeScript project: the `.tigerweb` start line, and the Dockerfile's,
+  - Breaking, for every TypeScript project: the `.framework` start line, and the Dockerfile's,
     must become `node` itself. Change
 
     ```
-    start = npx tigerweb-sidecar $SHM $SOCK
+    start = npx framework-sidecar $SHM $SOCK
     ```
 
     to
 
     ```
-    start = exec node --import tsx node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts $SHM $SOCK
+    start = exec node --import tsx node_modules/kissly/src/bin/framework-sidecar.ts $SHM $SOCK
     ```
 
-    and, in the Dockerfile's `CMD`, `sh -c 'exec npx tigerweb-sidecar "$SHM" "$SOCK"'` to
-    `sh -c 'exec node --import tsx node_modules/tigerweb-node/src/bin/tigerweb-sidecar.ts
+    and, in the Dockerfile's `CMD`, `sh -c 'exec npx framework-sidecar "$SHM" "$SOCK"'` to
+    `sh -c 'exec node --import tsx node_modules/kissly/src/bin/framework-sidecar.ts
     "$SHM" "$SOCK"'`. A server started with the old line stops at the first READY (exit 1) and
     says the line to use. Keep `exec`: where `sh` is dash (Debian, Ubuntu, the template's
     Docker image) `sh -c 'node ...'` forks, and where it is bash (macOS, Fedora) it does not,
@@ -1442,7 +1461,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - Not caught: a process that forks after it connected and leaves the shared memory to its
     child. An adapter must not do it.
 
-- [#18](https://github.com/hireAlanAyala/tiger_web/pull/18)
+- [#18](https://github.com/hireAlanAyala/kissly/pull/18)
 
   A server refuses a sidecar whose generated table is from another build. Before, a
   `handlers.generated.ts` from an older build with the same operations was accepted, and the
@@ -1452,10 +1471,10 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     the sidecar states it in READY and the server compares it with its own.
   - Breaking: sidecar protocol 15, READY is 47 bytes. Failure records of protocol 14 are no
     longer replayed. `--project-zig` and `--manifest` are given together.
-  - A server left running across `tiger-web build` refuses the sidecars it starts until it is
+  - A server left running across `kissly build` refuses the sidecars it starts until it is
     restarted with the new build.
 
-- [#17](https://github.com/hireAlanAyala/tiger_web/pull/17)
+- [#17](https://github.com/hireAlanAyala/kissly/pull/17)
 
   An annotation runs the function written under it, whatever its name and whichever file it
   is in. Before, a `[handle]` above a function not named `handle` never ran and its writes
@@ -1484,7 +1503,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Internals
 
-- [#96](https://github.com/hireAlanAyala/tiger_web/pull/96)
+- [#96](https://github.com/hireAlanAyala/kissly/pull/96)
 
   Three guards on what a request costs. Before, a request wrote about 400 KB whatever it used,
   for three weeks, at half the server's throughput, and no test said so.
@@ -1496,14 +1515,14 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - `zig build scripts -- compare`: the throughput against the last commit measured. It fails
     under 0.93, and gives no verdict on a busy machine.
 
-- [5c600e4](https://github.com/hireAlanAyala/tiger_web/commit/5c600e4)
+- [5c600e4](https://github.com/hireAlanAyala/kissly/commit/5c600e4)
 
   Remove unused `is_sse` flag from the framework's `FwCtx` handler context.
   No handler ever read it, and leaving it in place would have leaked into
   the batched CALL wire format and any future WAL persistence. Render-mode
   wrapping is purely a framework-side encode-time decision now.
 
-- [6013ea2](https://github.com/hireAlanAyala/tiger_web/commit/6013ea2)
+- [6013ea2](https://github.com/hireAlanAyala/kissly/commit/6013ea2)
 
   Phase 0 foundation for the release-engineering plan: pre-flight inventory
   + namespace mapping + ops checklist + `-Dconfig-release` build options +
@@ -1511,9 +1530,9 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   pinning the TB SHA we cp from. Establishes the substrate for
   every subsequent TB cp.
 
-- [7fe91a2](https://github.com/hireAlanAyala/tiger_web/commit/7fe91a2),
+- [7fe91a2](https://github.com/hireAlanAyala/kissly/commit/7fe91a2),
   reverted in commit
-  [d6e0e7e](https://github.com/hireAlanAyala/tiger_web/commit/d6e0e7e).
+  [d6e0e7e](https://github.com/hireAlanAyala/kissly/commit/d6e0e7e).
 
   Brief detour: `config_verify` was renamed to `config-verify` (kebab)
   for internal-consistency with `-Dconfig-release` / `-Dgit-commit`.
@@ -1522,34 +1541,34 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   others) and we now mirror that asymmetry rather than diverge for
   cosmetic uniformity.
 
-- [4a6464c](https://github.com/hireAlanAyala/tiger_web/commit/4a6464c)
+- [4a6464c](https://github.com/hireAlanAyala/kissly/commit/4a6464c)
 
   Phase 1: cp `tigerbeetle/src/multiversion.zig` verbatim into
   `src/framework/multiversion_full.zig`. New decision doc locks
-  TigerWeb's own multiversion-format UUID; TB's UUID is an identity
+  Kissly's own multiversion-format UUID; TB's UUID is an identity
   claim, not a code primitive, so our format gets its own.
 
-- [e1328a1](https://github.com/hireAlanAyala/tiger_web/commit/e1328a1)
+- [e1328a1](https://github.com/hireAlanAyala/kissly/commit/e1328a1)
 
   Sync the release plan + roadmap with Phase 0/1 actuals. Plan now
   reflects every completed deliverable plus an effort-actuals table
   for future estimate calibration.
 
-- [5ca0cb1](https://github.com/hireAlanAyala/tiger_web/commit/5ca0cb1)
+- [5ca0cb1](https://github.com/hireAlanAyala/kissly/commit/5ca0cb1)
 
   Phase 2: rename `multiversion_full.zig` → `multiversion.zig`, wire
   into the unit-test build target, and cp `vsr.Timeout` + the backoff
-  helper from `tigerbeetle/src/vsr.zig` into `src/tiger_web.zig`. Five
+  helper from `tigerbeetle/src/vsr.zig` into `src/dte.zig`. Five
   backoff/RTT constants + `releases_max` (TB's `vsr_releases_max`,
   renamed to drop the TB-internal namespace) cp'd verbatim from TB.
   Earlier plan's split into separate `release.zig` + `multiversion.zig`
   was reverted: TB doesn't split; matching their structure was simpler
   and structurally cleaner.
 
-- [66a033a](https://github.com/hireAlanAyala/tiger_web/commit/66a033a)
+- [66a033a](https://github.com/hireAlanAyala/kissly/commit/66a033a)
 
   Reframe Phase 3 of the release plan: initialize this CHANGELOG.md
-  with a `## TigerWeb (unreleased)` heading per TB's `changelog.zig`
+  with a `## Kissly (unreleased)` heading per TB's `changelog.zig`
   first-run pattern. Phase 7 (the actual release cut) promotes the
   heading to a versioned one and fills the `Released:` date.
 

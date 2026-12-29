@@ -26,7 +26,7 @@ const message = @import("project").message;
 const auth = @import("framework/auth.zig");
 const App = @import("app.zig");
 const state_machine = @import("state_machine.zig");
-const tiger_worker = @import("framework/worker.zig");
+const framework_worker = @import("framework/worker.zig");
 const TestStateMachine = App.SM;
 const PRNG = @import("stdx").PRNG;
 
@@ -44,7 +44,7 @@ fn make_test_product(id: u128, name: []const u8, price: u32) message.Product {
 
 // Test types — lazily evaluated. Only compiled when a test block
 // references them. Keeps the SM module light for importers.
-const sm_test_key: *const auth.Key = &auth.Key.init("tiger-web-test-key-0123456789ab!");
+const sm_test_key: *const auth.Key = &auth.Key.init("framework-test-key-0123456789ab!");
 
 fn list_params(active_filter: message.ListParams.ActiveFilter) message.ListParams {
     var params = std.mem.zeroes(message.ListParams);
@@ -83,8 +83,8 @@ fn test_execute(sm: *TestStateMachine, msg: message.Message) message.PipelineRes
     };
     // What the handle dispatches is committed by the server, which this
     // path does not go through.
-    var dispatches_buf: [tiger_worker.section_max]u8 = undefined;
-    var dispatches = tiger_worker.DispatchScope.init(&dispatches_buf);
+    var dispatches_buf: [framework_worker.section_max]u8 = undefined;
+    var dispatches = framework_worker.DispatchScope.init(&dispatches_buf);
     const handle_result = handler.handler_execute(cache, msg, fw, &write_view, &dispatches);
     // The shop's handlers keep to the write limits; the server's
     // refusal of a handler that does not is tested in `sim_sidecar_native.zig`.

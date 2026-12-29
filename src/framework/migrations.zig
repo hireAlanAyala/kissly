@@ -16,9 +16,9 @@
 //! Two tables, both the framework's own (`protocol.
 //! table_name_reserved_prefix`, denied to every statement of a project):
 //!
-//! - `tiger_web_migrations`: a row per migration applied, 1 to n with
+//! - `framework_migrations`: a row per migration applied, 1 to n with
 //!   none missing, with the SHA-256 of the file that was applied.
-//! - `tiger_web_schema`: the project's rows of `sqlite_master` as the
+//! - `framework_schema`: the project's rows of `sqlite_master` as the
 //!   last migration left them. A copy and not a digest of it: it finds
 //!   the same, and it can say which table was changed since.
 //!
@@ -394,12 +394,12 @@ pub fn refusal_write(
             "  = saved: {}\n" ++
             "  = why: this server did not make them, so it cannot tell what they are\n" ++
             "  = help: if this is the wrong folder, correct --data. A new site is made in a " ++
-            "folder of its own: `tiger-web create --data=<folder>`\n", .{
+            "folder of its own: `kissly create --data=<folder>`\n", .{
             db, tables.first.slice(), More{ .word = " and", .count = tables.count - 1 }, outcome,
         }),
         .record_unreadable => |*message| try start_error.write(w, .database_unrecorded, "{s}'s " ++
             "record of migrations cannot be read\n" ++
-            "  --> the table tiger_web_migrations\n" ++
+            "  --> the table framework_migrations\n" ++
             "  = saved: {}\n" ++
             "  = cause: {s}\n" ++
             "  = why: the table is the server's own, and it did not write it so: it cannot " ++
@@ -411,7 +411,7 @@ pub fn refusal_write(
             "  = saved: {}\n" ++
             "  = why: something other than a migration changed them, and the server and its " ++
             "next migration were written for the tables as they were\n" ++
-            "  = help: undo it with the sqlite3 tool (the table tiger_web_schema has each as " ++
+            "  = help: undo it with the sqlite3 tool (the table framework_schema has each as " ++
             "it was), and write the change as a migration\n", .{
             db,
             differs.applied,
@@ -518,13 +518,13 @@ pub const Restore = struct {
     folder: []const u8,
 
     pub fn format(restore: Restore, comptime _: []const u8, _: anytype, w: anytype) !void {
-        try w.print("put your last backup in its place: `tiger-web restore --data={s} <your " ++
+        try w.print("put your last backup in its place: `kissly restore --data={s} <your " ++
             "backup>`. It keeps what is there now, in a folder beside it", .{restore.folder});
     }
 };
 
 /// Which it is, the command itself asks: it deletes no site's data.
-const reset_help = " If it is development data, whose every row can be lost: `tiger-web reset`";
+const reset_help = " If it is development data, whose every row can be lost: `kissly reset`";
 
 /// The folder of a database, as `--data` names it.
 fn folder_of(db: []const u8) []const u8 {
@@ -881,37 +881,37 @@ const Statement = struct {
 /// LIKE takes both cases of a letter for one, as SQLite's names do.
 fn project_objects(comptime name: []const u8) []const u8 {
     return name ++ " NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND " ++
-        name ++ " NOT LIKE 'tiger\\_web\\_%' ESCAPE '\\'";
+        name ++ " NOT LIKE 'framework\\_%' ESCAPE '\\'";
 }
 
 comptime {
-    assert(std.mem.eql(u8, protocol.table_name_reserved_prefix, "tiger_web_"));
+    assert(std.mem.eql(u8, protocol.table_name_reserved_prefix, "framework_"));
 }
 
 const objects_unrecorded_sql = "SELECT name, count(*) OVER () FROM sqlite_master WHERE " ++
     project_objects("name") ++ " ORDER BY type = 'table' DESC, rowid LIMIT 1;";
 const record_exists_sql =
-    "SELECT count(*) FROM sqlite_master WHERE name = 'tiger_web_migrations';";
+    "SELECT count(*) FROM sqlite_master WHERE name = 'framework_migrations';";
 const record_read_sql =
-    "SELECT number, name, digest, recorded_at_ms FROM tiger_web_migrations ORDER BY number;";
+    "SELECT number, name, digest, recorded_at_ms FROM framework_migrations ORDER BY number;";
 const objects_changed_sql =
     "SELECT m.type, m.name, CASE WHEN s.sql IS NULL THEN 0 ELSE 1 END " ++
-    "FROM sqlite_master m LEFT JOIN tiger_web_schema s ON s.type = m.type AND s.name = m.name " ++
+    "FROM sqlite_master m LEFT JOIN framework_schema s ON s.type = m.type AND s.name = m.name " ++
     "WHERE " ++ project_objects("m.name") ++ " AND s.sql IS NOT m.sql " ++
-    "UNION ALL SELECT s.type, s.name, 2 FROM tiger_web_schema s WHERE NOT EXISTS " ++
+    "UNION ALL SELECT s.type, s.name, 2 FROM framework_schema s WHERE NOT EXISTS " ++
     "(SELECT 1 FROM sqlite_master m WHERE m.type = s.type AND m.name = s.name) ORDER BY 1, 2;";
 
 const record_create_sql =
-    "CREATE TABLE tiger_web_migrations (" ++
+    "CREATE TABLE framework_migrations (" ++
     "number INTEGER PRIMARY KEY, name TEXT NOT NULL, " ++
     "digest BLOB NOT NULL CHECK (length(digest) = 32), " ++
     "recorded_at_ms INTEGER NOT NULL) STRICT; " ++
-    "CREATE TABLE tiger_web_schema (" ++
+    "CREATE TABLE framework_schema (" ++
     "type TEXT NOT NULL, name TEXT NOT NULL, sql TEXT NOT NULL, " ++
     "PRIMARY KEY (type, name)) STRICT, WITHOUT ROWID;";
-const record_insert_sql = "INSERT INTO tiger_web_migrations VALUES (?1, ?2, ?3, ?4);";
-const schema_copy_sql = "DELETE FROM tiger_web_schema; " ++
-    "INSERT INTO tiger_web_schema SELECT type, name, sql FROM sqlite_master WHERE " ++
+const record_insert_sql = "INSERT INTO framework_migrations VALUES (?1, ?2, ?3, ?4);";
+const schema_copy_sql = "DELETE FROM framework_schema; " ++
+    "INSERT INTO framework_schema SELECT type, name, sql FROM sqlite_master WHERE " ++
     project_objects("name") ++ ";";
 
 // =====================================================================
@@ -1068,7 +1068,7 @@ pub fn number_read(db: *c.sqlite3) error{RecordUnreadable}!u16 {
     if (!exists.step()) return error.RecordUnreadable;
     if (exists.integer(0) == 0) return 0;
 
-    var last = Statement.init(db, "SELECT max(number) FROM tiger_web_migrations;");
+    var last = Statement.init(db, "SELECT max(number) FROM framework_migrations;");
     defer last.deinit();
 
     if (!last.step()) return error.RecordUnreadable;
@@ -1410,7 +1410,7 @@ fn transact_body(
 // =====================================================================
 
 /// Rows as the tables held them after one migration, for a test that
-/// begins from them (`tiger-web check`, `docs/guide/testing-kept-rows.md`).
+/// begins from them (`kissly check`, `docs/guide/testing-kept-rows.md`).
 /// No server takes any: only `migrate_kept` does, on a new database.
 pub const Kept = struct {
     /// The migration the rows are of: they are put in after it.
@@ -1754,8 +1754,8 @@ pub const settings = [_]Setting{
         .why = "in any other mode a program that reads the database stops the server's " ++
             "writes, and a machine that loses power can leave the file damaged",
         .help = "SQLite's write-ahead log does not work on a network file system. Take the " ++
-            "database to a folder on a disk of this machine: `tiger-web backup --data=<folder> " ++
-            "shop.db`, then `tiger-web restore --data=<new folder> shop.db`",
+            "database to a folder on a disk of this machine: `kissly backup --data=<folder> " ++
+            "shop.db`, then `kissly restore --data=<new folder> shop.db`",
     },
 };
 
@@ -1890,7 +1890,7 @@ pub fn script_apply(db: *c.sqlite3, sql: []const u8, purpose: Purpose) ?Refusal.
 /// The objects whose name is the framework's.
 fn reserved_count(db: *c.sqlite3) i64 {
     var count = Statement.init(db, "SELECT count(*) FROM sqlite_master " ++
-        "WHERE name LIKE 'tiger\\_web\\_%' ESCAPE '\\';");
+        "WHERE name LIKE 'framework\\_%' ESCAPE '\\';");
     defer count.deinit();
 
     const row = count.step();

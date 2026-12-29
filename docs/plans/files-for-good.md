@@ -37,7 +37,7 @@ The design, with three features written out: `files-for-good-design.md`.
 - [x] **3. `pack.delete(name, {})`**, in the handle alone, with the save or not at
   all; the days the bytes are kept, said by the site's owner at the start. And
   what only a worker was given ends with the worker.
-- [ ] **4. `tiger-web pack verify`**, and what `restore` says of files that are gone.
+- [ ] **4. `kissly pack verify`**, and what `restore` says of files that are gone.
 - [x] **5. How much may be added.** The hour's limits (256 MiB a visitor, 1 GiB a
   site) can be set by the site's owner. Today ten guests of a wedding fill the
   site's hour, and one stranger with new cookies can take it from everybody:

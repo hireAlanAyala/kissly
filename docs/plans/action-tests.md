@@ -1,4 +1,4 @@
-# Plan: written tests, run by `tiger-web check`
+# Plan: written tests, run by `kissly check`
 
 A developer states "cancel the order, and the stock is back" as steps,
 and Kissly plays them against the project's real handlers and a real
@@ -179,7 +179,7 @@ each can be widened later without breaking a test.
   sign_in.steps`. Twenty tests that sign in are not twenty tests of it,
   and a rule that only a list reaches is found by its name.
 - Each test has a new database and a handlers' process of its own, in UTC
-  and `en_US`. What a failed test left stays in `tigerweb/check/runs/`,
+  and `en_US`. What a failed test left stays in `framework/check/runs/`,
   where `replay` and `failures` read it.
 
 The owner, 2026-12-27, after the booking application's 71 tests: the

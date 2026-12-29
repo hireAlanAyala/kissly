@@ -3,12 +3,12 @@
 # The image holds a project that is already built. On the machine that
 # builds the image:
 #
-#   tiger-web build
+#   kissly build
 #   docker build -t myapp .
 #
 # Once, to make the database, and then to run the site on it:
 #
-#   docker run --rm -v myapp-data:/data myapp ./tigerweb/bin/tiger-web create --data=/data
+#   docker run --rm -v myapp-data:/data myapp ./framework/bin/server create --data=/data
 #   docker run -p 127.0.0.1:3000:3000 -v myapp-data:/data -e SECRET_KEY=<32 bytes> \
 #       --security-opt seccomp=unconfined myapp
 #
@@ -51,4 +51,4 @@ EXPOSE 3000
 # they are compiled into it.
 # It starts the processes that run the handlers, with this image's
 # `node`, and starts one again when it dies.
-CMD ["./tigerweb/bin/tiger-web", "start", "--address=0.0.0.0", "--port=3000", "--data=/data"]
+CMD ["./framework/bin/server", "start", "--address=0.0.0.0", "--port=3000", "--data=/data"]

@@ -51,7 +51,7 @@ function looks(): Record<string, number> {
     f();
     seen[name] = addon.processorYields() - before;
   };
-  const name = `tiger-one-processor-test-${process.pid}`;
+  const name = `framework-one-processor-test-${process.pid}`;
   try {
     const requests = regionMake(name);
     const handle = addon.openRequests(`/${name}`, mine, HandoffRegion);

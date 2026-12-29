@@ -1,7 +1,7 @@
-//! The project's own tests of plain functions, which `tiger-web check`
+//! The project's own tests of plain functions, which `kissly check`
 //! runs beside the written ones: a calculation needs no person, request,
 //! clock or row, and is tested in the project's language, next to its
-//! function. The command is the project's (`unit_tests` in `.tigerweb`),
+//! function. The command is the project's (`unit_tests` in `.framework`),
 //! so that no test tool and no language is known here.
 //!
 //! It is run whatever the written tests came to, and one line says how it
@@ -118,7 +118,7 @@ pub fn run_say(allocator: std.mem.Allocator, all: bool) Said {
         command_error.write(std.io.getStdErr().writer(), .units_failed, "the unit tests could " ++
             "not be run\n" ++
             "  = cause: {s}\n" ++
-            "  = help: run the command by hand: it is the line `unit_tests` of .tigerweb\n", .{
+            "  = help: run the command by hand: it is the line `unit_tests` of .framework\n", .{
             @errorName(err),
         }) catch {};
         return .refused;
@@ -134,14 +134,14 @@ fn project_run(allocator: std.mem.Allocator, all: bool, writer: anytype) !Said {
 
     const arena = arena_instance.allocator();
     if (!all) {
-        try writer.writeAll("unit tests not run: `tiger-web check` with no test named runs them\n");
+        try writer.writeAll("unit tests not run: `kissly check` with no test named runs them\n");
         return .passed;
     }
     const settings = project_settings.read(arena, std.io.getStdErr().writer()) catch {
         return .refused;
     };
     const command = (if (settings) |*found| found.unit_tests() else null) orelse {
-        try writer.writeAll("no unit tests: .tigerweb names no command for them. " ++
+        try writer.writeAll("no unit tests: .framework names no command for them. " ++
             "For those beside your functions, add `unit_tests = " ++ command_example ++ "`\n");
         return .passed;
     };

@@ -321,7 +321,7 @@ pub fn lines_make(arena: std.mem.Allocator, facts: *const Facts, seen: *const Se
 /// not read the guide.
 fn notes_make(maker: *Maker) !void {
     for ([_][]const u8{
-        "`tiger-web check` writes this file, from the code and from what the tests did",
+        "`kissly check` writes this file, from the code and from what the tests did",
         "`reached by`: a test got there. Not that it would fail if the rule were broken",
         "`once`: one step of all the tests got there, so with one set of values",
         "`NOT REACHED`: no test got that answer, or stated what that worker was told. A rule " ++

@@ -16,7 +16,7 @@
 //! it, and would fail for its reason and not for theirs.
 //!
 //! How a request is sent: as the browser's engine sends a page's calls
-//! (`Kissly-Request`), when the project's pages run it, so that every
+//! (`Engine-Request`), when the project's pages run it, so that every
 //! answer an action gives can be delivered: a navigation is refused a
 //! script call. A person has a cookie jar and one page open.
 //!
@@ -599,7 +599,7 @@ pub const Runner = struct {
             // Its page is the person's: a number that is never zero.
             person.calls += 1;
             const page = checksum(person.name) | 1;
-            try writer.print("Kissly-Request: {x:0>32} {d}\r\nKissly-Build: {x:0>32}\r\n", .{
+            try writer.print("Engine-Request: {x:0>32} {d}\r\nEngine-Build: {x:0>32}\r\n", .{
                 page,
                 person.calls,
                 App.engine_build,
@@ -1464,7 +1464,7 @@ fn simulation_error(
         try std.fmt.allocPrint(arena, "`{s}` ran: ", .{@tagName(value)})
     else
         "";
-    const printed = "what the handlers print is not shown here, and `tiger-web dev` shows it";
+    const printed = "what the handlers print is not shown here, and `kissly dev` shows it";
     return switch (err) {
         error.HandlersNeverAnswered => .{
             .label = "a handler gave no answer in 30 seconds",

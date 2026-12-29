@@ -1,5 +1,5 @@
 {
-  "name": "tigerweb-client",
+  "name": "framework-client",
   "version": "0.1.0",
   "private": true,
   "description": "The browser engine: signals, {{ }}, action calls, live streams and the arrival rules",

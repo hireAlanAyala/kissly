@@ -760,17 +760,17 @@ fn example_sdk_a(kind: Kind) ?Example {
     const handle = "// [handle] .place_order\nexport function handle(ctx, db) {\n";
     const worker = "// [worker] .charge_payment\n";
     return switch (kind) {
-        .sdk_imported_as_namespace => sdk("import * as sdk from \"tigerweb-node\";\n"),
-        .sdk_imported_by_default => sdk("import sdk from \"tigerweb-node\";\n"),
-        .sdk_required => sdk("const sdk = require(\"tigerweb-node\");\n"),
-        .sdk_imported_at_run_time => sdk("const sdk = await import(\"tigerweb-node\");\n"),
-        .sdk_exported_again => sdk("export { worker } from \"tigerweb-node\";\n"),
+        .sdk_imported_as_namespace => sdk("import * as sdk from \"kissly\";\n"),
+        .sdk_imported_by_default => sdk("import sdk from \"kissly\";\n"),
+        .sdk_required => sdk("const sdk = require(\"kissly\");\n"),
+        .sdk_imported_at_run_time => sdk("const sdk = await import(\"kissly\");\n"),
+        .sdk_exported_again => sdk("export { worker } from \"kissly\";\n"),
         .sdk_path_imported => .{
             .path = ts,
-            .source = "import { worker } from \"tigerweb-node/src/worker\";\n",
-            .at = "\"tigerweb-node/src/worker\"",
+            .source = "import { worker } from \"kissly/src/worker\";\n",
+            .at = "\"kissly/src/worker\"",
         },
-        .sdk_named_outside_import => sdk("const name = \"tigerweb-node\";\n"),
+        .sdk_named_outside_import => sdk("const name = \"kissly\";\n"),
         .name_imported_from_other_module => .{
             .path = ts,
             .source = "import { worker } from \"./jobs\";\n",
@@ -829,12 +829,12 @@ fn example_sdk_b(kind: Kind) ?Example {
         },
         .operation_renamed => .{
             .path = ts,
-            .source = "import { operation } from \"tigerweb-node\";\n",
+            .source = "import { operation } from \"kissly\";\n",
             .at = "operation",
         },
         .render_list_renamed => .{
             .path = ts,
-            .source = "import { value, signals } from \"tigerweb-node\";\n",
+            .source = "import { value, signals } from \"kissly\";\n",
             .at = "signals",
             .name = "signals",
         },
@@ -880,7 +880,7 @@ fn example_sdk_b(kind: Kind) ?Example {
 }
 
 fn sdk(source: []const u8) Example {
-    return .{ .path = ts, .source = source, .at = "\"tigerweb-node\"" };
+    return .{ .path = ts, .source = source, .at = "\"kissly\"" };
 }
 
 fn example_code_a(kind: Kind) ?Example {
@@ -1069,8 +1069,8 @@ fn example_code_b(kind: Kind) ?Example {
         .sql_names_reserved_table => .{
             .path = ts,
             .source = prefetch ++
-                "  return { log: db.query(\"SELECT * FROM tiger_web_log\", []) };\n",
-            .at = "SELECT * FROM tiger_web_log",
+                "  return { log: db.query(\"SELECT * FROM framework_log\", []) };\n",
+            .at = "SELECT * FROM framework_log",
             .in = "[prefetch] .get_order",
         },
         .sql_not_literal => .{
@@ -1265,7 +1265,7 @@ const guide_head =
     \\src/build_diagnostic.zig and src/build_diagnostic_examples.zig. Do
     \\not edit: change the words there, and build this page again. -->
     \\
-    \\`tiger-web build` reads every handler before it compiles anything. When
+    \\`kissly build` reads every handler before it compiles anything. When
     \\a handler breaks one of the framework's rules, the build stops and says
     \\so, once for each mistake, sorted by file and place:
     \\
@@ -1311,7 +1311,7 @@ const guide_head =
     \\The build reads the handlers for the framework's own rules. It does not
     \\check types, so a name that is defined nowhere, a method that does not
     \\exist or a field spelt wrong builds, and throws when the action runs:
-    \\`tiger-web check` and the page then show it at its line. The TypeScript
+    \\`kissly check` and the page then show it at its line. The TypeScript
     \\compiler, which a new project has, finds those before: `npx tsc --noEmit`.
     \\
     \\Each section below is one kind, with an example as the build prints it.

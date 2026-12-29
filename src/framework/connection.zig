@@ -837,7 +837,7 @@ pub fn ConnectionType(
 
         /// Answer the ready stream request, its identity resolved, with
         /// the first event the server wrote at `sse.stream_event_offset`
-        /// of `send_buf`, `event_len` bytes (`kissly.event_write`, within
+        /// of `send_buf`, `event_len` bytes (`client_wire.event_write`, within
         /// a stream's event: `http_response.stream_event_fits`), and keep
         /// the connection open: `.streaming`. The request's bytes stay in
         /// the receive buffer for the stream's whole life.
@@ -965,7 +965,7 @@ pub fn ConnectionType(
         }
 
         /// Answer the ready engine stream request of a live call that
-        /// failed (`Kissly-Request` with an order) with the failure
+        /// failed (`Engine-Request` with an order) with the failure
         /// notice, as any call's: a stream's headers, one chunk with the
         /// notice's event, `event_len` bytes the server wrote at
         /// `sse.stream_event_offset` (`failure_page.write_engine_event`),

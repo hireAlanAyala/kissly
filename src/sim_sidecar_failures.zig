@@ -1378,12 +1378,12 @@ test "failures: a CALL answered after N ticks records N, failure or call record"
 /// HTML, quotes, and an event's end followed by an event of its
 /// own.
 const hostile_text = "[handle] .create_product: </pre></section></div>" ++
-    "<script>alert('x')</script>\"&\n\nevent: kissly\n" ++
+    "<script>alert('x')</script>\"&\n\nevent: answer\n" ++
     "data: at 0\r\ndata: html <p>owned</p>\n\n";
 
 const hostile_escaped = "[handle] .create_product: &lt;/pre&gt;&lt;/section&gt;&lt;/div&gt;" ++
     "&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt;&quot;&amp;&#10;&#10;event: " ++
-    "kissly&#10;data: at 0&#13;&#10;" ++
+    "answer&#10;data: at 0&#13;&#10;" ++
     "data: html &lt;p&gt;owned&lt;/p&gt;&#10;&#10;";
 
 fn expect_contains(body: []const u8, part: []const u8) !void {
@@ -1400,7 +1400,7 @@ test "failures: the development page shows the record, both forms, its error tex
         defer h.deinit();
 
         try h.failures_record(slot_count, true);
-        h.failures_on_page("my shop/tiger_web.db");
+        h.failures_on_page("my shop/site.db");
 
         h.connect_sidecar();
         h.connect_http();
@@ -1432,19 +1432,19 @@ test "failures: the development page shows the record, both forms, its error tex
         }));
         try expect_contains(body, try std.fmt.bufPrint(
             &line_buffer,
-            "tiger-web failures --data=&#39;my shop/tiger_web.db&#39; {s}</pre>",
+            "kissly failures --data=&#39;my shop/site.db&#39; {s}</pre>",
             .{hex},
         ));
         try expect_contains(body, try std.fmt.bufPrint(
             &line_buffer,
-            "tiger-web replay --data=&#39;my shop/tiger_web.db&#39; {s}</pre>",
+            "kissly replay --data=&#39;my shop/site.db&#39; {s}</pre>",
             .{hex},
         ));
         // Nothing of the text is markup, or a line of the event stream.
         try std.testing.expect(std.mem.indexOf(u8, body, "<script") == null);
         try std.testing.expect(std.mem.indexOf(u8, body, "<p>owned") == null);
         if (is_call) {
-            const event_head = "event: kissly\ndata: at ";
+            const event_head = "event: answer\ndata: at ";
             try std.testing.expect(std.mem.startsWith(u8, body, event_head));
             try std.testing.expectEqual(@as(usize, 0), std.mem.count(u8, body, "\nevent:"));
             try std.testing.expectEqual(@as(usize, 2), std.mem.count(u8, body, "\ndata:"));
@@ -1463,7 +1463,7 @@ test "failures: the development page of a request with no slot says it has no re
         defer h.deinit();
 
         try h.failures_record(slot_count, true);
-        h.failures_on_page("tiger_web.db");
+        h.failures_on_page("site.db");
 
         // No sidecar: answered at once, with no slot.
         h.connect_http();
@@ -1474,7 +1474,7 @@ test "failures: the development page of a request with no slot says it has no re
         try std.testing.expectEqual(@as(?u128, null), response.reference());
         try expect_contains(response.body, "Your handlers are not running, so nothing ran " ++
             "for this request and nothing was recorded.");
-        try std.testing.expect(std.mem.indexOf(u8, response.body, "tiger-web failures") == null);
+        try std.testing.expect(std.mem.indexOf(u8, response.body, "kissly failures") == null);
         try std.testing.expectEqual(@as(u64, 0), h.failures.?.written);
     }
 }
@@ -1520,8 +1520,8 @@ test "failures: without --development an answer is the production one, byte for 
         try std.testing.expectEqualStrings(expected_body, response.body);
         try std.testing.expect(std.mem.indexOf(u8, response.body, "boom") == null);
         try std.testing.expect(std.mem.indexOf(u8, response.body, "create_product") == null);
-        try std.testing.expect(std.mem.indexOf(u8, response.body, "tiger-web failures") == null);
-        try std.testing.expect(std.mem.indexOf(u8, response.body, "data-tiger-web-record") == null);
+        try std.testing.expect(std.mem.indexOf(u8, response.body, "kissly failures") == null);
+        try std.testing.expect(std.mem.indexOf(u8, response.body, "data-framework-record") == null);
     }
 }
 
@@ -1681,7 +1681,7 @@ test "failures: on a development server an assertion stops it, once recorded and
         defer h.deinit();
 
         try h.failures_record(slot_count, false);
-        h.failures_on_page("tiger_web.db");
+        h.failures_on_page("site.db");
         h.connect_sidecar();
         h.connect_http();
         for ([_]protocol.FailureClass{ .threw, .limit, .call_unreadable }) |class| {
@@ -1729,7 +1729,7 @@ test "failures: on a development server a worker's assertion stops it, once reco
     defer h.deinit();
 
     try h.failures_record(slot_count, false);
-    h.failures_on_page("tiger_web.db");
+    h.failures_on_page("site.db");
     h.connect_sidecar();
     h.connect_http();
     // A throw first: recorded, and the server goes on.

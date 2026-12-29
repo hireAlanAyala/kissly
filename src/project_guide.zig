@@ -1,9 +1,9 @@
-//! The guide in a project, `tigerweb/guide/`: the pages of `docs/guide/`
-//! as they were when this `tiger-web` was built, so that what a person or
+//! The guide in a project, `framework/guide/`: the pages of `docs/guide/`
+//! as they were when this `kissly` was built, so that what a person or
 //! an agent reads is what the version they run does.
 //!
 //! The CLI carries the pages (`cli.zig`, `guide_pages`), and `new` and
-//! every build write them. The folder is generated, as all of `tigerweb/`
+//! every build write them. The folder is generated, as all of `framework/`
 //! is, and a page in it is this program's: one that differs is written
 //! again, and a Markdown file that is no page of this version, which an
 //! older one wrote, is deleted. Nothing outside the folder is touched, and
@@ -12,7 +12,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 
-pub const guide_dir = "tigerweb/guide";
+pub const guide_dir = "framework/guide";
 pub const page_extension = ".md";
 
 pub const Page = struct { name: []const u8, text: []const u8 };
@@ -100,7 +100,7 @@ test "project guide: the pages of this version, and no page of an older one" {
 
     // What is not a page of the folder is nobody's to delete.
     const others = [_][]const u8{
-        "gone.md",                "tigerweb/gone.md", guide_dir ++ "/notes.txt",
+        "gone.md",                "framework/gone.md", guide_dir ++ "/notes.txt",
         guide_dir ++ "/my/of.md",
     };
     try tmp.dir.makePath(guide_dir ++ "/my");
@@ -142,7 +142,7 @@ test "project guide: a link in the folder's place is not followed" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
-    try tmp.dir.makePath("tigerweb");
+    try tmp.dir.makePath("framework");
     try tmp.dir.makeDir("elsewhere");
     try tmp.dir.writeFile(.{ .sub_path = "elsewhere/mine.md", .data = "mine\n" });
     try tmp.dir.symLink("../elsewhere", guide_dir, .{ .is_directory = true });

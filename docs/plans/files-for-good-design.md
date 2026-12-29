@@ -16,7 +16,7 @@ the files as they were built (#179).
    the commit, and its bytes are erased later.
 4. **`--pack-delete-days=<N>`**, said at every start of a site that deletes:
    how long the bytes stay. Advised: at least the age of the oldest backup.
-5. **`tiger-web pack verify`**: rows, saved names and the bucket compared. It
+5. **`kissly pack verify`**: rows, saved names and the bucket compared. It
    only reports.
 6. **`check` fails** when a row names a deleted file, or a kept file is named by
    no row.
@@ -124,7 +124,7 @@ row, or `pack.delete` it."
   the page. The limit is true: the size is the server's, and one mutation runs
   at a time.
 - `forgotten` holds ids only and is kept. After a restore the operator copies
-  its rows out of the replaced database (`tiger_web.db.replaced-<time>/`, which
+  its rows out of the replaced database (`site.db.replaced-<time>/`, which
   `restore` keeps) into the restored one, and the cron forgets them again.
 
 ## C. A payload used once
@@ -139,7 +139,7 @@ row, or `pack.delete` it."
 ```
 
 **Today, from the code.** `claim` searches `done.dispatches` as it does
-`done.writes`, so the name is put in `tiger_web_packs` and kept for good. No
+`done.writes`, so the name is put in `framework_packs` and kept for good. No
 row names it, so `pack.delete` can never reach it, and `check`'s new fact would
 fail every such test. What a worker packs and nobody saves is right already: it
 is not claimed, and goes after two hours.
@@ -243,10 +243,10 @@ the data's order.
   every kind of action. `pack.delete(ctx.data.photo, {})` is refused whole.
 - A name the same handle also writes is refused whole.
 - At most 16 in a handle, fewer than `writes_max` (21).
-- The name moves from `tiger_web_packs` to a table of names to erase, with the
+- The name moves from `framework_packs` to a table of names to erase, with the
   time, and the log's entry records it, as it does a revoke.
 - **Shown no more:** `page.pack` and a public name's redirect answer only for a
-  name in `tiger_web_packs`, one read by key, to be measured. Addresses given
+  name in `framework_packs`, one read by key, to be measured. Addresses given
   out live on, 5 minutes private and 7 days public, and the guide says so.
 - **Erasing:** every 10 minutes the server syncs the database (the full sync
   `storage.zig` has), then erases what was due before the sync, one call a
@@ -283,7 +283,7 @@ name a file that the copy has decided to erase. The expiry of unsaved uploads
 knew this already: a restore forgets the hours, so a copy ends only uploads it
 let in itself. The eraser had no such rule.
 
-**The rule.** `restore` writes the time into the copy (`tiger_web_pack_restored`,
+**The rule.** `restore` writes the time into the copy (`framework_pack_restored`,
 one row). For 7 days after it, the eraser passes over every file whose name is
 not newer than that time. A file added after the restore is the copy's alone
 and is erased as always. When the 7 days are over, what waited is erased in the
@@ -348,8 +348,8 @@ knows which it is, and nothing else does. `restore` would require one of two
 words, with no default:
 
 ```
-tiger-web restore --as=site  --data=/var/lib/shop     /mnt/backups/shop.db
-tiger-web restore --as=trial --data=/var/lib/shop-try /mnt/backups/shop.db
+kissly restore --as=site  --data=/var/lib/shop     /mnt/backups/shop.db
+kissly restore --as=trial --data=/var/lib/shop-try /mnt/backups/shop.db
 ```
 
 `site`: this database is the site now, and erases on its days from the first

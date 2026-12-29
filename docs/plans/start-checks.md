@@ -1,7 +1,7 @@
 # A command checks what it needs first, and says all of it
 
 2026-12-28. A design, accepted; not built. "Today" is main at `c051ee35`
-(the clone `tiger_web-site-clone`); "-98" and "-99" are the two branches in
+(the clone `/mnt/ssd/replaceable/tiger_web-site-clone`); "-98" and "-99" are the two branches in
 flight (`fresh-machines`, `start-order`). Every file:line below was read.
 
 ## The answer
@@ -65,10 +65,10 @@ that branch, **new** = to build. "Alone" = said, but in a round of its own.
 
 | Needs | How | Said | Today |
 |---|---|---|---|
-| a project here; `.tigerweb` readable, its version this program's; `src/` | read | `there is no .tigerweb file here...` | M `cli.zig:700-706`, before the lock |
+| a project here; `.framework` readable, its version this program's; `src/` | read | `there is no .framework file here...` | M `cli.zig:700-706`, before the lock |
 | `dev`: a folder and kernel it can work in | mount table, release | `this project is in a folder shared with another system` | M `cli.zig:1069`, first |
 | `node` 22+, `npm`, the package named | `--version`, read | `node ... is too old` | M `project_tools.zig:36` |
-| `tigerweb/` writable | `access(read_write)` | `cannot write in tigerweb/, or operations.json` | M `cli.zig:754, 784` |
+| `framework/` writable | `access(read_write)` | `cannot write in framework/, or operations.json` | M `cli.zig:754, 784` |
 | a cache folder: `HOME` or `XDG_CACHE_HOME`, absolute | the environment | **no words**: `error.NoHomeDirectory` (`toolchain.zig:97`) leaves through `main_result`'s `else` (`cli.zig:176`) as a trace | **new** |
 | the cache writable, with room for the compiler and one build | `access`, `statfs` | **no words** | **new** |
 | memory to compile | `/proc/meminfo`, control groups | refused under 750 MB | 98 (`build_memory.zig`), but in `server_compile`, after `npm install` ran |
@@ -110,7 +110,7 @@ if (missing.length > 0) throw new Error("not set: " + missing.join(", "));
 A program (`ffmpeg`) is checked the same way, in the file that uses it.
 
 **Decided 2026-12-28: no syntax yet.** The smallest declared form would be
-one line of `.tigerweb`, `needs = STRIPE_KEY, MAIL_KEY`, said by `start` with
+one line of `.framework`, `needs = STRIPE_KEY, MAIL_KEY`, said by `start` with
 its own needs before Node is started. Against it: a new word, no application
 has met the mistake, and the three lines above do nearly the same. By
 `../internal/decision-new-primitives.md` it waits until one does.
@@ -143,7 +143,7 @@ step 1, and names the three kinds of step.
 
 1. **Reads, all said at once.** One function, `needs_check`, grown from
    today's. Four groups, independent of each other: what was given (flags,
-   key, bucket settings, `--trace-max`, `.tigerweb`); the project (a built
+   key, bucket settings, `--trace-max`, `.framework`); the project (a built
    one, its packages, Node); the machine (io_uring); the data (the folder's
    chain, which stops at its own first failure). Any missing: all are said,
    exit 1. Nothing was opened.
@@ -185,22 +185,22 @@ error: the server has no secret key: SECRET_KEY is not set
 
 error: node v18.19.1 is too old to run your handlers
   = why: the project's handlers run in Node.js, of version 22 or later: no page could be answered
-  = help: install a newer one where the server finds it, as /usr/bin/node. A service has a PATH of its own, so the `node` of your terminal can be another. Its PATH is /usr/bin:/bin. tigerweb/guide/on-the-internet.md has the commands. Nothing was changed
+  = help: install a newer one where the server finds it, as /usr/bin/node. A service has a PATH of its own, so the `node` of your terminal can be another. Its PATH is /usr/bin:/bin. framework/guide/on-the-internet.md has the commands. Nothing was changed
 
 error: the folder /var/lib/shop is not there
   = why: a start never makes a database: a disk that is not mounted, or a name typed wrong, would be a new, empty site
-  = help: mount the disk, or correct --data. For a new site, once: `tiger-web create /var/lib/shop`. Nothing was changed
+  = help: mount the disk, or correct --data. For a new site, once: `kissly create /var/lib/shop`. Nothing was changed
 
 error: start lacks 3 things, each said above. Nothing was changed
 ```
 
-`tiger-web start` typed with nothing (the first two are printed together
+`kissly start` typed with nothing (the first two are printed together
 today; the last line is new):
 
 ```
 error: start needs --data=<folder>, the folder the site's data is in
   = why: which disk it is on, and what is backed up, is yours to say
-  = help: a new site, once: `tiger-web create /var/lib/shop`, which says the command that runs it
+  = help: a new site, once: `kissly create /var/lib/shop`, which says the command that runs it
 
 error: start needs --address=<ip>, the address the server listens on
   = why: who can reach the server past your proxy, without https, follows from it, so it is yours to say
@@ -223,7 +223,7 @@ the full lines only in this page.)
 A table of rows: a command, one thing taken away, and the first words
 expected. For example `start` without the key; `start` with a PATH that has
 no `node`; `start` on a read-only data folder; `build` with no `HOME`;
-`build` with `tigerweb/` of another user; `backup` onto a full disk.
+`build` with `framework/` of another user; `backup` onto a full disk.
 
 The test (in `test-project`'s binary, on a real scaffolded and built
 project) runs every row and asserts four things:
@@ -256,7 +256,7 @@ Each is small and stands alone. 1 to 3 wait for -99 to merge, 4 for -98.
 | 3 | Words for the two failures that have none after the checks: shared memory and the socket. `server failed: error.X` stays only for what is ours, and says so | `src/main.zig`, `src/start_refusal.zig` | unit on the texts; sim or project test with `/dev/shm` full where it can be made |
 | 4 | `build`, `dev`, `check`: the cache folder (named, writable, room) and memory are asked before the lock and before `npm install`; no error leaves `main_result` as a trace | `cli.zig`, `src/toolchain.zig` (`build_memory.zig` unchanged) | unit: no `HOME`, a relative one, a read-only cache; the room's number is measured in this delivery, not guessed |
 | 5 | The guide: the project's own keys, checked at the top of a file, and why a failed start changed nothing | `docs/guide/on-the-internet.md` (section 3), `build-dev-deploy.md` | the guide test runs its code blocks |
-| 6 | The table, its test and the `switch` of section 5; `create`, `backup`, `restore` and `new` get their rows without code changes, or show a gap | new `src/project_tests_needs.zig`, `src/tiger_unit_tests.zig`, `build.zig` | it is the test. Break each rule once to see it fail: write before a check, drop a row, drop a last line |
+| 6 | The table, its test and the `switch` of section 5; `create`, `backup`, `restore` and `new` get their rows without code changes, or show a gap | new `src/project_tests_needs.zig`, `src/unit_tests.zig`, `build.zig` | it is the test. Break each rule once to see it fail: write before a check, drop a row, drop a last line |
 
 Delivery 6 last on purpose: it writes down what 1 to 4 made true, and it
 will find what this page missed.

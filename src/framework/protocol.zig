@@ -74,7 +74,7 @@ pub const sql_max = 4096;
 /// (`authorize` in `storage.zig`, which says what it protects and what
 /// SQL naming it gets) and the build (`sql_names_reserved` in
 /// `annotation_scanner.zig`) read it.
-pub const table_name_reserved_prefix = "tiger_web_";
+pub const table_name_reserved_prefix = "framework_";
 
 /// The most parameters one statement may take: the most placeholders
 /// its SQL may name (SQLite counts `?300` as 300), and the most values
@@ -725,11 +725,11 @@ pub const CallTag = enum(u8) {
 // role: what the process runs (`ProcessRole`): requests (route,
 // prefetch, handle, render, and the operations workers submit) or
 // workers (one run at a time, in the worker region). The supervisor
-// gives it in the environment (`TIGERWEB_ROLE`); the server pairs a channel
+// gives it in the environment (`FRAMEWORK_ROLE`); the server pairs a channel
 // with the work of its role only, and refuses a byte that is neither.
 //
 // process: the id the process's supervisor started it with
-// (`TIGERWEB_PROCESS` in its environment, protocol 22), never 0. A
+// (`FRAMEWORK_PROCESS` in its environment, protocol 22), never 0. A
 // server that started its sidecars pairs only a process it started and
 // has not reaped, and only from a connection whose peer the kernel puts
 // in that process's group; it asks a kill by this id, never by a pid
@@ -794,7 +794,7 @@ pub const CallTag = enum(u8) {
 /// and length, at most `items_max`, nothing after the last; no longer
 /// "every remaining byte is the page" (`sidecar_answer.zig`, `items_read`).
 /// Version 20 is the order of dispatch: the operation's context ends
-/// with the page and order a call's `Kissly-Request` header states
+/// with the page and order a call's `Engine-Request` header states
 /// (`http.Dispatch`), 20 bytes, zero when there is none
 /// (`operation_context_size`, 92).
 /// Version 21 is the failure operation's `named`: when a run named an
@@ -805,7 +805,7 @@ pub const CallTag = enum(u8) {
 /// and a handle's dispatched data that are not JSON are refused as
 /// violations (`json_check.zig`).
 /// Version 22 is the issued process id: READY's `process` is the id the
-/// supervisor started the process with (`TIGERWEB_PROCESS`), not one it
+/// supervisor started the process with (`FRAMEWORK_PROCESS`), not one it
 /// drew itself; the server pairs a process only if it started it and the
 /// kernel puts the connection's peer in its process group, and kills by
 /// that id alone. The layout is 21's.
@@ -881,7 +881,7 @@ pub const ProcessRole = enum(u8) {
 pub const ReadyPayload = struct {
     version: u16,
     registry_checksum: u32,
-    /// The id the sidecar process was started with (`TIGERWEB_PROCESS`,
+    /// The id the sidecar process was started with (`FRAMEWORK_PROCESS`,
     /// from its supervisor), or, started by someone else, one it drew:
     /// a number no other process has had. The server names it in the
     /// work it gives that process and no other, and asks its kill by
@@ -1681,7 +1681,7 @@ pub fn build_call(buf: []u8, request_id: u64, function_name: []const u8, args: [
 /// drawn from it.
 ///
 /// `dispatch`, the order of dispatch (protocol 20): the page and order a
-/// call from the browser's engine states in its `Kissly-Request` header
+/// call from the browser's engine states in its `Engine-Request` header
 /// (`http.Dispatch`), the page 16 bytes little-endian as an id, the
 /// order 4 bytes big-endian as a length. Zero both for a request
 /// without the header (a navigation, a form), for a submitted operation
@@ -3435,7 +3435,7 @@ pub const ItemKind = enum(u8) {
 /// The most bytes of the selector of a placement or a removal.
 ///
 /// What it bounds: the line the selector is on in an event
-/// (`kissly.event_write`), the server's walk of it (`item_check`) and
+/// (`client_wire.event_write`), the server's walk of it (`item_check`) and
 /// the build's (`client_selector.zig`).
 /// Why 256: a selector names one element its page marked beforehand
 /// (`#order-7`, `.cart > li:last-child`, `[data-row="..."]`); a mark

@@ -75,6 +75,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 
+const product = @import("product.zig");
 const diagnostic = @import("build_diagnostic.zig");
 const html = @import("client_html.zig");
 const literals_reader = @import("client_literals.zig");
@@ -348,7 +349,8 @@ fn signals_script(literal: *const Literal, tokens: *const html.Tokens, tag: *con
     for (tokens.tag_attributes(tag)) |attribute| {
         if (!std.mem.eql(u8, attribute.name, "type") or attribute.value_end == none) continue;
         const value = literal.text[attribute.value_start..attribute.value_end];
-        if (std.ascii.eqlIgnoreCase(std.mem.trim(u8, value, " \t\n\r\x0C"), "kissly")) return true;
+        if (std.ascii.eqlIgnoreCase(std.mem.trim(u8, value, " \t\n\r\x0C"), product.page_object))
+            return true;
     }
     return false;
 }
@@ -901,7 +903,7 @@ fn attribute_find(tokens: *const html.Tokens, tag: *const html.Tag, name: []cons
     return null;
 }
 
-/// The element of id `kissly-failure`, where the framework swaps its
+/// The element of id `engine-failure`, where the framework swaps its
 /// failure notice.
 fn failure_element(
     pass: *Pass,
@@ -912,7 +914,7 @@ fn failure_element(
     const id = attribute_find(tokens, tag, "id") orelse return false;
     if (tokens.attributes[id].value_end == none) return false;
     const value = try value_of(pass, literal, &tokens.attributes[id]);
-    return std.mem.eql(u8, std.mem.trim(u8, value, " \t\n\r\x0C"), "kissly-failure");
+    return std.mem.eql(u8, std.mem.trim(u8, value, " \t\n\r\x0C"), "engine-failure");
 }
 
 fn tag_span(literal: *const Literal, tag: *const html.Tag) Span {
@@ -937,8 +939,8 @@ fn tags_check(pass: *Pass, index: u32, tokens: *const html.Tokens) Pass.Error!vo
                 std.mem.eql(
                     u8,
                     name,
-                    "data-kissly",
-                ) or std.mem.startsWith(u8, name, "data-kissly-");
+                    "data-engine",
+                ) or std.mem.startsWith(u8, name, "data-engine-");
             if (framework) {
                 return pass.refuse(
                     .client_framework_attribute,
@@ -1002,12 +1004,12 @@ fn script_check(
             const value = std.mem.trim(u8, try value_of(pass, literal, attribute), " \t\n\r\x0C");
             type_value = try std.ascii.allocLowerString(pass.arena, value);
             type_span = span_of(literal, attribute.value_start, attribute.value_end);
-            type_exact = std.mem.eql(u8, raw, "kissly");
+            type_exact = std.mem.eql(u8, raw, product.page_object);
         }
     }
     const source = attribute_find(tokens, tag, "src");
     if (type_value) |value| {
-        if (std.mem.eql(u8, value, "kissly-answer")) {
+        if (std.mem.eql(u8, value, "engine-answer")) {
             return pass.refuse(.client_answer_script, tag_span(literal, tag), "");
         }
     }
@@ -1016,12 +1018,12 @@ fn script_check(
         if (attribute.value_end != none) {
             const value = try value_of(pass, literal, attribute);
             const trimmed = std.mem.trimLeft(u8, value, " \t\n\r\x0C");
-            if (std.mem.startsWith(u8, trimmed, "/kissly-")) {
+            if (std.mem.startsWith(u8, trimmed, "/engine-")) {
                 return pass.refuse(.client_engine_script, tag_span(literal, tag), "");
             }
         }
     }
-    if (type_value != null and std.mem.eql(u8, type_value.?, "kissly")) {
+    if (type_value != null and std.mem.eql(u8, type_value.?, product.page_object)) {
         // The engine's selector is `script[type="kissly"]`.
         if (!type_exact) return pass.refuse(.client_script_type_not_exact, type_span, "");
         const closed = tag.end != none and tag.content != null and tag.content.?.end != none;

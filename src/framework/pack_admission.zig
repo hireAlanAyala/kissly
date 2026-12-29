@@ -14,7 +14,7 @@
 //! not for the hour. That is safe, for two reasons. No visitor can start a
 //! server again, so nobody gets more by asking for it. And what was let in
 //! before is not forgotten: the hour stands in the database
-//! (`tiger_web_pack_hours`), and its files that no save named are deleted
+//! (`framework_pack_hours`), and its files that no save named are deleted
 //! after `pack_store.expiry_ms` by whichever server runs then. Counting in
 //! the database would cost a write for each pass, and an hour of refused
 //! uploads after a deploy that went wrong a few times.

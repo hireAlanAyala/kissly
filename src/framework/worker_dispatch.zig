@@ -384,7 +384,7 @@ pub fn WorkerDispatchType(comptime max_entries: u8) type {
         /// Checked right after the region is zeroed, before its name is
         /// given to any process: from then on the words are memory a
         /// process can write, and the server trusts only its own record
-        /// (`assignments`). The name is known (`tiger-<port>-workers`),
+        /// (`assignments`). The name is known (`framework-<port>-workers`),
         /// and a process of the same user could open it once it exists
         /// and write into it between the memset and this check: then the
         /// check fails, and the server refuses to start (`create`)
@@ -1053,7 +1053,7 @@ pub fn WorkerDispatchType(comptime max_entries: u8) type {
             assert(query.mode == .pack or query.mode == .unpack);
             const files = self.files orelse {
                 failure.set(.sql, "this server was built for a project that packs no file. " ++
-                    "Import pack and unpack by these names, from tigerweb-node, and build " ++
+                    "Import pack and unpack by these names, from kissly, and build " ++
                     "again", .{});
                 return null;
             };

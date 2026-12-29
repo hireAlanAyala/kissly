@@ -17,7 +17,7 @@ const script = @import("framework/server_processes.zig").sidecar_script_typescri
 /// The key of a development server that was given none. It is in our
 /// source, for everybody to read: whoever has the key of a server signs
 /// in to it as anyone.
-pub const key_development: *const [auth.key_length]u8 = "tiger-web-dev-default-key-0!!!!!";
+pub const key_development: *const [auth.key_length]u8 = "framework-dev-default-key-0!!!!!";
 
 pub const KeyRefusal = union(enum) {
     missing,
@@ -51,7 +51,7 @@ pub fn key_write(writer: anytype, refusal: KeyRefusal) !void {
             help ++ ". To try the server on data to be thrown away, start it with " ++
             "--development, which needs none\n", .{}),
         .known => try start_error.write(writer, .secret_key_known, "SECRET_KEY is the key " ++
-            "of `tiger-web dev`, which is no secret\n" ++
+            "of `kissly dev`, which is no secret\n" ++
             "  = saved: nothing was changed\n" ++
             why ++ ", and this one is in our source\n" ++
             help ++ "\n", .{}),
@@ -84,7 +84,7 @@ pub fn handlers_write(writer: anytype) !bool {
             "  = saved: nothing was changed\n" ++
             "  = why: it runs the project's handlers from the project's folder: no page " ++
             "could be answered\n" ++
-            "  = help: `cd` to the project's folder first, the one with .tigerweb in it " ++
+            "  = help: `cd` to the project's folder first, the one with .framework in it " ++
             "(systemd: WorkingDirectory=)\n", .{folder});
         return true;
     }
@@ -94,8 +94,8 @@ pub fn handlers_write(writer: anytype) !bool {
             "  = saved: nothing was changed\n" ++
             "  = why: the server runs the project's handlers with " ++ script ++ ", and it " ++
             "is not there: no page could be answered\n" ++
-            "  = help: build the project there with `tiger-web build`, which writes it. A " ++
-            "copy of a built project needs all of its tigerweb/\n", .{folder});
+            "  = help: build the project there with `kissly build`, which writes it. A " ++
+            "copy of a built project needs all of its framework/\n", .{folder});
         return true;
     }
     if (project_tools.package_missing(folder, "tsx")) {
@@ -138,7 +138,7 @@ fn node_refusal_write(writer: anytype, missing: project_tools.NodeMissing, path:
             "could be answered\n" ++
             "  = help: install it where the server finds it, as /usr/bin/node. A service has a " ++
             "PATH of its own, so the `node` of your terminal can be another. Its PATH is {s}. " ++
-            "tigerweb/guide/on-the-internet.md has the commands\n", .{
+            "framework/guide/on-the-internet.md has the commands\n", .{
             project_tools.node_major_min, path,
         }),
         .old => |version| try start_error.write(writer, .node_old, "node {s} is too old to run " ++
@@ -148,7 +148,7 @@ fn node_refusal_write(writer: anytype, missing: project_tools.NodeMissing, path:
             "could be answered\n" ++
             "  = help: install a newer one where the server finds it, as /usr/bin/node. A " ++
             "service has a PATH of its own, so the `node` of your terminal can be another. Its " ++
-            "PATH is {s}. tigerweb/guide/on-the-internet.md has the commands\n", .{
+            "PATH is {s}. framework/guide/on-the-internet.md has the commands\n", .{
             version, project_tools.node_major_min, path,
         }),
     }
@@ -205,7 +205,7 @@ pub fn port_write(writer: anytype, err: anyerror, port: u16) !bool {
     switch (err) {
         error.AddressInUse => try start_error.write(writer, .port_in_use, "port {d} is already " ++
             "in use\n" ++
-            "  = why: another program listens on it, most often another `tiger-web`: `ss -ltnp " ++
+            "  = why: another program listens on it, most often another `kissly`: `ss -ltnp " ++
             "'sport = :{d}'` names it\n" ++
             "  = help: stop that one, or take another port: --port={d}\n", .{
             port, port, if (port == std.math.maxInt(u16)) port - 1 else port + 1,
@@ -227,7 +227,7 @@ test "start refusal: a port that is taken names itself, what holds it, and anoth
     try std.testing.expect(try port_write(text.writer(), error.AddressInUse, 3000));
     try std.testing.expectEqualStrings(
         "error[port_in_use]: port 3000 is already in use\n" ++
-            "  = why: another program listens on it, most often another `tiger-web`: `ss -ltnp " ++
+            "  = why: another program listens on it, most often another `kissly`: `ss -ltnp " ++
             "'sport = :3000'` names it\n" ++
             "  = help: stop that one, or take another port: --port=3001\n",
         text.items,
@@ -253,7 +253,7 @@ test "start refusal: a node that is not there, or too old, names its version and
                 "  = help: install " ++ what ++ " where the server finds it, as " ++
                 "/usr/bin/node. A " ++
                 "service has a PATH of its own, so the `node` of your terminal can be another. " ++
-                "Its PATH is /usr/bin:/bin. tigerweb/guide/on-the-internet.md has the commands\n";
+                "Its PATH is /usr/bin:/bin. framework/guide/on-the-internet.md has the commands\n";
         }
     }.rest;
     try node_refusal_write(text.writer(), .none, "/usr/bin:/bin");

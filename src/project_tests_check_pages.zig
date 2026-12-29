@@ -1,5 +1,5 @@
-//! Project tests: the pages of `tiger-web check` (`check_pages.zig`), end
-//! to end, on a project as `tiger-web new` writes it. Its page
+//! Project tests: the pages of `kissly check` (`check_pages.zig`), end
+//! to end, on a project as `kissly new` writes it. Its page
 //! has a form, so the tests here open it, type in it and press its
 //! button, with a second person's live page open beside it (the
 //! scaffold's list, on a page these tests add); a page of odd
@@ -21,7 +21,7 @@ const Failing = project_tests_check.Failing;
 
 /// Where `check` puts what runs a page, in a project with a test that
 /// opens one (`check_pages_install.zig`).
-const pages_path = "tigerweb/pages";
+const pages_path = "framework/pages";
 
 test "scaffolded project: check runs a page's own code" {
     if (builtin.os.tag != .linux) return error.SkipZigTest;
@@ -35,8 +35,8 @@ test "scaffolded project: check runs a page's own code" {
     var dir = try std.fs.openDirAbsolute(project, .{});
     defer dir.close();
 
-    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
-    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    try shell.env.put("KISSLY_ZIG", project_tests.zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
     try dir.makeDir("tests");
     try dir.writeFile(.{ .sub_path = "src/odd.ts", .data = odd_page });
     try dir.writeFile(.{ .sub_path = "src/hard.ts", .data = hard_page });
@@ -80,7 +80,7 @@ test "scaffolded project: check runs a page's own code" {
     // The project's files are left as a build makes them: the tests ran
     // a copy in development, for what the engine reports.
     const arena = shell.arena.allocator();
-    const client = try dir.readFileAlloc(arena, "tigerweb/project.generated.js", 1 << 20);
+    const client = try dir.readFileAlloc(arena, "framework/project.generated.js", 1 << 20);
     const production = "\nconst development = false\n";
     try std.testing.expect(std.mem.indexOf(u8, client, production) != null);
 
@@ -270,9 +270,9 @@ const stopped =
 
 /// The scaffold's list on a live page: the scaffold's own is not.
 const watch_page =
-    \\import type { RouteRequest, RouteResult, HandleContext } from "tigerweb-node";
-    \\import type { PrefetchContext, PrefetchDb } from "tigerweb-node";
-    \\import type { RenderContext, Page } from "tigerweb-node";
+    \\import type { RouteRequest, RouteResult, HandleContext } from "kissly";
+    \\import type { PrefetchContext, PrefetchDb } from "kissly";
+    \\import type { RenderContext, Page } from "kissly";
     \\import { item_list } from "./list_items.js";
     \\
     \\// [route] .watch
@@ -303,8 +303,8 @@ const watch_page =
 ;
 
 const hard_page =
-    \\import type { RouteRequest, RouteResult, HandleContext } from "tigerweb-node";
-    \\import type { RenderContext, Page } from "tigerweb-node";
+    \\import type { RouteRequest, RouteResult, HandleContext } from "kissly";
+    \\import type { RenderContext, Page } from "kissly";
     \\
     \\// [route] .hard
     \\// match GET /hard
@@ -366,8 +366,8 @@ const hard_page =
 ;
 
 const odd_page =
-    \\import type { RouteRequest, RouteResult, HandleContext } from "tigerweb-node";
-    \\import type { RenderContext, Page } from "tigerweb-node";
+    \\import type { RouteRequest, RouteResult, HandleContext } from "kissly";
+    \\import type { RenderContext, Page } from "kissly";
     \\
     \\// [route] .odd
     \\// match GET /odd

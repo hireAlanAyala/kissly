@@ -714,7 +714,7 @@ test "sql: read in any quote, escapes decoded, against what its phase may run" {
         \\    b: db.query(`WITH x AS (SELECT 1) SELECT * FROM x`, []),
         \\    c: db.query("\x53ELECT 1", []),
         \\    d: db.query(`REPLACE INTO t VALUES (1)`, []),
-        \\    e: db.query('SELECT * FROM tiger_web_log', []),
+        \\    e: db.query('SELECT * FROM framework_log', []),
         \\  };
         \\}
         \\

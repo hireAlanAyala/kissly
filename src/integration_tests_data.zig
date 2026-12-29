@@ -14,7 +14,7 @@ const testing = std.testing;
 
 const failure_page = @import("framework/failure_page.zig");
 
-pub const tiger_web: []const u8 = @import("test_options").tiger_web_exe;
+pub const server_exe: []const u8 = @import("test_options").server_exe;
 
 const MiB = 1024 * 1024;
 
@@ -79,11 +79,11 @@ pub const Site = struct {
     /// one (`settings`).
     project: ?testing.TmpDir = null,
 
-    /// Have the commands from here on run in a project whose `.tigerweb`
+    /// Have the commands from here on run in a project whose `.framework`
     /// is `text`.
     pub fn settings(site: *Site, text: []const u8) !void {
         if (site.project == null) site.project = testing.tmpDir(.{});
-        try site.project.?.dir.writeFile(.{ .sub_path = ".tigerweb", .data = text });
+        try site.project.?.dir.writeFile(.{ .sub_path = ".framework", .data = text });
     }
 
     pub fn init(site: *Site, disk_mb: ?u32) !void {
@@ -148,7 +148,7 @@ pub const Site = struct {
             const folder = try project.dir.realpathAlloc(site.arena(), ".");
             try list.appendSlice(&.{ "env", "-C", folder });
         }
-        try list.append(tiger_web);
+        try list.append(server_exe);
         try list.appendSlice(arguments);
         return list.items;
     }
@@ -417,7 +417,7 @@ pub const Site = struct {
 };
 
 const files_words = "Delete no file whose name begins with the database's: saved rows are in them";
-pub const backup_words = "put your last backup in its place: `tiger-web restore --data=$DATA " ++
+pub const backup_words = "put your last backup in its place: `kissly restore --data=$DATA " ++
     "<your backup>`. It keeps what is there now, in a folder beside it";
 const restore_words = backup_words ++ "\n";
 
@@ -434,7 +434,7 @@ test "data: a start on a disk that is almost full is refused, and every save is 
     // From nothing at all to a little under what a start needs.
     inline for (.{ 63, 30, 0 }) |free_mb| {
         try site.fill("fill-" ++ std.fmt.comptimePrint("{d}", .{free_mb}), free_mb);
-        try site.refused(&.{}, "error[disk_full]: the disk of $DATA/tiger_web.db is almost " ++
+        try site.refused(&.{}, "error[disk_full]: the disk of $DATA/site.db is almost " ++
             "full: " ++ std.fmt.comptimePrint("{d}", .{free_mb}) ++ " MB are free\n" ++
             "  = saved: nothing was changed\n" ++
             "  = why: a server starts with 64 MB free or more, so that it does not fail in the " ++
@@ -466,7 +466,7 @@ test "data: a disk without room for the failure record is left its room, and the
         "129 MB more, 64 MB have to stay free after it, and 17") != null);
     try testing.expect(std.mem.indexOf(u8, said, "The site runs without it: why a request " ++
         "failed is not kept. Make room and start again, or keep fewer, with failures_max in " ++
-        ".tigerweb: 256 take 130 MB\n") != null);
+        ".framework: 256 take 130 MB\n") != null);
 
     // What it names is what works.
     try site.settings("failures_max = 32\n");
@@ -490,9 +490,9 @@ test "data: damaged, not a database and not writable are told apart, and nothing
     try site.start(&.{});
     try site.saved_check();
     try site.kill();
-    const db = try site.path("tiger_web.db");
+    const db = try site.path("site.db");
     const whole = try std.fs.cwd().readFileAlloc(site.arena(), db, 1024 * MiB);
-    const db_wal = try site.path("tiger_web.db-wal");
+    const db_wal = try site.path("site.db-wal");
     const wal = try std.fs.cwd().readFileAlloc(site.arena(), db_wal, 1024 * MiB);
 
     // The first page is whole and the rest is not: the header is read,
@@ -501,7 +501,7 @@ test "data: damaged, not a database and not writable are told apart, and nothing
     const damaged = try site.arena().dupe(u8, whole);
     if (damaged.len > 4096) @memset(damaged[4096..], 0xaa);
     try std.fs.cwd().writeFile(.{ .sub_path = db, .data = damaged });
-    try site.refused(&.{}, "error[database_damaged]: $DATA/tiger_web.db is damaged\n" ++
+    try site.refused(&.{}, "error[database_damaged]: $DATA/site.db is damaged\n" ++
         "  = saved: nothing was changed\n" ++
         "  = cause: database disk image is malformed\n" ++
         "  = why: part of the file is not what SQLite wrote: the disk changed it, or a program " ++
@@ -509,7 +509,7 @@ test "data: damaged, not a database and not writable are told apart, and nothing
         "  = help: " ++ restore_words);
 
     try std.fs.cwd().writeFile(.{ .sub_path = db, .data = "a page of text, " ** 512 });
-    try site.refused(&.{}, "error[not_a_database]: $DATA/tiger_web.db is not a database\n" ++
+    try site.refused(&.{}, "error[not_a_database]: $DATA/site.db is not a database\n" ++
         "  = saved: nothing was changed\n" ++
         "  = cause: file is not a database\n" ++
         "  = why: the file does not begin as an SQLite database does: another file is in its " ++
@@ -524,7 +524,7 @@ test "data: damaged, not a database and not writable are told apart, and nothing
     if (std.os.linux.geteuid() != 0) {
         try std.posix.fchmodat(std.posix.AT.FDCWD, db, 0o444, 0);
         try site.refused(&.{}, "error[database_not_writable]: this user may not write " ++
-            "$DATA/tiger_web.db\n" ++
+            "$DATA/site.db\n" ++
             "  = saved: nothing was changed\n" ++
             "  = why: the server saves to the database, and to files it makes beside it\n" ++
             "  = help: `ls -la $DATA` says whose they are, and what may be done with them. If " ++
@@ -548,7 +548,7 @@ test "data: a database another program has locked is refused, and the program na
     // SQLite's lock for a writer in the -shm (`WAL_WRITE_LOCK`, wal.c),
     // held by this process, as by the sqlite3 tool.
     const shm = try std.fs.cwd().openFile(
-        try site.path("tiger_web.db-shm"),
+        try site.path("site.db-shm"),
         .{ .mode = .read_write },
     );
     defer shm.close();
@@ -563,7 +563,7 @@ test "data: a database another program has locked is refused, and the program na
     var name: [16]u8 = undefined;
     const comm = try std.fs.cwd().readFile("/proc/self/comm", &name);
     const words = try std.fmt.allocPrint(site.arena(), "error[database_locked]: " ++
-        "$DATA/tiger_web.db is locked by another program: {s} (process {d})\n" ++
+        "$DATA/site.db is locked by another program: {s} (process {d})\n" ++
         "  = saved: nothing was changed\n" ++
         "  = why: something other than a server holds it: the sqlite3 tool with a transaction " ++
         "open, or a backup being made\n" ++
@@ -591,7 +591,7 @@ test "create: once, and a start opens that database and makes none" {
     // The folder is there and no database is: a disk that was not mounted.
     try site.refused(&.{}, "error[database_missing]: there is no database in $DATA\n" ++
         none_words ++ "  = help: if the site ran before, its database is in another place: " ++
-        "mount its disk, or correct --data. For a new site, once: `tiger-web create " ++
+        "mount its disk, or correct --data. For a new site, once: `kissly create " ++
         "--data=$DATA`\n");
     const root = site.folder;
     site.folder = try std.fs.path.join(site.arena(), &.{ root, "shop" });
@@ -600,7 +600,7 @@ test "create: once, and a start opens that database and makes none" {
         u8,
         site.arena(),
         "error[folder_missing]: the folder $DATA is not there\n" ++ none_words ++
-            "  = help: mount the disk, or correct --data. For a new site, once: `tiger-web " ++
+            "  = help: mount the disk, or correct --data. For a new site, once: `kissly " ++
             "create --data=$DATA`\n",
         "$DATA",
         site.folder,
@@ -617,13 +617,13 @@ test "create: once, and a start opens that database and makes none" {
     // said there is run (`project_tests_start.zig`).
     const command = try std.fmt.allocPrint(site.arena(), "SECRET_KEY (once: " ++
         "`openssl rand -hex 16` makes one, to keep):\n" ++
-        "  {s} start --address=127.0.0.1 --port=3000 --data={s}\n", .{ tiger_web, site.folder });
+        "  {s} start --address=127.0.0.1 --port=3000 --data={s}\n", .{ server_exe, site.folder });
     try testing.expect(std.mem.endsWith(u8, made, command));
     const folder_stat = try std.fs.cwd().statFile(site.folder);
     try testing.expectEqual(@as(u32, 0o700), folder_stat.mode & 0o777);
     // One file, whole: nothing is left of the making.
     const files = try site.files_read();
-    try testing.expect(std.mem.startsWith(u8, files, "tiger_web.db "));
+    try testing.expect(std.mem.startsWith(u8, files, "site.db "));
     try testing.expectEqual(@as(usize, 0), std.mem.count(u8, files, "\n"));
 
     try site.start(&.{});
@@ -649,13 +649,13 @@ test "start: a deleted database is not made again, and what is left of it is kep
     try site.start(&.{});
     try site.save_many(20);
     try site.kill();
-    const db = try site.path("tiger_web.db");
+    const db = try site.path("site.db");
     const aside = try site.path("aside");
     const words = "error[database_gone]: the database of $DATA is gone, and files of it are " ++
         "still there\n" ++
-        "  --> $DATA/tiger_web.db-wal\n" ++
+        "  --> $DATA/site.db-wal\n" ++
         "  = saved: nothing was changed\n" ++
-        "  = why: something deleted or moved tiger_web.db alone. Saved rows may be in what is " ++
+        "  = why: something deleted or moved site.db alone. Saved rows may be in what is " ++
         "left\n" ++
         "  = help: " ++ backup_words ++ ". For a new site, take another folder\n";
     try std.fs.cwd().rename(db, aside);
@@ -664,7 +664,7 @@ test "start: a deleted database is not made again, and what is left of it is kep
 
     // Emptied: SQLite would take it for a new one, and delete its -wal.
     try std.fs.cwd().writeFile(.{ .sub_path = db, .data = "" });
-    try site.refused(&.{}, "error[database_empty]: $DATA/tiger_web.db is empty\n" ++
+    try site.refused(&.{}, "error[database_empty]: $DATA/site.db is empty\n" ++
         "  = saved: nothing was changed\n" ++
         "  = why: a database never is: something cut the file\n" ++
         "  = help: " ++ restore_words);
@@ -680,7 +680,7 @@ test "start: the files of a database are its user's alone" {
     try site.init(null);
     defer site.deinit();
 
-    const db = try site.path("tiger_web.db");
+    const db = try site.path("site.db");
     const names = [_][]const u8{ "", "-wal", "-shm", ".wal", ".failures" };
     try testing.expectEqual(@as(u32, 0o600), (try std.fs.cwd().statFile(db)).mode & 0o777);
     // Those the server makes, and then those a tool put there for all to
@@ -725,7 +725,7 @@ test "create: killed at any moment it leaves no database or a whole one" {
         std.posix.kill(create.id, std.posix.SIG.KILL) catch {};
         _ = try create.wait();
 
-        const db = try site.path("tiger_web.db");
+        const db = try site.path("site.db");
         if (std.fs.cwd().access(db, .{})) |_| {
             whole += 1;
         } else |_| {
@@ -783,11 +783,11 @@ test "start: a place where the data would be lost is refused, by create too" {
     // A project, by the server it was built with, and by the folder the
     // command is given in.
     const root = site.folder;
-    const bin = try site.path("project/tigerweb/bin");
+    const bin = try site.path("project/framework/bin");
     try std.fs.cwd().makePath(bin);
-    const server = try std.fs.path.join(site.arena(), &.{ bin, "tiger-web" });
-    try std.fs.cwd().copyFile(tiger_web, std.fs.cwd(), server, .{});
-    const server_real = try std.fs.cwd().realpathAlloc(site.arena(), tiger_web);
+    const server = try std.fs.path.join(site.arena(), &.{ bin, "server" });
+    try std.fs.cwd().copyFile(server_exe, std.fs.cwd(), server, .{});
+    const server_real = try std.fs.cwd().realpathAlloc(site.arena(), server_exe);
     const project = try site.path("project");
     const words = try std.fmt.allocPrint(site.arena(), "is inside the project, {s}\n" ++
         "  = saved: nothing was changed\n" ++
@@ -836,7 +836,7 @@ test "start: a place where the data would be lost is refused, by create too" {
         "  = saved: nothing was changed\n" ++
         "  = why: everything in it is gone when the machine or the container stops\n" ++
         "  = help: take a folder on a disk. The database that is here gets there in two " ++
-        "steps: `tiger-web backup --data=$DATA shop.db`, then `tiger-web restore " ++
+        "steps: `kissly backup --data=$DATA shop.db`, then `kissly restore " ++
         "--data=<new folder> shop.db`\n");
 }
 
@@ -846,7 +846,7 @@ fn run_namespaced(site: *Site, options: []const []const u8, script: []const u8) 
     stdout: []const u8,
     stderr: []const u8,
 } {
-    const server = try std.fs.cwd().realpathAlloc(site.arena(), tiger_web);
+    const server = try std.fs.cwd().realpathAlloc(site.arena(), server_exe);
     const result = std.process.Child.run(.{
         .allocator = site.arena(),
         .argv = try std.mem.concat(site.arena(), []const u8, &.{
@@ -875,7 +875,7 @@ test "start: another user's file is refused, and a folder only when it cannot be
         \\as --groups 5 "$0" start --address=127.0.0.1 --port=0 --data="$1/shop" 2>&1 | grep exit
         \\as --clear-groups "$0" create --data="$1/shop"
         \\as --clear-groups "$0" start --address=127.0.0.1 --port=0 --data="$1/shop"
-        \\chown 1 "$1/shop/tiger_web.db"
+        \\chown 1 "$1/shop/site.db"
         \\as --groups 5 "$0" start --address=127.0.0.1 --port=0 --data="$1/shop"
         \\chown -R 0:0 "$1/shop"
     ;
@@ -892,13 +892,13 @@ test "start: another user's file is refused, and a folder only when it cannot be
         "  = why: the server makes files beside the database\n" ++
         "  = help: run the command as user 1, or let this one write in the folder, by its group " ++
         "or as its owner: `chown 2 $DATA`\n";
-    const file_words = "error[file_other_user]: $DATA/tiger_web.db belongs to another user: 1, " ++
+    const file_words = "error[file_other_user]: $DATA/site.db belongs to another user: 1, " ++
         "and this one is 2\n" ++
         "  = saved: nothing was changed\n" ++
         "  = why: that user can change or take away what the server saves, and files this one " ++
         "makes there are not that user's to read\n" ++
         "  = help: run the command as user 1, or give this one the database's files: `chown 2 " ++
-        "$DATA/tiger_web.db*`\n";
+        "$DATA/site.db*`\n";
     const words = folder_words ++
         folder_words ++
         file_words;
@@ -942,7 +942,7 @@ test "start: a container's own files are refused, and dev's database may be ther
     }), result.stderr);
     // The port of the one that serves, killed by its time, and no error.
     try testing.expect(std.mem.startsWith(u8, result.stdout, "exit 1\nexit 1\n0\n"));
-    try testing.expect(std.mem.indexOf(u8, result.stdout, "tiger_web.db\n") != null);
+    try testing.expect(std.mem.indexOf(u8, result.stdout, "site.db\n") != null);
 }
 
 /// Whether the process has a lock of `kind` on the file, by /proc/locks.
@@ -982,8 +982,8 @@ test "start: one server on a database, by whatever name it is reached" {
     const link = try std.fs.path.join(site.arena(), &.{ root, "link" });
     const hard = try std.fs.path.join(site.arena(), &.{ root, "hard" });
     const mount = try std.fs.path.join(site.arena(), &.{ root, "mount" });
-    const db = try site.path("tiger_web.db");
-    const hard_db = try std.fs.path.join(site.arena(), &.{ hard, "tiger_web.db" });
+    const db = try site.path("site.db");
+    const hard_db = try std.fs.path.join(site.arena(), &.{ hard, "site.db" });
     try std.posix.symlink(site.folder, link);
     try std.posix.mkdir(hard, 0o700);
     try std.posix.mkdir(mount, 0o700);
@@ -993,7 +993,7 @@ test "start: one server on a database, by whatever name it is reached" {
         const start = [_][]const u8{ "start", "--address=127.0.0.1", "--port=0", data };
         const said = try site.expect_run_mounted(&start, mount);
         const words = try std.fmt.allocPrint(site.arena(), "error[database_in_use]: " ++
-            "{s}/tiger_web.db is in use by another server: tiger-web (process {d})\n" ++
+            "{s}/site.db is in use by another server, process {d}\n" ++
             "  = saved: nothing was changed\n" ++
             "  = why: two servers would write one database and one log\n" ++
             "  = help: stop the other one first\n", .{
@@ -1003,7 +1003,7 @@ test "start: one server on a database, by whatever name it is reached" {
         // A reset says the folder itself, whatever link led to it.
         try site.settings(try std.fmt.allocPrint(site.arena(), "data = {s}\n", .{name}));
         const said_reset = try site.expect_run_mounted(&.{"reset"}, mount);
-        const in_use = "/tiger_web.db is in use by another server: tiger-web (process ";
+        const in_use = "/site.db is in use by another server, process ";
         try testing.expect(std.mem.indexOf(u8, said_reset, in_use) != null);
     }
     // SQLite's own locks are the server's still: nothing of it opened the
@@ -1046,8 +1046,8 @@ test "start: no key, a key everybody can read and a short one are refused, but f
                 "with --development, which needs none\n",
         },
         .{
-            .key = "tiger-web-dev-default-key-0!!!!!",
-            .words = "error[secret_key_known]: SECRET_KEY is the key of `tiger-web dev`, which " ++
+            .key = "framework-dev-default-key-0!!!!!",
+            .words = "error[secret_key_known]: SECRET_KEY is the key of `kissly dev`, which " ++
                 "is no secret\n" ++ why ++ ", and this one is in our source\n" ++ help ++
                 "\n",
         },

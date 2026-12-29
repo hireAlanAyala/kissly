@@ -17,7 +17,7 @@ const TestBuild = client_build.TestBuild;
 /// The audit's project: a signals script, a handler, and the input as
 /// one more line of the render.
 fn project(comptime line: []const u8) []const u8 {
-    return "import { esc } from \"tigerweb-node\";\n" ++
+    return "import { esc } from \"kissly\";\n" ++
         "export function render(v: string) {\n" ++
         "  " ++ line ++ "\n" ++
         "  const s = `<script type=\"kissly\">sig n = 0;</script>" ++
@@ -186,7 +186,7 @@ test "review 1: a file a render's file imports is read, whatever its extension" 
     // `more.mts` was copied beside the handlers and never read: a
     // render that called `more(esc(v))` sent a tag whose attributes
     // were the visitor's.
-    const page = "import { esc } from \"tigerweb-node\";\n" ++
+    const page = "import { esc } from \"kissly\";\n" ++
         "import { more } from \"./more.mjs\";\n" ++
         "export function render(v: string) {\n" ++
         "  return `<script type=\"kissly\">sig n = 0;</script>` + more(esc(v));\n}\n";
@@ -237,7 +237,7 @@ test "review 1: an import the build cannot follow to a file is refused at the sp
     }
     // A package, a type, and a file by each name the loader finds it
     // under are not refused.
-    const fine = "import { esc } from \"tigerweb-node\";\nimport fs from \"node:fs\";\n" ++
+    const fine = "import { esc } from \"kissly\";\nimport fs from \"node:fs\";\n" ++
         "import type { More } from \"./nowhere.ts\";\nimport \"./more.js\";\n" ++
         "import \"./more\";\nconst again = require(\"./more.ts\");\n" ++
         "const later = await import(\"./dir\");\n";
@@ -404,7 +404,7 @@ test "pages in parse5: a server value in a script that is not a signals script" 
         "${esc(v)}",
     );
     try refused(
-        "import { esc } from \"tigerweb-node\";\n" ++
+        "import { esc } from \"kissly\";\n" ++
             "export const render = (v: string) => `<script>track(${esc(v)})</script>`;\n",
         .client_hole_in_plain_script,
         "${esc(v)}",
@@ -413,7 +413,7 @@ test "pages in parse5: a server value in a script that is not a signals script" 
     // holds.
     const result = try client_build.test_build(&.{.{
         .path = "handlers/page.ts",
-        .content = "import { value } from \"tigerweb-node\";\n" ++
+        .content = "import { value } from \"kissly\";\n" ++
             "export const render = (v: string) =>\n" ++
             "  `<script type=\"kissly\">sig a = ${value(v)};</script><p>{{a}}</p>`;\n",
     }}, &.{});

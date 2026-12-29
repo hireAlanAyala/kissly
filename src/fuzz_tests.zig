@@ -13,7 +13,7 @@ const std = @import("std");
 
 /// Where the project compiled into this binary finds the framework
 /// (it imports this file as `host`).
-pub const tiger_web = @import("tiger_web.zig");
+pub const dte = @import("dte.zig");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
 const fuzz = @import("fuzz_lib.zig");
@@ -50,8 +50,8 @@ pub const std_options: std.Options = .{
 // some seeds (tests CI failure handling), smoke is the aggregate runner.
 const fuzzer_registry = @import("fuzzers.zig");
 
-/// Which binary this is (`build_fuzz` in `build.zig`): `tiger-fuzz`,
-/// compiled with the shop, or `tiger-fuzz-sidecar`, compiled with the
+/// Which binary this is (`build_fuzz` in `build.zig`): `fuzz`,
+/// compiled with the shop, or `fuzz-sidecar`, compiled with the
 /// sidecar simulation's project. Only the fuzzers of the one compiled
 /// are imported: the others are written against the other project.
 const sidecar = @import("fuzz_options").sidecar;
