@@ -6,6 +6,17 @@ One small part does not wait: on a machine of one processor alone, each process
 gives it up after a look that found nothing (the "yield" row below). Built
 2026-12-28: `src/dte/processor.zig`. The rest of this page is for later.
 
+**New on 2026-12-29: this may decide the ordinary case too, not only one core.**
+On a rented server with two processors and Caddy on it, as our guide tells
+people to run a site, Kissly served about a third less than Fastify at
+everything, saves included (4,530 against 6,820 requests a second on the mix).
+With nothing in front it is 22,300 against 24,100, and ahead at saves (14,400
+against 10,600). At 100 requests a second it keeps a whole processor busy, where
+the others use a twelfth of one. The likely cause is the looking described
+here: a third busy program on two processors takes turns with two that only
+look. Not shown yet: the prototype is being tried there. If it is the cause,
+the owner decides whether this still waits.
+
 ## The cause
 
 **On one core neither process ever gives the processor up, so a request moves from one to the other only when Linux takes the processor away, every 1 to 3 ms.** Both look at shared memory in a loop while a request is in flight; neither sleeps.
