@@ -45,26 +45,27 @@ may call is the developer's to say, and none by default.
   read can hold more than it shows.
 - A page is free to change; what code reads becomes a promise.
 
-## Beside the command line, the tests and `repl`
+## What the tests, `repl`, a command line and MCP share
 
-All four send the same thing, a named action with its data, and are told the
-same thing, its status. The test language has a form for it already:
+**The call**, and not a notation: someone calls a named action with some data, and
+is given its named result. The owner, 2026-12-29, asked whether the test language is
+the wrong thing to build on, and it is.
 
-```
-ann POST /orders/$order {"items": [...]}
-    -> create_order ok
-```
-
-| | Runs against | What it adds |
+| | Runs against | Written as |
 |---|---|---|
-| A test | a new simulated server | says what must come |
-| `repl` | a new simulated server | shows the rows and writes inside |
-| The command line | a real site | who you are signed in as |
-| MCP | a real site | the list of actions, for an agent |
+| A script | a real site | code of any language: it has loops, and its next step depends on the last answer |
+| The command line | a real site | one call; the shell is the language |
+| MCP | a real site | nothing: the agent makes the calls |
+| A test, `repl` | a new simulated server | `.test` (`../internal/decision-test-format.md` stands) |
 
-So there should be one way to write a request, and one list of actions, not
-three. What does not carry over: on a real site time cannot be moved, a worker's
-end cannot be chosen, and the inside is not shown to a caller.
+So the call is designed first: who asks, the action, its data, the answer. The rest
+are thin.
+
+**The three that meet a real site do not take `.test`.** Most of what makes a
+test cannot be done there: time that passes, how a worker ends, what the rows
+hold. A file that half works is worse than none, and its writes would be real.
+What may be worth it later is a few steps played against a site just put up, to see
+that it answers. It waits until somebody needs it.
 
 `repl` stays paused (`../internal/decision-repl-paused.md`): this needs none of
 its paused parts.
