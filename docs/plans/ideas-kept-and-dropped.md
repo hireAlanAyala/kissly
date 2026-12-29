@@ -33,6 +33,7 @@ dropped idea comes back only with a new reason; the reason it went is here.
 | Middleware, and "proxy" actions that pass a request on | the owner's notes | Control flow that no line shows |
 | A copy of the rules in the browser (WASM) that shows a save early | the owner's notes | A second copy of the truth |
 | React, Vue and Svelte as renderers | the owner's notes | They bring back what Kissly was a reaction to |
+| An action that runs because a row is ready | ours, 2026-12-29 | Tried on paper: the hard part of a cron is its query, and that stays (`when-row.md`) |
 | Tests written as code, `await play(...)` | the chat | The `.test` language stays (owner, 2026-12-28) |
 | `create` renamed `init-data` | the chat | The commands' names are settled |
 
