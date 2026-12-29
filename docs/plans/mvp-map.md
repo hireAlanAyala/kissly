@@ -83,25 +83,15 @@ rule, the terms of cancelling, two prices for a room. No booking or payment
 of before was lost, and each passed all of its hidden tests. What broke once:
 a button on the booking page, found by the agent that checks.
 
-### Requests 5 to 9, and how they are read
+### Requests 5 to 9: parked
 
-Decided before any of them is run (owner, 2026-12-28). They are run once
-each, after the week's limit is renewed (2026-12-30), once the mends have
-landed, on the Kissly of that day. **What they are for is the missing pieces of
-Kissly they show.** What they cost comes second.
-
-| Seen | Read as |
-|---|---|
-| A change costs more because the application has more rules | usual, and nothing against Kissly |
-| It costs more because the agent fights Kissly, or untangles code the change is not about | ours: a gap to mend |
-| Older features break more often | the real warning, also when the cost stays the same |
-
-- Only the same change is compared with itself: three tries with a card, made
-  early and again after the others (request 9). Both on the same Kissly, so the
-  early one is made once more. Request 8 beside request 1 says nothing.
-- Whether other frameworks grow dearer faster is what the owner expects, and
-  not shown by these runs. The comparison with Next.js therefore gives both
-  applications the same year of changes, and not a first build alone.
+Parked by the owner, 2026-12-28. When they are taken up: once each, on the
+Kissly of that day, and the three tries with a card made early once more, to
+stand beside request 9. **What they are for is the missing pieces of Kissly they
+show**; what they cost comes second. How they are run and read was decided
+before them: `../internal/decision-grading-tools.md`, "How the years are
+measured". The comparison with Next.js gives both applications the same year of
+changes.
 
 ### What is left of this stage, ranked
 
