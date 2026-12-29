@@ -147,7 +147,8 @@ then what stops others from landing, then what the experiment asks for.
 
 1 to 6 change Kissly and go on beside 7, whose Kissly no longer changes.
 
-Number 4, when a save is saved, and number 13, one core, are put off until after
+(Number 13, one core, was taken up again on 2026-12-29.)
+Number 4, when a save is saved, and number 13, one core, were put off until after
 the first outside people (owner, 2026-12-28: few will notice, and what they
 tell us is wanted early). The guide says both to whoever puts a site on the
 internet.
@@ -269,7 +270,7 @@ syntax, and each change would have to be made in every language.
 | The only writer | No other program can write to a site's database while its server runs, so that no change goes round the rules: the server takes SQLite's one write lock at its start and keeps it. Others still read, and a backup works. Not on development data. Not stopped: a write while the server is off, or somebody who replaces the file. To be tried small first, with saves measured before and after (owner, 2026-12-29). Today a second server is refused, and another program's write is noticed and not refused | an idea |
 | A site code can drive | An answer for code, a command line and an MCP server made from the actions that are there (`driven-by-code.md`) | the owner's goal; not designed, and when is theirs to say |
 | When a save is saved | The answer comes after the disk has it. Until then a power cut can take the last seconds; a killed server loses nothing. Speed is measured before and after, and the owner sees it first | designed, twice reviewed; not built (`when-a-save-is-saved.md`) |
-| One core | A server of one core answered 656 requests a second, where Express did 14,300 (`mvp-2.md`, "One core"). A small mend for one core alone comes now; the whole design waits (`one-core.md`) | designed; the small mend building |
+| One core | A server of one core answered 656 requests a second, where Express did 14,300 (`mvp-2.md`, "One core"). The small mend for one core alone is built; the whole design was taken up on 2026-12-29, as behind Caddy on two cores it costs a third (`one-core.md`) | building |
 | Audit trail | Who changed what | to be designed |
 | Maybe | The developer names what must be tried | decided |
 

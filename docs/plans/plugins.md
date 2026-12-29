@@ -3,8 +3,8 @@
 An idea of the owner's, 2026-12-29: people share whole features as open source,
 actions and settings and all, and somebody else takes one in: sign-in with
 Google, a health page. Some are official, some are the community's. They are what
-people want to have and what we do not promise to keep stable. Not designed;
-after the first outside person (`mvp-map.md`).
+people want to have and what we do not promise to keep stable. Being
+explored since 2026-12-29 (owner: now, not after the first outside person).
 
 ## Ruled by the owner, 2026-12-29
 

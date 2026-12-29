@@ -1,10 +1,10 @@
 # How Kissly's two processes should wait for each other
 
-**Status, 28 December 2026: deferred by the owner until after the first outside users. Nothing is merged. The cause is shown; the design is prototyped and measured only roughly. Each claim below is marked SHOWN (measured here) or REASONED (not measured).**
+**Status, 29 December 2026: being built (owner, after the comparison behind Caddy). Until then it was deferred until after the first outside users. The cause is shown; the design is prototyped and measured only roughly. Each claim below is marked SHOWN (measured here) or REASONED (not measured).**
 
 One small part does not wait: on a machine of one processor alone, each process
 gives it up after a look that found nothing (the "yield" row below). Built
-2026-12-28: `src/dte/processor.zig`. The rest of this page is for later.
+2026-12-28: `src/dte/processor.zig`. The rest of this page is what is being built.
 
 **New on 2026-12-29: this may decide the ordinary case too, not only one core.**
 On a rented server with two processors and Caddy on it, as our guide tells
@@ -14,8 +14,7 @@ With nothing in front it is 22,300 against 24,100, and ahead at saves (14,400
 against 10,600). At 100 requests a second it keeps a whole processor busy, where
 the others use a twelfth of one. The likely cause is the looking described
 here: a third busy program on two processors takes turns with two that only
-look. Not shown yet: the prototype is being tried there. If it is the cause,
-the owner decides whether this still waits.
+look. Not shown yet: the prototype is being tried there.
 
 ## The cause
 
