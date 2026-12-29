@@ -25,6 +25,11 @@
 //!   implement auto-help nicely. Additionally, fully hand-crafted `--help` message can be of
 //!   higher quality.
 //!
+//! - Ours: what each error says. TigerBeetle's are a line for whoever wrote the flags; these are
+//!   for whoever types them, in the one shape every error of ours has
+//!   (docs/internal/decision-error-messages.md): what is wrong with the line that was typed, and
+//!   under `= help:` what to type, with the near flag or command named when there is one.
+//!
 //! - Fatal errors. It might be "cleaner" to use `try` to propagate the error to the caller, but
 //!   during early CLI parsing, it is much simpler to terminate the process directly and save the
 //!   caller the hassle of propagating errors. The `fatal` function is public, to allow the caller
@@ -39,6 +44,7 @@
 
 const std = @import("std");
 const stdx = @import("stdx.zig");
+const near = @import("near.zig");
 const builtin = @import("builtin");
 const assert = std.debug.assert;
 
@@ -53,7 +59,11 @@ fn fatal(comptime fmt_string: []const u8, args: anytype) noreturn {
     std.process.exit(1);
 }
 
-/// Parse CLI arguments for subcommands specified as Zig `struct` or `union(enum)`:
+/// The program as it was typed, without its folder: what a help line begins with. Set by `parse`,
+/// before anything can be refused.
+var program_name: []const u8 = "";
+
+/// Parse CLI arguments for commands specified as Zig `struct` or `union(enum)`:
 ///
 /// ```
 /// const CLIArgs = union(enum) {
@@ -79,17 +89,23 @@ fn fatal(comptime fmt_string: []const u8, args: anytype) noreturn {
 /// Value parsing can be customized on per-type basis via `parse_flag_value` customization point.
 pub fn parse(args: *std.process.ArgIterator, comptime CLIArgs: type) CLIArgs {
     comptime assert(CLIArgs != void);
-    assert(args.skip()); // Discard executable name.
-    return parse_flags(args, CLIArgs);
+    program_name = std.fs.path.basename(args.next().?);
+    return parse_flags(args, CLIArgs, "");
 }
 
-fn parse_commands(args: *std.process.ArgIterator, comptime Commands: type) Commands {
+/// `command` is what was typed before: nothing, or the command these are in.
+fn parse_commands(
+    args: *std.process.ArgIterator,
+    comptime Commands: type,
+    comptime command: []const u8,
+) Commands {
     comptime assert(@typeInfo(Commands) == .@"union");
     comptime assert(std.meta.fields(Commands).len >= 2);
 
+    const names = comptime std.meta.fieldNames(Commands);
     const first_arg = args.next() orelse fatal(
-        "subcommand required, expected {s}",
-        .{comptime fields_to_comma_list(Commands)},
+        "no command is given\n  = help: the commands are {}",
+        .{List{ .names = names, .word = "and" }},
     );
 
     // NB: help must be declared as *pub* const to be visible here.
@@ -103,28 +119,135 @@ fn parse_commands(args: *std.process.ArgIterator, comptime Commands: type) Comma
     inline for (comptime std.meta.fields(Commands)) |field| {
         comptime assert(std.mem.indexOfScalar(u8, field.name, '_') == null);
         if (std.mem.eql(u8, first_arg, field.name)) {
-            return @unionInit(Commands, field.name, parse_flags(args, field.type));
+            const typed = if (command.len == 0) field.name else command ++ " " ++ field.name;
+            return @unionInit(Commands, field.name, parse_flags(args, field.type, typed));
         }
     }
-    // Ours: what there is, as when none is given.
-    fatal("unknown subcommand: '{s}', expected {s}", .{
-        first_arg,
-        comptime fields_to_comma_list(Commands),
+    // Ours: the near one, or all there are.
+    if (near.find(names, first_arg)) |name| fatal(
+        "`{s}` is not a command\n  = help: write `{}{s}`",
+        .{ first_arg, Typed{ .command = command, .more = true }, name },
+    );
+    fatal("`{s}` is not a command\n  = help: the commands are {}", .{
+        first_arg, List{ .names = names, .word = "and" },
     });
 }
 
-fn parse_flags(args: *std.process.ArgIterator, comptime Flags: type) Flags {
+/// Ours: what was typed before the argument that is wrong, as a line to type begins.
+const Typed = struct {
+    command: []const u8,
+    /// Something comes after it.
+    more: bool = false,
+
+    pub fn format(typed: Typed, comptime _: []const u8, _: anytype, writer: anytype) !void {
+        try writer.writeAll(program_name);
+        if (typed.command.len > 0) try writer.print(" {s}", .{typed.command});
+        if (typed.more) try writer.writeAll(" ");
+    }
+};
+
+/// Ours: names as a sentence has them: "a, b and c".
+const List = struct {
+    names: []const []const u8,
+    word: []const u8,
+    /// What goes before and after each.
+    mark: []const u8 = "",
+
+    pub fn format(list: List, comptime _: []const u8, _: anytype, writer: anytype) !void {
+        assert(list.names.len > 0);
+        for (list.names, 0..) |name, index| {
+            if (index > 0) {
+                const last = index == list.names.len - 1;
+                if (last) try writer.print(" {s} ", .{list.word}) else try writer.writeAll(", ");
+            }
+            try writer.print("{s}{s}{s}", .{ list.mark, name, list.mark });
+        }
+    }
+};
+
+/// Ours: an argument that the command has no place for, with the flag it is a mistyping of, or
+/// where to read what there is.
+fn unexpected(comptime Flags: type, comptime command: []const u8, arg: []const u8) noreturn {
+    const names = comptime names_taken(Flags);
+    const taker = if (command.len > 0) command else program_name;
+    if (Flags != void and std.mem.startsWith(u8, arg, "--")) {
+        const name_end = std.mem.indexOfScalar(u8, arg, '=') orelse arg.len;
+        if (near.find(names, arg[0..name_end])) |name| {
+            const form = if (name_end < arg.len) name else flag_form(Flags, name);
+            fatal("`{s}` does not take `{s}`\n  = help: write `{s}{s}`", .{
+                taker, arg, form, arg[name_end..],
+            });
+        }
+    }
+    if (@typeInfo(Flags) == .@"struct" and @hasDecl(Flags, "help")) {
+        fatal("`{s}` does not take `{s}`\n  = help: `{} --help` says what it takes", .{
+            taker, arg, Typed{ .command = command },
+        });
+    }
+    if (names.len == 0) {
+        fatal("`{s}` does not take `{s}`\n  = help: leave it out: it takes nothing", .{
+            taker, arg,
+        });
+    }
+    fatal("`{s}` does not take `{s}`\n  = help: it takes {}", .{
+        taker, arg, List{ .names = names, .word = "and" },
+    });
+}
+
+/// Ours: every flag and place of a command, as each is typed, in the order they are declared.
+fn names_taken(comptime Flags: type) []const []const u8 {
+    comptime {
+        if (Flags == void) return &.{};
+        var names: []const []const u8 = &.{};
+        var positional = false;
+        for (std.meta.fields(Flags)) |field| {
+            if (std.mem.eql(u8, field.name, "--")) {
+                positional = true;
+                continue;
+            }
+            const name = if (positional) flag_name_positional(field) else flag_name(field);
+            names = names ++ [_][]const u8{name};
+        }
+        return names;
+    }
+}
+
+/// Ours: how a flag is written with its value: `--port=<n>`, as the command's own help has it,
+/// and for one with no help, `--port=<value>`. A flag that takes no value, or a place, is
+/// written as its name.
+fn flag_form(comptime Flags: type, name: []const u8) []const u8 {
+    inline for (std.meta.fields(Flags)) |field| {
+        if (comptime std.mem.eql(u8, field.name, "--")) return name;
+        const flag = comptime flag_name(field);
+        if (std.mem.eql(u8, flag, name)) {
+            if (field.type == bool) return flag;
+            const value_start = flag ++ "=<";
+            if (@hasDecl(Flags, "help")) {
+                if (std.mem.indexOf(u8, Flags.help, value_start)) |start| {
+                    const end = std.mem.indexOfScalarPos(u8, Flags.help, start, '>').?;
+                    return Flags.help[start .. end + 1];
+                }
+            }
+            return value_start ++ "value>";
+        }
+    }
+    unreachable;
+}
+
+fn parse_flags(
+    args: *std.process.ArgIterator,
+    comptime Flags: type,
+    comptime command: []const u8,
+) Flags {
     @setEvalBranchQuota(5_000);
 
     if (Flags == void) {
-        if (args.next()) |arg| {
-            fatal("unexpected argument: '{s}'", .{arg});
-        }
+        if (args.next()) |arg| unexpected(Flags, command, arg);
         return {};
     }
 
     if (@typeInfo(Flags) == .@"union") {
-        return parse_commands(args, Flags);
+        return parse_commands(args, Flags, command);
     }
 
     assert(@typeInfo(Flags) == .@"struct");
@@ -227,16 +350,22 @@ fn parse_flags(args: *std.process.ArgIterator, comptime Flags: type) Flags {
 
             comptime assert(field_len_prev >= field.name.len);
             field_len_prev = field.name.len;
-            if (std.mem.startsWith(u8, arg, flag)) {
+            // Ours: a longer word that begins with the flag is another word, and is refused
+            // whole, not as this flag with something wrong after it.
+            const named = std.mem.startsWith(u8, arg, flag) and
+                (arg.len == flag.len or arg[flag.len] == '=');
+            if (named) {
                 if (parsed_positional) |positional| {
                     // Ours: what to write, which "trailing" alone does not say.
-                    fatal("unexpected trailing option: '{s}'; options come first: write {s} {s}", .{
-                        arg, arg, positional,
-                    });
+                    fatal("`{s}` comes after `{s}`, and options come first\n" ++
+                        "  = help: write `{s} {s}`", .{ arg, positional, arg, positional });
                 }
 
                 @field(counts, field.name) += 1;
-                const flag_value = parse_flag(field.type, flag, arg);
+                // Ours: the argument after it, for one who wrote `--port 3000`.
+                var args_after = args.*;
+                const form = flag_form(Flags, flag);
+                const flag_value = parse_flag(field.type, flag, form, arg, args_after.next());
                 @field(result, field.name) = flag_value;
                 continue :next_arg;
             }
@@ -250,15 +379,18 @@ fn parse_flags(args: *std.process.ArgIterator, comptime Flags: type) Flags {
                     const field = fields_positional[field_index];
                     const flag = comptime flag_name_positional(field);
 
-                    if (arg.len == 0) fatal("{s}: empty argument", .{flag});
+                    if (arg.len == 0) fatal("`{s}` is empty\n" ++
+                        "  = help: write what it is; a variable that is not set gives nothing", .{
+                        flag,
+                    });
                     // Prevent ambiguity between a flag and positional argument value. We could add
                     // support for bare ` -- ` as a disambiguation mechanism once we have a real
                     // use-case.
-                    if (arg[0] == '-') fatal("unexpected argument: '{s}'", .{arg});
+                    if (arg[0] == '-') unexpected(Flags, command, arg);
                     if (parsed_positional == null) parsed_positional = arg;
 
                     @field(result, field.name) =
-                        parse_value(field.type, flag, arg);
+                        parse_value(field.type, flag, flag, arg);
                     continue :next_arg;
                 },
                 else => {}, // Fall-through to the unexpected argument error.
@@ -268,25 +400,31 @@ fn parse_flags(args: *std.process.ArgIterator, comptime Flags: type) Flags {
                 if (std.mem.eql(u8, arg, "--")) {
                     break;
                 } else {
-                    fatal("unexpected argument: '{s}'; expected '-- ...'", .{arg});
+                    if (std.mem.startsWith(u8, arg, "-")) unexpected(Flags, command, arg);
+                    fatal("`{s}` does not take `{s}`\n" ++
+                        "  = help: what is passed on comes after `--`: write `-- {s}`", .{
+                        if (command.len > 0) command else program_name, arg, arg,
+                    });
                 }
             }
         }
 
-        fatal("unexpected argument: '{s}'", .{arg});
+        unexpected(Flags, command, arg);
     }
     if (!fields_extended) assert(args.next() == null);
 
+    // Ours: everything that is missing is said at once.
+    var missing: stdx.BoundedArrayType([]const u8, fields.len) = .{};
     inline for (fields_named) |field| {
-        const flag = flag_name(field);
+        const flag = comptime flag_name(field);
         switch (@field(counts, field.name)) {
             0 => if (field.defaultValue()) |default| {
                 @field(result, field.name) = default;
             } else {
-                fatal("{s}: argument is required", .{flag});
+                missing.push(flag_form(Flags, flag));
             },
             1 => {},
-            else => fatal("{s}: duplicate argument", .{flag}),
+            else => fatal("`{s}` is given more than once\n  = help: leave one", .{flag}),
         }
     }
 
@@ -298,13 +436,32 @@ fn parse_flags(args: *std.process.ArgIterator, comptime Flags: type) Flags {
                 if (field.defaultValue()) |default| {
                     @field(result, field.name) = default;
                 } else {
-                    fatal("{s}: argument is required", .{flag});
+                    missing.push(flag);
                 }
             }
         }
     }
+    if (missing.count() > 0) needed(Flags, command, missing.const_slice());
 
     return result;
+}
+
+/// Ours: what was not given, and has to be.
+fn needed(
+    comptime Flags: type,
+    comptime command: []const u8,
+    missing: []const []const u8,
+) noreturn {
+    const list: List = .{ .names = missing, .word = "and", .mark = "`" };
+    const taker = if (command.len > 0) command else program_name;
+    if (@hasDecl(Flags, "help")) {
+        fatal("`{s}` needs {}\n  = help: `{} --help` says what it is, with an example", .{
+            taker, list, Typed{ .command = command },
+        });
+    }
+    fatal("`{s}` needs {}\n  = help: write it after `{}`", .{
+        taker, list, Typed{ .command = command },
+    });
 }
 
 fn assert_valid_value_type(comptime T: type) void {
@@ -324,7 +481,13 @@ fn assert_valid_value_type(comptime T: type) void {
 }
 
 /// Parse, e.g., `--cluster=123` into `123` integer
-fn parse_flag(comptime T: type, flag: []const u8, arg: [:0]const u8) T {
+fn parse_flag(
+    comptime T: type,
+    flag: []const u8,
+    form: []const u8,
+    arg: [:0]const u8,
+    arg_next: ?[]const u8,
+) T {
     assert(flag[0] == '-' and flag[1] == '-');
 
     if (T == bool) {
@@ -334,32 +497,39 @@ fn parse_flag(comptime T: type, flag: []const u8, arg: [:0]const u8) T {
         }
     }
 
-    const value = parse_flag_split_value(flag, arg);
+    const value = parse_flag_split_value(flag, form, arg, arg_next);
     assert(value.len > 0);
-    return parse_value(T, flag, value);
+    return parse_value(T, flag, form, value);
 }
 
 /// Splits the value part from a `--arg=value` syntax.
-fn parse_flag_split_value(flag: []const u8, arg: [:0]const u8) [:0]const u8 {
+fn parse_flag_split_value(
+    flag: []const u8,
+    form: []const u8,
+    arg: [:0]const u8,
+    arg_next: ?[]const u8,
+) [:0]const u8 {
     assert(flag[0] == '-' and flag[1] == '-');
     assert(std.mem.startsWith(u8, arg, flag));
 
     const value = arg[flag.len..];
     if (value.len == 0) {
-        // Ours: the form, for one who wrote `--port 3000`.
-        fatal("{s}: expected value separator '=', as in {s}=<value>", .{ flag, flag });
+        // Ours: the line to write, with the value that was given apart.
+        const what = "`{s}` is given its value with `=`\n  = help: write ";
+        if (arg_next) |next| {
+            if (next.len > 0 and next[0] != '-') fatal(what ++ "`{s}={s}`", .{ flag, flag, next });
+        }
+        fatal(what ++ "`{s}`", .{ flag, form });
     }
-    if (value[0] != '=') {
-        fatal(
-            "{s}: expected value separator '=', but found '{c}' in '{s}'",
-            .{ flag, value[0], arg },
-        );
+    assert(value[0] == '=');
+    if (value.len == 1) {
+        fatal("`{s}` has no value\n" ++
+            "  = help: write `{s}`; a variable that is not set gives nothing", .{ arg, form });
     }
-    if (value.len == 1) fatal("{s}: argument requires a value", .{flag});
     return value[1..];
 }
 
-fn parse_value(comptime T: type, flag: []const u8, value: [:0]const u8) T {
+fn parse_value(comptime T: type, flag: []const u8, form: []const u8, value: [:0]const u8) T {
     assert((flag[0] == '-' and flag[1] == '-') or flag[0] == '<');
     assert(value.len > 0);
 
@@ -370,7 +540,7 @@ fn parse_value(comptime T: type, flag: []const u8, value: [:0]const u8) T {
 
     if (V == []const u8 or V == [:0]const u8) return value;
     if (V == bool) return parse_value_bool(flag, value);
-    if (@typeInfo(V) == .int) return parse_value_int(V, flag, value);
+    if (@typeInfo(V) == .int) return parse_value_int(V, flag, form, value);
     if (@typeInfo(V) == .@"enum") return parse_value_enum(V, flag, value);
     if (@hasDecl(V, "parse_flag_value")) {
 
@@ -402,22 +572,24 @@ fn parse_value(comptime T: type, flag: []const u8, value: [:0]const u8) T {
 }
 
 /// Parse string value into an integer, providing a nice error message for the user.
-fn parse_value_int(comptime T: type, flag: []const u8, value: [:0]const u8) T {
+fn parse_value_int(
+    comptime T: type,
+    flag: []const u8,
+    form: []const u8,
+    value: [:0]const u8,
+) T {
     assert((flag[0] == '-' and flag[1] == '-') or flag[0] == '<');
 
     // Support only unsigned integers, as a conservative choice.
     comptime assert(@typeInfo(T).int.signedness == .unsigned);
-    return std.fmt.parseUnsigned(T, value, 10) catch |err| {
-        switch (err) {
-            error.Overflow => fatal(
-                "{s}: value exceeds {d}-bit {s} integer: '{s}'",
-                .{ flag, @typeInfo(T).int.bits, @tagName(@typeInfo(T).int.signedness), value },
-            ),
-            error.InvalidCharacter => fatal(
-                "{s}: expected an integer value, but found '{s}' (invalid digit)",
-                .{ flag, value },
-            ),
-        }
+    // Ours: one text for a number that is too large and for what is none: the range is what
+    // mends both.
+    return std.fmt.parseUnsigned(T, value, 10) catch |err| switch (err) {
+        error.Overflow, error.InvalidCharacter => fatal(
+            "`{s}` is a whole number, 0 to {d}, and `{s}` is not\n" ++
+                "  = help: write one in its place, `{s}`",
+            .{ flag, std.math.maxInt(T), value, form },
+        ),
     };
 }
 
@@ -439,28 +611,17 @@ fn parse_value_enum(comptime E: type, flag: []const u8, value: [:0]const u8) E {
     assert((flag[0] == '-' and flag[1] == '-') or flag[0] == '<');
     comptime assert(@typeInfo(E).@"enum".is_exhaustive);
 
-    return std.meta.stringToEnum(E, value) orelse fatal(
-        "{s}: expected one of {s}, but found '{s}'",
-        .{ flag, comptime fields_to_comma_list(E), value },
-    );
-}
-
-fn fields_to_comma_list(comptime E: type) []const u8 {
-    comptime {
-        const field_count = std.meta.fields(E).len;
-        assert(field_count >= 2);
-
-        var result: []const u8 = "";
-        for (std.meta.fields(E), 0..) |field, field_index| {
-            const separator = switch (field_index) {
-                0 => "",
-                else => ", ",
-                field_count - 1 => if (field_count == 2) " or " else ", or ",
-            };
-            result = result ++ separator ++ "'" ++ field.name ++ "'";
-        }
-        return result;
+    if (std.meta.stringToEnum(E, value)) |choice| return choice;
+    const names = comptime std.meta.fieldNames(E);
+    const list: List = .{ .names = names, .word = "or" };
+    const what = "`{s}` is {}, and `{s}` is none of them\n  = help: write ";
+    if (near.find(names, value)) |name| {
+        fatal(what ++ "`{s}{s}{s}`", .{
+            flag,                            list, value, if (flag[0] == '-') flag else "",
+            if (flag[0] == '-') "=" else "", name,
+        });
     }
+    fatal(what ++ "one of them in its place", .{ flag, list, value });
 }
 
 fn flag_name(comptime field: std.builtin.Type.StructField) []const u8 {
@@ -648,6 +809,7 @@ pub const main =
 
                 pub const help =
                     \\required help
+                    \\  --bar=<n>  a number
                     \\
                 ;
             },
@@ -864,7 +1026,8 @@ test "flags" {
     try t.check(&.{}, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: subcommand required, expected 'empty', 'prefix', 'positional', 'extended', 'required', 'values', or 'subcommand'
+        \\error: no command is given
+        \\  = help: the commands are empty, prefix, positional, extended, required, values and subcommand
         \\
     ));
 
@@ -880,30 +1043,35 @@ test "flags" {
         \\
     ));
 
-    const expected_subcommands = " expected 'empty', 'prefix', 'positional', 'extended', " ++
-        "'required', 'values', or 'subcommand'\n";
     try t.check(&.{""}, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: unknown subcommand: '',
-    ++ expected_subcommands));
+        \\error: `` is not a command
+        \\  = help: the commands are empty, prefix, positional, extended, required, values and subcommand
+        \\
+    ));
 
     try t.check(&.{"bogus"}, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: unknown subcommand: 'bogus',
-    ++ expected_subcommands));
+        \\error: `bogus` is not a command
+        \\  = help: the commands are empty, prefix, positional, extended, required, values and subcommand
+        \\
+    ));
 
     try t.check(&.{"--int=92"}, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: unknown subcommand: '--int=92',
-    ++ expected_subcommands));
+        \\error: `--int=92` is not a command
+        \\  = help: the commands are empty, prefix, positional, extended, required, values and subcommand
+        \\
+    ));
 
     try t.check(&.{ "empty", "--help" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: unexpected argument: '--help'
+        \\error: `empty` does not take `--help`
+        \\  = help: leave it out: it takes nothing
         \\
     ));
 
@@ -928,7 +1096,81 @@ test "flags" {
     try t.check(&.{ "prefix", "--foo-baz=92" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: --foo: expected value separator '=', but found '-' in '--foo-baz=92'
+        \\error: `prefix` does not take `--foo-baz=92`
+        \\  = help: write `--foo-bar=92`
+        \\
+    ));
+
+    // Ours: a flag that is near, and a value given apart.
+    try t.check(&.{ "prefix", "--fooo=92" }, snap(@src(),
+        \\status: 1
+        \\stderr:
+        \\error: `prefix` does not take `--fooo=92`
+        \\  = help: write `--foo=92`
+        \\
+    ));
+
+    try t.check(&.{ "prefix", "--foo", "92" }, snap(@src(),
+        \\status: 1
+        \\stderr:
+        \\error: `--foo` is given its value with `=`
+        \\  = help: write `--foo=92`
+        \\
+    ));
+
+    try t.check(&.{ "prefix", "--foo", "--opt" }, snap(@src(),
+        \\status: 1
+        \\stderr:
+        \\error: `--foo` is given its value with `=`
+        \\  = help: write `--foo=<value>`
+        \\
+    ));
+
+    try t.check(&.{ "prefix", "--boo" }, snap(@src(),
+        \\status: 1
+        \\stderr:
+        \\error: `prefix` does not take `--boo`
+        \\  = help: write `--foo=<value>`
+        \\
+    ));
+
+    try t.check(&.{ "required", "--ber=2" }, snap(@src(),
+        \\status: 1
+        \\stderr:
+        \\error: `required` does not take `--ber=2`
+        \\  = help: write `--bar=2`
+        \\
+    ));
+
+    try t.check(&.{ "required", "--bar" }, snap(@src(),
+        \\status: 1
+        \\stderr:
+        \\error: `--bar` is given its value with `=`
+        \\  = help: write `--bar=<n>`
+        \\
+    ));
+
+    try t.check(&.{ "values", "--choice=marlow" }, snap(@src(),
+        \\status: 1
+        \\stderr:
+        \\error: `--choice` is marlowe or shakespeare, and `marlow` is none of them
+        \\  = help: write `--choice=marlowe`
+        \\
+    ));
+
+    try t.check(&.{ "position", "x" }, snap(@src(),
+        \\status: 1
+        \\stderr:
+        \\error: `position` is not a command
+        \\  = help: write `flags positional`
+        \\
+    ));
+
+    try t.check(&.{"required"}, snap(@src(),
+        \\status: 1
+        \\stderr:
+        \\error: `required` needs `--foo=<value>` and `--bar=<n>`
+        \\  = help: `flags required --help` says what it is, with an example
         \\
     ));
 
@@ -953,7 +1195,8 @@ test "flags" {
     try t.check(&.{ "prefix", "--optx" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: --opt: expected value separator '=', but found 'x' in '--optx'
+        \\error: `prefix` does not take `--optx`
+        \\  = help: write `--opt`
         \\
     ));
 
@@ -990,49 +1233,56 @@ test "flags" {
     try t.check(&.{"positional"}, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: <p1>: argument is required
+        \\error: `positional` needs `<p1>` and `<p2>`
+        \\  = help: write it after `flags positional`
         \\
     ));
 
     try t.check(&.{ "positional", "x" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: <p2>: argument is required
+        \\error: `positional` needs `<p2>`
+        \\  = help: write it after `flags positional`
         \\
     ));
 
     try t.check(&.{ "positional", "x", "y", "z" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: <p3>: expected an integer value, but found 'z' (invalid digit)
+        \\error: `<p3>` is a whole number, 0 to 4294967295, and `z` is not
+        \\  = help: write one in its place, `<p3>`
         \\
     ));
 
     try t.check(&.{ "positional", "x", "y", "1", "2", "3" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: unexpected argument: '3'
+        \\error: `positional` does not take `3`
+        \\  = help: it takes --flag, <p1>, <p2>, <p3> and <p4>
         \\
     ));
 
     try t.check(&.{ "positional", "" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: <p1>: empty argument
+        \\error: `<p1>` is empty
+        \\  = help: write what it is; a variable that is not set gives nothing
         \\
     ));
 
     try t.check(&.{ "positional", "x", "--flag" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: unexpected trailing option: '--flag'; options come first: write --flag x
+        \\error: `--flag` comes after `x`, and options come first
+        \\  = help: write `--flag x`
         \\
     ));
 
     try t.check(&.{ "positional", "x", "--flag", "y" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: unexpected trailing option: '--flag'; options come first: write --flag x
+        \\error: `--flag` comes after `x`, and options come first
+        \\  = help: write `--flag x`
         \\
     ));
 
@@ -1049,14 +1299,16 @@ test "flags" {
     try t.check(&.{ "positional", "--", "x", "y" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: unexpected argument: '--'
+        \\error: `positional` does not take `--`
+        \\  = help: it takes --flag, <p1>, <p2>, <p3> and <p4>
         \\
     ));
 
     try t.check(&.{ "positional", "--flak", "x", "y" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: unexpected argument: '--flak'
+        \\error: `positional` does not take `--flak`
+        \\  = help: write `--flag`
         \\
     ));
 
@@ -1070,7 +1322,8 @@ test "flags" {
     try t.check(&.{ "required", "--surprise" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: unexpected argument: '--surprise'
+        \\error: `required` does not take `--surprise`
+        \\  = help: `flags required --help` says what it takes
         \\
     ));
 
@@ -1081,20 +1334,23 @@ test "flags" {
     }) |cli| try t.check(cli, snap(@src(),
         \\stdout:
         \\required help
+        \\  --bar=<n>  a number
         \\
     ));
 
     try t.check(&.{ "required", "--foo=1" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: --bar: argument is required
+        \\error: `required` needs `--bar=<n>`
+        \\  = help: `flags required --help` says what it is, with an example
         \\
     ));
 
     try t.check(&.{ "required", "--foo=1", "--bar=2", "--foo=3" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: --foo: duplicate argument
+        \\error: `--foo` is given more than once
+        \\  = help: leave one
         \\
     ));
 
@@ -1153,49 +1409,56 @@ test "flags" {
     try t.check(&.{ "values", "--boolean=foo" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: --boolean: expected one of 'true' or 'false', but found 'foo'
+        \\error: `--boolean` is true or false, and `foo` is none of them
+        \\  = help: write one of them in its place
         \\
     ));
 
     try t.check(&.{ "values", "--int" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: --int: expected value separator '=', as in --int=<value>
+        \\error: `--int` is given its value with `=`
+        \\  = help: write `--int=<value>`
         \\
     ));
 
     try t.check(&.{ "values", "--int:" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: --int: expected value separator '=', but found ':' in '--int:'
+        \\error: `values` does not take `--int:`
+        \\  = help: write `--int=<value>`
         \\
     ));
 
     try t.check(&.{ "values", "--int=" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: --int: argument requires a value
+        \\error: `--int=` has no value
+        \\  = help: write `--int=<value>`; a variable that is not set gives nothing
         \\
     ));
 
     try t.check(&.{ "values", "--int=-92" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: --int: expected an integer value, but found '-92' (invalid digit)
+        \\error: `--int` is a whole number, 0 to 4294967295, and `-92` is not
+        \\  = help: write one in its place, `--int=<value>`
         \\
     ));
 
     try t.check(&.{ "values", "--int=_92" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: --int: expected an integer value, but found '_92' (invalid digit)
+        \\error: `--int` is a whole number, 0 to 4294967295, and `_92` is not
+        \\  = help: write one in its place, `--int=<value>`
         \\
     ));
 
     try t.check(&.{ "values", "--int=92_" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: --int: expected an integer value, but found '92_' (invalid digit)
+        \\error: `--int` is a whole number, 0 to 4294967295, and `92_` is not
+        \\  = help: write one in its place, `--int=<value>`
         \\
     ));
 
@@ -1224,28 +1487,32 @@ test "flags" {
     try t.check(&.{ "values", "--int=XCII" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: --int: expected an integer value, but found 'XCII' (invalid digit)
+        \\error: `--int` is a whole number, 0 to 4294967295, and `XCII` is not
+        \\  = help: write one in its place, `--int=<value>`
         \\
     ));
 
     try t.check(&.{ "values", "--int=44444444444444444444" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: --int: value exceeds 32-bit unsigned integer: '44444444444444444444'
+        \\error: `--int` is a whole number, 0 to 4294967295, and `44444444444444444444` is not
+        \\  = help: write one in its place, `--int=<value>`
         \\
     ));
 
     try t.check(&.{ "values", "--int=-0" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: --int: expected an integer value, but found '-0' (invalid digit)
+        \\error: `--int` is a whole number, 0 to 4294967295, and `-0` is not
+        \\  = help: write one in its place, `--int=<value>`
         \\
     ));
 
     try t.check(&.{ "values", "--int=+0" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: --int: expected an integer value, but found '+0' (invalid digit)
+        \\error: `--int` is a whole number, 0 to 4294967295, and `+0` is not
+        \\  = help: write one in its place, `--int=<value>`
         \\
     ));
 
@@ -1341,28 +1608,32 @@ test "flags" {
     try t.check(&.{ "values", "--path=" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: --path: argument requires a value
+        \\error: `--path=` has no value
+        \\  = help: write `--path=<value>`; a variable that is not set gives nothing
         \\
     ));
 
     try t.check(&.{ "values", "--optional=" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: --optional: argument requires a value
+        \\error: `--optional=` has no value
+        \\  = help: write `--optional=<value>`; a variable that is not set gives nothing
         \\
     ));
 
     try t.check(&.{ "values", "--choice=molière" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: --choice: expected one of 'marlowe' or 'shakespeare', but found 'molière'
+        \\error: `--choice` is marlowe or shakespeare, and `molière` is none of them
+        \\  = help: write one of them in its place
         \\
     ));
 
     try t.check(&.{"subcommand"}, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: subcommand required, expected 'c1' or 'c2'
+        \\error: no command is given
+        \\  = help: the commands are c1 and c2
         \\
     ));
     try t.check(&.{ "subcommand", "c1", "--a" }, snap(@src(),
@@ -1378,13 +1649,15 @@ test "flags" {
     try t.check(&.{ "subcommand", "c1", "--b" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: unexpected argument: '--b'
+        \\error: `subcommand c1` does not take `--b`
+        \\  = help: write `--a`
         \\
     ));
     try t.check(&.{ "subcommand", "c2", "--a" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: unexpected argument: '--a'
+        \\error: `subcommand c2` does not take `--a`
+        \\  = help: write `--b`
         \\
     ));
     try t.check(&.{ "subcommand", "--help" }, snap(@src(),
@@ -1416,7 +1689,8 @@ test "flags" {
     try t.check(&.{ "extended", "a" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: unexpected argument: 'a'; expected '-- ...'
+        \\error: `extended` does not take `a`
+        \\  = help: what is passed on comes after `--`: write `-- a`
         \\
     ));
     try t.check(&.{ "extended", "--", "a" }, snap(@src(),

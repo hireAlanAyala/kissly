@@ -140,6 +140,14 @@ pub fn backup_refused(arena: std.mem.Allocator, w: anytype, data: []const u8) !b
     return true;
 }
 
+/// A reset of the development data was stopped (`reset_command.zig`): files
+/// beside the database may be gone.
+pub fn resetting_write(w: anytype, db: []const u8) !void {
+    try w.print("error: a reset of {s} was stopped before it was done\n" ++
+        "  = why: files that belong to the database may be deleted already\n" ++
+        "  = help: `tiger-web reset`, in the project, ends it. Nothing was changed\n", .{db});
+}
+
 /// The folder itself, or the one it will be made in.
 fn folder_there(folder: []const u8) []const u8 {
     if (kind_of(folder)) |_| return folder else |_| {}
@@ -192,7 +200,7 @@ fn folder_refused(w: anytype, folder: []const u8) !bool {
         error.FileNotFound, error.NotDir => {
             try w.print("error: the folder {s} is not there\n" ++ missing_why ++
                 "  = help: mount the disk, or correct --data. For a new site, once: " ++
-                "`tiger-web create {s}`. Nothing was changed\n", .{ folder, folder });
+                "`tiger-web create --data={s}`. Nothing was changed\n", .{ folder, folder });
             return true;
         },
         else => {
@@ -230,7 +238,7 @@ fn database_missing(
     }
     try w.print("error: there is no database in {s}\n" ++ missing_why ++
         "  = help: if the site ran before, its database is in another place: mount its disk, " ++
-        "or correct --data. For a new site, once: `tiger-web create {s}`. Nothing was " ++
+        "or correct --data. For a new site, once: `tiger-web create --data={s}`. Nothing was " ++
         "changed\n", .{ folder, folder });
     return true;
 }
@@ -758,12 +766,12 @@ test "data folder: a start on what is not there names it, and how a new site is 
 
     try env.refuses(start_refused, "none/", "error: the folder $/none is not there\n" ++
         never_words ++ "  = help: mount the disk, or correct --data. For a new site, once: " ++
-        "`tiger-web create $/none`. Nothing was changed\n");
+        "`tiger-web create --data=$/none`. Nothing was changed\n");
     try env.tmp.dir.makeDir("shop");
     try env.refuses(start_refused, "shop", "error: there is no database in $/shop\n" ++
         never_words ++ "  = help: if the site ran before, its database is in another place: " ++
-        "mount its disk, or correct --data. For a new site, once: `tiger-web create $/shop`. " ++
-        "Nothing was changed\n");
+        "mount its disk, or correct --data. For a new site, once: " ++
+        "`tiger-web create --data=$/shop`. Nothing was changed\n");
     try env.tmp.dir.writeFile(.{ .sub_path = "shop/app.db", .data = "x" });
     try env.refuses(start_refused, "shop/app.db", "error: $/shop/app.db is a file, and --data " ++
         "names a folder\n" ++
@@ -780,7 +788,7 @@ test "data folder: files of a database that is gone are no place for a new one" 
     try env.tmp.dir.makeDir("shop");
     const left = [_][]const u8{ "-wal", ".wal" };
     inline for (left) |suffix| {
-        // Empty is no loss: `schema reset` leaves such a log.
+        // Empty is no loss.
         try env.tmp.dir.writeFile(.{ .sub_path = "shop/tiger_web.db" ++ suffix, .data = "" });
         try env.accepts(create_refused, "shop");
         try env.tmp.dir.writeFile(.{ .sub_path = "shop/tiger_web.db" ++ suffix, .data = "row" });

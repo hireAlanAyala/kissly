@@ -3,7 +3,7 @@
 New here? Start with [Your first app](your-first-app.md).
 
 You are handed one program, `tiger-web`. Everything on this page is a
-subcommand of it.
+command of it; typed alone, it lists them.
 
 Every project has its own server. `tiger-web` does not contain a
 server: it compiles one for your project, from your handlers. That is
@@ -33,7 +33,7 @@ going up, with a `.tigerweb` file in it.
 | `src/*.ts` | Your actions: `route`, `prefetch`, `handle`, `render` each. The build looks for them here and nowhere else |
 | `schema.sql` | Your tables, as they are now. It makes a new database |
 | `migrations/0001_initial.sql` | How a database gets there: the same first tables. Every later change is a new file ([Changing the tables](where-a-rule-goes.md#changing-the-tables)) |
-| `.tigerweb` | Five settings, one `key = value` a line. `version` is the version of `tiger-web` the project is built with: another one refuses to build it, and says both, so two people on one project never build it differently without knowing. To move to a newer one, write its version here. `data` is the folder of the development database, the project's own if absent: `dev` runs on it, and `failures`, `replay` and `schema reset` read it. `failures_max` is how many failures a server keeps ([When something fails](failures.md#what-is-kept-and-how-much)); it is read at each start. `body_max` is the most bytes of a request's body, and of the data a `route` returns, from 1,024 to 65,535 (4,096 if absent). A longer request body is answered with a page that says it is too large and names the limit, before any of your code runs (`failures.md`, "A request that is too large"); a longer route's data fails the request at the `route` that returned it. Each byte more costs memory per connection and per request in flight; it takes effect when the server is next built (`build`, or `dev` started again). `unit_tests` is the command that `tiger-web check` runs for the tests of your functions ([Where a test goes](testing.md#where-a-test-goes)); without the line, `check` says that none is named. A value that is not a number in the range stops the build. So does any other key, a key given twice, or a line that is neither `key = value`, blank, nor a `#` comment, with the line it is on |
+| `.tigerweb` | Five settings, one `key = value` a line. `version` is the version of `tiger-web` the project is built with: another one refuses to build it, and says both, so two people on one project never build it differently without knowing. To move to a newer one, write its version here. `data` is the folder of the development database, the project's own if absent: `dev` runs on it, `failures` and `replay` read it, and `reset` deletes what is in it. `failures_max` is how many failures a server keeps ([When something fails](failures.md#what-is-kept-and-how-much)); it is read at each start. `body_max` is the most bytes of a request's body, and of the data a `route` returns, from 1,024 to 65,535 (4,096 if absent). A longer request body is answered with a page that says it is too large and names the limit, before any of your code runs (`failures.md`, "A request that is too large"); a longer route's data fails the request at the `route` that returned it. Each byte more costs memory per connection and per request in flight; it takes effect when the server is next built (`build`, or `dev` started again). `unit_tests` is the command that `tiger-web check` runs for the tests of your functions ([Where a test goes](testing.md#where-a-test-goes)); without the line, `check` says that none is named. A value that is not a number in the range stops the build. So does any other key, a key given twice, or a line that is neither `key = value`, blank, nor a `#` comment, with the line it is on |
 | `AGENTS.md` | How to work on the project, for an agent that writes it with you: which tool when, and the loop from a rule to a tested feature. It is yours to change; no later `tiger-web` touches it |
 | `tigerweb/guide/` | This guide, as it is for the version you run. Every build brings it up to date, and git and the container's image leave it out. Keep no notes of your own there: the next build deletes any `.md` file in it that is not a page of the guide |
 | `Dockerfile`, `.dockerignore` | A container image for the built project (see Deploy) |
@@ -92,7 +92,7 @@ machine yet. Five rules:
 ## Develop: `tiger-web dev`
 
 ```
-tiger-web dev [--address=<ip>] [--port=N]
+tiger-web dev [--address=<ip>] [--port=<n>]
 ```
 
 Without `--port` it takes a free one, another at each start. Without
@@ -108,9 +108,9 @@ when it starts. The server is started as a deployed one is (below): it starts
 the process that runs your TypeScript (the sidecar) and, in a project with workers,
 2 worker processes, and starts each again when it dies.
 
-It prints its address, `Tiger Web running on http://localhost:38211`,
-once a page can be served. After a saved file it says what was
-restarted, once that serves. Between the save and that line a page
+It prints its address, `listening on http://localhost:38211`,
+once a page can be served. After a saved file it says `rebuilt`,
+once that serves. Between the save and that line a page
 opened is the failure page. If the handlers do not start, or are not
 ready after 10 seconds, it says so and goes on watching: save a fix.
 
@@ -162,9 +162,10 @@ What it writes:
 | `operations.json` | **Yes.** It gives each action the number that is stored in the write-ahead log. It only grows; a number is never reused, and a renamed action is a new one |
 | `tigerweb/` | No, nothing in it: every build writes all of it again. The `.gitignore` of a new project leaves it out |
 
-`tiger-web build --check` fails if the build would add to
-`operations.json`. Run it in CI, so that a change to the numbers always
-arrives as a diff someone reviewed.
+`tiger-web build --locked` fails if the build would add to
+`operations.json`, and writes nothing. Run it in CI, so that a change to the
+numbers always arrives as a diff someone reviewed: when it fails, run
+`tiger-web build` and commit the file.
 
 ### The first build on a machine
 
@@ -199,7 +200,7 @@ every request as saved, and loses all of it when it stops. Make the
 folder once, in the project directory:
 
 ```
-tiger-web create /var/lib/shop
+tiger-web create --data=/var/lib/shop
 ```
 
 That makes the folder, when the one it is in is there, and a database in
@@ -245,7 +246,7 @@ backup of it, and restore that into the right folder
 `create` run a second time refuses, and changes nothing. One that was
 stopped in the middle left no database: run it again.
 
-`create`, `start`, `backup`, `restore`, `schema` and `trace` are commands of your project's server.
+`create`, `start`, `backup`, `restore`, `reset` and `trace` are commands of your project's server.
 `tiger-web` passes them on to `tigerweb/bin/tiger-web`, so on a machine
 that has only the built project you run that file with the same
 arguments.
@@ -256,9 +257,9 @@ a server that is not of the files beside it.
 
 - Options come before the other arguments, in every command:
   `failures --calls 3f9a0c51`, not the other way round.
-- Without `--data`, `failures`, `replay` and `schema reset` work on the
-  project's own data: the folder that `data` names in `.tigerweb`, or the
-  project's own folder. `create`, `start`, `backup` and `restore` are
+- Without `--data`, `failures` and `replay` work on the project's own
+  data: the folder that `data` names in `.tigerweb`, or the project's own
+  folder. `reset` works on that one only. `create`, `start`, `backup` and `restore` are
   always told the folder.
 - One server runs on a database. A second is refused while the first
   runs, by a link, another mount or another container on the same volume
@@ -272,7 +273,7 @@ a server that is not of the files beside it.
   it then starts none. What such a program says to the server is described
   in the framework's source, in `docs/internal/sidecar-protocol.md`.
 - In a project with workers the server also starts worker processes,
-  6 unless `--workers=N` (1 to 16) says otherwise; 2 under `dev`. A worker process runs one
+  6 unless `--workers=<n>` (1 to 16) says otherwise; 2 under `dev`. A worker process runs one
   worker at a time and no request handler ([workers](workers.md),
   "Worker processes, and what waits when they are busy").
 - A handler that never returns (a loop that does not end) is given 5
@@ -289,6 +290,8 @@ a server that is not of the files beside it.
   with what the handlers said as its last words. With `--development` it
   answers as soon as they failed, or after 10 seconds, and its pages say
   why.
+- It prints `listening on 127.0.0.1:3000` when it takes visitors, whatever
+  `--log` says: a script that deploys can wait for that line.
 - One server has a port, whatever its address: a second on the same port of
   another address is refused.
 - `SECRET_KEY` is 32 bytes of your own. The server does not start
@@ -313,6 +316,7 @@ option changes them:
 | `tiger_web.db.wal` | The server's write-ahead log, beside its database. Saved work of your workers is in it that is nowhere else |
 | `tiger_web.db.wal.aside-...` | Entries the server took out of its log at a start: the database did not hold what they record (the server had died in the middle of a request, or the database was put back from an older backup), or the end of the log could not be read. Kept for you to read. The server never reads them |
 | The table `tiger_web_log`, in `tiger_web.db` | One row, the server's own: which log belongs to this database, and how far the work of workers is saved. Your handlers cannot read or change it: every name that begins with `tiger_web_` (in any case) is the framework's. SQL of a handler, a worker or a prefetch that names one fails as SQL that cannot be run (the request gets the failure page, a worker's query fails), and the build stops at SQL it can read that names one. The build refuses a `schema.sql` or a migration that does |
+| The table `tiger_web_data`, in `tiger_web.db` | One row, the server's own: whether `dev` made the database, to be thrown away, or it is a site's. `tiger-web reset` reads it |
 | The tables `tiger_web_migrations` and `tiger_web_schema`, in `tiger_web.db` | The server's own as well: which migrations were applied, and the tables as the last one left them |
 | `tiger_web.db.rescued-<time>` | What a server saved, written out because its files were taken away. A start refuses until it is restored |
 | `tiger_web.db.replaced-<time>/` | What was in the folder before a restore, whole |
@@ -676,7 +680,7 @@ The scaffolded `Dockerfile` packages a built project:
 ```
 tiger-web build
 docker build -t myapp .
-docker run --rm -v myapp-data:/data myapp ./tigerweb/bin/tiger-web create /data
+docker run --rm -v myapp-data:/data myapp ./tigerweb/bin/tiger-web create --data=/data
 docker run -p 127.0.0.1:3000:3000 -v myapp-data:/data -e SECRET_KEY=<32 bytes> \
     --security-opt seccomp=unconfined myapp
 ```
@@ -730,9 +734,9 @@ says which, and does not start: try it before you replace the site's.
 | | |
 |---|---|
 | `tiger-web failures [--data=/var/lib/shop] [<reference>]` | The failures the server kept, newest first, or one in full by its reference ([When something fails](failures.md)) |
-| `tiger-web create /var/lib/shop` | Make a site's database, once ([Run the built server](#run-the-built-server)) |
-| `tiger-web schema reset` | Delete the database of the project (the one `dev` made), or with `--data=<folder>` of another folder, every row of it, and its log. `dev` makes a new one, and so does `create`. Refused while a server runs on it, and for a file that is not a database or is not there |
-| `tiger-web trace --max=50mb :3000` | Trace the running server on port 3000 until Ctrl-C, then say where the time went ([When a page is slow](#when-a-page-is-slow)) |
+| `tiger-web create --data=/var/lib/shop` | Make a site's database, once ([Run the built server](#run-the-built-server)) |
+| `tiger-web reset` | Delete the project's development data: every row, the log and the files people added. `dev` makes a new one. It takes no folder, and it asks the database what it is: it deletes one that `dev` or `start --development` made. A site's is refused, whatever folder `.tigerweb` names: one that `create` or `restore` made, or that a server ran on without `--development`. So is one that does not say, as those made before 2026-12-28 do not: delete such files by hand, once |
+| `tiger-web trace --port=3000 --seconds=60` | Trace the running server on port 3000 for a minute, then say where the time went ([When a page is slow](#when-a-page-is-slow)) |
 | `tiger-web trace <file>.json` | Say it again of a trace made before |
 | `tiger-web start --log=debug ...` | Log more: `warn` (warnings and errors), `info` (what it does without the flag), `debug` or `trace` (how long each request took) |
 
@@ -743,17 +747,18 @@ the work took the time. In the project directory, with the server
 running:
 
 ```
-tiger-web trace --max=50mb :3000
+tiger-web trace --port=3000 --seconds=60
 ```
 
-Open the slow page a few times, then press Ctrl-C. The trace also stops
-by itself when its file has reached the size `--max` gives. What is
-printed looks like this (three lines of it):
+Open the slow page a few times. After the seconds given, an hour at most,
+the trace ends and is read; Ctrl-C ends it sooner. It also stops when its
+file has reached 50 MB, or the size that `--file-max` gives. What is printed
+looks like this (three lines of it):
 
 ```
 kind     handle_pending create_product  count     400  total     20.311 ms  median   0.026 ms  p99   0.279 ms  longest   1.113 ms
 slowest    1.113 ms  start 13003540 us  handle_pending create_product
-bound    not reached: --max was 52428800 bytes
+bound    not reached: --file-max was 52428800 bytes
 ```
 
 A `kind` line is one stage of one action, the most time first. The stage

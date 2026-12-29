@@ -2,7 +2,7 @@
 
 > **Historical note (2026-04-22):** the `zig build load` tool and
 > `tiger-load` binary referenced below were removed in Phase A of
-> `docs/plans/benchmark-tracking.md`. `tiger-web benchmark` (Phase D)
+> `docs/plans/benchmark-tracking.md`. `tiger-benchmark` (Phase D)
 > replaces them with better calibration discipline and warmup
 > semantics. Numbers in this doc remain useful as a pre-rebuild
 > baseline but are not reproducible from the current repo.

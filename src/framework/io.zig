@@ -183,7 +183,7 @@ pub const IO = struct {
         try posix.bind(fd, @ptrCast(&addr), @sizeOf(posix.sockaddr.un));
         try posix.listen(fd, backlog);
 
-        log.info("unix listener bound on {s} fd={d} backlog={d}", .{ path, fd, backlog });
+        log.debug("unix listener bound on {s} fd={d} backlog={d}", .{ path, fd, backlog });
         return fd;
     }
 

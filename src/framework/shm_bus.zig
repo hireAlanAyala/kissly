@@ -14,7 +14,8 @@
 //! busy-poll those words. Server polls `done` in the tick loop
 //! (run_for_ns(0) when pending). Sidecar polls `assignment` via C addon
 //! (setImmediate when active, setTimeout(1ms) when idle). No futex, no
-//! io_uring dependency.
+//! io_uring dependency. With one processor for both, each gives it up
+//! after a look that found nothing (`processor.zig`).
 //!
 //! **Why busy-poll, not io_uring FUTEX_WAIT.** An event-driven wake via
 //! io_uring_prep_futex_wait was attempted in commit 5ff1088 and reverted
@@ -240,7 +241,7 @@ pub fn SharedMemoryBusType(comptime options: Options) type {
             region.header.header.slot_count = slot_count;
             region.header.header.frame_max = slot_data_size;
 
-            log.info("shm bus: region={d}B, {d} slots, name={s}", .{
+            log.debug("shm bus: region={d}B, {d} slots, name={s}", .{
                 @sizeOf(Region), slot_count, name,
             });
         }

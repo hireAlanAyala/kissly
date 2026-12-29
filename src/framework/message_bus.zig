@@ -842,7 +842,7 @@ pub fn MessageBusType(comptime IO: type, comptime options: Options) type {
                 log.err("sidecar socket {s}: {}", .{ path, err });
                 return err;
             };
-            log.info("listening on {s}", .{path});
+            log.debug("listening on {s}", .{path});
         }
 
         /// Tick all connections — force-close stuck terminating connections.
@@ -878,7 +878,7 @@ pub fn MessageBusType(comptime IO: type, comptime options: Options) type {
                 // READY.
                 const peer_group = self.io.peer_group(accepted_fd);
                 const peer_pid = self.io.peer_pid(accepted_fd);
-                log.info("accepted fd={d} slot={d} pid={?d} group={?d}", .{
+                log.debug("accepted fd={d} slot={d} pid={?d} group={?d}", .{
                     accepted_fd,
                     i,
                     peer_pid,

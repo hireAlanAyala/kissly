@@ -33,6 +33,16 @@ const Answer = pack_store.Answer;
 /// What an unfinished file's name begins with. No key does.
 const unfinished_prefix = "unfinished-";
 
+/// Whether a file of this name is one a store made here: a packed file, or
+/// one that was not finished. What a reset deletes, and nothing beside it.
+pub fn name_ours(name: []const u8) bool {
+    if (std.mem.startsWith(u8, name, unfinished_prefix)) return true;
+    var key_buffer: [pack_name.key_size_max]u8 = undefined;
+    const key = std.fmt.bufPrint(&key_buffer, pack_name.key_prefix ++ "{s}", .{name}) catch
+        return false;
+    return Object.key_read(key) != null;
+}
+
 /// The most entries of the folder that one pass over it reads. What it
 /// bounds: a `list`, and the start. Why a million: years of a developer's
 /// uploads; reading them takes about a second. An excess: a `list` cannot
@@ -368,6 +378,11 @@ test "pack folder: what a server that died left, and what is not ours" {
     var name_buffer: [pack_name.key_size_max]u8 = undefined;
     const name = Folder.file_name(&object, &name_buffer);
 
+    try testing.expect(name_ours(name));
+    try testing.expect(name_ours("unfinished-1"));
+    for ([_][]const u8{ "notes.txt", "a" ** 200, "", name[1..], name[0 .. name.len - 1] }) |other| {
+        try testing.expect(!name_ours(other));
+    }
     try directory.dir.writeFile(.{ .sub_path = "unfinished-1", .data = "hal" });
     try directory.dir.writeFile(.{ .sub_path = "notes.txt", .data = "mine" });
     try directory.dir.writeFile(.{ .sub_path = "a" ** 200, .data = "" });

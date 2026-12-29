@@ -126,7 +126,7 @@ pub const Unfinished = struct {
         path: [:0]const u8,
         failure: *Failure,
     ) error{CopyFailed}!void {
-        posix.fsync(unfinished.fd) catch |err| {
+        sync(unfinished.fd) catch |err| {
             return failure.set(unfinished.path, "could not be synced", @errorName(err));
         };
         rename_new(unfinished.path, path) catch |err| {
@@ -432,7 +432,20 @@ pub fn folder_sync(folder: []const u8) !void {
     const fd = try posix.open(folder, .{ .DIRECTORY = true, .CLOEXEC = true }, 0);
     defer posix.close(fd);
 
+    try sync(fd);
+}
+
+/// Test only: told of each file and folder that was synced
+/// (`testing/power_cut.zig`).
+pub var test_synced: if (sqlite.test_hooks) ?*const fn (posix.fd_t) void else void =
+    if (sqlite.test_hooks) null else {};
+
+/// What was written to `fd`, or the names in it when it is a folder, is
+/// on the disk when this returns.
+pub fn sync(fd: posix.fd_t) !void {
     try posix.fsync(fd);
+    if (!sqlite.test_hooks) return;
+    if (test_synced) |hook| hook(fd);
 }
 
 /// A time as a part of a file's name: `20261227-120503-041`, of UTC, to

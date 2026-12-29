@@ -2748,7 +2748,10 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
         ));
     }
 
-    try stdout.print("OK: {d} annotations in {s}/\n", .{
+    // Of our own scan (`zig build scan`). What a project's build made is
+    // said by the CLI, in the developer's words.
+    const says = opts.client == null;
+    if (says) try stdout.print("OK: {d} annotations in {s}/\n", .{
         annotations.items.len,
         std.mem.trimRight(u8, scan_dir, "/"),
     });
@@ -2774,7 +2777,8 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             &diagnostics,
             &registry,
             annotations.items,
-            stdout,
+            // Said as given only when it is.
+            if (opts.registry_check) std.io.null_writer.any() else stdout.any(),
         ) catch |err| switch (err) {
             error.RegistryInvalid => {
                 try diagnostics_report(stderr, files.items, &diagnostics, 0);
@@ -2783,8 +2787,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             else => return err,
         };
         if (opts.registry_check and added > 0) {
-            try stderr.print("error: {s} would change ({d} new). Run the build without " ++
-                "--check and commit {s}.\n", .{ path, added, path });
+            try registry_locked_write(stderr, path, registry.items[registry.items.len - added ..]);
             return error.BuildRefused;
         }
         registry_derive_mutations(registry.items, annotations.items, codes.items, targets);
@@ -2857,8 +2860,9 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             run_dir,
             embedded_text,
         );
-        try stdout.print("Project: {s}\n", .{out_path});
-        try stdout.print("Manifest: {s}\n", .{manifest_path.?});
+        if (says) try stdout.print("Project: {s}\nManifest: {s}\n", .{
+            out_path, manifest_path.?,
+        });
     }
 }
 
@@ -4556,6 +4560,25 @@ pub fn registry_assign(
         added += 1;
     }
     return added;
+}
+
+/// `--locked`: which actions have no number in the file at `path`, and
+/// what to commit. `new` is what the build would add to it.
+fn registry_locked_write(stderr: anytype, path: []const u8, new: []const OperationEntry) !void {
+    assert(new.len > 0);
+    // The root's, which a file begins with, is no action's.
+    const actions = if (new[0].value == registry_value_root) new[1..] else new;
+    // As many as are read at a glance: a project's first build has them all.
+    const named_max = 8;
+    try stderr.print("error: {s} has no number for", .{path});
+    for (actions[0..@min(actions.len, named_max)], 0..) |action, index| {
+        try stderr.print("{s} .{s}", .{ if (index == 0) "" else ",", action.name });
+    }
+    if (actions.len > named_max) try stderr.print(" and {d} more", .{actions.len - named_max});
+    try stderr.print(", and --locked gives none\n" ++
+        "  = why: the number is kept in the saved data, so a new one is read before it is " ++
+        "used\n" ++
+        "  = help: run `tiger-web build`, and commit {s}\n", .{path});
 }
 
 /// Whether the scan gives operation `name` a `[cron]` phase.

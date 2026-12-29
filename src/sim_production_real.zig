@@ -252,9 +252,12 @@ pub const Production = struct {
     /// started as one is that users reach, whose failure page says nothing
     /// of the failure: what is compared is what it answers there.
     fn create(production: *Production) !void {
+        const data = try std.fmt.allocPrint(production.arena, "--data={s}", .{
+            std.fs.path.dirname(production.db).?,
+        });
         const created = try std.process.Child.run(.{
             .allocator = production.arena,
-            .argv = &.{ test_options.cli_exe, "create", std.fs.path.dirname(production.db).? },
+            .argv = &.{ test_options.cli_exe, "create", data },
             .cwd = sim_production.project_path,
         });
         if (created.term == .Exited and created.term.Exited == 0) return;

@@ -592,7 +592,9 @@ fn list_check(
         );
         const listed = if (calls) whole_count else whole_count - whole_answered;
         assert(count == listed);
-        assert(std.mem.count(u8, output.items, "\n") == listed);
+        // With a heading, when there is one to head.
+        const heading = @intFromBool(listed > 0);
+        assert(std.mem.count(u8, output.items, "\n") == listed + heading);
     }
 }
 

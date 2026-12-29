@@ -1,4 +1,4 @@
-//! `tiger-web create <folder>`: make a site's database, once. `start`
+//! `tiger-web create --data=<folder>`: make a site's database, once. `start`
 //! never makes one, so that a deleted database, a disk that was not
 //! mounted and a path typed wrong are each a refusal, and not a new,
 //! empty site. TigerBeetle has the same two steps, `format` and `start`.
@@ -11,7 +11,8 @@
 //!
 //! No log is made with it: a log is of the server's work, and its first
 //! start begins one (`framework/wal.zig`). What says that a database came
-//! from here is its lineage, in the table `tiger_web_log`.
+//! from here is its lineage, in the table `tiger_web_log`; that it is a
+//! site's, and not `dev`'s, its mark (`framework/data_mark.zig`).
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -22,6 +23,7 @@ const data_folder = @import("data_folder.zig");
 const database_copy = @import("framework/database_copy.zig");
 const database_lock = @import("framework/database_lock.zig");
 const migrations = @import("framework/migrations.zig");
+const Mark = @import("framework/data_mark.zig").Mark;
 const start_command = @import("start_command.zig");
 
 /// The unfinished database's name is the database's with this added.
@@ -44,7 +46,7 @@ pub fn create(
     errdefer if (made) std.fs.cwd().deleteDir(folder) catch {};
 
     const db = try data_folder.database_path(arena, data);
-    try database_make(arena, errors, db, null);
+    try database_make(arena, errors, db, .site, null);
     if (made) try folder_sync(errors, std.fs.path.dirname(folder) orelse ".");
     const count = App.schema.migrations.len;
     if (count > 0) {
@@ -88,7 +90,10 @@ pub fn create_development(
             else => return refuse(errors, path, "could not be deleted", err),
         };
     }
-    try database_make(arena, errors, db, errors);
+    // Gone before there is a new one: SQLite takes the rows of any -wal
+    // of that name into it.
+    try folder_sync(errors, folder);
+    try database_make(arena, errors, db, .development, errors);
 }
 
 /// True when it was made.
@@ -104,6 +109,7 @@ fn database_make(
     arena: std.mem.Allocator,
     errors: std.io.AnyWriter,
     db: [:0]const u8,
+    mark: Mark,
     report_writer: ?std.io.AnyWriter,
 ) Error!void {
     assert(std.mem.endsWith(u8, db, data_folder.database_name));
@@ -137,13 +143,13 @@ fn database_make(
         .db_path = db,
         .now_ms = std.time.milliTimestamp(),
     };
-    try database_fill(errors, path, db, &report);
+    try database_fill(errors, path, db, mark, &report);
     // The last connection's close moved every row into the file.
     const wal_path = try std.mem.concat(arena, u8, &.{ path, "-wal" });
     if (std.fs.cwd().access(wal_path, .{})) |_| {
         return refuse(errors, wal_path, "was not taken into the database", error.Unexpected);
     } else |_| {}
-    posix.fsync(lock) catch |err| return refuse(errors, path, "could not be synced", err);
+    database_copy.sync(lock) catch |err| return refuse(errors, path, "could not be synced", err);
     database_copy.rename_new(path, db) catch |err| switch (err) {
         error.PathAlreadyExists => {
             const folder = std.fs.path.dirname(db) orelse ".";
@@ -155,11 +161,14 @@ fn database_make(
     try folder_sync(errors, std.fs.path.dirname(db) orelse ".");
 }
 
-/// The tables, by the steps a start takes (`server_run`), and the lineage.
+/// The tables, by the steps a start takes (`server_run`), the lineage, and
+/// whose data it is: in the file before it has its name, so that no
+/// database of ours is ever without its mark.
 fn database_fill(
     errors: std.io.AnyWriter,
     path: [:0]const u8,
     db: []const u8,
+    mark: Mark,
     report: *const migrations.Report,
 ) Error!void {
     var storage = App.Storage.open(path) catch |err| {
@@ -169,6 +178,7 @@ fn database_fill(
 
     if (storage.settings_begin()) |refusal| return refused_write(errors, &refusal, db);
     storage.log_identity_create(lineage_new());
+    if (storage.mark_write(mark)) |refusal| return refused_write(errors, &refusal, db);
     if (storage.migrate(report)) |refusal| return refused_write(errors, &refusal, db);
     storage.ready();
 }

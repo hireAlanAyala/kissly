@@ -306,6 +306,10 @@ pub fn SimulationType(comptime Driver: type) type {
             } else {
                 if (sim.storage.migrate(&report) != null) return error.DatabaseRefused;
             }
+            // A new one is a site's, as one that `create` makes is.
+            if (sim.storage.mark_read() == .none) {
+                if (sim.storage.mark_write(.site) != null) return error.DatabaseRefused;
+            }
             sim.storage.ready();
             sim.wal.migration = @intCast(App.schema.migrations.len);
 

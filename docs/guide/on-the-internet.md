@@ -31,8 +31,9 @@ names.
   are too old: [Node.js](build-dev-deploy.md#nodejs) has the commands. With
   an old one the server refuses to start, and names the version.
 - **Two processor cores.** The server and your handlers are two
-  processes that work at the same time. On a server with one core we
-  measured about 650 requests a second, and on two about 31,000.
+  processes that work at the same time. With one core they take turns:
+  on a rented server we measured about 13,000 requests a second, and on
+  two about 31,000.
 - **Memory.** The small project `tiger-web new` makes took about a fifth
   of a gigabyte. A project with [workers](workers.md) runs six more Node
   processes, unless `--workers` says otherwise, and they take more than
@@ -92,7 +93,7 @@ The site only reads this folder, so it does not have to own it.
 
 ```
 cd /srv/shop/current
-sudo -u shop ./tigerweb/bin/tiger-web create /var/lib/shop
+sudo -u shop ./tigerweb/bin/tiger-web create --data=/var/lib/shop
 ```
 
 A start never makes one, so a disk that is not mounted cannot become a

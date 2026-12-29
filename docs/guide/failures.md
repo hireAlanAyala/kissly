@@ -267,6 +267,7 @@ action a worker submitted, a cron, a live page's update), what the user was told
 how long its call to your handlers took:
 
 ```
+time (UTC)                reference                         kind  cause  action  work  what was told  call took
 2026-12-12T09:14:03.512Z  3f9a0c51d27e4b8890a1c6d2e5f70b13  application  sidecar_failed  .create_order(4)  request  failed  under 10 ms
 ```
 
@@ -811,8 +812,8 @@ your handlers' process could not start. To make it part of your tests:
    tiger-web start --development --port=3000 --data=../shop-test --failures=calls
    ```
 
-   Before the next run, `tiger-web schema --data=../shop-test reset`
-   deletes that database, and the next start makes it again.
+   Before the next run, delete that folder (`rm -r ../shop-test`), and
+   the next start makes it again.
 2. Run your tests against it.
 3. Replay them all, in the project, while the server
    runs or after it stops:

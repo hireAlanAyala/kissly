@@ -188,8 +188,8 @@ const Env = struct {
 
 const restore_words = "put your last backup in its place: `tiger-web restore --data=. <your " ++
     "backup>`. It keeps what is there now, in a folder beside it.";
-const reset_words = " If every row can be lost (a development database): " ++
-    "`tiger-web schema --data=. reset`.";
+const reset_words =
+    " If it is development data, whose every row can be lost: `tiger-web reset`.";
 
 test "migrations: a new database is made from schema.sql, with every migration recorded" {
     var env: Env = undefined;
@@ -481,9 +481,8 @@ test "migrations: refused, tables without a record" {
 
     const words = "error: app.db has tables and no record of migrations\n  --> `items`{s}\n" ++
         "  = why: this server did not make them, so it cannot tell what they are\n" ++
-        "  = help: if this is the wrong folder, correct --data. If it is the right one and " ++
-        "every row in it can be lost, `tiger-web schema --data=. reset` deletes the database, " ++
-        "and `tiger-web create .` makes a new one. Nothing was changed\n";
+        "  = help: if this is the wrong folder, correct --data. A new site is made in " ++
+        "a folder of its own: `tiger-web create --data=<folder>`. Nothing was changed\n";
     try env.tool(items_1);
     const schema = try env.schema(items_1, &one);
     try env.refuses_unchanged(&schema, try std.fmt.allocPrint(env.arena(), words, .{""}));

@@ -701,6 +701,12 @@ pub fn build(b: *std.Build) void {
         .stdx_module = stdx_module,
         .build_options = main_options,
     });
+    const benchmark_exe = build_benchmark(b, .{ .install = steps.install }, .{
+        .target = target,
+        .optimize = optimize,
+        .stdx_module = stdx_module,
+        .build_options = main_options,
+    });
     build_replay(b, .{ .install = steps.install, .replay = steps.replay }, .{
         .target = target,
         .optimize = optimize,
@@ -843,6 +849,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .stdx_module = stdx_module,
         .exe = exe,
+        .benchmark_exe = benchmark_exe,
         .build_options = main_options,
         .test_filter = test_filter,
     });
@@ -1013,6 +1020,34 @@ fn build_check(
         .project_root = b.path(project_root(b)),
     });
     steps.check.dependOn(&simulated_exe.step);
+}
+
+/// `tiger-benchmark`: the shop's load, for our own measurements
+/// (`src/benchmark_main.zig`). Installed beside the shop's server.
+fn build_benchmark(
+    b: *std.Build,
+    steps: struct { install: *std.Build.Step },
+    options: struct {
+        target: std.Build.ResolvedTarget,
+        optimize: std.builtin.OptimizeMode,
+        stdx_module: *std.Build.Module,
+        build_options: *std.Build.Step.Options,
+    },
+) *std.Build.Step.Compile {
+    const exe = b.addExecutable(.{
+        .name = "tiger-benchmark",
+        .root_source_file = b.path("src/benchmark_main.zig"),
+        .target = options.target,
+        .optimize = options.optimize,
+    });
+    exe.root_module.addImport("stdx", options.stdx_module);
+    build_project.project_add(b, exe, options.stdx_module, b.path(project_reference));
+    exe.root_module.addOptions("build_options", options.build_options);
+    link_sqlite(exe);
+    if (project_is_reference(b)) {
+        steps.install.dependOn(&b.addInstallArtifact(exe, .{}).step);
+    }
+    return exe;
 }
 
 /// `tiger-replay` binary + populates `install` and `replay` steps.
@@ -2110,6 +2145,7 @@ fn build_integration_tests(
         optimize: std.builtin.OptimizeMode,
         stdx_module: *std.Build.Module,
         exe: *std.Build.Step.Compile,
+        benchmark_exe: *std.Build.Step.Compile,
         build_options: *std.Build.Step.Options,
         /// Null: every test.
         test_filter: ?[]const u8,
@@ -2117,6 +2153,10 @@ fn build_integration_tests(
 ) void {
     const integration_tests_options = b.addOptions();
     integration_tests_options.addOptionPath("tiger_web_exe", options.exe.getEmittedBin());
+    integration_tests_options.addOptionPath(
+        "tiger_benchmark_exe",
+        options.benchmark_exe.getEmittedBin(),
+    );
     const packs_exe = integration_packs_exe(b, .{
         .target = options.target,
         .optimize = options.optimize,
@@ -2226,6 +2266,7 @@ fn build_adapter_tests(
         "packages/ts/test/shm_poll_test.ts",
         "packages/ts/test/worker_slot_test.ts",
         "packages/ts/test/worker_host_test.ts",
+        "packages/ts/test/one_processor_test.ts",
     }) |test_file| {
         const native = b.addSystemCommand(&.{ "npx", "--no", "--", "tsx", test_file });
         native.step.dependOn(steps.native_addon);

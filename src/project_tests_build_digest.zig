@@ -100,14 +100,11 @@ test "scaffolded project: the server refuses a table of another build of the sam
     try server.wait_until_log_count("sidecar: build mismatch", 2);
     const refused = try server.request(.GET, "/", null);
     try refused.expect_failure(.nothing_applied);
-    const log_refused = try server.log_read();
-    try std.testing.expect(std.mem.indexOf(u8, log_refused, "sidecar: slot 0 ready") == null);
 
     // The table of this build: the next sidecar the server starts pairs.
     try dir.writeFile(.{ .sub_path = table_path, .data = table_new });
     try server.wait_until_body(.GET, "/", "No items yet");
 
     const log_text = try server.log_read();
-    try std.testing.expect(std.mem.indexOf(u8, log_text, "sidecar: slot 0 ready") != null);
     try std.testing.expect(std.mem.indexOf(u8, log_text, "panic") == null);
 }

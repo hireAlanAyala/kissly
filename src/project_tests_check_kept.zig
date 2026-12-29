@@ -264,15 +264,19 @@ fn keep_refused(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
     const now = "tests/kept/0002_now.sql";
     const cases = [_]struct { u8, []const []const u8, []const u8 }{
         .{ 1, &.{"--keep=" ++ now}, "error: `--keep` takes one test\n" },
+        .{ 1, &.{ "--keep", now, "tests/items.test" }, "error: `check` does not take `--keep`\n" ++
+            "  = help: write `--keep=<file>`, once, and the test\n" },
+        .{ 1, &.{ "--kep=" ++ now, "tests/items.test" }, "error: `check` does not take `--kep=" ++
+            now ++ "`\n  = help: write `--keep=<file>`" },
         .{ 1, &.{ "--keep=" ++ now, "tests/items.test", "tests/old.test" }, "error: `--keep` " ++
             "takes one test\n" },
         .{ 2, &.{ "--keep=tests/kept/0001_now.sql", "tests/items.test" }, "error: `--keep` " ++
             "writes rows of the newest migration, 0002_add_items_weight.sql, and " ++
-            "'tests/kept/0001_now.sql' is numbered 1\n" },
+            "`tests/kept/0001_now.sql` is numbered 1\n" },
         .{ 2, &.{ "--keep=tests/now.sql", "tests/items.test" }, "error: `--keep` does not take " ++
-            "'tests/now.sql'\n" },
+            "`tests/now.sql`\n" },
         .{ 2, &.{ "--keep=/tmp/0002_now.sql", "tests/items.test" }, "error: `--keep` does not " ++
-            "take '/tmp/0002_now.sql'\n" },
+            "take `/tmp/0002_now.sql`\n" },
     };
     for (cases) |case| {
         try check_holds(shell, project, case[1], case[0], .{

@@ -87,7 +87,7 @@ test "scaffolded project: handlers that do not load are said once, with their fi
         // restart that follows it would say the next one early, and the
         // restart asks for it again.
         try dir.writeFile(.{ .sub_path = handler, .data = source });
-        try dev.wait_until_log_count("processes restarted", @intCast(count));
+        try dev.wait_until_log_count("rebuilt\n", @intCast(count));
     }
 
     // A throw, through many starts; then another reason, with nothing
@@ -126,8 +126,7 @@ test "scaffolded project: handlers that do not load are said once, with their fi
     try fixed.wait_until_serving();
 }
 
-/// The server alone, and its log
-/// as it is without `dev` (which asks for warnings only): the reason
+/// The server alone, and its log at `debug` (`dev` asks for warnings only): the reason
 /// once, in a log that has a line for each start; and the files the
 /// processes leave it in gone with it.
 fn server_check(
@@ -141,7 +140,7 @@ fn server_check(
     var child = std.process.Child.init(&.{
         "sh",
         "-c",
-        "exec tigerweb/dev/bin/tiger-web start --port=0 --development --data=server " ++
+        "exec tigerweb/dev/bin/tiger-web start --port=0 --development --data=server --log=debug " ++
             ">server.out 2>server.log",
     }, arena);
     child.cwd = project;

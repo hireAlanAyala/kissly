@@ -275,7 +275,7 @@ test "scaffolded project: a call says done, nothing changed or not known, as the
         try shell.pushd(project);
         defer shell.popd();
 
-        try shell.exec("{cli} create {data}", .{ .cli = cli_exe, .data = data });
+        try shell.exec("{cli} create --data={data}", .{ .cli = cli_exe, .data = data });
     }
     var server = try ProjectServer.start_built_site(shell, project, data);
     defer server.stop();

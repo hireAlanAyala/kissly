@@ -445,7 +445,7 @@ pub fn keep_refused(
     const example = if (count == 0) "0001" else schema.migrations[count - 1].name[0..4];
     const named = std.mem.startsWith(u8, path, folder) and
         check_steps.kept_valid(path[folder.len..]);
-    if (!named) return try std.fmt.allocPrint(arena, "error: `--keep` does not take '{s}'\n" ++
+    if (!named) return try std.fmt.allocPrint(arena, "error: `--keep` does not take `{s}`\n" ++
         "  = why: a test finds kept rows in tests/kept/, and their file's number says which " ++
         "migration they are of\n" ++
         "  = help: name it by the newest migration and what the rows are: " ++
@@ -455,7 +455,7 @@ pub fn keep_refused(
         "  = help: write `schema.sql` and `migrations/0001_initial.sql` first\n");
     const number = check_steps.kept_number(path[folder.len..]);
     if (number != count) return try std.fmt.allocPrint(arena, "error: `--keep` writes rows of " ++
-        "the newest migration, {s}, and '{s}' is numbered {d}\n" ++
+        "the newest migration, {s}, and `{s}` is numbered {d}\n" ++
         "  = why: the test runs on today's tables, so its rows are theirs. Numbered " ++
         "otherwise they would be put into tables they were never in\n" ++
         "  = help: `--keep=tests/kept/{s}{s}`. For rows of an earlier day, run this in a " ++
@@ -951,16 +951,16 @@ test "kept rows: `--keep` takes a file of tests/kept/, numbered by the newest mi
     try testing.expect(try keep_refused(arena, &test_schema, "tests/kept/0003_march.sql") == null);
     const cases = [_]struct { []const u8, []const u8 }{
         .{ "tests/kept/0001_january.sql", "error: `--keep` writes rows of the newest migration, " ++
-            "0003_one_price.sql, and 'tests/kept/0001_january.sql' is numbered 1\n" },
+            "0003_one_price.sql, and `tests/kept/0001_january.sql` is numbered 1\n" },
         .{ "tests/kept/0001_january.sql", "`--keep=tests/kept/0003_january.sql`. For rows of " ++
             "an earlier day, run this in a checkout of that day's commit\n" },
         .{ "tests/kept/0004_may.sql", "is numbered 4\n" },
-        .{ "kept/0003_march.sql", "error: `--keep` does not take 'kept/0003_march.sql'\n" },
+        .{ "kept/0003_march.sql", "error: `--keep` does not take `kept/0003_march.sql`\n" },
         .{ "tests/kept/march.sql", "`--keep=tests/kept/0003_january.sql`\n" },
         .{ "tests/kept/0003_March.sql", "error: `--keep` does not take" },
         .{ "tests/kept/more/0003_march.sql", "error: `--keep` does not take" },
         .{ "tests/kept/0003_march.txt", "error: `--keep` does not take" },
-        .{ "", "error: `--keep` does not take ''\n" },
+        .{ "", "error: `--keep` does not take ``\n" },
     };
     for (cases) |case| {
         const said = (try keep_refused(arena, &test_schema, case[0])).?;

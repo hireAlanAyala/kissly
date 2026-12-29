@@ -1,6 +1,6 @@
 //! `tiger-web trace <file>.json`, and the end of `tiger-web trace
-//! --max=<size> :<port>`: reads a trace the tracer wrote (`trace.zig`)
-//! and prints, as text, where the time went and what was slowest.
+//! --port=<n> --seconds=<n>`: reads a trace the tracer wrote
+//! (`trace.zig`) and prints, as text, where the time went and what was slowest.
 //!
 //! One line each, in this order: the trace; each kind of span, most
 //! total time first; the slowest single spans; what was not counted; the
@@ -687,22 +687,24 @@ fn bound_write(summary: *const Summary, out: anytype, bound: Bound) !void {
             "is not counted, and what came after is missing\n", .{offset});
     }
     switch (bound) {
-        .reached => |max| try out.print("bound    reached: the trace stopped at --max, {d} " ++
+        .reached => |max| try out.print("bound    reached: the trace stopped at --file-max, {d} " ++
             "bytes. What came after is not in it\n", .{max}),
-        .not_reached => |max| try out.print("bound    not reached: --max was {d} bytes\n", .{max}),
+        .not_reached => |max| {
+            try out.print("bound    not reached: --file-max was {d} bytes\n", .{max});
+        },
         .unknown => if (bound_likely(summary.size)) |mebibytes| {
             try out.print("bound    likely reached: the file is less than one event short of " ++
-                "--max={d}mb. What came after is then not in it\n", .{mebibytes});
+                "--file-max={d}mb. What came after is then not in it\n", .{mebibytes});
         } else {
             try out.writeAll("bound    not known: the file does not say whether the trace " ++
-                "stopped at --max. The command that made it did\n");
+                "stopped at --file-max. The command that made it did\n");
         },
     }
 }
 
 /// The whole MiB that a file of `size` is less than one event short of. A
 /// trace stops at the first event that does not fit, so one that reached
-/// a bound of whole MiB, as `--max=50mb` is, always is; any other is by
+/// a bound of whole MiB, as `--file-max=50mb` is, always is; any other is by
 /// chance, one in 1024.
 fn bound_likely(size: u64) ?u64 {
     const mebibytes = std.math.divCeil(u64, size, MiB) catch unreachable;
@@ -747,7 +749,8 @@ pub fn run(
             else => @errorName(err),
         };
         try stderr.print("error: {s}: {s}\n" ++
-            "  = help: give a file `tiger-web trace --max=<size> :<port>` made, as it made it\n", .{
+            "  = help: give a file `tiger-web trace --port=<n> --seconds=<n>` made, " ++
+            "as it made it\n", .{
             path, said,
         });
         return .refused;
@@ -903,7 +906,7 @@ test "trace: what our tracer wrote is read back, every number known" {
             "before   1 began before the trace: not counted\n" ++
             "open     2 not ended when the trace did: not counted. The longest, 0.046 ms " ++
             "by then: start 1819 us  handle_pending get_product\n" ++
-            "bound    not reached: --max was 4096 bytes\n" ++
+            "bound    not reached: --file-max was 4096 bytes\n" ++
             "note     totals overlap: requests are served side by side, and a span inside " ++
             "another counts in both\n" ++
             "note     median and p99 are exact below 0.128 ms, and at most 1.6 % too long " ++
@@ -954,7 +957,7 @@ test "trace: a trace with no span says so" {
         .unknown,
         "trace    t.json: 0 events in 2 bytes, over 0.000 ms\n" ++
             "none     no span both began and ended in the trace\n" ++
-            "bound    not known: the file does not say whether the trace stopped at --max. " ++
+            "bound    not known: the file does not say whether the trace stopped at --file-max. " ++
             "The command that made it did\n",
     );
 }
@@ -990,7 +993,7 @@ test "trace: a file cut anywhere is read up to its last whole event" {
             "by then: start 10 us  render create_product\n" ++
             "cut      the file ends in the middle of an event, at byte 147: the event is " ++
             "not counted, and what came after is missing\n" ++
-            "bound    reached: the trace stopped at --max, 1024 bytes. What came after is " ++
+            "bound    reached: the trace stopped at --file-max, 1024 bytes. What came after is " ++
             "not in it\n",
     );
 }

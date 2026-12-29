@@ -18,15 +18,18 @@
 //! limit's value as a reader meets it in prose.
 //!
 //! The help is written by hand and the structs are what is parsed, so
-//! the two can disagree. They are held together here, when this file
-//! is compiled: every flag of every command is named in its program's
-//! help, and the help names no flag that no command takes
-//! (`help_check`).
+//! the two can disagree. They are held together here. When this file is
+//! compiled: every flag of a command is named in its help, which names no
+//! flag that no command takes (`help_check`). And by the tests at its
+//! end: every command is in the main help, the example of each is a line
+//! it takes, and each help fits a screen.
 
 const std = @import("std");
 const assert = std.debug.assert;
 
+const stdx = @import("stdx");
 const cli_arguments = @import("cli_arguments.zig");
+const commands = @import("commands.zig");
 const server_arguments = @import("server_arguments.zig");
 pub const limits = @import("limits_build.zig");
 
@@ -121,47 +124,55 @@ pub const FlagIterator = struct {
     }
 };
 
-/// A program's help names every flag its commands take, and no flag
-/// that neither it nor `passed_on` (the commands it passes on) takes.
-fn help_check(
-    comptime program: []const u8,
-    comptime Program: type,
-    comptime passed_on: []const []const u8,
+/// Every flag of a program's commands is named in its own command's help,
+/// and no help names a flag that no command of either program takes.
+fn help_check(comptime program: []const u8, comptime Program: type) void {
+    comptime {
+        @setEvalBranchQuota(4_000_000);
+        // `--help` is every command's (`stdx/flags.zig`), `--version` each
+        // program's, and `--option` is how one is written.
+        const known = flags ++ [_][]const u8{ "--help", "--version", "--option" };
+        for (@typeInfo(Program).@"union".fields) |command| {
+            const where = program ++ ": `" ++ command.name ++ "`";
+            for (command_flags(command.type)) |name| {
+                if (!flag_named(command.type.help, name)) {
+                    @compileError(where ++ " takes " ++ name ++ ", and its help does not name it");
+                }
+            }
+            flags_known(where, command.type.help, known);
+        }
+        flags_known(program, Program.help, known);
+    }
+}
+
+fn flag_named(comptime text: []const u8, comptime name: []const u8) bool {
+    comptime {
+        var iterator: FlagIterator = .{ .text = text };
+        while (iterator.next()) |flag| if (std.mem.eql(u8, flag, name)) return true;
+        return false;
+    }
+}
+
+fn flags_known(
+    comptime where: []const u8,
+    comptime text: []const u8,
+    comptime known: []const []const u8,
 ) void {
     comptime {
-        @setEvalBranchQuota(2_000_000);
-        const own = program_flags(Program);
-        for (own) |name| {
-            var named = false;
-            var iterator: FlagIterator = .{ .text = Program.help };
-            while (iterator.next()) |flag| {
-                if (std.mem.eql(u8, flag, name)) named = true;
-            }
-            if (!named) {
-                @compileError(program ++ ": the flag " ++ name ++
-                    " is parsed and its help does not name it");
-            }
-        }
-        var iterator: FlagIterator = .{ .text = Program.help };
+        var iterator: FlagIterator = .{ .text = text };
         while (iterator.next()) |flag| {
-            if (name_in(own, flag) or name_in(passed_on, flag)) continue;
-            @compileError(program ++ ": its help names " ++ flag ++ ", which no command takes");
+            // Of another program: git's, in what CI runs.
+            if (std.mem.eql(u8, flag, "--exit-code")) continue;
+            if (!name_in(known, flag)) {
+                @compileError(where ++ ": the help names " ++ flag ++ ", which no command takes");
+            }
         }
     }
 }
 
 comptime {
-    // `--help` is every command's (`stdx/flags.zig`), and `--version` each program's.
-    const help_flag: []const []const u8 = &.{ "--help", "--version" };
-    help_check("cli_arguments.zig", cli_arguments.CLIArgs, server_flags ++ help_flag);
-    help_check("server_arguments.zig", server_arguments.Command, help_flag);
-
-    // The commands the CLI passes on are the server's, all of them.
-    const server_commands = @typeInfo(server_arguments.Command).@"union".fields;
-    assert(cli_arguments.server_commands.len == server_commands.len);
-    for (cli_arguments.server_commands, server_commands) |passed, command| {
-        assert(std.mem.eql(u8, passed, command.name));
-    }
+    help_check("cli_arguments.zig", cli_arguments.CLIArgs);
+    help_check("server_arguments.zig", server_arguments.Command);
 }
 
 // =====================================================================
@@ -171,18 +182,20 @@ comptime {
 const cli_head =
     \\# Every command and flag
     \\
-    \\<!-- Written by `./zig/zig build reference` from src/cli_arguments.zig
-    \\and src/server_arguments.zig. Do not edit: change the flags or the
-    \\help there, and build this page again. -->
+    \\<!-- Written by `./zig/zig build reference` from src/commands.zig,
+    \\src/cli_arguments.zig and src/server_arguments.zig. Do not edit: change
+    \\the flags or the help there, and build this page again. -->
     \\
     \\`tiger-web` is one command line over two programs. The CLI is the
-    \\program that is handed out: it scaffolds a project, builds it and
-    \\runs it in development. Every project gets a server of its own,
+    \\program that is handed out: it makes a project, builds it and runs it
+    \\while you write it. Every project gets a server of its own,
     \\compiled by `tiger-web build`; the server's commands are passed on to
     \\it, so they are typed the same way.
     \\
-    \\Each program's help is below as `--help` prints it, then each
-    \\command's flags as the program parses them. A flag is written
+    \\Below is what `tiger-web --help` prints, then each command's own
+    \\`--help` and its flags as the program parses them. On the machine a
+    \\site runs on there is only the project's server: its `--help` lists the
+    \\commands under "The project's server", in the same words. A flag is written
     \\`--name` or `--name=value`, before the arguments that have no name.
     \\
     \\
@@ -190,27 +203,16 @@ const cli_head =
 
 fn cli_write(writer: anytype) !void {
     try writer.writeAll(cli_head);
-    try program_write(writer, "The CLI", cli_arguments.CLIArgs, .own);
+    try writer.print("```text\n{s}```\n", .{cli_arguments.CLIArgs.help});
+    try program_write(writer, "The CLI", cli_arguments.CLIArgs);
     try writer.writeAll("\n");
-    try program_write(writer, "The project's server", server_arguments.Command, .in_program);
+    try program_write(writer, "The project's server", server_arguments.Command);
 }
 
-/// Where a command's `--help` is: the server's help holds every
-/// command's whole; the CLI's holds a line or two of each, and a
-/// command says the rest when asked (`tiger-web check --help`: the
-/// order of a run, its exit codes, the line for CI, which no other page
-/// of the guide says).
-const CommandHelp = enum { own, in_program };
-
-fn program_write(
-    writer: anytype,
-    comptime title: []const u8,
-    comptime Program: type,
-    comptime command_help: CommandHelp,
-) !void {
-    try writer.print("## {s}\n\n```text\n{s}```\n", .{ title, Program.help });
+fn program_write(writer: anytype, comptime title: []const u8, comptime Program: type) !void {
+    try writer.print("\n## {s}\n", .{title});
     inline for (@typeInfo(Program).@"union".fields) |command| {
-        try command_write(writer, command.name, command.type, command_help);
+        try command_write(writer, command.name, command.type);
     }
 }
 
@@ -218,14 +220,10 @@ fn command_write(
     writer: anytype,
     comptime name: []const u8,
     comptime Args: type,
-    comptime command_help: CommandHelp,
 ) !void {
     const fields = @typeInfo(Args).@"struct".fields;
     try writer.print("\n### `tiger-web {s}`\n\n", .{name});
-    switch (command_help) {
-        .own => try writer.print("```text\n{s}```\n\n", .{Args.help}),
-        .in_program => {},
-    }
+    try writer.print("```text\n{s}```\n\n", .{Args.help});
     comptime var named_count: usize = 0;
     comptime var positional_count: usize = 0;
     comptime var positional = false;
@@ -423,7 +421,7 @@ test "reference: a flag is its field's name with dashes" {
     try std.testing.expectEqualStrings("--no-such-flag", comptime flag_name("no_such_flag"));
     try std.testing.expectEqualStrings("--trace-max", comptime flag_name("trace-max"));
     try std.testing.expect(name_in(flags, "--workers"));
-    try std.testing.expect(name_in(flags, "--check"));
+    try std.testing.expect(name_in(flags, "--locked"));
     try std.testing.expect(!name_in(flags, "--"));
 }
 
@@ -473,4 +471,67 @@ test "reference: a list item is broken between words" {
         if (count > 0 and line.len > 0) try std.testing.expect(std.mem.startsWith(u8, line, "  "));
     }
     try std.testing.expectEqual(@as(usize, 4), count);
+}
+
+test "help: a command is listed once, its example is one it takes, and each fits a screen" {
+    inline for (.{ cli_arguments.CLIArgs, server_arguments.Command }) |Program| {
+        try screen_expect(Program.help, commands.help_lines_max, commands.help_columns_max);
+        inline for (@typeInfo(Program).@"union".fields) |command| {
+            errdefer std.debug.print("the command is `{s}`\n", .{command.name});
+            try std.testing.expectEqual(1, lines_of(Program.help, command.name));
+            const help: []const u8 = command.type.help;
+            try screen_expect(help, commands.command_help_lines_max, commands.help_columns_max);
+            try example_expect(Program, command.name, help);
+        }
+    }
+}
+
+fn screen_expect(text: []const u8, lines_max: usize, columns_max: usize) !void {
+    try std.testing.expect(std.mem.endsWith(u8, text, "\n"));
+    try std.testing.expect(std.mem.count(u8, text, "\n") <= lines_max);
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    while (lines.next()) |line| {
+        errdefer std.debug.print("{d} columns: {s}\n", .{ line.len, line });
+        try std.testing.expect(line.len <= columns_max);
+    }
+}
+
+/// How many lines of the main help are of the command `name`.
+fn lines_of(help: []const u8, name: []const u8) usize {
+    var count: usize = 0;
+    var lines = std.mem.splitScalar(u8, help, '\n');
+    while (lines.next()) |line| {
+        if (!std.mem.startsWith(u8, line, "  ")) continue;
+        const word_end = std.mem.indexOfScalarPos(u8, line, 2, ' ') orelse line.len;
+        if (std.mem.eql(u8, line[2..word_end], name)) count += 1;
+    }
+    return count;
+}
+
+/// The line under "Example" is one its own program takes, as this command.
+/// It is parsed and not run. The parser ends the process at a line it
+/// refuses, so a child parses it.
+fn example_expect(comptime Program: type, comptime name: []const u8, help: []const u8) !void {
+    const example_at = std.mem.indexOf(u8, help, "\nExample") orelse return error.NoExample;
+    const line_at = std.mem.indexOfPos(u8, help, example_at, ":\n  ").? + ":\n  ".len;
+    const line = help[line_at..std.mem.indexOfScalarPos(u8, help, line_at, '\n').?];
+    errdefer std.debug.print("its example is refused: {s}\n", .{line});
+
+    const words_max = 8;
+    var words_buffer: [256]u8 = undefined;
+    var words: [words_max][*:0]u8 = undefined;
+    var fixed = std.heap.FixedBufferAllocator.init(&words_buffer);
+    var count: usize = 0;
+    var split = std.mem.splitScalar(u8, line, ' ');
+    while (split.next()) |word| : (count += 1) words[count] = try fixed.allocator().dupeZ(u8, word);
+    try std.testing.expectEqualStrings("tiger-web", std.mem.span(words[0]));
+
+    const child = try std.posix.fork();
+    if (child == 0) {
+        std.os.argv = words[0..count];
+        var arguments = std.process.args();
+        const parsed = stdx.flags(&arguments, Program);
+        std.posix.exit(if (std.mem.eql(u8, @tagName(parsed), name)) 0 else 2);
+    }
+    try std.testing.expectEqual(0, std.posix.waitpid(child, 0).status);
 }

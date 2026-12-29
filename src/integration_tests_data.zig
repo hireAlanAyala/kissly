@@ -90,7 +90,7 @@ pub const Site = struct {
         try site.init_empty(disk_mb);
         errdefer site.deinit();
 
-        if (disk_mb == null) _ = try site.expect_run(&.{ "create", site.folder }, 0);
+        if (disk_mb == null) _ = try site.expect_run(&.{ "create", try site.data_flag() }, 0);
     }
 
     /// The folder alone.
@@ -120,6 +120,11 @@ pub const Site = struct {
         if (site.project) |*project| project.cleanup();
         site.tmp.cleanup();
         site.arena_state.deinit();
+    }
+
+    /// `--data` as every command is given it.
+    pub fn data_flag(site: *Site) ![]const u8 {
+        return std.fmt.allocPrint(site.arena(), "--data={s}", .{site.folder});
     }
 
     pub fn arena(site: *Site) std.mem.Allocator {
@@ -580,7 +585,7 @@ test "create: once, and a start opens that database and makes none" {
     // The folder is there and no database is: a disk that was not mounted.
     try site.refused(&.{}, "error: there is no database in $DATA\n" ++ none_words ++
         "  = help: if the site ran before, its database is in another place: mount its disk, " ++
-        "or correct --data. For a new site, once: `tiger-web create $DATA`. Nothing was " ++
+        "or correct --data. For a new site, once: `tiger-web create --data=$DATA`. Nothing was " ++
         "changed\n");
     const root = site.folder;
     site.folder = try std.fs.path.join(site.arena(), &.{ root, "shop" });
@@ -589,17 +594,18 @@ test "create: once, and a start opens that database and makes none" {
         u8,
         site.arena(),
         "error: the folder $DATA is not there\n" ++ none_words ++ "  = help: mount the disk, " ++
-            "or correct --data. For a new site, once: `tiger-web create $DATA`. Nothing was " ++
-            "changed\n",
+            "or correct --data. For a new site, once: `tiger-web create --data=$DATA`. Nothing " ++
+            "was changed\n",
         "$DATA",
         site.folder,
     ), said);
     // A folder in a folder that is not there is a name typed wrong.
     const deeper = try std.fs.path.join(site.arena(), &.{ site.folder, "data" });
-    _ = try site.expect_run(&.{ "create", deeper }, 1);
+    const deeper_flag = try std.fmt.allocPrint(site.arena(), "--data={s}", .{deeper});
+    _ = try site.expect_run(&.{ "create", deeper_flag }, 1);
     try testing.expectError(error.FileNotFound, std.fs.cwd().access(site.folder, .{}));
 
-    const made = try site.expect_run(&.{ "create", site.folder }, 0);
+    const made = try site.expect_run(&.{ "create", try site.data_flag() }, 0);
     // The whole command, and the last thing said. The shop's handlers are
     // Zig, and need none after `--`; a TypeScript project's do, and what is
     // said there is run (`project_tests_start.zig`).
@@ -617,8 +623,8 @@ test "create: once, and a start opens that database and makes none" {
     try site.start(&.{});
     try site.save_many(20);
     try site.kill();
-    try site.expect_refused(&.{ "create", site.folder }, "error: $DATA holds a database " ++
-        "already\n" ++
+    const create = [_][]const u8{ "create", try site.data_flag() };
+    try site.expect_refused(&create, "error: $DATA holds a database already\n" ++
         "  = why: create makes a new one, once, and never in the place of another\n" ++
         "  = help: to run the site on it, give `start` this folder, with --data=$DATA. For " ++
         "another site, take another folder. Nothing was changed\n");
@@ -646,7 +652,7 @@ test "start: a deleted database is not made again, and what is left of it is kep
         "changed\n";
     try std.fs.cwd().rename(db, aside);
     try site.refused(&.{}, words);
-    try site.expect_refused(&.{ "create", site.folder }, words);
+    try site.expect_refused(&.{ "create", try site.data_flag() }, words);
 
     // Emptied: SQLite would take it for a new one, and delete its -wal.
     try std.fs.cwd().writeFile(.{ .sub_path = db, .data = "" });
@@ -700,7 +706,7 @@ test "create: killed at any moment it leaves no database or a whole one" {
     for (0..40) |round| {
         site.folder = try std.fmt.allocPrint(site.arena(), "{s}/{d}", .{ root, round });
         var create = std.process.Child.init(
-            try site.command(&.{ "create", site.folder }),
+            try site.command(&.{ "create", try site.data_flag() }),
             site.arena(),
         );
         create.stdout_behavior = .Ignore;
@@ -717,7 +723,7 @@ test "create: killed at any moment it leaves no database or a whole one" {
             const said = try site.start_said(&.{}) orelse return error.TestUnexpectedResult;
             try testing.expect(std.mem.indexOf(u8, said, "is not there") != null or
                 std.mem.indexOf(u8, said, "there is no database in") != null);
-            _ = try site.expect_run(&.{ "create", site.folder }, 0);
+            _ = try site.expect_run(&.{ "create", try site.data_flag() }, 0);
         }
         site.saved_count = 0;
         try site.start(&.{});
@@ -739,7 +745,7 @@ test "create: of many at once, one makes the database" {
     var creates: [6]std.process.Child = undefined;
     for (&creates) |*create| {
         create.* = std.process.Child.init(
-            try site.command(&.{ "create", site.folder }),
+            try site.command(&.{ "create", try site.data_flag() }),
             site.arena(),
         );
         create.stdout_behavior = .Ignore;
@@ -784,10 +790,13 @@ test "start: a place where the data would be lost is refused, by create too" {
         .{ .program = server, .cwd = root },
         .{ .program = server_real, .cwd = project },
     };
+    const in_project = try std.fmt.allocPrint(site.arena(), "--data={s}", .{
+        try site.path("project/data"),
+    });
     for (cases) |case| {
         const result = try std.process.Child.run(.{
             .allocator = site.arena(),
-            .argv = &.{ case.program, "create", try site.path("project/data") },
+            .argv = &.{ case.program, "create", in_project },
             .cwd = case.cwd,
         });
         errdefer std.debug.print("{s}\n", .{result.stderr});
@@ -804,7 +813,7 @@ test "start: a place where the data would be lost is refused, by create too" {
         "  = why: everything in it is gone when the machine or the container stops\n" ++
         "  = help: take a folder on a disk. Nothing was changed\n";
     const data = try std.fmt.allocPrint(memory.arena(), "--data={s}", .{memory.folder});
-    try memory.expect_refused(&.{ "create", memory.folder }, memory_words);
+    try memory.expect_refused(&.{ "create", data }, memory_words);
     try memory.expect_refused(&.{ "start", "--address=127.0.0.1", "--port=0", data }, memory_words);
 
     // With a database in it, nobody is sent to move the files by hand.
@@ -850,9 +859,9 @@ test "start: another user's file is refused, and a folder only when it cannot be
         \\setpriv --reuid 2 --regid 2 --clear-groups true 2>/dev/null || { echo denied; exit; }
         \\cd / && mkdir "$1/shop" && chown 1:5 "$1/shop" && chmod 2770 "$1/shop"
         \\as() { timeout 3 setpriv --reuid 2 --regid 2 "$@"; echo "exit $?"; }
-        \\as --groups 5 "$0" create "$1/shop" | grep exit
+        \\as --groups 5 "$0" create --data="$1/shop" | grep exit
         \\as --groups 5 "$0" start --address=127.0.0.1 --port=0 --data="$1/shop" 2>&1 | grep exit
-        \\as --clear-groups "$0" create "$1/shop"
+        \\as --clear-groups "$0" create --data="$1/shop"
         \\as --clear-groups "$0" start --address=127.0.0.1 --port=0 --data="$1/shop"
         \\chown 1 "$1/shop/tiger_web.db"
         \\as --groups 5 "$0" start --address=127.0.0.1 --port=0 --data="$1/shop"
@@ -893,7 +902,7 @@ test "start: a container's own files are refused, and dev's database may be ther
     const script =
         \\cd "$1" && mkdir image written work root &&
         \\mount -t overlay o -o lowerdir=image,upperdir=written,workdir=work root || exit 9
-        \\timeout 20 "$0" create "$1/root/shop"; echo "exit $?"
+        \\timeout 20 "$0" create --data="$1/root/shop"; echo "exit $?"
         \\timeout 20 "$0" start --address=127.0.0.1 --port=0 --data="$1/root"; echo "exit $?"
         \\timeout 3 "$0" start --development --port=0 --data="$1/root" 2>&1 | grep -c "error:"
         \\ls root
@@ -946,7 +955,7 @@ test "start: one server on a database, by whatever name it is reached" {
 
     const root = site.folder;
     site.folder = try std.fs.path.join(site.arena(), &.{ root, "shop" });
-    _ = try site.expect_run(&.{ "create", site.folder }, 0);
+    _ = try site.expect_run(&.{ "create", try site.data_flag() }, 0);
     try site.start(&.{});
     try site.save_many(5);
 
@@ -972,8 +981,11 @@ test "start: one server on a database, by whatever name it is reached" {
             name, site.server.?.id,
         });
         try testing.expectEqualStrings(words, said);
-        const said_reset = try site.expect_run_mounted(&.{ "schema", data, "reset" }, mount);
-        try testing.expectEqualStrings(words, said_reset);
+        // A reset says the folder itself, whatever link led to it.
+        try site.settings(try std.fmt.allocPrint(site.arena(), "data = {s}\n", .{name}));
+        const said_reset = try site.expect_run_mounted(&.{"reset"}, mount);
+        const in_use = "/tiger_web.db is in use by another server: tiger-web (process ";
+        try testing.expect(std.mem.indexOf(u8, said_reset, in_use) != null);
     }
     // SQLite's own locks are the server's still: nothing of it opened the
     // file and closed it, which would have dropped them.
@@ -1029,11 +1041,11 @@ test "start: no key, a key everybody can read and a short one are refused, but f
         if (case.key) |key| try site.env.put("SECRET_KEY", key);
         try site.refused(&.{}, case.words);
     }
-    // On data to be thrown away, as before: a warning.
+    // On data to be thrown away it starts, and says which it uses.
     site.env.remove("SECRET_KEY");
     try site.start(&.{"--development"});
     const said = try site.kill_said();
-    try testing.expect(std.mem.startsWith(u8, said, "warning(main): SECRET_KEY not set"));
+    try testing.expect(std.mem.startsWith(u8, said, "info(main): SECRET_KEY not set"));
 }
 
 test "trace: a server that cannot write in its folder says which, and why" {
@@ -1053,7 +1065,7 @@ test "trace: a server that cannot write in its folder says which, and why" {
         \\  2>"$1/log" >"$1/port"; echo "exit $?"; grep -A9 "^error: " "$1/log"
         \\timeout 20 "$0" start --address=127.0.0.1 --port=0 --data="$1" >"$1/port" 2>"$1/log" & server=$!
         \\for i in $(seq 200); do [ -s "$1/port" ] && break; sleep 0.05; done
-        \\timeout 10 "$0" trace --max=1mb ":$(cat "$1/port")" 2>&1; echo "exit $?"
+        \\timeout 10 "$0" trace --port="$(cat "$1/port")" --seconds=5 --file-max=1mb 2>&1; echo "exit $?"
         \\kill $server
     ;
     const result = try run_namespaced(&site, &.{"-Urm"}, script);

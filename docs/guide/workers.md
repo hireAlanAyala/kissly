@@ -435,7 +435,7 @@ its process, without failing a request or another worker.
 
 | | Worker processes |
 |---|---|
-| `tiger-web start` | 6, or `--workers=N`, 1 to 16 |
+| `tiger-web start` | 6, or `--workers=<n>`, 1 to 16 |
 | `tiger-web dev` | 2 |
 | A project with no worker | none, whatever the flag |
 

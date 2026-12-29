@@ -85,6 +85,14 @@ epoll sleep (1ms after N empty polls) helps idle CPU but doesn't fix
 throughput — any threshold that helps 1-core hurts 2-core. Solution:
 io_uring unified wait (kernel schedules fairly). See todo.md.
 
+Since 2026-12-28 a process that may run on one processor only gives it
+up (`sched_yield`) after each look that found nothing, on both sides.
+Measured on one core of a rented AMD server, nine pages to one save: 657
+requests a second before, 13,400 after. With two or more processors
+nothing changed: an empty look is one branch longer. Why, and what it
+leaves out (a share of the time of several processors, processors changed
+after the start): `src/framework/processor.zig`.
+
 ### 9. The theory was right
 
 The user's theory: "the single-threaded Zig loop can spin faster than

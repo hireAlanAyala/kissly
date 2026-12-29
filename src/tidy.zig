@@ -694,6 +694,7 @@ fn tidy_process_exit(file: SourceFile, errors: *Errors) void {
         // program calls after it has started children.
         "cli.zig",
         "src/main.zig",
+        "src/benchmark_main.zig",
         "src/replay.zig",
         "src/zig_sidecar.zig",
         "src/fuzz_tests.zig",
@@ -1283,7 +1284,7 @@ fn tidy_line(file: SourceFile, line: []const u8, line_index: usize, errors: *Err
 
         // Flag snapshot test.
         if (std.mem.endsWith(u8, file.path, "flags.zig") and
-            std.mem.startsWith(u8, string_value, "error: subcommand required")) return;
+            std.mem.startsWith(u8, string_value, "  = help: the commands are ")) return;
 
         // Tiger-web addition: annotation_scanner's tests (in
         // annotation_scanner_test.zig since 2026-12-10) have Zig +
@@ -2140,6 +2141,7 @@ const DeadFilesDetector = struct {
             "test_runner.zig",
             "main.zig",
             "check_main.zig",
+            "benchmark_main.zig",
             "sim.zig",
             "sim_sidecar.zig",
             "sim_sidecar_slots.zig",

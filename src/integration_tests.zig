@@ -236,7 +236,7 @@ const ServerCommanded = struct {
             "/bin/sh",
             "-c",
             "cd \"$2\" && PATH=\"$2/bin${3:+:$PATH}\" && export PATH && " ++
-                "exec \"$0\" start --development --port=0 --workers=1 --data=\"$1\" " ++
+                "exec \"$0\" start --development --port=0 --workers=1 --log=debug --data=\"$1\" " ++
                 ">\"$1.port\" 2>\"$1.log\"",
             program,
             base,
@@ -1101,7 +1101,7 @@ test "start: a log that is not this database's is refused, and both files are ke
     try shell.env.put("SECRET_KEY", "0123456789abcdef0123456789abcdef");
     const commands = [_][]const []const u8{
         &.{ "start", "--address=127.0.0.1", "--port=0", "--data=" ++ data_new },
-        &.{ "create", data_new },
+        &.{ "create", "--data=" ++ data_new },
     };
     for (commands) |command| {
         const result = try shell.exec_raw(
@@ -1255,24 +1255,49 @@ test "trace: a running server's trace ends in its summary, at the bound and at C
 
     const log_path = try shell.fmt("{s}/log", .{dir_path});
     const port = try port_wait(arena, try shell.fmt("{s}/port", .{dir_path}), log_path);
-    const target = try shell.fmt(":{d}", .{port});
+    const target = try shell.fmt("--port={d}", .{port});
     var client = std.http.Client{ .allocator = std.testing.allocator };
     defer client.deinit();
 
     const url = try shell.fmt("http://127.0.0.1:{d}/products", .{port});
-    const Case = struct { max: []const u8, limit: bool, bound: []const u8 };
+    const End = enum { bound, ctrl_c, seconds };
+    const Case = struct { max: []const u8, seconds: []const u8, end: End, bound: []const u8 };
+    const not_reached = "\nbound    not reached: --file-max was ";
     const cases = [_]Case{
-        .{ .max = "--max=4kb", .limit = true, .bound = "\nbound    reached: the trace " },
-        .{ .max = "--max=1mb", .limit = false, .bound = "\nbound    not reached: --max was " },
+        .{
+            .max = "--file-max=4kb",
+            .seconds = "--seconds=3600",
+            .end = .bound,
+            .bound = "\nbound    reached: the trace ",
+        },
+        .{
+            .max = "--file-max=1mb",
+            .seconds = "--seconds=3600",
+            .end = .ctrl_c,
+            .bound = not_reached,
+        },
+        .{
+            .max = "--file-max=1mb",
+            .seconds = "--seconds=2",
+            .end = .seconds,
+            .bound = not_reached,
+        },
     };
     for (cases, 1..) |case, traces| {
         // A trace is named by the second it began in, and never written over.
         if (traces > 1) std.time.sleep(1100 * std.time.ns_per_ms);
-        var tracing = std.process.Child.init(&.{ exe, "trace", case.max, target }, arena);
+        var tracing = std.process.Child.init(&.{
+            exe, "trace", target, case.seconds, case.max,
+        }, arena);
         tracing.stdin_behavior = .Ignore;
         tracing.stdout_behavior = .Pipe;
         tracing.stderr_behavior = .Pipe;
         try tracing.spawn();
+        var ended: std.Thread.ResetEvent = .{};
+        const limit = try std.Thread.spawn(.{}, trace_limit, .{ &ended, tracing.id });
+        defer limit.join();
+        defer ended.set();
+
         for (0..500) |_| {
             if (try log_count(arena, log_path, "tracing started: ") == traces) break;
             std.time.sleep(10 * std.time.ns_per_ms);
@@ -1281,8 +1306,8 @@ test "trace: a running server's trace ends in its summary, at the bound and at C
             const response = try client.fetch(.{ .location = .{ .url = url } });
             try std.testing.expectEqual(std.http.Status.ok, response.status);
         }
-        // At the bound the command ends by itself.
-        if (!case.limit) {
+        // At the bound, and when its time is over, it ends by itself.
+        if (case.end == .ctrl_c) {
             // The command sets its handler after the server's answer.
             std.time.sleep(500 * std.time.ns_per_ms);
             try std.posix.kill(tracing.id, std.posix.SIG.INT);
@@ -1291,6 +1316,8 @@ test "trace: a running server's trace ends in its summary, at the bound and at C
         var err: std.ArrayListUnmanaged(u8) = .{};
         try tracing.collectOutput(arena, &out, &err, 64 * 1024);
         const term = try tracing.wait();
+        // Its process number may be another's from here on.
+        ended.set();
         errdefer std.debug.print("stdout:\n{s}\nstderr:\n{s}\n", .{ out.items, err.items });
         try std.testing.expectEqual(std.process.Child.Term{ .Exited = 0 }, term);
 
@@ -1315,6 +1342,13 @@ test "trace: a running server's trace ends in its summary, at the bound and at C
     }
 }
 
+/// A trace that never ends would hold its test for good: it is killed
+/// after a minute, where each here takes some seconds.
+fn trace_limit(ended: *std.Thread.ResetEvent, pid: std.posix.pid_t) void {
+    ended.timedWait(std.time.ns_per_min) catch
+        std.posix.kill(pid, std.posix.SIG.KILL) catch {};
+}
+
 test "trace: what is refused, on stderr alone, exit 1" {
     if (builtin.os.tag != .linux) return error.SkipZigTest;
 
@@ -1336,10 +1370,19 @@ test "trace: what is refused, on stderr alone, exit 1" {
         .{ .arguments = &.{not_trace}, .said = "not a trace: it does not begin with" },
         .{ .arguments = &.{absent}, .said = "there is no such file" },
         .{ .arguments = &.{directory}, .said = "not a file" },
-        .{ .arguments = &.{ "--max=50mb", not_trace }, .said = "--max is the bound of a trace" },
-        .{ .arguments = &.{":3000"}, .said = "needs --max=<size>" },
-        .{ .arguments = &.{ "--max=50mb", "3000" }, .said = "expected the port of a running" },
-        .{ .arguments = &.{ "--max=50mb", ":0" }, .said = "expected the port of a running" },
+        .{ .arguments = &.{ "--port=3000", not_trace }, .said = "made before, is read: not both" },
+        .{ .arguments = &.{}, .said = "error: trace needs --port=<n>, the port of a running " ++
+            "server, and --seconds=<n>, how long to trace\n" },
+        .{ .arguments = &.{"--port=3000"}, .said = "error: trace needs --seconds=<n>, how" },
+        .{ .arguments = &.{"--seconds=1"}, .said = "error: trace needs --port=<n>, the port" },
+        .{ .arguments = &.{ "--port=0", "--seconds=1" }, .said = "0 is none" },
+        .{ .arguments = &.{ "--port=1", "--seconds=0" }, .said = "from 1 to 3600, given 0" },
+        .{ .arguments = &.{ "--port=1", "--seconds=3601" }, .said = "1 to 3600, given 3601" },
+        .{ .arguments = &.{"3000"}, .said = "its name ends in .json" },
+        .{
+            .arguments = &.{ "--max=50mb", ":3000" },
+            .said = "`tiger-web trace --port=3000 --seconds=30 --file-max=50mb`",
+        },
     };
     for (cases) |case| {
         const result = try shell.exec_raw(

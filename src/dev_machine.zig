@@ -11,6 +11,9 @@
 //!   default profile, a sysctl). The server ends at its start then, after
 //!   the first compile.
 //!
+//! And one it goes on with, and says: the data is a site's
+//! (`site_data_warn`).
+//!
 //! What it cannot tell apart it lets through: the server has its own
 //! words for a kernel that refuses it (`framework/io/linux.zig`).
 
@@ -18,6 +21,11 @@ const std = @import("std");
 const builtin = @import("builtin");
 const assert = std.debug.assert;
 
+const c = @import("framework/sqlite.zig").c;
+const create_command = @import("create_command.zig");
+const data_folder = @import("data_folder.zig");
+const data_mark = @import("framework/data_mark.zig");
+const database_copy = @import("framework/database_copy.zig");
 const disk = @import("framework/disk.zig");
 const device_major = disk.device_major;
 const device_minor = disk.device_minor;
@@ -201,6 +209,51 @@ fn mountinfo_type(mountinfo: []const u8, major: u32, minor: u32) ?[]const u8 {
         return if (name.len == 0) null else name;
     }
     return null;
+}
+
+/// Said when the data `dev` is about to serve is a site's: not refused, as
+/// a copy that `restore` put on a developer's machine is one too, and is
+/// what a fault is looked into with. A database that is not there, that has
+/// no mark or that cannot be read says nothing of whose it is, and the
+/// server that starts on it says what is wrong with it.
+pub fn site_data_warn(arena: std.mem.Allocator, writer: anytype, data: []const u8) !void {
+    const db_path = try data_folder.database_path(arena, data);
+    var failure: database_copy.Failure = .{};
+    const db = database_copy.source_open(db_path, &failure) catch return;
+    defer _ = c.sqlite3_close(db);
+
+    if (data_mark.read(db) != .site) return;
+    try writer.print("warning: {s} is a site's data, and `dev` changes it: it applies each " ++
+        "migration when the file is saved, and keeps what people send\n" ++
+        "  = help: work on a copy. If this is one, go on: another folder is named by `data` " ++
+        "in .tigerweb\n", .{db_path});
+}
+
+test "dev machine: a site's data is said to be one, and no other is" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const root = try tmp.dir.realpathAlloc(arena, ".");
+    const nowhere = std.io.null_writer.any();
+    const site = try std.fs.path.join(arena, &.{ root, "site" });
+    const mine = try std.fs.path.join(arena, &.{ root, "mine" });
+    try create_command.create(arena, nowhere, nowhere, site);
+    try create_command.create_development(arena, nowhere, mine);
+
+    var said = std.ArrayList(u8).init(arena);
+    try site_data_warn(arena, said.writer(), mine);
+    // Nothing is there, and nothing is made.
+    try site_data_warn(arena, said.writer(), root);
+    try std.testing.expectError(error.FileNotFound, tmp.dir.access("tiger_web.db", .{}));
+    try std.testing.expectEqualStrings("", said.items);
+    try site_data_warn(arena, said.writer(), site);
+    const words = try std.fmt.allocPrint(arena, "warning: {s}/tiger_web.db is a site's data, " ++
+        "and `dev` changes it: ", .{site});
+    try std.testing.expectStringStartsWith(said.items, words);
 }
 
 test "dev machine: the file system of a device, from mountinfo" {

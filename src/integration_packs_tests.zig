@@ -347,7 +347,7 @@ test "packs: a start without a bucket is refused, and says what to set" {
     var server = try Server.init(shell, "refused");
     defer server.deinit();
 
-    try shell.exec("{exe} create {data}", .{ .exe = server_exe, .data = server.data });
+    try shell.exec("{exe} create --data={data}", .{ .exe = server_exe, .data = server.data });
     const refused = try shell.exec_raw("{exe} start --port=0 --data={data}", .{
         .exe = server_exe,
         .data = server.data,
@@ -380,7 +380,7 @@ test "packs: a bucket out of reach stops no start, and its secret is in no core 
     var server = try Server.init(shell, "unreached");
     defer server.deinit();
 
-    try shell.exec("{exe} create {data}", .{ .exe = server_exe, .data = server.data });
+    try shell.exec("{exe} create --data={data}", .{ .exe = server_exe, .data = server.data });
     try shell.env.put("PACK_KEY_ID", "KEYID");
     try shell.env.put("PACK_SECRET", "s3cr3t/value");
     try shell.env.put("SECRET_KEY", "0123456789abcdef0123456789abcdef");

@@ -61,7 +61,7 @@ test "recipe: a board the server draws, and a card the browser moves first" {
         saved,
         saved ++ "  throw new Error(\"the move is broken\");\n",
     );
-    try dev.wait_until_log_count("sidecar restarted", 1);
+    try dev.wait_until_log_count("rebuilt\n", 1);
     try shell.exec("node packages/client/test/recipe_one_source_of_truth.js {page} {base}", .{
         .page = "fails",
         .base = try shell.fmt("http://localhost:{d}", .{dev.port}),

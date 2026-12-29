@@ -149,20 +149,47 @@ test "start: what it was not told is said, with the flag that changes it" {
     defer site.deinit();
 
     const data = try std.fmt.allocPrint(site.arena(), "--data={s}", .{site.folder});
-    try serve(&site, &.{ "start", "--development", "--port=0", data });
-    try said_once(try site.kill_said(), &.{
-        ": log: info (--log)\n",
-        ": trace: none (--trace)\n",
-        " newest 256 failures are kept (failures_max in .tigerweb), in 130 MB; " ++
-            "what users sent with them is not kept (--failures)\n",
-    });
     try serve(&site, &.{
         "start", "--development", "--port=0", data, "--log=debug", "--failures=inputs",
     });
     try said_once(try site.kill_said(), &.{
         ": log: debug (--log)\n",
+        ": trace: none (--trace)\n",
         " MB; what users sent with them is kept too (--failures)\n",
     });
+}
+
+test "start: a site says where its data is, what is kept and where it listens, and no more" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    var site: Site = undefined;
+    try site.init(null);
+    defer site.deinit();
+
+    const data = try std.fmt.allocPrint(site.arena(), "--data={s}", .{site.folder});
+    const site_start = [_][]const u8{ "start", "--address=127.0.0.1", "--port=0", data };
+    try serve(&site, &site_start);
+    const listening = "listening on 127.0.0.1:{d}, which only this machine reaches: a " ++
+        "container, or a proxy on another machine, needs another --address\n";
+    const version = try site.expect_run(&.{"--version"}, 0);
+    const kept = "info(failure_record): {0s}/tiger_web.db.failures: " ++
+        "the newest 256 failures are kept (failures_max in .tigerweb), in 130 MB; what " ++
+        "users sent with them is not kept (--failures)\n" ++
+        "info(main): {1s}" ++
+        "info(main): data: {0s}\n";
+    try testing.expectEqualStrings(
+        try std.mem.concat(site.arena(), u8, &.{
+            try std.fmt.allocPrint(site.arena(), kept, .{ site.folder, version }),
+            try std.fmt.allocPrint(site.arena(), listening, .{site.port}),
+        }),
+        try site.kill_said(),
+    );
+    // A deployment that waits for the line does not wait in vain.
+    try serve(&site, &(site_start ++ [_][]const u8{"--log=warn"}));
+    try testing.expectEqualStrings(
+        try std.fmt.allocPrint(site.arena(), listening, .{site.port}),
+        try site.kill_said(),
+    );
 }
 
 fn said_once(said: []const u8, lines: []const []const u8) !void {

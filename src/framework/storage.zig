@@ -30,6 +30,7 @@ const revocations = @import("revocations.zig");
 const marks = @import("marks.zig");
 const migrations = @import("migrations.zig");
 const authorizer = @import("authorizer.zig");
+const data_mark = @import("data_mark.zig");
 const database_files = @import("database_files.zig");
 const disk = @import("disk.zig");
 const statement_cache = @import("statement_cache.zig");
@@ -63,7 +64,8 @@ fn stmt_cache_slot(comptime sql: [*:0]const u8) comptime_int {
 /// (SQLite's names are not case-sensitive). Four tables are the
 /// framework's in this file, `tiger_web_log`, `tiger_web_revoked` and,
 /// for an application that packs files, `tiger_web_pack_key` and
-/// `tiger_web_packs`, and two in `migrations.zig`, the record of the migrations; the whole
+/// `tiger_web_packs`; two are in `migrations.zig`, the record of the
+/// migrations, and one in `data_mark.zig`, whose data it is. The whole
 /// prefix is reserved so that a later one cannot meet a project's table
 /// of the same name.
 ///
@@ -1019,6 +1021,18 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             assert(!self.is_ready);
             const schema = if (project_schema) |*schema| schema else return null;
             return migrations.migrate(self.db, schema, report);
+        }
+
+        /// Whose data the database says it is (`data_mark.zig`).
+        pub fn mark_read(self: *Storage) data_mark.Found {
+            assert(!self.is_ready);
+            return data_mark.read(self.db);
+        }
+
+        /// Null when it is written; else why not.
+        pub fn mark_write(self: *Storage, mark: data_mark.Mark) ?migrations.Refusal {
+            assert(!self.is_ready);
+            return data_mark.write(self.db, mark);
         }
 
         /// The tables are the project's: from here the connection runs

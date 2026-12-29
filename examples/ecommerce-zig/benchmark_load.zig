@@ -89,7 +89,7 @@ const framework_io = tiger_web.io;
 const IO = framework_io.IO;
 const failure_page = tiger_web.failure_page;
 
-const BenchmarkArgs = tiger_web.main.BenchmarkArgs;
+const BenchmarkArgs = tiger_web.BenchmarkArgs;
 const message = @import("message.zig");
 const Operation = message.Operation;
 

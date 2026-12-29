@@ -702,7 +702,6 @@ export const buildDigest = 0x${buildDigest}n;
 `;
 
 outputWrite(outputPath, out);
-console.log(`Generated: ${outputPath}`);
 
 // Generate operations.ts as a separate file (if output path given).
 if (opsOutputPath && Object.keys(opsJson).length > 0) {
@@ -715,7 +714,6 @@ if (opsOutputPath && Object.keys(opsJson).length > 0) {
     `export type Operation = ${opUnion};\n` +
     `export const OperationValues: Record<string, number> = ${JSON.stringify(opsJson)};\n`;
   outputWrite(opsOutputPath, opsOut);
-  console.log(`Generated: ${opsOutputPath}`);
 }
 
 } // end runCodegen

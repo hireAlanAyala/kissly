@@ -9,8 +9,8 @@ const std = @import("std");
 
 const tests_path = "tests";
 
-pub const none_said = "nothing played: the project has no .test file. " ++
-    "Write tests/home.test, three lines: `test: the home page opens`, `ann GET /`, " ++
+pub const none_said = "error: nothing was played: the project has no .test file\n" ++
+    "  = help: write tests/home.test, three lines: `test: the home page opens`, `ann GET /`, " ++
     "`    -> <the action's name> ok`\n";
 
 /// Whether tests/ holds no test, or is not there. False when it cannot be

@@ -33,6 +33,7 @@ pub const vectors = @import("framework/vectors.zig");
 // A project's load generator tells the framework's failure page from a
 // handler's page by it (`examples/ecommerce-zig/benchmark_load.zig`).
 pub const failure_page = @import("framework/failure_page.zig");
+pub const BenchmarkArgs = @import("benchmark_driver.zig").BenchmarkArgs;
 
 // Release engineering (Phase 1+ — landed across commits 6013ea2..d6e0e7e).
 // Only re-export what consumers outside the framework/ module actually use;

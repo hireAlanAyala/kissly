@@ -108,7 +108,10 @@ Each is something the version before would have done itself, or accepts.
 | Shared memory and the socket, named by port | 3 | Not on a disk; the next server on the port replaces them |
 | In development only: a database made when there is none | 2 | `--development` |
 
-And after the migrations: the table of revoked sessions made if it is not
+And after the migrations: "site" written in the database's mark, when it
+said "development" and the server is started without `--development`
+(`site_mark`), so that a start that failed leaves the mark as it was; the
+table of revoked sessions made if it is not
 there, the packed files' tables and key, and the entries that end the
 workers the log left unresolved. Those entries were appended when the
 shared memory was made (`wire_sidecar`); a start now makes it before the

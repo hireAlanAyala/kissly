@@ -68,7 +68,7 @@ test "scaffolded project: under dev, a column is added as the guide says, and a 
     const applying = "tiger_web.db: applying migration 2 (0002_add_items_weight.sql)";
     try dev.wait_until_log_count(applying, 1);
     try dev.wait_until_log_count("tiger_web.db: migration 2 applied in ", 1);
-    try dev.wait_until_log_count("server rebuilt", 1);
+    try dev.wait_until_log_count("rebuilt\n", 1);
 
     // 3. The handlers use it, on the row that was there.
     try project_tests.handler_edit(
@@ -105,7 +105,7 @@ test "scaffolded project: under dev, a column is added as the guide says, and a 
     try dev.wait_until_log_count(applying, 1);
     const log_text = try dev.log_read();
     try std.testing.expectEqual(1, std.mem.count(u8, log_text, applying));
-    try std.testing.expectEqual(1, std.mem.count(u8, log_text, "running on http://"));
+    try std.testing.expectEqual(1, std.mem.count(u8, log_text, "listening on http://"));
 }
 
 /// A built project, and the start and kill of its server.
@@ -193,9 +193,10 @@ test "scaffolded project: one server per database, and one killed leaves it free
         try shell.pushd(built.project);
         defer shell.popd();
 
-        const reset = try shell.exec_raw("{cli} schema --data=built reset", .{ .cli = cli_exe });
+        try shell.cwd.writeFile(.{ .sub_path = ".tigerweb", .data = "data = built\n" });
+        const reset = try shell.exec_raw("./tigerweb/bin/tiger-web reset", .{});
         try std.testing.expectEqual(exited_1, reset.term);
-        const in_use = "error: built/tiger_web.db is in use by another server";
+        const in_use = "/built/tiger_web.db is in use by another server";
         try std.testing.expect(std.mem.indexOf(u8, reset.stderr, in_use) != null);
     }
     try server.wait_until_body(.GET, "/", "No items yet");
@@ -435,7 +436,7 @@ test "scaffolded project: a new version whose handlers do not load applies no mi
     defer std.fs.cwd().deleteTree(site) catch {};
 
     const program = try shell.fmt("{s}/tigerweb/bin/tiger-web", .{built.project});
-    try shell.exec("{program} create {site}", .{ .program = program, .site = site });
+    try shell.exec("{program} create --data={site}", .{ .program = program, .site = site });
     try shell.env.put("SECRET_KEY", "0123456789abcdef0123456789abcdef");
     {
         var server = try deployed_start(&built, site);
@@ -534,7 +535,7 @@ test "scaffolded project: the Dockerfile's command serves the database `create` 
     defer std.fs.cwd().deleteTree(data) catch {};
 
     const program = try shell.fmt("{s}/tigerweb/bin/tiger-web", .{built.project});
-    try shell.exec("{program} create {data}", .{ .program = program, .data = data });
+    try shell.exec("{program} create --data={data}", .{ .program = program, .data = data });
     const argv = try arena.alloc([]const u8, command.len + 3);
     argv[0..3].* = .{ "sh", "-c", "exec \"$0\" \"$@\" >port.txt 2>dev.log" };
     for (command, argv[3..]) |argument, *target| {

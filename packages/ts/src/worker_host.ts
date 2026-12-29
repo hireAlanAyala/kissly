@@ -52,7 +52,7 @@ import {
 } from "./protocol_generated.js";
 import { readRowSet, writeParams } from "./serde.js";
 import { sqlShown, statementRefusal, statementRefused, thrownAt } from "./answer.js";
-import { idle_after_ms } from "./shm_client.js";
+import { debugSay, idle_after_ms } from "./shm_client.js";
 import { workerSlotsOpen, type WorkerCall, type WorkerSlots } from "./worker_slot.js";
 import { actionRuns } from "./left.js";
 import { placeSaid, thrownPlace, thrownWords } from "./place.js";
@@ -605,7 +605,7 @@ export function createWorkerHost(
     throw new Error("this project has no [worker]: the server starts no worker process for it");
   }
   const slots = workerSlotsOpen(shmName + "-workers", processId);
-  console.log(`[worker] ${shmName}-workers: ${slots.slotCount} slots of ${slots.frameMax} bytes`);
+  debugSay(`[worker] ${shmName}-workers: ${slots.slotCount} slots of ${slots.frameMax} bytes`);
   const host = new WorkerHost(slots, registry, (line) => console.error(line));
   if (socketPath) {
     controlConnect(socketPath, readyPayload(registry, processId, handlersFingerprint,

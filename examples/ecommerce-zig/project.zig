@@ -39,7 +39,7 @@ pub const message = @import("message.zig");
 pub const sql = @import("sql.zig");
 pub const fuzz_messages = @import("fuzz_messages.zig");
 
-/// The load `tiger-web benchmark` drives: this app's requests. A
+/// The load `tiger-benchmark` drives: this app's requests. A
 /// project without one has no benchmark subcommand to run.
 pub const benchmark_load = @import("benchmark_load.zig");
 

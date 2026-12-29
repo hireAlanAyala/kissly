@@ -8,7 +8,7 @@
 #
 # Once, to make the database, and then to run the site on it:
 #
-#   docker run --rm -v myapp-data:/data myapp ./tigerweb/bin/tiger-web create /data
+#   docker run --rm -v myapp-data:/data myapp ./tigerweb/bin/tiger-web create --data=/data
 #   docker run -p 127.0.0.1:3000:3000 -v myapp-data:/data -e SECRET_KEY=<32 bytes> \
 #       --security-opt seccomp=unconfined myapp
 #

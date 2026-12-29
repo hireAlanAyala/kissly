@@ -1,7 +1,7 @@
 //! CPU profiling via perf — automated server + load + report.
 //!
 //! Spawns the server in release mode, attaches `perf record`, runs
-//! `tiger-web benchmark` against it, stops both, and prints the
+//! `tiger-benchmark` against it, stops both, and prints the
 //! per-DSO + per-symbol reports. One command, reproducible results.
 //! Requires `perf` (Linux perf_events).
 //!
@@ -11,7 +11,7 @@
 //!
 //! **History:** originally orchestrated the pre-Phase-A `tiger-load`
 //! binary. Phase A deleted that binary; this script was stubbed
-//! until Phase D shipped `tiger-web benchmark`. Now re-wired. The
+//! until Phase D shipped `tiger-benchmark`. Now re-wired. The
 //! server-spawn + port-read pattern is shared with
 //! `scripts/devhub.zig:run_sla_benchmark`.
 
@@ -80,7 +80,7 @@ pub fn main(shell: *Shell, gpa: std.mem.Allocator, cli_args: CLIArgs) !void {
     ) catch unreachable;
     const reqs_str = std.fmt.bufPrint(&reqs_buf, "{d}", .{cli_args.requests}) catch unreachable;
     try shell.exec(
-        "zig-out/bin/tiger-web benchmark --port={port} --connections={conns} --requests={reqs} " ++
+        "zig-out/bin/tiger-benchmark --port={port} --connections={conns} --requests={reqs} " ++
             "--ops=create_product:80,list_products:20",
         .{ .port = port, .conns = conns_str, .reqs = reqs_str },
     );

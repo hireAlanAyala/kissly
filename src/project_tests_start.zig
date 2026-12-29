@@ -42,7 +42,7 @@ pub fn check(shell: *Shell, project: []const u8) !void {
         try shell.pushd(project);
         defer shell.popd();
 
-        const output = try shell.exec_stdout("{cli} create {site}", .{
+        const output = try shell.exec_stdout("{cli} create --data={site}", .{
             .cli = project_tests.cli_exe,
             .site = site,
         });
@@ -55,15 +55,20 @@ pub fn check(shell: *Shell, project: []const u8) !void {
     const port_said = " --port=3000 ";
     try std.testing.expectEqual(1, std.mem.count(u8, command, port_said));
     const arena = shell.arena.allocator();
-    const run = try std.mem.replaceOwned(u8, arena, command, port_said, " --port=0 ");
+    const typed = try std.mem.replaceOwned(u8, arena, command, port_said, " --port=0 ");
+    // It names the program as it was typed to `create`. On the server's
+    // machine that is the project's server, and the rest is the same.
+    const cli = project_tests.cli_exe;
+    const program = "tigerweb/bin/tiger-web";
+    try std.testing.expect(std.mem.startsWith(u8, typed, cli));
+    try std.testing.expect(std.mem.startsWith(u8, typed[cli.len..], " start "));
+    const run = try shell.fmt("{s}{s}", .{ program, typed[cli.len..] });
     try builder_not_named(shell, project);
     try node_refused(shell, project, run);
-    try serves(shell, project, site, run);
+    try serves(shell, project, site, typed);
     try slow_starts(shell, project, site, run);
 
     // In a folder that is not the project's, by the program's whole path.
-    const program = "tigerweb/bin/tiger-web";
-    try std.testing.expect(std.mem.startsWith(u8, run, program ++ " "));
     const elsewhere = try shell.fmt("{s}/{s}", .{ project, run });
     try refused(shell, site, elsewhere, try shell.fmt("error: the server was started in {s}, " ++
         "which is not in a project\n" ++
@@ -270,7 +275,10 @@ fn slow_starts(shell: *Shell, project: []const u8, site: []const u8, command: []
             try shell.pushd(project);
             defer shell.popd();
 
-            try shell.exec("{cli} create {data}", .{ .cli = project_tests.cli_exe, .data = data });
+            try shell.exec("{cli} create --data={data}", .{
+                .cli = project_tests.cli_exe,
+                .data = data,
+            });
         }
         const run = try std.mem.replaceOwned(u8, arena, command, site, data);
         server.* = try Slow.start(shell, project, run, kind);
