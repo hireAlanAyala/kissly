@@ -231,6 +231,7 @@ comptime {
     _ = @import("check_lists.zig");
     _ = @import("check_steps.zig");
     _ = @import("check_before.zig");
+    _ = @import("check_play.zig");
     _ = @import("check_kept.zig");
     _ = @import("check_refusal_examples.zig");
     _ = @import("check_packs.zig");
@@ -241,6 +242,9 @@ comptime {
     _ = @import("check_notes.zig");
     _ = @import("check_shown.zig");
     _ = @import("check_units.zig");
+    _ = @import("repl.zig");
+    _ = @import("repl_shown.zig");
+    _ = @import("repl_command.zig");
     _ = @import("check_audit.zig");
     _ = @import("check_audit_list.zig");
     _ = @import("check_random.zig");
@@ -448,6 +452,7 @@ const excluded_files = [_][]const u8{
     "src/project_tests_places.zig",
     "src/project_tests_one_processor.zig",
     "src/project_tests_first_app.zig",
+    "src/project_tests_repl.zig",
     "src/project_tests_files.zig",
     "src/project_tests_recipe_chaining_actions.zig",
     "src/project_tests_recipe_one_source_of_truth.zig",

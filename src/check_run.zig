@@ -43,6 +43,7 @@ const failure_record = @import("dte/failure_record.zig");
 const failures_command = @import("failures_command.zig");
 const migrations = @import("dte/migrations.zig");
 const pack_name = @import("dte/pack_name.zig");
+const protocol = @import("dte/protocol.zig");
 const replay = @import("replay_command.zig");
 const sim_io = @import("sim_io.zig");
 const sim_project = @import("sim_project.zig");
@@ -75,7 +76,7 @@ const record_slots = 4_096;
 /// The most rows of a step's SELECT that are counted: a step expects 64
 /// at most (`check_steps.rows_max`), and past this many the exact count
 /// tells a person no more.
-const rows_counted_max = 10_000;
+pub const rows_counted_max = 10_000;
 
 /// The most work of one step's SELECT, in instructions of SQLite's
 /// machine, so that a query with no end fails its test and does not
@@ -176,6 +177,12 @@ pub const Setup = struct {
     /// before (`check_kept.zig`); none, and it begins with what the
     /// migrations make.
     kept: ?*const migrations.Kept = null,
+    /// `repl` (`repl.zig`), which goes on after a step whose
+    /// expectation does not hold: an end of a worker whose `given` is not
+    /// what the worker was told is played all the same, so that the step
+    /// is whole (`Failure.step_whole`). A test ends at that step, and its
+    /// worker is left as it was.
+    repl: bool = false,
 };
 
 pub const Result = struct {
@@ -197,18 +204,15 @@ pub const Result = struct {
 pub fn run(arena: std.mem.Allocator, setup: *const Setup, written: *const Test) !Result {
     assert(written.steps.len > 0);
     assert(setup.expects);
+    // A test says what each step answers: only `repl`'s may not.
+    for (written.steps) |*step| assert(step.answer == .said);
     var play: Play = undefined;
     try play.open(arena, setup, written);
     defer play.close();
 
     const failure: ?Failure = for (0..written.steps.len) |index| {
         if (try play.step(@intCast(index))) |found| break found;
-    } else try play.runner.packs_left(setup.db) orelse
-        // After the files: a worker that still runs holds those it was
-        // given, and one that `check` left out of a run made shorter would
-        // hide what the run is kept for.
-        try play.runner.workers_left(play.log_start) orelse
-        try play.runner.given_missing();
+    } else try play.end_failure();
     return play.result(failure);
 }
 
@@ -219,6 +223,30 @@ pub const Play = struct {
     runner: Runner,
     setup: *const Setup,
     log_start: u64,
+
+    /// Each of the three, for `repl`, which says them all: in the order
+    /// `end_failure` asks them.
+    pub const end_failures_max = 3;
+
+    pub fn end_failures(play: *Play) ![end_failures_max]?Failure {
+        assert(play.setup.repl);
+        return .{
+            try play.runner.packs_left(play.setup.db),
+            try play.runner.workers_left(play.log_start),
+            try play.runner.given_missing(),
+        };
+    }
+
+    /// What a test whose every step held still fails for, at its end; a
+    /// run of `repl` says the same of its steps, and fails for none of it.
+    pub fn end_failure(play: *Play) !?Failure {
+        return try play.runner.packs_left(play.setup.db) orelse
+            // After the files: a worker that still runs holds those it was
+            // given, and one that `check` left out of a run made shorter
+            // would hide what the run is kept for.
+            try play.runner.workers_left(play.log_start) orelse
+            try play.runner.given_missing();
+    }
 
     /// Where it is: the simulation keeps pointers into it.
     pub fn open(
@@ -269,6 +297,7 @@ pub const Play = struct {
             .values = .{ .arena = arena },
             .commits_start = sim.storage.commits.counter,
             .expects = setup.expects,
+            .repl = setup.repl,
             .learn = setup.learn,
             .pages = if (setup.pages) |process| .{ .process = process } else null,
         };
@@ -347,9 +376,16 @@ pub const Runner = struct {
     /// when that run was held back.
     late_ticks: [constants.crons_max]u32 = @splat(0),
     expects: bool,
+    /// `Setup.repl`.
+    repl: bool,
     learn: ?*check_random_inputs.Inputs,
     /// The last request that was sent, its `$names` filled in.
     sent: ?Sent = null,
+    /// `rows_changed_watch`.
+    framework_rows: u64 = 0,
+    /// The records of what ran that could not be kept, as of the last
+    /// step (`unrecorded`).
+    records_lost: u64 = 0,
     /// The runs a step of the test ended: the action each end ran is that
     /// step's own, and not the clock's (`asked_by_clock`).
     ended: std.ArrayListUnmanaged(DispatchId) = .empty,
@@ -419,19 +455,49 @@ pub const Runner = struct {
             .plays => unreachable,
         };
         const failure = try played;
+        // Before anything is read from the records: what a step says of
+        // its actions is said from them.
+        if (runner.expects) if (try runner.unrecorded(step, index)) |lost| return lost;
         if (failure != null or !runner.expects) return failure;
         // A page another person has open may be what this step broke.
         if (try check_pages.step_failure(runner, index, step_at(step))) |found| return found;
         // Whatever the step expects, an operation of it that gave no
         // status is a mistake in the application.
         for (runner.steps.items[index].operations) |*operation| {
-            if (operation.failed()) return try runner.operation_fail(operation, index);
+            // A request that no action took, of a step that does not say
+            // which action takes it (`repl`'s): nothing ran, and that
+            // is what is printed.
+            if (step.answer == .unsaid and operation.answer == .failed and
+                operation.answer.failed.cause.declined()) continue;
+            if (operation.failed()) {
+                return (try runner.operation_fail(operation, index)).whole();
+            }
         }
         return null;
     }
 
+    /// A step whose actions could not all be recorded fails, and is not
+    /// played whole: which actions ran, and what each answered, is read
+    /// from the records (`operations_take`), and a step that is held to
+    /// nothing (`repl`'s, a clock's) would pass with an action of it
+    /// unseen. A full disk does this: the server runs on when a record
+    /// cannot be written (`failure_record.Writer`, which counts them).
+    fn unrecorded(runner: *Runner, step: *const Step, index: u32) !?Failure {
+        const writer = &runner.sim.failures;
+        const lost = writer.unwritten + writer.dropped;
+        assert(lost >= runner.records_lost);
+        if (lost == runner.records_lost) return null;
+        const count = lost - runner.records_lost;
+        runner.records_lost = lost;
+        return try runner.fail(index, step.line, "what it ran is not all known: {d} of " ++
+            "the records of its actions could not be kept (a disk with no room left does " ++
+            "this)", .{count});
+    }
+
     /// Where a step fails as a whole: at the action it expects.
     pub fn step_at(step: *const Step) Word {
+        // The words of an answer that is not written are nowhere.
+        if (step.answer == .unsaid) return step.line;
         return switch (step.action) {
             .request => |*request| request.expected.action,
             .worker_end => |*end| end.status,
@@ -529,8 +595,21 @@ pub const Runner = struct {
         if (answer != null and before != null) {
             try runner.learn.?.request_after(answer.?.action, before.?);
         }
+        // From here on the request was sent and answered: what does not
+        // hold is what the step expects, and no more (`Failure.step_whole`).
+        const said = runner.written.steps[index].answer == .said;
+        if (!said) {
+            assert(request.expected.action.text.len == 0);
+            // Nothing of it is on record: no action began, and a step
+            // that says nothing of its answer says that, and fails.
+            if (answer == null) {
+                const line = runner.written.steps[index].line;
+                return (try runner.fail(index, line, "no action took it", .{})).whole();
+            }
+            return try runner.page_check(request, page, index);
+        }
         if (try runner.answer_check(request, answer, index)) |found| {
-            var failure = found;
+            var failure = found.whole();
             // The application's own page, and not the framework's of a
             // request that failed.
             if (answer != null and !answer.?.failed()) failure.page = page;
@@ -659,10 +738,11 @@ pub const Runner = struct {
 
     fn operation_fail(runner: *Runner, operation: *const Operation, index: u32) !Failure {
         assert(operation.failed());
-        const at = switch (runner.written.steps[index].action) {
+        const step = &runner.written.steps[index];
+        const at = if (step.answer == .unsaid) step.line else switch (step.action) {
             .request => |*request| request.expected.status,
             .worker_end => |*end| end.status,
-            else => runner.written.steps[index].line,
+            else => step.line,
         };
         return runner.fail(index, at, "`{s}` gave no status: {s}", .{
             operation.action,
@@ -686,7 +766,7 @@ pub const Runner = struct {
                 if (said) "the page says it" else "the page does not say it",
             });
             failure.page = page;
-            return failure;
+            return failure.whole();
         }
         return null;
     }
@@ -772,6 +852,13 @@ pub const Runner = struct {
                         "asked for");
             },
         };
+        if (try runner.end_data_over(end)) |size| {
+            try runner.step_done(null);
+            return try runner.fail(index, end.ending.named.data.?, end_data_over_words, .{
+                size,
+                protocol.worker_result_max,
+            });
+        }
         const run_id = runner.sim.server.worker_dispatch.entries[place].dispatch_id();
         const id_copy: DispatchId = .{ .op = run_id.op, .index = run_id.index };
         try runner.ended.append(runner.arena, id_copy);
@@ -780,11 +867,21 @@ pub const Runner = struct {
         const dispatch = runner.sim.server.pending_index.find(id_copy).?;
         const told = try runner.arena.dupe(u8, dispatch.body_slice());
         // A run of `check`'s own is held to nothing, one it kept before too.
+        // A test ends here when it is not what the step says. `repl`
+        // plays the end all the same, and says it then.
+        var given_wrong: ?Failure = null;
         if (runner.expects) if (end.given) |given| {
-            if (try runner.given_check(given, told, index)) |failure| return failure;
+            if (try runner.given_check(given, told, index)) |failure| {
+                if (!runner.repl) {
+                    try runner.step_done(null);
+                    return failure;
+                }
+                given_wrong = failure.whole();
+            }
         };
         runner.given = .{
             .id = id,
+            .run = id_copy,
             .data = told,
             .text = try check_failure.given_text(runner.arena, told, try runner.names_at(index)),
         };
@@ -807,7 +904,14 @@ pub const Runner = struct {
         // whose action failed, would be left out of the run as a step
         // that did nothing, and its mistake with it.
         if (!runner.expects) return null;
-
+        // The first thing that did not hold is the one said.
+        if (given_wrong) |failure| return failure;
+        // The worker has ended: what does not hold from here on is what
+        // the step expects (`Failure.step_whole`). With no `->` (`repl`'s
+        // step) nothing is; an action of it that gave no status
+        // fails it all the same (`play_checked`).
+        const said = runner.written.steps[index].answer == .said;
+        if (!said) assert(end.status.text.len == 0);
         const action: App.Operation = switch (end.ending) {
             .named => |named| App.Operation.from_string(named.action.text).?,
             else => App.worker_failures[
@@ -817,13 +921,81 @@ pub const Runner = struct {
         const answer = for (runner.operations.items) |*operation| {
             if (!operation.dispatch.eql(id_copy)) continue;
             if (std.mem.eql(u8, operation.action, @tagName(action))) break operation;
-        } else return try runner.fail(index, end.status, "`{s}` did not run", .{@tagName(action)});
+        } else {
+            const at = if (said) end.status else runner.written.steps[index].line;
+            const failure = try runner.fail(index, at, "`{s}` did not run", .{
+                @tagName(action),
+            });
+            return failure.whole();
+        };
+        if (!said) return null;
         const status = switch (answer.answer) {
             .status => |status| status,
-            .none, .failed => return try runner.operation_fail(answer, index),
+            .none, .failed => return (try runner.operation_fail(answer, index)).whole(),
         };
         if (std.mem.eql(u8, status, end.status.text)) return null;
-        return try runner.fail(index, end.status, "it answered `{s}`", .{status});
+        return (try runner.fail(index, end.status, "it answered `{s}`", .{status})).whole();
+    }
+
+    /// How many rows of the project's tables the server's connection has
+    /// changed since `rows_changed_watch`: what SQLite counts of every row
+    /// changed (`sqlite3_total_changes64`, those of a transaction that
+    /// was rolled back among them), less the rows of the framework's own
+    /// tables: the log's row, which every commit that asks for a worker
+    /// or ends one writes, a revoked user's, a packed file's. `repl`
+    /// reads it before and after a step to say that a step changed no
+    /// row. What is taken off is at most what the framework changed (a
+    /// row SQLite does not tell of is not taken off), so a zero is
+    /// never said of a step that changed a row of the project's.
+    pub fn rows_changed_total(runner: *const Runner) u64 {
+        const total = c.sqlite3_total_changes64(runner.sim.storage.db);
+        assert(total >= 0);
+        return @as(u64, @intCast(total)) - runner.framework_rows;
+    }
+
+    /// The size of the data a worker's end names, with the values of its
+    /// `$names` in it, when that is more than the server takes of a worker
+    /// (`protocol.worker_result_max`); null when it is not, or the end
+    /// names none. The parser holds the data as it is written to the same
+    /// limit: only here are the values known. The one check of it, for a
+    /// test and for `repl`: past it the server's own builder asserts.
+    pub fn end_data_over(runner: *Runner, end: *const check_steps.WorkerEnd) !?usize {
+        const named = switch (end.ending) {
+            .named => |named| named,
+            .threw, .timed_out, .no_answer => return null,
+        };
+        const data = named.data orelse return null;
+        const filled = try runner.values.data_filled(data.text);
+        return if (filled.len > protocol.worker_result_max) filled.len else null;
+    }
+
+    pub const end_data_over_words = "with the values of its `$names` it is {d} bytes, and a " ++
+        "worker gives its action at most {d}";
+
+    /// Count, from here on, the rows the server's connection changes in
+    /// the framework's own tables (`rows_changed_total`). SQLite tells of
+    /// each row an INSERT, an UPDATE or a DELETE changed, with its
+    /// table's name (`sqlite3_update_hook`); nothing of the server's is
+    /// changed by being told. For `repl`, once, when the run opens.
+    pub fn rows_changed_watch(runner: *Runner) void {
+        assert(runner.repl);
+        assert(runner.framework_rows == 0);
+        const before = c.sqlite3_update_hook(runner.sim.storage.db, framework_row_changed, runner);
+        assert(before == null);
+    }
+
+    fn framework_row_changed(
+        context: ?*anyopaque,
+        _: c_int,
+        _: [*c]const u8,
+        table: [*c]const u8,
+        _: c.sqlite3_int64,
+    ) callconv(.C) void {
+        const runner: *Runner = @ptrCast(@alignCast(context.?));
+        const name = std.mem.span(table);
+        if (std.mem.startsWith(u8, name, protocol.table_name_reserved_prefix)) {
+            runner.framework_rows += 1;
+        }
     }
 
     /// The `$names` and their values as the file of the step `index` may
@@ -884,7 +1056,6 @@ pub const Runner = struct {
             return null;
         const names = try runner.names_at(index);
         const text = try check_failure.given_text(runner.arena, found, names);
-        try runner.step_done(null);
         const failure = try runner.fail(index, given, "it was given {s}", .{text});
         // What it was given is no object, or holds half a character.
         if (difference.path.len == 0) return failure;
@@ -971,7 +1142,7 @@ pub const Runner = struct {
     }
 
     /// The workers that run, each with its id.
-    fn running_words(runner: *Runner) ![]const u8 {
+    pub fn running_words(runner: *Runner) ![]const u8 {
         const index = runner.sim.server.pending_index;
         if (index.len == 0) return "no worker runs here: its action asks for one with " ++
             "`worker.<name>(id, data)`, and one that has ended does not end again";
@@ -990,7 +1161,7 @@ pub const Runner = struct {
     }
 
     /// An id as the test writes it: its `$name`, or its digits.
-    fn id_words(runner: *Runner, id: u128) ![]const u8 {
+    pub fn id_words(runner: *Runner, id: u128) ![]const u8 {
         const digits = try std.fmt.allocPrint(runner.arena, "{x:0>32}", .{id});
         const name = check_failure.name_of(runner.values.names.const_slice(), digits) orelse
             return digits;
@@ -1208,6 +1379,12 @@ pub const Runner = struct {
                 return refused;
             },
         };
+        // With no `->` (`repl`'s step) it expects no row and any: the
+        // run prints those there are (`select`).
+        if (runner.written.steps[index].answer == .unsaid) {
+            assert(expect.rows.len == 0);
+            return null;
+        }
         const wrong: Word, const label: []const u8 = found: {
             for (expect.rows, 0..) |*row, number| {
                 if (number == rows.total) break :found .{
@@ -1223,7 +1400,7 @@ pub const Runner = struct {
                 const found = rows.kept[number];
                 assert(found.len == row.values.len);
                 const equal = for (found, row.values) |a, b| {
-                    if (a == .blob or !a.value.eql(b)) break false;
+                    if (a != .value or !a.value.eql(b)) break false;
                 } else true;
                 if (!equal) break :found .{
                     row.source,
@@ -1247,7 +1424,8 @@ pub const Runner = struct {
         var failure = try runner.fail(index, wrong, "{s}", .{label});
         failure.wrote = runner.wrote_last(rows.tables);
         failure.wrote_sought = rows.tables != 0;
-        return failure;
+        // It read, and changed nothing.
+        return failure.whole();
     }
 
     fn let_play(runner: *Runner, let: *const check_steps.Let, index: u32) !?Failure {
@@ -1266,6 +1444,8 @@ pub const Runner = struct {
                 "of one";
             const cell = rows.kept[0][0];
             if (cell == .blob) break :found "the value is a blob: take `hex(...)` of it";
+            if (cell == .infinite) break :found "the value is an infinite number, which no " ++
+                "value of a test is";
             if (cell.value == .null) break :found "the value is null, which is equal to nothing";
             runner.values.give(let.name.text, let.shown orelse let.name.text, cell.value);
             return null;
@@ -1291,9 +1471,13 @@ pub const Runner = struct {
         return null;
     }
 
-    const Cell = union(enum) { value: Value, blob: []const u8 };
+    /// A value of a row a SELECT gave. Two kinds are no value of the test
+    /// language, and are said in words: a blob, and a number that is not
+    /// finite, which SQLite gives of a sum or a product past what a real
+    /// holds (`SELECT 1e308 * 10`).
+    pub const Cell = union(enum) { value: Value, blob: []const u8, infinite: f64 };
 
-    const Rows = struct {
+    pub const Rows = struct {
         /// The first of them: one more than a step can expect.
         kept: []const []const Cell,
         /// How many there are, or `rows_counted_max` when more.
@@ -1304,7 +1488,7 @@ pub const Runner = struct {
 
     /// Run a step's SELECT on the server's own connection, which is at
     /// rest, by a handler's rules: no clock, nothing random.
-    fn select(runner: *Runner, sql: Word) !union(enum) { rows: Rows, refused: Failure } {
+    pub fn select(runner: *Runner, sql: Word) !union(enum) { rows: Rows, refused: Failure } {
         const storage = &runner.sim.storage;
         assert(!storage.in_transaction());
         var sets: storage_tables.TableSets = .{};
@@ -1401,7 +1585,13 @@ pub const Runner = struct {
                 c.SQLITE_INTEGER => .{ .value = .{
                     .integer = c.sqlite3_column_int64(stmt, column),
                 } },
-                c.SQLITE_FLOAT => .{ .value = .{ .real = c.sqlite3_column_double(stmt, column) } },
+                c.SQLITE_FLOAT => real: {
+                    const real = c.sqlite3_column_double(stmt, column);
+                    // SQLite gives null for what is no number at all.
+                    assert(!std.math.isNan(real));
+                    if (std.math.isInf(real)) break :real .{ .infinite = real };
+                    break :real .{ .value = .{ .real = real } };
+                },
                 c.SQLITE_TEXT, c.SQLITE_BLOB => bytes: {
                     const pointer: ?[*]const u8 = @ptrCast(c.sqlite3_column_blob(stmt, column));
                     const len: usize = @intCast(c.sqlite3_column_bytes(stmt, column));
@@ -1416,8 +1606,13 @@ pub const Runner = struct {
         return row;
     }
 
+    pub fn infinite_words(real: f64) []const u8 {
+        assert(std.math.isInf(real));
+        return if (real > 0) "an infinite number" else "an infinite number below zero";
+    }
+
     /// A row as a test writes one, a known id by its `$name`.
-    fn row_text(runner: *Runner, row: []const Cell) ![]const u8 {
+    pub fn row_text(runner: *Runner, row: []const Cell) ![]const u8 {
         var text: std.ArrayListUnmanaged(u8) = .empty;
         const writer = text.writer(runner.arena);
         for (row, 0..) |cell, index| {
@@ -1434,6 +1629,9 @@ pub const Runner = struct {
                 },
                 .blob => |blob| try writer.print("a blob of {d} bytes, which a row cannot say: " ++
                     "select `hex(...)` of it", .{blob.len}),
+                .infinite => |real| try writer.print("{s}, which a row cannot say", .{
+                    infinite_words(real),
+                }),
             }
         }
         return text.items;
@@ -1533,7 +1731,7 @@ pub const Values = struct {
     arena: std.mem.Allocator,
     names: stdx.BoundedArrayType(check_failure.Name, check_steps.names_max) = .{},
 
-    fn get(values: *const Values, name: []const u8) ?Value {
+    pub fn get(values: *const Values, name: []const u8) ?Value {
         for (values.names.const_slice()) |*known| {
             if (std.mem.eql(u8, known.name, name)) return known.value;
         }

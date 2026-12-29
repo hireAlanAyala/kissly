@@ -183,7 +183,7 @@ pub fn check_tests_expect(
 /// any of them. Nor the note that another command builds the project: a test
 /// that changes a file under a running `dev` meets that build or does not,
 /// by which of the two is first.
-fn machine_first_left_out(text: []const u8) []const u8 {
+pub fn machine_first_left_out(text: []const u8) []const u8 {
     // In the order they are said.
     const lines_first = [_][]const u8{
         "note: another kissly command is building this project ",
@@ -235,7 +235,7 @@ test "machine_first_left_out: what a machine's first compile says, and nothing e
 /// The output of `check` without the commands that run a call again: a
 /// reference in one is made of everything the simulated server drew from
 /// its random source before. `tests_failing` runs one.
-fn again_left_out(arena: std.mem.Allocator, text: []const u8) ![]const u8 {
+pub fn again_left_out(arena: std.mem.Allocator, text: []const u8) ![]const u8 {
     var kept: std.ArrayListUnmanaged(u8) = .empty;
     var lines = std.mem.splitScalar(u8, text, '\n');
     while (lines.next()) |line| {
@@ -1881,7 +1881,7 @@ const left_step_shown =
 ;
 
 /// A worker, the action that asks for it and those it runs, and a cron.
-const ask_handlers =
+pub const ask_handlers =
     \\import type { RouteRequest, HandleContext, WriteDb, RenderContext, Page } from "kissly";
     \\import { worker } from "kissly";
     \\
@@ -1914,7 +1914,7 @@ const ask_handlers =
     \\}
     \\
 ;
-const answer_handlers =
+pub const answer_handlers =
     \\import type { WorkerContext, HandleContext, WriteDb, WorkerFailure } from "kissly";
     \\import { action, worker } from "kissly";
     \\
@@ -1952,7 +1952,7 @@ const answer_handlers =
     \\}
     \\
 ;
-const count_handlers =
+pub const count_handlers =
     \\import type { HandleContext, WriteDb } from "kissly";
     \\
     \\// [cron] .count
@@ -1974,7 +1974,7 @@ const count_handlers =
     \\}
     \\
 ;
-const time_test =
+pub const time_test =
     \\test: time passes only when it is let, and what falls due runs then
     \\
     \\at 2026-12-26 10:00

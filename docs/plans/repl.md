@@ -315,3 +315,81 @@ edit changed. Delivery 1 closes the first two, and for an agent that is
 nearly all of it. The prompt, `back`, the change after an edit and `save` are
 for a person at a terminal. The mistakes it speaks to: a service's late or
 failed answer (11 of 49) and a mending that breaks something else (15 of 49).
+
+## Delivery 1, as built
+
+`kissly repl empty` and `kissly repl tests/<name>.test`, steps from a file
+or a pipe (`src/repl.zig`, `repl_shown.zig`, `repl_command.zig`; the proof
+in `project_tests_repl.zig`). Where it left the design above, and why:
+
+- **The run's text is read whole, then played step by step.** The
+  design read one step at a time. The test's file and standard input are
+  one text, read by `check`'s whole-file path: its parser, `check_before`,
+  the lists, `hides`, kept rows. Only then are the steps given to
+  `Play.step` one at a time. So there is no second way to read a step, and
+  a later delivery's prompt reads the text so far again. To stop at the
+  first line that cannot be played, the text is cut before that step and
+  read again; its refusal alone is printed.
+- **A step with no `->` is a flag on the step** (`Step.answer`), not other
+  types: its expected words are empty, and each check of them asks the
+  flag. Only `repl`'s parser makes one; `check` asserts it meets none.
+- **A failure goes on only when the step was played whole**
+  (`Failure.step_whole`): the action ran, and only what was expected
+  differs. Any other failure ends the run, as later steps stand on it.
+- **Steps on a page are refused.** The program that runs a page's code is
+  not started by `repl` yet.
+- **A write is printed as the statement**, as `check`'s failures print
+  it, from the server's log, under the word `write`. The design showed
+  table, kind and row count: the log does not hold the counts, and a
+  second reader of SQL is what this must not grow. The word is not
+  `saved`: a statement that met no row is in the log too. What is known
+  without touching the server's path is SQLite's count of rows changed on
+  the connection, read before and after a step: when it did not move, the
+  step says that no row changed. The framework's own rows (the marker of
+  a worker's transaction, a revoked user, a packed file) are taken off
+  the count: SQLite tells of each row changed with its table's name
+  (`sqlite3_update_hook`, `Runner.rows_changed_watch`), and those of a
+  `framework_` table are counted apart. A row SQLite does not tell of is
+  not taken off, so the note is never said of a step that changed a row.
+- **Each write is under the action whose log entry it is.** The step's own
+  action's under `handle`; those of crons and failure actions under `ran`,
+  with the action's name, counted apart. An action that failed shows none.
+  A worker's end is shown the action of its own run (`Given.run`), and
+  an action its own CALL's rows (matched by the seed, which is made from
+  the operation's reference): two workers with one failure action may end
+  in one step.
+- **Lines of the test language are typed back and hold** (`->`, `given`):
+  whole, hidden characters as `\u202e`, an id as its digits with the
+  `$name` in a note. Rows an `expect` cannot hold are printed as `row`
+  with the reason: over 64, several in no order, a blob, an infinite
+  number, over 32 values, bytes that are no characters. No word or form
+  was added to the language.
+- **A wrong `given` goes on**: the end is played, and the failure is one
+  of a step played whole (`check_run.Setup.repl`). In a test the end is
+  not played, as before.
+- **The end says what `check` still asks** when every step held: an end
+  with no `given`, a worker that still runs (`Play.end_failures`, the
+  checks `check` makes at a test's end, each of them said), and with them
+  how many steps have no `->`. The exit code is the steps'.
+- **A step that left less on record than it ran fails** (`unrecorded`,
+  `check_run.zig`, for a test too): what a step did is read from the
+  records, and a full disk drops them while the server runs on. A request
+  with no `->` that no action took fails as one with a `->` does.
+- **A pipe is read whole by the CLI before the lock** and handed on as a
+  file with no name (`cli.zig`, `repl_input_take`). The CLI opens
+  `/dev/null` on a standard descriptor that was closed
+  (`descriptors_open`), for every command: the lock's file took its number.
+- **The limits are `check`'s**: 1,000 steps and 50,000 runs in a step, so
+  every test opens as `repl` and every run of it can be a test. Printing
+  has its own: 80 lines under a step, 20,000 in `repl`, 160 columns.
+- **Refused before a step**: the end of a worker that does not run, and an
+  end whose data, with its names filled in, is over the server's limit.
+  The size check is the player's (`Runner.end_data_over`), which fails a
+  test's step with the same words. The server's other check of that data
+  (JSON) is the parser's already.
+- **Its data is in `framework/check/runs/repl`**, replaced by the next
+  run, so that the `again:` line of a failure works.
+- **One place says what `repl` begins from** (`Start`, `repl.zig`).
+
+Not built, as ordered: the prompt, `back`, `more`, `save`, playing again
+after an edit, `dev`, a reference.

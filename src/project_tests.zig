@@ -814,6 +814,7 @@ comptime {
     _ = @import("project_tests_check_units.zig");
     _ = @import("project_tests_check_beside_dev.zig");
     _ = @import("project_tests_check_random.zig");
+    _ = @import("project_tests_repl.zig");
     _ = @import("project_tests_assets.zig");
     _ = @import("project_tests_fingerprint.zig");
     _ = @import("project_tests_call_text.zig");

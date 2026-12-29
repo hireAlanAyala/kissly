@@ -1,0 +1,80 @@
+empty database, made by the project's 1 migration. Nothing here is kept.
+00:00:00 > ann POST /asks/$one {"n": 1}
+    -> ask ok
+    handle    ok
+      write   INSERT OR IGNORE INTO items (id, name, created_at) VALUES ($one, 'asked', 1767225600000)
+      asked   answer $one {"n": 1}
+    render    Asked
+    running   answer $one, times out at 00:00:30
+00:00:00 > answer $one ends answered {"text": "done"}
+    given {"n": 1}
+    -> ok
+    handle    ok
+      write   UPDATE items SET name = 'done' WHERE id = $one
+00:00:00 > expect SELECT id, name FROM items
+    -> eb71a408368bdf1a2a114de8831fb202, done
+    ($one is eb71a408368bdf1a2a114de8831fb202)
+00:00:00 > ann POST /asks/$two {}
+    -> ask ok
+    handle    ok
+      write   INSERT OR IGNORE INTO items (id, name, created_at) VALUES ($two, 'asked', 1767225600000)
+      asked   answer $two {}
+    render    Asked
+    running   answer $two, times out at 00:00:30
+00:00:00 > after 1m
+    ran       answer_failed (ok), then count (ok)
+      answer_failed: write   UPDATE items SET name = 'no_answer' WHERE id = $two
+      count: write   INSERT INTO items (id, name, created_at) VALUES ('7aff1de97ec9fc0a99f9b96868fa2bd3', 'counted', 1767225660000)
+00:01:00 > expect SELECT count(*) FROM items
+    -> 3
+failed: the steps
+ --> standard input:8:8
+  |
+7 | expect SELECT count(*) FROM items
+8 |     -> 5
+  |        ^ the row holds 3
+  |
+  = wrote: line 6 was the last to write what this reads:
+      UPDATE items SET name = 'no_answer' WHERE id = $two
+      INSERT INTO items (id, name, created_at) VALUES ('7aff1de97ec9fc0a99f9b96868fa2bd3', 'counted', 1767225660000)
+  = ran: answer_failed (ok), then count (ok)
+
+00:01:00 > let name = SELECT name FROM items WHERE id = $one
+    ($name is done)
+00:01:00 > ann POST /items/$lamp {"name": "5"}
+    -> create_item ok
+    prefetch  items  3 rows  id "7aff1de97ec9fc0a99f9b96868fa2bd3", name counted  (the first)
+              no row  existing
+    handle    ok
+      write   INSERT OR IGNORE INTO items (id, name, created_at) VALUES ($lamp, '5', 1767225660000)
+    render    5  (4 more lines)
+00:01:00 > ann POST /says/$lamp {"mode": "none"}
+    -> say ok
+    prefetch  said  1 row  name "5"
+    handle    ok
+      write   UPDATE items SET name = 'said' WHERE id = $lamp
+    render    Said
+00:01:00 > ann POST /says/$none {"mode": "none"}
+    -> say ok
+    prefetch  no row  said
+    handle    ok
+      write   UPDATE items SET name = 'said' WHERE id = $none
+    render    Said
+    (no row changed: no write of this step met a row)
+00:01:00 > ann POST /says/$lamp {"mode": "render"}
+    (`say` gave no status)
+    prefetch  said  1 row  name said
+    render    it threw
+    page      This could not be done Nothing was changed. Trying again will not help. Reference: 45f965b9487781970a53eb08063a44df
+failed: the steps
+  --> standard input:13:1
+   |
+13 | ann POST /says/$lamp {"mode": "render"}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `say` gave no status: it threw
+   |
+   = say: [render] .say: no page (at src/say.ts:26:41)
+
+00:01:00 > ann POST /kept/$lamp {"sure": false}
+    (no action took it)
+    page      This could not be done Nothing was changed.
+12 steps played, 2 failed

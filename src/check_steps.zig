@@ -190,6 +190,13 @@ pub const Step = struct {
     action: Action,
     /// The step is a list's, and its places are in the list's file.
     played: ?*const Played = null,
+    /// Whether its `->` is written. A test's step always says what it
+    /// answers. `repl`'s (`parse_repl`, `repl.zig`) may leave it out:
+    /// what it answers is then printed and held to nothing, and the words
+    /// of the answer in its action (a request's `expected`, a worker's end's
+    /// `status` and failure action, an `expect`'s rows, the requests a press
+    /// sends) are empty, and nothing reads them.
+    answer: enum { said, unsaid } = .said,
 };
 
 /// A list, played by a line of a test.
@@ -625,7 +632,37 @@ pub fn parse_list(
     return list;
 }
 
-const FileKind = enum { written, list };
+/// The steps of `repl` (`repl.zig`), as `parse` reads a test's, but
+/// that the `->` of a step may be left out (`Step.answer`), and that it
+/// may hold no step at all. `named`: the text begins with a test's own
+/// first line, `test: ...`, as a test's file does; otherwise it has none,
+/// and its name is empty. Every other rule is a test's, by the same code.
+pub fn parse_repl(
+    arena: std.mem.Allocator,
+    content: []const u8,
+    named: bool,
+    refusals: *Refusals,
+) error{OutOfMemory}!?Test {
+    const kind: FileKind = if (named) .repl else .repl_unnamed;
+    const read = try parse_file(arena, content, kind, refusals) orelse return null;
+    if (!named) assert(read.name.text.len == 0);
+    return read;
+}
+
+const FileKind = enum {
+    written,
+    list,
+    /// `repl` that began from a test's file, and one that did not.
+    repl,
+    repl_unnamed,
+
+    fn of_repl(kind: FileKind) bool {
+        return switch (kind) {
+            .written, .list => false,
+            .repl, .repl_unnamed => true,
+        };
+    }
+};
 
 fn parse_file(
     arena: std.mem.Allocator,
@@ -647,6 +684,8 @@ fn parse_file(
         return null;
     }
     var parser: Parser = .{ .arena = arena, .refusals = refusals, .kind = kind };
+    // Its lines are steps from the first on.
+    if (kind == .repl_unnamed) parser.name = .{ .text = "", .at = 0 };
     var lines = std.mem.splitScalar(u8, content, '\n');
     while (lines.next()) |line| {
         const at: u32 = @intCast(@intFromPtr(line.ptr) - @intFromPtr(content.ptr));
@@ -663,18 +702,24 @@ fn parse_file(
     if (parser.name == null and refusals.total == 0) {
         const empty: Word = .{ .text = "", .at = 0 };
         switch (kind) {
-            .written => refusals.add(.name_missing, empty, "an empty file", help_name),
+            .written, .repl => {
+                refusals.add(.name_missing, empty, "an empty file", help_name);
+            },
             .list => refusals.add(.list_name_missing, empty, "an empty file", help_list_name),
+            .repl_unnamed => unreachable,
         }
     }
-    if (parser.steps.items.len == 0 and refusals.total == 0) {
+    // `repl` with no step yet is one: nothing is played.
+    if (parser.steps.items.len == 0 and refusals.total == 0 and !kind.of_repl()) {
         refusals.add(switch (kind) {
             .written => .steps_missing,
             .list => .list_steps_missing,
+            .repl, .repl_unnamed => unreachable,
         }, parser.name.?, "no step follows", help_steps);
     }
     if (refusals.total > 0) return null;
     assert(parser.steps.items.len <= steps_max);
+    if (!kind.of_repl()) for (parser.steps.items) |*step| assert(step.answer == .said);
     return .{ .name = parser.name.?, .from = parser.from, .steps = parser.steps.items };
 }
 
@@ -763,6 +808,8 @@ const Parser = struct {
     stepped: bool = false,
     /// The step whose expectations are being read.
     open: Open = .none,
+    /// The step being closed has no `->`: `repl`'s (`Step.answer`).
+    unsaid: bool = false,
 
     const Open = union(enum) {
         /// No step was read yet.
@@ -865,11 +912,14 @@ const Parser = struct {
     /// the same, for their own mistakes.
     fn name_read(parser: *Parser, line: Word) void {
         const prefix = switch (parser.kind) {
-            .written => "test:",
+            .written, .repl => "test:",
             .list => "steps:",
+            // It has a name from the start: no line is read as one.
+            .repl_unnamed => unreachable,
         };
         const missing: check_refusal.Kind, const help = switch (parser.kind) {
-            .written => .{ .name_missing, if (std.mem.startsWith(u8, line.text, "steps:"))
+            .repl_unnamed => unreachable,
+            .written, .repl => .{ .name_missing, if (std.mem.startsWith(u8, line.text, "steps:"))
                 "a list of steps is a file whose name ends in .steps: tests/sign_in.steps"
             else
                 help_name },
@@ -937,13 +987,22 @@ const Parser = struct {
     fn step_read(parser: *Parser, line: Word) Error!Begun {
         assert(line.text.len > 0);
         if (parser.steps.items.len == steps_max) {
-            return parser.refuse(.limit, line, "one step too many", std.fmt.comptimePrint(
-                "a test is at most {d} steps: say it in two tests",
-                .{steps_max},
-            ));
+            return parser.refuse(.limit, line, "one step too many", if (parser.kind.of_repl())
+                std.fmt.comptimePrint("`repl` plays at most {d} steps, as a test has, so " ++
+                    "that they can be kept as one: send fewer", .{steps_max})
+            else
+                std.fmt.comptimePrint(
+                    "a test is at most {d} steps: say it in two tests",
+                    .{steps_max},
+                ));
         }
         var words: Words = .{ .line = line };
         const first = words.next().?;
+        if (std.mem.startsWith(u8, first.text, "test:") and parser.kind == .repl_unnamed) {
+            return parser.refuse(.name_repeated, line, "a test's name", "what is sent to " ++
+                "`repl` is steps, from the first line on. To play a test's file and then " ++
+                "these steps: `kissly repl tests/<name>.test`");
+        }
         if (std.mem.startsWith(u8, first.text, "test:")) {
             return parser.refuse(.name_repeated, line, "a second name", "put this test in a " ++
                 "file of its own in tests/");
@@ -1252,7 +1311,7 @@ const Parser = struct {
     fn person_check(parser: *Parser, who: Word) error{Refused}!void {
         const is_they = std.mem.eql(u8, who.text, they);
         switch (parser.kind) {
-            .written => if (is_they) {
+            .written, .repl, .repl_unnamed => if (is_they) {
                 return parser.refuse(.they_unknown, who, "who?", "write the person's name, " ++
                     "`ann GET /orders`; `they` is for a list of steps, tests/<name>.steps");
             },
@@ -1649,11 +1708,24 @@ const Parser = struct {
             error.Refused => return,
         };
         assert(parser.steps.items.len < steps_max);
-        try parser.steps.append(parser.arena, .{ .line = step.line, .action = action });
+        // Pair: only `repl`'s parser leaves an answer out.
+        if (parser.unsaid) assert(parser.kind.of_repl());
+        try parser.steps.append(parser.arena, .{
+            .line = step.line,
+            .action = action,
+            .answer = if (parser.unsaid) .unsaid else .said,
+        });
     }
 
     fn step_action(parser: *Parser, step: anytype) Error!Action {
         const expected = step.expected.items;
+        parser.unsaid = false;
+        if (parser.kind.of_repl() and expected.len == 0) {
+            if (parser.action_unsaid(step)) |action| {
+                parser.unsaid = true;
+                return action;
+            }
+        }
         switch (step.begun) {
             .let => |let| return .{ .let = let },
             .at => |at| return .{ .at = at },
@@ -1691,6 +1763,51 @@ const Parser = struct {
                 return .{ .expect = .{ .sql = sql, .rows = rows } };
             },
         }
+    }
+
+    /// `repl`'s step with no `->` under it, of a kind that a test's
+    /// must have one under; null for the kinds that answer nothing. What
+    /// is typed under it all the same (`given`, `shows`, `hides`) is kept,
+    /// and held to the step as a test's is.
+    fn action_unsaid(parser: *Parser, step: anytype) ?Action {
+        assert(parser.kind.of_repl());
+        assert(step.expected.items.len == 0);
+        // Where a failure of the step as a whole points: its line.
+        const none: Word = .{ .text = "", .at = step.line.at };
+        return switch (step.begun) {
+            .let, .at, .after, .packs, .runs_late, .plays => null,
+            .request => |request| .{ .request = .{
+                .who = request.who,
+                .method = request.method,
+                .path = request.path,
+                .body = request.body,
+                .expected = .{ .action = none, .status = none },
+                .page = step.page.items,
+                .opens = request.opens,
+            } },
+            .worker_end => |end| .{ .worker_end = .{
+                .worker = end.worker,
+                .id = end.id,
+                .ending = switch (end.how) {
+                    .named => |named| .{ .named = .{ .action = named.action, .data = named.data } },
+                    .threw => .{ .threw = none },
+                    .timed_out => .{ .timed_out = none },
+                    .no_answer => .{ .no_answer = none },
+                },
+                .given = step.given,
+                .status = none,
+            } },
+            .expect => |sql| .{ .expect = .{ .sql = sql, .rows = &.{} } },
+            // A look and a text typed need none: only a press.
+            .page => |page| if (page.act != .clicks) null else .{ .page = .{
+                .who = page.who,
+                .act = page.act,
+                .in = page.in,
+                .expected = &.{},
+                .nothing = null,
+                .page = step.page.items,
+            } },
+        };
     }
 
     /// A step on a page, with the requests it is to send: each a `->`,
@@ -2076,7 +2193,11 @@ fn steps_write(writer: anytype, written: *const Test) !void {
         assert(written.steps[0].action == .at);
         try writer.print("from {s}\n", .{from.text});
     }
-    for (written.steps) |*step| try step_write(writer, &step.action);
+    for (written.steps) |*step| {
+        // A step with no `->` is `repl`'s, and no test's text.
+        assert(step.answer == .said);
+        try step_write(writer, &step.action);
+    }
 }
 
 pub fn step_write(writer: anytype, action: *const Action) !void {
@@ -2248,6 +2369,7 @@ pub fn equal(a: *const Test, b: *const Test) bool {
     if (!Word.eql_maybe(a.from, b.from)) return false;
     if (a.steps.len != b.steps.len) return false;
     for (a.steps, b.steps) |*step_a, *step_b| {
+        if (step_a.answer != step_b.answer) return false;
         if (!action_equal(&step_a.action, &step_b.action)) return false;
     }
     return true;
@@ -2948,6 +3070,86 @@ test "parse_list: a list is a person's steps, and no test" {
         try testing.expectEqual(@as(u32, 1), found.total);
         try testing.expectEqual(case[0], found.items.get(0).kind);
         try testing.expectEqualStrings(case[1], found.items.get(0).span.text(case[2]));
+    }
+}
+
+test "parse_repl: a step may leave out what it expects, and all else is a test's" {
+    var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_instance.deinit();
+
+    const arena = arena_instance.allocator();
+    const steps =
+        \\ann POST /items/$lamp {"name": "Lamp"}
+        \\ann GET /
+        \\    shows "Lamp"
+        \\ann GET /
+        \\    -> list_items ok
+        \\send_mail $lamp ends mail_sent {}
+        \\send_mail $lamp ends timed out
+        \\    given {}
+        \\expect SELECT name FROM items
+        \\expect SELECT name FROM items
+        \\    -> Lamp
+        \\let name = SELECT name FROM items
+        \\after 1s
+        \\
+    ;
+    const said = [_]bool{ false, false, true, false, false, false, true, true, true };
+    for ([_]bool{ false, true }) |named| {
+        const text = if (named) "test: a name\n\n" ++ steps else steps;
+        var refusals: Refusals = .{};
+        const read = (try parse_repl(arena, text, named, &refusals)).?;
+        try testing.expectEqual(@as(u32, 0), refusals.total);
+        try testing.expectEqualStrings(if (named) "a name" else "", read.name.text);
+        try testing.expectEqual(said.len, read.steps.len);
+        for (read.steps, said) |*step, step_said| {
+            try testing.expectEqual(step_said, step.answer == .said);
+        }
+        // What is not written is no word, and what is written under such
+        // a step is kept.
+        try testing.expectEqualStrings("", read.steps[0].action.request.expected.action.text);
+        try testing.expectEqual(@as(usize, 1), read.steps[1].action.request.page.len);
+        try testing.expectEqualStrings("list_items", read.steps[2].action.request.expected.action
+            .text);
+        try testing.expectEqualStrings("", read.steps[3].action.worker_end.status.text);
+        try testing.expectEqualStrings("{}", read.steps[4].action.worker_end.given.?.text);
+        try testing.expectEqual(@as(usize, 0), read.steps[5].action.expect.rows.len);
+        try testing.expectEqual(@as(usize, 1), read.steps[6].action.expect.rows.len);
+        // A test's file with a step that says nothing is refused as ever.
+        var found: Refusals = .{};
+        try testing.expect(try parse(arena, "test: a name\n\n" ++ steps, &found) == null);
+        try testing.expectEqual(@as(u32, 5), found.total);
+        try testing.expectEqual(check_refusal.Kind.answer_missing, found.items.get(0).kind);
+    }
+
+    // No step at all is `repl`, and not a test.
+    const empty = [_]struct { bool, []const u8 }{
+        .{ false, "" },
+        .{ false, "\n\n" },
+        .{ true, "test: a\n" },
+    };
+    for (empty) |case| {
+        var refusals: Refusals = .{};
+        const read = (try parse_repl(arena, case[1], case[0], &refusals)).?;
+        try testing.expectEqual(@as(usize, 0), read.steps.len);
+    }
+
+    for ([_]struct { bool, check_refusal.Kind, []const u8, []const u8 }{
+        // Steps are sent, and no test's name with them.
+        .{ false, .name_repeated, "test: a", "test: a\nann GET /" },
+        .{ true, .name_missing, "ann GET /", "ann GET /" },
+        .{ true, .name_repeated, "test: b", "test: a\ntest: b" },
+        // What is written is held to the format.
+        .{ false, .answer_form, "root", "ann GET /\n    -> root" },
+        .{ false, .step_unknown, "what is this", "ann GET /\nwhat is this" },
+        .{ false, .expectation_place, "1", "expect SELECT 1\n    1" },
+        .{ false, .time_form, "2 days", "after 2 days" },
+    }) |case| {
+        var found: Refusals = .{};
+        try testing.expect(try parse_repl(arena, case[3], case[0], &found) == null);
+        try testing.expectEqual(@as(u32, 1), found.total);
+        try testing.expectEqual(case[1], found.items.get(0).kind);
+        try testing.expectEqualStrings(case[2], found.items.get(0).span.text(case[3]));
     }
 }
 

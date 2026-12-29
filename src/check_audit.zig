@@ -955,6 +955,7 @@ test "audit: a field of a worker's data that its row holds in two columns, every
     var audit = try Audit.init(arena, &facts);
     const whole: check_failure.Given = .{
         .id = 1,
+        .run = .{ .op = 1, .index = 0 },
         .data = "{\"amount\": 1225, \"card\": \"visa\", \"key\": \"k\", \"list\": [1225]}",
         .text = "",
     };
@@ -972,6 +973,7 @@ test "audit: a field of a worker's data that its row holds in two columns, every
     // the cards with them. Another worker's field is its own.
     const half: check_failure.Given = .{
         .id = 2,
+        .run = .{ .op = 2, .index = 0 },
         .data = "{\"amount\": 612, \"card\": \"visa\"}",
         .text = "",
     };
@@ -982,7 +984,12 @@ test "audit: a field of a worker's data that its row holds in two columns, every
     for (audit.seen.alike) |*alike| try testing.expectEqualStrings("other", alike.worker);
     // Two columns that agree in one test and two others in the next: no
     // pair agreed in both.
-    const fee: check_failure.Given = .{ .id = 3, .data = "{\"amount\": 700}", .text = "" };
+    const fee: check_failure.Given = .{
+        .id = 3,
+        .run = .{ .op = 3, .index = 0 },
+        .data = "{\"amount\": 700}",
+        .text = "",
+    };
     try audit.data_look(arena, keys, db, "third", &whole);
     try audit.data_look(arena, keys, db, "third", &fee);
     try audit.finish();
@@ -995,6 +1002,7 @@ test "audit: a field of a worker's data that its row holds in two columns, every
     // A row that is not there says nothing, and ends what was said.
     try audit.data_look(arena, keys, db, "other", &.{
         .id = 9,
+        .run = .{ .op = 9, .index = 0 },
         .data = "{\"amount\": 1225}",
         .text = "",
     });

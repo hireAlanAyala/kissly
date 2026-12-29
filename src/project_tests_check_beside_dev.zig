@@ -113,7 +113,8 @@ test "scaffolded project: check and dev build the same project at the same time"
 
         // Another `check` waits for it, and plays what is there now.
         var third = try check_start(shell, project, "third.log");
-        try said_wait(shell, dir, "third.log", "another `kissly check` is running");
+        try said_wait(shell, dir, "third.log", "another `kissly check` or `kissly repl` is " ++
+            "running");
         try dir.deleteFile(hold_path);
         try check_passed(shell, dir, &second, "second.log", tests_count + 1);
         try check_passed(shell, dir, &third, "third.log", tests_count);

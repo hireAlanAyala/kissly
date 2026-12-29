@@ -16,6 +16,7 @@ pub const CLIArgs = union(enum) {
     build: BuildArgs,
     dev: DevArgs,
     check: CheckArgs,
+    repl: ReplArgs,
 
     /// Every command there is to type, the server's too.
     pub const help = commands.main_help(std.meta.fieldNames(CLIArgs) ++ server_commands);
@@ -170,6 +171,58 @@ pub const CheckArgs = struct {
     /// The tests to play, any number of them: read by `cli.zig`
     /// (`check_arguments`), as `stdx.flags` has no list.
     tests: ?[]const u8 = null,
+};
+
+pub const ReplArgs = struct {
+    /// What the guide leans on (`docs/guide/testing-repl.md`): what is
+    /// printed, the exit codes and what is not built are said here.
+    pub const help =
+        \\kissly repl: play steps one by one, and see what each action was given
+        \\
+        \\Usage:
+        \\  kissly repl empty < <steps>
+        \\  kissly repl tests/<name>.test < <steps>
+        \\
+        \\Example:
+        \\  kissly repl empty < steps.txt
+        \\
+        \\Always given:
+        \\  empty               Begin as a test does: the database as the migrations make
+        \\                      it, at 2026-01-01 00:00 UTC or a first step `at ...`. A
+        \\                      first line `from kept/...` begins from kept rows
+        \\  tests/<name>.test   Play that test's steps first, then standard input's
+        \\
+        \\The steps are a test's (framework/guide/testing.md), played by what plays a
+        \\test, on one server. Under a step its `->`, `given`, `shows`, `hides` and rows
+        \\may be left out: what is written is held to the step, what is not is printed.
+        \\`expect SELECT ...` with nothing under it prints its rows. After each step:
+        \\the rows each query of its prefetch read, its status, the writes it made,
+        \\the workers it asked for, the page's first line, and the workers that run.
+        \\A write is a statement that ran, not a row that changed. No worker's code
+        \\runs: `<worker> $id ends ...` says how one ends.
+        \\
+        \\Lines that begin `->` or `given` are a test's: typed back under their step
+        \\they hold, and they are printed whole. When every step held, the last lines
+        \\say what `kissly check` would still fail the steps for as a test: a worker's
+        \\end with no `given`, a worker that still runs.
+        \\
+        \\Standard input is a pipe or a file, read to its end first: there is no prompt
+        \\yet. A step on a page (`opens`, `clicks`, `types`, `sees`) is not played yet.
+        \\It stops at the first line it cannot play. The same steps and code print the
+        \\same output. What your actions print is not shown: kissly dev shows it. At
+        \\most 1,000 steps, a test's too; 80 lines printed under a step and 20,000 in
+        \\all, past which a step's own line and its status are printed alone.
+        \\
+        \\Exit 0: every step was played, and all that was expected held.
+        \\     1: something expected did not hold, or an action gave no status.
+        \\     2: refused (error[...]): a line, a worker's end, or the command.
+        \\Guide: framework/guide/testing-repl.md
+        \\
+    ;
+
+    @"--": void,
+    /// `empty`, or a test's file: read by `cli.zig` (`repl_arguments`).
+    start: []const u8,
 };
 
 /// The commands of a project's server, which the CLI passes on to it.

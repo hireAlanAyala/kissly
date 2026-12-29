@@ -158,11 +158,23 @@ pub const Failure = struct {
     additions: []const Addition = &.{},
     /// The test's `$names` and their values, as they were.
     names: []const Name,
+    /// The step did all it does, and only what was expected of it does
+    /// not hold: the server and the run's `$names` are as after a step
+    /// that held. A test ends at its first failure all the same; `repl`
+    /// (`repl.zig`) goes on after one of these, and ends at any other.
+    step_whole: bool = false,
 
     pub fn noted(failure: Failure, note: []const u8) Failure {
         assert(failure.note == null);
         var with = failure;
         with.note = note;
+        return with;
+    }
+
+    pub fn whole(failure: Failure) Failure {
+        assert(!failure.step_whole);
+        var with = failure;
+        with.step_whole = true;
         return with;
     }
 };
@@ -195,6 +207,9 @@ pub const StepRun = struct {
 /// The data a worker was asked for with, and the id.
 pub const Given = struct {
     id: u128,
+    /// The run that ended: two workers that end in one step, with one
+    /// failure action, are told apart by it (`Operation.dispatch`).
+    run: DispatchId,
     /// One JSON object.
     data: []const u8,
     /// The same, as a test says it after `given` (`given_text`).
@@ -597,7 +612,7 @@ fn string_write(writer: anytype, text: []const u8) !void {
 
 /// A write as a person would type it: its values in the place of its
 /// parameters, a known id as its `$name`, and one space for each run.
-fn sql_write(
+pub fn sql_write(
     writer: anytype,
     found: *const sim_records.Writes.Write,
     names: []const Name,

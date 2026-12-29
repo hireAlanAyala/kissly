@@ -1,0 +1,5 @@
+ann POST /items/$milk {"name": "Milk"}
+ann POST /items/$milk/votes
+ann POST /items/$milk/votes
+    -> add_vote already_voted
+expect SELECT count(*) FROM votes
