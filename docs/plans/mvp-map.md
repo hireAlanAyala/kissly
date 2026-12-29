@@ -17,8 +17,8 @@ is left that would change what they write: what is planned adds to it. So
 somebody else runs Kissly on their own computer, with nothing important in it,
 as soon as these are done, in this order:
 
-1. **What is being built lands**: a trial copy sends nothing (#199) and a worker's
-   own code in `check`.
+1. **What is being built lands**: a worker's own code in `check`. A trial copy
+   that sends nothing is in (#199).
 2. **Live pages for 1,000 people** in place of 64 (`live-1000.md`): kept, as an
    update costs what a reload costs.
 3. **What a page has** (stage 3): `shows` and `hides` take a CSS selector, and a
@@ -158,7 +158,7 @@ internet.
 |---|---|---|
 | Files | A page sends a photo, a worker reads it, end to end (`pack.md`) | built (#179) |
 | Files kept for good | A row decides whether a file stays: `ctx.packs` tells an action what came with the call, `pack.delete` ends a file, limits the site's owner sets (`files-for-good.md`, steps 1 to 3 and 5) | done, #188; `restore --as=site` or `--as=trial` is always given, #197 |
-| A trial copy sends nothing | A copy of a site restored as a trial holds back its scheduled jobs and its workers until its owner turns them on, so that it charges no card and sends no mail (owner, 2026-12-29) | being designed; its words are shown to the owner first |
+| A trial copy sends nothing | A copy of a site restored as a trial holds back its scheduled jobs and its workers until its owner turns them on, so that it charges no card and sends no mail (owner, 2026-12-29) | done, #199: none runs but those a start names, `--run=<names>` |
 | Webhooks | Another service's message is a reason to ask that service: the recipe "Ask, don't trust". Checking a signature (`webhooks.md`) waits for a service that cannot be asked | built |
 | Names | The names of the commands, the shape of a project (`syntax-audit.md`, 14 to 16); `ctx.dispatch` becomes `ctx.call` | built |
 
