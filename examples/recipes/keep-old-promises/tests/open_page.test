@@ -1,0 +1,12 @@
+test: a page opened before the terms changed can't book under the new ones
+
+at 2026-02-27 09:00
+ann POST /bookings/$booking {"starts": "2026-03-01", "terms": 1}
+    -> book terms_changed
+ann GET /
+    -> show_cabin ok
+    shows "Cancel in the last 72 hours and you get $0.00 back."
+ann POST /bookings/$booking {"starts": "2026-02-27", "terms": 2}
+    -> book day_over
+ann POST /bookings/$booking {"starts": "2026-03-01", "terms": 2}
+    -> book ok

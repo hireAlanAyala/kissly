@@ -1,0 +1,9 @@
+test: in the last 72 hours, nothing comes back
+
+at 2026-02-20 09:00
+ann POST /bookings/$b {"starts": "2026-03-01", "terms": 2}
+    -> book ok
+at 2026-02-26 12:00
+ann POST /bookings/$b/cancel
+    -> cancel_booking ok
+    shows "You get $0.00 back."

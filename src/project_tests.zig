@@ -836,6 +836,7 @@ comptime {
     _ = @import("project_tests_recipe_chaining_actions.zig");
     _ = @import("project_tests_recipe_one_source_of_truth.zig");
     _ = @import("project_tests_recipe_ask_dont_trust.zig");
+    _ = @import("project_tests_recipe_keep_old_promises.zig");
     _ = @import("project_tests_load_failure.zig");
     _ = @import("project_tests_assert.zig");
     _ = @import("project_tests_shop.zig");

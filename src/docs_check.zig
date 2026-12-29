@@ -255,6 +255,7 @@ const excused = [_]Excused{
         .text = "error[reach_lost]",
         .why = "what `check` says of its list (`check_audit_list.zig`), not the build",
     },
+    .{ .path = "site/docs/recipes/keep-old-promises.md", .text = "72 hours", .why = example },
     .{
         .path = "site/docs/13-dev-tools-and-the-cli.md",
         .text = "error[K012]",
@@ -404,13 +405,14 @@ const word_budgets = [_]struct { path: []const u8, words: u32 }{
     .{ .path = "docs/guide/level-serious.md", .words = 1100 },
 };
 /// The website's recipes, each page's code taken from the app of its own
-/// that a test runs (`project_tests_recipe_*.zig`): a file of `schema.sql`
-/// or `src/`. Every page of `recipes_root` is here.
+/// that a test runs (`project_tests_recipe_*.zig`): its SQL, its
+/// TypeScript or its tests. Every page of `recipes_root` is here.
 const recipes_root = "site/docs/recipes/";
 const recipes = [_]struct { page: []const u8, app: []const u8 }{
     .{ .page = "chaining-actions.md", .app = "examples/recipes/chaining-actions" },
     .{ .page = "one-source-of-truth.md", .app = "examples/recipes/one-source-of-truth" },
     .{ .page = "ask-dont-trust.md", .app = "examples/recipes/ask-dont-trust" },
+    .{ .page = "keep-old-promises.md", .app = "examples/recipes/keep-old-promises" },
 };
 
 const code_languages = [_][]const u8{ "ts", "js", "html", "sql", "test" };
@@ -1205,6 +1207,8 @@ const recipe_types = [_][]const u8{
     ": Page",
     ": WorkerContext",
     ": Record<string, string>",
+    ": Booking",
+    ": number",
     ": any",
 };
 
@@ -1226,18 +1230,18 @@ fn recipe_check(arena: std.mem.Allocator, path: []const u8, text: []const u8) !v
     } else return fail(path, 1, "this recipe's app is not named in `recipes`, " ++
         "src/docs_check.zig", .{});
 
-    var app = try std.fs.cwd().openDir(recipe.app, .{});
+    var app = try std.fs.cwd().openDir(recipe.app, .{ .iterate = true });
     defer app.close();
 
-    var src = try app.openDir("src", .{ .iterate = true });
-    defer src.close();
-
     var files = std.ArrayList([]const u8).init(arena);
-    try files.append(try app.readFileAlloc(arena, "schema.sql", 1024 * 1024));
-    var entries = src.iterate();
-    while (try entries.next()) |entry| {
+    var walker = try app.walk(arena);
+    while (try walker.next()) |entry| {
         if (entry.kind != .file) continue;
-        const file = try src.readFileAlloc(arena, entry.name, 1024 * 1024);
+        const read = for ([_][]const u8{ ".sql", ".ts", ".test" }) |extension| {
+            if (std.mem.endsWith(u8, entry.basename, extension)) break true;
+        } else false;
+        if (!read) continue;
+        const file = try app.readFileAlloc(arena, entry.path, 1024 * 1024);
         try files.append(try types_removed(arena, file));
     }
     assert(files.items.len > 1);
