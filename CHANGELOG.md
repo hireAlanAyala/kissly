@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#202](https://github.com/hireAlanAyala/kissly/pull/202)
+- [#201](https://github.com/hireAlanAyala/kissly/pull/201)
 
   A commit on a branch needs the quick gates only (`gates.sh --quick`): the slow ones run once,
   on GitHub, before a merge. The commit hook refuses such a commit on `main`.
