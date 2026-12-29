@@ -6,6 +6,20 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#193](https://github.com/hireAlanAyala/kissly/pull/193)
+
+  The guide says how to write your side of a service that fails, answers late or never answers.
+
+  - `framework/guide/outside-services.md`, a new page: what the row says, what the person is told
+    and the lines of a test, for a no, a failure, an answer that comes too late, an answer that
+    never comes, a second charge or mail while the first is going, and a mail that was sent too
+    late to be of use.
+  - `framework/guide/workers.md`: its example told every answer but `succeeded` as declined. Now one
+    action, `payment_answered`, reads the answer, and one that nobody thought of leaves the payment
+    `unknown`. If you copied the example, look for its `else`.
+  - `framework/guide/rules.md`: every value of a state gets its own line, and the end fails. A new
+    project's `AGENTS.md` says it for `render` too, and names the new page.
+
 - [#191](https://github.com/hireAlanAyala/kissly/pull/191)
 
   The framework is called Kissly. It was Tiger Web.

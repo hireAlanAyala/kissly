@@ -364,6 +364,7 @@ const word_budgets = [_]struct { path: []const u8, words: u32 }{
     .{ .path = "docs/guide/actions.md", .words = 1500 },
     .{ .path = "docs/guide/rules.md", .words = 1500 },
     .{ .path = "docs/guide/workers.md", .words = 1500 },
+    .{ .path = "docs/guide/outside-services.md", .words = 1500 },
     .{ .path = "docs/guide/cron.md", .words = 1500 },
     .{ .path = "docs/guide/forms.md", .words = 1400 },
     // Read beside `actions.md` or `rules.md`, never alone.

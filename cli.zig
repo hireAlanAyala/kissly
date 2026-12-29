@@ -2266,6 +2266,7 @@ const guide_pages = pages: {
         "forms.md",
         "live-partial-updates.md",
         "on-the-internet.md",
+        "outside-services.md",
         "pagination.md",
         "reference-cli.md",
         "reference-limits.md",

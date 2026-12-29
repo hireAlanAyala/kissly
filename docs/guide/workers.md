@@ -36,25 +36,27 @@ export async function charge_payment(
   ctx: WorkerContext<{ amount: number; key: string }>, db: ReadDb,
 ) {
   const charge = await provider.charge(ctx.data.amount, { key: ctx.data.key, signal: ctx.signal });
-  if (charge.status === "succeeded") action.payment_charged(ctx.id, { charge_id: charge.id });
-  else action.payment_declined(ctx.id, { reason: charge.reason });
+  action.payment_answered(ctx.id, { status: charge.status, charge_id: charge.id ?? null });
 }
 ```
 
 ```ts
-// 3. payment_charged.ts: an action for each way it can end.
-// [prefetch] .payment_charged
+// 3. payment_answered.ts: reads the answer.
+// [prefetch] .payment_answered
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
   return { order: db.query("SELECT payment_status FROM orders WHERE id = ?1", [ctx.id]) };
 }
 
-// [handle] .payment_charged
-export function handle(ctx: HandleContext, db: WriteDb): string {
+// [handle] .payment_answered
+export function handle(ctx: HandleContext, db: WriteDb) {
   const status = ctx.prefetched.order?.payment_status;
   if (status !== "charging" && status !== "unknown") return "ignored";
-  db.execute("UPDATE orders SET payment_status = 'paid', charge_id = ?2 WHERE id = ?1",
-    [ctx.id, ctx.data.charge_id]).expectRows(1);
-  return "ok";
+  const known: Record<string, string> = { succeeded: "paid", declined: "declined" };
+  // An answer nobody thought of is not a no.
+  const payment = known[ctx.data.status] ?? "unknown";
+  db.execute("UPDATE orders SET payment_status = ?2, charge_id = ?3 WHERE id = ?1",
+    [ctx.id, payment, ctx.data.charge_id]).expectRows(1);
+  return payment === "unknown" ? { status: "not_known", keep: true } : "ok";
 }
 ```
 
@@ -80,6 +82,8 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   are `null`: pass on who asked, if they need it.
 - They read the row as it is now. Change nothing when it is not in the state you
   left it in: a person may have acted since.
+- What to tell a person at each end, and how to test it:
+  [outside services](outside-services.md).
 
 ## How a run ends
 
@@ -109,7 +113,7 @@ Its `ctx.data`:
 
 `reason` can hold what your worker threw: do not show it to visitors.
 
-**A status is an answer.** When `payment_charged` refuses, nothing is saved, the
+**A status is an answer.** When `payment_answered` refuses, nothing is saved, the
 failure action does not run, and the order stays `charging` for good. So refuse
 only when nothing is left to do. Write down anything else, and keep it:
 `return { status: "other_amount", keep: true };`.

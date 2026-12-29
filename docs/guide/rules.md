@@ -165,3 +165,27 @@ if (order.payment_status === "unknown") return "payment_unknown";
 - What follows from other rows is not stored. If a total must be, one handler
   writes both from the same values.
 - A rule about the time now is the handler's, with [`ctx.now`](time.md).
+
+**Every value of a state gets its own line.** Where code decides by a column whose
+`CHECK` lists its values, write one branch for each value and let the end fail. An
+`else` decides for the values you did not think of, and for the one added next
+year.
+
+```ts
+// Not this: a refused refund is told as on its way.
+refund.state === "done" ? "was paid back." : "is being paid back."
+
+switch (refund.state) {
+  case "due":
+  case "sending": return "is being paid back to your card.";
+  case "unknown": return "may have been paid back. We are asking.";
+  case "refused": return "was refused by the card company. We still owe it.";
+  case "done":    return "was paid back to your card.";
+}
+throw new Error("refund state " + refund.state);
+```
+
+- A row that `WHERE state = 'taken'` did not find is an `else` too. Read the state
+  and branch on it before you say "nothing".
+- A list in SQL cannot fail at its end. When a `CHECK` gains a value, read every
+  query that names a value of that column.

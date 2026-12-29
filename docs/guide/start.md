@@ -182,14 +182,14 @@ signed in, until you write it.
 | You are about to | Open, and its words |
 |---|---|
 | Write another action, or cut a feature into several | `actions.md` 1,250 |
-| Decide where a rule is kept: status, `assert`, schema | `rules.md` 1,100 |
+| Decide where a rule is kept: status, `assert`, schema | `rules.md` 1,300 |
 | Compare times, or find which came last | `time.md` 500 |
 | Show what changed, or hear that a call failed | `after-a-write.md` 2,450 |
 | Write a form | `forms.md` 1,250 |
 | Show other people's changes by themselves | `live-partial-updates.md` 2,300 |
 | Refuse the older of two saves | `action-order.md` 300 |
 | Sign people in, or say who may do what | `sessions.md` 1,250, `sign-in-with-a-code.md` 1,600 |
-| Call an outside service | `workers.md` 1,200 |
+| Call an outside service | `workers.md` 1,200; then `outside-services.md` 1,450, for what it does wrong |
 | Do work that is owed, or try again | `cron.md` 1,150 |
 | Test more than this | `testing.md` 1,350; it says when to open `testing-pages.md` 1,000, `testing-workers-and-time.md` 850, `testing-check.md` 800, `testing-kept-rows.md` 850 |
 | Find why a request failed | `failures.md` 8,250: search |
