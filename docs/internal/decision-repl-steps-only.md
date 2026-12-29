@@ -12,11 +12,11 @@ adapters expose no REPL of their own to it.**
 ## The question
 
 Clojure's REPL evaluates any form. Should an adapter offer the same to ours, so
-that `priceWithTax(100)` can be typed in a session?
+that `priceWithTax(100)` can be typed among the steps?
 
 ## Why not
 
-- **A session is its list of steps.** That is what lets it be played again after
+- **What `repl` holds is a list of steps.** That is what lets it be played again after
   an edit, saved as a test and given to somebody else. An expression that
   changes something in the process leaves a state that no step makes again, and
   every answer after it may be one that no visitor could ever get. Lisp's users
@@ -32,7 +32,7 @@ that `priceWithTax(100)` can be typed in a session?
 
 ## What it costs
 
-A calculation cannot be tried in the session. It is tried beside it:
+A calculation cannot be tried in `repl`. It is tried beside it:
 
     npx tsx
     > const p = await import('./src/price.ts')
