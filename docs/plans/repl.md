@@ -4,8 +4,8 @@ A design, 2026-12-29. Nothing is built. The owner chose the session that stays
 open over one action run once ("I want the big repl primitive"). Accepted by
 the owner the same day: `back`, `more`, `save`, and the starts `repl empty` and
 `repl <a test file>`. Two advisers have read a summary of it; what that changed
-comes first. Whether a session can begin from a copy of the development database
-is being tried apart, and holds up nothing.
+comes first. A session that begins from a copy of the development database was tried
+apart: it works, with named refusals, and is the fifth part (`repl-dev.md`).
 
 ## What the advisers changed
 

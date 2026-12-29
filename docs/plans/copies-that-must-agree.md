@@ -23,14 +23,10 @@ and not a build.
 Both would build no marker and no named view, and both pointed past the question,
 at the five mistakes where a place did not think of one of a state's values:
 
-1. **First, a state's values, place by place** (`help-with-change.md`, line 1).
-   The table's `CHECK` lists the values and the build reads the SQL. When a value
-   is added, the build names each place that lists some of that column's values and
-   not the new one, until the place says what it does with it. How a place says
-   so is the open question. A list that is short on purpose is right, so it
-   speaks when the set of values changes and not at every short list.
-2. **The trial of the command waits for that**, and is run on the mistakes that
-   remain. It is changed: tasks from another application too, since these mistakes
+1. **A state's values, place by place**: looked into, and nothing is built. The build
+   would have named 38 places for one mistake, or guessed. One rule in the guide in its
+   place (`state-values.md`).
+2. **The trial of the command is changed**, and has no date: tasks from another application too, since these mistakes
    shaped the command; an agent with its usual search and the build's list of
    queries, not grep alone; and what counts is the finished change, right or
    wrong under sealed tests, not the list. A lead must hold in most runs of a task.
