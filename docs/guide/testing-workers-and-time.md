@@ -114,9 +114,10 @@ While time passes:
 - **`ends timed out` passes time too:** what is left of that worker's
   timeout. Crons due in it run.
 
-One step runs at most 50,000 actions: with a cron of every minute a month
-passes in one step, and a year does not. Begin later with `at`, or pass
-the time in several steps ([every limit](reference-limits.md)).
+One step runs at most 800,000 actions: with three crons of every ten
+seconds a month passes in one step, in about two minutes. Never change a
+cron to stay under it: pass the time in several steps, or begin later
+with `at` ([every limit](reference-limits.md)).
 
 ## A cron that comes late
 

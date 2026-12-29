@@ -531,7 +531,7 @@ error[hides_unshown]: a `hides` looks for a text no test shows
   |           ^^^^^^^^^ no test shows this
   |
   = why: misspelt, the text is on no page, and the test would pass whatever the page says
-  = help: correct the text if it is misspelt; else write `shows "Cancled"` in a test, at a step whose page says it
+  = help: correct the text if it is misspelt. If it is right, write `shows "Cancled"` at a step whose page says it, in this test or in another file of tests/: all of them are read, those this run does not play too. If only a mistake would put it on a page, no step can show it: say with `shows` what the page says instead
 
 error[from_unknown]: a test begins from kept rows there are not
  --> tests/paid_order.test:3:6

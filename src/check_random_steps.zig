@@ -1774,7 +1774,11 @@ pub const Generator = struct {
             .number_about => {
                 const about = seen[prng.index(seen)];
                 if (about != .integer) return about;
-                const most = @min(@abs(about.integer), number_max / 2) * 2 + 1;
+                // Its type is said: of a comptime number `@min` gives the
+                // fewest bits that hold it, and twice that is past them.
+                const half: u64 = @min(@abs(about.integer), number_max / 2);
+                const most = half * 2 + 1;
+                assert(most <= number_max);
                 return .{ .integer = @intCast(prng.int_inclusive(u64, most)) };
             },
             .number_near => return .{ .integer = near.items[prng.index(near.items)] +| beside },
@@ -2258,6 +2262,79 @@ test "random steps: a value is said so that another run has it too" {
     // What every run has is written as it is.
     try generator.fixed.put(arena, "made-2", {});
     try testing.expectEqualStrings("made-2", (try generator.text_of(&row, "code", "made-2")).?);
+}
+
+test "random steps: a number a test holds is any an i64 or an f64 is" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const arena = arena_state.allocator();
+    var database = try check_random_tables.TestDatabase.init(arena, tmp.dir, test_tables);
+    defer database.deinit();
+
+    var tables = try Tables.open(arena, database.path);
+    defer tables.close();
+
+    const inputs: Inputs = .{ .arena = arena };
+    // Beside every power of two on both sides, and the two ends.
+    var integers: std.ArrayListUnmanaged(i64) = .empty;
+    try integers.appendSlice(arena, &.{ 0, std.math.minInt(i64), std.math.maxInt(i64) });
+    for (0..63) |shift| for ([_]i64{ -1, 0, 1 }) |beside| {
+        const power = @as(i64, 1) << @intCast(shift);
+        try integers.appendSlice(arena, &.{ power +| beside, -power + beside });
+    };
+    var numbers: std.ArrayListUnmanaged(json.Value) = .empty;
+    for (integers.items) |integer| try numbers.append(arena, .{ .integer = integer });
+    for ([_]f64{ 0.5, -0.0, 1e300, -1e300, 5e-324, 9007199254740993.5 }) |real| {
+        try numbers.append(arena, .{ .float = real });
+    }
+
+    var generator = test_generator(arena, &inputs, &tables);
+    const ways = [_]Way{
+        .number_seen, .number_same,  .number_small,   .number_about,
+        .number_near, .number_limit, .number_extreme,
+    };
+    for (numbers.items) |number| {
+        // The same number everywhere it can come from: the tests, a row the
+        // request names, and a `CHECK` of the schema. A row holds an i64.
+        const held = if (number == .integer) number.integer else std.math.maxInt(i64);
+        const field: check_random_tables.Field =
+            .{ .column = "total", .cell = .{ .integer = held } };
+        tables.limits = &.{.{ .column = "total", .number = held }};
+        var action: Action = .{ .name = "make", .fields = .init(arena) };
+        var seen: std.ArrayListUnmanaged(json.Value) = .empty;
+        try seen.append(arena, number);
+        try action.numbers.put(arena, "body.total", seen);
+        var context: Context = .{ .action = &action, .vary = 100, .junk = 0, .who = "ann" };
+        try context.rows.append(arena, .{ .key = 0, .value = "a", .fields = &.{field} });
+        for (ways) |way| {
+            generator.ways = .initFill(0);
+            generator.ways.set(way, 1);
+            for (0..16) |_| {
+                errdefer std.debug.print("{s} of {}\n", .{ @tagName(way), number });
+                const made = try generator.number_make(&context, "body.total", number);
+                // As a step writes it and the parser of the kept test reads it.
+                const text = try json.stringifyAlloc(arena, made, .{});
+                const read = try json.parseFromSliceLeaky(json.Value, arena, text, .{});
+                switch (made) {
+                    .integer => |integer| try testing.expectEqual(integer, read.integer),
+                    .float => |real| try testing.expectEqual(real, switch (read) {
+                        .float => |same| same,
+                        .integer => |same| @as(f64, @floatFromInt(same)),
+                        else => return error.NotANumber,
+                    }),
+                    else => return error.NotANumber,
+                }
+                if (way != .number_about or number != .integer) continue;
+                try testing.expect(made.integer >= 0);
+                try testing.expect(made.integer <= number_max);
+                try testing.expect(made.integer <= @abs(number.integer) *| 2 +| 1);
+            }
+        }
+    }
 }
 
 test "random steps: the row an action needs is made first" {

@@ -90,7 +90,8 @@ Workers and time have a page of their own:
 **People and ids**
 
 - A name such as `ann` is one browser, with its own cookie.
-- Nobody is signed in at first. To be signed in, a person signs in.
+- Nobody is signed in at first. A person signs in: write that
+  once, as [a list](#steps-that-many-tests-begin-with).
 - A person with two browsers is two names: `ann` and `phone`.
 - `$milk` is an id, as `genId()` makes one. The first step that uses it
   makes it. It is the same id in every later step, and in every run.
@@ -128,8 +129,8 @@ they POST /login/verify {"email": "$email", "code": "$code"}
 ```
 
 `they` is whoever plays the list. The list sees only the values its line
-gives, here `$email`. Play a list only for what the test is not about.
-The request most tests begin with is the next list.
+gives, here `$email`. An id is given too: `"ask": "$ann_ask"`. Play a list
+only for what the test is not about.
 
 ## One test for each rule
 

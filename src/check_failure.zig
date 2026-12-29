@@ -43,7 +43,7 @@ const words_size_max = 2_000;
 /// The most lines of a page, or of what a handler threw, that are
 /// shown: the first says what kind of page it is, and a list's rows
 /// after these would be the developer's to scroll past.
-const lines_shown_max = 12;
+pub const lines_shown_max = 12;
 const line_size_max = 400;
 
 /// The lines of a test `check` made that are shown whole: a screen. Of a
@@ -96,6 +96,10 @@ pub const Operation = struct {
     answer: Answer = .none,
     /// The names of the packed files it deleted.
     deletes: []const []const u8 = &.{},
+    /// How many runs in a row it stands for, itself the last of them:
+    /// those of a cron that ran again and again as time passed
+    /// (`check_run.Runner.operations_fold`).
+    times: u32 = 1,
 
     pub const Answer = union(enum) {
         /// None is on record.
@@ -189,8 +193,12 @@ pub const Addition = struct {
 
 /// What a step came to.
 pub const StepRun = struct {
-    /// The operations it ran, in the order they began.
+    /// The operations it ran, in the order they began: of the runs that
+    /// time's passing gave, those that say something the ones before do
+    /// not (`check_run.Runner.operations_fold`).
     operations: []const Operation = &.{},
+    /// How many it ran, those that are not kept with them.
+    ran: u32,
     /// The text of its page, for a request.
     page: ?[]const u8 = null,
     /// How long the log was after it.
@@ -300,7 +308,7 @@ pub fn write(writer: anytype, context: *const Context, failure: *const Failure) 
     try additions_write(writer, gutter, context, failure);
     if (failure.begun_here) return writer.writeAll("\n");
     try wrote_write(writer, gutter, context, failure);
-    try ran_write(writer, gutter, context.steps[failure.wrote orelse failure.step].operations);
+    try ran_write(writer, gutter, &context.steps[failure.wrote orelse failure.step]);
     try again_write(writer, gutter, context, failure);
     if (context.keep) |command| {
         try build_diagnostic.gutter_note(writer, gutter, "keep");
@@ -466,28 +474,33 @@ fn log_of(context: *const Context, step: u32) sim_records.Entries {
 /// Every operation of the step, when there is more than one: crons,
 /// actions that workers named, and what failed. In the order they ran,
 /// those alike that follow each other once, with their number.
-fn ran_write(writer: anytype, gutter: u32, operations: []const Operation) !void {
-    if (operations.len < 2) return;
+pub fn ran_write(writer: anytype, gutter: u32, step: *const StepRun) !void {
+    const operations = step.operations;
+    assert(step.ran >= operations.len);
+    if (step.ran < 2) return;
     try build_diagnostic.gutter_note(writer, gutter, "ran");
     var index: usize = 0;
     var shown: u32 = 0;
+    var told: u32 = 0;
     while (index < operations.len) : (shown += 1) {
-        const operation = &operations[index];
-        var alike: u32 = 1;
-        while (index + alike < operations.len) : (alike += 1) {
-            const next = &operations[index + alike];
-            if (!std.mem.eql(u8, next.action, operation.action)) break;
-            if (!std.mem.eql(u8, next.answer_words(), operation.answer_words())) break;
-        }
+        // Those not kept are past the ones shown.
         if (shown == lines_shown_max) {
-            try writer.print(", and {d} more", .{operations.len - index});
+            try writer.print(", and {d} more", .{step.ran - told});
             break;
         }
+        const operation = &operations[index];
         if (index > 0) try writer.writeAll(", then ");
+        var alike: u32 = 0;
+        while (index < operations.len) : (index += 1) {
+            const next = &operations[index];
+            if (!std.mem.eql(u8, next.action, operation.action)) break;
+            if (!std.mem.eql(u8, next.answer_words(), operation.answer_words())) break;
+            alike += next.times;
+        }
+        told += alike;
         try writer.print("{s} ({s})", .{ operation.action, operation.answer_words() });
         if (alike > 1) try writer.print(" {d} times", .{alike});
-        index += alike;
-    }
+    } else assert(told == step.ran);
     try writer.writeAll("\n");
 }
 
@@ -699,7 +712,7 @@ test "failure: the step that last wrote what was read" {
     // The first step's commits are 3 and 4, the third's 5.
     var steps: [4]StepRun = undefined;
     for (&steps, [_]u64{ 4, 4, 5, 5 }) |*step, commits_end| {
-        step.* = .{ .log_end = 0, .log_op_next = 1, .commits_end = commits_end };
+        step.* = .{ .ran = 0, .log_end = 0, .log_op_next = 1, .commits_end = commits_end };
     }
     // Table 0 was written before the test, and table 4 never.
     const written_at = [_]u64{ 2, 3, 5, 4, 0 };

@@ -80,12 +80,24 @@ pub const lists_max = 100;
 pub const play_values_size_max = 4 * 1024;
 
 /// The most actions one step runs: crons run at each of their times in
-/// an `after`. A cron of every minute runs 43,200 times in the 30 days a
-/// session lives, the longest time a rule of the framework has, and
-/// that takes half a minute: a step may let so much pass. One past it
-/// fails (`check_run.zig`).
-pub const step_operations_max = 50_000;
-
+/// an `after`, and it goes on until the time has passed.
+///
+/// What it bounds: how long one step takes. A run of a cron that finds
+/// nothing is 0.14 ms, so a step at the limit is about two minutes, and
+/// one with no end in sight (a cron of every second through a year) stops
+/// there. Why this number: an application may have three crons of every
+/// ten seconds, and a test may need the 30 days a session lives, the
+/// longest time a rule of the framework has: 777,600 runs. A limit an
+/// application meets makes its author change its crons for its tests, so
+/// it is far from what one has. What an excess gets: the step fails and
+/// says to pass the time in several. Who checks: `check_run.time_pass`.
+///
+/// No memory is sized by it. A step keeps 64 operations and what they
+/// answered, whatever ran (`check_run.operations_kept_max`), and `check`
+/// 64 MiB of the CALLs of a test to give again (`check_run.Calls`): 170
+/// MB for the whole program at the limit, as at a tenth of it. `repl`
+/// reads the step's log too, 170 bytes for each run that wrote a row.
+pub const step_operations_max = 800_000;
 /// The most bytes of a test's name: a sentence, shown on one line.
 pub const test_name_size_max = 128;
 

@@ -1735,6 +1735,7 @@ test "random: what the server had no room or time for, or refused as a route doe
         }};
         const answered = request_answer(&.{
             .operations = &operations,
+            .ran = operations.len,
             .log_end = 0,
             .log_op_next = 0,
             .commits_end = 0,

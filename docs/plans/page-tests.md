@@ -176,9 +176,10 @@ bob sees
 ```
 
 - `opens`: a navigation whose page stays open, its stream too, until that person opens another.
-- `clicks "text"`: the one button or link whose text is exactly that, spaces folded. `->` is the
+- `clicks "text"`: the one button or link whose text is exactly that, spaces folded, or whose
+  `aria-label` is (since 2026-12-29: a screen reader says it in the text's place). `->` is the
   request the click sent; `-> nothing` when it should send none; two requests, two `->` lines.
-- `types "text" in "name"`: the one control whose label, placeholder or `name` is that. It
+- `types "text" in "name"`: the one control whose label, `aria-label`, placeholder or `name` is that. It
   replaces the value and dispatches `input` and `change`.
 - `sees`: no request; the page now that everything due has arrived.
 - **A name that matches two is refused**, never the first taken. The error lists each match

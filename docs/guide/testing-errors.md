@@ -774,10 +774,10 @@ error[hides_unshown]: a `hides` looks for a text no test shows
   |           ^^^^^^^^^ no test shows this
   |
   = why: misspelt, the text is on no page, and the test would pass whatever the page says
-  = help: correct the text if it is misspelt; else write `shows "Cancled"` in a test, at a step whose page says it
+  = help: correct the text if it is misspelt. If it is right, write `shows "Cancled"` at a step whose page says it, in this test or in another file of tests/: all of them are read, those this run does not play too. If only a mistake would put it on a page, no step can show it: say with `shows` what the page says instead
 ```
 
-The `shows` may be in any test of `tests/`, or in a list of steps that a test plays, and may show more than the text: `shows "Cancelled on Friday"` is enough for `hides "Cancelled"`. A test run by its name is held to the same: the others are read for their `shows`, and not played.
+The `shows` may be in any test of `tests/`, or in a list of steps that a test plays, and may show more than the text: `shows "Cancelled on Friday"` is enough for `hides "Cancelled"`. A test run by its name is held to the same: the others are read for their `shows`, and not played. In a copy of the project with only some of its tests, those are all there are.
 
 ## `from_unknown`
 

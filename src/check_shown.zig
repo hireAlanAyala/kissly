@@ -101,8 +101,11 @@ pub const Shown = struct {
             for (page) |*line| {
                 if (line.kind != .hides or try shown.says(line.text)) continue;
                 refusals.add(.hides_unshown, line.source, "no test shows this", try std.fmt
-                    .allocPrint(shown.arena, "correct the text if it is misspelt; else write " ++
-                    "`shows {s}` in a test, at a step whose page says it", .{line.source.text}));
+                    .allocPrint(shown.arena, "correct the text if it is misspelt. If it is " ++
+                    "right, write `shows {s}` at a step whose page says it, in this test or in " ++
+                    "another file of tests/: all of them are read, those this run does not play " ++
+                    "too. If only a mistake would put it on a page, no step can show it: say " ++
+                    "with `shows` what the page says instead", .{line.source.text}));
             }
         }
     }

@@ -27,12 +27,13 @@ ann sees
   The `->` under it is the action that answered. The page stays open
   until Ann opens another, or follows a link.
 - **`ann clicks "Try the payment again"`** presses the one button or
-  link that says exactly this. Each `->` under it is a request the
+  link that says exactly this, or whose `aria-label` does: of four buttons
+  "free", `clicks "Red Room at 18:00"` presses one. Each `->` under it is a request the
   press sent, in the order sent: the action and its status. The test
   does not say what the request holds. The page's script does.
 - **`-> nothing`** is for a press that sends no request.
 - **`ann types "Lamp" in "Name"`** puts the text in the one field with
-  this label, placeholder or `name`. For a list, the text is the choice
+  this label, `aria-label`, placeholder or `name`. For a list, the text is the choice
   a person reads. `types "$code" in "Code"` types the value of the name.
   A text typed sends nothing, so it needs no `->`.
 - **`ann sees`** does nothing and looks at her page as it is now.

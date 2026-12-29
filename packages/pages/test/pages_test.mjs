@@ -69,6 +69,46 @@ await test('a name that matches none, and one that matches two', async () => {
   assert.equal((await click('ann', 'Off')).result.disabled, true)
 })
 
+// Four rooms with a button "free": a screen reader is told which by the
+// `aria-label`, and so is a step. The text a person sees still names one.
+await test('a press by the `aria-label` a screen reader says, or by the text', async () => {
+  const row = (room, hour) => `<td><button aria-label="${room} at ${hour}:00,
+    free" onclick="said.textContent += '${room} ${hour} '">free</button></td>`
+  await open('ann', `<p id=said></p><table><tr>${row('Red', 18)}${row('Blue', 18)}</tr></table>
+    <button aria-label="Close" onclick="said.textContent += 'closed '">x</button>
+    <a href="#" aria-label="" title="By title" onclick="said.textContent += 'title '"></a>
+    <button title="Not its name" onclick="said.textContent += 'text '">By text</button>
+    <input type=submit value=Go aria-label="Go to the day">
+    <div id=c><button>Save</button><button aria-label="Save">s</button></div>`)
+  const said = async () => /<p id="said">(.*?) ?<\/p>/.exec(await look('ann'))[1]
+  for (const name of ['Blue at 18:00, free', 'Close', 'x', 'By title', 'By text']) {
+    assert.equal((await click('ann', name)).result.why, null, name)
+  }
+  assert.equal(await said(), 'Blue 18 closed closed title text')
+  for (const name of ['Go', 'Go to the day']) {
+    assert.equal((await click('ann', name)).result.why, null, name)
+  }
+  // Named by both, and pressed by neither: the first is never taken.
+  const free = (await click('ann', 'free')).result
+  assert.equal(free.why, 'several')
+  assert.equal(free.count, 2)
+  assert.equal(free.called, true)
+  assert.deepEqual(free.named, ['<button>, under no id, called Red at 18:00, free',
+    '<button>, under no id, called Blue at 18:00, free'])
+  // One has the name on it, and the other is called it.
+  const save = (await click('ann', 'Save')).result
+  assert.equal(save.why, 'several')
+  assert.equal(save.called, false)
+  assert.deepEqual(save.named, ['<button> in #c', '<button> in #c'])
+  // Not by a part of a name, nor by a `title` beside a name.
+  for (const name of ['Blue', 'Not its name']) {
+    assert.equal((await click('ann', name)).result.why, 'none', name)
+  }
+  assert.deepEqual((await click('ann', 'Blue')).result.named, ['Red at 18:00, free',
+    'Blue at 18:00, free', 'Close', 'By title', 'By text', 'Go to the day', 'Save'])
+  assert.equal(await said(), 'Blue 18 closed closed title text')
+})
+
 await test('typing replaces the value and tells the page', async () => {
   await open('ann', `<label for=n>Name</label><input id=n value=old><p id=said></p>
     <select aria-label="Size"><option value=s>Small</option><option value=l>Large</option></select>

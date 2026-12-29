@@ -129,9 +129,10 @@ each can be widened later without breaking a test.
   hand-counted `after` would move).
 - Time passes in `after`, in a later `at`, and in `ends timed out`, which
   takes the rest of the worker's timeout. It goes from one thing due to
-  the next, and each runs at its own time. One step causes at most 50,000
-  runs, more than a cron of every minute has in 30 days; past that the
-  step fails and says so.
+  the next, and each runs at its own time. One step causes at most 800,000
+  runs, more than three crons of every ten seconds have in 30 days (it was
+  50,000 until 2026-12-29, and applications were changed to stay under
+  it); past that the step fails and says so.
 - A worker's end gives the action it names the id the worker was asked
   for with. The step fails when that worker does not run for that id,
   or runs twice for it, and says which do run.

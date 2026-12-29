@@ -237,6 +237,7 @@ comptime {
     _ = @import("check_packs.zig");
     _ = @import("check_page.zig");
     _ = @import("check_pages.zig");
+    _ = @import("check_run.zig");
     _ = @import("check_pages_install.zig");
     _ = @import("check_failure.zig");
     _ = @import("check_notes.zig");

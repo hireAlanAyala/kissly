@@ -108,6 +108,10 @@ const value_columns_max = 40;
 /// `after`. The rest are counted.
 const ran_shown_max = 8;
 
+comptime {
+    assert(ran_shown_max < check_run.operations_kept_max);
+}
+
 /// The lines of `repl`, counted as they are written: under a step at
 /// most `step_lines_max`, in all at most `repl_lines_max`.
 pub const Lines = struct {
@@ -282,7 +286,7 @@ pub const Shown = struct {
             .expect => |*expect| try shown.rows_write(expect),
             .let => |*let| try shown.name_write(let.name.text),
             .packs => |*packs| try shown.name_write(packs.name.text),
-            .at, .after, .runs_late => try shown.ran_write(run.operations, null, owners),
+            .at, .after, .runs_late => try shown.ran_write(run, null, owners),
             // A list's steps are in its place, and no page is opened in a
             // run of `repl` (`repl.zig`).
             .plays, .page => unreachable,
@@ -300,7 +304,7 @@ pub const Shown = struct {
         const answer: *const Operation = for (run.operations) |*operation| {
             if (operation.kind == .request) break operation;
             // No action began: the step's failure says why.
-        } else return shown.ran_write(run.operations, null, owners);
+        } else return shown.ran_write(run, null, owners);
         const declined = answer.answer == .failed and answer.answer.failed.cause.declined();
         if (declined) {
             try shown.lines.print(.value, "    (no action took it)", .{});
@@ -312,7 +316,7 @@ pub const Shown = struct {
         // of a request that failed or that nothing took, otherwise.
         const rendered = answer.answer == .status;
         if (run.page) |page| try shown.page_write(page, if (rendered) "render" else "page");
-        try shown.ran_write(run.operations, answer, owners);
+        try shown.ran_write(run, answer, owners);
     }
 
     fn worker_end_write(
@@ -340,7 +344,7 @@ pub const Shown = struct {
             if (std.mem.eql(u8, operation.action, action)) break operation;
         } else {
             try shown.lines.print(.value, "    (`{s}` did not run)", .{action});
-            return shown.ran_write(run.operations, null, owners);
+            return shown.ran_write(run, null, owners);
         };
         // As the language has it: the status alone after an action the
         // step's own line names, and with the failure action otherwise.
@@ -350,7 +354,7 @@ pub const Shown = struct {
             try shown.answer_write(found, "    -> {s} {s}", .{action});
         }
         try shown.phases_write(run.operations, found, owners);
-        try shown.ran_write(run.operations, found, owners);
+        try shown.ran_write(run, found, owners);
     }
 
     /// The line a step's `->` is: the status its action answered, with
@@ -603,39 +607,39 @@ pub const Shown = struct {
     /// order they ran, those alike that follow each other once.
     fn ran_write(
         shown: *Shown,
-        operations: []const Operation,
+        run: *const StepRun,
         own: ?*const Operation,
         owners: []const ?usize,
     ) !void {
+        const operations = run.operations;
         var text: std.ArrayListUnmanaged(u8) = .empty;
         const writer = text.writer(shown.arena);
         var index: usize = 0;
         var named: u32 = 0;
-        var left: usize = 0;
+        // Those not kept are past the ones named.
+        var left: u32 = run.ran - @intFromBool(own != null);
         while (index < operations.len) {
             const operation = &operations[index];
             if (operation == own) {
                 index += 1;
                 continue;
             }
-            var alike: u32 = 1;
-            while (index + alike < operations.len) : (alike += 1) {
-                const next = &operations[index + alike];
+            if (named == ran_shown_max) break;
+            var alike: u32 = 0;
+            while (index < operations.len) : (index += 1) {
+                const next = &operations[index];
                 if (next == own) break;
                 if (!std.mem.eql(u8, next.action, operation.action)) break;
                 if (!std.mem.eql(u8, next.answer_words(), operation.answer_words())) break;
+                alike += next.times;
             }
-            index += alike;
-            if (named == ran_shown_max) {
-                left += alike;
-                continue;
-            }
+            left -= alike;
             if (named > 0) try writer.writeAll(", then ");
             named += 1;
             try writer.print("{s} ({s})", .{ operation.action, operation.answer_words() });
             if (alike > 1) try writer.print(" {d} times", .{alike});
         }
-        if (named == 0) return;
+        if (named == 0) return assert(left == 0);
         if (left > 0) try writer.print(", and {d} more", .{left});
         try shown.lines.print(.value, "    ran       {s}", .{text.items});
         // What they wrote and asked for, each by its action.

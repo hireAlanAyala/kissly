@@ -70,11 +70,11 @@ test "scaffolded project: check runs a page's own code" {
         "tests/live.test", "tests/many.test",
     };
     try project_tests_check.check_tests_expect(shell, project, &passing, 0, .{
-        .stdout = "5 tests passed, 102 steps\n",
+        .stdout = "5 tests passed, 103 steps\n",
         .stderr = "[npm]     installing what runs a page under `check` (jsdom, 23 MB, once)",
     });
     try project_tests_check.check_tests_expect(shell, project, &passing, 0, .{
-        .stdout = "5 tests passed, 102 steps\n",
+        .stdout = "5 tests passed, 103 steps\n",
     });
     try dir.access(pages_path ++ "/node_modules/jsdom/package.json", .{});
     // The project's files are left as a build makes them: the tests ran
@@ -199,6 +199,9 @@ const hard_test =
     \\ann clicks "Again"
     \\    -> hard ok
     \\    shows "passed: 0"
+    \\ann clicks "Blue at 18:00"
+    \\    -> nothing
+    \\    shows "said: Blue"
     \\
 ;
 
@@ -339,6 +342,7 @@ const hard_page =
     \\function log() { console.error("the list is long"); said = "logged"; }
     \\function draw() { said = "drew " + crypto.getRandomValues(new Uint32Array(2)).length; }
     \\function ask() { if (confirm("Sure?")) { said = "sure"; } }
+    \\function pick(room) { said = room; }
     \\async function send() {
     \\  const note = new File(["a note"], "note.txt", { type: "text/plain" });
     \\  await action.create_item(genId(), { name: pack(note, { public: false }) });
@@ -360,6 +364,8 @@ const hard_page =
     \\<label for="photo">Photo</label>
     \\<input type="file" id="photo">
     \\<input aria-label="Code" maxlength="3">
+    \\<button aria-label="Red at 18:00" onclick="pick('Red')">free</button>
+    \\<button aria-label="Blue at 18:00" onclick="pick('Blue')">free</button>
     \\</body>
     \\</html>`, {});
     \\}
@@ -978,9 +984,45 @@ const failing = [_]Failing{
         \\      Send a file
         \\      Terms Again
         \\      Photo
-        \\      (2 more lines)
+        \\      (5 more lines)
         \\
         ,
+    },
+    .{
+        .written =
+        \\test: two buttons that say the same, each with a name of its own
+        \\
+        \\ann opens /hard
+        \\    -> hard ok
+        \\ann clicks "free"
+        \\    -> nothing
+        \\
+        ,
+        .shown = "failed: two buttons that say the same, each with a name of its own\n" ++
+            " --> {file}:5:12\n" ++
+            "  |\n" ++
+            "5 | ann clicks \"free\"\n" ++
+            "  |            ^^^^^^ 2 buttons or links say this\n" ++
+            "  |\n" ++
+            "  = note:\n" ++
+            "      say which with `in #<id>` after the step, an id of its own or of what it is " ++
+            "in, or by what it is called\n" ++
+            "      they are: \"<button>, under no id, called Red at 18:00\", " ++
+            "\"<button>, under no id, called Blue at 18:00\"\n" ++
+            "  = page:\n" ++
+            "      passed: 0\n" ++
+            "      said:\n" ++
+            "      Now\n" ++
+            "      Loop\n" ++
+            "      Gone\n" ++
+            "      Tell\n" ++
+            "      Log\n" ++
+            "      Draw\n" ++
+            "      Delete\n" ++
+            "      Send a file\n" ++
+            "      Terms Again\n" ++
+            "      Photo\n" ++
+            "      (5 more lines)\n",
     },
     // The whole of what a live page says that was left open while a quarter
     // of an hour passed, and a day: the server's signs of life reach it, so

@@ -313,7 +313,8 @@ fn example_of(kind: Kind) Example {
             .note = "The `shows` may be in any test of `tests/`, or in a list of steps that a " ++
                 "test plays, and may show more than the text: `shows \"Cancelled on Friday\"` " ++
                 "is enough for `hides \"Cancelled\"`. A test run by its name is held to the " ++
-                "same: the others are read for their `shows`, and not played.",
+                "same: the others are read for their `shows`, and not played. In a copy of the " ++
+                "project with only some of its tests, those are all there are.",
         },
     };
 }

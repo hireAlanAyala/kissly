@@ -92,7 +92,7 @@ pub const steps_max = check_steps.steps_max;
 
 /// The most actions one step runs: the runs of crons at each of their
 /// times in an `after`, and the actions of workers that time out in it.
-/// What it bounds: how long one step takes, half a minute at the limit.
+/// What it bounds: how long one step takes, two minutes at the limit.
 /// Why this number: it is a test's (`check_steps.step_operations_max`),
 /// for the reason `steps_max` is. One more fails the step, as it fails a
 /// test's, and ends the run: the player enforces it
@@ -109,7 +109,7 @@ pub const text_size_max = check_steps.file_size_max;
 comptime {
     assert(text_size_max == repl_command.text_size_max);
     assert(steps_max == 1000);
-    assert(step_runs_max == 50_000);
+    assert(step_runs_max == 800_000);
     // The lines printed are bounded in `repl_shown.zig`, a step's and a
     // run's: every step can print its own line and its answer.
     assert(repl_shown.repl_lines_max >= 2 * steps_max);
