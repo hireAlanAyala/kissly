@@ -53,10 +53,35 @@ faults, all mended with a test each: strangers could stop signed-in people from
 adding files for an hour; and a restored database erased files that the site, or
 the database it replaced, still named.
 
-- [ ] **For the owner: `restore --as=site` or `--as=trial`, always given.** A
-  trial that still has the site's bucket after 7 days can erase the site's files
-  (`files-for-good-design.md`, "A database that was put back"). Before someone
-  else runs Kissly.
+- [x] **`restore --as=site` or `--as=trial`, always given** (owner,
+  2026-12-29). A trial never erases a file older than its restore; the site
+  erases on its days from the first start, and keeps only the files of its
+  unfinished workers the owner's days. The 7 days are gone
+  (`files-for-good-design.md`, "A database that was put back"). The word
+  changes what is erased and nothing else: whether a trial runs its crons and
+  workers is a question of its own, not asked yet.
+  An attack on it (2026-12-29) was mended the same day: the restore's time
+  is never before a name the copy holds, a trial's deletions are never
+  erased by the site it is put back as, the word counts only with its own
+  restore, two restores never meet, and every command a text gives works.
+- [ ] **A start that notices it runs on a copy.** A backup put in place
+  with `cp`, not `restore`, is taken for the site and erases the site's
+  files (owner, 2026-12-29: no detection now; the guide says that only
+  `restore` makes a copy safe). The attacker's steps: `kissly backup`; the
+  site saves one more file; `mkdir h; cp backup.db h/site.db`; start `h`
+  on the same store 3 hours later with 30 days. Its log: "1 file(s)
+  deleted that were added 3 hours ago and that nobody saved", and the
+  site's page is broken. With 0 days, what the copy deletes goes too. A
+  way in: a file `kissly backup` made still has the table
+  `framework_unfinished`, which only `restore` takes out.
+- [ ] **A delete that the store answers "not there" to.** One start with
+  the wrong store (`--pack`) marks every due file as erased, and with the
+  right store again their bytes stay for good. The attacker's steps:
+  delete a file; start once with another folder as the store, days 0; log:
+  "1 file(s) erased", state 2; start with the right store: the bytes are
+  there at any age. Not small: S3 answers a delete of a missing file as
+  done (204), so telling them apart is one more call for each file, and
+  a file that is truly gone would then be asked for at every round.
 
 ## When
 

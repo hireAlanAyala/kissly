@@ -416,10 +416,21 @@ file, and only you can read it. A backup that was killed leaves its
 **To put it back,** stop the server, and:
 
 ```
-kissly restore --data=/var/lib/shop /mnt/backups/shop-2026-12-27.db
+kissly restore --as=site --data=/var/lib/shop /mnt/backups/shop-2026-12-27.db
 ```
 
 Then start it as you always do.
+
+**`--as` is always given: `site` or `trial`.** A backup names the files of
+the site it was made of, and a copy does not know whether that site runs
+still. Only you know, so nothing chooses for you: without the word,
+`restore` refuses and says what each means.
+
+- `--as=site`: this database is the site from now on.
+- `--as=trial`: a copy to look at, while the site runs on. It never erases
+  a file that the backup names, so what the site had then is safe from
+  it, in the site's bucket too. That is all the word changes: a trial's
+  crons and workers run.
 
 `restore` reads the file through first. One that is damaged, not a site's, or
 from a newer version of your project is refused, and nothing is changed.
@@ -430,35 +441,72 @@ restore from its `site.db`, or read its failures. It is no part of the
 site any more: keep it, or delete it whole.
 
 Stopped half way, by a power cut or by you, a start refuses and says the
-command that ends it.
+command that ends it, with the word of the copy that waits. Give it with
+the other word, and the copy is told that one: the word you type is the
+word the database has.
 
 Know this of the site that comes back:
 
-- **Everything saved since the backup is not in it.**
+- **Everything saved since the backup is not in it.** A file that was
+  deleted since is shown again.
+- **A file that was added and deleted since the backup stays in the
+  bucket.** No row of the backup knows it, so nothing erases it. The same
+  holds for what was added before the restore and never saved.
 - **Workers that had not finished are not run.** The backup knows only
   that they had not finished then. One may have done its work a minute
   later, and running it again would charge a card twice. The restore says
   how many there were and of which kind, as `2 workers had not finished:
   charge_card 2`; look at each. No failure action runs for them. The files
-  they were given are still in the bucket, for 7 days.
-- **For 7 days it erases no file that was added before the restore**,
-  deleted or not: the database that was replaced may name it, and you may
-  put that one back. After the 7 days they are erased when they are due
-  ([Files](files.md), "Deleting a file").
+  they were given are still in the bucket, for the days of
+  `--pack-delete-days` from the first start (with `0`, they are erased
+  then): the database that was replaced may name them, and you may put
+  that one back. An application that deletes no file keeps them.
+- **The files the backup knows as deleted are erased on your days, from
+  the first start** ([Files](files.md), "Deleting a file"). A database
+  put back with `--as=trial` erases none that the backup names.
+- **A trial's backup, put back as the site, never erases what was
+  deleted on the trial** of the files from before the trial. `restore`
+  says that the backup is a trial's, and how many files that is.
+- **Set the machine's clock right first.** `restore` counts from the
+  newest file the backup names when the clock is behind it, and says so.
 - Somebody whose sessions you ended since the backup is signed in again.
   Start with another `SECRET_KEY` to sign everybody out.
 - Crons run, as in any start.
 
 To try a new version on real data, restore a backup into a folder of its
-own (`--data=/var/lib/shop-try`), and start on that. **Give the trial a
-bucket of its own** (`--pack=`), never the site's: do not copy the site's
-start line whole. The trial's rows name the site's files, and a file that
-the trial deletes is erased from the bucket it was started with. For 7
-days after the restore it erases none that was added before it, and
-`restore` and every start say so, so that this mistake costs nothing
-while it can still be seen. After that it does. With a bucket of its own
-the trial shows no file of the site's: its pages are tried with files
-that are added to it.
+own, as a trial, and start on that:
+
+```
+kissly restore --as=trial --data=/var/lib/shop-try /mnt/backups/shop-2026-12-27.db
+```
+
+**Give the trial a bucket of its own** (`--pack=`), never the site's: do
+not copy the site's start line whole. The trial's rows name the site's
+files. Started with the site's bucket by mistake, a trial erases none of
+the files its backup names, however long it runs, and every start warns
+that it is a trial. A file that the site adds after the backup is not
+safe from a trial in its bucket: a trial that is sent its name can save
+it, delete it and erase it. What the trial adds itself goes into the
+bucket it was started with, and stays there when the trial ends. With a
+bucket of its own the trial shows no file of the site's: its pages are
+tried with files that are added to it.
+
+**A trial's crons run** from its first start, and its actions start their
+workers, as a site's do. Give it no keys of your payment or mail service.
+
+**A file deleted on a trial is not erased**, when it is from before the
+trial: it is shown no more, and its bytes stay. If the site itself was put
+back with `--as=trial` by mistake, its days do not hold until you say
+`site`: stop it, `kissly backup`, then `kissly restore --as=site` from
+that backup. What was deleted in between is never erased.
+
+**A copy placed by hand is taken for the site.** A backup that is put in
+a folder with `cp`, or a copy of the data's folder, says nothing of what
+it is, and a start on it is a start of the site. With the site's bucket
+it erases files that the site still shows: what the site added in the
+hours before the copy was started, and whatever is deleted on the copy.
+No start notices it. `kissly restore` is the only way to make a copy
+that is safe to start.
 
 SQLite's own copy (`sqlite3 ... ".backup ..."`) can be restored too. It
 does not say which workers had not finished.
@@ -469,10 +517,12 @@ Somebody deletes the file, moves the folder, or puts another database in
 its place. The server sees it within a hundredth of a second. It answers
 nothing more, writes every row it saved into a new file in the folder,
 `site.db.rescued-<time>`, and stops. It says the one command to give,
-and so does every start until it is done:
+and so does every start until it is done. It writes the word as
+`--as=<site|trial>`, because only you know what this database is. Here it
+is the site again:
 
 ```
-kissly restore --data=/var/lib/shop /var/lib/shop/site.db.rescued-20261227-120503-041
+kissly restore --as=site --data=/var/lib/shop /var/lib/shop/site.db.rescued-20261227-120503-041
 ```
 
 With no room for that file it does not stop, since it has the only copy.
@@ -592,8 +642,10 @@ when:
   back).
 
 To go on with every row of the database and a new log, restore the
-database into its own place: `kissly restore --data=/var/lib/shop
-/var/lib/shop/site.db`. The files that are there are kept beside it.
+database into its own place: `kissly restore --as=<site|trial>
+--data=/var/lib/shop /var/lib/shop/site.db`, with `site` when this
+database is the site from now on and `trial` for a copy to look at.
+The files that are there are kept beside it.
 Workers that had not finished do not run again, and no failure action
 runs for them.
 

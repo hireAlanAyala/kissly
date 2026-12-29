@@ -323,7 +323,7 @@ your rows:
 ```
 cd /srv/shop/current
 sudo install -d -m 700 -o shop -g shop /var/lib/shop-try
-sudo -u shop ./framework/bin/server restore --data=/var/lib/shop-try /mnt/backups/shop-2026-12-27-030000.db
+sudo -u shop ./framework/bin/server restore --as=trial --data=/var/lib/shop-try /mnt/backups/shop-2026-12-27-030000.db
 sudo -u shop sqlite3 /var/lib/shop-try/site.db 'SELECT count(*) FROM items'
 ```
 
@@ -332,9 +332,12 @@ sudo -u shop sqlite3 /var/lib/shop-try/site.db 'SELECT count(*) FROM items'
 ```
 cd /srv/shop/current
 sudo systemctl stop shop
-sudo -u shop ./framework/bin/server restore --data=/var/lib/shop /mnt/backups/shop-2026-12-27-030000.db
+sudo -u shop ./framework/bin/server restore --as=site --data=/var/lib/shop /mnt/backups/shop-2026-12-27-030000.db
 sudo systemctl start shop
 ```
+
+`--as` is always given, and nothing chooses it for you: `site` when this
+database is the site from now on, `trial` for a copy to look at, as above.
 
 What was saved after the backup is not in the site any more. It is not
 deleted: `restore` moves the old data into a folder beside the new. What
@@ -350,7 +353,7 @@ it first.
 sudo install -d -m 700 -o shop -g shop /mnt/backups
 sudo install -m 600 -o shop -g shop last.db /mnt/backups/
 cd /srv/shop/current
-sudo -u shop ./framework/bin/server restore --data=/var/lib/shop /mnt/backups/last.db
+sudo -u shop ./framework/bin/server restore --as=site --data=/var/lib/shop /mnt/backups/last.db
 ```
 
 **Never copy, move or delete a single file in `/var/lib/shop`.** What was

@@ -20,6 +20,8 @@ const assert = std.debug.assert;
 
 const disk = @import("dte/disk.zig");
 const migrations = @import("dte/migrations.zig");
+const RestoredAs = @import("dte/storage_packs.zig").RestoredAs;
+const database_copy = @import("dte/database_copy.zig");
 const failures_suffix = @import("dte/failure_record.zig").file_suffix;
 const log_suffix = @import("dte/wal.zig").file_suffix;
 
@@ -289,9 +291,9 @@ fn leftover_write(w: anytype, folder: []const u8, left: []const u8) !void {
 pub const Unsettled = union(enum) {
     /// A restore is at work now.
     restore_running,
-    /// One was stopped: the file to give it again; null when it was stopped
-    /// before it had written which.
-    restore_stopped: ?[]const u8,
+    /// One was stopped: the file to give it again, and as what; null when
+    /// it was stopped before it had written which.
+    restore_stopped: struct { file: ?[]const u8, as: ?RestoredAs },
     /// What servers that lost their files wrote out, the newest last.
     rescued: []const []const u8,
     /// A server is writing out what was saved.
@@ -306,13 +308,24 @@ pub fn unsettled_find(arena: std.mem.Allocator, data: []const u8) !?Unsettled {
     const restore_from = try file_path(arena, folder, restore_from_name);
     const restored = try file_path(arena, folder, restored_name);
     if (locked(restore_from)) return .restore_running;
-    if (kind_of(restored)) |_| return .{ .restore_stopped = restored } else |_| {}
-    if (std.fs.cwd().readFileAlloc(arena, restore_from, 2 * std.fs.max_path_bytes)) |text| {
-        const note = RestoreNote.read(text);
-        return .{ .restore_stopped = if (note) |found| found.source else null };
-    } else |err| switch (err) {
-        error.FileNotFound => {},
-        else => return .{ .restore_stopped = null },
+    const note: ?RestoreNote, const note_there =
+        if (std.fs.cwd().readFileAlloc(arena, restore_from, 2 * std.fs.max_path_bytes)) |text|
+            .{ RestoreNote.read(text), true }
+        else |err| switch (err) {
+            error.FileNotFound => .{ null, false },
+            else => .{ null, true },
+        };
+    if (kind_of(restored)) |_| {
+        // What a copy that waits is, it says itself: the note may be of a
+        // restore that was begun after it and stopped before its own copy
+        // was there.
+        const as = try database_copy.put_back_as_read(arena, restored);
+        return .{ .restore_stopped = .{ .file = restored, .as = as } };
+    } else |_| {}
+    if (note_there) {
+        const source = if (note) |found| found.source else null;
+        const as: ?RestoredAs = if (note) |found| found.as else null;
+        return .{ .restore_stopped = .{ .file = source, .as = as } };
     }
     const rescued = try rescued_find(arena, folder);
     if (rescued.len > 0) return .{ .rescued = rescued };
@@ -376,24 +389,40 @@ fn rescued_find(arena: std.mem.Allocator, folder: []const u8) ![]const []const u
 pub const RestoreNote = struct {
     replaced: []const u8,
     source: []const u8,
+    /// What the command said the database is (`restore --as=`), so that
+    /// the command that ends it can be said whole. Null in the note of a
+    /// build that did not ask.
+    as: ?RestoredAs,
 
-    /// Null when it is not whole: read from a disk.
+    /// Null when it is not whole: read from a disk. The word is the first
+    /// line, so that no beginning of a note is the whole note of a build
+    /// that did not ask, which has the two other lines alone.
     pub fn read(text: []const u8) ?RestoreNote {
         var lines = std.mem.splitScalar(u8, text, '\n');
-        const replaced = lines.next() orelse return null;
+        const first = lines.next() orelse return null;
+        const as = std.meta.stringToEnum(RestoredAs, first);
+        const replaced = if (as == null) first else lines.next() orelse return null;
         const source = lines.next() orelse return null;
         // A text cut short has no end of its last line.
         if (lines.next() == null) return null;
         if (!std.mem.startsWith(u8, replaced, replaced_prefix)) return null;
         if (std.mem.indexOfScalar(u8, replaced, '/') != null) return null;
         if (!std.fs.path.isAbsolute(source)) return null;
-        return .{ .replaced = replaced, .source = source };
+        return .{ .replaced = replaced, .source = source, .as = as };
     }
 
     pub fn write(note: *const RestoreNote, w: anytype) !void {
-        try w.print("{s}\n{s}\n", .{ note.replaced, note.source });
+        // Written by a restore, which was told.
+        try w.print("{s}\n{s}\n{s}\n", .{ @tagName(note.as.?), note.replaced, note.source });
     }
 };
+
+/// Beside a command that puts a database back, where nothing says what
+/// the database is. The command is written with `--as=<site|trial>`, which
+/// a shell refuses when it is pasted as it is: a text that named one of
+/// the two would choose for the operator, and only the operator knows.
+pub const restore_as_or = " (`site` when this database is the site from now on, `trial` for a " ++
+    "copy to look at)";
 
 fn unsettled_refused(arena: std.mem.Allocator, w: anytype, data: []const u8) !bool {
     const folder = folder_name(data);
@@ -408,14 +437,18 @@ pub fn unsettled_write(w: anytype, folder: []const u8, unsettled: *const Unsettl
             "putting a backup into {s} now\n" ++
             "  = saved: nothing was changed\n" ++
             "  = help: wait for it to end\n", .{folder}),
-        .restore_stopped => |source| {
+        .restore_stopped => |stopped| {
             try start_error.write(w, .restore_stopped, "a restore into {s} was stopped " ++
                 "before it was done\n" ++
                 "  = saved: nothing is lost: what was there is kept\n" ++
                 "  = why: a start now would run on files that are partly the old ones\n" ++
                 "  = help: give it again, and it ends what it began: `kissly restore " ++
-                "--data={s} {s}`\n", .{
-                folder, folder, source orelse "<your backup>",
+                "--as={s} --data={s} {s}`{s}\n", .{
+                folder,
+                if (stopped.as) |as| @tagName(as) else "<site|trial>",
+                folder,
+                stopped.file orelse "<your backup>",
+                if (stopped.as == null) restore_as_or else "",
             });
         },
         .rescued => |files| {
@@ -427,7 +460,8 @@ pub fn unsettled_write(w: anytype, folder: []const u8, unsettled: *const Unsettl
                 "it, and before it stopped the server wrote every save it had answered to that " ++
                 "file\n" ++
                 "  = help: put it in its place, then start again: `kissly restore " ++
-                "--data={s} {s}`\n", .{
+                "--as=<site|trial> --data={s} {s}` (`site` when this database is the site from " ++
+                "now on, `trial` for a copy to look at)\n", .{
                 folder, Files{ .paths = files }, folder, files[files.len - 1],
             });
         },
@@ -534,7 +568,8 @@ const Elsewhere = struct {
         }) catch "";
         if (kind_of(db)) |_| {} else |_| return;
         try w.print(". The database that is here gets there in two steps: `kissly backup " ++
-            "--data={s} shop.db`, then `kissly restore --data=<new folder> shop.db`", .{
+            "--data={s} shop.db`, then `kissly restore --as=<site|trial> --data=<new folder> " ++
+            "shop.db`", .{
             elsewhere.folder,
         });
     }
@@ -853,8 +888,11 @@ test "data folder: files of a database that is gone are no place for a new one" 
             "  = saved: nothing was changed\n" ++
             "  = why: something deleted or moved site.db alone. Saved rows may be in what " ++
             "is left\n" ++
-            "  = help: put your last backup in its place: `kissly restore --data=$/shop " ++
-            "<your backup>`. It keeps what is there now, in a folder beside it. For a new site, " ++
+            "  = help: put your last backup in its place: `kissly restore --as=<site|trial> " ++
+            "--data=$/shop " ++
+            "<your backup>` (`site` when this database is the site from now on, `trial` for a " ++
+            "copy to look at). It keeps what is there now, in a folder " ++
+            "beside it. For a new site, " ++
             "take another folder\n";
         try env.refuses(start_refused, "shop", words);
         try env.refuses(create_refused, "shop", words);
@@ -873,8 +911,11 @@ test "data folder: an empty database, a link to one, and one that may not be wri
         "empty\n" ++
         "  = saved: nothing was changed\n" ++
         "  = why: a database never is: something cut the file\n" ++
-        "  = help: put your last backup in its place: `kissly restore --data=$/shop <your " ++
-        "backup>`. It keeps what is there now, in a folder beside it\n");
+        "  = help: put your last backup in its place: `kissly restore --as=<site|trial> " ++
+        "--data=$/shop " ++
+        "<your " ++
+        "backup>` (`site` when this database is the site from now on, `trial` for a copy to " ++
+        "look at). It keeps what is there now, in a folder beside it\n");
 
     try env.tmp.dir.writeFile(.{ .sub_path = "shop/site.db", .data = "pages" });
     try env.accepts(start_refused, "shop");
@@ -961,21 +1002,35 @@ test "data folder: what is not settled is refused by all three, and the first th
         .{ .name = rescued_prefix ++ "1", .words = "  --> $/shop/site.db.rescued-1\n  = " },
         .{
             .name = rescued_prefix ++ "2",
-            .words = "`kissly restore --data=$/shop $/shop/site.db.rescued-2`",
+            .words = "`kissly restore --as=<site|trial> --data=$/shop $/shop/site.db.rescued-2` " ++
+                "(`site` when this database is the site from now on, `trial` for a copy to look " ++
+                "at)",
         },
         .{
             .name = restore_from_name,
             .text = note[0..20],
-            .words = "`kissly restore --data=$/shop <your backup>`",
+            .words = "`kissly restore --as=<site|trial> --data=$/shop <your backup>` (`site` " ++
+                "when this database is the site from now on, `trial` for a copy to look at)",
         },
         .{
             .name = restore_from_name,
             .text = note,
-            .words = "`kissly restore --data=$/shop /backups/shop.db`",
+            .words = "`kissly restore --as=<site|trial> --data=$/shop /backups/shop.db` (`site` " ++
+                "when this database is the site from now on, `trial` for a copy to look at)",
         },
+        // Of a restore that was told what the database is: said again.
+        .{
+            .name = restore_from_name,
+            .text = "trial\n" ++ note,
+            .words = "`kissly restore --as=trial --data=$/shop /backups/shop.db`\n",
+        },
+        // A copy that waits says itself what it is, whatever the note
+        // says: this one says nothing, and either word ends it.
         .{
             .name = restored_name,
-            .words = "`kissly restore --data=$/shop $/shop/site.db.restored`",
+            .words = "`kissly restore --as=<site|trial> --data=$/shop $/shop/site.db.restored` " ++
+                "(`site` when this database is the site from now on, `trial` for a copy to " ++
+                "look at)\n",
         },
     };
     for (cases) |case| {
@@ -996,15 +1051,33 @@ test "data folder: what is not settled is refused by all three, and the first th
 }
 
 test "data folder: a restore's note is whole, or none" {
-    const note = "site.db.replaced-1\n/backups/shop.db\n";
-    const read = RestoreNote.read(note).?;
-    try testing.expectEqualStrings("site.db.replaced-1", read.replaced);
-    try testing.expectEqualStrings("/backups/shop.db", read.source);
-    for (0..note.len) |len| try testing.expectEqual(null, RestoreNote.read(note[0..len]));
+    // Of a build that did not ask what the database is, and of this one.
+    const note_wordless = "site.db.replaced-1\n/backups/shop.db\n";
+    const notes = [_]struct { text: []const u8, as: ?RestoredAs }{
+        .{ .text = note_wordless, .as = null },
+        .{ .text = "site\n" ++ note_wordless, .as = .site },
+        .{ .text = "trial\n" ++ note_wordless, .as = .trial },
+    };
+    for (notes) |case| {
+        const note = case.text;
+        const read = RestoreNote.read(note).?;
+        try testing.expectEqualStrings("site.db.replaced-1", read.replaced);
+        try testing.expectEqualStrings("/backups/shop.db", read.source);
+        try testing.expectEqual(case.as, read.as);
+        for (0..note.len) |len| try testing.expectEqual(null, RestoreNote.read(note[0..len]));
+        if (read.as == null) continue;
+        var written: std.ArrayListUnmanaged(u8) = .empty;
+        defer written.deinit(testing.allocator);
+
+        try read.write(written.writer(testing.allocator));
+        try testing.expectEqualStrings(note, written.items);
+    }
     // No folder but one of its own, in the data folder.
     try testing.expectEqual(null, RestoreNote.read("site.db.replaced-/../..\n/a\n"));
     try testing.expectEqual(null, RestoreNote.read("shop\n/a\n"));
     try testing.expectEqual(null, RestoreNote.read("site.db.replaced-1\nshop.db\n"));
+    // A word that is neither.
+    try testing.expectEqual(null, RestoreNote.read("both\nsite.db.replaced-1\n/a\n"));
 }
 
 test "data folder: a disk with less than the room a server needs" {

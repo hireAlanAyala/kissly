@@ -68,6 +68,7 @@ const Supervisor = supervisor.SupervisorType(supervisor.OS);
 const Supervision = @import("dte/supervision.zig").SupervisionType(Server, Supervisor);
 const admin = @import("dte/admin.zig");
 const marks = @import("dte/marks.zig");
+const storage_packs = @import("dte/storage_packs.zig");
 const log = marks.wrap_log(std.log.scoped(.main));
 
 /// Tick interval in nanoseconds (10ms).
@@ -122,7 +123,7 @@ pub fn main() !void {
         .trace => |cli| cmd_trace(cli),
         .reset => cmd_reset(),
         .backup => |cli| cmd_copy(.backup, cli.data, cli.file),
-        .restore => |cli| cmd_copy(.restore, cli.data, cli.file),
+        .restore => |cli| cmd_copy(.{ .restore = cli.as }, cli.data, cli.file),
         .failures => |cli| cmd_failures(cli),
         .replay => |cli| cmd_replay(cli),
     }
@@ -174,7 +175,11 @@ fn cmd_create(cli: arguments.CreateArgs) void {
 }
 
 /// `kissly backup` and `kissly restore`.
-fn cmd_copy(command: enum { backup, restore }, data: []const u8, file: []const u8) void {
+fn cmd_copy(
+    command: union(enum) { backup, restore: ?arguments.RestoreAs },
+    data: []const u8,
+    file: []const u8,
+) void {
     const stdout = std.io.getStdOut().writer().any();
     const stderr = std.io.getStdErr().writer().any();
     // What a database copied has to have is what this build says.
@@ -194,7 +199,17 @@ fn cmd_copy(command: enum { backup, restore }, data: []const u8, file: []const u
 
     const done = switch (command) {
         .backup => backup_command.backup(arena.allocator(), stdout, stderr, data, file),
-        .restore => restore_command.restore(arena.allocator(), stdout, stderr, data, file),
+        .restore => |as_said| restore_command.restore(
+            arena.allocator(),
+            stdout,
+            stderr,
+            data,
+            file,
+            as_said orelse {
+                restore_command.as_missing_write(stderr, data, file) catch {};
+                std.process.exit(1);
+            },
+        ),
     };
     done catch |err| {
         switch (err) {
@@ -481,6 +496,16 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     } else null;
 
     if (storage.settings_begin()) |refusal| return database_refused(&refusal, db);
+    // Every start of a trial says that it is one. Where files are kept,
+    // the eraser says it, with what it means for them
+    // (`server_packs_erase.zig`).
+    if (comptime !App.uses_pack) {
+        if (storage_packs.restored_peek(&storage)) |restored| {
+            if (restored.as == .trial) log.warn("this database is a trial (restore " ++
+                "--as=trial): a copy to look at. Its crons run and its actions start their " ++
+                "workers, as a site's do", .{});
+        }
+    }
     // Here, with SQLite's own files made and before the first request.
     try data_folder.files_private(arena, db);
     const pending_index = try App.Wal.PendingIndex.create(allocator);
@@ -2194,7 +2219,9 @@ fn log_open_refused(
             "  = saved: nothing was changed\n" ++
             "  = why: the log of {s} is kept there, and another file is in its place\n" ++
             "  = help: to go on with every row of the database and a new log, restore the " ++
-            "database into its own place: `kissly restore --data={s} {s}`. It keeps these " ++
+            "database into its own place: `kissly restore --as=<site|trial> --data={s} {s}` " ++
+            "(`site` when this database is the site from now on, `trial` for a copy to look " ++
+            "at). It keeps these " ++
             "files, in a folder beside it, and does not run the workers that had not finished\n", .{
             log_path, db, folder, db,
         }),
@@ -2205,7 +2232,9 @@ fn log_open_refused(
             "warning above\n" ++
             "  = help: the version that wrote it can still start on it\n" ++
             "  = help: to go on with every row of the database and a new log, restore the " ++
-            "database into its own place: `kissly restore --data={s} {s}`. It keeps these " ++
+            "database into its own place: `kissly restore --as=<site|trial> --data={s} {s}` " ++
+            "(`site` when this database is the site from now on, `trial` for a copy to look " ++
+            "at). It keeps these " ++
             "files, in a folder beside it, and does not run the workers that had not finished\n", .{
             log_path,
             App.Wal.entry_format_version_oldest_read,
@@ -2219,7 +2248,9 @@ fn log_open_refused(
             "  = why: a server of another build wrote it: the entry is in the warning above\n" ++
             "  = help: that build can still start on it\n" ++
             "  = help: to go on with every row of the database and a new log, restore the " ++
-            "database into its own place: `kissly restore --data={s} {s}`. It keeps these " ++
+            "database into its own place: `kissly restore --as=<site|trial> --data={s} {s}` " ++
+            "(`site` when this database is the site from now on, `trial` for a copy to look " ++
+            "at). It keeps these " ++
             "files, in a folder beside it, and does not run the workers that had not finished\n", .{
             log_path, folder, db,
         }),
@@ -2228,7 +2259,9 @@ fn log_open_refused(
             "  = saved: nothing was changed\n" ++
             "  = why: one of the two files came from somewhere else\n" ++
             "  = help: to go on with every row of the database and a new log, restore the " ++
-            "database into its own place: `kissly restore --data={s} {s}`. It keeps these " ++
+            "database into its own place: `kissly restore --as=<site|trial> --data={s} {s}` " ++
+            "(`site` when this database is the site from now on, `trial` for a copy to look " ++
+            "at). It keeps these " ++
             "files, in a folder beside it, and does not run the workers that had not finished\n", .{
             log_path, db, folder, db,
         }),
@@ -2237,7 +2270,9 @@ fn log_open_refused(
             "  = saved: nothing was changed\n" ++
             "  = why: the database is new, or not the one this log was written for\n" ++
             "  = help: to go on with every row of the database and a new log, restore the " ++
-            "database into its own place: `kissly restore --data={s} {s}`. It keeps these " ++
+            "database into its own place: `kissly restore --as=<site|trial> --data={s} {s}` " ++
+            "(`site` when this database is the site from now on, `trial` for a copy to look " ++
+            "at). It keeps these " ++
             "files, in a folder beside it, and does not run the workers that had not finished\n", .{
             log_path, db, folder, db,
         }),
@@ -2247,7 +2282,9 @@ fn log_open_refused(
             "  = why: they began together, and the log holds another entry than the last one " ++
             "the database saved for a worker: one of the two was put back from a copy\n" ++
             "  = help: to go on with every row of the database and a new log, restore the " ++
-            "database into its own place: `kissly restore --data={s} {s}`. It keeps these " ++
+            "database into its own place: `kissly restore --as=<site|trial> --data={s} {s}` " ++
+            "(`site` when this database is the site from now on, `trial` for a copy to look " ++
+            "at). It keeps these " ++
             "files, in a folder beside it, and does not run the workers that had not finished\n", .{
             log_path, db, folder, db,
         }),

@@ -124,7 +124,7 @@ internet.
 | Name | What it gives | State |
 |---|---|---|
 | Files | A page sends a photo, a worker reads it, end to end (`pack.md`) | built (#179) |
-| Files kept for good | A row decides whether a file stays: `ctx.packs` tells an action what came with the call, `pack.delete` ends a file, limits the site's owner sets (`files-for-good.md`, steps 1 to 3 and 5) | done, #188. `restore --as=site` or `--as=trial`: being built |
+| Files kept for good | A row decides whether a file stays: `ctx.packs` tells an action what came with the call, `pack.delete` ends a file, limits the site's owner sets (`files-for-good.md`, steps 1 to 3 and 5) | done, #188; `restore --as=site` or `--as=trial` is always given, #197 |
 | A trial copy sends nothing | A copy of a site restored as a trial holds back its scheduled jobs and its workers until its owner turns them on, so that it charges no card and sends no mail (owner, 2026-12-29) | being designed; its words are shown to the owner first |
 | Webhooks | Another service's message is a reason to ask that service: the recipe "Ask, don't trust". Checking a signature (`webhooks.md`) waits for a service that cannot be asked | built |
 | Names | The names of the commands, the shape of a project (`syntax-audit.md`, 14 to 16); `ctx.dispatch` becomes `ctx.call` | built |

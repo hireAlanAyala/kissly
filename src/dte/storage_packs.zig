@@ -27,19 +27,30 @@
 //! A file is in `framework_packs` (kept), in `framework_packs_deleted`, or
 //! in neither (an upload nobody saved yet, which a hold keeps from ending).
 //!
-//! `framework_pack_restored`: one row at most, the time at which this
-//! database was put back from a copy (`restore`); none in a database that
-//! never was. A copy does not know whether it is alone: the site it was
-//! made of may run still, on the same bucket, and the database that it
-//! replaced is kept and can be put back. So for a while after that time it
-//! erases no file that is older than it (`server_packs_erase.zig`,
-//! `restored_wait_ms`). The row is never taken away: the next restore
-//! writes its own time over it.
+//! `framework_pack_restored`: one row at most, of a database that was put
+//! back from a copy (`restore`): when (`at_ms`), and what the operator said
+//! it is (`put_back_as`). None in a database that never was. A copy does
+//! not know whether it is alone: the site it was made of may run still, on
+//! the same bucket. Only the operator knows, so `restore` asks, with no
+//! default (`RestoredAs`), and the eraser goes by the answer
+//! (`server_packs_erase.zig`, `waits`). The word is in the database and
+//! nowhere else, so it goes where the database goes: through every start,
+//! into every copy and backup of it, until the next restore writes its own
+//! over it. A row with no word is of a restore by a build that did not ask.
+//! The word counts only with the restore that wrote it: its time stands
+//! beside it (`put_back_as_at_ms`), and a restore by a build that did not
+//! ask writes a new time and leaves the old word, which then is no word.
+//!
+//! The time of a restore is never before the time in any name the copy
+//! holds (`put_back`): the clock of the machine that restores may be
+//! behind, and every file the copy names is to be "not newer than the
+//! restore" all the same.
 
 const std = @import("std");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
 
+const pack_name = @import("pack_name.zig");
 const sqlite = @import("sqlite.zig");
 const storage_file = @import("storage.zig");
 const c = sqlite.c;
@@ -53,14 +64,44 @@ pub const create_sql =
     "CREATE TABLE IF NOT EXISTS framework_pack_holds (" ++
     "op INTEGER NOT NULL, dispatch INTEGER NOT NULL, file TEXT NOT NULL, " ++
     "PRIMARY KEY (op, dispatch, file)) WITHOUT ROWID;" ++
-    "CREATE INDEX IF NOT EXISTS framework_pack_holds_file ON framework_pack_holds (file);" ++
-    restored_create_sql;
+    "CREATE INDEX IF NOT EXISTS framework_pack_holds_file ON framework_pack_holds (file);";
 
-// On its own too: a copy that `restore` settles may be older than the
-// table, and is given it there.
+// Made apart (`restored_table`): at a start with the tables above, and by
+// `restore` in a copy that may be older than they are.
 const restored_create_sql =
     "CREATE TABLE IF NOT EXISTS framework_pack_restored (" ++
-    "id INTEGER PRIMARY KEY CHECK (id = 1), at_ms INTEGER NOT NULL CHECK (at_ms > 0));";
+    "id INTEGER PRIMARY KEY CHECK (id = 1), at_ms INTEGER NOT NULL CHECK (at_ms > 0), " ++
+    restored_as_column ++ ", " ++ restored_as_at_column ++ ");";
+const restored_as_column = "put_back_as TEXT CHECK (put_back_as IN ('site', 'trial'))";
+const restored_as_at_column = "put_back_as_at_ms INTEGER";
+// The table of a build that did not ask what the copy is has no such
+// column. It is given one, and its row has no word.
+const restored_as_there_sql =
+    "SELECT 1 FROM pragma_table_info('framework_pack_restored') WHERE name = 'put_back_as';";
+const restored_as_add_sql =
+    "ALTER TABLE framework_pack_restored ADD COLUMN " ++ restored_as_column ++ ";" ++
+    "ALTER TABLE framework_pack_restored ADD COLUMN " ++ restored_as_at_column ++ ";";
+
+/// What the operator said a database that was put back is (`restore
+/// --as=`). Its names are the flag's values and the column's.
+pub const RestoredAs = enum {
+    /// This database is the site from now on.
+    site,
+    /// A copy to look at: the site it was made of runs on, or may.
+    trial,
+};
+
+/// A database that was put back: when, and as what. No word: it was put
+/// back by a build that did not ask.
+pub const Restored = struct {
+    at_ms: i64,
+    as: ?RestoredAs,
+};
+
+/// The time of a file that left and is never erased: no round's time
+/// reaches it (`erase_next`). Its row stays, so its name is never saved
+/// again.
+pub const never_ms = std.math.maxInt(i64);
 
 /// How a file left: `framework_packs_deleted.state`.
 pub const State = enum(u8) { deleted = 0, unheld = 1, erased = 2 };
@@ -106,16 +147,36 @@ const holds_next_sql =
     "SELECT op, dispatch FROM framework_pack_holds " ++
     "WHERE (op, dispatch) > (?1, ?2) ORDER BY op, dispatch LIMIT 1;";
 const erase_next_sql =
-    "SELECT file FROM framework_packs_deleted WHERE file > ?1 AND " ++
+    "SELECT file, state, at_ms FROM framework_packs_deleted WHERE file > ?1 AND " ++
     "((state = 0 AND at_ms <= ?2) OR (state = 1 AND at_ms <= ?3)) " ++
     "AND NOT EXISTS (SELECT 1 FROM framework_pack_holds h " ++
     "WHERE h.file = framework_packs_deleted.file) " ++
     "ORDER BY file LIMIT 1;";
 const erased_sql = "UPDATE framework_packs_deleted SET state = 2 WHERE file = ?1;";
-const restored_read_sql = "SELECT at_ms FROM framework_pack_restored WHERE id = 1;";
+// The word of another restore than the row's is no word.
+pub const restored_read_sql =
+    "SELECT at_ms, CASE WHEN put_back_as_at_ms = at_ms THEN put_back_as END " ++
+    "FROM framework_pack_restored WHERE id = 1;";
 const restored_write_sql =
-    "INSERT INTO framework_pack_restored (id, at_ms) VALUES (1, ?1) " ++
-    "ON CONFLICT (id) DO UPDATE SET at_ms = excluded.at_ms;";
+    "INSERT INTO framework_pack_restored (id, at_ms, put_back_as, put_back_as_at_ms) " ++
+    "VALUES (1, ?1, ?2, ?1) ON CONFLICT (id) DO UPDATE SET at_ms = excluded.at_ms, " ++
+    "put_back_as = excluded.put_back_as, put_back_as_at_ms = excluded.put_back_as_at_ms;";
+// Every name the copy holds: kept, left, and held by a worker. A copy has
+// the tables that the build it was made by had, and that only when its
+// application packed files then.
+const names_sql = [_][*:0]const u8{
+    "SELECT file FROM framework_packs;",
+    "SELECT file FROM framework_packs_deleted;",
+    "SELECT file FROM framework_pack_holds;",
+};
+const names_tables = [names_sql.len][*:0]const u8{
+    "framework_packs", "framework_packs_deleted", "framework_pack_holds",
+};
+const table_there_sql = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1;";
+const left_next_sql =
+    "SELECT file FROM framework_packs_deleted WHERE file > ?1 AND state < 2 AND at_ms < ?2 " ++
+    "ORDER BY file LIMIT 1;";
+const left_never_sql = "UPDATE framework_packs_deleted SET at_ms = ?2 WHERE file = ?1;";
 
 /// After the tables are there (`Storage.packs_create`), with the storage's
 /// other statements of packed files (`Storage.packs_begin`).
@@ -317,6 +378,13 @@ pub fn holds_next(storage: anytype, after: ?Dispatch) ?Dispatch {
     };
 }
 
+/// A file whose bytes are to be erased: its name, how it left and when.
+pub const Due = struct {
+    file: []const u8,
+    state: State,
+    at_ms: i64,
+};
+
 /// The first file after `after` whose bytes are to be erased: deleted at
 /// or before `deleted_max_ms`, or let go by a worker's end at or before
 /// `unheld_max_ms`, and that no worker holds now (an action may delete a
@@ -327,7 +395,7 @@ pub fn erase_next(
     deleted_max_ms: i64,
     unheld_max_ms: i64,
     buffer: []u8,
-) ?[]const u8 {
+) ?Due {
     assert(!storage.in_transaction());
     storage_file.framework_statement_begin();
     defer storage_file.framework_statement_end();
@@ -349,7 +417,12 @@ pub fn erase_next(
     const bytes: [*]const u8 = @ptrCast(c.sqlite3_column_text(stmt, 0).?);
     // Copied before the statement ends, which owns the bytes.
     stdx.copy_disjoint(.exact, u8, buffer[0..size], bytes[0..size]);
-    return buffer[0..size];
+    // Its table's CHECK, and the statement's own condition.
+    const state: State = @enumFromInt(c.sqlite3_column_int(stmt, 1));
+    assert(state != .erased);
+    const at_ms = c.sqlite3_column_int64(stmt, 2);
+    assert(at_ms <= @max(deleted_max_ms, unheld_max_ms));
+    return .{ .file = buffer[0..size], .state = state, .at_ms = at_ms };
 }
 
 /// The store has the file's bytes no more. Outside any transaction. False
@@ -382,43 +455,214 @@ pub fn sync(storage: anytype) bool {
     return rc == c.SQLITE_OK;
 }
 
-/// For a copy of the database that becomes a site's (`restore`), before it
-/// has the database's name: it was put back at `at_ms`. Of an application
-/// that packs files or not, of a build that had the table or not: the
-/// table is made when it is not there. False when SQLite refused a write;
-/// the copy is then not used.
-pub fn restored_write(storage: anytype, at_ms: i64) bool {
+/// The restore's table as this build has it, in a database that may have
+/// that of a build before the word, or none. Among the framework's own
+/// statements, which the caller has begun. False when SQLite refused.
+/// Twice changes nothing.
+pub fn restored_table(storage: anytype) bool {
     assert(!storage.in_transaction());
-    assert(at_ms > 0);
+    if (c.sqlite3_exec(storage.db, restored_create_sql, null, null, null) != c.SQLITE_OK) {
+        return false;
+    }
+    const there = storage.pack_statement(restored_as_there_sql);
+    defer _ = c.sqlite3_finalize(there);
+
+    switch (c.sqlite3_step(there)) {
+        c.SQLITE_ROW => return true,
+        c.SQLITE_DONE => {},
+        else => return false,
+    }
+    return c.sqlite3_exec(storage.db, restored_as_add_sql, null, null, null) == c.SQLITE_OK;
+}
+
+/// What `put_back` did.
+pub const PutBack = struct {
+    /// The restore's time: the clock's, or the newest name's when the
+    /// clock is behind it.
+    at_ms: i64,
+    /// What the copy said it was before: null for one that never was put
+    /// back.
+    before: ?Restored,
+    /// The files that left on a trial and are now never erased.
+    never: u32,
+};
+
+/// For a copy of the database that is put in a site's place (`restore`),
+/// before it has the database's name: it is put back now, as what the
+/// operator said. `clock_ms` is this machine's clock.
+///
+/// Its time is the later of the clock and the newest time in a name the
+/// copy holds, so that no file the copy names is newer than its restore,
+/// whatever the clock says.
+///
+/// A copy that was a trial, or that has no word, and is put back as the
+/// site: what left on it, of the files that were there before it was put
+/// back, is never erased. Testers deleted those, and the site whose
+/// backup this should have been showed them. The rows stay and their
+/// time is `never_ms`.
+///
+/// Of a build that had the table or not: it is made, or given its
+/// columns, when they are not there. Null when SQLite refused, or a name
+/// in the copy is not one of ours; the copy is then not used.
+pub fn put_back(storage: anytype, clock_ms: i64, as: RestoredAs) ?PutBack {
+    assert(!storage.in_transaction());
+    assert(clock_ms > 0);
     storage_file.framework_statement_begin();
     defer storage_file.framework_statement_end();
 
-    if (c.sqlite3_exec(storage.db, restored_create_sql, null, null, null) != c.SQLITE_OK) {
-        return false;
+    if (!restored_table(storage)) return null;
+    const read = storage.pack_statement(restored_read_sql);
+    defer _ = c.sqlite3_finalize(read);
+
+    const before = restored_row(read) catch return null;
+    const newest_ms = names_newest_ms(storage) orelse return null;
+    const at_ms = @max(clock_ms, newest_ms);
+    var never: u32 = 0;
+    const left_there = table_there(storage, names_tables[1]) orelse return null;
+    if (left_there and as == .site) {
+        if (before) |old| switch (old.as orelse .trial) {
+            .site => {},
+            // With no word, nothing says that the old time was not before
+            // a name it held (a clock behind): everything that left stays.
+            .trial => never = left_never(
+                storage,
+                if (old.as == null) never_ms else old.at_ms,
+            ) orelse return null,
+        };
     }
     const stmt = storage.pack_statement(restored_write_sql);
     defer _ = c.sqlite3_finalize(stmt);
 
+    const word = @tagName(as);
     bind_ok(c.sqlite3_bind_int64(stmt, 1, at_ms));
-    return c.sqlite3_step(stmt) == c.SQLITE_DONE;
+    bind_ok(c.sqlite3_bind_text(stmt, 2, word.ptr, @intCast(word.len), null));
+    if (c.sqlite3_step(stmt) != c.SQLITE_DONE) return null;
+    assert(at_ms >= clock_ms);
+    assert(at_ms >= newest_ms);
+    return .{ .at_ms = at_ms, .before = before, .never = never };
 }
 
-/// When this database was put back from a copy; null for one that never
-/// was. Stops the server when it cannot be read: without it, files that
-/// another database names could be erased.
-pub fn restored_read(storage: anytype) ?i64 {
+/// The newest time in a name the copy holds; 0 when it holds none. Null
+/// when the names cannot be read, or one is not a name of ours.
+fn names_newest_ms(storage: anytype) ?i64 {
+    var newest_ms: i64 = 0;
+    for (names_sql, names_tables) |sql, table| {
+        if (!(table_there(storage, table) orelse return null)) continue;
+        const stmt = storage.pack_statement(sql);
+        defer _ = c.sqlite3_finalize(stmt);
+
+        while (true) {
+            switch (c.sqlite3_step(stmt)) {
+                c.SQLITE_ROW => {},
+                c.SQLITE_DONE => break,
+                else => return null,
+            }
+            const size: usize = @intCast(c.sqlite3_column_bytes(stmt, 0));
+            const bytes: [*]const u8 = @ptrCast(c.sqlite3_column_text(stmt, 0) orelse return null);
+            const object = pack_name.Object.key_read(bytes[0..size]) orelse return null;
+            assert(object.time_ms > 0);
+            newest_ms = @max(newest_ms, object.time_ms);
+        }
+    }
+    return newest_ms;
+}
+
+/// Null when SQLite could not say.
+fn table_there(storage: anytype, table: [*:0]const u8) ?bool {
+    const stmt = storage.pack_statement(table_there_sql);
+    defer _ = c.sqlite3_finalize(stmt);
+
+    bind_ok(c.sqlite3_bind_text(stmt, 1, table, -1, null));
+    return switch (c.sqlite3_step(stmt)) {
+        c.SQLITE_ROW => true,
+        c.SQLITE_DONE => false,
+        else => null,
+    };
+}
+
+/// Every file that left, is not erased, and was added at or before
+/// `added_max_ms`, is never erased. How many; null when SQLite refused.
+fn left_never(storage: anytype, added_max_ms: i64) ?u32 {
+    const next = storage.pack_statement(left_next_sql);
+    defer _ = c.sqlite3_finalize(next);
+
+    const write = storage.pack_statement(left_never_sql);
+    defer _ = c.sqlite3_finalize(write);
+
+    var count: u32 = 0;
+    var after_buffer: [pack_name.key_size_max]u8 = undefined;
+    var after: []const u8 = "";
+    while (true) {
+        defer _ = c.sqlite3_reset(next);
+
+        bind_ok(c.sqlite3_bind_text(next, 1, after.ptr, @intCast(after.len), null));
+        bind_ok(c.sqlite3_bind_int64(next, 2, never_ms));
+        switch (c.sqlite3_step(next)) {
+            c.SQLITE_ROW => {},
+            c.SQLITE_DONE => return count,
+            else => return null,
+        }
+        const size: usize = @intCast(c.sqlite3_column_bytes(next, 0));
+        if (size == 0 or size > after_buffer.len) return null;
+        const bytes: [*]const u8 = @ptrCast(c.sqlite3_column_text(next, 0).?);
+        stdx.copy_disjoint(.exact, u8, after_buffer[0..size], bytes[0..size]);
+        after = after_buffer[0..size];
+        const object = pack_name.Object.key_read(after) orelse return null;
+        if (object.time_ms > added_max_ms) continue;
+
+        defer _ = c.sqlite3_reset(write);
+
+        bind_file(write, 1, after);
+        bind_ok(c.sqlite3_bind_int64(write, 2, never_ms));
+        if (c.sqlite3_step(write) != c.SQLITE_DONE) return null;
+        count += 1;
+    }
+}
+
+/// When this database was put back from a copy, and as what; null for one
+/// that never was. Stops the server when it cannot be read: without it,
+/// files that another database names could be erased.
+pub fn restored_read(storage: anytype) ?Restored {
     storage_file.framework_statement_begin();
     defer storage_file.framework_statement_end();
 
     const stmt = storage.pack_kept.restored_read.?;
     defer _ = c.sqlite3_reset(stmt);
 
+    return restored_row(stmt) catch @panic("storage: cannot read framework_pack_restored");
+}
+
+/// `restored_read` for a start of an application that packs no file, and
+/// so has none of the statements above: the table is there only in a
+/// database that `restore` made. Null also when it cannot be read: it is
+/// asked for what a start says, and nothing is erased by it.
+pub fn restored_peek(storage: anytype) ?Restored {
+    storage_file.framework_statement_begin();
+    defer storage_file.framework_statement_end();
+
+    var stmt: ?*c.sqlite3_stmt = null;
+    // No such table, or one of a build before the word.
+    if (c.sqlite3_prepare_v2(storage.db, restored_read_sql, -1, &stmt, null) != c.SQLITE_OK) {
+        return null;
+    }
+    defer _ = c.sqlite3_finalize(stmt);
+
+    return restored_row(stmt.?) catch null;
+}
+
+fn restored_row(stmt: *c.sqlite3_stmt) error{Unread}!?Restored {
     switch (c.sqlite3_step(stmt)) {
         c.SQLITE_ROW => {},
         c.SQLITE_DONE => return null,
-        else => @panic("storage: cannot read framework_pack_restored"),
+        else => return error.Unread,
     }
     const at_ms = c.sqlite3_column_int64(stmt, 0);
     assert(at_ms > 0); // Its table's CHECK.
-    return at_ms;
+    if (c.sqlite3_column_type(stmt, 1) == c.SQLITE_NULL) return .{ .at_ms = at_ms, .as = null };
+    const size: usize = @intCast(c.sqlite3_column_bytes(stmt, 1));
+    const bytes: [*]const u8 = @ptrCast(c.sqlite3_column_text(stmt, 1).?);
+    // Its table's CHECK: a word that is neither is a damaged row.
+    const as = std.meta.stringToEnum(RestoredAs, bytes[0..size]) orelse
+        @panic("storage: framework_pack_restored says neither site nor trial");
+    return .{ .at_ms = at_ms, .as = as };
 }

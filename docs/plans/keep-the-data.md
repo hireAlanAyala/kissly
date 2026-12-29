@@ -48,8 +48,8 @@ server exits, and the start names the last backup.
 
 **Two commands.** `kissly backup --data=<folder> <file>`: one file, whether the server
 runs or not, one moment, checked and synced before it has its name, never
-over another file. `kissly restore --data=<folder> <file>`: takes the lock, checks the
-file, moves what is there aside together, deletes nothing. It refuses a
+over another file. `kissly restore --as=<site|trial> --data=<folder> <file>`:
+takes the lock, checks the file, moves what is there aside together, deletes nothing. It refuses a
 file that is damaged or not ours, migrations newer than the build, and too
 little room. Stopped half way, the next start says so and names it again.
 With unfinished workers in the backup it refuses until told

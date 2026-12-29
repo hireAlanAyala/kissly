@@ -112,6 +112,14 @@ const cases = [_]Case{
     .{ .command = "backup --data=$DATA" },
     .{ .command = "backup --data=$DATA $DATA" },
     .{ .command = "backup --data=$DATA/gone a.db" },
+    // Nothing says for the operator what a database that is put back is.
+    .{ .command = "restore --data=$DATA a.db" },
+    .{ .command = "restore --as=copy --data=$DATA a.db" },
+    // A text that cannot know the word writes it so. Pasted as it is, a
+    // shell stops at `<` and `|`; quoted, the command refuses it, and a
+    // shell that found a file named `site` leaves `--as=` with no word.
+    .{ .command = "restore --as=<site|trial> --data=$DATA a.db" },
+    .{ .command = "restore --as= --data=$DATA a.db" },
 };
 
 const golden_path = "src/testdata/command_errors.txt";

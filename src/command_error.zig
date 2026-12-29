@@ -160,6 +160,8 @@ pub const Name = enum {
     backup_closed,
     backup_is_folder,
     backup_not_site,
+    /// `restore` was not told whether the database is the site or a trial.
+    restore_as_missing,
     restore_stopped,
     reset_stopped,
     data_of_site,

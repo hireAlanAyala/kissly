@@ -15,6 +15,8 @@ pub const StartCommand = struct {
     /// And deletes some (`pack.delete`): its start says how long their
     /// bytes are kept.
     deletes: bool,
+    /// Beside the site it is a copy of: another port, and never its bucket.
+    trial: bool = false,
 
     pub fn init(data: []const u8, packs: bool, deletes: bool) StartCommand {
         assert(data.len > 0);
@@ -36,11 +38,17 @@ pub const StartCommand = struct {
         _ = fmt;
         _ = options;
         try word_write(writer, command.program);
-        try writer.writeAll(" start --address=127.0.0.1 --port=3000 --data=");
+        try writer.writeAll(if (command.trial)
+            " start --address=127.0.0.1 --port=3001 --data="
+        else
+            " start --address=127.0.0.1 --port=3000 --data=");
         try word_write(writer, command.data);
         // Which bucket is not known here: pasted as it is, the start says
         // what the address has to be.
-        if (command.packs) try writer.writeAll(" '--pack=https://<endpoint>/<bucket>'");
+        if (command.packs) try writer.writeAll(if (command.trial)
+            " '--pack=https://<endpoint>/<a bucket of the trial's own>'"
+        else
+            " '--pack=https://<endpoint>/<bucket>'");
         // How much may be added in an hour: the recommended numbers, there
         // to be read and changed (`pack_start.hour_limits_read`).
         if (command.packs) try writer.writeAll(" --pack-hour-site=1GiB " ++
@@ -56,7 +64,7 @@ pub const StartCommand = struct {
 pub fn after_write(
     writer: anytype,
     folder: []const u8,
-    key: enum { new, kept },
+    key: enum { new, kept, trial },
     packs: bool,
     deletes: bool,
 ) !void {
@@ -74,8 +82,13 @@ pub fn after_write(
             "SECRET_KEY (once: `openssl rand -hex 16` makes one, to keep):\n",
         .kept => "To run the site on it, in the project's folder, with the site's key in " ++
             "SECRET_KEY (with another, everyone is signed out):\n",
+        .trial => "To look at the trial, in the project's folder, with the site's key in " ++
+            "SECRET_KEY (with another, nobody is signed in on it), on a port and with " ++
+            "everything else of its own:\n",
     });
-    try writer.print("  {}\n", .{StartCommand.init(folder, packs, deletes)});
+    var command = StartCommand.init(folder, packs, deletes);
+    command.trial = key == .trial;
+    try writer.print("  {}\n", .{command});
 }
 
 /// `text` as one word of a shell's.

@@ -383,6 +383,10 @@ pub const BackupArgs = struct {
     file: []const u8,
 };
 
+/// What a database that is put back is, which only the operator knows
+/// (`restore --as=`): the word the database keeps.
+pub const RestoreAs = @import("dte/storage_packs.zig").RestoredAs;
+
 /// `kissly restore`: a copy put in the database's place
 /// (`restore_command.zig`).
 pub const RestoreArgs = struct {
@@ -390,24 +394,38 @@ pub const RestoreArgs = struct {
         \\kissly restore: put a backup in the data's place, with the server stopped
         \\
         \\Usage:
-        \\  kissly restore --data=<folder> <file>
+        \\  kissly restore --as=site --data=<folder> <file>
+        \\  kissly restore --as=trial --data=<folder> <file>
         \\
         \\Example, for a file `kissly backup` made:
-        \\  kissly restore --data=/var/lib/shop /var/backups/shop-monday.db
+        \\  kissly restore --as=site --data=/var/lib/shop /mnt/backups/shop.db
+        \\  kissly restore --as=trial --data=/var/lib/shop-try /mnt/backups/shop.db
         \\
         \\Always given:
-        \\  --data=<folder>     The site's data
+        \\  --as=site           This database is the site from now on. It erases the
+        \\                      files that are deleted, on the days of the start
+        \\  --as=trial          A copy to look at, while the site runs on. It never
+        \\                      erases a file that the backup names, nor one that
+        \\                      was added before now
+        \\  --data=<folder>     The site's data, or a new folder for a trial
         \\  <file>              The backup
+        \\
+        \\There is no default: only you know which it is. A trial's crons run, and
+        \\its actions start their workers, as a site's do.
         \\
         \\What was there is moved aside, into a folder beside it: nothing is deleted.
         \\Workers that had not finished in the backup are named, and not run.
         \\
         \\Exit 0: in place. 1: refused, and why is said. One that was stopped half way is
-        \\ended by the same command, and a server does not start before.
+        \\ended by the command a start then says, and a server does not start before.
         \\Guide: framework/guide/on-the-internet.md
         \\
     ;
 
+    /// Null is refused by the command, with what each word means
+    /// (`restore_command.as_refused`): the flags' own words say only that
+    /// it is missing.
+    as: ?RestoreAs = null,
     data: []const u8,
     @"--": void,
     /// The file to put in place.

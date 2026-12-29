@@ -82,9 +82,12 @@ Then try the whole version on real data. Restore a backup into a folder of its
 own, and start on that:
 
 ```
-kissly restore --data=/var/lib/shop-try /mnt/backups/shop-2026-12-27.db
+kissly restore --as=trial --data=/var/lib/shop-try /mnt/backups/shop-2026-12-27.db
 ```
 
+`--as=trial` says that it is a copy to look at: it never erases a file that the
+backup names, so what the site had then is safe from it. That is all the word
+changes.
 It holds people's real data, and its crons and workers run: give it no keys of
 your payment or mail service.
 

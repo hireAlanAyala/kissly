@@ -573,15 +573,6 @@ pub const met = [_]Limit{
         .what = "Days the bytes of a deleted file may be kept (`--pack-delete-days`)",
         .why = "Ten years, past any backup's age; more is never, which is said by not deleting.",
     },
-    .{
-        .group = .uploads,
-        .name = "server_packs_erase.restored_wait_ms",
-        .value = @import("server_packs_erase.zig").restored_wait_ms,
-        .unit = .milliseconds,
-        .what = "How long after `restore` a database erases no file that was added before it",
-        .why = "The database it replaced, or the site it is a trial of, may name the file " ++
-            "still; a week is when a wrong restore or a trial on the site's bucket is seen.",
-    },
     of(.uploads, pack_admission, "visitor_passes_max", .count, .{
         .what = "Files one visitor adds in an hour",
         .why = "Many more than anyone adds by hand; the next is refused, and the page is told " ++
