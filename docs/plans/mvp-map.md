@@ -206,8 +206,8 @@ syntax, and each change would have to be made in every language.
 | One durable thing | The database is all there is to keep; the server's own log goes (`one-durable-thing.md`) | designed |
 | Lost answers | Work that was sent and never heard of again. Until then an application needs a cron that asks again, as "Ask, don't trust" has | designed |
 | Status | What the server is doing now, and a health address (`repl-and-status.md`) | designed |
-| When a save is saved | The answer comes after the disk has it. Until then a power cut can take the last seconds; a killed server loses nothing. Speed is measured before and after, and the owner sees it first | designed, twice reviewed; not built |
-| One core | A server of one core answered 656 requests a second, where Express did 14,300 (`mvp-2.md`, "One core"). Until then the guide asks for two | design begun |
+| When a save is saved | The answer comes after the disk has it. Until then a power cut can take the last seconds; a killed server loses nothing. Speed is measured before and after, and the owner sees it first | designed, twice reviewed; not built (`when-a-save-is-saved.md`) |
+| One core | A server of one core answered 656 requests a second, where Express did 14,300 (`mvp-2.md`, "One core"). A small mend for one core alone comes now; the whole design waits (`one-core.md`) | designed; the small mend building |
 | REPL | Run one action by hand; print it as a raw HTTP request (`repl-and-status.md`) | proposed |
 | Audit trail | Who changed what | to be designed |
 | Maybe | The developer names what must be tried | decided |
