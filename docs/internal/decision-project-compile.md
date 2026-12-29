@@ -154,15 +154,24 @@ unpack the source, first optimized build): 63 s. The compiler is a
 TypeScript operation and 10 ms per native one in Debug (10 ms and 45 ms
 in ReleaseSafe), measured up to 250 operations.
 
-**Measured again on 2026-12-29, on a loaded machine: the 2.7 s no longer
-holds.** The Debug server alone, compiled whole, caches empty of it: 12.8 s
-for 3 actions and 18.2 s for 902, so about 6 ms an action on a fixed 13 s.
-Half of the 13 s is Zig reading and checking the framework (6.4 s), half is
-making machine code. The framework grew; the actions are not what costs.
+**Measured again on 2026-12-29, on a loaded machine: a new action compiles for
+about 10 s now, not 2.7 s.** The commit of 2026-12-05 still takes 2.75 s. The
+server grew from 3,639 functions to 9,980 in between, a little every day, and
+the time with it. Reading and checking takes 2 s, making machine code 7 to 8,
+linking none. An action costs 3 to 6 ms of it. No flag, linker or smaller cut
+is worth having. A release build takes 61 s at 3 actions and 99 s at 402.
+
+What could change it (`compile/DESIGN.md` in the owner's folder of designs):
+the newer Zig with its own code generator, which TigerBeetle has and does not
+trust yet for this; or a server that takes the project as tables and is
+compiled once, for everybody. A project without Zig actions gives the server
+tables only, no code, so the second is possible. It is not decided, and what it
+does to throughput has to be measured first.
 
 What every save pays, compiled or not (scan, generate, restart to the first
 page), with a `kissly` built for release: 0.5 s for 3 actions, 0.6 s for 102,
-1.2 s for 402, 6.2 s for 902. That part grows faster than the actions do.
+1.2 s for 402, 6.2 s for 902. That part grows faster than the actions do, by one
+fault that is found (`todo.md`, "A save in a project of many actions").
 
 ## The dev loop
 

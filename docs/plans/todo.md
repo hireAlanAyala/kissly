@@ -2785,6 +2785,7 @@ file that has it. Until then `your-first-app.md` says to keep the two together.
 
 What a save costs before any compile grows faster than the number of actions:
 0.6 s at 102, 1.2 s at 402, 6.2 s at 902 (`../internal/decision-project-compile.md`).
-Something in the scan or the generated files goes through all actions for each
-action. Not found yet which. No project is that large today; mend it before
-one is.
+The cause is found: `request_said` in `src/annotation_binding.zig` compares the
+name of every action with every annotation's, also for actions that lack
+nothing. Returning early there, five lines, takes 902 actions from 5.9 s to
+1.2 s, and the generated file stays the same. To land with the next change.
