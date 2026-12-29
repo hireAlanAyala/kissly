@@ -776,12 +776,26 @@ faults were business rules. What could have pointed at them:
       more?" A page of a long list is full on purpose, so first count on the
       example applications how often it would speak for nothing. Until then
       the guide and `AGENTS.md` ask for an `assert`.
-- [ ] **Speed, measured again** (owner, 2026-12-28), after files have landed.
-      Kissly, Express and Fastify, the same pages, data and save settings, on
-      one named rented machine, with one core and with two. The numbers
-      against Fastify are of April; none exists for Express, and the last one
-      for a single core was 2,700 a second. Everything needed to repeat it is
-      published with it. The docs' numbers are replaced then.
+- [x] **Speed, measured again** (owner, 2026-12-28). Requests a second on a
+      rented machine, the same pages, data and save settings; medians of five,
+      every save counted, a second machine within 3%:
+
+      | | Kissly | Fastify | Express |
+      |---|---|---|---|
+      | Two cores, nine pages to one save | 31,500 | 32,800 | 25,200 |
+      | Two cores, pages | 32,200 | 44,100 | 30,900 |
+      | Two cores, saves | 17,600 | 13,500 | 10,900 |
+      | One core, nine pages to one save | 656 | 20,100 | 14,300 |
+
+      May be said: level with Fastify and ahead of Express on two cores, with
+      one request in ten a save. May not be said: faster than Fastify; sparing
+      of the processor (3 to 4 times theirs at light load); anything of one
+      core; that saves survive a power cut.
+- [ ] The docs' April numbers are replaced by these, and the scripts published.
+- [ ] **One core.** The two processes of a server take turns badly on it, and
+      the cheapest servers have one. Put off until after the first outside
+      people (owner, 2026-12-28); the guide asks for two cores until then. The
+      speed on two cores may not fall.
 - [x] **Agents that read a feature when it is whole**, one for each part
       (owner's idea, 2026-12-28), are a step in `AGENTS.md`. Tried on the
       booking application: four of them took under four minutes side by side;

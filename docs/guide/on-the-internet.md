@@ -30,6 +30,9 @@ names.
   `apt install nodejs` gives 18 on Ubuntu 24.04 and 20 on Debian 13, which
   are too old: [Node.js](build-dev-deploy.md#nodejs) has the commands. With
   an old one the server refuses to start, and names the version.
+- **Two processor cores.** The server and your handlers are two
+  processes that work at the same time. On a server with one core we
+  measured about 650 requests a second, and on two about 31,000.
 - **Memory.** The small project `tiger-web new` makes took about a fifth
   of a gigabyte. A project with [workers](workers.md) runs six more Node
   processes, unless `--workers` says otherwise, and they take more than

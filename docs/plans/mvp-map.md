@@ -93,10 +93,9 @@ then what stops others from landing, then what the experiment asks for.
 | 1 | Land what is written | Page tests, the agent file, a file that nobody else can claim, GitHub's checks in parts | in the gates |
 | 2 | Safe updates | A start that fails changes no table; a stop finishes the requests it holds | the first built, the second building |
 | 3 | A reset that cannot reach a site | The database says whether it is a site's or for development | building |
-| 4 | When a save is saved | The answer comes after the disk has it: a power cut lost the last second. A copy is made before a migration | to be designed once the speed numbers are in. Speed is measured before and after, on one machine, and the owner sees it first |
 | 5 | Fresh machines, the mends | What the first round found (`fresh-machines.md`) | building |
 | 6 | The name, then the command line's words | One run of the script, when few branches are open; the help after it or with it | the script is ready; the words building |
-| 7 | Experiment 1b, the rest | More time added to a booking; then two requests again with a **correctness agent** beside the main one (`specialist-agents.md`): does an agent that knows only tests, `check` and `replay` leave fewer rules untested, while the main agent reads less? | its tests are ready |
+| 7 | Experiment 1b, the rest | More time added to a booking; then two requests again with a **correctness agent** beside the main one (`specialist-agents.md`): does an agent that knows only tests, `check` and `replay` leave fewer rules untested, while the main agent reads less? | adding time: done, no hidden test shows a fault (162, two of them wrong themselves); a reader found three smaller ones. The repeats: being prepared |
 | 8 | Changing a rule, old promises kept | A recipe: the row remembers its terms, one function decides, both are tested | being written |
 | 9 | Clear errors | The ones that cost the experiment's agents the most first (`errors.md`, step 1 of 6 built) | after 7 |
 | 10 | The guide in sections | One page to begin with, then pages that are each read alone (`mvp-2.md`); the experiment shows which are opened | after 7 |
@@ -104,6 +103,11 @@ then what stops others from landing, then what the experiment asks for.
 | 12 | Tests from old rows | A test begins from rows kept before a rule changed (`tests-from-kept-rows.md`) | accepted, after 11 |
 
 1 to 6 change Kissly and go on beside 7, whose Kissly no longer changes.
+
+Number 4, when a save is saved, and number 13, one core, are put off until after
+the first outside people (owner, 2026-12-28: few will notice, and what they
+tell us is wanted early). The guide says both to whoever puts a site on the
+internet.
 
 ## Stage 2. What a real application needs
 
@@ -202,6 +206,8 @@ syntax, and each change would have to be made in every language.
 | One durable thing | The database is all there is to keep; the server's own log goes (`one-durable-thing.md`) | designed |
 | Lost answers | Work that was sent and never heard of again. Until then an application needs a cron that asks again, as "Ask, don't trust" has | designed |
 | Status | What the server is doing now, and a health address (`repl-and-status.md`) | designed |
+| When a save is saved | The answer comes after the disk has it. Until then a power cut can take the last seconds; a killed server loses nothing. Speed is measured before and after, and the owner sees it first | designed, twice reviewed; not built |
+| One core | A server of one core answered 656 requests a second, where Express did 14,300 (`mvp-2.md`, "One core"). Until then the guide asks for two | design begun |
 | REPL | Run one action by hand; print it as a raw HTTP request (`repl-and-status.md`) | proposed |
 | Audit trail | Who changed what | to be designed |
 | Maybe | The developer names what must be tried | decided |
