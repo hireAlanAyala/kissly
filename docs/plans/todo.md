@@ -2391,6 +2391,8 @@ poll at CPU speed), run_for_ns(10ms) when idle. Sidecar adaptive idle
 
 ## Tiger Web LSP — typed handler contexts for all languages
 
+**Dropped** (2026-12-29, `ideas-kept-and-dropped.md`). Kept as it was written.
+
 The correct primitive for user-space type inference. Replaces the
 per-language generated declaration files approach (7.8 + 7.9).
 

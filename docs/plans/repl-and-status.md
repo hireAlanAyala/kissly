@@ -18,6 +18,24 @@ output below are sketches to be shown to the owner first.
 A new job goes to the one whose question it is. A new command needs a
 question none of them answers.
 
+## Two designs, 2026-12-29: the owner to choose
+
+- **One action, once.** The command shows the values between the phases, saves
+  nothing, runs no worker (it shows what the worker would be asked), and
+  exits. Both advisers agree with it, with three mends: the time can be given
+  and is always printed; the command for what follows a worker is printed
+  ready to copy; a missing row says that the last run saved nothing. They
+  would name it `run`, as it does not stay open.
+- **A session that stays open and remembers**, on a throwaway copy of the
+  development database. What is typed are the steps of a `.test` file: a
+  request, `after 16m`, `charge_card $a ends charge_paid {...}`. The session can be
+  saved as a test. It needs no second language, which was the advisers'
+  reason against remembering. **They have not seen it.** Dearer to build; after
+  an edit of the code the steps are played again.
+
+Either way, no worker's code runs in it. That is a test's
+(`worker-code-tests.md`).
+
 ## What the REPL owns
 
 One command with three ways to start: an action's name, an address, or a

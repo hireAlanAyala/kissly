@@ -134,17 +134,25 @@ application without us?
 
 ## Stage 3. Stronger `check`
 
+The first five were kept by the owner on 2026-12-29, when every idea so far was
+sorted into kept and dropped, with what the real mistakes of our applications say
+(`ideas-kept-and-dropped.md`).
+
 | Name | What it gives | State |
 |---|---|---|
+| Copies that must agree | A rule repeated in several places is marked, and a copy that differs is named. One of the two largest causes of real mistakes, 11 of 49 | to be designed |
+| A worker's own code | Run against a stand-in for the outside service that is slow, fails or never answers (`worker-code-tests.md`). The other largest cause, 11 of 49 | designed; put off on 2026-12-27, back on the list |
+| REPL | Run an action by hand and see the values between its phases; nothing real is saved and no worker runs (`repl-and-status.md`) | two designs, the owner to choose |
+| Input limits | An action states what data it takes, and `check` tries each edge (`developer-primitives.md`) | designed and reviewed; its words wait for the owner. Would have caught almost none of the 49 |
+| `// writes:` | A handle says which columns it owns, and the build refuses another writer (`draft_handle-write-ownership.md`) | designed in April; after the REPL |
 | Crashes | A crash, and the same request sent again | next |
 | Worker endings | `check` tries each way a worker can end | built |
-| Random requests that go further | They are sent by people who may do the thing, stand at the moments the rows hold, and begin from the tests. Mistakes kept aside: 6 of 40 found where today finds 3; the gap `time-passes` closes (`random-requests.md`) | designed and measured |
+| Random requests that go further | They are sent by people who may do the thing, stand at the moments the rows hold, and begin from the tests. Of 16 planted mistakes it finds 5, where today finds 4, and by most seeds and not by luck; the gap `time-passes` closes (`random-requests.md`) | designed and measured |
 | Links and pages | `check` follows the links of each page it gets, names a dead one, and reports a page whose script fails. Nothing to write. Pressing buttons at random waits until experiment 2 shows a need (`page-tests.md`, section 5) | designed; before experiment 3 |
 | Rule breaker | Leaves out each condition and names those no test noticed. Measured on the booking application: it would name 12 of the 36 faults that got through, 6 with a test one can write today, on a list of 139 lines | after the gaps above; its cheapest part only |
 | Database's floor | The nine promises without which nothing else holds, each with its test and its break (`database-guarantees.md`, steps 1 to 3) | designed |
 | Ordinary JavaScript | The build accepts it, and refuses a mistake that stands behind it (`mvp-2.md`, "The build's structure") | regular expressions: building |
 | Slow queries named | `audit.txt` says how each query finds its rows: `reads all of orders`, `finds by products.id`. The same on every machine, and never a failure | done (#186) |
-| Input limits | An action states what data it takes; random requests use it (`developer-primitives.md`) | open, the owner is refining it |
 
 **Experiment 3: the same repair application**, with the faults that
 survived stage 2 kept in a copy. Does `check` find by itself what the
@@ -228,7 +236,6 @@ syntax, and each change would have to be made in every language.
 | Status | What the server is doing now, and a health address (`repl-and-status.md`) | designed |
 | When a save is saved | The answer comes after the disk has it. Until then a power cut can take the last seconds; a killed server loses nothing. Speed is measured before and after, and the owner sees it first | designed, twice reviewed; not built (`when-a-save-is-saved.md`) |
 | One core | A server of one core answered 656 requests a second, where Express did 14,300 (`mvp-2.md`, "One core"). A small mend for one core alone comes now; the whole design waits (`one-core.md`) | designed; the small mend building |
-| REPL | Run one action by hand; print it as a raw HTTP request (`repl-and-status.md`) | proposed |
 | Audit trail | Who changed what | to be designed |
 | Maybe | The developer names what must be tried | decided |
 
@@ -236,6 +243,12 @@ An experiment that shows one of these is needed moves it to stage 4.
 
 ## Without a place in the order
 
+- **Kept, and waiting for an application that needs them**
+  (`ideas-kept-and-dropped.md`): `pack.info`, a stored file's size and kind;
+  a mark for a part of a page that an update leaves alone.
+- **What touches what** (`code-map.md`): as text, then drawn beside the Next.js
+  comparison. A list like it did not clearly help six readers, so the text waits
+  for a better use: before a change.
 - **Our own practice** (`our-own-practice.md`; owner, 2026-12-28): what we ask of
   applications, asked of Kissly itself, and a short agent file in place of
   34,000 words. Most of it just before the first outside person.
@@ -314,7 +327,8 @@ the page is to do, and the client decides nothing about the application.
 
 ## After the MVP, or put off by the owner
 
-`// writes:` on a handle. Plugins: actions packaged
+Teams that own tables: `// writes:` for a team in place of a handle. Plugins,
+copied into a project's folder and pinned: actions packaged
 to be shared between projects (`../internal/decision-vocabulary.md`). A database without SQL. Types. Escaping in
 TypeScript. Forms without JavaScript. macOS. A license, the README, the
 first release and its install. The framework's own fuzzing round the clock.

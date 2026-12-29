@@ -6,6 +6,10 @@ there is little in them to test: a worker carries, an action decides
 show that such workers still go wrong. What follows is the design as it
 was.
 
+**Back on the map** (owner, 2026-12-29, stage 3): of 49 real mistakes in the
+booking applications, 11 came from a service that was slow, late or failed
+(`ideas-kept-and-dropped.md`).
+
 A worker is the one place an application talks to the outside: it charges
 the card. Our tests never run that code; a step only says how it ended. So
 nothing of ours finds a wrong amount, a card charged twice, a refusal read
