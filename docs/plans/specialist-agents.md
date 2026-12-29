@@ -63,7 +63,7 @@ code: who mends it needs the cause, not the search.
   little. The owner stopped further runs for that week; how to do it is written
   beside the experiment (`RERUN.md`).
 - [ ] If it wins: its brief goes into each new project beside `AGENTS.md`,
-  whose steps 3 and 4 shrink to what the main agent needs.
+  and steps 3 and 4 of `level-growing.md` shrink to what the main agent needs.
 - [ ] The page agent and the worker agent as builders, each only after the
   one before it has won. Today they read and report.
 - [ ] The debugger's brief, tried with today's tools, and again with the REPL.
@@ -115,7 +115,7 @@ No hidden test showed a fault in either way.
   that did not arrive, a card answered late. An agent that tests the rules
   that are written cannot test one that is not.
 - **What we do:** the main agent keeps the tests, and breaks each rule it
-  touched once (`AGENTS.md`). The brief stays for a change to a rule that
+  touched once (`level-growing.md`). The brief stays for a change to a rule that
   existing rows were made under.
 
 ## What decides

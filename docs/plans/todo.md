@@ -2759,6 +2759,20 @@ to calibrate where `maybe()` lives in their hottest files, walk our
 server.zig + connection.zig with the dual-of-assert lens, add `defer
 invariants()` to every `Server` mutator. Verify with `zig build ci -- smoke`.
 
+## An image's own error was not seen once, in Firefox (2026-12-29)
+
+Section T of `packages/client/test/browser_test.js` waited eight seconds for
+the handler of `#own`, an image that fails to load, and it did not run. The
+page's two other images ran theirs. Seen once, in a full run of the gates.
+After it: 6 whole runs and 250 of this section passed, 14 at a time.
+
+The cause is not known. The engine listens on the document from before the
+first element, and keeps an event that comes before the first fill, so by
+reading it cannot miss one. `#own` and `#other-handler` have the same
+broken address, so Firefox may have told only one of the two: not proved.
+If it is seen again, give each image an address of its own and count the
+error events with a listener of the test's.
+
 ## A button that calls a function of another file's page (2026-12-28)
 
 Found while the guide's first page was written. A render in one file writes a

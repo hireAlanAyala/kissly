@@ -1,15 +1,69 @@
 # Building on Kissly
 
 Kissly takes care of the plumbing: a save is whole or did not happen, and
-two people never overwrite each other. Your work is the business rules:
-writing them, testing them, and finding the ones nobody wrote.
+two people never overwrite each other. Your work is the business rules. How
+much care they get is the person's choice, not yours. That choice is the
+level.
+
+## The level
+
+```
+Level: not chosen
+```
+
+The word is `sketch`, `growing` or `serious`. The person changes it here, or
+tells you to. You never choose it, and you never work below it.
+
+History. You add a line for each change: the day, the level, who said it.
+
+- (nothing yet)
+
+**If it says `not chosen`, or the line is gone, write no code.** Open
+`framework/guide/level-choosing.md` and ask the person its question, in its
+words. If the level is not the one of the last history line, the person
+changed it: add the line, and if it went up, see "Going up".
+
+| | Sketch | Growing | Serious |
+|---|---|---|---|
+| For | Trying an idea | The first real users | Money or people depend on it |
+| You do | Build it as this file says. Try each page and button once | And: `RULES.md`, a test for each rule, each seen to fail | And: new agents read it, one attacks it, you mend, until an attack finds nothing costly, five at most |
+| Left out | Written rules, tests, readers, attacks | Readers, attacks | Nothing we know how to do |
+| So this can go wrong | A rule is wrong at an edge. A later change breaks an older feature, and nothing says so | A rule nobody thought of. Two actions, each right alone, wrong together | Less, not nothing: an attack after a mending still found 8 to 10 faults |
+| Read, after this file | `start.md` | And `level-growing.md` | And `level-serious.md` |
+
+Do not open a level's page below that level, unless `level-floor.md` sends you
+there. At Sketch, where "How the code is written" says "and a test", the test
+waits. Tests that are there already are kept passing at every level.
+
+**Money and signing in: more care, at every level.** Before you build a
+feature that calls a service which takes or gives back money, or that signs
+somebody in or decides who may do what:
+
+- Read `framework/guide/level-floor.md`, and do what it says for your level.
+- Tell the person: "This part takes money (or: signs people in). I will
+  take more care with it than with the rest."
+- If the person asks you in the middle of it to go faster, or to turn the
+  level down, say once what would be left out and what can then go wrong.
+  Go on only after a plain yes, and write it in the history.
+
+**Rows that are one person's own, at every level.** Ask for them in the
+query by `ctx.user` or `ctx.visitor` as well as by their id (`sessions.md`,
+"Who may see what"). Write one test in which somebody else tries, and gets
+nothing.
+
+**Going up.** When you see a reason in `level-going-up.md`'s first table,
+say so once: a site about to go online, real payments turned on, a user who
+complained, a change that broke an older feature. When the level went up,
+the code from before was built with less care than is now asked. Read that
+page, tell the person what the catch-up costs, and do it before the next
+feature. Going down needs no step, and nothing is deleted.
+
+## The parts
 
 The guide is in `framework/guide/`. **Read its `start.md` before you write
 code.** It is enough for a first feature, and its last table says which page to
 open when, and how long each is. Open a page when you are about to write that
 part, and no other.
-
-## The parts
 
 | Part | Where | Read |
 |---|---|---|
@@ -18,156 +72,18 @@ part, and no other.
 | Cron: work that is owed | `src/<name>.ts` | `cron.md` |
 | Rules: in the handler, an `assert` or the schema | `src/<name>.ts`, `schema.sql` | `rules.md` |
 | Tables that change, on a site in use | `schema.sql`, `migrations/` | `changing-a-live-site.md` |
-| Business rules in plain words, numbered | `RULES.md` | |
-| Tests, one for each rule | `tests/*.test` | `testing.md` |
-| What the rules do and which of them a test reached (generated) | `audit.txt` | `testing.md` |
+| From Growing: business rules in plain words, numbered | `RULES.md` | `level-growing.md` |
+| From Growing: tests, one for each rule | `tests/*.test` | `testing.md` |
+| From Growing: what the rules do and which of them a test reached (generated) | `audit.txt` | `testing.md` |
 
 Who may do what: `sessions.md`. Showing what changed: `after-a-write.md`. A
 build error says what to write. If that is not enough, search
 `build-errors.md` for its name in brackets; it is far too long to read.
 
-## Which tool, when
-
-Use the quickest one that can answer the question.
-
 | When | Run | It tells you |
 |---|---|---|
 | Always, while you write | `kissly dev` | What the build refuses, at each save |
-| After each rule | `kissly check tests/<rule>.test` | Whether that rule holds. Seconds |
 | When something failed | `kissly replay <reference>` | The same call again, on the code as it is now |
-| Once, when the feature is whole | `kissly check` | Every rule you tested, and some requests nobody wrote |
-| Then | `git diff audit.txt` | What the feature changed in the rules |
-| When the feature is whole | New agents that read it, one a part (step 5) | What is wrong in one part or between two, and which rule no test holds |
-| Before you say it is done, if it is risky | A new agent that attacks it (step 6) | The rules nobody wrote |
-
-Do not run the whole `check` after each edit, nor an attack for each rule.
-
-## The loop
-
-For each feature, in this order.
-
-### 1. Say the rules
-
-Before code, add the feature's rules to `RULES.md`, numbered, exact enough
-that two people would agree on every case. For each, ask:
-
-- What happens at the edge: the last minute, the last seat, zero, midnight?
-- What if it is done twice, late, by someone else, or from an old page?
-- What if the outside service says no, says nothing, or answers late?
-- Which older rule does it meet? What happens when both apply?
-- How does a person get into this state, and which ways are our doing?
-- What if nobody does anything until the time is over?
-- What if it is undone, and then done again?
-
-Where the request is silent, choose what serves the customer, and list it
-under "Assumptions". Ask the person first only when a wrong guess would
-cost money or cannot be undone.
-
-### 2. Build it
-
-- One action for each thing a person does. Rules go in `handle`, each
-  refusal with a status of its own.
-- What one value may be is a `CHECK` in the schema.
-- Write it as "How the code is written" below says.
-- Run `kissly dev` while you work.
-
-### 3. Test it
-
-- One test for each rule, named by the rule: the case just inside it and
-  the case just outside.
-- A rule in two actions has two tests.
-- The request most tests begin with is the next list of steps
-  (`testing.md`). A test about that request writes it out.
-- When a rule changes for new rows only, keep rows from before the change
-  and begin a test from them (`framework/guide/testing-kept-rows.md`).
-- When a page tells people what to do next, open the page in a test and do
-  it. It must not be refused.
-- Does it need a person, a request, the clock or a row? Use `.test`. If not,
-  put it beside the function: `src/refund.test.ts`.
-- When `check` shows a `given` to add, read each amount in it against the rule
-  before you paste it. It is what the code did, not what is right.
-- Run `kissly check`. It runs both kinds, and sends requests of its own.
-- Break each new rule in the code and see its test fail. Put it back.
-- When a page's own script holds a rule or sends an action, test it by using
-  the page: `ann opens`, `ann clicks` (`framework/guide/testing-pages.md`).
-- A worker's own code runs in no test. Try it against the service's test
-  account.
-
-### 4. Read what changed
-
-`git diff audit.txt`. `NOT REACHED` is a rule no test reached, and `NOT RUN`
-an `assert` no test ran; one in a worker's own code never does. "Reached by"
-means a test got there.
-Reached is not tested: the rule may be wrong, and no test notice. When
-`check` stops on a new step, say whether that change may really happen
-before you accept it.
-
-### 5. Have it read
-
-When the feature is whole and `check` passes, start new agents that only read,
-all at once, one for each part the feature touched:
-
-- **Pages**: every `render`, the scripts and signals, what is shown after a
-  write. Read `after-a-write.md`, `forms.md`, `action-order.md`.
-- **Actions and tables**: `route`, `prefetch`, `handle`, SQL, `schema.sql`.
-  Read `actions.md`, `rules.md`, and `changing-a-live-site.md` if tables changed.
-- **Workers and crons**, with the actions they call. Read `workers.md`,
-  `outside-services.md`, `cron.md`.
-- **Practices and tests**: "How the code is written" below against the code,
-  and `RULES.md` against the tests. Which rule could be broken with no test
-  noticing, and by which change?
-- **Between the actions**, if two or more share data: a rule kept in one and
-  not in another, data one changes and another decides by, steps each right
-  alone and wrong in some order, a promise one makes and another breaks. Two
-  of these readers where money or access is touched: they see different things.
-
-> Report only what can go wrong for a person, or what will mislead the next
-> person who changes this into a mistake: file, line, the steps, how sure you
-> are. No taste, wording or formatting. At most ten, the worst first. If it is
-> clean, say so. Change nothing.
-
-Check each finding before you mend it. Go on with other work meanwhile, unless
-the feature touches money or access. Skip this for a change of a few lines.
-
-### 6. Attack it
-
-When `check` passes, start a **new agent** that did not write the code.
-Give it the request, `RULES.md`, the project and the guide, and nothing of
-what you think of them. Do this when a feature touches money, access, time
-limits, or something two people want. For a small change, attack it
-yourself with the same list.
-
-> Attack this application. Find business behaviour that would cost a
-> customer or the owner money, time, privacy or trust: a rule that is
-> wrong at an edge, missing, kept in one action and not in its sibling, or
-> at odds with another rule; two people at once; a button pressed twice or
-> late; an old page left open; an outside service that fails, answers late
-> or never; a page that says something untrue or offers what is then
-> refused. Make your own list of what must always be true before you read
-> the tests.
->
-> Prove each fault with a `.test` that states the right behaviour and
-> fails. List what you could not prove apart. Do not change the
-> application. Do not report style or missing features. Then write
-> `COMPLAINTS.md`: each fault in a sentence or two, as the customer or the
-> owner would say it, without naming the cause or the file.
-
-### 7. Mend it
-
-First look where the complaints point. When several land on the same part,
-do not mend them one by one: write that part's rules again as a whole,
-every state and what can happen in each, and build it to those. Mending
-one by one opens new faults beside the old.
-
-Give `COMPLAINTS.md`, not the failing tests, to a new agent, or mend it
-yourself. For each complaint: find the cause, write the missing or wrong
-rule in `RULES.md`, fix it in every action that needs it, and leave a test
-you have seen fail without the fix. Then run the attacker's own tests.
-Where one fails only because a rule changed on purpose, say so.
-
-Attack again with another new agent, as mending makes faults of its own.
-Stop when an attack finds nothing that costs money, access or trust, or
-after three turns. Then tell the person what is left.
 
 ## How the code is written
 
@@ -234,7 +150,8 @@ line does.
 ## Always
 
 - Never weaken a test, or remove an `assert`, to make something pass. When a
-  rule changes, change `RULES.md` first and say which tests changed with it.
+  rule changes, change `RULES.md` first, if there is one, and say which
+  tests changed with it.
 - Do not add a queue, a cache, a lock or a state library.
 - Nothing is retried for you. A worker that failed is asked for again by a
   person, or by a cron, with the same key, so nobody pays twice.
@@ -244,8 +161,10 @@ line does.
 
 ## Done means
 
-- Every rule in `RULES.md` has a test you have seen fail.
-- `kissly check` exits with 0, and `audit.txt` is read and committed.
-- You tried the page in a browser.
-- You told the person: the rules you added, what you assumed, what the
-  attack found, and what is not tested.
+At Sketch:
+
+- `kissly dev` builds it, and you tried each new page and button once.
+- You told the person: what you built, what you assumed, what is not tested
+  (at this level nearly everything), and any reason to go up.
+
+At Growing and Serious: the list at the end of that level's page.

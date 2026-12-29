@@ -62,6 +62,53 @@ test "scaffolded project: the guide is its version's, and AGENTS.md is the devel
     try std.testing.expectEqual(before.mtime, (try dir.statFile(guide_dir)).mtime);
 }
 
+test "scaffolded project: its level is not chosen, and its AGENTS.md's pages are there" {
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    const arena = shell.arena.allocator();
+    // Only what `new` writes and says: nothing is installed or built.
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const tmp_path = try tmp.dir.realpathAlloc(arena, ".");
+    const project = try shell.fmt("{s}/app", .{tmp_path});
+    const said = try shell.exec_stdout("{cli} new --ts {project}", .{
+        .cli = project_tests.cli_exe,
+        .project = project,
+    });
+    // The person is told, before an agent asks.
+    const line = "\n  How careful your agent should be is not chosen yet. It will ask you.\n";
+    try std.testing.expect(std.mem.indexOf(u8, said, line) != null);
+
+    var dir = try std.fs.openDirAbsolute(project, .{});
+    defer dir.close();
+
+    // No level is written for the person: an agent that finds this asks.
+    try expect_line(arena, dir, agents_path, "Level: not chosen");
+
+    // Every page it sends an agent to, the one with the question among
+    // them. A file in capitals is one the agent writes (`RULES.md`).
+    const agents = try dir.readFileAlloc(arena, agents_path, page_size_max);
+    var question = false;
+    var pages: u32 = 0;
+    var spans = std.mem.splitScalar(u8, agents, '`');
+    while (spans.next()) |span| {
+        if (!std.mem.endsWith(u8, span, ".md")) continue;
+        const name = if (std.mem.startsWith(u8, span, guide_dir ++ "/"))
+            span[guide_dir.len + 1 ..]
+        else
+            span;
+        if (std.ascii.isUpper(name[0])) continue;
+        errdefer std.debug.print("\nAGENTS.md names {s}, no page of the project's\n", .{name});
+        try dir.access(try std.fs.path.join(arena, &.{ guide_dir, name }), .{});
+        if (std.mem.eql(u8, name, "level-choosing.md")) question = true;
+        pages += 1;
+    }
+    try std.testing.expect(question);
+    try std.testing.expect(pages > 1);
+}
+
 fn build(shell: *Shell, project: []const u8) !void {
     try shell.pushd(project);
     defer shell.popd();

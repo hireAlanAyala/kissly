@@ -713,6 +713,8 @@ fn cmd_new(args: NewArgs) !void {
         \\    cd {s}
         \\    kissly dev
         \\
+        \\  How careful your agent should be is not chosen yet. It will ask you.
+        \\
         \\  The guide: {s}/{s}/start.md
         \\
         \\
@@ -2264,6 +2266,11 @@ const guide_pages = pages: {
         "failures.md",
         "files.md",
         "forms.md",
+        "level-choosing.md",
+        "level-floor.md",
+        "level-going-up.md",
+        "level-growing.md",
+        "level-serious.md",
         "live-partial-updates.md",
         "on-the-internet.md",
         "outside-services.md",

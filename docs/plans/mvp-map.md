@@ -75,7 +75,7 @@ own gaps"):
 | Page tests | A page's own code runs in `check`, without a browser; it presses the buttons a page offers (`page-tests.md`) | building |
 | Honest `audit.txt` | A rule tested in one way only does not read as tested; a test ends without a wait tuned by hand | building |
 | Guide's gaps | Sign-in by mail, forms, never charging twice, limits that lock somebody out | built |
-| Agent file | `AGENTS.md` in each new project: the loop of rules, code, tests, attack and mending, and TigerBeetle's practices for application code. A copy of the guide in `framework/guide/` | accepted by the owner, 2026-12-28; building |
+| Agent file | `AGENTS.md` in each new project: the loop of rules, code, tests, attack and mending (since 2026-12-29 as much of it as the project's level asks), and TigerBeetle's practices for application code. A copy of the guide in `framework/guide/` | accepted by the owner, 2026-12-28; building |
 | A cron that runs late | `end_overdue runs 20s late`: a test can stand between two crons; random requests make crons late by themselves | accepted by the owner, 2026-12-28; building |
 
 Its first requests are done (2026-12-28): the move to a new Kissly, a card
@@ -248,26 +248,28 @@ An experiment that shows one of these is needed moves it to stage 4.
 - **What touches what** (`code-map.md`): as text, then drawn beside the Next.js
   comparison. A list like it did not clearly help six readers, so it is tried on
   changes before anything is built (`copies-that-must-agree.md`).
-- **A level for the agent file** (owner, 2026-12-29): today every project's
-  `AGENTS.md` asks for the whole loop (rules, tests, breaking them, readers, an
-  attack, mending), whatever the project is worth. The person says how much time
-  and money to trade for correctness, and the file asks for that much. A young
-  project needs the least and has to move fast; it turns the level up as people
-  and money come to depend on it. Accepted the same day:
-  - **Sketch**, to try an idea: built fast, the build's own checks, few or no tests.
-  - **Growing**, the first real users: the rules written down, a test for each.
-  - **Serious**, money or people depend on it: the whole loop, and attacks until
-    one finds nothing costly, at most five.
-  - **Money and signing in keep some care at every level.**
+- **A level for the agent file** (owner, 2026-12-29): built. The person says
+  how much time and money to trade for correctness, and a project's `AGENTS.md`
+  asks for that much. Before, every project was asked for the whole loop.
+  - **Sketch**, to try an idea: built fast, the build's own checks, almost no
+    tests. **Growing**, the first real users: the rules written down, a test for
+    each. **Serious**, money or people depend on it: readers, and attacks on
+    every feature until one finds nothing costly, at most five.
+  - **Where it is**: one word near the top of `AGENTS.md`, with a history under
+    it. `kissly new` leaves it `not chosen` and says so; the agent asks, in the
+    words of `../guide/level-choosing.md`. With nobody to ask it works as
+    Growing, and says so first.
+  - **Money and signing in keep some care at every level**
+    (`../guide/level-floor.md`). A person may leave out its tests and its
+    attack, never the rest.
   - **Going up has a step of its own**: the rules nobody wrote are written from
-    the code, and then it is attacked.
-  - **The level is asked for when a project begins**, never assumed in silence.
-  - Experiment 2 runs its first requests as a sketch and then goes up: what did
-    the speed save, and what did it cost later?
+    the code and tested, and for Serious it is then attacked
+    (`../guide/level-going-up.md`).
 
-  Left to design: where the level is written, how a new project asks for it, and
-  what exactly the floor is. The numbers to choose by are the experiments': what
-  each step cost and what it found.
+  Left: the costs, which the pages say are rough or not measured. Experiment 2
+  runs its first requests as a sketch and then goes up: what does each level
+  cost against a sketch, what do a round of readers and an attack cost, what
+  did the speed save, and what did going up cost later?
 - **More help with change**: eight ideas from the real mistakes, ranked
   (`help-with-change.md`). Looked into and not built: input limits (`input-limits.md`),
   a state's values (`state-values.md`), marked copies. First of what is left: a worker

@@ -799,7 +799,8 @@ faults were business rules. What could have pointed at them:
       people (owner, 2026-12-28); the guide asks for two cores until then. The
       speed on two cores may not fall.
 - [x] **Agents that read a feature when it is whole**, one for each part
-      (owner's idea, 2026-12-28), are a step in `AGENTS.md`. Tried on the
+      (owner's idea, 2026-12-28), are a step of the level Serious
+      (`../guide/level-serious.md`). Tried on the
       booking application: four of them took under four minutes side by side;
       one agent for everything took longer, found 3 things, and called the
       pages clean where 6 were found. Six rules they said no test holds were
