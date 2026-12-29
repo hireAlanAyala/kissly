@@ -331,10 +331,10 @@ OPTIONS
     # stopped), assignment, owner, done, then done's store; as
     # call_finish_nothing and call_answer do.
     disasm_count "$work/zig.dis" process_take 4 0
-    disasm_count "$work/zig.dis" 'framework\.shm_process\.finished.*' 4 1 \
-        'framework\.shm_process\.call_finish_nothing.*' pattern
+    disasm_count "$work/zig.dis" 'dte\.shm_process\.finished.*' 4 1 \
+        'dte\.shm_process\.call_finish_nothing.*' pattern
     disasm_count "$work/zig.dis" process_finish 4 1 \
-        'framework\.shm_process\.call_finish_nothing.*' pattern
+        'dte\.shm_process\.call_finish_nothing.*' pattern
     disasm_count "$work/zig.dis" process_answer 4 1
     # publish: owner, then assignment, and no load (the server trusts
     # its own record of a free slot).
@@ -343,7 +343,7 @@ OPTIONS
     # own); release: cancel (a slot whose process ended is reclaimed,
     # by a jump to reclaim).
     disasm_count "$work/zig.dis" server_check 1 0
-    disasm_count "$work/zig.dis" 'framework\.shm_bus\..*\.reclaim' 0 1 "" pattern
+    disasm_count "$work/zig.dis" 'dte\.shm_bus\..*\.reclaim' 0 1 "" pattern
     disasm_count "$work/zig.dis" server_release 0 1
     # The worker region. The process's query: assignment, owner, cancel,
     # then turn's store; its look for the reply: cancel, reply. The
@@ -356,7 +356,7 @@ OPTIONS
     disasm_count "$work/zig.dis" server_worker_dispatch 0 2
     disasm_count "$work/zig.dis" server_worker_stop 0 1
     disasm_count "$work/zig.dis" server_worker_poll 2 2 \
-        'framework\.worker_dispatch\..*\.poll_completions.*' pattern
+        'dte\.worker_dispatch\..*\.poll_completions.*' pattern
     echo "--- C, aarch64"
     for optimize in -O2 -O3; do
         ./zig/zig cc -target aarch64-linux-gnu "$optimize" -c -I "$native" \
