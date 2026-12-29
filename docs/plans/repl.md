@@ -6,6 +6,9 @@ the owner the same day: `back`, `more`, `save`, and the starts `repl empty` and
 `repl <a test file>`. Two advisers have read a summary of it; what that changed
 comes first. A session that begins from a copy of the development database was tried
 apart: it works, with named refusals, and is the fifth part (`repl-dev.md`).
+Sessions that several agents, an editor and a person drive are proposed in
+`repl-sessions.md`, which changes the order below: session files and playing again
+after an edit first, then `save`, and the prompt after them.
 
 ## What the advisers changed
 
