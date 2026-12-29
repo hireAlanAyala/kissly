@@ -21,17 +21,17 @@ const assert = std.debug.assert;
 
 const stdx = @import("stdx");
 const App = @import("app.zig");
-const IO = @import("framework/io.zig").IO;
-const constants = @import("framework/constants.zig");
-const protocol = @import("framework/protocol.zig");
-const http = @import("framework/http.zig");
-const HandleRender = @import("framework/sidecar_dispatch.zig").HandleRenderType(App.body_max);
+const IO = @import("dte/io.zig").IO;
+const constants = @import("dte/constants.zig");
+const protocol = @import("dte/protocol.zig");
+const http = @import("dte/http.zig");
+const HandleRender = @import("dte/sidecar_dispatch.zig").HandleRenderType(App.body_max);
 
 /// Where the project compiled into this binary finds the framework
 /// (it imports this file as `host`).
 pub const dte = @import("dte.zig");
 
-const Server = @import("framework/server.zig").ServerType(App, IO, App.Storage);
+const Server = @import("dte/server.zig").ServerType(App, IO, App.Storage);
 const PendingIndex = App.Wal.PendingIndex;
 const Slot = Server.PipelineSlot;
 const Connection = std.meta.Child(@FieldType(Server, "connections"));

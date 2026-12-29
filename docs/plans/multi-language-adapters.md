@@ -60,7 +60,7 @@ second one is started again, not before.
 
 ## Phase 1 — Wire-format unification (BE everywhere + UUID type tag)
 
-**Touches:** `src/framework/shm_layout.zig`, `packages/ts/src/shm_layout.ts`, `src/framework/message_bus.zig`, `src/sim_sidecar.zig`, `src/message_bus_fuzz.zig`, message_bus unit tests, `packages/ts/test/protocol_test.ts`'s committed `frames.bin`.
+**Touches:** `src/dte/shm_layout.zig`, `packages/ts/src/shm_layout.ts`, `src/dte/message_bus.zig`, `src/sim_sidecar.zig`, `src/message_bus_fuzz.zig`, message_bus unit tests, `packages/ts/test/protocol_test.ts`'s committed `frames.bin`.
 
 **Steps:**
 

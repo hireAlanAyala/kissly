@@ -1,7 +1,7 @@
-//! A project held to the limits of its size (`framework/protocol.zig`,
+//! A project held to the limits of its size (`dte/protocol.zig`,
 //! "A project's size"), at the developer's own line, before any Zig is
 //! compiled. What the server is compiled with checks the same limits
-//! again (`framework/project.zig`), in words of the compiler's; a build
+//! again (`dte/project.zig`), in words of the compiler's; a build
 //! never gets there with a project this refused.
 //!
 //! Elsewhere, beside what they count: the crons (`cron_check`), the
@@ -16,8 +16,8 @@ const assert = std.debug.assert;
 const scanner = @import("annotation_scanner.zig");
 const body_checks = @import("annotation_body_checks.zig");
 const diagnostic = @import("build_diagnostic.zig");
-const parse = @import("framework/parse.zig");
-const protocol = @import("framework/protocol.zig");
+const parse = @import("dte/parse.zig");
+const protocol = @import("dte/protocol.zig");
 
 const Annotation = scanner.Annotation;
 const Diagnostics = diagnostic.List;

@@ -182,7 +182,7 @@ In the order I would mend them:
 | | What | Today |
 |---|---|---|
 | 1 | One slow query must not stop the site (19) | open: nothing stops a query |
-| 2 | A power cut loses seconds and breaks nothing (4, 7) | no test cuts the power under a save. The tool for it exists (`src/framework/testing/power_cut.zig`) and tests `reset` only |
+| 2 | A power cut loses seconds and breaks nothing (4, 7) | no test cuts the power under a save. The tool for it exists (`src/dte/testing/power_cut.zig`) and tests `reset` only |
 | 3 | Another program cannot write beside the server (2) | open: it can |
 | 4 | A file you kept stays as long as a row names it | built, not on main yet (#188) |
 

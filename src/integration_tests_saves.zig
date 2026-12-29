@@ -14,7 +14,7 @@ const builtin = @import("builtin");
 const assert = std.debug.assert;
 const posix = std.posix;
 
-const failure_page = @import("framework/failure_page.zig");
+const failure_page = @import("dte/failure_page.zig");
 
 const server_exe: []const u8 = @import("test_options").server_exe;
 

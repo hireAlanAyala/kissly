@@ -15,7 +15,7 @@ __Host-visit_id=<visitor: 32 hex>.<user: 32 hex>.<issued: 16 hex>.<HMAC-SHA256: 
 ```
 
 147 bytes, lowercase hex only, `Path=/; Secure; HttpOnly; SameSite=Lax;
-Max-Age=31536000` (`src/framework/auth.zig`). The `__Host-` prefix and
+Max-Age=31536000` (`src/dte/auth.zig`). The `__Host-` prefix and
 `Secure` since 2026-12-22 (`docs/plans/audit-build-1.md`, section 4):
 a browser keeps it only when the host itself set it over HTTPS or on
 `http://localhost`, with `Path=/` and no `Domain`, so a sibling
@@ -224,7 +224,7 @@ it keeps the visitor, which outlives any session.
   in front of it speaks TLS.
 - **The key is not hidden from the server's own user.** The processes
   that run the project's code are started without `SECRET_KEY`
-  (`src/framework/secrets.zig`: a list of the server's secrets, which is
+  (`src/dte/secrets.zig`: a list of the server's secrets, which is
   also the only way one is read). A process of the same user can still
   read the server's environment from the system (`/proc/<pid>/environ`
   on Linux), and a native Zig handler is in the server's process.

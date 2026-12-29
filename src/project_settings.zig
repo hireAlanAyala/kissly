@@ -6,10 +6,10 @@
 //! it keeps, so that a changed line needs no build.
 
 const std = @import("std");
-const start_error = @import("framework/start_error.zig");
+const start_error = @import("dte/start_error.zig");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
-const failure_record = @import("framework/failure_record.zig");
+const failure_record = @import("dte/failure_record.zig");
 const project_root = @import("project_root.zig");
 
 /// The keys of a .framework file: the one list. The file is read into a

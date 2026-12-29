@@ -47,7 +47,7 @@ const elf = std.elf;
 
 // Re-export to make release code easier.
 // cp-discipline: TB has @import("vsr/checksum.zig"); Kissly's checksum
-// lives in src/framework/checksum.zig (same dir as this file). Path
+// lives in src/dte/checksum.zig (same dir as this file). Path
 // rename per cp-discipline "equivalent rename" rule.
 pub const checksum = @import("checksum.zig");
 pub const multiversion_binary_size_max = constants.multiversion_binary_size_max;

@@ -1,6 +1,6 @@
 //! A simulated OS for the supervisor of the sidecar simulation
 //! (`SupervisorType(SimOS)`, run by `sim_sidecar_harness.zig` through
-//! the same wiring a server runs, `framework/supervision.zig`): a table
+//! the same wiring a server runs, `dte/supervision.zig`): a table
 //! of processes, and the process calls the supervisor makes on it. No
 //! process is started and no signal sent.
 //!
@@ -29,7 +29,7 @@ const posix = std.posix;
 const stdx = @import("stdx");
 const PRNG = stdx.PRNG;
 
-const supervisor = @import("framework/supervisor.zig");
+const supervisor = @import("dte/supervisor.zig");
 
 pub const SimOS = struct {
     processes: [processes_max]Process,

@@ -13,9 +13,9 @@ const sidecar_harness = @import("sim_sidecar_harness.zig");
 const streams = @import("sim_sidecar_streams.zig");
 const App = @import("app.zig");
 const project = @import("project");
-const marks = @import("framework/marks.zig");
-const failure_record = @import("framework/failure_record.zig");
-const checksum = @import("framework/checksum.zig").checksum;
+const marks = @import("dte/marks.zig");
+const failure_record = @import("dte/failure_record.zig");
+const checksum = @import("dte/checksum.zig").checksum;
 const TestHarness = sidecar_harness.TestHarness;
 const two_trips_path = sidecar_harness.two_trips_path;
 

@@ -1,5 +1,5 @@
 // A failure, as a RESULT with the failure flag carries it (protocol 28,
-// src/framework/protocol.zig, `Failure`):
+// src/dte/protocol.zig, `Failure`):
 //
 //   [class: u8][place_len: u16 BE][place][text_len: u16 BE][text]
 //
@@ -19,7 +19,7 @@
 // mark is the error object's (a WeakMap), not its message or its type:
 // a handler cannot make an error of another class by naming it so.
 // None of the classes costs the process: it answers its next CALL as if
-// this one had not been (src/framework/server.zig; the adapters'
+// this one had not been (src/dte/server.zig; the adapters'
 // contract, 2.7).
 
 import { FailureClass, failure_place_max, failure_text_max } from "./protocol_generated.js";

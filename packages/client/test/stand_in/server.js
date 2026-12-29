@@ -13,7 +13,7 @@
 //     a proxy may);
 //   - the framework's own answers: a notice into #engine-failure (a failure,
 //     a page of another build, an address no route takes), in the words
-//     and element of src/framework/failure_page.zig; to a navigation, the
+//     and element of src/dte/failure_page.zig; to a navigation, the
 //     failure document or the plain answer, as the server's.
 // The server reads no markup: the pages are the build's rewrite (pages/),
 // and the engine's script element is the build's (pages/head.js).
@@ -85,7 +85,7 @@ export function streamRefusalSend(res, retryMs) {
 }
 
 // The pass a page is given, the bytes, and the name when the store has them
-// (src/framework/pack_pass.zig, which writes these texts).
+// (src/dte/pack_pass.zig, which writes these texts).
 const packsNone = () => ({ stored: new Map(), cut: 0, lost: 0, late: 0, status: 200, refused: null })
 async function packAnswer(req, res, pathname, ctl) {
   const parts = []
@@ -179,7 +179,7 @@ export function standIn(engineFile) {
       const found = new RegExp('^' + route.path.replace(':id', '([^/]+)') + '$').exec(pathname)
       if (found === null) continue
       if (found[1] === undefined) return { route, id: null }
-      // The server's rule for a path's `:id` (src/framework/parse.zig,
+      // The server's rule for a path's `:id` (src/dte/parse.zig,
       // id_parse): 32 lowercase hex digits once its dashes are removed, read
       // from the segment as it was sent. Anything else matches no route.
       const digits = found[1].replace(/-/g, '')
@@ -441,7 +441,7 @@ export function standIn(engineFile) {
     let body = {}
     if (req.method === 'POST') { const text = await bodyRead(req); try { body = text === '' ? {} : JSON.parse(text) } catch { body = pathname === '/engine-report' ? text : {} } }
     // A page's report, which `dev`'s server writes in its terminal
-    // (`page_report` in src/framework/server_files.zig).
+    // (`page_report` in src/dte/server_files.zig).
     if (pathname === '/engine-report' && req.method === 'POST' && request !== undefined) {
       ctl.log.push({ kind: 'report', text: body })
       res.writeHead(200, { 'content-length': 0, connection: 'close' })

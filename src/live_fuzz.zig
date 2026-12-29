@@ -1,4 +1,4 @@
-//! Live streams fuzzer: the streams' bookkeeping (`framework/live.zig`)
+//! Live streams fuzzer: the streams' bookkeeping (`dte/live.zig`)
 //! against a model of its rules (`docs/internal/decision-live-updates.md`), written
 //! the plain way.
 //!
@@ -53,9 +53,9 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
-const constants = @import("framework/constants.zig");
-const live = @import("framework/live.zig");
-const storage = @import("framework/storage.zig");
+const constants = @import("dte/constants.zig");
+const live = @import("dte/live.zig");
+const storage = @import("dte/storage.zig");
 const FuzzArgs = @import("fuzz_lib.zig").FuzzArgs;
 const PRNG = @import("stdx").PRNG;
 

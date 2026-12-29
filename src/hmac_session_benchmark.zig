@@ -21,11 +21,11 @@
 //!     The negative check is the security property — if verify
 //!     ever accepts tampered cookies, throughput is irrelevant.
 //!   - `bench.assert_budget` call (flaw fix — documented in
-//!     `framework/bench.zig`).
+//!     `dte/bench.zig`).
 //!   - A second kernel, `revocations_check` (ours): the check every
 //!     signed-in request makes after the verify, against a full cache
 //!     of `constants.revocations_cache_max` cutoffs for a user with no
-//!     entry, the longest scan (`framework/revocations.zig`).
+//!     entry, the longest scan (`dte/revocations.zig`).
 //!
 //! **External commitment:** cookie wire format (147 bytes) is
 //! user-visible. Changing it invalidates every active session.
@@ -49,13 +49,13 @@ const std = @import("std");
 pub const dte = @import("dte.zig");
 const assert = std.debug.assert;
 
-const auth = @import("framework/auth.zig");
-const constants = @import("framework/constants.zig");
-const revocations = @import("framework/revocations.zig");
+const auth = @import("dte/auth.zig");
+const constants = @import("dte/constants.zig");
+const revocations = @import("dte/revocations.zig");
 
 const stdx = @import("stdx");
 
-const Bench = @import("framework/bench.zig");
+const Bench = @import("dte/bench.zig");
 
 const repetitions = 35;
 

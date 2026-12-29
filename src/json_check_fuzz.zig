@@ -1,4 +1,4 @@
-//! JSON syntax check fuzzer: `framework/json_check.zig` against the
+//! JSON syntax check fuzzer: `dte/json_check.zig` against the
 //! standard library's parser, on JSON texts written at random and on
 //! the same texts damaged.
 //!
@@ -21,7 +21,7 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
-const json_check = @import("framework/json_check.zig");
+const json_check = @import("dte/json_check.zig");
 const FuzzArgs = @import("fuzz_lib.zig").FuzzArgs;
 const stdx = @import("stdx");
 const PRNG = stdx.PRNG;

@@ -396,7 +396,7 @@ function runOne(run) {
   }
 }
 
-// The notices' markers (src/framework/failure_page.zig), one no server
+// The notices' markers (src/dte/failure_page.zig), one no server
 // writes, and what each says of the call it answers.
 const markers = {
   'saved-not-shown': 'done', 'nothing-applied': 'nothing changed', failed: 'nothing changed',

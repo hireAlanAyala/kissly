@@ -77,7 +77,7 @@ export const methodNames = ["get", "put", "post", "delete"] as const;
  * text, as `route` is given them in `req.params`: `URLSearchParams` of
  * what follows the first `?`, the first value of each name; a name not
  * in the query is not in the result. The server reads the same values
- * for a one-trip prefetch (src/framework/query_string.zig), tested
+ * for a one-trip prefetch (src/dte/query_string.zig), tested
  * against what this function gives (test/query_param_vectors_test.ts).
  */
 export function queryValues(path: string, names: readonly string[]): Record<string, string> {

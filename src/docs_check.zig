@@ -58,12 +58,12 @@ const assert = std.debug.assert;
 const build_diagnostic = @import("build_diagnostic.zig");
 const check_refusal = @import("check_refusal.zig");
 const check_steps = @import("check_steps.zig");
-const http = @import("framework/http.zig");
+const http = @import("dte/http.zig");
 const cli_arguments = @import("cli_arguments.zig");
 const command_error = @import("command_error.zig");
-const failure_record = @import("framework/failure_record.zig");
-const failure_words = @import("framework/failure_words.zig");
-const start_error = @import("framework/start_error.zig");
+const failure_record = @import("dte/failure_record.zig");
+const failure_words = @import("dte/failure_words.zig");
+const start_error = @import("dte/start_error.zig");
 const guide_dir = @import("project_guide.zig").guide_dir ++ "/";
 const reference = @import("reference.zig");
 const stdx = @import("stdx");
@@ -581,8 +581,8 @@ fn page_check(path: []const u8, text: []const u8) void {
                 std.meta.stringToEnum(check_refusal.Kind, name) != null) continue;
             if (excused_find(path, mention)) continue;
             fail(path, line_number, "{s}: kissly has no error of that name " ++
-                "(docs/guide/build-errors.md, src/framework/start_error.zig, " ++
-                "src/command_error.zig, src/framework/failure_record.zig)", .{mention});
+                "(docs/guide/build-errors.md, src/dte/start_error.zig, " ++
+                "src/command_error.zig, src/dte/failure_record.zig)", .{mention});
         }
 
         var mentions: MentionIterator = .{ .line = line };

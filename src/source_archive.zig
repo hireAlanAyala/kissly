@@ -37,7 +37,7 @@ const roots = [_][]const u8{
     "build_project.zig",
     "src/main.zig",
     "src/check_main.zig",
-    "src/framework/stdx/stdx.zig",
+    "src/dte/stdx/stdx.zig",
 };
 
 /// Reached through `@cImport` and `addCSourceFile`, which name no
@@ -227,7 +227,7 @@ test "references_by_path: imports and embeds by path, not by module name" {
     const template =
         \\const std = $import("std");
         \\const stdx = $import("stdx");
-        \\const http = $import("framework/http.zig");
+        \\const http = $import("dte/http.zig");
         \\const up = $import("../build_project.zig");
         \\const page = $embedFile("pages/index.html");
         \\// const never = $import("comment.zig");
@@ -238,7 +238,7 @@ test "references_by_path: imports and embeds by path, not by module name" {
 
     const references = try references_by_path(arena, "src/main.zig", source);
     try std.testing.expectEqual(@as(usize, 3), references.len);
-    try std.testing.expectEqualStrings("src/framework/http.zig", references[0]);
+    try std.testing.expectEqualStrings("src/dte/http.zig", references[0]);
     try std.testing.expectEqualStrings("build_project.zig", references[1]);
     try std.testing.expectEqualStrings("src/pages/index.html", references[2]);
 }
@@ -273,8 +273,8 @@ test "archive: the server's source, the same bytes each time" {
     try std.testing.expect(holds(paths, "build_project.zig"));
     try std.testing.expect(holds(paths, "src/main.zig"));
     try std.testing.expect(holds(paths, "src/check_main.zig"));
-    try std.testing.expect(holds(paths, "src/framework/server.zig"));
-    try std.testing.expect(holds(paths, "src/framework/stdx/stdx.zig"));
+    try std.testing.expect(holds(paths, "src/dte/server.zig"));
+    try std.testing.expect(holds(paths, "src/dte/stdx/stdx.zig"));
     try std.testing.expect(holds(paths, "src/vendor/sqlite3/sqlite3.c"));
     // No project's files: a server is built from the framework and the
     // user's project, never from the shop.

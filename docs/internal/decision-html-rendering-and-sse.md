@@ -115,7 +115,7 @@ access). Fragments wrap them in SSE framing targeting a DOM selector.
 
 Superseded by `decision-always-200.md`: every answer is 200 today, and a
 request the framework cannot carry out gets its failure page
-(`src/framework/failure_page.zig`, since 2026-12-10).
+(`src/dte/failure_page.zig`, since 2026-12-10).
 
 For SSE connections, errors are delivered through the follow-up mechanism —
 render includes an error message fragment alongside the data refresh. The user

@@ -39,10 +39,10 @@ pub const dte = @import("dte.zig");
 comptime {
     // Root-level app modules.
     _ = @import("app.zig");
-    _ = @import("framework/protocol.zig");
-    _ = @import("framework/message.zig");
-    _ = @import("framework/html.zig");
-    _ = @import("framework/worker.zig");
+    _ = @import("dte/protocol.zig");
+    _ = @import("dte/message.zig");
+    _ = @import("dte/html.zig");
+    _ = @import("dte/worker.zig");
     _ = @import("wal_test.zig");
     _ = @import("wal_recovery_test.zig");
     _ = @import("annotation_scanner.zig");
@@ -101,8 +101,8 @@ comptime {
     _ = @import("start_address.zig");
     _ = @import("command_error.zig");
     _ = @import("error_texts_test.zig");
-    _ = @import("framework/failure_words.zig");
-    _ = @import("framework/start_error.zig");
+    _ = @import("dte/failure_words.zig");
+    _ = @import("dte/start_error.zig");
     _ = @import("start_refusal.zig");
     _ = @import("pack_start.zig");
     _ = @import("start_command.zig");
@@ -119,25 +119,25 @@ comptime {
     _ = @import("build_diagnostic_schema.zig");
     _ = @import("build_diagnostic_examples.zig");
     _ = @import("reference.zig");
-    _ = @import("framework/limits.zig");
+    _ = @import("dte/limits.zig");
     _ = @import("docs_check.zig");
-    _ = @import("framework/supervisor.zig");
-    _ = @import("framework/start_failure.zig");
-    _ = @import("framework/admin.zig");
+    _ = @import("dte/supervisor.zig");
+    _ = @import("dte/start_failure.zig");
+    _ = @import("dte/admin.zig");
 
     // SQLite-backed modules.
-    _ = @import("framework/storage.zig");
-    _ = @import("framework/disk.zig");
-    _ = @import("framework/sqlite.zig");
-    _ = @import("framework/migrations.zig");
-    _ = @import("framework/authorizer_test.zig");
-    _ = @import("framework/migrations_test.zig");
-    _ = @import("framework/data_mark.zig");
-    _ = @import("framework/migrations_kept_test.zig");
-    _ = @import("framework/database_lock.zig");
-    _ = @import("framework/database_files.zig");
-    _ = @import("framework/database_copy.zig");
-    _ = @import("framework/panic_test.zig");
+    _ = @import("dte/storage.zig");
+    _ = @import("dte/disk.zig");
+    _ = @import("dte/sqlite.zig");
+    _ = @import("dte/migrations.zig");
+    _ = @import("dte/authorizer_test.zig");
+    _ = @import("dte/migrations_test.zig");
+    _ = @import("dte/data_mark.zig");
+    _ = @import("dte/migrations_kept_test.zig");
+    _ = @import("dte/database_lock.zig");
+    _ = @import("dte/database_files.zig");
+    _ = @import("dte/database_copy.zig");
+    _ = @import("dte/panic_test.zig");
     _ = @import("data_folder.zig");
     _ = @import("create_command.zig");
     _ = @import("backup_command.zig");
@@ -150,82 +150,82 @@ comptime {
     _ = @import("state_machine_test.zig");
 
     // Framework tests.
-    _ = @import("framework/bench.zig");
-    _ = @import("framework/failure_page.zig");
-    _ = @import("framework/handler.zig");
-    // Over the fixture in framework/testdata/binding/, inside this
+    _ = @import("dte/bench.zig");
+    _ = @import("dte/failure_page.zig");
+    _ = @import("dte/handler.zig");
+    // Over the fixture in dte/testdata/binding/, inside this
     // module's root (src/), as every file it imports.
-    _ = @import("framework/handler_dispatch_test.zig");
-    _ = @import("framework/handler_random.zig");
-    _ = @import("framework/http.zig");
-    _ = @import("framework/http_response.zig");
-    _ = @import("framework/io.zig");
-    _ = @import("framework/io/test.zig");
-    _ = @import("framework/iops.zig");
-    _ = @import("framework/list.zig");
-    _ = @import("framework/marks.zig");
-    _ = @import("framework/message_pool.zig");
-    _ = @import("framework/multiversion.zig");
-    _ = @import("framework/parse.zig");
-    _ = @import("framework/route_table.zig");
-    _ = @import("framework/pending_dispatch.zig");
-    _ = @import("framework/processor.zig");
-    _ = @import("framework/json_check.zig");
-    _ = @import("framework/prefetch_params.zig");
-    _ = @import("framework/query_string.zig");
-    _ = @import("framework/queue.zig");
-    _ = @import("framework/read_only_storage.zig");
-    _ = @import("framework/response_pool.zig");
-    _ = @import("framework/revocations.zig");
-    _ = @import("framework/scratch_memory.zig");
-    _ = @import("framework/set_associative_cache.zig");
-    _ = @import("framework/shm_bus.zig");
-    _ = @import("framework/sqlite_memory.zig");
-    _ = @import("framework/statement_cache.zig");
-    _ = @import("framework/statement_cache_test.zig");
-    _ = @import("framework/shm_layout.zig");
-    _ = @import("framework/shm_process.zig");
-    _ = @import("framework/sidecar_dispatch.zig");
-    _ = @import("framework/sse.zig");
-    _ = @import("framework/client_wire.zig");
-    _ = @import("framework/wire_vectors.zig");
-    _ = @import("framework/rust_constants.zig");
-    _ = @import("framework/files.zig");
-    _ = @import("framework/testing/paths.zig");
-    _ = @import("framework/testing/port_held.zig");
-    _ = @import("framework/testing/tls_server.zig");
-    _ = @import("framework/testing/bucket_server.zig");
-    _ = @import("framework/pack_name.zig");
-    _ = @import("framework/pack_fields.zig");
-    _ = @import("framework/pack_store.zig");
-    _ = @import("framework/pack_link.zig");
-    _ = @import("framework/pack_memory.zig");
-    _ = @import("framework/pack_contract.zig");
-    _ = @import("framework/pack_folder.zig");
-    _ = @import("framework/pack_sign.zig");
-    _ = @import("framework/pack_call.zig");
-    _ = @import("framework/pack_cloud.zig");
-    _ = @import("framework/pack_admission.zig");
-    _ = @import("framework/pack_pass.zig");
-    _ = @import("framework/time.zig");
-    _ = @import("framework/auth.zig");
-    _ = @import("framework/secrets.zig");
-    _ = @import("framework/checksum.zig");
-    _ = @import("framework/cron.zig");
-    _ = @import("framework/first_start.zig");
-    _ = @import("framework/stop_wait.zig");
-    _ = @import("framework/cross_site.zig");
-    _ = @import("framework/declines.zig");
-    _ = @import("framework/live.zig");
-    _ = @import("framework/server_streams.zig");
-    _ = @import("framework/saves.zig");
-    _ = @import("framework/server_saves.zig");
-    _ = @import("framework/server_mutations.zig");
-    _ = @import("framework/server_processes.zig");
-    _ = @import("framework/failure_record.zig");
-    _ = @import("framework/control_bytes.zig");
-    _ = @import("framework/json_validate.zig");
-    _ = @import("framework/server_failures.zig");
+    _ = @import("dte/handler_dispatch_test.zig");
+    _ = @import("dte/handler_random.zig");
+    _ = @import("dte/http.zig");
+    _ = @import("dte/http_response.zig");
+    _ = @import("dte/io.zig");
+    _ = @import("dte/io/test.zig");
+    _ = @import("dte/iops.zig");
+    _ = @import("dte/list.zig");
+    _ = @import("dte/marks.zig");
+    _ = @import("dte/message_pool.zig");
+    _ = @import("dte/multiversion.zig");
+    _ = @import("dte/parse.zig");
+    _ = @import("dte/route_table.zig");
+    _ = @import("dte/pending_dispatch.zig");
+    _ = @import("dte/processor.zig");
+    _ = @import("dte/json_check.zig");
+    _ = @import("dte/prefetch_params.zig");
+    _ = @import("dte/query_string.zig");
+    _ = @import("dte/queue.zig");
+    _ = @import("dte/read_only_storage.zig");
+    _ = @import("dte/response_pool.zig");
+    _ = @import("dte/revocations.zig");
+    _ = @import("dte/scratch_memory.zig");
+    _ = @import("dte/set_associative_cache.zig");
+    _ = @import("dte/shm_bus.zig");
+    _ = @import("dte/sqlite_memory.zig");
+    _ = @import("dte/statement_cache.zig");
+    _ = @import("dte/statement_cache_test.zig");
+    _ = @import("dte/shm_layout.zig");
+    _ = @import("dte/shm_process.zig");
+    _ = @import("dte/sidecar_dispatch.zig");
+    _ = @import("dte/sse.zig");
+    _ = @import("dte/client_wire.zig");
+    _ = @import("dte/wire_vectors.zig");
+    _ = @import("dte/rust_constants.zig");
+    _ = @import("dte/files.zig");
+    _ = @import("dte/testing/paths.zig");
+    _ = @import("dte/testing/port_held.zig");
+    _ = @import("dte/testing/tls_server.zig");
+    _ = @import("dte/testing/bucket_server.zig");
+    _ = @import("dte/pack_name.zig");
+    _ = @import("dte/pack_fields.zig");
+    _ = @import("dte/pack_store.zig");
+    _ = @import("dte/pack_link.zig");
+    _ = @import("dte/pack_memory.zig");
+    _ = @import("dte/pack_contract.zig");
+    _ = @import("dte/pack_folder.zig");
+    _ = @import("dte/pack_sign.zig");
+    _ = @import("dte/pack_call.zig");
+    _ = @import("dte/pack_cloud.zig");
+    _ = @import("dte/pack_admission.zig");
+    _ = @import("dte/pack_pass.zig");
+    _ = @import("dte/time.zig");
+    _ = @import("dte/auth.zig");
+    _ = @import("dte/secrets.zig");
+    _ = @import("dte/checksum.zig");
+    _ = @import("dte/cron.zig");
+    _ = @import("dte/first_start.zig");
+    _ = @import("dte/stop_wait.zig");
+    _ = @import("dte/cross_site.zig");
+    _ = @import("dte/declines.zig");
+    _ = @import("dte/live.zig");
+    _ = @import("dte/server_streams.zig");
+    _ = @import("dte/saves.zig");
+    _ = @import("dte/server_saves.zig");
+    _ = @import("dte/server_mutations.zig");
+    _ = @import("dte/server_processes.zig");
+    _ = @import("dte/failure_record.zig");
+    _ = @import("dte/control_bytes.zig");
+    _ = @import("dte/json_validate.zig");
+    _ = @import("dte/server_failures.zig");
     _ = @import("failures_command.zig");
     _ = @import("call_text.zig");
     _ = @import("check_lists.zig");
@@ -251,12 +251,12 @@ comptime {
     _ = @import("check_random_steps.zig");
     _ = @import("replay_command.zig");
 
-    // NOTE: framework/stdx/* files are intentionally NOT imported
+    // NOTE: dte/stdx/* files are intentionally NOT imported
     // here. unit_tests.zig has `stdx` wired as a module (via
     // build.zig's `addImport("stdx", ...)`), and Zig rejects
     // importing the same file via both a module path and a direct
     // filesystem path. Stdx tests run only when a separate test
-    // target is rooted at framework/stdx/stdx.zig — tracked as a
+    // target is rooted at dte/stdx/stdx.zig — tracked as a
     // follow-up below; for now stdx regressions would need to
     // surface via downstream consumers' tests.
     //
@@ -292,9 +292,9 @@ comptime {
 
     // Linux-only (io_uring, unix sockets, SHM).
     if (builtin.target.os.tag == .linux) {
-        _ = @import("framework/message_bus.zig");
-        _ = @import("framework/io/linux.zig");
-        _ = @import("framework/worker_dispatch.zig");
+        _ = @import("dte/message_bus.zig");
+        _ = @import("dte/io/linux.zig");
+        _ = @import("dte/worker_dispatch.zig");
         _ = @import("worker_integration_test.zig");
         _ = @import("zig_sidecar.zig");
     }
@@ -327,7 +327,7 @@ const skip_dirs = [_][]const u8{
     "examples",
     // Vendored / generated under src/ are name-matched anywhere
     // in the path; this catches src/vendor/,
-    // src/framework/stdx/vendored/.
+    // src/dte/stdx/vendored/.
     "vendor",
     "generated",
     "vendored",
@@ -464,21 +464,21 @@ const excluded_files = [_][]const u8{
     // Importing stdx files directly here conflicts with the module
     // path. Stdx tests need their own root test target (tracked
     // follow-up, not a new gap).
-    "src/framework/stdx/stdx.zig",
-    "src/framework/stdx/bit_set.zig",
-    "src/framework/stdx/bounded_array.zig",
-    "src/framework/stdx/error_shape.zig",
-    "src/framework/stdx/flags.zig",
-    "src/framework/stdx/near.zig",
-    "src/framework/stdx/part.zig",
-    "src/framework/stdx/prng.zig",
-    "src/framework/stdx/radix.zig",
-    "src/framework/stdx/ring_buffer.zig",
-    "src/framework/stdx/sort_test.zig",
-    "src/framework/stdx/stack.zig",
-    "src/framework/stdx/time_units.zig",
-    "src/framework/stdx/zipfian.zig",
-    "src/framework/stdx/testing/snaptest.zig",
+    "src/dte/stdx/stdx.zig",
+    "src/dte/stdx/bit_set.zig",
+    "src/dte/stdx/bounded_array.zig",
+    "src/dte/stdx/error_shape.zig",
+    "src/dte/stdx/flags.zig",
+    "src/dte/stdx/near.zig",
+    "src/dte/stdx/part.zig",
+    "src/dte/stdx/prng.zig",
+    "src/dte/stdx/radix.zig",
+    "src/dte/stdx/ring_buffer.zig",
+    "src/dte/stdx/sort_test.zig",
+    "src/dte/stdx/stack.zig",
+    "src/dte/stdx/time_units.zig",
+    "src/dte/stdx/zipfian.zig",
+    "src/dte/stdx/testing/snaptest.zig",
 };
 
 fn should_skip_dir(name: []const u8) bool {

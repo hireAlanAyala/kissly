@@ -2,7 +2,7 @@
 //!
 //! The server and the process of the handlers look at shared memory without
 //! a pause. With one processor between them, each gives it up after a look
-//! that found nothing (`framework/processor.zig`, and `look_empty` of
+//! that found nothing (`dte/processor.zig`, and `look_empty` of
 //! `packages/ts/native/shm.c`). Without that, in either of the two, a
 //! request waits until Linux takes the processor from the one that looks,
 //! and the site is as right and very slow: nothing but a clock finds it.
@@ -15,7 +15,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 const builtin = @import("builtin");
 const linux = std.os.linux;
-const paths = @import("framework/testing/paths.zig");
+const paths = @import("dte/testing/paths.zig");
 const project_tests = @import("project_tests.zig");
 const Shell = @import("shell.zig");
 

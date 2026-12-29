@@ -10,7 +10,7 @@ happens on purpose, in the middle of the day, on every site.
 
 Now, at SIGTERM, the server first answers the requests it holds, for at
 most five seconds, and then stops exactly as before
-(`framework/stop_wait.zig`, `stop_check` in `main.zig`).
+(`dte/stop_wait.zig`, `stop_check` in `main.zig`).
 
 ## The rule: a stop may give answers, never safety
 
@@ -217,7 +217,7 @@ answered, inside the proxy's 10 seconds.
 
 ## Checked
 
-- `framework/stop_wait.zig`: the machine's own tests (the limit, a
+- `dte/stop_wait.zig`: the machine's own tests (the limit, a
   second signal, the tick counter's wrap).
 - `sim_sidecar_stop.zig`: the stop asked at every tick of a save; the
   server killed at every tick of the wait and restarted; a handler that

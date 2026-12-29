@@ -23,7 +23,7 @@ const std = @import("std");
 const stdx = @import("stdx");
 
 const commands = @import("commands.zig");
-const protocol = @import("framework/protocol.zig");
+const protocol = @import("dte/protocol.zig");
 
 pub const Command = union(enum) {
     create: CreateArgs,

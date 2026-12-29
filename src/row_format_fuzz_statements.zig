@@ -1,6 +1,6 @@
 //! The statements event of the row format fuzzer: the storage that fills
 //! row sets, run twice. One keeps its prepared statements
-//! (`framework/statement_cache.zig`), the other prepares each at every
+//! (`dte/statement_cache.zig`), the other prepares each at every
 //! run (`test_keep_none`), and both are given the same random SQL,
 //! parameters, transactions and changes of the tables. What they answer
 //! must be the same: whether a statement was found or prepared is a
@@ -17,10 +17,10 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const PRNG = @import("stdx").PRNG;
-const protocol = @import("framework/protocol.zig");
-const statement_cache = @import("framework/statement_cache.zig");
-const Storage = @import("framework/storage.zig").SqliteStorageType(null);
-const c = @import("framework/sqlite.zig").c;
+const protocol = @import("dte/protocol.zig");
+const statement_cache = @import("dte/statement_cache.zig");
+const Storage = @import("dte/storage.zig").SqliteStorageType(null);
+const c = @import("dte/sqlite.zig").c;
 
 const ratio = PRNG.ratio;
 

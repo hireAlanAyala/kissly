@@ -10,7 +10,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 const testing = std.testing;
 
-const failure_record = @import("framework/failure_record.zig");
+const failure_record = @import("dte/failure_record.zig");
 const Site = @import("integration_tests_data.zig").Site;
 
 const slot_count = 4;

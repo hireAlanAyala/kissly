@@ -149,7 +149,7 @@ assertEq(methodNames, ["get", "put", "post", "delete"], "method wire values");
 // --- Ids: an id `route` returns that is not one is a route that does
 // not match. Never read as another id: not padded, not cut, no digit
 // read as zero. The same rule as the server's for a path's `:id`
-// (`id_parse`, src/framework/parse.zig).
+// (`id_parse`, src/dte/parse.zig).
 {
   const entry: RouteEntry = {
     method: "get", pattern: "/things/:id", operation: "get_thing", query_params: [],
@@ -367,7 +367,7 @@ sameOnBothPaths(
 // --- The server's own prefetch is refused when `route` calls for other parameters ---
 //
 // The server builds its parameters in Zig (assemble_query_params in
-// framework/server.zig). `serverParamsFor` writes the same bytes by
+// dte/server.zig). `serverParamsFor` writes the same bytes by
 // hand, from the layout in the protocol guide, so that this test does
 // not compare the function under test with itself.
 

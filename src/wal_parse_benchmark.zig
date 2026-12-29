@@ -20,7 +20,7 @@
 //!     positive round-trip recovers the dispatch names we encoded;
 //!     negative truncated-header probe must return null.
 //!   - `bench.assert_budget` call (flaw fix — documented in
-//!     `framework/bench.zig`).
+//!     `dte/bench.zig`).
 //!   - `build_body` helper added — ours, not transplanted (WAL
 //!     layout is ours). Off-hot-path, called once at test start.
 //!
@@ -50,11 +50,11 @@ const assert = std.debug.assert;
 
 const stdx = @import("stdx");
 
-const Bench = @import("framework/bench.zig");
+const Bench = @import("dte/bench.zig");
 
 const message = @import("project").message;
-const Wal = @import("framework/wal.zig").WalType(message.Operation);
-const parse_one_dispatch = @import("framework/pending_dispatch.zig").parse_one_dispatch;
+const Wal = @import("dte/wal.zig").WalType(message.Operation);
+const parse_one_dispatch = @import("dte/pending_dispatch.zig").parse_one_dispatch;
 
 const repetitions = 35;
 
@@ -122,8 +122,8 @@ test "benchmark: wal_parse" {
 }
 
 // Off-hot-path body construction. Body layout per
-// `framework/wal.zig:skip_writes_section` +
-// `framework/pending_dispatch.zig:parse_one_dispatch`.
+// `dte/wal.zig:skip_writes_section` +
+// `dte/pending_dispatch.zig:parse_one_dispatch`.
 fn build_body(buffer: *[512]u8) usize {
     var pos: usize = 0;
 

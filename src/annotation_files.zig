@@ -1,5 +1,5 @@
 //! The build's side of the files a project's server serves
-//! (`framework/files.zig`, `docs/plans/client-travel.md`, section 4):
+//! (`dte/files.zig`, `docs/plans/client-travel.md`, section 4):
 //! what the project file says of them, and the files written beside it
 //! for the server's compile to embed.
 //!
@@ -39,7 +39,7 @@ const annotation_client = @import("annotation_client.zig");
 const client_assets = @import("client_assets.zig");
 const client_build = @import("client_build.zig");
 const diagnostic = @import("build_diagnostic.zig");
-const files = @import("framework/files.zig");
+const files = @import("dte/files.zig");
 
 const Annotation = scanner.Annotation;
 const OperationEntry = scanner.OperationEntry;

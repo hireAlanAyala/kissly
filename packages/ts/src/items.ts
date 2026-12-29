@@ -274,7 +274,7 @@ function push(state: PageState, kind: RenderItemKind, text: string, what: string
   state.items.push(Object.freeze({ kind, text }));
 }
 
-/// The shape of a packed file's name (src/framework/pack_name.zig). Whose
+/// The shape of a packed file's name (src/dte/pack_name.zig). Whose
 /// it is, the server says, which made it.
 const packName =
   /^\/engine-pack\/[pv][0-9a-f]{12}-[0-9a-f]{32}-[0-9a-f]{8}-[0-9a-f]{32}\.[a-z]{3,4}$/;

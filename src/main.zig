@@ -1,5 +1,5 @@
 const std = @import("std");
-const start_error = @import("framework/start_error.zig");
+const start_error = @import("dte/start_error.zig");
 const command_error = @import("command_error.zig");
 const assert = std.debug.assert;
 
@@ -8,42 +8,42 @@ const assert = std.debug.assert;
 pub const dte = @import("dte.zig");
 const stdx = @import("stdx");
 pub const build_options = @import("build_options");
-const IO = @import("framework/io.zig").IO;
+const IO = @import("dte/io.zig").IO;
 const App = @import("app.zig");
 // Resolve Handlers (needs IO for sidecar), then construct SM.
 // SM is handler-agnostic — pure framework services.
 const StateMachine = App.StateMachineWithType(App.Storage);
-const ServerType = @import("framework/server.zig").ServerType;
-const Time = @import("framework/time.zig").Time;
-const TimeOS = @import("framework/time.zig").TimeOS;
-const saves = @import("framework/saves.zig");
+const ServerType = @import("dte/server.zig").ServerType;
+const Time = @import("dte/time.zig").Time;
+const TimeOS = @import("dte/time.zig").TimeOS;
+const saves = @import("dte/saves.zig");
 const Trace = @import("trace.zig");
-const TraceWriter = @import("framework/trace_writer.zig").TraceWriter;
-const auth = @import("framework/auth.zig");
-const constants = @import("framework/constants.zig");
-const failure_record = @import("framework/failure_record.zig");
-const failure_page = @import("framework/failure_page.zig");
+const TraceWriter = @import("dte/trace_writer.zig").TraceWriter;
+const auth = @import("dte/auth.zig");
+const constants = @import("dte/constants.zig");
+const failure_record = @import("dte/failure_record.zig");
+const failure_page = @import("dte/failure_page.zig");
 const backup_command = @import("backup_command.zig");
 const create_command = @import("create_command.zig");
 const data_folder = @import("data_folder.zig");
-const database_lock = @import("framework/database_lock.zig");
+const database_lock = @import("dte/database_lock.zig");
 const panic_bounded = stdx.panic_bounded;
-const framework_files = @import("framework/files.zig");
-const migrations = @import("framework/migrations.zig");
-const processor = @import("framework/processor.zig");
-const project_shapes = @import("framework/project.zig");
-const protocol = @import("framework/protocol.zig");
-const secrets = @import("framework/secrets.zig");
+const framework_files = @import("dte/files.zig");
+const migrations = @import("dte/migrations.zig");
+const processor = @import("dte/processor.zig");
+const project_shapes = @import("dte/project.zig");
+const protocol = @import("dte/protocol.zig");
+const secrets = @import("dte/secrets.zig");
 const call_text = @import("call_text.zig");
 const reset_command = @import("reset_command.zig");
 const rescue = @import("rescue.zig");
 const restore_command = @import("restore_command.zig");
 const project_root = @import("project_root.zig");
 const project_settings = @import("project_settings.zig");
-const server_processes = @import("framework/server_processes.zig");
-const first_start = @import("framework/first_start.zig");
+const server_processes = @import("dte/server_processes.zig");
+const first_start = @import("dte/first_start.zig");
 const FirstStart = first_start.FirstStart;
-const stop_wait = @import("framework/stop_wait.zig");
+const stop_wait = @import("dte/stop_wait.zig");
 const ServerStopWait = stop_wait.ServerStopWaitType(Server);
 const start_address = @import("start_address.zig");
 const start_refusal = @import("start_refusal.zig");
@@ -63,11 +63,11 @@ const ReplayArgs = arguments.ReplayArgs;
 const CallText = call_text.CallTextType(call_text.ProjectType(App));
 
 const Server = ServerType(App, IO, App.Storage);
-const supervisor = @import("framework/supervisor.zig");
+const supervisor = @import("dte/supervisor.zig");
 const Supervisor = supervisor.SupervisorType(supervisor.OS);
-const Supervision = @import("framework/supervision.zig").SupervisionType(Server, Supervisor);
-const admin = @import("framework/admin.zig");
-const marks = @import("framework/marks.zig");
+const Supervision = @import("dte/supervision.zig").SupervisionType(Server, Supervisor);
+const admin = @import("dte/admin.zig");
+const marks = @import("dte/marks.zig");
 const log = marks.wrap_log(std.log.scoped(.main));
 
 /// Tick interval in nanoseconds (10ms).
@@ -391,8 +391,8 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
 
     // The files compiled into the server are the ones the build read:
     // a browser keeps each served file for a year by its address
-    // (`framework/files.zig`, `verify`), and a migration that is not
-    // the one the build checked is not run (`framework/migrations.zig`).
+    // (`dte/files.zig`, `verify`), and a migration that is not
+    // the one the build checked is not run (`dte/migrations.zig`).
     if (framework_files.verify(App.files)) |file| {
         build_differs(file.path);
         return error.InvalidConfig;
@@ -2122,7 +2122,7 @@ fn log_startup_opts(opts: ServerOptions, actual_port: u16, processor_one: bool) 
 
 /// The write-ahead log's file is the database's path with this added.
 /// SQLite's own files beside a database are `-wal` and `-shm`.
-const wal_suffix = @import("framework/wal.zig").file_suffix;
+const wal_suffix = @import("dte/wal.zig").file_suffix;
 
 /// The failure record's file, as the log's (`failure_record.zig`).
 const failures_suffix = failure_record.file_suffix;
@@ -2151,7 +2151,7 @@ fn database_refused(refusal: *const migrations.Refusal, db: []const u8) error{St
 
 /// People's data goes into what a start without --development serves: from
 /// the first such start on, a development's database is a site's, which
-/// `reset` deletes no more (`framework/data_mark.zig`).
+/// `reset` deletes no more (`dte/data_mark.zig`).
 fn site_mark(w: anytype, storage: *App.Storage, db: []const u8) error{StartRefused}!void {
     if (storage.mark_read() != .development) return;
     if (storage.mark_write(.site)) |refusal| return database_refused(&refusal, db);
@@ -2633,7 +2633,7 @@ fn first_start_check(state: *RunState) void {
     }
 }
 
-/// Carry out a command from the admin socket (`framework/admin.zig`),
+/// Carry out a command from the admin socket (`dte/admin.zig`),
 /// and answer the client that sent it.
 fn admin_command_run(state: *RunState, received: admin.Received) void {
     const client = received.client;
@@ -2799,7 +2799,7 @@ fn files_lost(state: *RunState) noreturn {
     // The server's own memory is made at the start; this is its last work.
     var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     const arena = arena_state.allocator();
-    const database_copy = @import("framework/database_copy.zig");
+    const database_copy = @import("dte/database_copy.zig");
     const workers = database_copy.Workers.of_pending(arena, server.pending_index) catch
         database_copy.Workers{ .kinds = &.{} };
     rescue.run(arena, std.io.getStdErr().writer().any(), &.{

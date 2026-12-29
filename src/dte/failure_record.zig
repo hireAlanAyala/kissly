@@ -251,7 +251,7 @@ pub const Cause = enum(u8) {
     /// (protocol 19), such as a form or a link with no script, or
     /// another program, to a write: none of its writes applied. The
     /// engine's answers carry the whole list
-    /// (`framework/server_answers.zig`). Its page says that it needs its
+    /// (`dte/server_answers.zig`). Its page says that it needs its
     /// script (`failure_page.Words.needs_script`).
     items_undeliverable = 21,
     /// A request that waited past `constants.request_deadline_ms` before

@@ -29,8 +29,8 @@ const std = @import("std");
 const assert = std.debug.assert;
 const message = @import("project").message;
 const app = @import("app.zig");
-const http = @import("framework/http.zig");
-const auth = @import("framework/auth.zig");
+const http = @import("dte/http.zig");
+const auth = @import("dte/auth.zig");
 const FuzzArgs = @import("fuzz_lib.zig").FuzzArgs;
 const PRNG = @import("stdx").PRNG;
 

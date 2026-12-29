@@ -114,7 +114,7 @@ function assertEq(actual: unknown, expected: unknown, msg: string): void {
 
 // =====================================================================
 // 2. Every frame of the wire (packages/vectors/frames.json, written by
-// src/framework/wire_vectors.zig from the server's builders and checked
+// src/dte/wire_vectors.zig from the server's builders and checked
 // by its readers): each field read as its encoding says, the fields
 // covering the frame byte for byte; the CALLs read by this SDK's
 // readers, and the answers written by its encoders, byte for byte.

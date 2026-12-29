@@ -13,7 +13,7 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
-const protocol = @import("framework/protocol.zig");
+const protocol = @import("dte/protocol.zig");
 const FuzzArgs = @import("fuzz_lib.zig").FuzzArgs;
 const PRNG = @import("stdx").PRNG;
 const Statements = @import("row_format_fuzz_statements.zig").Pair;

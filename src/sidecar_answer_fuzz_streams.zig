@@ -9,12 +9,12 @@ const std = @import("std");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
 const PRNG = stdx.PRNG;
-const protocol = @import("framework/protocol.zig");
-const constants = @import("framework/constants.zig");
-const auth = @import("framework/auth.zig");
+const protocol = @import("dte/protocol.zig");
+const constants = @import("dte/constants.zig");
+const auth = @import("dte/auth.zig");
 const sim_io = @import("sim_io.zig");
-const failure_page = @import("framework/failure_page.zig");
-const checksum = @import("framework/checksum.zig").checksum;
+const failure_page = @import("dte/failure_page.zig");
+const checksum = @import("dte/checksum.zig").checksum;
 const SimIO = sim_io.SimIO;
 
 const answer_fuzz = @import("sidecar_answer_fuzz.zig");
@@ -304,7 +304,7 @@ pub fn stream_rerender_answer(env: *Env, call: Call) void {
     assert(slot.sidecar.request_id == call.request_id);
     assert(slot.stream != null);
     // Asked by no browser: no order of dispatch.
-    assert(std.meta.eql(call.context.dispatch, @import("framework/http.zig").Dispatch.none));
+    assert(std.meta.eql(call.context.dispatch, @import("dte/http.zig").Dispatch.none));
     env.stats.results += 1;
     env.stats.stream_rerenders += 1;
     const fd = slot.connection.?.fd;
@@ -732,7 +732,7 @@ pub fn park_of_fd(env: *const Env, fd: SimIO.fd_t) ?usize {
 
 /// A tick passed. The server cuts a parked request, whose client reads
 /// nothing, after the window it has to take its answer in, and its large
-/// buffer is back (`framework/connection_bounds.zig`): never sooner, nor
+/// buffer is back (`dte/connection_bounds.zig`): never sooner, nor
 /// a window later.
 pub fn parks_tick(env: *Env) void {
     for (&env.parks, park_client_first..) |*park, client| {

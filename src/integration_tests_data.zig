@@ -12,7 +12,7 @@ const assert = std.debug.assert;
 const stdx = @import("stdx");
 const testing = std.testing;
 
-const failure_page = @import("framework/failure_page.zig");
+const failure_page = @import("dte/failure_page.zig");
 
 pub const server_exe: []const u8 = @import("test_options").server_exe;
 
@@ -947,7 +947,7 @@ test "start: a container's own files are refused, and dev's database may be ther
 
 /// Whether the process has a lock of `kind` on the file, by /proc/locks.
 /// One read can miss a lock that is held, when others end meanwhile
-/// (`locks_reads_max`, framework/disk.zig): it is read again.
+/// (`locks_reads_max`, dte/disk.zig): it is read again.
 fn lock_held(arena: std.mem.Allocator, kind: []const u8, pid: i32, path: []const u8) !bool {
     const inode = (try std.fs.cwd().statFile(path)).inode;
     const holder = try std.fmt.allocPrint(arena, " {d} ", .{pid});

@@ -16,7 +16,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const project_tests = @import("project_tests.zig");
-const failure_page = @import("framework/failure_page.zig");
+const failure_page = @import("dte/failure_page.zig");
 const Shell = @import("shell.zig");
 
 const ProjectServer = project_tests.ProjectServer;

@@ -1,5 +1,5 @@
 //! Project tests: a project at every limit of its size at once
-//! (`framework/protocol.zig`, "A project's size") is built, started and
+//! (`dte/protocol.zig`, "A project's size") is built, started and
 //! asked, and its tests run.
 //!
 //! What it proves: the limits are ones the framework keeps. A project
@@ -9,7 +9,7 @@
 //! limits, a table with less room than a limit says, or a limit raised
 //! without the rest, stops this project in the compiler or as it
 //! starts. (2026-12-27: a project of 42 actions stopped compiling, with
-//! an error from inside `framework/project.zig`; nothing in the
+//! an error from inside `dte/project.zig`; nothing in the
 //! repository had more than 34.)
 //!
 //! At once: every action the operations file has room for (256 workers,
@@ -38,10 +38,10 @@ const builtin = @import("builtin");
 const assert = std.debug.assert;
 const project_tests = @import("project_tests.zig");
 const project_tests_check = @import("project_tests_check.zig");
-const files = @import("framework/files.zig");
-const migrations = @import("framework/migrations.zig");
-const parse = @import("framework/parse.zig");
-const protocol = @import("framework/protocol.zig");
+const files = @import("dte/files.zig");
+const migrations = @import("dte/migrations.zig");
+const parse = @import("dte/parse.zig");
+const protocol = @import("dte/protocol.zig");
 const Shell = @import("shell.zig");
 
 const ProjectServer = project_tests.ProjectServer;

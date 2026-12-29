@@ -2,7 +2,7 @@
 // from its section, and the fields of a handle's data that are one of
 // them, each with what its name says. The names are the server's own
 // (`packages/vectors/pack_name_vectors.json`), so what is read out of one
-// here is what `src/framework/pack_name.zig` wrote into it.
+// here is what `src/dte/pack_name.zig` wrote into it.
 //
 // Run: npx tsx packages/ts/test/packs_test.ts
 

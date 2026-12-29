@@ -191,12 +191,12 @@ const server_starts = "src/integration_tests.zig";
 const project_migrations = "src/project_tests_migrations.zig";
 const project_check = "src/project_tests_check.zig";
 const project_numbers = "src/project_tests_whole_numbers.zig";
-const storage = "src/framework/storage.zig";
-const authorizer = "src/framework/authorizer_test.zig";
-const migrations = "src/framework/migrations_test.zig";
-const statement_cache = "src/framework/statement_cache_test.zig";
-const database_lock = "src/framework/database_lock.zig";
-const worker_dispatch = "src/framework/worker_dispatch.zig";
+const storage = "src/dte/storage.zig";
+const authorizer = "src/dte/authorizer_test.zig";
+const migrations = "src/dte/migrations_test.zig";
+const statement_cache = "src/dte/statement_cache_test.zig";
+const database_lock = "src/dte/database_lock.zig";
+const worker_dispatch = "src/dte/worker_dispatch.zig";
 const build_handles = "src/annotation_handle_checks_test.zig";
 const build_database_use = "src/annotation_database_use_test.zig";
 const build_workers = "src/annotation_scanner_worker_test.zig";
@@ -241,7 +241,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/database_lock.zig",
+                        .file = "src/dte/database_lock.zig",
                         .text = "posix.LOCK.EX | posix.LOCK.NB",
                         .wrong = "posix.LOCK.SH | posix.LOCK.NB",
                         .fails = .{
@@ -276,7 +276,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/database_lock.zig",
+                        .file = "src/dte/database_lock.zig",
                         .text = ".CREAT = file == .create, .CLOEXEC = true",
                         .wrong = ".CREAT = file == .create, .CLOEXEC = false",
                         .fails = .{
@@ -310,7 +310,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/database_lock.zig",
+                        .file = "src/dte/database_lock.zig",
                         .text = "if (held.nlink > 1) return error.DatabaseLinked;",
                         .wrong = "if (held.nlink > 2) return error.DatabaseLinked;",
                         .fails = .{
@@ -370,7 +370,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/storage.zig",
+                        .file = "src/dte/storage.zig",
                         .text = "if (version != self.data_version) {",
                         .wrong = "if (false and version != self.data_version) {",
                         .fails = .{
@@ -421,7 +421,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/server.zig",
+                        .file = "src/dte/server.zig",
                         .text = "if (server.wal) |wal| " ++
                             "wal.transaction_rolled_back();\n            " ++
                             "server.state_machine.rollback_batch();",
@@ -454,7 +454,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/storage.zig",
+                        .file = "src/dte/storage.zig",
                         .text = "exec(self.db, \"BEGIN;\");",
                         .wrong = "exec(self.db, \"\");",
                         .fails = .{
@@ -488,7 +488,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/server.zig",
+                        .file = "src/dte/server.zig",
                         .text = "if (server.wal) |wal| " ++
                             "wal.transaction_rolled_back();\n            " ++
                             "server.state_machine.rollback_batch();",
@@ -588,7 +588,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/storage.zig",
+                        .file = "src/dte/storage.zig",
                         .text = commit_refused_stops,
                         .wrong = commit_refused_ignored,
                         .fails = .{
@@ -618,7 +618,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/storage.zig",
+                        .file = "src/dte/storage.zig",
                         .text = commit_refused_stops,
                         .wrong = commit_refused_ignored,
                         .fails = .{
@@ -647,7 +647,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/storage.zig",
+                        .file = "src/dte/storage.zig",
                         .text = commit_refused_stops,
                         .wrong = commit_refused_ignored,
                         .fails = .{
@@ -682,7 +682,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/server.zig",
+                        .file = "src/dte/server.zig",
                         .text = "if (server.wal) |wal| wal.transaction_commit_failed();",
                         .wrong = "if (server.wal) |wal| wal.transaction_committed();",
                         .fails = .{
@@ -717,7 +717,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/server.zig",
+                        .file = "src/dte/server.zig",
                         .text = "if (server.wal) |wal| " ++
                             "wal.transaction_rolled_back();\n            " ++
                             "server.state_machine.rollback_batch();",
@@ -751,7 +751,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/server.zig",
+                        .file = "src/dte/server.zig",
                         .text = "if (slot.native_applied) .saved_not_shown else .failed;",
                         .wrong = "if (slot.native_applied) .failed else .failed;",
                         .fails = .{
@@ -787,7 +787,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/storage.zig",
+                        .file = "src/dte/storage.zig",
                         .text = "const code = c.sqlite3_exec(self.db, \"COMMIT;\", " ++
                             "null, null, null);",
                         .wrong = "const code = c.sqlite3_exec(self.db, \"ROLLBACK;\", " ++
@@ -829,7 +829,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/migrations.zig",
+                        .file = "src/dte/migrations.zig",
                         .text = ".name = \"synchronous\",\n        .value = \"NORMAL\",",
                         .wrong = ".name = \"synchronous\",\n        .value = \"OFF\",",
                         .fails = .{
@@ -889,7 +889,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/server_mutations.zig",
+                        .file = "src/dte/server_mutations.zig",
                         .text = "return kind == .two_trips or server.mutation_queue.count == 0;",
                         .wrong = "return true;",
                         .fails = .{
@@ -925,7 +925,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/server.zig",
+                        .file = "src/dte/server.zig",
                         .text = ".now_us = slot.now_us,\n                        .visitor = " ++
                             "identity.visitor,",
                         .wrong = ".now_us = @divFloor(slot.now_us, 1000) * " ++
@@ -967,7 +967,7 @@ pub const guarantees = [_]Guarantee{
                     "not allow.",
                 .mistakes = &.{
                     .{
-                        .file = "src/framework/sqlite.zig",
+                        .file = "src/dte/sqlite.zig",
                         .name = "sqlite: each fault of the disk is told apart, and none is " ++
                             "made of the SQL's",
                     },
@@ -1013,17 +1013,17 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/sqlite.zig",
+                        .file = "src/dte/sqlite.zig",
                         .text = "c.SQLITE_FULL => .disk_full,",
                         .wrong = "c.SQLITE_FULL => .damaged,",
                         .fails = .{
-                            .file = "src/framework/sqlite.zig",
+                            .file = "src/dte/sqlite.zig",
                             .name = "sqlite: each fault of the disk is told apart, and none " ++
                                 "is made of the SQL's",
                         },
                     },
                     .{
-                        .file = "src/framework/sqlite.zig",
+                        .file = "src/dte/sqlite.zig",
                         .text = "c.SQLITE_BUSY, c.SQLITE_LOCKED, c.SQLITE_PROTOCOL => .locked,",
                         .wrong = "c.SQLITE_LOCKED, c.SQLITE_PROTOCOL => .locked,",
                         .fails = .{
@@ -1057,7 +1057,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/storage.zig",
+                        .file = "src/dte/storage.zig",
                         .text = "self.raw_failed(fault, site, \"{s}\", " ++
                             ".{c.sqlite3_errmsg(self.db)});",
                         .wrong = "self.raw_failed(fault, site, \"the write failed\", .{});",
@@ -1104,7 +1104,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/sqlite.zig",
+                        .file = "src/dte/sqlite.zig",
                         .text = ".disk_full => .disk_full,\n        .not_writable",
                         .wrong = ".disk_full => .sql,\n        .not_writable",
                         .fails = .{
@@ -1114,7 +1114,7 @@ pub const guarantees = [_]Guarantee{
                         },
                     },
                     .{
-                        .file = "src/framework/sqlite.zig",
+                        .file = "src/dte/sqlite.zig",
                         .text = "if (fault_of(db)) |fault| return switch (fault) {\n        " ++
                             ".locked => .locked,",
                         .wrong = "if (fault_of(db)) |fault| return switch (fault) {\n        " ++
@@ -1126,7 +1126,7 @@ pub const guarantees = [_]Guarantee{
                         },
                     },
                     .{
-                        .file = "src/framework/sqlite.zig",
+                        .file = "src/dte/sqlite.zig",
                         .text = ".disk_error => .database,",
                         .wrong = ".disk_error => .sql,",
                         .fails = .{
@@ -1136,7 +1136,7 @@ pub const guarantees = [_]Guarantee{
                         },
                     },
                     .{
-                        .file = "src/framework/failure_record.zig",
+                        .file = "src/dte/failure_record.zig",
                         .text = ".locked => .database_locked,\n            " ++
                             ".disk_full => .disk_full,\n            " ++
                             ".database => .database_fault,\n            // A query's.",
@@ -1216,7 +1216,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/server_mutations.zig",
+                        .file = "src/dte/server_mutations.zig",
                         .text = "return kind == .two_trips or server.mutation_queue.count == 0;",
                         .wrong = "return true;",
                         .fails = .{
@@ -1303,7 +1303,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/storage.zig",
+                        .file = "src/dte/storage.zig",
                         .text = "if (c.sqlite3_stmt_readonly(real_stmt) == 0) " ++
                             "{\n                self.raw_failed",
                         .wrong = "if (c.sqlite3_column_count(real_stmt) == 0) " ++
@@ -1382,7 +1382,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/storage.zig",
+                        .file = "src/dte/storage.zig",
                         .text = "pos.* = self.query_raw_value(out_buf, pos.*, column, value) " ++
                             "orelse return null;",
                         .wrong = "pos.* = self.query_raw_value(out_buf, pos.*, column, value) " ++
@@ -1441,7 +1441,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/storage.zig",
+                        .file = "src/dte/storage.zig",
                         .text = "self.raw_failed(.several_rows, \"query_raw\", " ++
                             "\"a query for one row, \" ++\n                            " ++
                             "\"found a second (read a list with queryAll)\", .{});\n" ++
@@ -1538,7 +1538,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/authorizer.zig",
+                        .file = "src/dte/authorizer.zig",
                         .text = ".{ .name = \"random\", .effect = .randomness },",
                         .wrong = "",
                         .fails = .{
@@ -1548,7 +1548,7 @@ pub const guarantees = [_]Guarantee{
                         },
                     },
                     .{
-                        .file = "src/framework/authorizer.zig",
+                        .file = "src/dte/authorizer.zig",
                         .text = "if (side_effect_refused(.clock)) {",
                         .wrong = "if (false) {",
                         .fails = .{
@@ -1647,7 +1647,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/storage.zig",
+                        .file = "src/dte/storage.zig",
                         .text = "const timeout_code = " ++
                             "c.sqlite3_busy_timeout(real_db, busy_timeout_ms);",
                         .wrong = "_ = c.sqlite3_exec(real_db, \"PRAGMA " ++
@@ -1685,7 +1685,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/storage.zig",
+                        .file = "src/dte/storage.zig",
                         .text = "c.sqlite3_bind_text_transient(stmt, col, val.ptr, " ++
                             "@intCast(len))",
                         .wrong = "c.sqlite3_bind_blob_transient(stmt, col, val.ptr, " ++
@@ -1778,7 +1778,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/storage.zig",
+                        .file = "src/dte/storage.zig",
                         .text = "if (len == 0) break :blk .{ .blob = &.{} };",
                         .wrong = "if (len == 0) break :blk .{ .null = {} };",
                         .fails = .{
@@ -1788,7 +1788,7 @@ pub const guarantees = [_]Guarantee{
                         },
                     },
                     .{
-                        .file = "src/framework/storage.zig",
+                        .file = "src/dte/storage.zig",
                         .text = "c.sqlite3_bind_text_transient(stmt, col, val.ptr, " ++
                             "@intCast(len))",
                         .wrong = "c.sqlite3_bind_text_transient(stmt, col, val.ptr, " ++
@@ -1917,7 +1917,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/storage.zig",
+                        .file = "src/dte/storage.zig",
                         .text = "c.sqlite3_bind_text_transient(stmt, col, val.ptr, " ++
                             "@intCast(len))",
                         .wrong = "c.sqlite3_bind_text_transient(stmt, col, val.ptr, " ++
@@ -2030,7 +2030,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/sidecar_answer.zig",
+                        .file = "src/dte/sidecar_answer.zig",
                         .text = "if (count > protocol.writes_max) {",
                         .wrong = "if (count >= protocol.writes_max) {",
                         .fails = .{
@@ -2060,7 +2060,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/storage.zig",
+                        .file = "src/dte/storage.zig",
                         .text = "const name = std.mem.sliceTo(name_ptr, 0);",
                         .wrong = "const name_whole = std.mem.sliceTo(name_ptr, " ++
                             "0);\n                const name = " ++
@@ -2097,7 +2097,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/storage.zig",
+                        .file = "src/dte/storage.zig",
                         .text = "if (changed != expected) {",
                         .wrong = "if (changed > expected) {",
                         .fails = .{
@@ -2157,7 +2157,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/storage.zig",
+                        .file = "src/dte/storage.zig",
                         .text = "const changed = c.sqlite3_changes64(self.storage.db);",
                         .wrong = "const changed = c.sqlite3_changes64(self.storage.db) - 1;",
                         .fails = .{
@@ -2272,7 +2272,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/storage.zig",
+                        .file = "src/dte/storage.zig",
                         .text = "self.raw_failed(fault, site, \"{s}\", " ++
                             ".{c.sqlite3_errmsg(self.db)});",
                         .wrong = "self.raw_failed(fault, site, \"the write failed\", .{});",
@@ -2298,7 +2298,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/storage.zig",
+                        .file = "src/dte/storage.zig",
                         .text = "self.raw_failed(fault, site, \"{s}\", " ++
                             ".{c.sqlite3_errmsg(self.db)});",
                         .wrong = "self.raw_failed(fault, site, \"the write failed\", .{});",
@@ -2331,7 +2331,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/storage.zig",
+                        .file = "src/dte/storage.zig",
                         .text = "checkpoint_on_close_set(self.db, true);\n            " ++
                             "authorizer.functions_replace(self.db);",
                         .wrong = "migrations.foreign_keys_set(self.db, false);\n            " ++
@@ -2419,7 +2419,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/storage.zig",
+                        .file = "src/dte/storage.zig",
                         .text = "if (c.sqlite3_stmt_readonly(real_stmt) != 0) " ++
                             "{\n                self.raw_failed",
                         .wrong = "if (false) {\n                self.raw_failed",
@@ -2454,7 +2454,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/authorizer.zig",
+                        .file = "src/dte/authorizer.zig",
                         .text = "c.SQLITE_ATTACH, c.SQLITE_DETACH, c.SQLITE_PRAGMA => true,",
                         .wrong = "c.SQLITE_ATTACH, c.SQLITE_DETACH => true,",
                         .fails = .{
@@ -2464,7 +2464,7 @@ pub const guarantees = [_]Guarantee{
                         },
                     },
                     .{
-                        .file = "src/framework/authorizer.zig",
+                        .file = "src/dte/authorizer.zig",
                         .text = "=> by != .script or name_reserved(argument_first) or " ++
                             "name_reserved(argument_second),",
                         .wrong = "=> name_reserved(argument_first) or " ++
@@ -2502,7 +2502,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/storage.zig",
+                        .file = "src/dte/storage.zig",
                         .text = "argument_second)) return c.SQLITE_DENY;",
                         .wrong = "argument_second)) return c.SQLITE_OK;",
                         .fails = .{
@@ -2564,7 +2564,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/storage.zig",
+                        .file = "src/dte/storage.zig",
                         .text = "if (params_count != sql_param_count) {",
                         .wrong = "if (params_count > sql_param_count) {",
                         .fails = .{
@@ -2760,7 +2760,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/migrations.zig",
+                        .file = "src/dte/migrations.zig",
                         .text = "if (transact_body(db, schema, unit, now_ms)) |reason| " ++
                             "{\n        rollback(db);",
                         .wrong = "if (transact_body(db, schema, unit, now_ms)) |reason| " ++
@@ -2791,7 +2791,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/migrations.zig",
+                        .file = "src/dte/migrations.zig",
                         .text = "const reason = failed_reason(db);\n        rollback(db);",
                         .wrong = "const reason = failed_reason(db);\n        _ = run(db, " ++
                             "\"BEGIN;\");\n        _ = " ++
@@ -2908,7 +2908,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/migrations.zig",
+                        .file = "src/dte/migrations.zig",
                         .text = "if (migration.digest != row.digest) {",
                         .wrong = "if (false) {",
                         .fails = .{
@@ -2918,7 +2918,7 @@ pub const guarantees = [_]Guarantee{
                         },
                     },
                     .{
-                        .file = "src/framework/migrations.zig",
+                        .file = "src/dte/migrations.zig",
                         .text = "return .{ .refused = objects_changed(db, state.applied) " ++
                             "orelse return state };",
                         .wrong = "_ = &objects_changed;\n    return state;",
@@ -3018,7 +3018,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/storage.zig",
+                        .file = "src/dte/storage.zig",
                         .text = "c.SQLITE_DELETE,\n        c.SQLITE_DROP_TABLE,\n        " ++
                             "c.SQLITE_DROP_TEMP_TABLE,\n        => .{ .table = first, .write = " ++
                             "true },",
@@ -3121,7 +3121,7 @@ pub const guarantees = [_]Guarantee{
                 },
                 .breaks = &.{
                     .{
-                        .file = "src/framework/storage.zig",
+                        .file = "src/dte/storage.zig",
                         .text = commit_refused_stops,
                         .wrong = commit_refused_ignored,
                         .fails = .{

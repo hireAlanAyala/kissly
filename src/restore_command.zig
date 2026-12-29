@@ -33,14 +33,14 @@ const App = @import("app.zig");
 const backup_command = @import("backup_command.zig");
 const create_command = @import("create_command.zig");
 const data_folder = @import("data_folder.zig");
-const database_copy = @import("framework/database_copy.zig");
-const database_lock = @import("framework/database_lock.zig");
-const disk = @import("framework/disk.zig");
-const migrations = @import("framework/migrations.zig");
-const server_packs_erase = @import("framework/server_packs_erase.zig");
+const database_copy = @import("dte/database_copy.zig");
+const database_lock = @import("dte/database_lock.zig");
+const disk = @import("dte/disk.zig");
+const migrations = @import("dte/migrations.zig");
+const server_packs_erase = @import("dte/server_packs_erase.zig");
 const start_command = @import("start_command.zig");
-const storage_packs = @import("framework/storage_packs.zig");
-const c = @import("framework/sqlite.zig").c;
+const storage_packs = @import("dte/storage_packs.zig");
+const c = @import("dte/sqlite.zig").c;
 
 pub const Error = error{ Refused, OutOfMemory } || std.io.AnyWriter.Error;
 

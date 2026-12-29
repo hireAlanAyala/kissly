@@ -25,16 +25,16 @@ const std = @import("std");
 const assert = std.debug.assert;
 const build_diagnostic = @import("build_diagnostic.zig");
 const check_steps = @import("check_steps.zig");
-const failure_record = @import("framework/failure_record.zig");
-const failure_words = @import("framework/failure_words.zig");
-const pack_name = @import("framework/pack_name.zig");
-const parse = @import("framework/parse.zig");
-const protocol = @import("framework/protocol.zig");
+const failure_record = @import("dte/failure_record.zig");
+const failure_words = @import("dte/failure_words.zig");
+const pack_name = @import("dte/pack_name.zig");
+const parse = @import("dte/parse.zig");
+const protocol = @import("dte/protocol.zig");
 const sim_records = @import("sim_records.zig");
 const stdx = @import("stdx");
 
-const DispatchId = @import("framework/pending_dispatch.zig").DispatchId;
-const TableSet = @import("framework/storage.zig").TableSet;
+const DispatchId = @import("dte/pending_dispatch.zig").DispatchId;
+const TableSet = @import("dte/storage.zig").TableSet;
 const Word = check_steps.Word;
 
 /// The most characters of a label or a line of a note.

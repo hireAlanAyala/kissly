@@ -1713,7 +1713,7 @@ test "transport vectors: rule H's sequences, both regions, as committed" {
 
     try t.out.writer().print("{{\n  \"description\": \"Rule H, the hand-off, step by step: the " ++
         "server's side of each region run for real and the process's by the reference process " ++
-        "(src/framework/shm_process.zig), the slot's words after every step. A server or fault " ++
+        "(src/dte/shm_process.zig), the slot's words after every step. A server or fault " ++
         "step stores the server's words (assignment, owner, cancel, reply, request_len, " ++
         "request_crc) and the request area, where given; a process step is the process's own " ++
         "and must end with its words (done, turn, response_len, response_crc) and outcome. " ++

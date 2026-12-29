@@ -421,7 +421,7 @@ function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer
 
 // --- The hand-off's vectors (transport_vectors.json): each worker case's
 // server steps played into a region, and these slots held to the words
-// and outcomes of the reference process (src/framework/shm_process.zig).
+// and outcomes of the reference process (src/dte/shm_process.zig).
 {
   console.log("the hand-off's vectors:");
   const cases = transportCases("workers");

@@ -20,12 +20,12 @@ const std = @import("std");
 const assert = std.debug.assert;
 
 const App = @import("app.zig");
-const auth = @import("framework/auth.zig");
+const auth = @import("dte/auth.zig");
 const check_failure = @import("check_failure.zig");
 const check_run = @import("check_run.zig");
-const pack_name = @import("framework/pack_name.zig");
+const pack_name = @import("dte/pack_name.zig");
 const sim_records = @import("sim_records.zig");
-const sqlite = @import("framework/sqlite.zig");
+const sqlite = @import("dte/sqlite.zig");
 
 const c = sqlite.c;
 const Runner = check_run.Runner;

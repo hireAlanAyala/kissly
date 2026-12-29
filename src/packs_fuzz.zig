@@ -1,9 +1,9 @@
 //! Packed files fuzzer: uploads and saves through the whole server, against
-//! a model of what may be saved (`framework/server_packs.zig`,
+//! a model of what may be saved (`dte/server_packs.zig`,
 //! `docs/plans/pack.md`).
 //!
 //! Visitors ask for passes, send files to a store that is slow, unsure and
-//! late (`framework/pack_memory.zig`), say "done" (to their own pass, to
+//! late (`dte/pack_memory.zig`), say "done" (to their own pass, to
 //! another's, to a damaged one, too early), and save texts that hold names:
 //! new, old, claimed, deleted, and one letter wrong. Now and then the save
 //! deletes files too (`pack.delete`): of the row it read, of no row it read,
@@ -38,17 +38,17 @@ const std = @import("std");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
 const PRNG = stdx.PRNG;
-const auth = @import("framework/auth.zig");
+const auth = @import("dte/auth.zig");
 const fuzz = @import("fuzz_lib.zig");
-const pack_admission = @import("framework/pack_admission.zig");
-const pack_name = @import("framework/pack_name.zig");
-const pack_pass = @import("framework/pack_pass.zig");
-const pack_store = @import("framework/pack_store.zig");
-const storage_packs = @import("framework/storage_packs.zig");
-const paths = @import("framework/testing/paths.zig");
+const pack_admission = @import("dte/pack_admission.zig");
+const pack_name = @import("dte/pack_name.zig");
+const pack_pass = @import("dte/pack_pass.zig");
+const pack_store = @import("dte/pack_store.zig");
+const storage_packs = @import("dte/storage_packs.zig");
+const paths = @import("dte/testing/paths.zig");
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const sim_io = @import("sim_io.zig");
-const FailureCause = @import("framework/failure_record.zig").Cause;
+const FailureCause = @import("dte/failure_record.zig").Cause;
 const TestHarness = sidecar_harness.TestHarness;
 
 const log = std.log.scoped(.fuzz);

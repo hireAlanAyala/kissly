@@ -89,8 +89,8 @@ before anyone outside is handed the framework.
     that is no native operation's.
   Tests: `packages/ts/test/binding_test.ts`,
   `src/project_tests_binding.zig`, `src/annotation_binding_test.zig`,
-  `src/framework/handler_dispatch_test.zig` (over
-  `src/framework/testdata/binding/`).
+  `src/dte/handler_dispatch_test.zig` (over
+  `src/dte/testdata/binding/`).
 
 - [x] **A stale generated table of the same shape is not noticed**
   (found in review of the binding, 2026-12-17). READY carries a
@@ -131,7 +131,7 @@ before anyone outside is handed the framework.
   Tests: `packages/ts/test/{round_trip,replay,sidecar_limits,binding}_test.ts`,
   `src/annotation_scanner_test.zig` (the digest's vectors, the project
   file's tail as `zig fmt` writes it, a renamed function changing the
-  manifest and not the project text), `src/framework/protocol.zig`
+  manifest and not the project text), `src/dte/protocol.zig`
   (READY round trip), `src/replay_command.zig` (a protocol 14 record
   refused), `src/sim_sidecar_lifecycle.zig` (READY of another build
   refused, nothing applied), `src/project_tests_build_digest.zig` (a
@@ -472,7 +472,7 @@ signals it").
 
 16. **Extract admin socket from main.zig** — DONE (2026-12-23)
    The second command, `sidecars-restart` (`kissly dev`'s reload),
-   came with worker gaps PR D: `src/framework/admin.zig`.
+   came with worker gaps PR D: `src/dte/admin.zig`.
 
 21. **build.zig: extract per-artifact builder functions** — DONE / promoted
    Done as a prerequisite of the per-operation dispatch work
@@ -518,7 +518,7 @@ signals it").
 
    **What landed already (the substrate Phase 2 of roadmap_v1 needs):**
    - `Release` + `ReleaseTriple` types, `Multiversion`, `ReleaseList` —
-     `src/framework/multiversion.zig` (cp from TB).
+     `src/dte/multiversion.zig` (cp from TB).
    - `-Dconfig-release` build option + comptime parse → exposed as
      `constants.config.process.{release, release_client_min, git_commit}`.
    - `CHANGELOG.md` initialized with TB-shape format + breaking-change
@@ -1219,7 +1219,7 @@ In the MVP by the owner's word of 2026-12-07; each was investigated on
 - [ ] **Rebuild time** (the chat): 16 s for a rebuild of a project's
   server is long for a web framework's loop.
 - [x] **What nothing closed** (measured 2026-12-11, built 2026-12-26:
-  `src/framework/connection_bounds.zig`,
+  `src/dte/connection_bounds.zig`,
   `docs/internal/send-stall-findings.md`): a reader that trickles, an
   idle keep-alive connection, a half-sent request. Each has a bound, and
   an idle one gives its place to a client that waits. Left: 128 requests
@@ -1259,7 +1259,7 @@ written twice. What each would delete is said with it.
   what wait are written in `live.zig`, again in the engine
   (`packages/client/src`) and a third time in the stand-in server the
   browser checks run against. One table in `packages/vectors/`, written
-  by `live.zig` under `FRAMEWORK_VECTORS_WRITE` (`framework/vectors.zig`)
+  by `live.zig` under `FRAMEWORK_VECTORS_WRITE` (`dte/vectors.zig`)
   and read by the engine's tests and the stand-in. It would delete: the
   stand-in's own copy of the rules (`stand_in/server.js`: its `retry`
   values, its replace and end cases) and the constants the engine's
@@ -1461,7 +1461,7 @@ and `docs/internal/decision-runtime-topology.md`.
   `source-*` copies and empty `zig-cache` when the release changes).
 - **The sidecar socket's forced close can complete into a reused
   connection** (read, found while building streams, 2026-12-11). A
-  connection of `src/framework/message_bus.zig` stuck in
+  connection of `src/dte/message_bus.zig` stuck in
   `.terminating` for 50 ticks is closed with its receive or send still
   in flight; on io_uring that operation can complete later into the
   connection after it is reused. The fix is the one streams use: shut
@@ -1603,8 +1603,8 @@ An item ticked off was fixed after; how is said at its end.
   waiter sends on the closing link: `sidecar_on_close`, `cancel_slot`,
   `drain_suspended_after_dispatch`, `resume_mutation_waiter`,
   `send_handle_render_for_slot`, then `assert(owner != 0)`
-  (`src/framework/sidecar_dispatch.zig:255`). With the waiter in slot
-  0 it is the `unreachable` at `src/framework/server.zig:3985`, whose
+  (`src/dte/sidecar_dispatch.zig:255`). With the waiter in slot
+  0 it is the `unreachable` at `src/dte/server.zig:3985`, whose
   comment says `.execute_route_prefetch` never lasts across the close.
   A sidecar crash, the 5 s response timeout, or `kissly dev`
   restarting the sidecar on a save all close the link, and
@@ -1617,7 +1617,7 @@ An item ticked off was fixed after; how is said at its end.
   response timeout).
 - [x] **The response timeout always closes sidecar connection 0** (run,
   two sidecars): `timeout_sidecar_response` calls
-  `terminate_sidecar_connection(0)` (`src/framework/server.zig:4083`)
+  `terminate_sidecar_connection(0)` (`src/dte/server.zig:4083`)
   whichever channel the stuck slot is on. The stuck request stays
   pending, the healthy process is cut off, and the timeout fires again
   every tick. A CLI-built project has one sidecar, so only repository
@@ -1635,7 +1635,7 @@ An item ticked off was fixed after; how is said at its end.
 - [x] **The TypeScript reader misreads row sets with NULLs** (run:
   bytes written by `query_raw` read by `readRowSet` in
   `packages/ts/src/serde.ts`). Values carry no tag, and each column's
-  type is taken from the first row (`src/framework/storage.zig`).
+  type is taken from the first row (`src/dte/storage.zig`).
   `NULL` then `'ab'` reads as two nulls and leaves 4 bytes behind, so
   the next row set in the frame is misread; `'ab', NULL, 'cd'`
   throws; `SUM` over no rows throws; an empty BLOB throws. Every
@@ -1652,7 +1652,7 @@ An item ticked off was fixed after; how is said at its end.
   through SQLite; `row_format_fuzz` gives each cell a type of its own.
 - [x] **Multi-line HTML in a Datastar response arrives cut to its
   first line** (read): `encode_patch_event` writes one `data: elements`
-  line before the whole fragment (`src/framework/sse.zig`), and in the
+  line before the whole fragment (`src/dte/sse.zig`), and in the
   SSE format every line needs its own `data:`. No page in the
   repository sends a Datastar request yet. Done 2026-12-11: one
   `data: elements` line per line, at CR LF, CR or LF (the signals
@@ -1672,7 +1672,7 @@ An item ticked off was fixed after; how is said at its end.
   neither reads nor issues the cookie for sidecar operations. A
   TypeScript handler that returns `sessionAction` on a two-trip
   operation reaches `assert(user_id != 0)` in `format_cookie_header`
-  (`src/framework/http_response.zig`) with a zeroed message, and the
+  (`src/dte/http_response.zig`) with a zeroed message, and the
   server stops. The example's login never asks for a session. On the
   Zig path, logging in re-signs the browser's anonymous id, so a
   person's id is that of the first browser they logged in from.
@@ -1707,7 +1707,7 @@ An item ticked off was fixed after; how is said at its end.
 - [x] **SQL from a sidecar can stop the server** (read, found
   reviewing the fix above; not run). Every SQL a sidecar sends, a
   prefetch declaration, a write or a worker's query, reaches
-  `Storage.prepare_raw` (`src/framework/storage.zig`), which asserts
+  `Storage.prepare_raw` (`src/dte/storage.zig`), which asserts
   the SQL is not empty and unwraps the statement SQLite prepared. For
   text that holds no statement (" ", "-- x") SQLite answers OK with no
   statement, so the unwrap stops the server too. And `bind_raw_params`
@@ -1724,7 +1724,7 @@ An item ticked off was fixed after; how is said at its end.
   with each fix reverted, 13 cases stopped the server.
 - [x] **A RESULT that counts writes but carries them cut short stops
   the server** (read, found reviewing the fix above; not run).
-  `copy_writes_section_into_slot` (`src/framework/server.zig`) stops at
+  `copy_writes_section_into_slot` (`src/dte/server.zig`) stops at
   a write that runs past the RESULT, or past the slot's buffer, without
   refusing the RESULT, so a mutation can reach `execute_parsed_writes`
   with a write count of 1 and no bytes, which it asserts against. A
@@ -1781,8 +1781,8 @@ An item ticked off was fixed after; how is said at its end.
   buffer it skips the record without a word; a parameter that does not
   fit leaves its type tag without its value, still counted; a 256th
   write overflows a byte counter; a record near 256 KiB fails an
-  assertion when the entry is prepared (`src/framework/storage.zig`,
-  `src/framework/wal.zig` `prepare_writes`). A skipped or corrupt
+  assertion when the entry is prepared (`src/dte/storage.zig`,
+  `src/dte/wal.zig` `prepare_writes`). A skipped or corrupt
   record makes the log disagree with the database. Zig handlers only.
   Fixed (2026-12-09, 0bedee8): a native handle is held to a sidecar's
   limits (21 writes, 65,535-byte values, writes and dispatches within
@@ -1818,7 +1818,7 @@ An item ticked off was fixed after; how is said at its end.
   (read). The response timeout closes its connection, and the
   supervisor has no kill: it waits for the process to exit, which a
   sidecar does when it sees its control socket close
-  (`src/framework/supervisor.zig`, `Process.step`). A blocked event
+  (`src/dte/supervisor.zig`, `Process.step`). A blocked event
   loop never sees it, so the process stays, hung, and no other is
   started in its place. The comment on `pending_since` said "SIGKILL
   if exceeded" (corrected). Fixed (2026-12-10): the bus asks the
@@ -1848,14 +1848,14 @@ Found 2026-12-09, putting the limits in (`docs/plans/limits.md`):
 
 - [ ] **A read operation's Zig handle writes outside a transaction**
   (read). A handle that is not a mutation gets a write view with no
-  transaction (`commit_handle`, `src/framework/server.zig`): its
+  transaction (`commit_handle`, `src/dte/server.zig`): its
   writes, or those made before a refusal, commit one by one, and none
   is logged. The scanner decides from the source which handlers write.
 - [ ] **A `u64` parameter above the signed 64-bit maximum stops the
   server** (read): `bind_param` and `record_param`
-  (`src/framework/storage.zig`) cast it to `i64` unchecked.
+  (`src/dte/storage.zig`) cast it to `i64` unchecked.
 - [ ] **A worker QUERY that cannot be parsed is never answered**
-  (read): `handle_query` (`src/framework/worker_dispatch.zig`) logs it
+  (read): `handle_query` (`src/dte/worker_dispatch.zig`) logs it
   and returns, so it is read and logged again on every poll until the
   worker's deadline.
 - [ ] **SQLite prepares only the first of several statements** (read):
@@ -1909,7 +1909,7 @@ Found 2026-12-09, putting the limits in (`docs/plans/limits.md`):
 Reported by the same checks and not yet looked at again:
 
 - [x] TypeScript render output over about 64 KB stops the server (the u16
-  length at `src/framework/server.zig:3136`, or the send-buffer panic
+  length at `src/dte/server.zig:3136`, or the send-buffer panic
   in `src/app.zig`). A writes section over about 64 KB does too, by
   reading (2026-12-07): the slot's handle buffer is 105,824 bytes but
   its offsets and lengths are 16 bits (`copy_writes_section_into_slot`
@@ -1959,7 +1959,7 @@ Reference points to `docs/plans/benchmark-tracking.md`, which does
 not exist.
 
 Found 2026-12-10, with the failure page (da17a4c,
-`src/framework/failure_page.zig`, `docs/plans/limits.md`):
+`src/dte/failure_page.zig`, `docs/plans/limits.md`):
 
 - [ ] **A project gives its own failure page.** Owner, 2026-12-10:
   wanted later, not allowed yet. The page is generic and plain, fixed
@@ -1976,7 +1976,7 @@ Found 2026-12-10, with the failure page (da17a4c,
   way; no protocol change was needed (`docs/plans/limits.md`, (a)).
 - [ ] **A Zig handler's query that fails returns null, the same as not
   found, so it never reaches the failure page** (read).
-  `Storage.query` (`src/framework/storage.zig`) returns null for any
+  `Storage.query` (`src/dte/storage.zig`) returns null for any
   step that is not a row: no row, busy, an error, corruption.
   `query_all` stops at a step that fails and returns the rows read
   before it, so a failure reads as fewer rows. A handler cannot tell a
@@ -2563,7 +2563,7 @@ Generalize when a second auth strategy is needed.
   generators per Operation, or add per-handler fuzzers. Pick when
   the body grammar starts mattering — e.g., when a JSON parser bug
   ships, or when handler bodies grow beyond trivial shapes.
-- Snap testing: `framework/stdx/testing/snaptest.zig` is ported from TB
+- Snap testing: `dte/stdx/testing/snaptest.zig` is ported from TB
   but unused outside its own tests. Wiring it into render output (golden
   HTML for canonical operations), the scanner manifest shape, and the
   Chrome Tracing JSON skeleton would catch accidental shape drift cheaply.
@@ -2711,9 +2711,9 @@ TB-shape — match TB's `state_machine_tests.zig` / `vsr.zig` /
 These are bucket-tagged in tidy.zig's `tidy_lines`. Future TB-port
 passes can review them alongside TB's existing skips.
 
-## framework/io.zig wrapper — invisible TB drift (tracked, deferred)
+## dte/io.zig wrapper — invisible TB drift (tracked, deferred)
 
-`framework/io.zig` (292 lines) wraps `framework/io/linux.zig` (cp'd from
+`dte/io.zig` (292 lines) wraps `dte/io/linux.zig` (cp'd from
 TB) to bridge raw-i32 callbacks → typed callbacks + add operation
 tracking. The split required editing TB's `io/linux.zig:15` to import
 from `../io_defs.zig` instead of `../io.zig`. **This is an inverted
@@ -2724,15 +2724,15 @@ Two paths to resolve:
 1. Drop the wrapper. Have callers consume TB's typed callbacks directly.
    Larger surface change — every caller of `io.recv` / `io.send` / etc.
    would need to adapt. Defer until we have a session focused on this.
-2. Move the wrapper logic INTO `framework/io.zig` as the only file (no
+2. Move the wrapper logic INTO `dte/io.zig` as the only file (no
    `io_defs.zig`), and accept TB's `io/linux.zig` as the cp'd
    foundation. Less invasive but means our `io.zig` actively diverges
    from TB's `io.zig`.
 
 Either choice is a separate session — not this one. Flag the existing
-divergence at the top of `framework/io.zig` so it's visible.
+divergence at the top of `dte/io.zig` so it's visible.
 
-## TB-saturation pass on src/framework/server.zig (deferred)
+## TB-saturation pass on src/dte/server.zig (deferred)
 
 Two TB primitives are under-saturated relative to the reference repo;
 both are pure documentation/cross-check (no behavioral change), but both

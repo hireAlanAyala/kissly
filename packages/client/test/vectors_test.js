@@ -1,7 +1,7 @@
 // The server's answers against the engine's reader and the stand-in
 // (docs/plans/client-travel.md, section 3), by the vectors the Zig server
 // writes (packages/vectors/answer_vectors.json, from
-// src/framework/client_wire.zig): for each fixed answer, the bytes of its event,
+// src/dte/client_wire.zig): for each fixed answer, the bytes of its event,
 // its answer script and its document, and the whole HTTP answers: a call's,
 // a navigation's, a stream's opening and later event, its end, the
 // refusal for room, and each of the framework's notices. The engine must

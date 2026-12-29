@@ -1,5 +1,5 @@
 // The hand-off's vectors (packages/vectors/transport_vectors.json, written
-// by src/framework/shm_process.zig): each case's server steps played into
+// by src/dte/shm_process.zig): each case's server steps played into
 // a region of the test's own, for a process side to be run against and
 // held to the words and outcomes the reference process ended with. The
 // request poll (shm_poll_test.ts) and the worker slots (worker_slot_test.ts)

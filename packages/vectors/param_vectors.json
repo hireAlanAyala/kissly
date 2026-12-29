@@ -1,5 +1,5 @@
 {
-  "description": "How a value becomes a statement's parameter, in bytes (a tag, then its bytes; protocol.TypeTag). values: each kind of value. sources: what the server binds for a one-trip prefetch, by where it takes it from, for the request below, and the value the handler's prefetch gives for it: an SDK's parameters must be these bytes. lists: a list is one parameter, its JSON text, read by SQLite's json_each; each element's type and value as SQLite reads them. Written by src/framework/prefetch_params.zig.",
+  "description": "How a value becomes a statement's parameter, in bytes (a tag, then its bytes; protocol.TypeTag). values: each kind of value. sources: what the server binds for a one-trip prefetch, by where it takes it from, for the request below, and the value the handler's prefetch gives for it: an SDK's parameters must be these bytes. lists: a list is one parameter, its JSON text, read by SQLite's json_each; each element's type and value as SQLite reads them. Written by src/dte/prefetch_params.zig.",
   "values": [
     {"name": "null", "value": null, "hex": "05"},
     {"name": "an integer, 8 bytes little-endian", "value": {"integer": "258"}, "hex": "010201000000000000"},

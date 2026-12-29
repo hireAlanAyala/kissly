@@ -5,7 +5,7 @@
 //!         PACK_SECRET=... zig build scripts -- pack-bucket
 //!
 //! The same cases that the store in memory and the folder pass in the
-//! tests (`src/framework/pack_contract.zig`): about a hundred calls and
+//! tests (`src/dte/pack_contract.zig`): about a hundred calls and
 //! 10 MB. It removes the files it made and touches nothing else; the names
 //! hold 128 random bits. What it left because the provider stopped
 //! answering is said at the end, by name.
@@ -19,11 +19,11 @@
 const std = @import("std");
 
 const Shell = @import("../shell.zig");
-const pack_cloud = @import("../framework/pack_cloud.zig");
-const pack_contract = @import("../framework/pack_contract.zig");
-const pack_name = @import("../framework/pack_name.zig");
-const pack_sign = @import("../framework/pack_sign.zig");
-const pack_store = @import("../framework/pack_store.zig");
+const pack_cloud = @import("../dte/pack_cloud.zig");
+const pack_contract = @import("../dte/pack_contract.zig");
+const pack_name = @import("../dte/pack_name.zig");
+const pack_sign = @import("../dte/pack_sign.zig");
+const pack_store = @import("../dte/pack_store.zig");
 
 const log = std.log.scoped(.pack_bucket);
 

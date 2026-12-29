@@ -6,7 +6,7 @@
 //! The build and the server agree, because the same things decide in
 //! both: the same SQLite with the same options (`build_project.
 //! sqlite_link`), tables made of the same `schema.sql`, which a start
-//! holds the database to, the same refusals (`framework/authorizer.zig`)
+//! holds the database to, the same refusals (`dte/authorizer.zig`)
 //! and foreign keys on. So nothing here knows SQL's rules: it asks
 //! SQLite, and turns its answer into a place in the developer's file.
 //!
@@ -33,13 +33,13 @@ const std = @import("std");
 const assert = std.debug.assert;
 
 const annotation_migrations = @import("annotation_migrations.zig");
-const authorizer = @import("framework/authorizer.zig");
+const authorizer = @import("dte/authorizer.zig");
 const body_checks = @import("annotation_body_checks.zig");
 const diagnostic = @import("build_diagnostic.zig");
-const migrations = @import("framework/migrations.zig");
+const migrations = @import("dte/migrations.zig");
 const scanner = @import("annotation_scanner.zig");
 const sql_calls = @import("annotation_sql.zig");
-const sqlite = @import("framework/sqlite.zig");
+const sqlite = @import("dte/sqlite.zig");
 const c = sqlite.c;
 
 const Annotation = scanner.Annotation;

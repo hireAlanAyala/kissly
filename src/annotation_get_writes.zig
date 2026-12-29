@@ -9,7 +9,7 @@
 //!
 //! The server holds a sidecar's answer to the same at run time, for what
 //! no reading of the code sees (`get_refusal` in
-//! `framework/sidecar_answer.zig`). In a file of its own because the
+//! `dte/sidecar_answer.zig`). In a file of its own because the
 //! scanner is near the 256 KiB a file may have.
 
 const std = @import("std");

@@ -22,12 +22,12 @@ is worked on, not in one sweep.
   - It is one change of the protocol: the class of a failure, its place
     and its text, with sizes, and the shared test vectors.
 - [x] 2. **The one shape**, printed by one function for each kind:
-  - A start's names are in `src/framework/start_error.zig`, a command's in
+  - A start's names are in `src/dte/start_error.zig`, a command's in
     `src/command_error.zig`, the flags' in `stdx/flags.zig`. The words stay
     where the error is raised; their order, and that there is a `help`, is
     checked as they are compiled (`stdx/error_shape.zig`).
   - A failed request's causes have their table,
-    `src/framework/failure_words.zig`: the log's line, the development
+    `src/dte/failure_words.zig`: the log's line, the development
     page, `failures`, `check` and the guide's list ("Every cause") are
     written from it, and `docs-check` holds the guide to it.
   - What the commands refuse with, whole, is one file to read:

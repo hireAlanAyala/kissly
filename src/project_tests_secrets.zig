@@ -1,5 +1,5 @@
 //! Project tests: the server's secrets are not given to the project's
-//! code (`framework/secrets.zig`).
+//! code (`dte/secrets.zig`).
 //!
 //! Two tests of `project_tests.zig` call `prepare` before they start
 //! anything and `check` at their end, so every program that starts the
@@ -16,7 +16,7 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
-const auth = @import("framework/auth.zig");
+const auth = @import("dte/auth.zig");
 const project_tests = @import("project_tests.zig");
 const Shell = @import("shell.zig");
 

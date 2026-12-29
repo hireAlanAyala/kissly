@@ -267,7 +267,7 @@ const Errors = struct {
         directory: []const u8,
     ) void {
         errors.emit(
-            "{s}:{d}: error: names {s}; take the path from framework/testing/paths.zig\n",
+            "{s}:{d}: error: names {s}; take the path from dte/testing/paths.zig\n",
             .{ file.path, file.line_number(offset), directory },
         );
     }
@@ -288,7 +288,7 @@ const Errors = struct {
 
     pub fn add_vector_write(errors: *Errors, file: SourceFile, offset: usize) void {
         errors.emit(
-            "{s}:{d}: error: writes a vector file; use framework/vectors.zig\n",
+            "{s}:{d}: error: writes a vector file; use dte/vectors.zig\n",
             .{ file.path, file.line_number(offset) },
         );
     }
@@ -374,7 +374,7 @@ fn tidy_file(
         // Generated files: skip dead-declaration check. The handlers
         // table in examples/ecommerce-zig/generated/project.generated.zig
         // is read through @field(handlers, @tagName(op)) reflection, and
-        // each entry's phases by name in framework/handler_dispatch.zig;
+        // each entry's phases by name in dte/handler_dispatch.zig;
         // the lexer-only heuristic doesn't see those usages. Principled
         // skip — generated files should not be linted with
         // whole-program-aware rules.
@@ -613,7 +613,7 @@ test tidy_control_characters {
 
 fn tidy_banned(file: SourceFile, errors: *Errors) void {
     // Vendored code is exempt from bans.
-    if (std.mem.eql(u8, file.path, "src/framework/stdx/vendored/aegis.zig")) return;
+    if (std.mem.eql(u8, file.path, "src/dte/stdx/vendored/aegis.zig")) return;
     // Don't ban ourselves!
     if (std.mem.eql(u8, file.path, "src/tidy.zig")) return;
 
@@ -802,11 +802,11 @@ fn tidy_benchmark_discipline(file: SourceFile, errors: *Errors) void {
 }
 
 /// Our addition (no TB analog): the framework is compiled for
-/// any project, so a file under `src/framework/` reaches a project's
+/// any project, so a file under `src/dte/` reaches a project's
 /// types only through the `App` parameter, never by importing a file
 /// outside its own directory. The exceptions are named, each with why.
 fn tidy_framework_imports(file: SourceFile, errors: *Errors) void {
-    const directory = "src/framework/";
+    const directory = "src/dte/";
     if (!std.mem.startsWith(u8, file.path, directory)) return;
 
     const exceptions = [_]struct { file: []const u8, import: []const u8 }{
@@ -814,13 +814,13 @@ fn tidy_framework_imports(file: SourceFile, errors: *Errors) void {
         // its events (as TB's trace/event.zig imports tigerbeetle.zig),
         // so it sits beside the binding (src/app.zig), not in the
         // framework directory. A standing exception.
-        .{ .file = "src/framework/server.zig", .import = "../trace.zig" },
+        .{ .file = "src/dte/server.zig", .import = "../trace.zig" },
         // cp of TB's multiversion.zig, which takes Timeout from the
         // vsr.zig hub; ours is in the hub of the same shape.
-        .{ .file = "src/framework/multiversion.zig", .import = "../dte.zig" },
+        .{ .file = "src/dte/multiversion.zig", .import = "../dte.zig" },
     };
 
-    // One "../" per directory below src/framework stays inside it.
+    // One "../" per directory below src/dte stays inside it.
     const depth = std.mem.count(u8, file.path[directory.len..], "/");
     const needle = "@" ++ "import(\"";
     var offset: usize = 0;
@@ -867,9 +867,9 @@ fn tidy_process_exit(file: SourceFile, errors: *Errors) void {
         "src/scripts/perf.zig",
         // cp of TigerBeetle's: `fatal` while a program reads its
         // arguments, a child after `fork`, and a re-exec that failed.
-        "src/framework/stdx/flags.zig",
-        "src/framework/stdx/unshare.zig",
-        "src/framework/multiversion.zig",
+        "src/dte/stdx/flags.zig",
+        "src/dte/stdx/unshare.zig",
+        "src/dte/multiversion.zig",
     };
     for (entry_files) |entry| {
         if (std.mem.eql(u8, file.path, entry)) return;
@@ -922,55 +922,55 @@ const shared_dev_shm = "/" ++ "dev/shm";
 const shared_path_exceptions = [_]struct { path: []const u8, literal: []const u8 }{
     // Where tests, fuzzers and scripts put what they make.
     .{
-        .path = "src/framework/testing/paths.zig",
+        .path = "src/dte/testing/paths.zig",
         .literal = "\"" ++ shared_tmp ++ "/framework_\"",
     },
     .{
-        .path = "src/framework/testing/paths.zig",
+        .path = "src/dte/testing/paths.zig",
         .literal = "\"" ++ shared_dev_shm ++ "/framework-{d}{s}\"",
     },
     // Its own description of the first.
     .{
-        .path = "src/framework/testing/paths.zig",
+        .path = "src/dte/testing/paths.zig",
         .literal = "\"" ++ shared_tmp ++ "/framework_<name>.<pid><suffix>\"",
     },
     // Its tests' expectations of those, which make nothing.
     .{
-        .path = "src/framework/testing/paths.zig",
+        .path = "src/dte/testing/paths.zig",
         .literal = "\"" ++ shared_tmp ++ "/framework_paths_test.\"",
     },
     .{
-        .path = "src/framework/testing/paths.zig",
+        .path = "src/dte/testing/paths.zig",
         .literal = "\"" ++ shared_dev_shm ++ "/framework-3000-workers\"",
     },
     .{
-        .path = "src/framework/testing/paths.zig",
+        .path = "src/dte/testing/paths.zig",
         .literal = "\"" ++ shared_dev_shm ++ "/framework-3000\"",
     },
     // What an operator is told: the server's admin socket, and the
     // default of `--sidecar`, each named by the port; and the test of
     // the first, which makes nothing.
-    .{ .path = "src/framework/admin.zig", .literal = "\"" ++ shared_tmp ++ "/framework_admin_\"" },
+    .{ .path = "src/dte/admin.zig", .literal = "\"" ++ shared_tmp ++ "/framework_admin_\"" },
     .{
-        .path = "src/framework/admin.zig",
+        .path = "src/dte/admin.zig",
         .literal = "\"" ++ shared_tmp ++ "/framework_admin_3000.sock\"",
     },
     .{ .path = "src/main.zig", .literal = "\"" ++ shared_tmp ++ "/framework_sidecar_\"" },
     // The same path, for a test's own server, and for `kissly dev`,
     // which removes what the server it ended left.
     .{
-        .path = "src/framework/testing/paths.zig",
+        .path = "src/dte/testing/paths.zig",
         .literal = "\"" ++ shared_tmp ++ "/framework_sidecar_{d}.sock\"",
     },
     .{ .path = "cli.zig", .literal = "\"" ++ shared_tmp ++ "/framework_sidecar_{d}.sock\"" },
     // TB's file: the system's temporary directory when the environment
     // names none.
-    .{ .path = "src/framework/multiversion.zig", .literal = "\"" ++ shared_tmp ++ "\")" },
+    .{ .path = "src/dte/multiversion.zig", .literal = "\"" ++ shared_tmp ++ "\")" },
 };
 
 /// Our addition (no TB analog): a test, a fuzzer or a script
 /// takes a path in the machine's shared directories from one helper
-/// (`framework/testing/paths.zig`), which puts the process's id in it.
+/// (`dte/testing/paths.zig`), which puts the process's id in it.
 /// A fixed name there is shared by every checkout and every run on the
 /// machine: the gates of two checkouts met in one project directory,
 /// and a test that counted every server's shared memory failed when
@@ -1009,9 +1009,9 @@ test tidy_shared_paths {
             "// A comment may say " ++ shared_tmp ++ "/ and " ++ shared_dev_shm ++ ".\n" ++
             "pub const second = \"" ++ shared_tmp ++ "/second.wal\";\n",
         snap(@src(),
-            \\src/example_test.zig:1: error: names /tmp; take the path from framework/testing/paths.zig
-            \\src/example_test.zig:4: error: names /tmp; take the path from framework/testing/paths.zig
-            \\src/example_test.zig:2: error: names /dev/shm; take the path from framework/testing/paths.zig
+            \\src/example_test.zig:1: error: names /tmp; take the path from dte/testing/paths.zig
+            \\src/example_test.zig:4: error: names /tmp; take the path from dte/testing/paths.zig
+            \\src/example_test.zig:2: error: names /dev/shm; take the path from dte/testing/paths.zig
             \\
         ),
     );
@@ -1019,18 +1019,18 @@ test tidy_shared_paths {
     // the same file is found, as the test path in `admin.zig` was not
     // while the whole file was exempted.
     try check_tidy_file(
-        "src/framework/admin.zig",
+        "src/dte/admin.zig",
         "pub const path_prefix = \"" ++ shared_tmp ++ "/framework_admin_\";\n" ++
             "pub const test_path = \"" ++ shared_tmp ++ "/framework_admin_test_{d}.sock\";\n",
         snap(@src(),
-            \\src/framework/admin.zig:2: error: names /tmp; take the path from framework/testing/paths.zig
+            \\src/dte/admin.zig:2: error: names /tmp; take the path from dte/testing/paths.zig
             \\
         ),
     );
 }
 
 /// Our addition (no TB analog): a server opens its database's file
-/// once (`framework/database_lock.zig`), and SQLite does. When any other
+/// once (`dte/database_lock.zig`), and SQLite does. When any other
 /// descriptor of the file is closed, the kernel drops every lock SQLite
 /// has on it (fcntl(2)), and another program may write what the server is
 /// reading. Everything else is asked of the path. The rule is on the
@@ -1085,11 +1085,11 @@ test tidy_database_opens {
 /// for the lines named here, which are the region's or the site's.
 fn tidy_log_references(file: SourceFile, errors: *Errors) void {
     const files = [_][]const u8{
-        "src/framework/server_answers.zig",
-        "src/framework/server_prefetch.zig",
-        "src/framework/server_workers.zig",
-        "src/framework/sidecar_answer.zig",
-        "src/framework/worker_dispatch.zig",
+        "src/dte/server_answers.zig",
+        "src/dte/server_prefetch.zig",
+        "src/dte/server_workers.zig",
+        "src/dte/sidecar_answer.zig",
+        "src/dte/worker_dispatch.zig",
     };
     for (files) |path| {
         if (std.mem.eql(u8, path, file.path)) break;
@@ -1123,24 +1123,24 @@ test tidy_log_references {
         "    log.mark.warn(\"worker slot {d}: x\", .{1});\n" ++
         "    log.warn(\"{d} worker dispatches held (\", .{1});\n" ++
         "}\n";
-    try check_tidy_file("src/framework/worker_dispatch.zig", text, snap(@src(),
-        \\src/framework/worker_dispatch.zig:7: error: a line of a request or worker begins with its ref
+    try check_tidy_file("src/dte/worker_dispatch.zig", text, snap(@src(),
+        \\src/dte/worker_dispatch.zig:7: error: a line of a request or worker begins with its ref
         \\
     ));
     // Another file speaks of other things too.
-    try check_tidy_file("src/framework/server_files.zig", text, snap(@src(),
+    try check_tidy_file("src/dte/server_files.zig", text, snap(@src(),
         \\
     ));
 }
 
 /// Our addition (no TB analog): a cross-language vector file
 /// (`packages/vectors/`) is compared with its committed bytes by
-/// `framework/vectors.zig` and written only when asked. A test that
+/// `dte/vectors.zig` and written only when asked. A test that
 /// creates its file on every run makes the working tree the check, seen
 /// only by `git status`: six did. A file that names a vector's path
 /// creates no file.
 fn tidy_vector_writes(file: SourceFile, errors: *Errors) void {
-    if (std.mem.eql(u8, file.path, "src/framework/vectors.zig")) return;
+    if (std.mem.eql(u8, file.path, "src/dte/vectors.zig")) return;
     if (std.mem.eql(u8, file.path, "src/tidy.zig")) return;
     if (std.mem.indexOf(u8, file.text, "\"packages/vectors/") == null) return;
     if (std.mem.indexOf(u8, file.text, "createFile(")) |offset| {
@@ -1156,7 +1156,7 @@ test tidy_vector_writes {
         \\pub const file = try std.fs.cwd().createFile(path, .{});
     ,
         snap(@src(),
-            \\src/example.zig:2: error: writes a vector file; use framework/vectors.zig
+            \\src/example.zig:2: error: writes a vector file; use dte/vectors.zig
             \\
         ),
     );
@@ -1172,38 +1172,38 @@ test tidy_vector_writes {
 /// (TB's `if (constants.verify) pipeline.verify()`). The exceptions are
 /// named, each with why.
 fn tidy_assert_cost(file: SourceFile, errors: *Errors) void {
-    if (!std.mem.startsWith(u8, file.path, "src/framework/")) return;
+    if (!std.mem.startsWith(u8, file.path, "src/dte/")) return;
     // TB's own library, as TB has it.
-    if (std.mem.startsWith(u8, file.path, "src/framework/stdx/")) return;
+    if (std.mem.startsWith(u8, file.path, "src/dte/stdx/")) return;
     // The failure page is compiled into binaries that have no build
     // options (the integration and project tests read pages with it),
     // so it cannot see `constants.verify`; and it is written once for a
     // failed request, never on the path of one that succeeds.
-    if (std.mem.eql(u8, file.path, "src/framework/failure_page.zig")) return;
+    if (std.mem.eql(u8, file.path, "src/dte/failure_page.zig")) return;
 
     const exceptions = [_]struct { file: []const u8, statement: []const u8 }{
         // The statement cache's key: two statements in one slot would
         // run one's SQL for the other. The comparison is the check, in
         // every build; it reads the statement's own text.
         .{
-            .file = "src/framework/storage.zig",
+            .file = "src/dte/storage.zig",
             .statement = "assert(std.mem.orderZ(u8, cached_sql, sql_str) == .eq);",
         },
         // Once for each sidecar process started, and the supervisor is
         // compiled into the CLI too, which has no build options.
         .{
-            .file = "src/framework/supervisor.zig",
+            .file = "src/dte/supervisor.zig",
             .statement = "assert(std.mem.eql(u8, env.get(env_role_name).?, @tagName(role)));",
         },
         // TigerBeetle's file, kept as it is. `isAligned` is arithmetic
         // on an address: it walks nothing.
         .{
-            .file = "src/framework/scratch_memory.zig",
+            .file = "src/dte/scratch_memory.zig",
             .statement = "assert(std.mem.isAligned(@intFromPtr(scratch_typed.ptr), " ++
                 "@alignOf(T)));",
         },
         .{
-            .file = "src/framework/scratch_memory.zig",
+            .file = "src/dte/scratch_memory.zig",
             .statement = "assert(std.mem.isAligned(@intFromPtr(slice.ptr), @alignOf(T)));",
         },
     };
@@ -1278,7 +1278,7 @@ fn tidy_assert_cost_exempt_block(text: []const u8) bool {
 
 test tidy_assert_cost {
     try check_tidy_file(
-        \\src/framework/example.zig
+        \\src/dte/example.zig
     ,
         \\pub fn example(a: []const u8, b: []const u8) void {
         \\    assert(a.len == b.len);
@@ -1305,9 +1305,9 @@ test tidy_assert_cost {
         \\}
     ,
         snap(@src(),
-            \\src/framework/example.zig:3: error: assert walks bytes (std.mem); gate it with constants.verify
-            \\src/framework/example.zig:4: error: assert walks bytes (std.mem); gate it with constants.verify
-            \\src/framework/example.zig:7: error: assert walks bytes (std.mem); gate it with constants.verify
+            \\src/dte/example.zig:3: error: assert walks bytes (std.mem); gate it with constants.verify
+            \\src/dte/example.zig:4: error: assert walks bytes (std.mem); gate it with constants.verify
+            \\src/dte/example.zig:7: error: assert walks bytes (std.mem); gate it with constants.verify
             \\
         ),
     );
@@ -1327,25 +1327,25 @@ test tidy_assert_cost {
 
 test tidy_framework_imports {
     try check_tidy_file(
-        \\src/framework/example.zig
+        \\src/dte/example.zig
     ,
         \\pub const inside = @import("http.zig");
         \\pub const outside = @import("../message.zig");
     ,
         snap(@src(),
-            \\src/framework/example.zig:2: error: framework imports ../message.zig; take it through App
+            \\src/dte/example.zig:2: error: framework imports ../message.zig; take it through App
             \\
         ),
     );
     // A subdirectory's "../" is still the framework; "../../" is not.
     try check_tidy_file(
-        \\src/framework/io/example.zig
+        \\src/dte/io/example.zig
     ,
         \\pub const inside = @import("../constants.zig");
         \\pub const outside = @import("../../message.zig");
     ,
         snap(@src(),
-            \\src/framework/io/example.zig:2: error: framework imports ../../message.zig; take it through App
+            \\src/dte/io/example.zig:2: error: framework imports ../../message.zig; take it through App
             \\
         ),
     );
@@ -2577,7 +2577,7 @@ test "tidy no large blobs" {
         // Our replica.zig: the server's pipeline is one state machine, and
         // is not cut to fit a limit on what git carries. What belongs in
         // the file is said at its top.
-        if (std.mem.eql(u8, path, "src/framework/server.zig")) continue; // :-)
+        if (std.mem.eql(u8, path, "src/dte/server.zig")) continue; // :-)
         // History only: the sidecar simulation's one file passed
         // 256 KiB in d338e6c, and history keeps those blobs. Split by
         // subject on 2026-12-09 into sim_sidecar_harness.zig and

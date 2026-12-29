@@ -9,7 +9,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 const examples = @import("build_diagnostic_examples.zig");
 const diagnostic = @import("build_diagnostic.zig");
-const files = @import("framework/files.zig");
+const files = @import("dte/files.zig");
 
 const Example = examples.Example;
 const Kind = diagnostic.Kind;

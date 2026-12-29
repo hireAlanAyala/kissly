@@ -426,7 +426,7 @@ fn layout_json(writer: anytype) !void {
     const Slot = HandoffSlotType(frame_max);
     try writer.writeAll("{\n");
     try writer.writeAll("  \"description\": \"SHM region memory layout, written from " ++
-        "src/framework/shm_layout.zig: offsets for cross-language implementation\",\n");
+        "src/dte/shm_layout.zig: offsets for cross-language implementation\",\n");
     try writer.print("  \"region_header\": {{\n    \"size\": {d},\n    \"fields\": {{\n", .{
         @sizeOf(RegionHeader),
     });

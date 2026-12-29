@@ -60,7 +60,7 @@ const primitive = (v) => typeof v === 'string' || typeof v === 'boolean' || (typ
 const plainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 // Markup that begins, after spaces, tabs and line breaks, with `<!doctype`
 // or `<html`, in any case: a whole document (the Zig server's
-// `document_wraps`, src/framework/client_wire.zig).
+// `document_wraps`, src/dte/client_wire.zig).
 export const documentIs = (markup) => /^[ \t\n\r]*<(?:!doctype|html)/i.test(markup)
 
 // The server's checks, refusing the answer whole. It reads no markup: a
@@ -149,7 +149,7 @@ export const chunkOf = (text) => `${Buffer.byteLength(text, 'utf8').toString(16)
 export const streamOpenOf = (event) => streamHead + chunkOf(event)
 export const streamRefusalOf = (retryMs) => streamHead + chunkOf(`retry: ${retryMs}\n\n`) + streamEndChunk
 
-// The framework's own words (src/framework/failure_page.zig, `wording` and
+// The framework's own words (src/dte/failure_page.zig, `wording` and
 // `notice_wording`): a failure's three outcomes, the engine's own two, and
 // the two of a failure that packed files caused.
 export const noticeWording = {

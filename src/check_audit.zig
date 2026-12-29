@@ -28,11 +28,11 @@ const check_kept = @import("check_kept.zig");
 const check_notes = @import("check_notes.zig");
 const check_run = @import("check_run.zig");
 const check_steps = @import("check_steps.zig");
-const migrations = @import("framework/migrations.zig");
-const project_shapes = @import("framework/project.zig");
-const protocol = @import("framework/protocol.zig");
+const migrations = @import("dte/migrations.zig");
+const project_shapes = @import("dte/project.zig");
+const protocol = @import("dte/protocol.zig");
 const sim_records = @import("sim_records.zig");
-const sqlite = @import("framework/sqlite.zig");
+const sqlite = @import("dte/sqlite.zig");
 
 const c = sqlite.c;
 const Facts = audit_facts.Facts;

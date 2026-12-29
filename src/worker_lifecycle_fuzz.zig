@@ -112,18 +112,18 @@
 //! resolved and every slot free; a last restart must recover nothing.
 
 const std = @import("std");
-const paths = @import("framework/testing/paths.zig");
+const paths = @import("dte/testing/paths.zig");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
 const PRNG = stdx.PRNG;
 const fuzz = @import("fuzz_lib.zig");
-const constants = @import("framework/constants.zig");
-const checksum = @import("framework/checksum.zig").checksum;
-const wal = @import("framework/wal.zig");
-const pd = @import("framework/pending_dispatch.zig");
-const protocol = @import("framework/protocol.zig");
-const shm_process = @import("framework/shm_process.zig");
-const shm_layout = @import("framework/shm_layout.zig");
+const constants = @import("dte/constants.zig");
+const checksum = @import("dte/checksum.zig").checksum;
+const wal = @import("dte/wal.zig");
+const pd = @import("dte/pending_dispatch.zig");
+const protocol = @import("dte/protocol.zig");
+const shm_process = @import("dte/shm_process.zig");
+const shm_layout = @import("dte/shm_layout.zig");
 const App = @import("app.zig");
 const harness = @import("sim_sidecar_harness.zig");
 

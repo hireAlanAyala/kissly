@@ -21,7 +21,7 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
-const protocol = @import("framework/protocol.zig");
+const protocol = @import("dte/protocol.zig");
 const scanner = @import("annotation_scanner.zig");
 const Phase = scanner.Phase;
 const Annotation = scanner.Annotation;

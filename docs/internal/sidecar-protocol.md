@@ -3,7 +3,7 @@
 The sidecar communicates with the server over shared memory (SHM).
 This document is the complete adapter contract — everything a new
 language implementation needs. The files it names (`packages/vectors`,
-`src/framework`) are in
+`src/dte`) are in
 [the framework's source](https://github.com/hireAlanAyala/kissly).
 
 What this protocol calls an **operation** is what a user of the
@@ -44,7 +44,7 @@ The sidecar receives the control socket path as CLI arg 2. After
 connecting to it, the sidecar sends one READY frame. The server sends
 no requests until it has accepted a READY: their clients get the
 framework's failure page, saying nothing was changed and to try again
-(`src/framework/failure_page.zig`).
+(`src/dte/failure_page.zig`).
 
 Socket frame: `[len: u32 BE][crc32: u32 LE][payload]`, CRC as in
 [CRC Convention](#crc-convention). READY payload (48 bytes):
@@ -156,7 +156,7 @@ The two regions have the same layout, and both follow rule H, the
 hand-off (below): the request region, and the worker region (see
 Worker Dispatch, where two of the words carry a run's queries).
 `packages/vectors/shm_layout.json` (`handoff_region`) is the contract,
-written from `src/framework/shm_layout.zig`.
+written from `src/dte/shm_layout.zig`.
 
 ```
 Both regions (rule H, since protocol 25)
@@ -605,7 +605,7 @@ function of the operation `random` (`req.random`,
 `int(name, n)`, `bytes(name, n)`. The derivation is fixed, and an
 adapter must implement it exactly and pass
 `packages/vectors/random_vectors.json`
-(`src/framework/handler_random.zig`,
+(`src/dte/handler_random.zig`,
 `docs/internal/decision-handler-random.md`). A seed of all zeros is
 refused as a failure. Worker CALLs carry none.
 
@@ -763,7 +763,7 @@ line feed, then its markup, held to html's rules; a remove item is its
 selector alone. A selector is 1 to `selector_max` (256) bytes with no
 control byte; what it says is the browser's to read. A pack item is
 the only item of its list: the name of a packed file
-(`/engine-pack/...`, written by `src/framework/pack_name.zig`, whose
+(`/engine-pack/...`, written by `src/dte/pack_name.zig`, whose
 vectors are `packages/vectors/pack_name_vectors.json`), one line feed,
 then the name to save the file under, or nothing for a file that is
 shown: a file's name in UTF-8, at most `pack_download_max` (100) bytes,

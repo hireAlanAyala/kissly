@@ -14,7 +14,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 
 const stdx = @import("stdx");
-const protocol = @import("framework/protocol.zig");
+const protocol = @import("dte/protocol.zig");
 const sim_production = @import("sim_production.zig");
 const sim_project = @import("sim_project.zig");
 const sim_records = @import("sim_records.zig");

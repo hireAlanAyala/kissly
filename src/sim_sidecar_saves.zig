@@ -1,4 +1,4 @@
-//! Sidecar sim tests: whether saves are taken (`framework/saves.zig`),
+//! Sidecar sim tests: whether saves are taken (`dte/saves.zig`),
 //! through the whole server. The disk almost full, the disk full under a
 //! save's own COMMIT or its log entry, another program's lock, a clock
 //! behind the last save: each refuses saves and answers reads, says so
@@ -12,14 +12,14 @@ const std = @import("std");
 const assert = std.debug.assert;
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const App = @import("app.zig");
-const marks = @import("framework/marks.zig");
-const constants = @import("framework/constants.zig");
-const disk = @import("framework/disk.zig");
-const failure_record = @import("framework/failure_record.zig");
-const failure_words = @import("framework/failure_words.zig");
-const paths = @import("framework/testing/paths.zig");
-const saves = @import("framework/saves.zig");
-const sqlite = @import("framework/sqlite.zig").c;
+const marks = @import("dte/marks.zig");
+const constants = @import("dte/constants.zig");
+const disk = @import("dte/disk.zig");
+const failure_record = @import("dte/failure_record.zig");
+const failure_words = @import("dte/failure_words.zig");
+const paths = @import("dte/testing/paths.zig");
+const saves = @import("dte/saves.zig");
+const sqlite = @import("dte/sqlite.zig").c;
 const native_script = sidecar_harness.native_script;
 const native_path = sidecar_harness.native_path;
 const TestHarness = sidecar_harness.TestHarness;

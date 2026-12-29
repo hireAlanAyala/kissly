@@ -7,8 +7,8 @@ page without the engine.
 
 Decided by the owner on 2026-12-12 (`docs/plans/developer-primitives.md`,
 "The failure record: decided 2026-12-12"), built the same day. For
-users: `docs/guide/failures.md`. Code: `src/framework/failure_record.zig`
-(the file), `src/framework/server_failures.zig` (the server's side),
+users: `docs/guide/failures.md`. Code: `src/dte/failure_record.zig`
+(the file), `src/dte/server_failures.zig` (the server's side),
 `src/failures_command.zig` (`kissly failures`).
 
 ## Why

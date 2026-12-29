@@ -16,9 +16,9 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const builtin = @import("builtin");
-const paths = @import("framework/testing/paths.zig");
+const paths = @import("dte/testing/paths.zig");
 const project_tests = @import("project_tests.zig");
-const protocol = @import("framework/protocol.zig");
+const protocol = @import("dte/protocol.zig");
 const Shell = @import("shell.zig");
 
 const ProjectServer = project_tests.ProjectServer;

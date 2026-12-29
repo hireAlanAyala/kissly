@@ -810,7 +810,7 @@ pub const operation_statuses = [40][]const Status{
 /// the engine's file (`client.generated.js`, beside this file), which
 /// is served at `/engine-<build>.js`. Every answer to the engine is
 /// stamped with it, and every call of the engine states it.
-pub const engine_build: u128 = 0xe7088424f8a1a38ef247f8ae54d40d64;
+pub const engine_build: u128 = 0x9d27d16fde69e63b3c4c5b53e8b5bd72;
 
 /// Whether a navigation to each operation is answered with the engine's
 /// document: every operation with a GET route that a sidecar renders.
@@ -863,9 +863,9 @@ pub const engine_pages = [40]bool{
 pub fn files(comptime File: type) []const File {
     return &.{
         .{
-            .path = "/engine-e7088424f8a1a38ef247f8ae54d40d64.js",
+            .path = "/engine-9d27d16fde69e63b3c4c5b53e8b5bd72.js",
             .content_type = "text/javascript; charset=utf-8",
-            .digest = 0xe7088424f8a1a38ef247f8ae54d40d64,
+            .digest = 0x9d27d16fde69e63b3c4c5b53e8b5bd72,
             .bytes = @embedFile("client.generated.js"),
         },
     };
@@ -907,4 +907,4 @@ pub fn schema(comptime Schema: type, comptime Migration: type) Schema {
 /// and of the manifest written with it, as the scanner computed it.
 /// A sidecar states in READY the digest of the build its table was
 /// generated in, and the server refuses a sidecar of another build.
-pub const build_digest: u128 = 0x56d1453118e69c15e4d7b3323e4e2c12;
+pub const build_digest: u128 = 0x7c578112319ff695461a478a24599c1a;

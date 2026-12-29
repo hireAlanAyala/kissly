@@ -144,7 +144,7 @@ build. Done on 2026-12-17 (branch `fix-phase-binding`), in two rounds.
 
 Tests: `packages/ts/test/binding_test.ts`,
 `src/project_tests_binding.zig`, `src/annotation_binding_test.zig`,
-`src/framework/handler_dispatch_test.zig`.
+`src/dte/handler_dispatch_test.zig`.
 
 ### The owner's rulings, 2026-12-17
 

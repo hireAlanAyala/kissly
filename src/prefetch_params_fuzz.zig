@@ -1,5 +1,5 @@
 //! Fuzzer of the parameters a native prefetch's queries are given
-//! (`framework/prefetch_params.zig`): the one code that reads a request's
+//! (`dte/prefetch_params.zig`): the one code that reads a request's
 //! body, query string and path parameters before any handler runs, with
 //! its own small JSON readers. Any bytes may reach it: a body is
 //! whatever a client sent, at most the project's limit.
@@ -26,11 +26,11 @@ const assert = std.debug.assert;
 const stdx = @import("stdx");
 const PRNG = stdx.PRNG;
 const FuzzArgs = @import("fuzz_lib.zig").FuzzArgs;
-const prefetch_params = @import("framework/prefetch_params.zig");
-const project = @import("framework/project.zig");
-const protocol = @import("framework/protocol.zig");
-const parse = @import("framework/parse.zig");
-const http = @import("framework/http.zig");
+const prefetch_params = @import("dte/prefetch_params.zig");
+const project = @import("dte/project.zig");
+const protocol = @import("dte/protocol.zig");
+const parse = @import("dte/parse.zig");
+const http = @import("dte/http.zig");
 
 const log = std.log.scoped(.fuzz);
 

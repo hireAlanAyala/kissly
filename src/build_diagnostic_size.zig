@@ -1,12 +1,12 @@
 //! What the build says of a project that is past a limit of its size
 //! (`annotation_size.zig`): the words of every such kind, gathered in
 //! `build_diagnostic.zig` with the others. The limits and why each is
-//! the number it is: `framework/protocol.zig`, "A project's size".
+//! the number it is: `dte/protocol.zig`, "A project's size".
 
 const std = @import("std");
 const diagnostic = @import("build_diagnostic.zig");
-const parse = @import("framework/parse.zig");
-const protocol = @import("framework/protocol.zig");
+const parse = @import("dte/parse.zig");
+const protocol = @import("dte/protocol.zig");
 
 const Text = diagnostic.Text;
 const print = std.fmt.comptimePrint;

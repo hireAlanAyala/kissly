@@ -3,11 +3,11 @@
 // What `shm.c` (the TypeScript adapter's native code) runs for the
 // request region and the worker region, written without Node-API so that
 // a test can run the same functions on two threads under ThreadSanitizer
-// (test/handoff_tsan.c). The Zig twin is src/framework/shm_process.zig;
-// the servers are src/framework/shm_bus.zig (requests) and
-// src/framework/worker_dispatch.zig (workers); the layout is
+// (test/handoff_tsan.c). The Zig twin is src/dte/shm_process.zig;
+// the servers are src/dte/shm_bus.zig (requests) and
+// src/dte/worker_dispatch.zig (workers); the layout is
 // packages/vectors/shm_layout.json (handoff_region), written from
-// src/framework/shm_layout.zig. TypeScript reads and writes no word of
+// src/dte/shm_layout.zig. TypeScript reads and writes no word of
 // either region itself.
 //
 // Either the server or one process holds a slot, and holding moves by

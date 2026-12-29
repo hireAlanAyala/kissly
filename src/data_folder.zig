@@ -15,13 +15,13 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
-const start_error = @import("framework/start_error.zig");
+const start_error = @import("dte/start_error.zig");
 const assert = std.debug.assert;
 
-const disk = @import("framework/disk.zig");
-const migrations = @import("framework/migrations.zig");
-const failures_suffix = @import("framework/failure_record.zig").file_suffix;
-const log_suffix = @import("framework/wal.zig").file_suffix;
+const disk = @import("dte/disk.zig");
+const migrations = @import("dte/migrations.zig");
+const failures_suffix = @import("dte/failure_record.zig").file_suffix;
+const log_suffix = @import("dte/wal.zig").file_suffix;
 
 /// The database's file in the folder. Everything else in it that is the
 /// server's has a name that begins with this one.
@@ -331,7 +331,7 @@ pub fn file_path(arena: std.mem.Allocator, folder: []const u8, name: []const u8)
 }
 
 /// Another program has the lock on a file that it is making
-/// (`framework/database_lock.zig`). Never asked of the database's file:
+/// (`dte/database_lock.zig`). Never asked of the database's file:
 /// the close here would drop SQLite's locks in a server.
 fn locked(path: []const u8) bool {
     assert(!std.mem.endsWith(u8, path, database_name));

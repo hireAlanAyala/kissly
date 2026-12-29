@@ -10,7 +10,7 @@
 // `db.query` in a prefetch, a dispatch at `worker.<name>` (worker.ts).
 // The error is thrown from that call, so its stack points at their
 // line. The server checks the same limits again
-// (src/framework/server.zig). The encoders here assert what was
+// (src/dte/server.zig). The encoders here assert what was
 // checked at the call, and refuse what can only be known once it is
 // encoded: a page, or a whole answer, that does not fit. Nothing is
 // cut and nothing wraps: what does not fit fails the request.
@@ -588,7 +588,7 @@ function statementEncode(
 }
 
 /// The operation's context, which the args of every CALL of an
-/// operation begin with (src/framework/protocol.zig,
+/// operation begin with (src/dte/protocol.zig,
 /// `operation_context_size`): [now_us: u64 BE][visitor: 16 LE]
 /// [user: 16 LE][seed: 32][dispatch page: 16 LE][dispatch order: u32 BE],
 /// the same in every CALL of one operation.

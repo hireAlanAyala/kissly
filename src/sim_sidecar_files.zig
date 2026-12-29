@@ -1,6 +1,6 @@
 //! Sidecar sim tests: the files the server serves from its own binary
-//! (`framework/files.zig`, `framework/server_files.zig`,
-//! `framework/connection_files.zig`; `docs/plans/client-travel.md`,
+//! (`dte/files.zig`, `dte/server_files.zig`,
+//! `dte/connection_files.zig`; `docs/plans/client-travel.md`,
 //! section 4). The project of the simulation declares eight
 //! (`sim_sidecar_project.zig`): the engine's, and seven of a project's
 //! own, from no bytes to the most a file may be.
@@ -20,10 +20,10 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const App = @import("app.zig");
-const constants = @import("framework/constants.zig");
-const files = @import("framework/files.zig");
-const http = @import("framework/http.zig");
-const marks = @import("framework/marks.zig");
+const constants = @import("dte/constants.zig");
+const files = @import("dte/files.zig");
+const http = @import("dte/http.zig");
+const marks = @import("dte/marks.zig");
 const project = @import("project");
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const stdx = @import("stdx");
@@ -267,7 +267,7 @@ test "files: a turn of the loop sends a file's pieces, never the file" {
     // more than a turn may send: nothing but the server's own bound
     // (`connection_files.piece_max`) stops a turn.
     const want = expected(buffer, file_huge, true);
-    const piece_max = @import("framework/connection_files.zig").piece_max;
+    const piece_max = @import("dte/connection_files.zig").piece_max;
     const sim_client = &h.io.clients[client];
     comptime assert(pieces_a_turn_max * piece_max < SimIO.client_recv_size);
     h.io.inject_get(client, file_huge.path);

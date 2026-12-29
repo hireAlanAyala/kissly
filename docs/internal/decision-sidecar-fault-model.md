@@ -12,7 +12,7 @@ The table first written here had a separate `render` CALL after the
 writes were committed. No such CALL exists today: handle and render
 are one `handle_render` CALL, and its RESULT carries the writes and the
 page together. What happens to a request whose process ends, by the
-stage its slot is in (`sidecar_on_close` in `src/framework/server.zig`,
+stage its slot is in (`sidecar_on_close` in `src/dte/server.zig`,
 which answers each with `cancel_slot(..., .nothing_applied)`):
 
 | Stage | Waiting on the sidecar for | When its process ends | Why |
@@ -31,7 +31,7 @@ try again. Writes, once committed, are never followed by a CALL.
 Superseded: there is no render CALL after the writes (above), so a
 sidecar cannot fail between commit and page. The framework's
 `saved_not_shown` page ("your changes were saved, this page could not
-be shown", `src/framework/failure_page.zig`) is sent today only for a
+be shown", `src/dte/failure_page.zig`) is sent today only for a
 Zig handler's Datastar page that fits its render buffer and not the
 response, when the commit kept something (`docs/plans/limits.md`).
 
@@ -42,7 +42,7 @@ Never retry the pipeline after writes are committed.
 The server checks `sidecar_connected` before routing. If false,
 every request gets the framework's failure page, saying nothing was
 changed and to try again, immediately (a 503 before 2026-12-10;
-`src/framework/failure_page.zig`). No retry
+`src/dte/failure_page.zig`). No retry
 counter, no backoff, no queuing. The hypervisor restarts the
 sidecar; the bus re-accepts via `tick_accept`; the READY handshake
 completes; `sidecar_connected = true`. Requests flow again.
@@ -443,7 +443,7 @@ starting new ones. The server then knew of each death only when it read
 the connection's close, and the CLI slept twice (the bus deadline) so
 that a worker's failure operation would not go to a sidecar about to
 die. Now `dev` starts the server as production does, and asks it on
-its admin socket (`sidecars-restart`, `src/framework/admin.zig`) to
+its admin socket (`sidecars-restart`, `src/dte/admin.zig`) to
 replace them all:
 
 - **The server gives up on every connection at once**

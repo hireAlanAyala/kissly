@@ -8,7 +8,7 @@
 //! body (`body`) or the operation's data (`data`), the rows each query
 //! returned under the key its prefetch gave it. It is
 //! not a second wire format: a frame is encoded from it by the builders
-//! the server sends CALLs with (`framework/sidecar_dispatch.zig`), and
+//! the server sends CALLs with (`dte/sidecar_dispatch.zig`), and
 //! nothing in TypeScript writes a CALL. The handlers answer it through
 //! the dispatch the live sidecar and replay answer with.
 //!
@@ -33,13 +33,13 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
-const project_shapes = @import("framework/project.zig");
-const protocol = @import("framework/protocol.zig");
-const http = @import("framework/http.zig");
-const sidecar_dispatch = @import("framework/sidecar_dispatch.zig");
-const pack_fields = @import("framework/pack_fields.zig");
-const pack_name = @import("framework/pack_name.zig");
-const handler_random = @import("framework/handler_random.zig");
+const project_shapes = @import("dte/project.zig");
+const protocol = @import("dte/protocol.zig");
+const http = @import("dte/http.zig");
+const sidecar_dispatch = @import("dte/sidecar_dispatch.zig");
+const pack_fields = @import("dte/pack_fields.zig");
+const pack_name = @import("dte/pack_name.zig");
+const handler_random = @import("dte/handler_random.zig");
 const failures_command = @import("failures_command.zig");
 const stdx = @import("stdx");
 

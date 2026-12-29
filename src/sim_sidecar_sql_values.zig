@@ -6,8 +6,8 @@ const sidecar_harness = @import("sim_sidecar_harness.zig");
 const stdx = @import("stdx");
 const assert = std.debug.assert;
 const App = @import("app.zig");
-const protocol = @import("framework/protocol.zig");
-const marks = @import("framework/marks.zig");
+const protocol = @import("dte/protocol.zig");
+const marks = @import("dte/marks.zig");
 const two_trips_path = sidecar_harness.two_trips_path;
 const TestHarness = sidecar_harness.TestHarness;
 const Declarations = sidecar_harness.Declarations;
@@ -199,7 +199,7 @@ test "SQL that names the framework's table is refused as SQL that cannot be run;
 test "SQL that asks for the time or for randomness fails the action, nothing committed" {
     // Named, and refused as it is prepared; and a time that only shows
     // when the statement runs, which SQLite answers with NULL and no
-    // error. Every form of each: `framework/authorizer_test.zig`.
+    // error. Every form of each: `dte/authorizer_test.zig`.
     var h: TestHarness = undefined;
     try h.init_options(.{ .wal = true });
     defer h.deinit();

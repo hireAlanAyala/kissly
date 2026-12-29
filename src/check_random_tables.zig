@@ -10,7 +10,7 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
-const sqlite = @import("framework/sqlite.zig");
+const sqlite = @import("dte/sqlite.zig");
 const stdx = @import("stdx");
 const c = sqlite.c;
 

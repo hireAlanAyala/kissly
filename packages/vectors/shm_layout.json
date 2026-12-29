@@ -1,5 +1,5 @@
 {
-  "description": "SHM region memory layout, written from src/framework/shm_layout.zig: offsets for cross-language implementation",
+  "description": "SHM region memory layout, written from src/dte/shm_layout.zig: offsets for cross-language implementation",
   "region_header": {
     "size": 64,
     "fields": {

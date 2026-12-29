@@ -8,7 +8,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 const testing = std.testing;
 
-const failure_record = @import("framework/failure_record.zig");
+const failure_record = @import("dte/failure_record.zig");
 const Site = @import("integration_tests_data.zig").Site;
 
 fn said_expect(said: []const u8, words: []const u8) !void {

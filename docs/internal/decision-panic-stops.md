@@ -1,6 +1,6 @@
 # Decision: a program that panics stops, within five seconds
 
-2026-12-25. Built: `src/framework/stdx/panic.zig`. Test programs,
+2026-12-25. Built: `src/dte/stdx/panic.zig`. Test programs,
 2026-12-26: `src/test_runner.zig`.
 
 ## What goes wrong without it

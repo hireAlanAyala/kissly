@@ -23,10 +23,10 @@ const std = @import("std");
 const stdx = @import("stdx");
 const assert = std.debug.assert;
 const message = @import("project").message;
-const auth = @import("framework/auth.zig");
+const auth = @import("dte/auth.zig");
 const App = @import("app.zig");
 const state_machine = @import("state_machine.zig");
-const framework_worker = @import("framework/worker.zig");
+const framework_worker = @import("dte/worker.zig");
 const TestStateMachine = App.SM;
 const PRNG = @import("stdx").PRNG;
 
@@ -939,9 +939,9 @@ test "seeded: update versioning monotonicity" {
 // Sessions: expiry and revocation (`docs/internal/decision-sessions.md`).
 // =====================================================================
 
-const constants = @import("framework/constants.zig");
-const marks = @import("framework/marks.zig");
-const revocations = @import("framework/revocations.zig");
+const constants = @import("dte/constants.zig");
+const marks = @import("dte/marks.zig");
+const revocations = @import("dte/revocations.zig");
 
 const session_now_ms: i64 = 1_765_000_000_000;
 

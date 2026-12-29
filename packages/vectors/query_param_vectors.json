@@ -1,5 +1,5 @@
 {
- "_comment": "A `// query` parameter as the sidecar's route gets it (URLSearchParams after TextDecoder), written by packages/ts/test/query_param_vectors_test.ts --write; src/framework/query_string.zig is tested against every one.",
+ "_comment": "A `// query` parameter as the sidecar's route gets it (URLSearchParams after TextDecoder), written by packages/ts/test/query_param_vectors_test.ts --write; src/dte/query_string.zig is tested against every one.",
  "vectors": [
   {
    "query": "",

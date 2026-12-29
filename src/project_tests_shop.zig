@@ -16,7 +16,7 @@ const assert = std.debug.assert;
 const builtin = @import("builtin");
 const project_tests = @import("project_tests.zig");
 const Shell = @import("shell.zig");
-const http_response = @import("framework/http_response.zig");
+const http_response = @import("dte/http_response.zig");
 
 const ProjectServer = project_tests.ProjectServer;
 

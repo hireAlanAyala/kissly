@@ -74,7 +74,7 @@ offered to another action.
   `/a/b/:y` both match `/a/b/c` (`route_ambiguous`), and two patterns
   that match all of the same addresses are one (`route_shared`).
 
-The rule is `src/framework/route_table.zig`. The build writes the table
+The rule is `src/dte/route_table.zig`. The build writes the table
 with the winner first, on every machine in one order; the server and
 `kissly check` take the first route that matches, and so does each
 SDK, which is held to `packages/vectors/route_table_vectors.json`. An

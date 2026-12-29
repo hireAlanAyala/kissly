@@ -9,7 +9,7 @@ const testing = std.testing;
 const annotation_migrations = @import("annotation_migrations.zig");
 const diagnostic = @import("build_diagnostic.zig");
 const examples = @import("build_diagnostic_examples.zig");
-const migrations = @import("framework/migrations.zig");
+const migrations = @import("dte/migrations.zig");
 
 const Kind = diagnostic.Kind;
 const File = struct { []const u8, []const u8 };

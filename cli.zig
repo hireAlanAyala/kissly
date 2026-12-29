@@ -27,19 +27,19 @@
 const std = @import("std");
 const stdx = @import("stdx");
 const builtin = @import("builtin");
-const start_error = @import("src/framework/start_error.zig");
+const start_error = @import("src/dte/start_error.zig");
 const command_error = @import("src/command_error.zig");
 const assert = std.debug.assert;
 
 const scanner = @import("src/annotation_scanner.zig");
 const annotation_migrations = @import("src/annotation_migrations.zig");
 const client_closure = @import("src/client_closure.zig");
-const first_start = @import("src/framework/first_start.zig");
-const http = @import("src/framework/http.zig");
-const failure_record = @import("src/framework/failure_record.zig");
-const protocol = @import("src/framework/protocol.zig");
-const admin = @import("src/framework/admin.zig");
-const secrets = @import("src/framework/secrets.zig");
+const first_start = @import("src/dte/first_start.zig");
+const http = @import("src/dte/http.zig");
+const failure_record = @import("src/dte/failure_record.zig");
+const protocol = @import("src/dte/protocol.zig");
+const admin = @import("src/dte/admin.zig");
+const secrets = @import("src/dte/secrets.zig");
 const start_address = @import("src/start_address.zig");
 const toolchain = @import("src/toolchain.zig");
 const data_folder = @import("src/data_folder.zig");
@@ -1815,7 +1815,7 @@ const ServerChild = struct {
         thread.detach();
 
         // The server's shared memory is named after its port
-        // (`wire_sidecar` in framework/server.zig).
+        // (`wire_sidecar` in dte/server.zig).
         const shm = std.fmt.bufPrint(&server.shm_name_buf, "framework-{d}", .{server.port}) catch
             unreachable;
         server.shm_name_len = @intCast(shm.len);

@@ -1,5 +1,5 @@
 //! What a server does once its database's files are not the ones it holds
-//! open any more (`framework/database_files.zig`): it answers nothing, and
+//! open any more (`dte/database_files.zig`): it answers nothing, and
 //! writes the database out of the open files into a new one in the data
 //! folder, before it ends and they are gone. The next start is refused
 //! until a restore has put that file in its place (`data_folder.zig`,
@@ -14,16 +14,16 @@
 //! "A server that lost its files".
 
 const std = @import("std");
-const start_error = @import("framework/start_error.zig");
+const start_error = @import("dte/start_error.zig");
 const assert = std.debug.assert;
 const posix = std.posix;
 
 const data_folder = @import("data_folder.zig");
-const database_copy = @import("framework/database_copy.zig");
-const database_files = @import("framework/database_files.zig");
-const disk = @import("framework/disk.zig");
-const migrations = @import("framework/migrations.zig");
-const c = @import("framework/sqlite.zig").c;
+const database_copy = @import("dte/database_copy.zig");
+const database_files = @import("dte/database_files.zig");
+const disk = @import("dte/disk.zig");
+const migrations = @import("dte/migrations.zig");
+const c = @import("dte/sqlite.zig").c;
 
 /// The wait between two tries. What it bounds: how often a disk without
 /// room is asked, and how long a server waits once there is some. A try
@@ -89,7 +89,7 @@ fn rescue_until_done(
     path_buffer: *[std.fs.max_path_bytes]u8,
 ) []const u8 {
     // It was the handlers' connection, whose SQL is held to rules
-    // (`framework/authorizer.zig`). None of theirs runs any more.
+    // (`dte/authorizer.zig`). None of theirs runs any more.
     const code = c.sqlite3_set_authorizer(options.connection, null, null);
     assert(code == c.SQLITE_OK);
     var failure: database_copy.Failure = .{};

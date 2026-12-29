@@ -7,7 +7,7 @@
 //!
 //! Do **not** think of this module as "a WAL plus a dispatch queue" —
 //! it is a log. The pending-dispatch queue is a derived in-memory index
-//! (framework/pending_dispatch.zig) built by filtering this log on
+//! (dte/pending_dispatch.zig) built by filtering this log on
 //! recovery. Separating the log (source of truth) from the queue
 //! (derived state) is deliberate; an earlier framing that called the
 //! WAL a "dispatch queue" conflated the two and hid when dispatches

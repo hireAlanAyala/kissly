@@ -34,7 +34,7 @@ table. Until then:
 
 ### aegis_checksum_benchmark.zig
 
-Kernel: `framework/checksum.zig:checksum` — Aegis-128L MAC.
+Kernel: `dte/checksum.zig:checksum` — Aegis-128L MAC.
 
 Smoke mode is 1 KiB; benchmark mode is 1 MiB. `assert_budget` fires
 in smoke only, so calibration uses 1 KiB input (forced in benchmark
@@ -51,7 +51,7 @@ mode via `blob_size=1024 ./zig/zig build bench` to observe).
 
 ### crc_frame_benchmark.zig
 
-Kernel: `framework/shm_layout.zig:crc_frame` — CRC32 of
+Kernel: `dte/shm_layout.zig:crc_frame` — CRC32 of
 `len (u32 LE) ++ payload`. Smoke and benchmark modes see the same
 fixed size array, so observed numbers apply to both.
 
@@ -74,7 +74,7 @@ the smoke mode.
 
 ### hmac_session_benchmark.zig
 
-Kernel: `framework/auth.zig:verify_cookie` — 147-byte cookie (visitor,
+Kernel: `dte/auth.zig:verify_cookie` — 147-byte cookie (visitor,
 user, issue time, MAC): length check, separator decode, hex decode of
 the ids, the stamp and the HMAC, HMAC-SHA256 recompute over 40 bytes,
 `timingSafeEql`. Fixed input (no parameter).
@@ -93,7 +93,7 @@ The 130-byte cookie measured 9 516, 9 636, 9 527 and 10 796 ns on
 8 857, 9 228 and 7 046 ns in the same session: no change past the
 noise. The budget stands.
 
-Second kernel, `revocations_check`: `framework/revocations.zig`
+Second kernel, `revocations_check`: `dte/revocations.zig`
 `check` against a full cache (256 cutoffs) for a user with no entry,
 the longest scan a signed-in request makes. Calibrated 2026-12-11:
 
@@ -108,8 +108,8 @@ the longest scan a signed-in request makes. Calibrated 2026-12-11:
 
 ### wal_parse_benchmark.zig
 
-Kernel: `framework/wal.zig:skip_writes_section` +
-`framework/pending_dispatch.zig:parse_one_dispatch` over a hand-built
+Kernel: `dte/wal.zig:skip_writes_section` +
+`dte/pending_dispatch.zig:parse_one_dispatch` over a hand-built
 in-memory body (3 writes + 2 dispatches, ~300 bytes). Fixed input.
 
 | Run | Duration |
@@ -123,7 +123,7 @@ in-memory body (3 writes + 2 dispatches, ~300 bytes). Fixed input.
 
 ### route_match_benchmark.zig
 
-Kernel: `framework/route_table.zig:find` over the routes of
+Kernel: `dte/route_table.zig:find` over the routes of
 `generated/project.generated.zig`, as a request's route is found. One
 sample is 1,000 passes over the 5 probes, and the figure is one pass.
 Smoke and benchmark modes see the same.
@@ -146,7 +146,7 @@ compared with those since.
 
 ### pack_name_benchmark.zig
 
-Kernel: `framework/pack_name.zig:Finder` over a whole text, as every
+Kernel: `dte/pack_name.zig:Finder` over a whole text, as every
 answer of a project that uses `pack` is searched. Smoke and benchmark
 modes see the same texts.
 

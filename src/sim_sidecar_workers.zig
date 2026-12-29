@@ -8,13 +8,13 @@ const std = @import("std");
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const builtin = @import("builtin");
 const assert = std.debug.assert;
-const protocol = @import("framework/protocol.zig");
+const protocol = @import("dte/protocol.zig");
 const App = @import("app.zig");
-const marks = @import("framework/marks.zig");
-const constants = @import("framework/constants.zig");
-const failure_record = @import("framework/failure_record.zig");
-const wal = @import("framework/wal.zig");
-const pd = @import("framework/pending_dispatch.zig");
+const marks = @import("dte/marks.zig");
+const constants = @import("dte/constants.zig");
+const failure_record = @import("dte/failure_record.zig");
+const wal = @import("dte/wal.zig");
+const pd = @import("dte/pending_dispatch.zig");
 const worker_operation = sidecar_harness.worker_operation;
 const worker_name = sidecar_harness.worker_name;
 const worker_named = sidecar_harness.worker_named;
@@ -608,7 +608,7 @@ test "worker: a marker the database refuses fails the request, and nothing is di
     try resp.expect_failure(.failed);
     // Its reason is on the request's own record, not in another line.
     const record = h.failure_newest().?;
-    const cause: @import("framework/failure_record.zig").Cause = .commit_failed;
+    const cause: @import("dte/failure_record.zig").Cause = .commit_failed;
     try std.testing.expectEqual(@intFromEnum(cause), record.cause);
     try std.testing.expectEqualStrings(
         "no room, in the server's own write of the log's place",

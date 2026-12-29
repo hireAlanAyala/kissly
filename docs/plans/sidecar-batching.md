@@ -161,7 +161,7 @@ RESULT frame body has the same shape — `byte_count` per reply, postamble count
 - **Atomicity unit:** unchanged from per-request behavior — one CALL frame is one WAL entry, written before its sub-requests commit to SQLite. Either the whole frame is on disk or none of it is (CRC-checked).
 - **Replay path:** WAL recovery re-decodes each frame via `MultiBatchDecoder`, dispatches sub-requests in trailer order, runs the same `dispatch_count_delta` and `byte_count > 0` assertions. *Sub-batch boundaries are preserved because they're inline data.*
 - **Replay determinism rests on checkpoint-consistent state.** Same shape as TB at `state_machine.zig:3515-3519`: a re-executed handler that missed a row at first commit will miss it again on replay, returning the same error code. This works because kissly's WAL and SQLite are recovered to a common checkpoint before replay begins. If a sub-request's state dependency is also in the WAL, replay order is total (FIFO trailer order) so the dependency is materialized before its dependent. This is the kissly analog of TB's VSR invariant "only committed prepares are durable + LSM is checkpointed to commit_max."
-- **fsync:** still none — Option A doesn't introduce durability we don't have. It only ensures that whatever the WAL does record can be replayed with batch boundaries intact. (The WAL is best-effort in-flight tracking, per `framework/wal.zig:55-58`; that contract is unchanged.)
+- **fsync:** still none — Option A doesn't introduce durability we don't have. It only ensures that whatever the WAL does record can be replayed with batch boundaries intact. (The WAL is best-effort in-flight tracking, per `dte/wal.zig:55-58`; that contract is unchanged.)
 - **SQLite layer:** existing `handle_lock` serializes writes; batched sub-requests commit sequentially within the lock. Per-request SQL transaction boundaries unchanged.
 - **Determinism:** intra-batch order = trailer order = FIFO arrival order. The pending queue is single-threaded (server tick), so order is total and reproducible from a seed both at fresh commit and on replay.
 
@@ -269,7 +269,7 @@ A malformed batch frame (CRC mismatch, malformed trailer, `byte_count == 0`, dec
 - **Done when:** smoke seed passes, CFO weights non-zero, comptime cross-check in `fuzz_tests.zig` passes.
 
 ### Phase 1 — Port `multi_batch.zig`
-- 🔴 Copy `tigerbeetle/src/vsr/multi_batch.zig` to `src/framework/multi_batch.zig`
+- 🔴 Copy `tigerbeetle/src/vsr/multi_batch.zig` to `src/dte/multi_batch.zig`
 - 🔴 Apply the named departure: `TrailerItem` from `u16 element_count` to `u32 byte_count`; drop `element_size` from `MultiBatchEncoder.init`. Justification comment: "frame_max=256KiB exceeds u16 capacity."
 - 🔴 Port the tests verbatim, plus kissly edge cases (heterogeneous, max-byte sub-request, `frame_max` boundary)
 - 🔴 Document every diff from TB at the top of the file (cp-discipline)
@@ -277,14 +277,14 @@ A malformed batch frame (CRC mismatch, malformed trailer, `byte_count == 0`, dec
 
 ### Phase 2 — Wire to SHM frames + WAL persistence (Option A)
 - 🔴 Update `framework/wire.zig` to encode/decode batched frames; single-request CALLs become a batch of 1 (uniform path)
-- 🔴 Update `framework/wal.zig` to record the full CALL frame (payload + trailer) per entry. WAL replay path re-decodes via `MultiBatchDecoder` (matches TB's `state_machine.zig:2586-2644` shape)
+- 🔴 Update `dte/wal.zig` to record the full CALL frame (payload + trailer) per entry. WAL replay path re-decodes via `MultiBatchDecoder` (matches TB's `state_machine.zig:2586-2644` shape)
 - 🔴 Update `sidecar_dispatch.zig` to build batched CALLs and parse batched RESULTs
 - 🔴 TS sidecar's `dispatchHandleRender` iterates via `MultiBatchDecoder`, builds replies via `MultiBatchEncoder`
 - 🔴 Cross-path assert `encoder.batch_count == decoder.batch_count` on every round-trip; runs at both commit and replay
 - **Done when:** existing benchmarks run unchanged through the new framing (batch-of-1 = today's behavior). No throughput regression vs single-request baseline. WAL round-trip test green.
 
 ### Phase 3 — Auto-batcher (single FIFO)
-- 🔴 New `pending_requests` FIFO in `framework/server.zig` with bound `pending_max`
+- 🔴 New `pending_requests` FIFO in `dte/server.zig` with bound `pending_max`
 - 🔴 On slot free, drain head into a batch up to `frame_max - trailer_overhead`
 - 🔴 RESULT arrival demultiplexes N replies to N originating connections by trailer index
 - 🔴 Worker dispatch entries appended in trailer order; pair assertion on count delta

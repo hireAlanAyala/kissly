@@ -1,5 +1,5 @@
 // A `// query` parameter as the sidecar's `route` is given it, the
-// reference for the server's own reading (src/framework/query_string.zig),
+// reference for the server's own reading (src/dte/query_string.zig),
 // which a one-trip prefetch's parameter is built with.
 //
 // The sidecar is sent the request target's bytes, decodes them as text
@@ -29,7 +29,7 @@ interface Vector {
   query: string;
   name: string;
   /** The query's bytes are ASCII, as HTTP has a request target be: the
-   *  server reads only those (src/framework/query_string.zig). */
+   *  server reads only those (src/dte/query_string.zig). */
   ascii: boolean;
   /** What `route` gets, its UTF-8 in hex; null when the name is absent. */
   value: string | null;
@@ -109,7 +109,7 @@ for (let i = 0; i < 1000; i++) vectors.push(vector(randomQuery(), "q"));
 const text = JSON.stringify({
   _comment: "A `// query` parameter as the sidecar's route gets it (URLSearchParams after " +
     "TextDecoder), written by packages/ts/test/query_param_vectors_test.ts --write; " +
-    "src/framework/query_string.zig is tested against every one.",
+    "src/dte/query_string.zig is tested against every one.",
   vectors,
 }, null, 1) + "\n";
 

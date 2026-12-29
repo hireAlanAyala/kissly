@@ -5,13 +5,13 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
-const wal_mod = @import("framework/wal.zig");
-const pd = @import("framework/pending_dispatch.zig");
-const revocations = @import("framework/revocations.zig");
-const checksum = @import("framework/checksum.zig").checksum;
-const auth = @import("framework/auth.zig");
-const pack_fields = @import("framework/pack_fields.zig");
-const pack_name = @import("framework/pack_name.zig");
+const wal_mod = @import("dte/wal.zig");
+const pd = @import("dte/pending_dispatch.zig");
+const revocations = @import("dte/revocations.zig");
+const checksum = @import("dte/checksum.zig").checksum;
+const auth = @import("dte/auth.zig");
+const pack_fields = @import("dte/pack_fields.zig");
+const pack_name = @import("dte/pack_name.zig");
 
 /// Any value but zero: these logs belong to no database.
 pub const lineage: u128 = 0x7469676572_5f776562_5f74657374;

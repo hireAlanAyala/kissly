@@ -1,6 +1,6 @@
 //! Migrations fuzzer: a project's history of random migrations, and
 //! starts of its builds on one database, by the functions a server
-//! calls (`framework/migrations.zig`), against an oracle.
+//! calls (`dte/migrations.zig`), against an oracle.
 //!
 //! The oracle is a second database in memory, given each script and
 //! each row by SQLite alone: no record, no transaction, no checks. After
@@ -22,15 +22,15 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
-const paths = @import("framework/testing/paths.zig");
-const migrations = @import("framework/migrations.zig");
-const sqlite = @import("framework/sqlite.zig");
+const paths = @import("dte/testing/paths.zig");
+const migrations = @import("dte/migrations.zig");
+const sqlite = @import("dte/sqlite.zig");
 const c = sqlite.c;
 const FuzzArgs = @import("fuzz_lib.zig").FuzzArgs;
 const PRNG = @import("stdx").PRNG;
 
 /// No schema of its own: each start is given one.
-const Storage = @import("framework/storage.zig").SqliteStorageType(null);
+const Storage = @import("dte/storage.zig").SqliteStorageType(null);
 
 const log = std.log.scoped(.fuzz);
 

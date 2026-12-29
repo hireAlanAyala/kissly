@@ -13,7 +13,7 @@
 //! sidecar runs user-space business logic, not just protocol wrapping.
 
 const std = @import("std");
-const paths = @import("../framework/testing/paths.zig");
+const paths = @import("../dte/testing/paths.zig");
 
 const Shell = @import("../shell.zig");
 

@@ -31,7 +31,7 @@ const assert = std.debug.assert;
 
 /// The most bytes of a selector: `protocol.selector_max`, the server's
 /// and the SDK's limit, held here at the build too.
-pub const selector_max = @import("framework/protocol.zig").selector_max;
+pub const selector_max = @import("dte/protocol.zig").selector_max;
 
 pub const Reason = enum {
     empty,
@@ -379,7 +379,7 @@ test "client_selector: past the limit" {
 
 /// The vectors (`packages/vectors/selector_vectors.json`): each case's
 /// text and whether the build refuses it, compared with the committed
-/// file on every run (`framework/vectors.zig`). The `control` case is
+/// file on every run (`dte/vectors.zig`). The `control` case is
 /// left out: the SDK and the server refuse it before any browser could
 /// be asked.
 const vectors_path = "packages/vectors/selector_vectors.json";
@@ -400,5 +400,5 @@ test "client_selector: the cross-language vectors are the committed ones" {
         try w.print(", \"refused\": {}}}", .{case.reason != null});
     }
     try w.writeAll("\n]\n");
-    try @import("framework/vectors.zig").check(vectors_path, .text, list.items);
+    try @import("dte/vectors.zig").check(vectors_path, .text, list.items);
 }

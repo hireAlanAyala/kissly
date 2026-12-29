@@ -8,17 +8,17 @@
 //! No sidecar, no SimIO — tests the worker infrastructure in isolation.
 
 const std = @import("std");
-const paths = @import("framework/testing/paths.zig");
+const paths = @import("dte/testing/paths.zig");
 const stdx = @import("stdx");
 const testing = std.testing;
 const assert = std.debug.assert;
-const wal_mod = @import("framework/wal.zig");
-const pd = @import("framework/pending_dispatch.zig");
+const wal_mod = @import("dte/wal.zig");
+const pd = @import("dte/pending_dispatch.zig");
 const wt = @import("wal_testing.zig");
-const wd_mod = @import("framework/worker_dispatch.zig");
-const constants = @import("framework/constants.zig");
-const protocol = @import("framework/protocol.zig");
-const shm_process = @import("framework/shm_process.zig");
+const wd_mod = @import("dte/worker_dispatch.zig");
+const constants = @import("dte/constants.zig");
+const protocol = @import("dte/protocol.zig");
+const shm_process = @import("dte/shm_process.zig");
 
 const Wal = wal_mod.WalType(Operation);
 
@@ -385,5 +385,5 @@ fn simulate_worker_bytes(
     const tag = @intFromEnum(protocol.CallTag.result);
     const len = shm_process.frame_write(&slot.response, tag, request_id, payload);
     slot.header.response_len = len;
-    slot.header.response_crc = @import("framework/shm_layout.zig").crc_frame(len, &slot.response);
+    slot.header.response_crc = @import("dte/shm_layout.zig").crc_frame(len, &slot.response);
 }

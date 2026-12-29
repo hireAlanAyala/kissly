@@ -9,7 +9,7 @@
 //! Node's own error was printed at every retry. (Without the project's own
 //! packages: `integration_tests.zig`, as here the repository's are found.)
 //!
-//! And the first second (`framework/first_start.zig`): who asks for a page
+//! And the first second (`dte/first_start.zig`): who asks for a page
 //! before the handlers are ready is held and gets it, not the failure
 //! page; and handlers that are not ready in the time a start has end it.
 //! Their own error is in the log from the first time they failed.
@@ -23,7 +23,7 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
-const paths = @import("framework/testing/paths.zig");
+const paths = @import("dte/testing/paths.zig");
 const project_tests = @import("project_tests.zig");
 const Shell = @import("shell.zig");
 

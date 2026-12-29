@@ -2,12 +2,12 @@
 //! (`annotation_migrations.zig`): the words of every kind about
 //! `schema.sql` and `migrations/`, gathered in `build_diagnostic.zig`
 //! with the others. The rules and why each exists:
-//! `docs/internal/decision-database.md`, and `framework/migrations.zig`
+//! `docs/internal/decision-database.md`, and `dte/migrations.zig`
 //! for the limits.
 
 const std = @import("std");
 const diagnostic = @import("build_diagnostic.zig");
-const migrations = @import("framework/migrations.zig");
+const migrations = @import("dte/migrations.zig");
 
 const Text = diagnostic.Text;
 

@@ -1,5 +1,5 @@
 //! Packed files' names fuzzer: the search for names in a text
-//! (`framework/pack_name.zig`, `Finder`), which reads what a visitor may
+//! (`dte/pack_name.zig`, `Finder`), which reads what a visitor may
 //! have typed, against the same rule written the plain way.
 //!
 //! A text is made of names, whole ones, names of another key, names cut or
@@ -17,8 +17,8 @@ const assert = std.debug.assert;
 const stdx = @import("stdx");
 const PRNG = stdx.PRNG;
 
-const auth = @import("framework/auth.zig");
-const pack_name = @import("framework/pack_name.zig");
+const auth = @import("dte/auth.zig");
+const pack_name = @import("dte/pack_name.zig");
 const Object = pack_name.Object;
 const FuzzArgs = @import("fuzz_lib.zig").FuzzArgs;
 

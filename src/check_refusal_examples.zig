@@ -20,9 +20,9 @@ const check_lists = @import("check_lists.zig");
 const check_refusal = @import("check_refusal.zig");
 const check_shown = @import("check_shown.zig");
 const check_steps = @import("check_steps.zig");
-const http = @import("framework/http.zig");
-const migrations = @import("framework/migrations.zig");
-const SqliteStorageType = @import("framework/storage.zig").SqliteStorageType;
+const http = @import("dte/http.zig");
+const migrations = @import("dte/migrations.zig");
+const SqliteStorageType = @import("dte/storage.zig").SqliteStorageType;
 
 const Kind = check_refusal.Kind;
 const Refusals = check_refusal.Refusals;

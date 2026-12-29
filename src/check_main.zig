@@ -65,11 +65,11 @@ const check_shown = @import("check_shown.zig");
 const check_steps = @import("check_steps.zig");
 const check_units = @import("check_units.zig");
 const data_folder = @import("data_folder.zig");
-const failure_record = @import("framework/failure_record.zig");
-const checksum = @import("framework/checksum.zig").checksum;
-const migrations = @import("framework/migrations.zig");
+const failure_record = @import("dte/failure_record.zig");
+const checksum = @import("dte/checksum.zig").checksum;
+const migrations = @import("dte/migrations.zig");
 const replay = @import("replay_command.zig");
-const sqlite = @import("framework/sqlite.zig");
+const sqlite = @import("dte/sqlite.zig");
 
 /// Where the project compiled into this binary finds the framework
 /// (it imports this file as `host`).

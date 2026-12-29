@@ -19,10 +19,10 @@ const stdx = @import("stdx");
 const posix = std.posix;
 const assert = std.debug.assert;
 const Crc32 = std.hash.crc.Crc32;
-const protocol = @import("framework/protocol.zig");
+const protocol = @import("dte/protocol.zig");
 const message = @import("project").message;
 
-const shm_process = @import("framework/shm_process.zig");
+const shm_process = @import("dte/shm_process.zig");
 
 /// This process, as it tells the server in READY.
 var process_id: u64 = 0;

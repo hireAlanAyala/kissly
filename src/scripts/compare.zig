@@ -38,7 +38,7 @@ const assert = std.debug.assert;
 const log = std.log;
 
 const stdx = @import("stdx");
-const paths = @import("../framework/testing/paths.zig");
+const paths = @import("../dte/testing/paths.zig");
 const Shell = @import("../shell.zig");
 
 pub const CLIArgs = struct {

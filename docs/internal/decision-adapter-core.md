@@ -30,7 +30,7 @@ process starts goes in the build.**
   language's own loop takes a CALL and gives back one buffer: one or two
   crossings a request, whatever its size. So no exception or panic ever
   unwinds through Zig.
-- It is `src/framework/shm_process.zig`, which the simulators and the
+- It is `src/dte/shm_process.zig`, which the simulators and the
   fuzzers already answer with, built as a C library. The same steps exist
   a second time in C (`packages/ts/native/shm_handoff.h`); Rust would
   have been a third.

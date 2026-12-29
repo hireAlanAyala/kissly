@@ -1,5 +1,5 @@
 //! The JSON check of a render's js and signals items
-//! (`framework/json_validate.zig`) against `std.json`, on random bytes,
+//! (`dte/json_validate.zig`) against `std.json`, on random bytes,
 //! on documents built at random and then damaged, and on documents at
 //! the depth limit and one past it.
 //!
@@ -18,7 +18,7 @@
 //!   deeper than `depth_max` is refused for depth.
 const std = @import("std");
 const assert = std.debug.assert;
-const json_validate = @import("framework/json_validate.zig");
+const json_validate = @import("dte/json_validate.zig");
 const FuzzArgs = @import("fuzz_lib.zig").FuzzArgs;
 const stdx = @import("stdx");
 const PRNG = stdx.PRNG;

@@ -245,7 +245,7 @@ check("parameters follow one another",
   }
 }
 
-// --- param_vectors.json (src/framework/prefetch_params.zig): each value's
+// --- param_vectors.json (src/dte/prefetch_params.zig): each value's
 // bytes, the bytes a one-trip prefetch's server binds from each source
 // (the SDK's own parameters must be these, or the CALL takes two trips),
 // and a list as one parameter, its JSON text.

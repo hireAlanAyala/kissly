@@ -21,7 +21,7 @@ caused two problems:
    test both use `@src().file` to locate source files. With the re-export
    layer, stdx was compiled via direct path in some compilation units and via
    module in others, producing different `@src().file` results for the same
-   file. Tests failed because paths doubled (`framework/stdx/framework/stdx/flags.zig`).
+   file. Tests failed because paths doubled (`dte/stdx/dte/stdx/flags.zig`).
 
 2. **API wrapping.** TB exports `stdx.flags` as the parse function directly
    (`pub const flags = @import("flags.zig").parse`). Our callers did
@@ -37,11 +37,11 @@ caused two problems:
   `root_module.addImport("stdx", stdx_module)`. This matches TB exactly.
 
 - **Framework modules are imported by direct file path**:
-  `@import("framework/server.zig")`, `@import("framework/auth.zig")`, etc.
+  `@import("dte/server.zig")`, `@import("dte/auth.zig")`, etc.
   No re-export layer. Each file imports only what it uses.
 
 - **No `framework/lib.zig`**. Deleted. If a file needs auth and marks, it
-  imports both. This is explicit — you can grep for `@import("framework/auth.zig")`
+  imports both. This is explicit — you can grep for `@import("dte/auth.zig")`
   and find every user.
 
 - **`stdx.flags` is called directly**: `stdx.flags(&args, CLIArgs)`, not

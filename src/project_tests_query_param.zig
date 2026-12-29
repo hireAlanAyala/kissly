@@ -3,7 +3,7 @@
 //! round trip, and the page is the one two trips give, byte for byte.
 //!
 //! The server reads the parameter from the request's query as the
-//! sidecar's `URLSearchParams` does (`framework/query_string.zig`). Here,
+//! sidecar's `URLSearchParams` does (`dte/query_string.zig`). Here,
 //! under `kissly dev` with the real sidecar, the example shop's
 //! `list_products` and an echo of the parameter are each asked the same
 //! queries as a copy whose `route` the build does not follow: `+`,
@@ -19,7 +19,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const assert = std.debug.assert;
 const project_tests = @import("project_tests.zig");
-const failure_record = @import("framework/failure_record.zig");
+const failure_record = @import("dte/failure_record.zig");
 const Shell = @import("shell.zig");
 
 const ProjectServer = project_tests.ProjectServer;

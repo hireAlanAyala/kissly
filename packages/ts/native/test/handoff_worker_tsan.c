@@ -2,7 +2,7 @@
 // shm.c calls for the TypeScript worker host, on threads: a server thread
 // that publishes runs, answers each QUERY on its turn (`turn = g + k`,
 // then `reply = g + k`), stops runs at random (`cancel = g`), reads on
-// `done` and reclaims, as src/framework/worker_dispatch.zig does; and two
+// `done` and reclaims, as src/dte/worker_dispatch.zig does; and two
 // worker process threads that take with `handoff_take`, ask with
 // `handoff_query` and `handoff_reply_take`, and finish with
 // `handoff_finish`, with nothing once stopped. The six words are atomics;

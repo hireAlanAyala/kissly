@@ -1,4 +1,4 @@
-//! The build's side of a project's tables (`framework/migrations.zig`,
+//! The build's side of a project's tables (`dte/migrations.zig`,
 //! `docs/internal/decision-database.md`): `schema.sql` and
 //! `migrations/` are read, proved to make the same database, written
 //! beside the project file and named in it, for the server's compile to
@@ -31,11 +31,11 @@ const std = @import("std");
 const builtin = @import("builtin");
 const assert = std.debug.assert;
 
-const authorizer = @import("framework/authorizer.zig");
+const authorizer = @import("dte/authorizer.zig");
 const diagnostic = @import("build_diagnostic.zig");
-const migrations = @import("framework/migrations.zig");
-const protocol = @import("framework/protocol.zig");
-const sqlite = @import("framework/sqlite.zig");
+const migrations = @import("dte/migrations.zig");
+const protocol = @import("dte/protocol.zig");
+const sqlite = @import("dte/sqlite.zig");
 const c = sqlite.c;
 
 const Span = diagnostic.Span;

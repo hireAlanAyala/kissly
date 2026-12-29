@@ -11,7 +11,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 
 const golden_path = "src/testdata/error_texts.txt";
-const folders = [_][]const u8{ "src", "src/framework" };
+const folders = [_][]const u8{ "src", "src/dte" };
 const source_size_max = 1024 * 1024;
 
 /// The error of the call `<list>.write(writer, .name, "text", ...)` whose

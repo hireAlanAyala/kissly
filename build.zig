@@ -7,7 +7,7 @@ const builtin = @import("builtin");
 /// so it holds for both.
 const build_project = @import("build_project.zig");
 const link_sqlite = build_project.sqlite_link;
-const Part = @import("src/framework/stdx/part.zig").Part;
+const Part = @import("src/dte/stdx/part.zig").Part;
 
 /// Platforms for cross-compiling the SHM native addon.
 /// Matches TigerBeetle's Platform enum pattern (build.zig line 1328).
@@ -425,7 +425,7 @@ pub fn build(b: *std.Build) void {
         "Number of concurrent pipeline slots (default 4)",
     ) orelse 4;
     // How many large response buffers the server allocates at startup
-    // (`response_large_buffers_max` in src/framework/constants.zig).
+    // (`response_large_buffers_max` in src/dte/constants.zig).
     // Provisional until measured; an option of this repository's build
     // only, as `-Dpipeline-slots` is, so that the measurement can vary
     // it. A user's project build takes the default and has no say.
@@ -1807,12 +1807,12 @@ fn build_unit_tests(
 ) void {
     // Pure modules — no libc, no sqlite.
     add_module_tests(b, steps.unit_test, options, .pure, &.{
-        "src/framework/message_pool.zig",
-        "src/framework/multiversion.zig",
+        "src/dte/message_pool.zig",
+        "src/dte/multiversion.zig",
         "src/build_diagnostic.zig",
         "src/build_diagnostic_examples.zig",
         "src/client_html.zig",
-        "src/framework/limits.zig",
+        "src/dte/limits.zig",
     });
 
     // The build's reading of the page's JavaScript and of a handler
@@ -1855,23 +1855,23 @@ fn build_unit_tests(
 
     // Framework modules — no sqlite, no libc.
     add_module_tests(b, steps.unit_test, options, .pure, &.{
-        "src/framework/http.zig",
-        "src/framework/marks.zig",
-        "src/framework/time.zig",
-        "src/framework/auth.zig",
-        "src/framework/checksum.zig",
-        "src/framework/secrets.zig",
-        "src/framework/parse.zig",
-        "src/framework/route_table.zig",
+        "src/dte/http.zig",
+        "src/dte/marks.zig",
+        "src/dte/time.zig",
+        "src/dte/auth.zig",
+        "src/dte/checksum.zig",
+        "src/dte/secrets.zig",
+        "src/dte/parse.zig",
+        "src/dte/route_table.zig",
     });
 
     // libc-only modules (Linux-only: io/linux.zig, message_bus.zig,
     // worker_dispatch.zig, worker_integration_test.zig).
     if (options.target.result.os.tag == .linux) {
         add_module_tests(b, steps.unit_test, options, .libc, &.{
-            "src/framework/message_bus.zig",
-            "src/framework/io/linux.zig",
-            "src/framework/worker_dispatch.zig",
+            "src/dte/message_bus.zig",
+            "src/dte/io/linux.zig",
+            "src/dte/worker_dispatch.zig",
         });
     }
 
@@ -1900,8 +1900,8 @@ fn build_unit_tests(
     // under it (`io/test.zig`), on every platform we run on; and the
     // supervisor, whose process calls are libc's (`waitid`).
     add_module_tests(b, steps.unit_test, options, .libc, &.{
-        "src/framework/io.zig",
-        "src/framework/supervisor.zig",
+        "src/dte/io.zig",
+        "src/dte/supervisor.zig",
     });
 
     // Every file that reaches a project (the app binding, storage,
@@ -2019,7 +2019,7 @@ fn build_unit_test_binary(
     steps.unit_test.dependOn(&run_unit_test_binary.step);
     if (options.test_filter != null) return;
 
-    // The cross-language vectors (`packages/vectors/`, `framework/vectors.zig`):
+    // The cross-language vectors (`packages/vectors/`, `dte/vectors.zig`):
     // the tests that generate them, and only those (every one has
     // "vector" in its name but the shm layout's), run so that each
     // writes its file again. `ci -- scan` then compares the files with
@@ -2042,7 +2042,7 @@ fn build_unit_test_binary(
     // both wired into the unit-test pipeline.
     const stdx_test_binary = test_add(b, .{
         .name = "stdx-test",
-        .root_source_file = b.path("src/framework/stdx/stdx.zig"),
+        .root_source_file = b.path("src/dte/stdx/stdx.zig"),
         .target = options.target,
         .optimize = options.optimize,
     });
@@ -2074,10 +2074,10 @@ fn unit_test_binary_add(
     unit_test_binary.root_module.addOptions("build_options", options.build_options);
     // `test_options` matches TB's `tigerbeetle/build.zig:885-893,915`
     // pattern: a build-time module that exposes a `benchmark: bool`
-    // toggle. `framework/bench.zig` reads it at line 77 to switch
+    // toggle. `dte/bench.zig` reads it at line 77 to switch
     // between smoke (small inputs, silent) and benchmark (real
     // inputs, prints) modes. The aggregator carries
-    // `framework/bench.zig` so it has to provide the option module.
+    // `dte/bench.zig` so it has to provide the option module.
     //
     // **Intent: aggregator runs in smoke mode.** TB's `b.args`
     // populates from `zig build test -- "benchmark: name"`-style
@@ -2612,7 +2612,7 @@ fn build_ci(
         // what they write, as for the scanner's output. The tests fail
         // on a stale file too, but only this names every file that is.
         // The Rust SDK's constants are written by the same run
-        // (`framework/rust_constants.zig`).
+        // (`dte/rust_constants.zig`).
         const vectors = b.addSystemCommand(&.{ b.graph.zig_exe, "build", "vectors" });
         vectors.setName("vectors");
         vectors.has_side_effects = true;

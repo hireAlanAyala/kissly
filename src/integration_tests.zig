@@ -15,14 +15,14 @@
 //! one happy-path request, exits cleanly).
 
 const std = @import("std");
-const paths = @import("framework/testing/paths.zig");
-const PortHeld = @import("framework/testing/port_held.zig").PortHeld;
+const paths = @import("dte/testing/paths.zig");
+const PortHeld = @import("dte/testing/port_held.zig").PortHeld;
 const builtin = @import("builtin");
 const assert = std.debug.assert;
 
 const Shell = @import("shell.zig");
 const stdx = @import("stdx");
-const failure_page = @import("framework/failure_page.zig");
+const failure_page = @import("dte/failure_page.zig");
 
 comptime {
     _ = @import("integration_packs_tests.zig");

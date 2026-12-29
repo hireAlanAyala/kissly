@@ -14,7 +14,7 @@ buffer goes back to the pool. No mechanism was added.
 ## Why
 
 Every accepted connection gets the TCP options of `set_tcp_options`
-(`src/framework/io.zig`, called from `maybe_accept` in `server.zig` on
+(`src/dte/io.zig`, called from `maybe_accept` in `server.zig` on
 every fd `try_accept` returns). One of them is `TCP_USER_TIMEOUT`,
 90,000 ms. On Linux it bounds how long sent data may stay
 unacknowledged, and also (since a 2021 fix for zero windows, so on any
@@ -116,7 +116,7 @@ behaves beside them:
 | send a body a byte a second | not served in 110 s | served when their 20 s end |
 | read 3 bytes a second of their answers | not served in 80 s | served when their 30 s end |
 
-`src/framework/connection_bounds.zig` is the whole of it, and its header
+`src/dte/connection_bounds.zig` is the whole of it, and its header
 says how a connection ends without losing a request that had arrived;
 the numbers and their reasons are in `constants.zig`. The connections are
 looked at once a second, and in a tick in which every place is taken and

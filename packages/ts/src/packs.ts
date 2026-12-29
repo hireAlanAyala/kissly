@@ -12,7 +12,7 @@
 // that looks like a file's name. Only the server can tell: it signs each
 // name with a key this process is never given. So the server reads the
 // data's fields, and a handle_render CALL carries the names that are real
-// (`src/framework/pack_fields.zig`). Here each field of `ctx.data` whose
+// (`src/dte/pack_fields.zig`). Here each field of `ctx.data` whose
 // whole value is one of them becomes a field of `ctx.packs`, in the
 // data's order:
 //
@@ -40,7 +40,7 @@ const _decoder = new TextDecoder();
 export const packsNone: Packs = Object.freeze(Object.create(null));
 
 // /engine-pack/<p|v><time: 12 hex>-<random: 32 hex>-<size: 8 hex>-<mac: 32 hex>.<kind>
-// (`src/framework/pack_name.zig`).
+// (`src/dte/pack_name.zig`).
 const namePattern =
   /^\/engine-pack\/([pv])[0-9a-f]{12}-[0-9a-f]{32}-([0-9a-f]{8})-[0-9a-f]{32}\.([a-z0-9]{3,4})$/;
 

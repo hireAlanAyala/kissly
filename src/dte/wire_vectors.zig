@@ -21,7 +21,7 @@
 //! field, generated (a name read with two encodings fails the test).
 //!
 //! Compared with the committed file on every run; written again with
-//! `FRAMEWORK_VECTORS_WRITE=1` (`framework/vectors.zig`).
+//! `FRAMEWORK_VECTORS_WRITE=1` (`dte/vectors.zig`).
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -1399,7 +1399,7 @@ fn json_write(arena: std.mem.Allocator, frames: []const Frame) ![]const u8 {
     var orders = Orders.init(arena);
     const writer = out.writer();
     try writer.print("{{\n  \"description\": \"Every frame of the wire, as hex and field by " ++
-        "field, written by src/framework/wire_vectors.zig from the server's own builders " ++
+        "field, written by src/dte/wire_vectors.zig from the server's own builders " ++
         "and checked " ++
         "by its own readers. A field's at and size are bytes of the frame. Encodings: u8; " ++
         "u16, u32, u64 BE as numbers (64 bits as a decimal string); u128 LE and BE as 32 hex " ++
@@ -1642,7 +1642,7 @@ test "json vectors: each document, read where it is written, as committed" {
         "surrogate's escape taken); json_check, that checker alone (4096 deep at most). true " ++
         "is taken. canonical: a string as an SDK writes it in an item. generated: documents " ++
         "made from these by a seeded PRNG, near the readers' edges, each read in every " ++
-        "field. Written by src/framework/wire_vectors.zig.\",\n  \"documents\": [");
+        "field. Written by src/dte/wire_vectors.zig.\",\n  \"documents\": [");
     var refused = std.EnumArray(JsonField, u32).initFill(0);
     for (json_documents, 0..) |row, index| {
         try writer.print("{s}\n    {{\"name\": \"{s}\", \"hex\": \"{s}\"", .{

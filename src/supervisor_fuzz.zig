@@ -1,6 +1,6 @@
 //! Supervisor fuzzer: the sidecar processes' lives against a machine
 //! that reuses pids at once, through the real server, the real
-//! supervisor and the wiring between them (`framework/supervision.zig`),
+//! supervisor and the wiring between them (`dte/supervision.zig`),
 //! checked at every signal and after every tick.
 //!
 //! The question it asks is the one worker gap 3 was about
@@ -64,12 +64,12 @@
 //! At the end the processes connect and answer, and everything settles.
 
 const std = @import("std");
-const paths = @import("framework/testing/paths.zig");
+const paths = @import("dte/testing/paths.zig");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
 const PRNG = stdx.PRNG;
 const fuzz = @import("fuzz_lib.zig");
-const protocol = @import("framework/protocol.zig");
+const protocol = @import("dte/protocol.zig");
 const harness = @import("sim_sidecar_harness.zig");
 const SimOS = @import("sim_os.zig").SimOS;
 

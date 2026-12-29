@@ -661,7 +661,7 @@ test "param vectors: the bytes of each value, source and list, as committed" {
         "request below, and the value the handler's prefetch gives for it: an SDK's " ++
         "parameters must be these bytes. lists: a list is one parameter, its JSON text, read " ++
         "by SQLite's json_each; each element's type and value as SQLite reads them. Written " ++
-        "by src/framework/prefetch_params.zig.\",\n  \"values\": [");
+        "by src/dte/prefetch_params.zig.\",\n  \"values\": [");
     var bytes_buf: [4096]u8 = undefined;
     for (param_vector_values, 0..) |row, index| {
         const len = protocol.write_value(&bytes_buf, 0, row.value.wire()).?;

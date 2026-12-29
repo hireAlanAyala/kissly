@@ -1,5 +1,5 @@
 {
-  "_comment": "Route matching test vectors — generated from framework/parse.zig tests. Shared across all sidecar language implementations. If match_route changes, update these vectors and re-verify every language.",
+  "_comment": "Route matching test vectors — generated from dte/parse.zig tests. Shared across all sidecar language implementations. If match_route changes, update these vectors and re-verify every language.",
   "match": [
     { "path": "/", "pattern": "/", "params": {} },
     { "path": "/products", "pattern": "/products", "params": {} },

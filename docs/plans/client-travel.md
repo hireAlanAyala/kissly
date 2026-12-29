@@ -583,7 +583,7 @@ step 6 removes it.
    compares the two). The build writes it to
    `framework/client.generated.js` and the project file embeds it
    (`src/annotation_files.zig`); the server serves it from its binary
-   (`framework/server_files.zig`, `connection_files.zig`). Chosen in
+   (`dte/server_files.zig`, `connection_files.zig`). Chosen in
    building it, where this document is silent:
    - `engine_pages` is every operation with a GET route that a
      sidecar renders: the build puts the engine's script element after
@@ -659,7 +659,7 @@ step 6 removes it.
      counts, so that check is never the one that speaks.
    - Every file answer carries `X-Content-Type-Options: nosniff` and
      `Content-Security-Policy: sandbox` (the table and its reasons:
-     `framework/files.zig`). A route under `/assets/` or beginning
+     `dte/files.zig`). A route under `/assets/` or beginning
      `/engine-` is refused by the build (`route_pattern_reserved`).
    - `assets` that is a link or a file, and a file or directory the
      system will not open, are refusals of the build's
@@ -723,8 +723,8 @@ step 6 removes it.
      its line.
 4. **The server's answers**: the document with its appended script
    and policy; the call; the stream and its key; the notices; the
-   request deadline. Built: `framework/server_answers.zig` (the form
-   of each answer, its size, its bytes), `framework/client_wire.zig` (the
+   request deadline. Built: `dte/server_answers.zig` (the form
+   of each answer, its size, its bytes), `dte/client_wire.zig` (the
    wire form and its vectors), the engine's notices in
    `failure_page.zig`, the engine's stream in `server_streams.zig`
    and `connection.zig` (`.ending`), `constants.request_deadline_ms`;

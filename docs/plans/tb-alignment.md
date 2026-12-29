@@ -20,7 +20,7 @@ Not work; just anchors so a future reader knows what *is* aligned.
 - Histogram-based latency bucketing — matches TB `benchmark_load.zig:117,876,1045-1068`.
 - `get_measurement`, `MetricBatch`, `upload_run` — matches
   `scripts/devhub.zig` (verbatim transplant minus URL swap).
-- `framework/bench.zig` harness — matches `src/testing/bench.zig`
+- `dte/bench.zig` harness — matches `src/testing/bench.zig`
   (phase 0 re-port, one principled surgical addition: `assert_budget`).
 - `stdx.PRNG.from_seed` for determinism — every bench uses it.
 - CFO seed tracking — `scripts/cfo.zig` ported; `fuzzing/data.json`
@@ -70,7 +70,7 @@ that prose rules in CLAUDE.md kept missing.
     reappear
   - Assertion density ≥2/fn average in `*_benchmark.zig` and hot-path
     framework files (benchmarks already checked via `bench-check`;
-    extend to `framework/server.zig`, `framework/connection.zig`,
+    extend to `dte/server.zig`, `dte/connection.zig`,
     etc. where TIGER_STYLE applies most)
 - [ ] Wire into `zig build unit-test` like `bench-check` — CI
   fails if discipline slips.

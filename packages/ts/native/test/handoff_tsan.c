@@ -1,6 +1,6 @@
 // The native poll's hand-off (shm_handoff.h), the very functions shm.c
 // calls, on threads: a server thread that publishes, cancels at random,
-// reads on `done` and reclaims, as src/framework/shm_bus.zig does, and
+// reads on `done` and reclaims, as src/dte/shm_bus.zig does, and
 // two process threads that take and finish with `handoff_take` and
 // `handoff_finish`. The six words are atomics; the lengths, CRCs and
 // both areas plain memory, so that ThreadSanitizer reports any access to

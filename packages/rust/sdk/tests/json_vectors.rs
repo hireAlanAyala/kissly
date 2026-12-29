@@ -1,6 +1,6 @@
 //! The SDK's JSON against the server's verdicts
 //! (`packages/vectors/json_vectors.json`, written by
-//! `src/framework/wire_vectors.zig`): each document, and each the
+//! `src/dte/wire_vectors.zig`): each document, and each the
 //! server's PRNG made near its readers' edges, read in each place with
 //! the server's verdict for that place; the depths; each string of the
 //! canonical group written byte for byte; and every document taken

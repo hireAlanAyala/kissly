@@ -58,7 +58,7 @@ calls").
 
 **Today:** no 503 or 500 is left since da17a4c (2026-12-10). A request
 the framework cannot carry out gets 200 and the framework's page
-(`src/framework/failure_page.zig`), with one of the three outcomes
+(`src/dte/failure_page.zig`), with one of the three outcomes
 above. The page is generic and plain, and a project cannot give its
 own yet (owner, 2026-12-10). A sidecar's failure flag (a handler
 that threw, a limit the SDK refused) is answered "the operation

@@ -10,11 +10,11 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
-const failure_record = @import("framework/failure_record.zig");
-const protocol = @import("framework/protocol.zig");
-const revocations = @import("framework/revocations.zig");
-const shm_process = @import("framework/shm_process.zig");
-const wal_format = @import("framework/wal.zig");
+const failure_record = @import("dte/failure_record.zig");
+const protocol = @import("dte/protocol.zig");
+const revocations = @import("dte/revocations.zig");
+const shm_process = @import("dte/shm_process.zig");
+const wal_format = @import("dte/wal.zig");
 
 const SlotHeader = failure_record.SlotHeader;
 

@@ -10,9 +10,9 @@
 //! again. Two at once are kept apart by a lock on the unfinished file.
 //!
 //! No log is made with it: a log is of the server's work, and its first
-//! start begins one (`framework/wal.zig`). What says that a database came
+//! start begins one (`dte/wal.zig`). What says that a database came
 //! from here is its lineage, in the table `framework_log`; that it is a
-//! site's, and not `dev`'s, its mark (`framework/data_mark.zig`).
+//! site's, and not `dev`'s, its mark (`dte/data_mark.zig`).
 
 const std = @import("std");
 const command_error = @import("command_error.zig");
@@ -21,10 +21,10 @@ const posix = std.posix;
 
 const App = @import("app.zig");
 const data_folder = @import("data_folder.zig");
-const database_copy = @import("framework/database_copy.zig");
-const database_lock = @import("framework/database_lock.zig");
-const migrations = @import("framework/migrations.zig");
-const Mark = @import("framework/data_mark.zig").Mark;
+const database_copy = @import("dte/database_copy.zig");
+const database_lock = @import("dte/database_lock.zig");
+const migrations = @import("dte/migrations.zig");
+const Mark = @import("dte/data_mark.zig").Mark;
 const start_command = @import("start_command.zig");
 
 /// The unfinished database's name is the database's with this added.
@@ -83,7 +83,7 @@ pub fn create_development(
     cwd.makePath(folder) catch |err| {
         return refuse(errors, folder, "could not be made", err);
     };
-    const wal = @import("framework/wal.zig");
+    const wal = @import("dte/wal.zig");
     for ([_][]const u8{ "-wal", "-shm", wal.file_suffix }) |suffix| {
         const path = try std.mem.concat(arena, u8, &.{ db, suffix });
         cwd.deleteFile(path) catch |err| switch (err) {

@@ -30,7 +30,7 @@ const assert = std.debug.assert;
 const stdx = @import("stdx");
 const KiB = stdx.KiB;
 const MiB = stdx.MiB;
-const protocol = @import("framework/protocol.zig");
+const protocol = @import("dte/protocol.zig");
 const trace = @import("trace.zig");
 const trace_event = @import("trace_event.zig");
 
@@ -47,7 +47,7 @@ pub const Exit = enum(u8) {
 pub const OperationName = *const fn (operation: u16) ?[]const u8;
 
 /// Whether the trace stopped at its bound. The file does not say it: the
-/// writer drops whole events (`framework/trace_writer.zig`), so a trace
+/// writer drops whole events (`dte/trace_writer.zig`), so a trace
 /// that was cut ends as one stopped by hand does. The server says it to
 /// the command that asked for the trace.
 pub const Bound = union(enum) {
@@ -774,7 +774,7 @@ pub fn run(
 
 const testing = std.testing;
 const PRNG = stdx.PRNG;
-const time_module = @import("framework/time.zig");
+const time_module = @import("dte/time.zig");
 
 fn operation_name_test(operation: u16) ?[]const u8 {
     return switch (operation) {

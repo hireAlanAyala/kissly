@@ -45,8 +45,8 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
-const http = @import("framework/http.zig");
-const cross_site = @import("framework/cross_site.zig");
+const http = @import("dte/http.zig");
+const cross_site = @import("dte/cross_site.zig");
 const app = @import("app.zig");
 const FuzzArgs = @import("fuzz_lib.zig").FuzzArgs;
 const stdx = @import("stdx");
@@ -60,7 +60,7 @@ const Mode = enum { random_bytes, mostly_valid, boundary, ruled, too_large };
 const fixtures_count = 14;
 
 /// For its route matcher alone (`native_route`): no server is made.
-const Server = @import("framework/server.zig").ServerType(
+const Server = @import("dte/server.zig").ServerType(
     app,
     @import("sim_io.zig").SimIO,
     app.Storage,

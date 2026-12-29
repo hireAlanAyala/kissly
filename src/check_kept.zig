@@ -10,7 +10,7 @@
 //! tables were after migration 1. `check` makes the test's database by
 //! the migrations up to that one, puts the rows in, and applies every
 //! later migration to them, as a server's start does on a real database
-//! (`framework/migrations.zig`, `migrate_kept`). So a migration that
+//! (`dte/migrations.zig`, `migrate_kept`). So a migration that
 //! gives an old row the wrong value, or does not run on it, is found by
 //! the test, and not by the first start after a deploy.
 //!
@@ -34,13 +34,13 @@ const assert = std.debug.assert;
 const build_diagnostic = @import("build_diagnostic.zig");
 const check_refusal = @import("check_refusal.zig");
 const check_steps = @import("check_steps.zig");
-const migrations = @import("framework/migrations.zig");
-const sqlite = @import("framework/sqlite.zig");
+const migrations = @import("dte/migrations.zig");
+const sqlite = @import("dte/sqlite.zig");
 const stdx = @import("stdx");
 const c = sqlite.c;
 
 /// A database of no project: its tables are the schema's that is given.
-const MemoryStorage = @import("framework/storage.zig").SqliteStorageType(null);
+const MemoryStorage = @import("dte/storage.zig").SqliteStorageType(null);
 
 const Refusals = check_refusal.Refusals;
 const Schema = migrations.Schema;

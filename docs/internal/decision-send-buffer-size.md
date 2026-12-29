@@ -133,7 +133,7 @@ real traffic data exists.
 
 ## What changed
 
-- `send_buf_max`: 256KB → 64KB (in `framework/http.zig`)
+- `send_buf_max`: 256KB → 64KB (in `dte/http.zig`)
 - `list_max`: 50 → 18 (in `message.zig`)
 - `list_max`: 18 → 15 (2026-12-12). The cards' budgets assumed escaping
   grows text at most 5 times; `"` becomes `&quot;`, 6 bytes, so a page
@@ -175,7 +175,7 @@ See `docs/guide/pagination.md` for the user-facing pattern.
 
 The 64 KiB buffer per connection stands. Since 2026-12-09 a sidecar's
 page larger than it borrows a 128 KiB buffer from a pool allocated at
-startup (`src/framework/response_pool.zig`), up to 130,672 bytes of
+startup (`src/dte/response_pool.zig`), up to 130,672 bytes of
 page (130,560 for a full page, since its header reserve grew to 512). A sidecar's page is held to 130,320, the smallest budget of every form of answer, the engine's included (`http_response.answer_page_max`). A buffer has one holder at a time: the pipeline slot from the
 moment its answer is accepted, then the connection from the render
 until its send ends, then nobody. When every buffer is held, a large
@@ -193,4 +193,4 @@ has a deadline on a send, and the count is decided with that
 that makes no progress and so gives its buffer back; the count stays 8.
 A client that keeps reading slowly was not bounded by it; since
 2026-12-26 the server cuts one that takes less than 16 KiB in 30 s
-(`src/framework/connection_bounds.zig`).
+(`src/dte/connection_bounds.zig`).

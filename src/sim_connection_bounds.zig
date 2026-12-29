@@ -1,4 +1,4 @@
-//! The bounds in time of a connection (`framework/connection_bounds.zig`),
+//! The bounds in time of a connection (`dte/connection_bounds.zig`),
 //! through the whole server of the shop with `SimIO`: 128 clients that
 //! hold every place in each way a client can, and beside them one that
 //! behaves, which is served; and what must never be ended: a request in
@@ -11,11 +11,11 @@ const PRNG = stdx.PRNG;
 const App = @import("app.zig");
 const SimIO = @import("sim_io.zig").SimIO;
 const Trace = @import("trace.zig");
-const auth = @import("framework/auth.zig");
-const constants = @import("framework/constants.zig");
-const marks = @import("framework/marks.zig");
-const time_mod = @import("framework/time.zig");
-const ServerType = @import("framework/server.zig").ServerType;
+const auth = @import("dte/auth.zig");
+const constants = @import("dte/constants.zig");
+const marks = @import("dte/marks.zig");
+const time_mod = @import("dte/time.zig");
+const ServerType = @import("dte/server.zig").ServerType;
 
 const Server = ServerType(App, SimIO, App.Storage);
 const Connection = @typeInfo(@TypeOf(@as(Server, undefined).connections)).pointer.child;
