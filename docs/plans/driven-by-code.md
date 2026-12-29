@@ -39,7 +39,32 @@ may call is the developer's to say, and none by default.
 
 ## Hard, and to settle before any syntax
 
-- What data code is given: the rows a page's read returned may hold more than
-  the page shows. To give them all would leak.
-- Charging a card or deleting something: who asks the person first.
+- How the developer says what data code is given. **What is safe to give, and
+  which action needs a person's yes, is theirs to decide** (owner, 2026-12-29).
+  Ours is that nothing goes out that they did not write down: the rows a page
+  read can hold more than it shows.
 - A page is free to change; what code reads becomes a promise.
+
+## Beside the command line, the tests and `repl`
+
+All four send the same thing, a named action with its data, and are told the
+same thing, its status. The test language has a form for it already:
+
+```
+ann POST /orders/$order {"items": [...]}
+    -> create_order ok
+```
+
+| | Runs against | What it adds |
+|---|---|---|
+| A test | a new simulated server | says what must come |
+| `repl` | a new simulated server | shows the rows and writes inside |
+| The command line | a real site | who you are signed in as |
+| MCP | a real site | the list of actions, for an agent |
+
+So there should be one way to write a request, and one list of actions, not
+three. What does not carry over: on a real site time cannot be moved, a worker's
+end cannot be chosen, and the inside is not shown to a caller.
+
+`repl` stays paused (`../internal/decision-repl-paused.md`): this needs none of
+its paused parts.
