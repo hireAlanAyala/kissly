@@ -15,10 +15,13 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const check_before = @import("check_before.zig");
+const check_kept = @import("check_kept.zig");
 const check_lists = @import("check_lists.zig");
 const check_refusal = @import("check_refusal.zig");
+const check_shown = @import("check_shown.zig");
 const check_steps = @import("check_steps.zig");
 const http = @import("framework/http.zig");
+const migrations = @import("framework/migrations.zig");
 const SqliteStorageType = @import("framework/storage.zig").SqliteStorageType;
 
 const Kind = check_refusal.Kind;
@@ -39,6 +42,13 @@ const Example = struct {
 const test_path = "tests/paid_order.test";
 const list_path = "tests/sign_in.steps";
 const lists_suffix = ".steps";
+/// The shop's one file of kept rows, of its first migration, which a
+/// test begins from; an example whose mistake is in the rows is this
+/// file with other rows.
+const kept_path = "tests/kept/0001_first_orders.sql";
+const kept_suffix = ".sql";
+const kept_rows = "INSERT INTO orders (rowid, id, status) VALUES (1, '5f0c', 'pending');\n";
+const from = "from kept/0001_first_orders.sql\n";
 
 /// A shop with one of each thing a test names: a page, a page of one
 /// row, an action that makes a row and one that changes it, a worker
@@ -104,6 +114,29 @@ const shop_tables =
     \\CREATE TABLE login_codes (email TEXT PRIMARY KEY, code TEXT NOT NULL);
 ;
 
+/// The shop's migrations, for the examples of kept rows: its tables,
+/// and a column that came later.
+const shop_schema: migrations.Schema = schema: {
+    @setEvalBranchQuota(1_000_000);
+    const terms = "ALTER TABLE orders ADD COLUMN terms INTEGER NOT NULL DEFAULT 1;";
+    const files = [_]migrations.Migration{
+        .{
+            .number = 1,
+            .name = "0001_initial.sql",
+            .sql = shop_tables,
+            .digest = migrations.digest_of(shop_tables),
+        },
+        .{
+            .number = 2,
+            .name = "0002_order_terms.sql",
+            .sql = terms,
+            .digest = migrations.digest_of(terms),
+        },
+    };
+    const sql = shop_tables ++ terms;
+    break :schema .{ .sql = sql, .digest = migrations.digest_of(sql), .migrations = &files };
+};
+
 /// The shop's one list of steps, which the examples of a test play.
 const sign_in =
     \\steps: ask for a code by email, and give it back
@@ -166,6 +199,37 @@ fn example_of(kind: Kind) Example {
         .page_step_form => .{ .text = name ++ "ann clicks Pay\n    -> nothing\n" },
         .value_form => .{
             .text = name ++ "expect SELECT inventory > 0 FROM products\n    -> true\n",
+        },
+        .from_form => .{ .text = name ++ "from first_orders.sql\nat 2026-02-01 10:00\n" },
+        .from_place => .{
+            .text = name ++ "at 2026-02-01 10:00\n" ++ from ++ "ann GET /products\n" ++
+                "    -> list_products ok\n",
+        },
+        .from_at => .{ .text = name ++ from ++ "ann GET /products\n    -> list_products ok\n" },
+        .from_unknown => .{
+            .text = name ++ "from kept/0001_frist_orders.sql\nat 2026-02-01 10:00\n" ++
+                "ann GET /products\n    -> list_products ok\n",
+        },
+        .from_migration => .{
+            .text = name ++ "from kept/0003_first_orders.sql\nat 2026-02-01 10:00\n" ++
+                "ann GET /products\n    -> list_products ok\n",
+            .note = "The number is the newest migration there was when the rows were kept, " ++
+                "and not the newest there is now.",
+        },
+        .kept_statement => .{
+            .path = kept_path,
+            .text = kept_rows ++ "UPDATE orders SET status = 'paid';\n",
+            .note = "Also refused: a function (`random()`, `datetime('now')`), a `SELECT`, a " ++
+                "`?`, and a column left out whose default is the clock. No trigger runs when " ++
+                "the rows are put in: the file holds what the triggers of its day wrote.",
+        },
+        .kept_row => .{
+            .path = kept_path,
+            .text = kept_rows ++
+                "INSERT INTO orders (rowid, id, status, terms) VALUES (2, '77ab', 'paid', 1);\n",
+            .note = "A `CHECK`, a `NOT NULL`, a `UNIQUE` and a `REFERENCES` of that day refuse " ++
+                "a row in the same way. A later migration that fails on the rows is no " ++
+                "mistake of the file: the test fails, and names the migration.",
         },
         .packs_form => .{ .text = name ++ "ann packs $photo html 48213 public\n" },
         .packs_access => .{ .text = name ++ "ann packs $photo jpg 48213\n" },
@@ -243,6 +307,14 @@ fn example_of(kind: Kind) Example {
         },
         .time_backwards => .{ .text = name ++ "after 1h\nat 2026-01-01 00:00\n" },
         .page_closed => .{ .text = name ++ "ann sees\n" },
+        .hides_unshown => .{
+            .text = name ++ order ++ "ann POST /orders/$order/cancel\n" ++
+                "    -> cancel_order order_paid\n    hides \"Cancled\"\n",
+            .note = "The `shows` may be in any test of `tests/`, or in a list of steps that a " ++
+                "test plays, and may show more than the text: `shows \"Cancelled on Friday\"` " ++
+                "is enough for `hides \"Cancelled\"`. A test run by its name is held to the " ++
+                "same: the others are read for their `shows`, and not played.",
+        },
     };
 }
 
@@ -256,6 +328,19 @@ fn example_refusals(arena: std.mem.Allocator, kind: Kind) !Refusals {
 
     storage.script_execute(shop_tables);
     var refusals: Refusals = .{};
+    if (std.mem.endsWith(u8, example.path, kept_suffix)) {
+        const number = check_steps.kept_number(example.path["tests/".len..]);
+        const failed = try check_kept.rows_check(
+            arena,
+            &shop_schema,
+            number,
+            example.path,
+            example.text,
+            &refusals,
+        );
+        assert(failed == null);
+        return refusals;
+    }
     inline for (.{ true, false }) |packs| {
         if (packs == example.packs) {
             const Before = check_before.BeforeType(ShopType(packs));
@@ -283,6 +368,23 @@ fn example_refusals(arena: std.mem.Allocator, kind: Kind) !Refusals {
                 const written = try check_steps.parse(arena, example.text, &refusals);
                 if (written) |*read| {
                     try Before.check(arena, storage.db, &.{list}, read, &refusals);
+                    var shown: check_shown.Shown = .{ .arena = arena };
+                    try shown.test_add(example.text);
+                    try shown.list_add(&list);
+                    if (refusals.total == 0) try shown.refuse(read.steps, &refusals);
+                    // As `check_main.zig` does, of a test that is right so far.
+                    if (read.from != null and refusals.total == 0) {
+                        const path = try std.fs.path.join(arena, &.{ "tests", read.from.?.text });
+                        const found = std.mem.eql(u8, path, kept_path);
+                        _ = try check_kept.from_check(
+                            arena,
+                            &shop_schema,
+                            path,
+                            read.from.?,
+                            found,
+                            &refusals,
+                        );
+                    }
                 }
             }
         }
@@ -412,5 +514,25 @@ test "check refusals: the shop's list, and a test that plays it, are refused not
     const list = try check_lists.test_list(arena, "sign_in", sign_in);
     const Before = check_before.BeforeType(ShopType(true));
     try Before.check(arena, storage.db, &.{list}, &written, &refusals);
+    try testing.expectEqual(@as(u32, 0), refusals.total);
+}
+
+test "check refusals: the shop's kept rows, and a test that begins from them, are refused nothing" {
+    var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_instance.deinit();
+
+    const arena = arena_instance.allocator();
+    var refusals: Refusals = .{};
+    const schema = &shop_schema;
+    const failed = try check_kept.rows_check(arena, schema, 1, kept_path, kept_rows, &refusals);
+    try testing.expect(failed == null);
+    try testing.expectEqual(@as(u32, 0), refusals.total);
+    const text = name ++ from ++ "at 2026-02-01 10:00\nann GET /products\n" ++
+        "    -> list_products ok\n";
+    const written = (try check_steps.parse(arena, text, &refusals)).?;
+    const path = try std.fs.path.join(arena, &.{ "tests", written.from.?.text });
+    try testing.expectEqualStrings(kept_path, path);
+    const from_word = written.from.?;
+    try testing.expect(try check_kept.from_check(arena, schema, path, from_word, true, &refusals));
     try testing.expectEqual(@as(u32, 0), refusals.total);
 }

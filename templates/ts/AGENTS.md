@@ -73,9 +73,17 @@ cost money or cannot be undone.
 - One test for each rule, named by the rule: the case just inside it and
   the case just outside.
 - A rule in two actions has two tests.
+- The request most tests begin with is the next list of steps
+  (`testing.md`). A test about that request writes it out.
+- When a rule changes for new rows only, keep rows from before the change
+  and begin a test from them (`tigerweb/guide/testing-kept-rows.md`).
 - When a page tells people what to do next, open the page in a test and do
   it. It must not be refused.
-- Run `tiger-web check`. It also sends requests of its own.
+- Does it need a person, a request, the clock or a row? Use `.test`. If not,
+  put it beside the function: `src/refund.test.ts`.
+- When `check` shows a `given` to add, read each amount in it against the rule
+  before you paste it. It is what the code did, not what is right.
+- Run `tiger-web check`. It runs both kinds, and sends requests of its own.
 - Break each new rule in the code and see its test fail. Put it back.
 - When a page's own script holds a rule or sends an action, test it by using
   the page: `ann opens`, `ann clicks` (`tigerweb/guide/testing-pages.md`).

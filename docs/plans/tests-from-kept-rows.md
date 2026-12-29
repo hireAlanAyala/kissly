@@ -141,6 +141,11 @@ most tests begin with is the next list; a test about the price writes it out.
 | 3 | `audit.txt`'s `from kept rows`; the guide (with the ways out in one place, and the next list); the recipe's `old_terms.test`; a case in `gaps/` from river 02 | 350 |
 | 4 | Random runs that begin from kept rows, said in the summary line | 250, after 1 to 3 are used once |
 
+Built: 1, 2 and 3 (`src/check_kept.zig`, `migrate_kept` in
+`framework/migrations.zig`, `docs/guide/testing-kept-rows.md`,
+`gaps/old-rows`). The recipe "Keep old promises" is not written, so its
+`old_terms.test` is the gap case's. Left: 4.
+
 ## The words it adds
 
 1. `from kept/0001_january.sql` as a line of a `.test`, under `test:`. It

@@ -177,6 +177,10 @@ pub const Word = struct {
 
 pub const Test = struct {
     name: Word,
+    /// `from kept/0001_january.sql`, the line under the name: the file of
+    /// rows the test begins from, as it is written, from the test's own
+    /// folder. Null, and it begins with what the migrations make.
+    from: ?Word = null,
     steps: []const Step,
 };
 
@@ -195,6 +199,8 @@ pub const Played = struct {
     content: []const u8,
     /// The test's line.
     line: Word,
+    /// The values that line gives the list.
+    values: []const Plays.Field,
 };
 
 pub const Action = union(enum) {
@@ -346,7 +352,10 @@ pub const WorkerEnd = struct {
     ending: Ending,
     /// `given {...}`: the whole of the data the action passed when it
     /// asked for the worker. One JSON object, as written, with its
-    /// `$names`; none when the test does not say.
+    /// `$names`; `{}` for a worker told nothing but the id. None when the
+    /// test does not say: the test is read all the same, and fails with the
+    /// line to add (`check_run.zig`, `given_missing`), which only the run
+    /// knows.
     given: ?Word,
     /// The status of the action the end gives the app: the one named, or
     /// the worker's failure action.
@@ -444,6 +453,39 @@ pub const RunsLate = struct {
     late: After,
 };
 
+/// The folder of the files of kept rows, in the folder of the tests.
+pub const kept_folder = "kept/";
+
+/// The most bytes of a kept file's name between its number and `.sql`,
+/// as a migration's (`framework/migrations.zig`, `label_size_max`): a
+/// kept file is named as the migration its rows are of is numbered.
+pub const kept_label_size_max = 64;
+
+/// A file of kept rows as a test names it: `kept/`, four digits that are
+/// a migration's number, `_`, lower case letters, digits and `_`, `.sql`.
+pub fn kept_valid(text: []const u8) bool {
+    if (!std.mem.startsWith(u8, text, kept_folder)) return false;
+    const name = text[kept_folder.len..];
+    if (!std.mem.endsWith(u8, name, ".sql")) return false;
+    const stem = name[0 .. name.len - ".sql".len];
+    if (stem.len < "0001_a".len) return false;
+    if (stem.len > "0001_".len + kept_label_size_max) return false;
+    for (stem[0..4]) |byte| if (!std.ascii.isDigit(byte)) return false;
+    if (std.mem.eql(u8, stem[0..4], "0000")) return false;
+    if (stem[4] != '_') return false;
+    for (stem[5..]) |byte| {
+        if (byte == '_' or std.ascii.isDigit(byte) or std.ascii.isLower(byte)) continue;
+        return false;
+    }
+    return true;
+}
+
+/// The migration a valid file of kept rows is of, from 1.
+pub fn kept_number(text: []const u8) u16 {
+    assert(kept_valid(text));
+    return std.fmt.parseInt(u16, text[kept_folder.len..][0..4], 10) catch unreachable;
+}
+
 /// The most a cron runs late, as a line can be read: the longest interval
 /// a cron has. How late one cron may run is said where the project is
 /// known (`check_before.zig`).
@@ -462,7 +504,7 @@ pub const minutes_max = minutes_of(at_year_max, 12, 31, 23, 59).?;
 pub const words_reserved = [_][]const u8{
     "test",  "expect", "let",   "at",    "after",   "shows",
     "hides", "ends",   "given", "plays", "packs",   they,
-    "opens", "clicks", "types", "sees",  "nothing",
+    "opens", "clicks", "types", "sees",  "nothing", "from",
 };
 
 /// The person of a list: whoever plays it.
@@ -611,6 +653,13 @@ fn parse_file(
         try parser.line_read(.{ .text = std.mem.trimRight(u8, line, " \t\r"), .at = at });
     }
     try parser.step_close();
+    if (parser.from) |from| {
+        // The rows hold times, and no start is taken for them.
+        const begins = parser.steps.items.len > 0 and parser.steps.items[0].action == .at;
+        if (!begins and parser.stepped and refusals.total == 0) {
+            refusals.add(.from_at, from, "no `at` under it", help_from_at);
+        }
+    }
     if (parser.name == null and refusals.total == 0) {
         const empty: Word = .{ .text = "", .at = 0 };
         switch (kind) {
@@ -626,12 +675,20 @@ fn parse_file(
     }
     if (refusals.total > 0) return null;
     assert(parser.steps.items.len <= steps_max);
-    return .{ .name = parser.name.?, .steps = parser.steps.items };
+    return .{ .name = parser.name.?, .from = parser.from, .steps = parser.steps.items };
 }
+
+const help_from = "name a file of tests/kept/ by the migration its rows are of: `from " ++
+    "kept/0001_january.sql`. `tiger-web check --keep=tests/kept/0001_january.sql " ++
+    "tests/<a test>.test` writes one";
+const help_from_place = "a test begins from kept rows or from none: write `from " ++
+    "kept/0001_january.sql` once, on the line under `test: ...`";
+const help_from_at = "say when the test begins on the line under it, in UTC: `at 2026-02-28 " ++
+    "12:00`. The rows hold times of their own, and no time is taken for them";
 
 /// The first byte no test's file holds: one that is not UTF-8, or a
 /// control character other than a tab and a line's end.
-fn character_refused(content: []const u8) ?usize {
+pub fn character_refused(content: []const u8) ?usize {
     var pos: usize = 0;
     while (pos < content.len) {
         const byte = content[pos];
@@ -700,6 +757,10 @@ const Parser = struct {
     kind: FileKind,
     name: ?Word = null,
     steps: std.ArrayListUnmanaged(Step) = .empty,
+    /// The kept rows the test begins from, `kept/0001_january.sql`.
+    from: ?Word = null,
+    /// A line that is a step, or is read as one, was met.
+    stepped: bool = false,
     /// The step whose expectations are being read.
     open: Open = .none,
 
@@ -782,6 +843,14 @@ const Parser = struct {
         }
         try parser.step_close();
         assert(parser.open == .none);
+        if (from_line(line)) {
+            // No step: what is indented under it is of no step.
+            parser.from_read(line) catch |err| switch (err) {
+                error.Refused => {},
+            };
+            return;
+        }
+        parser.stepped = true;
         const begun = parser.step_read(line) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.Refused => {
@@ -827,6 +896,40 @@ const Parser = struct {
                 .{test_name_size_max},
             ));
         }
+    }
+
+    // --- Where a test begins ---
+
+    fn from_line(line: Word) bool {
+        var words: Words = .{ .line = line };
+        return std.mem.eql(u8, words.next().?.text, "from");
+    }
+
+    /// `from kept/0001_january.sql`: the line under the name, once.
+    fn from_read(parser: *Parser, line: Word) error{Refused}!void {
+        var words: Words = .{ .line = line };
+        const from = words.next().?;
+        if (parser.kind == .list) {
+            return parser.refuse(.from_place, from, "in a list of steps", "a list is played " ++
+                "in a test that has begun: the test says what it begins from, under its " ++
+                "`test: ...`");
+        }
+        if (parser.from != null) {
+            return parser.refuse(.from_place, line, "a second `from`", help_from_place);
+        }
+        if (parser.stepped) {
+            return parser.refuse(.from_place, line, "after a step", help_from_place);
+        }
+        const file = words.next() orelse {
+            return parser.refuse(.from_form, line, "no file", help_from);
+        };
+        if (words.rest()) |more| {
+            return parser.refuse(.from_form, more, "after the file", help_from);
+        }
+        if (!kept_valid(file.text)) {
+            return parser.refuse(.from_form, file, "not a file of kept rows", help_from);
+        }
+        parser.from = file;
     }
 
     // --- A step's line ---
@@ -1757,11 +1860,11 @@ const help_path =
     "`$order` in it is that value";
 
 /// A line's words, by the spaces between them.
-const Words = struct {
+pub const Words = struct {
     line: Word,
     pos: usize = 0,
 
-    fn next(words: *Words) ?Word {
+    pub fn next(words: *Words) ?Word {
         const text = words.line.text;
         const start = std.mem.indexOfNonePos(u8, text, words.pos, " \t") orelse return null;
         const end = std.mem.indexOfAnyPos(u8, text, start, " \t") orelse text.len;
@@ -1771,7 +1874,7 @@ const Words = struct {
     }
 
     /// What is left of the line.
-    fn rest(words: *const Words) ?Word {
+    pub fn rest(words: *const Words) ?Word {
         const text = words.line.text;
         const start = std.mem.indexOfNonePos(u8, text, words.pos, " \t") orelse return null;
         // A line's end was trimmed.
@@ -1831,7 +1934,7 @@ fn path_refused(text: []const u8) ?usize {
 }
 
 /// One JSON string, whole, read: null when `text` is anything else.
-fn string_parse(arena: std.mem.Allocator, text: []const u8) error{OutOfMemory}!?[]const u8 {
+pub fn string_parse(arena: std.mem.Allocator, text: []const u8) error{OutOfMemory}!?[]const u8 {
     const bounds = parse_bytes.json_string_bounds(text, 0) orelse return null;
     if (bounds.first != 1 or bounds.end + 1 != text.len) return null;
     return std.json.parseFromSliceLeaky([]const u8, arena, text, .{}) catch |err| switch (err) {
@@ -1958,6 +2061,7 @@ pub fn write(writer: anytype, written: *const Test) !void {
 
 /// Print a list as `parse_list` reads it.
 pub fn write_list(writer: anytype, list: *const Test) !void {
+    assert(list.from == null);
     try writer.writeAll("steps: ");
     try steps_write(writer, list);
 }
@@ -1967,6 +2071,11 @@ fn steps_write(writer: anytype, written: *const Test) !void {
     assert(written.steps.len > 0);
     assert(written.steps.len <= steps_max);
     try writer.print("{s}\n\n", .{written.name.text});
+    if (written.from) |from| {
+        assert(kept_valid(from.text));
+        assert(written.steps[0].action == .at);
+        try writer.print("from {s}\n", .{from.text});
+    }
     for (written.steps) |*step| try step_write(writer, &step.action);
 }
 
@@ -2136,6 +2245,7 @@ fn minutes_write(writer: anytype, minutes: u32) !void {
 /// Whether two tests say the same, wherever they were read from.
 pub fn equal(a: *const Test, b: *const Test) bool {
     if (!a.name.eql(b.name)) return false;
+    if (!Word.eql_maybe(a.from, b.from)) return false;
     if (a.steps.len != b.steps.len) return false;
     for (a.steps, b.steps) |*step_a, *step_b| {
         if (!action_equal(&step_a.action, &step_b.action)) return false;
@@ -2588,6 +2698,27 @@ test "parse: what is not the format is refused, at its place" {
         .{ .character, "\x07", "test: a\x07" },
         .{ .character, "\xff", "test: \xff" },
         .{ .limit, "n" ** 129, "test: " ++ "n" ** 129 ++ "\nafter 1s" },
+        // Of where it begins.
+        .{ .from_form, "from", "test: a\nfrom\nat 2026-02-01 10:00" },
+        .{ .from_form, "january.sql", "test: a\nfrom january.sql\nat 2026-02-01 10:00" },
+        .{ .from_form, "kept/january.sql", "test: a\nfrom kept/january.sql\nafter 1s" },
+        .{ .from_form, "kept/0000_a.sql", "test: a\nfrom kept/0000_a.sql\nafter 1s" },
+        .{ .from_form, "kept/0001_A.sql", "test: a\nfrom kept/0001_A.sql\nafter 1s" },
+        .{ .from_form, "kept/0001_a.txt", "test: a\nfrom kept/0001_a.txt\nafter 1s" },
+        .{ .from_form, "tests/kept/0001_a.sql", "test: a\nfrom tests/kept/0001_a.sql\nafter 1s" },
+        .{ .from_form, "kept/../0001_a.sql", "test: a\nfrom kept/../0001_a.sql\nafter 1s" },
+        .{ .from_form, "and more", "test: a\nfrom kept/0001_a.sql and more\nafter 1s" },
+        .{ .from_place, "from kept/0002_b.sql", "test: a\nfrom kept/0001_a.sql\n" ++
+            "from kept/0002_b.sql\nat 2026-02-01 10:00" },
+        .{ .from_place, "from kept/0001_a.sql", "test: a\nat 2026-02-01 10:00\n" ++
+            "from kept/0001_a.sql" },
+        .{ .from_place, "from kept/0001_a.sql", "test: a\nann GET /\n    -> root ok\n" ++
+            "from kept/0001_a.sql\nat 2026-02-01 10:00" },
+        .{ .from_at, "kept/0001_a.sql", "test: a\nfrom kept/0001_a.sql\nafter 1s" },
+        .{ .from_at, "kept/0001_a.sql", "test: a\nfrom kept/0001_a.sql\nann GET /\n" ++
+            "    -> root ok\nat 2026-02-01 10:00" },
+        .{ .expectation_place, "->", "test: a\nfrom kept/0001_a.sql\n    -> root ok\n" ++
+            "at 2026-02-01 10:00" },
         // Of a step.
         .{ .name_repeated, "test: b", "test: a\nafter 1s\ntest: b" },
         .{ .step_unknown, "retry", "test: a\nretry" },
@@ -2727,6 +2858,46 @@ test "parse: what is not the format is refused, at its place" {
         .{ .name_form, "packs", "test: a\npacks GET /\n    -> root ok" },
     };
     for (cases) |case| try refused_expect(case[0], case[1], case[2]);
+}
+
+test "parse: a test that begins from kept rows, and its printing" {
+    var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_instance.deinit();
+
+    const arena = arena_instance.allocator();
+    const text = "test: a booking made in January keeps January's terms\n\n" ++
+        "from kept/0001_january.sql\nat 2026-02-28 12:00\nann GET /bookings/$early\n" ++
+        "    -> show_booking ok\n";
+    const read = try test_parse(arena, text);
+    try testing.expectEqualStrings("kept/0001_january.sql", read.from.?.text);
+    const from = read.from.?;
+    try testing.expectEqualStrings("kept/0001_january.sql", text[from.at..from.end()]);
+    try testing.expectEqual(@as(u16, 1), kept_number(read.from.?.text));
+    try testing.expectEqual(@as(usize, 2), read.steps.len);
+    try testing.expect(read.steps[0].action == .at);
+    var printed: std.ArrayListUnmanaged(u8) = .empty;
+    try write(printed.writer(arena), &read);
+    try testing.expectEqualStrings(text, printed.items);
+
+    // Empty lines about it, and spaces, are passed over; another file is
+    // another test, and none is another.
+    const spaced = try test_parse(arena, "test: a booking made in January keeps January's " ++
+        "terms\nfrom   kept/0001_january.sql  \n\nat 2026-02-28 12:00\n" ++
+        "ann GET /bookings/$early\n    -> show_booking ok\n");
+    try testing.expect(equal(&read, &spaced));
+    var other = read;
+    other.from = .{ .text = "kept/0002_january.sql" };
+    try testing.expect(!equal(&read, &other));
+    other.from = null;
+    try testing.expect(!equal(&read, &other));
+    try testing.expect((try test_parse(arena, test_text)).from == null);
+
+    // A list begins from nothing: the test that plays it says.
+    var refusals: Refusals = .{};
+    const list = "steps: sign in\nfrom kept/0001_january.sql\nthey GET /\n    -> root ok\n";
+    try testing.expect(try parse_list(arena, list, &refusals) == null);
+    try testing.expectEqual(@as(u32, 1), refusals.total);
+    try testing.expectEqual(.from_place, refusals.items.get(0).kind);
 }
 
 test "parse_list: a list is a person's steps, and no test" {

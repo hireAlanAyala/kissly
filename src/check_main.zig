@@ -32,9 +32,12 @@
 //! The same tests and the same code give the same output: no time taken
 //! is in it, and no path of the machine.
 //!
-//! Exit code: 0 when every test passed, 1 when one failed, the list waits
-//! for a person or a request of its own found a mistake, 2 when a test was
-//! refused or none could be run, or there is none.
+//! Last, and whatever came before, it runs the project's own tests of
+//! plain functions (`check_units.zig`), but for a run of tests by name.
+//!
+//! Exit code: 0 when every test of both kinds passed, 1 when one failed,
+//! the list waits for a person or a request of its own found a mistake, 2
+//! when a test was refused or none could be run, or there is none.
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -47,6 +50,7 @@ const check_again = @import("check_again.zig");
 const check_audit = @import("check_audit.zig");
 const check_audit_list = @import("check_audit_list.zig");
 const check_before = @import("check_before.zig");
+const check_kept = @import("check_kept.zig");
 const check_lists = @import("check_lists.zig");
 const check_none = @import("check_none.zig");
 const check_notes = @import("check_notes.zig");
@@ -56,11 +60,15 @@ const check_random_inputs = @import("check_random_inputs.zig");
 const check_refusal = @import("check_refusal.zig");
 const check_pages = @import("check_pages.zig");
 const check_run = @import("check_run.zig");
+const check_shown = @import("check_shown.zig");
 const check_steps = @import("check_steps.zig");
+const check_units = @import("check_units.zig");
 const data_folder = @import("data_folder.zig");
 const failure_record = @import("framework/failure_record.zig");
 const checksum = @import("framework/checksum.zig").checksum;
+const migrations = @import("framework/migrations.zig");
 const replay = @import("replay_command.zig");
+const sqlite = @import("framework/sqlite.zig");
 
 /// Where the project compiled into this binary finds the framework
 /// (it imports this file as `host`).
@@ -94,13 +102,16 @@ const Arguments = struct {
     /// How the process of the pages is started, for the tests that open
     /// one (`check_pages.zig`): the CLI gives it when a test does.
     pages: ?[]const u8 = null,
+    /// Where the rows that the one test named leaves are written, for a
+    /// later test to begin from (`check_kept.zig`).
+    keep: ?[]const u8 = null,
     /// The tests to play follow; none, and all of the project's are.
     @"--": void,
 
     pub const help =
         \\Usage:
         \\  tiger-web-check --handlers=<command> --runs=<directory> --facts=<file>
-        \\      [--pages=<command>] [-- <test> ...]
+        \\      [--pages=<command>] [--keep=<file>] [-- <test> ...]
         \\
         \\  Started by `tiger-web check`.
         \\
@@ -113,10 +124,8 @@ const Exit = enum(u8) { passed = 0, failed = 1, refused = 2 };
 /// of it, and of no directory in it, that end in `.test`.
 const tests_path = "tests";
 
-/// Before the command that starts the handlers: the same time zone and
-/// language on every machine, so that a page with a date on it is the
-/// same page. UTC, as `at` is.
-const handlers_environment = "export TZ=UTC LC_ALL=en_US.UTF-8; ";
+/// Before the command that starts the handlers.
+const handlers_environment = check_units.environment;
 
 /// The list an auditor reads, beside the project's `schema.sql` and
 /// committed as it is. The new one, when it waits for a person, is beside
@@ -148,7 +157,9 @@ pub fn main() !u8 {
         return @intFromEnum(Exit.passed);
     }
     const arguments = stdx.flags(&args, Arguments);
-    const exit = run(gpa.allocator(), &arguments, &args) catch |err| exit: {
+    var names = args;
+    const all = names.next() == null;
+    const written = run(gpa.allocator(), &arguments, &args) catch |err| exit: {
         switch (err) {
             error.HandlersNeverReady => if (handlers_load_say(gpa.allocator(), &arguments)) {
                 break :exit Exit.refused;
@@ -158,7 +169,15 @@ pub fn main() !u8 {
         std.io.getStdErr().writer().print("error: {s}\n", .{error_text(err)}) catch {};
         break :exit Exit.refused;
     };
-    return @intFromEnum(exit);
+    // Whatever the written tests came to: a failure of one kind does not
+    // hide the other's.
+    const units: Exit = switch (check_units.run_say(gpa.allocator(), all)) {
+        .passed => .passed,
+        .failed => .failed,
+        .refused => .refused,
+    };
+    // The one that says most stands: refused, failed, passed.
+    return @max(@intFromEnum(written), @intFromEnum(units));
 }
 
 /// `replay` and `failures`, of the record a failed test left: this is
@@ -211,6 +230,8 @@ fn error_text(err: anyerror) []const u8 {
             "tests/ holds more than {d} lists of steps, files that end in .steps",
             .{check_steps.lists_max},
         ),
+        error.KeptRowsNotRead => "the rows `--keep` wrote are not read back as they were, so " ++
+            "no file was kept. This is a fault of tiger-web, not of the project",
         error.LogNotReplayed, error.LogCutShort, error.RowsAlike, error.TableNotRead => "a " ++
             "test's log, replayed, does not give the test's database, so " ++ audit_path ++
             " was not written. This is a fault of tiger-web, not of the project",
@@ -231,6 +252,9 @@ fn run(
     const arena = arena_instance.allocator();
     const named = try tests_named(arena, names) orelse return .refused;
     const paths = named.paths;
+    if (arguments.keep) |path| {
+        if (!try keep_takes(arena, path, &named)) return .refused;
+    }
     if (paths.len == 0) {
         try std.io.getStdErr().writer().writeAll(check_none.none_said);
         return .refused;
@@ -272,6 +296,7 @@ fn run(
             .allocator = allocator,
             .command = try std.mem.concat(arena, u8, &.{ handlers_environment, command }),
         } else null,
+        .keep = arguments.keep,
     };
     defer if (suite.pages) |*pages| pages.end();
     defer suite.ahead.deinit();
@@ -279,11 +304,17 @@ fn run(
 
     // It loads the project while the first test is played.
     try suite.again.restart();
-    for (files) |*file| try suite.notes.file_add(file);
-    for (files) |*file| try suite.play(file);
+    for (files, read.kept) |*file, rows| try suite.play(file, rows);
     try count_write(&suite, &read, refused);
     if (refused > 0 or read.lists_refused) return .refused;
-    if (suite.failed > 0) return .failed;
+    if (suite.failed > 0) {
+        if (arguments.keep) |path| try std.io.getStdErr().writer().print(
+            "error: {s} was not written: the test failed\n",
+            .{path},
+        );
+        return .failed;
+    }
+    if (suite.keep_refused) return .refused;
     // Of some of the tests it would say of the others' rules that nothing
     // tests them.
     if (!named.all) return .passed;
@@ -410,16 +441,39 @@ const Suite = struct {
     frames: *[failure_record.frames_size]u8,
     /// The process of the pages, started by the first test that opens one.
     pages: ?check_pages.Process,
+    /// Where the rows the test leaves are written (`--keep`), and that
+    /// they were not: said where it was found.
+    keep: ?[]const u8 = null,
+    keep_refused: bool = false,
     passed: u32 = 0,
     failed: u32 = 0,
     steps: u32 = 0,
 
-    fn play(suite: *Suite, file: *const check_notes.File) !void {
+    /// `rows` is the file the test begins from, when it does (`from`).
+    fn play(suite: *Suite, file: *const check_notes.File, rows: ?*const check_kept.File) !void {
         // What a test takes is let go after it.
         var arena_instance = std.heap.ArenaAllocator.init(suite.allocator);
         defer arena_instance.deinit();
 
         const arena = arena_instance.allocator();
+        assert((rows != null) == (file.written.from != null));
+        if (rows) |kept| if (kept.failed != null) {
+            // Not played: the database it begins from cannot be made.
+            suite.failed += 1;
+            if (suite.ahead.tests_left > 0) suite.ahead.tests_left -= 1;
+            var stdout = std.io.bufferedWriter(std.io.getStdOut().writer());
+            try check_kept.failed_write(
+                stdout.writer(),
+                .{ .path = file.path, .content = file.content },
+                &file.written,
+                kept,
+            );
+            return stdout.flush();
+        };
+        const kept: ?migrations.Kept = if (rows) |found| found.rows() else null;
+        suite.audit.kept = if (kept) |*found| found else null;
+        defer suite.audit.kept = null;
+
         const name = std.fs.path.stem(file.path);
         // Each run's data is in a folder of its own, as a server's is.
         const data = try std.fs.path.join(arena, &.{ suite.runs, name });
@@ -436,6 +490,7 @@ const Suite = struct {
             .calls = &calls,
             .learn = &suite.inputs,
             .pages = if (suite.pages) |*pages| pages else null,
+            .kept = suite.audit.kept,
         }, &file.written);
         // Of a test that failed too, or the next would be given them.
         try suite.audit.asserts_take(
@@ -455,10 +510,91 @@ const Suite = struct {
         }
         suite.passed += 1;
         suite.steps += @intCast(result.steps.len);
-        try suite.notes.test_passed(arena, file, result.steps);
+        try suite.notes.test_passed(file);
         try suite.audit.test_passed(arena, file, db, &result);
         try suite.inputs.test_add(&file.written);
+        if (suite.keep) |path| try suite.keep_write(arena, path, file, db, &result);
         try std.fs.cwd().deleteTree(data);
+    }
+
+    /// Write the rows the test left in `db` to `path`, for a later test
+    /// to begin from. What stops it is said, and nothing is written.
+    fn keep_write(
+        suite: *Suite,
+        arena: std.mem.Allocator,
+        path: []const u8,
+        file: *const check_notes.File,
+        db: [:0]const u8,
+        result: *const check_run.Result,
+    ) !void {
+        assert(result.failure == null);
+        assert(!suite.keep_refused);
+        const stderr = std.io.getStdErr().writer();
+        if (result.left.len > 0) {
+            suite.keep_refused = true;
+            try stderr.print("error: {s} was not written: `{s}` still runs at the end of " ++
+                "{s}\n", .{ path, result.left[0], file.path });
+            return stderr.writeAll("  = why: a worker that runs is no row, so the rows alone " ++
+                "would begin a test with work that nobody does\n" ++
+                "  = help: end it in the test, `<worker> $id ends <action>`, or let its time " ++
+                "pass, `after 10m`, before the rows are kept\n");
+        }
+        const newest = App.schema.migrations[App.schema.migrations.len - 1].name;
+        const base = std.fs.path.basename(path);
+        const head = try std.fmt.allocPrint(arena, "-- Rows kept by `tiger-web check " ++
+            "--keep` from {s},\n-- as migration {s} left the tables.\n" ++
+            "-- A test begins from them: `from {s}{s}` under its name,\n-- then an `at`.\n", .{
+            file.path, newest, check_steps.kept_folder, base,
+        });
+        // A plain connection: a server's storage refuses to list tables.
+        var own: ?*sqlite.c.sqlite3 = null;
+        defer _ = sqlite.c.sqlite3_close(own);
+
+        const flags = sqlite.c.SQLITE_OPEN_READONLY;
+        if (sqlite.c.sqlite3_open_v2(db.ptr, &own, flags, null) != sqlite.c.SQLITE_OK) {
+            return error.TableNotRead;
+        }
+        const written = check_kept.rows_write(arena, own.?, head) catch |err| switch (err) {
+            error.RowsTooMany => {
+                suite.keep_refused = true;
+                return stderr.print("error: {s} was not written: the rows are more than {d} " ++
+                    "bytes\n  = why: a kept file is read whole at the start of each test " ++
+                    "that begins from it\n  = help: keep the rows of a shorter test\n", .{
+                    path, check_kept.file_size_max,
+                });
+            },
+            else => return err,
+        };
+        if (written.rows == 0) {
+            suite.keep_refused = true;
+            return stderr.print("error: {s} was not written: {s} left no row\n  = help: keep " ++
+                "the rows of a test that makes some\n", .{ path, file.path });
+        }
+        // Pair: what is written is what a test will read.
+        var refusals: check_refusal.Refusals = .{};
+        const number: u16 = @intCast(App.schema.migrations.len);
+        const failed = try check_kept.rows_check(
+            arena,
+            &App.schema,
+            number,
+            path,
+            written.text,
+            &refusals,
+        );
+        if (failed != null or refusals.total > 0) return error.KeptRowsNotRead;
+
+        try std.fs.cwd().makePath(std.fs.path.dirname(path).?);
+        // Never over one that is there (`keep_takes`).
+        const kept = try std.fs.cwd().createFile(path, .{ .exclusive = true });
+        defer kept.close();
+
+        try kept.writeAll(written.text);
+        try std.io.getStdOut().writer().print("kept {d} {s} of {d} {s} in {s}, as migration " ++
+            "{s} left them\n", .{
+            written.rows,   build_diagnostic.plural(written.rows, "row", "rows"),
+            written.tables, build_diagnostic.plural(written.tables, "table", "tables"),
+            path,           newest,
+        });
     }
 
     /// The requests of its own. False when they found a mistake.
@@ -506,6 +642,39 @@ const Named = struct {
     /// None was named: they are the project's.
     all: bool,
 };
+
+/// Whether `--keep=<path>` can be done: one test, and a file that says
+/// which migration its rows are of and is not there yet. What cannot is
+/// said, before anything is run.
+fn keep_takes(arena: std.mem.Allocator, path: []const u8, named: *const Named) !bool {
+    const stderr = std.io.getStdErr().writer();
+    if (named.all or named.paths.len != 1) {
+        try stderr.writeAll("error: `--keep` takes one test\n" ++
+            "  = why: the rows it writes are those one test leaves, on a database of its own\n" ++
+            "  = help: name the test whose rows are kept: `tiger-web check " ++
+            "--keep=tests/kept/0001_january.sql tests/ann_books.test`\n");
+        return false;
+    }
+    if (try check_kept.keep_refused(arena, &App.schema, path)) |said| {
+        try stderr.writeAll(said);
+        return false;
+    }
+    // The rows of before are written once: a second time they would be
+    // today's, under the old name.
+    const there = if (std.fs.cwd().statFile(path)) |_| true else |err| switch (err) {
+        error.FileNotFound => false,
+        else => return err,
+    };
+    if (there) {
+        try stderr.print("error: `--keep` does not write over {s}\n" ++
+            "  = why: a file of kept rows is what a day's code left, and that code may be " ++
+            "gone: written again it would hold today's rows under that day's name\n" ++
+            "  = help: keep these rows under another name, or delete the file first if it is " ++
+            "to be made again\n", .{path});
+        return false;
+    }
+    return true;
+}
 
 /// The tests to play: the ones `names` gives, in that order, each once;
 /// or all of the project's. Null when one that is named cannot be played,
@@ -573,6 +742,8 @@ fn tests_list(arena: std.mem.Allocator) ![]const []const u8 {
 const Read = struct {
     /// The tests that are not refused, in their order.
     files: []const check_notes.File,
+    /// As `files`: the kept rows each begins from (`from`), or null.
+    kept: []const ?*const check_kept.File,
     lists: []const check_lists.List,
     /// Of a run of all the tests: those no test plays.
     lists_unplayed: []const *const check_lists.List,
@@ -591,10 +762,15 @@ fn tests_read(arena: std.mem.Allocator, named: *const Named) !Read {
     defer storage.deinit();
 
     const lists = try lists_read(arena, &storage);
+    const shown = try shown_read(arena, paths, lists);
     const played = try arena.alloc(std.ArrayListUnmanaged([]const u8), lists.len);
     @memset(played, .empty);
 
     var files: std.ArrayListUnmanaged(check_notes.File) = .empty;
+    var kept: std.ArrayListUnmanaged(?*const check_kept.File) = .empty;
+    var kept_files: check_kept.Files = .{ .arena = arena, .schema = &App.schema };
+    // The tests that begin from a kept file that is refused.
+    var kept_held: std.ArrayListUnmanaged(KeptHeld) = .empty;
     var refused: std.ArrayListUnmanaged(u8) = .empty;
     for (paths) |path| {
         const content = try file_read(arena, path);
@@ -608,9 +784,21 @@ fn tests_read(arena: std.mem.Allocator, named: *const Named) !Read {
             if (known.len > 0 and std.mem.eql(u8, known[known.len - 1], path)) continue;
             try played[index].append(arena, path);
         }
-        if (read.written) |written| {
-            assert(refusals.total == 0);
+        if (read.written) |*written| try shown.refuse(written.steps, &refusals);
+        // Of a test that is right so far: the rows it begins from.
+        const rows: ?*const check_kept.File = rows: {
+            const written = read.written orelse break :rows null;
+            if (refusals.total > 0) break :rows null;
+            const from = written.from orelse break :rows null;
+            break :rows try kept_files.take(path, from, &refusals);
+        };
+        const held = rows != null and rows.?.refusals.total > 0;
+        if (held) try kept_held.append(arena, .{ .file = rows.?, .path = path });
+        if (read.written != null and refusals.total == 0 and !held) {
+            const written = read.written.?;
+            assert((written.from != null) == (rows != null));
             try files.append(arena, .{ .path = path, .content = content, .written = written });
+            try kept.append(arena, rows);
         } else if (refusals.total > 0) {
             const file: build_diagnostic.File = .{ .path = path, .content = content };
             try refusals.write(refused.writer(arena), file);
@@ -629,18 +817,69 @@ fn tests_read(arena: std.mem.Allocator, named: *const Named) !Read {
         try list.refusals.write(stderr.writer(), .{ .path = list.path, .content = list.content });
         try list_refused_say(stderr.writer(), list, tests.items);
     }
+    for (kept_files.items.items) |file| {
+        if (file.refusals.total == 0) continue;
+        try file.refusals.write(stderr.writer(), .{ .path = file.path, .content = file.content });
+        try kept_refused_say(stderr.writer(), file, kept_held.items);
+    }
     try stderr.writer().writeAll(refused.items);
     try stderr.flush();
+    assert(files.items.len == kept.items.len);
     return .{
         .files = files.items,
+        .kept = kept.items,
         .lists = lists,
         .lists_unplayed = unplayed.items,
         .lists_refused = lists_refused,
     };
 }
 
+/// The texts that the project's tests show, and those of `paths`, which
+/// may be elsewhere (`check_shown.zig`). A `hides` of a list a test plays
+/// whose text is none of them is refused in the list.
+fn shown_read(
+    arena: std.mem.Allocator,
+    paths: []const []const u8,
+    lists: []check_lists.List,
+) !check_shown.Shown {
+    var shown: check_shown.Shown = .{ .arena = arena };
+    for ([_][]const []const u8{ try tests_list(arena), paths }) |tests| {
+        for (tests) |path| try shown.test_add(try file_read(arena, path));
+    }
+    for (lists) |*list| try shown.list_add(list);
+    for (lists) |*list| {
+        if (list.refusals.total > 0 or !shown.played.contains(list.name)) continue;
+        if (list.written) |*written| try shown.refuse(written.steps, &list.refusals);
+    }
+    return shown;
+}
+
 /// The most tests named that a refused list holds up.
 const tests_held_shown_max = 3;
+
+/// A test that is not run because the kept rows it begins from are refused.
+const KeptHeld = struct { file: *const check_kept.File, path: []const u8 };
+
+fn kept_refused_say(stderr: anytype, file: *const check_kept.File, held: []const KeptHeld) !void {
+    assert(file.refusals.total > 0);
+    var count: u32 = 0;
+    for (held) |*test_held| count += @intFromBool(test_held.file == file);
+    // Read for a test that begins from it.
+    assert(count > 0);
+    try stderr.print("{s}: not run, as {s} begins from it: ", .{
+        file.path,
+        if (count == 1) "this test" else "each of these tests",
+    });
+    var shown: u32 = 0;
+    for (held) |*test_held| {
+        if (test_held.file != file) continue;
+        if (shown == tests_held_shown_max) break;
+        try stderr.print("{s}{s}", .{ if (shown == 0) "" else ", ", test_held.path });
+        shown += 1;
+    }
+    if (count > shown) try stderr.print(" and {d} more", .{count - shown});
+    try stderr.writeAll("\n\n");
+}
 
 fn list_refused_say(
     stderr: anytype,
@@ -664,7 +903,7 @@ fn list_refused_say(
 
 /// The project's lists of steps, by the order of their names, each
 /// checked against the project.
-fn lists_read(arena: std.mem.Allocator, storage: *App.Storage) ![]const check_lists.List {
+fn lists_read(arena: std.mem.Allocator, storage: *App.Storage) ![]check_lists.List {
     var dir = std.fs.cwd().openDir(tests_path, .{ .iterate = true }) catch |err| switch (err) {
         error.FileNotFound => return &.{},
         else => return err,

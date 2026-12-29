@@ -1,8 +1,6 @@
 //! What `tiger-web check` says of tests that passed and may prove less
-//! than they state. Three slips pass in silence otherwise:
+//! than they state. Two slips pass in silence otherwise:
 //!
-//!   - a `hides` whose text no page of any test says: misspelt, it holds
-//!     whatever the page says;
 //!   - a field of a request's data that was only ever refused: misspelt,
 //!     the action refuses it for being missing, which is what the test
 //!     expects of its value;
@@ -10,19 +8,15 @@
 //!     misspelt, it is a new id, and `not_found` is no surprise.
 //!
 //! Each may be meant, so none fails a run: a note is one line, after the
-//! tests, and shown only when all passed. The pages and the requests of
-//! every test count for every other: a page that says "Sold out" in one
-//! test shows that the `hides` of it in another is spelled right.
+//! tests, and shown only when all passed. The requests of every test
+//! count for every other. A third slip, a `hides` whose text is misspelt,
+//! is refused before anything is played (`check_shown.zig`).
 
 const std = @import("std");
-const assert = std.debug.assert;
 const build_diagnostic = @import("build_diagnostic.zig");
-const check_failure = @import("check_failure.zig");
 const check_lists = @import("check_lists.zig");
-const check_page = @import("check_page.zig");
 const check_steps = @import("check_steps.zig");
 const check_refusal = @import("check_refusal.zig");
-const checksum = @import("framework/checksum.zig").checksum;
 const stdx = @import("stdx");
 
 const Word = check_steps.Word;
@@ -55,10 +49,6 @@ const Place = struct {
 pub const Notes = struct {
     /// The run's: what is noted outlives each test.
     arena: std.mem.Allocator,
-    /// By its text, one single `hides` for each: those no page said yet.
-    hides: std.StringArrayHashMapUnmanaged(Place) = .empty,
-    /// The pages looked at: tests open the same ones again and again.
-    pages: std.AutoHashMapUnmanaged(u128, void) = .empty,
     /// By `<action> <field>`: those sent, at any depth of the data.
     fields: std.StringArrayHashMapUnmanaged(Field) = .empty,
 
@@ -69,45 +59,11 @@ pub const Notes = struct {
     const Sent = struct { place: Place, taken: bool };
     const Field = struct { action: []const u8, name: []const u8, sent: Sent };
 
-    /// Every test's `hides`, before the first is played.
-    pub fn file_add(notes: *Notes, file: *const File) !void {
+    /// A test that passed.
+    pub fn test_passed(notes: *Notes, file: *const File) !void {
         for (file.written.steps) |*step| {
             if (step.action != .request) continue;
-            for (step.action.request.page) |*line| {
-                if (line.kind != .hides) continue;
-                const entry = try notes.hides.getOrPut(notes.arena, line.text);
-                if (!entry.found_existing) {
-                    entry.value_ptr.* = Place.of(file, step, line.source);
-                }
-            }
-        }
-    }
-
-    /// A test that passed. `scratch` is the test's own memory.
-    pub fn test_passed(
-        notes: *Notes,
-        scratch: std.mem.Allocator,
-        file: *const File,
-        steps: []const check_failure.StepRun,
-    ) !void {
-        assert(steps.len == file.written.steps.len);
-        for (file.written.steps, steps) |*step, *run| {
-            if (step.action == .page) try notes.page_said(scratch, run.page.?);
-            if (step.action != .request) continue;
-            const request = &step.action.request;
-            try notes.page_said(scratch, run.page.?);
-            if (request.body) |body| try notes.fields_sent(file, step, body);
-        }
-    }
-
-    fn page_said(notes: *Notes, scratch: std.mem.Allocator, page: []const u8) !void {
-        const seen = try notes.pages.getOrPut(notes.arena, checksum(page));
-        if (seen.found_existing) return;
-        var index = notes.hides.count();
-        while (index > 0) {
-            index -= 1;
-            if (!try check_page.says(scratch, page, notes.hides.keys()[index])) continue;
-            notes.hides.orderedRemoveAt(index);
+            if (step.action.request.body) |body| try notes.fields_sent(file, step, body);
         }
     }
 
@@ -151,13 +107,6 @@ pub const Notes = struct {
         lists_unplayed: []const *const check_lists.List,
     ) !void {
         var out: OutType(@TypeOf(writer)) = .{ .writer = writer };
-        for (notes.hides.values()) |place| {
-            if (!try out.begin(place)) continue;
-            try writer.writeAll("no page of any test says ");
-            try build_diagnostic.printable_write(writer, place.word.text, words_shown_max);
-            try writer.writeAll(", so this `hides` would hold with a letter wrong: a test whose " ++
-                "page `shows` it settles that\n");
-        }
         for (notes.fields.values()) |*field| {
             // One line for the action, and not one for each field.
             if (field.sent.taken or !notes.actions.get(field.action).?.taken) continue;
@@ -307,10 +256,8 @@ test "notes: what may prove nothing, and what does not" {
             \\test: one
             \\ann POST /a {"id": "$order", "count": 1}
             \\    -> make ok
-            \\    hides "Sold out"
             \\ann POST /a {"id": "$order", "cuont": 0}
             \\    -> make bad_count
-            \\    hides "Sld out"
             \\ann POST /b/$ordr {"why": "x", "more": 1}
             \\    -> drop not_found
         ),
@@ -321,27 +268,15 @@ test "notes: what may prove nothing, and what does not" {
         ),
     };
     var notes: Notes = .{ .arena = arena };
-    for (&files) |*file| try notes.file_add(file);
-    const pages = [_][]const u8{ "Made", "No count", "Gone", "Sold out" };
-    var page: usize = 0;
-    for (&files) |*file| {
-        const steps = try arena.alloc(check_failure.StepRun, file.written.steps.len);
-        for (steps) |*step| {
-            step.* = .{ .page = pages[page], .log_end = 0, .log_op_next = 1, .commits_end = 0 };
-            page += 1;
-        }
-        try notes.test_passed(arena, file, steps);
-    }
+    for (&files) |*file| try notes.test_passed(file);
     var text: std.ArrayListUnmanaged(u8) = .empty;
     try notes.write(text.writer(arena), &files, &.{});
     const expected =
-        \\note: tests/a.test:7: no page of any test says "Sld out", so this `hides` would hold with
-    ++ " a letter wrong: a test whose page `shows` it settles that\n" ++
-        \\note: tests/a.test:5: `make` never answered `ok` to a request with "cuont": misspelt, it
+        \\note: tests/a.test:4: `make` never answered `ok` to a request with "cuont": misspelt, it
     ++ " would be refused too\n" ++
-        \\note: tests/a.test:9: `drop` never answered `ok`: whatever is wrong with its data, it is
+        \\note: tests/a.test:7: `drop` never answered `ok`: whatever is wrong with its data, it is
     ++ " refused\n" ++
-        \\note: tests/a.test:8: `$ordr` is written once, and is a letter from `$order`: a name first
+        \\note: tests/a.test:6: `$ordr` is written once, and is a letter from `$order`: a name first
     ++ " seen in a request is a new id\n";
     try testing.expectEqualStrings(expected, text.items);
 }
@@ -357,8 +292,7 @@ test "notes: of a list's step, said once and at its place in the list" {
             \\
             \\let nam = SELECT 1
             \\they POST /a {"id": "$order"}
-            \\    -> make ok
-            \\    hides "Sld out"
+            \\    -> make bad_count
         ),
         try check_lists.test_list(arena, "sell", "\nsteps: a lamp is sold\nafter 1m"),
     };
@@ -373,12 +307,11 @@ test "notes: of a list's step, said once and at its place in the list" {
     file.written = (try check_lists.expand(arena, &lists, &file.written, &refusals)).?;
 
     var notes: Notes = .{ .arena = arena };
-    try notes.file_add(&file);
+    try notes.test_passed(&file);
     var text: std.ArrayListUnmanaged(u8) = .empty;
     try notes.write(text.writer(arena), &.{file}, &.{&lists[1]});
-    try testing.expectEqualStrings("note: tests/buy.steps:6: no page of any test says \"Sld " ++
-        "out\", so this `hides` would hold with a letter wrong: a test whose page `shows` it " ++
-        "settles that\n" ++
+    try testing.expectEqualStrings("note: tests/buy.steps:5: `make` never answered `ok`: " ++
+        "whatever is wrong with its data, it is refused\n" ++
         "note: tests/sell.steps:2: no test plays `sell`: `ann plays sell` does, and a list " ++
         "nobody needs is deleted\n", text.items);
 }

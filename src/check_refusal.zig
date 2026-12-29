@@ -53,6 +53,9 @@ pub const Kind = enum {
     value_form,
     packs_form,
     packs_access,
+    from_form,
+    from_place,
+    from_at,
 
     // A list of steps, and the line that plays one.
     list_name_missing,
@@ -84,6 +87,13 @@ pub const Kind = enum {
     rows_unordered,
     time_backwards,
     page_closed,
+    hides_unshown,
+
+    // The kept rows a test begins from.
+    from_unknown,
+    from_migration,
+    kept_statement,
+    kept_row,
 };
 
 const Text = struct { title: []const u8, why: []const u8 };
@@ -185,6 +195,39 @@ fn text_of(kind: Kind) Text {
             .title = "a step adds a file and does not say who may see it",
             .why = "a page says it of each file, `{ public: false }` or `{ public: true }`, and " ++
                 "nothing is taken for you: a file shown to too many people cannot be taken back",
+        },
+        .from_form => .{
+            .title = "a `from` does not name a file of kept rows",
+            .why = "the file's name says which migration its rows are of: they are put in " ++
+                "after it, and every later migration then runs on them",
+        },
+        .from_place => .{
+            .title = "a `from` is not the line under the test's name",
+            .why = "it is where the test begins, and no step: a row is never put in half way",
+        },
+        .from_at => .{
+            .title = "a test from kept rows does not say when it begins",
+            .why = "the rows hold times of the day they were kept, and a test that began " ++
+                "before them would read a row made in its future",
+        },
+        .from_unknown => .{
+            .title = "a test begins from kept rows there are not",
+            .why = "a test that began from nothing instead would pass for another reason",
+        },
+        .from_migration => .{
+            .title = "kept rows are of a migration the project does not have",
+            .why = "the rows are put in after the migration their file is numbered by, and " ++
+                "the later ones then run on them, as on your real database",
+        },
+        .kept_statement => .{
+            .title = "a file of kept rows holds what is no row",
+            .why = "it holds rows as they were, each an INSERT of values written out, so " ++
+                "that the same file gives the same rows on every run",
+        },
+        .kept_row => .{
+            .title = "a kept row is not one the tables of its day take",
+            .why = "the rows are put into the tables as the file's migration left them, " ++
+                "under the rules of that day: a row those refuse was never there",
         },
         .packs_unused => .{
             .title = "a step adds a file, and the project takes none",
@@ -298,6 +341,11 @@ fn text_of(kind: Kind) Text {
         .page_closed => .{
             .title = "a step is on a page nobody opened",
             .why = "a press, a text typed and a look are a person's on the page they have open",
+        },
+        .hides_unshown => .{
+            .title = "a `hides` looks for a text no test shows",
+            .why = "misspelt, the text is on no page, and the test would pass whatever the page " ++
+                "says",
         },
         .time_backwards => .{
             .title = "a step sets the clock back",

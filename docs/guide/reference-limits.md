@@ -325,6 +325,9 @@ whole reasoning is written beside it.
   `tests_max`
 - **One test's file:** 1,048,576 bytes (1 MiB). It is read into memory before
   it is run. `check_steps.file_size_max`
+- **One file of kept rows, `tests/kept/*.sql`:** 1,048,576 bytes (1 MiB). A
+  migration's own limit, as it is run where one is. A table's whole content is
+  a backup, not a test's rows. `check_kept.file_size_max`
 - **Steps of one test:** 1,000. Five times a run of 200 requests kept as a
   test. `steps_max`
 - **Actions one step runs, crons among them, before it fails:** 50,000. A cron
@@ -352,3 +355,9 @@ whole reasoning is written beside it.
   `count(*)` or `sum(...)`. `rows_max`
 - **Values in one row of an `expect`:** 32. A longer line is past what a
   person compares. `check_steps.columns_max`
+- **The tests of functions, the command `unit_tests` of `.tigerweb`, all
+  together:** 5 minutes. A function's test takes milliseconds: one in a loop
+  that does not end is stopped, and fails. `check_units.timeout_ms_default`
+- **What `check` shows of the output of that command when it fails, the end of
+  it:** 16,384 bytes (16 KiB). Some 200 lines, and a test tool says what
+  failed at its end. `check_units.output_kept_max`

@@ -231,7 +231,7 @@ pub fn expand(
         return null;
     }
     for (steps.items) |*step| assert(step.action != .plays);
-    return .{ .name = written.name, .steps = steps.items };
+    return .{ .name = written.name, .from = written.from, .steps = steps.items };
 }
 
 const Expander = struct {
@@ -275,7 +275,12 @@ const Expander = struct {
     ) !void {
         const arena = expander.arena;
         const played = try arena.create(check_steps.Played);
-        played.* = .{ .path = list.path, .content = list.content, .line = line };
+        played.* = .{
+            .path = list.path,
+            .content = list.content,
+            .line = line,
+            .values = plays.values,
+        };
         var values: Given = .empty;
         for (plays.values) |*field| try values.put(arena, field.name.text, field.value);
         assert(values.count() == list.values.len);

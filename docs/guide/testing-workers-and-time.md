@@ -11,6 +11,7 @@ The examples are
 ann POST /orders {"id": "$order", "items": [{"product_id": "$lamp", "quantity": 2}]}
     -> create_order ok
 charge_payment $order ends payment_declined {"reason": "card refused"}
+    given {"amount": 3998, "key": "$order"}
     -> ok
 ```
 
@@ -18,6 +19,7 @@ charge_payment $order ends payment_declined {"reason": "card refused"}
   with: `worker.charge_payment(ctx.id, ...)`.
 - **`ends payment_declined {...}`** is the action it names, and the data
   it gives it.
+- **`given {...}`** is [what it was told](#what-it-was-told).
 - **`-> ok`** is what that action answers.
 
 ## A worker that fails
@@ -36,13 +38,12 @@ is a rule too:
 
 ```test
 charge_payment $order ends no answer
+    given {"amount": 3998, "key": "$order"}
     -> payment_failed ok
 ann POST /orders/$order/cancel
     -> cancel_order payment_unknown
     shows "It is not known whether the payment went through"
 ```
-
-A worker that names no action can end only in these three ways.
 
 ## Which workers you end
 
@@ -70,8 +71,10 @@ One worker runs at most 14 times at once ([workers](workers.md)).
 
 ## What it was told
 
-`given` says what your action told the worker. Without it, a payment
-charged once and for the wrong amount passes.
+Every end has a `given`: what your action told the worker, or `given {}`
+for nothing. Without one, a payment for the wrong amount would pass, so
+`check` fails and shows the line to add. Read the amount before you paste
+it: it is what your code did, right or wrong.
 
 ```test
 let key_new = SELECT charge_key FROM orders WHERE id = $order
@@ -80,10 +83,10 @@ charge_payment $order ends payment_charged {"charge_id": "ch_1"}
     -> ok
 ```
 
-It is the whole of the data in `worker.charge_payment(ctx.id, {...})`. A
-field too many, one missing or another value fails the step. The order of
-fields does not matter, and the order in an array does. `5`, `"5"` and
-`5.0` are three values, and `null` is not a field left out.
+It is the whole of the data. A field too many, one missing or another
+value fails the step. The order of fields does not matter, and the order
+in an array does. `5`, `"5"` and `5.0` are three values, and `null` is
+not a field left out.
 
 It proves what your action asked for, and not what the worker's code then
 does: one that is told 3998 and charges 39 passes.

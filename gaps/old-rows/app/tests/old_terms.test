@@ -1,0 +1,9 @@
+test: a booking made in January keeps January's terms
+
+from kept/0001_january.sql
+at 2026-02-28 12:00
+ann POST /bookings/$early/cancel
+    -> cancel ok_all_back
+    shows "You get all of it back."
+expect SELECT terms, refund_cents FROM bookings WHERE id = $early
+    -> 1, 8000

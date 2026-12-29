@@ -7,3 +7,5 @@ version = 0.1.0
 # body_max = 4096
 # failures_max: how many failures the server keeps, the newest ones (0 to 16384; default 256, which take 130 MB of disk).
 # failures_max = 256
+# unit_tests: the command of the tests of plain functions, a file beside the function (src/price.test.ts). `check` runs it beside the tests of tests/.
+unit_tests = node --import tsx --test --test-reporter=spec "src/**/*.test.ts"

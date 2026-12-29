@@ -131,7 +131,7 @@ application without us?
 | Rule breaker | Leaves out each condition and names those no test noticed. Measured on the booking application: it would name 12 of the 36 faults that got through, 6 with a test one can write today, on a list of 139 lines | after the gaps above; its cheapest part only |
 | Database's floor | The nine promises without which nothing else holds, each with its test and its break (`database-guarantees.md`, steps 1 to 3) | designed |
 | Ordinary JavaScript | The build accepts it, and refuses a mistake that stands behind it (`mvp-2.md`, "The build's structure") | regular expressions: building |
-| Slow queries named | `audit.txt` says how each query finds its rows: `reads all of orders`, `finds by products.id`. The same on every machine, and never a failure | designed |
+| Slow queries named | `audit.txt` says how each query finds its rows: `reads all of orders`, `finds by products.id`. The same on every machine, and never a failure | built |
 | Input limits | An action states what data it takes; random requests use it (`developer-primitives.md`) | open, the owner is refining it |
 
 **Experiment 3: the same repair application**, with the faults that

@@ -12,12 +12,15 @@
 //! written out (`sql_not_literal`), so no writer is missed. A row made
 //! writes each of its columns: those the INSERT does not name get their
 //! defaults.
+//!
+//! How each query finds its rows is `annotation_plans.zig`'s.
 
 const std = @import("std");
 const assert = std.debug.assert;
 
 const annotation_code = @import("annotation_code.zig");
 const annotation_migrations = @import("annotation_migrations.zig");
+const annotation_plans = @import("annotation_plans.zig");
 const audit_facts = @import("audit_facts.zig");
 const client_closure = @import("client_closure.zig");
 const diagnostic = @import("build_diagnostic.zig");
@@ -51,6 +54,7 @@ const Lists = struct {
     columns: std.ArrayListUnmanaged(audit_facts.Column) = .empty,
     writes: std.ArrayListUnmanaged(audit_facts.Write) = .empty,
     deletes: std.ArrayListUnmanaged(audit_facts.Delete) = .empty,
+    queries: []const audit_facts.Query = &.{},
     unread: std.ArrayListUnmanaged(audit_facts.Unread) = .empty,
 
     fn unread_add(lists: *Lists, place: []const u8, why: []const u8) !void {
@@ -97,7 +101,7 @@ pub fn facts_of(
         }
     }
     for (files, 0..) |*file, index| try asserts_read(&lists, annotations, file, index);
-    if (schema) |sql| try tables_read(&lists, annotations, codes, sql);
+    if (schema) |sql| try tables_read(&lists, annotations, codes, files, sql);
     return .{
         .statuses = lists.statuses.items,
         .workers = lists.workers.items,
@@ -106,6 +110,7 @@ pub fn facts_of(
         .columns = lists.columns.items,
         .writes = lists.writes.items,
         .deletes = lists.deletes.items,
+        .queries = lists.queries,
         .unread = lists.unread.items,
     };
 }
@@ -297,6 +302,7 @@ fn tables_read(
     lists: *Lists,
     annotations: []const Annotation,
     codes: []const scanner.CodeRecord,
+    files: []const FileRecord,
     schema: []const u8,
 ) !void {
     const arena = lists.arena;
@@ -338,6 +344,9 @@ fn tables_read(
         });
     }
     try writers_read(lists, annotations, codes, database);
+    const plans = try annotation_plans.read(arena, annotations, codes, files, database);
+    lists.queries = plans.queries;
+    for (plans.unread) |unread| try lists.unread_add(unread.place, unread.why);
 }
 
 /// A column and the values its `CHECK` lists.
@@ -482,7 +491,11 @@ fn references_end(item: []const Token, sql: []const u8, start: usize) usize {
 }
 
 /// The tokens as they are written, on one line and without comments.
-fn tokens_text(arena: std.mem.Allocator, sql: []const u8, tokens: []const Token) ![]const u8 {
+pub fn tokens_text(
+    arena: std.mem.Allocator,
+    sql: []const u8,
+    tokens: []const Token,
+) ![]const u8 {
     var text: std.ArrayListUnmanaged(u8) = .empty;
     for (tokens, 0..) |token, index| {
         if (index > 0 and token.span.start > tokens[index - 1].span.end) {

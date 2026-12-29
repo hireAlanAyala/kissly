@@ -61,6 +61,8 @@ comptime {
     _ = @import("annotation_query_limit.zig");
     _ = @import("annotation_statuses.zig");
     _ = @import("annotation_audit.zig");
+    _ = @import("annotation_plans.zig");
+    _ = @import("annotation_plans_test.zig");
     _ = @import("audit_facts.zig");
     _ = @import("annotation_sql.zig");
     _ = @import("annotation_binding.zig");
@@ -126,6 +128,7 @@ comptime {
     _ = @import("framework/migrations.zig");
     _ = @import("framework/authorizer_test.zig");
     _ = @import("framework/migrations_test.zig");
+    _ = @import("framework/migrations_kept_test.zig");
     _ = @import("framework/database_lock.zig");
     _ = @import("framework/database_files.zig");
     _ = @import("framework/database_copy.zig");
@@ -220,12 +223,15 @@ comptime {
     _ = @import("check_lists.zig");
     _ = @import("check_steps.zig");
     _ = @import("check_before.zig");
+    _ = @import("check_kept.zig");
     _ = @import("check_refusal_examples.zig");
     _ = @import("check_page.zig");
     _ = @import("check_pages.zig");
     _ = @import("check_pages_install.zig");
     _ = @import("check_failure.zig");
     _ = @import("check_notes.zig");
+    _ = @import("check_shown.zig");
+    _ = @import("check_units.zig");
     _ = @import("check_audit.zig");
     _ = @import("check_audit_list.zig");
     _ = @import("check_random.zig");
@@ -406,6 +412,8 @@ const excluded_files = [_][]const u8{
     "src/project_tests_call_text.zig",
     "src/project_tests_check.zig",
     "src/project_tests_check_pages.zig",
+    "src/project_tests_check_kept.zig",
+    "src/project_tests_check_units.zig",
     "src/project_tests_check_beside_dev.zig",
     "src/project_tests_check_random.zig",
     "src/project_tests_failure_page.zig",
