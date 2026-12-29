@@ -6,6 +6,16 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#195](https://github.com/hireAlanAyala/kissly/pull/195)
+
+  A fourth recipe, "Keep old promises": a rule changes after people have agreed to it. The row
+  remembers its terms, one function decides from them, and both the old terms and the new are
+  tested.
+
+  - Its app has a test that begins from a booking kept before the change
+    (`tests/kept/0001_january.sql`), so a page or a migration that gives an old booking the new
+    terms fails `check`.
+
 - [#194](https://github.com/hireAlanAyala/kissly/pull/194)
 
   You say how careful your agent should be. A new project's `AGENTS.md` has a level, and the agent

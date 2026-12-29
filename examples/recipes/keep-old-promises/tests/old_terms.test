@@ -1,0 +1,10 @@
+test: a booking made in January keeps January's terms
+
+from kept/0001_january.sql
+at 2026-02-28 12:00
+ann GET /bookings/$ann
+    -> show_booking ok
+    shows "Cancel in the last 24 hours and you get $40.00 back."
+ann POST /bookings/$ann/cancel
+    -> cancel_booking ok
+    shows "You get $40.00 back."

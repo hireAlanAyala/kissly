@@ -143,8 +143,9 @@ most tests begin with is the next list; a test about the price writes it out.
 
 Built: 1, 2 and 3 (`src/check_kept.zig`, `migrate_kept` in
 `dte/migrations.zig`, `docs/guide/testing-kept-rows.md`,
-`gaps/old-rows`). The recipe "Keep old promises" is not written, so its
-`old_terms.test` is the gap case's. Left: 4.
+`gaps/old-rows`), and the recipe "Keep old promises"
+(`site/docs/recipes/keep-old-promises.md`), whose app has an
+`old_terms.test` of its own that begins from January's booking. Left: 4.
 
 ## The words it adds
 

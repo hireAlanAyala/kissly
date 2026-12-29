@@ -1,0 +1,26 @@
+test: 72 hours before, all of it comes back, once, and after the start nothing can be cancelled
+
+at 2026-02-20 09:00
+ann POST /bookings/$early {"starts": "2026-03-01", "terms": 2}
+    -> book ok
+bob POST /bookings/$late {"starts": "2026-03-01", "terms": 2}
+    -> book ok
+ann GET /bookings/$early
+    -> show_booking ok
+    shows "in the last 72 hours and you get $0.00 back"
+at 2026-02-26 00:00
+ann POST /bookings/$early/cancel
+    -> cancel_booking ok
+    shows "You get $80.00 back."
+ann POST /bookings/$early/cancel
+    -> cancel_booking closed
+ann GET /bookings/$early
+    -> show_booking cancelled
+    shows "You get $80.00 back."
+at 2026-03-01 00:00
+bob POST /bookings/$late/cancel
+    -> cancel_booking closed
+bob GET /bookings/$late
+    -> show_booking begun
+bob GET /bookings/$other
+    -> show_booking not_found
