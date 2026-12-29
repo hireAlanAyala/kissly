@@ -154,6 +154,16 @@ unpack the source, first optimized build): 63 s. The compiler is a
 TypeScript operation and 10 ms per native one in Debug (10 ms and 45 ms
 in ReleaseSafe), measured up to 250 operations.
 
+**Measured again on 2026-12-29, on a loaded machine: the 2.7 s no longer
+holds.** The Debug server alone, compiled whole, caches empty of it: 12.8 s
+for 3 actions and 18.2 s for 902, so about 6 ms an action on a fixed 13 s.
+Half of the 13 s is Zig reading and checking the framework (6.4 s), half is
+making machine code. The framework grew; the actions are not what costs.
+
+What every save pays, compiled or not (scan, generate, restart to the first
+page), with a `kissly` built for release: 0.5 s for 3 actions, 0.6 s for 102,
+1.2 s for 402, 6.2 s for 902. That part grows faster than the actions do.
+
 ## The dev loop
 
 `dev` runs the built server as a child process. After every rescan the

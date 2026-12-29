@@ -2780,3 +2780,11 @@ button whose `onclick` calls a function that the page's `<script type="kissly">`
 defines in another file. The build accepts it, and pressing the button fails.
 The build knows both sides, so it should refuse it, naming the function and the
 file that has it. Until then `your-first-app.md` says to keep the two together.
+
+## A save in a project of many actions
+
+What a save costs before any compile grows faster than the number of actions:
+0.6 s at 102, 1.2 s at 402, 6.2 s at 902 (`../internal/decision-project-compile.md`).
+Something in the scan or the generated files goes through all actions for each
+action. Not found yet which. No project is that large today; mend it before
+one is.
