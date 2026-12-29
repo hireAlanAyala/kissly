@@ -17,6 +17,55 @@ prototype was written and stopped before its first run. Planned on the owner's w
 - **No new word now.** What a `.test` cannot say is skipped and counted.
 - **The trial comes first.** Build only if it passes it.
 
+## What it would pay back, by the mistakes we have
+
+Asked by the owner on 2026-12-29. By reading, not measured: the crawl never
+ran. A line for each mistake is at the end of this page.
+
+**Of the 49 real mistakes attackers found, at most 2 to 4 would stop a crawl. It pays
+where a rule is already written as an `assert` and pages lead to breaking it.
+It does not find the rules nobody wrote, and most real mistakes were those.**
+
+| Cause of the 49 real mistakes | Count | The crawl |
+|---|---|---|
+| One fact kept in several places | 11 | at best 3 notes, of a page offering what is refused |
+| An outside service is not a yes or a no | 11 | 0 |
+| Trusted input | 6 | 2 perhaps, not checked |
+| History lost | 5 | 1 likely (the same closure made twice) |
+| Two right rules, wrong together | 5 | 0 |
+| A limit got round by repeating | 4 | 0 |
+| Time | 3 | 1 possible (an `assert` untrue after the end) |
+| Kissly's own, and plain slips | 4 | 0 |
+
+Notes are not in the 2 to 4: on right applications two of two were false alarms.
+
+The 16 planted mistakes are the other half of the picture. Each breaks a rule
+that an `assert` or a constraint already holds:
+
+| Where the mistake lies | Count | Who could find it |
+|---|---|---|
+| On a path that pages offer | 7 | the crawl; the random requests miss all seven |
+| On a page left open while time passes | 4 | the crawl perhaps, if such a page keeps its button |
+| Only by a request no page offers | 3 | the random requests, today |
+| Nobody gets there | 2 | neither |
+
+So:
+
+- **What limits it is the `assert`s, not the pressing.** Each rule written as
+  an `assert` is one more thing a crawl can notice. In an application with few,
+  it finds crashes, script errors and dead links, and none of the 49 was one.
+- **It is not the answer to the two largest causes.** Several places: a test
+  that presses what a page offers, and the search for copies. Outside services:
+  the guide's page, and the workers' endings `check` already tries.
+- **The price** is about 2,000 lines and, computed, 1.7 times today's time for
+  the random runs.
+- **The order stays**: planned, the trial first, and built only if the trial
+  finds planted mistakes that the random requests do not.
+
+How far to trust it: one kind of application, built twice; the 49 are what was
+left after building, so mistakes a crawl would have caught during the building
+are not in them; and reach was judged by a reader.
+
 ## 1. Moves
 
 - **Links** are followed as `opens <address>`, so a link never needs a name.
