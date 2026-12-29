@@ -246,8 +246,8 @@ test "scaffolded project: its assets/ files are served at the addresses of their
         try std.testing.expect(start.term.Exited != 0);
         try std.testing.expect(start.term.Exited != 124);
         for ([_][]const u8{
-            "/assets/css/site.",
-            "the file compiled into this server is not the one the build read",
+            "error[build_differs]: /assets/css/site.",
+            " is not the file the build read\n  = saved: nothing was changed\n",
         }) |text| {
             if (std.mem.indexOf(u8, start.stderr, text) != null) continue;
             std.debug.print("not found: {s}\nin: {s}\n", .{ text, start.stderr });

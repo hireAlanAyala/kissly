@@ -880,7 +880,8 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
                     "pack.delete {d} cannot delete its file: {s}",
                     .{ number, why },
                 ) catch unreachable; // Under 512 of 1,024 bytes.
-                log.mark.warn("ref={x:0>32}: .{s}: {s}", .{
+                // The request's own line says it to the developer (`slot_failed`).
+                log.mark.debug("ref={x:0>32}: .{s}: {s}", .{
                     slot.reference,
                     @tagName(done.operation),
                     packs.refused_text,
@@ -1075,7 +1076,8 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
                     why,
                 },
             ) catch unreachable; // Under 768 of 1,024 bytes.
-            log.mark.warn("ref={x:0>32}: .{s}: {s}", .{
+            // The request's own line says it to the developer (`slot_failed`).
+            log.mark.debug("ref={x:0>32}: .{s}: {s}", .{
                 slot.reference,
                 @tagName(operation),
                 packs.refused_text,

@@ -611,9 +611,9 @@ wrong when it cannot:
 
 | The sidecar says | Because |
 |---|---|
-| `error: <project>/tigerweb/handlers.generated.ts not found. Run 'tiger-web build' first` | The project has not been built here |
-| `error: <project>/tigerweb/handlers.generated.ts imports a module that was not found (...). A handler file was moved or deleted since the last build: run 'tiger-web build'` | A file the last build bound a function in is gone |
-| `error: <project>/tigerweb/handlers.generated.ts names a function its file no longer exports (...). Run 'tiger-web build'` | A function the last build bound was renamed, or is no longer exported |
+| `error[handlers_unbuilt]: the project has not been built here` | There is no `tigerweb/handlers.generated.ts` |
+| `error[handlers_stale]: a handler file was moved or deleted since the last build` | A file the last build bound a function in is gone |
+| `error[handlers_stale]: a function was renamed since the last build, or is no longer exported` | The function the last build bound is not in its file |
 
 Building again binds the functions as the files are now, or says what
 it cannot bind.
@@ -623,7 +623,7 @@ refuses ([build errors](build-errors.md)): what went wrong, your file and
 line, why, and what to do.
 
 ```
-error: a handler file threw as it loaded: Error: DATABASE_KEY is not set
+error[handlers_threw]: a handler file threw as it loaded: Error: DATABASE_KEY is not set
   --> src/mail.ts:12:30
    |
 12 | if (key === undefined) throw new Error("DATABASE_KEY is not set");
@@ -636,9 +636,9 @@ error: a handler file threw as it loaded: Error: DATABASE_KEY is not set
 What is thrown and is no `Error` (`throw "no key"`) carries no line: the
 file is named.
 
-Any other failure to load is `error: failed to load handlers: ...`, with
-the reason; that includes a generated table that is not as `tiger-web
-build` writes it. `tigerweb-replay` loads the same file, and stops with
+A generated table that is not as `tiger-web build` writes it is
+`error[handlers_stale]: what was built here cannot be used`, with the
+reason. `tigerweb-replay` loads the same file, and stops with
 the same lines.
 
 The server starts the sidecar again for as long as it does not start. It

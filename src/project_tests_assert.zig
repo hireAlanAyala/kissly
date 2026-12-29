@@ -119,7 +119,9 @@ test "scaffolded project: a failed assertion names its line, caught or not, and 
     // nothing the handle wrote is saved.
     const failed = try dev.request(.POST, "/weigh/" ++ item_id, "{\"grams\":0}");
     try failed.expect_failure(.failed);
-    try contains(failed.body, "error      [handle] .weigh: assertion failed (at src/weigh.ts:");
+    try contains(failed.body, "error[sidecar_assertion]: .weigh: an `assert` in it did not hold" ++
+        "&#10;  --&gt; src/weigh.ts:");
+    try contains(failed.body, "  = cause: [handle] .weigh: assertion failed&#10;");
     try contains(failed.body, handle_place);
     const reference = failure_page.reference_of(failed.body) orelse
         return error.TestUnexpectedResult;
@@ -150,7 +152,7 @@ test "scaffolded project: a failed assertion names its line, caught or not, and 
     const dispatched = try dev.request(.POST, "/weigh/" ++ heavy, "{\"grams\":500}");
     try dispatched.expect_ok();
     try dev.wait_until_log_count(stopped_said, 2);
-    try contains(try dev.log_read(), "an assertion failed: assertion failed (at src/weigh.ts:");
+    try contains(try dev.log_read(), "cause: assertion failed; help: ");
     try contains(try dev.log_read(), worker_place);
     try save(project);
     try dev.wait_until_body(.GET, "/", "weighed:threw");
@@ -171,7 +173,8 @@ test "scaffolded project: a failed assertion names its line, caught or not, and 
             .cli = cli_exe,
             .reference = try shell.fmt("{x:0>32}", .{case[0]}),
         });
-        try project_tests.replay_expect(shown, 0, &.{ "assertion failed (at ", case[1] }, &.{});
+        const cause = "assertion failed\n  = help: ";
+        try project_tests.replay_expect(shown, 0, &.{ cause, case[1] }, &.{});
     }
     const replayed = try shell.exec_raw("{cli} replay {reference}", .{
         .cli = cli_exe,

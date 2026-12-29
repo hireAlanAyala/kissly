@@ -3,7 +3,7 @@
 //! server calls, with a schema of the test's own.
 //!
 //! Every refusal is held to its words and to what it says of the files:
-//! "Nothing was changed" is the bytes of the database and of SQLite's
+//! "nothing was changed" is the bytes of the database and of SQLite's
 //! -wal, before and after.
 
 const std = @import("std");
@@ -113,7 +113,8 @@ const Env = struct {
         const before = try env.bytes();
         const refusal = try env.start(wanted) orelse return error.TestUnexpectedResult;
         try testing.expectEqualStrings(words, refusal);
-        try testing.expect(std.mem.endsWith(u8, refusal, "Nothing was changed\n"));
+        try testing.expect(std.mem.indexOf(u8, refusal, "\n  = saved: nothing was " ++
+            "changed\n") != null);
         const after = try env.bytes();
         for (before, after) |a, b| try testing.expect(std.mem.eql(u8, a, b));
     }
@@ -187,9 +188,9 @@ const Env = struct {
 };
 
 const restore_words = "put your last backup in its place: `tiger-web restore --data=. <your " ++
-    "backup>`. It keeps what is there now, in a folder beside it.";
+    "backup>`. It keeps what is there now, in a folder beside it";
 const reset_words =
-    " If it is development data, whose every row can be lost: `tiger-web reset`.";
+    " If it is development data, whose every row can be lost: `tiger-web reset`";
 
 test "migrations: a new database is made from schema.sql, with every migration recorded" {
     var env: Env = undefined;
@@ -258,10 +259,10 @@ test "migrations: refused, a database newer than the server" {
     try env.serves(&try env.schema(items_after_2, &two));
     const rest = ", and runs only on the schema it was built with\n" ++
         "  = help: start the build that has migration 2, or a newer one. To run this one, " ++
-        restore_words ++ " The backup must be from before migration 2." ++ reset_words ++
-        " Nothing was changed\n";
-    const head = "error: app.db is newer than this server\n" ++
+        restore_words ++ ". The backup must be from before migration 2." ++ reset_words ++ "\n";
+    const head = "error[database_newer]: app.db is newer than this server\n" ++
         "  --> migration 2 (0002_add_weight.sql), applied 2026-12-24T10:12:03Z\n" ++
+        "  = saved: nothing was changed\n" ++
         "  = why: this server was built with ";
     try env.refuses_unchanged(&try env.schema(items_1, &one), head ++ "migrations 1 to 1" ++ rest);
 }
@@ -275,13 +276,14 @@ test "migrations: refused, a migration changed after it was applied" {
     const grams = items_2 ++ "-- grams\n";
     const words = try std.fmt.allocPrint(
         env.arena(),
-        "error: migration 2 has changed since it was applied to app.db\n" ++
+        "error[migration_changed]: migration 2 has changed since it was applied to app.db\n" ++
             "  --> 0002_add_weight.sql, applied 2026-12-24T10:12:03Z: SHA-256 {x:0>8}..., this " ++
             "server's is {x:0>8}...\n" ++
-            "  = why: a migration runs once, so what was changed in the file never reached " ++
-            "this database\n" ++
+            "  = saved: nothing was changed\n" ++
+            "  = why: a migration runs once, so what was changed in the file never reached this " ++
+            "database\n" ++
             "  = help: put the file back as it was and write the change as a new migration, " ++
-            "then build." ++ reset_words ++ " Nothing was changed\n",
+            "then build." ++ reset_words ++ "\n",
         .{ migrations.digest_of(items_2) >> 224, migrations.digest_of(grams) >> 224 },
     );
     try env.refuses_unchanged(
@@ -299,11 +301,12 @@ test "migrations: refused, another migration under the number; not for a new nam
     const color = "ALTER TABLE items ADD COLUMN color TEXT;\n";
     try env.refuses_unchanged(
         &try env.schema(items_after_2, &(one ++ [_]File{.{ "0002_add_color.sql", color }})),
-        "error: migration 2 of app.db is not this server's migration 2\n" ++
+        "error[migration_replaced]: migration 2 of app.db is not this server's migration 2\n" ++
             "  --> applied: 0002_add_weight.sql; this server's: 0002_add_color.sql\n" ++
+            "  = saved: nothing was changed\n" ++
             "  = why: two branches gave two migrations one number, or a file was replaced\n" ++
             "  = help: keep 0002_add_weight.sql as 2, give 0002_add_color.sql the next free " ++
-            "number, then build." ++ reset_words ++ " Nothing was changed\n",
+            "number, then build." ++ reset_words ++ "\n",
     );
     try env.serves(&try env.schema(
         items_after_2,
@@ -324,12 +327,14 @@ test "migrations: refused, a migration the rows do not allow, rolled back whole"
             "items (name);\n",
     }};
     const schema = try env.schema(items_after_2, &files);
-    const words = "error: migration 3 failed on app.db\n" ++
-        "  --> migrations/0003_names.sql:4: UNIQUE constraint failed: items.name\n" ++
+    const words = "error[migration_failed]: migration 3 failed on app.db\n" ++
+        "  --> migrations/0003_names.sql:4\n" ++
+        "  = saved: nothing of migration 3: it was rolled back whole, and the database is as " ++
+        "migration 2 left it\n" ++
+        "  = cause: UNIQUE constraint failed: items.name\n" ++
         "  = why: a row the database holds breaks a constraint the migration adds\n" ++
-        "  = help: correct the rows with the sqlite3 tool, or in the migration above that " ++
-        "line, then start again. Migration 3 was rolled back whole: the database is as " ++
-        "migration 2 left it\n";
+        "  = help: correct the rows with the sqlite3 tool, or in the migration above that line, " ++
+        "then start again\n";
     try testing.expectEqualStrings(words, (try env.start(&schema)).?);
     // The one before it stays, and is not applied again.
     try env.expect("1|2", "SELECT number FROM tiger_web_migrations;");
@@ -348,13 +353,11 @@ test "migrations: refused, schema.sql that fails on a new database, which stays 
 
     const sql = items_1 ++ "INSERT INTO items VALUES (1, NULL);\n";
     const refusal = (try env.start(&try env.schema(sql, &.{.{ "0001_initial.sql", sql }}))).?;
-    try testing.expect(std.mem.startsWith(u8, refusal, "error: schema.sql failed on app.db\n" ++
-        "  --> schema.sql:2: NOT NULL constraint failed: items.name\n"));
-    try testing.expect(std.mem.endsWith(
-        u8,
-        refusal,
-        " It was rolled back whole: app.db has no tables yet\n",
-    ));
+    try testing.expect(std.mem.startsWith(u8, refusal, "error[migration_failed]: schema.sql " ++
+        "failed on app.db\n" ++
+        "  --> schema.sql:2\n" ++
+        "  = saved: nothing: it was rolled back whole, and app.db has no tables yet\n" ++
+        "  = cause: NOT NULL constraint failed: items.name\n"));
     try env.expect("0", "SELECT count(*) FROM sqlite_master;");
     try env.serves(&try env.schema(items_1, &one));
 }
@@ -372,8 +375,12 @@ test "migrations: refused, a migration whose failed statement ended the transact
     }};
     const schema = try env.schema(items_after_2, &files);
     const refusal = (try env.start(&schema)).?;
-    try testing.expect(std.mem.startsWith(u8, refusal, "error: migration 3 failed on app.db\n" ++
-        "  --> migrations/0003_again.sql:2: UNIQUE constraint failed: items.id\n"));
+    try testing.expect(std.mem.startsWith(u8, refusal, "error[migration_failed]: migration 3 " ++
+        "failed on app.db\n" ++
+        "  --> migrations/0003_again.sql:2\n" ++
+        "  = saved: nothing of migration 3: it was rolled back whole, and the database is as " ++
+        "migration 2 left it\n" ++
+        "  = cause: UNIQUE constraint failed: items.id\n"));
     try env.expect("a", "SELECT name FROM items;");
     try env.expect("1|2", "SELECT number FROM tiger_web_migrations;");
 }
@@ -417,13 +424,15 @@ test "migrations: refused, a full disk, which says how much room a rebuild needs
     try testing.expectEqual(c.SQLITE_OK, code);
     const refusal = migrations.migrate(storage.db, &schema, &.{}).?;
     try testing.expectEqualStrings(
-        "error: migration 2 failed on app.db\n" ++
-            "  --> migrations/0002_grow.sql:2: database or disk is full\n" ++
+        "error[migration_failed]: migration 2 failed on app.db\n" ++
+            "  --> migrations/0002_grow.sql:2\n" ++
+            "  = saved: nothing of migration 2: it was rolled back whole, and the database is " ++
+            "as migration 1 left it\n" ++
+            "  = cause: database or disk is full\n" ++
             "  = why: the disk is full: a table made again is there twice until the migration " ++
             "ends\n" ++
             "  = help: make room for about twice the size of the table, then start again. " ++
-            "Delete no file whose name begins with the database's: saved rows are in them. " ++
-            "Migration 2 was rolled back whole: the database is as migration 1 left it\n",
+            "Delete no file whose name begins with the database's: saved rows are in them\n",
         try env.text(&refusal, &schema),
     );
     try env.expect("0", "SELECT count(*) FROM items;");
@@ -447,10 +456,11 @@ test "migrations: refused, rows whose foreign key names no row, at a start and i
     const why = "  = why: a REFERENCES is checked on every write, and a start checks the rows " ++
         "that are there\n" ++
         "  = help: delete or correct them with the sqlite3 tool, or in the migration, then " ++
-        "start again. Nothing repairs a row by itself.";
-    try env.refuses_unchanged(&schema, "error: app.db has rows whose foreign keys name no row\n" ++
-        "  --> lines: 4 rows name no row of items. First: rowid 2, 3, 4\n" ++ why ++
-        " Nothing was changed\n");
+        "start again. Nothing repairs a row by itself\n";
+    try env.refuses_unchanged(&schema, "error[foreign_keys_broken]: app.db has rows whose " ++
+        "foreign keys name no row\n" ++
+        "  --> lines: 4 rows name no row of items. First: rowid 2, 3, 4\n" ++
+        "  = saved: nothing was changed\n" ++ why);
 
     // A pending migration may be the one that corrects them.
     const cleans = "DELETE FROM lines WHERE item NOT IN (SELECT id FROM items);\n";
@@ -466,9 +476,10 @@ test "migrations: refused, rows whose foreign key names no row, at a start and i
         .{ "0003_break.sql", "DELETE FROM items;\n" },
     };
     try testing.expectEqualStrings(
-        "error: app.db has rows whose foreign keys name no row\n" ++
-            "  --> lines: 2 rows name no row of items. First: rowid 1, 5\n" ++ why ++
-            " Migration 3 was rolled back whole: the database is as migration 2 left it\n",
+        "error[foreign_keys_broken]: app.db has rows whose foreign keys name no row\n" ++
+            "  --> lines: 2 rows name no row of items. First: rowid 1, 5\n" ++
+            "  = saved: nothing of migration 3: it was rolled back whole, and the database is " ++
+            "as migration 2 left it\n" ++ why,
         (try env.start(&try env.schema(family_1, &breaks))).?,
     );
     try env.expect("1", "SELECT count(*) FROM items;");
@@ -479,10 +490,12 @@ test "migrations: refused, tables without a record" {
     try env.init();
     defer env.deinit();
 
-    const words = "error: app.db has tables and no record of migrations\n  --> `items`{s}\n" ++
+    const words = "error[database_unrecorded]: app.db has tables and no record of migrations\n" ++
+        "  --> `items`{s}\n" ++
+        "  = saved: nothing was changed\n" ++
         "  = why: this server did not make them, so it cannot tell what they are\n" ++
-        "  = help: if this is the wrong folder, correct --data. A new site is made in " ++
-        "a folder of its own: `tiger-web create --data=<folder>`. Nothing was changed\n";
+        "  = help: if this is the wrong folder, correct --data. A new site is made in a folder " ++
+        "of its own: `tiger-web create --data=<folder>`\n";
     try env.tool(items_1);
     const schema = try env.schema(items_1, &one);
     try env.refuses_unchanged(&schema, try std.fmt.allocPrint(env.arena(), words, .{""}));
@@ -493,10 +506,11 @@ test "migrations: refused, tables without a record" {
     try env.refuses_unchanged(&Schema.empty, more);
 }
 
-const locked_words = "error: app.db is locked by another program\n" ++
-    "  = why: something other than a server holds it: the sqlite3 tool with a transaction " ++
-    "open, or a backup being made\n" ++
-    "  = help: end it, then start again.";
+const locked_title = "error[database_locked]: app.db is locked by another program\n";
+const locked_rest = "  = why: something other than a server holds it: the sqlite3 tool with a " ++
+    "transaction open, " ++
+    "or a backup being made\n" ++
+    "  = help: end it, then start again\n";
 
 test "migrations: refused, a database another program has locked" {
     var env: Env = undefined;
@@ -509,8 +523,10 @@ test "migrations: refused, a database another program has locked" {
 
     const hold = "PRAGMA journal_mode=DELETE; CREATE TABLE t (x); BEGIN EXCLUSIVE;";
     try testing.expectEqual(c.SQLITE_OK, c.sqlite3_exec(holder, hold, null, null, null));
-    const words = locked_words;
-    try env.refuses_unchanged(&try env.schema(items_1, &one), words ++ " Nothing was changed\n");
+    try env.refuses_unchanged(
+        &try env.schema(items_1, &one),
+        locked_title ++ "  = saved: nothing was changed\n" ++ locked_rest,
+    );
     try testing.expectEqual(
         c.SQLITE_OK,
         c.sqlite3_exec(holder, "ROLLBACK; DROP TABLE t;", null, null, null),
@@ -521,7 +537,8 @@ test "migrations: refused, a database another program has locked" {
     const writer = "BEGIN IMMEDIATE;";
     try testing.expectEqual(c.SQLITE_OK, c.sqlite3_exec(holder, writer, null, null, null));
     try testing.expectEqualStrings(
-        words ++ " Migration 2 was rolled back whole: the database is as migration 1 left it\n",
+        locked_title ++ "  = saved: nothing of migration 2: it was rolled back whole, and the " ++
+            "database is as migration 1 left it\n" ++ locked_rest,
         (try env.start(&try env.schema(items_after_2, &two))).?,
     );
 }
@@ -547,16 +564,17 @@ test "settings: refused, a database that cannot have SQLite's write-ahead log" {
     server.*.pAppData = shared_none.*.pAppData;
 
     try env.tool("PRAGMA user_version = 7;");
-    try env.refuses_unchanged(&schema, "error: app.db does not take the setting " ++
-        "journal_mode = WAL\n" ++
-        "  --> journal_mode stayed delete\n" ++ journal_words);
+    try env.refuses_unchanged(&schema, "error[database_setting]: app.db does not take the " ++
+        "setting journal_mode = WAL\n" ++
+        "  --> journal_mode stayed delete\n" ++
+        "  = saved: nothing was changed\n" ++ journal_words);
 }
 
 const journal_words = "  = why: in any other mode a program that reads the database stops the " ++
     "server's writes, and a machine that loses power can leave the file damaged\n" ++
     "  = help: SQLite's write-ahead log does not work on a network file system. Take the " ++
     "database to a folder on a disk of this machine: `tiger-web backup --data=<folder> " ++
-    "shop.db`, then `tiger-web restore --data=<new folder> shop.db`. Nothing was changed\n";
+    "shop.db`, then `tiger-web restore --data=<new folder> shop.db`\n";
 
 test "settings: refused, a database the server may not write" {
     // Root may write to any file.
@@ -568,11 +586,13 @@ test "settings: refused, a database the server may not write" {
     const schema = try env.schema(items_1, &one);
     try env.tool("PRAGMA user_version = 7;");
     try std.posix.fchmodat(env.tmp.dir.fd, "app.db", 0o444, 0);
-    try env.refuses_unchanged(&schema, "error: this user may not write app.db\n" ++
-        "  --> attempt to write a readonly database\n" ++
+    try env.refuses_unchanged(&schema, "error[database_not_writable]: this user may not write " ++
+        "app.db\n" ++
+        "  = saved: nothing was changed\n" ++
+        "  = cause: attempt to write a readonly database\n" ++
         "  = why: the server saves to it, and to files it makes beside it\n" ++
-        "  = help: `ls -la .` says whose they are: run the server as that user. If the disk " ++
-        "is read-only, `findmnt -T app.db` says so. Nothing was changed\n");
+        "  = help: `ls -la .` says whose they are: run the server as that user. If the disk is " ++
+        "read-only, `findmnt -T app.db` says so\n");
 }
 
 test "settings: refused, a database another program reads in another mode" {
@@ -587,7 +607,7 @@ test "settings: refused, a database another program reads in another mode" {
     try testing.expectEqual(c.SQLITE_OK, c.sqlite3_exec(reader, read, null, null, null));
     try env.refuses_unchanged(
         &try env.schema(items_1, &one),
-        locked_words ++ " Nothing was changed\n",
+        locked_title ++ "  = saved: nothing was changed\n" ++ locked_rest,
     );
 }
 
@@ -615,11 +635,12 @@ test "settings: one SQLite answers otherwise for is refused by its name" {
         .message = migrations.Message.init(""),
     } } };
     try testing.expectEqualStrings(
-        "error: app.db does not take the setting foreign_keys = ON\n" ++
+        "error[database_setting]: app.db does not take the setting foreign_keys = ON\n" ++
             "  --> foreign_keys stayed 0\n" ++
+            "  = saved: nothing was changed\n" ++
             "  = why: without it a REFERENCES in schema.sql refuses nothing\n" ++
             "  = help: this server was built with an SQLite that cannot do it: build it with " ++
-            "the one the framework carries, then start again. Nothing was changed\n",
+            "the one the framework carries, then start again\n",
         try env.text(&refusal, &schema),
     );
     // A full disk is not a setting's fault, and has its own words.
@@ -628,12 +649,12 @@ test "settings: one SQLite answers otherwise for is refused by its name" {
         .message = migrations.Message.init("database or disk is full"),
     } } };
     try testing.expectEqualStrings(
-        "error: the disk of app.db is full\n" ++
-            "  --> database or disk is full\n" ++
+        "error[disk_full]: the disk of app.db is full\n" ++
+            "  = saved: nothing was changed\n" ++
+            "  = cause: database or disk is full\n" ++
             "  = why: nothing is wrong with the database: every row that was saved is there\n" ++
             "  = help: make room on that disk (`df -h` shows what is free), then start again. " ++
-            "Delete no file whose name begins with the database's: saved rows are in them. " ++
-            "Nothing was changed\n",
+            "Delete no file whose name begins with the database's: saved rows are in them\n",
         try env.text(&full, &schema),
     );
 }
@@ -645,11 +666,13 @@ test "migrations: refused, a record that is not what the server writes" {
 
     const schema = try env.schema(items_after_2, &two);
     try env.serves(&schema);
-    const words = "error: app.db's record of migrations cannot be read\n" ++
-        "  --> tiger_web_migrations: {s}\n" ++
+    const words = "error[database_unrecorded]: app.db's record of migrations cannot be read\n" ++
+        "  --> the table tiger_web_migrations\n" ++
+        "  = saved: nothing was changed\n" ++
+        "  = cause: {s}\n" ++
         "  = why: the table is the server's own, and it did not write it so: it cannot tell " ++
         "what was applied\n" ++
-        "  = help: " ++ restore_words ++ " Nothing was changed\n";
+        "  = help: " ++ restore_words ++ "\n";
     const damages = [_]struct { [:0]const u8, []const u8 }{
         .{
             "UPDATE tiger_web_migrations SET name = 'x' WHERE number = 2;",
@@ -689,12 +712,13 @@ test "migrations: refused, tables that something else changed" {
         "CREATE VIEW seen AS SELECT 1;");
     try env.refuses_unchanged(
         &schema,
-        "error: the tables of app.db are not as migration 1 left them\n" ++
+        "error[tables_changed]: the tables of app.db are not as migration 1 left them\n" ++
             "  --> index `by_name` is gone; table `items` was changed; view `seen` was added\n" ++
+            "  = saved: nothing was changed\n" ++
             "  = why: something other than a migration changed them, and the server and its " ++
             "next migration were written for the tables as they were\n" ++
-            "  = help: undo it with the sqlite3 tool (the table tiger_web_schema has each as " ++
-            "it was), and write the change as a migration. Nothing was changed\n",
+            "  = help: undo it with the sqlite3 tool (the table tiger_web_schema has each as it " ++
+            "was), and write the change as a migration\n",
     );
 }
 
@@ -706,11 +730,13 @@ test "migrations: refused, a file that is no database" {
     try env.tmp.dir.writeFile(.{ .sub_path = "app.db", .data = "not a database, " ** 64 });
     try env.refuses_unchanged(
         &try env.schema(items_1, &one),
-        "error: app.db is not a database\n  --> file is not a database\n" ++
+        "error[not_a_database]: app.db is not a database\n" ++
+            "  = saved: nothing was changed\n" ++
+            "  = cause: file is not a database\n" ++
             "  = why: the file does not begin as an SQLite database does: another file is in " ++
             "its place, or its beginning was written over\n" ++
             "  = help: if this is the wrong folder, correct --data. If it is the right one, " ++
-            restore_words ++ " Nothing was changed\n",
+            restore_words ++ "\n",
     );
 }
 
@@ -762,8 +788,6 @@ test "migrations: what a script may not hold, and what it may" {
     }
 }
 
-/// The database a script runs on, in a transaction, with a row in each
-/// table, so that a check SQLite makes of the rows has one to make.
 fn script_database() !*c.sqlite3 {
     var db: ?*c.sqlite3 = null;
     try testing.expectEqual(c.SQLITE_OK, c.sqlite3_open(":memory:", &db));
@@ -814,7 +838,6 @@ test "migrations: the build refuses a column SQLite adds only to an empty table"
     }
 }
 
-/// The rebuild of a parent table as the guide shows it.
 const rebuild = "CREATE TABLE items_new (id INTEGER PRIMARY KEY, name TEXT NOT NULL " ++
     "CHECK (name != ''));\n" ++
     "INSERT INTO items_new SELECT id, name FROM items;\n" ++
@@ -850,11 +873,10 @@ test "migrations: a table a view reads is made again only with the view dropped 
         items_1 ++ view,
         &(first ++ [_]File{.{ "0002_names.sql", rebuild }}),
     ))).?;
-    try testing.expect(std.mem.indexOf(
-        u8,
-        refusal,
-        "0002_names.sql:4: error in view names: no such table: main.items",
-    ) != null);
+    for ([_][]const u8{
+        "\n  --> migrations/0002_names.sql:4\n",
+        "\n  = cause: error in view names: no such table: main.items\n",
+    }) |line| try testing.expect(std.mem.indexOf(u8, refusal, line) != null);
     const dropped = "DROP VIEW names;\n" ++ rebuild ++ view;
     try env.serves(&try env.schema(
         items_1 ++ view,
@@ -862,7 +884,6 @@ test "migrations: a table a view reads is made again only with the view dropped 
     ));
 }
 
-/// What the hook below reads of the connection at each step.
 const Steps = struct {
     var db: ?*c.sqlite3 = null;
     var recorded_synchronous: i64 = -1;

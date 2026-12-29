@@ -92,7 +92,8 @@ test "scaffolded project: under dev, a column is added as the guide says, and a 
     // 4. A migration that was applied is edited: the build cannot know,
     // the server refuses to start, and `dev` waits for the next save.
     try dir.writeFile(.{ .sub_path = migration_2, .data = "-- grams\n" ++ add_weight });
-    const refused = "error: migration 2 has changed since it was applied to tiger_web.db";
+    const refused = "error[migration_changed]: migration 2 has changed since it was applied to " ++
+        "tiger_web.db";
     try dev.wait_until_log_count(refused, 1);
     try dev.wait_until_log_count("Waiting for the next save", 1);
     try std.posix.kill(dev.child.?.id, 0);
@@ -181,13 +182,15 @@ test "scaffolded project: one server per database, and one killed leaves it free
     try std.testing.expect(std.mem.indexOf(
         u8,
         second.stderr,
-        "error: built/tiger_web.db is in use by another server: tiger-web (process ",
+        "error[database_in_use]: built/tiger_web.db is in use by another server: tiger-web " ++
+            "(process ",
     ) != null);
     try std.testing.expect(std.mem.endsWith(
         u8,
         second.stderr,
-        "  = why: two servers would write one database and one log\n" ++
-            "  = help: stop the other one first. Nothing was changed\n",
+        "  = saved: nothing was changed\n" ++
+            "  = why: two servers would write one database and one log\n" ++
+            "  = help: stop the other one first\n",
     ));
     {
         try shell.pushd(built.project);
@@ -475,12 +478,12 @@ test "scaffolded project: a new version whose handlers do not load applies no mi
             "threw as it loaded: Error: no key for the payments",
         ) != null);
         try std.testing.expectEqual(null, std.mem.indexOf(u8, failed.stderr, "applying migration"));
-        try std.testing.expect(std.mem.endsWith(
+        try std.testing.expect(std.mem.indexOf(
             u8,
             failed.stderr,
-            "  = note: no table was changed: the version before this one starts on the data " ++
+            "  = saved: no table was changed: the version before this one starts on the data " ++
                 "as it is\n",
-        ));
+        ) != null);
     }
 
     // Version 1 again, built from what it was.

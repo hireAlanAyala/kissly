@@ -116,8 +116,8 @@ test "example shop: a handler that oversells is stopped by the schema's CHECK" {
         return error.TestUnexpectedResult;
     for ([_][]const u8{
         "Nothing was changed.",
-        "cause      write_constraint (application)&#10;applied    nothing",
-        "&#10;error      " ++ refused_text,
+        "error[write_constraint]: .oversell: a rule of the table refused a write&#10;" ++
+            "  = saved: nothing&#10;  = cause: " ++ refused_text,
     }) |part| {
         if (std.mem.indexOf(u8, oversold.body, part) == null) {
             std.debug.print("not on the page: {s}\npage: {s}\n", .{ part, oversold.body });
@@ -150,9 +150,10 @@ test "example shop: a handler that oversells is stopped by the schema's CHECK" {
         });
         try project_tests.replay_expect(shown, 0, &.{
             try shell.fmt("reference         {s}\n", .{hex}),
-            "write_constraint",
+            "error[write_constraint]: .",
+            "a rule of the table refused a write\n  = saved: nothing\n  = cause: " ++
+                refused_text ++ "\n  = help: ",
             "application",
-            "failure text      " ++ refused_text ++ "\n",
         }, &.{});
     }
     // Replay gives the handler the same request, and it answers as it

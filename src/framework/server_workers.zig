@@ -13,6 +13,7 @@ const constants = @import("constants.zig");
 const project_shapes = @import("project.zig");
 const cron = @import("cron.zig");
 const failure_record = @import("failure_record.zig");
+const failure_words = @import("failure_words.zig");
 const fw_worker = @import("worker.zig");
 const marks = @import("marks.zig");
 const pd = @import("pending_dispatch.zig");
@@ -132,7 +133,8 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             }
             const refusal = place_refusal(server, slot.sidecar.handle_dispatches(), count) orelse
                 return true;
-            log.mark.warn("ref={x:0>32}: sidecar: handle RESULT refused: .{s} dispatches {s}", .{
+            // The request's own line says it to the developer (`slot_failed`).
+            log.mark.debug("ref={x:0>32}: sidecar: handle RESULT refused: .{s} dispatches {s}", .{
                 slot.reference,
                 @tagName(slot.sidecar.operation),
                 place_refusal_say(server, refusal),
@@ -986,15 +988,18 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                         .attempt = 1,
                         .call_ticks = call_ticks,
                     }, cause.?, text);
-                    log.mark.warn("ref={x:0>32}: worker failed: .{s} (dispatch op={d} " ++
-                        "index={d}): {s}{s}{s}. Its failure action .{s} is submitted", .{
+                    log.mark.warn("ref={x:0>32}: error[{s}]: worker .{s} (dispatch op={d} " ++
+                        "index={d}): {}. Its failure action .{s} is submitted", .{
                         dispatch.reference,
+                        @tagName(cause.?),
                         @tagName(worker),
                         id.op,
                         id.index,
-                        cause_said(cause.?),
-                        if (text.len > 0) ": " else "",
-                        text,
+                        failure_words.Line{
+                            .cause = cause.?,
+                            .text = text,
+                            .saved = failure_words.saved(.failed),
+                        },
                         @tagName(App.worker_failure(worker)),
                     });
                 },
@@ -1054,7 +1059,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             return protocol.text_stopped(stream.getWritten());
         }
 
-        /// Why a run failed, in the words of its warning.
+        /// Why a run failed, in the words its failure action is given.
         fn cause_said(cause: failure_record.Cause) []const u8 {
             return switch (cause) {
                 .worker_failed => "it threw",

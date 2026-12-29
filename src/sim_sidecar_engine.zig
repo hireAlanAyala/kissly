@@ -192,7 +192,7 @@ test "engine: the same list to a navigation of a write: nothing saved, and its p
     try std.testing.expectEqual(rows_before, sidecar_harness.rows_count(&h));
     for ([_][]const u8{
         "<h1>This page needs its script</h1>",
-        "cause      items_undeliverable (limit)",
+        "error[items_undeliverable]: .",
         "Only the page&#39;s script, the engine, applies one",
         "when <code>ctx.call</code> is null",
     }) |part| {

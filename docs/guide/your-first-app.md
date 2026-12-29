@@ -477,7 +477,9 @@ page says "This could not be done" and "Nothing was changed", the count
 stays as it was, and under `dev` the page also shows why:
 
 ```
-error      UNIQUE constraint failed: votes.item_id, votes.visitor, in write 1: INSERT INTO votes (item_id, visitor) VALUES (?1, ?2)
+error[write_constraint]: .add_vote: a rule of the table refused a write
+  = saved: nothing
+  = cause: UNIQUE constraint failed: votes.item_id, votes.visitor, in write 1: INSERT INTO votes (item_id, visitor) VALUES (?1, ?2)
 ```
 
 Under that are two commands. `tiger-web failures` prints the whole

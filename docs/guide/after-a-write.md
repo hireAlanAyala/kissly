@@ -323,7 +323,8 @@ carried out.
 A page that does not catch a call still tells the visitor. The
 framework's notice is on the page before the call rejects, and when no
 answer came the page's script puts one there: "No answer came. It is
-not known whether this was saved." It stays until another notice takes
+not known whether this was saved. Look before you do it again." It
+stays until another notice takes
 its place, since a later call that works says nothing of this one. A
 page that catches the error shows its own words, and gets no notice
 where no answer came. The console names the action. Nothing is sent

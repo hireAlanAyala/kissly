@@ -33,6 +33,7 @@
 
 const std = @import("std");
 const stdx = @import("stdx");
+const command_error = @import("command_error.zig");
 const assert = std.debug.assert;
 
 const diagnostic = @import("build_diagnostic.zig");
@@ -2676,10 +2677,12 @@ pub fn module_check(
     assert(output.engine_table_start < engine.len);
     const checked = client_engine_check.check(arena, engine) catch |err| switch (err) {
         error.EngineCheckNotRun => {
-            try stderr.print("error: the browser's file could not be checked: `node` could " ++
-                "not be run, or said something the build does not read. The build gives " ++
-                "the file a page loads to node's parser before a browser gets it; " ++
-                "install node, or put it on the PATH.\n", .{});
+            try command_error.write(stderr, .client_unchecked, "the browser's file could not be " ++
+                "checked\n" ++
+                "  = cause: `node` could not be run, or said something the build does not read\n" ++
+                "  = why: the build gives the file a page loads to node's parser before a " ++
+                "browser gets it\n" ++
+                "  = help: install node, or put it on the PATH\n", .{});
             return error.ClientFileNotChecked;
         },
     };

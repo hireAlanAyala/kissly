@@ -21,6 +21,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
 const failure_record = @import("framework/failure_record.zig");
+const failure_words = @import("framework/failure_words.zig");
 const protocol = @import("framework/protocol.zig");
 const http = @import("framework/http.zig");
 const pack_fields = @import("framework/pack_fields.zig");
@@ -284,6 +285,33 @@ fn reference_begins(reference: u128, prefix: []const u8) bool {
     return std.ascii.eqlIgnoreCase(digits[0..prefix.len], prefix);
 }
 
+/// A record's failure, in the shape every error has: what happened, the
+/// place, what is saved, the cause and what to do. A cause this build
+/// does not know, of a newer server's record, is said to be one.
+fn error_write(out: anytype, header: *const SlotHeader, names: Names) !void {
+    const cause = std.meta.intToEnum(failure_record.Cause, header.cause) catch null;
+    const said = failure_words.Said.of(cause, header.text());
+    try out.print("error[{s}]: ", .{enum_name(failure_record.Cause, header.cause)});
+    // The name alone, when this build knows it; its number is a line below.
+    if (names.of(header)) |name| try out.print(".{s}", .{name}) else {
+        try operation_write(out, names, header);
+    }
+    try out.print(": {s}\n", .{
+        if (cause) |known| failure_words.of(known).what else "a newer server wrote it",
+    });
+    if (said.place.len > 0) try out.print("  --> {}\n", .{std.zig.fmtEscapes(said.place)});
+    const outcome = std.meta.intToEnum(failure_record.Outcome, header.outcome) catch null;
+    // An answered CALL has no cause, and is not shown so.
+    if (outcome) |known| if (known != .answered) {
+        try out.print("  = saved: {s}\n", .{failure_words.saved(known)});
+    };
+    if (said.text.len > 0) try out.print("  = cause: {}\n", .{std.zig.fmtEscapes(said.text)});
+    try out.print("  = help: {s}\n\n", .{
+        if (cause) |known| failure_words.of(known).help else "read it with the tiger-web that " ++
+            "wrote it: `tigerweb/bin/tiger-web failures`",
+    });
+}
+
 /// One record in full: its header's fields by name, then, when it kept
 /// them, its frames (`frames` holds them, read and checked).
 /// The fingerprint of the handlers that answered a CALL
@@ -312,9 +340,7 @@ pub fn show(
     try out.print("reference         {x:0>32}\n", .{header.reference});
     // What went wrong comes first: the rest is about it.
     const answered = header.answered() and header.cause == 0;
-    if (!answered) {
-        try out.print("failure text      {}\n", .{std.zig.fmtEscapes(header.text())});
-    }
+    if (!answered) try error_write(out, header, names);
     try out.print("sequence          {d}\n", .{header.sequence});
     try out.writeAll("time              ");
     try time_write(out, header.time_ms);

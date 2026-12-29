@@ -4,6 +4,7 @@
 //! stack of node's own files, or as a syntax error in the SDK.
 
 const std = @import("std");
+const command_error = @import("command_error.zig");
 const assert = std.debug.assert;
 
 /// The oldest node the SDK runs on: `engines` in packages/ts/package.json,
@@ -223,44 +224,36 @@ pub fn package_missing(directory: []const u8, name: []const u8) bool {
 
 pub fn write(writer: anytype, missing: Missing) !void {
     switch (missing) {
-        .node => try writer.print(
-            "error: there is no `node` here to run the handlers with\n" ++
-                "  = why: a TypeScript project's handlers run in Node.js\n" ++
-                "  = help: install Node.js {d} or later (https://nodejs.org), or open the " ++
-                "terminal where it is installed\n",
-            .{node_major_min},
-        ),
-        .node_old => |version| try writer.print(
-            "error: node {s} is too old\n" ++
-                "  = why: the handlers run in Node.js, of version {d} or later\n" ++
-                "  = help: install a newer one (https://nodejs.org), or switch to it: " ++
-                "`node --version` says which one this terminal has\n",
-            .{ version, node_major_min },
-        ),
-        .npm => try writer.writeAll(
-            "error: there is no `npm` here to install the project's packages with\n" ++
-                "  = why: node_modules/ does not have what package.json names\n" ++
-                "  = help: install npm, which comes with Node.js (https://nodejs.org)\n",
-        ),
-        .install_failed => |code| try writer.print(
-            "error: `npm install` failed (exit {d}), for what it says above\n" ++
-                "  = why: node_modules/ does not have what package.json names\n" ++
-                "  = help: if the network was away, try again. Otherwise correct " ++
-                "package.json\n",
-            .{code},
-        ),
-        .packages => try writer.writeAll(
-            "error: npm installed the project's packages, and tsx is not among them\n" ++
-                "  = why: the handlers are TypeScript, which tsx loads\n" ++
-                "  = help: npm install -D tsx\n",
-        ),
-        .package_unnamed => try writer.writeAll(
-            "error: package.json does not name the framework's package\n" ++
-                "  = why: `tiger-web` writes it to tigerweb/node, and npm takes out of " ++
-                "node_modules/ what package.json does not name\n" ++
-                "  = help: add the line `\"tigerweb-node\": " ++ package_named ++
-                "` to \"dependencies\"\n",
-        ),
+        .node => try command_error.write(writer, .node_missing, "there is no `node` here to " ++
+            "run the handlers with\n" ++
+            "  = why: a TypeScript project's handlers run in Node.js\n" ++
+            "  = help: install Node.js {d} or later (https://nodejs.org), or open the " ++
+            "terminal where it is installed\n", .{node_major_min}),
+        .node_old => |version| try command_error.write(writer, .node_old, "node {s} is too " ++
+            "old\n" ++
+            "  = why: the handlers run in Node.js, of version {d} or later\n" ++
+            "  = help: install a newer one (https://nodejs.org), or switch to it: `node " ++
+            "--version` says which one this terminal has\n", .{ version, node_major_min }),
+        .npm => try command_error.write(writer, .npm_missing, "there is no `npm` here to " ++
+            "install the project's packages with\n" ++
+            "  = why: node_modules/ does not have what package.json names\n" ++
+            "  = help: install npm, which comes with Node.js (https://nodejs.org)\n", .{}),
+        .install_failed => |code| try command_error.write(writer, .install_failed, "`npm " ++
+            "install` failed (exit {d}), for what it says above\n" ++
+            "  = why: node_modules/ does not have what package.json names\n" ++
+            "  = help: if the network was away, try again. Otherwise correct package.json\n", .{
+            code,
+        }),
+        .packages => try command_error.write(writer, .packages_missing, "npm installed the " ++
+            "project's packages, and tsx is not among them\n" ++
+            "  = why: the handlers are TypeScript, which tsx loads\n" ++
+            "  = help: npm install -D tsx\n", .{}),
+        .package_unnamed => try command_error.write(writer, .package_unnamed, "package.json " ++
+            "does not name the framework's package\n" ++
+            "  = why: `tiger-web` writes it to tigerweb/node, and npm takes out of " ++
+            "node_modules/ what package.json does not name\n" ++
+            "  = help: add the line `\"tigerweb-node\": " ++ package_named ++
+            "` to \"dependencies\"\n", .{}),
     }
 }
 
@@ -306,7 +299,7 @@ test "project tools: each says what is missing, why, and what to do" {
     for (cases) |missing| {
         text.clearRetainingCapacity();
         try write(text.writer(), missing);
-        try std.testing.expect(std.mem.startsWith(u8, text.items, "error: "));
+        try std.testing.expect(std.mem.startsWith(u8, text.items, "error["));
         try std.testing.expect(std.mem.indexOf(u8, text.items, "\n  = why: ") != null);
         try std.testing.expect(std.mem.indexOf(u8, text.items, "\n  = help: ") != null);
     }

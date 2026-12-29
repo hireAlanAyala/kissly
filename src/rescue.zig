@@ -14,6 +14,7 @@
 //! "A server that lost its files".
 
 const std = @import("std");
+const start_error = @import("framework/start_error.zig");
 const assert = std.debug.assert;
 const posix = std.posix;
 
@@ -55,11 +56,14 @@ pub fn run(arena: std.mem.Allocator, w: std.io.AnyWriter, options: *const Option
     // SQLite makes the -shm again from the -wal: a start is enough.
     const index_only = trouble.file == .shm and trouble.what == .smaller;
     if (options.workers == null or index_only) {
-        w.print("error: {s} {s} while the server ran on it, so the server stopped\n" ++
-            "  = help: start it again{s}\n", .{
+        start_error.write(w, .database_lost, "{s} {s} while the server ran on it, so the server " ++
+            "stopped\n" ++
+            "  = saved: {s}\n" ++
+            "  = help: start it again\n", .{
             file,
             what_happened(trouble.what),
-            if (index_only) ": every save is in the other files" else "",
+            if (index_only) "every save is in the other files" else "nothing is kept of " ++
+                "development data",
         }) catch {};
         return;
     }
@@ -187,12 +191,13 @@ fn overwritten_leave(
     folder: []const u8,
     file: []const u8,
 ) void {
-    var text = std.ArrayListUnmanaged(u8).empty;
-    migrations.restore_write(text.writer(arena), folder) catch {};
-    w.print("error: {s} {s} while the server ran on it, so the server stopped\n" ++
-        "  = why: another program put its bytes into the file, or cut it. Nobody has what was " ++
-        "in it, so no copy was made\n" ++
-        "  = help: {s}\n", .{ file, what_happened(.smaller), text.items }) catch {};
+    start_error.write(w, .database_lost, "{s} {s} while the server ran on it, so the server " ++
+        "stopped\n" ++
+        "  = saved: nobody has what was in it, so no copy was made\n" ++
+        "  = why: another program put its bytes into the file, or cut it\n" ++
+        "  = help: {}\n", .{
+        file, what_happened(.smaller), migrations.Restore{ .folder = folder },
+    }) catch {};
     overwritten_note(arena, folder) catch |err| {
         w.print("warning: {s}/" ++ data_folder.overwritten_name ++ " could not be made ({s}): " ++
             "it keeps a start from running on that file. Do not start the site on it\n", .{
@@ -214,16 +219,18 @@ fn failed_write(
     failure: *const database_copy.Failure,
     asked: bool,
 ) !void {
-    try w.writeAll("error: what was saved could not be written to a new file: ");
-    try failure.write(w);
-    try w.print("\n" ++
-        "  = why: the database is gone, and this server has the only copy of it. {s}\n" ++
+    try start_error.write(w, .rescue_failed, "what was saved could not be written to a new " ++
+        "file\n" ++
+        "  = saved: this server has the only copy of it, and the database is gone\n" ++
+        "  = cause: {}\n" ++
+        "  = why: {s}\n" ++
         "  = help: make {s} a folder it can write in, with room. It tries every {d} seconds, " ++
         "and ends when the copy is made\n", .{
+        failure,
         if (asked)
-            "So it does not end now, as it was asked to: killing it (kill -9) loses the saves"
+            "it does not end now, as it was asked to: killing it (kill -9) loses the saves"
         else
-            "Do not kill it",
+            "killing it (kill -9) loses the saves",
         folder,
         @divExact(try_interval_ns, std.time.ns_per_s),
     });
@@ -237,14 +244,13 @@ fn rescued_write(
     path: []const u8,
     workers: *const database_copy.Workers,
 ) !void {
-    try w.print("error: {s} {s} while the server ran on it, so the server stopped\n" ++
+    try start_error.write(w, .database_lost, "{s} {s} while the server ran on it, so the server " ++
+        "stopped\n" ++
         "  --> {s}\n" ++
-        "  = why: what it saved from then on would have been in no file. Every save it answered " ++
-        "is in the file above (", .{ file, what_happened(what), path });
-    try workers.write(w);
-    try w.print(")\n" ++
+        "  = saved: every save it answered is in the file above ({})\n" ++
+        "  = why: what it saved from then on would have been in no file\n" ++
         "  = help: put it in its place, then start again: `tiger-web restore --data={s} {s}`\n", .{
-        folder, path,
+        file, what_happened(what), path, workers, folder, path,
     });
 }
 

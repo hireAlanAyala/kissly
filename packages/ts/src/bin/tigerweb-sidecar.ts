@@ -89,7 +89,7 @@ try {
   const fingerprint = handlersFingerprint(process.cwd());
   const fingerprint_ms = (performance.now() - fingerprintStart).toFixed(1);
   // What is wrong with the generated module, if anything, is said by
-  // `generatedLoad` in the line it throws.
+  // `generatedLoad` in the text it throws.
   const registry = await generatedLoad(genPath);
   // Said once they loaded: handlers that do not are tried again and
   // again, and why is said once (load_failure.ts).
@@ -105,6 +105,8 @@ try {
 } catch (e: any) {
   const message = String(e?.message ?? e);
   startFailureSay(
-    message.startsWith("error: ") ? message : `error: failed to load handlers: ${message}`);
+    message.startsWith("error[") ? message :
+      `error[handlers_stale]: your handlers cannot be loaded\n  = cause: ${message}\n` +
+      "  = help: `tiger-web build`, in the project's folder, writes what they are loaded from");
   process.exit(1);
 }

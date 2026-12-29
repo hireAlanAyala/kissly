@@ -11,6 +11,7 @@
 //! another: a new `tiger-web`.
 
 const std = @import("std");
+const command_error = @import("command_error.zig");
 const assert = std.debug.assert;
 
 /// Where a project's written tests are (`check_main.zig`).
@@ -130,18 +131,19 @@ pub fn ready(
 }
 
 pub fn write(writer: anytype, refused: Refused) !void {
-    try writer.writeAll("error: what runs a page under `check` could not be installed\n" ++
-        " --> " ++ dir ++ "\n");
-    switch (refused) {
-        .npm => try writer.writeAll("  = cause: there is no `npm` here\n"),
-        .install_failed => |code| try writer.print("  = cause: `npm ci` ended with code " ++
-            "{d}, and said why above\n", .{code}),
-    }
-    try writer.writeAll("  = why: a test that opens a page (`opens`) runs the page's own " ++
-        "script in node, on the package jsdom, which only `check` uses\n" ++
-        "  = help: it is downloaded once; with no network, run `tiger-web check` where " ++
-        "there is one. A test that opens no page is run without it, by its name: " ++
-        "`tiger-web check tests/<name>.test`\n");
+    const title = "what runs a page under `check` could not be installed\n" ++
+        "  --> " ++ dir ++ "\n";
+    const rest = "  = why: a test that opens a page (`opens`) runs the page's own script in " ++
+        "node, on the package jsdom, which only `check` uses\n" ++
+        "  = help: it is downloaded once; with no network, run `tiger-web check` where there " ++
+        "is one. A test that opens no page is run without it, by its name: `tiger-web check " ++
+        "tests/<name>.test`\n";
+    try switch (refused) {
+        .npm => command_error.write(writer, .pages_uninstalled, title ++
+            "  = cause: there is no `npm` here\n" ++ rest, .{}),
+        .install_failed => |code| command_error.write(writer, .pages_uninstalled, title ++
+            "  = cause: `npm ci` ended with code {d}, and said why above\n" ++ rest, .{code}),
+    };
 }
 
 test "text_wants: a step on a page, and no other line" {

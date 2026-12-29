@@ -192,7 +192,7 @@ test "packs: the largest file, into a development server's folder, saved, and af
     try std.testing.expect(std.mem.indexOf(u8, refused, "pack_not_read") != null);
     try expect_seen(&server, done.name, bytes);
     try expect_claims(&server, 1);
-    try std.testing.expect(std.mem.indexOf(u8, try server.said(), "error") == null);
+    try std.testing.expect(std.mem.indexOf(u8, try server.said(), "error(") == null);
 }
 
 fn visit(server: *Server) ![]const u8 {
@@ -366,18 +366,20 @@ test "packs: a start without a bucket is refused, and says what to set" {
     });
     try std.testing.expectEqual(1, refused.term.Exited);
     for ([_][]const u8{
-        "error: this application keeps files that people add, and no bucket is set",
+        "error[pack_missing]: this application keeps files that people add, and no bucket is set",
         "--pack=https://<endpoint>/<bucket>",
-        "error: this application deletes files (pack.delete), and nothing says how long",
+        "error[pack_delete_days_missing]: this application deletes files (pack.delete), and " ++
+            "nothing says how long",
         "--pack-delete-days=<days>",
-        "error: this application keeps files, and nothing says how much may be added in an hour",
+        "error[pack_hour_missing]: this application keeps files, and nothing says how much may " ++
+            "be added in an hour",
         "recommended: --pack-hour-site=1GiB --pack-hour-person=256MiB " ++
             "--pack-hour-strangers=512MiB",
         "PACK_KEY_ID",
         "PACK_SECRET",
         // In one go with what every start needs.
-        "error: the server has no secret key",
-        "error: start needs --address=",
+        "error[secret_key_missing]: the server has no secret key",
+        "error[address_missing]: start needs --address=",
     }) |text| try std.testing.expect(std.mem.indexOf(u8, refused.stderr, text) != null);
 
     // Another application is told that it needs none.

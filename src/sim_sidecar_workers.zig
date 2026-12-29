@@ -173,7 +173,7 @@ fn run_to_deadline(h: *TestHarness, index: u8) !pd.DispatchId {
     tick_until(h, deadline - 1);
     try std.testing.expect(entry.state == .in_flight);
 
-    const mark = marks.check("worker failed: .");
+    const mark = marks.check("error[{s}]: worker .{s} (dispatch");
     h.tick_all();
     try std.testing.expectEqual(deadline, h.server.tick_count);
     try mark.expect_hit();
@@ -257,7 +257,7 @@ test "worker: a handle that fails dispatches nothing, whatever its RESULT carrie
     // What came with the failure is the sidecar's reason, as far as the
     // server knows: it goes to the server's log (cut, and with nothing
     // unprintable), and not to the client.
-    const mark = marks.check("sidecar failed: .");
+    const mark = marks.check("error[{s}]: {s} .{s} (");
     h.inject_post();
     const resp = h.wait_response() orelse return error.TestUnexpectedResult;
     try mark.expect_hit();
@@ -730,7 +730,7 @@ test "worker: a run that finished just before its process's close was read keeps
         const index = h.worker_in_flight_index().?;
         const process = worker_process_of(&h, index);
         const handled_before = h.sidecar.submitted_handle_calls;
-        const ended = marks.check("worker failed: .");
+        const ended = marks.check("error[{s}]: worker .{s} (dispatch");
 
         h.worker_answer(if (named) answer_named else .none);
         const assignment = h.server.worker_dispatch.entries[index].assignment;
@@ -792,14 +792,14 @@ test "worker: a run that threw, passed its deadline or lost its process: its fai
         const handled_before = h.sidecar.submitted_handle_calls;
         switch (ending) {
             .threw => {
-                const failed = marks.check("worker failed: .");
+                const failed = marks.check("error[{s}]: worker .{s} (dispatch");
                 h.worker_answer(.{ .threw = "card declined" });
                 h.run_until(submitted_settled);
                 try failed.expect_hit();
             },
             .deadline => _ = try run_to_deadline(&h, index),
             .process_closed => {
-                const failed = marks.check("worker failed: .");
+                const failed = marks.check("error[{s}]: worker .{s} (dispatch");
                 h.worker_process_close(worker_process_of(&h, index));
                 try failed.expect_hit();
             },
@@ -1402,7 +1402,7 @@ test "worker: named data that is not JSON fails the run, as a violation; nothing
     h.connect_sidecar();
     h.connect_http();
     const op_dispatched = (try h.dispatch_worker()) - 1;
-    const refused = marks.check("worker failed: .");
+    const refused = marks.check("error[{s}]: worker .{s} (dispatch");
     h.worker_answer(.{ .named = .{
         .operation = worker_named,
         .id = worker_dispatch_id,
@@ -1485,7 +1485,7 @@ test "worker: a RESULT naming what the worker may not, or that is no RESULT, fai
     };
     for (&answers, 1..) |*case, runs| {
         const op_dispatched = (try h.dispatch_worker()) - 1;
-        const failed = marks.check("worker failed: .");
+        const failed = marks.check("error[{s}]: worker .{s} (dispatch");
         h.worker_answer(case.answer);
         try std.testing.expect(h.worker_lifecycle_settles());
         try failed.expect_hit();
@@ -2153,7 +2153,7 @@ test "worker: one that asks one query more than it has fails, as one that threw"
         try std.testing.expectEqual(handled_before, h.sidecar.submitted_handle_calls);
 
         // One more: not run, and the run has failed, and is stopped.
-        const failed = marks.check("worker failed: .");
+        const failed = marks.check("error[{s}]: worker .{s} (dispatch");
         try std.testing.expect(!worker_query(&h, constants.worker_queries_max, "SELECT 1"));
         try failed.expect_hit();
         const entry = &h.server.worker_dispatch.entries[index];

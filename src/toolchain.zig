@@ -22,6 +22,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
+const command_error = @import("command_error.zig");
 const assert = std.debug.assert;
 
 const XzStreamType = @import("xz_stream.zig").XzStreamType;
@@ -182,13 +183,12 @@ pub fn compiler_ensure(
             });
         }
     } else {
-        stderr.print(
-            \\error: could not download the Zig {s} compiler from any source.
-            \\
-            \\Building a project needs the Zig {s} compiler. To use one that is
-            \\already on this machine, set {s} to its absolute path.
-            \\
-        , .{ zig_version, zig_version, env_zig }) catch {};
+        command_error.write(stderr, .compiler_download, "the compiler that builds your server " ++
+            "could not be downloaded\n" ++
+            "  = cause: the warnings above, one for each place it is taken from\n" ++
+            "  = why: a project is compiled with Zig {s}, once downloaded for all of them\n" ++
+            "  = help: build again when there is a network. To use one that is on this machine " ++
+            "already, set " ++ env_zig ++ " to its absolute path\n", .{zig_version}) catch {};
         return error.CompilerDownloadFailed;
     }
     try compiler_install(cache, directory, archive, zig_archive.sha256);

@@ -399,7 +399,10 @@ export function registryFrom(generated: any): SidecarRegistry {
  *  the thrown one's `cause`. */
 export async function generatedLoad(genPath: string): Promise<SidecarRegistry> {
   if (!existsSync(genPath)) {
-    throw new Error(`error: ${genPath} not found. Run 'tiger-web build' first`);
+    throw new Error("error[handlers_unbuilt]: the project has not been built here\n" +
+      `  --> ${genPath}\n` +
+      "  = cause: there is no such file\n" +
+      "  = help: `tiger-web build`, in the project's folder, writes it");
   }
   let generated: any;
   try {
@@ -412,21 +415,24 @@ export async function generatedLoad(genPath: string): Promise<SidecarRegistry> {
     // what a handler file imports is the developer's (`loadFailureText`).
     if (e?.code === "ERR_MODULE_NOT_FOUND" &&
       message.endsWith(` imported from ${generatedPath}`)) {
-      throw new Error(`error: ${genPath} imports a module that was not found (${message}). A ` +
-        "handler file was moved or deleted since the last build: run 'tiger-web build'",
-      { cause: e });
+      throw new Error("error[handlers_stale]: a handler file was moved or deleted since the " +
+        `last build\n  --> ${genPath}\n  = cause: ${message}\n` +
+        "  = help: `tiger-web build` binds your functions as the files are now", { cause: e });
     }
     if (e instanceof SyntaxError && /does not provide an export named/.test(message) &&
       String(e.stack).startsWith(`${generatedPath}:`)) {
-      throw new Error(`error: ${genPath} names a function its file no longer exports ` +
-        `(${message}). Run 'tiger-web build'`, { cause: e });
+      throw new Error("error[handlers_stale]: a function was renamed since the last build, or " +
+        `is no longer exported\n  --> ${genPath}\n  = cause: ${message}\n` +
+        "  = help: `tiger-web build` binds your functions as the files are now", { cause: e });
     }
     throw new Error(await loadFailureText(e, generatedPath), { cause: e });
   }
   try {
     return registryFrom(generated);
   } catch (e: any) {
-    throw new Error(`error: failed to load handlers: ${e?.message ?? e}`, { cause: e });
+    throw new Error("error[handlers_stale]: what was built here cannot be used\n" +
+      `  --> ${genPath}\n  = cause: ${e?.message ?? e}\n` +
+      "  = help: `tiger-web build` writes it again", { cause: e });
   }
 }
 

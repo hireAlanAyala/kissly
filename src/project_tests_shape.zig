@@ -102,7 +102,7 @@ test "scaffolded project: a fresh clone needs `tiger-web dev` alone" {
     // had some.
     try dir.deleteTree("src");
     try dir.makeDir("src");
-    const none = "error: there is no action in src/\n" ++
+    const none = "error[actions_missing]: there is no action in src/\n" ++
         "  = why: a test and a recorded call each run the project's actions\n" ++
         "  = help: write one: tigerweb/guide/start.md\n";
     try refused(shell, clone, "check", none);
@@ -121,10 +121,10 @@ fn locked_refused(shell: *Shell) !void {
     const result = try shell.exec_raw("{cli} build --locked", .{ .cli = project_tests.cli_exe });
     errdefer std.debug.print("{s}{s}\n", .{ result.stdout, result.stderr });
     try std.testing.expectEqual(std.process.Child.Term{ .Exited = 1 }, result.term);
-    try std.testing.expectStringEndsWith(result.stderr, "error: operations.json has no " ++
-        "number for .create_item, .list_items, and --locked gives none\n" ++
-        "  = why: the number is kept in the saved data, so a new one is read before it is " ++
-        "used\n  = help: run `tiger-web build`, and commit operations.json\n");
+    try std.testing.expectStringEndsWith(result.stderr, "error[registry_locked]: " ++
+        "operations.json has no number for .create_item, .list_items, and --locked gives none\n" ++
+        "  = why: the number is kept in the saved data, so a new one is read before it is used\n" ++
+        "  = help: run `tiger-web build`, and commit operations.json\n");
     try std.testing.expectError(error.FileNotFound, shell.cwd.access("operations.json", .{}));
 }
 
@@ -148,7 +148,8 @@ test "scaffolded project: what projects had before is refused, with what is writ
     const lines = [_]struct { text: []const u8, said: []const u8 }{
         .{
             .text = settings_version ++ "build = npx tigerweb-codegen a b\n",
-            .said = "error: .tigerweb:2: the `build` line is gone\n" ++
+            .said = "error[setting_gone]: the `build` line is gone\n" ++
+                "  --> .tigerweb:2\n" ++
                 "  = why: `tiger-web` runs its own code generation, and no command of the " ++
                 "project's\n" ++
                 "  = help: take the line out. A command of your own is run before " ++
@@ -156,25 +157,27 @@ test "scaffolded project: what projects had before is refused, with what is writ
         },
         .{
             .text = "start = exec node x\n" ++ settings_version,
-            .said = "error: .tigerweb:1: the `start` line is gone\n" ++
+            .said = "error[setting_gone]: the `start` line is gone\n" ++
+                "  --> .tigerweb:1\n" ++
                 "  = why: the server starts the processes that run the handlers itself\n" ++
                 "  = help: take the line out\n",
         },
         .{
             .text = "body_max = 4096\n",
-            .said = "error: .tigerweb does not say which version of tiger-web the project is " ++
-                "built with\n" ++
+            .said = "error[version_missing]: .tigerweb does not say which version of tiger-web " ++
+                "the project is built with\n" ++
                 "  = why: another version may read the project otherwise, so each builds only " ++
                 "the projects that name it\n" ++
                 "  = help: this one is 0.1.0: add the line `version = 0.1.0`\n",
         },
         .{
             .text = "version = 0.2.0\n",
-            .said = "error: the project is built with tiger-web 0.2.0, and this is 0.1.0\n" ++
+            .said = "error[version_other]: the project is built with tiger-web 0.2.0, and this " ++
+                "is 0.1.0\n" ++
                 "  --> .tigerweb\n" ++
                 "  = why: another version may read the project otherwise\n" ++
-                "  = help: use tiger-web 0.2.0. Or, to move the project to this one, read " ++
-                "what changed since, and write `version = 0.1.0`\n",
+                "  = help: use tiger-web 0.2.0. Or, to move the project to this one, read what " ++
+                "changed since, and write `version = 0.1.0`\n",
         },
     };
     for (lines) |line| {
@@ -187,13 +190,13 @@ test "scaffolded project: what projects had before is refused, with what is writ
 
     // The folder of the actions, in the command and in the project.
     for ([_][]const u8{ "build", "dev", "check" }) |command| {
-        const said = try shell.fmt("error: `{s}` does not take `src/` any more\n" ++
-            "  = help: leave the folder out: the project's actions are in src/, and the " ++
-            "command is the same from any folder of the project\n", .{command});
+        const said = try shell.fmt("error[argument_gone]: `{s}` does not take `src/` any more\n" ++
+            "  = help: leave the folder out: the project's actions are in src/, and the command " ++
+            "is the same from any folder of the project\n", .{command});
         try refused(shell, project, try shell.fmt("{s} src/", .{command}), said);
     }
     try dir.rename("src", "handlers");
-    try refused(shell, project, "build", "error: the project has no src/\n" ++
+    try refused(shell, project, "build", "error[src_missing]: the project has no src/\n" ++
         "  = why: a project's actions are in src/, which every command reads\n" ++
         "  = help: it has a handlers/, as projects had before: `git mv handlers src`, and " ++
         "`src` for `handlers` in tsconfig.json\n");
@@ -202,12 +205,13 @@ test "scaffolded project: what projects had before is refused, with what is writ
     // The numbers of the actions: never given anew beside the old ones.
     try dir.makePath("tigerweb");
     try dir.writeFile(.{ .sub_path = "tigerweb/operations.json", .data = "{\"a\": 7}\n" });
-    try refused(shell, project, "build", "error: the numbers of the project's actions are in " ++
-        "tigerweb/operations.json, and are read from operations.json in the project's folder\n" ++
+    try refused(shell, project, "build", "error[registry_moved]: the numbers of the project's " ++
+        "actions are in tigerweb/operations.json, and are read from operations.json in the " ++
+        "project's folder\n" ++
         "  = why: they are in the saved data, so they are committed, and everything in " ++
         "tigerweb/ is generated and ignored\n" ++
-        "  = help: `git mv tigerweb/operations.json operations.json`, and `tigerweb/` alone " ++
-        "in .gitignore\n");
+        "  = help: `git mv tigerweb/operations.json operations.json`, and `tigerweb/` alone in " ++
+        ".gitignore\n");
     try dir.deleteFile("tigerweb/operations.json");
 
     // The framework's package, not named.
@@ -218,8 +222,8 @@ test "scaffolded project: what projects had before is refused, with what is writ
         .sub_path = "package.json",
         .data = try std.mem.replaceOwned(u8, arena, package, named, "0.1.0"),
     });
-    try refused(shell, project, "build", "error: package.json does not name the framework's " ++
-        "package\n" ++
+    try refused(shell, project, "build", "error[package_unnamed]: package.json does not name " ++
+        "the framework's package\n" ++
         "  = why: `tiger-web` writes it to tigerweb/node, and npm takes out of node_modules/ " ++
         "what package.json does not name\n" ++
         "  = help: add the line `\"tigerweb-node\": \"file:tigerweb/node\"` to " ++
@@ -228,17 +232,18 @@ test "scaffolded project: what projects had before is refused, with what is writ
 
     // `start`'s command. (Read before the server is looked for: there is
     // none here.)
-    try refused(shell, project, "start --data=. -- sh", "error: `start` does not take `--` " ++
-        "any more\n  = help: end the command before the `--`: the server starts the processes " ++
-        "that run the project's handlers itself\n");
+    try refused(shell, project, "start --data=. -- sh", "error[argument_gone]: `start` does not " ++
+        "take `--` any more\n" ++
+        "  = help: end the command before the `--`: the server starts the processes that run " ++
+        "the project's handlers itself\n");
 
     // Outside a project.
     const above = std.fs.path.dirname(project).?;
     for ([_][]const u8{ "build", "failures", "start --port=1" }) |command| {
-        try refused(shell, above, command, "error: there is no .tigerweb file here or in a " ++
-            "folder above, so this is not in a project\n" ++
-            "  = help: go to the project's folder, or make a project: " ++
-            "`tiger-web new --ts my-app`\n");
+        try refused(shell, above, command, "error[project_missing]: there is no .tigerweb file " ++
+            "here or in a folder above, so this is not in a project\n" ++
+            "  = help: go to the project's folder, or make a project: `tiger-web new --ts " ++
+            "my-app`\n");
     }
 
     // None of it wrote a thing.

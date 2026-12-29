@@ -68,6 +68,6 @@ test "scaffolded project: a server stopped under dev ends dev, and no trace of o
         try std.testing.expectEqual(std.process.Child.Term{ .Exited = end.exit_code }, term);
         try std.testing.expect(std.mem.endsWith(u8, log, end.said));
         try std.testing.expectEqual(null, std.mem.indexOf(u8, log, ".zig:"));
-        try std.testing.expectEqual(null, std.mem.indexOf(u8, log, "error: "));
+        try std.testing.expectEqual(null, std.mem.indexOf(u8, log, "error["));
     }
 }

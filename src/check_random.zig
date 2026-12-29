@@ -30,6 +30,7 @@
 //! change to either gives others.
 
 const std = @import("std");
+const command_error = @import("command_error.zig");
 const assert = std.debug.assert;
 
 const App = @import("app.zig");
@@ -361,7 +362,11 @@ pub const Random = struct {
         assert(random.kept == null);
         random.again.process = null;
         random.lane_make(number) catch |err| {
-            std.io.getStdErr().writer().print("error: random requests: {s}\n", .{
+            command_error.write(std.io.getStdErr().writer(), .random_failed, "the random " ++
+                "requests could not be sent\n" ++
+                "  = cause: {s}\n" ++
+                "  = help: run `tiger-web check` again; if it comes again, report it with these " ++
+                "lines\n", .{
                 @errorName(err),
             }) catch {};
             std.posix.exit(1);
@@ -998,8 +1003,8 @@ pub const Random = struct {
         var buffered = std.io.bufferedWriter(std.io.getStdErr().writer());
         const writer = buffered.writer();
         try refusals.write(writer, .{ .path = path, .content = content });
-        try writer.print("error: {s} is not as `check` wrote it, and cannot be read as a " ++
-            "test: it is kept as it is, and was not played\n" ++
+        try command_error.write(writer, .test_damaged, "{s} is not as `check` wrote it, and " ++
+            "cannot be read as a test: it is kept as it is, and was not played\n" ++
             "  = help: mend the line above; or, if you do not want it, `rm {s}`\n", .{
             path, path,
         });

@@ -25,6 +25,7 @@
 //! (`server_packs_erase.zig`).
 
 const std = @import("std");
+const command_error = @import("command_error.zig");
 const assert = std.debug.assert;
 const posix = std.posix;
 
@@ -59,16 +60,19 @@ const Restore = struct {
     replaced: []const u8,
 
     fn failed(work: *const Restore, failure: *const database_copy.Failure) Error {
-        try work.errors.writeAll("error: the restore stopped: ");
-        try failure.write(work.errors);
         if (there(work.restored)) {
-            try work.errors.print("\n  = help: when that is cured, end it: `tiger-web restore " ++
-                "--data={s} {s}`. Nothing is lost: what was there is kept\n", .{
-                work.folder, work.restored,
+            try command_error.write(work.errors, .restore_stopped, "the restore stopped\n" ++
+                "  = saved: nothing is lost: what was there is kept\n" ++
+                "  = cause: {}\n" ++
+                "  = help: when that is cured, end it: `tiger-web restore --data={s} {s}`\n", .{
+                failure, work.folder, work.restored,
             });
         } else {
-            try work.errors.writeAll("\n  = help: if the disk is full, make room on it (`df " ++
-                "-h` shows what is free), then give the command again. Nothing was changed\n");
+            try command_error.write(work.errors, .restore_stopped, "the restore stopped\n" ++
+                "  = saved: nothing was changed\n" ++
+                "  = cause: {}\n" ++
+                "  = help: if the disk is full, make room on it (`df -h` shows what is free), " ++
+                "then give the command again\n", .{failure});
         }
         return error.Refused;
     }
@@ -89,7 +93,12 @@ pub fn restore(
     const made = if (posix.mkdir(folder, 0o700)) |_| true else |err| switch (err) {
         error.PathAlreadyExists => false,
         else => {
-            try errors.print("error: {s} could not be made: {s}\n", .{ folder, @errorName(err) });
+            try command_error.write(errors, .folder_unmade, "the folder {s} could not be made\n" ++
+                "  = saved: nothing was changed\n" ++
+                "  = cause: {s}\n" ++
+                "  = help: make the folder it goes in, or name one your user may write in\n", .{
+                folder, @errorName(err),
+            });
             return error.Refused;
         },
     };
@@ -103,7 +112,11 @@ pub fn restore(
                 try data_folder.unsettled_write(errors, folder, &.restore_running);
             },
             error.DatabaseLinked, error.DatabaseUnopenable => {
-                try errors.print("error: {s} could not be made. Nothing was changed\n", .{
+                try command_error.write(errors, .folder_unmade, "{s} could not be made\n" ++
+                    "  = saved: nothing was changed\n" ++
+                    "  = cause: the warning above says it\n" ++
+                    "  = help: `ls -la` in its folder says whose the files are: give the " ++
+                    "command as that user\n", .{
                     note_path,
                 });
             },
@@ -189,7 +202,7 @@ fn put_in_place(work: *const Restore, out: std.io.AnyWriter, note_lock: posix.fd
     if (ending) {
         try out.writeAll("Workers that had not finished when the copy was made are not run\n");
     } else if (workers) |*found| {
-        try found.write(out);
+        try out.print("{}", .{found});
         try out.writeAll(if (found.total() == 0)
             " when the copy was made\n"
         else
@@ -239,7 +252,7 @@ fn copy_make(
         work.folder,
         size,
         disk.free_min,
-        "Nothing was changed",
+        "nothing was changed",
     )) return error.Refused;
     try note_write(work, note_lock, failure);
 
@@ -273,9 +286,10 @@ fn copy_settle(
     defer storage.deinit();
 
     if (!storage.log_table_exists()) {
-        try work.errors.print("error: {s} is not a database of a site: it was not made by " ++
-            "`tiger-web create`\n" ++
-            "  = help: name the site's backup. Nothing was changed\n", .{work.file});
+        try command_error.write(work.errors, .backup_not_site, "{s} is not a database of a " ++
+            "site: it was not made by `tiger-web create`\n" ++
+            "  = saved: nothing was changed\n" ++
+            "  = help: name the site's backup\n", .{work.file});
         return error.Refused;
     }
     if (storage.check()) |refusal| if (try build_refused(work, &refusal)) return error.Refused;
@@ -440,16 +454,18 @@ fn file_refused(w: std.io.AnyWriter, data: []const u8, file: []const u8) Error!b
             error.FileNotFound => "it is not there",
             else => @errorName(err),
         };
-        try w.print("error: {s} cannot be restored from: {s}\n" ++
-            "  = help: name the file `tiger-web backup` made. Nothing was changed\n", .{
-            file, reason,
-        });
+        try command_error.write(w, .backup_unread, "{s} cannot be restored from\n" ++
+            "  = saved: nothing was changed\n" ++
+            "  = cause: {s}\n" ++
+            "  = help: name the file `tiger-web backup` made\n", .{ file, reason });
         return true;
     };
     if (posix.S.ISDIR(stat.mode)) {
-        try w.print("error: {s} is a folder, and a restore is from a file\n" ++
+        try command_error.write(w, .backup_is_folder, "{s} is a folder, and a restore is " ++
+            "from a file\n" ++
+            "  = saved: nothing was changed\n" ++
             "  = help: name the database in it: `tiger-web restore --data={s} {s}/" ++
-            data_folder.database_name ++ "`. Nothing was changed\n", .{
+            data_folder.database_name ++ "`\n", .{
             file, data, std.mem.trimRight(u8, file, "/"),
         });
         return true;
@@ -461,13 +477,19 @@ fn file_refused(w: std.io.AnyWriter, data: []const u8, file: []const u8) Error!b
             error.AccessDenied => return file_forbidden(w, file),
             else => @errorName(err),
         };
-        try w.print("error: {s} cannot be read: {s}. Nothing was changed\n", .{ file, reason });
+        try command_error.write(w, .backup_unread, "{s} cannot be read\n" ++
+            "  = saved: nothing was changed\n" ++
+            "  = cause: {s}\n" ++
+            "  = help: `ls -l {s}` says whether it is there, and whose it is\n", .{
+            file, reason, file,
+        });
         return true;
     };
     if (std.mem.eql(u8, beginning[0..size], magic)) return false;
-    try w.print("error: {s} is not a database\n" ++
+    try command_error.write(w, .not_a_database, "{s} is not a database\n" ++
+        "  = saved: nothing was changed\n" ++
         "  = why: {s}\n" ++
-        "  = help: name the file `tiger-web backup` made. Nothing was changed\n", .{
+        "  = help: name the file `tiger-web backup` made\n", .{
         file, if (stat.size == 0)
             "it is empty"
         else
@@ -480,11 +502,12 @@ fn file_refused(w: std.io.AnyWriter, data: []const u8, file: []const u8) Error!b
 /// backup copied to a new machine into somebody's home folder, and this
 /// the site's user, whom the folder is closed to.
 fn file_forbidden(w: std.io.AnyWriter, file: []const u8) !bool {
-    try w.print("error: this user, number {d}, may not read {s}\n" ++
+    try command_error.write(w, .backup_closed, "this user, number {d}, may not read {s}\n" ++
+        "  = saved: nothing was changed\n" ++
         "  = why: the file, or a folder it is in, is closed to other users, as a home " ++
         "folder is\n" ++
         "  = help: put a copy where this user can read it, as its own. For the user shop: " ++
-        "`sudo install -m 600 -o shop -g shop {s} /mnt/backups/`. Nothing was changed\n", .{
+        "`sudo install -m 600 -o shop -g shop {s} /mnt/backups/`\n", .{
         std.os.linux.geteuid(), file, file,
     });
     return true;
@@ -499,9 +522,11 @@ fn beginning_read(file: []const u8, buffer: []u8) !usize {
 }
 
 fn damaged_write(work: *const Restore, said: []const u8) !void {
-    try work.errors.print("error: {s} is damaged, so it was not put in place\n" ++
+    try command_error.write(work.errors, .database_damaged, "{s} is damaged, so it was not " ++
+        "put in place\n" ++
         "  --> {s}\n" ++
-        "  = help: take the backup before it. Nothing was changed\n", .{ work.file, said });
+        "  = saved: nothing was changed\n" ++
+        "  = help: take the backup before it\n", .{ work.file, said });
 }
 
 /// A database a server of this build would refuse for good. What a start
@@ -511,18 +536,22 @@ fn build_refused(work: *const Restore, refusal: *const migrations.Refusal) !bool
     const w = work.errors;
     const count = App.schema.migrations.len;
     switch (refusal.reason) {
-        .newer => |*row| try w.print("error: {s} is newer than this build: it has migration " ++
-            "{d} ({s}), and the build has {d}\n" ++
+        .newer => |*row| try command_error.write(w, .database_newer, "{s} is newer than " ++
+            "this build: it has migration {d} ({s}), and the build has {d}\n" ++
+            "  = saved: nothing was changed\n" ++
             "  = why: a start of this build on it would be refused\n" ++
-            "  = help: give the command to the build that has migration {d}, or take a backup " ++
-            "from before it. Nothing was changed\n", .{
+            "  = help: give the command to the build that has migration {d}, or take a " ++
+            "backup from before it\n", .{
             work.file, row.number, row.name.slice(), count, row.number,
         }),
-        .unrecorded, .record_unreadable => try w.print("error: {s} does not say which " ++
-            "migrations it has\n" ++
+        .unrecorded,
+        .record_unreadable,
+        => try command_error.write(w, .database_unrecorded, "{s} does not say which migrations " ++
+            "it has\n" ++
+            "  = saved: nothing was changed\n" ++
             "  = why: its table tiger_web_migrations is not as a server wrote it, and a start " ++
             "on it would be refused\n" ++
-            "  = help: take another backup. Nothing was changed\n", .{work.file}),
+            "  = help: take another backup\n", .{work.file}),
         .disk => |*said| try damaged_write(work, said.message.slice()),
         .changed, .replaced, .schema_differs => return false,
         // Of a start that changes the database.
@@ -695,7 +724,11 @@ test "restore: a database of a newer build, of another program, of no migrations
         const refused = restore(env.arena(), env.out(), env.out(), env.data, env.file);
         try testing.expectError(error.Refused, refused);
         try env.expect_said(case.words);
-        try testing.expect(std.mem.endsWith(u8, env.said.items, " Nothing was changed\n"));
+        try testing.expect(std.mem.indexOf(
+            u8,
+            env.said.items,
+            "\n  = saved: nothing was changed\n",
+        ) != null);
         // Nothing of the restore's is left. SQLite makes the two others
         // beside a database that is read, as the backup did.
         var dir = try std.fs.cwd().openDir(env.data, .{ .iterate = true });
@@ -723,10 +756,11 @@ test "restore: a file this user may not read, and the room the replaced data tak
 
     // Whoever is root reads every file.
     if (std.os.linux.geteuid() == 0) return error.SkipZigTest;
-    const help = "may not read {s}\n  = why: the file, or a folder it is in, is closed to " ++
+    const help = "may not read {s}\n  = saved: nothing was changed\n  = why: the file, or a " ++
+        "folder it is in, is closed to " ++
         "other users, as a home folder is\n  = help: put a copy where this user can read it, " ++
         "as its own. For the user shop: `sudo install -m 600 -o shop -g shop {s} " ++
-        "/mnt/backups/`. Nothing was changed\n";
+        "/mnt/backups/`\n";
     const words = try std.fmt.allocPrint(env.arena(), help, .{ env.file, env.file });
     try posix.fchmodat(posix.AT.FDCWD, env.file, 0, 0);
     env.said = .empty;

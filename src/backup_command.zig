@@ -9,6 +9,7 @@
 //! and whoever restores the copy has to know it (`restore_command.zig`).
 
 const std = @import("std");
+const command_error = @import("command_error.zig");
 const posix = std.posix;
 
 const App = @import("app.zig");
@@ -54,7 +55,7 @@ pub fn backup(
         file, db, made.size / disk.mb + 1,
     });
     if (made.workers) |*workers| {
-        try workers.write(out);
+        try out.print("{}", .{workers});
         try out.writeAll(if (workers.total() == 0)
             "\n"
         else
@@ -84,7 +85,7 @@ fn backup_make(
     const folder = std.fs.path.dirname(path) orelse ".";
     // On the site's own disk its room is left to the site.
     const kept: u64 = if (disk_same(folder, db)) disk.free_min else 0;
-    if (try room_refused(errors, folder, size, kept, "Nothing was made")) return error.Refused;
+    if (try room_refused(errors, folder, size, kept, "nothing was made")) return error.Refused;
     const target = try database_copy.Unfinished.begin(unfinished, failure);
     // Last, after SQLite has closed the file.
     defer target.close();
@@ -107,13 +108,14 @@ fn copy_check(
 ) (Error || error{CopyFailed})!?database_copy.Workers {
     var words: [256]u8 = undefined;
     if (try database_copy.damage_find_at(copy, &words, failure)) |said| {
-        try errors.print("error: {s} is damaged, so no backup was made of it\n" ++
-            "  --> {s}\n" ++
+        const folder = std.fs.path.dirname(db) orelse ".";
+        try command_error.write(errors, .database_damaged, "{s} is damaged, so no backup was " ++
+            "made of it\n" ++
+            "  = saved: nothing was changed\n" ++
+            "  = cause: {s}\n" ++
             "  = why: part of the file is not what SQLite wrote: the disk changed it, or a " ++
             "program wrote over it\n" ++
-            "  = help: ", .{ db, said });
-        try migrations.restore_write(errors, std.fs.path.dirname(db) orelse ".");
-        try errors.writeAll(" Nothing was changed\n");
+            "  = help: {}\n", .{ db, said, migrations.Restore{ .folder = folder } });
         return error.Refused;
     }
     var storage = App.Storage.open_existing(copy) catch {
@@ -122,8 +124,10 @@ fn copy_check(
     defer storage.deinit();
 
     if (!storage.log_table_exists()) {
-        try errors.print("error: {s} was not made by `tiger-web create`\n" ++
-            "  = help: correct --data: the folder the server was started on. Nothing was made\n", .{
+        try command_error.write(errors, .database_not_created, "{s} was not made by " ++
+            "`tiger-web create`\n" ++
+            "  = saved: nothing was made\n" ++
+            "  = help: correct --data: the folder the server was started on\n", .{
             db,
         });
         return error.Refused;
@@ -162,22 +166,27 @@ fn file_refused(
     const cwd = std.fs.cwd();
     const folder = std.fs.path.dirname(file) orelse ".";
     if (file.len == 0 or file[file.len - 1] == '/' or folder_is(file)) {
-        try w.print("error: '{s}' is a folder, and a backup is one file\n" ++
-            "  = help: name the file: `tiger-web backup --data={s} {s}/shop.db`. Nothing was " ++
-            "made\n", .{
+        try command_error.write(w, .backup_is_folder, "'{s}' is a folder, and a backup is " ++
+            "one file\n" ++
+            "  = saved: nothing was made\n" ++
+            "  = help: name the file: `tiger-web backup --data={s} {s}/shop.db`\n", .{
             file, data, if (file.len == 0) "." else std.mem.trimRight(u8, file, "/"),
         });
         return true;
     }
     if (posix.fstatat(posix.AT.FDCWD, file, posix.AT.SYMLINK_NOFOLLOW)) |_| {
-        try w.print("error: {s} is there already, and a backup is never written over a file\n" ++
-            "  = help: take another name, with the day in it. Nothing was changed\n", .{file});
+        try command_error.write(w, .backup_exists, "{s} is there already, and a backup is " ++
+            "never written over a file\n" ++
+            "  = saved: nothing was changed\n" ++
+            "  = help: take another name, with the day in it\n", .{file});
         return true;
     } else |_| {}
     if (!folder_is(folder)) {
-        try w.print("error: the folder {s} is not there\n" ++
-            "  = why: a backup makes no folder: a disk that is not mounted looks like this too\n" ++
-            "  = help: mount it, or make the folder. Nothing was made\n", .{folder});
+        try command_error.write(w, .folder_missing, "the folder {s} is not there\n" ++
+            "  = saved: nothing was made\n" ++
+            "  = why: a backup makes no folder: a disk that is not mounted looks like this " ++
+            "too\n" ++
+            "  = help: mount it, or make the folder\n", .{folder});
         return true;
     }
     // Those names are the server's own there.
@@ -186,10 +195,12 @@ fn file_refused(
     const there = cwd.realpathAlloc(arena, folder) catch return false;
     const site = cwd.realpathAlloc(arena, data) catch return false;
     if (!std.mem.eql(u8, there, site)) return false;
-    try w.print("error: {s} would be among the site's own files\n" ++
+    try command_error.write(w, .backup_among_data, "{s} would be among the site's own " ++
+        "files\n" ++
+        "  = saved: nothing was made\n" ++
         "  = why: names there that begin with " ++ data_folder.database_name ++ " are the " ++
         "server's, and a restore moves them aside\n" ++
-        "  = help: name a file in another folder, best on another disk. Nothing was made\n", .{
+        "  = help: name a file in another folder, best on another disk\n", .{
         file,
     });
     return true;
@@ -216,20 +227,28 @@ pub fn room_refused(
 ) !bool {
     const free = disk.free_bytes_at(folder) orelse return false;
     if (free >= size +| kept) return false;
-    try w.print("error: the disk of {s} has no room for a copy of the database: {d} MB are " ++
-        "needed, and {d} MB are free\n", .{ folder, (size +| kept) / disk.mb + 1, free / disk.mb });
-    if (kept > 0) try w.print("  = why: {d} MB of it stay free, for the site to go on\n", .{
-        kept / disk.mb,
-    });
-    try w.writeAll("  = help: make room on it (`df -h` shows what is free), or take another " ++
-        "disk. " ++ outcome ++ "\n");
+    const needed = (size +| kept) / disk.mb + 1;
+    const title = "the disk of {s} has no room for a copy of the database: {d} MB are needed, " ++
+        "and {d} MB are free\n";
+    const said = "  = saved: " ++ outcome ++ "\n";
+    const help = "  = help: make room on it (`df -h` shows what is free), or take another disk\n";
+    if (kept == 0) {
+        try command_error.write(w, .disk_full, title ++ said ++ help, .{
+            folder, needed, free / disk.mb,
+        });
+    } else {
+        try command_error.write(w, .disk_full, title ++ said ++
+            "  = why: {d} MB of it stay free, for the site to go on\n" ++ help, .{
+            folder, needed, free / disk.mb, kept / disk.mb,
+        });
+    }
     return true;
 }
 
 fn failure_write(w: std.io.AnyWriter, failure: *const database_copy.Failure) !void {
-    try w.writeAll("error: no backup was made: ");
-    try failure.write(w);
-    try w.writeAll("\n  = help: if the disk is full, make room on it (`df -h` shows what is " ++
-        "free), then give the command again. The site is as it was, and nothing is left of the " ++
-        "backup\n");
+    try command_error.write(w, .backup_failed, "no backup was made\n" ++
+        "  = saved: the site is as it was, and nothing is left of the backup\n" ++
+        "  = cause: {}\n" ++
+        "  = help: if the disk is full, make room on it (`df -h` shows what is free), then give " ++
+        "the command again\n", .{failure});
 }

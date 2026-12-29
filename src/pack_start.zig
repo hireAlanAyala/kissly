@@ -19,6 +19,7 @@
 //! core dump (`core_dumps_off`).
 
 const std = @import("std");
+const start_error = @import("framework/start_error.zig");
 const assert = std.debug.assert;
 
 const auth = @import("framework/auth.zig");
@@ -83,26 +84,31 @@ pub const DeleteDays = struct {
 pub fn delete_days_read(writer: anytype, given: *const DeleteDays) !?u32 {
     if (!given.used) {
         if (given.days == null) return null;
-        try writer.writeAll("error: --pack-delete-days is given, and this application deletes " ++
-            "no files\n" ++
-            "  = help: leave --pack-delete-days out, or build the application that does\n");
+        try start_error.write(writer, .pack_unused, "--pack-delete-days is given, and this " ++
+            "application deletes no files\n" ++
+            "  = saved: nothing was changed\n" ++
+            "  = help: leave --pack-delete-days out, or build the application that does\n", .{});
         return error.StartRefused;
     }
     const days = given.days orelse {
         if (given.development) return 0;
-        try writer.writeAll("error: this application deletes files (pack.delete), and nothing " ++
-            "says how long their bytes are kept\n" ++
+        try start_error.write(writer, .pack_delete_days_missing, "this application deletes " ++
+            "files (pack.delete), and nothing says how long their bytes are kept\n" ++
+            "  = saved: nothing was changed\n" ++
             "  = why: a deleted file is shown no more at once. Its bytes stay in the bucket " ++
             "for the days said here, so that a database put back from a backup still finds " ++
             "the files its rows name\n" ++
             "  = help: --pack-delete-days=<days>, at least the age of the oldest backup you " ++
             "would put back. 0 erases them within ten minutes\n" ++
-            "  = help: `tiger-web dev` needs none: its data is there to be thrown away\n");
+            "  = help: `tiger-web dev` needs none: its data is there to be thrown away\n", .{});
         return error.StartRefused;
     };
     if (days > delete_days_max) {
-        try writer.print("error: --pack-delete-days is {d}, and at most {d}\n" ++
-            "  = why: more than ten years is never, which is said by not deleting\n", .{
+        try start_error.write(writer, .argument_value, "--pack-delete-days is {d}, and may " ++
+            "be at most {d}\n" ++
+            "  = saved: nothing was changed\n" ++
+            "  = help: give the age of the oldest backup you would put back, in days\n" ++
+            "  = help: to keep every file for good, take pack.delete out of your handles\n", .{
             days,
             delete_days_max,
         });
@@ -144,21 +150,28 @@ pub fn hour_limits_read(writer: anytype, given: *const HourLimits) !?Limits {
         @intFromBool(given.person != null) + @intFromBool(given.strangers != null);
     if (!given.used) {
         if (count == 0) return null;
-        try writer.writeAll("error: --pack-hour-... is given, and this application packs no " ++
-            "files\n" ++
-            "  = help: leave it out, or build the application that does\n");
+        const name = if (given.site != null)
+            "--pack-hour-site"
+        else if (given.person != null) "--pack-hour-person" else "--pack-hour-strangers";
+        try start_error.write(writer, .pack_unused, "{s} is given, and this application " ++
+            "packs no files\n" ++
+            "  = saved: nothing was changed\n" ++
+            "  = help: leave every --pack-hour-... out, or build the application that does\n", .{
+            name,
+        });
         return error.StartRefused;
     }
     if (count == 0 and given.development) return Limits.recommended;
     if (count < 3) {
-        try writer.writeAll("error: this application keeps files, and nothing says how much " ++
-            "may be added in an hour\n" ++
+        try start_error.write(writer, .pack_hour_missing, "this application keeps files, and " ++
+            "nothing says how much may be added in an hour\n" ++
+            "  = saved: nothing was changed\n" ++
             "  = help: --pack-hour-site=<size>       everyone together\n" ++
             "  = help: --pack-hour-person=<size>     one visitor, or one signed-in person\n" ++
             "  = help: --pack-hour-strangers=<size>  everyone who is not signed in, together\n" ++
             "  = help: recommended: " ++ hour_recommended ++ "\n" ++
             "  = help: where nobody signs in, --pack-hour-strangers is the same as " ++
-            "--pack-hour-site\n");
+            "--pack-hour-site\n", .{});
         return error.StartRefused;
     }
     const limits: Limits = .{
@@ -167,18 +180,27 @@ pub fn hour_limits_read(writer: anytype, given: *const HourLimits) !?Limits {
         .strangers_bytes = given.strangers.?,
     };
     const problem = limits.problem() orelse return limits;
-    try writer.writeAll(switch (problem) {
-        .person_small => "error: --pack-hour-person is under 16MiB\n" ++
-            "  = why: one file may have 16 MiB, and a person could never add it\n",
-        .strangers_small => "error: --pack-hour-strangers is under --pack-hour-person\n" ++
-            "  = why: a visitor who is not signed in could never add what one person may\n",
-        .strangers_large => "error: --pack-hour-strangers is over --pack-hour-site\n" ++
+    const saved = "  = saved: nothing was changed\n";
+    try switch (problem) {
+        .person_small => start_error.write(writer, .argument_value, "--pack-hour-person is " ++
+            "under 16MiB\n" ++ saved ++
+            "  = why: one file may have 16 MiB, and a person could never add it\n" ++
+            "  = help: give 16MiB or more. 256MiB is recommended\n", .{}),
+        .strangers_small => start_error.write(writer, .argument_value, "--pack-hour-strangers " ++
+            "is under --pack-hour-person\n" ++ saved ++
+            "  = why: a visitor who is not signed in could never add what one person may\n" ++
+            "  = help: give it at least as much as --pack-hour-person\n", .{}),
+        .strangers_large => start_error.write(writer, .argument_value, "--pack-hour-strangers " ++
+            "is over --pack-hour-site\n" ++ saved ++
             "  = why: it is a part of what everyone may add together\n" ++
-            "  = help: where nobody signs in, give it the same as --pack-hour-site\n",
-        .site_large => "error: --pack-hour-site is over 64GiB\n" ++
+            "  = help: give it at most as much as --pack-hour-site: the same, where nobody " ++
+            "signs in\n", .{}),
+        .site_large => start_error.write(writer, .argument_value, "--pack-hour-site is over " ++
+            "64GiB\n" ++ saved ++
             "  = why: a site takes 4,096 files an hour, of 16 MiB at most: more could never " ++
-            "be added\n",
-    });
+            "be added\n" ++
+            "  = help: give 64GiB or less. 1GiB is recommended\n", .{}),
+    };
     return error.StartRefused;
 }
 
@@ -188,43 +210,53 @@ pub fn hour_limits_read(writer: anytype, given: *const HourLimits) !?Limits {
 pub fn settings_read(writer: anytype, given: *const Given) !?Settings {
     if (!given.used) {
         if (given.address == null) return null;
-        try writer.writeAll("error: --pack is given, and this application packs no files\n" ++
-            "  = help: leave --pack out, or build the application that does\n");
+        try start_error.write(writer, .pack_unused, "--pack is given, and this application " ++
+            "packs no files\n" ++
+            "  = saved: nothing was changed\n" ++
+            "  = help: leave --pack out, or build the application that does\n", .{});
         return error.StartRefused;
     }
     const address = given.address orelse {
         if (given.development) return .folder;
-        try writer.writeAll("error: this application keeps files that people add, and no bucket " ++
-            "is set to keep them in\n" ++
+        try start_error.write(writer, .pack_missing, "this application keeps files that " ++
+            "people add, and no bucket is set to keep them in\n" ++
             "  = why: a site's files are kept in a bucket of a cloud provider, not on this " ++
             "machine\n" ++
             "  = help: " ++ settings_help ++ "\n" ++
             "  = help: `tiger-web dev` needs none: it keeps them in a folder beside the " ++
-            "database\n");
+            "database\n", .{});
         return error.StartRefused;
     };
     const missing: ?[]const u8 = if (given.key_id == null)
         env_key_id
     else if (given.secret == null) env_secret else null;
     if (missing) |name| {
-        try writer.print("error: --pack names a bucket, and {s} is not in the environment\n" ++
+        try start_error.write(writer, .pack_key_missing, "--pack names a bucket, and {s} is " ++
+            "not in the environment\n" ++
             "  = help: " ++ settings_help ++ "\n", .{name});
         return error.StartRefused;
     }
     const account = Account.parse(address, given.key_id.?, given.secret.?) catch |err| {
-        try writer.writeAll(switch (err) {
-            error.AddressInvalid => "error: --pack is not the address of a bucket\n" ++
+        const saved = "  = saved: nothing was changed\n";
+        try switch (err) {
+            error.AddressInvalid => start_error.write(writer, .bucket_address, "--pack is not " ++
+                "the address of a bucket\n" ++ saved ++
                 "  = help: it is https://<endpoint>/<bucket>, in small letters, as " ++
-                "https://s3.eu-west-1.amazonaws.com/shop-files\n",
-            error.BucketInvalid => "error: --pack does not end with the name of a bucket\n" ++
+                "https://s3.eu-west-1.amazonaws.com/shop-files\n", .{}),
+            error.BucketInvalid => start_error.write(writer, .bucket_name, "--pack does not " ++
+                "end with the name of a bucket\n" ++ saved ++
                 "  = why: such a name has 3 to 63 small letters, digits, dots and hyphens\n" ++
-                "  = help: it is https://<endpoint>/<bucket>\n",
-            error.KeyIdInvalid => "error: " ++ env_key_id ++ " is not a key's id\n" ++
+                "  = help: it is https://<endpoint>/<bucket>\n", .{}),
+            error.KeyIdInvalid => start_error.write(writer, .bucket_key_id, env_key_id ++
+                " is not a key's id\n" ++ saved ++
                 "  = why: one has letters and digits alone\n" ++
-                "  = help: the provider shows two texts with a key: the id is the shorter\n",
-            error.SecretInvalid => "error: " ++ env_secret ++ " is not a key's secret\n" ++
-                "  = why: it is empty, too long, or has a space or a line's end in it\n",
-        });
+                "  = help: the provider shows two texts with a key: the id is the shorter\n", .{}),
+            error.SecretInvalid => start_error.write(writer, .bucket_secret, env_secret ++
+                " is not a key's secret\n" ++ saved ++
+                "  = why: it is empty, too long, or has a space or a line's end in it\n" ++
+                "  = help: copy it again: the provider shows two texts with a key, and the " ++
+                "secret is the longer\n", .{}),
+        };
         return error.StartRefused;
     };
     return .{ .bucket = account };
@@ -276,14 +308,18 @@ pub const PackFiles = struct {
 
         files.gpa = gpa;
         files.cloud.start(gpa, std.time.milliTimestamp(), options) catch |err| {
-            try writer.print("error: the calls to the bucket could not be begun: {s}\n{s}", .{
-                @errorName(err),
-                switch (err) {
-                    error.NoCertificates => "  = why: this system has no list of trusted " ++
-                        "certificates\n  = help: install its package `ca-certificates`\n",
-                    else => "",
-                },
-            });
+            const title = "the calls to the bucket could not be begun\n" ++
+                "  = saved: nothing was changed\n" ++
+                "  = cause: {s}\n";
+            try switch (err) {
+                error.NoCertificates => start_error.write(writer, .bucket_calls, title ++
+                    "  = why: this system has no list of trusted certificates\n" ++
+                    "  = help: install its package `ca-certificates`\n", .{@errorName(err)}),
+                else => start_error.write(writer, .bucket_calls, title ++
+                    "  = help: start again; if it comes again, report it with these lines\n", .{
+                    @errorName(err),
+                }),
+            };
             return error.StartRefused;
         };
         errdefer files.cloud.stop();
@@ -343,8 +379,14 @@ pub const PackFiles = struct {
 
         files.gpa = gpa;
         files.folder = folder_make(folder_path, key) catch |err| {
-            try writer.print("error: the folder for packed files cannot be used: {s}\n" ++
-                "  --> {s}\n", .{ @errorName(err), folder_path });
+            try start_error.write(writer, .pack_folder, "the folder for packed files cannot be " ++
+                "used\n" ++
+                "  --> {s}\n" ++
+                "  = saved: nothing was changed\n" ++
+                "  = cause: {s}\n" ++
+                "  = help: `ls -ld {s}` says whose it is: let the server's user write in it\n", .{
+                folder_path, @errorName(err), folder_path,
+            });
             return error.StartRefused;
         };
         files.uploads = .{ .folder = &files.folder, .key = auth.Key.init(key) };
@@ -412,35 +454,31 @@ fn verdict_write(
 ) !void {
     switch (said.*) {
         .good => {},
-        .clock => |ahead_s| try writer.print(
-            "error: this machine's clock is {d} minutes {s} the bucket's\n" ++
-                "  = why: every upload is signed with the time, and the provider would refuse " ++
-                "it\n" ++
-                "  = help: set the clock from the network, as `timedatectl set-ntp true` does\n",
-            .{
-                @divFloor(@abs(ahead_s), std.time.s_per_min),
-                if (ahead_s > 0) "ahead of" else "behind",
+        .clock => |ahead_s| try start_error.write(writer, .clock_wrong, "this machine's " ++
+            "clock is {d} minutes {s} the bucket's\n" ++
+            "  = why: every upload is signed with the time, and the provider would refuse " ++
+            "it\n" ++
+            "  = help: set the clock from the network, as `timedatectl set-ntp true` does\n", .{
+            @divFloor(@abs(ahead_s), std.time.s_per_min),
+            if (ahead_s > 0) "ahead of" else "behind",
+        }),
+        .refused => |*doubt| try start_error.write(writer, .bucket_refused, "the bucket " ++
+            "cannot be used: {}\n" ++
+            "  --> https://{s}/{s}\n" ++
+            "  = why: {s}\n" ++
+            "  = help: {s}\n", .{
+            doubt.*,
+            host,
+            bucket,
+            switch (request) {
+                .list => "it was asked for a list of its files",
+                .put => "a small file was sent to it, as people's files will be",
+                .delete => "it was asked to delete a small file that this start had put " ++
+                    "there: files that nobody saves have to be deleted",
+                .stat, .get => unreachable, // Not asked.
             },
-        ),
-        .refused => |*doubt| try writer.print(
-            "error: the bucket cannot be used: {}\n" ++
-                "  --> https://{s}/{s}\n" ++
-                "  = why: {s}\n" ++
-                "  = help: {s}\n",
-            .{
-                doubt.*,
-                host,
-                bucket,
-                switch (request) {
-                    .list => "it was asked for a list of its files",
-                    .put => "a small file was sent to it, as people's files will be",
-                    .delete => "it was asked to delete a small file that this start had put " ++
-                        "there: files that nobody saves have to be deleted",
-                    .stat, .get => unreachable, // Not asked.
-                },
-                refused_help(doubt.code.const_slice()),
-            },
-        ),
+            refused_help(doubt.code.const_slice()),
+        }),
         .unsure => |*doubt| try writer.print(
             "warning: the bucket could not be reached: {}\n" ++
                 "  --> https://{s}/{s}\n" ++
@@ -486,7 +524,7 @@ test "pack start: the days a deleted file's bytes are kept, and what is refused"
         says: ?[]const u8,
     };
     const missing = "nothing says how long their bytes are kept";
-    const over = "--pack-delete-days is 3651, and at most 3650";
+    const over = "--pack-delete-days is 3651, and may be at most 3650";
     const unused = "this application deletes no files";
     for ([_]Case{
         .{ .used = false, .given = null, .development = false, .days = null, .says = null },
@@ -512,7 +550,7 @@ test "pack start: the days a deleted file's bytes are kept, and what is refused"
         };
         try testing.expectError(error.StartRefused, delete_days_read(text.writer(), &case.given));
         try testing.expect(std.mem.indexOf(u8, text.items, says) != null);
-        try testing.expect(std.mem.startsWith(u8, text.items, "error: "));
+        try testing.expect(std.mem.startsWith(u8, text.items, "error["));
     }
 }
 
@@ -586,7 +624,7 @@ test "pack start: how much may be added in an hour, and what is refused" {
         };
         try testing.expectError(error.StartRefused, hour_limits_read(text.writer(), &case[0]));
         try testing.expect(std.mem.indexOf(u8, text.items, says) != null);
-        try testing.expect(std.mem.startsWith(u8, text.items, "error: "));
+        try testing.expect(std.mem.startsWith(u8, text.items, "error["));
     }
     // What is recommended is said as a start takes it.
     text.clearRetainingCapacity();
@@ -635,10 +673,9 @@ test "pack start: which store, and what is refused" {
         }
         text.clearRetainingCapacity();
         try testing.expectError(error.StartRefused, settings_read(text.writer(), &given));
-        try testing.expect(std.mem.startsWith(u8, text.items, "error: "));
+        try testing.expect(std.mem.startsWith(u8, text.items, "error["));
         try testing.expect(std.mem.indexOf(u8, text.items, row[2]) != null);
-        try testing.expect(std.mem.indexOf(u8, text.items, "  = help: ") != null or
-            row[0] == .secret);
+        try testing.expect(std.mem.indexOf(u8, text.items, "  = help: ") != null);
         // Whatever was given as the key is not said.
         for ([_][]const u8{ "s3cr3t", "KEYID0123", "not/an/id", "with a space" }) |secret| {
             try testing.expect(std.mem.indexOf(u8, text.items, secret) == null);

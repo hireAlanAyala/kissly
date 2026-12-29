@@ -594,6 +594,6 @@ test "scaffolded project: ordinary words that are also the SDK's, SQL's or Zig's
     try dir.writeFile(.{ .sub_path = "tigerweb/manifest.json", .data = manifest });
     const stale = try shell.exec_raw("{cli} start --no-such-flag", .{ .cli = cli_exe });
     try std.testing.expectEqual(@as(u32, 1), stale.term.Exited);
-    try std.testing.expect(std.mem.startsWith(u8, stale.stderr, "error: tigerweb/bin/tiger-web " ++
-        "is not the build of the files beside it\n"));
+    try std.testing.expect(std.mem.startsWith(u8, stale.stderr, "error[server_stale]: " ++
+        "tigerweb/bin/tiger-web is not the build of the files beside it\n"));
 }

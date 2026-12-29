@@ -69,7 +69,7 @@ pub const Failure = struct {
     }
 
     /// `<file> <what>: <SQLite's or the system's words>`.
-    pub fn write(failure: *const Failure, w: anytype) !void {
+    pub fn format(failure: *const Failure, comptime _: []const u8, _: anytype, w: anytype) !void {
         try w.print("{s} {s}: {s}", .{ failure.path_slice(), failure.what, failure.said() });
     }
 };
@@ -269,7 +269,7 @@ pub const Workers = struct {
     }
 
     /// `3 workers had not finished: charge_card 2, send_receipt 1`.
-    pub fn write(workers: *const Workers, w: anytype) !void {
+    pub fn format(workers: *const Workers, comptime _: []const u8, _: anytype, w: anytype) !void {
         const count = workers.total();
         if (count == 0) return w.writeAll("every worker had finished");
         try w.print("{d} worker{s} had not finished: ", .{ count, if (count == 1) "" else "s" });
@@ -555,7 +555,7 @@ test "database copy: rows of the -wal are in it, it is one file, and it says its
     try testing.expectEqual(null, damage_find(copied, &words));
     var text = std.ArrayList(u8).init(arena);
     const workers = (try workers_read(arena, copied)).?;
-    try workers.write(text.writer());
+    try text.writer().print("{}", .{&workers});
     try testing.expectEqualStrings("3 workers had not finished: charge 2, send? 1", text.items);
     // SQLite's own copy says nothing of them.
     const plain = try source_open(from, &failure);

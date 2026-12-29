@@ -26,6 +26,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
+const command_error = @import("command_error.zig");
 const assert = std.debug.assert;
 const posix = std.posix;
 
@@ -72,8 +73,12 @@ pub fn reset(
         error.OutOfMemory => return error.OutOfMemory,
         error.FileNotFound => return absent_write(errors, named),
         else => {
-            try errors.print("error: {s} cannot be looked into: {s}. Nothing was deleted\n", .{
-                named, @errorName(err),
+            try command_error.write(errors, .folder_closed, "{s} cannot be looked into by this " ++
+                "user\n" ++
+                "  = saved: nothing was deleted\n" ++
+                "  = cause: {s}\n" ++
+                "  = help: `ls -ld {s}` says whose it is: give the command as that user\n", .{
+                named, @errorName(err), named,
             });
             return error.Refused;
         },
@@ -112,7 +117,8 @@ fn file_check(work: *const Reset) Error!void {
         }
     };
     if (posix.S.ISLNK(stat.mode)) {
-        try work.errors.print("error: {s} is a link to another file, so nothing was deleted\n" ++
+        try command_error.write(work.errors, .database_link, "{s} is a link to another " ++
+            "file, so nothing was deleted\n" ++
             "  = help: delete the link yourself, if it is not wanted\n", .{work.db});
         return error.Refused;
     }
@@ -142,19 +148,20 @@ fn mark_check(work: *const Reset) Error!void {
     switch (data_mark.read(db)) {
         .development, .resetting => return,
         .site => {
-            try work.errors.print("error: {s} is a site's data, so nothing was deleted\n" ++
+            try command_error.write(work.errors, .data_of_site, "{s} is a site's data, so " ++
+                "nothing was deleted\n" ++
                 "  --> {s}\n" ++
                 "  = why: `create` or `restore` made it, or a server without --development " ++
-                "ran on it, and reset deletes only what was made to be thrown away\n", .{
-                work.folder, work.db,
-            });
-            return by_hand_write(work);
+                "ran on it, and reset deletes only what was made to be thrown away\n" ++
+                by_hand_help, .{ work.folder, work.db, work.db });
+            return error.Refused;
         },
         .none => {
-            try work.errors.print("error: {s} does not say that it is development data, so it " ++
-                "is taken for a site's and nothing was deleted\n" ++
-                "  = why: an earlier tiger-web made it, or another program did\n", .{work.db});
-            return by_hand_write(work);
+            try command_error.write(work.errors, .data_unmarked, "{s} does not say that it is " ++
+                "development data, so it is taken for a site's and nothing was deleted\n" ++
+                "  = why: an earlier tiger-web made it, or another program did\n" ++
+                by_hand_help, .{ work.db, work.db });
+            return error.Refused;
         },
         .unreadable => {
             const said = std.mem.span(c.sqlite3_errmsg(db));
@@ -285,31 +292,32 @@ fn packs_delete(work: *const Reset) Error!void {
 /// What a person does who wants it gone all the same. The files by their
 /// name, and never the folder: a project's data is in the project's own
 /// folder unless `.tigerweb` says another.
-fn by_hand_write(work: *const Reset) Error {
-    work.errors.print("  = help: if the project's development data is somewhere else, correct " ++
-        "`data` in .tigerweb. If every row of this one can be lost, delete it by hand: " ++
-        "{s}, and each file beside it whose name begins with that one\n", .{work.db}) catch |err| {
+const by_hand_help = "  = help: if the project's development data is somewhere else, correct " ++
+    "`data` in .tigerweb. If every row of this one can be lost, delete it by hand: {s}, and " ++
+    "each " ++
+    "file beside it whose name begins with that one\n";
+
+fn kept_write(work: *const Reset, what: []const u8, cause: []const u8) Error {
+    command_error.write(work.errors, .data_unsure, "{s} {s}, so it is taken for a site's and " ++
+        "nothing was deleted\n" ++
+        "  = cause: {s}\n" ++ by_hand_help, .{ work.db, what, cause, work.db }) catch |err| {
         return err;
     };
     return error.Refused;
 }
 
-fn kept_write(work: *const Reset, what: []const u8, cause: []const u8) Error {
-    work.errors.print("error: {s} {s}, so it is taken for a site's and nothing was deleted\n" ++
-        "  = cause: {s}\n", .{ work.db, what, cause }) catch |err| return err;
-    return by_hand_write(work);
-}
-
 fn not_database_write(work: *const Reset) Error {
-    work.errors.print("error: {s} is not a database, so it was not deleted\n" ++
-        "  = why: it does not begin as an SQLite database does\n", .{work.db}) catch |err| {
-        return err;
-    };
-    return by_hand_write(work);
+    command_error.write(work.errors, .not_a_database, "{s} is not a database, so it was not " ++
+        "deleted\n" ++
+        "  = why: it does not begin as an SQLite database does\n" ++ by_hand_help, .{
+        work.db, work.db,
+    }) catch |err| return err;
+    return error.Refused;
 }
 
 fn absent_write(errors: std.io.AnyWriter, folder: []const u8) Error {
-    errors.print("error: there is no database in {s}, so nothing was deleted\n" ++
+    command_error.write(errors, .database_missing, "there is no database in {s}, so nothing " ++
+        "was deleted\n" ++
         "  = help: `tiger-web dev` makes one, in the folder `data` in .tigerweb names\n", .{
         folder,
     }) catch |err| return err;
@@ -317,7 +325,8 @@ fn absent_write(errors: std.io.AnyWriter, folder: []const u8) Error {
 }
 
 fn stopped_write(work: *const Reset, path: []const u8, cause: []const u8) Error {
-    work.errors.print("error: the reset stopped: a file could not be deleted\n" ++
+    command_error.write(work.errors, .reset_stopped, "the reset stopped: a file could not " ++
+        "be deleted\n" ++
         "  --> {s}\n" ++
         "  = saved: not known: the database is there, and files beside it may be gone. No " ++
         "server starts on it\n" ++
@@ -463,24 +472,26 @@ test "reset: development data goes, each file by its whole path, and what is not
 
     // Again, with nothing there.
     try testing.expectError(error.Refused, env.run(env.data));
-    try testing.expectStringStartsWith(env.errors.items, "error: there is no database in ");
+    try testing.expectStringStartsWith(env.errors.items, "error[database_missing]: there is " ++
+        "no database in ");
 }
 
 test "reset: a site's data, one with no mark and one whose mark is not read are kept" {
     const cases = [_]struct { sql: ?[*:0]const u8, words: []const u8 }{
-        .{ .sql = null, .words = "error: $ is a site's data, so nothing was deleted\n" ++
+        .{ .sql = null, .words = "error[data_of_site]: $ is a site's data, so nothing was " ++
+            "deleted\n" ++
             "  --> $/tiger_web.db\n" ++
             "  = why: `create` or `restore` made it, or a server without --development ran on " ++
             "it, and reset deletes only what was made to be thrown away\n" },
         .{
             .sql = "DROP TABLE tiger_web_data;",
-            .words = "error: $/tiger_web.db does not say that it is development data, so it " ++
-                "is taken for a site's and nothing was deleted\n",
+            .words = "error[data_unmarked]: $/tiger_web.db does not say that it is development " ++
+                "data, so it is taken for a site's and nothing was deleted\n",
         },
         .{
             .sql = "UPDATE tiger_web_data SET made_as = 'dev';",
-            .words = "error: $/tiger_web.db cannot be asked whose data it is, so it is taken " ++
-                "for a site's and nothing was deleted\n" ++
+            .words = "error[data_unsure]: $/tiger_web.db cannot be asked whose data it is, so " ++
+                "it is taken for a site's and nothing was deleted\n" ++
                 "  = cause: its table tiger_web_data is not as the server writes it\n",
         },
     };
@@ -505,8 +516,9 @@ test "reset: a development's database that is damaged is kept" {
     try file.pwriteAll("\xff" ** 64, 100);
     file.close();
     try env.fill();
-    try env.refused("error: $/tiger_web.db cannot be asked whose data it is, so it is taken for " ++
-        "a site's and nothing was deleted\n  = cause: database disk image is malformed\n");
+    try env.refused("error[data_unsure]: $/tiger_web.db cannot be asked whose data it is, so it " ++
+        "is taken for a site's and nothing was deleted\n" ++
+        "  = cause: database disk image is malformed\n");
 }
 
 test "reset: refused while a server holds the lock" {
@@ -600,8 +612,8 @@ test "reset: a database that something emptied is no reset that was stopped" {
 
     try env.tmp.dir.writeFile(.{ .sub_path = try env.path(""), .data = "" });
     try env.fill();
-    try env.refused("error: $/tiger_web.db is empty, so it is taken for a site's and nothing " ++
-        "was deleted\n");
+    try env.refused("error[data_unsure]: $/tiger_web.db is empty, so it is taken for a site's " ++
+        "and nothing was deleted\n");
 }
 
 test "reset: what is no database, a link to one and a folder in its place are kept" {
@@ -614,7 +626,8 @@ test "reset: what is no database, a link to one and a folder in its place are ke
     for ([_][]const u8{ "{}\n", "SQLite format 3", "SQLite format 3\nand notes" }) |text| {
         try env.tmp.dir.writeFile(.{ .sub_path = try env.path(""), .data = text });
         try env.fill();
-        try env.refused("error: $/tiger_web.db is not a database, so it was not deleted\n");
+        try env.refused("error[not_a_database]: $/tiger_web.db is not a database, so it was not " ++
+            "deleted\n");
     }
     try env.tmp.dir.deleteFile(try env.path(""));
     try env.tmp.dir.makeDir(try env.path(""));
@@ -648,8 +661,8 @@ test "reset: a file that cannot be deleted stops it, and the next one ends it" {
     const stopped = env.run(env.data);
     try posix.fchmodat(env.tmp.dir.fd, packs, 0o700, 0);
     try testing.expectError(error.Refused, stopped);
-    try testing.expectEqualStrings(try std.fmt.allocPrint(env.arena(), "error: the reset " ++
-        "stopped: a file could not be deleted\n" ++
+    try testing.expectEqualStrings(try std.fmt.allocPrint(env.arena(), "error[reset_stopped]: " ++
+        "the reset stopped: a file could not be deleted\n" ++
         "  --> {0s}.packs/unfinished-1\n" ++
         "  = saved: not known: the database is there, and files beside it may be gone. No " ++
         "server starts on it\n" ++
@@ -689,7 +702,7 @@ test "reset: what `restore` put in place is a site's, whatever the backup said" 
         try restore_command.restore(env.arena(), nowhere, nowhere, env.data, file);
         try testing.expectEqual(.site, try env.mark());
         try testing.expectError(error.Refused, env.run(env.data));
-        try testing.expectStringStartsWith(env.errors.items, "error: ");
+        try testing.expectStringStartsWith(env.errors.items, "error[data_of_site]: ");
         try testing.expect(std.mem.indexOf(u8, env.errors.items, " is a site's data") != null);
         try testing.expect(try env.there(""));
     }

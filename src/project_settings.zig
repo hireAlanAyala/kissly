@@ -6,6 +6,7 @@
 //! it keeps, so that a changed line needs no build.
 
 const std = @import("std");
+const start_error = @import("framework/start_error.zig");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
 const failure_record = @import("framework/failure_record.zig");
@@ -50,19 +51,21 @@ pub const Settings = struct {
     /// on `writer` when it is not. Null: the file does not say.
     pub fn failures_max(settings: *const Settings, writer: anytype) error{Refused}!?u32 {
         const text = settings.values.get(.failures_max) orelse return null;
-        const range = std.fmt.comptimePrint("it is how many failures the server keeps, from 0 " ++
-            "(none) to {d}; without the line, {d}", .{
-            failure_record.slots_max, failure_record.slots_default,
-        });
         const value = std.fmt.parseInt(u32, text, 10) catch {
-            writer.print("error: .tigerweb: failures_max = {s} is not a number; {s}\n", .{
-                text, range,
+            start_error.write(writer, .setting_invalid, "`failures_max = {s}` is not a number\n" ++
+                "  --> .tigerweb\n" ++
+                "  = why: it is how many failures the server keeps, from 0 (none) to {d}\n" ++
+                "  = help: correct the line, or leave it out: without it, {d}\n", .{
+                text, failure_record.slots_max, failure_record.slots_default,
             }) catch {};
             return error.Refused;
         };
         if (value <= failure_record.slots_max) return value;
-        writer.print("error: .tigerweb: failures_max = {d} is out of range; {s}\n", .{
-            value, range,
+        start_error.write(writer, .setting_invalid, "`failures_max = {d}` is out of range\n" ++
+            "  --> .tigerweb\n" ++
+            "  = why: it is how many failures the server keeps, from 0 (none) to {d}\n" ++
+            "  = help: correct the line, or leave it out: without it, {d}\n", .{
+            value, failure_record.slots_max, failure_record.slots_default,
         }) catch {};
         return error.Refused;
     }
@@ -77,7 +80,10 @@ pub fn read(allocator: std.mem.Allocator, writer: anytype) error{Refused}!?Setti
             error.FileNotFound => return null,
             else => {},
         }
-        writer.print("error: .tigerweb could not be read: {s}\n", .{@errorName(err)}) catch {};
+        start_error.write(writer, .settings_unread, ".tigerweb could not be read\n" ++
+            "  = cause: {s}\n" ++
+            "  = help: `ls -l .tigerweb` says whose it is and how large: it is at most 4096 " ++
+            "bytes\n", .{@errorName(err)}) catch {};
         return error.Refused;
     };
     const values = parse(writer, content) orelse {
@@ -106,49 +112,45 @@ fn parse(writer: anytype, content: []const u8) ?std.EnumArray(Key, ?[]const u8) 
         if (line[0] == '#') continue;
 
         const equals = std.mem.indexOfScalar(u8, line, '=') orelse {
-            line_refuse(writer, line_number, "the line is not `key = value`: `{s}`", .{line});
+            line_form_write(writer, line_number, line);
             return null;
         };
         const key_text = std.mem.trimRight(u8, line[0..equals], " \t");
         const value = std.mem.trimLeft(u8, line[equals + 1 ..], " \t");
         if (key_text.len == 0 or line[0] == ' ' or line[0] == '\t') {
-            line_refuse(
-                writer,
-                line_number,
-                "the line is not `key = value` with the key in the first column: `{s}`",
-                .{line},
-            );
+            line_form_write(writer, line_number, line);
             return null;
         }
         const key = std.meta.stringToEnum(Key, key_text) orelse {
             if (key_gone(writer, line_number, key_text)) return null;
             if (key_near(key_text)) |near| {
-                line_refuse(
-                    writer,
-                    line_number,
-                    "unknown key `{s}`; did you mean `{s}`? The keys are: " ++
-                        keys_text,
-                    .{ key_text, @tagName(near) },
-                );
+                start_error.write(writer, .setting_unknown, "there is no setting `{s}`\n" ++
+                    "  --> .tigerweb:{d}\n" ++
+                    "  = help: write `{s}`\n", .{ key_text, line_number, @tagName(near) }) catch {};
             } else {
-                line_refuse(
-                    writer,
-                    line_number,
-                    "unknown key `{s}`. The keys are: " ++ keys_text,
-                    .{key_text},
-                );
+                start_error.write(writer, .setting_unknown, "there is no setting `{s}`\n" ++
+                    "  --> .tigerweb:{d}\n" ++
+                    "  = help: the settings are " ++ keys_text ++ "\n", .{
+                    key_text, line_number,
+                }) catch {};
             }
             return null;
         };
         if (values.get(key) != null) {
-            line_refuse(writer, line_number, "`{s}` is given twice, first on line {d}", .{
-                key_text,
-                lines_given.get(key),
-            });
+            start_error.write(writer, .setting_twice, "`{s}` is given twice\n" ++
+                "  --> .tigerweb:{d}\n" ++
+                "  --> .tigerweb:{d}\n" ++
+                "  = help: leave one of the two lines\n", .{
+                key_text, lines_given.get(key), line_number,
+            }) catch {};
             return null;
         }
         if (value.len == 0) {
-            line_refuse(writer, line_number, "`{s}` has no value", .{key_text});
+            start_error.write(writer, .setting_empty, "`{s}` has no value\n" ++
+                "  --> .tigerweb:{d}\n" ++
+                "  = help: write one after the `=`, or take the line out\n", .{
+                key_text, line_number,
+            }) catch {};
             return null;
         }
         values.set(key, value);
@@ -161,30 +163,31 @@ fn parse(writer: anytype, content: []const u8) ?std.EnumArray(Key, ?[]const u8) 
 /// place. False for any other key.
 fn key_gone(writer: anytype, line_number: u32, key_text: []const u8) bool {
     if (std.mem.eql(u8, key_text, "build")) {
-        line_refuse(writer, line_number, "the `build` line is gone\n" ++
+        start_error.write(writer, .setting_gone, "the `build` line is gone\n" ++
+            "  --> .tigerweb:{d}\n" ++
             "  = why: `tiger-web` runs its own code generation, and no command of the " ++
             "project's\n" ++
             "  = help: take the line out. A command of your own is run before " ++
-            "`tiger-web build`", .{});
+            "`tiger-web build`\n", .{line_number}) catch {};
         return true;
     }
     if (std.mem.eql(u8, key_text, "start")) {
-        line_refuse(writer, line_number, "the `start` line is gone\n" ++
+        start_error.write(writer, .setting_gone, "the `start` line is gone\n" ++
+            "  --> .tigerweb:{d}\n" ++
             "  = why: the server starts the processes that run the handlers itself\n" ++
-            "  = help: take the line out", .{});
+            "  = help: take the line out\n", .{line_number}) catch {};
         return true;
     }
     return false;
 }
 
-fn line_refuse(
-    writer: anytype,
-    line_number: u32,
-    comptime format: []const u8,
-    args: anytype,
-) void {
+fn line_form_write(writer: anytype, line_number: u32, line: []const u8) void {
     assert(line_number > 0);
-    writer.print("error: .tigerweb:{d}: " ++ format ++ "\n", .{line_number} ++ args) catch {};
+    start_error.write(writer, .setting_form, "a line is not `key = value`: `{s}`\n" ++
+        "  --> .tigerweb:{d}\n" ++
+        "  = help: begin it with the key, in the first column, or with `#` for a comment\n", .{
+        line, line_number,
+    }) catch {};
 }
 
 /// The one key `key_text` is a misspelling of (`stdx.near`).

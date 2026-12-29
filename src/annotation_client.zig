@@ -49,6 +49,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const stdx = @import("stdx");
+const command_error = @import("command_error.zig");
 const assert = std.debug.assert;
 
 const annotation_code = @import("annotation_code.zig");
@@ -376,10 +377,11 @@ fn scan_path_of(arena: std.mem.Allocator, scan_dir: []const u8) ![]const u8 {
         std.mem.startsWith(u8, relative, "tigerweb/");
     if (refused) {
         const stderr = std.io.getStdErr().writer();
-        try stderr.print("error: the handlers' directory '{s}' is not a directory " ++
-            "inside the project's, apart from tigerweb/: the build copies it to {s}/ " ++
-            "to rewrite its pages, and runs the copy. Give the directory that holds " ++
-            "the handlers, such as `src/`.\n", .{ scan_dir, run_dir_default });
+        try command_error.write(stderr, .src_outside, "the folder of actions, {s}, is not one " ++
+            "of the project's\n" ++
+            "  = why: the build copies it to {s}/ to rewrite its pages, and runs the copy\n" ++
+            "  = help: give the folder that holds the actions, such as `src/`: inside the " ++
+            "project, and not in tigerweb/\n", .{ scan_dir, run_dir_default });
         return error.ScanDirectoryRefused;
     }
     assert(!std.fs.path.isAbsolute(relative));

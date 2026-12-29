@@ -15,6 +15,7 @@ const PRNG = stdx.PRNG;
 
 const Site = @import("integration_tests_data.zig").Site;
 const failure_page = @import("framework/failure_page.zig");
+const failure_words = @import("framework/failure_words.zig");
 
 /// What the server has said, read as it says it.
 const Said = struct {
@@ -98,8 +99,8 @@ test "room: under 64 MB saves are refused and pages answered; at 128 MB they go 
     // On a disk in memory the server is a development's, whose failure
     // pages show their record: each has its line, where a site's server
     // has one for the first and no more (`sim_sidecar_saves.zig`).
-    try testing.expectEqual(6, said.count("given up: "));
-    try testing.expectEqual(6, said.count("There is no room for the database: free some"));
+    try testing.expectEqual(6, said.count("]: request ."));
+    try testing.expectEqual(6, said.count(failure_words.of(.disk_full).help));
     try site.kill();
     try site.start(&.{});
     try site.saved_check();
@@ -132,7 +133,7 @@ test "room: a disk that is full under the saves themselves ends no server, and l
         try page_answered(&site);
         try testing.expect(!try site.save());
         try fill_remove(&site, "fill-whole");
-        const again = try std.fmt.allocPrint(site.arena(), "saves are taken again", .{});
+        const again = "saves are taken again:";
         while (said.count(again) == 0) {
             try said.wait(again);
             if (try site.save()) break;
@@ -335,7 +336,6 @@ test "clock: a day that is none is refused, with today's as it is written" {
 
     const said = try site.start_said(&.{"--clock-is-right=yesterday"}) orelse
         return error.TestUnexpectedResult;
-    try testing.expect(std.mem.indexOf(u8, said, "--clock-is-right: a day is written " ++
-        "YYYY-MM-DD, as 20") != null);
-    try testing.expect(std.mem.indexOf(u8, said, ", given yesterday") != null);
+    try testing.expect(std.mem.indexOf(u8, said, "error[argument_value]: --clock-is-right is a " ++
+        "day, and `yesterday` is none\n  = help: write today's as `--clock-is-right=20") != null);
 }

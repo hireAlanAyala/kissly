@@ -7,6 +7,7 @@
 //! knows. A development server that is given none is for its own machine.
 
 const std = @import("std");
+const start_error = @import("framework/start_error.zig");
 const assert = std.debug.assert;
 
 pub const Refusal = union(enum) {
@@ -33,23 +34,22 @@ pub fn read(text: ?[]const u8, port: u16, development: bool) Read {
 
 pub fn refusal_write(writer: anytype, refusal: Refusal) !void {
     switch (refusal) {
-        .missing => try writer.writeAll(
-            "error: start needs --address=<ip>, the address the server listens on\n" ++
-                "  = why: who can reach the server past your proxy, without https, follows " ++
-                "from it, so it is yours to say\n" ++
-                "  = help: recommended: --address=127.0.0.1, with the proxy on the same " ++
-                "machine. In a container: --address=0.0.0.0, with its port published only to " ++
-                "the proxy. With the proxy on another machine: this machine's private address, " ++
-                "as --address=10.0.0.5. Nothing was changed\n",
-        ),
-        .invalid => |given| try writer.print(
-            "error: --address={s} is not an IP address\n" ++
-                "  = why: the server listens on the address it is given. A name can lead to " ++
-                "several, and to another one tomorrow; the port is --port's\n" ++
-                "  = help: --address=127.0.0.1 or --address=::1 is this machine only, " ++
-                "0.0.0.0 every address of it, and :: every one with IPv6. Nothing was changed\n",
-            .{given},
-        ),
+        .missing => try start_error.write(writer, .address_missing, "start needs " ++
+            "--address=<ip>, the address the server listens on\n" ++
+            "  = saved: nothing was changed\n" ++
+            "  = why: who can reach the server past your proxy, without https, follows from " ++
+            "it, so it is yours to say\n" ++
+            "  = help: recommended: --address=127.0.0.1, with the proxy on the same " ++
+            "machine. In a container: --address=0.0.0.0, with its port published only to " ++
+            "the proxy. With the proxy on another machine: this machine's private address, " ++
+            "as --address=10.0.0.5\n", .{}),
+        .invalid => |given| try start_error.write(writer, .address_invalid, "--address={s} " ++
+            "is not an IP address\n" ++
+            "  = saved: nothing was changed\n" ++
+            "  = why: the server listens on the address it is given. A name can lead to " ++
+            "several, and to another one tomorrow; the port is --port's\n" ++
+            "  = help: --address=127.0.0.1 or --address=::1 is this machine only, 0.0.0.0 " ++
+            "every address of it, and :: every one with IPv6\n", .{given}),
     }
 }
 
@@ -58,18 +58,16 @@ pub fn refusal_write(writer: anytype, refusal: Refusal) !void {
 pub fn listen_write(writer: anytype, err: anyerror, address: std.net.Address) !bool {
     const ip = Ip{ .address = address };
     switch (err) {
-        error.AddressNotAvailable => try writer.print(
-            "error: {} is not an address of this machine\n" ++
-                "  = why: a server listens on an address its own machine has\n" ++
-                "  = help: `ip address` lists them. A public address often belongs to the " ++
-                "provider's router, and the machine has a private one. Nothing was changed\n",
-            .{ip},
-        ),
-        error.AddressFamilyNotSupported => try writer.print(
-            "error: {} is an IPv6 address, and this machine has IPv6 turned off\n" ++
-                "  = help: give an IPv4 one, as --address=127.0.0.1. Nothing was changed\n",
-            .{ip},
-        ),
+        error.AddressNotAvailable => try start_error.write(writer, .address_not_here, "{} " ++
+            "is not an address of this machine\n" ++
+            "  = saved: nothing was changed\n" ++
+            "  = why: a server listens on an address its own machine has\n" ++
+            "  = help: `ip address` lists them. A public address often belongs to the " ++
+            "provider's router, and the machine has a private one\n", .{ip}),
+        error.AddressFamilyNotSupported => try start_error.write(writer, .address_ipv6_off, "{} " ++
+            "is an IPv6 address, and this machine has IPv6 turned off\n" ++
+            "  = saved: nothing was changed\n" ++
+            "  = help: give an IPv4 one, as --address=127.0.0.1\n", .{ip}),
         else => return false,
     }
     return true;
@@ -269,10 +267,10 @@ test "start address: one the machine does not have, by its name without the port
     try testing.expect(try listen_write(text.writer(), error.AddressNotAvailable, first));
     const second = read("203.0.113.1", 3000, false).address;
     try testing.expect(try listen_write(text.writer(), error.AddressNotAvailable, second));
-    try testing.expect(std.mem.indexOf(u8, text.items, "error: fd00::5 is not an address of " ++
-        "this machine\n") != null);
-    try testing.expect(std.mem.indexOf(u8, text.items, "error: 203.0.113.1 is not an address " ++
-        "of this machine\n") != null);
+    try testing.expect(std.mem.indexOf(u8, text.items, "error[address_not_here]: fd00::5 is not " ++
+        "an address of this machine\n") != null);
+    try testing.expect(std.mem.indexOf(u8, text.items, "error[address_not_here]: 203.0.113.1 is " ++
+        "not an address of this machine\n") != null);
     text.clearRetainingCapacity();
     try testing.expect(!try listen_write(text.writer(), error.AddressInUse, first));
     try testing.expectEqual(0, text.items.len);

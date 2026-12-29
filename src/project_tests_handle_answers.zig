@@ -218,20 +218,23 @@ test "scaffolded project: a handle that ends with no status, or a GET that write
         try dev.request(.POST, "/answer", answer_body("2", "{\"status\":\"lost\"}")),
         &.{
             "Nothing was changed.",
-            "cause      status_unknown (application)&#10;applied    nothing",
+            "error[status_unknown]: .answer: ",
+            "&#10;  = saved: nothing&#10;",
             "[handle] .answer: returned the status ",
         },
     );
     try expect_refused(
         try dev.request(.POST, "/answer", answer_body("3", "{\"status\":null}")),
         &.{
-            "cause      sidecar_failed (application)&#10;applied    nothing",
+            "error[sidecar_failed]: .answer: it threw",
+            "&#10;  = saved: " ++
+                "nothing&#10;",
             "[handle] .answer: handle returned an object with no status",
         },
     );
     const left = try dev.request(.GET, "/leave", null);
     try expect_refused(left, &.{
-        "cause      get_writes (application)&#10;applied    nothing",
+        "error[get_writes]: .leave: a GET wrote&#10;  = saved: nothing&#10;",
         "[handle] .leave: a GET only reads",
     });
 

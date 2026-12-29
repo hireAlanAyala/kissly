@@ -376,7 +376,7 @@ fn folder_expect(
     const arena = shell.arena.allocator();
     try dir.makeDir("kept");
     const none = try shell.exec_raw("{cli} replay kept", .{ .cli = cli_exe });
-    try replay_expect(none, 2, &.{"error: kept holds no CALL as text\n"}, &.{});
+    try replay_expect(none, 2, &.{"error[texts_missing]: kept holds no CALL as text\n"}, &.{});
 
     try dir.writeFile(.{ .sub_path = "kept/b.json", .data = grade_text });
     try dir.writeFile(.{ .sub_path = "kept/a.json", .data = grade_text });
@@ -417,7 +417,9 @@ fn folder_expect(
     }, &.{});
 
     const called = try shell.exec_raw("{cli} replay --all kept", .{ .cli = cli_exe });
-    try replay_expect(called, 2, &.{"kept: every text in a folder is run"}, &.{});
+    try replay_expect(called, 2, &.{
+        "error[text_alone]: kept is a folder: every text in it is run\n",
+    }, &.{});
     // A folder that is a server's data holds a record, and no texts.
     const data = try shell.exec_raw("{cli} replay ./", .{ .cli = cli_exe });
     try replay_expect(data, 2, &.{"a server's data is named with --data=./"}, &.{});
@@ -522,14 +524,28 @@ fn refusals_expect(
     }
     // A text is one CALL: no reference, no --call.
     const called = try shell.exec_raw("{cli} replay --call=1 grade.json", .{ .cli = cli_exe });
-    try replay_expect(called, 2, &.{"a CALL as text is one CALL"}, &.{});
+    try replay_expect(called, 2, &.{"error[text_alone]: grade.json is one CALL, as text\n"}, &.{});
     // An export does not write over a file.
     const again = try shell.exec_raw("{cli} failures --export-text=grade.json {ref}", .{
         .cli = cli_exe,
         .ref = grade_hex,
     });
     try std.testing.expectEqual(@as(u8, 1), again.term.Exited);
-    try std.testing.expect(std.mem.indexOf(u8, again.stderr, "a file is there already") != null);
+    try std.testing.expect(std.mem.startsWith(
+        u8,
+        again.stderr,
+        "error[export_exists]: grade.json is there already\n  = saved: nothing was written\n",
+    ));
+    // Nor does it make a folder.
+    const none = try shell.exec_raw("{cli} failures --export-text=none/grade.json {ref}", .{
+        .cli = cli_exe,
+        .ref = grade_hex,
+    });
+    try std.testing.expectEqual(@as(u8, 1), none.term.Exited);
+    try std.testing.expectEqualStrings("error[export_folder]: the folder none is not there\n" ++
+        "  = saved: nothing was written\n" ++
+        "  = why: grade.json would be in it, and an export makes no folder\n" ++
+        "  = help: make it first: `mkdir -p none`\n", none.stderr);
 }
 
 /// Every CALL the session recorded, written as text: each export checks

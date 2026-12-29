@@ -18,6 +18,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
+const command_error = @import("command_error.zig");
 const assert = std.debug.assert;
 const pack_start = @import("pack_start.zig");
 const project_settings = @import("project_settings.zig");
@@ -114,7 +115,10 @@ pub const Said = enum { passed, failed, refused };
 pub fn run_say(allocator: std.mem.Allocator, all: bool) Said {
     var stdout = std.io.bufferedWriter(std.io.getStdOut().writer());
     const said = project_run(allocator, all, stdout.writer()) catch |err| {
-        std.io.getStdErr().writer().print("error: the unit tests could not be run: {s}\n", .{
+        command_error.write(std.io.getStdErr().writer(), .units_failed, "the unit tests could " ++
+            "not be run\n" ++
+            "  = cause: {s}\n" ++
+            "  = help: run the command by hand: it is the line `unit_tests` of .tigerweb\n", .{
             @errorName(err),
         }) catch {};
         return .refused;

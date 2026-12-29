@@ -254,7 +254,7 @@ test "scaffolded project: a whole number JavaScript would round is refused, neve
         const refused = try dev.request(.GET, "/" ++ name ++ "/" ++ id_bigint, null);
         try refused.expect_failure(.failed);
         try expect_holds(refused, &.{
-            "cause      sidecar_limit (limit)&#10;applied    nothing",
+            "it went over a limit&#10;  = saved: nothing&#10;  = cause: ",
             "[prefetch] ." ++ name ++ ": the row of &quot;amount&quot; has " ++ huge ++
                 " in column &quot;total&quot;:" ++ read_refused ++ "&quot;total&quot;",
         });
@@ -269,7 +269,7 @@ test "scaffolded project: a whole number JavaScript would round is refused, neve
     );
     try rounded.expect_failure(.failed);
     try expect_holds(rounded, &.{
-        "cause      sidecar_limit (limit)&#10;applied    nothing",
+        "it went over a limit&#10;  --&gt; src/", "&#10;  = saved: nothing&#10;  = cause: ",
         "[handle] .keep_amount: db.execute: ?2 is 9007199254740992, a whole number past " ++
             "9007199254740991 (Number.MAX_SAFE_INTEGER), where JavaScript rounds",
         "src/keep_amount.ts:",

@@ -27,6 +27,8 @@
 const std = @import("std");
 const stdx = @import("stdx");
 const builtin = @import("builtin");
+const start_error = @import("src/framework/start_error.zig");
+const command_error = @import("src/command_error.zig");
 const assert = std.debug.assert;
 
 const scanner = @import("src/annotation_scanner.zig");
@@ -237,17 +239,23 @@ fn command_check(gpa: std.mem.Allocator) !void {
     }
     // As `stdx.flags` says it, of both programs' commands.
     const commands = commands_own ++ server_commands;
-    try stderr.print("error: `{s}` is not a command\n  = help: ", .{name});
     if (stdx.near(commands, name)) |near| {
-        try stderr.print("write `tiger-web {s}`\n", .{near});
+        try command_error.write(stderr, .command_unknown, "`{s}` is not a command\n" ++
+            "  = help: write `tiger-web {s}`\n", .{ name, near });
         std.process.exit(1);
     }
-    try stderr.writeAll("the commands are ");
-    for (commands, 0..) |command, index| {
-        try stderr.print("{s}{s}", .{ if (index == 0) "" else ", ", command });
-    }
-    try stderr.writeAll("; `tiger-web --help` says what each does\n");
+    try command_error.write(stderr, .command_unknown, "`{s}` is not a command\n" ++
+        "  = help: the commands are " ++ comptime commands_text() ++ "; `tiger-web --help` says " ++
+        "what each does\n", .{name});
     std.process.exit(1);
+}
+
+fn commands_text() []const u8 {
+    var text: []const u8 = "";
+    for (std.meta.fieldNames(CLIArgs) ++ server_commands, 0..) |command, index| {
+        text = text ++ (if (index == 0) "" else ", ") ++ command;
+    }
+    return text;
 }
 
 /// Under the help, when nothing was typed: where the person is, and in no
@@ -340,19 +348,22 @@ fn server_forward(gpa: std.mem.Allocator) !void {
     else
         server_for(either, release_exists, dev_exists) orelse {
             if (!path_exists(project_root.settings_name)) {
-                stderr.writeAll(no_project) catch {};
+                no_project_write();
             } else if (either) {
-                stderr.print(
-                    "error: no server at {s} or {s}: '{s}' is a command of this project's " ++
-                        "server.\nBuild it or run it first: tiger-web build, or tiger-web dev\n",
-                    .{ server_release_path, server_dev_path, argv[1] },
-                ) catch {};
+                command_error.write(stderr, .server_missing, "the project has no server yet\n" ++
+                    "  --> {s}\n" ++
+                    "  = why: `{s}` is a command of the project's own server, which the build " ++
+                    "makes\n" ++
+                    "  = help: `tiger-web build` makes it, and `tiger-web dev` makes one and " ++
+                    "runs it\n", .{ server_release_path, argv[1] }) catch {};
             } else {
-                stderr.print(
-                    "error: no server at {s}: '{s}' is a command of this project's server.\n" ++
-                        "Build it first: tiger-web build\n",
-                    .{ server_release_path, argv[1] },
-                ) catch {};
+                command_error.write(stderr, .server_missing, "the project has no server yet\n" ++
+                    "  --> {s}\n" ++
+                    "  = why: `{s}` is a command of the project's own server, which the build " ++
+                    "makes\n" ++
+                    "  = help: `tiger-web build` makes it\n", .{
+                    server_release_path, argv[1],
+                }) catch {};
             }
             std.process.exit(1);
         };
@@ -384,7 +395,10 @@ fn server_forward(gpa: std.mem.Allocator) !void {
     for (argv[2..], server_argv[rest_at..]) |argument, *target| target.* = argument;
 
     const err = server_exec(gpa, server_path, server_argv);
-    stderr.print("error: could not run {s}: {}\n", .{ server_path, err }) catch {};
+    command_error.write(stderr, .program_failed, "the project's server could not be run\n" ++
+        "  --> {s}\n" ++
+        "  = cause: {s}\n" ++
+        "  = help: `tiger-web build` makes it again\n", .{ server_path, @errorName(err) }) catch {};
     std.process.exit(1);
 }
 
@@ -420,7 +434,9 @@ fn replay_build(gpa: std.mem.Allocator, argv: []const [:0]const u8) ReplayBuild 
             error.CommandFailed,
             error.ServerBuildFailed,
             => {},
-            else => stderr.print("error: the project could not be built: {s}\n", .{
+            else => command_error.write(stderr, .build_failed, "the project could not be built\n" ++
+                "  = cause: {s}\n" ++
+                "  = help: `tiger-web build` builds it alone, and says more\n", .{
                 @errorName(err),
             }) catch {},
         }
@@ -514,9 +530,10 @@ fn start_stale_refuse(gpa: std.mem.Allocator, argv: []const [:0]const u8) void {
     if (!std.mem.eql(u8, argv[1], "start")) return;
     if (!server_stale(gpa)) return;
 
-    stderr.print("error: {s} is not the build of the files beside it\n" ++
-        "  = why: `tiger-web dev` ran here since, or a handler was changed and checked, " ++
-        "or replayed: the server would refuse the handlers, and every page would fail\n" ++
+    command_error.write(stderr, .server_stale, "{s} is not the build of the files beside " ++
+        "it\n" ++
+        "  = why: `tiger-web dev` ran here since, or a handler was changed and checked, or " ++
+        "replayed: the server would refuse the handlers, and every page would fail\n" ++
         "  = help: run `tiger-web build` again\n", .{server_release_path}) catch {};
     std.process.exit(1);
 }
@@ -595,18 +612,27 @@ fn path_exists(path: []const u8) bool {
 /// The new project's folder, in one that is there or is made.
 fn project_folder_make(name: []const u8) !void {
     if (std.fs.path.dirname(name)) |parent| std.fs.cwd().makePath(parent) catch |err| {
-        stderr.print("error: the folder {s} could not be made: {s}\n", .{
+        command_error.write(stderr, .folder_unmade, "the folder {s} could not be made\n" ++
+            "  = saved: nothing was made\n" ++
+            "  = cause: {s}\n" ++
+            "  = help: give a name in a folder that you may write in\n", .{
             parent, folder_error(err),
         }) catch {};
         return error.CommandFailed;
     };
     std.fs.cwd().makeDir(name) catch |err| switch (err) {
         error.PathAlreadyExists => {
-            stderr.print("error: '{s}' already exists.\n", .{name}) catch {};
+            command_error.write(stderr, .project_exists, "{s} is there already\n" ++
+                "  = saved: nothing was changed\n" ++
+                "  = why: a new project is made in a new folder, never over what is in one\n" ++
+                "  = help: take another name, or delete the folder first\n", .{name}) catch {};
             std.process.exit(1);
         },
         else => {
-            stderr.print("error: the folder {s} could not be made: {s}\n", .{
+            command_error.write(stderr, .folder_unmade, "the folder {s} could not be made\n" ++
+                "  = saved: nothing was made\n" ++
+                "  = cause: {s}\n" ++
+                "  = help: give a name in a folder that you may write in\n", .{
                 name, folder_error(err),
             }) catch {};
             return error.CommandFailed;
@@ -617,7 +643,9 @@ fn project_folder_make(name: []const u8) !void {
 fn cmd_new(args: NewArgs) !void {
     const name = args.name;
     if (!args.ts) {
-        stderr.print("error: a new project says its language: tiger-web new --ts {s}\n", .{
+        command_error.write(stderr, .language_missing, "`new` is not told which language the " ++
+            "project is written in\n" ++
+            "  = help: write `tiger-web new --ts {s}`: TypeScript is the one there is\n", .{
             name,
         }) catch {};
         std.process.exit(1);
@@ -864,9 +892,11 @@ fn replay_folder_take() !build_lock.Replay {
 }
 
 fn generated_refused(err: anyerror) error{ProjectRefused} {
-    stderr.print("error: cannot write in tigerweb/, or operations.json: {s}\n" ++
-        "  = help: it may belong to another user, from a build as root or in a " ++
-        "container\n", .{folder_error(err)}) catch {};
+    command_error.write(stderr, .folder_not_writable, "the build cannot write in tigerweb/, or " ++
+        "operations.json\n" ++
+        "  = cause: {s}\n" ++
+        "  = help: tigerweb/ may belong to another user, from a build as root or in a " ++
+        "container: `ls -ld tigerweb` says whose it is\n", .{folder_error(err)}) catch {};
     return error.ProjectRefused;
 }
 
@@ -927,14 +957,16 @@ fn codegen_run(allocator: std.mem.Allocator) !void {
 /// standard error when it has not.
 fn actions_dir_there() bool {
     if (directory_exists(actions_dir)) return true;
-    stderr.writeAll("error: the project has no src/\n" ++
-        "  = why: a project's actions are in src/, which every command reads\n") catch {};
+    const title = "the project has no src/\n" ++
+        "  = why: a project's actions are in src/, which every command reads\n";
     if (directory_exists("handlers")) {
-        stderr.writeAll("  = help: it has a handlers/, as projects had before: " ++
-            "`git mv handlers src`, and `src` for `handlers` in tsconfig.json\n") catch {};
+        command_error.write(stderr, .src_missing, title ++
+            "  = help: it has a handlers/, as projects had before: `git mv handlers src`, and " ++
+            "`src` for `handlers` in tsconfig.json\n", .{}) catch {};
     } else {
-        stderr.writeAll("  = help: make it, with an action in it: `tiger-web new --ts " ++
-            "another` makes a project that has two\n") catch {};
+        command_error.write(stderr, .src_missing, title ++
+            "  = help: make it, with an action in it: `tiger-web new --ts another` makes a " ++
+            "project that has two\n", .{}) catch {};
     }
     return false;
 }
@@ -951,12 +983,13 @@ fn directory_exists(path: []const u8) bool {
 fn registry_misplaced() bool {
     if (path_exists(registry_path)) return false;
     if (!path_exists(registry_path_old)) return false;
-    stderr.writeAll("error: the numbers of the project's actions are in " ++ registry_path_old ++
-        ", and are read from " ++ registry_path ++ " in the project's folder\n" ++
+    command_error.write(stderr, .registry_moved, "the numbers of the project's actions are " ++
+        "in " ++ registry_path_old ++ ", and are read from " ++ registry_path ++ " in the " ++
+        "project's folder\n" ++
         "  = why: they are in the saved data, so they are committed, and everything in " ++
         "tigerweb/ is generated and ignored\n" ++
         "  = help: `git mv " ++ registry_path_old ++ " " ++ registry_path ++ "`, and " ++
-        "`tigerweb/` alone in .gitignore\n") catch {};
+        "`tigerweb/` alone in .gitignore\n", .{}) catch {};
     return true;
 }
 
@@ -1065,21 +1098,22 @@ fn check_arguments(gpa: std.mem.Allocator) !?CheckArguments {
         // flag there is.
         const name = argument[0 .. std.mem.indexOfScalar(u8, argument, '=') orelse argument.len];
         if (stdx.near(&.{"--keep"}, name) != null) {
-            stderr.print("error: `check` does not take `{s}`\n  = help: write " ++
-                "`--keep=<file>`, once, and the test\n", .{argument}) catch {};
+            command_error.write(stderr, .argument_unknown, "`check` does not take `{s}`\n" ++
+                "  = help: write `--keep=<file>`, once, and the test\n", .{argument}) catch {};
             std.process.exit(1);
         }
-        stderr.print("error: `check` does not take `{s}`\n  = help: it takes tests, or " ++
-            "nothing: `tiger-web check tests/home.test`, `tiger-web check`. The project's " ++
-            "actions are in src/\n", .{argument}) catch {};
+        command_error.write(stderr, .argument_unknown, "`check` does not take `{s}`\n" ++
+            "  = help: it takes tests, or nothing: `tiger-web check tests/home.test`, " ++
+            "`tiger-web check`. The project's actions are in src/\n", .{argument}) catch {};
         std.process.exit(1);
     }
     if (keep != null and tests.items.len != 1) {
         // Before the build: said at once.
-        stderr.writeAll("error: `--keep` takes one test\n  = why: the rows it writes are " ++
-            "those one test leaves, on a database of its own\n  = help: name the test whose " ++
-            "rows are kept: `tiger-web check --keep=tests/kept/0001_january.sql " ++
-            "tests/ann_books.test`\n") catch {};
+        command_error.write(stderr, .keep_one_test, "`--keep` takes one test\n" ++
+            "  = why: the rows it writes are those one test leaves, on a database of its " ++
+            "own\n" ++
+            "  = help: name the test whose rows are kept: `tiger-web check " ++
+            "--keep=tests/kept/0001_january.sql tests/ann_books.test`\n", .{}) catch {};
         std.process.exit(1);
     }
     return .{ .tests = try tests.toOwnedSlice(gpa), .keep = keep };
@@ -1127,7 +1161,7 @@ fn cmd_check(
             defer arena_state.deinit();
 
             try check_none.left_out_say(arena_state.allocator(), stderr);
-            try stderr.writeAll(check_none.none_said);
+            try check_none.none_write(stderr);
             break :compiled true;
         }
         try server_compile(gpa, .check, .Debug, .baseline);
@@ -1159,7 +1193,13 @@ fn cmd_check(
     for (tests) |name| try argv.append(gpa, name);
     try check_lock.keep();
     const err = std.process.execv(gpa, argv.items);
-    stderr.print("error: could not run {s}: {}\n", .{ check_program_path, err }) catch {};
+    command_error.write(stderr, .program_failed, "the program that runs the tests could not be " ++
+        "run\n" ++
+        "  --> {s}\n" ++
+        "  = cause: {s}\n" ++
+        "  = help: `tiger-web check` builds it again\n", .{
+        check_program_path, @errorName(err),
+    }) catch {};
     return error.CommandFailed;
 }
 
@@ -1216,8 +1256,12 @@ fn pages_ready(gpa: std.mem.Allocator, tests: []const [:0]const u8) !bool {
         &environment,
         pages_install_say,
     ) catch |err| {
-        stderr.print("error: what runs a page under `check` could not be written to " ++
-            check_pages_install.dir ++ "/: {s}\n", .{folder_error(err)}) catch {};
+        command_error.write(stderr, .folder_not_writable, "what runs a page under `check` could " ++
+            "not be written\n" ++
+            "  --> " ++ check_pages_install.dir ++ "\n" ++
+            "  = cause: {s}\n" ++
+            "  = help: tigerweb/ may belong to another user, from a build as root or in a " ++
+            "container: `ls -ld tigerweb` says whose it is\n", .{folder_error(err)}) catch {};
         return error.ProjectRefused;
     } orelse return true;
     check_pages_install.write(stderr, refused) catch {};
@@ -1258,9 +1302,10 @@ fn project_generate_quiet(
     });
     if (path_exists(build_lock.run_path)) return lock;
     if (held == null) lock.release();
-    stderr.writeAll("error: there is no action in " ++ actions_dir ++ "/\n" ++
+    command_error.write(stderr, .actions_missing, "there is no action in " ++ actions_dir ++
+        "/\n" ++
         "  = why: a test and a recorded call each run the project's actions\n" ++
-        "  = help: write one: tigerweb/guide/start.md\n") catch {};
+        "  = help: write one: tigerweb/guide/start.md\n", .{}) catch {};
     return error.ProjectRefused;
 }
 
@@ -1562,12 +1607,20 @@ const DevProcesses = struct {
             &answer_buffer,
             admin_answer_timeout_s,
         ) catch |err| {
-            stderr.print("error: the server on port {d} did not take the restart of its " ++
-                "sidecars ({s})\n", .{ server.port, @errorName(err) }) catch {};
+            command_error.write(stderr, .restart_failed, "the server on port {d} did not take " ++
+                "the new build\n" ++
+                "  = cause: {s}\n" ++
+                "  = why: `dev` asks it to start the handlers again, and got no answer\n" ++
+                "  = help: end `tiger-web dev` (Ctrl-C), and start it again\n", .{
+                server.port, @errorName(err),
+            }) catch {};
             return err;
         };
         if (!std.mem.startsWith(u8, answer, admin.sidecars_restart_answer)) {
-            stderr.print("error: the server refused the restart of its sidecars: {s}\n", .{
+            command_error.write(stderr, .restart_failed, "the server did not take the new " ++
+                "build\n" ++
+                "  = cause: {s}\n" ++
+                "  = help: end `tiger-web dev` (Ctrl-C), and start it again\n", .{
                 answer,
             }) catch {};
             return error.SidecarsRestartRefused;
@@ -1664,9 +1717,10 @@ fn manifest_counts(gpa: std.mem.Allocator) !Counts {
     const parsed = std.json.parseFromSlice(Manifest, gpa, content, .{
         .ignore_unknown_fields = true,
     }) catch |err| {
-        stderr.print("error: {s}: not a manifest the scanner wrote: {}\n", .{
-            manifest_path,
-            err,
+        command_error.write(stderr, .manifest_damaged, "{s} is not what the build wrote\n" ++
+            "  = cause: {s}\n" ++
+            "  = help: run `tiger-web build` again: it writes the file anew\n", .{
+            manifest_path, @errorName(err),
         }) catch {};
         return error.ManifestInvalid;
     };
@@ -1979,14 +2033,17 @@ fn dev_reload(gpa: std.mem.Allocator, dev: *DevProcesses) !void {
 // The project's .tigerweb
 // =============================================================
 
-const no_project = "error: there is no .tigerweb file here or in a folder above, so this is " ++
-    "not in a project\n" ++
-    "  = help: go to the project's folder, or make a project: `tiger-web new --ts my-app`\n";
+fn no_project_write() void {
+    command_error.write(stderr, .project_missing, "there is no .tigerweb file here or in a " ++
+        "folder above, so this is not in a project\n" ++
+        "  = help: go to the project's folder, or make a project: `tiger-web new --ts " ++
+        "my-app`\n", .{}) catch {};
+}
 
 /// Before a command makes a file: outside a project it makes none.
 fn project_there() error{ProjectRefused}!void {
     if (path_exists(project_root.settings_name)) return;
-    stderr.writeAll(no_project) catch {};
+    no_project_write();
     return error.ProjectRefused;
 }
 
@@ -1994,7 +2051,7 @@ fn project_there() error{ProjectRefused}!void {
 fn settings_read(allocator: std.mem.Allocator) ?project_settings.Settings {
     const read = project_settings.read(allocator, stderr) catch return null;
     return read orelse {
-        stderr.writeAll(no_project) catch {};
+        no_project_write();
         return null;
     };
 }
@@ -2004,17 +2061,17 @@ fn settings_read(allocator: std.mem.Allocator) ?project_settings.Settings {
 /// does not say.
 fn version_expected(settings: *const project_settings.Settings) bool {
     const expected = settings.values.get(.version) orelse {
-        stderr.writeAll("error: .tigerweb does not say which version of tiger-web the project " ++
-            "is built with\n" ++
-            "  = why: another version may read the project otherwise, so each builds only the " ++
-            "projects that name it\n" ++
+        command_error.write(stderr, .version_missing, ".tigerweb does not say which version " ++
+            "of tiger-web the project is built with\n" ++
+            "  = why: another version may read the project otherwise, so each builds only " ++
+            "the projects that name it\n" ++
             "  = help: this one is " ++ version ++ ": add the line `version = " ++ version ++
-            "`\n") catch {};
+            "`\n", .{}) catch {};
         return false;
     };
     if (std.mem.eql(u8, expected, version)) return true;
-    stderr.print("error: the project is built with tiger-web {s}, and this is " ++ version ++
-        "\n" ++
+    command_error.write(stderr, .version_other, "the project is built with tiger-web {s}, and " ++
+        "this is " ++ version ++ "\n" ++
         "  --> .tigerweb\n" ++
         "  = why: another version may read the project otherwise\n" ++
         "  = help: use tiger-web {s}. Or, to move the project to this one, read what changed " ++
@@ -2027,20 +2084,23 @@ fn version_expected(settings: *const project_settings.Settings) bool {
 /// null when the value is not a number of bytes in the range.
 fn parse_body_max(settings: *const project_settings.Settings) ?struct { value: ?u32 } {
     const text = settings.values.get(.body_max) orelse return .{ .value = null };
-    const range_text = std.fmt.comptimePrint(
-        "it is a number of bytes from {d} to {d} (the most bytes of a request's " ++
-            "body, and of the body a route returns; the default is {d})",
-        .{ http.body_max_floor, http.body_max_ceiling, http.body_max },
-    );
     const value = std.fmt.parseInt(u32, text, 10) catch {
-        stderr.print("error: .tigerweb: body_max = {s} is not a number; " ++ range_text ++ "\n", .{
-            text,
+        start_error.write(stderr, .setting_invalid, "`body_max = {s}` is not a number of bytes\n" ++
+            "  --> .tigerweb\n" ++
+            "  = why: it is the most bytes of a request's body, and of the body a route " ++
+            "returns: from {d} to {d}\n" ++
+            "  = help: correct the line, or leave it out: without it, {d}\n", .{
+            text, http.body_max_floor, http.body_max_ceiling, http.body_max,
         }) catch {};
         return null;
     };
     if (value < http.body_max_floor or value > http.body_max_ceiling) {
-        stderr.print("error: .tigerweb: body_max = {d} is out of range; " ++ range_text ++ "\n", .{
-            value,
+        start_error.write(stderr, .setting_invalid, "`body_max = {d}` is out of range\n" ++
+            "  --> .tigerweb\n" ++
+            "  = why: it is the most bytes of a request's body, and of the body a route " ++
+            "returns: from {d} to {d}\n" ++
+            "  = help: correct the line, or leave it out: without it, {d}\n", .{
+            value, http.body_max_floor, http.body_max_ceiling, http.body_max,
         }) catch {};
         return null;
     }
@@ -2159,10 +2219,12 @@ const package_files = .{
 /// a millisecond and the package is then this program's.
 fn ensure_package() error{ProjectRefused}!void {
     package_write() catch |err| {
-        stderr.print("error: the framework's package could not be written to " ++ package_dir ++
-            "/: {s}\n" ++
+        command_error.write(stderr, .folder_not_writable, "the framework's package could not be " ++
+            "written\n" ++
+            "  --> " ++ package_dir ++ "\n" ++
+            "  = cause: {s}\n" ++
             "  = help: tigerweb/ may belong to another user, from a build as root or in a " ++
-            "container\n", .{folder_error(err)}) catch {};
+            "container: `ls -ld tigerweb` says whose it is\n", .{folder_error(err)}) catch {};
         return error.ProjectRefused;
     };
 }
@@ -2232,10 +2294,13 @@ const guide_pages = pages: {
 /// Have this version's guide in the project (`project_guide.zig`).
 fn ensure_guide(project: std.fs.Dir) error{ProjectRefused}!void {
     project_guide.write(project, &guide_pages) catch |err| {
-        stderr.print("error: the guide could not be written to " ++ project_guide.guide_dir ++
-            "/: {s}\n" ++
+        command_error.write(stderr, .folder_not_writable, "the guide could not be written\n" ++
+            "  --> " ++
+            project_guide.guide_dir ++
+            "\n" ++
+            "  = cause: {s}\n" ++
             "  = help: tigerweb/ may belong to another user, from a build as root or in a " ++
-            "container\n", .{folder_error(err)}) catch {};
+            "container: `ls -ld tigerweb` says whose it is\n", .{folder_error(err)}) catch {};
         return error.ProjectRefused;
     };
 }

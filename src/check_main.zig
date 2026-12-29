@@ -40,6 +40,7 @@
 //! when a test was refused or none could be run, or there is none.
 
 const std = @import("std");
+const command_error = @import("command_error.zig");
 const assert = std.debug.assert;
 
 const stdx = @import("stdx");
@@ -166,7 +167,13 @@ pub fn main() !u8 {
             },
             else => {},
         }
-        std.io.getStdErr().writer().print("error: {s}\n", .{error_text(err)}) catch {};
+        command_error.write(std.io.getStdErr().writer(), .check_failed, "the tests could not be " ++
+            "played to their end\n" ++
+            "  = cause: {s}\n" ++
+            "  = help: when the cause is in the project or on the machine, correct it, and run " ++
+            "`tiger-web check` again; when it is neither, report it with these lines\n", .{
+            error_text(err),
+        }) catch {};
         break :exit Exit.refused;
     };
     // Whatever the written tests came to: a failure of one kind does not
@@ -256,7 +263,7 @@ fn run(
         if (!try keep_takes(arena, path, &named)) return .refused;
     }
     if (paths.len == 0) {
-        try std.io.getStdErr().writer().writeAll(check_none.none_said);
+        try check_none.none_write(std.io.getStdErr().writer());
         return .refused;
     }
     const read = try tests_read(arena, &named);
@@ -308,10 +315,11 @@ fn run(
     try count_write(&suite, &read, refused);
     if (refused > 0 or read.lists_refused) return .refused;
     if (suite.failed > 0) {
-        if (arguments.keep) |path| try std.io.getStdErr().writer().print(
-            "error: {s} was not written: the test failed\n",
-            .{path},
-        );
+        const stderr = std.io.getStdErr().writer();
+        if (arguments.keep) |path| try command_error.write(stderr, .keep_failed, "{s} was not " ++
+            "written: the test failed\n" ++
+            "  = why: the rows of a test that failed are not the ones it means to leave\n" ++
+            "  = help: correct what is said above, and give the command again\n", .{path});
         return .failed;
     }
     if (suite.keep_refused) return .refused;
@@ -532,12 +540,14 @@ const Suite = struct {
         const stderr = std.io.getStdErr().writer();
         if (result.left.len > 0) {
             suite.keep_refused = true;
-            try stderr.print("error: {s} was not written: `{s}` still runs at the end of " ++
-                "{s}\n", .{ path, result.left[0], file.path });
-            return stderr.writeAll("  = why: a worker that runs is no row, so the rows alone " ++
-                "would begin a test with work that nobody does\n" ++
+            return command_error.write(stderr, .keep_worker, "{s} was not written: `{s}` still " ++
+                "runs at the end of {s}\n" ++
+                "  = why: a worker that runs is no row, so the rows alone would begin a test " ++
+                "with work that nobody does\n" ++
                 "  = help: end it in the test, `<worker> $id ends <action>`, or let its time " ++
-                "pass, `after 10m`, before the rows are kept\n");
+                "pass, `after 10m`, before the rows are kept\n", .{
+                path, result.left[0], file.path,
+            });
         }
         const newest = App.schema.migrations[App.schema.migrations.len - 1].name;
         const base = std.fs.path.basename(path);
@@ -557,9 +567,11 @@ const Suite = struct {
         const written = check_kept.rows_write(arena, own.?, head) catch |err| switch (err) {
             error.RowsTooMany => {
                 suite.keep_refused = true;
-                return stderr.print("error: {s} was not written: the rows are more than {d} " ++
-                    "bytes\n  = why: a kept file is read whole at the start of each test " ++
-                    "that begins from it\n  = help: keep the rows of a shorter test\n", .{
+                return command_error.write(stderr, .keep_large, "{s} was not written: the " ++
+                    "rows are more than {d} bytes\n" ++
+                    "  = why: a kept file is read whole at the start of each test that " ++
+                    "begins from it\n" ++
+                    "  = help: keep the rows of a shorter test\n", .{
                     path, check_kept.file_size_max,
                 });
             },
@@ -567,8 +579,9 @@ const Suite = struct {
         };
         if (written.rows == 0) {
             suite.keep_refused = true;
-            return stderr.print("error: {s} was not written: {s} left no row\n  = help: keep " ++
-                "the rows of a test that makes some\n", .{ path, file.path });
+            return command_error.write(stderr, .keep_empty, "{s} was not written: {s} left " ++
+                "no row\n" ++
+                "  = help: keep the rows of a test that makes some\n", .{ path, file.path });
         }
         // Pair: what is written is what a test will read.
         var refusals: check_refusal.Refusals = .{};
@@ -649,10 +662,11 @@ const Named = struct {
 fn keep_takes(arena: std.mem.Allocator, path: []const u8, named: *const Named) !bool {
     const stderr = std.io.getStdErr().writer();
     if (named.all or named.paths.len != 1) {
-        try stderr.writeAll("error: `--keep` takes one test\n" ++
-            "  = why: the rows it writes are those one test leaves, on a database of its own\n" ++
+        try command_error.write(stderr, .keep_one_test, "`--keep` takes one test\n" ++
+            "  = why: the rows it writes are those one test leaves, on a database of its " ++
+            "own\n" ++
             "  = help: name the test whose rows are kept: `tiger-web check " ++
-            "--keep=tests/kept/0001_january.sql tests/ann_books.test`\n");
+            "--keep=tests/kept/0001_january.sql tests/ann_books.test`\n", .{});
         return false;
     }
     if (try check_kept.keep_refused(arena, &App.schema, path)) |said| {
@@ -666,11 +680,11 @@ fn keep_takes(arena: std.mem.Allocator, path: []const u8, named: *const Named) !
         else => return err,
     };
     if (there) {
-        try stderr.print("error: `--keep` does not write over {s}\n" ++
+        try command_error.write(stderr, .keep_exists, "`--keep` does not write over {s}\n" ++
             "  = why: a file of kept rows is what a day's code left, and that code may be " ++
             "gone: written again it would hold today's rows under that day's name\n" ++
-            "  = help: keep these rows under another name, or delete the file first if it is " ++
-            "to be made again\n", .{path});
+            "  = help: keep these rows under another name, or delete the file first if it " ++
+            "is to be made again\n", .{path});
         return false;
     }
     return true;
@@ -689,19 +703,30 @@ fn tests_named(arena: std.mem.Allocator, names: *std.process.ArgIterator) !?Name
             if (std.mem.eql(u8, other, path)) continue :next;
             // The files of a run are named by its test.
             if (!std.mem.eql(u8, std.fs.path.stem(other), std.fs.path.stem(path))) continue;
-            try stderr.print("error: {s} and {s} have one name: play them one after the " ++
-                "other\n", .{ other, path });
+            try command_error.write(stderr, .test_twice, "{s} and {s} have one name\n" ++
+                "  = why: the files a test's run leaves are named by the test\n" ++
+                "  = help: play them one after the other, or name one of them anew\n", .{
+                other, path,
+            });
             return null;
         }
         const stat = std.fs.cwd().statFile(path) catch |err| {
-            try stderr.print("error: {s}: {s}\n", .{ path, switch (err) {
-                error.FileNotFound => "there is no such test here",
-                else => @errorName(err),
-            } });
+            try command_error.write(stderr, .test_missing, "{s} cannot be read\n" ++
+                "  = cause: {s}\n" ++
+                "  = help: `tiger-web check` alone plays every test, and says each one's name\n", .{
+                path,
+                switch (err) {
+                    error.FileNotFound => "there is no such file here",
+                    else => @errorName(err),
+                },
+            });
             return null;
         };
         if (stat.kind == .directory) {
-            try stderr.print("error: {s} is a folder, not a test\n", .{path});
+            try command_error.write(stderr, .test_missing, "{s} is a folder, not a test\n" ++
+                "  = help: name the tests in it: `tiger-web check {s}/<name>.test`\n", .{
+                path, path,
+            });
             return null;
         }
         if (paths.items.len == check_steps.tests_max) return error.TestsTooMany;

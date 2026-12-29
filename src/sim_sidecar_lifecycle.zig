@@ -1576,7 +1576,7 @@ test "worker: request processes that come and go do not touch a run in a worker 
 
     // A second request process arrives and leaves; then the first
     // ends and another takes its place.
-    const mark = marks.check("worker failed: .");
+    const mark = marks.check("error[{s}]: worker .{s} (dispatch");
     h.connect_standby();
     for (0..20) |_| h.tick_all();
     h.sidecar_b.disconnect();

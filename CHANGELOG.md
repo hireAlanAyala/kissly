@@ -6,6 +6,23 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#190](https://github.com/hireAlanAyala/tiger_web/pull/190)
+
+  Every error of the command line, of a start and of a failed request has one shape.
+
+  - The name and what happened, then the place, what was saved, the cause in the system's or
+    SQLite's own words, the rule behind it, and what to do. It is the build's shape:
+    `error[port_in_use]: port 3000 is already in use`. A program that looked for `error: ` at the
+    start of a line finds `error[` there now.
+  - A refused start says whether anything was changed, on a line of its own.
+  - A failed request is told in the same words by the log, the page `dev` shows, `failures` and
+    `check`, and all 47 causes are listed in the guide (`failures.md`, "Every cause") with what to
+    do about each. In the log it is one line, where a handler that threw had two: what looked for
+    `given up:`, `sidecar failed:` or `worker failed:` looks for `error[` and the cause's name.
+  - `failures --export` and `--export-text` into a folder that is not there say so, and the
+    `mkdir` that makes it. They said `FileNotFound`.
+  - When no answer came to a save, the page's notice says to look before doing it again.
+
 - [#188](https://github.com/hireAlanAyala/tiger_web/pull/188)
 
   How much may be added in an hour is the owner's to say, and strangers cannot use up what

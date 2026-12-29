@@ -25,6 +25,7 @@
 //! actions, each traced at five stages, 150 MB.
 
 const std = @import("std");
+const command_error = @import("command_error.zig");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
 const KiB = stdx.KiB;
@@ -723,7 +724,10 @@ pub fn run(
 ) !Exit {
     const stderr = std.io.getStdErr().writer();
     const file = std.fs.cwd().openFile(path, .{}) catch |err| {
-        try stderr.print("error: {s}: {s}\n", .{ path, switch (err) {
+        try command_error.write(stderr, .trace_unread, "{s} cannot be read\n" ++
+            "  = cause: {s}\n" ++
+            "  = help: name a file that `tiger-web trace --port=<n> --seconds=<n>` made, as it " ++
+            "made it\n", .{ path, switch (err) {
             error.FileNotFound => "there is no such file",
             else => @errorName(err),
         } });
@@ -733,7 +737,9 @@ pub fn run(
 
     const stat = try file.stat();
     if (stat.kind != .file) {
-        try stderr.print("error: {s}: not a file\n", .{path});
+        try command_error.write(stderr, .trace_unread, "{s} is not a file\n" ++
+            "  = help: name a file that `tiger-web trace --port=<n> --seconds=<n>` made, as it " ++
+            "made it\n", .{path});
         return .refused;
     }
     const summary = try allocator.create(Summary);
@@ -748,9 +754,10 @@ pub fn run(
             error.Refused => diagnostic.message,
             else => @errorName(err),
         };
-        try stderr.print("error: {s}: {s}\n" ++
-            "  = help: give a file `tiger-web trace --port=<n> --seconds=<n>` made, " ++
-            "as it made it\n", .{
+        try command_error.write(stderr, .trace_unread, "{s} is not a trace that can be read\n" ++
+            "  = cause: {s}\n" ++
+            "  = help: name a file that `tiger-web trace --port=<n> --seconds=<n>` made, as it " ++
+            "made it\n", .{
             path, said,
         });
         return .refused;

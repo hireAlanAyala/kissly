@@ -45,13 +45,31 @@
 const std = @import("std");
 const stdx = @import("stdx.zig");
 const near = @import("near.zig");
+const error_shape = @import("error_shape.zig");
 const builtin = @import("builtin");
 const assert = std.debug.assert;
 
 /// Format and print an error message to stderr, then exit with an exit code of 1.
-fn fatal(comptime fmt_string: []const u8, args: anytype) noreturn {
+/// Ours: what each refusal is called, `error[name]`.
+pub const Name = enum {
+    command_missing,
+    command_unknown,
+    argument_missing,
+    argument_unknown,
+    argument_order,
+    argument_repeated,
+    argument_empty,
+    /// `--port 3000`: the value comes after `=`.
+    argument_form,
+    /// A value that is none of those the flag takes.
+    argument_value,
+};
+
+fn fatal(comptime name: Name, comptime fmt_string: []const u8, args: anytype) noreturn {
+    // Ours: the one shape of errors.
+    comptime error_shape.check(fmt_string ++ "\n");
     const stderr = std.io.getStdErr().writer();
-    stderr.print("error: " ++ fmt_string ++ "\n", args) catch {};
+    stderr.print("error[" ++ @tagName(name) ++ "]: " ++ fmt_string ++ "\n", args) catch {};
     // NB: this status must match vsr.FatalReason.cli, but it would be wrong for flags to depend on
     // vsr. The right way would be to parametrize flags by this behavior, and let the caller inject
     // the implementation of fatal function, but let's be pragmatic here and just match the behavior
@@ -104,6 +122,7 @@ fn parse_commands(
 
     const names = comptime std.meta.fieldNames(Commands);
     const first_arg = args.next() orelse fatal(
+        .command_missing,
         "no command is given\n  = help: the commands are {}",
         .{List{ .names = names, .word = "and" }},
     );
@@ -125,10 +144,11 @@ fn parse_commands(
     }
     // Ours: the near one, or all there are.
     if (near.find(names, first_arg)) |name| fatal(
+        .command_unknown,
         "`{s}` is not a command\n  = help: write `{}{s}`",
         .{ first_arg, Typed{ .command = command, .more = true }, name },
     );
-    fatal("`{s}` is not a command\n  = help: the commands are {}", .{
+    fatal(.command_unknown, "`{s}` is not a command\n  = help: the commands are {}", .{
         first_arg, List{ .names = names, .word = "and" },
     });
 }
@@ -174,22 +194,24 @@ fn unexpected(comptime Flags: type, comptime command: []const u8, arg: []const u
         const name_end = std.mem.indexOfScalar(u8, arg, '=') orelse arg.len;
         if (near.find(names, arg[0..name_end])) |name| {
             const form = if (name_end < arg.len) name else flag_form(Flags, name);
-            fatal("`{s}` does not take `{s}`\n  = help: write `{s}{s}`", .{
+            fatal(.argument_unknown, "`{s}` does not take `{s}`\n  = help: write `{s}{s}`", .{
                 taker, arg, form, arg[name_end..],
             });
         }
     }
     if (@typeInfo(Flags) == .@"struct" and @hasDecl(Flags, "help")) {
-        fatal("`{s}` does not take `{s}`\n  = help: `{} --help` says what it takes", .{
+        fatal(.argument_unknown, "`{s}` does not take `{s}`\n  = help: `{} --help` says what " ++
+            "it takes", .{
             taker, arg, Typed{ .command = command },
         });
     }
     if (names.len == 0) {
-        fatal("`{s}` does not take `{s}`\n  = help: leave it out: it takes nothing", .{
+        fatal(.argument_unknown, "`{s}` does not take `{s}`\n  = help: leave it out: it takes " ++
+            "nothing", .{
             taker, arg,
         });
     }
-    fatal("`{s}` does not take `{s}`\n  = help: it takes {}", .{
+    fatal(.argument_unknown, "`{s}` does not take `{s}`\n  = help: it takes {}", .{
         taker, arg, List{ .names = names, .word = "and" },
     });
 }
@@ -357,7 +379,7 @@ fn parse_flags(
             if (named) {
                 if (parsed_positional) |positional| {
                     // Ours: what to write, which "trailing" alone does not say.
-                    fatal("`{s}` comes after `{s}`, and options come first\n" ++
+                    fatal(.argument_order, "`{s}` comes after `{s}`, and options come first\n" ++
                         "  = help: write `{s} {s}`", .{ arg, positional, arg, positional });
                 }
 
@@ -379,7 +401,7 @@ fn parse_flags(
                     const field = fields_positional[field_index];
                     const flag = comptime flag_name_positional(field);
 
-                    if (arg.len == 0) fatal("`{s}` is empty\n" ++
+                    if (arg.len == 0) fatal(.argument_empty, "`{s}` is empty\n" ++
                         "  = help: write what it is; a variable that is not set gives nothing", .{
                         flag,
                     });
@@ -401,7 +423,7 @@ fn parse_flags(
                     break;
                 } else {
                     if (std.mem.startsWith(u8, arg, "-")) unexpected(Flags, command, arg);
-                    fatal("`{s}` does not take `{s}`\n" ++
+                    fatal(.argument_unknown, "`{s}` does not take `{s}`\n" ++
                         "  = help: what is passed on comes after `--`: write `-- {s}`", .{
                         if (command.len > 0) command else program_name, arg, arg,
                     });
@@ -424,7 +446,8 @@ fn parse_flags(
                 missing.push(flag_form(Flags, flag));
             },
             1 => {},
-            else => fatal("`{s}` is given more than once\n  = help: leave one", .{flag}),
+            else => fatal(.argument_repeated, "`{s}` is given more than once\n  = help: leave " ++
+                "one", .{flag}),
         }
     }
 
@@ -455,11 +478,12 @@ fn needed(
     const list: List = .{ .names = missing, .word = "and", .mark = "`" };
     const taker = if (command.len > 0) command else program_name;
     if (@hasDecl(Flags, "help")) {
-        fatal("`{s}` needs {}\n  = help: `{} --help` says what it is, with an example", .{
+        fatal(.argument_missing, "`{s}` needs {}\n  = help: `{} --help` says what it is, with " ++
+            "an example", .{
             taker, list, Typed{ .command = command },
         });
     }
-    fatal("`{s}` needs {}\n  = help: write it after `{}`", .{
+    fatal(.argument_missing, "`{s}` needs {}\n  = help: write it after `{}`", .{
         taker, list, Typed{ .command = command },
     });
 }
@@ -517,13 +541,15 @@ fn parse_flag_split_value(
         // Ours: the line to write, with the value that was given apart.
         const what = "`{s}` is given its value with `=`\n  = help: write ";
         if (arg_next) |next| {
-            if (next.len > 0 and next[0] != '-') fatal(what ++ "`{s}={s}`", .{ flag, flag, next });
+            if (next.len > 0 and next[0] != '-') {
+                fatal(.argument_form, what ++ "`{s}={s}`", .{ flag, flag, next });
+            }
         }
-        fatal(what ++ "`{s}`", .{ flag, form });
+        fatal(.argument_form, what ++ "`{s}`", .{ flag, form });
     }
     assert(value[0] == '=');
     if (value.len == 1) {
-        fatal("`{s}` has no value\n" ++
+        fatal(.argument_empty, "`{s}` has no value\n" ++
             "  = help: write `{s}`; a variable that is not set gives nothing", .{ arg, form });
     }
     return value[1..];
@@ -564,7 +590,8 @@ fn parse_value(comptime T: type, flag: []const u8, form: []const u8, value: [:0]
                 const message = diagnostic.?;
                 assert(std.ascii.isLower(message[0]));
                 assert(message[message.len - 1] == ':');
-                fatal("{s}: {s} '{s}'", .{ flag, message, value });
+                fatal(.argument_value, "`{s}`: {s} `{s}`\n" ++
+                    "  = help: write it as `{s}`", .{ flag, message, value, form });
             },
         }
     }
@@ -586,6 +613,7 @@ fn parse_value_int(
     // mends both.
     return std.fmt.parseUnsigned(T, value, 10) catch |err| switch (err) {
         error.Overflow, error.InvalidCharacter => fatal(
+            .argument_value,
             "`{s}` is a whole number, 0 to {d}, and `{s}` is not\n" ++
                 "  = help: write one in its place, `{s}`",
             .{ flag, std.math.maxInt(T), value, form },
@@ -616,12 +644,12 @@ fn parse_value_enum(comptime E: type, flag: []const u8, value: [:0]const u8) E {
     const list: List = .{ .names = names, .word = "or" };
     const what = "`{s}` is {}, and `{s}` is none of them\n  = help: write ";
     if (near.find(names, value)) |name| {
-        fatal(what ++ "`{s}{s}{s}`", .{
+        fatal(.argument_value, what ++ "`{s}{s}{s}`", .{
             flag,                            list, value, if (flag[0] == '-') flag else "",
             if (flag[0] == '-') "=" else "", name,
         });
     }
-    fatal(what ++ "one of them in its place", .{ flag, list, value });
+    fatal(.argument_value, what ++ "one of them in its place", .{ flag, list, value });
 }
 
 fn flag_name(comptime field: std.builtin.Type.StructField) []const u8 {
@@ -1026,7 +1054,7 @@ test "flags" {
     try t.check(&.{}, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: no command is given
+        \\error[command_missing]: no command is given
         \\  = help: the commands are empty, prefix, positional, extended, required, values and subcommand
         \\
     ));
@@ -1046,7 +1074,7 @@ test "flags" {
     try t.check(&.{""}, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `` is not a command
+        \\error[command_unknown]: `` is not a command
         \\  = help: the commands are empty, prefix, positional, extended, required, values and subcommand
         \\
     ));
@@ -1054,7 +1082,7 @@ test "flags" {
     try t.check(&.{"bogus"}, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `bogus` is not a command
+        \\error[command_unknown]: `bogus` is not a command
         \\  = help: the commands are empty, prefix, positional, extended, required, values and subcommand
         \\
     ));
@@ -1062,7 +1090,7 @@ test "flags" {
     try t.check(&.{"--int=92"}, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `--int=92` is not a command
+        \\error[command_unknown]: `--int=92` is not a command
         \\  = help: the commands are empty, prefix, positional, extended, required, values and subcommand
         \\
     ));
@@ -1070,7 +1098,7 @@ test "flags" {
     try t.check(&.{ "empty", "--help" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `empty` does not take `--help`
+        \\error[argument_unknown]: `empty` does not take `--help`
         \\  = help: leave it out: it takes nothing
         \\
     ));
@@ -1096,7 +1124,7 @@ test "flags" {
     try t.check(&.{ "prefix", "--foo-baz=92" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `prefix` does not take `--foo-baz=92`
+        \\error[argument_unknown]: `prefix` does not take `--foo-baz=92`
         \\  = help: write `--foo-bar=92`
         \\
     ));
@@ -1105,7 +1133,7 @@ test "flags" {
     try t.check(&.{ "prefix", "--fooo=92" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `prefix` does not take `--fooo=92`
+        \\error[argument_unknown]: `prefix` does not take `--fooo=92`
         \\  = help: write `--foo=92`
         \\
     ));
@@ -1113,7 +1141,7 @@ test "flags" {
     try t.check(&.{ "prefix", "--foo", "92" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `--foo` is given its value with `=`
+        \\error[argument_form]: `--foo` is given its value with `=`
         \\  = help: write `--foo=92`
         \\
     ));
@@ -1121,7 +1149,7 @@ test "flags" {
     try t.check(&.{ "prefix", "--foo", "--opt" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `--foo` is given its value with `=`
+        \\error[argument_form]: `--foo` is given its value with `=`
         \\  = help: write `--foo=<value>`
         \\
     ));
@@ -1129,7 +1157,7 @@ test "flags" {
     try t.check(&.{ "prefix", "--boo" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `prefix` does not take `--boo`
+        \\error[argument_unknown]: `prefix` does not take `--boo`
         \\  = help: write `--foo=<value>`
         \\
     ));
@@ -1137,7 +1165,7 @@ test "flags" {
     try t.check(&.{ "required", "--ber=2" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `required` does not take `--ber=2`
+        \\error[argument_unknown]: `required` does not take `--ber=2`
         \\  = help: write `--bar=2`
         \\
     ));
@@ -1145,7 +1173,7 @@ test "flags" {
     try t.check(&.{ "required", "--bar" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `--bar` is given its value with `=`
+        \\error[argument_form]: `--bar` is given its value with `=`
         \\  = help: write `--bar=<n>`
         \\
     ));
@@ -1153,7 +1181,7 @@ test "flags" {
     try t.check(&.{ "values", "--choice=marlow" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `--choice` is marlowe or shakespeare, and `marlow` is none of them
+        \\error[argument_value]: `--choice` is marlowe or shakespeare, and `marlow` is none of them
         \\  = help: write `--choice=marlowe`
         \\
     ));
@@ -1161,7 +1189,7 @@ test "flags" {
     try t.check(&.{ "position", "x" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `position` is not a command
+        \\error[command_unknown]: `position` is not a command
         \\  = help: write `flags positional`
         \\
     ));
@@ -1169,7 +1197,7 @@ test "flags" {
     try t.check(&.{"required"}, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `required` needs `--foo=<value>` and `--bar=<n>`
+        \\error[argument_missing]: `required` needs `--foo=<value>` and `--bar=<n>`
         \\  = help: `flags required --help` says what it is, with an example
         \\
     ));
@@ -1195,7 +1223,7 @@ test "flags" {
     try t.check(&.{ "prefix", "--optx" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `prefix` does not take `--optx`
+        \\error[argument_unknown]: `prefix` does not take `--optx`
         \\  = help: write `--opt`
         \\
     ));
@@ -1233,7 +1261,7 @@ test "flags" {
     try t.check(&.{"positional"}, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `positional` needs `<p1>` and `<p2>`
+        \\error[argument_missing]: `positional` needs `<p1>` and `<p2>`
         \\  = help: write it after `flags positional`
         \\
     ));
@@ -1241,7 +1269,7 @@ test "flags" {
     try t.check(&.{ "positional", "x" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `positional` needs `<p2>`
+        \\error[argument_missing]: `positional` needs `<p2>`
         \\  = help: write it after `flags positional`
         \\
     ));
@@ -1249,7 +1277,7 @@ test "flags" {
     try t.check(&.{ "positional", "x", "y", "z" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `<p3>` is a whole number, 0 to 4294967295, and `z` is not
+        \\error[argument_value]: `<p3>` is a whole number, 0 to 4294967295, and `z` is not
         \\  = help: write one in its place, `<p3>`
         \\
     ));
@@ -1257,7 +1285,7 @@ test "flags" {
     try t.check(&.{ "positional", "x", "y", "1", "2", "3" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `positional` does not take `3`
+        \\error[argument_unknown]: `positional` does not take `3`
         \\  = help: it takes --flag, <p1>, <p2>, <p3> and <p4>
         \\
     ));
@@ -1265,7 +1293,7 @@ test "flags" {
     try t.check(&.{ "positional", "" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `<p1>` is empty
+        \\error[argument_empty]: `<p1>` is empty
         \\  = help: write what it is; a variable that is not set gives nothing
         \\
     ));
@@ -1273,7 +1301,7 @@ test "flags" {
     try t.check(&.{ "positional", "x", "--flag" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `--flag` comes after `x`, and options come first
+        \\error[argument_order]: `--flag` comes after `x`, and options come first
         \\  = help: write `--flag x`
         \\
     ));
@@ -1281,7 +1309,7 @@ test "flags" {
     try t.check(&.{ "positional", "x", "--flag", "y" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `--flag` comes after `x`, and options come first
+        \\error[argument_order]: `--flag` comes after `x`, and options come first
         \\  = help: write `--flag x`
         \\
     ));
@@ -1299,7 +1327,7 @@ test "flags" {
     try t.check(&.{ "positional", "--", "x", "y" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `positional` does not take `--`
+        \\error[argument_unknown]: `positional` does not take `--`
         \\  = help: it takes --flag, <p1>, <p2>, <p3> and <p4>
         \\
     ));
@@ -1307,7 +1335,7 @@ test "flags" {
     try t.check(&.{ "positional", "--flak", "x", "y" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `positional` does not take `--flak`
+        \\error[argument_unknown]: `positional` does not take `--flak`
         \\  = help: write `--flag`
         \\
     ));
@@ -1322,7 +1350,7 @@ test "flags" {
     try t.check(&.{ "required", "--surprise" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `required` does not take `--surprise`
+        \\error[argument_unknown]: `required` does not take `--surprise`
         \\  = help: `flags required --help` says what it takes
         \\
     ));
@@ -1341,7 +1369,7 @@ test "flags" {
     try t.check(&.{ "required", "--foo=1" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `required` needs `--bar=<n>`
+        \\error[argument_missing]: `required` needs `--bar=<n>`
         \\  = help: `flags required --help` says what it is, with an example
         \\
     ));
@@ -1349,7 +1377,7 @@ test "flags" {
     try t.check(&.{ "required", "--foo=1", "--bar=2", "--foo=3" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `--foo` is given more than once
+        \\error[argument_repeated]: `--foo` is given more than once
         \\  = help: leave one
         \\
     ));
@@ -1409,7 +1437,7 @@ test "flags" {
     try t.check(&.{ "values", "--boolean=foo" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `--boolean` is true or false, and `foo` is none of them
+        \\error[argument_value]: `--boolean` is true or false, and `foo` is none of them
         \\  = help: write one of them in its place
         \\
     ));
@@ -1417,7 +1445,7 @@ test "flags" {
     try t.check(&.{ "values", "--int" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `--int` is given its value with `=`
+        \\error[argument_form]: `--int` is given its value with `=`
         \\  = help: write `--int=<value>`
         \\
     ));
@@ -1425,7 +1453,7 @@ test "flags" {
     try t.check(&.{ "values", "--int:" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `values` does not take `--int:`
+        \\error[argument_unknown]: `values` does not take `--int:`
         \\  = help: write `--int=<value>`
         \\
     ));
@@ -1433,7 +1461,7 @@ test "flags" {
     try t.check(&.{ "values", "--int=" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `--int=` has no value
+        \\error[argument_empty]: `--int=` has no value
         \\  = help: write `--int=<value>`; a variable that is not set gives nothing
         \\
     ));
@@ -1441,7 +1469,7 @@ test "flags" {
     try t.check(&.{ "values", "--int=-92" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `--int` is a whole number, 0 to 4294967295, and `-92` is not
+        \\error[argument_value]: `--int` is a whole number, 0 to 4294967295, and `-92` is not
         \\  = help: write one in its place, `--int=<value>`
         \\
     ));
@@ -1449,7 +1477,7 @@ test "flags" {
     try t.check(&.{ "values", "--int=_92" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `--int` is a whole number, 0 to 4294967295, and `_92` is not
+        \\error[argument_value]: `--int` is a whole number, 0 to 4294967295, and `_92` is not
         \\  = help: write one in its place, `--int=<value>`
         \\
     ));
@@ -1457,7 +1485,7 @@ test "flags" {
     try t.check(&.{ "values", "--int=92_" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `--int` is a whole number, 0 to 4294967295, and `92_` is not
+        \\error[argument_value]: `--int` is a whole number, 0 to 4294967295, and `92_` is not
         \\  = help: write one in its place, `--int=<value>`
         \\
     ));
@@ -1487,7 +1515,7 @@ test "flags" {
     try t.check(&.{ "values", "--int=XCII" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `--int` is a whole number, 0 to 4294967295, and `XCII` is not
+        \\error[argument_value]: `--int` is a whole number, 0 to 4294967295, and `XCII` is not
         \\  = help: write one in its place, `--int=<value>`
         \\
     ));
@@ -1495,7 +1523,7 @@ test "flags" {
     try t.check(&.{ "values", "--int=44444444444444444444" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `--int` is a whole number, 0 to 4294967295, and `44444444444444444444` is not
+        \\error[argument_value]: `--int` is a whole number, 0 to 4294967295, and `44444444444444444444` is not
         \\  = help: write one in its place, `--int=<value>`
         \\
     ));
@@ -1503,7 +1531,7 @@ test "flags" {
     try t.check(&.{ "values", "--int=-0" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `--int` is a whole number, 0 to 4294967295, and `-0` is not
+        \\error[argument_value]: `--int` is a whole number, 0 to 4294967295, and `-0` is not
         \\  = help: write one in its place, `--int=<value>`
         \\
     ));
@@ -1511,7 +1539,7 @@ test "flags" {
     try t.check(&.{ "values", "--int=+0" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `--int` is a whole number, 0 to 4294967295, and `+0` is not
+        \\error[argument_value]: `--int` is a whole number, 0 to 4294967295, and `+0` is not
         \\  = help: write one in its place, `--int=<value>`
         \\
     ));
@@ -1519,28 +1547,32 @@ test "flags" {
     try t.check(&.{ "values", "--size=-0" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: --size: expected a size, but found: '-0'
+        \\error[argument_value]: `--size`: expected a size, but found: `-0`
+        \\  = help: write it as `--size=<value>`
         \\
     ));
 
     try t.check(&.{ "values", "--size=+0" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: --size: expected a size, but found: '+0'
+        \\error[argument_value]: `--size`: expected a size, but found: `+0`
+        \\  = help: write it as `--size=<value>`
         \\
     ));
 
     try t.check(&.{ "values", "--size=_1000KiB" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: --size: expected a size, but found: '_1000KiB'
+        \\error[argument_value]: `--size`: expected a size, but found: `_1000KiB`
+        \\  = help: write it as `--size=<value>`
         \\
     ));
 
     try t.check(&.{ "values", "--size=1000_KiB" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: --size: expected a size, but found: '1000_KiB'
+        \\error[argument_value]: `--size`: expected a size, but found: `1000_KiB`
+        \\  = help: write it as `--size=<value>`
         \\
     ));
 
@@ -1569,7 +1601,8 @@ test "flags" {
     try t.check(&.{ "values", "--size=44444444444444444444" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: --size: value exceeds 64-bit unsigned integer: '44444444444444444444'
+        \\error[argument_value]: `--size`: value exceeds 64-bit unsigned integer: `44444444444444444444`
+        \\  = help: write it as `--size=<value>`
         \\
     ));
 
@@ -1584,31 +1617,34 @@ test "flags" {
         \\
     ));
 
-    try t.check(&.{ "values", "--size=100000000000000000kib" }, snap(@src(),
+    try t.check(&.{ "values", "--size=99999999tib" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: --size: size in bytes exceeds 64-bit unsigned integer: '100000000000000000kib'
+        \\error[argument_value]: `--size`: size in bytes exceeds 64-bit unsigned integer: `99999999tib`
+        \\  = help: write it as `--size=<value>`
         \\
     ));
 
     try t.check(&.{ "values", "--size=3bogus" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: --size: invalid unit in size, needed KiB, MiB, GiB or TiB: '3bogus'
+        \\error[argument_value]: `--size`: invalid unit in size, needed KiB, MiB, GiB or TiB: `3bogus`
+        \\  = help: write it as `--size=<value>`
         \\
     ));
 
     try t.check(&.{ "values", "--size=MiB" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: --size: expected a size, but found: 'MiB'
+        \\error[argument_value]: `--size`: expected a size, but found: `MiB`
+        \\  = help: write it as `--size=<value>`
         \\
     ));
 
     try t.check(&.{ "values", "--path=" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `--path=` has no value
+        \\error[argument_empty]: `--path=` has no value
         \\  = help: write `--path=<value>`; a variable that is not set gives nothing
         \\
     ));
@@ -1616,7 +1652,7 @@ test "flags" {
     try t.check(&.{ "values", "--optional=" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `--optional=` has no value
+        \\error[argument_empty]: `--optional=` has no value
         \\  = help: write `--optional=<value>`; a variable that is not set gives nothing
         \\
     ));
@@ -1624,7 +1660,7 @@ test "flags" {
     try t.check(&.{ "values", "--choice=molière" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `--choice` is marlowe or shakespeare, and `molière` is none of them
+        \\error[argument_value]: `--choice` is marlowe or shakespeare, and `molière` is none of them
         \\  = help: write one of them in its place
         \\
     ));
@@ -1632,7 +1668,7 @@ test "flags" {
     try t.check(&.{"subcommand"}, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: no command is given
+        \\error[command_missing]: no command is given
         \\  = help: the commands are c1 and c2
         \\
     ));
@@ -1649,14 +1685,14 @@ test "flags" {
     try t.check(&.{ "subcommand", "c1", "--b" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `subcommand c1` does not take `--b`
+        \\error[argument_unknown]: `subcommand c1` does not take `--b`
         \\  = help: write `--a`
         \\
     ));
     try t.check(&.{ "subcommand", "c2", "--a" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `subcommand c2` does not take `--a`
+        \\error[argument_unknown]: `subcommand c2` does not take `--a`
         \\  = help: write `--b`
         \\
     ));
@@ -1689,7 +1725,7 @@ test "flags" {
     try t.check(&.{ "extended", "a" }, snap(@src(),
         \\status: 1
         \\stderr:
-        \\error: `extended` does not take `a`
+        \\error[argument_unknown]: `extended` does not take `a`
         \\  = help: what is passed on comes after `--`: write `-- a`
         \\
     ));

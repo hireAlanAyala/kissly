@@ -45,6 +45,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 const marks = @import("marks.zig");
 const failure_record = @import("failure_record.zig");
+const failure_words = @import("failure_words.zig");
 const protocol = @import("protocol.zig");
 const constants = @import("constants.zig");
 const project_shapes = @import("project.zig");
@@ -170,24 +171,6 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             return App.Operation.from_string(text[name_start..name_end]);
         }
 
-        /// Why a sidecar could not answer, as it said. The client is
-        /// told only that it failed (`failure_page.zig`); the reason is
-        /// for whoever runs the server, and this log is where the
-        /// reasons of every process are read together. A sidecar's own
-        /// output may go nowhere. Its class is the cause's, in the
-        /// summary line that follows (`slot_failed`): this line keeps the
-        /// form it had before protocol 26.
-        fn sidecar_failed_log(slot: *const PipelineSlot, text: []const u8) void {
-            assert(slot.reference != 0);
-            assert(text.len <= protocol.failure_text_max);
-            log.mark.warn("ref={x:0>32}: sidecar failed: .{s} ({s}): {}", .{
-                slot.reference,
-                @tagName(operation_of(slot, text)),
-                @tagName(slot.stage),
-                std.zig.fmtEscapes(if (text.len > 0) text else "no reason given"),
-            });
-        }
-
         /// A RESULT with the failure flag, to a request region's CALL:
         /// why its slot is given up on. Its data is the failure's class,
         /// place and text (`protocol.parse_failure`, protocol 28): the
@@ -215,7 +198,6 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
                 return .{ .cause = .answer_violation };
             };
             const said = failure.said(&server.failure_text_buf);
-            sidecar_failed_log(slot, said);
             return .{
                 .cause = failure_record.Cause.of_class(failure.class, false),
                 .text = said,
@@ -343,42 +325,6 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             };
         }
 
-        /// What the line of a failure adds where its cause's name does not
-        /// say what to look for: the handlers were killed or are gone, and
-        /// no text of theirs is there; or a write did not run, and what
-        /// there is to do is another thing for each cause.
-        fn cause_note(cause: failure_record.Cause) []const u8 {
-            return switch (cause) {
-                .time_limit => std.fmt.comptimePrint(". The handlers gave no answer in " ++
-                    "{d} s: a loop that does not end, or work for a [worker]", .{
-                    @divExact(protocol.sidecar_response_timeout_ms, std.time.ms_per_s),
-                }),
-                .sidecar_closed => ". The handlers' process ended before it answered: what " ++
-                    "it said last is above",
-                .write_constraint => ". A rule of the table refused the row: the handle can " ++
-                    "refuse it first, or a migration change the rule",
-                .write_refused => ". The database cannot run this SQL: compare its names with " ++
-                    "the migrations",
-                .write_rows_unexpected => ". The rows the write needs are not as it says: the " ++
-                    "handle can read them first and refuse",
-                .database_locked => ". Another program held the database's lock: end what it " ++
-                    "does there, and try again",
-                .disk_full => ". There is no room for the database: free some on its disk",
-                .database_fault => ". The database's disk failed, not the SQL: look at the " ++
-                    "disk (`dmesg`)",
-                .database_not_writable => ". The server may not write the database, not for " ++
-                    "the SQL: its files are another user's, or its disk is mounted to be " ++
-                    "read only",
-                .database_damaged => ". The database's file is damaged, not by the SQL: put " ++
-                    "your last backup in its place, with `tiger-web restore`",
-                .not_a_database => ". The database's file is not a database any more, not for " ++
-                    "the SQL: put your last backup in its place, with `tiger-web restore`",
-                .clock_behind => ". Set the clock right, or start the server with " ++
-                    "--clock-is-right=<today> when it is",
-                else => "",
-            };
-        }
-
         /// A slot given up on, before its client is answered and the
         /// slot reset: the one line every failure gets, with its
         /// reference, and a failed request's record. `unmapped` is not
@@ -416,16 +362,19 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             // Where every CALL is kept, each has its line and its record.
             if (failure.counted and !calls_kept(server) and
                 server.failure_development == null) return;
-            const format = "ref={x:0>32}: given up: {s} .{s} at {s}: {s} ({s}), {s}{s}";
-            if (outcome != .unmapped) log.mark.warn(format, .{
+            if (outcome != .unmapped) log.mark.warn("ref={x:0>32}: error[{s}]: {s} .{s} " ++
+                "({s}, {s}): {}", .{
                 slot.reference,
+                @tagName(failure.cause),
                 @tagName(slot.kind),
                 @tagName(operation),
-                @tagName(slot.stage),
-                @tagName(failure.cause),
                 @tagName(failure_record.kind_of(failure.cause)),
-                @tagName(outcome),
-                cause_note(failure.cause),
+                @tagName(slot.stage),
+                failure_words.Line{
+                    .cause = failure.cause,
+                    .text = failure.text,
+                    .saved = failure_words.saved(outcome_of(outcome)),
+                },
             });
             // An assertion stops a development server, once its record
             // is written and its page sent (piece 9.5).
@@ -798,13 +747,16 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             assert(cause == .query_failed or cause.of_statement() or cause == .send_failed);
             if (cause.of_statement()) assert(failure.text.len > 0);
             if (cause == .send_failed) assert(failure.text.len == 0);
-            log.mark.warn("ref={x:0>32}: given up: cron .{s} at prefetch: {s} ({s}), " ++
-                "failed{s}", .{
+            log.mark.warn("ref={x:0>32}: error[{s}]: cron .{s} ({s}, prefetch): {}", .{
                 slot.reference,
-                @tagName(operation),
                 @tagName(cause),
+                @tagName(operation),
                 @tagName(failure_record.kind_of(cause)),
-                cause_note(cause),
+                failure_words.Line{
+                    .cause = cause,
+                    .text = failure.text,
+                    .saved = failure_words.saved(.failed),
+                },
             });
             _ = record_write(server, &.{
                 .reference = slot.reference,

@@ -192,7 +192,7 @@ signed in, until you write it.
 | Call an outside service | `workers.md` 1,200 |
 | Do work that is owed, or try again | `cron.md` 1,150 |
 | Test more than this | `testing.md` 1,350; it says when to open `testing-pages.md` 1,000, `testing-workers-and-time.md` 850, `testing-check.md` 800, `testing-kept-rows.md` 850 |
-| Find why a request failed | `failures.md` 6,750: search |
+| Find why a request failed | `failures.md` 8,250: search |
 | Change a site in use | `changing-a-live-site.md` 1,050 |
 | Put a site online, or run it | `on-the-internet.md` 3,200, `scaling.md` 450, `build-dev-deploy.md` 8,550: search |
 | Show a long list; take files; add a style sheet | `pagination.md` 500, `files.md` 3,300, `assets.md` 1,450 |

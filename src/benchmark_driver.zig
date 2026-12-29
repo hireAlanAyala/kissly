@@ -18,6 +18,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 
 const admin = @import("framework/admin.zig");
+const command_error = @import("command_error.zig");
 const project = @import("project");
 
 /// Closed-loop HTTP load test. Drives N persistent TCP connections
@@ -82,20 +83,22 @@ fn data_thrown_away(port: u16) bool {
     const help = "  = help: start one on a new folder, `tiger-web start --development " ++
         "--data=<folder> --port={d}`, and delete the folder after\n";
     if (port == 0) {
-        stderr.writeAll("error: --port is the port of a server that runs, and 0 is none\n") catch
-            {};
+        command_error.write(stderr, .argument_value, "--port is the port of a server that " ++
+            "runs, and 0 is none\n" ++
+            "  = help: give the port that `tiger-web start` said\n", .{}) catch {};
         return false;
     }
     var answer_buffer: [64]u8 = undefined;
     const answer = admin.request(port, admin.data_kind_line, &answer_buffer, 5) catch |err| {
-        stderr.print("error: no server on port {d} could be asked what its data is, so nothing " ++
-            "was sent ({s})\n" ++ help, .{ port, @errorName(err), port }) catch {};
+        command_error.write(stderr, .server_unreachable, "no server on port {d} could be " ++
+            "asked what its data is, so nothing was sent\n" ++
+            "  = cause: {s}\n" ++ help, .{ port, @errorName(err), port }) catch {};
         return false;
     };
     const kind = std.meta.stringToEnum(admin.DataKind, answer) orelse .kept;
     if (kind == .development) return true;
-    stderr.print("error: the server on port {d} was not started with --development, so " ++
-        "nothing was sent\n" ++
+    command_error.write(stderr, .server_not_development, "the server on port {d} was not " ++
+        "started with --development, so nothing was sent\n" ++
         "  = why: a load writes rows into its database, and they stay\n" ++ help, .{
         port, port,
     }) catch {};

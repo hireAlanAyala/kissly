@@ -416,8 +416,8 @@ test "scaffolded project: a test check made that a person changed is kept, and r
         try std.testing.expectEqualStrings(slipped, try dir.readFileAlloc(arena, path, 1 << 20));
         for ([_][]const u8{
             try shell.fmt(" --> {s}:", .{path}),
-            try shell.fmt("error: {s} is not as `check` wrote it, and cannot be read as a " ++
-                "test: it is kept as it is, and was not played\n", .{path}),
+            try shell.fmt("error[test_damaged]: {s} is not as `check` wrote it, and cannot be " ++
+                "read as a test: it is kept as it is, and was not played\n", .{path}),
         }) |said| try std.testing.expectEqual(@as(usize, 1), std.mem.count(
             u8,
             refused.stderr,

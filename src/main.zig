@@ -1,4 +1,6 @@
 const std = @import("std");
+const start_error = @import("framework/start_error.zig");
+const command_error = @import("command_error.zig");
 const assert = std.debug.assert;
 
 /// Where the project compiled into this binary finds the framework
@@ -165,7 +167,7 @@ fn cmd_create(cli: arguments.CreateArgs) void {
     create_command.create(arena.allocator(), stdout.any(), stderr.any(), cli.data) catch |err| {
         switch (err) {
             error.Refused => {}, // Said by `create`.
-            else => log.err("create: {}", .{err}),
+            else => unexpected_write(stderr, "create", err),
         }
         std.process.exit(1);
     };
@@ -181,7 +183,9 @@ fn cmd_copy(command: enum { backup, restore }, data: []const u8, file: []const u
         std.process.exit(1);
     }
     if (data.len == 0) {
-        stderr.writeAll("error: --data is empty: name the folder the server was started on\n") catch
+        command_error.write(stderr, .data_unnamed, "--data is empty\n" ++
+            "  = why: it names the folder the server was started on\n" ++
+            "  = help: write the folder; a variable that is not set gives nothing\n", .{}) catch
             {};
         std.process.exit(1);
     }
@@ -195,10 +199,18 @@ fn cmd_copy(command: enum { backup, restore }, data: []const u8, file: []const u
     done catch |err| {
         switch (err) {
             error.Refused => {}, // Said by the command.
-            else => log.err("{s}: {}", .{ @tagName(command), err }),
+            else => unexpected_write(stderr, @tagName(command), err),
         }
         std.process.exit(1);
     };
+}
+
+/// An error no command expects: ours, until somebody shows otherwise.
+fn unexpected_write(writer: anytype, name: []const u8, err: anyerror) void {
+    command_error.write(writer, .command_failed, "`{s}` could not go on\n" ++
+        "  = cause: {s}\n" ++
+        "  = help: this is a fault of tiger-web, not of your project: report it, with these " ++
+        "lines\n", .{ name, @errorName(err) }) catch {};
 }
 
 pub fn cmd_start(cli: StartArgs) void {
@@ -224,7 +236,15 @@ pub fn cmd_start(cli: StartArgs) void {
         // Said whole already, and the last line should be what to do.
         switch (err) {
             error.StartRefused, error.InvalidConfig => {},
-            else => log.err("server failed: {}", .{err}),
+            else => start_error.write(
+                std.io.getStdErr().writer(),
+                .server_failed,
+                "the server could not go on\n" ++
+                    "  = cause: {s}\n" ++
+                    "  = help: the lines above say what it was doing. When neither they nor the " ++
+                    "machine explain it, it is a fault of tiger-web: report it, with them\n",
+                .{@errorName(err)},
+            ) catch {},
         }
         std.process.exit(1);
     };
@@ -237,7 +257,7 @@ pub fn cmd_start(cli: StartArgs) void {
 fn needs_check(cli: StartArgs, key: ?[]const u8) ?struct { std.net.Address, []const u8 } {
     const stderr = std.io.getStdErr().writer();
     const data: ?[]const u8 = if (cli.data) |data| (if (data.len > 0) data else null) else null;
-    if (data == null) stderr.writeAll(data_missing) catch {};
+    if (data == null) data_missing_write(stderr);
     const address = start_address.read(cli.address, cli.port, cli.development);
     if (address == .refused) start_address.refusal_write(stderr, address.refused) catch {};
     const key_refusal = start_refusal.key_refused(key, cli.development);
@@ -267,10 +287,13 @@ fn needs_check(cli: StartArgs, key: ?[]const u8) ?struct { std.net.Address, []co
 
 /// There is no folder a start takes when none is given: one would be
 /// silently wrong in a container, where it goes with the container.
-const data_missing = "error: start needs --data=<folder>, the folder the site's data is in\n" ++
-    "  = why: which disk it is on, and what is backed up, is yours to say\n" ++
-    "  = help: a new site, once: `tiger-web create --data=/var/lib/shop`, which says the " ++
-    "command that runs it\n";
+fn data_missing_write(writer: anytype) void {
+    start_error.write(writer, .data_missing, "start needs --data=<folder>, the folder the " ++
+        "site's data is in\n" ++
+        "  = why: which disk it is on, and what is backed up, is yours to say\n" ++
+        "  = help: a new site, once: `tiger-web create --data=/var/lib/shop`, which says the " ++
+        "command that runs it\n", .{}) catch {};
+}
 
 /// Server configuration.
 /// No process args, no global state, no exit calls.
@@ -411,7 +434,11 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     defer std.posix.close(lock);
 
     var storage = App.Storage.open_existing(db) catch |err| {
-        stderr.print("error: {s} could not be opened: {}\n", .{ db, err }) catch {};
+        start_error.write(stderr, .database_unopened, "{s} could not be opened\n" ++
+            "  = saved: nothing was changed\n" ++
+            "  = cause: {s}\n" ++
+            "  = help: `ls -la` in its folder says whose the file is: run the server as that " ++
+            "user\n", .{ db, @errorName(err) }) catch {};
         return error.StartRefused;
     };
     defer storage.deinit();
@@ -833,8 +860,8 @@ fn packs_wire(
     if (storage.packs_create(&random)) |refusal| return database_refused(&refusal, db);
     const key = storage.packs_begin() catch |err| switch (err) {
         error.PackKeyMissing => {
-            try stderr.print("error: {s} has lost the key that its packed files are named " ++
-                "with\n" ++
+            try start_error.write(stderr, .pack_key_lost, "{s} has lost the key that its " ++
+                "packed files are named with\n" ++
                 "  = why: rows name files, and with a new key the server would take those " ++
                 "names for text, and delete the files\n" ++
                 "  = help: put back a backup: tiger-web restore\n", .{db});
@@ -986,20 +1013,21 @@ fn trace_wanted(stderr: anytype, cli: TraceArgs) !TraceWanted {
     const example = "`tiger-web trace --port=3000 --seconds=30`";
     if (cli.file) |file| {
         if (!std.mem.endsWith(u8, file, ".json")) {
-            try stderr.print("error: {s} is not a trace: its name ends in .json\n" ++
+            try command_error.write(stderr, .trace_name, "{s} is not a trace: its name ends " ++
+                "in .json\n" ++
                 "  = help: to make one of a running server: " ++ example ++ "\n", .{file});
             return error.Refused;
         }
         if (cli.port == null and cli.seconds == null and cli.@"file-max" == null) {
             return .{ .file = file };
         }
-        try stderr.print("error: a trace is made of a running server, or {s}, made before, is " ++
-            "read: not both\n" ++
+        try command_error.write(stderr, .trace_or_file, "a trace is made of a running " ++
+            "server, or {s}, made before, is read: not both\n" ++
             "  = help: to read it, `tiger-web trace {s}`\n", .{ file, file });
         return error.Refused;
     }
     if (cli.port == null or cli.seconds == null) {
-        try stderr.print("error: trace needs {s}{s}{s}\n" ++
+        try command_error.write(stderr, .trace_incomplete, "trace needs {s}{s}{s}\n" ++
             "  = help: " ++ example ++ ", and Ctrl-C ends it earlier. To read a trace made " ++
             "before, give its file\n", .{
             if (cli.port == null) "--port=<n>, the port of a running server" else "",
@@ -1010,11 +1038,17 @@ fn trace_wanted(stderr: anytype, cli: TraceArgs) !TraceWanted {
     }
     const port, const seconds = .{ cli.port.?, cli.seconds.? };
     if (port == 0) {
-        try stderr.writeAll("error: --port is the port of a server that runs, and 0 is none\n");
+        try command_error.write(stderr, .argument_value, "--port is the port of a server that " ++
+            "runs, " ++
+            "and 0 is none\n" ++
+            "  = help: the server's first line of its log says its port\n", .{});
         return error.Refused;
     }
     if (seconds == 0 or seconds > trace_seconds_max) {
-        try stderr.print("error: --seconds is from 1 to {d}, given {d}\n", .{
+        try command_error.write(stderr, .argument_value, "--seconds is from 1 to {d}, and {d} " ++
+            "is " ++
+            "not\n" ++
+            "  = help: 30 is enough for most: `--seconds=30`\n", .{
             trace_seconds_max, seconds,
         });
         return error.Refused;
@@ -1029,7 +1063,11 @@ fn trace_wanted(stderr: anytype, cli: TraceArgs) !TraceWanted {
 fn trace_summary(path: []const u8, bound: @import("trace_command.zig").Bound) noreturn {
     const command = @import("trace_command.zig");
     const exit = command.run(gpa.allocator(), path, &operation_name, bound) catch |err| {
-        std.io.getStdErr().writer().print("error: {s}: {}\n", .{ path, err }) catch {};
+        command_error.write(std.io.getStdErr().writer(), .trace_unread, "{s} cannot be read\n" ++
+            "  = cause: {s}\n" ++
+            "  = help: name a file that `tiger-web trace` wrote: it says which as it ends\n", .{
+            path, @errorName(err),
+        }) catch {};
         std.process.exit(@intFromEnum(command.Exit.refused));
     };
     std.process.exit(@intFromEnum(exit));
@@ -1067,7 +1105,11 @@ fn trace_capture(
 
     // Connect to the admin socket.
     const fd = std.posix.socket(std.posix.AF.UNIX, std.posix.SOCK.STREAM, 0) catch |err| {
-        stderr.print("error: no socket to reach the server with could be made: {s}\n", .{
+        command_error.write(stderr, .server_unreachable, "no socket to reach the server with " ++
+            "could be made\n" ++
+            "  = cause: {s}\n" ++
+            "  = help: the machine has no more open files to give: end what holds them, and ask " ++
+            "again\n", .{
             @errorName(err),
         }) catch {};
         std.process.exit(1);
@@ -1078,8 +1120,10 @@ fn trace_capture(
     @memset(&addr.path, 0);
     stdx.copy_disjoint(.exact, u8, addr.path[0..admin_path.len], admin_path);
     std.posix.connect(fd, @ptrCast(&addr), @sizeOf(std.posix.sockaddr.un)) catch |err| {
-        stderr.print("error: no server could be reached on port {d}, so nothing was traced\n" ++
-            "  --> {s}: {s}\n" ++
+        command_error.write(stderr, .server_unreachable, "no server could be reached on " ++
+            "port {d}, so nothing was traced\n" ++
+            "  --> {s}\n" ++
+            "  = cause: {s}\n" ++
             "  = help: start the server, or give the port it runs on. A server that another " ++
             "user started is traced as that user\n", .{
             port, admin_path, @errorName(err),
@@ -1093,7 +1137,10 @@ fn trace_capture(
         make.size_max,
     }) catch unreachable;
     _ = std.posix.sendto(fd, cmd, std.posix.MSG.NOSIGNAL, null, 0) catch |err| {
-        stderr.print("error: the server on port {d} ended before it was asked to trace: {s}\n", .{
+        command_error.write(stderr, .server_ended, "the server on port {d} ended before it was " ++
+            "asked to trace\n" ++
+            "  = cause: {s}\n" ++
+            "  = help: its log says why it ended. Start it, and ask again\n", .{
             port, @errorName(err),
         }) catch {};
         std.process.exit(1);
@@ -1102,8 +1149,9 @@ fn trace_capture(
     // Read response.
     const resp_n = std.posix.recv(fd, path_buffer, 0) catch 0;
     if (resp_n == 0) {
-        stderr.print("error: the server on port {d} ended before it began the trace: its log " ++
-            "says why\n", .{port}) catch {};
+        command_error.write(stderr, .server_ended, "the server on port {d} ended before it " ++
+            "began the trace\n" ++
+            "  = help: its log says why it ended. Start it, and ask again\n", .{port}) catch {};
         std.process.exit(1);
     }
     const resp = std.mem.trimRight(u8, path_buffer[0..resp_n], "\n");
@@ -1193,7 +1241,11 @@ fn cmd_failures(cli: FailuresArgs) void {
         // Whoever reads it has enough: `tiger-web failures | head -5`.
         error.BrokenPipe => {},
         else => {
-            std.io.getStdErr().writer().print("error: {}\n", .{err}) catch {};
+            command_error.write(std.io.getStdErr().writer(), .command_failed, "the failures " ++
+                "could not be shown\n" ++
+                "  = cause: {s}\n" ++
+                "  = help: this is a fault of tiger-web, not of your project: report it, with " ++
+                "these lines\n", .{@errorName(err)}) catch {};
             std.process.exit(1);
         },
     };
@@ -1241,13 +1293,15 @@ const RecordNamed = struct {
         };
         if (file) |path| {
             if (data) |folder| {
-                try stderr.print("error: --data={s} and {s} each name a record\n" ++
+                try command_error.write(stderr, .record_twice, "--data={s} and {s} each " ++
+                    "name a record\n" ++
                     "  = help: give one of them\n", .{ folder, path });
                 return null;
             }
             const stat = std.fs.cwd().statFile(path) catch null;
             if (stat != null and stat.?.kind == .directory) {
-                try stderr.print("error: {s} is a folder, and not a record's file\n" ++
+                try command_error.write(stderr, .record_is_folder, "{s} is a folder, and " ++
+                    "not a record's file\n" ++
                     "  = help: a server's data is named with --data={s}; with neither, the " ++
                     "project's own is read\n", .{ path, path });
                 return null;
@@ -1288,10 +1342,10 @@ const RecordNamed = struct {
 fn data_of(given: ?[]const u8) ?[]const u8 {
     if (given) |folder| return folder;
     if (project_settings_read()) |settings| return settings.data();
-    std.io.getStdErr().writer().writeAll("error: which data is not said, and this folder is " ++
-        "in no project\n" ++
+    command_error.write(std.io.getStdErr().writer(), .data_unnamed, "which data is not " ++
+        "said, and this folder is in no project\n" ++
         "  = help: name the folder the server was started on: --data=<folder>. Or go to the " ++
-        "project's folder: its own data is in .tigerweb\n") catch {};
+        "project's folder: its own data is in .tigerweb\n", .{}) catch {};
     return null;
 }
 
@@ -1303,9 +1357,11 @@ fn lookup_refused_write(
     err: @import("failures_command.zig").LookupError,
 ) !void {
     switch (err) {
-        error.PrefixInvalid => try stderr.print("error: `{s}` is no reference\n" ++
+        error.PrefixInvalid => try command_error.write(stderr, .reference_invalid, "`{s}` " ++
+            "is no reference\n" ++
             "  = help: " ++ reference_help ++ "\n", .{prefix}),
-        error.NotFound => try stderr.print("error: {s}: '{s}': no record has this reference\n" ++
+        error.NotFound => try command_error.write(stderr, .reference_unknown, "{s}: '{s}': " ++
+            "no record has this reference\n" ++
             "  = why: only the newest failures are kept, as many as `failures_max` in " ++
             ".tigerweb says\n" ++
             "  = help: `tiger-web failures{s}{s}` lists them\n", .{
@@ -1314,8 +1370,9 @@ fn lookup_refused_write(
             if (named.again.len == 0) "" else " ",
             std.mem.trimRight(u8, named.again, " "),
         }),
-        error.Ambiguous => try stderr.print("error: {s}: '{s}': more than one record's " ++
-            "reference begins so\n  = help: give more digits\n", .{ named.path, prefix }),
+        error.Ambiguous => try command_error.write(stderr, .reference_ambiguous, "{s}: " ++
+            "'{s}': more than one record's reference begins so\n" ++
+            "  = help: give more digits\n", .{ named.path, prefix }),
     }
 }
 
@@ -1325,8 +1382,6 @@ const reference_help = "a reference is 32 digits, 0 to 9 and a to f, and is give
 /// The record's file, open to be read. Null when it is not one, and why is
 /// said on `stderr`.
 fn record_open(stderr: anytype, named: *const RecordNamed) !?std.fs.File {
-    const named_help = "  = help: name the folder the server was started on, --data=<folder>, " ++
-        "or a record's own file\n";
     const path = named.path;
     const file = std.fs.cwd().openFile(path, .{}) catch |err| {
         const missing = switch (err) {
@@ -1334,18 +1389,27 @@ fn record_open(stderr: anytype, named: *const RecordNamed) !?std.fs.File {
             else => false,
         };
         if (!missing) {
-            try stderr.print("error: {s}: {}\n", .{ path, err });
+            try command_error.write(stderr, .record_unread, "{s} cannot be read\n" ++
+                "  = cause: {s}\n" ++
+                "  = help: name the folder the server was started on, --data=<folder>, or a " ++
+                "record's own file\n", .{ path, @errorName(err) });
         } else if (named.data == null and named.reference == null and
             RecordNamed.digits_only(path))
         {
-            try stderr.print("error: `{s}` is too short for a reference\n" ++
+            try command_error.write(stderr, .reference_invalid, "`{s}` is too short for a " ++
+                "reference\n" ++
                 "  = help: " ++ reference_help ++ "\n", .{path});
         } else if (named.data == null) {
-            try stderr.print("error: {s} is not there\n" ++ named_help, .{path});
+            try command_error.write(stderr, .record_missing, "{s} is not there\n" ++
+                "  = help: name the folder the server was started on, --data=<folder>, or a " ++
+                "record's own file\n", .{path});
         } else {
-            try stderr.print("error: {s} has no failure record in it ({s})\n" ++
-                "  = why: a server makes one as it starts, unless .tigerweb says " ++
-                "`failures_max = 0`\n" ++ named_help, .{ named.data.?, path });
+            try command_error.write(stderr, .record_missing, "{s} has no failure record in it\n" ++
+                "  --> {s}\n" ++
+                "  = why: a server makes one as it starts, unless .tigerweb says `failures_max " ++
+                "= 0`\n" ++
+                "  = help: name the folder the server was started on, --data=<folder>, or a " ++
+                "record's own file\n", .{ named.data.?, path });
         }
         return null;
     };
@@ -1354,7 +1418,8 @@ fn record_open(stderr: anytype, named: *const RecordNamed) !?std.fs.File {
     var beginning: [reset_command.sqlite_header.len]u8 = undefined;
     const len = try file.preadAll(&beginning, 0);
     if (!std.mem.eql(u8, beginning[0..len], reset_command.sqlite_header)) return file;
-    try stderr.print("error: {s} is a database, not its failure record\n" ++
+    try command_error.write(stderr, .record_is_database, "{s} is a database, not its " ++
+        "failure record\n" ++
         "  = help: name the folder it is in: --data={s}\n", .{
         path, std.fs.path.dirname(path) orelse ".",
     });
@@ -1382,8 +1447,9 @@ fn failures_run(allocator: std.mem.Allocator, cli: FailuresArgs) !void {
     };
     const prefix = named.reference orelse {
         if (cli.call != null or cli.@"export" != null or cli.export_text != null) {
-            try stderr.print("error: --call, --export and --export-text are of one record: " ++
-                "give its reference\n", .{});
+            try command_error.write(stderr, .reference_missing, "--call, --export and " ++
+                "--export-text are of one failure, and none is named\n" ++
+                "  = help: give its reference too: `tiger-web failures` lists them\n", .{});
             std.process.exit(1);
         }
         const count = try command.list(allocator, source, slot_count, names, cli.calls, stdout);
@@ -1415,8 +1481,10 @@ fn failures_reference_run(
     const stderr = std.io.getStdErr().writer();
     if (cli.export_text) |export_path| {
         if (cli.@"export" != null) {
-            try stderr.print("error: --export copies the record and --export-text writes a " ++
-                "text: one or the other\n", .{});
+            try command_error.write(stderr, .export_twice, "--export and --export-text are not " ++
+                "given together\n" ++
+                "  = why: the first copies the record, and the second writes a text\n" ++
+                "  = help: leave one\n", .{});
             std.process.exit(1);
         }
         const call = cli.call;
@@ -1434,14 +1502,23 @@ fn failures_reference_run(
             cli.call,
             target,
         ) catch |err| {
-            const reason = switch (err) {
-                error.NotFound => "no record of that CALL",
-                error.FramesDamaged => "a record's frames do not match their checksum: " ++
-                    "damaged, or written over by a running server; nothing exported",
-                error.PathAlreadyExists => "a file is there already: give a new path",
-                else => @errorName(err),
+            try switch (err) {
+                error.NotFound => command_error.write(stderr, .call_unknown, "{x:0>32} has no " ++
+                    "record of CALL {?d}\n" ++
+                    "  --> {s}\n" ++
+                    "  = help: `tiger-web failures <reference>`, with no --call, shows all it " ++
+                    "has\n", .{ reference, cli.call, path }),
+                error.FramesDamaged => command_error.write(stderr, .record_damaged, "{x:0>32} " ++
+                    "cannot be copied: a part of its record is damaged\n" ++
+                    "  --> {s}\n" ++
+                    "  = saved: nothing was written\n" ++
+                    "  = why: a running server writes over the oldest records, or the disk " ++
+                    "changed it\n" ++
+                    "  = help: `tiger-web failures <reference>` shows what is whole of it\n", .{
+                    reference, path,
+                }),
+                else => export_refused_write(stderr, export_path, err),
             };
-            try stderr.print("error: {s}: {x:0>32}: {s}\n", .{ export_path, reference, reason });
             std.process.exit(1);
         };
         try stdout.print("{s}: {d} record{s} of {x:0>32}. Read with: tiger-web failures " ++
@@ -1465,12 +1542,37 @@ fn failures_reference_run(
         names,
     );
     if (shown == 0) {
-        try stderr.print("error: {s}: {x:0>32}: no record of CALL {?d}\n", .{
-            path,
-            reference,
-            cli.call,
+        try command_error.write(stderr, .call_unknown, "{x:0>32} has no record of CALL {?d}\n" ++
+            "  --> {s}\n" ++
+            "  = help: `tiger-web failures <reference>`, with no --call, shows all it has\n", .{
+            reference, cli.call, path,
         });
         std.process.exit(1);
+    }
+}
+
+/// Why the file an export is written to could not be made.
+fn export_refused_write(stderr: anytype, export_path: []const u8, err: anyerror) !void {
+    switch (err) {
+        error.PathAlreadyExists => try command_error.write(stderr, .export_exists, "{s} is " ++
+            "there already\n" ++
+            "  = saved: nothing was written\n" ++
+            "  = why: an export never writes over a file\n" ++
+            "  = help: give another name, or delete that file first\n", .{export_path}),
+        error.FileNotFound => {
+            const folder = std.fs.path.dirname(export_path) orelse ".";
+            try command_error.write(stderr, .export_folder, "the folder {s} is not there\n" ++
+                "  = saved: nothing was written\n" ++
+                "  = why: {s} would be in it, and an export makes no folder\n" ++
+                "  = help: make it first: `mkdir -p {s}`\n", .{
+                folder, std.fs.path.basename(export_path), folder,
+            });
+        },
+        else => try command_error.write(stderr, .export_failed, "{s} could not be written\n" ++
+            "  = cause: {s}\n" ++
+            "  = help: name a file in a folder that you may write in\n", .{
+            export_path, @errorName(err),
+        }),
     }
 }
 
@@ -1513,18 +1615,19 @@ fn failures_export_text(
     const text = exported catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.Refused => {
-            try stderr.print("error: {x:0>32}: its CALL cannot be written as text: {s}\n", .{
-                reference,
-                diagnostic.message,
+            try command_error.write(stderr, .export_failed, "{x:0>32}: what its handlers were " ++
+                "given cannot be written as text\n" ++
+                "  = saved: nothing was written\n" ++
+                "  = cause: {s}\n" ++
+                "  = help: `--export=<file>` copies the record as it is, and `tiger-web replay` " ++
+                "plays that\n", .{
+                reference, diagnostic.message,
             });
             return false;
         },
     };
     const file = std.fs.cwd().createFile(export_path, .{ .exclusive = true }) catch |err| {
-        try stderr.print("error: {s}: {s}\n", .{ export_path, switch (err) {
-            error.PathAlreadyExists => "a file is there already: give a new path",
-            else => @errorName(err),
-        } });
+        try export_refused_write(stderr, export_path, err);
         return false;
     };
     defer file.close();
@@ -1569,15 +1672,24 @@ fn failures_slot_count(
     else
         (size - failure_record.header_size) / failure_record.slot_size;
     const slot_count: u32 = @intCast(@min(slots, failure_record.slots_max));
+    if (slot_count == 0) {
+        try command_error.write(stderr, .record_unknown, "{s} is not a failure record\n" ++
+            "  = help: name the folder the server was started on, --data=<folder>, or a " ++
+            "record's own file\n", .{path});
+        return null;
+    }
     try stderr.print("{s}: its header is not this format's: reading the {d} slots its " ++
         "size holds\n", .{ path, slot_count });
-    if (slot_count == 0) return null;
     return slot_count;
 }
 
 fn cmd_replay(cli: ReplayArgs) void {
     const exit = replay_run(gpa.allocator(), cli) catch |err| {
-        std.io.getStdErr().writer().print("error: {}\n", .{err}) catch {};
+        command_error.write(std.io.getStdErr().writer(), .command_failed, "the replay could not " ++
+            "go on\n" ++
+            "  = cause: {s}\n" ++
+            "  = help: this is a fault of tiger-web, not of your project: report it, with these " ++
+            "lines\n", .{@errorName(err)}) catch {};
         std.process.exit(@intFromEnum(@import("replay_command.zig").Exit.refused));
     };
     std.process.exit(@intFromEnum(exit));
@@ -1601,8 +1713,9 @@ fn replay_run(allocator: std.mem.Allocator, cli: ReplayArgs) !@import("replay_co
     const stdout = std.io.getStdOut().writer();
     const stderr = std.io.getStdErr().writer();
     const handlers = cli.handlers orelse {
-        try stderr.print("error: --handlers: the command that runs the project's handlers. " ++
-            "tiger-web replay gives the TypeScript SDK's\n", .{});
+        try command_error.write(stderr, .handlers_unnamed, "--handlers is not given: the " ++
+            "command that runs the project's handlers\n" ++
+            "  = help: run `tiger-web replay` in the project: it gives its own\n", .{});
         return .refused;
     };
     if (try replay_folder_named(allocator, stderr, &cli)) |folder| {
@@ -1617,22 +1730,24 @@ fn replay_run(allocator: std.mem.Allocator, cli: ReplayArgs) !@import("replay_co
     switch (replay_contents(file)) {
         .record => {},
         .record_other => |version| {
-            try stderr.print("error: {s}: a failure record of format {d}, and this build reads " ++
-                "{d}\n" ++
+            try command_error.write(stderr, .record_format, "{s}: a failure record of format " ++
+                "{d}, and this build reads {d}\n" ++
                 "  = help: replay it with the tiger-web that wrote it, the one its project's " ++
                 ".tigerweb named then\n", .{ path, version, failure_record.format_version });
             return .refused;
         },
         .text => {
             if (cli.all or cli.call != null or named.reference != null) {
-                try stderr.print("error: {s}: a CALL as text is one CALL: give no reference, " ++
-                    "no --call and no --all\n", .{path});
+                try command_error.write(stderr, .text_alone, "{s} is one CALL, as text\n" ++
+                    "  = why: it has no reference, and no other CALL beside it\n" ++
+                    "  = help: leave out the reference, --call and --all\n", .{path});
                 return .refused;
             }
             return replay_text_run(allocator, path, handlers);
         },
         .neither => {
-            try stderr.print("error: {s}: neither a failure record nor a CALL as text\n" ++
+            try command_error.write(stderr, .record_unknown, "{s}: neither a failure record " ++
+                "nor a CALL as text\n" ++
                 "  = help: `tiger-web failures` writes both: --export=<file> a record, and " ++
                 "--export-text=<file> a text\n", .{path});
             return .refused;
@@ -1645,8 +1760,9 @@ fn replay_run(allocator: std.mem.Allocator, cli: ReplayArgs) !@import("replay_co
     const project = replay_project();
     if (cli.all) {
         if (named.reference != null or cli.call != null) {
-            try stderr.print("error: --all replays every record: give no reference and " ++
-                "no --call\n", .{});
+            try command_error.write(stderr, .all_alone, "--all replays every record, and one of " ++
+                "them is named too\n" ++
+                "  = help: leave out --all, or the reference and --call\n", .{});
             return .refused;
         }
         const again = named.again;
@@ -1710,8 +1826,10 @@ fn replay_folder_named(
     const db = try data_folder.database_path(arena, folder);
     if (std.fs.cwd().access(db, .{})) |_| return null else |_| {}
     if (cli.reference != null or cli.call != null or cli.all) {
-        try stderr.print("error: {s}: every text in a folder is run: give no reference, no " ++
-            "--call and no --all\n", .{folder});
+        try command_error.write(stderr, .text_alone, "{s} is a folder: every text in it is run\n" ++
+            "  = help: leave out the reference, --call and --all, or name one file of it\n", .{
+            folder,
+        });
         std.process.exit(@intFromEnum(@import("replay_command.zig").Exit.refused));
     }
     return folder;
@@ -1782,7 +1900,11 @@ fn replay_text_run(
 
     var why: []const u8 = "";
     const text = try replay_text_read(arena_instance.allocator(), path, &why) orelse {
-        try stderr.print("error: {s}: {s}\n", .{ path, why });
+        try command_error.write(stderr, .text_refused, "{s} is not a CALL the handlers can be " ++
+            "given\n" ++
+            "  = cause: {s}\n" ++
+            "  = help: correct that field. `tiger-web failures <reference> " ++
+            "--export-text=<file>` writes a whole one\n", .{ path, why });
         return .refused;
     };
     try stdout.print("replay {s}\n", .{path});
@@ -1825,9 +1947,9 @@ fn cmd_reset() void {
     const stdout = std.io.getStdOut().writer();
     const stderr = std.io.getStdErr().writer();
     const settings = project_settings_read() orelse {
-        stderr.writeAll("error: reset deletes a project's development data, and this folder is " ++
-            "in no project\n" ++
-            "  = help: go to the project's folder, and give it again\n") catch {};
+        command_error.write(stderr, .project_missing, "reset deletes a project's " ++
+            "development data, and this folder is in no project\n" ++
+            "  = help: go to the project's folder, and give it again\n", .{}) catch {};
         std.process.exit(1);
     };
     var arena = std.heap.ArenaAllocator.init(gpa.allocator());
@@ -1837,7 +1959,7 @@ fn cmd_reset() void {
     reset_command.reset(arena.allocator(), stdout.any(), stderr.any(), folder) catch |err| {
         switch (err) {
             error.Refused => {}, // Said by `reset`.
-            else => log.err("reset: {}", .{err}),
+            else => unexpected_write(stderr, "reset", err),
         }
         std.process.exit(1);
     };
@@ -1852,17 +1974,17 @@ const trace_size_min: u64 = Trace.trace_span_size_max;
 
 /// The bound of a trace file, `trace --file-max` and `start --trace-max`
 /// alike: a size string (e.g. "50mb", "100kb", "1gb", or bytes) to
-/// bytes, at least `trace_size_min`. Null when refused, said in the log
-/// under the flag's name.
+/// bytes, at least `trace_size_min`. Null when refused, and
+/// why is said on standard error.
 fn trace_size_parse(flag: []const u8, raw: []const u8) ?u64 {
     var i: usize = 0;
     while (i < raw.len and raw[i] >= '0' and raw[i] <= '9') : (i += 1) {}
     if (i == 0) {
-        log.err("{s}: invalid size '{s}' (e.g. 50mb, 100kb, 1gb)", .{ flag, raw });
+        size_refused_write(flag, raw, "it does not begin with a number");
         return null;
     }
     const number = std.fmt.parseInt(u64, raw[0..i], 10) catch {
-        log.err("{s}: invalid number in size '{s}'", .{ flag, raw[0..i] });
+        size_refused_write(flag, raw, "its number is too large");
         return null;
     };
     const suffix = raw[i..];
@@ -1875,23 +1997,27 @@ fn trace_size_parse(flag: []const u8, raw: []const u8) ?u64 {
     else if (suffix.len == 0)
         1 // bare number = bytes
     else {
-        log.err("{s}: unknown unit '{s}' (use kb, mb, or gb)", .{ flag, suffix });
+        size_refused_write(flag, raw, "after its number comes kb, mb or gb");
         return null;
     };
     const size = std.math.mul(u64, number, multiplier) catch {
-        log.err("{s}: '{s}' is more bytes than can be counted", .{ flag, raw });
+        size_refused_write(flag, raw, "its number is too large");
         return null;
     };
     if (size < trace_size_min) {
-        log.err("{s}: a trace file holds at least {d} bytes (one event), given {d}", .{
-            flag,
-            trace_size_min,
-            size,
-        });
+        size_refused_write(flag, raw, std.fmt.comptimePrint("a trace's file has at least {d} " ++
+            "bytes: one event", .{trace_size_min}));
         return null;
     }
     assert(size >= trace_size_min);
     return size;
+}
+
+fn size_refused_write(flag: []const u8, raw: []const u8, why: []const u8) void {
+    command_error.write(std.io.getStdErr().writer(), .argument_value, "`{s}` is a size, and " ++
+        "`{s}` is not one it takes\n" ++
+        "  = why: {s}\n" ++
+        "  = help: write it as `{s}=50mb`, 100kb or 1gb\n", .{ flag, raw, why, flag }) catch {};
 }
 
 /// Generate a trace filename from the current timestamp.
@@ -2004,10 +2130,12 @@ const failures_suffix = failure_record.file_suffix;
 /// The database has no table of the server's: `create` did not make it.
 /// Its log would be begun by the start, and its tables made: a new site.
 fn not_created_write(w: anytype, db: []const u8) !void {
-    try w.print("error: {s} was not made by `tiger-web create`\n" ++
+    try start_error.write(w, .database_not_created, "{s} was not made by `tiger-web " ++
+        "create`\n" ++
+        "  = saved: nothing was changed\n" ++
         "  = why: it has no tables, and a start on it would be a new, empty site\n" ++
-        "  = help: if this is the wrong folder, correct --data. A new site is made in a folder " ++
-        "of its own: `tiger-web create --data=<folder>`. Nothing was changed\n", .{db});
+        "  = help: if this is the wrong folder, correct --data. A new site is made in a " ++
+        "folder of its own: `tiger-web create --data=<folder>`\n", .{db});
 }
 
 /// Why the server does not start on this database, as the last thing
@@ -2033,15 +2161,19 @@ fn site_mark(w: anytype, storage: *App.Storage, db: []const u8) error{StartRefus
 
 /// The names led to other files by the time the server had opened them.
 fn files_moved_write(w: anytype, db: []const u8) !void {
-    try w.print("error: {s}, or a file SQLite keeps beside it, was moved or replaced while the " ++
-        "server started on it\n" ++
+    try start_error.write(w, .database_moved, "{s}, or a file SQLite keeps beside it, was " ++
+        "moved or replaced while the server started on it\n" ++
         "  = help: end what moves it, then start again\n", .{db});
 }
 
 fn build_differs(name: []const u8) void {
-    log.err("{s}: the file compiled into this server is not the one the build read. " ++
-        "Build the project again (`tiger-web build`); nothing under tigerweb/ is " ++
-        "edited by hand", .{name});
+    start_error.write(std.io.getStdErr().writer(), .build_differs, "{s} is not the file the " ++
+        "build read\n" ++
+        "  = saved: nothing was changed\n" ++
+        "  = why: it is compiled into this server, and the build noted it otherwise: it was " ++
+        "changed in between\n" ++
+        "  = help: build the project again, `tiger-web build`, and edit nothing under " ++
+        "tigerweb/\n", .{name}) catch {};
 }
 
 /// Why the server does not start on this database and this log. It
@@ -2058,50 +2190,81 @@ fn log_open_refused(
 ) !void {
     const folder = std.fs.path.dirname(db) orelse ".";
     try switch (err) {
-        error.NotALog => w.print("error: {s} is not a log of this server\n" ++
-            "  = why: the log of {s} is kept there, and another file is in its place\n", .{
-            log_path, db,
+        error.NotALog => start_error.write(w, .log_not_ours, "{s} is not a log of this server\n" ++
+            "  = saved: nothing was changed\n" ++
+            "  = why: the log of {s} is kept there, and another file is in its place\n" ++
+            "  = help: to go on with every row of the database and a new log, restore the " ++
+            "database into its own place: `tiger-web restore --data={s} {s}`. It keeps these " ++
+            "files, in a folder beside it, and does not run the workers that had not finished\n", .{
+            log_path, db, folder, db,
         }),
-        error.LogVersionUnsupported => w.print("error: {s} was written by another version of " ++
-            "the server\n" ++
+        error.LogVersionUnsupported => start_error.write(w, .log_version, "{s} was written by " ++
+            "another version of the server\n" ++
+            "  = saved: nothing was changed\n" ++
             "  = why: this one reads the format's versions {d} to {d}; the one found is in the " ++
-            "warning above. The version that wrote it can still start on it\n", .{
+            "warning above\n" ++
+            "  = help: the version that wrote it can still start on it\n" ++
+            "  = help: to go on with every row of the database and a new log, restore the " ++
+            "database into its own place: `tiger-web restore --data={s} {s}`. It keeps these " ++
+            "files, in a folder beside it, and does not run the workers that had not finished\n", .{
             log_path,
             App.Wal.entry_format_version_oldest_read,
             App.Wal.entry_format_version,
+            folder,
+            db,
         }),
-        error.EntryKindUnknown => w.print("error: {s} holds an entry this server does not know\n" ++
-            "  = why: a server of another build wrote it (the entry is in the warning above). " ++
-            "That build can still start on it\n", .{log_path}),
-        error.LineageMismatch => w.print("error: {s} is the log of another database than {s}\n" ++
-            "  = why: one of the two files came from somewhere else\n", .{ log_path, db }),
-        error.DatabaseNotOfThisLog => w.print("error: {s} is a log, and {s} has never had one\n" ++
-            "  = why: the database is new, or not the one this log was written for\n", .{
-            log_path, db,
+        error.EntryKindUnknown => start_error.write(w, .log_entry_unknown, "{s} holds an entry " ++
+            "this server does not know\n" ++
+            "  = saved: nothing was changed\n" ++
+            "  = why: a server of another build wrote it: the entry is in the warning above\n" ++
+            "  = help: that build can still start on it\n" ++
+            "  = help: to go on with every row of the database and a new log, restore the " ++
+            "database into its own place: `tiger-web restore --data={s} {s}`. It keeps these " ++
+            "files, in a folder beside it, and does not run the workers that had not finished\n", .{
+            log_path, folder, db,
         }),
-        error.HistoryMismatch => w.print("error: {s} and {s} are not of one moment\n" ++
+        error.LineageMismatch => start_error.write(w, .log_other_database, "{s} is the log of " ++
+            "another database than {s}\n" ++
+            "  = saved: nothing was changed\n" ++
+            "  = why: one of the two files came from somewhere else\n" ++
+            "  = help: to go on with every row of the database and a new log, restore the " ++
+            "database into its own place: `tiger-web restore --data={s} {s}`. It keeps these " ++
+            "files, in a folder beside it, and does not run the workers that had not finished\n", .{
+            log_path, db, folder, db,
+        }),
+        error.DatabaseNotOfThisLog => start_error.write(w, .log_unexpected, "{s} is a log, and " ++
+            "{s} has never had one\n" ++
+            "  = saved: nothing was changed\n" ++
+            "  = why: the database is new, or not the one this log was written for\n" ++
+            "  = help: to go on with every row of the database and a new log, restore the " ++
+            "database into its own place: `tiger-web restore --data={s} {s}`. It keeps these " ++
+            "files, in a folder beside it, and does not run the workers that had not finished\n", .{
+            log_path, db, folder, db,
+        }),
+        error.HistoryMismatch => start_error.write(w, .log_other_moment, "{s} and {s} are not " ++
+            "of one moment\n" ++
+            "  = saved: nothing was changed\n" ++
             "  = why: they began together, and the log holds another entry than the last one " ++
-            "the database saved for a worker: one of the two was put back from a copy\n", .{
-            log_path, db,
+            "the database saved for a worker: one of the two was put back from a copy\n" ++
+            "  = help: to go on with every row of the database and a new log, restore the " ++
+            "database into its own place: `tiger-web restore --data={s} {s}`. It keeps these " ++
+            "files, in a folder beside it, and does not run the workers that had not finished\n", .{
+            log_path, db, folder, db,
         }),
-        error.SetAsideFailed => return w.print("error: {s} could not be put in order\n" ++
-            "  = why: its last entries go to a file beside it before the server can start, and " ++
-            "that file could not be written: the warning above says why. The log still holds " ++
-            "them\n" ++
+        error.SetAsideFailed => return start_error.write(w, .log_unsettled, "{s} could not " ++
+            "be put in order\n" ++
+            "  = why: its last entries go to a file beside it before the server can start, " ++
+            "and that file could not be written: the warning above says why. The log still " ++
+            "holds them\n" ++
             "  = help: if the disk is full, " ++ migrations.room_help ++ "\n", .{log_path}),
         error.LogIdentityUnreadable => {
-            try w.print("error: {s} does not say which log is its own\n" ++
+            return start_error.write(w, .log_unnamed, "{s} does not say which log is its own\n" ++
+                "  = saved: nothing was changed\n" ++
                 "  = why: its table tiger_web_log, which is the server's, does not hold the row " ++
                 "the server wrote\n" ++
-                "  = help: ", .{db});
-            try migrations.restore_write(w, folder);
-            return w.writeAll(" Nothing was changed\n");
+                "  = help: {}\n", .{ db, migrations.Restore{ .folder = folder } });
         },
     };
-    try w.print("  = help: to go on with every row of the database and a new log, restore the " ++
-        "database into its own place: `tiger-web restore --data={s} {s}`. It keeps these " ++
-        "files, in a folder beside it, and does not run the workers that had not finished. " ++
-        "Nothing was changed\n", .{ folder, db });
 }
 
 /// Where the processes the server starts for the handlers connect: named
@@ -2131,57 +2294,77 @@ fn sidecar_path_default(buffer: *SidecarPathBuffer, port: u16) []const u8 {
 
 fn validate_config_opts(opts: ServerOptions) error{InvalidConfig}!*const [auth.key_length]u8 {
     assert(opts.data.len > 0); // `needs_check`.
+    const stderr = std.io.getStdErr().writer();
     if (opts.sidecar) |path| {
         // The kernel's limit on a socket address, less its final zero.
         const path_max = @typeInfo(std.meta.FieldType(std.posix.sockaddr.un, .path)).array.len - 1;
         if (path.len == 0 or path.len > path_max) {
-            log.err(
-                "--sidecar: a socket path has 1 to {d} bytes, this one has {d}: {s}",
-                .{ path_max, path.len, path },
-            );
+            start_error.write(stderr, .argument_value, "--sidecar is the path of a socket, and " ++
+                "this one has {d} bytes\n" ++
+                "  --> {s}\n" ++
+                "  = why: the system takes 1 to {d}\n" ++
+                "  = help: give a shorter one, as /tmp/shop.sock\n", .{
+                path.len, path, path_max,
+            }) catch {};
             return error.InvalidConfig;
         }
     }
     if (opts.clock_is_right) |text| if (saves.Day.parse(text) == null) {
-        log.err("--clock-is-right: a day is written YYYY-MM-DD, as {}, given {s}", .{
-            saves.Day.of(std.time.milliTimestamp()), text,
-        });
+        start_error.write(stderr, .argument_value, "--clock-is-right is a day, and `{s}` is " ++
+            "none\n" ++
+            "  = help: write today's as `--clock-is-right={}`\n", .{
+            text, saves.Day.of(std.time.milliTimestamp()),
+        }) catch {};
         return error.InvalidConfig;
     };
     if (opts.development and opts.data.len > failure_page.data_path_max) {
-        log.err("--development: a failure's page names the data's folder in its commands, of " ++
-            "at most {d} bytes; --data has {d}", .{ failure_page.data_path_max, opts.data.len });
+        start_error.write(stderr, .data_name_long, "--data has {d} bytes, and with " ++
+            "--development at most {d}\n" ++
+            "  = why: a failure's page names the folder in its commands\n" ++
+            "  = help: name a folder with a shorter path\n", .{
+            opts.data.len, failure_page.data_path_max,
+        }) catch {};
         return error.InvalidConfig;
     }
     const failures_none = try failures_max_of(&opts) == 0;
     if (failures_none and opts.failures != .failures) {
-        log.err("--failures={s} keeps what an action was given in the failure record, and " ++
-            "`failures_max = 0` in .tigerweb keeps none", .{@tagName(opts.failures)});
+        start_error.write(stderr, .failures_none, "--failures={s} keeps what an action was " ++
+            "given, and .tigerweb keeps no failure\n" ++
+            "  --> .tigerweb: `failures_max = 0`\n" ++
+            "  = help: take that line out, or leave out --failures\n", .{
+            @tagName(opts.failures),
+        }) catch {};
         return error.InvalidConfig;
     }
     if (opts.workers > constants.worker_processes_max) {
-        log.err("--workers: at most {d} worker processes, given {d}", .{
-            constants.worker_processes_max,
-            opts.workers,
-        });
+        start_error.write(stderr, .argument_value, "--workers is at most {d}, and {d} is more\n" ++
+            "  = help: `--workers={d}` is the most processes there can be\n", .{
+            constants.worker_processes_max, opts.workers, constants.worker_processes_max,
+        }) catch {};
         return error.InvalidConfig;
     }
     // A worker runs only in a worker process: with none, every dispatch
     // would wait for good (`docs/internal/lifecycles.md`).
     if (App.has_workers and sidecar_supervised(opts) and opts.workers == 0) {
-        log.err("this project has workers: --workers is 1 to {d}", .{
+        start_error.write(stderr, .argument_value, "--workers=0, and this project has workers\n" ++
+            "  = why: with no process for them, none would ever run\n" ++
+            "  = help: write --workers=1, up to {d}, or leave it out\n", .{
             constants.worker_processes_max,
-        });
+        }) catch {};
         return error.InvalidConfig;
     }
     // A trace from the start ends at nothing else, so its bound is given.
     if (opts.trace and opts.trace_max == null) {
-        log.err("--trace needs --trace-max=<size> (e.g. 50mb): a trace file has a bound", .{});
+        start_error.write(stderr, .trace_unbounded, "--trace needs --trace-max=<size>\n" ++
+            "  = why: such a trace ends only with the server, so its file is given a bound\n" ++
+            "  = help: write `--trace --trace-max=50mb`\n", .{}) catch {};
         return error.InvalidConfig;
     }
     if (opts.trace_max != null and !opts.trace) {
-        log.err("--trace must be provided when using --trace-max (to trace a running " ++
-            "server: tiger-web trace --port=<n> --seconds=<n>)", .{});
+        start_error.write(stderr, .trace_unbounded, "--trace-max is of --trace, which is not " ++
+            "given\n" ++
+            "  = help: write both. To trace a server that runs: `tiger-web trace --port=<n> " ++
+            "--seconds=<n>`\n", .{}) catch {};
         return error.InvalidConfig;
     }
     log_level_runtime = switch (opts.log) {
@@ -2445,8 +2628,6 @@ fn first_start_check(state: *RunState) void {
             const stderr = std.io.getStdErr().writer();
             const kept = if (processes.failure_kept) |*kept| kept else null;
             start_refusal.handlers_late_write(stderr, processes.argv, kept) catch {};
-            // The tables come after this wait (`tables_open`).
-            start_refusal.tables_unchanged_write(stderr) catch {};
             std.process.exit(1);
         },
     }
@@ -2489,8 +2670,14 @@ fn admin_command_run(state: *RunState, received: admin.Received) void {
 
 fn runtime_trace_start(state: *RunState, client: admin.Client, max_bytes: u64) void {
     if (state.tracer.options.writer != null) {
-        state.admin.respond(client, "error: this server is being traced already, by another " ++
-            "`tiger-web trace` or by `start --trace`: one trace at a time\n");
+        var refused_buf: [512]u8 = undefined;
+        var refused = std.io.fixedBufferStream(&refused_buf);
+        command_error.write(refused.writer(), .trace_running, "this server is being traced " ++
+            "already\n" ++
+            "  = why: one trace at a time, and another `tiger-web trace`, or `start --trace`, " ++
+            "began one\n" ++
+            "  = help: end that one, or wait until it ends\n", .{}) catch unreachable;
+        state.admin.respond(client, refused.getWritten());
         return;
     }
     // From outside the server: `tiger-web trace` refuses it first

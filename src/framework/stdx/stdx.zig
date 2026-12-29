@@ -25,7 +25,9 @@ pub const ZipfianShuffled = @import("zipfian.zig").ZipfianShuffled;
 
 pub const aegis = @import("vendored/aegis.zig");
 pub const dbg = @import("debug.zig").dbg;
+pub const error_shape = @import("error_shape.zig");
 pub const flags = @import("flags.zig").parse;
+pub const FlagsError = @import("flags.zig").Name;
 pub const near = @import("near.zig").find;
 pub const panic_bounded = @import("panic.zig");
 pub const Part = @import("part.zig").Part;
@@ -1318,6 +1320,7 @@ comptime {
     _ = @import("vendored/aegis.zig");
     _ = @import("bit_set.zig");
     _ = @import("bounded_array.zig");
+    _ = @import("error_shape.zig");
     _ = @import("flags.zig");
     _ = @import("near.zig");
     _ = @import("part.zig");

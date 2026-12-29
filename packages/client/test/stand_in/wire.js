@@ -161,7 +161,7 @@ export const noticeWording = {
   file_expired: { heading: 'A file was added too long ago', paragraph: 'Nothing was changed. Please add the file again.', marker: 'failed' },
   file_saved: { heading: 'This file is already saved', paragraph: 'Nothing was changed. To use it here too, add the file itself.', marker: 'failed' },
   // The engine's own two, which no server gives: a write's, and a read's.
-  no_answer: { heading: 'No answer came.', paragraph: 'It is not known whether this was saved.', marker: 'no-answer' },
+  no_answer: { heading: 'No answer came.', paragraph: 'It is not known whether this was saved. Look before you do it again.', marker: 'no-answer' },
   no_answer_read: { heading: 'No answer came.', paragraph: 'Please try again.', marker: 'no-answer' },
   // A notice nobody gives: words that say one thing, and a marker the
   // engine does not know.

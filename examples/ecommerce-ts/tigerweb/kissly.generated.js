@@ -1734,7 +1734,7 @@ const liveNoticeText = 'This page is not receiving live updates.'
 // The notice of a call that got no answer and that the page does not catch.
 // A read saves nothing, so it is not told that something may be saved.
 const noAnswerHeading = 'No answer came.'
-const noAnswerWriteText = 'It is not known whether this was saved.'
+const noAnswerWriteText = 'It is not known whether this was saved. Look before you do it again.'
 const noAnswerReadText = 'Please try again.'
 // Of a call that was not sent, for a file of it could not be (pack.js).
 const notPackedHeading = 'The file was not added.'

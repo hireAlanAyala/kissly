@@ -944,9 +944,10 @@ test "scaffolded project: its own operations are executed and recorded" {
     const refused = try dev.request(.POST, "/stamp", stamp_fail);
     try refused.expect_ok();
     try dev.wait_until_body(.GET, "/", "failed:threw:fail");
-    try dev.wait_until_log_count("worker failed: .stamp_item (dispatch op=", 1);
-    try dev.wait_until_log_count("it threw: stamp refused (at src/stamp_item.ts:12:39). " ++
-        "Its failure action .stamp_failed is submitted", 1);
+    try dev.wait_until_log_count("]: worker .stamp_item (dispatch op=", 1);
+    try dev.wait_until_log_count("it threw, at src/stamp_item.ts:12:39; saved: nothing; cause: " ++
+        "stamp refused; help: correct your code there. The run is not made again. Its " ++
+        "failure action .stamp_failed is submitted", 1);
 
     // A worker past its own timeout (2 s; its function takes 60): its
     // failure operation is told no answer came when the 2 seconds are
@@ -969,9 +970,10 @@ test "scaffolded project: its own operations are executed and recorded" {
         std.debug.print("the late worker's failure action ran after {d} ms\n", .{late_ms});
         return error.TestUnexpectedResult;
     }
-    try dev.wait_until_log_count("worker failed: .stamp_late (dispatch op=", 1);
-    try dev.wait_until_log_count("it is stopped: it did not end within its `// timeout`, " ++
-        "2000 ms. Its failure action .late_failed is submitted", 1);
+    try dev.wait_until_log_count("]: worker .stamp_late (dispatch op=", 1);
+    try dev.wait_until_log_count("cause: it did not end within its " ++
+        "`// timeout`, 2000 ms; help: give what it calls a time limit of its own, or the worker " ++
+        "longer, with `// timeout`. Its failure action .late_failed is submitted", 1);
 
     // A handle that throws after it dispatched: the request fails and
     // its dispatch is discarded. The worker is not run (the log, read
@@ -990,10 +992,12 @@ test "scaffolded project: its own operations are executed and recorded" {
     const thrown_reference = failure_page.reference_of(thrown.body) orelse
         return error.TestUnexpectedResult;
     try dev.wait_until_log_count(try shell.fmt(
-        "ref={x:0>32}: sidecar failed: .request_stamp (handle_pending): " ++
-            "[handle] .request_stamp: handle failed after its dispatch",
+        "ref={x:0>32}: error[sidecar_failed]: request .request_stamp (application, " ++
+            "handle_pending): it threw, at src/request_stamp.ts:24:",
         .{thrown_reference},
     ), 1);
+    try dev.wait_until_log_count("saved: nothing; cause: [handle] .request_stamp: handle " ++
+        "failed after its dispatch; help: ", 1);
 
     // A handle whose helper reads the machine's clock: refused at the
     // call, in the sidecar, and the request fails as if the handle had
@@ -1005,11 +1009,12 @@ test "scaffolded project: its own operations are executed and recorded" {
     const clocked_reference = failure_page.reference_of(clocked.body) orelse
         return error.TestUnexpectedResult;
     try dev.wait_until_log_count(try shell.fmt(
-        "ref={x:0>32}: sidecar failed: .request_stamp (handle_pending): " ++
-            "[handle] .request_stamp: uses `Date.now()`, which reads the machine's clock: " ++
-            "use `ctx.now`, the action's time",
+        "ref={x:0>32}: error[sidecar_failed]: request .request_stamp (application, " ++
+            "handle_pending): it threw, at src/",
         .{clocked_reference},
     ), 1);
+    try dev.wait_until_log_count("cause: [handle] .request_stamp: uses `Date.now()`, which " ++
+        "reads the machine's clock: use `ctx.now`, the action's time; help: ", 1);
 
     // A page of 100 KB, over a connection's own send buffer: sent from
     // a buffer the server lends, and received whole.
@@ -2305,7 +2310,7 @@ test "scaffolded project: body_max in .tigerweb sets the body limits" {
         const build = try shell.exec_raw("{cli} build", .{ .cli = cli_exe });
         try std.testing.expect(build.term == .Exited);
         try std.testing.expectEqual(@as(u8, 1), build.term.Exited);
-        const said = try shell.fmt(".tigerweb: body_max = {s} is ", .{value});
+        const said = try shell.fmt("error[setting_invalid]: `body_max = {s}` is ", .{value});
         try std.testing.expect(std.mem.indexOf(u8, build.stderr, said) != null);
         try std.testing.expect(std.mem.indexOf(u8, build.stderr, "from 1024 to 65535") != null);
     }
@@ -2325,8 +2330,9 @@ test "scaffolded project: body_max in .tigerweb sets the body limits" {
         try std.testing.expectEqual(@as(u8, 1), build.term.Exited);
         const line = std.mem.count(u8, dot_tigerweb_new, "\n") + 1;
         const said = try shell.fmt(
-            ".tigerweb:{d}: unknown key `body_mx`; did you mean `body_max`? " ++
-                "The keys are: version, data, body_max, failures_max",
+            "error[setting_unknown]: there is no setting `body_mx`\n" ++
+                "  --> .tigerweb:{d}\n" ++
+                "  = help: write `body_max`\n",
             .{line},
         );
         if (std.mem.indexOf(u8, build.stderr, said) == null) {
@@ -3564,8 +3570,7 @@ test "scaffolded project: a sidecar restart fails a running worker and reruns no
     // The log says why, once. (Were the server restarted too, it would
     // find the run unfinished in its log at start, and say that.)
     const log_text = try dev.log_read();
-    const process_ended = "its process ended while it ran. Its failure action " ++
-        ".stamp_failed is submitted";
+    const process_ended = "error[worker_process_ended]: worker .stamp_item (dispatch op=";
     const ended = std.mem.count(u8, log_text, process_ended);
     const unfinished = std.mem.count(u8, log_text, "unfinished in the log at start");
     try std.testing.expectEqual(@as(usize, 1), ended + unfinished);
@@ -3623,7 +3628,7 @@ test "scaffolded project: dev's server restarts a worker process it killed at a 
         dev.wait_ended_say("each stuck run's failure operation", ready_poll_count_max);
         return error.FailureOperationNeverRan;
     }
-    try dev.wait_until_log_count("worker failed: .stamp_stuck (dispatch op=", stuck_ids.len);
+    try dev.wait_until_log_count("]: worker .stamp_stuck (dispatch op=", stuck_ids.len);
 
     // Each process, killed after the grace, its group by the server's
     // supervisor, which starts it again.
@@ -3707,7 +3712,7 @@ test "scaffolded project: dev's reload has its server replace every sidecar proc
         );
         try stuck.expect_ok();
     }
-    try dev.wait_until_log_count("worker failed: .stamp_stuck (dispatch op=", stuck_ids.len);
+    try dev.wait_until_log_count("]: worker .stamp_stuck (dispatch op=", stuck_ids.len);
     try dev.wait_until_log_count("of its run's deadline: it is killed", stuck_ids.len);
     try dev.wait_until_log_count("killed (SIGKILL), as the server asked", stuck_ids.len);
     _ = try role_processes_wait(shell, server, "worker", 2, workers_second);

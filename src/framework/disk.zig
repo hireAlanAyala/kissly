@@ -85,6 +85,17 @@ pub const Holder = struct {
     }
 };
 
+/// The program that holds a database, after what it is said of.
+pub const HolderSaid = struct {
+    holder: ?*const Holder,
+
+    pub fn format(shown: HolderSaid, comptime _: []const u8, _: anytype, w: anytype) !void {
+        const holder = shown.holder orelse return;
+        const name = if (holder.name().len > 0) holder.name() else "unnamed";
+        try w.print(": {s} (process {d})", .{ name, holder.pid });
+    }
+};
+
 /// The most of /proc/locks that is read: a line is about 60 bytes, and a
 /// busy machine has a few thousand locks. A lock past it is not named.
 const locks_size_max = 256 * 1024;

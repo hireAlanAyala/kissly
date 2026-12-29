@@ -23,6 +23,7 @@ const assert = std.debug.assert;
 const posix = std.posix;
 
 const disk = @import("disk.zig");
+const start_error = @import("start_error.zig");
 
 const log = std.log.scoped(.database_lock);
 
@@ -106,29 +107,40 @@ fn file_open(path: [:0]const u8, file: OpenFile) error{DatabaseUnopenable}!posix
     };
 }
 
-/// Why a start, or a reset, does not get the database `db`. What cannot
-/// be opened `acquire` has said.
+/// Why a start, or a reset, does not get the database `db`.
 pub fn refusal_write(w: anytype, err: Error, db: []const u8) !void {
     switch (err) {
         error.DatabaseInUse => {
-            try w.print("error: {s} is in use by another server", .{db});
-            if (server_find(db)) |holder| {
-                try w.print(": {s} (process {d})", .{ holder.name(), holder.pid });
-            }
-            try w.writeAll("\n  = why: two servers would write one database and one log\n" ++
-                "  = help: stop the other one first. Nothing was changed\n");
+            const holder = server_find(db);
+            try start_error.write(w, .database_in_use, "{s} is in use by another server{}\n" ++
+                "  = saved: nothing was changed\n" ++
+                "  = why: two servers would write one database and one log\n" ++
+                "  = help: stop the other one first\n", .{
+                db, disk.HolderSaid{ .holder = if (holder) |*found| found else null },
+            });
         },
-        error.DatabaseLinked => try w.print(
-            "error: {s} has another name too: a hard link\n" ++
-                "  = why: SQLite keeps saved rows in a file named after the name it was given, " ++
-                "so a program that opens the other name does not see them, and can damage the " ++
-                "database\n" ++
-                "  = help: `find / -xdev -samefile {s}` says its names. When no program uses " ++
-                "another one, take that name away with `unlink`: the file and its rows stay " ++
-                "under this one. Nothing was changed\n",
-            .{ db, db },
-        ),
-        error.DatabaseUnopenable => {},
+        error.DatabaseLinked => try start_error.write(w, .database_linked, "{s} has another " ++
+            "name too: a hard link\n" ++
+            "  = saved: nothing was changed\n" ++
+            "  = why: SQLite keeps saved rows in a file named after the name it was given, " ++
+            "so a program that opens the other name does not see them, and can damage the " ++
+            "database\n" ++
+            "  = help: `find / -xdev -samefile {s}` says its names. When no program uses " ++
+            "another one, take that name away with `unlink`: the file and its rows stay " ++
+            "under this one\n", .{ db, db }),
+        error.DatabaseUnopenable => {
+            // Asked again, for the system's word: an error carries none.
+            const cause = if (std.fs.cwd().access(db, .{ .mode = .read_write })) |_|
+                "it can be, now: something else was at work on it"
+            else |access_err|
+                @errorName(access_err);
+            try start_error.write(w, .database_unopened, "{s} could not be opened\n" ++
+                "  = saved: nothing was changed\n" ++
+                "  = cause: {s}\n" ++
+                "  = help: `ls -la {s}` says whose the files are\n", .{
+                db, cause, std.fs.path.dirname(db) orelse ".",
+            });
+        },
     }
 }
 
@@ -176,13 +188,13 @@ test "database lock: another name of the file is refused, with a server on it or
     const other = try std.fmt.bufPrintZ(&other_buffer, "{s}/other.db", .{dir});
     const linked = try std.fmt.allocPrint(
         std.testing.allocator,
-        "error: {s} has another name too: a hard link\n" ++
-            "  = why: SQLite keeps saved rows in a file named after the name it was given, so " ++
-            "a program that opens the other name does not see them, and can damage the " ++
-            "database\n" ++
+        "error[database_linked]: {s} has another name too: a hard link\n" ++
+            "  = saved: nothing was changed\n" ++
+            "  = why: SQLite keeps saved rows in a file named after the name it was given, so a " ++
+            "program that opens the other name does not see them, and can damage the database\n" ++
             "  = help: `find / -xdev -samefile {s}` says its names. When no program uses " ++
             "another one, take that name away with `unlink`: the file and its rows stay under " ++
-            "this one. Nothing was changed\n",
+            "this one\n",
         .{ path, path },
     );
     defer std.testing.allocator.free(linked);

@@ -72,7 +72,8 @@ test "scaffolded project: a file is packed by a page and a worker, and shown, in
     const refused = try shell.exec_raw(start, .{ .cli = cli });
     errdefer std.debug.print("{s}\n{s}\n", .{ refused.stdout, refused.stderr });
     try std.testing.expect(refused.term.Exited != 0);
-    const why = "error: this application keeps files that people add, and no bucket is set";
+    const why = "error[pack_missing]: this application keeps files that people add, and no " ++
+        "bucket is set";
     try std.testing.expect(std.mem.indexOf(u8, refused.stderr, why) != null);
 
     try shell.exec("{cli} reset", .{ .cli = cli });

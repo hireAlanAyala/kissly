@@ -43,12 +43,14 @@ const Kind = struct { last: []const u8, said: []const u8 };
 const kinds = [_]Kind{
     .{
         .last = "const twice = 1;\nconst twice = 2;\n",
-        .said = "error: a handler file is not valid JavaScript: The symbol \"twice\" has " ++
+        .said = "error[handlers_syntax]: a handler file is not valid JavaScript: The symbol " ++
+            "\"twice\" has " ++
             "already been declared\n",
     },
     .{
         .last = "import \"not-installed\";\n",
-        .said = "error: a handler file imports a package that is not installed: not-installed\n",
+        .said = "error[handlers_import]: a handler file imports a package that is not " ++
+            "installed: not-installed\n",
     },
 };
 
@@ -99,13 +101,15 @@ test "scaffolded project: handlers that do not load are said once, with their fi
     });
     try dev.wait_until_log_count(said_failed, kinds.len + 1);
     try starts_wait(dir, 18);
-    const first = "error: a handler file threw as it loaded: Error: DATABASE_KEY is not set\n";
+    const first = "error[handlers_threw]: a handler file threw as it loaded: Error: " ++
+        "DATABASE_KEY is not set\n";
     const place = try shell.fmt("--> {s}:{d}:7\n", .{ handler, lines + 3 });
     try said_once(try dev.log_read(), first);
     try said_once(try dev.log_read(), place);
 
     try reason_write(dir, "SMTP_HOST is not set");
-    const second = "error: a handler file threw as it loaded: Error: SMTP_HOST is not set\n";
+    const second = "error[handlers_threw]: a handler file threw as it loaded: Error: " ++
+        "SMTP_HOST is not set\n";
     try dev.wait_until_log_count(second, 1);
     const log = try dev.log_read();
     try said_once(log, first);
