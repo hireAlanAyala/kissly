@@ -6,6 +6,27 @@ Google, a health page. Some are official, some are the community's. They are wha
 people want to have and what we do not promise to keep stable. Being
 explored since 2026-12-29 (owner: now, not after the first outside person).
 
+**Tried by hand on 2026-12-29** (`plugins/DESIGN.md` in the owner's folder of
+designs): sign-in with a mailed code, sign-in with Google (against a stand-in
+only) and an activity log, each copied into two applications, with `check`
+passing in both. The answer it came to, not yet approved by the owner: **a folder
+and a page of words, and no command.** The build already told of a missing table,
+a missing file, and an action, address or table whose name is taken. Five rules
+for the author do the rest:
+
+1. Every file begins with the plugin's name, so that a copy writes over nothing.
+2. What is the application's is one file that the plugin asks for and does not
+   bring, so that the build refuses until it is written.
+3. A choice that matters has no value until the person writes one.
+4. Its tests come with it.
+5. The first line of each file says its origin and version, and the author keeps
+   a list of faults by version.
+
+**A gap of ours it found: the example shop's sign-in sends no mail, and counts
+wrong guesses by address, so that a stranger can lock an owner out.** Our guide
+says not to do the second. The shop is to follow the guide before anybody copies
+from it.
+
 ## Ruled by the owner, 2026-12-29
 
 - **The code is copied into the project, as C libraries are.** No package
