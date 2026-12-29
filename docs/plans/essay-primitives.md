@@ -1,67 +1,61 @@
-# An essay on primitives: first draft
+# An essay on primitives: second draft
 
 The owner, 2026-12-28: "we should start a primitives essay. About our
-philosophy on primitives." Not on the site until the owner says so. Made in the
-order `site/docs/STRUCTURE.md` gives for an essay.
+philosophy on primitives." Not on the site until the owner says so.
 
-**The belief:** a few small parts that always hold beat a feature for every need.
+**How it is written** (the owner, of the first draft): "we don't need to build
+up the reader or explain examples. Come at it from a very authoritative point
+more than ever." So it departs from `site/docs/STRUCTURE.md` on purpose: no
+story and no worked example.
 
-**What carries it** (the headings, in order): a feature is someone else's
-decision; a primitive does one job; few enough to know by heart; put together,
-they reach what nobody planned; a new one has to earn its place; more lines, no
-surprises.
+**The belief:** few powerful primitives, and composition. Its opposite is a large
+API with its decision fatigue.
 
-**Left to other essays:** who owns the rules (Responsibility), repeating
-yourself (Check it again), code that runs unasked (Hidden control flow).
+**What carries it, in the owner's words:** a primitive is "like a tool that has a
+specific job but is versatile"; "equally as important is the chest of primitives
+and how they add up together"; it solves "a problem everybody has", and that
+problem "is an invariant of the problem space. It's got a rhythm and a pattern".
 
-**Where it comes from:** `../internal/decision-new-primitives.md` (the bar),
-`../internal/decision-one-call-shape.md` (one method, options as data),
-`../internal/client-heavy-pages.md` (what it costs).
+**The bar for a new one:** `../internal/decision-new-primitives.md`.
 
 ---
 
-**Title: Small parts**
+**Title: Primitives**
 
-You run a music studio, and you need a waiting list. Your framework has one. You write `waitlist: true` and go home early.
+We believe in a few powerful primitives, and in composing them.
 
-A month later a band that plays every Friday wants to go first. There's an option for that. Then a band should get an hour to answer before the next one is asked. There's no option for that.
+## A large API is a tax
 
-Now you're reading somebody else's waiting list, looking for a way in.
+Every method, option and helper is a decision. Which one? What's the difference? Is this still the right one?
 
-## A feature is someone else's decision
+The larger the surface, the more of your day goes to choosing. None of those choices is your business.
 
-Whoever built that waiting list decided who goes first, how long they wait and what happens when they say nothing. It fits until your business differs from their guess.
+## A primitive solves an invariant
 
-Every business differs somewhere. That's usually why customers pick it.
+A primitive solves a problem everybody has. The problem belongs to the space itself: it was there before your product and it will be there after.
 
-## A primitive does one job
+It has a rhythm. It comes back in every application, in the same shape, whatever the application is for. That pattern is the primitive. You don't invent it. You find it.
 
-A row remembers. An action decides. A worker calls the outside world. A cron comes back later.
+A problem that belongs to one industry, one customer or one year is a feature.
 
-None of them knows what a waiting list is. Each does one thing, the same way every time, and you can say what it does in one sentence. If you can't, it isn't a primitive yet.
+## One job, many uses
 
-## Few enough to know by heart
+A primitive is a tool. Its job is specific. Its uses are not.
 
-You can't build well with parts you have to look up. Every extra part is one more to learn, one more to choose between and one more that behaves a little differently.
+It does that job the same way every time, and it doesn't know what you're building. If its job takes two sentences to say, it's two tools, or it isn't one yet.
 
-So the set stays small, and you stop thinking about it.
+## The chest matters as much as the tool
 
-## Put together, they reach what nobody planned
+No primitive is good alone. It's judged by what it adds to the others.
 
-A row says who is waiting. An action gives the room to the next band and an hour to answer. A cron sees that the hour is over and asks the one after.
+They fit together. They're held the same way. No two do the same job, because an overlap is one more decision.
 
-That's the waiting list, with your rules in it. The same four parts make a login code, an auction and a reminder. Nobody had to plan for those.
+The power is in how they add up. A handful that compose will reach further than hundreds that don't.
 
-## A new one has to earn its place
+## Adding one is the last resort
 
-When something feels missing, build it with what's there first. Often it was there.
+A new primitive changes the whole chest, for everyone, for good.
 
-A new part has to do what the old ones can't, and prevent a mistake they let through. Saving a few lines isn't enough. You save them once, and everyone learns the part forever.
+So it has to do what the others can't do together, and it has to make software more correct. Convenience is not a reason.
 
-## More lines, no surprises
-
-Yes, `waitlist: true` is shorter. It's one line until the day it's wrong, and then it's all of somebody else's code.
-
-Yours is forty lines. You can read them, change them and test them. An agent types them in seconds.
-
-So before you reach for the feature, ask who should decide who gets the room.
+Learn the chest once. Then build.
