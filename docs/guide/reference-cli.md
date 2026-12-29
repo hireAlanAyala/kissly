@@ -41,7 +41,7 @@ Run it as a site: `build` on your machine, the rest on the server's
   create  --data=<folder>                              Make a site's data, once
   start   --data=<folder> --address=<ip> [--port=<n>]  Run the server on it
   backup  --data=<folder> <file>                       Copy it, running or not
-  restore --data=<folder> <file>                       Put a copy in its place;
+  restore --as=<site|trial> --data=<folder> <file>     Put a copy in its place;
                                                        the old is moved aside
 
 kissly <command> --help  its options, an example, what its exit codes mean
@@ -417,25 +417,36 @@ Arguments, in order: `<file>`.
 kissly restore: put a backup in the data's place, with the server stopped
 
 Usage:
-  kissly restore --data=<folder> <file>
+  kissly restore --as=site --data=<folder> <file>
+  kissly restore --as=trial --data=<folder> <file>
 
 Example, for a file `kissly backup` made:
-  kissly restore --data=/var/lib/shop /var/backups/shop-monday.db
+  kissly restore --as=site --data=/var/lib/shop /mnt/backups/shop.db
+  kissly restore --as=trial --data=/var/lib/shop-try /mnt/backups/shop.db
 
 Always given:
-  --data=<folder>     The site's data
+  --as=site           This database is the site from now on. It erases the
+                      files that are deleted, on the days of the start
+  --as=trial          A copy to look at, while the site runs on. It never
+                      erases a file that the backup names, nor one that
+                      was added before now
+  --data=<folder>     The site's data, or a new folder for a trial
   <file>              The backup
+
+There is no default: only you know which it is. A trial's crons run, and
+its actions start their workers, as a site's do.
 
 What was there is moved aside, into a folder beside it: nothing is deleted.
 Workers that had not finished in the backup are named, and not run.
 
 Exit 0: in place. 1: refused, and why is said. One that was stopped half way is
-ended by the same command, and a server does not start before.
+ended by the command a start then says, and a server does not start before.
 Guide: framework/guide/on-the-internet.md
 ```
 
 | Flag | Takes | When not given |
 |---|---|---|
+| `--as` | `site` or `trial` | not set |
 | `--data` | text | required |
 
 Arguments, in order: `<file>`.

@@ -187,8 +187,11 @@ const Env = struct {
     }
 };
 
-const restore_words = "put your last backup in its place: `kissly restore --data=. <your " ++
-    "backup>`. It keeps what is there now, in a folder beside it";
+const restore_words = "put your last backup in its place: `kissly restore --as=<site|trial> " ++
+    "--data=. " ++
+    "<your " ++
+    "backup>` (`site` when this database is the site from now on, `trial` for a copy to look " ++
+    "at). It keeps what is there now, in a folder beside it";
 const reset_words =
     " If it is development data, whose every row can be lost: `kissly reset`";
 
@@ -574,7 +577,7 @@ const journal_words = "  = why: in any other mode a program that reads the datab
     "server's writes, and a machine that loses power can leave the file damaged\n" ++
     "  = help: SQLite's write-ahead log does not work on a network file system. Take the " ++
     "database to a folder on a disk of this machine: `kissly backup --data=<folder> " ++
-    "shop.db`, then `kissly restore --data=<new folder> shop.db`\n";
+    "shop.db`, then `kissly restore --as=<site|trial> --data=<new folder> shop.db`\n";
 
 test "settings: refused, a database the server may not write" {
     // Root may write to any file.

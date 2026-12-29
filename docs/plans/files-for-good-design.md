@@ -161,7 +161,8 @@ goes to the names to erase, due at once.
   adds the file again. An action that may arrive twice reads its row first.
 - **A restart** takes away a hold whose dispatch the log no longer has; **a
   restore** takes all away, as it runs no unfinished worker. Their bytes stay
-  for 7 days after a restore ("A database that was put back", below).
+  the owner's days after a restore as the site, and for good in a trial ("A
+  database that was put back", below).
 - **`check`:** a held file is not "kept", so C passes.
 
 An import worth looking at later is named in its row, and is kept. The claim
@@ -260,8 +261,8 @@ the data's order.
 finds every file its rows name. Without the flag the start refuses. A page may
 honestly say "no longer shown; erased within N days", and "deleted" only with
 `0`. No command puts a file back. `restore` names the rows whose files are gone.
-After a restore the promise is "within N days, or 7 days after the database was
-put back, whichever is later", for files older than the restore.
+After a restore as the site the promise is the same; a trial erases no file
+older than its restore ("A database that was put back").
 
 ## A database that was put back
 
@@ -283,44 +284,100 @@ name a file that the copy has decided to erase. The expiry of unsaved uploads
 knew this already: a restore forgets the hours, so a copy ends only uploads it
 let in itself. The eraser had no such rule.
 
-**The rule.** `restore` writes the time into the copy (`framework_pack_restored`,
-one row). For 7 days after it, the eraser passes over every file whose name is
-not newer than that time. A file added after the restore is the copy's alone
-and is erased as always. When the 7 days are over, what waited is erased in the
-next round that finds it due. `restore` says so, and so does every start in
-those days, with the sentence about a trial's bucket.
+**The rule** (owner, 2026-12-29; built). Only the operator knows which it
+is, so `restore` requires one of two words, with no default, and refuses
+without one, saying what each means:
+
+```
+kissly restore --as=site  --data=/var/lib/shop     /mnt/backups/shop.db
+kissly restore --as=trial --data=/var/lib/shop-try /mnt/backups/shop.db
+```
+
+`restore` writes the word and the time into the copy
+(`framework_pack_restored`, one row). The time is the later of the
+machine's clock and the newest time in a name the copy holds (kept,
+deleted, held), so no file the copy names is newer than its restore,
+whatever the clock says. Of a file whose name is not newer than that time,
+the eraser (`server_packs_erase.zig`, `waits`):
+
+- **as a trial**, erases none, for as long as the trial lives;
+- **as the site**, erases what was deleted on the owner's days, from the
+  first start, as before the restore. What only a worker was given, and no
+  row named, waits the owner's days from when it was let go (the first
+  start, for the workers that had not finished). With no days (an
+  application that deletes none), it is kept.
+
+A file added after the restore is the copy's alone and is erased as always.
+
+A copy that was a trial (or has no word) and is put back as the site: what
+left on it, of the files from before it was a trial, is never erased. The
+rows stay, so the names are never saved again, and their time is one that
+no round reaches (`storage_packs.never_ms`). `restore` says that the backup
+is a trial's, and how many files that is.
 
 What it weighs:
 
-- **No file lost by an easy mistake.** A trial on the site's bucket, a wrong
-  backup put back and undone, a look at the unfinished workers' files: a week
-  for each, at any days, `0` too.
-- **The days are a promise to people.** So the wait has an end, and is said. A
-  site whose days are 7 or more erases nothing later for it but what was due
-  on the day of the restore. One with fewer days keeps a file deleted in that
-  week up to 7 days in place of its own number.
-- **No new word, little machinery.** One row, one read each round, a
-  comparison with the time in the file's name. Nothing is written while it
-  waits, and nothing is taken back when it ends.
-- **Crash safety.** The row is written into the copy before it has the
-  database's name, so no database is in place without it. The server writes
-  nothing for the wait, so no step of it can be half done. A clock set back
-  makes the wait longer.
+- **No file of the site's lost to a trial**, at any days, `0` too, however
+  long the trial runs.
+- **The days are a promise to people**, and for the site they hold from
+  its first start: no wait that the owner did not state.
+- **One word, little machinery.** One row, one read each round, a
+  comparison with the time in the file's name. Nothing is written while a
+  file waits.
+- **The word goes where the database goes.** It is in the database and
+  nowhere else: through every start and every update of the program, into
+  every copy and backup, so a backup of a trial is a trial's. The next
+  restore writes its own, since only the operator knows what the new copy
+  is.
+- **Crash safety.** The row is written into the copy before it has any
+  name a start reads. What a copy that waits is, it says itself: a start
+  reads the word there, and the note's word counts only while there is no
+  copy. The command that ends a stopped restore with the copy's word
+  writes nothing. With the other word, or for a copy with none, it makes
+  the copy again of itself, tells it, and puts it in the first one's place
+  in one rename. So every command a text gives works, and the word typed
+  is the word the database has. Two restores into one folder never meet:
+  each holds the folder's lock from its first step to its last.
+- **The word counts only with the restore that wrote it.** Its time
+  stands beside it. A restore by a version that did not ask writes its own
+  time and leaves the old word, which then is no word.
+- **A database that was put back before the word** has the time and no
+  word. It is taken for a trial: no file is lost, the owner's days do not
+  hold for the old files, and every start says so, with the way to say
+  which it is (a backup, and a restore of it with the word).
 
-**Why 7 days, and that it is a number of ours.** No number the owner has given
-fits. The trial's own days are the mistake's (`0`, to see a deletion work), the
-site's are not known to a copy, and an application that deletes nothing has
-none, yet its workers' files are let go by a restore all the same. A week holds
-every day of one, which is when a trial or a wrong restore is noticed. Its
-reasoning is beside the constant (`server_packs_erase.zig`, `restored_wait_ms`).
+**Where the proposal was wrong, and what was built in its place.**
+
+- *"Only the files of its unfinished workers wait, the owner's days."* An
+  application that deletes no file has no days, and its start would have
+  erased them at once, which is the first fault again. Built: with no
+  days, they are kept. They are few (the workers under way when the backup
+  was made), and `pack verify` will list them.
+- *"Both of the first two gaps go."* The first goes. The second narrows: a
+  name that the site gives out after the trial's restore, and that somebody
+  saves on the trial, is newer than the restore, and the trial may erase
+  it. Names from before the restore are safe.
+- The files of the site's unfinished workers are told from others by their
+  names' time, not by the worker: so a file from before the restore that a
+  new worker of the site is given, and no row names, waits the days too.
+  It keeps more, and needs no new row.
+
+**The word does not stop a trial from acting.** It decides what is erased
+and nothing else. No worker that had not finished in the copy is run,
+whatever the word. A trial's crons are due at its first start, as at any
+start, and its actions start their workers: with the site's keys in its
+environment it charges cards and sends mail. The guide says to give it
+none. Whether a trial should run them is the owner's, not asked yet.
 
 **Turned down.**
 
-- *The owner's days for the workers' files* (let go as "deleted", not "at
-  once"). It mends the first fault where the days are large, and neither where
-  they are `0` or where nothing is deleted.
-- *Never erase what is older than a restore.* Safe for the bucket, and the
-  promise of the days ends for good at the first restore, with nobody told.
+- *A wait of 7 days after every restore, with no word* (built first,
+  2026-12-28, and taken out). A trial that still ran on the site's bucket
+  after the week erased the site's files; and a site kept deleted files a
+  week past its owner's days.
+- *The owner's days for the workers' files, and nothing else.* It mends
+  the first fault where the days are large, and neither where they are `0`
+  or where nothing is deleted.
 - *Tell a trial from the site by where it was restored* (an empty folder is a
   trial). A site brought back on a new machine after its disk died is restored
   into an empty folder too, and it is the case backups are for.
@@ -329,34 +386,56 @@ reasoning is beside the constant (`server_packs_erase.zig`, `restored_wait_ms`).
   writes there every few minutes that it lives: a new kind of call, and a site
   stopped for an evening would lose its bucket to its trial.
 - *Refuse the start.* It cannot know which case it is either.
+- *A default*, or a word that an error's command chooses. Where an error
+  names the command and nothing says what the database is, it is written
+  with `--as=<site|trial>` and what each word is for beside it. A shell
+  refuses that when it is pasted as it is, and so does the command: a
+  text that named one of the two would choose for the operator. A test
+  reads every text for it (`error_texts_test.zig`).
 
-**Not covered.**
+**Not covered** (an attack on the built rule, 2026-12-29, found most of
+these; what it found and was mended is above).
 
-- A trial that still runs on the site's bucket 7 days after its restore. It was
-  told at the restore and at every start.
-- A name that the site gave out after the copy was made, and that somebody
-  saves on the trial: the copy has the site's key, takes it for its own, and
-  may erase it. It needs a person to carry the name over.
-- A trial whose machine's clock is behind by more than the age of the site's
-  newest files: they look newer than its restore.
+- **A copy made or placed by hand** (`cp backup.db folder/site.db`, a copy
+  of the data's folder). It has no row of a restore, so it is taken for
+  the site. It still has the hours of the site's uploads, so with the
+  site's bucket it erases what the site added in those hours and the copy
+  never saved, and whatever is deleted on the copy. No start notices.
+  `kissly restore` is the only way to make a copy that is safe to start;
+  the guide says so. A start that notices is an open box in
+  `files-for-good.md`.
+- A site's backup that is put back as the site by mistake (the wrong
+  one), and then undone: files that it had as deleted, with their days
+  over, are erased at its first start, and the database that is put back
+  after it may name them. The 7 days covered this; the word says "this is
+  the site", and is taken at it. (A trial's backup is told apart, above.)
+- A name that the site gave out after the trial's backup, and that
+  somebody saves on the trial (above): the trial may delete and erase it.
+  Both have the same key for names. It needs a request made by hand, or
+  one address that leads to both.
+- **The site put back as a trial by mistake** keeps every file of before
+  that is deleted on it, and what is deleted until the word is set right
+  is never erased. Every start warns of it; nothing else does.
+- **Files added after the backup, on a site that is put back**: one that
+  was added and deleted in between is in no row, and its bytes stay for
+  good. So do uploads of before the restore that nobody saved (a restore
+  forgets the hours). A file deleted after the backup is shown again.
+- **A file deleted while the clock was far ahead** has that time as its
+  deletion's, and is erased the owner's days after it, not after the day
+  it was really deleted.
+- **One start with another store** than the site's (the wrong `--pack`):
+  the store answers a delete of a file it does not have as done, the row
+  says "erased", and the bytes in the right store stay for good. Open box
+  in `files-for-good.md`.
+- A file that is added while the clock is behind the restore's time is
+  taken for one of before: a trial keeps it.
 - What the trial adds to the site's bucket stays there when the trial ends.
-- Deletions made on the site since the backup are undone by a restore, as
-  before: `forgotten` (B, above) is the recipe.
-
-**The word we would propose** (not built; the owner's to say). The operator
-knows which it is, and nothing else does. `restore` would require one of two
-words, with no default:
-
-```
-kissly restore --as=site  --data=/var/lib/shop     /mnt/backups/shop.db
-kissly restore --as=trial --data=/var/lib/shop-try /mnt/backups/shop.db
-```
-
-`site`: this database is the site now, and erases on its days from the first
-start; only the files of its unfinished workers wait, the owner's days. `trial`:
-it never erases a file older than the restore, for as long as it lives. The 7
-days and both of the first two gaps go. It costs one word on a command that is
-given rarely and never by a script that was not written for it.
+- A version from before the word, started on a trial of this one, knows
+  nothing of the word: it erases after its 7 days. And one that restores a
+  backup of this version leaves no word, which is taken for a trial (the
+  word's time, above). Going back a version is not a thing a site does.
+- A machine whose clock is behind at the restore and stays behind: what
+  it adds is "of before" for as long, and a trial keeps it.
 
 **`pack verify`** reads a copy of the database (every text cell), the log's
 waiting worker data and the bucket's list. It reports rows whose file is gone

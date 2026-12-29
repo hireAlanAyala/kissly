@@ -18,6 +18,7 @@ const stdx = @import("stdx");
 
 const database_lock = @import("database_lock.zig");
 const sqlite = @import("sqlite.zig");
+const storage_packs = @import("storage_packs.zig");
 const c = sqlite.c;
 
 /// The workers that had not finished in the database at the moment of the
@@ -138,6 +139,26 @@ pub const Unfinished = struct {
         };
     }
 
+    /// On the disk, under the name `path`, in the place of the file that
+    /// is there: for a copy that another copy of the same kind waits
+    /// under, and that nobody opens while it waits.
+    pub fn finish_over(
+        unfinished: *const Unfinished,
+        path: [:0]const u8,
+        failure: *Failure,
+    ) error{CopyFailed}!void {
+        sync(unfinished.fd) catch |err| {
+            return failure.set(unfinished.path, "could not be synced", @errorName(err));
+        };
+        posix.renameZ(unfinished.path, path) catch |err| {
+            return failure.set(path, "could not be named", @errorName(err));
+        };
+        const folder = std.fs.path.dirname(path) orelse ".";
+        folder_sync(folder) catch |err| {
+            return failure.set(folder, "could not be synced", @errorName(err));
+        };
+    }
+
     /// Nothing came of it: the file and its bytes go.
     pub fn abandon(unfinished: *const Unfinished) void {
         std.fs.cwd().deleteFile(unfinished.path) catch {};
@@ -185,6 +206,41 @@ pub fn source_open(path: [:0]const u8, failure: *Failure) error{CopyFailed}!*c.s
     const timeout_code = c.sqlite3_busy_timeout(db, 5_000);
     assert(timeout_code == c.SQLITE_OK);
     return db;
+}
+
+/// What a copy that waits for the database's name says it is
+/// (`storage_packs.put_back`): the site, a trial, or nothing, as one that
+/// a build before the word made, and one that cannot be read. Nothing is
+/// written beside the file and no lock is taken: it is whole and nobody
+/// writes it while it waits, and a start asks too, which may not write
+/// there.
+pub fn put_back_as_read(
+    arena: std.mem.Allocator,
+    path: []const u8,
+) error{OutOfMemory}!?storage_packs.RestoredAs {
+    var uri = std.ArrayListUnmanaged(u8).empty;
+    try uri.appendSlice(arena, "file:");
+    for (path) |byte| switch (byte) {
+        // What a name of SQLite's ends at, or reads as two digits.
+        '%', '?', '#' => try uri.writer(arena).print("%{X:0>2}", .{byte}),
+        else => try uri.append(arena, byte),
+    };
+    try uri.appendSlice(arena, "?immutable=1\x00");
+    var opened: ?*c.sqlite3 = null;
+    const flags = c.SQLITE_OPEN_READONLY | c.SQLITE_OPEN_URI;
+    const code = c.sqlite3_open_v2(@ptrCast(uri.items.ptr), &opened, flags, null);
+    defer _ = c.sqlite3_close(opened);
+
+    if (code != c.SQLITE_OK) return null;
+    var stmt: ?*c.sqlite3_stmt = null;
+    // No such table, or no such column in it.
+    const sql = storage_packs.restored_read_sql;
+    if (c.sqlite3_prepare_v2(opened, sql, -1, &stmt, null) != c.SQLITE_OK) return null;
+    defer _ = c.sqlite3_finalize(stmt);
+
+    if (c.sqlite3_step(stmt) != c.SQLITE_ROW) return null;
+    const word = c.sqlite3_column_text(stmt, 1) orelse return null;
+    return std.meta.stringToEnum(storage_packs.RestoredAs, std.mem.span(word));
 }
 
 /// Write the whole of `source`, as it is at one moment, into the

@@ -249,7 +249,10 @@ fn rescued_write(
         "  --> {s}\n" ++
         "  = saved: every save it answered is in the file above ({})\n" ++
         "  = why: what it saved from then on would have been in no file\n" ++
-        "  = help: put it in its place, then start again: `kissly restore --data={s} {s}`\n", .{
+        "  = help: put it in its place, then start again: `kissly restore --as=<site|trial> " ++
+        "--data={s} " ++
+        "{s}` (`site` when this database is the site from now on, `trial` for a copy to look " ++
+        "at)\n", .{
         file, what_happened(what), path, workers, folder, path,
     });
 }

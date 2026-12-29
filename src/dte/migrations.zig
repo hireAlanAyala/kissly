@@ -518,8 +518,12 @@ pub const Restore = struct {
     folder: []const u8,
 
     pub fn format(restore: Restore, comptime _: []const u8, _: anytype, w: anytype) !void {
-        try w.print("put your last backup in its place: `kissly restore --data={s} <your " ++
-            "backup>`. It keeps what is there now, in a folder beside it", .{restore.folder});
+        try w.print("put your last backup in its place: `kissly restore --as=<site|trial> " ++
+            "--data={s} " ++
+            "<your " ++
+            "backup>` (`site` when this database is the site from now on, `trial` for a copy to " ++
+            "look at). It keeps what is there now, in a folder " ++
+            "beside it", .{restore.folder});
     }
 };
 
@@ -1755,7 +1759,7 @@ pub const settings = [_]Setting{
             "writes, and a machine that loses power can leave the file damaged",
         .help = "SQLite's write-ahead log does not work on a network file system. Take the " ++
             "database to a folder on a disk of this machine: `kissly backup --data=<folder> " ++
-            "shop.db`, then `kissly restore --data=<new folder> shop.db`",
+            "shop.db`, then `kissly restore --as=<site|trial> --data=<new folder> shop.db`",
     },
 };
 

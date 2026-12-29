@@ -699,7 +699,7 @@ test "reset: what `restore` put in place is a site's, whatever the backup said" 
         }
         const file = try std.fs.path.join(env.arena(), &.{ env.data, "..", "backup.db" });
         try backup_command.backup(env.arena(), nowhere, nowhere, env.data, file);
-        try restore_command.restore(env.arena(), nowhere, nowhere, env.data, file);
+        try restore_command.restore(env.arena(), nowhere, nowhere, env.data, file, .site);
         try testing.expectEqual(.site, try env.mark());
         try testing.expectError(error.Refused, env.run(env.data));
         try testing.expectStringStartsWith(env.errors.items, "error[data_of_site]: ");

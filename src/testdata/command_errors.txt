@@ -355,3 +355,26 @@ error[folder_missing]: the folder $DATA/gone is not there
   = help: mount the disk, or correct --data. For a new site, once: `kissly create --data=$DATA/gone`
 exit 1
 
+$ kissly restore --data=$DATA a.db
+error[restore_as_missing]: `restore` needs `--as=site` or `--as=trial`: only you know which this database is
+  = saved: nothing was changed
+  = why: the database keeps the word, and every start of a trial says that it is one. This application keeps no files, so the word changes nothing else: a trial's crons and workers run as the site's do
+  = help: when this database is the site from now on: `kissly restore --as=site --data=$DATA a.db`
+  = help: when it is a copy to look at, and the site runs on or may: `kissly restore --as=trial --data=$DATA a.db`, where --data is a folder of the trial's own
+exit 1
+
+$ kissly restore --as=copy --data=$DATA a.db
+error[argument_value]: `--as` is site or trial, and `copy` is none of them
+  = help: write one of them in its place
+exit 1
+
+$ kissly restore --as=<site|trial> --data=$DATA a.db
+error[argument_value]: `--as` is site or trial, and `<site|trial>` is none of them
+  = help: write one of them in its place
+exit 1
+
+$ kissly restore --as= --data=$DATA a.db
+error[argument_empty]: `--as=` has no value
+  = help: write `--as=<value>`; a variable that is not set gives nothing
+exit 1
+

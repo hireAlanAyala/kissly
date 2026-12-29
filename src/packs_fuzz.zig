@@ -30,6 +30,17 @@
 //! - no file goes that a save has named, or that one could still name; and
 //!   in the end, days later, the files there are those of the saves.
 //!
+//! Now and then the database is put back from a backup of this moment
+//! (`storage_packs.put_back`, as `restore` does), as a trial or as the
+//! site, by a machine whose clock is right, behind or ahead. A trial is a
+//! second database on the one store: the site it was made of runs on, and
+//! names what it named then. So one more must hold:
+//!
+//! - no file that a live database names is ever erased: not the copy's
+//!   own, and not one the site named when a trial was made of it, whatever
+//!   the trial deletes, whatever the clocks said, and whatever the trial
+//!   is put back as later.
+//!
 //! `pack_name_fuzz.zig` looks for names in any text, and
 //! `pack_store_fuzz.zig` holds the store to its contract: neither has a
 //! server.
@@ -80,6 +91,12 @@ const File = struct {
     there: bool = false,
     /// When a save that committed deleted it, or a little before.
     deleted_ms: ?i64 = null,
+    /// The site named it when a trial was made of it, and the site runs
+    /// on: its bytes are the site's to show.
+    site_names: bool = false,
+    /// It was there, or on its way, when the database was put back: a
+    /// restore forgets the hours, so the copy looks for it no more.
+    before_restore: bool = false,
 
     fn pass(file: *const File) []const u8 {
         return file.pass_buffer[0..file.pass_size];
@@ -90,7 +107,7 @@ const File = struct {
     }
 };
 
-const Event = enum { pass, put, done, done_wrong, save, clock, restart };
+const Event = enum { pass, put, done, done_wrong, save, clock, restart, restore };
 
 /// Not drawn: most mixes never get a file from its pass to a save that is
 /// refused for its age.
@@ -102,6 +119,7 @@ const event_weights: PRNG.EnumWeightsType(Event) = .{
     .save = 16,
     .clock = 5,
     .restart = 1,
+    .restore = 1,
 };
 
 const Stats = struct {
@@ -125,6 +143,10 @@ const Stats = struct {
     delete_alone: u32 = 0,
     saved_deleted: u32 = 0,
     restarts: u32 = 0,
+    restored_trial: u32 = 0,
+    restored_site: u32 = 0,
+    restored_clock_behind: u32 = 0,
+    site_named_deleted: u32 = 0,
     ended: u32 = 0,
     erased: u32 = 0,
 };
@@ -147,6 +169,9 @@ const Env = struct {
     /// The latest time there was.
     time_ms: i64,
     rows_saved: u32,
+    /// The latest time of a restore: of a file that is not newer, a
+    /// database that was put back may keep the bytes for good.
+    restored_ms: i64,
     /// The owner's days (`--pack-delete-days`), for this server's life.
     erase_days: ?u32,
     save_sequence: u32,
@@ -199,6 +224,7 @@ fn round(env: *Env, allocator: std.mem.Allocator, wal_path: [:0]const u8) !void 
     env.write_saved_ms = 0;
     env.time_ms = 0;
     env.rows_saved = 0;
+    env.restored_ms = 0;
     env.erase_days = switch (env.prng.int_inclusive(u8, 3)) {
         0 => null,
         1 => 0,
@@ -223,6 +249,7 @@ fn round(env: *Env, allocator: std.mem.Allocator, wal_path: [:0]const u8) !void 
             .save => try save_event(env),
             .clock => clock_event(env),
             .restart => try restart_event(env),
+            .restore => try restore_event(env),
         }
         try claims_check(env);
         files_check(env);
@@ -728,6 +755,50 @@ fn restart_event(env: *Env) !void {
     env.stats.restarts += 1;
 }
 
+/// The database is put back from a backup of this moment, and started. As
+/// a trial, the site it is a copy of runs on beside it, on the same store:
+/// the mistake the word is there for.
+fn restore_event(env: *Env) !void {
+    const h = &env.h;
+    const as = env.prng.enum_uniform(storage_packs.RestoredAs);
+    // The clock of the machine that restores: right, behind or ahead of
+    // the site's by up to two days.
+    const skew_ms: i64 = switch (env.prng.int_inclusive(u8, 3)) {
+        0, 1 => 0,
+        2 => -@as(i64, env.prng.int_inclusive(u32, 2 * std.time.ms_per_day)),
+        3 => env.prng.int_inclusive(u32, 2 * std.time.ms_per_day),
+        else => unreachable,
+    };
+    const clock_ms = @max(1, now_ms(env) + skew_ms);
+    var newest_ms: i64 = 0;
+    for (env.files.slice()) |*file| {
+        file.before_restore = true;
+        if (!file.claimed and file.deleted_ms == null) continue;
+        newest_ms = @max(newest_ms, file.object.time_ms);
+        switch (as) {
+            // What it names now, the site names for as long as it runs.
+            .trial => if (file.claimed) {
+                file.site_names = true;
+            },
+            // The site is this database now: what it still names is its
+            // own to delete. What a trial deleted of the site's stays.
+            .site => if (file.claimed) {
+                file.site_names = false;
+            },
+        }
+    }
+    const put_back = storage_packs.put_back(&h.storage, clock_ms, as).?;
+    assert(put_back.at_ms == @max(clock_ms, newest_ms));
+    assert(h.storage.pack_hours_forget());
+    env.restored_ms = @max(env.restored_ms, put_back.at_ms);
+    switch (as) {
+        .trial => env.stats.restored_trial += 1,
+        .site => env.stats.restored_site += 1,
+    }
+    if (clock_ms < newest_ms) env.stats.restored_clock_behind += 1;
+    try restart_event(env);
+}
+
 /// The files the database claims are those of the saves that committed, and
 /// it knows the deleted ones, whatever became of their bytes.
 fn claims_check(env: *Env) !void {
@@ -756,6 +827,8 @@ fn files_check(env: *Env) void {
         }
         if (!file.there) continue;
         assert(!file.claimed);
+        // Whatever the copy did with it since.
+        assert(!file.site_names);
         if (file.deleted_ms) |deleted_ms| {
             const days: i64 = env.erase_days orelse 0;
             assert(env.time_ms - deleted_ms >= days * std.time.ms_per_day);
@@ -787,7 +860,14 @@ fn files_end(env: *Env) !void {
     }
     for (env.files.const_slice()) |*file| {
         const there = h.packs_store.has(&file.object);
-        assert(there == file.claimed);
+        if (file.claimed) assert(there);
+        if (file.site_names) assert(there);
+        if (file.site_names and file.deleted_ms != null) env.stats.site_named_deleted += 1;
+        // A database that was put back may keep what is not newer than
+        // its restore: a trial keeps all of it, and neither looks again
+        // for the uploads of before that nobody saved.
+        const old = file.before_restore or file.object.time_ms <= env.restored_ms;
+        if (!old) assert(there == file.claimed);
         if (!file.there or there) continue;
         if (file.deleted_ms == null) env.stats.ended += 1 else env.stats.erased += 1;
     }

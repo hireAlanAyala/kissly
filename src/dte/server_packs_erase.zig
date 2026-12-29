@@ -24,19 +24,31 @@
 //! **A database that was put back** (`restore`) is a copy, and a copy does
 //! not know whether it is alone. The site it was made of may run still on
 //! the same bucket (a trial that was given the site's bucket by mistake),
-//! and the database it replaced is kept, to be put back. Either may name
-//! a file that this one would erase: one that it deletes, or one that a
-//! worker held when the copy was made, which the start lets go since no
-//! worker of the copy is run (`server_packs.zig`, `holds_sweep`). So for
-//! `restored_wait_ms` after it was put back, it erases no file that is
-//! older than that: the expiry's rule (`server_packs_expiry.zig`, "only
-//! those this server let in"), with an end, since the days a site's owner
-//! stated are a promise to the people the files are about. Which files
-//! wait is read off their names, and nothing is written for it; when the
-//! time is over they are erased as any other, in the round that finds
-//! them. A file added after the restore is this database's alone, and
-//! never waits. `docs/plans/files-for-good-design.md`, "A database that
-//! was put back".
+//! and it would erase files that the site shows. Only the operator knows
+//! which it is, so `restore` asks (`--as=site` or `--as=trial`, with no
+//! default) and writes the answer into the copy
+//! (`storage_packs.zig`, `framework_pack_restored`). What the eraser does
+//! with a file that is not newer than the restore (`waits`):
+//!
+//! - **A trial** never erases it, for as long as it lives. A file that is
+//!   deleted on the trial is shown no more by the trial, and its bytes
+//!   stay: the site may show them.
+//! - **The site** erases it on the owner's days, as it would have without
+//!   the restore. But for the files that only a worker was given which
+//!   had not finished in the copy: no worker of a copy is run, so the
+//!   start lets them go (`server_packs.zig`, `holds_sweep`), and they
+//!   would be erased at once. The worker may have saved the name in a row
+//!   after the copy was made, in the database that this one replaced,
+//!   which is kept to be put back. So they wait the owner's days from
+//!   when they were let go, as a deleted file does. An application that
+//!   deletes none has no days, and keeps them.
+//! - **No word**: put back by a build that did not ask. Taken for a trial,
+//!   which loses no file, and every start says how to say which it is.
+//!
+//! Which files are older is read off their names, and nothing is written
+//! for it. A file added after the restore is this database's alone, and
+//! is erased as any other. `docs/plans/files-for-good-design.md`, "A
+//! database that was put back".
 //!
 //! A site that deletes nothing and gives no worker a file has an empty
 //! table: two reads every ten minutes.
@@ -68,23 +80,6 @@ pub const rest_ticks = @divExact(10 * std.time.ms_per_min, constants.tick_ms);
 /// said by not deleting.
 pub const days_max = 3_650;
 
-/// How long a database that was put back from a copy erases no file older
-/// than its restore. What it bounds: how long after a restore the bytes of
-/// a file stay past the time they were due, and so how long somebody has
-/// to see that a trial was given the site's bucket, to look at what the
-/// unfinished workers were given, and to put back the database that was
-/// replaced, with nothing lost. Why 7 days: a trial of a new version and a
-/// restore of the wrong backup are over, or noticed, within days; a week
-/// has every day of one in it; and longer would be a second answer to "how
-/// long do deleted bytes stay", which is the owner's (`--pack-delete-days`).
-/// A site whose days are 7 or more erases nothing later for it but what
-/// was due when it was put back. An excess: none, a file older than the
-/// restore is passed over until then, and `restore` and every start in
-/// those days say so. No flag: it is said in
-/// `docs/plans/files-for-good-design.md` which word of the operator's
-/// would take its place.
-pub const restored_wait_ms = 7 * std.time.ms_per_day;
-
 pub const Erase = struct {
     /// How long the bytes of a file that an action deleted are kept. Null:
     /// the application deletes none (`App.uses_pack_delete`).
@@ -102,8 +97,8 @@ pub const Erase = struct {
     file_size: u8 = 0,
 
     erased: u32 = 0,
-    /// The files of this round that were due and wait: older than the
-    /// restore of a database that was put back not long ago.
+    /// The files of this round that were due and wait: not newer than the
+    /// restore of a database that was put back (`waits`).
     waiting: u32 = 0,
     /// Whether this start has said that the database was put back.
     restored_said: bool = false,
@@ -113,15 +108,60 @@ pub const Erase = struct {
     const Round = struct {
         deleted_max_ms: i64,
         unheld_max_ms: i64,
-        /// No file added at or before this is erased in this round. Zero:
-        /// every file may be, for no file is that old.
-        waits_max_ms: i64,
+        /// The restore of a database that was put back; null for one that
+        /// never was, of which no file waits.
+        restored: ?storage_packs.Restored,
     };
 
     fn file(erase: *const Erase) []const u8 {
         return erase.file_buffer[0..erase.file_size];
     }
 };
+
+/// A file that is due, and what decides whether a database that was put
+/// back erases it.
+pub const Waits = struct {
+    restored: ?storage_packs.Restored,
+    /// When the file was added: the time in its name.
+    added_ms: i64,
+    /// How it left, and when.
+    state: storage_packs.State,
+    left_ms: i64,
+    /// The owner's days; null when the application deletes no file.
+    days: ?u32,
+    /// The round's: a file deleted at or before this has had its days.
+    deleted_max_ms: i64,
+};
+
+/// Whether a file that is due is passed over, since this database was put
+/// back from a copy and the file is not newer than that (the rules: the
+/// top of this file). In doubt, it waits: a file kept too long costs its
+/// room, and one erased too soon is gone.
+pub fn waits(file: *const Waits) bool {
+    assert(file.added_ms > 0);
+    assert(file.left_ms > 0);
+    assert(file.state != .erased);
+    if (file.days) |days| assert(days <= days_max);
+    const restored = file.restored orelse return false;
+    assert(restored.at_ms > 0);
+    // Added since: this database's alone. A clock that was set back makes
+    // a new file look old, and it is kept.
+    if (file.added_ms > restored.at_ms) return false;
+    switch (restored.as orelse .trial) {
+        .trial => return true,
+        .site => switch (file.state) {
+            // An action of the site's deleted it: its days, as ever.
+            .deleted => return false,
+            // Only a worker was given it. The owner's days, from when it
+            // was let go; with no days, kept.
+            .unheld => {
+                if (file.days == null) return true;
+                return file.left_ms > file.deleted_max_ms;
+            },
+            .erased => unreachable,
+        },
+    }
+}
 
 pub fn ServerPacksEraseType(comptime App: type, comptime Server: type) type {
     return struct {
@@ -165,7 +205,7 @@ pub fn ServerPacksEraseType(comptime App: type, comptime Server: type) type {
             erase.round = .{
                 .deleted_max_ms = now_ms - days * std.time.ms_per_day,
                 .unheld_max_ms = now_ms,
-                .waits_max_ms = restored_waits_max(server, now_ms),
+                .restored = restored_read(server),
             };
             erase.rest_tick = null;
             erase.file_size = 0;
@@ -175,30 +215,41 @@ pub fn ServerPacksEraseType(comptime App: type, comptime Server: type) type {
             return true;
         }
 
-        /// The time at or before which a file was added that this round
-        /// does not erase: that of the restore, for `restored_wait_ms`
-        /// after it. Read at every round, so that nothing is kept of it
-        /// here that a start would have to bring back. A clock that was
-        /// set back makes the wait longer, never shorter than it was
-        /// said.
-        fn restored_waits_max(server: *Server, now_ms: i64) i64 {
+        /// What the operator said this database is, when it was put back:
+        /// read at every round, so that nothing is kept of it here that a
+        /// start would have to bring back. Said once a start.
+        fn restored_read(server: *Server) ?storage_packs.Restored {
             const erase = &server.packs.?.erase;
-            assert(now_ms > 0);
-            const restored_ms = storage_packs.restored_read(server.state_machine.storage) orelse
-                return 0;
-            const left_ms = restored_ms + restored_wait_ms - now_ms;
-            if (left_ms <= 0) return 0;
-            if (!erase.restored_said) {
-                erase.restored_said = true;
-                log.mark.warn("pack: this database was put back from a backup. For {d} more " ++
-                    "day(s) it erases no file that was added before that, so that nothing " ++
-                    "is lost if another database names it still. If this is a trial of a " ++
-                    "site that runs, give it a bucket of its own (--pack) before then: " ++
-                    "after it, a file that the trial deletes is erased in the site's bucket", .{
-                    std.math.divCeil(i64, left_ms, std.time.ms_per_day) catch unreachable,
-                });
+            const restored = storage_packs.restored_read(server.state_machine.storage) orelse
+                return null;
+            assert(restored.at_ms > 0);
+            if (erase.restored_said) return restored;
+            erase.restored_said = true;
+            const as = restored.as orelse {
+                log.mark.warn("pack: this database was put back from a backup by a build " ++
+                    "that did not ask whether it is the site or a trial of it. It is taken " ++
+                    "for a trial: it erases no file that was added before it was put back, " ++
+                    "so the days of --pack-delete-days do not hold for those. To say which " ++
+                    "it is: stop it, `kissly backup --data=<folder> <file>`, then `kissly " ++
+                    "restore --as=<site|trial> --data=<folder> <file>`. Put back as the site, " ++
+                    "what was deleted on it until then is never erased", .{});
+                return restored;
+            };
+            switch (as) {
+                .site => log.mark.debug("pack: this database was put back as the site " ++
+                    "(restore --as=site)", .{}),
+                // A warning, since a site that was put back as a trial by
+                // mistake keeps every deleted file, and nothing else says so.
+                .trial => log.mark.warn("pack: this database is a trial (restore --as=trial): " ++
+                    "it erases no file that was added before it was put back, so the days " ++
+                    "of --pack-delete-days do not hold for those: deleted here, such a file " ++
+                    "is shown no more and its bytes stay. Its crons run and its actions " ++
+                    "start their workers, as a site's do. If it is the site: stop it, " ++
+                    "`kissly backup --data=<folder> <file>`, then `kissly restore --as=site " ++
+                    "--data=<folder> <file>`; what was deleted on it until then is never " ++
+                    "erased", .{}),
             }
-            return restored_ms;
+            return restored;
         }
 
         /// What the last call was told.
@@ -227,7 +278,7 @@ pub fn ServerPacksEraseType(comptime App: type, comptime Server: type) type {
             assert(!erase.asked);
             const storage = server.state_machine.storage;
             var buffer: [pack_name.key_size_max]u8 = undefined;
-            const file = storage_packs.erase_next(
+            const due = storage_packs.erase_next(
                 storage,
                 erase.file(),
                 round.deleted_max_ms,
@@ -235,10 +286,19 @@ pub fn ServerPacksEraseType(comptime App: type, comptime Server: type) type {
                 &buffer,
             ) orelse return round_end(server);
             erase.file_buffer = buffer;
-            erase.file_size = @intCast(file.len);
+            erase.file_size = @intCast(due.file.len);
             // Written by this server alone, from names whose mac held.
-            const object = pack_name.Object.key_read(file).?;
-            if (object.time_ms <= round.waits_max_ms) {
+            const object = pack_name.Object.key_read(due.file).?;
+            const waits_now = waits(&.{
+                .restored = round.restored,
+                .added_ms = object.time_ms,
+                .state = due.state,
+                .left_ms = due.at_ms,
+                .days = erase.days,
+                .deleted_max_ms = round.deleted_max_ms,
+            });
+            if (round.restored == null) assert(!waits_now);
+            if (waits_now) {
                 // Passed over, a file a tick: the round goes on after it.
                 erase.waiting += 1;
                 return;
@@ -258,8 +318,8 @@ pub fn ServerPacksEraseType(comptime App: type, comptime Server: type) type {
                     "worker was given", .{erase.erased});
             }
             if (erase.waiting > 0) {
-                log.mark.debug("pack: {d} file(s) that are due wait to be erased: they are " ++
-                    "older than the backup's putting back", .{erase.waiting});
+                log.mark.debug("pack: {d} file(s) that are due are not erased: they were " ++
+                    "added before this database was put back", .{erase.waiting});
             }
             if (erase.doubt) |*doubt| {
                 log.mark.warn("pack: deleted files could not all be erased: {}. It is tried " ++

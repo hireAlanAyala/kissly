@@ -16,19 +16,29 @@ const Site = data.Site;
 const SmallDisk = data.SmallDisk;
 
 /// The command a text gives, between backticks after `= help: `, as the
-/// arguments of the program, with `file` for what the reader knows.
+/// arguments of the program, with `file` for what the reader knows, and
+/// `site` for the word when the text leaves it to the reader.
 fn command_of(site: *Site, said: []const u8, file: ?[]const u8) ![]const []const u8 {
     errdefer std.debug.print("no command in:\n{s}\n", .{said});
     const begin = std.mem.lastIndexOf(u8, said, "`kissly restore ") orelse
         return error.TestUnexpectedResult;
     const text = said[begin + "`kissly ".len ..];
     const command = text[0..std.mem.indexOfScalar(u8, text, '`').?];
-    const whole = try std.mem.replaceOwned(
+    const named = try std.mem.replaceOwned(
         u8,
         site.arena(),
         command,
         "<your backup>",
         file orelse "<none>",
+    );
+    // Where the text cannot know what the database is, it leaves the word
+    // to the reader, and the reader here says the site.
+    const whole = try std.mem.replaceOwned(
+        u8,
+        site.arena(),
+        named,
+        "--as=<site|trial>",
+        "--as=site",
     );
     var arguments = std.ArrayListUnmanaged([]const u8).empty;
     var words = std.mem.tokenizeScalar(u8, whole, ' ');
@@ -152,8 +162,11 @@ test "keep: a server that loses its files writes every save to one it names, and
             "  = saved: every save it answered is in the file above (every worker had " ++
             "finished)\n" ++
             "  = why: what it saved from then on would have been in no file\n" ++
-            "  = help: put it in its place, then start again: `kissly restore --data=$DATA " ++
-            "$RESCUED`\n", file, rescued), said);
+            "  = help: put it in its place, then start again: `kissly restore " ++
+            "--as=<site|trial> " ++
+            "--data=$DATA " ++
+            "$RESCUED` (`site` when this database is the site from now on, `trial` for a copy " ++
+            "to look at)\n", file, rescued), said);
         try testing.expectEqual(
             @as(u32, 0o600),
             (try std.fs.cwd().statFile(rescued)).mode & 0o777,
@@ -164,8 +177,11 @@ test "keep: a server that loses its files writes every save to one it names, and
             "  = saved: nothing was changed\n" ++
             "  = why: the database was deleted, moved or replaced while a server ran on it, and " ++
             "before it stopped the server wrote every save it had answered to that file\n" ++
-            "  = help: put it in its place, then start again: `kissly restore --data=$DATA " ++
-            "$RESCUED`\n", file, rescued);
+            "  = help: put it in its place, then start again: `kissly restore " ++
+            "--as=<site|trial> " ++
+            "--data=$DATA " ++
+            "$RESCUED` (`site` when this database is the site from now on, `trial` for a copy " ++
+            "to look at)\n", file, rescued);
         try site.refused(&.{}, refusal);
         // A new, empty database is not made beside it either.
         try site.expect_refused(&.{ "create", try site.data_flag() }, refusal);
@@ -504,11 +520,12 @@ test "backup: under saves without pause it holds every one answered before it be
 
         other.folder = try other.path("shop");
         const said = try other.expect_run(&.{
-            "restore", try data_argument(&other, other.folder), file,
+            "restore", "--as=site", try data_argument(&other, other.folder), file,
         }, 0);
         try testing.expectEqualStrings(try std.fmt.allocPrint(other.arena(), "{s}/site.db: " ++
             "put in its place from {s}\n" ++
             "every worker had finished when the copy was made\n" ++
+            "This database is the site from now on (--as=site).\n" ++
             "To run the site on it, in the project's folder, with the site's key in SECRET_KEY " ++
             "(with another, everyone is signed out):\n" ++
             "  {s} start --address=127.0.0.1 --port=3000 --data={s}\n", .{
@@ -583,10 +600,16 @@ test "backup and restore: a disk without room is refused, and one that fills lea
             _ = try site.expect_run(&.{ "backup", argument, source }, 0);
         }
         const named = if (std.mem.eql(u8, command, "backup")) file else source;
+        const as: []const []const u8 = if (std.mem.eql(u8, command, "restore"))
+            &.{"--as=site"}
+        else
+            &.{};
         const result = try std.process.Child.run(.{
             .allocator = site.arena(),
             .argv = try std.mem.concat(site.arena(), []const u8, &.{
-                &site.disk.?.prefix(), &limit, &.{ data.server_exe, command, argument, named },
+                &site.disk.?.prefix(),          &limit,
+                &.{ data.server_exe, command }, as,
+                &.{ argument, named },
             }),
         });
         errdefer std.debug.print("{s}\n", .{result.stderr});
@@ -635,7 +658,8 @@ test "backup: killed at any moment it leaves no file with a backup's name, or a 
         try other.init_empty(null);
         defer other.deinit();
 
-        _ = try other.expect_run(&.{ "restore", try data_argument(&other, other.folder), file }, 0);
+        const folder = try data_argument(&other, other.folder);
+        _ = try other.expect_run(&.{ "restore", "--as=site", folder, file }, 0);
         try std.fs.cwd().deleteFile(file);
     }
     errdefer std.debug.print("{d} of 30 were made before the kill\n", .{whole});
@@ -694,6 +718,30 @@ const Older = struct {
     }
 };
 
+test "restore: every start of a trial warns that it is one, and a site's says nothing of it" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    for ([_][]const u8{ "--as=trial", "--as=site" }) |as| {
+        var older: Older = undefined;
+        try older.init();
+        const site = &older.site;
+        defer site.deinit();
+
+        const flag = try data_argument(site, site.folder);
+        _ = try site.expect_run(&.{ "restore", as, flag, older.backup }, 0);
+        // The word is the database's: the second start says it as the
+        // first did. This application keeps no files, and is told too.
+        for (0..2) |_| {
+            try site.start(&.{});
+            const said = try site.kill_said();
+            const warned = std.mem.indexOf(u8, said, "warning(main): this database is a trial " ++
+                "(restore --as=trial): a copy to look at. Its crons run and its actions " ++
+                "start their workers, as a site's do\n") != null;
+            errdefer std.debug.print("{s}: {s}\n", .{ as, said });
+            try testing.expectEqual(std.mem.eql(u8, as, "--as=trial"), warned);
+        }
+    }
+}
+
 test "restore: killed at any moment, a start serves one of the two or names the command" {
     if (builtin.os.tag != .linux) return error.SkipZigTest;
 
@@ -706,7 +754,7 @@ test "restore: killed at any moment, a start serves one of the two or names the 
         defer site.deinit();
 
         const restore = [_][]const u8{
-            "restore", try data_argument(site, site.folder), older.backup,
+            "restore", "--as=site", try data_argument(site, site.folder), older.backup,
         };
         _ = try run_killed(site, &restore, &prng);
         const said = try site.start_said(&.{});
@@ -744,7 +792,11 @@ test "restore: every step it can be stopped after is refused by a start, and giv
         defer site.deinit();
 
         // Each step as a kill leaves it, made by hand.
-        const note = try std.fmt.allocPrint(site.arena(), "site.db.replaced-1\n{s}\n", .{
+        // The note says the site, and the copy that it is a trial: a
+        // restore that was begun again with another word, and stopped
+        // before its own copy took the place of the one that waits. What
+        // the copy says counts, for that is what the command ends.
+        const note = try std.fmt.allocPrint(site.arena(), "site\nsite.db.replaced-1\n{s}\n", .{
             older.backup,
         });
         const note_path = try site.path("site.db.restore-from");
@@ -756,7 +808,15 @@ test "restore: every step it can be stopped after is refused by a start, and giv
             const restoring = try site.path("site.db.restoring");
             try cwd.writeFile(.{ .sub_path = restoring, .data = "a part" });
         }
-        if (step >= 2) try cwd.copyFile(older.backup, cwd, restored, .{});
+        if (step >= 2) {
+            // The copy as a restore leaves it, which says what it is.
+            const made = try site.path("made");
+            const made_flag = try data_argument(site, made);
+            _ = try site.expect_run(&.{ "restore", "--as=trial", made_flag, older.backup }, 0);
+            const made_db = try std.fs.path.join(site.arena(), &.{ made, "site.db" });
+            try cwd.rename(made_db, restored);
+            try cwd.deleteDir(made);
+        }
         if (step >= 3) {
             // The database is moved, and its -wal is not yet.
             try cwd.makePath(replaced);
@@ -776,6 +836,12 @@ test "restore: every step it can be stopped after is refused by a start, and giv
             }
             try cwd.deleteFile(note_path);
         }
+        const word = switch (step) {
+            0 => "<site|trial>",
+            // What the note says, while no copy waits.
+            1 => "site",
+            else => "trial",
+        };
         const source = switch (step) {
             0 => "<your backup>",
             1 => older.backup,
@@ -786,10 +852,16 @@ test "restore: every step it can be stopped after is refused by a start, and giv
             "  = saved: nothing is lost: what was there is kept\n" ++
             "  = why: a start now would run on files that are partly the old ones\n" ++
             "  = help: give it again, and it ends what it began: `kissly restore " ++
-            "--data=$DATA {s}`\n", .{source});
+            "--as={s} --data=$DATA {s}`{s}\n", .{
+            word,
+            source,
+            if (step > 0) "" else " (`site` when this database is the site from now on, " ++
+                "`trial` for a copy to look at)",
+        });
         try site.refused(&.{}, words);
         // A development server does not make a new database either.
         try site.refused(&.{"--development"}, words);
+        // The command as the text has it works, at every step.
         try cured(site, older.backup);
         try older.check();
     }
@@ -806,25 +878,26 @@ test "restore: a file that is no backup is refused, and nothing is changed" {
     const argument = try data_argument(site, site.folder);
     const help = "  = help: name the file `kissly backup` made\n";
     const file = try std.fs.path.join(site.arena(), &.{ site.folder, "file" });
-    try site.expect_refused(&.{ "restore", argument, file }, "error[backup_unread]: $DATA/file " ++
-        "cannot be restored from\n" ++
+    try site.expect_refused(&.{ "restore", "--as=site", argument, file }, "error" ++
+        "[backup_unread]: $DATA/file cannot be restored from\n" ++
         "  = saved: nothing was changed\n" ++
         "  = cause: it is not there\n" ++ help);
     try std.fs.cwd().writeFile(.{ .sub_path = file, .data = "" });
-    try site.expect_refused(&.{ "restore", argument, file }, "error[not_a_database]: $DATA/file " ++
-        "is not a database\n" ++
+    try site.expect_refused(&.{ "restore", "--as=site", argument, file }, "error" ++
+        "[not_a_database]: $DATA/file is not a database\n" ++
         "  = saved: nothing was changed\n" ++
         "  = why: it is empty\n" ++ help);
     try std.fs.cwd().writeFile(.{ .sub_path = file, .data = "\x1f\x8b packed" });
-    try site.expect_refused(&.{ "restore", argument, file }, "error[not_a_database]: $DATA/file " ++
-        "is not a database\n" ++
+    try site.expect_refused(&.{ "restore", "--as=site", argument, file }, "error" ++
+        "[not_a_database]: $DATA/file is not a database\n" ++
         "  = saved: nothing was changed\n" ++
         "  = why: it does not begin as an SQLite database does. One that is packed is unpacked " ++
         "first\n" ++ help);
-    try site.expect_refused(&.{ "restore", argument, site.folder }, "error[backup_is_folder]: " ++
+    try site.expect_refused(&.{ "restore", "--as=site", argument, site.folder }, "error" ++
+        "[backup_is_folder]: " ++
         "$DATA is a folder, and a restore is from a file\n" ++
         "  = saved: nothing was changed\n" ++
-        "  = help: name the database in it: `kissly restore --data=$DATA " ++
+        "  = help: name the database in it: `kissly restore --as=site --data=$DATA " ++
         "$DATA/site.db`\n");
 
     // One page in its middle written over.
@@ -832,7 +905,7 @@ test "restore: a file that is no backup is refused, and nothing is changed" {
     @memset(content[3 * 4096 ..][0..4096], 0xaa);
     try std.fs.cwd().writeFile(.{ .sub_path = file, .data = content });
     const before = try site.files_read();
-    const said = try site.expect_run(&.{ "restore", argument, file }, 1);
+    const said = try site.expect_run(&.{ "restore", "--as=site", argument, file }, 1);
     try testing.expect(std.mem.indexOf(u8, said, "/file is damaged, so it was not put in " ++
         "place\n  --> ") != null);
     try testing.expect(std.mem.endsWith(u8, said, "\n  = saved: nothing was changed\n  = " ++
@@ -841,7 +914,7 @@ test "restore: a file that is no backup is refused, and nothing is changed" {
 
     // Not under a server.
     try site.start(&.{});
-    const said_use = try site.expect_run(&.{ "restore", argument, older.backup }, 1);
+    const said_use = try site.expect_run(&.{ "restore", "--as=site", argument, older.backup }, 1);
     try testing.expect(std.mem.indexOf(u8, said_use, "is in use by another server") != null);
     try testing.expectError(error.FileNotFound, name_find(site, "site.db.rest"));
     try site.saved_check();

@@ -463,13 +463,13 @@ error[restore_running]: a restore is putting a backup into {s} now
 error[restore_stopped]: a restore into {s} was stopped before it was done
   = saved: nothing is lost: what was there is kept
   = why: a start now would run on files that are partly the old ones
-  = help: give it again, and it ends what it began: `kissly restore --data={s} {s}`
+  = help: give it again, and it ends what it began: `kissly restore --as={s} --data={s} {s}`{s}
 
 error[saves_elsewhere]: what was saved in {s} is in another file
   --> {}
   = saved: nothing was changed
   = why: the database was deleted, moved or replaced while a server ran on it, and before it stopped the server wrote every save it had answered to that file
-  = help: put it in its place, then start again: `kissly restore --data={s} {s}`
+  = help: put it in its place, then start again: `kissly restore --as=<site|trial> --data={s} {s}` (`site` when this database is the site from now on, `trial` for a copy to look at)
 
 error[rescue_running]: a server is still writing what was saved in {s} to another file
   = saved: nothing was changed
@@ -862,34 +862,34 @@ error[build_differs]: {s} is not the file the build read
 error[log_not_ours]: {s} is not a log of this server
   = saved: nothing was changed
   = why: the log of {s} is kept there, and another file is in its place
-  = help: to go on with every row of the database and a new log, restore the database into its own place: `kissly restore --data={s} {s}`. It keeps these files, in a folder beside it, and does not run the workers that had not finished
+  = help: to go on with every row of the database and a new log, restore the database into its own place: `kissly restore --as=<site|trial> --data={s} {s}` (`site` when this database is the site from now on, `trial` for a copy to look at). It keeps these files, in a folder beside it, and does not run the workers that had not finished
 
 error[log_version]: {s} was written by another version of the server
   = saved: nothing was changed
   = why: this one reads the format's versions {d} to {d}; the one found is in the warning above
   = help: the version that wrote it can still start on it
-  = help: to go on with every row of the database and a new log, restore the database into its own place: `kissly restore --data={s} {s}`. It keeps these files, in a folder beside it, and does not run the workers that had not finished
+  = help: to go on with every row of the database and a new log, restore the database into its own place: `kissly restore --as=<site|trial> --data={s} {s}` (`site` when this database is the site from now on, `trial` for a copy to look at). It keeps these files, in a folder beside it, and does not run the workers that had not finished
 
 error[log_entry_unknown]: {s} holds an entry this server does not know
   = saved: nothing was changed
   = why: a server of another build wrote it: the entry is in the warning above
   = help: that build can still start on it
-  = help: to go on with every row of the database and a new log, restore the database into its own place: `kissly restore --data={s} {s}`. It keeps these files, in a folder beside it, and does not run the workers that had not finished
+  = help: to go on with every row of the database and a new log, restore the database into its own place: `kissly restore --as=<site|trial> --data={s} {s}` (`site` when this database is the site from now on, `trial` for a copy to look at). It keeps these files, in a folder beside it, and does not run the workers that had not finished
 
 error[log_other_database]: {s} is the log of another database than {s}
   = saved: nothing was changed
   = why: one of the two files came from somewhere else
-  = help: to go on with every row of the database and a new log, restore the database into its own place: `kissly restore --data={s} {s}`. It keeps these files, in a folder beside it, and does not run the workers that had not finished
+  = help: to go on with every row of the database and a new log, restore the database into its own place: `kissly restore --as=<site|trial> --data={s} {s}` (`site` when this database is the site from now on, `trial` for a copy to look at). It keeps these files, in a folder beside it, and does not run the workers that had not finished
 
 error[log_unexpected]: {s} is a log, and {s} has never had one
   = saved: nothing was changed
   = why: the database is new, or not the one this log was written for
-  = help: to go on with every row of the database and a new log, restore the database into its own place: `kissly restore --data={s} {s}`. It keeps these files, in a folder beside it, and does not run the workers that had not finished
+  = help: to go on with every row of the database and a new log, restore the database into its own place: `kissly restore --as=<site|trial> --data={s} {s}` (`site` when this database is the site from now on, `trial` for a copy to look at). It keeps these files, in a folder beside it, and does not run the workers that had not finished
 
 error[log_other_moment]: {s} and {s} are not of one moment
   = saved: nothing was changed
   = why: they began together, and the log holds another entry than the last one the database saved for a worker: one of the two was put back from a copy
-  = help: to go on with every row of the database and a new log, restore the database into its own place: `kissly restore --data={s} {s}`. It keeps these files, in a folder beside it, and does not run the workers that had not finished
+  = help: to go on with every row of the database and a new log, restore the database into its own place: `kissly restore --as=<site|trial> --data={s} {s}` (`site` when this database is the site from now on, `trial` for a copy to look at). It keeps these files, in a folder beside it, and does not run the workers that had not finished
 
 error[log_unsettled]: {s} could not be put in order
   = why: its last entries go to a file beside it before the server can start, and that file could not be written: the warning above says why. The log still holds them
@@ -1245,7 +1245,7 @@ error[database_lost]: {s} {s} while the server ran on it, so the server stopped
   --> {s}
   = saved: every save it answered is in the file above ({})
   = why: what it saved from then on would have been in no file
-  = help: put it in its place, then start again: `kissly restore --data={s} {s}`
+  = help: put it in its place, then start again: `kissly restore --as=<site|trial> --data={s} {s}` (`site` when this database is the site from now on, `trial` for a copy to look at)
 
 # src/reset_command.zig
 
@@ -1281,10 +1281,15 @@ error[reset_stopped]: the reset stopped: a file could not be deleted
 
 # src/restore_command.zig
 
+error[restore_stopped]: the database is in its place, and the folder could not be synced after it
+  = saved: {s} is the backup now, and what was there is kept beside it
+  = cause: {}
+  = help: nothing is to be given again. If the machine loses power before the disk has the names, the next start says what to do
+
 error[restore_stopped]: the restore stopped
   = saved: nothing is lost: what was there is kept
   = cause: {}
-  = help: when that is cured, end it: `kissly restore --data={s} {s}`
+  = help: when that is cured, end the one that waits: `kissly restore --as={s} --data={s} {s}`{s}
 
 error[restore_stopped]: the restore stopped
   = saved: nothing was changed
@@ -1301,9 +1306,27 @@ error[folder_unmade]: {s} could not be made
   = cause: the warning above says it
   = help: `ls -la` in its folder says whose the files are: give the command as that user
 
+error[folder_unmade]: the folder {s} could not be held for the restore
+  = saved: nothing was changed
+  = cause: {s}
+  = why: a restore holds its folder while it works, so that two of them never meet in it
+  = help: name a folder on a disk of this machine, which your user may read
+
 error[backup_not_site]: {s} is not a database of a site: it was not made by `kissly create`
   = saved: nothing was changed
   = help: name the site's backup
+
+error[restore_as_missing]: `restore` needs `--as=site` or `--as=trial`: only you know which this database is
+  = saved: nothing was changed
+  = why: a backup names the files of the site it was made of. Put back as the site, it erases the files that are deleted. Put back as a trial, it never erases a file that the backup names, so a trial that was given the site's bucket does not erase what the site had then
+  = help: when this database is the site from now on: `kissly restore --as=site --data={s} {s}`
+  = help: when it is a copy to look at, and the site runs on or may: `kissly restore --as=trial --data={s} {s}`, where --data is a folder of the trial's own
+
+error[restore_as_missing]: `restore` needs `--as=site` or `--as=trial`: only you know which this database is
+  = saved: nothing was changed
+  = why: the database keeps the word, and every start of a trial says that it is one. This application keeps no files, so the word changes nothing else: a trial's crons and workers run as the site's do
+  = help: when this database is the site from now on: `kissly restore --as=site --data={s} {s}`
+  = help: when it is a copy to look at, and the site runs on or may: `kissly restore --as=trial --data={s} {s}`, where --data is a folder of the trial's own
 
 error[backup_unread]: {s} cannot be restored from
   = saved: nothing was changed
@@ -1312,7 +1335,7 @@ error[backup_unread]: {s} cannot be restored from
 
 error[backup_is_folder]: {s} is a folder, and a restore is from a file
   = saved: nothing was changed
-  = help: name the database in it: `kissly restore --data={s} {s}/<data_folder.database_name>`
+  = help: name the database in it: `kissly restore --as={s} --data={s} {s}/<data_folder.database_name>`
 
 error[backup_unread]: {s} cannot be read
   = saved: nothing was changed

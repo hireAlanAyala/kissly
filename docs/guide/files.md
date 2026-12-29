@@ -285,17 +285,39 @@ say "no longer shown, and erased within 30 days", and "deleted" only
 with `0`. `kissly dev` needs no days: its files are there to be
 thrown away.
 
-**After a backup is put back, files that were there before wait 7 days.**
-A database that `restore` put in place does not know whether it is the
-only one that names those files. The database it replaced is kept, and
-you may put it back; the site may run still, if this one is a trial of
-it. So for 7 days it erases no file that was added before the restore:
-not one that is deleted, and not one that a worker which had not
-finished was given. After the 7 days they are erased when they are due.
-A file added after the restore never waits. `restore` says this, and so
-does every start in those days. So after a restore, the bytes of a
-deleted file stay your days, or until 7 days after the restore,
-whichever is later.
+**After a backup is put back, you say what the database is.** A
+database that `restore` put in place names the files of the site it was
+copied from, and does not know whether that site runs still. Only you
+know, so `restore` asks, and there is no default:
+
+- `--as=site`: this database is the site from now on. It erases deleted
+  files on your days, from its first start, as it did before. Only the
+  files that a worker which had not finished was given are kept longer:
+  your days from that start, since the database that was replaced may
+  name them, and you may put it back. An application that deletes no
+  file has no days, and keeps them.
+- `--as=trial`: a copy to look at, while the site runs on. It never
+  erases a file that the backup names, nor one that was added before
+  the restore, for as long as it lives: not one that it deletes, and not
+  one that a worker which had not finished was given. So a trial that
+  was given the site's bucket by mistake does not erase what the site
+  had when the backup was made. A file that the site adds later is not
+  safe from a trial in its bucket. A file added to the trial is the
+  trial's, and is erased on the days of its start.
+
+The word is kept in the database, so a backup of a trial is a trial's,
+until a `restore` says otherwise. Every start of a trial warns that it is
+one, and that the files of before that are deleted on it are not erased.
+A trial's backup that is put back as the site never erases what was
+deleted on the trial, of the files from before it. A database that was
+put back before `restore` asked is taken for a trial, and every start
+says how to say which it is.
+
+A copy of the database that was put in place by hand (`cp`), and not by
+`restore`, is taken for the site: started with the site's bucket, it
+erases files that the site shows. Only `restore` makes a copy that is
+safe to start ([Build, dev, deploy](build-dev-deploy.md), "A copy placed
+by hand").
 
 **What only a worker was given ends with the worker.** A name in a
 worker's data, as the photo `shrink_photo` is given, is held while that
@@ -362,10 +384,10 @@ files. Your code is the same. You need:
 1. **A bucket**, of any provider that speaks S3's protocol and can
    refuse to replace a file: Cloudflare R2 and AWS S3 do. It stays
    private; public files are shown through your site. Use one bucket for
-   one site, and another for a trial of it: a trial that is given the
-   site's bucket erases the site's files when it deletes them. (For 7
-   days after its `restore` it does not, so that the mistake can be
-   seen: [Deleting a file](#deleting-a-file).)
+   one site, and another for a trial of it: what a trial adds goes into
+   the bucket it was started with. A trial put back with `restore
+   --as=trial` erases none of the files its backup names even there:
+   [Deleting a file](#deleting-a-file).
 2. **A key** that may read, write, list and delete in that bucket, and
    nothing else.
 3. **A rule that lets your pages send files to it** (its CORS policy),

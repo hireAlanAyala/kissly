@@ -93,12 +93,8 @@ fn less_than(_: void, a: []const u8, b: []const u8) bool {
     return std.mem.lessThan(u8, a, b);
 }
 
-test "error texts: what a start and a command can say is the golden file" {
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-
-    const arena = arena_state.allocator();
-
+/// Every source file a text can be written in, sorted.
+fn paths_list(arena: std.mem.Allocator) ![]const []const u8 {
     var paths: std.ArrayListUnmanaged([]const u8) = .empty;
     try paths.append(arena, "cli.zig");
     for (folders) |folder| {
@@ -114,10 +110,21 @@ test "error texts: what a start and a command can say is the golden file" {
         }
     }
     std.mem.sort([]const u8, paths.items, {}, less_than);
+    assert(paths.items.len > folders.len);
+    return paths.items;
+}
+
+test "error texts: what a start and a command can say is the golden file" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+
+    const paths = try paths_list(arena);
 
     var said: std.ArrayListUnmanaged(u8) = .empty;
     var count: u32 = 0;
-    for (paths.items) |path| count += try file_write(said.writer(arena), arena, path);
+    for (paths) |path| count += try file_write(said.writer(arena), arena, path);
     // The lists have more names than a hundred, and each is written once
     // at the least.
     try std.testing.expect(count > 100);
@@ -128,4 +135,100 @@ test "error texts: what a start and a command can say is the golden file" {
     }
     const golden = try std.fs.cwd().readFileAlloc(arena, golden_path, source_size_max);
     try std.testing.expectEqualStrings(golden, said.items);
+}
+
+/// The files whose texts may say `--as=site` or `--as=trial`, each because
+/// the word is known where it is said. Every other text that gives a
+/// `restore` to type says `--as=<site|trial>`, which a shell refuses when
+/// it is pasted as it is, or the word it was given (`--as={s}`): a text
+/// that named one of the two would choose for the operator, and `restore`
+/// has no default on purpose (`restore_command.zig`).
+const as_known = [_][]const u8{
+    // What the command was told, and the refusal that asks for the word:
+    // it gives one command for each, under what each means.
+    "src/restore_command.zig",
+    // `restore --help`: both, each with what it means.
+    "src/server_arguments.zig",
+    // What a start says of a database that was put back: its own word, or
+    // both when it has none.
+    "src/dte/server_packs_erase.zig",
+    // The same, of an application that keeps no files: the database said
+    // that it is a trial.
+    "src/main.zig",
+};
+
+/// Whether `path` is a file of tests only, whose texts are what a test
+/// types and expects.
+fn tests_only(path: []const u8) bool {
+    const name = std.fs.path.basename(path);
+    if (std.mem.endsWith(u8, name, "_test.zig")) return true;
+    for ([_][]const u8{ "integration_tests", "sim_" }) |prefix| {
+        if (std.mem.startsWith(u8, name, prefix)) return true;
+    }
+    return false;
+}
+
+/// How many texts of one file say one of the two words, before the file's
+/// first test: the tests come after the code, and expect what a known
+/// word gives.
+fn as_named_count(arena: std.mem.Allocator, path: []const u8) !u32 {
+    const source = try std.fs.cwd().readFileAllocOptions(
+        arena,
+        path,
+        source_size_max,
+        null,
+        @alignOf(u8),
+        0,
+    );
+    var count: u32 = 0;
+    var tokenizer = std.zig.Tokenizer.init(source);
+    while (true) {
+        const token = tokenizer.next();
+        if (token.tag == .eof or token.tag == .keyword_test) break;
+        const literal = token.tag == .string_literal or token.tag == .multiline_string_literal_line;
+        if (!literal) continue;
+        const text = source[token.loc.start..token.loc.end];
+        for ([_][]const u8{ "--as=site", "--as=trial" }) |word| {
+            if (std.mem.indexOf(u8, text, word) == null) continue;
+            count += 1;
+            if (!known(path)) std.debug.print("{s}: a text says `{s}` where nothing says " ++
+                "which the database is: write `--as=<site|trial>`\n  {s}\n", .{ path, word, text });
+        }
+    }
+    return count;
+}
+
+fn known(path: []const u8) bool {
+    for (as_known) |file| {
+        if (std.mem.eql(u8, file, path)) return true;
+    }
+    return false;
+}
+
+test "error texts: no text chooses between site and trial for the operator" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+
+    var named: u32 = 0;
+    var named_unknown: u32 = 0;
+    var files_known: u32 = 0;
+    for (try paths_list(arena)) |path| {
+        if (tests_only(path)) continue;
+        const count = try as_named_count(arena, path);
+        named += count;
+        if (known(path)) {
+            // A file in the table for nothing would hide a text put there
+            // later.
+            try std.testing.expect(count > 0);
+            files_known += 1;
+        } else {
+            named_unknown += count;
+        }
+    }
+    try std.testing.expectEqual(@as(u32, 0), named_unknown);
+    try std.testing.expectEqual(@as(u32, as_known.len), files_known);
+    // The scan reads the texts: the ones that may say a word are found.
+    try std.testing.expect(named >= as_known.len);
 }

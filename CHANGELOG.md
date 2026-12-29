@@ -6,6 +6,42 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#197](https://github.com/hireAlanAyala/kissly/pull/197)
+
+  `kissly restore` asks what the database is: the site, or a trial of it. Nothing chooses for you.
+
+  - **Breaking:** `restore` needs `--as=site` or `--as=trial`. The old form is refused, and its
+    error says what each means. Where you typed `kissly restore --data=<folder> <file>`, type
+    `kissly restore --as=site --data=<folder> <file>` when this database is the site from now
+    on, and `kissly restore --as=trial --data=<folder> <file>` for a copy to look at, in a
+    folder of its own, while the site runs on.
+  - **A trial never erases a file that its backup names**, nor one added before its restore,
+    for as long as it lives. So a trial that was started with the site's bucket by mistake does
+    not erase what the site had when the backup was made. A file the site adds later is not
+    safe from it. What the trial adds is its own, and goes on the days of its start.
+  - **The site erases deleted files on its days from its first start.** The wait of 7 days after
+    a restore is gone. Only the files that unfinished workers were given are kept longer: the
+    days of `--pack-delete-days` from that start, and for good where an application deletes
+    none.
+  - That is all the word changes. A trial's crons run and its actions start their workers, as a
+    site's do: give a trial no keys of your payment or mail service.
+  - The word is kept in the database: a backup of a trial is a trial's, until a restore says
+    otherwise. Every start of a trial warns that it is one, and that it does not erase the files
+    of before that are deleted on it.
+  - A trial's backup that is put back as the site never erases what was deleted on the trial,
+    of the files from before it. `restore` says that the backup is a trial's.
+  - The restore's time is the newest file's that the backup names, when the machine's clock is
+    behind it: a clock that is wrong at the restore loses no file.
+  - Two restores into one folder at once: the second is refused (`restore_running`).
+  - A copy put in place by hand (`cp`), not by `restore`, is taken for the site, as before, and
+    with the site's bucket it erases the site's files. Only `restore` makes a copy safe.
+  - A database that was put back before this version has no word. It is taken for a trial, so
+    it erases no file older than its restore, and every start says so. To say which it is: stop
+    it, `kissly backup`, then `kissly restore --as=site` (or `--as=trial`) from that backup.
+  - Every error that names the command now names it whole. A restore that was stopped says the
+    word of the copy that waits; given with the other word, the copy is told that one. Where an
+    error cannot know the word it writes `--as=<site|trial>`, for you to put one of the two in.
+
 - [#196](https://github.com/hireAlanAyala/kissly/pull/196)
 
   `kissly repl` plays the steps of a test one at a time, and prints what passed between the

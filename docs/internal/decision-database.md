@@ -246,6 +246,32 @@ the rescue share, `src/dte/database_copy.zig`.
   would send the restored database aside.
 - **The file may be the folder's own database**: the way on with every
   row and a new log, when the log is not its own.
+- **The operator says what the copy is** (`--as=site` or `--as=trial`,
+  owner 2026-12-29): a copy names the files of the site it was made of,
+  and nothing but the operator knows whether that site runs still on the
+  same bucket. No default, and a refusal that says what each word means.
+  The word is written into the copy with the time
+  (`framework_pack_restored`, `put_back_as`) before the copy has any name
+  a start reads, so it goes with the database into every start, copy and
+  backup, and the next restore writes its own over it. Its time is never
+  before a name the copy holds, and the word counts only beside the time
+  it was written with (`put_back_as_at_ms`), so a restore by a version
+  that did not ask leaves none. What a copy that waits (`.restored`) is,
+  it says itself: a start reads it there (`database_copy.put_back_as_read`,
+  nothing written, no lock), and the note's word counts only while there
+  is no copy. The command that ends a stopped restore with the copy's
+  word writes nothing into it. With another word it makes the copy again
+  of itself and puts it in the first one's place in one rename
+  (`finish_over`), so ending adds no step that can be half done, and the
+  command a text gives works with either word. Two restores into one
+  folder are kept apart by the folder's own lock, held from the first
+  step to the last: the note goes before the copy has its name.
+  A row with no word is of a build that did not ask: taken for a trial,
+  which loses no file, and said at every start. What the word decides is
+  what the eraser does (`src/dte/server_packs_erase.zig`, `waits`) and
+  nothing else: a trial's crons and workers run as a site's do. Not the
+  same as whose data it is (`framework_data`, above): a trial is a site's
+  data too.
 
 ## A start
 

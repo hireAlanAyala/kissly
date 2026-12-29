@@ -417,8 +417,10 @@ pub const Site = struct {
 };
 
 const files_words = "Delete no file whose name begins with the database's: saved rows are in them";
-pub const backup_words = "put your last backup in its place: `kissly restore --data=$DATA " ++
-    "<your backup>`. It keeps what is there now, in a folder beside it";
+pub const backup_words = "put your last backup in its place: `kissly restore --as=<site|trial> " ++
+    "--data=$DATA " ++
+    "<your backup>` (`site` when this database is the site from now on, `trial` for a copy to " ++
+    "look at). It keeps what is there now, in a folder beside it";
 const restore_words = backup_words ++ "\n";
 
 test "data: a start on a disk that is almost full is refused, and every save is there after" {
@@ -836,7 +838,7 @@ test "start: a place where the data would be lost is refused, by create too" {
         "  = saved: nothing was changed\n" ++
         "  = why: everything in it is gone when the machine or the container stops\n" ++
         "  = help: take a folder on a disk. The database that is here gets there in two " ++
-        "steps: `kissly backup --data=$DATA shop.db`, then `kissly restore " ++
+        "steps: `kissly backup --data=$DATA shop.db`, then `kissly restore --as=<site|trial> " ++
         "--data=<new folder> shop.db`\n");
 }
 

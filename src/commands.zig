@@ -81,7 +81,7 @@ const groups = [_]Group{
             .{ .name = "backup", .form = "  --data=<folder> <file>", .what = &.{
                 "Copy it, running or not",
             } },
-            .{ .name = "restore", .form = " --data=<folder> <file>", .what = &.{
+            .{ .name = "restore", .form = " --as=<site|trial> --data=<folder> <file>", .what = &.{
                 "Put a copy in its place;",
                 "the old is moved aside",
             } },

@@ -1778,6 +1778,9 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
 
             const rc = c.sqlite3_exec(self.db, packs_create_sql, null, null, null);
             if (rc != c.SQLITE_OK) return self.packs_refusal();
+            // A database that was put back by a build before `restore`
+            // asked what it is has the table without the word's column.
+            if (!storage_packs.restored_table(self)) return self.packs_refusal();
             const create = self.pack_statement(pack_key_create_sql);
             defer _ = c.sqlite3_finalize(create);
 

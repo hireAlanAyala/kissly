@@ -1,16 +1,20 @@
-//! `kissly restore --data=<folder> <file>`: put a database that was
-//! copied in the place of the site's.
+//! `kissly restore --as=<site|trial> --data=<folder> <file>`: put a
+//! database that was copied in the place of the site's.
 //!
 //! It deletes nothing that was there, and a start on what is half done is
 //! refused (`data_folder.zig`, `unsettled_find`). Its steps, each on the
 //! disk before the next:
 //!
-//! 1. The lock of the database that is there: no server runs on it. The
-//!    note of this restore, `.restore-from`, which is its own lock.
-//! 2. The file is copied to `.restoring`, read through, and given another
-//!    lineage, since the log of the site it was copied from is not its own.
+//! 1. The lock of the folder, held to the end: two restores into one
+//!    folder never meet. The lock of the database that is there: no
+//!    server runs on it. The note of this restore, `.restore-from`, which
+//!    says to a start that one is at work.
+//! 2. The file is copied to `.restoring`, read through, given another
+//!    lineage, since the log of the site it was copied from is not its
+//!    own, and told what it is (below).
 //! 3. The copy gets the name `.restored`: from here on, giving the command
-//!    again needs nothing else.
+//!    again needs nothing else, and a copy has that name until it has the
+//!    database's.
 //! 4. What was there goes into one folder, `.replaced-<time>`, each file
 //!    under the name it had: that folder can be restored from too.
 //! 5. The note goes, and the copy gets the database's name.
@@ -19,10 +23,24 @@
 //! its work after the copy was made, and a card would be charged twice.
 //! Which they were is said, for a person to look at.
 //!
-//! The copy is told when it was put back (`storage_packs.restored_write`):
-//! for a while it erases no file older than that, since the site it was
-//! made of, or the database it replaces, may name it still
-//! (`server_packs_erase.zig`).
+//! **Site or trial.** A copy names the files of the site it was made of,
+//! and does not know whether that site runs still, on the same bucket.
+//! Only the operator knows, so `--as` is always given, with no default,
+//! and is written into the copy with the time (`storage_packs.put_back`)
+//! in step 2: no database has the folder's name without it. The eraser
+//! goes by it (`server_packs_erase.zig`, `waits`). The word changes what
+//! is erased and nothing else: a trial's crons and workers run as a
+//! site's do.
+//!
+//! **A restore that was stopped** (step 3 was reached) is ended by the
+//! command that names `.restored`. What that copy is, it says itself
+//! (`database_copy.put_back_as_read`), and a start reads it there: the
+//! note's word counts only while there is no copy. With the copy's word,
+//! the command moves the files and is done. With the other word, or for a
+//! copy that has none (a build that did not ask made it), it begins again
+//! from that copy: a new one is made of it, told the word, and takes its
+//! place in one rename. So the command a text gives works with either
+//! word, and the word that was typed is the word the database has.
 
 const std = @import("std");
 const command_error = @import("command_error.zig");
@@ -37,10 +55,11 @@ const database_copy = @import("dte/database_copy.zig");
 const database_lock = @import("dte/database_lock.zig");
 const disk = @import("dte/disk.zig");
 const migrations = @import("dte/migrations.zig");
-const server_packs_erase = @import("dte/server_packs_erase.zig");
+const pack_name = @import("dte/pack_name.zig");
 const start_command = @import("start_command.zig");
 const storage_packs = @import("dte/storage_packs.zig");
 const c = @import("dte/sqlite.zig").c;
+const RestoredAs = storage_packs.RestoredAs;
 
 pub const Error = error{ Refused, OutOfMemory } || std.io.AnyWriter.Error;
 
@@ -58,14 +77,41 @@ const Restore = struct {
     restored: [:0]const u8,
     /// The folder that what was there goes into, in `folder`.
     replaced: []const u8,
+    as: RestoredAs,
+    /// Set when the copy has the database's name: what fails after that
+    /// has changed the folder.
+    placed: *bool,
+
+    /// The folder of what was there. Out of memory: the data's folder,
+    /// which is there, so that who asks whether anything was moved is
+    /// told that it may have been.
+    fn replaced_path(work: *const Restore) []const u8 {
+        return std.fs.path.join(work.arena, &.{ work.folder, work.replaced }) catch work.folder;
+    }
 
     fn failed(work: *const Restore, failure: *const database_copy.Failure) Error {
-        if (there(work.restored)) {
+        if (work.placed.*) {
+            try command_error.write(work.errors, .restore_stopped, "the database is in its " ++
+                "place, and the folder could not be synced after it\n" ++
+                "  = saved: {s} is the backup now, and what was there is kept beside it\n" ++
+                "  = cause: {}\n" ++
+                "  = help: nothing is to be given again. If the machine loses power before " ++
+                "the disk has the names, the next start says what to do\n", .{
+                work.db, failure,
+            });
+        } else if (there(work.restored)) {
+            // What the copy that waits is, it says itself.
+            const begun = database_copy.put_back_as_read(work.arena, work.restored) catch null;
             try command_error.write(work.errors, .restore_stopped, "the restore stopped\n" ++
                 "  = saved: nothing is lost: what was there is kept\n" ++
                 "  = cause: {}\n" ++
-                "  = help: when that is cured, end it: `kissly restore --data={s} {s}`\n", .{
-                failure, work.folder, work.restored,
+                "  = help: when that is cured, end the one that waits: `kissly restore " ++
+                "--as={s} --data={s} {s}`{s}\n", .{
+                failure,
+                if (begun) |as| @tagName(as) else "<site|trial>",
+                work.folder,
+                work.restored,
+                if (begun == null) data_folder.restore_as_or else "",
             });
         } else {
             try command_error.write(work.errors, .restore_stopped, "the restore stopped\n" ++
@@ -78,6 +124,14 @@ const Restore = struct {
     }
 };
 
+/// What a copy was told, and what was found in it.
+const Made = struct {
+    /// The workers that had not finished in it; null when nothing says.
+    workers: ?database_copy.Workers,
+    put_back: storage_packs.PutBack,
+    clock_ms: i64,
+};
+
 /// Put `file` in the place of the database of the folder `data`, and say
 /// on `out` what was done, or on `errors` why nothing was.
 pub fn restore(
@@ -86,9 +140,10 @@ pub fn restore(
     errors: std.io.AnyWriter,
     data: []const u8,
     file: []const u8,
+    as: RestoredAs,
 ) Error!void {
     if (data_folder.restore_refused(arena, errors, data) catch true) return error.Refused;
-    if (try file_refused(errors, data, file)) return error.Refused;
+    if (try file_refused(errors, data, file, as)) return error.Refused;
     const folder = data_folder.folder_name(data);
     const made = if (posix.mkdir(folder, 0o700)) |_| true else |err| switch (err) {
         error.PathAlreadyExists => false,
@@ -104,6 +159,9 @@ pub fn restore(
     };
     // Empty still, when nothing came of it.
     errdefer if (made) std.fs.cwd().deleteDir(folder) catch {};
+
+    const folder_lock = try folder_lock_acquire(errors, folder);
+    defer posix.close(folder_lock);
 
     const note_path = try data_folder.file_path(arena, folder, data_folder.restore_from_name);
     const note_lock = database_lock.acquire(note_path, .create) catch |err| {
@@ -131,6 +189,7 @@ pub fn restore(
     var time_buffer: [19]u8 = undefined;
     const time = database_copy.time_name(@max(0, std.time.milliTimestamp()), &time_buffer);
     const note_old = data_folder.RestoreNote.read(note_buffer[0..note_size]);
+    var placed = false;
     const work: Restore = .{
         .arena = arena,
         .errors = errors,
@@ -145,10 +204,13 @@ pub fn restore(
             u8,
             &.{ data_folder.replaced_prefix, time },
         ),
+        .as = as,
+        .placed = &placed,
     };
     // Before `.restored` is there nothing was moved: the note, a stopped
-    // restore's too, goes with this one.
-    errdefer if (!there(work.restored)) {
+    // restore's too, goes with this one. A folder of files that were
+    // moved says that something was, whatever else is there.
+    errdefer if (!placed and !there(work.restored) and !there(work.replaced_path())) {
         std.fs.cwd().deleteFile(work.restoring) catch {};
         std.fs.cwd().deleteFile(note_path) catch {};
     };
@@ -158,6 +220,36 @@ pub fn restore(
 
     try put_in_place(&work, out, note_lock);
     if (made) database_copy.folder_sync(std.fs.path.dirname(folder) orelse ".") catch {};
+}
+
+/// The lock of the folder, for as long as the restore works. The note is
+/// not enough between two restores: it goes before the copy has the
+/// database's name, and a second restore that began then took a new note,
+/// and the first one's copy. A folder is never another file under the
+/// same name, so its lock holds from the first step to the last.
+fn folder_lock_acquire(errors: std.io.AnyWriter, folder: []const u8) Error!posix.fd_t {
+    const cause = if (posix.open(folder, .{ .DIRECTORY = true, .CLOEXEC = true }, 0)) |fd| held: {
+        if (posix.flock(fd, posix.LOCK.EX | posix.LOCK.NB)) |_| return fd else |err| {
+            posix.close(fd);
+            switch (err) {
+                error.WouldBlock => {
+                    try data_folder.unsettled_write(errors, folder, &.restore_running);
+                    return error.Refused;
+                },
+                else => break :held @errorName(err),
+            }
+        }
+    } else |err| @errorName(err);
+    try command_error.write(errors, .folder_unmade, "the folder {s} could not be held for the " ++
+        "restore\n" ++
+        "  = saved: nothing was changed\n" ++
+        "  = cause: {s}\n" ++
+        "  = why: a restore holds its folder while it works, so that two of them never " ++
+        "meet in it\n" ++
+        "  = help: name a folder on a disk of this machine, which your user may read\n", .{
+        folder, cause,
+    });
+    return error.Refused;
 }
 
 /// The lock of the database that is there, so that no server runs on it
@@ -176,10 +268,18 @@ fn lock_acquire(work: *const Restore) Error!?posix.fd_t {
 
 fn put_in_place(work: *const Restore, out: std.io.AnyWriter, note_lock: posix.fd_t) Error!void {
     var failure: database_copy.Failure = .{};
-    var workers: ?database_copy.Workers = null;
-    const ending = file_same(work.file, work.restored);
+    // The copy of a restore that was stopped, named to end it. With the
+    // word it has, it is ended. With another, or none, it is begun again
+    // from that copy.
+    const same = file_same(work.file, work.restored);
+    const waits_as = if (same)
+        try database_copy.put_back_as_read(work.arena, work.restored)
+    else
+        null;
+    const ending = same and work.as == waits_as;
+    var made: ?Made = null;
     if (!ending) {
-        workers = copy_make(work, note_lock, &failure) catch |err| switch (err) {
+        made = copy_make(work, note_lock, same, &failure) catch |err| switch (err) {
             error.CopyFailed => return work.failed(&failure),
             else => |other| return other,
         };
@@ -188,6 +288,7 @@ fn put_in_place(work: *const Restore, out: std.io.AnyWriter, note_lock: posix.fd
         error.CopyFailed => return work.failed(&failure),
         error.OutOfMemory => return error.OutOfMemory,
     };
+    assert(work.placed.*);
     try out.print("{s}: put in its place from {s}\n", .{ work.db, work.file });
     if (moved) {
         const replaced = try std.fs.path.join(work.arena, &.{ work.folder, work.replaced });
@@ -199,9 +300,13 @@ fn put_in_place(work: *const Restore, out: std.io.AnyWriter, note_lock: posix.fd
                 "delete that folder, whole\n", .{size / 1_000_000});
         }
     }
-    if (ending) {
+    // Whether a worker may have been given a file that no row names.
+    var workers_unfinished = true;
+    if (same) {
+        // Said by the command that made the copy, and taken out of it.
         try out.writeAll("Workers that had not finished when the copy was made are not run\n");
-    } else if (workers) |*found| {
+    } else if (made.?.workers) |*found| {
+        workers_unfinished = found.total() > 0;
         try out.print("{}", .{found});
         try out.writeAll(if (found.total() == 0)
             " when the copy was made\n"
@@ -212,32 +317,104 @@ fn put_in_place(work: *const Restore, out: std.io.AnyWriter, note_lock: posix.fd
         try out.writeAll("Which workers had not finished when the copy was made is not known. " ++
             "None is run\n");
     }
-    if (App.uses_pack) try files_write(out);
-    try start_command.after_write(out, work.folder, .kept, App.uses_pack, App.uses_pack_delete);
+    if (made) |*found| try before_said_write(out, work.as, found);
+    try as_said_write(out, work.as, workers_unfinished);
+    try start_command.after_write(
+        out,
+        work.folder,
+        switch (work.as) {
+            .site => .kept,
+            .trial => .trial,
+        },
+        App.uses_pack,
+        App.uses_pack_delete,
+    );
 }
 
-/// What the copy does not do to files for a while, and why: the two
-/// mistakes it is for are said, since only the operator knows which of
-/// them could be theirs.
-fn files_write(out: std.io.AnyWriter) Error!void {
-    const days = @divExact(server_packs_erase.restored_wait_ms, std.time.ms_per_day);
-    try out.print("For {d} days from now this database erases no file that was added before " ++
-        "now: neither one that is deleted, nor one that a worker which had not finished " ++
-        "was given. After that they are erased when they are due.\n" ++
-        "If this is a trial of a site that runs, start it with a bucket of its own " ++
-        "(--pack), never the site's: after the {d} days, a file that the trial deletes is " ++
-        "erased in the site's bucket too.\n", .{ days, days });
+/// What the copy was before, where that changes what this database does;
+/// and a clock that is behind.
+fn before_said_write(out: std.io.AnyWriter, as: RestoredAs, made: *const Made) Error!void {
+    const put_back = &made.put_back;
+    assert(put_back.at_ms >= made.clock_ms);
+    if (put_back.at_ms > made.clock_ms) {
+        try out.writeAll("This machine's clock is behind the newest file the backup names. " ++
+            "The restore counts from that file's time, so that every file the backup names is " ++
+            "older than it. Set the clock right before the start.\n");
+    }
+    const before = put_back.before orelse {
+        assert(put_back.never == 0);
+        return;
+    };
+    if (as == .trial) assert(put_back.never == 0);
+    if (as == .trial or before.as == .site) return;
+    try out.writeAll(if (before.as == null)
+        "The backup is of a database that an older version had put back, which did not ask " ++
+            "what it was: it was taken for a trial.\n"
+    else
+        "The backup is a trial's: of a database that was put back with --as=trial. If you " ++
+            "meant the site's backup, this is not it: put that one back.\n");
+    if (!App.uses_pack) return;
+    try out.print("What was deleted on it, of the files that were there before it was put " ++
+        "back, stays deleted, and those files are never erased: the site it was a trial " ++
+        "of showed them. {d} file(s).\n", .{put_back.never});
 }
 
-/// The file, whole and checked, under the name `.restored`. The workers
-/// that had not finished in it; null when nothing says.
+/// What the operator said the database is, and what follows from it. Of
+/// a trial, also what does not: nobody is to take it for a server that
+/// does nothing.
+fn as_said_write(out: std.io.AnyWriter, as: RestoredAs, workers_unfinished: bool) Error!void {
+    switch (as) {
+        .site => {
+            try out.writeAll("This database is the site from now on (--as=site).\n");
+            if (!App.uses_pack) return;
+            try out.writeAll("It erases the files that are deleted on the days of the " ++
+                "start, from its first start. If it is a copy to look at, and the site it " ++
+                "was made of runs on, do not start it: give the command again with " ++
+                "--as=trial.\n");
+            if (!workers_unfinished) return;
+            try out.writeAll(if (App.uses_pack_delete)
+                "A file that only a worker which had not finished was given is erased the " ++
+                    "days of --pack-delete-days after the first start; with 0 days, at that " ++
+                    "start.\n"
+            else
+                "A file that only a worker which had not finished was given is kept.\n");
+        },
+        .trial => {
+            try out.writeAll("This database is a trial (--as=trial): a copy to look at.\n");
+            if (App.uses_pack) try out.writeAll("It never erases a file that the backup " ++
+                "names, nor one that was added before now: what the site had when the " ++
+                "backup was made is safe from it. Start it with a bucket of its own all the " ++
+                "same (--pack), never the site's: what the trial adds goes into the bucket " ++
+                "it is started with, and a file that the site adds after now is not safe " ++
+                "from a trial in its bucket.\n");
+            if (App.uses_pack_delete) try out.writeAll("A file of before that is deleted on " ++
+                "the trial is shown no more by it, and its bytes stay: the days of " ++
+                "--pack-delete-days do not hold for those.\n");
+            try out.writeAll("Its crons run, and its actions start their workers, as a " ++
+                "site's do. Give it no keys of your payment or mail service.\n");
+        },
+    }
+}
+
+/// This machine's clock, and never zero: a time is what says that the
+/// database was put back.
+fn time_now_ms() i64 {
+    return @max(1, std.time.milliTimestamp());
+}
+
+/// The file, whole and checked, under the name `.restored`. `again`: the
+/// file is the copy of a stopped restore itself, which this one takes the
+/// place of.
 fn copy_make(
     work: *const Restore,
     note_lock: posix.fd_t,
+    again: bool,
     failure: *database_copy.Failure,
-) (Error || error{CopyFailed})!?database_copy.Workers {
+) (Error || error{CopyFailed})!Made {
     const arena = work.arena;
     const file = try arena.dupeZ(u8, work.file);
+    const stopped = there(work.restored);
+    if (again) assert(stopped);
     const source = try database_copy.source_open(file, failure);
     // SQLite's last close of a file drops its locks on it, not the one
     // `lock_acquire` holds.
@@ -254,6 +431,9 @@ fn copy_make(
         disk.free_min,
         "nothing was changed",
     )) return error.Refused;
+    // While a copy waits, the note's word is nobody's: a start reads the
+    // copy's own. So the note may say this restore's before its copy is
+    // there, and a start in between still names what the copy is.
     try note_write(work, note_lock, failure);
 
     const target = try database_copy.Unfinished.begin(work.restoring, failure);
@@ -261,10 +441,17 @@ fn copy_make(
     errdefer target.abandon();
 
     try database_copy.copy(source, work.file, &target, failure);
-    const workers = try copy_settle(work, &target, failure);
-    if (there(work.restored)) try file_move_aside(work, data_folder.restored_name, failure);
-    try target.finish(work.restored, failure);
-    return workers;
+    const made = try copy_settle(work, &target, failure);
+    if (stopped) {
+        // In the place of the copy that waits, in one rename: from the
+        // third step on a folder is never without one. That copy is kept,
+        // unless this one was made of it.
+        if (!again) try file_keep_aside(work, data_folder.restored_name, failure);
+        try target.finish_over(work.restored, failure);
+    } else {
+        try target.finish(work.restored, failure);
+    }
+    return made;
 }
 
 /// Read the copy through, refuse one a server of this build cannot use,
@@ -273,7 +460,7 @@ fn copy_settle(
     work: *const Restore,
     target: *const database_copy.Unfinished,
     failure: *database_copy.Failure,
-) (Error || error{CopyFailed})!?database_copy.Workers {
+) (Error || error{CopyFailed})!Made {
     var words: [256]u8 = undefined;
     if (try database_copy.damage_find_at(target.path, &words, failure)) |said| {
         try damaged_write(work, said);
@@ -306,13 +493,15 @@ fn copy_settle(
     if (!storage.pack_hours_forget()) {
         return failure.set(work.restoring, "could not be written", "its rows about files");
     }
-    // The site it was made of may run still on the same bucket, and what
-    // is replaced here can be put back: for a while the copy erases no
-    // file that either may name (`server_packs_erase.zig`).
-    if (!storage_packs.restored_write(&storage, @max(1, std.time.milliTimestamp()))) {
-        return failure.set(work.restoring, "could not be written", "its row about files");
-    }
-    return workers;
+    // The site it was made of may run still on the same bucket: what the
+    // operator said this one is decides what it erases
+    // (`server_packs_erase.zig`). Before the copy has any name but its
+    // first.
+    const clock_ms = time_now_ms();
+    const put_back = storage_packs.put_back(&storage, clock_ms, work.as) orelse {
+        return failure.set(work.restoring, "could not be written", "its rows about files");
+    };
+    return .{ .workers = workers, .put_back = put_back, .clock_ms = clock_ms };
 }
 
 /// The bytes of the disk that the files of `path` take; null when it
@@ -355,6 +544,7 @@ fn files_move(
     database_copy.rename_new(work.restored, work.db) catch |err| {
         return failure.set(work.db, "could not be named", @errorName(err));
     };
+    work.placed.* = true;
     try folder_sync(work.folder, failure);
     return moved;
 }
@@ -390,16 +580,55 @@ fn file_move_aside(
     name: []const u8,
     failure: *database_copy.Failure,
 ) error{ CopyFailed, OutOfMemory }!void {
+    return file_aside(work, name, .move, failure);
+}
+
+/// Another name, in the folder of what was there, for a file that stays
+/// where it is until another takes its place.
+fn file_keep_aside(
+    work: *const Restore,
+    name: []const u8,
+    failure: *database_copy.Failure,
+) error{ CopyFailed, OutOfMemory }!void {
+    return file_aside(work, name, .link, failure);
+}
+
+/// The names tried for a file that goes aside, when its own is taken there.
+/// What it bounds: the loop below. Why 100: a name is taken by a restore
+/// that was stopped and begun again, or by a program that made a journal
+/// beside a database half moved (`sqlite3`); each adds one.
+const aside_names_max = 100;
+
+fn file_aside(
+    work: *const Restore,
+    name: []const u8,
+    how: enum { move, link },
+    failure: *database_copy.Failure,
+) error{ CopyFailed, OutOfMemory }!void {
     const replaced = try std.fs.path.join(work.arena, &.{ work.folder, work.replaced });
     posix.mkdir(replaced, 0o700) catch |err| switch (err) {
         error.PathAlreadyExists => {},
         else => return failure.set(replaced, "could not be made", @errorName(err)),
     };
     const from = try std.fs.path.joinZ(work.arena, &.{ work.folder, name });
-    const to = try std.fs.path.joinZ(work.arena, &.{ replaced, name });
-    database_copy.rename_new(from, to) catch |err| {
-        return failure.set(from, "could not be moved aside", @errorName(err));
-    };
+    for (0..aside_names_max) |attempt| {
+        // Its own name, or that with a number: nothing that is there is
+        // written over, and nothing stops the restore for a name.
+        const to = if (attempt == 0)
+            try std.fs.path.joinZ(work.arena, &.{ replaced, name })
+        else
+            try std.fmt.allocPrintZ(work.arena, "{s}/{s}.{d}", .{ replaced, name, attempt + 1 });
+        const result = switch (how) {
+            .move => database_copy.rename_new(from, to),
+            .link => posix.linkZ(from, to),
+        };
+        result catch |err| switch (err) {
+            error.PathAlreadyExists => continue,
+            else => return failure.set(from, "could not be moved aside", @errorName(err)),
+        };
+        return;
+    }
+    return failure.set(from, "could not be moved aside", "its name is taken a hundred times");
 }
 
 fn note_write(
@@ -410,6 +639,7 @@ fn note_write(
     const note: data_folder.RestoreNote = .{
         .replaced = work.replaced,
         .source = std.fs.cwd().realpathAlloc(work.arena, work.file) catch work.file,
+        .as = work.as,
     };
     var text = std.ArrayListUnmanaged(u8).empty;
     try note.write(text.writer(work.arena));
@@ -447,7 +677,43 @@ fn file_same(a: []const u8, b: []const u8) bool {
 // Refusals
 // ---------------------------------------------------------------------
 
-fn file_refused(w: std.io.AnyWriter, data: []const u8, file: []const u8) Error!bool {
+/// `restore` with no `--as`: what each word means, and the command with
+/// each. Nothing chooses for the operator, who alone knows which it is.
+pub fn as_missing_write(w: std.io.AnyWriter, data: []const u8, file: []const u8) !void {
+    if (App.uses_pack) {
+        try command_error.write(w, .restore_as_missing, "`restore` needs `--as=site` or " ++
+            "`--as=trial`: only you know which this database is\n" ++
+            "  = saved: nothing was changed\n" ++
+            "  = why: a backup names the files of the site it was made of. Put back as the " ++
+            "site, it erases the files that are deleted. Put back as a trial, it never " ++
+            "erases a file that the backup names, so a trial that was given the site's " ++
+            "bucket does not erase what the site had then\n" ++
+            "  = help: when this database is the site from now on: `kissly restore --as=site " ++
+            "--data={s} {s}`\n" ++
+            "  = help: when it is a copy to look at, and the site runs on or may: `kissly " ++
+            "restore --as=trial --data={s} {s}`, where --data is a folder of the trial's " ++
+            "own\n", .{ data, file, data, file });
+    } else {
+        try command_error.write(w, .restore_as_missing, "`restore` needs `--as=site` or " ++
+            "`--as=trial`: only you know which this database is\n" ++
+            "  = saved: nothing was changed\n" ++
+            "  = why: the database keeps the word, and every start of a trial says that it " ++
+            "is one. This application keeps no files, so the word changes nothing else: a " ++
+            "trial's crons and workers run as the site's do\n" ++
+            "  = help: when this database is the site from now on: `kissly restore --as=site " ++
+            "--data={s} {s}`\n" ++
+            "  = help: when it is a copy to look at, and the site runs on or may: `kissly " ++
+            "restore --as=trial --data={s} {s}`, where --data is a folder of the trial's " ++
+            "own\n", .{ data, file, data, file });
+    }
+}
+
+fn file_refused(
+    w: std.io.AnyWriter,
+    data: []const u8,
+    file: []const u8,
+    as: RestoredAs,
+) Error!bool {
     const stat = posix.fstatat(posix.AT.FDCWD, file, 0) catch |err| {
         const reason = switch (err) {
             error.AccessDenied => return file_forbidden(w, file),
@@ -464,9 +730,9 @@ fn file_refused(w: std.io.AnyWriter, data: []const u8, file: []const u8) Error!b
         try command_error.write(w, .backup_is_folder, "{s} is a folder, and a restore is " ++
             "from a file\n" ++
             "  = saved: nothing was changed\n" ++
-            "  = help: name the database in it: `kissly restore --data={s} {s}/" ++
+            "  = help: name the database in it: `kissly restore --as={s} --data={s} {s}/" ++
             data_folder.database_name ++ "`\n", .{
-            file, data, std.mem.trimRight(u8, file, "/"),
+            file, @tagName(as), data, std.mem.trimRight(u8, file, "/"),
         });
         return true;
     }
@@ -618,6 +884,46 @@ const Env = struct {
         try testing.expect(std.mem.indexOf(u8, env.said.items, words) != null);
     }
 
+    /// Nothing of a restore is left in the folder: no copy that waits,
+    /// nothing of SQLite's beside the name it had, and no note.
+    fn nothing_waits(env: *Env) !void {
+        var dir = try std.fs.cwd().openDir(env.data, .{ .iterate = true });
+        defer dir.close();
+
+        var iterator = dir.iterate();
+        while (try iterator.next()) |entry| {
+            errdefer std.debug.print("{s}\n", .{entry.name});
+            try testing.expect(!std.mem.startsWith(u8, entry.name, data_folder.restored_name));
+            try testing.expect(!std.mem.startsWith(u8, entry.name, data_folder.restoring_name));
+            try testing.expect(!std.mem.eql(u8, entry.name, data_folder.restore_from_name));
+        }
+    }
+
+    /// The restore's row of the database at `path`, read as a start
+    /// reads it.
+    fn restored(env: *Env, path: [:0]const u8) !storage_packs.Restored {
+        _ = env;
+        var failure: database_copy.Failure = .{};
+        const raw = try database_copy.source_open(path, &failure);
+        defer _ = c.sqlite3_close(raw);
+
+        var stmt: ?*c.sqlite3_stmt = null;
+        const sql = "SELECT at_ms, CASE WHEN put_back_as_at_ms = at_ms THEN put_back_as END, " ++
+            "(SELECT count(*) FROM framework_pack_restored) FROM framework_pack_restored;";
+        try testing.expectEqual(c.SQLITE_OK, c.sqlite3_prepare_v2(raw, sql, -1, &stmt, null));
+        defer _ = c.sqlite3_finalize(stmt);
+
+        try testing.expectEqual(c.SQLITE_ROW, c.sqlite3_step(stmt));
+        try testing.expectEqual(1, c.sqlite3_column_int(stmt, 2));
+        const word = c.sqlite3_column_text(stmt, 1) orelse {
+            return .{ .at_ms = c.sqlite3_column_int64(stmt, 0), .as = null };
+        };
+        return .{
+            .at_ms = c.sqlite3_column_int64(stmt, 0),
+            .as = std.meta.stringToEnum(RestoredAs, std.mem.span(word)).?,
+        };
+    }
+
     fn lineage(env: *Env, path: [:0]const u8) !u128 {
         _ = env;
         var storage = try App.Storage.open_existing(path);
@@ -638,7 +944,7 @@ test "restore: the workers that had not finished are said by name, and the site 
     // As an application that packs files has it (`Storage.packs_create`).
     try env.tool("CREATE TABLE framework_pack_hours (hour, tag, looked); " ++
         "INSERT INTO framework_pack_hours VALUES (1, 2, 0);");
-    try restore(env.arena(), env.out(), env.out(), env.data, env.file);
+    try restore(env.arena(), env.out(), env.out(), env.data, env.file, .site);
     try env.expect_said("\n3 workers had not finished: charge_card 2, send_receipt 1 when the " ++
         "copy was made. None is run again: one may have done its work since, and a card would " ++
         "be charged twice. Look at what each was for\n");
@@ -664,33 +970,369 @@ test "restore: the workers that had not finished are said by name, and the site 
     try testing.expectEqual(c.SQLITE_ROW, c.sqlite3_step(count));
     try testing.expectEqual(0, c.sqlite3_column_int(count, 0));
     // Nor are the files that the copy names its own alone: it knows when
-    // it was put back, and erases none of them for a while.
-    var restored: ?*c.sqlite3_stmt = null;
-    const restored_sql = "SELECT at_ms FROM framework_pack_restored;";
-    try testing.expectEqual(
-        c.SQLITE_OK,
-        c.sqlite3_prepare_v2(raw, restored_sql, -1, &restored, null),
-    );
-    defer _ = c.sqlite3_finalize(restored);
-
-    try testing.expectEqual(c.SQLITE_ROW, c.sqlite3_step(restored));
-    const restored_ms = c.sqlite3_column_int64(restored, 0);
+    // it was put back, and as what.
+    const restored = try env.restored(db);
     // This machine's clock, which may be set while the test runs.
-    try testing.expect(@abs(restored_ms - std.time.milliTimestamp()) < std.time.ms_per_day);
-    try testing.expectEqual(c.SQLITE_DONE, c.sqlite3_step(restored));
-    if (App.uses_pack) try env.expect_said("\nFor 7 days from now this database erases no " ++
-        "file that was added before now: ");
+    try testing.expect(@abs(restored.at_ms - std.time.milliTimestamp()) < std.time.ms_per_day);
+    try testing.expectEqual(RestoredAs.site, restored.as.?);
+    try env.expect_said("\nThis database is the site from now on (--as=site).\n");
 
     // SQLite's own copy, whose log is not beside it.
     env.said = .empty;
     try env.tool("DROP TABLE " ++ unfinished ++ ";");
-    try restore(env.arena(), env.out(), env.out(), env.data, env.file);
+    try restore(env.arena(), env.out(), env.out(), env.data, env.file, .site);
     try env.expect_said("\nevery worker had finished when the copy was made\n");
     env.said = .empty;
     try env.tool("UPDATE framework_log SET marker_op = 3;");
-    try restore(env.arena(), env.out(), env.out(), env.data, env.file);
+    try restore(env.arena(), env.out(), env.out(), env.data, env.file, .site);
     try env.expect_said("\nWhich workers had not finished when the copy was made is not known. " ++
         "None is run\n");
+}
+
+test "restore: the database is what the command said, whatever the backup said it was" {
+    var env: Env = undefined;
+    try env.init();
+    defer env.deinit();
+
+    const db = try data_folder.database_path(env.arena(), env.data);
+    const backup = try std.fs.path.joinZ(env.arena(), &.{ env.data, "..", "trial.db" });
+    // A site's backup, as a trial.
+    try restore(env.arena(), env.out(), env.out(), env.data, env.file, .trial);
+    try testing.expectEqual(RestoredAs.trial, (try env.restored(db)).as.?);
+    try env.expect_said("\nThis database is a trial (--as=trial): a copy to look at.\n");
+    // What a trial is not: a server that does nothing.
+    try env.expect_said("Its crons run, and its actions start their workers");
+    if (App.uses_pack) try env.expect_said("It never erases a file that the backup names");
+    try testing.expect(std.mem.indexOf(u8, env.said.items, "the site from now on") == null);
+    // Nor the site: its last line is no command for the site's port.
+    try env.expect_said("\nTo look at the trial, in the project's folder, ");
+    try env.expect_said(" start --address=127.0.0.1 --port=3001 --data=");
+    try testing.expect(std.mem.indexOf(u8, env.said.items, "To run the site on it") == null);
+
+    // The word goes where the database goes: a backup of a trial is one.
+    try backup_command.backup(env.arena(), env.out(), env.out(), env.data, backup);
+    try testing.expectEqual(RestoredAs.trial, (try env.restored(backup)).as.?);
+    // And no further than the next restore: only the operator knows.
+    env.said = .empty;
+    try restore(env.arena(), env.out(), env.out(), env.data, backup, .site);
+    try testing.expectEqual(RestoredAs.site, (try env.restored(db)).as.?);
+    try env.expect_said("\nThis database is the site from now on (--as=site).\n");
+    try testing.expect(std.mem.indexOf(u8, env.said.items, "This database is a trial") == null);
+    // Whoever took the wrong file from the backups is told which it was.
+    try env.expect_said("\nThe backup is a trial's: of a database that was put back with " ++
+        "--as=trial. If you meant the site's backup, this is not it: put that one back.\n");
+    env.said = .empty;
+    try restore(env.arena(), env.out(), env.out(), env.data, backup, .trial);
+    try testing.expect(std.mem.indexOf(u8, env.said.items, "The backup is a trial's") == null);
+    try testing.expectEqual(RestoredAs.trial, (try env.restored(db)).as.?);
+    // The backup is read and not written: it says what it said.
+    try testing.expectEqual(RestoredAs.trial, (try env.restored(backup)).as.?);
+}
+
+test "restore: a backup of a build that did not ask is given the word all the same" {
+    var env: Env = undefined;
+    try env.init();
+    defer env.deinit();
+
+    // A site that was put back by that build, as its backup has it.
+    try env.tool("CREATE TABLE framework_pack_restored (" ++
+        "id INTEGER PRIMARY KEY CHECK (id = 1), at_ms INTEGER NOT NULL CHECK (at_ms > 0)); " ++
+        "INSERT INTO framework_pack_restored (id, at_ms) VALUES (1, 5);");
+    try restore(env.arena(), env.out(), env.out(), env.data, env.file, .trial);
+    const db = try data_folder.database_path(env.arena(), env.data);
+    const restored = try env.restored(db);
+    try testing.expectEqual(RestoredAs.trial, restored.as.?);
+    try testing.expect(restored.at_ms > 5);
+}
+
+test "restore: a restore by a build that did not ask leaves no word, whatever was there" {
+    var env: Env = undefined;
+    try env.init();
+    defer env.deinit();
+
+    const db = try data_folder.database_path(env.arena(), env.data);
+    try restore(env.arena(), env.out(), env.out(), env.data, env.file, .site);
+    const backup = try std.fs.path.joinZ(env.arena(), &.{ env.data, "..", "site.db" });
+    try backup_command.backup(env.arena(), env.out(), env.out(), env.data, backup);
+    try testing.expectEqual(RestoredAs.site, (try env.restored(backup)).as.?);
+    // What that build's restore writes: the time, and nothing else.
+    {
+        var raw: ?*c.sqlite3 = null;
+        try testing.expectEqual(c.SQLITE_OK, c.sqlite3_open(backup, &raw));
+        defer _ = c.sqlite3_close(raw);
+
+        const older = "UPDATE framework_pack_restored SET at_ms = at_ms + 1;";
+        try testing.expectEqual(c.SQLITE_OK, c.sqlite3_exec(raw, older, null, null, null));
+    }
+    try testing.expectEqual(null, (try env.restored(backup)).as);
+    try testing.expectEqual(null, try database_copy.put_back_as_read(env.arena(), backup));
+    // And this build's next restore says of it what it was taken for.
+    env.said = .empty;
+    try restore(env.arena(), env.out(), env.out(), env.data, backup, .site);
+    try testing.expectEqual(RestoredAs.site, (try env.restored(db)).as.?);
+    try env.expect_said("\nThe backup is of a database that an older version had put back, " ++
+        "which did not ask what it was: it was taken for a trial.\n");
+}
+
+test "restore: the copy of a stopped one is ended with its word, and begun again with another" {
+    var env: Env = undefined;
+    try env.init();
+    defer env.deinit();
+
+    const db = try data_folder.database_path(env.arena(), env.data);
+    const stopped = try data_folder.file_path(env.arena(), env.data, data_folder.restored_name);
+    for ([_]RestoredAs{ .site, .trial }) |begun| {
+        const other: RestoredAs = if (begun == .site) .trial else .site;
+        // Stopped when the copy had its name `.restored`, and what was
+        // there was moved aside: the database's name is free.
+        try restore(env.arena(), env.out(), env.out(), env.data, env.file, begun);
+        try std.fs.cwd().rename(db, stopped);
+        const before = try env.restored(stopped);
+        try testing.expectEqual(begun, before.as.?);
+        // What a start reads, to name the command whole.
+        try testing.expectEqual(begun, (try database_copy.put_back_as_read(
+            env.arena(),
+            stopped,
+        )).?);
+
+        // Its own word ends it, and nothing in the copy is written again.
+        env.said = .empty;
+        try restore(env.arena(), env.out(), env.out(), env.data, stopped, begun);
+        try testing.expectEqual(before, try env.restored(db));
+        try env.expect_said(switch (begun) {
+            .site => "\nThis database is the site from now on (--as=site).\n",
+            .trial => "\nThis database is a trial (--as=trial): a copy to look at.\n",
+        });
+        try env.nothing_waits();
+
+        // The other word is the database's word: the copy is made again
+        // of itself, and told.
+        try std.fs.cwd().rename(db, stopped);
+        env.said = .empty;
+        try restore(env.arena(), env.out(), env.out(), env.data, stopped, other);
+        try testing.expectEqual(other, (try env.restored(db)).as.?);
+        try env.expect_said(switch (other) {
+            .site => "\nThis database is the site from now on (--as=site).\n",
+            .trial => "\nThis database is a trial (--as=trial): a copy to look at.\n",
+        });
+        try env.expect_said("\nWorkers that had not finished when the copy was made are not " ++
+            "run\n");
+        try env.nothing_waits();
+    }
+
+    // A copy that a build before the word left there says nothing: either
+    // word ends it, as the start's text has it.
+    for ([_]RestoredAs{ .site, .trial }) |as| {
+        try restore(env.arena(), env.out(), env.out(), env.data, env.file, .site);
+        try std.fs.cwd().rename(db, stopped);
+        {
+            var raw: ?*c.sqlite3 = null;
+            try testing.expectEqual(c.SQLITE_OK, c.sqlite3_open(stopped, &raw));
+            defer _ = c.sqlite3_close(raw);
+
+            const forget = "UPDATE framework_pack_restored SET put_back_as = NULL;";
+            try testing.expectEqual(c.SQLITE_OK, c.sqlite3_exec(raw, forget, null, null, null));
+        }
+        try testing.expectEqual(null, try database_copy.put_back_as_read(env.arena(), stopped));
+        try restore(env.arena(), env.out(), env.out(), env.data, stopped, as);
+        try testing.expectEqual(as, (try env.restored(db)).as.?);
+        try env.nothing_waits();
+    }
+}
+
+test "restore: begun again from another backup, the copy that waited is kept beside" {
+    var env: Env = undefined;
+    try env.init();
+    defer env.deinit();
+
+    const db = try data_folder.database_path(env.arena(), env.data);
+    const stopped = try data_folder.file_path(env.arena(), env.data, data_folder.restored_name);
+    try restore(env.arena(), env.out(), env.out(), env.data, env.file, .site);
+    try std.fs.cwd().rename(db, stopped);
+    // Twice: the name it is kept under is taken the second time.
+    for ([_]RestoredAs{ .trial, .site }) |as| {
+        try restore(env.arena(), env.out(), env.out(), env.data, env.file, as);
+        try testing.expectEqual(as, (try env.restored(db)).as.?);
+        try env.nothing_waits();
+        try std.fs.cwd().rename(db, stopped);
+    }
+    var kept: u32 = 0;
+    var dir = try std.fs.cwd().openDir(env.data, .{ .iterate = true });
+    defer dir.close();
+
+    var walker = try dir.walk(testing.allocator);
+    defer walker.deinit();
+
+    while (try walker.next()) |entry| {
+        if (std.mem.startsWith(u8, entry.basename, data_folder.restored_name)) kept += 1;
+    }
+    // The one that waits now, and the two it took the place of.
+    try testing.expectEqual(3, kept);
+}
+
+test "restore: its time is the newest file's when this machine's clock is behind it" {
+    var env: Env = undefined;
+    try env.init();
+    defer env.deinit();
+
+    // A file that the site added a day after what this machine's clock
+    // says now.
+    const ahead_ms = std.time.milliTimestamp() + std.time.ms_per_day;
+    const object: pack_name.Object = .{
+        .kind = .private,
+        .time_ms = ahead_ms,
+        .random = 7,
+        .size = 1,
+        .extension = .pdf,
+    };
+    var key_buffer: [pack_name.key_size_max]u8 = undefined;
+    const key = object.key_write(&key_buffer);
+    try env.tool(try std.fmt.allocPrintZ(env.arena(), "CREATE TABLE IF NOT EXISTS " ++
+        "framework_packs (file TEXT PRIMARY KEY NOT NULL) WITHOUT ROWID; " ++
+        "INSERT INTO framework_packs (file) VALUES ('{s}');", .{key}));
+    for ([_]RestoredAs{ .trial, .site }) |as| {
+        env.said = .empty;
+        try restore(env.arena(), env.out(), env.out(), env.data, env.file, as);
+        const db = try data_folder.database_path(env.arena(), env.data);
+        try testing.expectEqual(ahead_ms, (try env.restored(db)).at_ms);
+        try env.expect_said("\nThis machine's clock is behind the newest file the backup names.");
+    }
+    // A name that is not one of ours: nothing says how old its file is.
+    try env.tool("INSERT INTO framework_packs (file) VALUES ('a.pdf');");
+    env.said = .empty;
+    const refused = restore(env.arena(), env.out(), env.out(), env.data, env.file, .trial);
+    try testing.expectError(error.Refused, refused);
+    try env.expect_said("could not be written: its rows about files\n");
+}
+
+test "restore: a second one into the folder is refused while the first holds it" {
+    var env: Env = undefined;
+    try env.init();
+    defer env.deinit();
+
+    const db = try data_folder.database_path(env.arena(), env.data);
+    const before = (try std.fs.cwd().statFile(db)).inode;
+    // As another restore holds it from its first step to its last.
+    const held = try posix.open(env.data, .{ .DIRECTORY = true, .CLOEXEC = true }, 0);
+    try posix.flock(held, posix.LOCK.EX | posix.LOCK.NB);
+    for ([_]RestoredAs{ .site, .trial }) |as| {
+        env.said = .empty;
+        const refused = restore(env.arena(), env.out(), env.out(), env.data, env.file, as);
+        try testing.expectError(error.Refused, refused);
+        try env.expect_said("error[restore_running]: a restore is putting a backup into ");
+        // Nothing of its own is left, and the database is the one it was.
+        try env.nothing_waits();
+        try testing.expectEqual(before, (try std.fs.cwd().statFile(db)).inode);
+    }
+    posix.close(held);
+    try restore(env.arena(), env.out(), env.out(), env.data, env.file, .site);
+    try testing.expect(before != (try std.fs.cwd().statFile(db)).inode);
+}
+
+test "restore: what fails after the copy has its name does not say that nothing was changed" {
+    var env: Env = undefined;
+    try env.init();
+    defer env.deinit();
+
+    var placed = false;
+    const work: Restore = .{
+        .arena = env.arena(),
+        .errors = env.out(),
+        .folder = env.data,
+        .file = env.file,
+        .db = try data_folder.database_path(env.arena(), env.data),
+        .note_path = "",
+        .restoring = "",
+        .restored = try data_folder.file_path(env.arena(), env.data, data_folder.restored_name),
+        .replaced = "",
+        .as = .site,
+        .placed = &placed,
+    };
+    var failure: database_copy.Failure = .{};
+    failure.set(env.data, "could not be synced", "InputOutput") catch {};
+    try testing.expectEqual(error.Refused, work.failed(&failure));
+    try env.expect_said("\n  = saved: nothing was changed\n");
+    // The last sync of the folder, after the rename.
+    env.said = .empty;
+    placed = true;
+    try testing.expectEqual(error.Refused, work.failed(&failure));
+    try env.expect_said("error[restore_stopped]: the database is in its place, and the folder " ++
+        "could not be synced after it\n");
+    try testing.expect(std.mem.indexOf(u8, env.said.items, "nothing was changed") == null);
+    // A name that is taken where a file goes aside stops nothing, and
+    // nothing there is written over: a journal that `sqlite3` made beside
+    // a database half moved, or the copy of a restore begun a third time.
+    placed = false;
+    const aside: Restore = .{
+        .arena = work.arena,
+        .errors = work.errors,
+        .folder = work.folder,
+        .file = work.file,
+        .db = work.db,
+        .note_path = "",
+        .restoring = "",
+        .restored = work.restored,
+        .replaced = "site.db.replaced-1",
+        .as = .site,
+        .placed = &placed,
+    };
+    var data = try std.fs.cwd().openDir(env.data, .{});
+    defer data.close();
+
+    for ([_][]const u8{ "first", "second", "third" }) |text| {
+        try data.writeFile(.{ .sub_path = "site.db-wal", .data = text });
+        try file_move_aside(&aside, "site.db-wal", &failure);
+        try testing.expectError(error.FileNotFound, data.access("site.db-wal", .{}));
+    }
+    try data.writeFile(.{ .sub_path = "site.db.restored", .data = "kept" });
+    try file_keep_aside(&aside, "site.db.restored", &failure);
+    try file_keep_aside(&aside, "site.db.restored", &failure);
+    var read: [8]u8 = undefined;
+    inline for (.{
+        .{ "site.db-wal", "first" },       .{ "site.db-wal.2", "second" },
+        .{ "site.db-wal.3", "third" },     .{ "site.db.restored", "kept" },
+        .{ "site.db.restored.2", "kept" },
+    }) |pair| {
+        const path = "site.db.replaced-1/" ++ pair[0];
+        try testing.expectEqualStrings(pair[1], try data.readFile(path, &read));
+    }
+    try data.deleteFile("site.db.restored");
+    try data.deleteTree("site.db.replaced-1");
+
+    // A copy that waits says which word ends it.
+    env.said = .empty;
+    try restore(env.arena(), env.out(), env.out(), env.data, env.file, .trial);
+    try std.fs.cwd().rename(work.db, work.restored);
+    env.said = .empty;
+    try testing.expectEqual(error.Refused, work.failed(&failure));
+    try env.expect_said(try std.fmt.allocPrint(env.arena(), "  = help: when that is cured, end " ++
+        "the one that waits: `kissly restore --as=trial --data={s} {s}`\n", .{
+        env.data, work.restored,
+    }));
+}
+
+test "restore: with no word, what each means is said, and the command with each" {
+    var said: std.ArrayListUnmanaged(u8) = .empty;
+    defer said.deinit(testing.allocator);
+
+    try as_missing_write(said.writer(testing.allocator).any(), "/var/lib/shop", "/b/shop.db");
+    try testing.expectEqualStrings("error[restore_as_missing]: `restore` needs `--as=site` or " ++
+        "`--as=trial`: only you know which this database is\n" ++
+        "  = saved: nothing was changed\n" ++
+        (if (App.uses_pack)
+            "  = why: a backup names the files of the site it was made of. Put back as the " ++
+                "site, it erases the files that are deleted. Put back as a trial, it never " ++
+                "erases a file that the backup names, so a trial that was given the site's " ++
+                "bucket does not erase what the site had then\n"
+        else
+            "  = why: the database keeps the word, and every start of a trial says that it " ++
+                "is one. This application keeps no files, so the word changes nothing else: a " ++
+                "trial's crons and workers run as the site's do\n") ++
+        "  = help: when this database is the site from now on: `kissly restore --as=site " ++
+        "--data=/var/lib/shop /b/shop.db`\n" ++
+        "  = help: when it is a copy to look at, and the site runs on or may: `kissly restore " ++
+        "--as=trial --data=/var/lib/shop /b/shop.db`, where --data is a folder of the trial's " ++
+        "own\n", said.items);
 }
 
 test "restore: a database of a newer build, of another program, of no migrations, and damaged" {
@@ -721,7 +1363,7 @@ test "restore: a database of a newer build, of another program, of no migrations
         defer env.deinit();
 
         try env.tool(case.sql);
-        const refused = restore(env.arena(), env.out(), env.out(), env.data, env.file);
+        const refused = restore(env.arena(), env.out(), env.out(), env.data, env.file, .site);
         try testing.expectError(error.Refused, refused);
         try env.expect_said(case.words);
         try testing.expect(std.mem.indexOf(
@@ -749,7 +1391,7 @@ test "restore: a file this user may not read, and the room the replaced data tak
     defer env.deinit();
 
     // The first restore replaces what `create` made.
-    try restore(env.arena(), env.out(), env.out(), env.data, env.file);
+    try restore(env.arena(), env.out(), env.out(), env.data, env.file, .site);
     try env.expect_said("\nIt takes ");
     try env.expect_said(" MB. When you are sure that you do not need it, delete that folder, " ++
         "whole\n");
@@ -764,7 +1406,7 @@ test "restore: a file this user may not read, and the room the replaced data tak
     const words = try std.fmt.allocPrint(env.arena(), help, .{ env.file, env.file });
     try posix.fchmodat(posix.AT.FDCWD, env.file, 0, 0);
     env.said = .empty;
-    try testing.expect(try file_refused(env.out(), env.data, env.file));
+    try testing.expect(try file_refused(env.out(), env.data, env.file, .site));
     try env.expect_said(words);
 
     // The folder it is in is closed.
@@ -774,6 +1416,6 @@ test "restore: a file this user may not read, and the room the replaced data tak
 
     env.said = .empty;
     const inside = try std.fs.path.join(env.arena(), &.{ folder, "last.db" });
-    try testing.expect(try file_refused(env.out(), env.data, inside));
+    try testing.expect(try file_refused(env.out(), env.data, inside, .trial));
     try env.expect_said("may not read ");
 }
