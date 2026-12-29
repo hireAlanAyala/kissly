@@ -4,7 +4,10 @@
 //! `docs/guide/your-first-app.md` makes of it (`examples/first-app`, the
 //! files the guide's code is taken from: `docs_check.zig` holds the two
 //! together), on the same database, each used in a real browser
-//! (`packages/client/test/first_app_page.js`).
+//! (`packages/client/test/first_app_page.js`). The same for the feature
+//! of `docs/guide/start.md` (`examples/first-feature`), which is another
+//! app on the scaffold: its page is not live, and its action sends back
+//! the piece it changed.
 //!
 //! And what `dev` says of readiness: it says it is running, or that a
 //! saved file was reloaded, only when a page can be served, so the first
@@ -70,19 +73,12 @@ test "scaffolded project: the starter's page, then the guide's app, in a browser
 
     try dir.makeDir("tests");
     for (example_files) |path| try app.copyFile(path, dir, path, .{});
-    // The guide leaves the form's action as the scaffold wrote it, and the
-    // first migration, which a migration that was applied has to be.
+    // The guide leaves the first migration as the scaffold wrote it, which
+    // a migration that was applied has to be.
     const arena = shell.arena.allocator();
-    for ([_][2][]const u8{
-        .{ "src/create_item.ts", "src/create_item.ts" },
-        .{ "schema.sql", "migrations/0001_initial.sql" },
-    }) |pair| try std.testing.expectEqualStrings(
-        try std.fs.cwd().readFileAlloc(
-            arena,
-            try shell.fmt("templates/ts/{s}", .{pair[0]}),
-            64 * 1024,
-        ),
-        try app.readFileAlloc(arena, pair[1], 64 * 1024),
+    try std.testing.expectEqualStrings(
+        try std.fs.cwd().readFileAlloc(arena, "templates/ts/schema.sql", 64 * 1024),
+        try app.readFileAlloc(arena, "migrations/0001_initial.sql", 64 * 1024),
     );
 
     // Its rule as a test, as the guide's last section and
@@ -104,6 +100,76 @@ test "scaffolded project: the starter's page, then the guide's app, in a browser
     try dev.wait_until_log_count("tiger_web.db: migration 3 applied in ", 1);
     try browse(shell, dev.port, "first-app");
     try project_tests_types.check(shell, project);
+}
+
+const feature_example = "examples/first-feature";
+/// The files a reader of `start.md` writes or changes: the feature's.
+const feature_files = [_][]const u8{
+    "schema.sql",
+    "migrations/0002_add_votes.sql",
+    "src/list_items.ts",
+    "src/show_item.ts",
+    "src/add_vote.ts",
+    "tests/one_vote.test",
+};
+
+// What the guide's first page says, in its order: the feature is written
+// while `dev` runs, its one test is played by name and with all the
+// others, the test fails when the rule is broken, and a browser votes.
+test "scaffolded project: the feature of the guide's first page, in a browser" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    const project = try project_tests.project_new(shell);
+    defer std.fs.cwd().deleteTree(project) catch {};
+
+    var dir = try std.fs.openDirAbsolute(project, .{});
+    defer dir.close();
+
+    var feature = try std.fs.cwd().openDir(feature_example, .{});
+    defer feature.close();
+
+    var dev = try ProjectServer.start(shell, project);
+    defer dev.stop();
+
+    try dir.makeDir("tests");
+    for (feature_files) |path| try feature.copyFile(path, dir, path, .{});
+    try dev.wait_until_log_count("tiger_web.db: applying migration 2 (0002_add_votes.sql)", 1);
+
+    try shell.env.put("TIGERWEB_ZIG", project_tests.zig_exe);
+    try shell.env.put("TIGERWEB_CACHE", try project_tests.toolchain_cache(shell));
+    const one_vote = [_][]const u8{"tests/one_vote.test"};
+    try project_tests_check.check_tests_expect(shell, project, &one_vote, 0, .{
+        .stdout = "1 test passed, 4 steps\n",
+    });
+    try project_tests_check.check_expect(shell, project, 0, .{
+        .stdout = "1 test passed, 4 steps\n" ++
+            "6400 random requests in 32 runs: nothing went wrong\n",
+    });
+    try browse(shell, dev.port, "first-feature");
+    try project_tests_types.check(shell, project);
+
+    // "Then break the rule in the code and see the test fail."
+    try project_tests.handler_edit(
+        shell,
+        dir,
+        "src/add_vote.ts",
+        "WHERE item_id = ?1 AND visitor = ?2\", [ctx.id, ctx.visitor]),",
+        "WHERE item_id = ?1\", [ctx.id]),",
+    );
+    try project_tests_check.check_tests_expect(shell, project, &one_vote, 1, .{
+        .stdout = "failed: a person votes for an item once\n" ++
+            "  --> tests/one_vote.test:13:17\n" ++
+            "   |\n" ++
+            "12 | bob POST /items/$milk/votes\n" ++
+            "13 |     -> add_vote ok\n" ++
+            "   |                 ^^ it answered `already_voted`\n" ++
+            "   |\n" ++
+            "   = page: { message : You have already voted for Milk. }\n" ++
+            "\n1 of 1 test failed\n",
+    });
 }
 
 /// The mistake the guide makes once its rule is a test ("Write the rule as

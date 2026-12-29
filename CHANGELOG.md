@@ -6,6 +6,24 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#189](https://github.com/hireAlanAyala/tiger_web/pull/189)
+
+  The guide has a first page that is enough for a first feature, and shorter pages behind it.
+
+  - `tigerweb/guide/start.md`: a table, an action, a page and a test, in under 1,200 words. Its last
+    table names every other page, when to open it and how long it is. `AGENTS.md`, `new` and
+    `--help` point at it.
+  - It shows the recommended way for a page to show a change: the action's own `render` sends back
+    the piece it changed. `// live` is for changes that other people make.
+  - A new project follows it: its page is not live, and `create_item`'s own `render` sends back
+    the list. `your-first-app.md` makes the page live where people watch each other's votes.
+  - `actions.md` and `time.md` take the place of `prefetch.md` and `an-application-in-parts.md`,
+    `rules.md` and `changing-a-live-site.md` of `where-a-rule-goes.md`. `what-is-taken-care-of.md`
+    is gone. `workers.md` is 1,200 words, and was 7,400.
+  - `changing-a-live-site.md` answers in one place what an update does to rows, open pages and the
+    start. The build's errors about tables name it.
+  - A project you have keeps its own `AGENTS.md`: compare it with a new project's.
+
 - [#187](https://github.com/hireAlanAyala/tiger_web/pull/187)
 
   A site on a server with one processor core is about twenty times faster.

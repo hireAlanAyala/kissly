@@ -43,7 +43,7 @@ failed: complete_order: an `assert` in it did not hold
 
 **It cannot find** a wrong price, somebody else's order on a page, or a
 request that saves twice. Nothing in the code says these are wrong. An
-[`assert` or a constraint](where-a-rule-goes.md) does.
+[`assert` or a constraint](rules.md) does.
 
 Lines that begin `never sent`, `never reached`, `never ended` or `note:`
 fail nothing.
@@ -90,7 +90,7 @@ step  orders.status pending -> failed complete_order  seen in fail_returns_stock
   every status reached. Only breaking the rule shows that its test
   notices.
 - **An `ends` line:** decide who notices: a cron that looks for rows left
-  waiting, or [`keep: true`](where-a-rule-goes.md).
+  waiting, or [`keep: true`](workers.md#how-a-run-ends).
 - **A `writes` line:** after you fix a rule in one action, the others
   that write the column may need it too.
 - **A `query` line** is no fault: a small table may be read whole. Drop

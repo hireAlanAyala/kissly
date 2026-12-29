@@ -44,7 +44,7 @@ Run it as a site: `build` on your machine, the rest on the server's
 
 tiger-web <command> --help  its options, an example, what its exit codes mean
 tiger-web --version         which release this is, and of which commit
-The guide is in every project: tigerweb/guide/your-first-app.md
+The guide is in every project: tigerweb/guide/start.md
 ```
 
 ## The CLI
@@ -67,7 +67,7 @@ Always given:
 The files are the project's own from then on: nothing writes them again.
 
 Exit 0: made. 1: refused, and nothing was made.
-Guide: tigerweb/guide/your-first-app.md, in the project
+Guide: tigerweb/guide/start.md, in the project
 ```
 
 | Flag | Takes | When not given |

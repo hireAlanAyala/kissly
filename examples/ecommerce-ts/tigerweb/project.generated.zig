@@ -898,7 +898,7 @@ pub fn schema(comptime Schema: type, comptime Migration: type) Schema {
     };
     return .{
         .sql = @embedFile("schema/schema.sql"),
-        .digest = 0xed270f6e7d3315fac9840ac2e50b7f7fcdede558e4e0134b96fd6c12bc43cc3d,
+        .digest = 0xc0fb453b3ddf792bf52082f1195c948fb64f7cda4d74d640f0b2b3b5cc354bb3,
         .migrations = migrations,
     };
 }
@@ -907,4 +907,4 @@ pub fn schema(comptime Schema: type, comptime Migration: type) Schema {
 /// and of the manifest written with it, as the scanner computed it.
 /// A sidecar states in READY the digest of the build its table was
 /// generated in, and the server refuses a sidecar of another build.
-pub const build_digest: u128 = 0xdc574e9f23f01a390eb35566e6fa3a41;
+pub const build_digest: u128 = 0x896b2450d073de20f2889b96211173ad;

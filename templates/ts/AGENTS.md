@@ -4,24 +4,27 @@ Kissly takes care of the plumbing: a save is whole or did not happen, and
 two people never overwrite each other. Your work is the business rules:
 writing them, testing them, and finding the ones nobody wrote.
 
+The guide is in `tigerweb/guide/`. **Read its `start.md` before you write
+code.** It is enough for a first feature, and its last table says which page to
+open when, and how long each is. Open a page when you are about to write that
+part, and no other.
+
 ## The parts
 
 | Part | Where | Read |
 |---|---|---|
-| Action: one thing a person does, or one page | `src/<name>.ts` | `your-first-app.md` |
+| Action: one thing a person does, or one page. How to cut a feature | `src/<name>.ts` | `actions.md` |
 | Worker: one call to an outside service. It decides nothing | `src/<name>.ts` | `workers.md` |
 | Cron: work that is owed | `src/<name>.ts` | `cron.md` |
-| Tables, and what one value may be | `schema.sql`, `migrations/` | `where-a-rule-goes.md` |
+| Rules: in the handler, an `assert` or the schema | `src/<name>.ts`, `schema.sql` | `rules.md` |
+| Tables that change, on a site in use | `schema.sql`, `migrations/` | `changing-a-live-site.md` |
 | Business rules in plain words, numbered | `RULES.md` | |
 | Tests, one for each rule | `tests/*.test` | `testing.md` |
 | What the rules do and which of them a test reached (generated) | `audit.txt` | `testing.md` |
 
-The guide is in `tigerweb/guide/`. Read the page for the part you are about
-to write, when you are about to write it, and no other. How to cut a
-feature into parts: `an-application-in-parts.md`. Who may do what:
-`sessions.md`. Showing what changed: `after-a-write.md`. A build error says
-what to write. If that is not enough, search `build-errors.md` for its name
-in brackets; it is far too long to read.
+Who may do what: `sessions.md`. Showing what changed: `after-a-write.md`. A
+build error says what to write. If that is not enough, search
+`build-errors.md` for its name in brackets; it is far too long to read.
 
 ## Which tool, when
 
@@ -107,7 +110,7 @@ all at once, one for each part the feature touched:
 - **Pages**: every `render`, the scripts and signals, what is shown after a
   write. Read `after-a-write.md`, `forms.md`, `action-order.md`.
 - **Actions and tables**: `route`, `prefetch`, `handle`, SQL, `schema.sql`.
-  Read `where-a-rule-goes.md`, `prefetch.md`.
+  Read `actions.md`, `rules.md`, and `changing-a-live-site.md` if tables changed.
 - **Workers and crons**, with the actions they call. Read `workers.md`,
   `cron.md`.
 - **Practices and tests**: "How the code is written" below against the code,

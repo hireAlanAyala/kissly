@@ -2632,7 +2632,7 @@ error[sql_column_unknown]: SQL names a column that is not there
   |
   = in: [prefetch] .get_order
   = why: the server runs this SQL on the tables `schema.sql` makes, where SQLite refuses it: whatever runs it would fail, each time
-  = help: name a column the table has. A new column is made in `schema.sql` and in a migration: `tigerweb/guide/where-a-rule-goes.md`, "Changing the tables"
+  = help: name a column the table has. A new column is made in `schema.sql` and in a migration: `tigerweb/guide/changing-a-live-site.md`, "Change a table"
           `orders`, last changed by 0001_initial.sql, has: id, total, state
 ```
 
@@ -2650,7 +2650,7 @@ error[sql_table_unknown]: SQL names a table that is not there
   |
   = in: [prefetch] .get_order
   = why: the server runs this SQL on the tables `schema.sql` makes, where SQLite refuses it: whatever runs it would fail, each time
-  = help: name a table the project has. A new table is made in `schema.sql` and in a migration: `tigerweb/guide/where-a-rule-goes.md`, "Changing the tables"
+  = help: name a table the project has. A new table is made in `schema.sql` and in a migration: `tigerweb/guide/changing-a-live-site.md`, "Change a table"
           The tables are: orders, stock
 ```
 
@@ -5134,7 +5134,7 @@ error[schema_not_migrated]: schema.sql has what no migration makes
   |   ^^^^^^ `items.weight` is in schema.sql, and no migration makes it
   |
   = why: `schema.sql` makes a new database, and a database that exists is changed by the migrations only: after all of them it must be what `schema.sql` makes, or a new database and an old one would differ
-  = help: write the change as the next migration too, and leave the ones before it as they are. A new column goes last among its table's columns, where ALTER TABLE puts it. Anything else: `tigerweb/guide/where-a-rule-goes.md`, "Changing the tables"
+  = help: write the change as the next migration too, and leave the ones before it as they are. A new column goes last among its table's columns, where ALTER TABLE puts it. Anything else: `tigerweb/guide/changing-a-live-site.md`, "Change a table"
           -- migrations/0002_add_items_weight.sql
           ALTER TABLE items ADD COLUMN weight INTEGER NOT NULL DEFAULT 0;
 ```
@@ -5167,7 +5167,7 @@ error[schema_object_differs]: schema.sql and the migrations make two different t
   |                      ^^^^^ `CHECK` here, `)` after the migrations
   |
   = why: `schema.sql` makes a new database, and a database that exists is changed by the migrations only: after all of them it must be what `schema.sql` makes, or a new database and an old one would differ. They are compared word by word: the order of the columns, every default and every constraint; not the comments, the white space or the case of a word
-  = help: write the change as the next migration, or copy the words from one to the other if they mean the same. A constraint on a table that exists needs the table made again: `tigerweb/guide/where-a-rule-goes.md`, "Changing the tables"
+  = help: write the change as the next migration, or copy the words from one to the other if they mean the same. A constraint on a table that exists needs the table made again: `tigerweb/guide/changing-a-live-site.md`, "Change a table"
           `items` as the migrations leave it, last changed by 0001_initial.sql:
           CREATE TABLE items (
             id TEXT PRIMARY KEY,
@@ -5221,7 +5221,7 @@ error[schema_default_changes]: a column's default is another value each time
   |   ^^^^^ the default of `plans.since` reads the clock
   |
   = why: a handler's INSERT that leaves the column out would write a value no replay writes again, so the server refuses the INSERT when it runs
-  = help: take the default out, in `schema.sql` and in a migration, and give the value in the INSERT: `ctx.now` or `ctx.random`, as a parameter. SQLite changes no default in place: the table is made again, `tigerweb/guide/where-a-rule-goes.md`, "Changing the tables"
+  = help: take the default out, in `schema.sql` and in a migration, and give the value in the INSERT: `ctx.now` or `ctx.random`, as a parameter. SQLite changes no default in place: the table is made again, `tigerweb/guide/changing-a-live-site.md`, "Change a table"
 ```
 
 ## `schema_missing`
@@ -5341,7 +5341,7 @@ error[migration_needs_empty_table]: a column SQLite adds only to an empty table
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ SQLite's words: Cannot add a NOT NULL column with default value NULL
   |
   = why: the statement works here, where the tables have no rows, and fails on a database that has some: every row there needs a value for the new column, and SQLite takes only a constant for it
-  = help: give the column a constant DEFAULT (`DEFAULT 0`, `DEFAULT ''`), leave NOT NULL out, or make the table again with the rows' values written by the migration: `tigerweb/guide/where-a-rule-goes.md`, "Changing the tables"
+  = help: give the column a constant DEFAULT (`DEFAULT 0`, `DEFAULT ''`), leave NOT NULL out, or make the table again with the rows' values written by the migration: `tigerweb/guide/changing-a-live-site.md`, "Change a table"
 ```
 
 ## `migration_failed`
@@ -5356,7 +5356,7 @@ error[migration_failed]: SQLite cannot run a statement of the project's tables
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ SQLite: no such table: itens
   |
   = why: the build runs `schema.sql`, and the migrations one after the other, on empty databases in memory, as a server does when it starts; this one stopped there
-  = help: correct the statement. A table that is made again is made under a new name, filled, and renamed last, and a view that reads it is dropped first and made again after: `tigerweb/guide/where-a-rule-goes.md`, "Changing the tables"
+  = help: correct the statement. A table that is made again is made under a new name, filled, and renamed last, and a view that reads it is dropped first and made again after: `tigerweb/guide/changing-a-live-site.md`, "Change a table"
 ```
 
 ## `foreign_key_no_parent`

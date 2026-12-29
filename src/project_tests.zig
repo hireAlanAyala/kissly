@@ -4025,8 +4025,9 @@ test "scaffolded project: a server held up pairs every process that connected me
     // them all queued at its socket, and a process whose connect finds
     // no room there fails at once (EAGAIN) and exits before it pairs:
     // started again under another pid, its first start lost. Here the
-    // server is stopped while all seven start, and resumed once each has
-    // connected or failed to: every one of them pairs.
+    // server is stopped once it has started all seven, while they load,
+    // and resumed once each has connected or failed to: every one of them
+    // pairs.
     if (builtin.os.tag != .linux) return error.SkipZigTest;
 
     const shell = try Shell.create(std.testing.allocator);
@@ -4048,7 +4049,17 @@ test "scaffolded project: a server held up pairs every process that connected me
     defer server.stop();
     defer paths.shared_memory_remove(server.port);
 
-    // Stopped as soon as it is ready: its processes are starting.
+    // Its port is written before it starts its processes: stopped then, it
+    // may have started none, and the rest are never there to connect.
+    const processes = 1 + built_worker_processes;
+    for (0..ready_poll_count_max) |_| {
+        const requests = try server.children_of_role("requests");
+        const workers = try server.children_of_role("worker");
+        if (requests.len + workers.len == processes) break;
+        std.time.sleep(ready_poll_interval_ms * std.time.ns_per_ms);
+    } else return error.ProcessesNeverStarted;
+
+    // Stopped now: they are started, and load before they connect.
     const server_pid = server.child.?.id;
     try std.posix.kill(server_pid, std.posix.SIG.STOP);
     var stopped = true;
@@ -4056,7 +4067,6 @@ test "scaffolded project: a server held up pairs every process that connected me
 
     // Each says it connected (stdout, the file the port went to) or that
     // it could not (stderr, the log).
-    const processes = 1 + built_worker_processes;
     const output_path = try shell.fmt("{s}/port.txt", .{project});
     for (0..ready_poll_count_max) |_| {
         const arena = shell.arena.allocator();

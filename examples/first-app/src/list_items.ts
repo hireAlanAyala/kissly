@@ -1,8 +1,8 @@
 import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleContext, RenderContext, Page } from "tigerweb-node";
 
 // The page: a form that adds an item, and the items. `// live` keeps it
-// current: when anyone adds an item, every browser that has the page open
-// is sent the new list.
+// current: when anyone adds an item or votes, every browser that has the
+// page open is sent the new list.
 
 // [route] .list_items
 // match GET /
@@ -29,13 +29,17 @@ export function handle(_ctx: HandleContext): string {
   return "ok";
 }
 
-// [render] .list_items
-export function render(ctx: RenderContext, page: Page): void {
-  const items = ctx.prefetched.items as { id: string; name: string; votes: number }[];
+/** The items as the page shows them. */
+export function item_list(items: { id: string; name: string; votes: number }[]): string {
   const rows = items.map((item) => `<li id="item-${item.id}" data-id="${item.id}">
   ${item.name}: ${item.votes}
   <button onclick="vote(this)">Vote</button>
 </li>`);
+  return `<ul id="items">${rows.join("") || `<li id="empty">No items yet.</li>`}</ul>`;
+}
+
+// [render] .list_items
+export function render(ctx: RenderContext, page: Page): void {
   page.html(`<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -65,8 +69,7 @@ async function vote(button) {
   <button>Add</button>
 </form>
 <p id="message" role="status">{{message}}</p>
-<ul id="items">${rows.join("")}</ul>
-${items.length === 0 ? `<p id="empty">No items yet.</p>` : ``}
+${item_list(ctx.prefetched.items)}
 </body>
 </html>`, {});
 }

@@ -1,7 +1,7 @@
 # Decision: an application's own rules, as explored, and the verdict
 
 **Date:** 2026-12-13. The owner asked for this to be documented as
-explored, with this verdict. For users: `docs/guide/where-a-rule-goes.md`.
+explored, with this verdict. For users: `docs/guide/rules.md`.
 
 ## The handler decides, and the database is thin (owner, 2026-12-26)
 
@@ -317,6 +317,6 @@ false is not an invariant: two agents who mended the booking application met an
 `assert` over two tables that the clock broke. A failed `assert` stops a
 request of somebody, so it says only what no correct run can break.
 
-The guide says so in `where-a-rule-goes.md`. Not built, and worth trying:
+The guide says so in `rules.md`. Not built, and worth trying:
 `audit.txt` prints the comment above each `assert` beside its condition, so
 that the list reads as the application's rules.

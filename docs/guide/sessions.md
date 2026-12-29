@@ -36,6 +36,21 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 }
 ```
 
+### Who may see what
+
+Ask only for rows of theirs, in the query:
+
+```ts
+// [prefetch] .get_order
+order: db.query(
+  "SELECT ... FROM orders WHERE id = ?1 AND (visitor = ?2 OR user_id = ?3)",
+  [ctx.id, ctx.visitor, ctx.user],
+),
+```
+
+Anyone else gets "Order not found", as for one that does not exist. A live page
+is rendered for whoever opened it, so the same holds there.
+
 ### What a user may do: staff and customers
 
 A role is a row of yours, and each action that needs one reads it:

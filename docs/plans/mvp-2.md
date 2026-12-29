@@ -187,7 +187,7 @@ between two runs means nothing. The costliest left, in this order:
 - [x] The 16 places all workers shared: each has its own now, fair workers.
 - [x] What the guide did not say, found by experiment: how an application
   of some size is cut into actions, crons and workers
-  (`../guide/an-application-in-parts.md`); `at` takes no seconds (`after 5s`
+  (`../guide/actions.md`); `at` takes no seconds (`after 5s`
   does); `expectRows` takes a written number only.
 - [x] The first build's refusals: `ctx` and `db` must have those names also
   when unused (the guide says so now); a new project refused an import that
@@ -395,7 +395,8 @@ From `syntax-audit.md` unless said otherwise.
 - [ ] One set of worker pages out of three: the site's Workers (Rust, what a
   worker is) and Small workers (TypeScript, how to write one), and the
   guide's `workers.md` (693 lines, everything). One short page to start
-  with, one to look things up in.
+  with, one to look things up in. The guide's is 1,200 words since
+  2026-12-28; the site's two are left.
 - [x] `ctx.dispatch` becomes `ctx.call` (owner, 2026-12-27): which call of
   which page this action is. "Dispatch" is our word, and in React it is
   something one does, not something one reads. Breaking: the SDK, the guide,
@@ -536,9 +537,9 @@ Two cuts need no experiment and go with the project's agent file: the
 protocol leaves the guide, and `AGENTS.md` says to search the build errors,
 not read them. The rest waits for what experiment 1 shows.
 
-- [ ] **One page to begin with**: enough to build a first feature, and
+- [x] **One page to begin with** (`start.md`, 2026-12-28): enough to build a first feature, and
   nothing else. It names the page to open for each thing that comes after.
-- [ ] **Sections**, in the order a developer meets them:
+- [ ] **Sections** (steps 1 to 4 of eight are done: `guide-sections.md`), in the order a developer meets them:
 
   | Section | What it answers | Pages today |
   |---|---|---|
@@ -553,7 +554,8 @@ not read them. The rest waits for what experiment 1 shows.
 - [ ] **Each page is read alone, in one sitting**: about 1,500 words at
   most, one question, the answer first. A longer one is split where its
   question changes. A side subject is a link, not a paragraph.
-- [ ] **The list of pages says when to open each one**, and how long it is.
+- [x] **The list of pages says when to open each one**, and how long it is
+  (the last table of `start.md`).
 - [x] `sidecar-protocol.md` is for whoever writes a language adapter, not
   for an application's developer: it moves out of the guide.
 - [ ] The three pages about workers become one ("One set of worker pages

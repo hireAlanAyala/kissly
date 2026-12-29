@@ -6,7 +6,7 @@
 //   assert(products.length <= items.length);
 //
 // It has no message: the line is the message, and why it holds is a
-// comment above it (docs/guide/where-a-rule-goes.md). So what is thrown
+// comment above it (docs/guide/rules.md). So what is thrown
 // must name the line. Its stack starts at the line that called
 // `assert`, and the sidecar (dispatch.ts) and the worker host
 // (worker_host.ts) put that line in the text the server's log and the
