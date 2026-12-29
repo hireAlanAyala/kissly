@@ -1698,13 +1698,13 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             const request_id = server.sidecar_next_request_id;
             server.sidecar_next_request_id +%= 1;
 
-            const body = msg.body[0..slot.sidecar.body_len];
             const frame_len = HandleRender.build_frame(slot_buf, request_id, &.{
                 .context = operation_context(slot),
                 .operation = @intFromEnum(msg.operation),
                 .id = msg.id,
                 .route = route,
-                .body = body,
+                .body = msg.body[0..slot.sidecar.body_len],
+                .packs = Packing.vouch(server),
                 .rows_data = rows_data,
                 .row_set_count = row_set_count,
             });
@@ -3987,10 +3987,10 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         }
 
         /// Send handle_render CALL for a slot whose route+prefetch
-        /// completed. Bumps request_id, sends, transitions to
-        /// .handle_pending. On send failure: answer the failure page
-        /// (nothing applied) and reset the slot. Returns false in both cases — terminal
-        /// or awaiting callback, the dispatch loop exits either way.
+        /// ended. Bumps request_id, sends, transitions to
+        /// .handle_pending. On send failure: the failure page (nothing
+        /// applied), the slot reset. Returns false either way: the
+        /// dispatch loop exits.
         fn send_handle_render_for_slot(
             server: *Server,
             slot: *PipelineSlot,
@@ -4024,13 +4024,14 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             const request_id = server.sidecar_next_request_id;
             server.sidecar_next_request_id +%= 1;
             // No route section: the first CALL ran the handler's
-            // `route`, and msg.id and body are its results.
+            // `route`; msg.id and body are its results.
             const frame_len = HandleRender.build_frame(slot_buf, request_id, &.{
                 .context = operation_context(slot),
                 .operation = @intFromEnum(msg.operation),
                 .id = msg.id,
                 .route = null,
                 .body = body,
+                .packs = Packing.vouch(server),
                 .rows_data = rows_data,
                 .row_set_count = row_set_count,
             });

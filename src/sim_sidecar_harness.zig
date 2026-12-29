@@ -33,6 +33,7 @@ const wal_framework = @import("framework/wal.zig");
 const EntryHeader = wal_framework.EntryHeader;
 const revocations = @import("framework/revocations.zig");
 const failure_record = @import("framework/failure_record.zig");
+const pack_fields = @import("framework/pack_fields.zig");
 const failure_page = @import("framework/failure_page.zig");
 const sim_io = @import("sim_io.zig");
 const Packs = @import("framework/server_packs.zig").Packs;
@@ -178,6 +179,10 @@ pub const SubmittedSeen = struct {
     id: u128,
     body_buf: [App.body_max]u8,
     body_len: u16,
+    /// A handle_render's: the names of the packed files that the server
+    /// vouched for among the body's fields, each after its length.
+    packs_buf: [pack_fields.section_size_max]u8 = undefined,
+    packs_len: u16 = 0,
     row_set_count: u8,
     rows_buf: [rows_max]u8,
     rows_len: u16,
@@ -186,6 +191,10 @@ pub const SubmittedSeen = struct {
 
     pub fn body(seen: *const SubmittedSeen) []const u8 {
         return seen.body_buf[0..seen.body_len];
+    }
+
+    pub fn packs(seen: *const SubmittedSeen) []const u8 {
+        return seen.packs_buf[0..seen.packs_len];
     }
 
     pub fn rows(seen: *const SubmittedSeen) []const u8 {
@@ -270,6 +279,13 @@ pub const SimSidecar = struct {
     /// second dispatch, after the first.
     dispatch_worker_name_second: ?[]const u8,
 
+    /// The packed files that every handle answer deletes from here on
+    /// (`pack.delete`; protocol 31), whatever the operation: a request's
+    /// or a submitted operation's, and a cron's when its answer is the
+    /// scripted one. With `writes_mutations_only`, a request's read
+    /// deletes none. Each name as given, well-formed or not.
+    handle_deletes: []const []const u8 = &.{},
+
     /// When set, the next submitted operation's handle RESULT
     /// dispatches this worker. Once: cleared when used, or two workers
     /// whose operations dispatch each other would never end.
@@ -332,6 +348,11 @@ pub const SimSidecar = struct {
     /// of the CALL in its SHM slot, good until the slot carries another
     /// CALL.
     body_seen: ?[]const u8,
+
+    /// The packed files that CALL vouched for among the body's fields:
+    /// their names, each after its length (`pack_fields.zig`). A slice
+    /// of the CALL, as `body_seen` is.
+    packs_seen: ?[]const u8,
 
     /// The row set count of the last handle_render CALL for a request:
     /// how many of its prefetch's queries the server ran and sent.
@@ -654,6 +675,7 @@ pub const SimSidecar = struct {
             .route_body = null,
             .route_operation = null,
             .body_seen = null,
+            .packs_seen = null,
             .row_sets_seen = null,
             .rows_seen = null,
             .handle_result_cut_short = false,
@@ -925,7 +947,7 @@ pub const SimSidecar = struct {
         var flag: protocol.ResultFlag = .success;
 
         if (function == .handle_render) {
-            // 1-RT combined: [status][session][writes][dispatches][html]
+            // 1-RT combined: [status][session][writes][dispatches][deletes][html]
             // Args start with the operation. A worker's operation is
             // never run by this CALL: it runs in a worker process.
             assert(args.len >= 2);
@@ -937,6 +959,7 @@ pub const SimSidecar = struct {
             self.row_sets_seen = handle_render_row_set_count(args);
             self.rows_seen = handle_render_rows(args);
             self.body_seen = handle_render_body(args);
+            self.packs_seen = handle_render_packs(args);
             flag = switch (self.route_decline) {
                 .never => .success,
                 .routed => if (routed) .route_declined else .success,
@@ -981,6 +1004,7 @@ pub const SimSidecar = struct {
                     if (writes) self.write_sql else null,
                     if (writes) self.write_param else null,
                     if (writes) self.write_sql_second else null,
+                    if (writes) self.handle_deletes else &.{},
                 );
                 // A request's render ran: its page is one html item, or
                 // the list a test gave.
@@ -1206,6 +1230,7 @@ pub const SimSidecar = struct {
             if (scripted) self.cron_write_sql else null,
             null,
             null,
+            if (scripted) self.handle_deletes else &.{},
         );
         const page = if (scripted) self.cron_page else "";
         data_pos += items_unrendered_write(data_buf[data_pos..], page);
@@ -1337,6 +1362,7 @@ pub const SimSidecar = struct {
                     writes[0],
                     null,
                     writes[1],
+                    self.handle_deletes,
                 );
                 data_pos += items_unrendered_write(data_buf[data_pos..], self.submitted_page);
                 if (self.handle_result_cut_short) data_pos = 1;
@@ -1412,6 +1438,7 @@ pub const SimSidecar = struct {
     /// and body, and the rows of its prefetch's queries.
     fn submitted_handle_parse(args: []const u8) SubmittedSeen {
         const body = handle_render_body(args);
+        const packs = handle_render_packs(args);
         const rows = handle_render_rows(args);
         assert(body.len <= App.body_max);
         assert(rows.len <= SubmittedSeen.rows_max);
@@ -1420,10 +1447,12 @@ pub const SimSidecar = struct {
             .id = std.mem.readInt(u128, args[2..18], .little),
             .body_buf = undefined,
             .body_len = @intCast(body.len),
+            .packs_len = @intCast(packs.len),
             .row_set_count = handle_render_row_set_count(args),
             .rows_buf = undefined,
             .rows_len = @intCast(rows.len),
         };
+        stdx.copy_disjoint(.exact, u8, seen.packs_buf[0..packs.len], packs);
         stdx.copy_disjoint(.exact, u8, seen.body_buf[0..body.len], body);
         stdx.copy_disjoint(.exact, u8, seen.rows_buf[0..rows.len], rows);
         return seen;
@@ -1482,20 +1511,29 @@ pub const SimSidecar = struct {
         return args[body_at + 2 ..][0..body_len];
     }
 
-    /// The row set count of handle_render args, after the body.
-    fn handle_render_row_set_count(args: []const u8) u8 {
+    /// The names of the packed files that handle_render args vouch for,
+    /// each after its length (`pack_fields.zig`), after the body.
+    fn handle_render_packs(args: []const u8) []const u8 {
         const body = handle_render_body(args);
         const body_end = @intFromPtr(body.ptr) - @intFromPtr(args.ptr) + body.len;
-        assert(body_end < args.len);
-        return args[body_end];
+        const packs_len = std.mem.readInt(u16, args[body_end..][0..2], .big);
+        return args[body_end + 2 ..][0..packs_len];
+    }
+
+    /// The row set count of handle_render args, after the packed files.
+    fn handle_render_row_set_count(args: []const u8) u8 {
+        const packs = handle_render_packs(args);
+        const packs_end = @intFromPtr(packs.ptr) - @intFromPtr(args.ptr) + packs.len;
+        assert(packs_end < args.len);
+        return args[packs_end];
     }
 
     /// The row sets of a handle_render CALL, after their count.
     fn handle_render_rows(args: []const u8) []const u8 {
-        const body = handle_render_body(args);
-        const body_end = @intFromPtr(body.ptr) - @intFromPtr(args.ptr) + body.len;
-        assert(body_end < args.len);
-        return args[body_end + 1 ..];
+        const packs = handle_render_packs(args);
+        const packs_end = @intFromPtr(packs.ptr) - @intFromPtr(args.ptr) + packs.len;
+        assert(packs_end < args.len);
+        return args[packs_end + 1 ..];
     }
 
     /// The keys of one query (mode `query_all`), named "k":
@@ -1648,6 +1686,7 @@ pub const SimSidecar = struct {
     /// and the user: 16 LE][keep: 0][write_count: u8][rows: unstated
     /// each] then per write [sql_len: u16 BE][sql][param_count: 0]
     /// [dispatch_count: u8][name_len: u8][name][args_len: u16 BE][args]
+    /// [delete_count: u8] then per file it deletes [name_len: u8][name]
     /// Whether `operation` is a worker's failure operation.
     fn failure_operation_is(operation: App.Operation) bool {
         for (std.enums.values(App.Operation)) |worker| {
@@ -1681,6 +1720,7 @@ pub const SimSidecar = struct {
         write_sql: ?[]const u8,
         write_param: ?[]const u8,
         write_sql_second: ?[]const u8,
+        deletes: []const []const u8,
     ) usize {
         var pos: usize = 0;
         const status_name = "ok";
@@ -1732,6 +1772,14 @@ pub const SimSidecar = struct {
             pos += 2;
             stdx.copy_disjoint(.exact, u8, buf[pos..][0..args.len], args);
             pos += args.len;
+        }
+        buf[pos] = @intCast(deletes.len);
+        pos += 1;
+        for (deletes) |name| {
+            buf[pos] = @intCast(name.len);
+            pos += 1;
+            stdx.copy_disjoint(.exact, u8, buf[pos..][0..name.len], name);
+            pos += name.len;
         }
         return pos;
     }
@@ -2064,7 +2112,8 @@ pub const TestHarness = struct {
             pending_index,
         );
         h.server.wire_connections();
-        h.packs = try Packs.init(h.allocator, &h.packs_key, .{ .memory = &h.packs_store });
+        const store: @import("framework/server_packs.zig").Store = .{ .memory = &h.packs_store };
+        h.packs = try Packs.init(h.allocator, &h.packs_key, store, .recommended);
         h.server.packs = &h.packs;
         if (h.failures) |*writer| h.server.failures = writer;
         try h.server.wire_sidecar_test(h.allocator);
@@ -3896,6 +3945,18 @@ pub const Answer = struct {
     /// The bytes `write` adds for `insert_sql` with these parameters.
     pub fn insert_size(email_len: usize, code_len: usize) usize {
         return 2 + insert_sql.len + 1 + (1 + 2 + email_len) + (1 + 2 + code_len);
+    }
+
+    /// No dispatch, and no packed file deleted: the two counts between
+    /// the writes and the render's list.
+    pub fn dispatches_deletes_none(answer: *Answer) void {
+        answer.int(u8, 0);
+        answer.deletes_none();
+    }
+
+    /// The delete count (protocol 31), after a test's own dispatches.
+    pub fn deletes_none(answer: *Answer) void {
+        answer.int(u8, 0);
     }
 
     /// The render's list (protocol 19): one html item, a page of

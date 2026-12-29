@@ -29,7 +29,7 @@ pub const SQL_MAX: usize = 4096;
 /// The most writes of one handle.
 pub const WRITES_MAX: usize = 21;
 /// The protocol's version, sent in READY.
-pub const PROTOCOL_VERSION: u16 = 29;
+pub const PROTOCOL_VERSION: u16 = 31;
 /// The bytes of a READY frame.
 pub const READY_FRAME_SIZE: usize = 48;
 /// The most worker dispatches of one handle.
@@ -74,6 +74,12 @@ pub const JSON_DEPTH_MAX: usize = 16;
 pub const SELECTOR_MAX: usize = 256;
 /// The most bytes of the name a packed file is saved under.
 pub const PACK_DOWNLOAD_MAX: usize = 100;
+/// The most files that a call's data is vouched for.
+pub const PACK_FIELDS_MAX: usize = 8;
+/// The most bytes of a packed file's name.
+pub const PACK_NAME_MAX: usize = 106;
+/// The most files one handle deletes.
+pub const PACK_DELETES_MAX: usize = 16;
 /// The largest buffer the server writes an answer from.
 pub const RESPONSE_LARGE_MAX: usize = 131072;
 

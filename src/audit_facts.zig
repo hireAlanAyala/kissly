@@ -76,6 +76,9 @@ pub const Query = struct {
     how: []const u8,
 };
 
+/// An action whose handle deletes packed files (`pack.delete`).
+pub const PackDelete = struct { action: []const u8, file: []const u8 };
+
 /// What the build could not read, said so that the list is not taken for
 /// whole.
 pub const Unread = struct { place: []const u8, why: []const u8 };
@@ -89,6 +92,7 @@ pub const Facts = struct {
     writes: []const Write = &.{},
     deletes: []const Delete = &.{},
     queries: []const Query = &.{},
+    pack_deletes: []const PackDelete = &.{},
     unread: []const Unread = &.{},
 };
 

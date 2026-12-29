@@ -37,7 +37,7 @@
 import { limitError } from "./failure.js";
 import { argumentsRefusal } from "./arguments.js";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { worker_result_max } from "./protocol_generated.js";
+import { pack_fields_max, worker_result_max } from "./protocol_generated.js";
 import { bodyJson, idBytes, idPattern } from "./worker.js";
 import { invariant as assert, type Actions } from "./types.js";
 
@@ -80,6 +80,9 @@ export class RunScope {
   refused: Error | null = null;
   /** Given by the worker host. */
   files: RunFiles | null = null;
+  /** The names of the files this run packed (pack.ts): what its action
+   *  is given as `ctx.packs` when they are fields of the data. */
+  readonly packed = new Set<string>();
 
   constructor(
     worker: string, operations: ReadonlySet<string>,
@@ -191,6 +194,51 @@ export function runFiles(what: string): RunFiles {
   return scope.files!;
 }
 
+/**
+ * Keep `name` as a file that the run `pack` was called in has packed. A
+ * run that has ended meanwhile names nothing any more.
+ */
+export function runPacked(name: string): void {
+  const scope = scopes.getStore();
+  if (scope !== undefined && scope.open) scope.packed.add(name);
+}
+
+/**
+ * Why `data` cannot name the files this run packed, or null. The action
+ * is told of a file by its field (`ctx.packs.small`), so a file is a
+ * field of the data, and there are at most `pack_fields_max`: as a page's
+ * call is held (packages/client/src/pack.js).
+ */
+function packedRefusal(data: Record<string, unknown>, packed: ReadonlySet<string>): string | null {
+  if (packed.size === 0) return null;
+  let fields = 0;
+  for (const value of Object.values(data)) {
+    if (typeof value === "string") {
+      if (packed.has(value)) fields += 1;
+    } else if (packedInside(value, packed)) {
+      return "a packed file is a field of the data, not inside a list or an object in it. " +
+        "Give several files numbered fields: { small_0: a, small_1: b }; the action reads " +
+        "them as Object.values(ctx.packs)";
+    }
+  }
+  if (fields > pack_fields_max) {
+    return `the data names ${fields} packed files; a call takes at most ${pack_fields_max}. ` +
+      `Name the rest in rows of your own, or pack fewer in one run`;
+  }
+  return null;
+}
+
+/** Whether a name of `packed` is a value anywhere in `value`: JSON's
+ *  lists and objects, which `bodyJson` has checked it is. */
+function packedInside(value: unknown, packed: ReadonlySet<string>): boolean {
+  if (typeof value === "string") return packed.has(value);
+  if (value === null || typeof value !== "object") return false;
+  for (const inner of Object.values(value)) {
+    if (packedInside(inner, packed)) return true;
+  }
+  return false;
+}
+
 const encoder = new TextEncoder();
 
 function call(name: string, id: unknown, data: unknown, given: number): void {
@@ -240,6 +288,8 @@ function call(name: string, id: unknown, data: unknown, given: number): void {
   }
   const checked = bodyJson(data, "the data", "the action's ctx.data");
   if ("refused" in checked) return refuse(checked.refused);
+  const packedShape = packedRefusal(data as Record<string, unknown>, scope.packed);
+  if (packedShape !== null) refuse(packedShape);
   const dataBytes = encoder.encode(checked.json);
   if (dataBytes.length > worker_result_max) {
     refuse(`the data is ${dataBytes.length} bytes of JSON; the most is ${worker_result_max} ` +

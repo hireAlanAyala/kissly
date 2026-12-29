@@ -996,7 +996,8 @@ fn server_init(env: *Env, seed: u64) !void {
     env.packs_store = try PacksMemory.init(env.allocator, 1, .{ .seed = 0 });
     assert(env.storage.packs_create(&sim_io.test_pack_key) == null);
     const packs_key = try env.storage.packs_begin();
-    env.packs = try Packs.init(env.allocator, &packs_key, .{ .memory = &env.packs_store });
+    const store: @import("framework/server_packs.zig").Store = .{ .memory = &env.packs_store };
+    env.packs = try Packs.init(env.allocator, &packs_key, store, .recommended);
     env.server.packs = &env.packs;
     try env.server.wire_sidecar_test(env.allocator);
     env.server.sidecar_bus.listen_fd = sidecar_listen_fd;
@@ -2097,7 +2098,8 @@ fn call_answer(env: *Env, slot_index: u8, assignment: u64) void {
 
 /// handle_render args after the operation's context:
 ///   [operation u16][id 16][route_len u16][route][params_len u16]
-///   [params][body_len u16][body][row_set_count u8][row sets]
+///   [params][body_len u16][body][packs_len u16][packs]
+///   [row_set_count u8][row sets]
 const HandleRender = struct {
     operation: App.Operation,
     routed: bool,
@@ -2111,7 +2113,9 @@ const HandleRender = struct {
         const params_len = std.mem.readInt(u16, args[params_at..][0..2], .big);
         const body_at = params_at + 2 + params_len;
         const body_len = std.mem.readInt(u16, args[body_at..][0..2], .big);
-        const count_at = body_at + 2 + body_len;
+        const packs_at = body_at + 2 + body_len;
+        const packs_len = std.mem.readInt(u16, args[packs_at..][0..2], .big);
+        const count_at = packs_at + 2 + packs_len;
         return .{
             .operation = @enumFromInt(std.mem.readInt(u16, args[0..2], .big)),
             .routed = route_len > 0,
@@ -2355,10 +2359,12 @@ fn answer_head_encode(encoder: *Encoder, status: []const u8, write_count: u8) vo
     }
 }
 
-/// `[dispatch_count][items]`: no dispatches, and the render's list
+/// `[dispatch_count][delete_count][items]`: no dispatches, no packed
+/// file deleted (protocol 31), and the render's list
 /// (protocol 19): the page as one html item, or no item for an
 /// operation no render runs for (null).
 fn answer_tail_encode(encoder: *Encoder, page: ?[]const u8) void {
+    encoder.int(u8, 0);
     encoder.int(u8, 0);
     const html = page orelse return encoder.int(u8, 0);
     encoder.int(u8, 1);

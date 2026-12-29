@@ -49,6 +49,7 @@ const assert = std.debug.assert;
 const stdx = @import("stdx");
 const wal_mod = @import("framework/wal.zig");
 const wt = @import("wal_testing.zig");
+const pack_fields = @import("framework/pack_fields.zig");
 const pd = @import("framework/pending_dispatch.zig");
 const Storage = @import("framework/storage.zig").SqliteStorageType(null);
 const FuzzArgs = @import("fuzz_lib.zig").FuzzArgs;
@@ -458,6 +459,18 @@ fn transact(env: *Env, kind: Tx.Kind, death: Death) !void {
     const dispatch = dispatch_section(&dispatch_buf, worker);
     const op = env.wal.op;
     const timestamp_s = env.mutation_time();
+    // Any of them may delete packed files, which moves nothing recovery
+    // reads.
+    var deletes_buf: [pack_fields.deletes_size_max]u8 = undefined;
+    if (env.prng.chance(PRNG.ratio(1, 4))) {
+        const count = env.prng.range_inclusive(u8, 1, pack_fields.deletes_max);
+        const numbers = std.simd.iota(u8, pack_fields.deletes_max);
+        const section = wt.pack_deletes_write(&deletes_buf, @as(
+            [pack_fields.deletes_max]u8,
+            numbers,
+        )[0..count]);
+        env.wal.pack_deletes_set(section);
+    }
     switch (kind) {
         .plain => env.wal.prepare_writes(
             .fuzz_write,

@@ -240,6 +240,13 @@ Options:
                       and shows failures on the page. Never where people reach
   --pack=<address>    The bucket for people's files, if the project keeps any:
                       https://<endpoint>/<bucket>
+  --pack-hour-site=<size> --pack-hour-person=<size> --pack-hour-strangers=<size>
+                      How much may be added in an hour: by everyone, by one
+                      person, by all who are not signed in. Always given, all
+                      three, if the project keeps files
+  --pack-delete-days=<n>  How many days a deleted file's bytes are kept, always
+                      given if the project deletes any: at least the age of the
+                      oldest backup you would put back
   Seldom: --trace --trace-max=<size>, --sidecar=<path>,
           --clock-is-right=<YYYY-MM-DD> (tigerweb/guide/build-dev-deploy.md)
 
@@ -259,6 +266,10 @@ Guide: tigerweb/guide/on-the-internet.md
 | `--data` | text | not set |
 | `--development` | nothing | off |
 | `--pack` | text | not set |
+| `--pack-delete-days` | a number | not set |
+| `--pack-hour-site` | a size, as `256MiB` or `1GiB` | not set |
+| `--pack-hour-person` | a size, as `256MiB` or `1GiB` | not set |
+| `--pack-hour-strangers` | a size, as `256MiB` or `1GiB` | not set |
 | `--clock-is-right` | text | not set |
 | `--failures` | `failures` or `inputs` or `calls` | `failures` |
 | `--workers` | a number | 6 |

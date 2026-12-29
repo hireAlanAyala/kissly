@@ -125,7 +125,7 @@ fn expect_second_write_fails(
     var email_buf: [8]u8 = undefined;
     answer.write(Answer.insert_sql, &.{ row_email(&email_buf, 0), "code" });
     answer.write(sql, texts);
-    answer.int(u8, 0); // dispatch_count
+    answer.dispatches_deletes_none();
     answer.page_bytes("<div>sim</div>");
 
     const rows_before = rows_count(h);
@@ -361,7 +361,7 @@ test "values: one of 65,535 bytes a handle answer wrote reaches a two-trip prefe
     var answer = try answer_with_inserts(code_lens.len, &code_lens);
     defer answer.deinit();
 
-    answer.int(u8, 0); // dispatch_count
+    answer.dispatches_deletes_none();
     answer.page_bytes("<div>sim</div>");
     h.sidecar.handle_result_data = answer.data();
     h.inject_post();
@@ -402,7 +402,7 @@ test "values: a value read over the limit fails a two-trip prefetch; the next is
     var answer = try answer_with_inserts(code_lens.len, &code_lens);
     defer answer.deinit();
 
-    answer.int(u8, 0); // dispatch_count
+    answer.dispatches_deletes_none();
     answer.page_bytes("<div>sim</div>");
     h.sidecar.handle_result_data = answer.data();
     h.inject_post();

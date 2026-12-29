@@ -166,6 +166,21 @@ const constants = [_]Constant{
         @import("pack_store.zig").download_size_max,
     ),
     constant(
+        "pack_fields_max",
+        "The most files that a call's data is vouched for.",
+        @import("pack_fields.zig").fields_max,
+    ),
+    constant(
+        "pack_name_max",
+        "The most bytes of a packed file's name.",
+        @as(comptime_int, @import("pack_name.zig").name_size_max),
+    ),
+    constant(
+        "pack_deletes_max",
+        "The most files one handle deletes.",
+        @import("pack_fields.zig").deletes_max,
+    ),
+    constant(
         "response_large_max",
         "The largest buffer the server writes an answer from.",
         @import("http.zig").response_large_max,

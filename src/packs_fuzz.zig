@@ -5,8 +5,10 @@
 //! Visitors ask for passes, send files to a store that is slow, unsure and
 //! late (`framework/pack_memory.zig`), say "done" (to their own pass, to
 //! another's, to a damaged one, too early), and save texts that hold names:
-//! new, old, claimed, and one letter wrong. The clock jumps by up to 70
-//! minutes and is set back, and the server dies and starts again.
+//! new, old, claimed, deleted, and one letter wrong. Now and then the save
+//! deletes files too (`pack.delete`): of the row it read, of no row it read,
+//! or one it saves. The clock jumps by up to 70 minutes and is set back, and
+//! the server dies and starts again.
 //!
 //! What must hold, whatever the order:
 //!
@@ -17,7 +19,13 @@
 //!   from the ages, the claims, the rows, and, for a public file, whether
 //!   the name is the whole of what is written;
 //! - the files claimed in the database are those of the saves that
-//!   committed, all of them, and none that only a failed save named;
+//!   committed, all of them but the deleted ones, and none that only a
+//!   failed save named;
+//! - a file is deleted exactly when the save that deletes it commits: what
+//!   it deletes is the whole of a column of the row it read, and it saves
+//!   none of it. A deleted file is never saved again, and to delete it again
+//!   changes nothing;
+//! - a deleted file's bytes stay the owner's days, and are gone after them;
 //! - a visitor's passes are refused exactly from its limit on;
 //! - no file goes that a save has named, or that one could still name; and
 //!   in the end, days later, the files there are those of the saves.
@@ -36,6 +44,7 @@ const pack_admission = @import("framework/pack_admission.zig");
 const pack_name = @import("framework/pack_name.zig");
 const pack_pass = @import("framework/pack_pass.zig");
 const pack_store = @import("framework/pack_store.zig");
+const storage_packs = @import("framework/storage_packs.zig");
 const paths = @import("framework/testing/paths.zig");
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const sim_io = @import("sim_io.zig");
@@ -53,6 +62,11 @@ const visitors_count = 3;
 const file_size_max = 1024;
 /// The names in one save, and in the row it is given.
 const names_max = 4;
+/// The files one save deletes.
+const deletes_max = 2;
+/// The most days a deleted file's bytes stay: past the hours in which the
+/// expiry looks for uploads that nobody saved, whose bytes it takes.
+const erase_days_max = 2;
 
 const File = struct {
     object: pack_name.Object,
@@ -64,6 +78,8 @@ const File = struct {
     claimed: bool = false,
     /// It was in the store whole, at some moment.
     there: bool = false,
+    /// When a save that committed deleted it, or a little before.
+    deleted_ms: ?i64 = null,
 
     fn pass(file: *const File) []const u8 {
         return file.pass_buffer[0..file.pass_size];
@@ -102,8 +118,15 @@ const Stats = struct {
     pasted: u32 = 0,
     not_read_private: u32 = 0,
     failed_otherwise: u32 = 0,
+    deleted: u32 = 0,
+    deleted_none: u32 = 0,
+    delete_not_read: u32 = 0,
+    delete_saved: u32 = 0,
+    delete_alone: u32 = 0,
+    saved_deleted: u32 = 0,
     restarts: u32 = 0,
     ended: u32 = 0,
+    erased: u32 = 0,
 };
 
 const Env = struct {
@@ -124,6 +147,8 @@ const Env = struct {
     /// The latest time there was.
     time_ms: i64,
     rows_saved: u32,
+    /// The owner's days (`--pack-delete-days`), for this server's life.
+    erase_days: ?u32,
     save_sequence: u32,
     stats: Stats,
     path_buffer: [paths.path_max]u8,
@@ -174,9 +199,17 @@ fn round(env: *Env, allocator: std.mem.Allocator, wal_path: [:0]const u8) !void 
     env.write_saved_ms = 0;
     env.time_ms = 0;
     env.rows_saved = 0;
+    env.erase_days = switch (env.prng.int_inclusive(u8, 3)) {
+        0 => null,
+        1 => 0,
+        2 => 1,
+        3 => erase_days_max,
+        else => unreachable,
+    };
     try h.init_with(allocator, .{ .wal = true, .wal_path = wal_path, .seed = env.prng.int(u64) });
     defer h.deinit();
 
+    h.packs.erase.days = env.erase_days;
     try h.failures_record(8, false);
     h.connect_sidecar();
     h.connect_http();
@@ -265,6 +298,15 @@ fn file_named(env: *Env) ?*File {
     return file_random(env);
 }
 
+/// One that is kept, when a few looks find it.
+fn file_claimed(env: *Env) ?*File {
+    for (0..8) |_| {
+        const file = file_random(env) orelse return null;
+        if (file.claimed) return file;
+    }
+    return null;
+}
+
 fn pass_event(env: *Env) !void {
     // Now and then a visitor asks until it is refused.
     const asks: u32 = if (env.prng.chance(PRNG.ratio(1, 30)))
@@ -329,6 +371,9 @@ fn put_event(env: *Env) void {
     // Nobody answers its call either: it is made again.
     const expiry = &env.h.packs.expiry;
     if (expiry.asked and expiry.call.answer == null) expiry.asked = false;
+    // Nor this one: its file is erased in the next round.
+    const erase = &env.h.packs.erase;
+    if (erase.asked and erase.call.answer == null) erase.asked = false;
 }
 
 fn done_event(env: *Env) !void {
@@ -339,7 +384,8 @@ fn done_event(env: *Env) !void {
     const there_after = env.h.packs_store.has(&file.object);
 
     if (said.name.len > 0) {
-        assert(there_after);
+        // A deleted file's bytes may go between the store's word and this.
+        assert(there_after or file.deleted_ms != null);
         assert(asked_ms - file.object.time_ms <= pack_store.claim_ms);
         var name_buffer: [pack_name.name_size_max]u8 = undefined;
         assert(std.mem.eql(u8, said.name, file.name(&name_buffer)));
@@ -349,7 +395,7 @@ fn done_event(env: *Env) !void {
         assert(now_ms(env) - file.object.time_ms > pack_store.claim_ms);
         env.stats.too_late += 1;
     } else if (std.mem.eql(u8, said.why, "not_there")) {
-        assert(!there_before);
+        assert(!there_before or file.deleted_ms != null);
         env.stats.not_there += 1;
     } else {
         assert(said.refused.len == 0);
@@ -418,6 +464,18 @@ const Rows = struct {
         return std.mem.eql(u8, rows.text, file.name(&buffer));
     }
 
+    /// Whether a column is the file's name and nothing else, of any kind:
+    /// what a handle may delete.
+    fn whole(rows: *const Rows, file: *const File) bool {
+        for (rows.names.const_slice()) |held| {
+            if (held != file) continue;
+            if (rows.columns) return true;
+            var buffer: [pack_name.name_size_max]u8 = undefined;
+            return std.mem.eql(u8, rows.text, file.name(&buffer));
+        }
+        return false;
+    }
+
     fn query(rows: *const Rows, arena: std.mem.Allocator) ![]const u8 {
         if (!rows.columns) {
             return std.fmt.allocPrint(arena, "SELECT '{s}' AS image", .{rows.text});
@@ -432,17 +490,45 @@ const Rows = struct {
     }
 };
 
+/// What a save deletes, most of it of the row it is given.
+fn deletes_draw(env: *Env, rows: *const Rows) stdx.BoundedArrayType(*File, deletes_max) {
+    var deletes: stdx.BoundedArrayType(*File, deletes_max) = .{};
+    if (!env.prng.chance(PRNG.ratio(1, 3))) return deletes;
+
+    for (0..env.prng.range_inclusive(u32, 1, deletes_max)) |_| {
+        const names = rows.names.const_slice();
+        if (names.len > 0 and env.prng.chance(PRNG.ratio(9, 10))) {
+            deletes.push(names[env.prng.index(names)]);
+        } else {
+            const file = file_named(env) orelse break;
+            if (file.named) deletes.push(file);
+        }
+    }
+    return deletes;
+}
+
 /// The rules, from the model alone.
 fn save_expected(
     env: *Env,
     names: []const *File,
     rows: *const Rows,
     pasted: bool,
+    deletes: []const *File,
+    writes: bool,
 ) Expected {
+    for (deletes) |file| {
+        if (!rows.whole(file) or !writes) return .{ .cause = .pack_not_deleted };
+    }
+    if (!writes) return .saved;
     for (names) |file| {
         const age_ms = @max(now_ms(env), env.write_ms) - file.object.time_ms;
+        const known = file.claimed or file.deleted_ms != null;
+        if (known and pasted and file.object.kind == .public) continue;
+        if (std.mem.indexOfScalar(*File, deletes, file) != null) {
+            return .{ .cause = .pack_not_deleted };
+        }
+        if (file.deleted_ms != null) return .{ .cause = .pack_deleted };
         if (file.claimed) {
-            if (pasted and file.object.kind == .public) continue;
             if (!rows.hold(file)) return .{ .cause = .pack_not_read };
             continue;
         }
@@ -466,44 +552,75 @@ fn save_event(env: *Env) !void {
     const h = &env.h;
     const arena = env.arena.allocator();
     var names: stdx.BoundedArrayType(*File, names_max) = .{};
-    const text = try names_text(env, &names);
+    var text = try names_text(env, &names);
     var rows: Rows = .{ .text = "", .columns = env.prng.boolean() };
     rows.text = try names_text(env, &rows.names);
     if (env.prng.boolean()) {
         rows.names = names;
         rows.text = text;
     }
+    var deletes = deletes_draw(env, &rows);
+    // As the guide has it: the row names a kept file, and it goes with it.
+    if (env.prng.chance(PRNG.ratio(1, 6))) {
+        if (file_claimed(env)) |file| {
+            names = .{};
+            text = "";
+            rows = .{ .text = "", .columns = true };
+            rows.names.push(file);
+            deletes = .{};
+            deletes.push(file);
+        }
+    }
     // In a parameter, a public name in a longer text is a pasted address.
     const param = env.prng.boolean();
     var name_buffer: [pack_name.name_size_max]u8 = undefined;
     const pasted = param and !(names.count() == 1 and
         std.mem.eql(u8, text, names.get(0).name(&name_buffer)));
-    const expected = save_expected(env, names.const_slice(), &rows, pasted);
+    // Now and then nothing is written beside what is deleted.
+    const writes = deletes.count() == 0 or !env.prng.chance(PRNG.ratio(1, 10));
+    const expected = save_expected(
+        env,
+        names.const_slice(),
+        &rows,
+        pasted,
+        deletes.const_slice(),
+        writes,
+    );
     // The model says nothing of the last seconds of the hour.
     if (expected == .undecided) return;
 
     env.save_sequence +%= 1;
     const insert = "INSERT INTO login_codes (email, code, expires_at) VALUES ('{d}', '{s}', 1);";
     const insert_param = "INSERT INTO login_codes (email, code, expires_at) VALUES ('{d}', ?1, 1);";
-    h.sidecar.write_sql = if (param)
+    h.sidecar.write_sql = if (!writes)
+        null
+    else if (param)
         try std.fmt.allocPrint(arena, insert_param, .{env.save_sequence})
     else
         try std.fmt.allocPrint(arena, insert, .{ env.save_sequence, text });
-    h.sidecar.write_param = if (param) text else null;
+    h.sidecar.write_param = if (param and writes) text else null;
     // Its second write breaks a rule of the table: nothing is claimed.
-    const fails = env.prng.chance(PRNG.ratio(1, 5));
+    const fails = writes and env.prng.chance(PRNG.ratio(1, 5));
     h.sidecar.write_sql_second = if (!fails) null else try std.fmt.allocPrint(
         arena,
         insert,
         .{ env.save_sequence, "" },
     );
     h.sidecar.route_query_sql = try rows.query(arena);
+    var delete_names: [deletes_max][]const u8 = undefined;
+    for (deletes.const_slice(), 0..) |file, index| {
+        var buffer: [pack_name.name_size_max]u8 = undefined;
+        delete_names[index] = try arena.dupe(u8, file.name(&buffer));
+    }
+    h.sidecar.handle_deletes = delete_names[0..deletes.count()];
+    defer h.sidecar.handle_deletes = &.{};
 
     h.prepare_next_request();
     cookie_set(env, 0);
     // The request names every file: that must open none.
     const body = try std.fmt.allocPrint(arena, "{{\"image\":\"{s}\"}}", .{text});
     h.io.inject_post(TestHarness.http_slot, sidecar_harness.two_trips_path, body);
+    const asked_ms = now_ms(env);
     const response = response_of(h);
     env.write_ms = @max(env.write_ms, now_ms(env));
     if (fails) {
@@ -518,16 +635,29 @@ fn save_event(env: *Env) !void {
         .saved => {
             try response.expect_ok();
             // Before the claims: one save may name a new file twice.
+            assert(writes);
             for (names.const_slice()) |file| {
-                if (!file.claimed) continue;
-                if (rows.hold(file)) continue;
+                if (!file.claimed and file.deleted_ms == null) continue;
+                if (file.claimed and rows.hold(file)) continue;
                 assert(pasted);
                 assert(file.object.kind == .public);
                 env.stats.pasted += 1;
             }
             for (names.const_slice()) |file| {
+                if (file.deleted_ms != null) continue;
                 if (file.claimed) env.stats.saved_old += 1;
                 file.claimed = true;
+            }
+            // Last, as the server does: of a file nobody saved, nothing.
+            for (deletes.const_slice()) |file| {
+                if (!file.claimed) {
+                    env.stats.deleted_none += 1;
+                    continue;
+                }
+                assert(file.deleted_ms == null);
+                file.claimed = false;
+                file.deleted_ms = asked_ms - std.time.ms_per_s;
+                env.stats.deleted += 1;
             }
             env.write_saved_ms = env.write_ms;
             env.rows_saved += 1;
@@ -540,6 +670,19 @@ fn save_event(env: *Env) !void {
             assert(record.cause == @intFromEnum(cause));
             switch (cause) {
                 .pack_expired => env.stats.expired += 1,
+                .pack_deleted => env.stats.saved_deleted += 1,
+                .pack_not_deleted => {
+                    const whole = for (deletes.const_slice()) |file| {
+                        if (!rows.whole(file)) break false;
+                    } else true;
+                    if (!whole) {
+                        env.stats.delete_not_read += 1;
+                    } else if (!writes) {
+                        env.stats.delete_alone += 1;
+                    } else {
+                        env.stats.delete_saved += 1;
+                    }
+                },
                 .pack_not_read => switch (not_read_kind(
                     names.const_slice(),
                     &rows,
@@ -578,26 +721,32 @@ fn restart_event(env: *Env) !void {
     h.sm.prng = PRNG.from_seed(env.prng.int(u64));
     h.time_sim.advance(env.clock_s);
     h.killed_count = 0;
+    h.packs.erase.days = env.erase_days;
     env.visitor_passes = @splat(0);
     h.connect_sidecar();
     h.connect_http();
     env.stats.restarts += 1;
 }
 
-/// The files the database claims are those of the saves that committed.
+/// The files the database claims are those of the saves that committed, and
+/// it knows the deleted ones, whatever became of their bytes.
 fn claims_check(env: *Env) !void {
     const storage = &env.h.storage;
     for (env.files.const_slice()) |*file| {
         var buffer: [pack_name.key_size_max]u8 = undefined;
-        assert(storage.pack_claimed(file.object.key_write(&buffer)) == file.claimed);
+        const store_key = file.object.key_write(&buffer);
+        assert(storage.pack_claimed(store_key) == file.claimed);
+        assert((storage_packs.deleted(storage, store_key) != null) == (file.deleted_ms != null));
         if (file.claimed) assert(file.named);
+        if (file.claimed) assert(file.deleted_ms == null);
     }
     const Count = struct { count: i64 };
     const rows = "SELECT count(*) AS count FROM login_codes;";
     assert(storage.query(Count, rows, .{}).?.count == env.rows_saved);
 }
 
-/// A file goes only when no save has named it and none can any more.
+/// A file goes only when no save has named it and none can any more, or when
+/// the owner's days since it was deleted have passed.
 fn files_check(env: *Env) void {
     env.time_ms = @max(env.time_ms, now_ms(env));
     for (env.files.slice()) |*file| {
@@ -607,30 +756,39 @@ fn files_check(env: *Env) void {
         }
         if (!file.there) continue;
         assert(!file.claimed);
+        if (file.deleted_ms) |deleted_ms| {
+            const days: i64 = env.erase_days orelse 0;
+            assert(env.time_ms - deleted_ms >= days * std.time.ms_per_day);
+            continue;
+        }
         assert(env.time_ms - file.object.time_ms >= pack_store.expiry_ms);
     }
 }
 
 /// Days later, with a store that answers: the files that a save named are
-/// there, and no other.
+/// there but the deleted ones, and no other.
 fn files_end(env: *Env) !void {
     const h = &env.h;
     const expiry = &h.packs.expiry;
+    const erase = &h.packs.erase;
     h.packs_store.faults_stop();
-    for (0..32) |_| {
+    // Past the last file's own days, and the expiry's second look at it.
+    for (0..erase_days_max * 24 + 8) |_| {
         h.time_sim.advance(std.time.s_per_hour);
         // It rests for 10 minutes after every look.
         h.tick_all();
         expiry.rest_tick = null;
+        erase.rest_tick = null;
         for (0..100_000) |_| {
             h.tick_all();
-            if (expiry.rest_tick != null) break;
-        } else @panic("packs_fuzz: what nobody saved is gone through without an end");
+            if (expiry.rest_tick != null and erase.rest_tick != null) break;
+        } else @panic("packs_fuzz: what is to go is gone through without an end");
         files_check(env);
     }
     for (env.files.const_slice()) |*file| {
         const there = h.packs_store.has(&file.object);
         assert(there == file.claimed);
-        if (file.there and !there) env.stats.ended += 1;
+        if (!file.there or there) continue;
+        if (file.deleted_ms == null) env.stats.ended += 1 else env.stats.erased += 1;
     }
 }

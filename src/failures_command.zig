@@ -23,6 +23,7 @@ const stdx = @import("stdx");
 const failure_record = @import("framework/failure_record.zig");
 const protocol = @import("framework/protocol.zig");
 const http = @import("framework/http.zig");
+const pack_fields = @import("framework/pack_fields.zig");
 
 const SlotHeader = failure_record.SlotHeader;
 const Target = failure_record.Target;
@@ -406,6 +407,10 @@ pub const protocol_failure_class: u16 = 26;
 /// which action's and how (`protocol.RouteDeclined`).
 pub const protocol_failure_sized: u16 = 28;
 
+/// The protocol whose handle answers carry the packed files the handle
+/// deletes, a count and the names, before the render's list.
+const protocol_deletes: u16 = 31;
+
 comptime {
     assert(protocol_failure_sized > protocol_failure_class);
     assert(protocol.protocol_version >= protocol_failure_sized);
@@ -515,7 +520,7 @@ pub fn answer_decode(
         else if (submitted)
             declarations_decode(arena, &fields, &reader)
         else
-            handle_answer_decode(arena, &fields, &reader, &page),
+            handle_answer_decode(arena, &fields, &reader, &page, protocol_version),
     };
     decoded catch |err| switch (err) {
         error.CutShort => {
@@ -589,13 +594,15 @@ fn failure_decode(
 }
 
 /// `[status_len][status][session][user, when it names one][keep]
-/// [write_count][rows][writes][dispatch_count][dispatches][items]`
-/// (`answer.ts`, `handleAnswerEncode`).
+/// [write_count][rows][writes][dispatch_count][dispatches]
+/// [delete_count][deletes][items]` (`answer.ts`, `handleAnswerEncode`).
+/// An answer of a protocol before 31 has no deletes.
 fn handle_answer_decode(
     arena: std.mem.Allocator,
     fields: *std.ArrayList(Field),
     reader: *Reader,
     page: *?[]const u8,
+    protocol_version: u16,
 ) !void {
     const status = try reader.take(try reader.int(u16, .big));
     try fields.append(.{ .label = "status", .value = try quoted(arena, status) });
@@ -661,6 +668,21 @@ fn handle_answer_decode(
                 try bytes_text(arena, args[16..]),
             }),
         });
+    }
+    if (protocol_version >= protocol_deletes) {
+        // The packed files the handle deletes (`pack.delete`).
+        const delete_count = (try reader.take(1))[0];
+        try fields.append(.{
+            .label = "deletes",
+            .value = try std.fmt.allocPrint(arena, "{d}", .{delete_count}),
+        });
+        for (0..delete_count) |index| {
+            const name = try reader.take((try reader.take(1))[0]);
+            try fields.append(.{
+                .label = try std.fmt.allocPrint(arena, "delete {d}", .{index + 1}),
+                .value = try bytes_text(arena, name),
+            });
+        }
     }
     try items_decode(arena, fields, reader, page);
 }
@@ -984,7 +1006,8 @@ fn operation_value_write(
 }
 
 /// `[operation][id][route_len][method][path][params_len][params]
-/// [body_len][body][row_set_count][row sets]` (`sidecar_dispatch.zig`).
+/// [body_len][body][packs_len][packs][row_set_count][row sets]`
+/// (`sidecar_dispatch.zig`).
 fn handle_render_write(out: anytype, reader: *Reader, names: Names, registry: u32) !void {
     const operation = try operation_value_write(out, reader, names, registry);
     const route_len = try reader.int(u16, .big);
@@ -994,6 +1017,9 @@ fn handle_render_write(out: anytype, reader: *Reader, names: Names, registry: u3
     }
     _ = try reader.take(try reader.int(u16, .big));
     try body_write(out, try reader.take(try reader.int(u16, .big)));
+    var packs: pack_fields.Names = .{ .section = try reader.take(try reader.int(u16, .big)) };
+    while (packs.next()) |name| try out.print("call file         {s}\n", .{name});
+    if (!packs.whole) return error.CutShort;
     const row_set_count = (try reader.take(1))[0];
     try out.print("call row sets     {d}\n", .{row_set_count});
     const keys: []const []const u8 = keys: {
@@ -1297,6 +1323,7 @@ test "failures command: a CALL is decoded, and one cut short is said" {
         .id = 0xfeed,
         .route = null,
         .body = body,
+        .packs = .{ .section = "\x05/a.b1" },
         .rows_data = "",
         .row_set_count = 0,
     });
@@ -1352,6 +1379,7 @@ test "failures command: the rows a handler was given are shown, under their quer
         .id = 0xfeed,
         .route = null,
         .body = "",
+        .packs = .{ .key = null },
         .rows_data = rows[0..pos],
         .row_set_count = 2,
     });
@@ -1447,8 +1475,14 @@ test "failures command: call records are listed with --calls, and shown by their
 
 /// A handle's answer frame, as `answer.ts` (`handleAnswerEncode`)
 /// builds one: a status, no session, one write of two parameters, no
-/// dispatch, and a page: a list of one html item.
-fn test_handle_answer(buffer: []u8, status: []const u8, page: []const u8) []const u8 {
+/// dispatch, the packed files `deletes` deleted, and a page: a list of
+/// one html item.
+fn test_handle_answer(
+    buffer: []u8,
+    status: []const u8,
+    deletes: []const []const u8,
+    page: []const u8,
+) []const u8 {
     var stream = std.io.fixedBufferStream(buffer);
     const writer = stream.writer();
     writer.writeByte(@intFromEnum(protocol.CallTag.result)) catch unreachable;
@@ -1471,6 +1505,11 @@ fn test_handle_answer(buffer: []u8, status: []const u8, page: []const u8) []cons
     writer.writeByte(@intFromEnum(protocol.TypeTag.integer)) catch unreachable;
     writer.writeInt(i64, -3, .little) catch unreachable;
     writer.writeByte(0) catch unreachable;
+    writer.writeByte(@intCast(deletes.len)) catch unreachable;
+    for (deletes) |name| {
+        writer.writeByte(@intCast(name.len)) catch unreachable;
+        writer.writeAll(name) catch unreachable;
+    }
     writer.writeByte(1) catch unreachable; // One item: the page.
     writer.writeByte(@intFromEnum(protocol.ItemKind.html)) catch unreachable;
     writer.writeInt(u32, @intCast(page.len), .big) catch unreachable;
@@ -1485,7 +1524,12 @@ test "failures command: an answer is decoded, and two are compared by what they 
     const arena = arena_instance.allocator();
     var recorded_buffer: [256]u8 = undefined;
     var now_buffer: [256]u8 = undefined;
-    const recorded_bytes = test_handle_answer(&recorded_buffer, "ok", "<p>a</p>\n<p>seen=1</p>");
+    const recorded_bytes = test_handle_answer(
+        &recorded_buffer,
+        "ok",
+        &.{},
+        "<p>a</p>\n<p>seen=1</p>",
+    );
     const version = protocol.protocol_version;
     const recorded = try answer_decode(arena, "handle_render", recorded_bytes, version);
     var output = std.ArrayList(u8).init(testing.allocator);
@@ -1501,6 +1545,7 @@ test "failures command: an answer is decoded, and two are compared by what they 
     try expect_has(output.items, "write 1=\"INSERT INTO things (id, n) VALUES (?1, ?2)\" " ++
         "(\"pear\", -3)  .expectRows(1)\n");
     try expect_has(output.items, "dispatches=0\n");
+    try expect_has(output.items, "deletes=0\n");
     try expect_has(output.items, "items=1\n");
     try expect_has(output.items, "item 1=html 22 bytes\n");
 
@@ -1518,7 +1563,7 @@ test "failures command: an answer is decoded, and two are compared by what they 
     const now = try answer_decode(
         arena,
         "handle_render",
-        test_handle_answer(&now_buffer, "sold_out", "<p>a</p>\n<p>seen=2</p>"),
+        test_handle_answer(&now_buffer, "sold_out", &.{}, "<p>a</p>\n<p>seen=2</p>"),
         version,
     );
     try testing.expectEqual(@as(u32, 2), try answers_compare(output.writer(), &recorded, &now));
@@ -1561,6 +1606,68 @@ test "failures command: an answer is decoded, and two are compared by what they 
     try testing.expectEqualStrings("cut short", cut.fields[cut.fields.len - 1].label);
 }
 
+test "failures command: the packed files an answer deletes are said, and compared" {
+    var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_instance.deinit();
+
+    const arena = arena_instance.allocator();
+    const version = protocol.protocol_version;
+    var recorded_buffer: [256]u8 = undefined;
+    const recorded = try answer_decode(arena, "handle_render", test_handle_answer(
+        &recorded_buffer,
+        "ok",
+        &.{ "/kissly-pack/p01.jpg", "/kissly-pack/v02.pdf" },
+        "<p>a</p>",
+    ), version);
+    var output = std.ArrayList(u8).init(testing.allocator);
+    defer output.deinit();
+
+    for (recorded.fields) |field| try output.writer().print("{s}={s}\n", .{
+        field.label,
+        field.value,
+    });
+    try expect_has(output.items, "deletes=2\n" ++
+        "delete 1=/kissly-pack/p01.jpg\ndelete 2=/kissly-pack/v02.pdf\nitems=1\n");
+
+    // The handler now deletes one of them: the count and the name differ.
+    output.clearRetainingCapacity();
+    var now_buffer: [256]u8 = undefined;
+    const now = try answer_decode(arena, "handle_render", test_handle_answer(
+        &now_buffer,
+        "ok",
+        &.{"/kissly-pack/p01.jpg"},
+        "<p>a</p>",
+    ), version);
+    try testing.expectEqual(@as(u32, 2), try answers_compare(output.writer(), &recorded, &now));
+    try expect_has(output.items, "  deletes\n    recorded      2\n    now           1\n");
+    try expect_has(output.items, "  delete 2\n" ++
+        "    recorded      /kissly-pack/v02.pdf\n    now           (none)\n");
+
+    // An answer of the protocol before has no delete section: read with
+    // none, whole.
+    var old_buffer: [256]u8 = undefined;
+    const old_bytes = test_handle_answer(&old_buffer, "ok", &.{}, "<p>a</p>");
+    const count_at = old_bytes.len - "<p>a</p>".len - protocol.item_header_size - 1 - 1;
+    try testing.expectEqual(0, old_buffer[count_at]);
+    stdx.copy_left(
+        .inexact,
+        u8,
+        old_buffer[count_at .. old_bytes.len - 1],
+        old_buffer[count_at + 1 .. old_bytes.len],
+    );
+    const old = try answer_decode(
+        arena,
+        "handle_render",
+        old_buffer[0 .. old_bytes.len - 1],
+        protocol_deletes - 1,
+    );
+    try testing.expectEqualStrings("<p>a</p>", old.page.?);
+    for (old.fields) |field| {
+        try testing.expect(!std.mem.eql(u8, field.label, "deletes"));
+        try testing.expect(!std.mem.eql(u8, field.label, "trailing"));
+    }
+}
+
 test "failures command: an answer that is a file says which, and the name it is saved under" {
     var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_instance.deinit();
@@ -1577,7 +1684,7 @@ test "failures command: an answer that is a file says which, and the name it is 
     for (cases) |case| {
         const item, const said = case;
         var buffer: [256]u8 = undefined;
-        const bytes = test_handle_answer(&buffer, "ok", item);
+        const bytes = test_handle_answer(&buffer, "ok", &.{}, item);
         buffer[bytes.len - item.len - 5] = @intFromEnum(protocol.ItemKind.pack);
         const answer = try answer_decode(
             arena_instance.allocator(),

@@ -93,6 +93,8 @@ pub const Operation = struct {
     /// The worker's run it was submitted for; an op of 0 for any other.
     dispatch: DispatchId = .{ .op = 0, .index = 0 },
     answer: Answer = .none,
+    /// The names of the packed files it deleted.
+    deletes: []const []const u8 = &.{},
 
     pub const Answer = union(enum) {
         /// None is on record.
@@ -142,6 +144,10 @@ pub fn cause_words(cause: failure_record.Cause) []const u8 {
         .pack_not_read => "it saved the name of a file that was saved before and that none of " ++
             "its rows holds, and nothing of it is saved",
         .pack_not_shown => "its render answered with a file that cannot be shown",
+        .pack_deleted => "it saved the name of a file that was deleted, and nothing of it is " ++
+            "saved",
+        .pack_not_deleted => "it deleted a file that it may not delete, and nothing of it is " ++
+            "saved",
         .status_unknown => "its status is not one the build read in it",
         .get_writes => "a GET wrote",
         .no_room => "there was no room for what it asked for, and nothing of it is saved",

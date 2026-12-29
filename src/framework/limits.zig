@@ -30,6 +30,7 @@ const http = @import("http.zig");
 const http_response = @import("http_response.zig");
 const migrations = @import("migrations.zig");
 const pack_admission = @import("pack_admission.zig");
+const pack_fields = @import("pack_fields.zig");
 const pack_store = @import("pack_store.zig");
 const parse = @import("parse.zig");
 const protocol = @import("protocol.zig");
@@ -546,14 +547,42 @@ pub const met = [_]Limit{
         .what = "How long after its upload began a file may be saved for the first time",
         .why = "A file that no action saves by then is nobody's, and may be deleted.",
     },
+    .{
+        .group = .uploads,
+        .name = "pack_fields.fields_max",
+        .value = pack_fields.fields_max,
+        .unit = .count,
+        .what = "Files in one call's data, each a field of it (`ctx.packs`)",
+        .why = "A second try of the whole call, with files of the full size, still fits " ++
+            "the 256 MiB recommended for one person's hour; more are several calls.",
+    },
+    .{
+        .group = .uploads,
+        .name = "pack_fields.deletes_max",
+        .value = pack_fields.deletes_max,
+        .unit = .count,
+        .what = "Files one handle deletes (`pack.delete`)",
+        .why = "Fewer than a handle's writes, so one that deletes the files of its rows still " ++
+            "writes the rows; more are several actions.",
+    },
+    .{
+        .group = .uploads,
+        .name = "server_packs_erase.days_max",
+        .value = @import("server_packs_erase.zig").days_max,
+        .unit = .count,
+        .what = "Days the bytes of a deleted file may be kept (`--pack-delete-days`)",
+        .why = "Ten years, past any backup's age; more is never, which is said by not deleting.",
+    },
     of(.uploads, pack_admission, "visitor_passes_max", .count, .{
         .what = "Files one visitor adds in an hour",
         .why = "Many more than anyone adds by hand; the next is refused, and the page is told " ++
             "how long to wait.",
     }),
-    of(.uploads, pack_admission, "visitor_bytes_max", .bytes, .{
-        .what = "The files one visitor adds in an hour, together",
-        .why = "Sixteen of the largest.",
+    of(.uploads, pack_admission, "person_bytes_min", .bytes, .{
+        .what = "The least a start may let one person add in an hour (`--pack-hour-person`)",
+        .why = "One file of the largest size; with less it could never be added. How much a " ++
+            "person, the site, and those who are not signed in may add is the owner's to " ++
+            "say at the start.",
     }),
     of(.uploads, pack_admission, "passes_max", .count, .{
         .what = "Files all visitors add in an hour",
@@ -561,12 +590,38 @@ pub const met = [_]Limit{
     }),
     .{
         .group = .uploads,
-        .name = "pack_admission.bytes_max",
-        .value = pack_admission.bytes_max,
+        .name = "pack_admission.Limits.recommended.site_bytes",
+        .value = pack_admission.Limits.recommended.site_bytes,
         .unit = .bytes,
-        .what = "The files all visitors add in an hour, together",
-        .why = "It bounds what strangers can have you pay to store before it is deleted.",
+        .what = "Recommended for what everyone adds in an hour, together (`--pack-hour-site`)",
+        .why = "250 photos of 4 MiB. It bounds what you pay to store before a file nobody " ++
+            "saved is deleted. The owner says it at the start; nothing is taken when none is.",
     },
+    .{
+        .group = .uploads,
+        .name = "pack_admission.Limits.recommended.person_bytes",
+        .value = pack_admission.Limits.recommended.person_bytes,
+        .unit = .bytes,
+        .what = "Recommended for what one visitor, or one signed-in person, adds in an hour " ++
+            "(`--pack-hour-person`)",
+        .why = "Sixteen of the largest files, a quarter of the site's.",
+    },
+    .{
+        .group = .uploads,
+        .name = "pack_admission.Limits.recommended.strangers_bytes",
+        .value = pack_admission.Limits.recommended.strangers_bytes,
+        .unit = .bytes,
+        .what = "Recommended for what everyone who is not signed in adds in an hour, together " ++
+            "(`--pack-hour-strangers`)",
+        .why = "Half of the site's: the other half only signed-in people can use. Where " ++
+            "nobody signs in, the same as the site's.",
+    },
+    of(.uploads, pack_admission, "site_bytes_max", .bytes, .{
+        .what = "The most a start may let a site take in an hour (`--pack-hour-site`)",
+        .why = "As many files as an hour takes, each of the largest size: more could never " ++
+            "be added. Those who are not signed in have a part of the hour's files as of its " ++
+            "bytes (`--pack-hour-strangers`).",
+    }),
 
     // Sessions.
     of(.sessions, constants, "session_lifetime_ms", .milliseconds, .{

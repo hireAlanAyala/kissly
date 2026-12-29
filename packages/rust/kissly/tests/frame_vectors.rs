@@ -112,7 +112,7 @@ impl Fields {
 
 fn frames() -> Vec<Fields> {
     let frames = vector("frames.json");
-    assert!(frames.get("protocol_version").u128() == 29);
+    assert!(frames.get("protocol_version").u128() == 31);
     frames
         .get("frames")
         .items()
@@ -145,7 +145,7 @@ fn every_frame_is_checked() {
         checked += 1;
     }
     assert!(checked == frames.len());
-    assert!(checked == 32);
+    assert!(checked == 34);
 }
 
 fn context_check(frame: &Fields, prefix: &str, context: &call::Context) {
@@ -207,6 +207,14 @@ fn handle_render_check(frame: &Fields, call: &call::HandleRender<'_>) {
         assert!(route.parameters.len() as u128 == length);
     }
     assert!(call.body == frame.text("handle_render.body"));
+    let mut packs_len = 0;
+    for (index, name) in call.packs.iter().enumerate() {
+        let prefix = format!("handle_render.packs[{index}]");
+        assert!(name.len() as u128 == frame.int(&format!("{prefix}.name_length")));
+        assert!(*name == frame.text(&format!("{prefix}.name")));
+        packs_len += 1 + name.len();
+    }
+    assert!(packs_len as u128 == frame.int("handle_render.packs_length"));
     let count = frame.int("handle_render.row_set_count");
     assert!(call.row_sets.len() as u128 == count);
     for (set, rows) in call.row_sets.iter().enumerate() {
@@ -514,6 +522,18 @@ fn handle_frame(frame: &Fields, request_id: u64) {
     if frame.int("handle.item_count") > 0
         && frame.int("handle.items[0].kind") == u128::from(ItemKind::Pack as u8)
     {
+        return;
+    }
+    // Owed: the SDK has no `pack.delete` yet. The test's own reader is
+    // held to the frame.
+    let delete_count = frame.int("handle.delete_count");
+    if delete_count > 0 {
+        let (_, _, data) = wire::result_read(&frame.bytes).unwrap();
+        let read = wire::handle_read(data).unwrap();
+        assert!(read.deletes.len() as u128 == delete_count);
+        for (index, name) in read.deletes.iter().enumerate() {
+            assert!(*name == frame.bytes(&format!("handle.deletes[{index}].name")));
+        }
         return;
     }
     let status = frame.text("handle.status");

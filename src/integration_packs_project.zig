@@ -8,6 +8,9 @@
 const shop = @import("shop");
 
 pub const uses_pack = true;
+/// As a project whose handle deletes one: its start is asked the days
+/// (`--pack-delete-days`), and `create` says so.
+pub const uses_pack_delete = true;
 
 pub const Operation = shop.Operation;
 pub const Status = shop.Status;

@@ -60,18 +60,24 @@ const http = @import("http.zig");
 const http_response = @import("http_response.zig");
 const constants = @import("constants.zig");
 const marks = @import("marks.zig");
+const pack_fields = @import("pack_fields.zig");
 const pack_name = @import("pack_name.zig");
 const pack_pass = @import("pack_pass.zig");
-const Admission = @import("pack_admission.zig").Admission;
+const pack_admission = @import("pack_admission.zig");
+const Admission = pack_admission.Admission;
 const Cloud = @import("pack_cloud.zig").Cloud;
 const Expiry = @import("server_packs_expiry.zig").Expiry;
 const Folder = @import("pack_folder.zig").Folder;
 const Memory = @import("pack_memory.zig").Memory;
 const pack_store = @import("pack_store.zig");
 const protocol = @import("protocol.zig");
+const storage_packs = @import("storage_packs.zig");
+const server_packs_erase = @import("server_packs_erase.zig");
+const DispatchId = @import("pending_dispatch.zig").DispatchId;
 const FailureCause = @import("failure_record.zig").Cause;
 const server_file = @import("server.zig");
 const rows_of_call = @import("sidecar_dispatch.zig").rows_of_call;
+const CallPacks = @import("sidecar_dispatch.zig").Packs;
 const parse_one_dispatch = @import("pending_dispatch.zig").parse_one_dispatch;
 const Object = pack_name.Object;
 // The server's scope: these lines are the server's, wherever they are.
@@ -169,6 +175,21 @@ pub const Packs = struct {
 
     /// What ends the files that nobody saved.
     expiry: Expiry = .{},
+    /// What erases the bytes of the files that were deleted.
+    erase: server_packs_erase.Erase = .{},
+    /// The start's look at the files that workers hold (`holds_sweep`):
+    /// the dispatch it looked at last, and whether it is over.
+    holds_after: ?storage_packs.Dispatch = null,
+    holds_swept: bool = false,
+    /// Whether any file ever left (`tiger_web_packs_deleted` has a row).
+    /// Null until it is first asked, after a start: read from the table
+    /// then. From then on it only becomes true, set by whatever is about
+    /// to write a row there, before it writes: so false is the table's
+    /// own word, and true costs at worst a read that finds nothing (a
+    /// deletion that was rolled back). A site that deletes no file, and
+    /// gives its workers none to let go, never reads the table for a
+    /// file it shows (`gone`).
+    deleted_some: ?bool = null,
 
     /// Why the last save was refused, for its line and its record
     /// (`server_saves.zig: failure`): in `Server.failure_text_buf`.
@@ -203,11 +224,16 @@ pub const Packs = struct {
 
     /// `key` is the database's (`Storage.packs_begin`). The store is its
     /// owner's to end.
-    pub fn init(gpa: std.mem.Allocator, key: *const [32]u8, store: Store) !Packs {
+    pub fn init(
+        gpa: std.mem.Allocator,
+        key: *const [32]u8,
+        store: Store,
+        limits: pack_admission.Limits,
+    ) !Packs {
         return .{
             .key = auth.Key.init(key),
             .store = store,
-            .admission = try Admission.init(gpa),
+            .admission = try Admission.init(gpa, limits),
         };
     }
 
@@ -279,6 +305,29 @@ pub const Packs = struct {
         }
     }
 
+    /// Whether a cell of the rows is `name` and nothing else: what a handle
+    /// may delete. No key is asked: the name's own was, by the caller.
+    fn rows_whole(rows: []const u8, name: []const u8) bool {
+        assert(name.len > 0);
+        var pos: usize = 0;
+        while (pos < rows.len) {
+            const header = protocol.read_row_set_header(rows, pos) orelse return false;
+            const count = protocol.read_row_count(rows, header.pos) orelse return false;
+            pos = count.pos;
+            const cells = @as(u64, count.count) * header.count;
+            if (cells > rows.len - pos) return false;
+            for (0..cells) |_| {
+                const read = protocol.read_value(rows, pos) orelse return false;
+                pos = read.pos;
+                switch (read.value) {
+                    .text, .blob => |cell| if (std.mem.eql(u8, cell, name)) return true,
+                    .integer, .float, .null => {},
+                }
+            }
+        }
+        return false;
+    }
+
     fn rows_hold(packs: *const Packs, object: *const Object) bool {
         const order = struct {
             fn order(a: u128, b: u128) std.math.Order {
@@ -297,6 +346,7 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
         const HandleDone = Server.HandleDone;
         const SidecarAnswer = @import("sidecar_answer.zig").SidecarAnswerType(App);
         const Connection = std.meta.Child(@FieldType(Server, "connections"));
+        const Erasing = server_packs_erase.ServerPacksEraseType(App, Server);
 
         /// Take the request `conn` has read when it is one of an upload's:
         /// answered here, or it waits for the store.
@@ -324,7 +374,8 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
                 .ask => |ask| ask,
                 .refused => |why| return refuse(server, conn, why),
             };
-            if (packs.admission.pass(server.tick_count, visitor, ask.size)) |limit| {
+            const who = pack_admission.Who.of(visitor, conn.identity.?.user);
+            if (packs.admission.pass(server.tick_count, who, ask.size)) |limit| {
                 return limit_refuse(server, conn, limit);
             }
             const object = Server.PackExpiry.object_make(
@@ -353,7 +404,8 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
             }
             const place = packs.place_free(visitor) orelse
                 return answer(server, conn, &.{ .again = .busy });
-            if (packs.admission.done(server.tick_count, visitor)) |limit| {
+            const who = pack_admission.Who.of(visitor, conn.identity.?.user);
+            if (packs.admission.done(server.tick_count, who)) |limit| {
                 return limit_refuse(server, conn, limit);
             }
             place.* = .{
@@ -384,6 +436,75 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
                 conn.waiting = .none;
                 answer(server, conn, &.{ .again = .cannot_tell });
             }
+            holds_sweep(server);
+            Erasing.tick(server);
+        }
+
+        /// Whether the file left: an action deleted it, or only a worker
+        /// was given it, which has ended. One read by its key, and none
+        /// while no file ever left (`Packs.deleted_some`).
+        pub fn gone(server: *Server, file: []const u8) bool {
+            if (comptime !App.uses_pack) unreachable;
+            const storage = server.state_machine.storage;
+            if (!left_some(server)) {
+                if (constants.verify) assert(storage_packs.deleted(storage, file) == null);
+                return false;
+            }
+            return storage_packs.deleted(storage, file) != null;
+        }
+
+        /// The same, of a file whose key in the store is not written yet:
+        /// writing it costs more than the question, on a site where no
+        /// file ever left.
+        pub fn gone_object(server: *Server, object: *const Object) bool {
+            if (comptime !App.uses_pack) unreachable;
+            if (!constants.verify and !left_some(server)) return false;
+            var key_buffer: [pack_name.key_size_max]u8 = undefined;
+            return gone(server, object.key_write(&key_buffer));
+        }
+
+        fn left_some(server: *Server) bool {
+            const packs = server.packs.?;
+            return packs.deleted_some orelse some: {
+                // In a transaction that is rolled back later, a row of its
+                // own may be seen: true then, which is the safe word.
+                packs.deleted_some = storage_packs.deleted_any(server.state_machine.storage);
+                break :some packs.deleted_some.?;
+            };
+        }
+
+        /// After a start, a dispatch a tick: what a worker holds whose
+        /// dispatch the log no longer has is held no more. A dispatch ends
+        /// with its holds in one transaction, so there is such a one only
+        /// when the log was set aside past it, or the database is a copy
+        /// put back. A site whose workers are given no files reads once.
+        fn holds_sweep(server: *Server) void {
+            const packs = server.packs.?;
+            if (packs.holds_swept) return;
+            const storage = server.state_machine.storage;
+            const next = storage_packs.holds_next(storage, packs.holds_after) orelse {
+                packs.holds_swept = true;
+                return;
+            };
+            packs.holds_after = next;
+            const id: DispatchId = .{ .op = next.op, .index = next.dispatch };
+            if (server.pending_index.find(id) != null) return;
+            log.mark.info("pack: the worker of entry {d}, dispatch {d}, is not in the log any " ++
+                "more: the files it was given are held no longer", .{ next.op, next.dispatch });
+            holds_end(server, id);
+        }
+
+        /// The dispatch ended with no transaction of an operation's: what
+        /// it held is let go. Not written (a full disk): the next start
+        /// finds it (`holds_sweep`).
+        pub fn holds_end(server: *Server, id: DispatchId) void {
+            if (comptime !App.uses_pack) return;
+            const storage = server.state_machine.storage;
+            assert(!storage.in_transaction());
+            assert(server.state_machine.now_ms > 0);
+            // Before it is written (`Packs.deleted_some`).
+            server.packs.?.deleted_some = true;
+            _ = storage_packs.holds_end(storage, id.op, id.index, server.state_machine.now_ms);
         }
 
         fn done_end(
@@ -431,7 +552,7 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
         fn limit_refuse(
             server: *Server,
             conn: *Connection,
-            limit: @import("pack_admission.zig").Refused,
+            limit: pack_admission.Refused,
         ) void {
             const packs = server.packs.?;
             const after_s = Admission.window_left_s(server.tick_count);
@@ -439,7 +560,8 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
                 log.mark.warn("pack: an upload refused, over the limit of {s} in an hour, which " ++
                     "ends in {d} s. {d} time(s) since the last such line", .{
                     switch (limit) {
-                        .visitor => "one visitor",
+                        .visitor => "one person",
+                        .strangers => "those who are not signed in",
                         .site => "all visitors together",
                     },
                     after_s,
@@ -449,6 +571,7 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
             answer(server, conn, &.{ .refused = .{
                 .why = switch (limit) {
                     .visitor => .visitor_limit,
+                    .strangers => .strangers_limit,
                     .site => .site_limit,
                 },
                 .after_s = after_s,
@@ -484,6 +607,14 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
             server.respond(conn, 0, @intCast(response.len), .close);
         }
 
+        /// What a handle's CALL is vouched for with: the key that finds
+        /// the files among the fields of its data (`pack_fields.zig`,
+        /// `ctx.packs`).
+        pub fn vouch(server: *const Server) CallPacks {
+            if (comptime !App.uses_pack) return .{ .key = null };
+            return .{ .key = &server.packs.?.key };
+        }
+
         /// Whether the file that the render of `slot` answers with
         /// (`page.pack`) can be shown, before anything of the answer is
         /// applied. Who may see it is not asked: the action decided, by
@@ -502,9 +633,14 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
                         "itself: <a href=\"...\">, or <img src=\"...\">";
                 }
                 const name = slot.sidecar.pack().name;
-                if (pack_name.read(name, &server.packs.?.key) != null) return null;
-                break :why "the name is no file's of this server. Give page.pack the name as " ++
-                    "the row holds it. A name from another database is no name here";
+                const object = pack_name.read(name, &server.packs.?.key) orelse
+                    break :why "the name is no file's of this server. Give page.pack the " ++
+                        "name as the row holds it. A name from another database is no name here";
+                // A deleted file is shown no more: one read by its key,
+                // and none on a site where no file ever left.
+                if (!gone_object(server, &object)) return null;
+                break :why "the file was deleted (pack.delete), or only a worker was given it " ++
+                    "and no row was. A row that still names it is to be deleted with it";
             };
             // Said once a request: a visitor who asks again is told again.
             SidecarAnswer.refusal_told_of(
@@ -562,6 +698,13 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
         /// Every name is judged before any is claimed: a claim answers for
         /// the save under way too (`Storage.pack_claimed`), and one handle
         /// may name a new file twice, in a row and in a worker's data.
+        ///
+        /// A name in a write is kept from now on. A name in a worker's
+        /// data alone is held until that worker ends (`hold_all`), and no
+        /// longer. A name that was deleted is never taken again.
+        ///
+        /// What the handle deletes (`pack.delete`) is judged first and
+        /// applied last, and goes to the log with its entry.
         pub fn claim(
             server: *Server,
             slot: *const PipelineSlot,
@@ -569,10 +712,14 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
         ) ?FailureCause {
             if (comptime !App.uses_pack) return null;
             const packs = server.packs.?;
-            assert(server.state_machine.storage.in_transaction());
+            const storage = server.state_machine.storage;
+            assert(storage.in_transaction());
+            var deleting: Deleting = .{};
+            if (deletes_judge(server, slot, done, &deleting)) |cause| return cause;
             const texts = [_][]const u8{ done.writes, done.dispatches };
             var lookalikes: u32 = 0;
-            var unclaimed: u32 = 0;
+            var unkept: u32 = 0;
+            var given: u32 = 0;
             var rows_read = false;
             for (texts, 0..) |text, index| {
                 if (text.len < pack_name.name_size_min) continue;
@@ -581,44 +728,189 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
                 while (finder.next(&packs.key)) |object| {
                     values.follow(&finder);
                     var key_buffer: [pack_name.key_size_max]u8 = undefined;
-                    const claimed = server.state_machine.storage.pack_claimed(
-                        object.key_write(&key_buffer),
-                    );
-                    if (!claimed) unclaimed += 1;
+                    const file = object.key_write(&key_buffer);
+                    const left = gone(server, file);
+                    const kept = !left and storage.pack_claimed(file);
+                    // A save named it, or a worker that has not ended has it.
+                    const known = kept or (!left and storage_packs.held(storage, file));
                     // Pasted into a text: its address is anybody's to say.
-                    if (claimed and object.kind == .public and
+                    if ((left or known) and object.kind == .public and
                         !values.whole(&finder, &packs.key)) continue;
-                    const cause = (if (claimed)
-                        claimed_refused(server, slot, &object, &rows_read)
+                    if (index == 0) unkept += @intFromBool(!kept) else given += 1;
+                    const cause: FailureCause = if (deleting.has(&object))
+                        .pack_not_deleted
+                    else if (left)
+                        .pack_deleted
                     else
-                        unclaimed_refused(slot, &object)) orelse continue;
+                        (if (known)
+                            claimed_refused(server, slot, &object, &rows_read)
+                        else
+                            unclaimed_refused(slot, &object)) orelse continue;
                     refused(server, slot, done.operation, cause, &object, values.place());
                     return cause;
                 }
                 lookalikes += finder.lookalikes;
             }
             if (lookalikes > 0) lookalikes_log(server, slot, done.operation, lookalikes);
-            if (unclaimed == 0) return null;
-            for (texts) |text| {
-                if (text.len < pack_name.name_size_min) continue;
-                if (!claim_all(server, text)) {
-                    return Server.own_write_cause(server.state_machine.storage);
+            if (unkept > 0 and !claim_all(server, done.writes)) {
+                return Server.own_write_cause(storage);
+            }
+            if (given > 0 and !hold_all(server, done.dispatches)) {
+                return Server.own_write_cause(storage);
+            }
+            const now_ms = @divFloor(slot.now_us, std.time.us_per_ms);
+            // After its own claims: what the worker's end saves is kept.
+            if (done.completes) |id| {
+                switch (storage_packs.holds_end(storage, id.op, id.index, now_ms)) {
+                    .kept => {},
+                    // Its row is the transaction's still: said before the
+                    // commit, and true also when this is rolled back.
+                    .let_go => packs.deleted_some = true,
+                    .refused => return Server.own_write_cause(storage),
                 }
             }
-            return null;
+            return deletes_apply(server, slot, now_ms);
         }
 
         /// False when the database refused one. A name that is claimed
         /// already stays so.
         fn claim_all(server: *Server, text: []const u8) bool {
             const packs = server.packs.?;
+            const storage = server.state_machine.storage;
             var finder: pack_name.Finder = .{ .text = text };
             while (finder.next(&packs.key)) |object| {
                 var key_buffer: [pack_name.key_size_max]u8 = undefined;
                 const file = object.key_write(&key_buffer);
-                if (!server.state_machine.storage.pack_claim(file)) return false;
+                // A deleted public file's address, pasted into a text.
+                if (gone(server, file)) continue;
+                if (!storage.pack_claim(file)) return false;
             }
             return true;
+        }
+
+        /// Every file in the data of the handle's workers is held by its
+        /// worker: by the entry the log is about to get and the worker's
+        /// place in it, as the pending index names a dispatch. False when
+        /// the database refused one.
+        fn hold_all(server: *Server, text: []const u8) bool {
+            const packs = server.packs.?;
+            const storage = server.state_machine.storage;
+            // Pair: a handle that dispatches on a server with no log is
+            // refused (`dispatches_have_log`).
+            const op = if (server.wal) |wal| wal.op else return true;
+            var finder: pack_name.Finder = .{ .text = text };
+            var values: Values = .{ .text = text, .writes = false };
+            while (finder.next(&packs.key)) |object| {
+                values.follow(&finder);
+                var key_buffer: [pack_name.key_size_max]u8 = undefined;
+                const file = object.key_write(&key_buffer);
+                if (gone(server, file)) continue;
+                const dispatch: u8 = @intCast(values.number - 1);
+                if (!storage_packs.hold(storage, file, op, dispatch)) return false;
+            }
+            return true;
+        }
+
+        /// The files a handle deletes, by the random part of the name.
+        const Deleting = struct {
+            randoms: stdx.BoundedArrayType(u128, pack_fields.deletes_max) = .{},
+
+            fn has(deleting: *const Deleting, object: *const Object) bool {
+                for (deleting.randoms.const_slice()) |random| {
+                    if (random == object.random) return true;
+                }
+                return false;
+            }
+        };
+
+        /// The names the handle of `slot` deletes, each after its length. A
+        /// handle in Zig has no `pack.delete`.
+        fn deletes_of(slot: *const PipelineSlot) []const u8 {
+            if (slot.channel == null) return "";
+            return slot.sidecar.handle_deletes();
+        }
+
+        /// Whether the handle may delete each file it says. A name is
+        /// anybody's to send, so the handle deletes only what a row it
+        /// read names: the whole of a column, as it would show it. And it
+        /// writes: the row that names the file goes, or changes, with it.
+        fn deletes_judge(
+            server: *Server,
+            slot: *const PipelineSlot,
+            done: *const HandleDone,
+            deleting: *Deleting,
+        ) ?FailureCause {
+            const section = deletes_of(slot);
+            if (section.len == 0) return null;
+            const packs = server.packs.?;
+            const rows = rows_of(server, slot);
+            var names: pack_fields.Names = .{ .section = section };
+            var number: u32 = 0;
+            while (names.next()) |name| {
+                number += 1;
+                const why: []const u8 = why: {
+                    // Else the start asked for no days, and the bytes
+                    // would go at once.
+                    if (comptime !App.uses_pack_delete) {
+                        break :why "the build read no `pack.delete(name, {})` in this " ++
+                            "project, so its start was not asked how long the bytes are " ++
+                            "kept. Call it by that name, as it is imported, and build again";
+                    }
+                    const object = pack_name.read(name, &packs.key) orelse
+                        break :why "what it was given is no name of a file of this server. " ++
+                            "Give it the name as the row holds it, and nothing else";
+                    if (!Packs.rows_whole(rows, name)) {
+                        break :why "no row this handle was given has the name as the whole " ++
+                            "of a column: whoever sent it may have it from another person's " ++
+                            "page. Read the row that holds it in this action's prefetch, and " ++
+                            "delete what the row names, never what the request sent";
+                    }
+                    if (done.write_count == 0) {
+                        break :why "the handle writes nothing, so a row still names the " ++
+                            "file. Delete that row, or change its column, in the same handle";
+                    }
+                    deleting.randoms.push(object.random);
+                    continue;
+                };
+                packs.refused_text = std.fmt.bufPrint(
+                    &server.failure_text_buf,
+                    "pack.delete {d} cannot delete its file: {s}",
+                    .{ number, why },
+                ) catch unreachable; // Under 512 of 1,024 bytes.
+                log.mark.warn("ref={x:0>32}: .{s}: {s}", .{
+                    slot.reference,
+                    @tagName(done.operation),
+                    packs.refused_text,
+                });
+                return .pack_not_deleted;
+            }
+            // Pair: `SidecarAnswer.parse_deletes_section_into_slot`.
+            assert(names.whole);
+            assert(number == slot.sidecar.handle_delete_count);
+            return null;
+        }
+
+        /// Last in the transaction: each file is kept no more, and the log's
+        /// entry is to say so. A file that no save named, or that was
+        /// deleted before, changes nothing.
+        fn deletes_apply(server: *Server, slot: *const PipelineSlot, now_ms: i64) ?FailureCause {
+            const section = deletes_of(slot);
+            if (section.len == 0) return null;
+            const packs = server.packs.?;
+            const storage = server.state_machine.storage;
+            var names: pack_fields.Names = .{ .section = section };
+            // Before a row is written (`Packs.deleted_some`).
+            packs.deleted_some = true;
+            while (names.next()) |name| {
+                const object = pack_name.read(name, &packs.key).?; // `deletes_judge`.
+                var key_buffer: [pack_name.key_size_max]u8 = undefined;
+                switch (storage_packs.delete(storage, object.key_write(&key_buffer), now_ms)) {
+                    .deleted, .not_kept => {},
+                    .refused => return Server.own_write_cause(storage),
+                }
+            }
+            if (server.wal) |wal| wal.pack_deletes_set(section);
+            return null;
         }
 
         /// A file that no save has named.
@@ -762,6 +1054,10 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
                         "column that is the name and nothing else. If it is the same call " ++
                         "arriving twice, read the row that the first one saved, and write " ++
                         "nothing when it is there",
+                .pack_deleted => "and it was deleted, or only a worker was given it and no " ++
+                    "row was. A deleted file is not kept again: the person has to add it again",
+                .pack_not_deleted => "and this handle deletes it too (pack.delete). A handle " ++
+                    "saves a name or deletes its file, not both",
                 else => unreachable,
             };
             var key_buffer: [pack_name.key_size_max]u8 = undefined;

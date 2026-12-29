@@ -282,6 +282,39 @@ function thrown(fn: () => unknown): string {
     again.includes("a scope serves one run of one worker"), again);
 }
 
+// --- The files a run packed are fields of its action's data: the
+// action's handle is given them as ctx.packs, which holds fields only,
+// and at most as many as a call takes.
+{
+  console.log("the files a run packed, in its action's data:");
+  const names = Array.from({ length: 9 }, (_, i) => `/kissly-pack/packed-${i}.jpg`);
+  const packedRun = async (data: () => Record<string, unknown>): Promise<string> => {
+    const scope = scopeOf();
+    for (const name of names) scope.packed.add(name);
+    return runRefused(scope, () => action.payment_charged(id, data()));
+  };
+  check("a packed file as a field is taken",
+    await packedRun(() => ({ small: names[0], large: names[1], note: "x" })) === "");
+  const eight = Object.fromEntries(names.slice(0, 8).map((name, i) => [`photo_${i}`, name]));
+  check("eight packed files as fields are taken", await packedRun(() => eight) === "");
+  const inList = await packedRun(() => ({ photos: [names[0]] }));
+  check("a packed file in a list is refused, the numbered form shown",
+    inList.includes("a packed file is a field of the data, not inside a list or an object") &&
+      inList.includes("{ small_0: a, small_1: b }"), inList);
+  const inObject = await packedRun(() => ({ photo: { small: names[2] } }));
+  check("a packed file in an object is refused",
+    inObject.includes("a packed file is a field of the data"), inObject);
+  const nine = await packedRun(() => ({ ...eight, photo_8: names[8] }));
+  check("nine packed files are refused",
+    nine.includes("the data names 9 packed files; a call takes at most 8"), nine);
+  // A name this run did not pack is text like any other: a row's, say.
+  const scope = scopeOf();
+  scope.packed.add(names[0]);
+  const other = await runRefused(scope,
+    () => action.payment_charged(id, { photos: [names[1]], more: { deep: names[2] } }));
+  check("a name the run did not pack is not looked at", other === "", other);
+}
+
 if (failed > 0) {
   console.error(`action_test: ${failed} failed`);
   process.exit(1);

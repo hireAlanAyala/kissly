@@ -16,7 +16,8 @@
 //!   LE, when the session names one][keep][write_count]`, per write
 //!   `[rows kind][rows: u32 BE]`, the writes, `[dispatch_count]`, per
 //!   dispatch `[name_len: u8][name][args_len: u16 BE][id: u128 LE][data]`,
-//!   then `[item_count]`, per item `[kind][len: u32 BE][bytes]`;
+//!   `[delete_count]` (0: see `handle`), then `[item_count]`, per item
+//!   `[kind][len: u32 BE][bytes]`;
 //! - a failure, a worker's run's too: `[class: u8][place_len: u16 BE]
 //!   [place][text_len: u16 BE][text]`, the text cut on a character to
 //!   `FAILURE_TEXT_MAX` bytes, the place to the last `FAILURE_PLACE_MAX`;
@@ -450,6 +451,9 @@ pub fn handle(
         out.extend_from_slice(&id_bytes(Some(dispatch.id)));
         out.extend_from_slice(dispatch.data.as_bytes());
     }
+    // The packed files the handle deletes (protocol 31): none, for this
+    // SDK has no `pack.delete` yet.
+    out.push(0);
     out.push(u8::try_from(items.len()).expect("at most items_max"));
     for (kind, text) in items {
         out.push(*kind as u8);

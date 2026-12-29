@@ -327,7 +327,87 @@ test "call shape: a pack beside a regular expression, and with one in it" {
     });
 }
 
-fn uses_pack(content: []const u8) !bool {
+test "call shape: a handle's pack.delete, by the name the file imports" {
+    try test_check(
+        \\import { pack as files } from "tigerweb-node";
+        \\// [handle] .t
+        \\export function handle(ctx, db) {
+        \\  files.delete(ctx.prefetched.row.file, {});
+        \\  files.delete(ctx.prefetched.row.file);
+        \\  files.delete();
+        \\  files.delete(row.file, {}, 3);
+        \\  files.delete(...given);
+        \\  [1].forEach(() => files?.delete(row.file));
+        \\  pack.delete(row.file);
+        \\  rows.delete(row.file);
+        \\  return "ok";
+        \\}
+        \\
+    , &.{
+        .{
+            .kind = .call_argument_left_out,
+            .at = "files.delete",
+            .write = "files.delete(ctx.prefetched.row.file, {})",
+        },
+        .{
+            .kind = .call_argument_left_out,
+            .at = "files.delete",
+            .write = "files.delete(name, {})",
+        },
+        .{ .kind = .call_argument_extra, .at = "3", .write = "files.delete(name, options)" },
+        .{
+            .kind = .call_argument_left_out,
+            .at = "files?.delete",
+            .write = "files?.delete(row.file, {})",
+        },
+    });
+    // A `pack` of the project's own.
+    try test_check(
+        \\import { pack } from "./archive.ts";
+        \\pack.delete("x");
+    , &.{});
+}
+
+test "call shape: pack.delete is a handle's, and a helper's that a handle calls" {
+    const outside: Refusal = .{
+        .kind = .pack_delete_outside_handle,
+        .at = "pack.delete",
+        .write = "pack.delete(row.file, {})",
+    };
+    // Each phase that is not a handle, once; its shape is not said too.
+    try test_check(
+        \\import { pack } from "tigerweb-node";
+        \\// [route] .t
+        \\// match GET /t/:id
+        \\export function route(req) { pack.delete(req.params.id, {}); return { id: req.params.id }; }
+        \\// [prefetch] .t
+        \\export function prefetch(ctx, db) {
+        \\  pack.delete(ctx.data.file);
+        \\  return { a: db.query("SELECT 1", []) };
+        \\}
+        \\// [handle] .t
+        \\export function handle(ctx, db) { pack.delete(ctx.prefetched.a.file, {}); return "ok"; }
+        \\// [render] .t
+        \\export function render(ctx, page) { page.html("a", {}); pack.delete(ctx.id, {}); }
+        \\// [worker] .w
+        \\// timeout 30s
+        \\// failed .w_failed
+        \\export async function w(ctx, db) { rows.map((row) => pack.delete(row.file, {})); }
+        \\
+    , &.{ outside, outside, outside, outside });
+    try test_check(
+        \\import { pack } from "tigerweb-node";
+        \\// A helper: which phase calls it is known when it runs. Its shape is not.
+        \\function forget(row) { pack.delete(row.file, {}); pack.delete(row.small); }
+        \\
+    , &.{.{
+        .kind = .call_argument_left_out,
+        .at = "pack.delete",
+        .write = "pack.delete(row.small, {})",
+    }});
+}
+
+fn uses(content: []const u8) !call_shape.Uses {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
 
@@ -341,11 +421,37 @@ test "call shape: which projects have files" {
         "import { pack } from \"tigerweb-node\";",
         "import { type Page, unpack as open } from 'tigerweb-node';",
         "export function render(ctx, page) { page.pack(ctx.prefetched.file, {}); }",
-    }) |content| try std.testing.expect(try uses_pack(content));
+    }) |content| {
+        const files = try uses(content);
+        try std.testing.expect(files.pack);
+        try std.testing.expect(files.deletes.len == 0);
+    }
     for ([_][]const u8{
         "import { action, value } from \"tigerweb-node\";",
-        "import { pack } from \"msgpack\"; pack({}); msgpack.pack({});",
+        "import { pack } from \"msgpack\"; pack({}); msgpack.pack({}); pack.delete(a, {});",
         "import type { Packed } from \"tigerweb-node\"; // page.pack(name, {})",
         "import \"tigerweb-node\";",
-    }) |content| try std.testing.expect(!try uses_pack(content));
+    }) |content| {
+        const files = try uses(content);
+        try std.testing.expect(!files.pack);
+        try std.testing.expect(files.deletes.len == 0);
+    }
+}
+
+test "call shape: which projects delete files" {
+    const deletes = try uses(
+        "import { pack as files } from \"tigerweb-node\"; function f(row) " ++
+            "{ files.delete(row.file, {}); }",
+    );
+    try std.testing.expect(deletes.pack);
+    try std.testing.expect(deletes.deletes.len == 1);
+    for ([_][]const u8{
+        "import { unpack } from \"tigerweb-node\"; unpack.delete(a, {}); pack.delete(a, {});",
+        "import { pack } from \"tigerweb-node\"; rows.delete(a, {}); // pack.delete(a, {})",
+        "import { pack } from \"tigerweb-node\"; const said = \"pack.delete(a, {})\";",
+    }) |content| {
+        const files = try uses(content);
+        try std.testing.expect(files.pack);
+        try std.testing.expect(files.deletes.len == 0);
+    }
 }

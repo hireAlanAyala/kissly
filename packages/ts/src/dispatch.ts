@@ -33,6 +33,7 @@ import {
   type SessionAnswer, Write,
 } from "./answer.js";
 import { HandlerRandom } from "./random.js";
+import { packNamesRead, packsNone, packsOf } from "./packs.js";
 import { pageMake, pageSeal, type RenderItem } from "./items.js";
 import {
   ResultFlag, RouteDecline, failure_text_max, frame_max, body_max_default, declined_id_max,
@@ -527,9 +528,10 @@ const _emptyParams: Record<string, string> = {};
 // The operation's randomness, every phase's `random`: one object, given
 // each CALL's seed before any phase runs (random.ts).
 const _random = new HandlerRandom();
+const _noPackNames: readonly string[] = Object.freeze([]);
 const _handleCtx: any = {
   action: "", id: "", now: 0, now_us: 0, visitor: null, user: null, random: _random, call: null,
-  data: {},
+  data: {}, packs: packsNone,
   params: _emptyParams,
   rows: _emptyRows, prefetched: {},
 };
@@ -822,7 +824,7 @@ function dispatchHandleRender(
 
   // Parse, after the context: [operation:2 BE][id:16 LE][route_len:2 BE]
   //   [method:1][path][params_len:2 BE][params][body_len:2 BE][body]
-  //   [row_set_count:1][row_sets...]
+  //   [packs_len:2 BE][packs][row_set_count:1][row_sets...]
   const opValue = dv.getUint16(pos, false); pos += 2;
   const opName = reverseOpMap[opValue];
   if (!opName) {
@@ -871,6 +873,12 @@ function dispatchHandleRender(
   const bodyLen = dv.getUint16(pos, false); pos += 2;
   const bodyStr = bodyLen > 0 ? _decoder.decode(args.subarray(pos, pos + bodyLen)) : "";
   pos += bodyLen;
+
+  // The fields of the body that are packed files of this server: said by
+  // the server, which alone can tell (packs.ts).
+  const packsLen = dv.getUint16(pos, false); pos += 2;
+  const packNames = packsLen > 0 ? packNamesRead(args, pos, packsLen) : _noPackNames;
+  pos += packsLen;
 
   let body: any = {};
   if (routeLen > 0) {
@@ -926,6 +934,7 @@ function dispatchHandleRender(
   ctx.action = opName; ctx.id = id; ctx.now = context.now; ctx.now_us = context.now_us; ctx.data = body;
   ctx.visitor = context.visitor; ctx.user = context.user; ctx.call = context.call;
   ctx.prefetched = prefetched; ctx.rows = _emptyRows;
+  ctx.packs = packsOf(body, packNames);
   // A cron's run and a submitted operation have no visitor: no page.
   return handleRender(requestId, opName, entry, ctx, browser, startTime, t0);
 }
@@ -1123,6 +1132,7 @@ function handleRender(
     status = status.slice(0, status_unknown_max);
     _writes.length = 0;
     scope.dispatches.length = 0;
+    scope.deletes.length = 0;
   }
   const t2 = _budgetProfileEnabled ? performance.now() : 0;
 
@@ -1169,7 +1179,8 @@ function handleRender(
   // Build RESULT directly into pre-allocated buffer.
   // Layout: [tag:1][request_id:8 BE][flag:1][status_len:2 BE][status][session:1]
   //   [user:16, sign in only][keep:1][write_count:1][writes...][dispatch_count:1]
-  //   [dispatches...][item_count:1][items: kind:1, len:4 BE, bytes]
+  //   [dispatches...][delete_count:1][deletes: name_len:1, name]
+  //   [item_count:1][items: kind:1, len:4 BE, bytes]
   // Dispatch: [name_len:1][name][args_len:2 BE][args], args := [id:16 LE][body JSON]
   // A page that does not fit what the writes and dispatches leave
   // throws: the request fails, and none of its writes is applied.
@@ -1178,7 +1189,7 @@ function handleRender(
   _resultBuf[9] = 0x00; // success flag
   const rpos = handleAnswerEncode(
     _resultBuf, _resultDv, 10, opName, status, session, keep, _writes, scope.dispatches,
-    items,
+    scope.deletes, items,
   );
 
   // Handler timing warning — alerts developer to slow handlers that

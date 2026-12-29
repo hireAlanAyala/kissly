@@ -1,0 +1,19 @@
+test: what is not a public picture of this site is not saved as a photo
+
+ann POST /photos/$text {"photo": "/kissly-pack/p019b5f0a7c00-00112233445566778899aabbccddeeff-0000bc55-0123456789abcdef0123456789abcdef.jpg"}
+    -> add_photo not_a_photo
+    shows "Choose a JPEG, PNG or WebP picture."
+ann packs $scan_file pdf 48213 public
+ann POST /photos/$scan {"photo": "$scan_file"}
+    -> add_photo not_a_photo
+    shows "Choose a JPEG, PNG or WebP picture."
+ann packs $own_file jpg 48213 private
+ann POST /photos/$own {"photo": "$own_file"}
+    -> add_photo not_a_photo
+    shows "Choose a JPEG, PNG or WebP picture."
+ann packs $deep_file jpg 48213 public
+ann POST /photos/$deep {"photo": ["$deep_file"]}
+    -> add_photo not_a_photo
+    shows "Choose a JPEG, PNG or WebP picture."
+expect SELECT count(*) FROM photos
+    -> 0

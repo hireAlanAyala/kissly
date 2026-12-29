@@ -14,11 +14,11 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 
 // [handle] .add_photo
 export function handle(ctx: HandleContext, db: WriteDb) {
-  const { photo } = ctx.data;
-  if (!/^\/kissly-pack\/p[0-9a-f-]+\.(jpg|png|webp)$/.test(photo)) return "not_a_photo";
+  const photo = ctx.packs.photo;
+  if (!photo || !photo.public || !["jpg", "png", "webp"].includes(photo.kind)) return "not_a_photo";
   if (ctx.prefetched.before) return "ok"; // The same call, arriving twice.
-  db.execute("INSERT INTO photos (id, photo, status) VALUES (?1, ?2, 'shrinking')", [ctx.id, photo]).expectRows(1);
-  worker.shrink_photo(ctx.id, { photo });
+  db.execute("INSERT INTO photos (id, photo, status) VALUES (?1, ?2, 'shrinking')", [ctx.id, photo.name]).expectRows(1);
+  worker.shrink_photo(ctx.id, { photo: photo.name });
   return "ok";
 }
 

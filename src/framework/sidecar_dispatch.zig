@@ -12,6 +12,8 @@ const stdx = @import("stdx");
 const assert = std.debug.assert;
 const protocol = @import("protocol.zig");
 const http = @import("http.zig");
+const auth = @import("auth.zig");
+const pack_fields = @import("pack_fields.zig");
 
 /// The request a handler's `route` runs on. Sent with a handle_render
 /// CALL when the server matched the route pattern itself and has not
@@ -38,6 +40,17 @@ pub const Route = struct {
 /// round trips.
 pub const handle_render_params_max = 1024;
 
+/// The packed files that a handle_render CALL vouches for: the fields of
+/// its body that are files of this server (`pack_fields.zig`).
+pub const Packs = union(enum) {
+    /// Found in the body where the CALL is built, with the key that names
+    /// are signed with. Null: the application packs no file.
+    key: ?*const auth.Key,
+    /// As a recorded CALL holds them, each after its length: a CALL that
+    /// is encoded from text (`call_text.zig`), which has no key.
+    section: []const u8,
+};
+
 const handle_render_name = "handle_render";
 
 /// The bytes of a CALL's header, before its args:
@@ -59,9 +72,11 @@ pub fn HandleRenderType(comptime body_max: u32) type {
     return struct {
         /// Everything in handle_render args except the row sets, at its
         /// largest: [context:92][operation:2][id:16][route_len:2][method:1]
-        /// [path][params_len:2][params][body_len:2][body][row_set_count:1].
+        /// [path][params_len:2][params][body_len:2][body][packs_len:2][packs]
+        /// [row_set_count:1].
         const args_fixed_max = protocol.operation_context_size + 2 + 16 + 2 + 1 +
-            http.max_header_size + 2 + handle_render_params_max + 2 + body_max + 1;
+            http.max_header_size + 2 + handle_render_params_max + 2 + body_max +
+            2 + pack_fields.section_size_max + 1;
 
         /// The most row-set bytes a handle_render CALL can carry: every row
         /// set of a request's prefetch, one trip or two, together.
@@ -71,14 +86,15 @@ pub fn HandleRenderType(comptime body_max: u32) type {
         /// always fits the SHM slot.
         /// Why this number: what is left of a frame (`protocol.frame_max`,
         /// 262,144) after the CALL's header (24) and the rest of its args at
-        /// their largest (9,334 bytes and the body limit: the operation's
+        /// their largest (10,192 bytes and the body limit: the operation's
         /// context, a path of a whole header, a body of `body_max`, the
-        /// parameters the 1-RT check carries). At the default body limit
-        /// (`http.body_max`, 4,096) that is 248,690 bytes: three values of
+        /// parameters the 1-RT check carries, the names of its packed
+        /// files). At the default body limit
+        /// (`http.body_max`, 4,096) that is 247,832 bytes: three values of
         /// `protocol.cell_value_max` fit, with their tags and lengths; four
         /// do not. Each byte a project adds to its body limit is a byte
         /// less here: at the highest limit (`http.body_max_ceiling`,
-        /// 65,535) the room is 187,251 bytes, and two such values fit, not
+        /// 65,535) the room is 186,393 bytes, and two such values fit, not
         /// three.
         /// What rows over it get: the query whose rows reach past it fails,
         /// and the request with it, with nothing applied; never a row set cut
@@ -120,6 +136,7 @@ pub fn HandleRenderType(comptime body_max: u32) type {
             id: u128,
             route: ?Route,
             body: []const u8,
+            packs: Packs,
             rows_data: []const u8,
             row_set_count: u8,
         };
@@ -131,7 +148,11 @@ pub fn HandleRenderType(comptime body_max: u32) type {
         ///   [route_len:2 BE][method:1][path: route_len - 1]
         ///   [params_len:2 BE][params]
         ///   [body_len:2 BE][body]
+        ///   [packs_len:2 BE] then for each [name_len:1][name]
         ///   [row_set_count:1][row sets...]
+        ///
+        /// `packs` are the files that fields of the body name, vouched for
+        /// by the server (`pack_fields.zig`): none in most CALLs.
         ///
         /// `route_len` and `params_len` are 0 when `route` is null: the
         /// handler's `route` has already run (2-RT) or there is no request
@@ -184,6 +205,20 @@ pub fn HandleRenderType(comptime body_max: u32) type {
                 stdx.copy_disjoint(.exact, u8, buffer[pos..][0..body.len], body);
                 pos += body.len;
             }
+            const packs_size = switch (args.packs) {
+                .key => |key_or_null| if (key_or_null) |key| pack_fields.write(
+                    buffer[pos + 2 ..][0..pack_fields.section_size_max],
+                    body,
+                    key,
+                ) else 0,
+                .section => |section| size: {
+                    assert(section.len <= pack_fields.section_size_max);
+                    stdx.copy_disjoint(.inexact, u8, buffer[pos + 2 ..], section);
+                    break :size section.len;
+                },
+            };
+            std.mem.writeInt(u16, buffer[pos..][0..2], @intCast(packs_size), .big);
+            pos += 2 + packs_size;
             buffer[pos] = args.row_set_count;
             pos += 1;
             if (rows_data.len > 0) {
@@ -215,14 +250,14 @@ comptime {
     // the highest.
     assert(handle_render_header_size == 24);
     const default = HandleRenderType(http.body_max);
-    assert(default.args_fixed_max == 13_430);
-    assert(default.args_fixed_max - http.body_max == 9_334);
-    assert(default.rows_max == 248_690);
+    assert(default.args_fixed_max == 14_288);
+    assert(default.args_fixed_max - http.body_max == 10_192);
+    assert(default.rows_max == 247_832);
     const value_max_encoded = 1 + 2 + protocol.cell_value_max;
     assert(3 * value_max_encoded < default.rows_max);
     assert(4 * value_max_encoded > default.rows_max);
     const highest = HandleRenderType(http.body_max_ceiling);
-    assert(highest.rows_max == 187_251);
+    assert(highest.rows_max == 186_393);
     assert(2 * value_max_encoded < highest.rows_max);
     assert(3 * value_max_encoded > highest.rows_max);
 }
@@ -238,8 +273,8 @@ pub fn rows_of_call(call: []const u8) []const u8 {
     }
     const args = call[handle_render_header_size..];
     var pos: usize = protocol.operation_context_size + 2 + 16;
-    // The route, its parameters, the body.
-    for (0..3) |_| {
+    // The route, its parameters, the body, the packed files.
+    for (0..4) |_| {
         if (pos + 2 > args.len) return "";
         pos += 2 + std.mem.readInt(u16, args[pos..][0..2], .big);
     }
@@ -266,6 +301,7 @@ test "rows_of_call: the rows alone, at any cut of the frame" {
             .id = 1,
             .route = route,
             .body = "the body",
+            .packs = .{ .key = null },
             .rows_data = "the rows",
             .row_set_count = 1,
         });
@@ -480,6 +516,7 @@ test "handle_render frame: the CALL protocol.build_call builds, with a route and
             .id = 0x0102,
             .route = route_or_null,
             .body = testing.body,
+            .packs = .{ .section = "\x03abc" },
             .rows_data = "rows",
             .row_set_count = 1,
         };

@@ -14,6 +14,8 @@ const constants = @import("constants.zig");
 const checksum = @import("checksum.zig").checksum;
 const FailureCause = @import("failure_record.zig").Cause;
 const marks = @import("marks.zig");
+const pack_fields = @import("pack_fields.zig");
+const pack_name = @import("pack_name.zig");
 const project_shapes = @import("project.zig");
 const log = marks.wrap_log(std.log.scoped(.sidecar_answer));
 
@@ -178,6 +180,9 @@ pub fn SidecarAnswerType(comptime App: type) type {
             /// of `protocol.rows_expectation_size`, before the writes.
             handle_rows_offset: u32 = 0,
             handle_dispatch_count: u8 = 0,
+            /// The packed files the handle deletes (`pack.delete`;
+            /// protocol 31), at most `pack_fields.deletes_max`.
+            handle_delete_count: u8 = 0,
             /// The items of the render's list (protocol 19), at most
             /// `protocol.items_max`; 0 for a render that was not run.
             handle_item_count: u8 = 0,
@@ -239,6 +244,8 @@ pub fn SidecarAnswerType(comptime App: type) type {
             handle_writes_len: u32 = 0,
             handle_dispatches_offset: u32 = 0,
             handle_dispatches_len: u32 = 0,
+            handle_deletes_offset: u32 = 0,
+            handle_deletes_len: u32 = 0,
             /// The page: the list's html items joined in order, in place
             /// over the list (`items_read`), so a slice of `handle_buf`
             /// as the page was before protocol 19.
@@ -278,6 +285,14 @@ pub fn SidecarAnswerType(comptime App: type) type {
                 assert(self.handle_writes_offset + self.handle_writes_len <= self.handle_len);
                 return self.handle_buf[self.handle_writes_offset..][0..self.handle_writes_len];
             }
+            /// The names of the files the handle deletes, each after
+            /// its length (`pack_fields.Names`), as the log holds them.
+            pub fn handle_deletes(self: *const Slot) []const u8 {
+                const off = self.handle_deletes_offset;
+                assert(off + self.handle_deletes_len <= self.handle_len);
+                return self.handle_buf[off..][0..self.handle_deletes_len];
+            }
+
             pub fn handle_dispatches(self: *const Slot) []const u8 {
                 const off = self.handle_dispatches_offset;
                 assert(off + self.handle_dispatches_len <= self.handle_len);
@@ -580,7 +595,14 @@ pub fn SidecarAnswerType(comptime App: type) type {
                 error.NoSuchWorker => .failed,
             };
             assert(dispatches_end <= answer.len);
-            if (!items_read(slot, answer, dispatches_end, reference)) return .violation;
+            const deletes_end = parse_deletes_section_into_slot(
+                slot,
+                answer,
+                dispatches_end,
+                reference,
+            ) orelse return .violation;
+            assert(deletes_end <= answer.len);
+            if (!items_read(slot, answer, deletes_end, reference)) return .violation;
             // Said now, the answer read whole: one that breaks the
             // protocol is refused for that first.
             if (slot.refusal_cause != null) {
@@ -599,16 +621,18 @@ pub fn SidecarAnswerType(comptime App: type) type {
             if (!slot.is_mutation) {
                 const write_count = slot.handle_write_count;
                 const dispatch_count = slot.handle_dispatch_count;
+                const delete_count = slot.handle_delete_count;
                 const revokes = slot.handle_session.revokes() != null;
-                if (write_count > 0 or dispatch_count > 0 or revokes) {
+                if (write_count > 0 or dispatch_count > 0 or delete_count > 0 or revokes) {
                     log.mark.warn("ref={x:0>32}: " ++
                         "sidecar: read action .{s} returned {d} writes, " ++
-                        "{d} dispatches and {s}. Refused: the action is not marked as " ++
-                        "a write. Rebuild the project.", .{
+                        "{d} dispatches, {d} deleted files and {s}. Refused: the " ++
+                        "action is not marked as a write. Rebuild the project.", .{
                         reference,
                         @tagName(slot.operation),
                         write_count,
                         dispatch_count,
+                        delete_count,
                         if (revokes) "a revoke" else "no revoke",
                     });
                     return .failed;
@@ -893,7 +917,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
                         "file. Build it again";
                 }
                 const pack = Pack.read(bytes) orelse break :why "has no line feed after its name";
-                if (pack.name.len > @import("pack_name.zig").name_size_max) {
+                if (pack.name.len > pack_name.name_size_max) {
                     break :why "is longer than a name is";
                 }
                 for (pack.name) |byte| {
@@ -959,12 +983,13 @@ pub fn SidecarAnswerType(comptime App: type) type {
         fn get_refusal(slot: *Slot, reference: u128) ?Refusal {
             if (!slot.asked_by_get) return null;
             const reads = slot.handle_write_count == 0 and slot.handle_dispatch_count == 0 and
-                slot.handle_session == .none;
+                slot.handle_delete_count == 0 and slot.handle_session == .none;
             if (reads) return null;
             refusal_told(slot, .get_writes, "a GET only reads, and this one answered " ++
-                "{d} write(s), {d} dispatch(es) and {s} (match POST)", .{
+                "{d} write(s), {d} dispatch(es), {d} deleted file(s) and {s} (match POST)", .{
                 slot.handle_write_count,
                 slot.handle_dispatch_count,
+                slot.handle_delete_count,
                 switch (slot.handle_session) {
                     .none => "no session change",
                     .sign_in => "a sign-in",
@@ -1060,15 +1085,17 @@ pub fn SidecarAnswerType(comptime App: type) type {
             if (slot.handle_status == .ok or slot.handle_keep) return null;
             const write_count = slot.handle_write_count;
             const dispatch_count = slot.handle_dispatch_count;
-            if (write_count == 0 and dispatch_count == 0) return null;
-            log.mark.warn("ref={x:0>32}: sidecar: .{s} refused with {s} after {d} writes and " ++
-                "{d} dispatches, and does not keep them. Failed: a refusal changes nothing; " ++
-                "return `keep: true` beside the status to keep them.", .{
+            const delete_count = slot.handle_delete_count;
+            if (write_count == 0 and dispatch_count == 0 and delete_count == 0) return null;
+            log.mark.warn("ref={x:0>32}: sidecar: .{s} refused with {s} after {d} writes, " ++
+                "{d} dispatches and {d} deleted files, and does not keep them. Failed: a " ++
+                "refusal changes nothing; return `keep: true` beside the status to keep them.", .{
                 reference,
                 @tagName(slot.operation),
                 @tagName(slot.handle_status),
                 write_count,
                 dispatch_count,
+                delete_count,
             });
             slot.handle_refused_unkept = true;
             return .failed;
@@ -1471,6 +1498,66 @@ pub fn SidecarAnswerType(comptime App: type) type {
             assert(dpos <= body.len);
             slot.handle_dispatches_len = @intCast(dpos);
             return start + 1 + @as(u32, @intCast(dpos));
+        }
+
+        /// Read the packed files a handle deletes (protocol 31) into the
+        /// slot: `[delete_count: u8]` then `[name_len: u8][name]` each.
+        /// Returns the offset past them, or null (logged) when the
+        /// answer ends before them, names more than
+        /// `pack_fields.deletes_max`, or a name is empty, too long or
+        /// cut short. Whether each is a name of this server's, and of a
+        /// row the handle read, is the server's to say at the commit
+        /// (`server_packs.zig`), which has the key.
+        fn parse_deletes_section_into_slot(
+            slot: *Slot,
+            answer: []const u8,
+            start: u32,
+            reference: u128,
+        ) ?u32 {
+            assert(start <= answer.len);
+            slot.handle_delete_count = 0;
+            slot.handle_deletes_offset = start;
+            slot.handle_deletes_len = 0;
+            if (start == answer.len) {
+                log.mark.warn("ref={x:0>32}: " ++
+                    "sidecar: handle RESULT refused: the answer of .{s} ends " ++
+                    "before its delete count", .{ reference, @tagName(slot.operation) });
+                return null;
+            }
+            const count = answer[start];
+            if (count > pack_fields.deletes_max) {
+                log.mark.warn("ref={x:0>32}: " ++
+                    "sidecar: handle RESULT refused: .{s} deletes {d} files, " ++
+                    "at most {d}", .{
+                    reference,
+                    @tagName(slot.operation),
+                    count,
+                    pack_fields.deletes_max,
+                });
+                return null;
+            }
+            var pos: u32 = start + 1;
+            for (0..count) |_| {
+                const size: u32 = if (pos < answer.len) answer[pos] else 0;
+                if (size == 0 or size > pack_name.name_size_max or
+                    size > answer.len - pos - 1)
+                {
+                    log.mark.warn("ref={x:0>32}: " ++
+                        "sidecar: handle RESULT refused: a file .{s} deletes " ++
+                        "has no name the answer holds whole", .{
+                        reference,
+                        @tagName(slot.operation),
+                    });
+                    return null;
+                }
+                pos += 1 + size;
+            }
+            assert(pos <= answer.len);
+            slot.handle_delete_count = count;
+            slot.handle_deletes_offset = start + 1;
+            slot.handle_deletes_len = pos - start - 1;
+            assert(slot.handle_deletes_len <= pack_fields.deletes_size_max);
+            return pos;
         }
 
         /// Read a 2-RT route+prefetch RESULT into the slot. Format:

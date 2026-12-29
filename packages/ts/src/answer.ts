@@ -18,7 +18,7 @@
 import {
   frame_max, sql_max, writes_max, dispatches_per_handle_max, worker_name_max, worker_args_max,
   queries_max, declarations_max, cell_value_max, page_max, operation_context_size,
-  items_max, ItemKind,
+  items_max, ItemKind, pack_deletes_max, pack_name_max,
 } from "./protocol_generated.js";
 import type { RenderItem } from "./items.js";
 import { checkedMake, checkedPrototype } from "./rows.js";
@@ -348,6 +348,7 @@ export function keepRead(
 ///   [status_len:2 BE][status][session:1][user:16, but for none and sign out]
 ///   [keep:1][write_count:1][rows: write_count x (kind:1, rows:4 BE)][writes...]
 ///   [dispatch_count:1][dispatches...]
+///   [delete_count:1] then per packed file it deletes [name_len:1][name] (protocol 31)
 ///   [item_count:1] then per item [kind:1][len:4 BE][bytes] (protocol 19)
 /// and return where it ends. `items` is the render's list (items.ts,
 /// `pageSeal`), none for a render that is not run. Throws, failing
@@ -356,7 +357,7 @@ export function keepRead(
 export function handleAnswerEncode(
   buf: Uint8Array, dv: DataView, start: number, operation: string,
   status: string, session: SessionAnswer, keep: boolean, writes: Write[], dispatches: Dispatch[],
-  items: readonly RenderItem[],
+  deletes: readonly string[], items: readonly RenderItem[],
 ): number {
   assert(buf.length <= frame_max, "an answer is built in a buffer the slot can hold");
   assert(dv.buffer === buf.buffer, "dv is a view of buf");
@@ -399,11 +400,20 @@ export function handleAnswerEncode(
       buf.set(dispatch.id, pos); pos += dispatch.id.length;
       buf.set(dispatch.body, pos); pos += dispatch.body.length;
     }
+    // Counted, and each held to a name's shape, at the call (pack.ts).
+    assert(deletes.length <= pack_deletes_max, "deletions are counted where made");
+    dv.setUint8(pos, deletes.length); pos += 1;
+    for (const name of deletes) {
+      assert(name.length <= pack_name_max, "a name's shape is checked when called");
+      dv.setUint8(pos, name.length); pos += 1;
+      for (let i = 0; i < name.length; i++) dv.setUint8(pos + i, name.charCodeAt(i));
+      pos += name.length;
+    }
     dv.setUint8(pos, items.length); pos += 1;
   } catch (e) {
     if (!(e instanceof RangeError)) throw e;
     throw limitError(new Error(
-      `[handle] .${operation}: its writes and dispatches are more than the ` +
+      `[handle] .${operation}: its writes, dispatches and deletions are more than the ` +
       `${buf.length - start} bytes an answer has room for (frame_max)`));
   }
   return itemsEncode(buf, dv, pos, operation, items);

@@ -850,7 +850,15 @@ pub const CallTag = enum(u8) {
 /// data has its `reason` (`worker_failure_envelope`).
 /// Version 29 is a render that answers with a packed file: the item
 /// `pack` (`ItemKind`).
-pub const protocol_version: u16 = 29;
+/// Version 30 is the packed files of a handle's data: a handle_render
+/// CALL carries, after its body, the names of the files that fields of
+/// the body are (`[packs_len: u16 BE]` then `[name_len: u8][name]` each;
+/// `pack_fields.zig`), which the SDK gives a handle as `ctx.packs`.
+/// Version 31 is the packed files a handle deletes (`pack.delete`): a
+/// handle's answer carries, after its dispatches and before its items,
+/// `[delete_count: u8]` then `[name_len: u8][name]` each
+/// (`pack_fields.deletes_max`).
+pub const protocol_version: u16 = 31;
 
 /// tag(1) + version(2) + registry_checksum(4) + process(8) +
 /// handlers_fingerprint(16) + build_digest(16) + role(1).
@@ -2678,11 +2686,7 @@ test "cross-language primitives vector: type tags, constants, CRC spec, as commi
         "\"selector_max\":{d}," ++
         // The most bytes of the name a packed file is saved under
         // (`page.pack`).
-        "\"pack_download_max\":{d}," ++
-        // The largest buffer the server writes an answer from: what
-        // bounds one event the browser's engine holds
-        // (`packages/client/src/wire.js`, `eventSizeMax`).
-        "\"response_large_max\":{d}", .{
+        "\"pack_download_max\":{d},", .{
         frame_max,
         columns_max,
         column_name_max,
@@ -2712,6 +2716,21 @@ test "cross-language primitives vector: type tags, constants, CRC spec, as commi
         @import("json_validate.zig").depth_max,
         selector_max,
         @import("pack_store.zig").download_size_max,
+    }) catch unreachable;
+    // A second print: one takes 32 numbers at most.
+    //
+    // The most files that a call's data is vouched for (`ctx.packs`),
+    // and the most bytes of one's name.
+    w.print("\"pack_fields_max\":{d},\"pack_name_max\":{d}," ++
+        // The most files one handle deletes (`pack.delete`).
+        "\"pack_deletes_max\":{d}," ++
+        // The largest buffer the server writes an answer from: what
+        // bounds one event the browser's engine holds
+        // (`packages/client/src/wire.js`, `eventSizeMax`).
+        "\"response_large_max\":{d}", .{
+        @import("pack_fields.zig").fields_max,
+        @import("pack_name.zig").name_size_max,
+        @import("pack_fields.zig").deletes_max,
         @import("http.zig").response_large_max,
     }) catch unreachable;
     w.writeAll("}\n") catch unreachable;
@@ -3475,18 +3494,20 @@ pub const rows_expectation_size = 1 + 4;
 //   [keep: u8, 0 or 1][write_count: u8]
 //   [rows: write_count x (kind: u8 `RowsKind`, rows: u32 BE)][writes...]
 //   [dispatch_count: u8][dispatches...]
+//   [delete_count: u8, 0 .. pack_fields.deletes_max] then per packed
+//   file the handle deletes [name_len: u8][name]
 //   [item_count: u8, 0 .. items_max] then per item
 //   [kind: u8 `ItemKind`][len: u32 BE][bytes]; nothing after the last.
 // Each write: [sql_len: u16 BE][sql][param_count: u8][params...]
 // Pin with comptime: offsets are fixed relative to start of result data.
 pub const handle_result_status_offset = 0; // u16 BE status_len at byte 0
 // status_len(2) + session(1) + keep(1) + write_count(1) +
-// dispatch_count(1) + item_count(1) minimum (empty status, no session
-// change, no items).
-pub const handle_result_min_size = 2 + 1 + 1 + 1 + 1 + 1;
+// dispatch_count(1) + delete_count(1) + item_count(1) minimum (empty
+// status, no session change, no items).
+pub const handle_result_min_size = 2 + 1 + 1 + 1 + 1 + 1 + 1;
 
 comptime {
-    assert(handle_result_min_size == 7);
+    assert(handle_result_min_size == 8);
 }
 
 /// Write a render's list of one html item, `page`, at the start of

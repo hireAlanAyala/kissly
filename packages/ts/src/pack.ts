@@ -28,7 +28,10 @@
 // (A page has a `pack` of its own, in the engine.)
 
 import { setTimeout as delay } from "node:timers/promises";
-import { runFiles } from "./action.js";
+import { runFiles, runPacked } from "./action.js";
+import { handleScope } from "./worker.js";
+import { limitError } from "./failure.js";
+import { pack_deletes_max } from "./protocol_generated.js";
 import { argumentsRefusal } from "./arguments.js";
 import { plainObject } from "./items.js";
 
@@ -76,8 +79,57 @@ export async function unpack(name: string, options: Record<string, never>): Prom
   });
 }
 
-/** Keep `bytes` in the store, and give the name to save in a row. */
-export async function pack(bytes: Uint8Array, packed: Packed): Promise<string> {
+/** `pack`, the function a worker calls, and `pack.delete`, a handle's. */
+export interface Pack {
+  (bytes: Uint8Array, packed: Packed): Promise<string>;
+  /** In a handle: the file of `name` is deleted with this action's
+   *  save, or not at all. `name` is the whole of a column of a row that
+   *  the action's prefetch read. It is shown no more from the commit on;
+   *  its bytes are erased after the days the site's owner gave
+   *  (`--pack-delete-days`). A name that was deleted before changes
+   *  nothing. Returns nothing. */
+  delete(name: string, options: Record<string, never>): void;
+}
+
+/** A name's shape, as a row holds it (`src/framework/pack_name.zig`).
+ *  Whether it is a name of this server only the server can tell. */
+const nameShape =
+  /^\/kissly-pack\/[pv][0-9a-f]{12}-[0-9a-f]{32}-[0-9a-f]{8}-[0-9a-f]{32}\.[a-z0-9]{3,4}$/;
+
+function packDelete(name: string, options: Record<string, never>): void {
+  const what = "pack.delete(name, options)";
+  const refusal = argumentsRefusal("pack.delete(name, {})", arguments.length, options);
+  if (refusal !== null) throw new Error(`${what}: ${refusal}`);
+  optionsCheck(what, options, [], "it is {}");
+  const scope = handleScope();
+  if (scope === undefined) {
+    throw new Error(
+      `${what}: only a [handle] can delete a file, with what it saves. This call is not ` +
+      `inside one (a worker, a render, a route and a prefetch cannot delete). A worker names ` +
+      `an action, and that action's handle deletes.`);
+  }
+  if (!scope.open) {
+    throw new Error(
+      `${what}: the [handle] of .${scope.operation} has already returned. ` +
+      `A handle deletes before it returns, not from a callback or a promise.`);
+  }
+  if (typeof name !== "string" || !nameShape.test(name)) {
+    const said = typeof name === "string" ? JSON.stringify(name.slice(0, 120)) : described(name);
+    throw new Error(
+      `${what}: name is ${said}; it is a file's name as a row holds it (/kissly-pack/...), ` +
+      `read by this action's prefetch. For a row with no file, ask first: ` +
+      `if (row.photo) pack.delete(row.photo, {})`);
+  }
+  if (scope.deletes.includes(name)) return;
+  if (scope.deletes.length >= pack_deletes_max) {
+    throw limitError(new Error(
+      `${what}: a handle deletes at most ${pack_deletes_max} files (pack_deletes_max). ` +
+      `Delete the rest in further runs: a cron that takes ${pack_deletes_max} rows at a time`));
+  }
+  scope.deletes.push(name);
+}
+
+async function packBytes(bytes: Uint8Array, packed: Packed): Promise<string> {
   const what = "pack(bytes, options)";
   const example = `pack(bytes, { type: "image/jpeg", public: false })`;
   const refusal = argumentsRefusal(example, arguments.length, packed);
@@ -104,7 +156,7 @@ export async function pack(bytes: Uint8Array, packed: Packed): Promise<string> {
   // write over its buffer meanwhile.
   const body = bytes.slice();
   const to = await files.ask("pack", [body.length, packed.type, packed.public ? 1 : 0], pack);
-  return tried<string>("pack", files.signal, async () => {
+  const name = await tried<string>("pack", files.signal, async () => {
     const response = await fetch(to.address, {
       method: "PUT",
       headers: {
@@ -120,7 +172,14 @@ export async function pack(bytes: Uint8Array, packed: Packed): Promise<string> {
     if (response.status === 200 || response.status === 412) return { done: to.name as string };
     return answered(response.status);
   });
+  runPacked(name);
+  return name;
 }
+
+/** Keep `bytes` in the store, and give the name to save in a row. Below
+ *  the function it is made of: tsx names a function where it is declared,
+ *  which a frozen one refuses. */
+export const pack: Pack = Object.freeze(Object.assign(packBytes, { delete: packDelete }));
 
 type Try<T> = { done: T } | { again: string } | { over: string };
 

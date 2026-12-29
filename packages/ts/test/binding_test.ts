@@ -130,17 +130,21 @@ async function thrown(fn: () => unknown): Promise<string> {
 /** A handle_render CALL frame of the operation numbered `operationValue`,
  *  the route already run or, with a `routePath`, still to run: the
  *  context, then [operation:2][id:16][route_len:2][route][params_len:2]
- *  [body_len:2][body][row_set_count:1][row_sets]. */
+ *  [body_len:2][body][packs_len:2][row_set_count:1][row_sets]. */
 function handleRenderFrame(
   requestId: bigint, operationValue: number, body: string,
   who: "request" | "cron" | "submitted" = "request", rowSets: Buffer[] = [], routePath = "",
+  packs: string[] = [],
 ): Uint8Array {
   const bodyBytes = encoder.encode(body);
   const rows = Buffer.concat(rowSets);
   // The route section: [method:1][path]. The method is POST (2).
   const route = Buffer.from(routePath === "" ? "" : `\x02${routePath}`);
-  const args = Buffer.alloc(
-    operation_context_size + 2 + 16 + 2 + route.length + 2 + 2 + bodyBytes.length + 1 + rows.length);
+  // The packed files the server vouches for: [name_len:1][name] each.
+  const packed = Buffer.concat(
+    packs.map((name) => Buffer.from(`${String.fromCharCode(name.length)}${name}`)));
+  const args = Buffer.alloc(operation_context_size + 2 + 16 + 2 + route.length + 2 + 2 +
+    bodyBytes.length + 2 + packed.length + 1 + rows.length);
   let pos = contextWrite(args, who === "request");
   pos = args.writeUInt16BE(operationValue, pos);
   args[pos] = 0x07; pos += 16; // the id
@@ -149,6 +153,8 @@ function handleRenderFrame(
   pos += 2; // no parameters
   pos = args.writeUInt16BE(bodyBytes.length, pos);
   args.set(bodyBytes, pos); pos += bodyBytes.length;
+  pos = args.writeUInt16BE(packed.length, pos);
+  pos += packed.copy(args, pos);
   args[pos] = rowSets.length; pos += 1;
   rows.copy(args, pos);
   const frame = new Uint8Array(11 + 13 + args.length);
@@ -1358,6 +1364,45 @@ export function page(ctx, page) { page.html("", {}); }
     generated[name].constructor === undefined && generated[name].toString === undefined));
   check("the build's digest, a bigint", generated.buildDigest === 1n,
     String(generated.buildDigest));
+}
+
+// --- A handle's ctx.packs: the fields of its data that the CALL's
+// vouched names say are files, and nothing a text only looks like.
+{
+  console.log("a handle's ctx.packs:");
+  const file = "src/packs.ts";
+  const project = projectMake({
+    ...manifestFiles([
+      ...unrouted("save_photo", file, "photo"),
+      annotation("execute", "save_photo", file, "save"),
+      annotation("render", "save_photo", file, "page"),
+    ]),
+    [file]: unroutedSource("save_photo", "photo") + `
+export const seen = { packs: [] };
+
+// [handle] .save_photo
+export function save(ctx, db) { seen.packs.push(JSON.stringify(ctx.packs)); return "ok"; }
+
+// [render] .save_photo
+export function page(ctx, page) { page.html("<p>ok</p>", {}); }
+`,
+  });
+  const generated = await generate(project);
+  const fixture = await projectImport(project, file);
+  const answer = sidecarDispatch(registryFrom(generated), report);
+  const name = (visible: string, mac: string): string =>
+    `/kissly-pack/${visible}${"0".repeat(11)}1-${"a".repeat(32)}-00001000-${mac.repeat(32)}.jpg`;
+  const real = name("p", "b");
+  const forged = name("v", "c");
+  const body = JSON.stringify({ photo: real, text: forged, list: [real], note: "x" });
+  replayAnswer(answer, handleRenderFrame(30n, 1, body, "request", [], "", [real]));
+  replayAnswer(answer, handleRenderFrame(31n, 1, body));
+  rmSync(project, { recursive: true });
+  check("the vouched field, with what its name says", fixture.seen.packs[0] ===
+    JSON.stringify({ photo: { name: real, size: 4096, kind: "jpg", public: true } }),
+    fixture.seen.packs[0]);
+  check("a CALL that vouches for none gives none", fixture.seen.packs[1] === "{}",
+    fixture.seen.packs[1]);
 }
 
 if (failed > 0) {

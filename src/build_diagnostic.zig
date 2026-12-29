@@ -808,6 +808,7 @@ pub const Kind = enum(u16) {
     call_argument_extra,
     sql_parameters_not_list,
     worker_pack_access_missing,
+    pack_delete_outside_handle,
     // What a worker reads.
     worker_db_not_named,
     worker_db_not_called,
@@ -1944,6 +1945,14 @@ const texts_sdk = .{
             "A file kept as one never becomes the other, so there is no default",
         "write `public: false`. Write `public: true` only where anybody with the address may " ++
             "see the file, as for a product's photo:",
+    ),
+    .pack_delete_outside_handle = error_text(
+        "`pack.delete` is called outside a [handle]",
+        "outside a [handle]",
+        "a file is deleted in one commit with the write that takes its name out of a row, or " ++
+            "not at all, and only a [handle] writes",
+        "delete it in the [handle] that deletes the row, beside its `db.execute(...)`; a worker " ++
+            "names an action whose [handle] does:",
     ),
 };
 

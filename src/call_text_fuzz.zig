@@ -23,6 +23,8 @@ const std = @import("std");
 const assert = std.debug.assert;
 const protocol = @import("framework/protocol.zig");
 const http = @import("framework/http.zig");
+const pack_fields = @import("framework/pack_fields.zig");
+const pack_name = @import("framework/pack_name.zig");
 const handler_random = @import("framework/handler_random.zig");
 const call_text = @import("call_text.zig");
 const FuzzArgs = @import("fuzz_lib.zig").FuzzArgs;
@@ -253,6 +255,7 @@ fn call_random(arena: std.mem.Allocator, prng: *PRNG) !Call {
             } else {
                 call.body = try body_random(arena, prng, Project.body_max);
             }
+            call.packs = try packs_random(arena, prng);
             call.rows = try rows_random(arena, prng, keys);
         },
         .submitted_prefetch => {
@@ -390,6 +393,29 @@ fn value_size(value: protocol.Value) usize {
         .text, .blob => |bytes| 2 + bytes.len,
         .null => 0,
     };
+}
+
+/// The names of packed files that a CALL vouches for: most often none,
+/// sometimes as many and as long as there can be. A name's letters, with
+/// no meaning: the text has no key, and asks for none.
+fn packs_random(arena: std.mem.Allocator, prng: *PRNG) ![]const []const u8 {
+    const letters = "abcdefghijklmnopqrstuvwxyz0123456789/-.";
+    const count = switch (prng.chances(.{ .none = 6, .some = 3, .most = 1 })) {
+        .none => return &.{},
+        .some => prng.range_inclusive(usize, 1, pack_fields.fields_max),
+        .most => pack_fields.fields_max,
+    };
+    const packs = try arena.alloc([]const u8, count);
+    for (packs) |*name| {
+        const size = if (prng.chance(ratio(1, 4)))
+            pack_name.name_size_max
+        else
+            prng.range_inclusive(usize, 1, pack_name.name_size_max);
+        const bytes = try arena.alloc(u8, size);
+        for (bytes) |*byte| byte.* = letters[prng.index(letters)];
+        name.* = bytes;
+    }
+    return packs;
 }
 
 /// A row set per key, each within the room a CALL has, sometimes a cell

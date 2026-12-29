@@ -25,9 +25,9 @@
 //! it takes, and each help fits a screen.
 
 const std = @import("std");
+const stdx = @import("stdx");
 const assert = std.debug.assert;
 
-const stdx = @import("stdx");
 const cli_arguments = @import("cli_arguments.zig");
 const commands = @import("commands.zig");
 const server_arguments = @import("server_arguments.zig");
@@ -261,6 +261,7 @@ fn command_write(
 /// What a flag takes, by its type.
 fn takes(comptime Field: type) []const u8 {
     comptime {
+        if (Field == stdx.ByteSize) return "a size, as `256MiB` or `1GiB`";
         return switch (@typeInfo(Field)) {
             .bool => "nothing",
             .int => "a number",

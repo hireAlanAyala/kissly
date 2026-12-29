@@ -1648,6 +1648,8 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
             }
             server.pending_index.resolve(id);
             assert(server.pending_index.find(id) == null);
+            // The server's own `Packing`, which is not public there.
+            @import("server_packs.zig").ServerPacksType(App, Server).holds_end(server, id);
             return true;
         }
 

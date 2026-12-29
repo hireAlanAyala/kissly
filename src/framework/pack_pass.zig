@@ -77,8 +77,10 @@ pub const Refused = enum {
     unreadable,
     too_large,
     type_not_taken,
-    /// One visitor's limits, or everybody's (`pack_admission.zig`).
+    /// One person's limits, those of everyone who is not signed in, or
+    /// everybody's (`pack_admission.zig`).
     visitor_limit,
+    strangers_limit,
     site_limit,
     /// The pass is not one the server gave to this visitor.
     pass_invalid,
@@ -95,6 +97,8 @@ pub const Refused = enum {
             .type_not_taken => "Files of this kind cannot be added here.",
             .visitor_limit => "You have added many files in the last hour. " ++
                 "Please try again later.",
+            .strangers_limit => "Too many files are being added right now by people who are " ++
+                "not signed in. Sign in to add files, or try again later.",
             .site_limit => "Too many files are being added right now. Please try again later.",
             .too_late => "This file was added too long ago. Please add it again.",
             .unreadable, .pass_invalid, .size_differs => "The file could not be added. " ++

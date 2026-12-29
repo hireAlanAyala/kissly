@@ -1012,6 +1012,15 @@ fn example_code_b(kind: Kind) ?Example {
             .in = "[worker] .shrink_photo",
             .help_code = "pack(photo, { type: \"image/jpeg\", public: false })",
         },
+        .pack_delete_outside_handle => .{
+            .path = ts,
+            .source = "// [worker] .forget_photo\n" ++
+                "export async function forget_photo(ctx, db) {\n" ++
+                "  pack.delete(ctx.data.photo, {});\n",
+            .at = "pack.delete",
+            .in = "[worker] .forget_photo",
+            .help_code = "pack.delete(row.file, {})",
+        },
         .prefetch_parameters => .{
             .path = ts,
             .source = "// [prefetch] .get_order\nexport function prefetch(msg, db) {\n" ++

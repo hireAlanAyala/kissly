@@ -3097,7 +3097,21 @@ test "project_zig_text: the project file is as zig fmt writes it" {
             "\npub const build_digest: u128 = 0x00000000000000000000000000000001;\n",
         ));
         _ = try project_file_fmt_expect(arena, text, 0x0123456789abcdef0123456789abcdef);
+        const packs_text = try std.mem.concat(arena, u8, &.{ text, scanner.pack_text(true, true) });
+        _ = try project_file_fmt_expect(arena, packs_text, 0x1);
     }
+}
+
+test "project_zig_text: what a project does with files is said only where it is so" {
+    const packs = "\npub const uses_pack = true;\n";
+    const deletes = "\npub const uses_pack_delete = true;\n";
+    try std.testing.expectEqualStrings("", scanner.pack_text(false, false));
+    const shows = scanner.pack_text(true, false);
+    try std.testing.expect(std.mem.indexOf(u8, shows, packs) != null);
+    try std.testing.expect(std.mem.indexOf(u8, shows, deletes) == null);
+    const both = scanner.pack_text(true, true);
+    try std.testing.expect(std.mem.indexOf(u8, both, packs) != null);
+    try std.testing.expect(std.mem.indexOf(u8, both, deletes) != null);
 }
 
 /// The project file as the scanner writes it, `text` and then the

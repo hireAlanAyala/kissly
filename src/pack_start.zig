@@ -27,6 +27,8 @@ const pack_name = @import("framework/pack_name.zig");
 const pack_sign = @import("framework/pack_sign.zig");
 const pack_store = @import("framework/pack_store.zig");
 const server_packs = @import("framework/server_packs.zig");
+const pack_admission = @import("framework/pack_admission.zig");
+pub const Limits = pack_admission.Limits;
 const Account = pack_sign.Account;
 const Cloud = @import("framework/pack_cloud.zig").Cloud;
 const CloudOptions = @import("framework/pack_cloud.zig").Options;
@@ -64,6 +66,121 @@ pub const Given = struct {
     secret: ?[]const u8,
     development: bool,
 };
+
+pub const DeleteDays = struct {
+    /// Whether the application deletes packed files
+    /// (`App.uses_pack_delete`).
+    used: bool,
+    /// `--pack-delete-days`.
+    days: ?u32,
+    development: bool,
+};
+
+/// How many days the bytes of a deleted file are kept; null when the
+/// application deletes none. There is no number a start takes when none
+/// is given: only the site's owner knows how old a backup they would put
+/// back, and a silent one would erase the files of its rows.
+pub fn delete_days_read(writer: anytype, given: *const DeleteDays) !?u32 {
+    if (!given.used) {
+        if (given.days == null) return null;
+        try writer.writeAll("error: --pack-delete-days is given, and this application deletes " ++
+            "no files\n" ++
+            "  = help: leave --pack-delete-days out, or build the application that does\n");
+        return error.StartRefused;
+    }
+    const days = given.days orelse {
+        if (given.development) return 0;
+        try writer.writeAll("error: this application deletes files (pack.delete), and nothing " ++
+            "says how long their bytes are kept\n" ++
+            "  = why: a deleted file is shown no more at once. Its bytes stay in the bucket " ++
+            "for the days said here, so that a database put back from a backup still finds " ++
+            "the files its rows name\n" ++
+            "  = help: --pack-delete-days=<days>, at least the age of the oldest backup you " ++
+            "would put back. 0 erases them within ten minutes\n" ++
+            "  = help: `tiger-web dev` needs none: its data is there to be thrown away\n");
+        return error.StartRefused;
+    };
+    if (days > delete_days_max) {
+        try writer.print("error: --pack-delete-days is {d}, and at most {d}\n" ++
+            "  = why: more than ten years is never, which is said by not deleting\n", .{
+            days,
+            delete_days_max,
+        });
+        return error.StartRefused;
+    }
+    return days;
+}
+
+const delete_days_max = @import("framework/server_packs_erase.zig").days_max;
+
+pub const HourLimits = struct {
+    /// Whether the application packs files (`App.uses_pack`).
+    used: bool,
+    /// `--pack-hour-site`, `--pack-hour-person`, `--pack-hour-strangers`,
+    /// in bytes.
+    site: ?u64,
+    person: ?u64,
+    strangers: ?u64,
+    development: bool,
+};
+
+const hour_recommended = "--pack-hour-site=1GiB --pack-hour-person=256MiB " ++
+    "--pack-hour-strangers=512MiB";
+
+comptime {
+    const recommended = Limits.recommended;
+    assert(recommended.site_bytes == 1024 * 1024 * 1024);
+    assert(recommended.person_bytes == 256 * 1024 * 1024);
+    assert(recommended.strangers_bytes == 512 * 1024 * 1024);
+    assert(pack_admission.person_bytes_min == 16 * 1024 * 1024);
+    assert(pack_admission.site_bytes_max == 64 * 1024 * 1024 * 1024);
+}
+
+/// How much may be added in an hour; null when the application packs no
+/// files. There is no number a start takes when none is given: they bound
+/// the bill and the disk of the site's owner, who alone knows them.
+pub fn hour_limits_read(writer: anytype, given: *const HourLimits) !?Limits {
+    const count = @as(u32, @intFromBool(given.site != null)) +
+        @intFromBool(given.person != null) + @intFromBool(given.strangers != null);
+    if (!given.used) {
+        if (count == 0) return null;
+        try writer.writeAll("error: --pack-hour-... is given, and this application packs no " ++
+            "files\n" ++
+            "  = help: leave it out, or build the application that does\n");
+        return error.StartRefused;
+    }
+    if (count == 0 and given.development) return Limits.recommended;
+    if (count < 3) {
+        try writer.writeAll("error: this application keeps files, and nothing says how much " ++
+            "may be added in an hour\n" ++
+            "  = help: --pack-hour-site=<size>       everyone together\n" ++
+            "  = help: --pack-hour-person=<size>     one visitor, or one signed-in person\n" ++
+            "  = help: --pack-hour-strangers=<size>  everyone who is not signed in, together\n" ++
+            "  = help: recommended: " ++ hour_recommended ++ "\n" ++
+            "  = help: where nobody signs in, --pack-hour-strangers is the same as " ++
+            "--pack-hour-site\n");
+        return error.StartRefused;
+    }
+    const limits: Limits = .{
+        .site_bytes = given.site.?,
+        .person_bytes = given.person.?,
+        .strangers_bytes = given.strangers.?,
+    };
+    const problem = limits.problem() orelse return limits;
+    try writer.writeAll(switch (problem) {
+        .person_small => "error: --pack-hour-person is under 16MiB\n" ++
+            "  = why: one file may have 16 MiB, and a person could never add it\n",
+        .strangers_small => "error: --pack-hour-strangers is under --pack-hour-person\n" ++
+            "  = why: a visitor who is not signed in could never add what one person may\n",
+        .strangers_large => "error: --pack-hour-strangers is over --pack-hour-site\n" ++
+            "  = why: it is a part of what everyone may add together\n" ++
+            "  = help: where nobody signs in, give it the same as --pack-hour-site\n",
+        .site_large => "error: --pack-hour-site is over 64GiB\n" ++
+            "  = why: a site takes 4,096 files an hour, of 16 MiB at most: more could never " ++
+            "be added\n",
+    });
+    return error.StartRefused;
+}
 
 /// Where the files are to be kept; null when there are none. Neither the
 /// key's name nor the secret is ever written: they may have been given the
@@ -219,6 +336,7 @@ pub const PackFiles = struct {
         writer: anytype,
         folder_path: []const u8,
         key: *const [32]u8,
+        limits: Limits,
     ) !*PackFiles {
         const files = try gpa.create(PackFiles);
         errdefer gpa.destroy(files);
@@ -230,7 +348,7 @@ pub const PackFiles = struct {
             return error.StartRefused;
         };
         files.uploads = .{ .folder = &files.folder, .key = auth.Key.init(key) };
-        files.packs = try server_packs.Packs.init(gpa, key, .{ .folder = &files.folder });
+        files.packs = try server_packs.Packs.init(gpa, key, .{ .folder = &files.folder }, limits);
         return files;
     }
 
@@ -246,8 +364,9 @@ pub const PackFiles = struct {
     }
 
     /// The database is open, and has its key.
-    pub fn bucket_key(files: *PackFiles, key: *const [32]u8) !void {
-        files.packs = try server_packs.Packs.init(files.gpa, key, .{ .cloud = &files.cloud });
+    pub fn bucket_key(files: *PackFiles, key: *const [32]u8, limits: Limits) !void {
+        const store: server_packs.Store = .{ .cloud = &files.cloud };
+        files.packs = try server_packs.Packs.init(files.gpa, key, store, limits);
     }
 };
 
@@ -354,6 +473,126 @@ fn refused_help(code: []const u8) []const u8 {
 const testing = std.testing;
 const bucket_server = @import("framework/testing/bucket_server.zig");
 const pack_call = @import("framework/pack_call.zig");
+
+test "pack start: the days a deleted file's bytes are kept, and what is refused" {
+    var text = std.ArrayList(u8).init(testing.allocator);
+    defer text.deinit();
+
+    const Case = struct {
+        used: bool,
+        given: ?u32,
+        development: bool,
+        days: ?u32,
+        says: ?[]const u8,
+    };
+    const missing = "nothing says how long their bytes are kept";
+    const over = "--pack-delete-days is 3651, and at most 3650";
+    const unused = "this application deletes no files";
+    for ([_]Case{
+        .{ .used = false, .given = null, .development = false, .days = null, .says = null },
+        .{ .used = true, .given = 30, .development = false, .days = 30, .says = null },
+        .{ .used = true, .given = 0, .development = false, .days = 0, .says = null },
+        .{ .used = true, .given = 3650, .development = false, .days = 3650, .says = null },
+        .{ .used = true, .given = null, .development = true, .days = 0, .says = null },
+        .{ .used = true, .given = 7, .development = true, .days = 7, .says = null },
+        .{ .used = true, .given = null, .development = false, .days = null, .says = missing },
+        .{ .used = true, .given = 3651, .development = false, .days = null, .says = over },
+        .{ .used = false, .given = 1, .development = false, .days = null, .says = unused },
+    }) |each| {
+        const case: struct { given: DeleteDays, days: ?u32, says: ?[]const u8 } = .{
+            .given = .{ .used = each.used, .days = each.given, .development = each.development },
+            .days = each.days,
+            .says = each.says,
+        };
+        text.clearRetainingCapacity();
+        const says = case.says orelse {
+            try testing.expectEqual(case.days, try delete_days_read(text.writer(), &case.given));
+            try testing.expectEqual(0, text.items.len);
+            continue;
+        };
+        try testing.expectError(error.StartRefused, delete_days_read(text.writer(), &case.given));
+        try testing.expect(std.mem.indexOf(u8, text.items, says) != null);
+        try testing.expect(std.mem.startsWith(u8, text.items, "error: "));
+    }
+}
+
+test "pack start: how much may be added in an hour, and what is refused" {
+    var text = std.ArrayList(u8).init(testing.allocator);
+    defer text.deinit();
+
+    const mib = 1024 * 1024;
+    const Case = struct { HourLimits, ?Limits, ?[]const u8 };
+    const missing = "nothing says how much may be added in an hour";
+    const given: HourLimits = .{
+        .used = true,
+        .site = 2048 * mib,
+        .person = 16 * mib,
+        .strangers = 2048 * mib,
+        .development = false,
+    };
+    const taken: Limits = .{
+        .site_bytes = 2048 * mib,
+        .person_bytes = 16 * mib,
+        .strangers_bytes = 2048 * mib,
+    };
+    const none: HourLimits = .{
+        .used = true,
+        .site = null,
+        .person = null,
+        .strangers = null,
+        .development = false,
+    };
+    var unused = none;
+    unused.used = false;
+    var unused_given = unused;
+    unused_given.person = 16 * mib;
+    var development = none;
+    development.development = true;
+    var development_given = given;
+    development_given.development = true;
+    // Two of three are none: no number is made up for the third, in
+    // development either.
+    var two = given;
+    two.strangers = null;
+    var two_development = two;
+    two_development.development = true;
+    var person_small = given;
+    person_small.person = 16 * mib - 1;
+    var strangers_small = given;
+    strangers_small.strangers = 16 * mib - 1;
+    var strangers_large = given;
+    strangers_large.strangers = 2048 * mib + 1;
+    var site_large = given;
+    site_large.site = 65536 * mib + 1;
+    for ([_]Case{
+        .{ unused, null, null },
+        .{ given, taken, null },
+        .{ development, Limits.recommended, null },
+        .{ development_given, taken, null },
+        .{ none, null, missing },
+        .{ two, null, missing },
+        .{ two_development, null, missing },
+        .{ unused_given, null, "this application packs no files" },
+        .{ person_small, null, "--pack-hour-person is under 16MiB" },
+        .{ strangers_small, null, "--pack-hour-strangers is under --pack-hour-person" },
+        .{ strangers_large, null, "--pack-hour-strangers is over --pack-hour-site" },
+        .{ site_large, null, "--pack-hour-site is over 64GiB" },
+    }) |case| {
+        text.clearRetainingCapacity();
+        const says = case[2] orelse {
+            try testing.expectEqual(case[1], try hour_limits_read(text.writer(), &case[0]));
+            try testing.expectEqual(0, text.items.len);
+            continue;
+        };
+        try testing.expectError(error.StartRefused, hour_limits_read(text.writer(), &case[0]));
+        try testing.expect(std.mem.indexOf(u8, text.items, says) != null);
+        try testing.expect(std.mem.startsWith(u8, text.items, "error: "));
+    }
+    // What is recommended is said as a start takes it.
+    text.clearRetainingCapacity();
+    try testing.expectError(error.StartRefused, hour_limits_read(text.writer(), &none));
+    try testing.expect(std.mem.indexOf(u8, text.items, hour_recommended) != null);
+}
 
 test "pack start: which store, and what is refused" {
     const good: Given = .{

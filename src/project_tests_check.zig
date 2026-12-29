@@ -238,7 +238,7 @@ fn again_left_out(arena: std.mem.Allocator, text: []const u8) ![]const u8 {
 }
 
 /// `source` with the first `from` in it, which is there, made `to`.
-fn replaced(
+pub fn replaced(
     arena: std.mem.Allocator,
     source: []const u8,
     from: []const u8,

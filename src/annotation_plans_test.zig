@@ -530,6 +530,7 @@ fn facts_of(arena: std.mem.Allocator, schema: []const u8) !audit_facts.Facts {
         &files,
         statuses.items,
         schema,
+        &.{},
     );
 }
 

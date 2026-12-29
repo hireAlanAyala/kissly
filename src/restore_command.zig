@@ -192,7 +192,7 @@ fn put_in_place(work: *const Restore, out: std.io.AnyWriter, note_lock: posix.fd
         try out.writeAll("Which workers had not finished when the copy was made is not known. " ++
             "None is run\n");
     }
-    try start_command.after_write(out, work.folder, .kept, App.uses_pack);
+    try start_command.after_write(out, work.folder, .kept, App.uses_pack, App.uses_pack_delete);
 }
 
 /// The file, whole and checked, under the name `.restored`. The workers

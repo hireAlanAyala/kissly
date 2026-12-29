@@ -229,6 +229,15 @@ fn handle_render_made(prng: &mut Prng, request_id: u64, count: usize, rows: &[u8
     let body = text(prng, 20);
     out.extend_from_slice(&u16::try_from(body.len()).unwrap().to_be_bytes());
     out.extend_from_slice(body.as_bytes());
+    // Its packed files: none, or one name.
+    if prng.chance(2) {
+        out.extend_from_slice(&[0, 0]);
+    } else {
+        let name = format!("/{}", ascii(prng, 20));
+        out.extend_from_slice(&u16::try_from(1 + name.len()).unwrap().to_be_bytes());
+        out.push(u8::try_from(name.len()).unwrap());
+        out.extend_from_slice(name.as_bytes());
+    }
     out.push(u8::try_from(count).unwrap());
     out.extend_from_slice(rows);
     out
@@ -256,7 +265,7 @@ fn corpus() -> Vec<(Kind, Vec<u8>)> {
         };
         corpus.push((kind, bytes));
     }
-    assert!(corpus.len() == 8);
+    assert!(corpus.len() == 9);
     corpus
 }
 
@@ -705,6 +714,7 @@ fn handle_answers_read_back() {
             })
             .collect();
         assert!(read.dispatches == dispatches);
+        assert!(read.deletes.is_empty());
         let expected: Vec<_> = items
             .iter()
             .map(|(kind, text)| (*kind, text.as_bytes().to_vec()))

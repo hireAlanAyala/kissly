@@ -22,6 +22,9 @@ const pd = @import("framework/pending_dispatch.zig");
 const message = @import("project").message;
 const protocol = @import("framework/protocol.zig");
 const revocations = @import("framework/revocations.zig");
+const pack_fields = @import("framework/pack_fields.zig");
+const pack_name = @import("framework/pack_name.zig");
+const storage_packs = @import("framework/storage_packs.zig");
 const Storage = @import("app.zig").Storage;
 const schema = @import("app.zig").schema;
 const migrations = @import("framework/migrations.zig");
@@ -311,6 +314,7 @@ fn inspect(args: InspectArgs) void {
                 const entry = buf[0..hdr.entry_len];
                 const body = hdr.body_sections(entry) orelse entry[@sizeOf(EntryHeader)..];
                 print_writes(stdout, body, hdr.write_count);
+                print_pack_deletes(stdout, hdr.pack_deletes(entry) orelse "");
                 if (hdr.revocation(entry)) |cutoff| {
                     stdout.print("  revoke user={x:0>32} before_ms={d}\n", .{
                         cutoff.user,
@@ -469,19 +473,35 @@ fn entries_replay(
             storage.raw_error_len = 0;
             if (replay_entry(storage, buf[0..hdr.entry_len])) {
                 result.applied += 1;
-                log.debug("op={d} {s} writes={d} revoke={d}, applied", .{
-                    hdr.op, op_name_or_unknown(hdr.operation), hdr.write_count, hdr.revoke,
+                log.debug("op={d} {s} writes={d} pack_deletes_size={d} revoke={d}, applied", .{
+                    hdr.op,                op_name_or_unknown(hdr.operation), hdr.write_count,
+                    hdr.pack_deletes_size, hdr.revoke,
                 });
             } else {
-                writer.print("warning: op={d}: a write failed, all of it rolled back: {s}\n", .{
-                    hdr.op,
-                    if (storage.raw_error_len > 0) storage.raw_error() else "not readable",
-                }) catch {};
+                entry_failed_write(writer, storage, &hdr) catch {};
             }
         }
         offset += hdr.entry_len;
     }
     return result;
+}
+
+/// Why nothing of the entry of `hdr` was applied.
+fn entry_failed_write(w: anytype, storage: *const Storage, hdr: *const EntryHeader) !void {
+    if (packs_missing(storage, hdr)) {
+        return w.print("warning: op={d}: it deletes packed files, and this tool has not " ++
+            "prepared their tables: nothing of it was applied, its writes neither\n", .{hdr.op});
+    }
+    try w.print("warning: op={d}: a write failed, all of it rolled back: {s}\n", .{
+        hdr.op,
+        if (storage.raw_error_len > 0) storage.raw_error() else "not readable",
+    });
+}
+
+/// The entry deletes packed files, and `storage` has not begun with them
+/// (`Storage.packs_begin`): its tables may not even be there.
+fn packs_missing(storage: *const Storage, hdr: *const EntryHeader) bool {
+    return hdr.pack_deletes_size > 0 and storage.pack_kept.unkeep == null;
 }
 
 /// Why the replay stopped before `hdr`, and what to do.
@@ -523,18 +543,20 @@ fn entry_resolves(hdr: *const EntryHeader) ?[]const u8 {
     return "flags_unknown";
 }
 
-/// The entry changes the database when replayed: it has writes, or
-/// revokes a user's sessions.
+/// The entry changes the database when replayed: it has writes, deletes
+/// packed files, or revokes a user's sessions.
 pub fn entry_replays(hdr: *const EntryHeader) bool {
     if (hdr.entry_len <= @sizeOf(EntryHeader)) return false;
-    return hdr.write_count > 0 or hdr.revoke != 0;
+    return hdr.write_count > 0 or hdr.pack_deletes_size > 0 or hdr.revoke != 0;
 }
 
 /// Replay one whole entry in a transaction of its own, as the server
-/// committed it: its writes, then the revocation it recorded
-/// (`tiger_web_revoked`, pruned by what the entry carries, as the
-/// server pruned it: `revocations.prune_below_ms`). Rolled back, and
-/// false, when a write fails or the entry is not one a server writes.
+/// committed it: its writes, the packed files it deleted, then the
+/// revocation it recorded (`tiger_web_revoked`, pruned by what the entry
+/// carries, as the server pruned it: `revocations.prune_below_ms`).
+/// Rolled back, and false, when a write fails or the entry is not one a
+/// server writes. False with nothing begun when it deletes packed files
+/// and `storage` has none (`packs_missing`).
 pub fn replay_entry(storage: *Storage, entry: []const u8) bool {
     const hdr = std.mem.bytesToValue(EntryHeader, entry[0..@sizeOf(EntryHeader)]);
     assert(hdr.entry_len == entry.len);
@@ -542,8 +564,11 @@ pub fn replay_entry(storage: *Storage, entry: []const u8) bool {
     const revoke: ?revocations.Cutoff = if (hdr.revoke == 0) null else hdr.revocation(entry) orelse
         return false;
     if (hdr.timestamp < 0) return false;
+    if (!hdr.pack_deletes_valid(entry)) return false;
+    if (packs_missing(storage, &hdr)) return false;
     storage.begin();
-    var ok = execute_entry_writes(storage, body, hdr.write_count);
+    var ok = execute_entry_writes(storage, body, hdr.write_count) and
+        execute_entry_pack_deletes(storage, hdr.pack_deletes(entry).?, hdr.timestamp);
     if (ok) {
         if (revoke) |cutoff| {
             const prune_ms = revocations.prune_below_ms(hdr.timestamp, cutoff.before_ms);
@@ -553,6 +578,28 @@ pub fn replay_entry(storage: *Storage, entry: []const u8) bool {
     }
     if (ok) storage.commit() else storage.rollback();
     return ok;
+}
+
+/// Delete the packed files that an entry names, at the entry's time. A
+/// file the database does not keep is passed over: the log does not say
+/// which files a save named, so a new database keeps none.
+fn execute_entry_pack_deletes(storage: *Storage, section: []const u8, timestamp: i64) bool {
+    if (section.len == 0) return true;
+    // Read from disk: no server's clock says this.
+    if (timestamp <= 0) return false;
+    const at_ms = std.math.mul(i64, timestamp, std.time.ms_per_s) catch return false;
+    var names: pack_fields.Names = .{ .section = section };
+    while (names.next()) |name| {
+        const object = pack_name.read_mac_unjudged(name) orelse return false;
+        var file_buffer: [pack_name.key_size_max]u8 = undefined;
+        const file = object.key_write(&file_buffer);
+        switch (storage_packs.delete(storage, file, at_ms)) {
+            .deleted, .not_kept => {},
+            .refused => return false,
+        }
+    }
+    assert(names.whole); // `pack_deletes_valid`.
+    return true;
 }
 
 /// Execute SQL writes from a WAL entry against storage.
@@ -686,6 +733,11 @@ fn print_writes(writer: anytype, data: []const u8, write_count: u8) void {
         dpos += 1;
         dpos = protocol.skip_params(data, dpos, param_count) orelse break;
     }
+}
+
+fn print_pack_deletes(writer: anytype, section: []const u8) void {
+    var names: pack_fields.Names = .{ .section = section };
+    while (names.next()) |name| writer.print("  pack delete {s}\n", .{name}) catch {};
 }
 
 fn print_dispatches(writer: anytype, data: []const u8, dispatch_count: u8) void {
@@ -891,4 +943,95 @@ test "replay passes over the empty entry of an old log" {
     const Row = struct { count: i64 };
     const row = storage.query(Row, "SELECT count(*) AS count FROM t;", .{}).?;
     try std.testing.expectEqual(@as(i64, 2), row.count);
+}
+
+test "replay deletes the packed files an entry names, or refuses the entry whole" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    var dir_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const dir = try tmp.dir.realpath(".", &dir_buffer);
+    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const path = try std.fmt.bufPrintZ(&path_buffer, "{s}/log.wal", .{dir});
+
+    const sql = "INSERT INTO t VALUES (1)";
+    var writes: [2 + sql.len + 1]u8 = undefined;
+    std.mem.writeInt(u16, writes[0..2], sql.len, .big);
+    stdx.copy_disjoint(.exact, u8, writes[2..][0..sql.len], sql);
+    writes[2 + sql.len] = 0; // No parameters.
+    var section_buffer: [pack_fields.deletes_size_max]u8 = undefined;
+    const section = wal_testing.pack_deletes_write(&section_buffer, &.{ 0, 1 });
+    var marker = wal_testing.Marker{};
+    {
+        var wal = try Wal.init(path, null, marker.identity());
+        defer wal.deinit();
+
+        // Writes and deletions, then deletions alone, of the same files.
+        const operation: message.Operation = .create_product;
+        var scratch: [1024]u8 = undefined;
+        wal.pack_deletes_set(section);
+        wal_testing.append_writes(&wal, &marker, operation, 9000, &writes, 1, "", 0, &scratch);
+        wal.pack_deletes_set(section);
+        wal_testing.append_writes(&wal, &marker, operation, 9001, "", 0, "", 0, &scratch);
+    }
+    const fd = open_wal(path);
+    defer std.posix.close(fd);
+
+    for ([_]bool{ true, false }) |packs| {
+        var storage = try Storage.init(":memory:");
+        defer storage.deinit();
+
+        storage.script_execute("CREATE TABLE t (id INTEGER);");
+        var file_buffer: [pack_name.key_size_max]u8 = undefined;
+        const file = wal_testing.pack_object(0).key_write(&file_buffer);
+        if (packs) {
+            const key: [Storage.pack_key_size]u8 = @splat(7);
+            try std.testing.expectEqual(null, storage.packs_create(&key));
+            _ = try storage.packs_begin();
+            storage.begin();
+            try std.testing.expect(storage.pack_claim(file));
+            storage.commit();
+        }
+        var said = std.ArrayList(u8).init(std.testing.allocator);
+        defer said.deinit();
+
+        const replayed = entries_replay(fd, &storage, 0, null, said.writer().any());
+        try std.testing.expectEqual(@as(u64, if (packs) 2 else 0), replayed.applied);
+        const Row = struct { count: i64 };
+        const row = storage.query(Row, "SELECT count(*) AS count FROM t;", .{}).?;
+        try std.testing.expectEqual(@as(i64, @intFromBool(packs)), row.count);
+        if (packs) {
+            try std.testing.expectEqualStrings("", said.items);
+            try std.testing.expectEqual(.deleted, storage_packs.deleted(&storage, file).?);
+            // One the database never kept is passed over.
+            const other = wal_testing.pack_object(1).key_write(&file_buffer);
+            try std.testing.expectEqual(null, storage_packs.deleted(&storage, other));
+        } else {
+            const words = "it deletes packed files, and this tool has not prepared their " ++
+                "tables: nothing of it was applied, its writes neither\n";
+            try std.testing.expectEqualStrings(
+                "warning: op=1: " ++ words ++ "warning: op=2: " ++ words,
+                said.items,
+            );
+        }
+    }
+}
+
+test "inspect prints a line for each packed file an entry deleted" {
+    var section_buffer: [pack_fields.deletes_size_max]u8 = undefined;
+    const section = wal_testing.pack_deletes_write(&section_buffer, &.{ 0, 1 });
+    var said = std.ArrayList(u8).init(std.testing.allocator);
+    defer said.deinit();
+
+    print_pack_deletes(said.writer(), section);
+    var lines = std.mem.splitScalar(u8, said.items, '\n');
+    for (0..2) |_| {
+        const line = lines.next().?;
+        try std.testing.expect(std.mem.startsWith(
+            u8,
+            line,
+            "  pack delete " ++ pack_name.prefix,
+        ));
+    }
+    try std.testing.expectEqualStrings("", lines.next().?);
 }

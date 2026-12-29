@@ -8,6 +8,7 @@
 //!
 //!     rule     cancel_order order_paid  src/cancel_order.ts   reached by paid.test
 //!     rule     cancel_order not_found  src/cancel_order.ts    NOT REACHED
+//!     rule     forget_me deletes a packed file  src/forget_me.ts   NOT REACHED
 //!     writes   orders.status cancel_order  src/cancel_order.ts   a change
 //!     query    list_orders orders  src/list_orders.ts     finds by orders.user_id
 //!     step     orders.status pending -> cancelled cancel_order   seen in paid.test
@@ -178,6 +179,8 @@ pub const Seen = struct {
     statuses: std.StringHashMapUnmanaged(Tests) = .empty,
     /// The workers whose data a test states (`given`).
     given: std.StringHashMapUnmanaged(Tests) = .empty,
+    /// The actions that deleted a packed file.
+    pack_deletes: std.StringHashMapUnmanaged(Tests) = .empty,
     /// The fields of that data which no test tells from another column,
     /// in the order they are written.
     alike: []const Alike = &.{},
@@ -375,6 +378,7 @@ fn rules_make(maker: *Maker) !void {
         const subject = try maker.print("{s}  {s}", .{ key, status.file });
         try maker.rule_add(subject, seen.statuses.get(key) orelse .{}, "NOT REACHED");
     }
+    try pack_deletes_make(maker);
     for (maker.facts.workers) |*worker| {
         const subject = try maker.print("{s} given  {s}", .{ worker.name, worker.file });
         try maker.rule_add(subject, seen.given.get(worker.name) orelse .{}, "NOT REACHED");
@@ -414,6 +418,34 @@ fn rules_make(maker: *Maker) !void {
             constraint.text,
         });
         try maker.add(.rule, subject, "held by the database");
+    }
+}
+
+/// The actions that delete a packed file: a file that went by mistake does
+/// not come back. Those the code says, and then those that a test saw do it
+/// through a helper, by where their statuses are.
+fn pack_deletes_make(maker: *Maker) !void {
+    const seen = &maker.seen.pack_deletes;
+    for (maker.facts.pack_deletes) |*found| {
+        const subject = try maker.print("{s} deletes a packed file  {s}", .{
+            found.action, found.file,
+        });
+        try maker.rule_add(subject, seen.get(found.action) orelse .{}, "NOT REACHED");
+    }
+    for (maker.facts.statuses, 0..) |*status, index| {
+        // An action's statuses follow each other: once for each action.
+        if (index > 0 and std.mem.eql(u8, maker.facts.statuses[index - 1].action, status.action)) {
+            continue;
+        }
+        const tests = seen.get(status.action) orelse continue;
+        const said = for (maker.facts.pack_deletes) |*found| {
+            if (std.mem.eql(u8, found.action, status.action)) break true;
+        } else false;
+        if (said) continue;
+        const subject = try maker.print("{s} deletes a packed file  {s}", .{
+            status.action, status.file,
+        });
+        try maker.rule_add(subject, tests, "NOT REACHED");
     }
 }
 
@@ -821,6 +853,12 @@ const test_facts: Facts = .{
         .{ .action = "buy", .status = "ok", .file = "src/buy.ts" },
         .{ .action = "buy", .status = "sold_out", .file = "src/buy.ts" },
         .{ .action = "buy", .status = "odd", .file = "src/buy.ts", .keeps = true },
+        .{ .action = "forget", .status = "ok", .file = "src/forget.ts" },
+    },
+    // `forget` does too, through a helper.
+    .pack_deletes = &.{
+        .{ .action = "purge", .file = "src/purge.ts" },
+        .{ .action = "buy", .file = "src/buy.ts" },
     },
     .workers = &.{.{ .name = "charge", .file = "src/charge.ts" }},
     .asserts = &.{
@@ -879,6 +917,8 @@ fn test_seen(arena: std.mem.Allocator, steps: []const Step) !Seen {
     try seen.statuses.put(arena, "buy ok", test_tests(&.{
         "a.test", "a.test", "b.test", "c.test", "d.test",
     }));
+    try seen.pack_deletes.put(arena, "buy", test_tests(&.{"a.test"}));
+    try seen.pack_deletes.put(arena, "forget", test_tests(&.{ "a.test", "b.test" }));
     try seen.steps.appendSlice(arena, steps);
     var left: Tests = .{};
     for ([_][]const u8{ "a.test", "b.test" }) |name| left.add(name, null);
@@ -923,6 +963,10 @@ test "audit list: every line there is" {
         \\rule buy ok src/buy.ts reached by a.test, b.test, c.test and more
         \\rule buy sold_out src/buy.ts NOT REACHED
         \\rule buy odd src/buy.ts NOT REACHED
+        \\rule forget ok src/forget.ts NOT REACHED
+        \\rule purge deletes a packed file src/purge.ts NOT REACHED
+        \\rule buy deletes a packed file src/buy.ts reached by a.test, once
+        \\rule forget deletes a packed file src/forget.ts reached by a.test, b.test
         \\rule charge given src/charge.ts NOT REACHED
         \\rule charge left running src/charge.ts at the end of a.test, b.test
         \\rule charge ends buy sold_out src/buy.ts nothing saved, and `charge_failed` did not run
@@ -1196,6 +1240,7 @@ test "audit list: while it waits it says what is reached now, and waits the same
         \\rule buy ok src/buy.ts LOST reached by a.test, b.test, c.test and more
         \\rule buy sold_out src/buy.ts reached by c.test, once
         \\rule buy odd src/buy.ts NOT REACHED
+        \\rule buy deletes a packed file src/buy.ts reached by a.test, once
         \\step orders.state "" -> paid fix NOT ACCEPTED: seen in c.test, once
         \\step orders.state (new) -> "" buy LOST seen in a.test, b.test
         \\step orders.state "" -> paid pay LOST seen in b.test, once

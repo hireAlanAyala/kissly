@@ -167,7 +167,7 @@ const workerFunctions: Record<string, any> = Object.assign(Object.create(null), 
         seen.made = e;
       }
     },
-    timeout_ms: 30_000, failed: "note_failed", operations: [],
+    timeout_ms: 30_000, failed: "note_failed", operations: ["note_sent"],
   },
   waits: {
     fn: async (ctx: any, db: any) => {
@@ -1022,6 +1022,12 @@ for (const [idle_ms, wait] of [[0, 0], [9.9, 0], [10, 1], [999, 1], [1_000, 5], 
   run = await filesRun(() => pack(bytes, jpeg), ["hang up", "hang up", "hang up"], true);
   check("a run the server stops asks no more, and says why", run.asked.length === 1 &&
     /the run of \.files has ended/.test(messageOf(run.made)), messageOf(run.made));
+  // The name a run packed is a field of its action's data (action.ts).
+  run = await filesRun(async () => {
+    action.note_sent("0102030405060708090a0b0c0d0e0f10", { photos: [await pack(bytes, jpeg)] });
+  }, [{ status: 200 }]);
+  check("a packed name in a list of the action's data: refused at the call",
+    /a packed file is a field of the data/.test(messageOf(run.made)), messageOf(run.made));
   const outside = await pack(bytes, jpeg).catch((e) => e);
   check("outside a worker: refused", /only a \[worker\] can call it/.test(messageOf(outside)),
     messageOf(outside));

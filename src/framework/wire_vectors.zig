@@ -31,6 +31,7 @@ const sidecar_dispatch = @import("sidecar_dispatch.zig");
 const shm_layout = @import("shm_layout.zig");
 const shm_process = @import("shm_process.zig");
 const http = @import("http.zig");
+const pack_name = @import("pack_name.zig");
 const SidecarAnswer = @import("sidecar_answer.zig").SidecarAnswerType(App);
 
 /// The project the answers are read for: a few actions of a shop, one
@@ -392,6 +393,16 @@ fn walk_handle_render(walk: *Walk) !void {
     }
     const body_len = try walk.int(.u16_be, "body_length");
     _ = try walk.bytes_field("body", body_len);
+    const packs_end = walk.pos + 2 + try walk.int(.u16_be, "packs_length");
+    var pack_index: usize = 0;
+    while (walk.pos < packs_end) : (pack_index += 1) {
+        walk.enter("packs", pack_index);
+        defer walk.leave();
+
+        const len = try walk.int(.u8, "name_length");
+        _ = try walk.bytes_field("name", len);
+    }
+    try testing.expectEqual(packs_end, walk.pos);
     const row_set_count = try walk.int(.u8, "row_set_count");
     for (0..row_set_count) |index| {
         walk.enter("row_sets", index);
@@ -471,6 +482,14 @@ fn walk_handle_answer(walk: *Walk) !void {
         const args_len = try walk.int(.u16_be, "args_length");
         _ = try walk.int(.u128_le, "id");
         _ = try walk.bytes_field("body", args_len - 16);
+    }
+    const delete_count = try walk.int(.u8, "delete_count");
+    for (0..delete_count) |index| {
+        walk.enter("deletes", index);
+        defer walk.leave();
+
+        const name_len = try walk.int(.u8, "name_length");
+        _ = try walk.bytes_field("name", name_len);
     }
     const item_count = try walk.int(.u8, "item_count");
     for (0..item_count) |index| {
@@ -738,6 +757,7 @@ fn frames_build(arena: std.mem.Allocator) ![]const Frame {
                 .params = params.written(),
             },
             .body = "",
+            .packs = .{ .key = null },
             .rows_data = rows.written(),
             .row_set_count = 2,
         });
@@ -758,6 +778,7 @@ fn frames_build(arena: std.mem.Allocator) ![]const Frame {
             .id = order_id,
             .route = null,
             .body = "{\"items\":[]}",
+            .packs = .{ .key = null },
             .rows_data = rows.written(),
             .row_set_count = 2,
         });
@@ -768,12 +789,54 @@ fn frames_build(arena: std.mem.Allocator) ![]const Frame {
         ));
     }
     {
+        // Two fields that are files of this server, a public and a
+        // private one; a name inside a longer text, and one in a list,
+        // which are no field's whole value; and a text of a name's shape
+        // that no server wrote.
+        const key = @import("auth.zig").Key.init(&@as([32]u8, @splat(7)));
+        var names: [2][pack_name.name_size_max]u8 = undefined;
+        const photo = pack_name.write(&names[0], &.{
+            .kind = .public,
+            .time_ms = 1_798_300_800_123,
+            .random = 0x0123456789abcdef0011223344556677,
+            .size = 48_213,
+            .extension = .jpg,
+        }, &key);
+        const scan = pack_name.write(&names[1], &.{
+            .kind = .private,
+            .time_ms = 1_798_300_800_124,
+            .random = 0xffeeddccbbaa99887766554433221100,
+            .size = 16 * 1024 * 1024,
+            .extension = .pdf,
+        }, &key);
+        var body_buf: [1024]u8 = undefined;
+        const body = try std.fmt.bufPrint(&body_buf, "{{\"title\":\"a cat, see {s}\"," ++
+            "\"photo\":\"{s}\",\"others\":[\"{s}\"],\"scan\":\"{s}\"," ++
+            "\"forged\":\"{s}\"}}", .{ photo, photo, scan, scan, pack_name_example });
+        const len = HandleRender.build_frame(buf, 7, &.{
+            .context = context_request,
+            .operation = @intFromEnum(App.Operation.create_order),
+            .id = order_id,
+            .route = null,
+            .body = body,
+            .packs = .{ .key = &key },
+            .rows_data = "",
+            .row_set_count = 0,
+        });
+        try list.append(try call_frame(
+            arena,
+            "handle_render: two fields of its data are packed files (ctx.packs)",
+            buf[0..len],
+        ));
+    }
+    {
         const len = HandleRender.build_frame(buf, 4, &.{
             .context = context_none,
             .operation = @intFromEnum(App.Operation.create_order),
             .id = 0,
             .route = null,
             .body = "",
+            .packs = .{ .key = null },
             .rows_data = "",
             .row_set_count = 0,
         });
@@ -973,7 +1036,37 @@ fn answers_build(arena: std.mem.Allocator, list: *std.ArrayList(Frame), buf: []u
             "submitted_prefetch's answer: declarations alone",
         ));
     }
-    for (handle_answers) |answer| {
+    // Two files deleted with a write (`pack.delete`), a public and a
+    // private one, each a name as the server writes it.
+    const key = @import("auth.zig").Key.init(&@as([32]u8, @splat(7)));
+    var delete_names: [2][pack_name.name_size_max]u8 = undefined;
+    const handle_answer_deletes: HandleAnswer = .{
+        .name = "handle_render's answer: a write, and two packed files deleted (pack.delete)",
+        .operation = .create_order,
+        .status = "ok",
+        .session = .none,
+        .writes = &.{.{ .sql = "INSERT INTO order_log (order_id) VALUES (?1)", .params = &.{
+            .{ .text = "0102030405060708090a0b0c0d0e0f10" },
+        } }},
+        .deletes = &.{
+            pack_name.write(&delete_names[0], &.{
+                .kind = .public,
+                .time_ms = 1_798_300_800_125,
+                .random = 0x00112233445566778899aabbccddeeff,
+                .size = 48_213,
+                .extension = .jpg,
+            }, &key),
+            pack_name.write(&delete_names[1], &.{
+                .kind = .private,
+                .time_ms = 1_798_300_800_126,
+                .random = 0xfedcba98765432100123456789abcdef,
+                .size = 1024 * 1024,
+                .extension = .docx,
+            }, &key),
+        },
+        .items = &.{.{ .kind = .html, .bytes = "<p>Removed</p>" }},
+    };
+    for (handle_answers ++ [_]HandleAnswer{handle_answer_deletes}) |answer| {
         var data: Bytes = .{ .buf = &data_buf };
         answer.write(&data);
         var slot: SidecarAnswer.Slot = .{
@@ -987,6 +1080,14 @@ fn answers_build(arena: std.mem.Allocator, list: *std.ArrayList(Frame), buf: []u
         try testing.expectEqual(null, SidecarAnswer.parse_handle_answer(&slot, data.written(), 1));
         try testing.expectEqual(answer.writes.len, slot.handle_write_count);
         try testing.expectEqual(answer.dispatches.len, slot.handle_dispatch_count);
+        try testing.expectEqual(answer.deletes.len, slot.handle_delete_count);
+        var deletes = slot.handle_deletes();
+        for (answer.deletes) |name| {
+            try testing.expectEqual(name.len, deletes[0]);
+            try testing.expectEqualStrings(name, deletes[1..][0..name.len]);
+            deletes = deletes[1 + name.len ..];
+        }
+        try testing.expectEqual(0, deletes.len);
         try testing.expectEqual(answer.items.len, slot.handle_item_count);
         try list.append(try result_frame(
             arena,
@@ -1157,6 +1258,8 @@ const HandleAnswer = struct {
     keep: bool = false,
     writes: []const Write = &.{},
     dispatches: []const Dispatch = &.{},
+    /// Names of packed files (protocol 31).
+    deletes: []const []const u8 = &.{},
     items: []const Item = &.{},
 
     const Write = struct {
@@ -1186,6 +1289,8 @@ const HandleAnswer = struct {
             data.int(u128, d.id, .little);
             data.slice(d.body);
         }
+        data.byte(@intCast(answer.deletes.len));
+        for (answer.deletes) |name| data.text8(name);
         data.byte(@intCast(answer.items.len));
         for (answer.items) |item| {
             data.byte(@intFromEnum(item.kind));

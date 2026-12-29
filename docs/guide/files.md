@@ -5,11 +5,13 @@ with `pack`, to where your files are kept, and your action is given its
 **name**: a text of about 110 characters that begins with
 `/kissly-pack/`, which you save in a row as any other text.
 
-There are three words, `pack`, `unpack` and `page.pack`:
+There are three words, `pack`, `unpack` and `page.pack`, and what a
+handle is told of a file, `ctx.packs`:
 
 | Where | Write | It gives |
 |---|---|---|
 | in a page | `pack(input.files[0], { public: false })` | the file's name, in your action's data |
+| in a handle | `ctx.packs.photo` | what is known of the file in that field: `{ name, size, kind, public }` |
 | in a worker | `await unpack(name, {})` | the file's bytes |
 | in a worker | `await pack(bytes, { type: "image/jpeg", public: false })` | a new file's name |
 | in a render | `page.pack(name, {})` | the file, as the answer |
@@ -64,7 +66,7 @@ not called, nothing changed, and the page says why ("The file was not
 added."). A page that wants its own words catches the error, as for
 [any call that fails](after-a-write.md#when-a-call-fails).
 
-The action checks the name and saves it:
+The action asks what the file is and saves its name:
 
 ```ts
 // [prefetch] .add_photo
@@ -74,20 +76,46 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 
 // [handle] .add_photo
 export function handle(ctx: HandleContext, db: WriteDb) {
-  const { photo } = ctx.data;
-  if (!/^\/kissly-pack\/p[0-9a-f-]+\.(jpg|png|webp)$/.test(photo)) return "not_a_photo";
+  const photo = ctx.packs.photo;
+  if (!photo || !photo.public || !["jpg", "png", "webp"].includes(photo.kind)) return "not_a_photo";
   if (ctx.prefetched.before) return "ok"; // The same call, arriving twice.
-  db.execute("INSERT INTO photos (id, photo, status) VALUES (?1, ?2, 'shrinking')", [ctx.id, photo]).expectRows(1);
-  worker.shrink_photo(ctx.id, { photo });
+  db.execute("INSERT INTO photos (id, photo, status) VALUES (?1, ?2, 'shrinking')", [ctx.id, photo.name]).expectRows(1);
+  worker.shrink_photo(ctx.id, { photo: photo.name });
   return "ok";
 }
 ```
 
-**Always check the name before you save it.** A visitor can send any
-text to an action, and a text put into a page unchecked can carry code
-into it. The check above lets through only a name's own characters. `p`
-says the file is public; a private one has `v` there. The ending says
-what kind of file the browser said it is. Nobody has looked inside.
+**Save `ctx.packs.photo.name`, never `ctx.data.photo`.** A visitor can
+send any text to an action, and a text put into a page unchecked can
+carry code into it. `ctx.packs` has a field only where the data's field
+is the name of a file this server gave out, so a text that only looks
+like a name is not there, and `!photo` refuses it. Of each file it says:
+
+| | |
+|---|---|
+| `name` | the name to save, and to give a worker |
+| `size` | its bytes |
+| `kind` | its ending: `"jpg"`, `"pdf"`, … what the browser said the file is. Nobody has looked inside |
+| `public` | whether its name alone shows it |
+
+It does not say whose the file is, or that it is new: a name that is
+already in a row is in `ctx.packs` too, and the rule under
+[When a file is kept](#when-a-file-is-kept-and-when-it-ends) is what
+keeps one person's file out of another's row.
+
+### Several files in one call
+
+A file is a field of the call's data, and a call has at most 8. Give
+several files numbered fields,
+`{ photo_0: pack(a, { public: true }), photo_1: pack(b, { public: true }) }`,
+and the handle reads them all as `Object.values(ctx.packs)`, in that
+order. Not `0`, `1`: JavaScript puts a field named by a whole number
+before the others.
+
+`pack(...)` inside a list or an object of the data is refused where the
+page calls, with these words, because `ctx.packs` has fields only. More
+than 8 files are several calls. The page sends four files at a time.
+A worker's `action` is held the same way for the files its run packed.
 
 ### A worker makes a smaller one
 
@@ -103,6 +131,8 @@ export async function shrink_photo(ctx: WorkerContext) {
 }
 ```
 
+`photo_ready` saves `ctx.packs.small.name`.
+
 `unpack` gives the bytes as a `Uint8Array`, and `pack` takes one. The
 action the worker names saves the new name, as any
 [worker's action](workers.md) does. A picture library is yours to choose.
@@ -115,11 +145,13 @@ The page packs it as private:
 await action.add_contract(genId(), { file: pack(input.files[0], { public: false }) });
 ```
 
-The row says whose it is:
+The action takes a private PDF only, and the row says whose it is:
 
 ```ts
+const file = ctx.packs.file;
+if (!file || file.public || file.kind !== "pdf") return "not_a_pdf";
 if (ctx.prefetched.before) return "ok"; // The same call, arriving twice.
-db.execute("INSERT INTO contracts (id, visitor, file) VALUES (?1, ?2, ?3)", [ctx.id, ctx.visitor, file]).expectRows(1);
+db.execute("INSERT INTO contracts (id, visitor, file) VALUES (?1, ?2, ?3)", [ctx.id, ctx.visitor, file.name]).expectRows(1);
 ```
 
 And an action answers with the file, to those you say:
@@ -157,7 +189,8 @@ export function render(ctx: RenderContext, page: Page) {
 ## When a file is kept, and when it ends
 
 A file is kept from the moment an action saves its name, for good.
-Nothing deletes it for you, also when you delete the row.
+Nothing deletes it for you, also when you delete the row: an action
+[deletes it](#deleting-a-file), or it stays.
 
 - **Save the name within an hour** of the upload. After that the action
   is refused, and the visitor is told to add the file again. A file that
@@ -185,10 +218,78 @@ Nothing deletes it for you, also when you delete the row.
 - A name means the same bytes for ever. To change a file, pack the new
   one and save its name.
 
-One file has at most 16 MiB, and a visitor adds at most 128 an hour. All
-the numbers are in [limits](reference-limits.md#files-that-people-add).
+One file has at most 16 MiB, and a visitor adds at most 128 an hour. How
+many bytes may be added in an hour is the owner's to say, [when the
+server starts](#how-much-may-be-added-in-an-hour). All the numbers are
+in [limits](reference-limits.md#files-that-people-add).
 What is taken: pictures (`jpg`, `png`, `webp`, `gif`, `avif`, `heic`),
 `pdf`, `txt`, `csv`, `json`, `zip`, `docx` and `xlsx`.
+
+## Deleting a file
+
+Keep by default. When a person replaces their photo, the old name can
+move to a row of its own (`old_photos`), and nothing is lost: an order
+of last year still shows the picture it was made with, and a mistake is
+put right by a write. Delete a file when it must go: a person asks you
+to forget them, or a contract may not be kept.
+
+The action reads the row, deletes it, and deletes the file the row
+named:
+
+```ts
+// [handle] .remove_contract
+export function handle(ctx: HandleContext, db: WriteDb) {
+  const { contract } = ctx.prefetched;
+  if (!contract || contract.visitor !== ctx.visitor) return "not_found";
+  db.execute("DELETE FROM contracts WHERE id = ?1", [ctx.id]).expectRows(1);
+  pack.delete(contract.file, {});
+  return "ok";
+}
+```
+
+`pack` is imported from `tigerweb-node`. The file goes with the action's
+writes or not at all: an action that fails, or refuses, deletes nothing.
+
+- **Delete what a row names, never what the request sent.** The name must
+  be the whole of a column of a row that this action's `prefetch` read,
+  as `contract.file` is. `pack.delete(ctx.data.file, {})` is refused:
+  anybody can send a name.
+- **Delete the row with it**, or change its column. An action that
+  deletes a file and writes nothing is refused, and so is one that saves
+  the name it deletes.
+- **It is shown no more from the commit on.** `page.pack` with its name
+  fails, and a public file's address leads nowhere. An address that was
+  given out before lives on for a while: a private file's for five
+  minutes, a public one's for up to a week where a browser or a network
+  kept it.
+- **Its name is never kept again.** A save that names a deleted file is
+  refused. To bring a file back, the person adds it again.
+- **Twice changes nothing**, and at most 16 files are deleted by one
+  action.
+- When another row still names the file, that row now names a file that
+  is gone: [`check`](testing.md) fails on it, and says which row.
+
+**The bytes stay for the days you say.** A deleted file is not shown,
+and its bytes are still in the bucket for a while, so that a database
+put back from a backup finds the files its rows name. How long is said
+when the server starts, by an application that deletes:
+
+```
+tiger-web start ... --pack-delete-days=30
+```
+
+Give at least the age of the oldest backup you would put back. `0`
+erases them within ten minutes. There is no number the server takes when
+none is given: a start without it is refused, and says so. So a page may
+say "no longer shown, and erased within 30 days", and "deleted" only
+with `0`. `tiger-web dev` needs no days: its files are there to be
+thrown away.
+
+**What only a worker was given ends with the worker.** A name in a
+worker's data, as the photo `shrink_photo` is given, is held while that
+worker runs. A name that a row has is kept, as always. One that no row
+ever had is let go when the worker has ended, and its bytes are erased:
+so a worker's own files, as the steps of a conversion, need no deleting.
 
 ## Test it
 
@@ -269,8 +370,11 @@ Then give the start the bucket. The rest of the line is as
 [on any server](on-the-internet.md#4-run-it-with-systemd):
 
 ```
-tiger-web start --address=127.0.0.1 --port=3000 --data=/var/lib/shop --pack=https://<endpoint>/<bucket>
+tiger-web start --address=127.0.0.1 --port=3000 --data=/var/lib/shop --pack=https://<endpoint>/<bucket> --pack-hour-site=1GiB --pack-hour-person=256MiB --pack-hour-strangers=512MiB
 ```
+
+`tiger-web create` prints this line for your project, with the blanks
+that only you can fill.
 
 The key's id and its secret go in the environment, as `PACK_KEY_ID` and
 `PACK_SECRET`: two lines beside `SECRET_KEY`, in the same file.
@@ -279,6 +383,47 @@ Before it opens, the server tries the bucket: it asks for a list, puts a
 small file there and deletes it. When one is refused, it says which, and
 what is wrong with the address or the key. Your handlers and workers are given
 neither the id nor the secret.
+
+### How much may be added in an hour
+
+A bucket takes whatever it is sent, and you pay for it. So the start
+says how much the site takes in an hour, in three numbers:
+
+| | who | recommended |
+|---|---|---|
+| `--pack-hour-site` | everyone together | `1GiB` |
+| `--pack-hour-person` | one visitor, or one signed-in person | `256MiB` |
+| `--pack-hour-strangers` | everyone who is not signed in, together | `512MiB` |
+
+There is no number the server takes when none is given: a start without
+the three is refused, and says the recommended ones. They are a place to
+begin. A site for a wedding's photos wants more for a day; one where
+only staff add files wants little for strangers. They are changed by
+starting again, with no build. `tiger-web dev` takes the recommended ones.
+
+Why three. A visitor who is not signed in is a cookie, and a new cookie
+costs one request. Somebody who wants to can take a new one for every
+file, so one visitor's limit does not hold them: only what all strangers
+may add together does. Give that less than the site's, and what is left
+can only be used by people who are signed in, each counted by who they
+are and not by their cookie. Strangers can fill their part and refuse
+each other. They cannot refuse a person who is signed in. Their part of
+the hour's files (4,096 for a site) is the same as their part of its
+bytes.
+
+- **Where nobody signs in**, give strangers the same as the site.
+- **Where anyone can make an account**, an account costs little more
+  than a cookie, and the signed-in part can be filled too. Who may sign
+  up is your application's rule: a confirmed address, an invitation.
+- A refused upload tells the page whose limit it was (`visitor_limit`,
+  `strangers_limit`, `site_limit`), in words for the person, and how
+  many seconds are left of the hour. For `strangers_limit` the words say
+  to sign in.
+- A start refuses numbers that cannot work: a person's under 16 MiB (one
+  file of the largest size), strangers' under a person's or over the
+  site's, the site's over 64 GiB.
+- The hour is counted in memory: a server started again begins an empty
+  one.
 
 If your site sends a `Content-Security-Policy`, let pictures come from
 the bucket's address too (`img-src`), and uploads go to it

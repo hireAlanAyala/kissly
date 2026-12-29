@@ -11,6 +11,7 @@ const auth = @import("framework/auth.zig");
 const failure_record = @import("framework/failure_record.zig");
 const marks = @import("framework/marks.zig");
 const constants = @import("framework/constants.zig");
+const pack_fields = @import("framework/pack_fields.zig");
 const pack_name = @import("framework/pack_name.zig");
 const pack_pass = @import("framework/pack_pass.zig");
 const pack_store = @import("framework/pack_store.zig");
@@ -18,8 +19,10 @@ const protocol = @import("framework/protocol.zig");
 const saves = @import("framework/saves.zig");
 const Folder = @import("framework/pack_folder.zig").Folder;
 const Uploads = @import("framework/connection_upload.zig").Uploads;
+const storage_packs = @import("framework/storage_packs.zig");
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const sim_io = @import("sim_io.zig");
+const pack_admission = @import("framework/pack_admission.zig");
 const Object = pack_name.Object;
 const Value = protocol.Value;
 const TestHarness = sidecar_harness.TestHarness;
@@ -43,14 +46,35 @@ const File = struct {
     key_size: u8,
 
     fn init(h: *TestHarness, kind: pack_name.Kind, age_ms: i64, random: u128) File {
-        var file: File = undefined;
-        file.object = .{
+        return init_size(h, kind, age_ms, random, 48_213);
+    }
+
+    /// New, and of the bytes that `stored` puts in the store.
+    fn init_stored(h: *TestHarness, kind: pack_name.Kind, random: u128) File {
+        const file = init_size(h, kind, 0, random, "the bytes".len);
+        stored(h, &file.object);
+        return file;
+    }
+
+    fn init_size(
+        h: *TestHarness,
+        kind: pack_name.Kind,
+        age_ms: i64,
+        random: u128,
+        size: u32,
+    ) File {
+        return of(.{
             .kind = kind,
             .time_ms = now_ms(h) - age_ms,
             .random = random,
-            .size = 48_213,
+            .size = size,
             .extension = .jpg,
-        };
+        });
+    }
+
+    fn of(object: Object) File {
+        var file: File = undefined;
+        file.object = object;
         file.name_size = @intCast(pack_name.write(&file.name_buffer, &file.object, key).len);
         file.key_size = @intCast(file.object.key_write(&file.key_buffer).len);
         return file;
@@ -122,6 +146,7 @@ fn expect_refused(
     const heading = switch (cause) {
         .pack_expired => "<h1>A file was added too long ago</h1>",
         .pack_not_read => "<h1>This file is already saved</h1>",
+        .pack_deleted, .pack_not_deleted => "",
         else => unreachable,
     };
     try std.testing.expect(std.mem.indexOf(u8, response.body, heading) != null);
@@ -551,15 +576,20 @@ test "packs: a cron and a worker's end are not asked where a kept name is from" 
     var worker_buffer: [sql_size_max]u8 = undefined;
     h.sidecar.write_sql = row_with(&worker_buffer, "worker", recent.name());
     h.worker_answer(.{ .named = .{
-        .operation = .complete_order,
+        .operation = sidecar_harness.worker_named,
         .id = 1,
         .data = "{}",
     } });
     h.run_until(TestHarness.worker_lifecycle_settled);
+    // The action that the worker named ran, not the one for its failure.
+    try std.testing.expectEqual(
+        sidecar_harness.worker_named,
+        h.sidecar.submitted_handle_last.?.operation,
+    );
     try std.testing.expect(row_saved(&h, "worker"));
 }
 
-test "packs: a name in what a worker is given is claimed as one in a write is" {
+test "packs: a name in what a worker is given is judged as one in a write, and held" {
     var h: TestHarness = undefined;
     try h.init_options(.{ .wal = true });
     defer h.deinit();
@@ -581,7 +611,8 @@ test "packs: a name in what a worker is given is claimed as one in a write is" {
     h.prepare_next_request();
     h.sidecar.dispatch_args_override = args_with(&args_buffer, &new);
     try (try post(&h)).expect_ok();
-    try std.testing.expect(h.storage.pack_claimed(new.store_key()));
+    try std.testing.expect(!h.storage.pack_claimed(new.store_key()));
+    try std.testing.expect(storage_packs.held(&h.storage, new.store_key()));
     try std.testing.expectEqual(1, h.server.pending_index.len);
 }
 
@@ -692,6 +723,111 @@ test "packs: many names of kept files, each looked for in the rows" {
 
 /// What the server says about an upload (`pack_pass.Answer`), as a page
 /// reads it.
+/// The names in a CALL's section of packed files are `files`, in their
+/// order.
+fn expect_vouched(section: []const u8, files: []const *const File) !void {
+    var names: pack_fields.Names = .{ .section = section };
+    for (files) |file| try std.testing.expectEqualStrings(file.name(), names.next().?);
+    try std.testing.expectEqual(null, names.next());
+    try std.testing.expect(names.whole);
+}
+
+test "packs: the fields of a call's data that are files are vouched for in its CALL" {
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true });
+    defer h.deinit();
+
+    h.connect_sidecar();
+    h.connect_http();
+    const photo = File.init(&h, .public, 5 * minute_ms, 7);
+    const scan = File.init(&h, .private, 2 * 24 * 60 * minute_ms, 8);
+    // Of a name's shape, with a mac that this server did not make.
+    var forged_buffer: [pack_name.name_size_max]u8 = undefined;
+    const forged = pack_name.write(&forged_buffer, &photo.object, &auth.Key.init(&@as(
+        [32]u8,
+        @splat(9),
+    )));
+    var body_buffer: [1024]u8 = undefined;
+    const body = try std.fmt.bufPrint(&body_buffer, "{{\"id\":\"" ++ "ab" ** 16 ++ "\"," ++
+        "\"name\":\"see {s}\",\"scan\":\"{s}\",\"forged\":\"{s}\",\"others\":[\"{s}\"]," ++
+        "\"album\":{{\"cover\":\"{s}\"}},\"price_cents\":100,\"photo\":\"{s}\"}}", .{
+        photo.name(), scan.name(), forged, photo.name(), scan.name(), photo.name(),
+    });
+
+    // One trip: the request's own body, searched before any handler ran.
+    h.io.inject_post(TestHarness.http_slot, "/products", body);
+    try (h.wait_response() orelse return error.TestUnexpectedResult).expect_ok();
+    try std.testing.expectEqualStrings(body, h.sidecar.body_seen.?);
+    try expect_vouched(h.sidecar.packs_seen.?, &.{ &scan, &photo });
+
+    // Two trips: the body that `route` returned.
+    h.prepare_next_request();
+    try (try post_two_trips(&h, body)).expect_ok();
+    try std.testing.expectEqualStrings(body, h.sidecar.body_seen.?);
+    try expect_vouched(h.sidecar.packs_seen.?, &.{ &scan, &photo });
+
+    // A call without a file, and one whose only names are no field's.
+    h.prepare_next_request();
+    try (try post(&h)).expect_ok();
+    try expect_vouched(h.sidecar.packs_seen.?, &.{});
+    h.prepare_next_request();
+    const deep = try std.fmt.bufPrint(
+        &body_buffer,
+        "{{\"others\":[\"{s}\"],\"forged\":\"{s}\"}}",
+        .{ photo.name(), forged },
+    );
+    try (try post_two_trips(&h, deep)).expect_ok();
+    try expect_vouched(h.sidecar.packs_seen.?, &.{});
+}
+
+test "packs: a worker's action is vouched for the files in its data, as a request is" {
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true });
+    defer h.deinit();
+
+    h.connect_sidecar();
+    h.connect_http();
+    const small = File.init(&h, .public, minute_ms, 7);
+    var data_buffer: [512]u8 = undefined;
+    const data = try std.fmt.bufPrint(&data_buffer, "{{\"of\":\"a\",\"small\":\"{s}\"}}", .{
+        small.name(),
+    });
+    _ = try h.dispatch_worker();
+    h.worker_answer(.{ .named = .{
+        .operation = sidecar_harness.worker_named,
+        .id = 1,
+        .data = data,
+    } });
+    h.run_until(TestHarness.worker_lifecycle_settled);
+    const seen = &h.sidecar.submitted_handle_last.?;
+    try std.testing.expectEqualStrings(data, seen.body());
+    try expect_vouched(seen.packs(), &.{&small});
+}
+
+test "packs: a call is vouched for its first eight files" {
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true });
+    defer h.deinit();
+
+    h.connect_sidecar();
+    h.connect_http();
+    var files: [pack_fields.fields_max + 1]File = undefined;
+    var body: stdx.BoundedArrayType(u8, 2048) = .{};
+    body.push('{');
+    for (&files, 0..) |*file, index| {
+        file.* = File.init(&h, .private, minute_ms, 7 + index);
+        var field_buffer: [160]u8 = undefined;
+        body.push_slice(try std.fmt.bufPrint(&field_buffer, "{s}\"photo_{d}\":\"{s}\"", .{
+            if (index == 0) "" else ",", index, file.name(),
+        }));
+    }
+    body.push('}');
+    try (try post_two_trips(&h, body.const_slice())).expect_ok();
+    var first: [pack_fields.fields_max]*const File = undefined;
+    for (&first, files[0..pack_fields.fields_max]) |*slot, *file| slot.* = file;
+    try expect_vouched(h.sidecar.packs_seen.?, &first);
+}
+
 const Said = struct {
     put: []const u8 = "",
     pass: []const u8 = "",
@@ -1676,11 +1812,16 @@ test "packs: a worker fetches a file, sends one, and its action saves the name" 
     var row_buffer: [sql_size_max]u8 = undefined;
     h.sidecar.write_sql = row_with(&row_buffer, "worker", made);
     h.worker_answer(.{ .named = .{
-        .operation = .complete_order,
+        .operation = sidecar_harness.worker_named,
         .id = 1,
         .data = "{}",
     } });
     h.run_until(TestHarness.worker_lifecycle_settled);
+    // The action that the worker named ran, not the one for its failure.
+    try std.testing.expectEqual(
+        sidecar_harness.worker_named,
+        h.sidecar.submitted_handle_last.?.operation,
+    );
     try std.testing.expect(row_saved(&h, "worker"));
 }
 
@@ -1732,4 +1873,662 @@ test "packs: what a worker asks of files and is not given, and its run goes on" 
     try std.testing.expect(sidecar_harness.worker_query(&h, cases.len, "SELECT 1"));
     h.worker_answer(.none);
     h.run_until(TestHarness.worker_lifecycle_settled);
+}
+
+fn deleted_state(h: *TestHarness, file: *const File) ?storage_packs.State {
+    return storage_packs.deleted(&h.storage, file.store_key());
+}
+
+fn held(h: *TestHarness, file: *const File) bool {
+    return storage_packs.held(&h.storage, file.store_key());
+}
+
+/// The handle's prefetch reads a row whose column `image` is `text`.
+fn row_read(h: *TestHarness, buffer: *[256]u8, text: []const u8) void {
+    h.sidecar.route_query_sql = std.fmt.bufPrint(buffer, "SELECT 1 AS id, '{s}' AS image", .{
+        text,
+    }) catch unreachable;
+}
+
+fn expect_not_deleted(
+    h: *TestHarness,
+    response: sim_io.SimIO.HttpResponse,
+    why: []const u8,
+) !void {
+    try response.expect_failure(.failed);
+    const record = h.failure_newest().?;
+    try std.testing.expectEqual(response.reference().?, record.reference);
+    try std.testing.expectEqual(
+        @intFromEnum(failure_record.Cause.pack_not_deleted),
+        record.cause,
+    );
+    const begins = "pack.delete 1 cannot delete its file: ";
+    try std.testing.expect(std.mem.startsWith(u8, record.text(), begins));
+    try std.testing.expect(std.mem.indexOf(u8, record.text(), why) != null);
+}
+
+/// One round of what erases the bytes of deleted files, now.
+fn erase_run(h: *TestHarness) !void {
+    const erase = &h.packs.erase;
+    erase.rest_tick = null;
+    for (0..1000 * std.time.ms_per_s) |_| {
+        h.tick_all();
+        if (erase.round == null and erase.rest_tick != null) return;
+    }
+    return error.TestUnexpectedResult;
+}
+
+test "packs: a handle deletes the file that a row it read names, with its commit" {
+    for ([_]pack_name.Kind{ .public, .private }) |kind| {
+        var h: TestHarness = undefined;
+        try h.init_options(.{ .wal = true });
+        defer h.deinit();
+
+        try h.failures_record(8, false);
+        h.connect_sidecar();
+        h.connect_http();
+        const file = File.init(&h, kind, 2 * std.time.ms_per_day, 7);
+        file.claimed(&h);
+        var sql_buffer: [sql_size_max]u8 = undefined;
+        var query_buffer: [256]u8 = undefined;
+        const names = [_][]const u8{file.name()};
+        h.sidecar.write_sql = row_with(&sql_buffer, "a", "its row goes");
+        row_read(&h, &query_buffer, file.name());
+        h.sidecar.handle_deletes = &names;
+        const op = h.wal.?.op;
+        try (try post_two_trips(&h, "{}")).expect_ok();
+        try std.testing.expect(row_saved(&h, "a"));
+        try std.testing.expect(!h.storage.pack_claimed(file.store_key()));
+        try std.testing.expectEqual(.deleted, deleted_state(&h, &file).?);
+        try std.testing.expectEqual(op + 1, h.wal.?.op);
+        // The log's entry names it, each name after its length.
+        const entry = try h.wal_entry_last();
+        try std.testing.expectEqual(1 + file.name().len, entry.pack_deletes_size);
+
+        // Twice: nothing more happens.
+        h.prepare_next_request();
+        h.sidecar.write_sql = row_with(&sql_buffer, "b", "again");
+        try (try post_two_trips(&h, "{}")).expect_ok();
+        try std.testing.expect(row_saved(&h, "b"));
+        try std.testing.expectEqual(.deleted, deleted_state(&h, &file).?);
+
+        // Saved again, from the row that held it or given to a worker:
+        // refused whole.
+        h.prepare_next_request();
+        h.sidecar.handle_deletes = &.{};
+        h.sidecar.write_sql = row_with(&sql_buffer, "c", file.name());
+        const response = try post_two_trips(&h, "{}");
+        try expect_refused(&h, response, .pack_deleted, &file, "write 1");
+        try expect_said(&h, "A deleted file is not kept again");
+        try std.testing.expect(!row_saved(&h, "c"));
+        try std.testing.expect(!h.storage.pack_claimed(file.store_key()));
+
+        h.prepare_next_request();
+        var args_buffer: [256]u8 = undefined;
+        h.sidecar.write_sql = null;
+        h.sidecar.route_query_sql = null;
+        h.sidecar.dispatch_worker_name = sidecar_harness.worker_name;
+        h.sidecar.dispatch_args_override = args_with(&args_buffer, &file);
+        try expect_refused(&h, try post(&h), .pack_deleted, &file, "worker 1");
+        try std.testing.expect(!held(&h, &file));
+        try std.testing.expectEqual(0, h.server.pending_index.len);
+    }
+}
+
+test "packs: what a handle may not delete, and nothing of it is applied" {
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true });
+    defer h.deinit();
+
+    try h.failures_record(8, false);
+    h.connect_sidecar();
+    h.connect_http();
+    const file = File.init(&h, .private, 10 * minute_ms, 7);
+    const other = File.init(&h, .private, 10 * minute_ms, 8);
+    for ([_]*const File{ &file, &other }) |claimed| claimed.claimed(&h);
+    var forged = file;
+    forged.name_buffer[forged.name_size - 6] ^= 1;
+
+    var sql_buffer: [sql_size_max]u8 = undefined;
+    var query_buffer: [256]u8 = undefined;
+    var text_buffer: [256]u8 = undefined;
+    const longer = try std.fmt.bufPrint(&text_buffer, "x{s}y", .{file.name()});
+    const op = h.wal.?.op;
+    const Case = struct {
+        deletes: []const u8,
+        /// What the row read holds; null: no row is read.
+        row: ?[]const u8,
+        writes: bool = true,
+        why: []const u8,
+    };
+    const no_row = "no row this handle was given has the name as the whole of a column";
+    for ([_]Case{
+        // What the request says proves nothing, nor a row with another file.
+        .{ .deletes = file.name(), .row = null, .why = no_row },
+        .{ .deletes = file.name(), .row = other.name(), .why = no_row },
+        .{ .deletes = file.name(), .row = longer, .why = no_row },
+        .{ .deletes = forged.name(), .row = forged.name(), .why = "is no name of a file" },
+        .{ .deletes = "a payslip", .row = "a payslip", .why = "is no name of a file" },
+        .{ .deletes = file.name(), .row = file.name(), .writes = false, .why = "writes nothing" },
+    }) |case| {
+        const names = [_][]const u8{case.deletes};
+        h.sidecar.handle_deletes = &names;
+        h.sidecar.write_sql = if (case.writes) row_with(&sql_buffer, "a", "a row") else null;
+        h.sidecar.route_query_sql = null;
+        if (case.row) |row| row_read(&h, &query_buffer, row);
+        try expect_not_deleted(&h, try post_two_trips(&h, "{}"), case.why);
+        try std.testing.expect(!row_saved(&h, "a"));
+        try std.testing.expect(h.storage.pack_claimed(file.store_key()));
+        try std.testing.expect(deleted_state(&h, &file) == null);
+        try std.testing.expectEqual(op, h.wal.?.op);
+        h.prepare_next_request();
+    }
+
+    // Saved and deleted by one handle.
+    const names = [_][]const u8{file.name()};
+    h.sidecar.handle_deletes = &names;
+    h.sidecar.write_sql = row_with(&sql_buffer, "a", file.name());
+    row_read(&h, &query_buffer, file.name());
+    const response = try post_two_trips(&h, "{}");
+    try expect_refused(&h, response, .pack_not_deleted, &file, "write 1");
+    try expect_said(&h, "this handle deletes it too");
+    try std.testing.expect(!row_saved(&h, "a"));
+    try std.testing.expect(h.storage.pack_claimed(file.store_key()));
+    try std.testing.expectEqual(op, h.wal.?.op);
+
+    // An action that only reads deletes nothing.
+    h.prepare_next_request();
+    h.sidecar.write_sql = null;
+    h.io.inject_get(TestHarness.http_slot, login_path);
+    try (h.wait_response() orelse return error.TestUnexpectedResult).expect_failure(.failed);
+    try std.testing.expect(h.storage.pack_claimed(file.store_key()));
+    try std.testing.expect(deleted_state(&h, &file) == null);
+}
+
+test "packs: a deleted file is shown no more" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    try h.failures_record(8, false);
+    h.connect_sidecar();
+    h.connect_http();
+    const private = File.init(&h, .private, minute_ms, 7);
+    const public = File.init(&h, .public, minute_ms, 8);
+    h.storage.begin();
+    for ([_]*const File{ &private, &public }) |file| {
+        assert(h.storage.pack_claim(file.store_key()));
+        const deleted = storage_packs.delete(&h.storage, file.store_key(), now_ms(&h));
+        assert(deleted == .deleted);
+    }
+    h.storage.commit();
+
+    var list_buffer: [512]u8 = undefined;
+    h.sidecar.items = pack_list(&list_buffer, private.name(), "");
+    h.io.inject_get(TestHarness.http_slot, login_path);
+    const response = h.wait_response() orelse return error.TestUnexpectedResult;
+    try response.expect_failure(.failed);
+    try expect_not_shown(&h, "the file was deleted");
+
+    // Its address leads nowhere, as a private one's.
+    h.sidecar.items = "";
+    const mark = marks.check("unmapped request");
+    h.io.inject_get(TestHarness.http_slot, public.name());
+    for (0..TestHarness.max_wait_ticks) |_| {
+        h.tick_all();
+        if (h.io.read_close_response(TestHarness.http_slot)) |answer| {
+            try mark.expect_hit();
+            try std.testing.expectEqual(200, answer.status_code);
+            break;
+        }
+    } else return error.TestUnexpectedResult;
+}
+
+test "packs: a file that only a worker was given ends with the worker" {
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true });
+    defer h.deinit();
+
+    try h.failures_record(8, false);
+    h.packs_store.faults_stop();
+    h.connect_sidecar();
+    h.connect_http();
+    var args_buffer: [256]u8 = undefined;
+    var sql_buffer: [sql_size_max]u8 = undefined;
+
+    // Its worker names nothing: the file is let go, and its bytes erased.
+    const gone = File.init_stored(&h, .private, 7);
+    h.sidecar.dispatch_args_override = args_with(&args_buffer, &gone);
+    _ = try h.dispatch_worker();
+    try std.testing.expect(!h.storage.pack_claimed(gone.store_key()));
+    try std.testing.expect(held(&h, &gone));
+    try std.testing.expect(deleted_state(&h, &gone) == null);
+    try erase_run(&h);
+    try std.testing.expect(h.packs_store.has(&gone.object));
+    h.worker_answer(.none);
+    h.run_until(TestHarness.worker_lifecycle_settled);
+    try std.testing.expect(!held(&h, &gone));
+    try std.testing.expectEqual(.unheld, deleted_state(&h, &gone).?);
+    try erase_run(&h);
+    try std.testing.expect(!h.packs_store.has(&gone.object));
+    try std.testing.expectEqual(.erased, deleted_state(&h, &gone).?);
+
+    // Its worker's end saves the name: kept, as any file a row names.
+    h.prepare_next_request();
+    const kept = File.init_stored(&h, .private, 8);
+    h.sidecar.dispatch_args_override = args_with(&args_buffer, &kept);
+    _ = try h.dispatch_worker();
+    try std.testing.expect(held(&h, &kept));
+    h.sidecar.dispatch_args_override = null;
+    h.sidecar.write_sql = row_with(&sql_buffer, "worker", kept.name());
+    h.worker_answer(.{ .named = .{
+        .operation = sidecar_harness.worker_named,
+        .id = 1,
+        .data = "{}",
+    } });
+    h.run_until(TestHarness.worker_lifecycle_settled);
+    try std.testing.expectEqual(
+        sidecar_harness.worker_named,
+        h.sidecar.submitted_handle_last.?.operation,
+    );
+    try std.testing.expect(row_saved(&h, "worker"));
+    try std.testing.expect(h.storage.pack_claimed(kept.store_key()));
+    try std.testing.expect(!held(&h, &kept));
+    try std.testing.expect(deleted_state(&h, &kept) == null);
+    try erase_run(&h);
+    try std.testing.expect(h.packs_store.has(&kept.object));
+}
+
+test "packs: what a worker holds neither expires nor is erased, until it is let go" {
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true });
+    defer h.deinit();
+
+    h.packs_store.faults_stop();
+    h.connect_sidecar();
+    h.connect_http();
+    // The start's look at the holds is over.
+    try std.testing.expect(h.packs.holds_swept);
+    h.packs.erase.days = 0;
+
+    // One that nobody saved, and one that a row named and an action
+    // deleted while its worker was at it.
+    // The first let in by this server: of an hour that the expiry goes
+    // through.
+    var page = Page.init(&h);
+    defer page.deinit();
+
+    const said = try page.post(pack_pass.path, pass_ask);
+    upload(&h, said.put, "the bytes");
+    _ = try page.done(said.pass);
+    const unsaved = File.of(pack_pass.put_address_read(said.put, key).?);
+    const deleted = File.init_stored(&h, .private, 8);
+    h.storage.begin();
+    for ([_]*const File{ &unsaved, &deleted }, 0..) |file, index| {
+        assert(storage_packs.hold(&h.storage, file.store_key(), 999, @intCast(index)));
+    }
+    assert(h.storage.pack_claim(deleted.store_key()));
+    assert(storage_packs.delete(&h.storage, deleted.store_key(), now_ms(&h)) == .deleted);
+    h.storage.commit();
+
+    hours_pass(&h, 5);
+    try expiry_run(&h);
+    try erase_run(&h);
+    for ([_]*const File{ &unsaved, &deleted }) |file| {
+        try std.testing.expect(h.packs_store.has(&file.object));
+    }
+    try std.testing.expect(hours_left(&h));
+
+    for (0..2) |index| {
+        const ended = storage_packs.holds_end(&h.storage, 999, @intCast(index), now_ms(&h));
+        assert(ended != .refused);
+    }
+    try std.testing.expectEqual(.unheld, deleted_state(&h, &unsaved).?);
+    try std.testing.expectEqual(.deleted, deleted_state(&h, &deleted).?);
+    try erase_run(&h);
+    for ([_]*const File{ &unsaved, &deleted }) |file| {
+        try std.testing.expect(!h.packs_store.has(&file.object));
+        try std.testing.expectEqual(.erased, deleted_state(&h, file).?);
+    }
+}
+
+test "packs: a deleted file's bytes stay the owner's days, and then are erased" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.packs_store.faults_stop();
+    h.connect_sidecar();
+    h.connect_http();
+    h.packs.erase.days = 2;
+    const file = File.init_stored(&h, .public, 7);
+    h.storage.begin();
+    assert(h.storage.pack_claim(file.store_key()));
+    assert(storage_packs.delete(&h.storage, file.store_key(), now_ms(&h)) == .deleted);
+    h.storage.commit();
+
+    try erase_run(&h);
+    try std.testing.expect(h.packs_store.has(&file.object));
+    hours_pass(&h, 47);
+    try erase_run(&h);
+    try std.testing.expect(h.packs_store.has(&file.object));
+    try std.testing.expectEqual(.deleted, deleted_state(&h, &file).?);
+    hours_pass(&h, 2);
+    try erase_run(&h);
+    try std.testing.expect(!h.packs_store.has(&file.object));
+    try std.testing.expectEqual(.erased, deleted_state(&h, &file).?);
+    // Erased or not, its name is never kept again.
+    h.storage.begin();
+    try std.testing.expect(storage_packs.delete(&h.storage, file.store_key(), 1) == .not_kept);
+    h.storage.commit();
+}
+
+test "packs: a start lets go what a worker held that the log no longer has" {
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true });
+    defer h.deinit();
+
+    // As a database put back from a copy has them: of a dispatch that the
+    // log beside it never had.
+    const file = File.init(&h, .private, 0, 7);
+    const saved = File.init(&h, .private, 0, 8);
+    h.storage.begin();
+    assert(storage_packs.hold(&h.storage, file.store_key(), 999, 0));
+    assert(storage_packs.hold(&h.storage, saved.store_key(), 999, 1));
+    assert(h.storage.pack_claim(saved.store_key()));
+    h.storage.commit();
+    try std.testing.expect(!h.packs.holds_swept);
+    for (0..8) |_| h.tick_all();
+    try std.testing.expect(h.packs.holds_swept);
+    try std.testing.expect(!held(&h, &file));
+    try std.testing.expect(!held(&h, &saved));
+    // Let go, and its bytes perhaps erased by now.
+    try std.testing.expect(deleted_state(&h, &file).? != .deleted);
+    try std.testing.expect(deleted_state(&h, &saved) == null);
+    try std.testing.expect(h.storage.pack_claimed(saved.store_key()));
+}
+
+test "packs: a file saved and deleted within the hour keeps its bytes the owner's days" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.packs_store.faults_stop();
+    h.connect_sidecar();
+    h.connect_http();
+    h.packs.erase.days = 2;
+    var page = Page.init(&h);
+    defer page.deinit();
+
+    // Let in by this server, so its hour is one the expiry goes through.
+    const said = try page.post(pack_pass.path, pass_ask);
+    const object = pack_pass.put_address_read(said.put, key).?;
+    upload(&h, said.put, "the bytes");
+    const done = try page.done(said.pass);
+    var sql_buffer: [sql_size_max]u8 = undefined;
+    h.sidecar.write_sql = row_with(&sql_buffer, "a", done.name);
+    h.prepare_next_request();
+    try (try post(&h)).expect_ok();
+    var key_buffer: [pack_name.key_size_max]u8 = undefined;
+    const file = object.key_write(&key_buffer);
+    try std.testing.expect(h.storage.pack_claimed(file));
+    h.storage.begin();
+    assert(storage_packs.delete(&h.storage, file, now_ms(&h)) == .deleted);
+    h.storage.commit();
+
+    // The hour is gone through twice, and forgotten: the file is neither
+    // kept nor held, and is not the expiry's all the same.
+    hours_pass(&h, 3);
+    try expiry_run(&h);
+    try std.testing.expect(hours_left(&h));
+    try std.testing.expect(h.packs_store.has(&object));
+    hours_pass(&h, 25);
+    try expiry_run(&h);
+    try std.testing.expect(!hours_left(&h));
+    try erase_run(&h);
+    try std.testing.expect(h.packs_store.has(&object));
+    try std.testing.expectEqual(.deleted, storage_packs.deleted(&h.storage, file).?);
+
+    hours_pass(&h, 19);
+    try erase_run(&h);
+    try std.testing.expect(h.packs_store.has(&object));
+    hours_pass(&h, 2);
+    try erase_run(&h);
+    try std.testing.expect(!h.packs_store.has(&object));
+    try std.testing.expectEqual(.erased, storage_packs.deleted(&h.storage, file).?);
+}
+
+test "packs: bytes that a late upload puts back after the erasing go by the expiry" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.packs_store.faults_stop();
+    h.connect_sidecar();
+    h.connect_http();
+    h.packs.erase.days = 0;
+    var page = Page.init(&h);
+    defer page.deinit();
+
+    const said = try page.post(pack_pass.path, pass_ask);
+    const object = pack_pass.put_address_read(said.put, key).?;
+    upload(&h, said.put, "the bytes");
+    const done = try page.done(said.pass);
+    var sql_buffer: [sql_size_max]u8 = undefined;
+    h.sidecar.write_sql = row_with(&sql_buffer, "a", done.name);
+    h.prepare_next_request();
+    try (try post(&h)).expect_ok();
+    var key_buffer: [pack_name.key_size_max]u8 = undefined;
+    const file = object.key_write(&key_buffer);
+    h.storage.begin();
+    assert(storage_packs.delete(&h.storage, file, now_ms(&h)) == .deleted);
+    h.storage.commit();
+    try erase_run(&h);
+    try std.testing.expect(!h.packs_store.has(&object));
+    try std.testing.expectEqual(.erased, storage_packs.deleted(&h.storage, file).?);
+
+    // The browser's second try of the same upload, which its store ends
+    // hours later: no delete stops a put that is under way.
+    upload_late(&h, &object, 5 * std.time.ms_per_hour);
+    hours_pass(&h, 3);
+    try expiry_run(&h);
+    hours_pass(&h, 3);
+    try erase_run(&h);
+    try std.testing.expect(h.packs_store.has(&object));
+    hours_pass(&h, 24);
+    try expiry_run(&h);
+    try std.testing.expect(!h.packs_store.has(&object));
+    try std.testing.expect(!hours_left(&h));
+    try std.testing.expectEqual(.erased, storage_packs.deleted(&h.storage, file).?);
+}
+
+test "packs: a deleted public file's address in a longer text is text, and keeps nothing" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.connect_sidecar();
+    h.connect_http();
+    const file = File.init(&h, .public, minute_ms, 7);
+    h.storage.begin();
+    assert(h.storage.pack_claim(file.store_key()));
+    assert(storage_packs.delete(&h.storage, file.store_key(), now_ms(&h)) == .deleted);
+    h.storage.commit();
+    // With a new file beside it, so that the save has a name to keep.
+    const new = File.init(&h, .public, 0, 8);
+    var text_buffer: [256]u8 = undefined;
+    const text = try std.fmt.bufPrint(&text_buffer, "see {s} and {s}", .{
+        file.name(),
+        new.name(),
+    });
+    // A parameter: in the text of the SQL itself a name is taken for whole.
+    h.sidecar.write_sql = row_param("a");
+    h.sidecar.write_param = text;
+    try (try post(&h)).expect_ok();
+    try std.testing.expect(row_saved(&h, "a"));
+    try std.testing.expect(h.storage.pack_claimed(new.store_key()));
+    try std.testing.expect(!h.storage.pack_claimed(file.store_key()));
+    try std.testing.expectEqual(.deleted, deleted_state(&h, &file).?);
+}
+
+fn expect_nowhere(h: *TestHarness, file: *const File) !void {
+    const mark = marks.check("unmapped request");
+    h.io.inject_get(TestHarness.http_slot, file.name());
+    for (0..TestHarness.max_wait_ticks) |_| {
+        h.tick_all();
+        if (h.io.read_close_response(TestHarness.http_slot)) |answer| {
+            try mark.expect_hit();
+            try std.testing.expectEqual(200, answer.status_code);
+            return;
+        }
+    }
+    return error.TestUnexpectedResult;
+}
+
+test "packs: whether any file ever left is known without a read, and is never wrong" {
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true });
+    defer h.deinit();
+
+    h.connect_sidecar();
+    h.connect_http();
+    const shown = File.init(&h, .public, minute_ms, 7);
+    const deleted = File.init(&h, .public, minute_ms, 8);
+    for ([_]*const File{ &shown, &deleted }) |file| file.claimed(&h);
+
+    // After a start nothing is known. The first file shown asks the
+    // table once, and no file after it asks anything.
+    try std.testing.expectEqual(null, h.packs.deleted_some);
+    for (0..2) |_| {
+        h.io.inject_get(TestHarness.http_slot, shown.name());
+        try expect_sent_on(&h, &shown, "", "public, max-age=86400");
+        h.io.clear_response(TestHarness.http_slot);
+        try std.testing.expectEqual(false, h.packs.deleted_some.?);
+    }
+
+    // A deletion's commit: known from then on, with no read of the table.
+    var sql_buffer: [sql_size_max]u8 = undefined;
+    var query_buffer: [256]u8 = undefined;
+    const names = [_][]const u8{deleted.name()};
+    h.sidecar.write_sql = row_with(&sql_buffer, "a", "its row goes");
+    row_read(&h, &query_buffer, deleted.name());
+    h.sidecar.handle_deletes = &names;
+    try (try post_two_trips(&h, "{}")).expect_ok();
+    try std.testing.expectEqual(true, h.packs.deleted_some.?);
+    h.prepare_next_request();
+    try expect_nowhere(&h, &deleted);
+    h.prepare_next_request();
+    h.io.inject_get(TestHarness.http_slot, shown.name());
+    try expect_sent_on(&h, &shown, "", "public, max-age=86400");
+
+    // Another start, as of a copy put back: read again, from the table.
+    try h.restart();
+    try std.testing.expectEqual(null, h.packs.deleted_some);
+    h.connect_sidecar();
+    h.connect_http();
+    try expect_nowhere(&h, &deleted);
+    try std.testing.expectEqual(true, h.packs.deleted_some.?);
+}
+
+test "packs: a deletion that is rolled back leaves the file shown" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.connect_sidecar();
+    h.connect_http();
+    const file = File.init(&h, .public, minute_ms, 7);
+    file.claimed(&h);
+    // As the handle's transaction leaves it when its commit fails: said
+    // before the row was written, and the row is not there.
+    h.storage.begin();
+    h.packs.deleted_some = true;
+    assert(storage_packs.delete(&h.storage, file.store_key(), now_ms(&h)) == .deleted);
+    h.storage.rollback();
+    try std.testing.expect(deleted_state(&h, &file) == null);
+    try std.testing.expect(h.storage.pack_claimed(file.store_key()));
+    h.io.inject_get(TestHarness.http_slot, file.name());
+    try expect_sent_on(&h, &file, "", "public, max-age=86400");
+    try std.testing.expectEqual(true, h.packs.deleted_some.?);
+}
+
+/// From here on a page's requests are this visitor's, signed in as `user`
+/// or, with zero, as nobody.
+fn asks_as(h: *TestHarness, visitor: u128, user: u128) void {
+    h.io.cookie = .{ .signed = .{
+        .visitor = visitor,
+        .user = user,
+        .issued_ms = sim_io.cookie_issued_ms,
+    } };
+}
+
+test "packs: strangers fill their part of the hour, and a signed-in person still adds" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.packs_store.faults_stop();
+    h.connect_http();
+    var page = Page.init(&h);
+    defer page.deinit();
+
+    // As the harness starts: 1 GiB an hour, 256 MiB a person, 512 MiB for
+    // those who are not signed in. Each file is of the largest size.
+    const limits = h.packs.admission.limits;
+    try std.testing.expectEqual(pack_admission.Limits.recommended, limits);
+    const ask = "{\"size\":16777216,\"type\":\"image/png\",\"public\":true}";
+    const person_files = 16;
+
+    // Somebody who means it: a new cookie when one is refused.
+    for (0..2) |stranger| {
+        asks_as(&h, 100 + stranger, 0);
+        for (0..person_files) |_| {
+            try std.testing.expect((try page.post(pack_pass.path, ask)).put.len > 0);
+        }
+        // Its own limit, which is said before everybody's.
+        try std.testing.expectEqualStrings(
+            "visitor_limit",
+            (try page.post(pack_pass.path, ask)).refused,
+        );
+    }
+    asks_as(&h, 102, 0);
+    const refused = try page.post(pack_pass.path, ask);
+    try std.testing.expectEqualStrings("strangers_limit", refused.refused);
+    try std.testing.expect(std.mem.indexOf(u8, refused.words, "Sign in") != null);
+    try std.testing.expect(refused.after_s > 0);
+    try std.testing.expectEqual(limits.strangers_bytes, h.packs.admission.strangers_bytes);
+    try std.testing.expectEqual(limits.strangers_bytes, h.packs.admission.bytes);
+
+    // The same browser, signed in: counted by who it is, with any cookie.
+    for (0..person_files) |file| {
+        asks_as(&h, 102 + file, 7);
+        try std.testing.expect((try page.post(pack_pass.path, ask)).put.len > 0);
+    }
+    asks_as(&h, 999, 7);
+    try std.testing.expectEqualStrings(
+        "visitor_limit",
+        (try page.post(pack_pass.path, ask)).refused,
+    );
+    // Signed out again, it is a stranger, and their part is full.
+    asks_as(&h, 999, 0);
+    try std.testing.expectEqualStrings(
+        "strangers_limit",
+        (try page.post(pack_pass.path, ask)).refused,
+    );
+
+    // Until the site's hour is full, which refuses everybody.
+    asks_as(&h, 5, 8);
+    for (0..person_files) |_| {
+        try std.testing.expect((try page.post(pack_pass.path, ask)).put.len > 0);
+    }
+    try std.testing.expectEqual(limits.site_bytes, h.packs.admission.bytes);
+    try std.testing.expectEqual(limits.strangers_bytes, h.packs.admission.strangers_bytes);
+    asks_as(&h, 6, 9);
+    try std.testing.expectEqualStrings("site_limit", (try page.post(pack_pass.path, ask)).refused);
+
+    // The next hour is everybody's again.
+    h.server.tick_count += @divExact(std.time.ms_per_hour, constants.tick_ms);
+    asks_as(&h, 102, 0);
+    try std.testing.expect((try page.post(pack_pass.path, ask)).put.len > 0);
+    try std.testing.expectEqual(16777216, h.packs.admission.strangers_bytes);
 }

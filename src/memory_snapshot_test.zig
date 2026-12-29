@@ -126,10 +126,10 @@ test "memory snapshot" {
         \\   1048576 the large response buffers (response_large_buffers_max)
         \\  13631904 the control socket (sidecar_count, worker_processes_max)
         \\   9764864 the workers' shared memory (worker_processes_max, frame_max)
-        \\    243134 the rows of the CALL being built (frame_max)
-        \\  41828574 in all, 4 slots (pipeline_slots_max)
-        \\  46852062 in all, 8 slots (pipeline_slots_max)
-        \\  76992990 in all, 32 slots (pipeline_slots_max)
+        \\    242276 the rows of the CALL being built (frame_max)
+        \\  41827716 in all, 4 slots (pipeline_slots_max)
+        \\  46851204 in all, 8 slots (pipeline_slots_max)
+        \\  76992132 in all, 32 slots (pipeline_slots_max)
         \\
     ).diff(stream.getWritten());
 }

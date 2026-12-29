@@ -18,6 +18,9 @@ const wt = @import("wal_testing.zig");
 const Storage = @import("app.zig").Storage;
 const replay = @import("replay.zig");
 const revocations = @import("framework/revocations.zig");
+const pack_fields = @import("framework/pack_fields.zig");
+const pack_name = @import("framework/pack_name.zig");
+const storage_packs = @import("framework/storage_packs.zig");
 const FuzzArgs = @import("fuzz_lib.zig").FuzzArgs;
 const stdx = @import("stdx");
 const PRNG = stdx.PRNG;
@@ -135,6 +138,60 @@ const Phase1Result = struct {
     entries_written: u64,
     pending_count: usize,
     revokes: Revokes,
+    packs: Packs,
+};
+
+/// The packed files phase 1's entries delete, and the model of what a
+/// replay leaves of them. A name can be deleted again, by the same entry
+/// or a later one, which changes nothing.
+const Packs = struct {
+    const files = 200;
+
+    count: u64 = 0,
+    deleted: [files]bool = @splat(false),
+    buffer: [pack_fields.deletes_size_max]u8 = undefined,
+
+    /// Sometimes give the log files to name in the entry it is given next.
+    fn set_maybe(packs: *Packs, prng: *PRNG, wal: *Wal, timestamp: i64) void {
+        // The epoch is no server's time (`storage_packs.delete`).
+        if (timestamp == 0) return;
+        if (!prng.chance(PRNG.ratio(1, 8))) return;
+        var numbers: [pack_fields.deletes_max]u8 = undefined;
+        const count = prng.range_inclusive(u8, 1, pack_fields.deletes_max);
+        for (numbers[0..count]) |*number| {
+            number.* = prng.int_inclusive(u8, files - 1);
+            packs.deleted[number.*] = true;
+        }
+        wal.pack_deletes_set(wt.pack_deletes_write(&packs.buffer, numbers[0..count]));
+        packs.count += 1;
+    }
+
+    /// Before the replay: the database keeps every file.
+    fn keep(storage: *Storage) !void {
+        assert(storage.packs_create(&@as([Storage.pack_key_size]u8, @splat(7))) == null);
+        _ = try storage.packs_begin();
+        storage.begin();
+        defer storage.commit();
+
+        for (0..files) |number| {
+            var buffer: [pack_name.key_size_max]u8 = undefined;
+            const file = wt.pack_object(@intCast(number)).key_write(&buffer);
+            assert(storage.pack_claim(file));
+        }
+    }
+
+    /// The database a replay made keeps the files no entry deleted.
+    fn check(packs: *const Packs, storage: *Storage) void {
+        for (packs.deleted, 0..) |deleted, number| {
+            var buffer: [pack_name.key_size_max]u8 = undefined;
+            const file = wt.pack_object(@intCast(number)).key_write(&buffer);
+            assert(storage.pack_claimed(file) == !deleted);
+            assert(storage_packs.deleted(storage, file) == if (deleted)
+                storage_packs.State.deleted
+            else
+                null);
+        }
+    }
 };
 
 /// The revokes phase 1 logs, and the model of `tiger_web_revoked` they
@@ -212,12 +269,13 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
     defer entries_log.deinit();
 
     const phase1 = try phase_1_write_entries(&prng, wal_path, events_max, &entries_log);
-    const phase2 = try phase_2_replay_writes(wal_path, &phase1.revokes);
+    const phase2 = try phase_2_replay_writes(wal_path, &phase1);
     phase_3_verify_pending_index(wal_path, phase1.pending_count);
 
-    log.info("Replay fuzz done: written={d} replayed={d} pending={d} revokes={d}", .{
+    log.info("Replay fuzz done: written={d} replayed={d} pending={d} revokes={d} " ++
+        "pack_deletes={d}", .{
         phase1.entries_written, phase2.entries_replayed, phase1.pending_count,
-        phase1.revokes.count,
+        phase1.revokes.count,   phase1.packs.count,
     });
     // Generator-coverage gate — at tiny events_max a legit run can
     // produce no entries (every roll lands on .root or !is_mutation).
@@ -225,6 +283,9 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
         assert(phase1.entries_written > 0);
         assert(phase2.entries_replayed > 0);
         assert(phase1.revokes.count > 0);
+    }
+    if (events_max >= 1_000) {
+        assert(phase1.packs.count > 0);
     }
 
     try crash_restart_equivalence(wal_path, &prng, phase2.file_size, entries_log.items, seed);
@@ -257,10 +318,11 @@ fn phase_1_write_entries(
     entries_log: *std.ArrayList(EntryRecord),
 ) !Phase1Result {
     var wal = wal_open(wal_path, null);
-    var scratch: [8192]u8 = undefined;
+    var scratch: [16_384]u8 = undefined;
     var entries_written: u64 = 0;
     var model: Model = .{};
     var revokes: Revokes = .{};
+    var packs: Packs = .{};
 
     for (0..events_max) |i| {
         const op = prng.enum_uniform(Operation);
@@ -275,6 +337,7 @@ fn phase_1_write_entries(
         const roll = prng.range_inclusive(u32, 0, 99);
         if (roll >= 60 and roll < 75 and model.room() > 0) {
             const dispatches = build_dispatches(prng, dispatch_count_random(prng, model.room()));
+            packs.set_maybe(prng, &wal, timestamp);
             wt.append_writes(
                 &wal,
                 &marker,
@@ -298,6 +361,7 @@ fn phase_1_write_entries(
             );
             const flags: wal_mod.EntryFlags =
                 if (prng.boolean()) .completion else .completion_failure;
+            packs.set_maybe(prng, &wal, timestamp);
             wt.append_completion(
                 &wal,
                 &marker,
@@ -330,6 +394,7 @@ fn phase_1_write_entries(
             }
         } else if (roll < 10) {
             const revoke = revokes.next(prng);
+            packs.set_maybe(prng, &wal, revoke.timestamp);
             wt.append_writes_revoke(
                 &wal,
                 &marker,
@@ -341,6 +406,7 @@ fn phase_1_write_entries(
                 &scratch,
             );
         } else {
+            packs.set_maybe(prng, &wal, timestamp);
             wt.append_writes(&wal, &marker, op, timestamp, writes, 1, "", 0, &scratch);
         }
 
@@ -354,6 +420,7 @@ fn phase_1_write_entries(
         .entries_written = entries_written,
         .pending_count = model.len,
         .revokes = revokes,
+        .packs = packs,
     };
 }
 
@@ -440,11 +507,12 @@ fn build_dispatch_payload(prng: *PRNG, buf: []u8, name: []const u8) usize {
 /// Phase 2: replay the WAL against a fresh in-memory SQLite. Returns
 /// the file size (used by phase 4 as the truncation upper bound) and
 /// the count of entries successfully replayed.
-fn phase_2_replay_writes(wal_path: [:0]const u8, revokes: *const Revokes) !Phase2Result {
+fn phase_2_replay_writes(wal_path: [:0]const u8, phase1: *const Phase1Result) !Phase2Result {
     var storage = try Storage.init(":memory:");
     defer storage.deinit();
 
     storage.script_execute("CREATE TABLE fuzz_t (val INTEGER);");
+    try Packs.keep(&storage);
 
     const fd = std.posix.open(wal_path, .{ .ACCMODE = .RDONLY }, 0) catch unreachable;
     defer std.posix.close(fd);
@@ -486,7 +554,8 @@ fn phase_2_replay_writes(wal_path: [:0]const u8, revokes: *const Revokes) !Phase
         }
         offset += hdr.entry_len;
     }
-    revokes.check(&storage);
+    phase1.revokes.check(&storage);
+    phase1.packs.check(&storage);
     return .{ .file_size = file_size, .entries_replayed = entries_replayed };
 }
 

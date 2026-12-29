@@ -210,6 +210,8 @@ pub fn cmd_start(cli: StartArgs) void {
         .data = data,
         .development = cli.development,
         .pack = cli.pack,
+        .pack_delete_days = cli.@"pack-delete-days",
+        .pack_hour = pack_hour_of(&cli),
         .sidecar = cli.sidecar,
         .log = cli.log,
         .trace = cli.trace,
@@ -245,8 +247,19 @@ fn needs_check(cli: StartArgs, key: ?[]const u8) ?struct { std.net.Address, []co
         false
     else |_|
         true;
+    const days_refused = if (pack_delete_days_read(
+        stderr,
+        cli.@"pack-delete-days",
+        cli.development,
+    )) |_| false else |_| true;
+    const hour_refused = if (pack_hour_read(stderr, pack_hour_of(&cli), cli.development)) |_|
+        false
+    else |_|
+        true;
 
-    if (data == null or address == .refused or key_refusal != null or packs_refused) {
+    if (data == null or address == .refused or key_refusal != null or packs_refused or
+        days_refused or hour_refused)
+    {
         return null;
     }
     return .{ address.address, data.? };
@@ -272,6 +285,10 @@ pub const ServerOptions = struct {
     development: bool = false,
     /// `StartArgs.pack`.
     pack: ?[]const u8 = null,
+    /// `StartArgs.pack-delete-days`.
+    pack_delete_days: ?u32 = null,
+    /// `StartArgs.pack-hour-site`, `-person` and `-strangers`, in bytes.
+    pack_hour: PackHour = .{},
     sidecar: ?[]const u8 = null,
     log: arguments.LogLevel = .info,
     /// Trace from the start (`trace_start`), to a file of at most
@@ -373,6 +390,12 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     // before the tables: a start that failed changed none.
     const stderr = std.io.getStdErr().writer();
     const pack_settings = try pack_settings_read(stderr, opts.pack, opts.development);
+    const pack_delete_days = try pack_delete_days_read(
+        stderr,
+        opts.pack_delete_days,
+        opts.development,
+    );
+    const pack_hour = try pack_hour_read(stderr, opts.pack_hour, opts.development);
     if (opts.development) try create_command.create_development(arena, stderr.any(), opts.data);
     const refused = if (opts.development)
         data_folder.start_refused_development(arena, stderr, opts.data)
@@ -535,6 +558,8 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
         .db = db,
         .packs = pack_settings != null,
         .pack_bucket = pack_bucket,
+        .pack_hour = pack_hour,
+        .pack_delete_days = pack_delete_days,
         .port = actual_port,
     };
 
@@ -645,6 +670,10 @@ const Tables = struct {
     /// The application packs files (`pack_settings_read`).
     packs: bool,
     pack_bucket: ?*pack_start.PackFiles,
+    /// Null for an application that packs none (`pack_hour_read`).
+    pack_hour: ?pack_start.Limits,
+    /// Null for one that deletes none (`pack_delete_days_read`).
+    pack_delete_days: ?u32,
     port: u16,
 };
 
@@ -696,7 +725,7 @@ fn tables_open(state: *RunState, tables: *const Tables) !void {
     tables.wal.migration = @intCast(App.schema.migrations.len);
     server.state_machine.revocations_load();
     if (tables.packs) {
-        try packs_wire(tables.allocator, server, tables.pack_bucket, tables.db, tables.port);
+        try packs_wire(server, tables);
     }
     // What the log left unresolved, now that its entries are the new
     // tables' and nothing else can run before it is ended.
@@ -750,16 +779,53 @@ fn pack_settings_read(
     });
 }
 
+/// How long the bytes of a deleted packed file are kept. Null for an
+/// application that deletes none.
+fn pack_delete_days_read(stderr: std.fs.File.Writer, days: ?u32, development: bool) !?u32 {
+    return pack_start.delete_days_read(stderr, &.{
+        .used = App.uses_pack_delete,
+        .days = days,
+        .development = development,
+    });
+}
+
+/// How much may be added in an hour, as the start gave it.
+const PackHour = struct { site: ?u64 = null, person: ?u64 = null, strangers: ?u64 = null };
+
+fn pack_hour_of(cli: *const StartArgs) PackHour {
+    return .{
+        .site = if (cli.@"pack-hour-site") |size| size.bytes() else null,
+        .person = if (cli.@"pack-hour-person") |size| size.bytes() else null,
+        .strangers = if (cli.@"pack-hour-strangers") |size| size.bytes() else null,
+    };
+}
+
+/// Null for an application that packs no files.
+fn pack_hour_read(
+    stderr: std.fs.File.Writer,
+    given: PackHour,
+    development: bool,
+) !?pack_start.Limits {
+    return pack_start.hour_limits_read(stderr, &.{
+        .used = App.uses_pack,
+        .site = given.site,
+        .person = given.person,
+        .strangers = given.strangers,
+        .development = development,
+    });
+}
+
 /// Give the server its packed files: in the bucket that the start asked,
 /// or in the folder beside the database.
 fn packs_wire(
-    allocator: std.mem.Allocator,
     server: *Server,
-    bucket: ?*pack_start.PackFiles,
-    db: [:0]const u8,
-    port: u16,
+    tables: *const Tables,
 ) !void {
     if (comptime !App.uses_pack) unreachable; // `pack_settings_read` gave none.
+    const allocator = tables.allocator;
+    const bucket = tables.pack_bucket;
+    const db = tables.db;
+    const limits = tables.pack_hour.?;
     const stderr = std.io.getStdErr().writer();
     var random: [32]u8 = undefined;
     std.crypto.random.bytes(&random);
@@ -779,16 +845,27 @@ fn packs_wire(
         const path = try std.mem.concat(allocator, u8, &.{ db, pack_start.folder_suffix });
         defer allocator.free(path);
 
-        break :files try pack_start.PackFiles.folder_open(allocator, stderr, path, &key);
+        break :files try pack_start.PackFiles.folder_open(allocator, stderr, path, &key, limits);
     };
     if (bucket != null) {
-        try files.bucket_key(&key);
+        try files.bucket_key(&key, limits);
         log.debug("packed files: in the bucket (--pack)", .{});
     } else {
         server.bounds.uploads = &files.uploads;
         log.debug("packed files: in {s}" ++ pack_start.folder_suffix ++ " (--development)", .{db});
     }
-    files.packs.port = port;
+    log.debug("packed files: in an hour {d} MiB may be added, {d} MiB by one person and " ++
+        "{d} MiB by those who are not signed in (--pack-hour-site, -person, -strangers)", .{
+        limits.site_bytes >> 20,
+        limits.person_bytes >> 20,
+        limits.strangers_bytes >> 20,
+    });
+    files.packs.erase.days = tables.pack_delete_days;
+    if (tables.pack_delete_days) |days| {
+        log.debug("packed files: the bytes of a deleted one are kept {d} day(s) " ++
+            "(--pack-delete-days)", .{days});
+    }
+    files.packs.port = tables.port;
     server.packs = &files.packs;
 }
 

@@ -52,6 +52,8 @@ comptime {
 pub fn ServerPacksFilesType(comptime App: type, comptime Server: type) type {
     return struct {
         const Connection = std.meta.Child(@FieldType(Server, "connections"));
+        // The server's own `Packing`, which is not public there.
+        const Packing = @import("server_packs.zig").ServerPacksType(App, Server);
 
         /// Answer the ready request on `conn` if it is for a packed file
         /// that may be seen by its address alone. Null: it is not, and it
@@ -65,7 +67,12 @@ pub fn ServerPacksFilesType(comptime App: type, comptime Server: type) type {
             if (!std.mem.startsWith(u8, request.path, pack_name.prefix)) return null;
             const packs = server.packs.?;
             if (pack_name.read(request.path, &packs.key)) |object| {
-                if (object.kind == .public) return redirect(server, conn, &object);
+                if (object.kind == .public) {
+                    // A deleted file is shown no more: one read by its key,
+                    // and none on a site where no file ever left.
+                    if (Packing.gone_object(server, &object)) return null;
+                    return redirect(server, conn, &object);
+                }
                 private_say(server, &object);
                 return null;
             }

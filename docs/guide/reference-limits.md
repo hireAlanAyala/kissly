@@ -289,16 +289,45 @@ whole reasoning is written beside it.
 - **How long after its upload began a file may be saved for the first time:**
   1 hour. A file that no action saves by then is nobody's, and may be deleted.
   `pack_store.claim_ms`
+- **Files in one call's data, each a field of it (`ctx.packs`):** 8. A second
+  try of the whole call, with files of the full size, still fits the 256 MiB
+  recommended for one person's hour; more are several calls.
+  `pack_fields.fields_max`
+- **Files one handle deletes (`pack.delete`):** 16. Fewer than a handle's
+  writes, so one that deletes the files of its rows still writes the rows;
+  more are several actions. `pack_fields.deletes_max`
+- **Days the bytes of a deleted file may be kept (`--pack-delete-days`):**
+  3,650. Ten years, past any backup's age; more is never, which is said by not
+  deleting. `server_packs_erase.days_max`
 - **Files one visitor adds in an hour:** 128. Many more than anyone adds by
   hand; the next is refused, and the page is told how long to wait.
   `visitor_passes_max`
-- **The files one visitor adds in an hour, together:** 268,435,456 bytes (256
-  MiB). Sixteen of the largest. `visitor_bytes_max`
+- **The least a start may let one person add in an hour
+  (`--pack-hour-person`):** 16,777,216 bytes (16 MiB). One file of the largest
+  size; with less it could never be added. How much a person, the site, and
+  those who are not signed in may add is the owner's to say at the start.
+  `person_bytes_min`
 - **Files all visitors add in an hour:** 4,096. It bounds what strangers can
   have stored and never save. `passes_max`
-- **The files all visitors add in an hour, together:** 1,073,741,824 bytes
-  (1024 MiB). It bounds what strangers can have you pay to store before it is
-  deleted. `pack_admission.bytes_max`
+- **Recommended for what everyone adds in an hour, together
+  (`--pack-hour-site`):** 1,073,741,824 bytes (1024 MiB). 250 photos of 4 MiB.
+  It bounds what you pay to store before a file nobody saved is deleted. The
+  owner says it at the start; nothing is taken when none is.
+  `pack_admission.Limits.recommended.site_bytes`
+- **Recommended for what one visitor, or one signed-in person, adds in an hour
+  (`--pack-hour-person`):** 268,435,456 bytes (256 MiB). Sixteen of the
+  largest files, a quarter of the site's.
+  `pack_admission.Limits.recommended.person_bytes`
+- **Recommended for what everyone who is not signed in adds in an hour,
+  together (`--pack-hour-strangers`):** 536,870,912 bytes (512 MiB). Half of
+  the site's: the other half only signed-in people can use. Where nobody signs
+  in, the same as the site's.
+  `pack_admission.Limits.recommended.strangers_bytes`
+- **The most a start may let a site take in an hour (`--pack-hour-site`):**
+  68,719,476,736 bytes (65536 MiB). As many files as an hour takes, each of
+  the largest size: more could never be added. Those who are not signed in
+  have a part of the hour's files as of its bytes (`--pack-hour-strangers`).
+  `site_bytes_max`
 
 ## Sessions
 

@@ -192,6 +192,7 @@ comptime {
     _ = @import("framework/testing/tls_server.zig");
     _ = @import("framework/testing/bucket_server.zig");
     _ = @import("framework/pack_name.zig");
+    _ = @import("framework/pack_fields.zig");
     _ = @import("framework/pack_store.zig");
     _ = @import("framework/pack_link.zig");
     _ = @import("framework/pack_memory.zig");
@@ -228,6 +229,7 @@ comptime {
     _ = @import("check_before.zig");
     _ = @import("check_kept.zig");
     _ = @import("check_refusal_examples.zig");
+    _ = @import("check_packs.zig");
     _ = @import("check_page.zig");
     _ = @import("check_pages.zig");
     _ = @import("check_pages_install.zig");

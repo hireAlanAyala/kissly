@@ -6,6 +6,65 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#188](https://github.com/hireAlanAyala/tiger_web/pull/188)
+
+  How much may be added in an hour is the owner's to say, and strangers cannot use up what
+  signed-in people may add.
+
+  - **Breaking, for a project that packs files:** its start is given three sizes, and is refused
+    without them: `--pack-hour-site` (everyone together), `--pack-hour-person` (one visitor, or
+    one signed-in person) and `--pack-hour-strangers` (everyone who is not signed in, together).
+    Recommended, and what the refusal says: `--pack-hour-site=1GiB --pack-hour-person=256MiB
+    --pack-hour-strangers=512MiB`, which are the two numbers that were fixed before, and half the
+    site for strangers. Where nobody signs in, strangers get the same as the site. `dev` and
+    `check` take the recommended ones. `create` prints them in the start command.
+  - A signed-in person is counted by who they are: a new cookie gives them nothing more.
+  - People who are not signed in share a part of the hour, of its bytes and of its files alike.
+    They can fill it and refuse each other, never a signed-in person. A page is told
+    `strangers_limit`, with words that say to sign in.
+  - Nothing changes in a handler, a page or `.tigerweb`.
+  - A start refuses a person's size under 16 MiB, strangers' under a person's or over the
+    site's, and a site's over 64 GiB.
+  - `docs/guide/files.md`, "How much may be added in an hour".
+
+- [#188](https://github.com/hireAlanAyala/tiger_web/pull/188)
+
+  An action deletes a file: `pack.delete(name, {})`.
+
+  - In a handle, with its writes or not at all: `pack.delete(contract.file, {})` beside the
+    `DELETE` of the row. `pack` is imported from `tigerweb-node`. At most 16 in one handle.
+  - The name must be the whole of a column of a row that the action's `prefetch` read. What the
+    request sent is refused (`pack_not_deleted`): anybody can send a name. So is a handle that
+    deletes and writes nothing, and one that saves the name it deletes.
+  - From the commit on the file is shown no more: `page.pack` fails and a public file's address
+    leads nowhere. Its name is never kept again: a save that names it is refused
+    (`pack_deleted`).
+  - **Breaking, for a project that deletes:** its start is told how long the bytes stay in the
+    bucket, `--pack-delete-days=<n>`, at least the age of the oldest backup you would put back.
+    Without it the start is refused. `dev` and `check` need none.
+  - **Changed:** a file whose name stands only in a worker's data is no longer kept for good. It
+    is held while that worker runs, and let go when the worker has ended and no row named it.
+    A worker that makes a file for a row still has its action save the name, as before.
+  - `check` fails a test that leaves a row naming a deleted file, or a kept file that no row
+    names, and says both ways out: name it in a row to keep it, or delete it.
+  - Protocol 31 (a handle's answer carries the names), log format 8 (an entry records them).
+    The Rust SDK has no `pack.delete` yet.
+  - Keep by default: `docs/guide/files.md`, "Deleting a file".
+
+- [#188](https://github.com/hireAlanAyala/tiger_web/pull/188)
+
+  A handle is told which fields of its data are files: `ctx.packs`.
+
+  - `ctx.packs.photo` is `{ name, size, kind, public }` when the data's `photo` is the name of a
+    file this server gave out, and is not there otherwise. Save `ctx.packs.photo.name`; the check
+    of the name by a regular expression is no longer needed.
+  - Breaking: a file is a field of a call's data, and a call has at most 8. `pack(...)` inside a
+    list or an object of the data is refused where the page calls, as is a ninth file. Give
+    several files numbered fields (`photo_0`, `photo_1`) and read them as
+    `Object.values(ctx.packs)`. A call with five to eight files was refused before and is taken.
+  - A worker's `action` is held the same way for the files its run packed.
+  - A CALL written as text has a `packs` field when its data has files. Sidecar protocol 30.
+
 - [#187](https://github.com/hireAlanAyala/tiger_web/pull/187)
 
   A site on a server with one processor core is about twenty times faster.

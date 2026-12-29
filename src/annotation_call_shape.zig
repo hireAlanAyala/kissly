@@ -14,6 +14,11 @@
 //!   Options it cannot read there, as a variable's, are left to their type
 //!   and to the SDK, which refuses the call when it is made
 //!   (packages/ts/src/pack.ts);
+//! - a handle's `pack.delete(name)`, where the file imports `pack`, in the
+//!   same way; and one that stands in another phase or in a worker
+//!   (`pack_delete_outside_handle`). In a helper it is let through: which
+//!   phase calls the helper is known when it runs, and the SDK refuses the
+//!   call there;
 //! - `db.query`, `db.queryAll` and `db.execute` whose parameters are not
 //!   one list written in place (`sql_parameters_not_list`): none, a
 //!   value on its own, several. The list is written in place, `[...]`,
@@ -105,25 +110,45 @@ const Checker = struct {
     /// The words of the SDK's files that this file imports
     /// (`packs_imported`), under the names it gives them.
     packs: [packs_words.len]?[]const u8,
+    uses: *Uses,
+    deletes: *std.ArrayListUnmanaged(Uses.Delete),
+};
+
+/// What the handler files do with files. The server the build makes
+/// follows it (`annotation_scanner.zig`, `uses_pack_text`).
+pub const Uses = struct {
     /// The project packs files, or shows them.
-    uses_pack: *bool,
+    pack: bool = false,
+    /// Each place that deletes them.
+    deletes: []const Delete = &.{},
+
+    pub const Delete = struct {
+        file_index: u16,
+        /// The operation whose handle it is in; null in a helper, which any
+        /// handle may call.
+        operation: ?[]const u8,
+    };
 };
 
 /// A worker's own two calls about a file, and the name of the module.
 const packs_words = [_][]const u8{ "pack", "unpack" };
 const sdk_module = "tigerweb-node";
 
+/// The one member of `pack`: a handle's `pack.delete(name, {})`.
+const pack_delete_word = "delete";
+
 /// Every call of the SDK's in the files of a sidecar's language, held to
 /// its shape. `files` are the handler files and what they import: the
-/// annotations are of the first of them. Whether any packs files, or
-/// shows them: such a project's server has a store of files.
+/// annotations are of the first of them. What they do with files is the
+/// answer: a project that packs or shows them has a server with a store.
 pub fn check(
     arena: std.mem.Allocator,
     diagnostics: *diagnostic.List,
     annotations: []const Annotation,
     files: []const FileRecord,
-) !bool {
-    var uses_pack = false;
+) !Uses {
+    var uses: Uses = .{};
+    var deletes: std.ArrayListUnmanaged(Uses.Delete) = .empty;
     for (files, 0..) |file, index| {
         const language = client_closure.grammar_of(file.path) orelse continue;
         const tree = ts.parse(switch (language) {
@@ -135,11 +160,12 @@ pub fn check(
         if (tree.root().has_error()) continue;
         const packs = packs_imported(file.content, tree.root());
         for (packs) |name| if (name != null) {
-            uses_pack = true;
+            uses.pack = true;
         };
         const checker: Checker = .{
             .packs = packs,
-            .uses_pack = &uses_pack,
+            .uses = &uses,
+            .deletes = &deletes,
             .arena = arena,
             .diagnostics = diagnostics,
             .annotations = annotations,
@@ -148,7 +174,10 @@ pub fn check(
         };
         try tree_walk(&checker, tree.root());
     }
-    return uses_pack;
+    // Only the `pack` that a file imports is asked to delete.
+    if (deletes.items.len > 0) assert(uses.pack);
+    uses.deletes = deletes.items;
+    return uses;
 }
 
 /// The names that a file imports the SDK's `pack` and `unpack` under. The
@@ -214,9 +243,19 @@ fn call_check(checker: *const Checker, node: ts.Node) !void {
     const property = function.child_by_field("property") orelse return;
     if (!eql(receiver.kind(), "identifier")) return;
     const object = content[receiver.start()..receiver.end()];
+    if (checker.packs[0]) |pack| {
+        const method = content[property.start()..property.end()];
+        if (eql(object, pack) and eql(method, pack_delete_word)) {
+            return pack_delete_check(checker, node, .{
+                .name = content[function.start()..function.end()],
+                .shape = .{ .first = "name", .last = "options" },
+                .arguments = arguments,
+            }, function);
+        }
+    }
     const shape = Shape.of(object, content[property.start()..property.end()]) orelse return;
     if (!sdk_object(checker, node, object)) return;
-    if (eql(object, "page") and eql(shape.last, "shown")) checker.uses_pack.* = true;
+    if (eql(object, "page") and eql(shape.last, "shown")) checker.uses.pack = true;
     return shape_check(checker, .{
         .name = content[function.start()..function.end()],
         .shape = shape,
@@ -241,6 +280,31 @@ fn packs_check(checker: *const Checker, function: ts.Node, arguments: ts.Node) !
         if (eql(word, "pack") and try pack_access_check(checker, call, function)) return;
         return shape_check(checker, call, function);
     }
+}
+
+/// `pack.delete(name, options)`, as this file imports `pack`: a handle's,
+/// for the file is deleted in the transaction that deletes its row.
+fn pack_delete_check(
+    checker: *const Checker,
+    node: ts.Node,
+    call: Call,
+    function: ts.Node,
+) !void {
+    assert(checker.packs[0] != null);
+    const around = annotation_of(checker, node);
+    try checker.deletes.append(checker.arena, .{
+        .file_index = checker.file_index,
+        .operation = if (around) |ann| ann.operation else null,
+    });
+    if (around != null and around.?.phase != .execute) {
+        // Shown with a row's name, whatever this call was given: a handle
+        // deletes only what a row that its prefetch read names.
+        const at = span_of(function);
+        return refuse(checker, .pack_delete_outside_handle, at, "", "{s}(row.file, {{}})", .{
+            call.name,
+        });
+    }
+    return shape_check(checker, call, function);
 }
 
 /// Whether a worker's `pack` was refused because it does not say who may
@@ -339,18 +403,25 @@ fn arguments_read(arguments: ts.Node, given: *[arguments_count + 1]ts.Node) usiz
     return count;
 }
 
-/// Whether `object`, the receiver of the call `node`, is the SDK's there.
-fn sdk_object(checker: *const Checker, node: ts.Node, object: []const u8) bool {
-    if (eql(object, "page")) return true;
-    const phase = for (checker.annotations) |ann| {
+/// The annotation whose function `node` stands in; null in a helper.
+fn annotation_of(checker: *const Checker, node: ts.Node) ?*const Annotation {
+    return for (checker.annotations) |*ann| {
         if (ann.file_index != checker.file_index) continue;
         const function = switch (ann.binding) {
             .function => |function| function,
             .none, .skipped, .refused => continue,
         };
         const whole = function.declaration;
-        if (node.start() >= whole.start and node.start() < whole.end) break ann.phase;
-    } else return eql(object, "db") and db_declared(checker.file.content, node);
+        if (node.start() >= whole.start and node.start() < whole.end) break ann;
+    } else null;
+}
+
+/// Whether `object`, the receiver of the call `node`, is the SDK's there.
+fn sdk_object(checker: *const Checker, node: ts.Node, object: []const u8) bool {
+    if (eql(object, "page")) return true;
+    const around = annotation_of(checker, node) orelse
+        return eql(object, "db") and db_declared(checker.file.content, node);
+    const phase = around.phase;
     if (eql(object, body_checks.primitive_worker)) return phase == .execute;
     if (eql(object, body_checks.primitive_operation)) return phase == .worker;
     assert(eql(object, "db"));

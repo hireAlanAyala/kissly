@@ -14,8 +14,9 @@ use kissly::call::{
 use kissly::json::{self, Place, Shape};
 use kissly::protocol_generated::{
     CallTag, DECLINED_ID_MAX, FAILURE_PLACE_MAX, FAILURE_TEXT_MAX, FailureClass, ITEMS_MAX,
-    ItemKind, PAGE_MAX, QUERIES_MAX, QueryMode, ResultFlag, RouteDecline, SELECTOR_MAX, SQL_MAX,
-    TypeTag, WORKER_ARGS_MAX, WORKER_NAME_MAX, WORKER_RESULT_MAX, WRITES_MAX,
+    ItemKind, PACK_DELETES_MAX, PACK_NAME_MAX, PAGE_MAX, QUERIES_MAX, QueryMode, ResultFlag,
+    RouteDecline, SELECTOR_MAX, SQL_MAX, TypeTag, WORKER_ARGS_MAX, WORKER_NAME_MAX,
+    WORKER_RESULT_MAX, WRITES_MAX,
 };
 use kissly::rows::{Cell, RowSet};
 use kissly::{Id, Method};
@@ -120,6 +121,12 @@ fn handle_render_encode(out: &mut Vec<u8>, call: &HandleRender<'_>) {
         }
     }
     bytes16(out, call.body.as_bytes());
+    let mut packs = Vec::new();
+    for name in &call.packs {
+        packs.push(u8::try_from(name.len()).unwrap());
+        packs.extend_from_slice(name.as_bytes());
+    }
+    bytes16(out, &packs);
     out.push(u8::try_from(call.row_sets.len()).unwrap());
     for rows in &call.row_sets {
         row_set_encode(out, rows);
@@ -348,6 +355,8 @@ pub struct HandleRead {
     pub rows: Vec<(u8, u32)>,
     pub writes: Vec<Statement>,
     pub dispatches: Vec<DispatchRead>,
+    /// The names of the packed files it deletes (protocol 31).
+    pub deletes: Vec<Vec<u8>>,
     pub items: Vec<(ItemKind, Vec<u8>)>,
 }
 
@@ -383,6 +392,7 @@ pub fn handle_read(data: &[u8]) -> Option<HandleRead> {
         writes.push(statement_read(&mut bytes)?);
     }
     let dispatches = dispatches_read(&mut bytes)?;
+    let deletes = deletes_read(&mut bytes)?;
     let items = items_read(&mut bytes)?;
     Some(HandleRead {
         status,
@@ -392,6 +402,7 @@ pub fn handle_read(data: &[u8]) -> Option<HandleRead> {
         rows,
         writes,
         dispatches,
+        deletes,
         items,
     })
 }
@@ -421,6 +432,24 @@ fn dispatches_read(bytes: &mut Bytes<'_>) -> Option<Vec<DispatchRead>> {
         dispatches.push((name, id, body));
     }
     Some(dispatches)
+}
+
+/// `[delete_count]` then `[name_len][name]` each
+/// (`parse_deletes_section_into_slot`).
+fn deletes_read(bytes: &mut Bytes<'_>) -> Option<Vec<Vec<u8>>> {
+    let count = usize::from(bytes.u8()?);
+    if count > PACK_DELETES_MAX {
+        return None;
+    }
+    let mut deletes = Vec::new();
+    for _ in 0..count {
+        let len = usize::from(bytes.u8()?);
+        if len == 0 || len > PACK_NAME_MAX {
+            return None;
+        }
+        deletes.push(bytes.take(len)?.to_vec());
+    }
+    Some(deletes)
 }
 
 fn items_read(bytes: &mut Bytes<'_>) -> Option<Vec<(ItemKind, Vec<u8>)>> {

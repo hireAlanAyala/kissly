@@ -2239,6 +2239,7 @@ fn build_adapter_tests(
         "packages/ts/test/locale_test.ts",
         "packages/ts/test/assert_test.ts",
         "packages/ts/test/items_test.ts",
+        "packages/ts/test/packs_test.ts",
         "packages/ts/test/prefetch_capture_test.ts",
         "packages/ts/test/worker_test.ts",
         "packages/ts/test/worker_result_vectors_test.ts",

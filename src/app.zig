@@ -63,8 +63,8 @@ else
 /// What raising it costs: each pipeline slot holds a message
 /// (`pipeline_slots_max` of them), a byte per byte; and a handle_render
 /// CALL's room for rows loses a byte per byte
-/// (`sidecar_dispatch.HandleRenderType`: 248,690 bytes at the default,
-/// 187,251 at the ceiling).
+/// (`sidecar_dispatch.HandleRenderType`: 247,832 bytes at the default,
+/// 186,393 at the ceiling).
 pub const route_body_max: u32 = if (@hasDecl(project, "body_max"))
     project.body_max
 else
@@ -424,6 +424,16 @@ pub fn is_live(operation: Operation) bool {
 /// when a handler or a page of the project packs. Absent: it does not, and
 /// nothing of the framework's `pack` is compiled into its server.
 pub const uses_pack: bool = @hasDecl(project, "uses_pack") and project.uses_pack;
+
+/// Whether a handle of the application deletes packed files
+/// (`pack.delete`): its start is then told how long their bytes are kept
+/// (`--pack-delete-days`). Declared by the build, as `uses_pack` is.
+pub const uses_pack_delete: bool = @hasDecl(project, "uses_pack_delete") and
+    project.uses_pack_delete;
+
+comptime {
+    if (uses_pack_delete) assert(uses_pack);
+}
 
 /// The browser engine of the project's pages (`docs/plans/client-travel.md`,
 /// `framework/server_answers.zig`). `engine_build`: the digest of the

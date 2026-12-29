@@ -23,6 +23,7 @@ import http from 'node:http'
 import net from 'node:net'
 import assert from 'node:assert/strict'
 import { EventReader, answerRead, answerScriptRead, eventSizeMax } from '../src/wire.js'
+import { packsMax } from '../src/pack.js'
 import {
   eventOf, answerScriptOf, documentOf, targets, chunkOf, streamOpenOf, streamEndChunk, streamRefusalOf, noticeItems,
 } from './stand_in/wire.js'
@@ -32,6 +33,7 @@ const vectors = JSON.parse(fs.readFileSync(new URL('../../vectors/answer_vectors
 // The one limit the engine writes itself is the server's.
 const primitives = JSON.parse(fs.readFileSync(new URL('../../vectors/primitives.json', import.meta.url), 'utf8'))
 assert.equal(eventSizeMax, primitives.constants.response_large_max, 'eventSizeMax is the server\'s response_large_max')
+assert.equal(packsMax, primitives.constants.pack_fields_max, 'packsMax is the server\'s pack_fields.fields_max')
 assert.equal(vectors.label, 'tiger_web.kissly.answers.v2')
 assert.ok(vectors.answers.length >= 8)
 

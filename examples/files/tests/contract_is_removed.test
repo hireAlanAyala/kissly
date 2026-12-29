@@ -1,0 +1,17 @@
+test: a contract that its owner removes is shown no more, and nobody else can remove it
+
+ann packs $contract_file pdf 48213 private
+ann POST /contracts/$contract {"file": "$contract_file"}
+    -> add_contract ok
+bob DELETE /contracts/$contract
+    -> remove_contract not_found
+    shows "There is no such contract."
+ann GET /contracts/$contract
+    -> get_contract ok
+ann DELETE /contracts/$contract
+    -> remove_contract ok
+    shows "Contract removed."
+ann GET /contracts/$contract
+    -> get_contract not_found
+expect SELECT count(*) FROM contracts
+    -> 0

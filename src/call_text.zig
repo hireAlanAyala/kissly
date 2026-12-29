@@ -37,6 +37,8 @@ const project_shapes = @import("framework/project.zig");
 const protocol = @import("framework/protocol.zig");
 const http = @import("framework/http.zig");
 const sidecar_dispatch = @import("framework/sidecar_dispatch.zig");
+const pack_fields = @import("framework/pack_fields.zig");
+const pack_name = @import("framework/pack_name.zig");
 const handler_random = @import("framework/handler_random.zig");
 const failures_command = @import("failures_command.zig");
 const stdx = @import("stdx");
@@ -191,6 +193,11 @@ pub fn CallTextType(comptime Project: type) type {
             /// parameters the server gave its queries), else null.
             route: ?Route,
             body: []const u8,
+            /// A handle_render's: the names of the packed files that the
+            /// server vouched for among the body's fields (`ctx.packs`,
+            /// `pack_fields.zig`); empty for the others. The text has no
+            /// key to find them with, so it says them.
+            packs: []const []const u8 = &.{},
             /// A handle_render's, one per key of its operation's
             /// prefetch, in order; empty for the others.
             rows: []const RowSet,
@@ -327,6 +334,7 @@ pub fn CallTextType(comptime Project: type) type {
             try operation_check(arena, call, diagnostic);
             try route_check(arena, call, diagnostic);
             try body_check(arena, call, diagnostic);
+            try packs_check(arena, call, diagnostic);
             try rows_check(arena, call, diagnostic);
         }
 
@@ -530,6 +538,31 @@ pub fn CallTextType(comptime Project: type) type {
             }
         }
 
+        /// What the server writes there: at most `pack_fields.fields_max`
+        /// names, each of a name's own letters. Whether a name is a file
+        /// of some server is not asked: no key is here.
+        fn packs_check(arena: std.mem.Allocator, call: *const Call, d: *Diagnostic) Error!void {
+            if (call.kind != .handle_render and call.packs.len > 0) {
+                return refuse(arena, d, "packs: only a handle_render carries them", .{});
+            }
+            if (call.packs.len > pack_fields.fields_max) {
+                return refuse(arena, d, "packs: {d} names; the most is {d} " ++
+                    "(pack_fields.fields_max)", .{ call.packs.len, pack_fields.fields_max });
+            }
+            for (call.packs, 0..) |name, index| {
+                if (name.len == 0 or name.len > pack_name.name_size_max) {
+                    return refuse(arena, d, "packs[{d}]: {d} bytes; a name has 1 to {d}", .{
+                        index, name.len, pack_name.name_size_max,
+                    });
+                }
+                for (name) |letter| switch (letter) {
+                    'a'...'z', '0'...'9', '/', '-', '.' => {},
+                    else => return refuse(arena, d, "packs[{d}]: a byte that no packed " ++
+                        "file's name has (0x{x:0>2})", .{ index, letter }),
+                };
+            }
+        }
+
         fn rows_check(arena: std.mem.Allocator, call: *const Call, d: *Diagnostic) Error!void {
             if (call.kind != .handle_render) {
                 if (call.rows.len > 0) {
@@ -700,12 +733,14 @@ pub fn CallTextType(comptime Project: type) type {
                         .params = params[0..params_encode(&params, route.params.?)],
                     } else null;
                     const rows = try arena.alloc(u8, HandleRender.rows_max);
+                    var packs: [pack_fields.section_size_max]u8 = undefined;
                     return HandleRender.build_frame(buffer, call.request_id, &.{
                         .context = call.context,
                         .operation = @intFromEnum(call.operation.?),
                         .id = call.id,
                         .route = route,
                         .body = call.body,
+                        .packs = .{ .section = packs[0..packs_encode(&packs, call.packs)] },
                         .rows_data = rows[0..rows_encode(rows, call.rows)],
                         .row_set_count = @intCast(call.rows.len),
                     });
@@ -734,6 +769,23 @@ pub fn CallTextType(comptime Project: type) type {
                     ).?;
                 },
             }
+        }
+
+        /// Each name after its length (`pack_fields.zig`).
+        fn packs_encode(
+            buffer: *[pack_fields.section_size_max]u8,
+            packs: []const []const u8,
+        ) usize {
+            assert(packs.len <= pack_fields.fields_max);
+            var pos: usize = 0;
+            for (packs) |name| {
+                assert(name.len > 0);
+                assert(name.len <= pack_name.name_size_max);
+                buffer[pos] = @intCast(name.len);
+                stdx.copy_disjoint(.exact, u8, buffer[pos + 1 ..][0..name.len], name);
+                pos += 1 + name.len;
+            }
+            return pos;
         }
 
         /// `[query_count:1]` then per query `[param_count:1][values]`
@@ -856,7 +908,8 @@ pub fn CallTextType(comptime Project: type) type {
         }
 
         /// `[operation:2][id:16 LE][route_len:2][method:1][path][params_len:2]
-        /// [params][body_len:2][body][row_set_count:1][row sets]`.
+        /// [params][body_len:2][body][packs_len:2][packs][row_set_count:1]
+        /// [row sets]`.
         fn handle_render_decode(
             arena: std.mem.Allocator,
             d: *Diagnostic,
@@ -886,6 +939,9 @@ pub fn CallTextType(comptime Project: type) type {
             }
             const body_len = reader.int(u16) orelse return cut(arena, d, reader);
             call.body = reader.take(body_len) orelse return cut(arena, d, reader);
+            const packs_len = reader.int(u16) orelse return cut(arena, d, reader);
+            const packs_bytes = reader.take(packs_len) orelse return cut(arena, d, reader);
+            call.packs = try packs_decode(arena, d, packs_bytes);
             const row_set_count = reader.int(u8) orelse return cut(arena, d, reader);
             const keys = Project.prefetch_keys[@intFromEnum(operation)];
             if (row_set_count != keys.len) {
@@ -902,6 +958,21 @@ pub fn CallTextType(comptime Project: type) type {
                 row_set.* = try row_set_decode(arena, d, reader, key);
             }
             call.rows = rows;
+        }
+
+        /// Each name after its length, filling the bytes exactly.
+        fn packs_decode(
+            arena: std.mem.Allocator,
+            d: *Diagnostic,
+            bytes: []const u8,
+        ) Error![]const []const u8 {
+            var packs = std.ArrayList([]const u8).init(arena);
+            var names: pack_fields.Names = .{ .section = bytes };
+            while (names.next()) |name| try packs.append(name);
+            if (!names.whole) {
+                return refuse(arena, d, "frame: the names of its packed files are cut short", .{});
+            }
+            return packs.items;
         }
 
         /// `[query_count:1]` then per query `[param_count:1][values]`,
@@ -1070,6 +1141,7 @@ pub fn CallTextType(comptime Project: type) type {
                 names.json,
                 names.text,
                 names.hex,
+                "packs",
                 "answer",
             });
             // Past `fields_known`, a required field is there: `get(...).?`.
@@ -1109,8 +1181,27 @@ pub fn CallTextType(comptime Project: type) type {
             if (kind == .handle_render) {
                 call.rows = try rows_read(arena, d, top.get("rows").?);
             }
+            if (top.get("packs")) |value| call.packs = try packs_read(arena, d, value);
             if (top.get("answer")) |value| call.answer = try answer_read(arena, d, value);
             return call;
+        }
+
+        /// `["<name>", ...]`: left out of a text when there is none.
+        fn packs_read(
+            arena: std.mem.Allocator,
+            d: *Diagnostic,
+            value: std.json.Value,
+        ) Error![]const []const u8 {
+            const list = try array_of(arena, d, value, "packs");
+            if (list.len == 0) {
+                return refuse(arena, d, "packs: no names are written by leaving it out", .{});
+            }
+            const packs = try arena.alloc([]const u8, list.len);
+            for (packs, list, 0..) |*name, item, index| {
+                const field = try std.fmt.allocPrint(arena, "packs[{d}]", .{index});
+                name.* = try string_of(arena, d, item, field);
+            }
+            return packs;
         }
 
         /// `{"protocol": <n>, "handlers": <32 hex digits or null>,
@@ -1609,6 +1700,12 @@ pub fn CallTextType(comptime Project: type) type {
                 .submitted_prefetch => assert(call.route == null),
             }
             try body_write(arena, w, call.body, bytes_names(call.route != null));
+            for (call.packs, 0..) |name, index| {
+                try w.writeAll(if (index == 0) ",\n  \"packs\": [" else ", ");
+                // Its letters need no escape (`packs_check`).
+                try w.print("\"{s}\"", .{name});
+            }
+            if (call.packs.len > 0) try w.writeAll("]");
             if (call.kind == .handle_render) {
                 try w.writeAll(",\n  \"rows\": [");
                 for (call.rows, 0..) |row_set, index| {
@@ -1965,6 +2062,7 @@ fn test_calls(arena: std.mem.Allocator) ![]const TestText.Call {
         .id = 0,
         .route = null,
         .body = "{\"name\":\"x\",\"n\":[1,2.5e3,-0]}",
+        .packs = &.{ test_pack, "/kissly-pack/v" },
         .rows = &.{
             .{ .key = "things", .columns = &.{}, .rows = &.{} },
             .{ .key = "count", .columns = &.{"n"}, .rows = &.{&.{.{ .integer = 2 }}} },
@@ -2036,6 +2134,14 @@ fn test_calls(arena: std.mem.Allocator) ![]const TestText.Call {
     });
 }
 
+/// Of a name's shape and length: whose file it is, the text does not ask.
+const test_pack = "/kissly-pack/p019b5f0a7c00-00112233445566778899aabbccddeeff-" ++
+    "0000bc55-0123456789abcdef0123456789abcdef.docx";
+
+comptime {
+    assert(test_pack.len == pack_name.name_size_max);
+}
+
 test "call text: a CALL of each kind, written and encoded again, is its bytes" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
@@ -2088,6 +2194,16 @@ test "call text: the text names its fields in a developer's terms" {
     len = try TestText.call_encode(arena, frame, &calls[1]);
     text = try TestText.export_text(arena, frame[0..len], null, &diagnostic);
     try test_contains(text, "\"data\": {\"name\":\"x\",\"n\":[1,2.5e3,-0]}");
+    // The files the server vouched for, which only it can tell: after
+    // the data, and in no text of a CALL that has none.
+    try test_contains(text, "-0]},\n  \"packs\": [\"" ++ test_pack ++
+        "\", \"/kissly-pack/v\"],\n  \"rows\": [");
+    try testing.expect(std.mem.indexOf(u8, try TestText.export_text(
+        arena,
+        frame[0..try TestText.call_encode(arena, frame, &calls[0])],
+        null,
+        &diagnostic,
+    ), "\"packs\"") == null);
     try test_contains(text, "\"visitor\": \"00000000000000000000000000000001\"");
     len = try TestText.call_encode(arena, frame, &calls[2]);
     text = try TestText.export_text(arena, frame[0..len], null, &diagnostic);
@@ -2229,6 +2345,28 @@ test "call text: what is not a CALL is refused, naming the field" {
         },
         .{ "\"tiger_web_call\": 5", "\"tiger_web_call\": 4", "tiger_web_call:" },
         .{ "\"request_id\": 7", "\"request_id\": 7, \"extra\": 1", "extra: not a field" },
+        .{
+            "\"packs\": [\"" ++ test_pack ++ "\", \"/kissly-pack/v\"]",
+            "\"packs\": []",
+            "packs: no names are written by leaving it out",
+        },
+        .{ ", \"/kissly-pack/v\"]", ", 7]", "packs[1]: a string" },
+        .{ ", \"/kissly-pack/v\"]", ", \"\"]", "packs[1]: 0 bytes; a name has 1 to 106" },
+        .{
+            ", \"/kissly-pack/v\"]",
+            ", \"/Kissly\"]",
+            "packs[1]: a byte that no packed file's name has (0x4b)",
+        },
+        .{
+            ", \"/kissly-pack/v\"]",
+            ", \"" ++ test_pack ++ "x\"]",
+            "packs[1]: 107 bytes; a name has 1 to 106",
+        },
+        .{
+            ", \"/kissly-pack/v\"]",
+            ", \"a\", \"b\", \"c\", \"d\", \"e\", \"f\", \"g\", \"h\"]",
+            "packs: 9 names; the most is 8 (pack_fields.fields_max)",
+        },
         .{ "\"request_id\": 7", "\"request_id\": -7", "request_id: -7" },
         .{
             "\"user\": null",

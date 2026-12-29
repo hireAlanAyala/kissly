@@ -18,6 +18,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 
+const annotation_call_shape = @import("annotation_call_shape.zig");
 const annotation_code = @import("annotation_code.zig");
 const annotation_migrations = @import("annotation_migrations.zig");
 const annotation_plans = @import("annotation_plans.zig");
@@ -55,6 +56,7 @@ const Lists = struct {
     writes: std.ArrayListUnmanaged(audit_facts.Write) = .empty,
     deletes: std.ArrayListUnmanaged(audit_facts.Delete) = .empty,
     queries: []const audit_facts.Query = &.{},
+    pack_deletes: std.ArrayListUnmanaged(audit_facts.PackDelete) = .empty,
     unread: std.ArrayListUnmanaged(audit_facts.Unread) = .empty,
 
     fn unread_add(lists: *Lists, place: []const u8, why: []const u8) !void {
@@ -75,6 +77,7 @@ pub fn facts_of(
     files: []const FileRecord,
     statuses: []const scanner.OperationStatuses,
     schema: ?[]const u8,
+    pack_deletes: []const annotation_call_shape.Uses.Delete,
 ) !Facts {
     var lists: Lists = .{ .arena = arena };
     for (annotations) |*ann| {
@@ -101,6 +104,7 @@ pub fn facts_of(
         }
     }
     for (files, 0..) |*file, index| try asserts_read(&lists, annotations, file, index);
+    for (pack_deletes) |found| try pack_delete_add(&lists, files, found);
     if (schema) |sql| try tables_read(&lists, annotations, codes, files, sql);
     return .{
         .statuses = lists.statuses.items,
@@ -111,8 +115,26 @@ pub fn facts_of(
         .writes = lists.writes.items,
         .deletes = lists.deletes.items,
         .queries = lists.queries,
+        .pack_deletes = lists.pack_deletes.items,
         .unread = lists.unread.items,
     };
+}
+
+/// An action that deletes packed files, once. Which actions do so through a
+/// helper the code does not say here: a test that reaches one does.
+fn pack_delete_add(
+    lists: *Lists,
+    files: []const FileRecord,
+    found: annotation_call_shape.Uses.Delete,
+) !void {
+    const file = try path_plain(lists.arena, files[found.file_index].path);
+    const action = found.operation orelse return lists.unread_add(
+        file,
+        "deletes a packed file in a helper: an action that does so by it is listed once a test " ++
+            "reaches that",
+    );
+    for (lists.pack_deletes.items) |*known| if (eql(known.action, action)) return;
+    try lists.pack_deletes.append(lists.arena, .{ .action = action, .file = file });
 }
 
 /// The statuses of a sidecar's handle that every return of them keeps the
@@ -712,7 +734,7 @@ fn test_facts(arena: std.mem.Allocator, content: []const u8, schema: []const u8)
         .operation = ann.operation,
         .statuses = &.{"ok"},
     });
-    return facts_of(arena, annotations.items, &.{code}, &files, statuses.items, schema);
+    return facts_of(arena, annotations.items, &.{code}, &files, statuses.items, schema, &.{});
 }
 
 test "audit: what the schema holds, as it is written" {
@@ -924,9 +946,32 @@ test "audit: a status that every return of it keeps the writes of" {
         .operation = "paid",
         .statuses = &.{ "late", "odd", "ok" },
     }};
-    const facts = try facts_of(arena, annotations.items, &codes, &files, &statuses, null);
+    const facts = try facts_of(arena, annotations.items, &codes, &files, &statuses, null, &.{});
     try testing.expectEqual(@as(usize, 3), facts.statuses.len);
     for (facts.statuses, [_]bool{ false, true, false }) |*status, keeps| {
         try testing.expectEqual(keeps, status.keeps);
     }
+}
+
+test "audit: an action that deletes packed files is listed once, and a helper is said" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const files = [_]FileRecord{
+        .{ .path = "./src/a.ts", .content = "" },
+        .{ .path = "./src/helper.ts", .content = "" },
+    };
+    const facts = try facts_of(arena_state.allocator(), &.{}, &.{}, &files, &.{}, null, &.{
+        .{ .file_index = 0, .operation = "remove" },
+        .{ .file_index = 0, .operation = "remove" },
+        .{ .file_index = 1, .operation = null },
+        .{ .file_index = 0, .operation = "forget" },
+        .{ .file_index = 1, .operation = null },
+    });
+    try testing.expectEqualDeep(@as([]const audit_facts.PackDelete, &.{
+        .{ .action = "remove", .file = "src/a.ts" },
+        .{ .action = "forget", .file = "src/a.ts" },
+    }), facts.pack_deletes);
+    try testing.expectEqual(@as(usize, 1), facts.unread.len);
+    try testing.expectEqualStrings("src/helper.ts", facts.unread[0].place);
 }

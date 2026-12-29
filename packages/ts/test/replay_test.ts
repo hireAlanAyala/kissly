@@ -99,10 +99,11 @@ const registry: SidecarRegistry = {
 
 /** A handle_render CALL frame of `operation`, the route already run:
  *  the context, then [operation:2][id:16][route_len:2][params_len:2]
- *  [body_len:2][body][row_set_count:1]. */
+ *  [body_len:2][body][packs_len:2][row_set_count:1]. */
 function callFrame(requestId: bigint, operation: string, body: string): Uint8Array {
   const bodyBytes = encoder.encode(body);
-  const args = Buffer.alloc(operation_context_size + 2 + 16 + 2 + 2 + 2 + bodyBytes.length + 1);
+  const args = Buffer.alloc(
+    operation_context_size + 2 + 16 + 2 + 2 + 2 + bodyBytes.length + 2 + 1);
   args.writeBigUInt64BE(1_765_000_000_123_456n, 0);
   args[8] = 0xab; // a visitor: a request has one
   args.fill(0x5e, 40, 72); // the seed
@@ -209,7 +210,7 @@ const report = (reason: string, error: unknown) => { reports.push({ reason, erro
   // Its second trip: no route section, no visitor, the body again, and
   // one row set (no rows) for its one query.
   const handleArgs = Buffer.alloc(operation_context_size + 2 + 16 + 2 + 2 + 2 +
-    bodyBytes.length + 1 + 2 + 2 + 4 + 1 + 4);
+    bodyBytes.length + 2 + 1 + 2 + 2 + 4 + 1 + 4);
   args.copy(handleArgs, 0, 0, operation_context_size);
   pos = operation_context_size;
   pos = handleArgs.writeUInt16BE(OperationValues.note_failed, pos);
@@ -217,6 +218,7 @@ const report = (reason: string, error: unknown) => { reports.push({ reason, erro
   pos += 2 + 2; // no route, no parameters
   pos = handleArgs.writeUInt16BE(bodyBytes.length, pos);
   handleArgs.set(bodyBytes, pos); pos += bodyBytes.length;
+  pos += 2; // no packed files
   handleArgs[pos] = 1; pos += 1; // one row set:
   pos = handleArgs.writeUInt16BE(1, pos); // one column,
   pos = handleArgs.writeUInt16BE(5, pos);
