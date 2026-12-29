@@ -17,21 +17,23 @@ is left that would change what they write: what is planned adds to it. So
 somebody else runs Kissly on their own computer, with nothing important in it,
 as soon as these are done, in this order:
 
-1. **What is being built lands**: a trial copy sends nothing (#199), a worker's
-   own code in `check`, and whether live pages stay as they are.
-2. **What a page has** (stage 3): `shows` and `hides` take a CSS selector, and a
+1. **What is being built lands**: a trial copy sends nothing (#199) and a worker's
+   own code in `check`.
+2. **Live pages for 1,000 people** in place of 64 (`live-1000.md`): kept, as an
+   update costs what a reload costs.
+3. **What a page has** (stage 3): `shows` and `hides` take a CSS selector, and a
    count (`page-content-tests.md`).
-3. **A benchmark of one's own application** (owner, 2026-12-29: before the
+4. **A benchmark of one's own application** (owner, 2026-12-29: before the
    person): `kissly benchmark` runs an earlier version and this one side by
    side and says which action got slower (stage 4). Before experiment 2, so that
    its agent tries it.
-4. **Brand-new machines, again**, with nothing asked of us
+5. **Brand-new machines, again**, with nothing asked of us
    (`fresh-machines.md`).
-5. **Experiment 2**: a new application from the guide alone. The rehearsal.
-6. **Clear errors**, the ones somebody new meets first (`errors.md`).
-7. **What we promise not to break**, and how they get a copy: 0.1.0
+6. **Experiment 2**: a new application from the guide alone. The rehearsal.
+7. **Clear errors**, the ones somebody new meets first (`errors.md`).
+8. **What we promise not to break**, and how they get a copy: 0.1.0
    (`versions.md`).
-8. **Problem reports by hand** (`problem-reports.md`).
+9. **Problem reports by hand** (`problem-reports.md`).
 
 After that person: the rest of stage 3, experiment 3 with the Next.js
 comparison, and rows compared with files.
