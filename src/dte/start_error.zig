@@ -120,6 +120,13 @@ pub const Name = enum {
     bucket_refused,
     clock_wrong,
 
+    // A trial, and what its start runs (`--run`).
+    run_unknown,
+    run_twice,
+    run_empty,
+    run_on_site,
+    trial_unread,
+
     // Why a server that had started ends.
     handlers_late,
     /// A handler file does not load. These are said by the process that

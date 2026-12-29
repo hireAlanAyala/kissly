@@ -612,6 +612,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// where a worker's completion is (`cron_try_start`), and only
         /// with a sidecar ready.
         cron_schedule: cron.Schedule,
+        /// Which crons and workers it runs: none until it is told
+        /// (`Workers.runs_set`, `runs.zig`), all for a site.
+        runs: Workers.Runs.State = .{},
         /// The streams of live updates and the connections that carry
         /// them (`server_streams.zig`).
         live: ServerStreams,
@@ -2432,6 +2435,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             }
             if (server.sidecar_bus_wired) {
                 server.timeout_sidecar_response();
+                Workers.not_run_end(server);
             }
             server.request_deadline_check();
             server.poll_sidecar();
@@ -3341,6 +3345,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     op,
                     operation_time_s(slot),
                     place,
+                    done.operation,
                 );
             }
             server.handle_lock = null;
@@ -4759,6 +4764,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             if (server.tick_count % metrics_interval_ticks != 0) return;
             Workers.log_off_report(server);
             Workers.held_report(server);
+            Workers.not_run_report(server);
 
             // Push connection pool gauges into tracer.
             var connections_active: u32 = 0;
@@ -5017,6 +5023,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             assert(cron_slots <= 1);
             assert((cron_slots == 1) == (server.cron_schedule.running != null));
             server.cron_schedule.invariants();
+            Workers.runs_check(server);
 
             Mutations.invariants(server);
             assert((server.mutation_waiting_head == null) ==

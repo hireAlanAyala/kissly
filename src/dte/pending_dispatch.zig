@@ -115,6 +115,10 @@ pub const PendingDispatch = struct {
     /// The operations submitted for it by this server, counted from 1:
     /// the failure record's `attempt`.
     submissions: u32 = 0,
+    /// The operation whose handle asked for it, for the log line of a
+    /// worker that is not run (`end_not_run`). Zero for one read from
+    /// the log at start, which is ended there and never asked again.
+    asker: protocol.OperationValue = 0,
 
     pub const State = enum(u8) {
         /// Recorded; no worker process runs it yet.
@@ -250,6 +254,26 @@ pub const PendingDispatch = struct {
             },
         }
         self.end_write(end, data);
+    }
+
+    /// The server does not run this dispatch's worker (a trial whose
+    /// start did not name it, `runs.zig`): from `pending` straight to
+    /// `ended`, `no_answer`, with why in `reason`. No run was started
+    /// for it and none ever is (I2 holds: at most once is also never).
+    /// Not for a dispatch read from the log at start: a start ended
+    /// that one already (`end_set`, `recovered`).
+    pub fn end_not_run(self: *PendingDispatch, reason: []const u8) void {
+        assert(self.state == .pending);
+        assert(!self.recovered);
+        assert(!self.in_slot);
+        assert(!self.held);
+        assert(self.lost == 0);
+        assert(self.end_data_len == 0);
+        assert(self.reference == 0);
+        assert(reason.len > 0);
+        assert(reason.len <= protocol.failure_text_max);
+        self.end_write(.{ .failed = .{ .ended = .no_answer } }, reason);
+        assert(self.state == .ended);
     }
 
     /// The end the log holds for a dispatch read back at start (entry

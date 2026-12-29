@@ -1597,6 +1597,7 @@ fn cmd_dev(gpa: std.mem.Allocator, args: DevArgs) !void {
         .gpa = gpa,
         .data = settings.data(),
         .failures_none = (settings.failures_max(stderr) catch null) == 0,
+        .run = args.run,
         .port = args.port,
         .address = address,
         .address_given = args.address,
@@ -1696,6 +1697,9 @@ const DevProcesses = struct {
     data: []const u8,
     /// `.framework` says that no failure is kept.
     failures_none: bool,
+    /// `--run`, given on to every server it starts: the server reads and
+    /// refuses it (`start_runs.zig`).
+    run: ?[]const u8,
     /// 0 until the first server has started and said which port it
     /// got. Later servers are started on that same port, so the address
     /// printed at the start stays true across rebuilds.
@@ -1737,6 +1741,7 @@ const DevProcesses = struct {
             .address = dev.address_given,
             .data = dev.data,
             .failures_none = dev.failures_none,
+            .run = dev.run,
         });
         dev.port = dev.server.?.port;
         dev.address.setPort(dev.port);
@@ -1966,6 +1971,8 @@ const ServerChild = struct {
         address: ?[]const u8,
         data: []const u8,
         failures_none: bool,
+        /// `dev --run`, as it was given: the server's to read.
+        run: ?[]const u8,
     };
 
     /// Start the server and wait until it is ready: listening, its
@@ -2003,7 +2010,23 @@ const ServerChild = struct {
             // with its answer, a failure's too, for replay.
             if (options.failures_none) "--failures=failures" else "--failures=calls",
         };
-        server.child = std.process.Child.init(&argv, gpa);
+        // Data that was put back as a trial runs no cron and no worker,
+        // under `dev` as under any start, but the ones named.
+        // Read by the spawn below, and not after it.
+        const run: ?[]const u8 = if (options.run) |names|
+            try std.fmt.allocPrint(gpa, "--run={s}", .{names})
+        else
+            null;
+        defer if (run) |argument| gpa.free(argument);
+
+        var argv_run: [argv.len + 1][]const u8 = undefined;
+        stdx.copy_disjoint(.exact, []const u8, argv_run[0..argv.len], &argv);
+        var argv_len: usize = argv.len;
+        if (run) |argument| {
+            argv_run[argv_len] = argument;
+            argv_len += 1;
+        }
+        server.child = std.process.Child.init(argv_run[0..argv_len], gpa);
         server.child.stdin_behavior = .Ignore;
         server.child.stdout_behavior = .Pipe;
         server.child.stderr_behavior = .Inherit;

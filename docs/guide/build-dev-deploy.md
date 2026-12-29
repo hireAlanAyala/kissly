@@ -427,10 +427,11 @@ still. Only you know, so nothing chooses for you: without the word,
 `restore` refuses and says what each means.
 
 - `--as=site`: this database is the site from now on.
-- `--as=trial`: a copy to look at, while the site runs on. It never erases
-  a file that the backup names, so what the site had then is safe from
-  it, in the site's bucket too. That is all the word changes: a trial's
-  crons and workers run.
+- `--as=trial`: a copy to look at, while the site runs on. It runs no
+  cron and no worker, so it charges no card and sends no mail
+  ([below](#what-a-trial-does-not-run)). And it never erases a file that
+  the backup names, so what the site had then is safe from it, in the
+  site's bucket too.
 
 `restore` reads the file through first. One that is damaged, not a site's, or
 from a newer version of your project is refused, and nothing is changed.
@@ -471,7 +472,7 @@ Know this of the site that comes back:
   newest file the backup names when the clock is behind it, and says so.
 - Somebody whose sessions you ended since the backup is signed in again.
   Start with another `SECRET_KEY` to sign everybody out.
-- Crons run, as in any start.
+- A site's crons run, as in any start. A trial's do not.
 
 To try a new version on real data, restore a backup into a folder of its
 own, as a trial, and start on that:
@@ -491,9 +492,6 @@ bucket it was started with, and stays there when the trial ends. With a
 bucket of its own the trial shows no file of the site's: its pages are
 tried with files that are added to it.
 
-**A trial's crons run** from its first start, and its actions start their
-workers, as a site's do. Give it no keys of your payment or mail service.
-
 **A file deleted on a trial is not erased**, when it is from before the
 trial: it is shown no more, and its bytes stay. If the site itself was put
 back with `--as=trial` by mistake, its days do not hold until you say
@@ -506,10 +504,49 @@ it is, and a start on it is a start of the site. With the site's bucket
 it erases files that the site still shows: what the site added in the
 hours before the copy was started, and whatever is deleted on the copy.
 No start notices it. `kissly restore` is the only way to make a copy
-that is safe to start.
+that is safe to start. Its crons and workers run too, as the site's.
 
 SQLite's own copy (`sqlite3 ... ".backup ..."`) can be restored too. It
 does not say which workers had not finished.
+
+### What a trial does not run
+
+**A trial runs no cron and no worker.** Only a worker reaches outside,
+so a trial charges no card and sends no mail, whatever keys it was
+given. `restore` names them, and every start says it.
+
+An action that asks for a worker is saved, as on the site. The worker is
+not run. Its failure action is told at once: `ended: "no_answer"`, and
+`reason` says that this is a trial. The log has one line for it. So a
+trial's rows say "no answer" for payments that nobody tried: a trial is
+not the place to read what happened.
+
+To run one, stop the trial and name it at the start:
+
+```
+kissly start --address=127.0.0.1 --port=3001 --data=/var/lib/shop-try --run=send_code
+```
+
+- `--run` takes crons and workers by name, with commas between. There is
+  no word for all of them: each name is a service that the trial needs a
+  test key for.
+- It holds for that start. Start again without it, and nothing runs.
+  Nothing waited meanwhile, so nothing of before is sent.
+- A worker that you name runs with the keys in its environment. With the
+  site's key it charges real cards.
+- Name workers first, and act by hand. Name a cron last, and alone: it
+  runs at once, on rows as old as the backup. What was due then is due
+  now, though the site has done it since.
+- On the site's own database `--run` is refused: a site runs everything.
+
+What it does not hold back: a page's own script, and a payment form of
+the provider's, call from the browser of whoever looks at the trial.
+With the site's `SECRET_KEY`, every real person's cookie is good on it.
+
+A site that was put back as a trial by mistake stops charging and
+mailing, and its pages still work. Every start says that it is a trial.
+Stop it, `kissly backup`, then `kissly restore --as=site` from that
+backup.
 
 ### When the database is taken away under a running server
 

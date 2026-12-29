@@ -632,22 +632,58 @@ pub fn restored_read(storage: anytype) ?Restored {
     return restored_row(stmt) catch @panic("storage: cannot read framework_pack_restored");
 }
 
-/// `restored_read` for a start of an application that packs no file, and
-/// so has none of the statements above: the table is there only in a
-/// database that `restore` made. Null also when it cannot be read: it is
-/// asked for what a start says, and nothing is erased by it.
-pub fn restored_peek(storage: anytype) ?Restored {
+const restored_there_sql =
+    "SELECT count(*) FROM sqlite_master WHERE name = 'framework_pack_restored';";
+// The table of a build before the word: when, and no word.
+const restored_read_wordless_sql =
+    "SELECT at_ms, NULL FROM framework_pack_restored WHERE id = 1;";
+
+/// What a start reads before it decides which crons and workers it runs
+/// (`runs.zig`): when this database was put back, and as what; null for
+/// one that never was. Also for an application that packs no file, and
+/// so has none of the statements above. It decides whether a card is
+/// charged, so nothing is taken for granted: whether the table is
+/// there is asked first, of any build's shape, and an error in any step
+/// is `Unread`, which refuses the start (SQLite's words:
+/// `sqlite3_errmsg`). A table of a build before the
+/// word, and a word whose time is not its restore's, are a row with no
+/// word. Reads only: no table is made and none changed.
+pub fn restored_strict(storage: anytype) error{Unread}!?Restored {
     storage_file.framework_statement_begin();
     defer storage_file.framework_statement_end();
 
-    var stmt: ?*c.sqlite3_stmt = null;
-    // No such table, or one of a build before the word.
-    if (c.sqlite3_prepare_v2(storage.db, restored_read_sql, -1, &stmt, null) != c.SQLITE_OK) {
-        return null;
+    const db = storage.db;
+    var there: ?*c.sqlite3_stmt = null;
+    if (c.sqlite3_prepare_v2(db, restored_there_sql, -1, &there, null) != c.SQLITE_OK) {
+        return error.Unread;
     }
-    defer _ = c.sqlite3_finalize(stmt);
+    defer _ = c.sqlite3_finalize(there);
 
-    return restored_row(stmt.?) catch null;
+    if (c.sqlite3_step(there.?) != c.SQLITE_ROW) return error.Unread;
+    switch (c.sqlite3_column_int64(there.?, 0)) {
+        0 => return null,
+        1 => {},
+        else => return error.Unread,
+    }
+
+    var worded: ?*c.sqlite3_stmt = null;
+    if (c.sqlite3_prepare_v2(db, restored_as_there_sql, -1, &worded, null) != c.SQLITE_OK) {
+        return error.Unread;
+    }
+    defer _ = c.sqlite3_finalize(worded);
+
+    const read_sql: [*:0]const u8 = switch (c.sqlite3_step(worded.?)) {
+        c.SQLITE_ROW => restored_read_sql,
+        c.SQLITE_DONE => restored_read_wordless_sql,
+        else => return error.Unread,
+    };
+    var read: ?*c.sqlite3_stmt = null;
+    if (c.sqlite3_prepare_v2(db, read_sql, -1, &read, null) != c.SQLITE_OK) {
+        return error.Unread;
+    }
+    defer _ = c.sqlite3_finalize(read);
+
+    return restored_row(read.?);
 }
 
 fn restored_row(stmt: *c.sqlite3_stmt) error{Unread}!?Restored {

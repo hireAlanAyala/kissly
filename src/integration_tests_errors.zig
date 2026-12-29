@@ -100,6 +100,11 @@ const cases = [_]Case{
     .{ .command = "start --development --data=$DATA --port=x" },
     .{ .command = "start --development --data=$DATA --prot=1" },
     .{ .command = "start --development --data" },
+    // What a trial runs. This project has no cron and no worker: the
+    // ones with names are refused in the project's own test.
+    .{ .command = "start --development --data=$DATA --run=" },
+    .{ .command = "start --development --data=$DATA --run=send_code" },
+    .{ .command = "start --development --data=$DATA --run=,send_code" },
     // The project's settings.
     .{ .settings = "failures_max = many", .command = "start --development --data=$DATA" },
     .{ .settings = "failures_max", .command = "failures" },

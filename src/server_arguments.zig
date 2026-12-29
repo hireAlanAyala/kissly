@@ -127,6 +127,8 @@ pub const StartArgs = struct {
         \\  --pack-delete-days=<n>  How many days a deleted file's bytes are kept, always
         \\                      given if the project deletes any: at least the age of the
         \\                      oldest backup you would put back
+        \\  --run=<names>       For a trial (`restore --as=trial`) alone: the crons and
+        \\                      workers it runs, with commas. Without it, none
         \\  Seldom: --trace --trace-max=<size>, --sidecar=<path>,
         \\          --clock-is-right=<YYYY-MM-DD> (framework/guide/build-dev-deploy.md)
         \\
@@ -173,6 +175,10 @@ pub const StartArgs = struct {
     /// (`main.clock_said_right`). A day and not a switch: left in a
     /// deploy's command it says nothing of a clock that is wrong later.
     @"clock-is-right": ?[]const u8 = null,
+    /// The crons and workers this start runs, of a database that was put
+    /// back as a trial, which runs none (`start_runs.zig`): names with
+    /// commas between. Refused on any other database.
+    run: ?[]const u8 = null,
     /// What the failure record, `site.db.failures`, keeps
     /// (`failure_record.zig`); `kissly dev` passes `calls`. How many
     /// records it holds is `failures_max` in `.framework`
@@ -404,14 +410,14 @@ pub const RestoreArgs = struct {
         \\Always given:
         \\  --as=site           This database is the site from now on. It erases the
         \\                      files that are deleted, on the days of the start
-        \\  --as=trial          A copy to look at, while the site runs on. It never
-        \\                      erases a file that the backup names, nor one that
-        \\                      was added before now
+        \\  --as=trial          A copy to look at, while the site runs on. It runs no
+        \\                      cron and no worker, but the ones a start names
+        \\                      (start --run=<names>), and never erases a file that
+        \\                      the backup names, nor one that was added before now
         \\  --data=<folder>     The site's data, or a new folder for a trial
         \\  <file>              The backup
         \\
-        \\There is no default: only you know which it is. A trial's crons run, and
-        \\its actions start their workers, as a site's do.
+        \\There is no default: only you know which it is.
         \\
         \\What was there is moved aside, into a folder beside it: nothing is deleted.
         \\Workers that had not finished in the backup are named, and not run.

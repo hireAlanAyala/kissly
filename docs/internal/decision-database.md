@@ -267,11 +267,52 @@ the rescue share, `src/dte/database_copy.zig`.
   folder are kept apart by the folder's own lock, held from the first
   step to the last: the note goes before the copy has its name.
   A row with no word is of a build that did not ask: taken for a trial,
-  which loses no file, and said at every start. What the word decides is
-  what the eraser does (`src/dte/server_packs_erase.zig`, `waits`) and
-  nothing else: a trial's crons and workers run as a site's do. Not the
-  same as whose data it is (`framework_data`, above): a trial is a site's
-  data too.
+  which loses no file, and said at every start. The word decides two
+  things: what the eraser does (`src/dte/server_packs_erase.zig`,
+  `waits`), and that a trial runs no cron and no worker but the ones its
+  start names ("A trial runs nothing", below). Not the same as whose
+  data it is (`framework_data`, above): a trial is a site's data too.
+
+## A trial runs nothing
+
+A database with the word `trial`, or put back with no word, runs no cron
+and no worker (owner, 2026-12-29). A start runs the ones `--run=<names>`
+names, for that start only. Only a worker reaches outside, so this is
+what keeps a copy of the site from charging its cards and mailing its
+people with keys that were given to it by mistake.
+
+- **Who decides.** `runs_read` in `src/main.zig`, before the server is
+  made: the names are checked (`src/start_runs.zig`), then the word is
+  read (`restored_strict`). A word that cannot be read refuses the start.
+  The server is told once, before it is wired (`Server.Workers.runs_set`),
+  and its own default is "nothing": a start that forgot to say sends no
+  CALL.
+- **Not written down.** Nothing of it is in the database or the log. A
+  start without `--run` runs nothing, whatever the last one ran.
+- **A cron not run** is off in the schedule (`cron.zig`, `off`): never
+  due, never failed, no backoff, no record.
+- **A worker not run** is dropped, not kept. Its dispatch is saved with
+  its action, as on a site. Once a tick (`not_run_end`) each such
+  dispatch is ended with `no_answer` and a reason that says why, through
+  the log's own entry for a run that ended, and its failure action
+  starts. Nothing waits for a later start: a worker named later runs
+  only what is asked from then on. No failure record is written, since
+  nothing failed; one log line a dispatch and a count in the metrics.
+- **Bounded.** A failure action that asks for a worker not run is ended
+  in a later tick, never in the same one, so a loop of them is one turn
+  a tick and the pending index never fills from it.
+- **No worker named, no worker process.** The sidecar's worker processes
+  are not started at all.
+- **Asserted** where a CALL is written (`dispatch_pending_workers`,
+  `cron_run_send`, `cron_run_declare`) and in `runs_check`: a trial
+  sends no CALL of a worker or cron that its start did not name.
+- **Refused:** a name that is no cron or worker, a name twice, an empty
+  name, and `--run` on a database that is not a trial (a site, or
+  development data), each with what to write.
+
+Not held back: what a page's own script calls from a browser, and what a
+request handler does, which reaches nothing outside by the rules of a
+handler.
 
 ## A start
 

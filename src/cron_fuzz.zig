@@ -10,7 +10,9 @@
 //! the wait it is given (the interval; doubled per failure in a row
 //! after the first, up to the larger of the interval and the backoff's
 //! most; the interval for a refusal for room, the failures left as they
-//! were) and how long it ran.
+//! were) and how long it ran. Now and then some of the crons are off
+//! (a trial's, which its start did not name): the model never names one,
+//! and the schedule must hold it off, uncounted, to the end.
 //!
 //! Each step moves time on by a random number of ticks (one, a few, or
 //! up to a few intervals), then perhaps starts the cron the schedule
@@ -39,6 +41,8 @@ const Model = struct {
         due_at: u64,
         started: ?u64,
         failures: u32,
+        /// Not run by this server: never due.
+        off: bool,
     };
 
     /// The model's own wait after a run that ended: no loop, no cap
@@ -65,6 +69,7 @@ const Model = struct {
         var best_late: u64 = 0;
         for (model.crons[0..model.count], 0..) |*c, index| {
             assert(c.started == null);
+            if (c.off) continue;
             if (c.due_at > now) continue;
             const late = late_ticks(c, now);
             if (best == null or late > best_late) {
@@ -91,6 +96,9 @@ const Stats = struct {
     failures_most: u32 = 0,
     capped: u64 = 0,
     ties: u64 = 0,
+    /// Crons that were off, and runs of schedules with all of them off.
+    off: u64 = 0,
+    off_all: u64 = 0,
 };
 
 pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
@@ -100,14 +108,16 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
     var stats: Stats = .{};
 
     // Each run: a set of crons, many steps over it.
-    while (stats.steps < events_max) {
-        run(&prng, &stats, @min(events_max - stats.steps, 10_000));
+    var sets: u64 = 0;
+    while (stats.steps < events_max) : (sets += 1) {
+        // The second set of crons of every four is a trial's.
+        run(&prng, &stats, @min(events_max - stats.steps, 10_000), sets % 4 == 1);
     }
     log.info("cron fuzz: steps={d} runs={d} applied={d} failed={d} no_room={d} " ++
-        "unsaved={d} failures_most={d} capped={d} ties={d}", .{
+        "unsaved={d} failures_most={d} capped={d} ties={d} off={d} off_all={d}", .{
         stats.steps,   stats.runs,    stats.applied,       stats.failed,
         stats.no_room, stats.unsaved, stats.failures_most, stats.capped,
-        stats.ties,
+        stats.ties,    stats.off,     stats.off_all,
     });
     if (events_max >= 10_000) {
         // The steps reached what they are for.
@@ -118,9 +128,11 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
         assert(stats.capped > 0);
         assert(stats.ties > 0);
     }
+    // By count, not by chance: the second set has one.
+    if (events_max > 10_000) assert(stats.off > 0);
 }
 
-fn run(prng: *PRNG, stats: *Stats, steps: u64) void {
+fn run(prng: *PRNG, stats: *Stats, steps: u64, trial: bool) void {
     var intervals: [constants.crons_max]u32 = undefined;
     const count = prng.range_inclusive(u8, 1, constants.crons_max);
     // Short intervals, so that runs are many; now and then any in the
@@ -149,7 +161,28 @@ fn run(prng: *PRNG, stats: *Stats, steps: u64) void {
     var schedule = Schedule.init(intervals[0..count], tick_first);
     var model: Model = .{ .crons = undefined, .count = count, .running = null };
     for (model.crons[0..count], intervals[0..count]) |*c, interval| {
-        c.* = .{ .interval_ticks = interval, .due_at = now, .started = null, .failures = 0 };
+        c.* = .{
+            .interval_ticks = interval,
+            .due_at = now,
+            .started = null,
+            .failures = 0,
+            .off = false,
+        };
+    }
+    // A trial's schedule: each cron off or not, and one at the least, so
+    // that some and all of them are. Before the first tick and the first
+    // run, as the server sets it.
+    if (trial) {
+        var off_count: u8 = 0;
+        const one = prng.int_inclusive(u8, count - 1);
+        for (model.crons[0..count], 0..) |*c, index| {
+            if (index != one and !prng.boolean()) continue;
+            schedule.off(@intCast(index));
+            c.off = true;
+            off_count += 1;
+        }
+        stats.off += off_count;
+        if (off_count == count) stats.off_all += 1;
     }
     agree(&schedule, &model, now);
 
@@ -198,7 +231,7 @@ fn run(prng: *PRNG, stats: *Stats, steps: u64) void {
 /// Another cron due as long as the one named: the table's order chose.
 fn tie(model: *const Model, now: u64, index: u8) bool {
     for (model.crons[0..model.count], 0..) |*c, other| {
-        if (other == index or c.due_at > now) continue;
+        if (other == index or c.off or c.due_at > now) continue;
         if (Model.late_ticks(c, now) == Model.late_ticks(&model.crons[index], now)) return true;
     }
     return false;
@@ -250,10 +283,22 @@ fn agree(schedule: *const Schedule, model: *const Model, now: u64) void {
     schedule.invariants();
     assert(schedule.count == model.count);
     assert(schedule.running == model.running);
-    for (schedule.entries[0..schedule.count], model.crons[0..model.count]) |*entry, *c| {
+    for (
+        schedule.entries[0..schedule.count],
+        model.crons[0..model.count],
+        0..,
+    ) |*entry, *c, index| {
         assert(entry.interval_ticks == c.interval_ticks);
         assert(entry.failures == c.failures);
-        if (c.started) |started| {
+        assert(schedule.runs(@intCast(index)) == !c.off);
+        if (c.off) {
+            // Never started, never counted: as it was turned off.
+            assert(c.started == null);
+            assert(c.failures == 0);
+            assert(entry.state == .off);
+            assert(entry.wait_ticks == 0);
+            assert(entry.late_ticks == 0);
+        } else if (c.started) |started| {
             assert(entry.state == .running);
             assert(entry.started_tick == @as(u32, @truncate(started)));
         } else if (c.due_at > now) {

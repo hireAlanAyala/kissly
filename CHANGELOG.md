@@ -6,6 +6,31 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#199](https://github.com/hireAlanAyala/kissly/pull/199)
+
+  A trial runs no cron and no worker. A copy of the site charges no card and sends no mail,
+  whatever keys it was given.
+
+  - **Breaking:** a database put back with `kissly restore --as=trial` runs none of its crons
+    and none of its workers. It did run them. To run one, name it at the start:
+    `kissly start ... --run=send_code,close_carts`. The names hold for that start only, and
+    there is no word for all of them: name each one that you have given a test key.
+  - An action that asks for a worker that is not run is saved, as on the site. Its failure
+    action is told at once: `ended: "no_answer"`, and `reason` says that the database is a
+    trial. Nothing waits: a worker named at a later start runs what is asked from then on.
+  - A cron that is not run does not count as failed and leaves no failure record.
+  - `restore --as=trial` names the crons and workers that will not run, and every start of a
+    trial says which run and which do not. A start that names a cron says that it runs now,
+    on rows as old as the backup.
+  - `--run` is refused, with what to write, for a name that is no cron or worker, a name
+    twice, an empty name, and on a database that is not a trial. A site runs everything.
+  - A database put back by a build before `--as` is taken for a trial, as before, and so
+    runs none either. If it is the site, back it up and restore that with `--as=site`.
+  - `kissly dev --run=<names>` gives the names to the server it starts. Development data runs
+    everything, so there it is refused too.
+  - Not held back: what a page's own script calls from the browser. And a trial given the
+    site's `SECRET_KEY` takes every real person's cookie.
+
 - [#198](https://github.com/hireAlanAyala/kissly/pull/198)
 
   `kissly check`, after eight agents attacked one app with it: large numbers no longer stop it,

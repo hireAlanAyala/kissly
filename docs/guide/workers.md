@@ -102,6 +102,10 @@ again by itself.**
 been charged a moment before. So the failure action writes `unknown`, never "not
 paid".
 
+On a database put back with `restore --as=trial`, no worker is run until a start
+names it (`--run`). Its failure action is told `no_answer` at once, and `reason`
+says why: [what a trial does not run](build-dev-deploy.md#what-a-trial-does-not-run).
+
 Its `ctx.data`:
 
 ```ts

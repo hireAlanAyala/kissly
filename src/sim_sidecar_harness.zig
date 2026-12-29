@@ -527,6 +527,9 @@ pub const SimSidecar = struct {
     cron_prefetch_answer: CronAnswer,
     /// The first `cron_seen_max` of them, in the order they were run.
     cron_seen: [cron_seen_max]CronSeen,
+    /// The crons whose CALLs the test allows (`TestHarness.runs`): a
+    /// CALL of any other fails the test where it is read.
+    runs: Server.Workers.Runs,
     /// When set, the three below apply to this cron's CALLs only, and
     /// another cron's are answered `.ok` with nothing in them: a test
     /// of one cron is not disturbed by the other's runs.
@@ -727,6 +730,7 @@ pub const SimSidecar = struct {
             .cron_prefetches_processed = 0,
             .cron_prefetch_answer = .ok,
             .cron_seen = undefined,
+            .runs = Server.Workers.Runs.everything,
             .cron_operation = null,
             .cron_answer = .ok,
             .cron_write_sql = null,
@@ -1147,6 +1151,11 @@ pub const SimSidecar = struct {
     ) void {
         const seen = submitted_prefetch_parse(args);
         assert(seen.operation == project.cron_second);
+        if (!self.runs.has(seen.operation)) {
+            std.debug.panic("a CALL of cron .{s}, which this server does not run", .{
+                @tagName(seen.operation),
+            });
+        }
         assert(seen.id == 0);
         assert(std.mem.eql(u8, seen.body(), "{}"));
         self.cron_prefetches_processed += 1;
@@ -1186,8 +1195,15 @@ pub const SimSidecar = struct {
         slot_idx: u8,
     ) void {
         const rows = handle_render_rows(args);
+        const called: App.Operation =
+            @enumFromInt(std.mem.readInt(protocol.OperationValue, args[0..2], .big));
+        if (!self.runs.has(called)) {
+            std.debug.panic("a CALL of cron .{s}, which this server does not run", .{
+                @tagName(called),
+            });
+        }
         var seen: CronSeen = .{
-            .operation = @enumFromInt(std.mem.readInt(protocol.OperationValue, args[0..2], .big)),
+            .operation = called,
             .now_us = context.now_us,
             .seed = context.seed,
             .slot = slot_idx,
@@ -1914,6 +1930,12 @@ pub const TestHarness = struct {
     /// (`connect_sidecar`).
     workers: []SimWorkerProcess,
     workers_buf: [sim_worker_processes_max]SimWorkerProcess,
+    /// Which crons and workers the next server of the harness runs
+    /// (`Server.Workers.runs_set`): every one, unless a test makes it a
+    /// trial's. It is also the harness's own word on which CALLs it may
+    /// be sent: a cron's or a worker's CALL for one that is not in it
+    /// fails the test here (`call_allowed`), whatever the server asserts.
+    runs: Server.Workers.Runs,
     /// Every worker CALL the server has sent, by the dispatch it is a
     /// run of (`worker_calls_take`): a worker's function is started at
     /// most once per dispatch (I2), across restarts too.
@@ -2017,6 +2039,8 @@ pub const TestHarness = struct {
             supervised: bool = true,
             worker_processes: u8 = sim_worker_processes,
             database: [:0]const u8 = ":memory:",
+            /// A trial's, for a test of one: what its start named.
+            runs: Server.Workers.Runs = Server.Workers.Runs.everything,
         },
     ) !void {
         try h.init_with(std.testing.allocator, .{
@@ -2026,6 +2050,7 @@ pub const TestHarness = struct {
             .supervised = options.supervised,
             .worker_processes = options.worker_processes,
             .database = options.database,
+            .runs = options.runs,
         });
     }
 
@@ -2043,12 +2068,14 @@ pub const TestHarness = struct {
             worker_processes: u8 = sim_worker_processes,
             /// A file, for a test that opens it beside the server.
             database: [:0]const u8 = ":memory:",
+            runs: Server.Workers.Runs = Server.Workers.Runs.everything,
         },
     ) !void {
         h.allocator = allocator;
         h.supervised = options.supervised;
         assert(options.worker_processes >= 1);
         h.workers = h.workers_buf[0..options.worker_processes];
+        h.runs = options.runs;
         h.wal_path = options.wal_path;
         h.seed = options.seed;
         h.tick_observer = null;
@@ -2116,6 +2143,7 @@ pub const TestHarness = struct {
         h.packs = try Packs.init(h.allocator, &h.packs_key, store, .recommended);
         h.server.packs = &h.packs;
         if (h.failures) |*writer| h.server.failures = writer;
+        Server.Workers.runs_set(&h.server, h.runs);
         try h.server.wire_sidecar_test(h.allocator);
         h.server.sidecar_bus.listen_fd = sidecar_listen_fd;
 
@@ -2135,6 +2163,8 @@ pub const TestHarness = struct {
             sidecar_listen_fd,
             1,
         );
+        h.sidecar.runs = h.runs;
+        h.sidecar_b.runs = h.runs;
         for (h.workers, 0..) |*worker, index| {
             worker.* = SimWorkerProcess.init(&h.io, &h.os, index, sidecar_listen_fd);
         }
@@ -2896,6 +2926,7 @@ pub const TestHarness = struct {
                     call.request_id == entry.request_id) break true;
             } else false;
             if (seen) continue;
+            h.call_allowed(entry.worker);
             assert(h.worker_calls_count < worker_calls_max);
             h.worker_calls[h.worker_calls_count] = .{
                 .server_generation = h.server_generation,
@@ -2904,6 +2935,18 @@ pub const TestHarness = struct {
             };
             h.worker_calls_count += 1;
         }
+    }
+
+    /// The test fails when the server sent a CALL of a worker that the
+    /// harness's server does not run (`runs`): seen here, at the worker
+    /// processes' side, and not by the server's own assert.
+    fn call_allowed(h: *const TestHarness, worker: protocol.OperationValue) void {
+        const operation: App.Operation = @enumFromInt(worker);
+        assert(operation.is_worker());
+        if (h.runs.has(operation)) return;
+        std.debug.panic("a CALL of worker .{s}, which this server does not run", .{
+            @tagName(operation),
+        });
     }
 
     /// How many worker CALLs were sent for the dispatch `id`, by any
@@ -3181,6 +3224,7 @@ pub const TestHarness = struct {
         assert(dispatch.entries[index].state != .free);
         assert(owner == entry_owner);
         assert(h.worker_process_ready(owner));
+        h.call_allowed(dispatch.entries[index].worker);
         const static = struct {
             var buf: [protocol.frame_max]u8 = undefined;
         };

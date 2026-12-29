@@ -106,6 +106,7 @@ comptime {
     _ = @import("start_refusal.zig");
     _ = @import("pack_start.zig");
     _ = @import("start_command.zig");
+    _ = @import("start_runs.zig");
     _ = @import("trace_file.zig");
     _ = @import("write_ledger.zig");
     _ = @import("css_tokenizer.zig");
@@ -212,6 +213,7 @@ comptime {
     _ = @import("dte/secrets.zig");
     _ = @import("dte/checksum.zig");
     _ = @import("dte/cron.zig");
+    _ = @import("dte/runs.zig");
     _ = @import("dte/first_start.zig");
     _ = @import("dte/stop_wait.zig");
     _ = @import("dte/cross_site.zig");
@@ -370,6 +372,7 @@ const excluded_files = [_][]const u8{
     "src/sim_sidecar_concurrency.zig",
     "src/sim_sidecar_harness.zig",
     "src/sim_sidecar_cron.zig",
+    "src/sim_sidecar_trial.zig",
     "src/sim_sidecar_engine.zig",
     "src/sim_sidecar_failures.zig",
     "src/sim_sidecar_files.zig",
