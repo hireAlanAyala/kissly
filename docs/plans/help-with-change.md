@@ -11,7 +11,7 @@ and no tool spoke before the next attacker did. Lines 1 to 5 serve E.
 
 | | Name | What it does | Real mistakes | Nearest today | New syntax | Size | Verdict |
 |---|---|---|---|---|---|---|---|
-| 1 | A state's values, place by place | For a column whose `CHECK` lists its values: the queries that name some values and not one that others name, and the action that changes it from fewer values than the rest | L3.7, L3.5, L1.7, "nothing was paid", the refused refund | `step` lines of `audit.txt` | none | medium | worth designing, with `copies-that-must-agree.md` |
+| 1 | A state's values, place by place | For a column whose `CHECK` lists its values: the queries that name some values and not one that others name, and the action that changes it from fewer values than the rest | L3.7, L3.5, L1.7, "nothing was paid", the refused refund | `step` lines of `audit.txt` | none | medium | counted, and not built (`state-values.md`) |
 | 2 | A worker in flight when its reason goes | `audit.txt` names each pair of a worker's ending and an action that writes the same row in between, and whether a written test reached it | L1.7, L3.5, L3.6, the older code's mail | worker endings and "late" in the random runs | none | small | worth designing |
 | 3 | Sides no test reached | Which side of an `OR` in SQL, of a `?:` or an `if` in a handle, no test took | L4.5, L4.6 | `reached by`, `, once` | none | small in TypeScript, medium in SQL | worth designing, as the cheap half of Rule breaker |
 | 4 | One id, one table | The build refuses an id that a page chose, or one row's id, used as the key of a second table | "room cannot be closed", "staff cannot cancel" | a sentence of the guide | none | small | worth designing |
@@ -32,7 +32,7 @@ The five where history was lost have line 8 only.
 
 ## 1. A state's values, place by place
 
-Six of the sixteen "several places" mistakes are one shape: a column has more
+Five of the sixteen "several places" mistakes are one shape: a column has more
 values than one place thought. A mail can be `sending`, and three actions
 dropped only `due` ones. A mending added the kind `opened`, and the staff's
 list still named two. A refund can be `refused`, and the page's `else` called

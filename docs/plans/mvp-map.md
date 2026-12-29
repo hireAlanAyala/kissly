@@ -134,16 +134,16 @@ application without us?
 
 ## Stage 3. Stronger `check`
 
-The first five were kept by the owner on 2026-12-29, when every idea so far was
+The first ones were kept by the owner on 2026-12-29, when every idea so far was
 sorted into kept and dropped, with what the real mistakes of our applications say
 (`ideas-kept-and-dropped.md`).
 
 | Name | What it gives | State |
 |---|---|---|
-| A state's values | When a state gains a value, the build names each place that lists some of its values and not the new one. Behind 5 of the 16 real mistakes where a rule stood in several places; marking the copies would have caught 1 at best, and is dropped (`copies-that-must-agree.md`) | to be designed |
 | A worker's own code | Run against a stand-in for the outside service that is slow, fails or never answers (`worker-code-tests.md`). The other largest cause, 11 of 49 | designed; put off on 2026-12-27, back on the list |
-| REPL | A session that stays open: type the steps of a test, see the values between the phases, go back, mend the code and see what changed, save it as a test (`repl.md`) | accepted by the owner; its first part is built after the rename |
-| Input limits | An action states what data it takes, and `check` tries each edge (`developer-primitives.md`) | designed and reviewed; its words wait for the owner. Would have caught almost none of the 49 |
+| REPL | A session that stays open: type the steps of a test, see the values between the phases, go back, mend the code and see what changed, save it as a test (`repl.md`) | accepted by the owner; its first part is being built |
+| A crawl that acts like a person | `check` follows links, fills forms in and presses buttons, in its random runs, beside the plain requests. Its first step is a trial that can say do not build (`crawl.md`) | planned; not started, until the owner says |
+| What a page has | A test says where a text stands, and what an element has: disabled, an address, a value (`page-content-tests.md`) | the owner's idea; its words to be designed |
 | `// writes:` | A handle says which columns it owns, and the build refuses another writer (`draft_handle-write-ownership.md`) | designed in April; after the REPL |
 | Crashes | A crash, and the same request sent again | next |
 | Worker endings | `check` tries each way a worker can end | built |
@@ -249,8 +249,9 @@ An experiment that shows one of these is needed moves it to stage 4.
   comparison. A list like it did not clearly help six readers, so it is tried on
   changes before anything is built (`copies-that-must-agree.md`).
 - **More help with change**: eight ideas from the real mistakes, ranked
-  (`help-with-change.md`). Next after a state's values: a worker in flight when its
-  reason goes, and the sides of an `OR` that no test reached.
+  (`help-with-change.md`). Looked into and not built: input limits (`input-limits.md`),
+  a state's values (`state-values.md`), marked copies. First of what is left: a worker
+  in flight when its reason goes, and the sides of an `OR` that no test reached.
 - **Our own practice** (`our-own-practice.md`; owner, 2026-12-28): what we ask of
   applications, asked of Kissly itself, and a short agent file in place of
   34,000 words. Most of it just before the first outside person.

@@ -9,10 +9,10 @@ dropped idea comes back only with a new reason; the reason it went is here.
 
 | Idea | From | What it does | Where it stands |
 |---|---|---|---|
-| Copies that must agree | the report on mistakes, below | Names a repeated rule that differs from its copies | looked into on 2026-12-29 and dropped: it would have caught 1 of 16. In its place, a state's values (`copies-that-must-agree.md`) |
+| Copies that must agree | the report on mistakes, below | Names a repeated rule that differs from its copies | looked into on 2026-12-29 and dropped: it would have caught 1 of 16. A state's values, looked into in its place, was not built either (`copies-that-must-agree.md`, `state-values.md`) |
 | A worker's own code in a test | the chat; ours, put off | Checks what is sent to a service, and what happens when it is slow, fails or never answers | stage 3 (`worker-code-tests.md`) |
 | REPL, and "stop at any request by its id" | the owner's notes | Shows the values between the phases of an action, run by hand or from a record | stage 3 (`repl-and-status.md`) |
-| Input limits | the owner, December | An action states what data it takes | stage 3 (`developer-primitives.md`) |
+| Input limits | the owner, December | An action states what data it takes | designed, reviewed, and dropped by the owner on 2026-12-29: a language in comments, and little gained (`input-limits.md`) |
 | `// writes:` | the owner, April | Which action owns a column | stage 3 (`draft_handle-write-ownership.md`) |
 | Break each rule on purpose | the owner's notes, "mutation testing" | Names the rules no test would miss | stage 3, "Rule breaker" |
 | Crawl every page | the owner's notes | Finds dead links and broken pages | stage 3, "Links and pages" |
