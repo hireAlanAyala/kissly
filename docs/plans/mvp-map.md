@@ -10,6 +10,33 @@ named beside each line. Update the state here when something lands.
 Four stages, each ended by an experiment (owner, 2026-12-27). **What an
 experiment finds is mended before the next stage starts.**
 
+## The order now
+
+**A person comes before the hardening** (owner, 2026-12-29). No large new syntax
+is left that would change what they write: what is planned adds to it. So
+somebody else runs Kissly on their own computer, with nothing important in it,
+as soon as these are done, in this order:
+
+1. **What is being built lands**: a trial copy sends nothing (#199), a worker's
+   own code in `check`, and whether live pages stay as they are.
+2. **What a page has** (stage 3): `shows` and `hides` take a CSS selector, and a
+   count (`page-content-tests.md`).
+3. **Brand-new machines, again**, with nothing asked of us
+   (`fresh-machines.md`).
+4. **Experiment 2**: a new application from the guide alone. The rehearsal.
+5. **Clear errors**, the ones somebody new meets first (`errors.md`).
+6. **What we promise not to break**, and how they get a copy: 0.1.0
+   (`versions.md`).
+7. **Problem reports by hand** (`problem-reports.md`).
+
+After that person: the rest of stage 3, experiment 3 with the Next.js
+comparison, the comparing of two versions' speed, and rows compared with files.
+**Before anyone puts a site online that matters**: experiment 4, the owner's own
+application on a real server.
+
+The stages below say what each thing is. Where their order differs, this one
+holds.
+
 ## How an experiment runs
 
 1. A new agent builds the application from our documents alone.
@@ -143,7 +170,7 @@ sorted into kept and dropped, with what the real mistakes of our applications sa
 |---|---|---|
 | A worker's own code | Run against a stand-in for the outside service that is slow, fails or never answers (`worker-code-tests.md`). The other largest cause, 11 of 49 | designed; the part that needs no new words begun on 2026-12-29 |
 | REPL | Play the steps of a test and see the values between the phases (`repl.md`) | the first part is in (#196). Tried by eight agents: no difference, in finding faults or mending them (`repl-trial.md`). The rest is paused by the owner until they have tried it and want more (`../internal/decision-repl-paused.md`) |
-| What a page has | A test says where a text stands, and what an element has: disabled, an address, a value (`page-content-tests.md`) | the owner's idea; its words to be designed |
+| What a page has | A test says where a text stands, and what an element has: disabled, an address, a value (`page-content-tests.md`) | the owner's idea; with CSS selectors, words shown to the owner; to be designed in detail |
 | `// writes:` | A handle says which columns it owns, and the build refuses another writer (`draft_handle-write-ownership.md`) | designed in April |
 | Crashes | A crash, and the same request sent again | next |
 | Worker endings | `check` tries each way a worker can end | built |

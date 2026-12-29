@@ -6,8 +6,7 @@ submitted, this new UI piece should be present, and it should have these attribu
 values, or signals. This would be a great UI test in a real app. And needs no
 browser, as long as we trust the styling of it."
 
-Not designed. The words below are a sketch: new words of a test go to the owner
-first (`../internal/decision-test-format.md`).
+Not built. The words are chosen; the detail is to be designed.
 
 ## What works today
 
@@ -32,23 +31,33 @@ So "after this is submitted, this new piece is there" can be said now, for text.
 - **What a signal holds** after an answer.
 - **How many there are**: one new row, and not two.
 
-## A sketch
+## The words
 
-`in #id` exists already for the fields of `types`. The same words would say where:
+CSS selectors, not text matched against the HTML (shown to the owner,
+2026-12-29). `disabled` and `disabled=""` are one thing to a browser and two
+texts; an added class would break a test when nothing is wrong; and a text
+cannot say "inside this". A selector says all of it, is known to everybody, and
+the program that opens pages in our tests reads it already.
 
 ```
-ann clicks "Cancel this booking"
-    -> cancel_booking ok
-    shows "Cancelled" in #booking
-    shows #pay disabled
-    shows #receipt href="/bookings/$a/receipt"
+ann opens /bookings/$a
+    shows button:disabled "Pay"
+    shows #booking "Cancelled"
+    shows a[href="/bookings/$a/receipt"]
+    shows #email[aria-invalid="true"]
     hides #cancel
+    shows 3 #rooms li
 ```
+
+A selector, and the text it holds when that matters. A number before it is
+exactly so many. `shows "Cancelled"` alone stays what it is. The count is the
+one word that is ours.
 
 ## To settle when it is designed
 
 - **An element has to have a name a test can use.** An `id` is plain and exists. A
-  class or a path through the page breaks when the page is moved about.
+  class or a path through the page breaks when the page is moved about: the
+  guide recommends the `id`, and nothing is forbidden.
 - **A signal, or what it changes?** A test of what the person meets (the text, the
   button that is disabled) goes on working when the page is written another way. A
   signal's own value is worth a word only where nothing on the page shows it.
