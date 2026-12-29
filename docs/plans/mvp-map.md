@@ -230,7 +230,7 @@ syntax, and each change would have to be made in every language.
 | Name | What it gives | State |
 |---|---|---|
 | Problem reports, streamed | Where people get stuck, in development and on live sites, with their consent and never their data (`problem-reports.md`) | planned |
-| One durable thing | The database is all there is to keep; the server's own log goes (`one-durable-thing.md`) | designed |
+| One durable thing | **Closes the one storage gap: the server's own log records every save and is never shortened, so a busy site's disk fills in the end, and each start reads all of it.** The database becomes all there is to keep, and that log goes (`one-durable-thing.md`, with the sizes) | designed |
 | Lost answers | Work that was sent and never heard of again. Until then an application needs a cron that asks again, as "Ask, don't trust" has | designed |
 | Status | What the server is doing now, and a health address (`repl-and-status.md`) | designed |
 | When a save is saved | The answer comes after the disk has it. Until then a power cut can take the last seconds; a killed server loses nothing. Speed is measured before and after, and the owner sees it first | designed, twice reviewed; not built (`when-a-save-is-saved.md`) |

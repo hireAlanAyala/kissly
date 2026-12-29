@@ -13,6 +13,16 @@ is refused while the log cannot be written, two fuzzers. With its tool and
 tests it is about 7,500 lines. It is never trimmed, a start reads all of
 it, and in a trial it was twice the size of the database.
 
+**The storage gap** (put on the roadmap by the owner, 2026-12-29). Counted on
+three logs of trials: 184, 303 and 651 bytes a save, so a million saves are
+0.2 to 0.65 GB. In all three the log was larger than its database (1.6, 1.9
+and 17 times). Saves here are small; larger rows cost more. A site of
+ten thousand saves a day adds 0.7 to 2.4 GB a year; one of a million a day,
+67 to 240 GB, which fills a small server's disk within months. Nothing else a
+server keeps by itself grows without an end. Until this is built, what a full
+disk does is in the guide ("When the disk fills up"), and no command shortens
+the log. It is built sooner when a site comes near a million saves a day.
+
 It is not the write that costs (0.1% of a request). It is a second place
 for the same fact.
 
