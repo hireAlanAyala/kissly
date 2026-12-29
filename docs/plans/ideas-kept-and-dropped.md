@@ -15,7 +15,7 @@ dropped idea comes back only with a new reason; the reason it went is here.
 | Input limits | the owner, December | An action states what data it takes | designed, reviewed, and dropped by the owner on 2026-12-29: a language in comments, and little gained (`input-limits.md`) |
 | `// writes:` | the owner, April | Which action owns a column | stage 3 (`draft_handle-write-ownership.md`) |
 | Break each rule on purpose | the owner's notes, "mutation testing" | Names the rules no test would miss | stage 3, "Rule breaker" |
-| Crawl every page | the owner's notes | Finds dead links and broken pages | stage 3, "Links and pages" |
+| Crawl every page | the owner's notes | Finds dead links and broken pages | stage 3, "Links and pages". A crawl that acts like a person was tried on 2026-12-29 and is not to be built: it found 0 of 16 planted mistakes, where random requests found 4 (`crawl.md`) |
 | Compare files with rows | the chat | Finds files that are gone, and files no row names | stage 4 |
 | `pack.info` | the chat | A stored file's size and kind | when an application needs it |
 | "Don't touch this" | the owner's notes | Marks a part of a page that an update leaves alone | when a page shows the need |

@@ -1,11 +1,56 @@
-# A random crawl in `kissly check`: a plan, its trial running
+# A random crawl in `kissly check`: tried, and not to be built
 
-2026-12-29. Nothing is built and **nothing of the crawl was measured**: a
-prototype was written and stopped before its first run. Planned on the owner's word
-("put this in a plan but don't start it"); the owner gave the
-word for the trial alone, step one below, later that day.
+2026-12-29. Planned on the owner's word ("put this in a plan but don't start
+it"); the owner gave the word for the trial alone later that day. **The trial
+says do not build.** Its result comes first; the plan below it is as it was
+before the trial, and where the two differ the trial is right.
 
-## The decision
+## The trial's result
+
+The 16 planted mistakes, 5 seeds each, the same processor time for each arm. A
+find is 2 seeds of 5. The bar and the 8 mistakes kept aside were fixed before
+any result.
+
+| | Random requests, as accepted (`random-requests.md`) | The same, most moves made on pages |
+|---|---|---|
+| Found, of the 8 kept aside | 1 | 0 |
+| Found, of all 16 | 4 | 0 |
+| Pairs of action and answer reached, a seed (two applications) | 147 and 178 | 98 and 108 |
+| Moves in the same time (two applications) | 6,766 and 6,905 | 829 and 988 |
+| Said of a right application | nothing | nothing |
+
+The bar asked for two more finds than the random requests, or a tenth more
+pairs. The crawl had fewer of both, and reached no pair the random requests
+missed.
+
+- **A page move is dear**: about five requests' time, where this plan
+  computed 1.7. That gives one move for every eight.
+- **Cost is not all of it.** On two of the mistakes the crawl was given as many
+  moves, at over five times the time. It found one of the two, which the random
+  requests find in more seeds.
+- **Pages do not lead there.** A page offers what is allowed now. These
+  mistakes need a rare meeting of people, workers and time, which a request
+  sent directly reaches sooner. The three finds that were traced came
+  from such a request, not from a button.
+- **The two real mistakes in its reach**, an `assert` untrue after the end and
+  the same closure twice, were in the planted set. Neither was found, by
+  either arm.
+
+**What the trial does not say.** Every planted mistake breaks a rule. None was
+a fault of a page alone: a link to nowhere, a script that throws. A crawl
+would see those, and so would a plain look at each page the tests are
+answered, with no crawl ("Links and pages" in `mvp-2.md`). That smaller idea
+stays. Choosing the next move more cleverly was not run: a better choice cannot
+give back a factor of eight. Boxes to tick, radio buttons, files and the back
+button were not in the prototype.
+
+**What would reopen it**: an application whose faults lie in its pages and
+not in its rules, or a page move that costs what a request does.
+
+The full numbers are on the owner's machine
+(`/mnt/ssd/replaceable/kissly-crawl-design/RESULTS.md`).
+
+## The decision, before the trial
 
 - **One engine.** The crawl is a new kind of move inside today's random runs,
   which already have people, workers' endings, the clock, shortening and
@@ -20,8 +65,7 @@ word for the trial alone, step one below, later that day.
 
 ## What it would pay back, by the mistakes we have
 
-Asked by the owner on 2026-12-29. By reading, not measured: the crawl never
-ran. A line for each mistake is at the end of this page.
+Asked by the owner on 2026-12-29. By reading, before the trial. A line for each mistake is at the end of this page.
 
 **Of the 49 real mistakes attackers found, at most 2 to 4 would stop a crawl. It pays
 where a rule is already written as an `assert` and pages lead to breaking it.

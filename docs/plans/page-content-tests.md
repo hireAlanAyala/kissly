@@ -58,6 +58,3 @@ ann clicks "Cancel this booking"
   shown; a button under another one reads as there. Said in the guide today.
 - **The least that is worth having**: text in a place, and an attribute of an
   element. Then one real application's pages, to see what else is missed.
-
-It would serve the crawl that acts like a person too: the failing run it writes out
-could say what the page had.
