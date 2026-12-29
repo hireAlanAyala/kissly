@@ -99,6 +99,10 @@ comptime {
     _ = @import("arguments_gone.zig");
     _ = @import("project_tools.zig");
     _ = @import("start_address.zig");
+    _ = @import("command_error.zig");
+    _ = @import("error_texts_test.zig");
+    _ = @import("framework/failure_words.zig");
+    _ = @import("framework/start_error.zig");
     _ = @import("start_refusal.zig");
     _ = @import("pack_start.zig");
     _ = @import("start_command.zig");
@@ -407,6 +411,7 @@ const excluded_files = [_][]const u8{
     "src/integration_packs_tests.zig",
     "src/integration_tests_data.zig",
     "src/integration_tests_commands.zig",
+    "src/integration_tests_errors.zig",
     "src/integration_tests_keep.zig",
     "src/integration_tests_room.zig",
     "src/integration_tests_address.zig",
@@ -462,6 +467,7 @@ const excluded_files = [_][]const u8{
     "src/framework/stdx/stdx.zig",
     "src/framework/stdx/bit_set.zig",
     "src/framework/stdx/bounded_array.zig",
+    "src/framework/stdx/error_shape.zig",
     "src/framework/stdx/flags.zig",
     "src/framework/stdx/near.zig",
     "src/framework/stdx/part.zig",

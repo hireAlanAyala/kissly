@@ -37,9 +37,9 @@ comptime {
     assert(runs_max == protocol.worker_processes_default - protocol.worker_processes_kept);
 }
 
-/// What the refused request's record and log line say of it.
+/// What the refused request's record and its line of the log say of it.
 const refusal = std.fmt.comptimePrint(
-    "worker.charge_card, 1 more, and its {d} places are taken: {d} wait, run",
+    "; cause: worker.charge_card, 1 more, and its {d} places are taken: {d} wait, run",
     .{ places_max, places_max },
 );
 

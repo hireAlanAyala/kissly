@@ -83,7 +83,7 @@ test "recipe: a note, and its summary by a worker, in a browser" {
     );
     try dev.wait_until_log_count("rebuilt\n", 1);
     try browse(shell, project, dev.port, "failed");
-    try dev.wait_until_log_count("it threw: the AI is down", 2);
+    try dev.wait_until_log_count("; saved: nothing; cause: the AI is down; help: ", 2);
 }
 
 /// The recipe's service answers for a note once the browser's run wrote

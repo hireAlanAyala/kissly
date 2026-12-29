@@ -52,6 +52,7 @@ const auth = @import("auth.zig");
 const sse = @import("sse.zig");
 const protocol = @import("protocol.zig");
 const failure_record = @import("failure_record.zig");
+const failure_words = @import("failure_words.zig");
 const cross_site = @import("cross_site.zig");
 const kissly = @import("kissly.zig");
 
@@ -375,7 +376,7 @@ const escaped_growth_max = 6;
 
 /// The section's own words, every shown value aside. Measured by the
 /// test "the record's section: the worst case fits", which writes every
-/// value at its longest: about 1,200 bytes today, given room to be
+/// value at its longest: about 1,700 bytes at most, given room to be
 /// reworded.
 const section_words_max = 2048;
 
@@ -714,21 +715,34 @@ fn section_write(
         return;
     };
     out.raw(pre_open);
-    out.raw("action     .");
-    out.escaped(shown.operation);
-    out.raw("&#10;stage      ");
-    out.escaped(shown.stage);
-    out.raw("&#10;cause      ");
+    const said = failure_words.Said.of(shown.cause, shown.text);
+    const about = failure_words.of(shown.cause);
+    out.raw("error[");
     out.escaped(@tagName(shown.cause));
-    out.raw(" (");
-    out.escaped(@tagName(failure_record.kind_of(shown.cause)));
-    out.raw(")&#10;applied    ");
-    switch (outcome) {
-        .nothing_applied, .failed => out.raw("nothing"),
-        .saved_not_shown => if (shown.applied_op > 0)
-            out.print("the writes, in log entry {d}", .{shown.applied_op})
-        else
-            out.raw("the writes"),
+    out.raw("]: .");
+    out.escaped(shown.operation);
+    out.raw(": ");
+    out.escaped(about.what);
+    if (said.place.len > 0) {
+        out.raw("&#10;  --&gt; ");
+        out.escaped(said.place);
+    }
+    out.raw("&#10;  = saved: ");
+    out.raw(failure_words.saved(switch (outcome) {
+        .nothing_applied => .nothing_applied,
+        .failed => .failed,
+        .saved_not_shown => .saved_not_shown,
+    }));
+    if (said.text.len > 0) {
+        out.raw("&#10;  = cause: ");
+        out.escaped(said.text);
+    }
+    out.raw("&#10;  = help: ");
+    out.escaped(about.help);
+    out.raw("&#10;&#10;stage      ");
+    out.escaped(shown.stage);
+    if (outcome == .saved_not_shown and shown.applied_op > 0) {
+        out.print("&#10;log entry  {d}", .{shown.applied_op});
     }
     out.raw("&#10;call took  ");
     if (shown.call_duration) |duration| {
@@ -736,15 +750,9 @@ fn section_write(
     } else {
         out.raw("no call was sent");
     }
-    if (shown.text.len > 0) {
-        out.raw("&#10;error      ");
-        out.escaped(shown.text);
-    }
     out.raw("</pre>");
     if (shown.cause == .items_undeliverable) out.raw(items_undeliverable_help);
     if (shown.cause == .items_unplaceable) out.raw(items_unplaceable_help);
-    if (shown.cause == .time_limit) out.raw(time_limit_help);
-    if (shown.cause == .sidecar_closed) out.raw(sidecar_closed_help);
     const written = shown.written orelse {
         out.raw("<p>Not recorded: this server keeps no failure record (there was no room " ++
             "for it when it started; its log says so).</p></section>");
@@ -795,19 +803,6 @@ const handlers_down_help = "<p>Your handlers are not running, so nothing ran for
 const unplaced_help = "<p>More requests came at once than the handlers could take, and this " ++
     "one had waited its time, so nothing ran for it and nothing was recorded. If only a few " ++
     "were sent, an action that takes seconds keeps the others waiting.</p>";
-
-/// What a CALL that was not answered in time most often is. One process
-/// answers one CALL at a time, so the loop may be another action's.
-const time_limit_help = std.fmt.comptimePrint("<p>It gave no answer in {d} seconds, and the " ++
-    "process that ran it was stopped. Most often that is a loop that does not end, or work " ++
-    "that belongs in a <code>[worker]</code>. The process runs one action at a time: if " ++
-    "others were asked for at once, it may have been one of those.</p>", .{
-    @divExact(protocol.sidecar_response_timeout_ms, std.time.ms_per_s),
-});
-
-const sidecar_closed_help = "<p>The process that runs the handlers ended before it answered. " ++
-    "What it said last is in the terminal that runs the server: a callback that threw, " ++
-    "<code>process.exit</code>, or no memory left.</p>";
 
 /// What a developer can do about `items_undeliverable`: what happened,
 /// why nothing was saved, and the two ways on. Words alone, so that the
@@ -1603,9 +1598,9 @@ test "failure page: in development, the page shows the record and the commands" 
     const shown = test_shown("[handle] .create_order: boom");
     development.shown_set(shown);
     const parts = [_][]const u8{
-        "action     .create_order&#10;stage      handle_pending&#10;" ++
-            "cause      sidecar_failed (application)&#10;applied    nothing&#10;" ++
-            "call took  about 30 ms (3 ticks)&#10;error      [handle] .create_order: boom</pre>",
+        "error[sidecar_failed]: .create_order: it threw&#10;  = saved: nothing&#10;" ++
+            "  = cause: [handle] .create_order: boom&#10;  = help: ",
+        "&#10;&#10;stage      handle_pending&#10;call took  about 30 ms (3 ticks)</pre>",
         "tiger-web failures --data=shop 3f9a0c51d27e4b8890a1c6d2e5f70b13</pre>",
         "tiger-web replay --data=shop 3f9a0c51d27e4b8890a1c6d2e5f70b13</pre>",
         "--development",
@@ -1689,14 +1684,13 @@ test "failure page: in development, a request with no slot is told it has no rec
     try testing.expect(std.mem.indexOf(u8, down, unplaced_help) == null);
 }
 
-test "failure page: in development, what to look for after no answer and an ended process" {
+test "failure page: in development, every cause says what happened and what to do" {
     var buffer: [development_response_size_max]u8 = undefined;
     var development = Development.init("shop");
     var shown = test_shown("");
-    for (
-        [_]failure_record.Cause{ .time_limit, .sidecar_closed, .no_room },
-        [_][2]bool{ .{ true, false }, .{ false, true }, .{ false, false } },
-    ) |cause, says| {
+    for (std.enums.values(failure_record.Cause)) |cause| {
+        // Its request was turned away, and is shown another page.
+        if (cause.declined()) continue;
         shown.cause = cause;
         development.shown_set(shown);
         const len = write_development(
@@ -1708,10 +1702,16 @@ test "failure page: in development, what to look for after no answer and an ende
             &development,
         );
         const body = body_of(buffer[0..len]);
-        const helps = [_][]const u8{ time_limit_help, sidecar_closed_help };
-        for (helps, says) |help, said| {
-            try testing.expectEqual(said, std.mem.indexOf(u8, body, help) != null);
-        }
+        var expected: [1024]u8 = undefined;
+        var out = Out{ .buffer = &expected };
+        out.raw("error[");
+        out.raw(@tagName(cause));
+        out.raw("]: .create_order: ");
+        out.escaped(failure_words.of(cause).what);
+        out.raw("&#10;  = saved: nothing&#10;  = help: ");
+        out.escaped(failure_words.of(cause).help);
+        out.raw("&#10;&#10;stage      ");
+        try testing.expect(std.mem.indexOf(u8, body, out.written()) != null);
     }
 }
 
@@ -1759,7 +1759,7 @@ test "failure page: in development, what is not recorded says so, and replay's r
         try testing.expect(std.mem.indexOf(u8, body, case.says) != null);
         const commands = std.mem.indexOf(u8, body, "tiger-web replay") != null;
         try testing.expectEqual(case.written != null and case.written.? == .written, commands);
-        try testing.expect(std.mem.indexOf(u8, body, "error      ") == null);
+        try testing.expect(std.mem.indexOf(u8, body, "  = cause: ") == null);
         if (!case.timed) try testing.expect(std.mem.indexOf(u8, body, "no call was sent") != null);
     }
     // Writes saved and not shown name their log entry.
@@ -1774,8 +1774,9 @@ test "failure page: in development, what is not recorded says so, and replay's r
         shown.reference,
         &development,
     );
-    const applied = "applied    the writes, in log entry 412";
+    const applied = "  = saved: all of it, and its page was not shown&#10;";
     try testing.expect(std.mem.indexOf(u8, buffer[0..len], applied) != null);
+    try testing.expect(std.mem.indexOf(u8, buffer[0..len], "&#10;log entry  412&#10;") != null);
 }
 
 test "failure page: the database path is one word for the shell" {
@@ -1816,7 +1817,8 @@ test "failure page: the record's section: the worst case fits" {
     section_write(&words, .failed, &development.shown.?, &development);
     try testing.expect(std.mem.indexOf(u8, words.written(), items_undeliverable_help) != null);
     try testing.expect(words.written().len <= section_words_max);
-    for ([_]failure_record.Cause{ .time_limit, .sidecar_closed }) |cause| {
+    for (std.enums.values(failure_record.Cause)) |cause| {
+        if (cause.declined()) continue;
         least.cause = cause;
         development.shown_set(least);
         words = Out{ .buffer = &section_buffer };
@@ -2014,7 +2016,7 @@ test "failure page: the engine's notice in development holds its record, on one 
             if (reference) |value| {
                 try testing.expectEqual(@as(?u128, value), reference_of(body));
                 const parts = [_][]const u8{
-                    "action     .create_order&#10;stage      handle_pending&#10;",
+                    "error[sidecar_failed]: .create_order: it threw&#10;",
                     "tiger-web failures --data=shop 3f9a0c51d27e4b8890a1c6d2e5f70b13</pre>",
                     "tiger-web replay --data=shop 3f9a0c51d27e4b8890a1c6d2e5f70b13</pre>",
                     "&lt;/pre&gt;&lt;/section&gt;&lt;/div&gt;&lt;script&gt;alert(&#39;x&#39;)" ++

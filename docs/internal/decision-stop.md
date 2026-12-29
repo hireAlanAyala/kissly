@@ -183,8 +183,7 @@ must be longer than five seconds, or the wait is cut.
 
 At the limit, or at a kill, a request can still be left without an
 answer. The page's script then says: "No answer came. It is not known
-whether this was saved." That is the truth, and the first half of what
-a person needs. It does not say to look before doing it again.
+whether this was saved. Look before you do it again."
 
 ## Measured
 

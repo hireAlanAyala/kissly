@@ -67,6 +67,7 @@
 //! and `close` asserts a path is never read again.
 
 const std = @import("std");
+const command_error = @import("command_error.zig");
 const assert = std.debug.assert;
 
 const diagnostic = @import("build_diagnostic.zig");
@@ -371,21 +372,29 @@ pub fn close(
             };
             const file: u16 = paths.get(found) orelse added: {
                 if (files.items.len == diagnostic.files_max) {
-                    try stderr.print("error: the handlers and the files they import are more " ++
-                        "than {d} files\n", .{diagnostic.files_max});
+                    try command_error.write(stderr, .files_many, "the actions and the files " ++
+                        "they import are more than {d} files\n" ++
+                        "  = why: the build reads each of them, and no more than that\n" ++
+                        "  = help: import less: put small files together, and leave out what no " ++
+                        "action uses\n", .{diagnostic.files_max});
                     return error.ClosureRefused;
                 }
                 const content = tree.read(arena, found) catch |err| switch (err) {
                     error.OutOfMemory => return error.OutOfMemory,
                     error.FileTooBig => {
-                        try stderr.print("error: '{s}', which '{s}' imports, is larger than " ++
-                            "{d} bytes: the build reads no larger file\n", .{
+                        try command_error.write(stderr, .file_large, "{s} is too large\n" ++
+                            "  --> imported by {s}\n" ++
+                            "  = why: the build reads no file larger than {d} bytes\n" ++
+                            "  = help: move some of it to a file of its own, and data to the " ++
+                            "database, or read it in a [worker]\n", .{
                             found, member.project_path, file_size_max,
                         });
                         return error.ClosureRefused;
                     },
                     error.Unreadable => {
-                        try stderr.print("error: cannot read '{s}', which '{s}' imports\n", .{
+                        try command_error.write(stderr, .file_unread, "{s} cannot be read\n" ++
+                            "  --> imported by {s}\n" ++
+                            "  = help: `ls -l` says whether it is there, and whose it is\n", .{
                             found, member.project_path,
                         });
                         return error.ClosureRefused;
@@ -401,8 +410,13 @@ pub fn close(
             if (member_of.contains(file)) continue;
             bytes += files.items[file].content.len;
             if (bytes > bytes_max) {
-                try stderr.print("error: the handlers and the files they import are more " ++
-                    "than {d} bytes; the last reached is '{s}'\n", .{ bytes_max, found });
+                try command_error.write(stderr, .files_large, "the actions and the files they " ++
+                    "import are more than {d} bytes\n" ++
+                    "  --> {s}, the last that was read\n" ++
+                    "  = why: the build reads each of them, and no more than that\n" ++
+                    "  = help: import less: leave out what no action uses\n", .{
+                    bytes_max, found,
+                });
                 return error.ClosureRefused;
             }
             try member_of.put(arena, file, @intCast(members.items.len));
@@ -444,8 +458,10 @@ fn configuration_check(
         const path = queue.items[next];
         if (tree.kind(path) != .file) continue;
         if (next == configurations_max or files.items.len == diagnostic.files_max) {
-            try stderr.print("error: tsconfig.json extends more than {d} files, one after " ++
-                "the other: the build reads each for `paths`, and reads no more\n", .{
+            try command_error.write(stderr, .files_many, "tsconfig.json extends more than {d} " ++
+                "files, one after the other\n" ++
+                "  = why: the build reads each of them for `paths`, and no more than that\n" ++
+                "  = help: write `paths` in tsconfig.json itself, and extend fewer\n", .{
                 configurations_max,
             });
             return error.ClosureRefused;
@@ -454,8 +470,13 @@ fn configuration_check(
             const content = tree.read(arena, path) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
                 error.FileTooBig, error.Unreadable => {
-                    try stderr.print("error: cannot read '{s}' (at most {d} bytes): the " ++
-                        "build reads it for `paths`\n", .{ path, file_size_max });
+                    try command_error.write(stderr, .file_unread, "{s} cannot be read\n" ++
+                        "  = why: the build reads it for `paths`, and no more of it than {d} " ++
+                        "bytes\n" ++
+                        "  = help: `ls -l` says whether it is there, how large it is and " ++
+                        "whose\n", .{
+                        path, file_size_max,
+                    });
                     return error.ClosureRefused;
                 },
             };

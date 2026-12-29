@@ -22,16 +22,19 @@ test "start: no data folder, address or key: each is said, all in one go" {
     try site.init(null);
     defer site.deinit();
 
-    const data_words = "error: start needs --data=<folder>, the folder the site's data is in\n";
+    const data_words = "error[data_missing]: start needs --data=<folder>, the folder the site's " ++
+        "data is in\n";
     const address_words =
-        "error: start needs --address=<ip>, the address the server listens on\n" ++
+        "error[address_missing]: start needs --address=<ip>, the address the server listens " ++
+        "on\n" ++
+        "  = saved: nothing was changed\n" ++
         "  = why: who can reach the server past your proxy, without https, follows from it, so " ++
         "it is yours to say\n" ++
         "  = help: recommended: --address=127.0.0.1, with the proxy on the same machine. In a " ++
         "container: --address=0.0.0.0, with its port published only to the proxy. With the " ++
-        "proxy on another machine: this machine's private address, as --address=10.0.0.5. " ++
-        "Nothing was changed\n";
-    const key_words = "error: the server has no secret key: SECRET_KEY is not set\n";
+        "proxy on another machine: this machine's private address, as --address=10.0.0.5\n";
+    const key_words = "error[secret_key_missing]: the server has no secret key: SECRET_KEY is " ++
+        "not set\n";
     const data = try std.fmt.allocPrint(site.arena(), "--data={s}", .{site.folder});
     try site.expect_refused(&.{ "start", "--port=0", data }, address_words);
 
@@ -41,12 +44,12 @@ test "start: no data folder, address or key: each is said, all in one go" {
     const address_at = std.mem.indexOf(u8, all, address_words) orelse return missing(all);
     const key_at = std.mem.indexOf(u8, all, key_words) orelse return missing(all);
     try testing.expect(address_at < key_at);
-    try testing.expectEqual(3, std.mem.count(u8, all, "error: "));
+    try testing.expectEqual(3, std.mem.count(u8, all, "error["));
 
     // With --development only the folder is asked for.
     const alone = try site.expect_run(&.{ "start", "--port=0", "--development" }, 1);
     try testing.expect(std.mem.startsWith(u8, alone, data_words));
-    try testing.expectEqual(1, std.mem.count(u8, alone, "error: "));
+    try testing.expectEqual(1, std.mem.count(u8, alone, "error["));
 }
 
 fn missing(said: []const u8) error{TestUnexpectedResult} {
@@ -66,20 +69,22 @@ test "start: --address that is no IP address, or not the machine's, is refused" 
         const address = try std.fmt.allocPrint(site.arena(), "--address={s}", .{name});
         try site.expect_refused(&.{ "start", address, "--port=0", data }, try std.fmt.allocPrint(
             site.arena(),
-            "error: --address={s} is not an IP address\n" ++
+            "error[address_invalid]: --address={s} is not an IP address\n" ++
+                "  = saved: nothing was changed\n" ++
                 "  = why: the server listens on the address it is given. A name can lead to " ++
                 "several, and to another one tomorrow; the port is --port's\n" ++
                 "  = help: --address=127.0.0.1 or --address=::1 is this machine only, 0.0.0.0 " ++
-                "every address of it, and :: every one with IPv6. Nothing was changed\n",
+                "every address of it, and :: every one with IPv6\n",
             .{name},
         ));
     }
     try site.expect_refused(
         &.{ "start", "--address=" ++ address_other, "--port=0", data },
-        "error: " ++ address_other ++ " is not an address of this machine\n" ++
+        "error[address_not_here]: " ++ address_other ++ " is not an address of this machine\n" ++
+            "  = saved: nothing was changed\n" ++
             "  = why: a server listens on an address its own machine has\n" ++
             "  = help: `ip address` lists them. A public address often belongs to the " ++
-            "provider's router, and the machine has a private one. Nothing was changed\n",
+            "provider's router, and the machine has a private one\n",
     );
 }
 
@@ -110,7 +115,7 @@ test "start: a server is reached on its address and on no other, and has its por
     );
     try testing.expect(std.mem.indexOf(u8, taken, try std.fmt.allocPrint(
         site.arena(),
-        "error: port {d} is already in use\n",
+        "error[port_in_use]: port {d} is already in use\n",
         .{site.port},
     )) != null);
     try testing.expect(try reached(site.port, "127.0.0.1"));

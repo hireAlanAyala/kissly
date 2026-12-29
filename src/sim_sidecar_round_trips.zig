@@ -236,7 +236,7 @@ test "sidecar: rerouting a CALL that carried no route is refused → failed" {
 /// One request whose sidecar answers its `calls`-th CALL with the
 /// failure flag; the request is answered `failed` and changes nothing.
 fn expect_failure_flag_failed(h: *TestHarness, calls: u32, call: bool) !void {
-    const mark = marks.check("sidecar failed: .");
+    const mark = marks.check("error[{s}]: {s} .{s} (");
     const resp = h.wait_response() orelse return error.TestUnexpectedResult;
     try mark.expect_hit();
     if (call) {

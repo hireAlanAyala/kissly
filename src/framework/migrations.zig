@@ -37,6 +37,7 @@ const authorizer = @import("authorizer.zig");
 const disk = @import("disk.zig");
 const protocol = @import("protocol.zig");
 const sqlite = @import("sqlite.zig");
+const start_error = @import("start_error.zig");
 const c = sqlite.c;
 
 const log = std.log.scoped(.migrations);
@@ -336,169 +337,170 @@ pub fn refusal_write(
     schema: *const Schema,
     db: []const u8,
 ) !void {
-    const server_count = schema.migrations.len;
+    const outcome: Outcome = .{ .applying = refusal.applying, .db = db };
+    const restore: Restore = .{ .folder = folder_of(db) };
     switch (refusal.reason) {
-        .newer => |*row| {
-            try w.print("error: {s} is newer than this server\n", .{db});
-            try w.print(arrow ++ "migration {d} ({s}), applied {}\n", .{
-                row.number, row.name.slice(), Time{ .ms = row.recorded_at_ms },
-            });
-            if (server_count == 0) {
-                try w.writeAll(why ++ "this server was built with no migrations");
-            } else {
-                try w.print(why ++ "this server was built with migrations 1 to {d}", .{
-                    server_count,
-                });
-            }
-            try w.writeAll(", and runs only on the schema it was built with\n");
-            try w.print(help ++ "start the build that has migration {d}, or a newer one. " ++
-                "To run this one, ", .{row.number});
-            try restore_write(w, folder_of(db));
-            try w.print(" The backup must be from before migration {d}.", .{row.number});
-            try reset_write(w);
-        },
-        .changed => |*row| {
-            try w.print("error: migration {d} has changed since it was applied to {s}\n", .{
-                row.number, db,
-            });
-            try w.print(arrow ++ "{s}, applied {}: SHA-256 {x:0>8}..., this server's is " ++
-                "{x:0>8}...\n", .{
-                row.name.slice(),
-                Time{ .ms = row.recorded_at_ms },
-                row.digest >> (256 - 32),
-                schema.migrations[row.number - 1].digest >> (256 - 32),
-            });
-            try w.writeAll(why ++ "a migration runs once, so what was changed in the file " ++
-                "never reached this database\n" ++ help ++ "put the file back as it was and " ++
-                "write the change as a new migration, then build.");
-            try reset_write(w);
-        },
+        .newer => |*row| try start_error.write(w, .database_newer, "{s} is newer than this " ++
+            "server\n" ++
+            "  --> migration {d} ({s}), applied {}\n" ++
+            "  = saved: {}\n" ++
+            "  = why: this server was built with {}, and runs only on the schema it was built " ++
+            "with\n" ++
+            "  = help: start the build that has migration {d}, or a newer one. To run this one, " ++
+            "{}. The backup must be from before migration {d}." ++ reset_help ++
+            "\n", .{
+            db,
+            row.number,
+            row.name.slice(),
+            Time{ .ms = row.recorded_at_ms },
+            outcome,
+            Built{ .count = schema.migrations.len },
+            row.number,
+            restore,
+            row.number,
+        }),
+        .changed => |*row| try start_error.write(w, .migration_changed, "migration {d} has " ++
+            "changed since it was applied to {s}\n" ++
+            "  --> {s}, applied {}: SHA-256 {x:0>8}..., this server's is {x:0>8}...\n" ++
+            "  = saved: {}\n" ++
+            "  = why: a migration runs once, so what was changed in the file never reached " ++
+            "this database\n" ++
+            "  = help: put the file back as it was and write the change as a new migration, " ++
+            "then build." ++ reset_help ++ "\n", .{
+            row.number,
+            db,
+            row.name.slice(),
+            Time{ .ms = row.recorded_at_ms },
+            row.digest >> (256 - 32),
+            schema.migrations[row.number - 1].digest >> (256 - 32),
+            outcome,
+        }),
         .replaced => |*row| {
             const other = schema.migrations[row.number - 1].name;
-            try w.print("error: migration {d} of {s} is not this server's migration {d}\n", .{
-                row.number, db, row.number,
-            });
-            try w.print(arrow ++ "applied: {s}; this server's: {s}\n", .{
-                row.name.slice(), other,
-            });
-            try w.writeAll(why ++ "two branches gave two migrations one number, or a file was " ++
-                "replaced\n");
-            try w.print(help ++ "keep {s} as {d}, give {s} the next free number, then build.", .{
-                row.name.slice(), row.number, other,
-            });
-            try reset_write(w);
-        },
-        .unrecorded => |*tables| {
-            try w.print("error: {s} has tables and no record of migrations\n", .{db});
-            try w.print(arrow ++ "`{s}`", .{tables.first.slice()});
-            if (tables.count > 1) try w.print(" and {d} more", .{tables.count - 1});
-            try w.writeAll("\n" ++ why ++ "this server did not make them, so it cannot tell " ++
-                "what they are\n");
-            try w.writeAll(help ++ "if this is the wrong folder, correct --data. A new site is " ++
-                "made in a folder of its own: `tiger-web create --data=<folder>`.");
-        },
-        .record_unreadable => |*message| {
-            try w.print("error: {s}'s record of migrations cannot be read\n", .{db});
-            try w.print(arrow ++ "tiger_web_migrations: {s}\n", .{message.slice()});
-            try w.writeAll(why ++ "the table is the server's own, and it did not write it so: " ++
-                "it cannot tell what was applied\n" ++ help);
-            try restore_write(w, folder_of(db));
-        },
-        .schema_differs => |*differs| {
-            try w.print("error: the tables of {s} are not as migration {d} left them\n", .{
-                db, differs.applied,
-            });
-            try w.writeAll(arrow);
-            for (differs.objects[0..differs.objects_count], 0..) |*object, index| {
-                if (index > 0) try w.writeAll("; ");
-                try w.print("{s} `{s}` {s}", .{
-                    object.type.slice(), object.name.slice(), switch (object.change) {
-                        .added => "was added",
-                        .changed => "was changed",
-                        .gone => "is gone",
-                    },
-                });
-            }
-            if (differs.unlisted > 0) try w.print("; and {d} more", .{differs.unlisted});
-            try w.writeAll("\n" ++ why ++ "something other than a migration changed them, and " ++
-                "the server and its next migration were written for the tables as they were\n" ++
-                help ++ "undo it with the sqlite3 tool (the table tiger_web_schema has each as " ++
-                "it was), and write the change as a migration.");
-        },
-        .disk => |*said| try disk_write(w, said, db),
-        .setting => |*refused| {
-            const setting = refused.setting;
-            try w.print("error: {s} does not take the setting {s} = {s}\n", .{
-                db, setting.name, setting.value,
-            });
-            try w.print(arrow ++ "{s} stayed {s}", .{ setting.name, refused.kept.slice() });
-            if (refused.message.slice().len > 0) {
-                try w.print(": {s}", .{refused.message.slice()});
-            }
-            try w.print("\n" ++ why ++ "{s}\n" ++ help ++ "{s}.", .{
-                setting.why, setting.help,
+            try start_error.write(w, .migration_replaced, "migration {d} of {s} is not this " ++
+                "server's migration {d}\n" ++
+                "  --> applied: {s}; this server's: {s}\n" ++
+                "  = saved: {}\n" ++
+                "  = why: two branches gave two migrations one number, or a file was replaced\n" ++
+                "  = help: keep {s} as {d}, give {s} the next free number, then build." ++
+                reset_help ++ "\n", .{
+                row.number, db,               row.number, row.name.slice(), other,
+                outcome,    row.name.slice(), row.number, other,
             });
         },
-        .failed => |*failure| try failure_write(w, failure, refusal.applying, schema, db),
-        .foreign_keys => |*violations| try violations_write(w, violations, db),
+        .unrecorded => |*tables| try start_error.write(w, .database_unrecorded, "{s} has " ++
+            "tables and no record of migrations\n" ++
+            "  --> `{s}`{}\n" ++
+            "  = saved: {}\n" ++
+            "  = why: this server did not make them, so it cannot tell what they are\n" ++
+            "  = help: if this is the wrong folder, correct --data. A new site is made in a " ++
+            "folder of its own: `tiger-web create --data=<folder>`\n", .{
+            db, tables.first.slice(), More{ .word = " and", .count = tables.count - 1 }, outcome,
+        }),
+        .record_unreadable => |*message| try start_error.write(w, .database_unrecorded, "{s}'s " ++
+            "record of migrations cannot be read\n" ++
+            "  --> the table tiger_web_migrations\n" ++
+            "  = saved: {}\n" ++
+            "  = cause: {s}\n" ++
+            "  = why: the table is the server's own, and it did not write it so: it cannot " ++
+            "tell what was applied\n" ++
+            "  = help: {}\n", .{ db, outcome, message.slice(), restore }),
+        .schema_differs => |*differs| try start_error.write(w, .tables_changed, "the tables of " ++
+            "{s} are not as migration {d} left them\n" ++
+            "  --> {}{}\n" ++
+            "  = saved: {}\n" ++
+            "  = why: something other than a migration changed them, and the server and its " ++
+            "next migration were written for the tables as they were\n" ++
+            "  = help: undo it with the sqlite3 tool (the table tiger_web_schema has each as " ++
+            "it was), and write the change as a migration\n", .{
+            db,
+            differs.applied,
+            Changes{ .objects = differs.objects[0..differs.objects_count] },
+            More{ .word = "; and", .count = differs.unlisted },
+            outcome,
+        }),
+        .disk => |*said| try disk_write(w, said, outcome, db),
+        .setting => |*refused| try start_error.write(w, .database_setting, "{s} does not take " ++
+            "the setting {s} = {s}\n" ++
+            "  --> {s} stayed {s}\n" ++
+            "  = saved: {}{}\n" ++
+            "  = why: {s}\n" ++
+            "  = help: {s}\n", .{
+            db,
+            refused.setting.name,
+            refused.setting.value,
+            refused.setting.name,
+            refused.kept.slice(),
+            outcome,
+            SaidLine{ .message = &refused.message },
+            refused.setting.why,
+            refused.setting.help,
+        }),
+        .failed => |*failure| try failure_write(w, failure, refusal.applying, outcome, schema, db),
+        .foreign_keys => |*violations| try violations_write(w, violations, outcome, db),
     }
-    try outcome_write(w, refusal, db);
 }
 
-const arrow = "  --> ";
-const why = "  = why: ";
-const help = "  = help: ";
+/// The cause's line, after the one before it: SQLite's own words, and the
+/// system's name for them. None when there are neither: an empty line is
+/// left out.
+const SaidLine = struct {
+    message: *const Message,
+    errno: std.posix.E = .SUCCESS,
+
+    pub fn format(line: SaidLine, comptime _: []const u8, _: anytype, w: anytype) !void {
+        const said = line.message.slice();
+        if (said.len == 0 and line.errno == .SUCCESS) return;
+        try w.print("\n  = cause: {s}", .{said});
+        if (line.errno == .SUCCESS) return;
+        if (said.len == 0) try w.print("E{s}", .{@tagName(line.errno)}) else {
+            try w.print(" (E{s})", .{@tagName(line.errno)});
+        }
+    }
+};
 
 /// A fault of the file or its disk. Six causes and six texts: each has
 /// a cure of its own, and none is a mistake in the project's SQL.
-fn disk_write(w: anytype, said: *const DiskFault, db: []const u8) !void {
+fn disk_write(w: anytype, said: *const DiskFault, outcome: Outcome, db: []const u8) !void {
+    const cause: SaidLine = .{ .message = &said.message, .errno = said.errno };
+    const middle = "  = saved: {}{}\n";
     switch (said.fault) {
-        .disk_full => try w.print("error: the disk of {s} is full\n", .{db}),
-        .locked => {
-            try w.print("error: {s} is locked by another program", .{db});
-            if (said.holder) |*holder| {
-                try w.print(": {s} (process {d})", .{
-                    if (holder.name().len > 0) holder.name() else "unnamed",
-                    holder.pid,
-                });
-            }
-            try w.writeAll("\n");
-        },
-        .not_writable => try w.print("error: this user may not write {s}\n", .{db}),
-        .damaged => try w.print("error: {s} is damaged\n", .{db}),
-        .not_a_database => try w.print("error: {s} is not a database\n", .{db}),
-        .disk_error => try w.print("error: the disk of {s} failed\n", .{db}),
-    }
-    if (said.message.slice().len > 0) {
-        try w.print(arrow ++ "{s}", .{said.message.slice()});
-        if (said.errno != .SUCCESS) try w.print(" (E{s})", .{@tagName(said.errno)});
-        try w.writeAll("\n");
-    }
-    switch (said.fault) {
-        .disk_full => try w.writeAll(why ++ "nothing is wrong with the database: every row " ++
-            "that was saved is there\n" ++ help ++ room_help),
-        .locked => try w.writeAll(why ++ "something other than a server holds it: the sqlite3 " ++
-            "tool with a transaction open, or a backup being made\n" ++
-            help ++ "end it, then start again."),
-        .not_writable => try w.print(why ++ "the server saves to it, and to files it makes " ++
-            "beside it\n" ++ help ++ "`ls -la {s}` says whose they are: run the server as that " ++
-            "user. If the disk is read-only, `findmnt -T {s}` says so.", .{
-            folder_of(db), db,
+        .disk_full => try start_error.write(w, .disk_full, "the disk of {s} is full\n" ++ middle ++
+            "  = why: nothing is wrong with the database: every row that was saved is there\n" ++
+            "  = help: " ++ room_help ++ "\n", .{ db, outcome, cause }),
+        .locked => try start_error.write(w, .database_locked, "{s} is locked by another " ++
+            "program{}\n" ++ middle ++ "  = why: something other than a server holds it: the " ++
+            "sqlite3 tool with a transaction open, or a backup being made\n" ++
+            "  = help: end it, then start again\n", .{
+            db,
+            disk.HolderSaid{ .holder = if (said.holder) |*holder| holder else null },
+            outcome,
+            cause,
         }),
-        .damaged => {
-            try w.writeAll(why ++ "part of the file is not what SQLite wrote: the disk changed " ++
-                "it, or a program wrote over it\n" ++ help);
-            try restore_write(w, folder_of(db));
-        },
-        .not_a_database => {
-            try w.writeAll(why ++ "the file does not begin as an SQLite database does: another " ++
-                "file is in its place, or its beginning was written over\n" ++
-                help ++ "if this is the wrong folder, correct --data. If it is the right one, ");
-            try restore_write(w, folder_of(db));
-        },
-        .disk_error => try w.writeAll(why ++ "the system could not read or write the file, " ++
-            "which says nothing of the rows in it\n" ++ help ++ "`dmesg` says what the disk " ++
-            "answered. When it works again, start again."),
+        .not_writable => try start_error.write(w, .database_not_writable, "this user may not " ++
+            "write {s}\n" ++ middle ++
+            "  = why: the server saves to it, and to files it makes beside it\n" ++
+            "  = help: `ls -la {s}` says whose they are: run the server as that user. If the " ++
+            "disk is read-only, `findmnt -T {s}` says so\n", .{
+            db, outcome, cause, folder_of(db), db,
+        }),
+        .damaged => try start_error.write(w, .database_damaged, "{s} is damaged\n" ++ middle ++
+            "  = why: part of the file is not what SQLite wrote: the disk changed it, or a " ++
+            "program wrote over it\n" ++
+            "  = help: {}\n", .{ db, outcome, cause, Restore{ .folder = folder_of(db) } }),
+        .not_a_database => try start_error.write(w, .not_a_database, "{s} is not a database\n" ++
+            middle ++
+            "  = why: the file does not begin as an SQLite database does: another file is in " ++
+            "its place, or its beginning was written over\n" ++
+            "  = help: if this is the wrong folder, correct --data. If it is the right one, " ++
+            "{}\n", .{ db, outcome, cause, Restore{ .folder = folder_of(db) } }),
+        .disk_error => try start_error.write(w, .database_fault, "the disk of {s} failed\n" ++
+            middle ++
+            "  = why: the system could not read or write the file, which says nothing of the " ++
+            "rows in it\n" ++
+            "  = help: `dmesg` says what the disk answered. When it works again, start again\n", .{
+            db, outcome, cause,
+        }),
     }
 }
 
@@ -506,104 +508,201 @@ fn disk_write(w: anytype, said: *const DiskFault, db: []const u8) !void {
 /// it: rows are in them that are nowhere else, and whoever makes room is
 /// told so.
 pub const room_help = "make room on that disk (`df -h` shows what is free), then start again. " ++
-    "Delete no file whose name begins with the database's: saved rows are in them.";
+    "Delete no file whose name begins with the database's: saved rows are in them";
 
 /// The way out of a database that cannot be used. No text says to delete,
 /// move or copy a file of one: rows were lost by doing what one of ours
 /// said (`docs/plans/keep-the-data.md`). The command moves what is there
 /// aside, all of it together.
-pub fn restore_write(w: anytype, folder: []const u8) !void {
-    try w.print("put your last backup in its place: `tiger-web restore --data={s} <your " ++
-        "backup>`. It keeps what is there now, in a folder beside it.", .{folder});
-}
+pub const Restore = struct {
+    folder: []const u8,
+
+    pub fn format(restore: Restore, comptime _: []const u8, _: anytype, w: anytype) !void {
+        try w.print("put your last backup in its place: `tiger-web restore --data={s} <your " ++
+            "backup>`. It keeps what is there now, in a folder beside it", .{restore.folder});
+    }
+};
 
 /// Which it is, the command itself asks: it deletes no site's data.
-fn reset_write(w: anytype) !void {
-    try w.writeAll(" If it is development data, whose every row can be lost: `tiger-web reset`.");
-}
+const reset_help = " If it is development data, whose every row can be lost: `tiger-web reset`";
 
 /// The folder of a database, as `--data` names it.
 fn folder_of(db: []const u8) []const u8 {
     return std.fs.path.dirname(db) orelse ".";
 }
 
-/// What the database holds now: every refusal ends with it.
-fn outcome_write(w: anytype, refusal: *const Refusal, db: []const u8) !void {
-    const number = refusal.applying orelse
-        return w.writeAll(" Nothing was changed\n");
-    assert(number >= 1);
-    if (number == 1) return w.print(" It was rolled back whole: {s} has no tables yet\n", .{db});
-    try w.print(" Migration {d} was rolled back whole: the database is as migration {d} left " ++
-        "it\n", .{ number, number - 1 });
-}
+/// What the database holds now.
+const Outcome = struct {
+    applying: ?u16,
+    db: []const u8,
+
+    pub fn format(outcome: Outcome, comptime _: []const u8, _: anytype, w: anytype) !void {
+        const number = outcome.applying orelse return w.writeAll("nothing was changed");
+        assert(number >= 1);
+        if (number == 1) {
+            return w.print("nothing: it was rolled back whole, and {s} has no tables yet", .{
+                outcome.db,
+            });
+        }
+        try w.print("nothing of migration {d}: it was rolled back whole, and the database is as " ++
+            "migration {d} left it", .{ number, number - 1 });
+    }
+};
+
+/// The migrations a server has.
+const Built = struct {
+    count: usize,
+
+    pub fn format(built: Built, comptime _: []const u8, _: anytype, w: anytype) !void {
+        if (built.count == 0) return w.writeAll("no migrations");
+        try w.print("migrations 1 to {d}", .{built.count});
+    }
+};
+
+/// How many more there are than are listed; nothing when there are none.
+const More = struct {
+    word: []const u8,
+    count: u64,
+
+    pub fn format(more: More, comptime _: []const u8, _: anytype, w: anytype) !void {
+        if (more.count > 0) try w.print("{s} {d} more", .{ more.word, more.count });
+    }
+};
+
+const Changes = struct {
+    objects: []const ObjectChange,
+
+    pub fn format(changes: Changes, comptime _: []const u8, _: anytype, w: anytype) !void {
+        for (changes.objects, 0..) |*object, index| {
+            if (index > 0) try w.writeAll("; ");
+            try w.print("{s} `{s}` {s}", .{
+                object.type.slice(), object.name.slice(), switch (object.change) {
+                    .added => "was added",
+                    .changed => "was changed",
+                    .gone => "is gone",
+                },
+            });
+        }
+    }
+};
+
+/// The file of a migration, and the line in it when it is known.
+const ScriptPlace = struct {
+    number: u16,
+    schema: *const Schema,
+    line: u32,
+
+    pub fn format(place: ScriptPlace, comptime _: []const u8, _: anytype, w: anytype) !void {
+        if (place.number == 1) try w.writeAll("schema.sql") else {
+            try w.print("migrations/{s}", .{place.schema.migrations[place.number - 1].name});
+        }
+        if (place.line > 0) try w.print(":{d}", .{place.line});
+    }
+};
 
 fn failure_write(
     w: anytype,
     failure: *const ScriptFailure,
     applying: ?u16,
+    outcome: Outcome,
     schema: *const Schema,
     db: []const u8,
 ) !void {
-    if (applying) |number| {
-        if (number == 1) {
-            try w.print("error: schema.sql failed on {s}\n" ++ arrow ++ "schema.sql", .{db});
-        } else {
-            try w.print("error: migration {d} failed on {s}\n" ++ arrow ++ "migrations/{s}", .{
-                number, db, schema.migrations[number - 1].name,
-            });
-        }
-        if (failure.line > 0) try w.print(":{d}", .{failure.line});
-        try w.print(": {s}\n", .{failure.message.slice()});
-    } else {
-        try w.print("error: the foreign keys of {s} cannot be checked\n" ++ arrow ++ "{s}\n", .{
-            db, failure.message.slice(),
-        });
-    }
-    switch (failure.reason) {
-        .constraint => try w.writeAll(why ++ "a row the database holds breaks a constraint the " ++
-            "migration adds\n" ++ help ++ "correct the rows with the sqlite3 tool, or in the " ++
-            "migration above that line, then start again."),
-        .disk_full => try w.writeAll(why ++ "the disk is full: a table made again is there " ++
-            "twice until the migration ends\n" ++ help ++ "make room for about twice the size " ++
-            "of the table, then start again. Delete no file whose name begins with the " ++
-            "database's: saved rows are in them."),
-        .statement => try w.writeAll(why ++ "SQLite could not run the statement on this " ++
-            "database\n" ++ help ++ "correct the migration, or the rows it meets, then build " ++
-            "and start again."),
+    const why: []const u8, const help: []const u8 = switch (failure.reason) {
+        .constraint => .{
+            "a row the database holds breaks a constraint the migration adds",
+            "correct the rows with the sqlite3 tool, or in the migration above that line, then " ++
+                "start again",
+        },
+        .disk_full => .{
+            "the disk is full: a table made again is there twice until the migration ends",
+            "make room for about twice the size of the table, then start again. Delete no file " ++
+                "whose name begins with the database's: saved rows are in them",
+        },
+        .statement => .{
+            "SQLite could not run the statement on this database",
+            "correct the migration, or the rows it meets, then build and start again",
+        },
         // The build refuses the three.
-        .denied, .reserved_name, .needs_empty_table => try w.writeAll(why ++ "a migration may " ++
-            "not hold this statement\n" ++ help ++ "take it out of the migration, then build."),
-    }
+        .denied, .reserved_name, .needs_empty_table => .{
+            "a migration may not hold this statement",
+            "take it out of the migration, then build",
+        },
+    };
+    const number = applying orelse return start_error.write(w, .foreign_keys_unread, "the " ++
+        "foreign keys of {s} cannot be checked\n" ++
+        "  = saved: {}{}\n" ++
+        "  = why: {s}\n" ++
+        "  = help: {s}\n", .{ db, outcome, SaidLine{ .message = &failure.message }, why, help });
+    try start_error.write(w, .migration_failed, "{} failed on {s}\n" ++
+        "  --> {}\n" ++
+        "  = saved: {}{}\n" ++
+        "  = why: {s}\n" ++
+        "  = help: {s}\n", .{
+        MigrationName{ .number = number },
+        db,
+        ScriptPlace{ .number = number, .schema = schema, .line = failure.line },
+        outcome,
+        SaidLine{ .message = &failure.message },
+        why,
+        help,
+    });
 }
 
-fn violations_write(w: anytype, violations: *const Violations, db: []const u8) !void {
+const MigrationName = struct {
+    number: u16,
+
+    pub fn format(name: MigrationName, comptime _: []const u8, _: anytype, w: anytype) !void {
+        if (name.number == 1) return w.writeAll("schema.sql");
+        try w.print("migration {d}", .{name.number});
+    }
+};
+
+fn violations_write(
+    w: anytype,
+    violations: *const Violations,
+    outcome: Outcome,
+    db: []const u8,
+) !void {
     assert(violations.groups_count > 0);
-    try w.print("error: {s} has rows whose foreign keys name no row\n", .{db});
-    for (violations.groups[0..violations.groups_count]) |*group| {
-        try w.print(arrow ++ "{s}: {d} row{s} name{s} no row of {s}", .{
-            group.table.slice(),
-            group.rows,
-            if (group.rows == 1) "" else "s",
-            if (group.rows == 1) "s" else "",
-            group.parent.slice(),
-        });
-        const shown = @min(group.rows, rowids_max);
-        if (group.rowids[0] != null) {
+    try start_error.write(w, .foreign_keys_broken, "{s} has rows whose foreign keys name no " ++
+        "row\n" ++
+        "  --> {}\n" ++
+        "  = saved: {}\n" ++
+        "  = why: a REFERENCES is checked on every write, and a start checks the rows that are " ++
+        "there\n" ++
+        "  = help: delete or correct them with the sqlite3 tool, or in the migration, then " ++
+        "start again. Nothing repairs a row by itself\n", .{
+        db, Groups{ .of = violations }, outcome,
+    });
+}
+
+/// The rows that name no row, a line for each table.
+const Groups = struct {
+    of: *const Violations,
+
+    pub fn format(groups: Groups, comptime _: []const u8, _: anytype, w: anytype) !void {
+        for (groups.of.groups[0..groups.of.groups_count], 0..) |*group, group_index| {
+            if (group_index > 0) try w.writeAll("\n  --> ");
+            try w.print("{s}: {d} row{s} name{s} no row of {s}", .{
+                group.table.slice(),
+                group.rows,
+                if (group.rows == 1) "" else "s",
+                if (group.rows == 1) "s" else "",
+                group.parent.slice(),
+            });
+            if (group.rowids[0] == null) continue;
+            const shown = @min(group.rows, rowids_max);
             try w.writeAll(". First: rowid ");
             for (group.rowids[0..@intCast(shown)], 0..) |rowid, index| {
                 if (index > 0) try w.writeAll(", ");
                 try w.print("{d}", .{rowid.?});
             }
         }
-        try w.writeAll("\n");
+        if (groups.of.rows_unlisted == 0) return;
+        try w.print("\n  --> and {d} rows of other tables", .{groups.of.rows_unlisted});
     }
-    if (violations.rows_unlisted > 0) {
-        try w.print(arrow ++ "and {d} rows of other tables\n", .{violations.rows_unlisted});
-    }
-    try w.writeAll(why ++ "a REFERENCES is checked on every write, and a start checks the rows " ++
-        "that are there\n" ++ help ++ "delete or correct them with the sqlite3 tool, or in the " ++
-        "migration, then start again. Nothing repairs a row by itself.");
-}
+};
 
 /// A time as `2026-12-24T10:12:03Z`. One no server wrote (before 1970,
 /// past the year 9999) is shown as its number.

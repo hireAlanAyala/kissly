@@ -19,6 +19,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
+const command_error = @import("command_error.zig");
 const assert = std.debug.assert;
 
 const c = @import("framework/sqlite.zig").c;
@@ -99,45 +100,39 @@ pub fn check(arena: std.mem.Allocator) !?Refusal {
 
 pub fn write(writer: anytype, refusal: Refusal, project_path: []const u8) !void {
     switch (refusal) {
-        .shared_folder => |name| try writer.print(
-            "error: this project is in a folder shared with another system\n" ++
-                "  --> {s} ({s})\n" ++
-                "  = why: Linux is not told of a file saved there from the other side, so " ++
-                "`dev` would not build it, and a database there is not safe\n" ++
-                "  = help: keep the project in Linux's own file system, in your home " ++
-                "directory: `cp -r . ~/myapp`, and run `tiger-web dev` there. Your editor " ++
-                "can open it from the other side\n",
-            .{ project_path, name },
-        ),
-        .wsl_1 => try writer.writeAll(
-            "error: this is WSL 1, and the server needs WSL 2\n" ++
-                "  = why: WSL 1 has no Linux kernel, and so no io_uring, which the server " ++
-                "does its input and output with\n" ++
-                "  = help: in PowerShell, `wsl --list --verbose` names your distribution, " ++
-                "and `wsl --set-version <name> 2` moves it to WSL 2\n",
-        ),
-        .kernel_old => try writer.print(
-            "error: this Linux kernel has no io_uring the server can use\n" ++
-                "  = why: the server does its input and output with io_uring, of Linux " ++
-                "{d}.{d} or later\n" ++
-                "  = help: update the system, or run it in a virtual machine with a newer " ++
-                "one\n",
-            .{ kernel_min.major, kernel_min.minor },
-        ),
-        .io_uring_sysctl => try writer.writeAll(
-            "error: io_uring is turned off on this machine\n" ++
-                "  = why: the server does its input and output with io_uring, and the " ++
-                "setting kernel.io_uring_disabled is not 0\n" ++
-                "  = help: `sudo sysctl -w kernel.io_uring_disabled=0` turns it on until " ++
-                "the machine restarts\n",
-        ),
-        .io_uring_blocked => try writer.writeAll(
-            "error: io_uring is blocked here\n" ++
-                "  = why: the server does its input and output with io_uring, and Docker " ++
-                "and Podman do not let a container use it unless told to\n" ++
-                "  = help: run `dev` outside the container, or start the container with " ++
-                "`--security-opt seccomp=unconfined`\n",
-        ),
+        .shared_folder => |name| try command_error.write(writer, .folder_shared, "this " ++
+            "project is in a folder shared with another system\n" ++
+            "  --> {s} ({s})\n" ++
+            "  = why: Linux is not told of a file saved there from the other side, so `dev` " ++
+            "would not build it, and a database there is not safe\n" ++
+            "  = help: keep the project in Linux's own file system, in your home directory: " ++
+            "`cp -r . ~/myapp`, and run `tiger-web dev` there. Your editor can open it from " ++
+            "the other side\n", .{ project_path, name }),
+        .wsl_1 => try command_error.write(writer, .wsl_1, "this is WSL 1, and the server " ++
+            "needs WSL 2\n" ++
+            "  = why: WSL 1 has no Linux kernel, and so no io_uring, which the server does " ++
+            "its input and output with\n" ++
+            "  = help: in PowerShell, `wsl --list --verbose` names your distribution, and " ++
+            "`wsl --set-version <name> 2` moves it to WSL 2\n", .{}),
+        .kernel_old => try command_error.write(writer, .kernel_old, "this Linux kernel has no " ++
+            "io_uring the server can use\n" ++
+            "  = why: the server does its input and output with io_uring, of Linux {d}.{d} or " ++
+            "later\n" ++
+            "  = help: update the system, or run it in a virtual machine with a newer one\n", .{
+            kernel_min.major, kernel_min.minor,
+        }),
+        .io_uring_sysctl => try command_error.write(writer, .io_uring_off, "io_uring is " ++
+            "turned off on this machine\n" ++
+            "  = why: the server does its input and output with io_uring, and the setting " ++
+            "kernel.io_uring_disabled is not 0\n" ++
+            "  = help: `sudo sysctl -w kernel.io_uring_disabled=0` turns it on until the " ++
+            "machine restarts\n", .{}),
+        .io_uring_blocked => try command_error.write(writer, .io_uring_blocked, "io_uring " ++
+            "is blocked here\n" ++
+            "  = why: the server does its input and output with io_uring, and Docker and " ++
+            "Podman do not let a container use it unless told to\n" ++
+            "  = help: run `dev` outside the container, or start the container with " ++
+            "`--security-opt seccomp=unconfined`\n", .{}),
     }
 }
 
@@ -322,7 +317,7 @@ test "dev machine: this one is not refused, and every refusal says what to do" {
     for (refusals) |refusal| {
         var text = std.ArrayList(u8).init(arena);
         try write(text.writer(), refusal, "/mnt/c/myapp");
-        try std.testing.expect(std.mem.startsWith(u8, text.items, "error: "));
+        try std.testing.expect(std.mem.startsWith(u8, text.items, "error["));
         try std.testing.expect(std.mem.indexOf(u8, text.items, "\n  = why: ") != null);
         try std.testing.expect(std.mem.indexOf(u8, text.items, "\n  = help: ") != null);
         try std.testing.expect(std.mem.endsWith(u8, text.items, "\n"));

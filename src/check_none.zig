@@ -6,12 +6,16 @@
 //! all the same, by either (`check_units.zig`, `run_say`).
 
 const std = @import("std");
+const command_error = @import("command_error.zig");
 
 const tests_path = "tests";
 
-pub const none_said = "error: nothing was played: the project has no .test file\n" ++
-    "  = help: write tests/home.test, three lines: `test: the home page opens`, `ann GET /`, " ++
-    "`    -> <the action's name> ok`\n";
+pub fn none_write(writer: anytype) !void {
+    try command_error.write(writer, .tests_missing, "nothing was played: the project has no " ++
+        ".test file\n" ++
+        "  = help: write tests/home.test, three lines: `test: the home page opens`, `ann GET " ++
+        "/`, `    -> <the action's name> ok`\n", .{});
+}
 
 /// Whether tests/ holds no test, or is not there. False when it cannot be
 /// read: the program that plays them says why.

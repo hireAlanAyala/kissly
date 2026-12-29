@@ -15,6 +15,7 @@
 //! site's, and not `dev`'s, its mark (`framework/data_mark.zig`).
 
 const std = @import("std");
+const command_error = @import("command_error.zig");
 const assert = std.debug.assert;
 const posix = std.posix;
 
@@ -116,11 +117,12 @@ fn database_make(
     const path = try std.mem.concatWithSentinel(arena, u8, &.{ db, name_suffix }, 0);
     const lock = database_lock.acquire(path, .create) catch |err| {
         switch (err) {
-            error.DatabaseInUse => errors.print("error: another `create` is at work on {s}\n" ++
+            error.DatabaseInUse => command_error.write(errors, .create_running, "another " ++
+                "`create` is at work on {s}\n" ++
                 "  = help: wait for it to end\n", .{db}) catch {},
             // A name that is not a database's yet, so nobody's rows.
-            error.DatabaseLinked => errors.print("error: {s} is a hard link, and what is " ++
-                "made in it would be made in another file too\n" ++
+            error.DatabaseLinked => command_error.write(errors, .database_linked, "{s} is a " ++
+                "hard link, and what is made in it would be made in another file too\n" ++
                 "  = help: take another folder\n", .{path}) catch {},
             error.DatabaseUnopenable => {}, // Said by `acquire`.
         }
@@ -198,7 +200,12 @@ fn refuse(
     what: []const u8,
     err: anyerror,
 ) error{Refused} {
-    errors.print("error: {s} {s}: {s}\n", .{ path, what, @errorName(err) }) catch {};
+    command_error.write(errors, .create_failed, "{s} {s}\n" ++
+        "  = saved: no site was made\n" ++
+        "  = cause: {s}\n" ++
+        "  = help: if the disk is full, make room on it (`df -h` shows what is free); if your " ++
+        "user may not write there, `ls -ld` says whose the folder is. Then give the command " ++
+        "again\n", .{ path, what, @errorName(err) }) catch {};
     return error.Refused;
 }
 

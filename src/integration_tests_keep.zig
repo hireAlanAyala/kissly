@@ -146,22 +146,26 @@ test "keep: a server that loses its files writes every save to one it names, and
         try testing.expectEqualStrings(try replace(&site, "warning: $DATA/$FILE while the " ++
             "server ran on it. The server answers nothing more, and writes every save to a new " ++
             "file in $DATA. Do not kill it: it has the only copy\n" ++
-            "error: $DATA/$FILE while the server ran on it, so the server stopped\n" ++
+            "error[database_lost]: $DATA/$FILE while the server ran on it, so the server " ++
+            "stopped\n" ++
             "  --> $RESCUED\n" ++
-            "  = why: what it saved from then on would have been in no file. Every save it " ++
-            "answered is in the file above (every worker had finished)\n" ++
+            "  = saved: every save it answered is in the file above (every worker had " ++
+            "finished)\n" ++
+            "  = why: what it saved from then on would have been in no file\n" ++
             "  = help: put it in its place, then start again: `tiger-web restore --data=$DATA " ++
             "$RESCUED`\n", file, rescued), said);
         try testing.expectEqual(
             @as(u32, 0o600),
             (try std.fs.cwd().statFile(rescued)).mode & 0o777,
         );
-        const refusal = try replace(&site, "error: what was saved in $DATA is in another file\n" ++
+        const refusal = try replace(&site, "error[saves_elsewhere]: what was saved in $DATA is " ++
+            "in another file\n" ++
             "  --> $RESCUED\n" ++
+            "  = saved: nothing was changed\n" ++
             "  = why: the database was deleted, moved or replaced while a server ran on it, and " ++
             "before it stopped the server wrote every save it had answered to that file\n" ++
             "  = help: put it in its place, then start again: `tiger-web restore --data=$DATA " ++
-            "$RESCUED`. Nothing was changed\n", file, rescued);
+            "$RESCUED`\n", file, rescued);
         try site.refused(&.{}, refusal);
         // A new, empty database is not made beside it either.
         try site.expect_refused(&.{ "create", try site.data_flag() }, refusal);
@@ -216,17 +220,19 @@ test "keep: a database written over ends the server, and only a backup is named"
         try over.writeAll(content);
         over.close();
         const said = try site.ended();
-        const words = "error: $DATA/$FILE was written over or cut while the server ran on it, " ++
-            "so the server stopped\n" ++
-            "  = why: another program put its bytes into the file, or cut it. Nobody has what " ++
-            "was in it, so no copy was made\n" ++
+        const words = "error[database_lost]: $DATA/$FILE was written over or cut while the " ++
+            "server ran on it, so the server stopped\n" ++
+            "  = saved: nobody has what was in it, so no copy was made\n" ++
+            "  = why: another program put its bytes into the file, or cut it\n" ++
             "  = help: " ++ data.backup_words ++ "\n";
         try testing.expectEqualStrings(try replace(&site, words, harm.file, ""), said);
-        try site.refused(&.{}, "error: the database of $DATA was written over while a server " ++
+        try site.refused(&.{}, "error[database_overwritten]: the database of $DATA was " ++
+            "written over while a server " ++
             "ran on it\n" ++
+            "  = saved: nothing was changed\n" ++
             "  = why: another program put its bytes into tiger_web.db, or cut it or its -wal. " ++
             "What it holds now is not what was saved, and nobody has the rest\n" ++
-            "  = help: " ++ data.backup_words ++ " Nothing was changed\n");
+            "  = help: " ++ data.backup_words ++ "\n");
         try cured(&site, backup);
         site.saved_count = 20;
         try site.saved_check();
@@ -255,10 +261,11 @@ test "keep: SQLite's index of the -wal cut away loses no save" {
     site.server = null;
     const said = try site.said_until_end(&server);
     if (try server.wait() == .Exited) {
-        try testing.expect(std.mem.endsWith(u8, said, try replace(&site, "\nerror: " ++
-            "$DATA/tiger_web.db-shm was written over or cut while the server ran on it, so the " ++
-            "server stopped\n" ++
-            "  = help: start it again: every save is in the other files\n", "", "")));
+        try testing.expect(std.mem.endsWith(u8, said, try replace(&site, "\nerror" ++
+            "[database_lost]: $DATA/tiger_web.db-shm was written over or cut while the server " ++
+            "ran on it, so the server stopped\n" ++
+            "  = saved: every save is in the other files\n" ++
+            "  = help: start it again\n", "", "")));
     }
     try site.start(&.{});
     try site.saved_check();
@@ -297,8 +304,9 @@ test "keep: a development server that loses its files ends, and copies nothing" 
     try site.start(&.{});
     try site.save_many(3);
     try std.fs.cwd().deleteFile(try site.path("tiger_web.db"));
-    try testing.expectEqualStrings(try replace(&site, "error: $DATA/tiger_web.db was deleted or " ++
-        "moved while the server ran on it, so the server stopped\n" ++
+    try testing.expectEqualStrings(try replace(&site, "error[database_lost]: $DATA/tiger_web.db " ++
+        "was deleted or moved while the server ran on it, so the server stopped\n" ++
+        "  = saved: nothing is kept of development data\n" ++
         "  = help: start it again\n", "", ""), try site.ended());
     try testing.expectError(error.FileNotFound, name_find(&site, "tiger_web.db.rescu"));
     // A new one, as `dev` does.
@@ -358,9 +366,11 @@ const Covered = struct {
     }
 };
 
-const covered_words = "error: what was saved could not be written to a new file: $DATA has no " ++
-    "room: 1 MB are needed, and 0 MB are free\n" ++
-    "  = why: the database is gone, and this server has the only copy of it. ";
+const covered_words = "error[rescue_failed]: what was saved could not be written to a new " ++
+    "file\n" ++
+    "  = saved: this server has the only copy of it, and the database is gone\n" ++
+    "  = cause: $DATA has no room: 1 MB are needed, and 0 MB are free\n" ++
+    "  = why: ";
 const covered_help = "\n  = help: make $DATA a folder it can write in, with room. It tries " ++
     "every 2 seconds, and ends when the copy is made\n";
 
@@ -372,16 +382,19 @@ test "keep: a server with no room for the copy stays, says so, and writes it whe
     defer covered.site.deinit();
 
     const site = &covered.site;
-    try covered.expect_said(covered_words ++ "Do not kill it" ++ covered_help);
+    try covered.expect_said(covered_words ++ "killing it (kill -9) loses the " ++
+        "saves" ++ covered_help);
     // Asked to end, it does not, and says what would be lost.
     try std.posix.kill(site.server.?.id, std.posix.SIG.TERM);
-    try covered.expect_said(covered_words ++ "So it does not end now, as it was asked to: " ++
+    try covered.expect_said(covered_words ++ "it does not end now, as it was asked to: " ++
         "killing it (kill -9) loses the saves" ++ covered_help);
     // It has the folder: no other server, and no restore, takes it now.
-    const busy = "error: a server is still writing what was saved in $DATA to another file\n" ++
+    const busy = "error[rescue_running]: a server is still writing what was saved in $DATA to " ++
+        "another file\n" ++
+        "  = saved: nothing was changed\n" ++
         "  = why: the database was deleted, moved or replaced while it ran\n" ++
         "  = help: wait for it to end, and do not kill it: it has the only copy. What it says " ++
-        "then names the file. Nothing was changed\n";
+        "then names the file\n";
     const said_busy = try site.expect_run(&.{
         "start", "--development", "--port=0", try data_argument(site, site.folder),
     }, 1);
@@ -405,12 +418,14 @@ test "keep: a server killed while it waits for room is said by the next start" {
     try covered.expect_said(covered_words);
     try site.kill();
     site.development = true;
-    const words = "error: a server lost the database of $DATA, and was killed while it wrote " ++
-        "what was saved to another file\n" ++
+    const words = "error[rescue_stopped]: a server lost the database of $DATA, and was killed " ++
+        "while it wrote what was saved to another file\n" ++
+        "  = saved: nothing was changed\n" ++
         "  = why: the database was deleted, moved or replaced under it. The copy is not whole, " ++
         "so saves of the time since your last backup may be lost\n" ++
-        "  = help: " ++ data.backup_words ++ " If the database was only moved, that file, given " ++
-        "to the same command, has the saves. Nothing was changed\n";
+        "  = help: " ++ data.backup_words ++ ". If the database was only moved, that file, " ++
+        "given " ++
+        "to the same command, has the saves\n";
     try site.refused(&.{}, words);
 }
 
@@ -516,27 +531,33 @@ test "backup: what it does not write over, and where it makes none" {
     const argument = try data_argument(&site, site.folder);
     const file = try site.path("shop.db");
     try std.fs.cwd().writeFile(.{ .sub_path = file, .data = "kept" });
-    try site.expect_refused(&.{ "backup", argument, file }, "error: $DATA/shop.db is there " ++
-        "already, and a backup is never written over a file\n" ++
-        "  = help: take another name, with the day in it. Nothing was changed\n");
-    try site.expect_refused(&.{ "backup", argument, site.folder }, "error: '$DATA' is a folder, " ++
-        "and a backup is one file\n" ++
-        "  = help: name the file: `tiger-web backup --data=$DATA $DATA/shop.db`. Nothing was " ++
-        "made\n");
-    try site.expect_refused(&.{ "backup", argument, try site.path("none/shop.db") }, "error: " ++
-        "the folder $DATA/none is not there\n" ++
+    try site.expect_refused(&.{ "backup", argument, file }, "error[backup_exists]: " ++
+        "$DATA/shop.db is there already, and a backup is never written over a file\n" ++
+        "  = saved: nothing was changed\n" ++
+        "  = help: take another name, with the day in it\n");
+    try site.expect_refused(&.{ "backup", argument, site.folder }, "error[backup_is_folder]: " ++
+        "'$DATA' is a folder, and a backup is one file\n" ++
+        "  = saved: nothing was made\n" ++
+        "  = help: name the file: `tiger-web backup --data=$DATA $DATA/shop.db`\n");
+    const absent = try site.path("none/shop.db");
+    try site.expect_refused(&.{ "backup", argument, absent }, "error[folder_missing]: the " ++
+        "folder " ++
+        "$DATA/none is not there\n" ++
+        "  = saved: nothing was made\n" ++
         "  = why: a backup makes no folder: a disk that is not mounted looks like this too\n" ++
-        "  = help: mount it, or make the folder. Nothing was made\n");
+        "  = help: mount it, or make the folder\n");
     const among = try site.path("tiger_web.db.old");
-    try site.expect_refused(&.{ "backup", argument, among }, "error: " ++
+    try site.expect_refused(&.{ "backup", argument, among }, "error[backup_among_data]: " ++
         "$DATA/tiger_web.db.old would be among the site's own files\n" ++
+        "  = saved: nothing was made\n" ++
         "  = why: names there that begin with tiger_web.db are the server's, and a restore " ++
         "moves them aside\n" ++
-        "  = help: name a file in another folder, best on another disk. Nothing was made\n");
+        "  = help: name a file in another folder, best on another disk\n");
     const nothing = try data_argument(&site, try site.path("nothing"));
     try std.fs.cwd().makePath(try site.path("nothing"));
     const said = try site.expect_run(&.{ "backup", nothing, try site.path("a.db") }, 1);
-    try testing.expect(std.mem.startsWith(u8, said, "error: there is no database in "));
+    try testing.expect(std.mem.startsWith(u8, said, "error[database_missing]: there is no " ++
+        "database in "));
     try std.fs.cwd().deleteDir(try site.path("nothing"));
 }
 
@@ -577,11 +598,12 @@ test "backup and restore: a disk without room is refused, and one that fills lea
         try testing.expectEqualStrings(before, try site.files_read());
     }
     try site.fill("fill-", 62);
-    const words = "error: the disk of $DATA has no room for a copy of the database: 65 MB are " ++
+    const words = "error[disk_full]: the disk of $DATA has no room for a copy of the " ++
+        "database: 65 MB are " ++
         "needed, and 62 MB are free\n" ++
+        "  = saved: nothing was made\n" ++
         "  = why: 64 MB of it stay free, for the site to go on\n" ++
-        "  = help: make room on it (`df -h` shows what is free), or take another disk. Nothing " ++
-        "was made\n";
+        "  = help: make room on it (`df -h` shows what is free), or take another disk\n";
     try site.expect_refused(&.{ "backup", argument, file }, words);
     try std.fs.cwd().deleteFile(try site.path("fill-"));
     try site.start(&.{});
@@ -759,11 +781,12 @@ test "restore: every step it can be stopped after is refused by a start, and giv
             1 => older.backup,
             else => restored,
         };
-        const words = try std.fmt.allocPrint(site.arena(), "error: a restore into $DATA was " ++
-            "stopped before it was done\n" ++
+        const words = try std.fmt.allocPrint(site.arena(), "error[restore_stopped]: a restore " ++
+            "into $DATA was stopped before it was done\n" ++
+            "  = saved: nothing is lost: what was there is kept\n" ++
             "  = why: a start now would run on files that are partly the old ones\n" ++
             "  = help: give it again, and it ends what it began: `tiger-web restore " ++
-            "--data=$DATA {s}`. Nothing is lost: what was there is kept\n", .{source});
+            "--data=$DATA {s}`\n", .{source});
         try site.refused(&.{}, words);
         // A development server does not make a new database either.
         try site.refused(&.{"--development"}, words);
@@ -781,21 +804,28 @@ test "restore: a file that is no backup is refused, and nothing is changed" {
     defer site.deinit();
 
     const argument = try data_argument(site, site.folder);
-    const help = "  = help: name the file `tiger-web backup` made. Nothing was changed\n";
+    const help = "  = help: name the file `tiger-web backup` made\n";
     const file = try std.fs.path.join(site.arena(), &.{ site.folder, "file" });
-    try site.expect_refused(&.{ "restore", argument, file }, "error: $DATA/file cannot be " ++
-        "restored from: it is not there\n" ++ help);
+    try site.expect_refused(&.{ "restore", argument, file }, "error[backup_unread]: $DATA/file " ++
+        "cannot be restored from\n" ++
+        "  = saved: nothing was changed\n" ++
+        "  = cause: it is not there\n" ++ help);
     try std.fs.cwd().writeFile(.{ .sub_path = file, .data = "" });
-    try site.expect_refused(&.{ "restore", argument, file }, "error: $DATA/file is not a " ++
-        "database\n  = why: it is empty\n" ++ help);
+    try site.expect_refused(&.{ "restore", argument, file }, "error[not_a_database]: $DATA/file " ++
+        "is not a database\n" ++
+        "  = saved: nothing was changed\n" ++
+        "  = why: it is empty\n" ++ help);
     try std.fs.cwd().writeFile(.{ .sub_path = file, .data = "\x1f\x8b packed" });
-    try site.expect_refused(&.{ "restore", argument, file }, "error: $DATA/file is not a " ++
-        "database\n  = why: it does not begin as an SQLite database does. One that is packed is " ++
-        "unpacked first\n" ++ help);
-    try site.expect_refused(&.{ "restore", argument, site.folder }, "error: $DATA is a folder, " ++
-        "and a restore is from a file\n" ++
+    try site.expect_refused(&.{ "restore", argument, file }, "error[not_a_database]: $DATA/file " ++
+        "is not a database\n" ++
+        "  = saved: nothing was changed\n" ++
+        "  = why: it does not begin as an SQLite database does. One that is packed is unpacked " ++
+        "first\n" ++ help);
+    try site.expect_refused(&.{ "restore", argument, site.folder }, "error[backup_is_folder]: " ++
+        "$DATA is a folder, and a restore is from a file\n" ++
+        "  = saved: nothing was changed\n" ++
         "  = help: name the database in it: `tiger-web restore --data=$DATA " ++
-        "$DATA/tiger_web.db`. Nothing was changed\n");
+        "$DATA/tiger_web.db`\n");
 
     // One page in its middle written over.
     const content = try std.fs.cwd().readFileAlloc(site.arena(), older.backup, 1 << 30);
@@ -805,8 +835,8 @@ test "restore: a file that is no backup is refused, and nothing is changed" {
     const said = try site.expect_run(&.{ "restore", argument, file }, 1);
     try testing.expect(std.mem.indexOf(u8, said, "/file is damaged, so it was not put in " ++
         "place\n  --> ") != null);
-    try testing.expect(std.mem.endsWith(u8, said, "\n  = help: take the backup before it. " ++
-        "Nothing was changed\n"));
+    try testing.expect(std.mem.endsWith(u8, said, "\n  = saved: nothing was changed\n  = " ++
+        "help: take the backup before it\n"));
     try testing.expectEqualStrings(before, try site.files_read());
 
     // Not under a server.

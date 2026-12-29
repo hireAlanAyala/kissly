@@ -16,6 +16,7 @@ const marks = @import("framework/marks.zig");
 const constants = @import("framework/constants.zig");
 const disk = @import("framework/disk.zig");
 const failure_record = @import("framework/failure_record.zig");
+const failure_words = @import("framework/failure_words.zig");
 const paths = @import("framework/testing/paths.zig");
 const saves = @import("framework/saves.zig");
 const sqlite = @import("framework/sqlite.zig").c;
@@ -114,14 +115,14 @@ test "saves: under 64 MB free they are refused and pages answered; taken again a
     const stopped = marks.check("is almost full");
     ticks(&h, look_ticks);
     try expect_said(stopped, "63 MB are free. Until 128 MB are, nothing is saved");
-    const given_up = marks.check("given up:");
+    const given_up = marks.check("error[{s}]: {s} .{s} (");
     try expect_refused(&h, .disk_full);
-    try expect_said(given_up, "There is no room for the database: free some on its disk");
+    try expect_said(given_up, failure_words.of(.disk_full).help);
     try std.testing.expectEqualStrings("not tried: less than 64 MB were free on the " ++
         "database's disk, and saves are taken again at 128 MB", h.failure_newest().?.text());
     // The first has its line and its record; the others are counted.
     try std.testing.expectEqual(1, h.failures_count());
-    const more = marks.check("given up:");
+    const more = marks.check("error[{s}]: {s} .{s} (");
     for (0..3) |_| try expect_refused(&h, .disk_full);
     try more.expect_not_hit();
     try std.testing.expectEqual(1, h.failures_count());
@@ -406,9 +407,9 @@ test "saves: the clock more than an hour behind the last save, until it is set r
     const stopped = marks.check("the clock says");
     ticks(&h, look_ticks);
     try expect_said(stopped, "start the server again with --clock-is-right=20");
-    const given_up = marks.check("given up:");
+    const given_up = marks.check("error[{s}]: {s} .{s} (");
     try expect_refused(&h, .clock_behind);
-    try expect_said(given_up, "Set the clock right, or start the server with");
+    try expect_said(given_up, failure_words.of(.clock_behind).help);
     // Both times, in the record.
     const header = h.failure_newest().?;
     const last: saves.Moment = .{
@@ -557,20 +558,11 @@ fn reads_fail(path: []const u8) !void {
 test "saves: a damaged database, one that is none and a disk that fails are told apart" {
     if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
 
-    const Told = struct { Harm, failure_record.Cause, []const u8, []const u8 };
+    const Told = struct { Harm, failure_record.Cause, []const u8 };
     for ([_]Told{
-        .{
-            .page,       .database_damaged,
-            "malformed", "The database's file is damaged, not by the SQL: put your last backup",
-        },
-        .{
-            .header,          .not_a_database,
-            "not a database", "The database's file is not a database any more, not for the SQL",
-        },
-        .{
-            .read,            .database_fault,
-            "disk I/O error", "The database's disk failed, not the SQL: look at the disk (`dmesg`)",
-        },
+        .{ .page, .database_damaged, "malformed" },
+        .{ .header, .not_a_database, "not a database" },
+        .{ .read, .database_fault, "disk I/O error" },
     }) |told| {
         var beside: Beside = undefined;
         beside.init("sim_sidecar_saves_harm");
@@ -586,9 +578,12 @@ test "saves: a damaged database, one that is none and a disk that fails are told
         h.io.cookie = .none;
         try harm(&beside, told[0]);
         const op = h.wal.?.op;
-        const given_up = marks.check("given up:");
+        const given_up = marks.check("error[{s}]: {s} .{s} (");
         const response = try request(&h, .save);
-        try expect_said(given_up, told[3]);
+        const line = "): {s}; saved: nothing; cause: ";
+        var line_buffer: [512]u8 = undefined;
+        const about = failure_words.of(told[1]).what;
+        try expect_said(given_up, try std.fmt.bufPrint(&line_buffer, line, .{about}));
         try response.expect_failure(.failed);
         const header = h.failure_newest().?;
         try std.testing.expectEqual(@intFromEnum(told[1]), header.cause);

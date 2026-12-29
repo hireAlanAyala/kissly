@@ -1233,7 +1233,9 @@ export function page(ctx, page) { page.html("", {}); }
   const absentError = await thrown(() => generatedLoad(absentPath));
   rmSync(absent, { recursive: true });
   check("not built: not found", absentError ===
-    `error: ${absentPath} not found. Run 'tiger-web build' first`, absentError);
+    "error[handlers_unbuilt]: the project has not been built here\n" +
+    `  --> ${absentPath}\n  = cause: there is no such file\n` +
+    "  = help: `tiger-web build`, in the project's folder, writes it", absentError);
 
   // Built, then the handler file deleted.
   const deleted = projectMake({ ...manifest("save"), [file]: source });
@@ -1242,8 +1244,9 @@ export function page(ctx, page) { page.html("", {}); }
   const deletedError = await thrown(() => generatedLoad(deletedPath));
   rmSync(deleted, { recursive: true });
   check("a handler file deleted since the build: a module not found", deletedError.startsWith(
-    `error: ${deletedPath} imports a module that was not found (`) && deletedError.endsWith(
-    "). A handler file was moved or deleted since the last build: run 'tiger-web build'"),
+    "error[handlers_stale]: a handler file was moved or deleted since the last build\n" +
+    `  --> ${deletedPath}\n  = cause: Cannot find module `) && deletedError.endsWith(
+    "\n  = help: `tiger-web build` binds your functions as the files are now"),
   deletedError);
 
   // Built, then the function renamed.
@@ -1252,8 +1255,10 @@ export function page(ctx, page) { page.html("", {}); }
   const renamedError = await thrown(() => generatedLoad(renamedPath));
   rmSync(renamed, { recursive: true });
   check("a function no longer exported: named", renamedError.startsWith(
-    `error: ${renamedPath} names a function its file no longer exports (`) &&
-    renamedError.includes("missing") && renamedError.endsWith("). Run 'tiger-web build'"),
+    "error[handlers_stale]: a function was renamed since the last build, or is no longer " +
+    `exported\n  --> ${renamedPath}\n  = cause: `) && renamedError.includes("missing") &&
+    renamedError.endsWith("\n  = help: `tiger-web build` binds your functions as the files " +
+      "are now"),
   renamedError);
 
   // Built, then the handlers refused at load.
@@ -1266,7 +1271,9 @@ export function page(ctx, page) { page.html("", {}); }
   const refusedError = await thrown(() => generatedLoad(refusedPath));
   rmSync(refused, { recursive: true });
   check("handlers the sidecar refuses: failed to load", refusedError ===
-    "error: failed to load handlers: x: its handle is not a function", refusedError);
+    `error[handlers_stale]: what was built here cannot be used\n  --> ${refusedPath}\n` +
+    "  = cause: x: its handle is not a function\n  = help: `tiger-web build` writes it again",
+  refusedError);
 
   const loaded = projectMake({ ...manifest("save"), [file]: source });
   const loadedPath = codegen(loaded);

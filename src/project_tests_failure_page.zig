@@ -59,11 +59,11 @@ test "scaffolded project: under dev a failure's page shows its record, and its c
     const hex = try shell.fmt("{x:0>32}", .{reference});
     for ([_][]const u8{
         "<section data-tiger-web-record ",
-        "action     .request_stamp&#10;stage      handle_pending&#10;" ++
-            "cause      sidecar_failed (application)&#10;applied    nothing&#10;call took  ",
-        // The SDK's text names where it threw after it.
-        "&#10;error      [handle] .request_stamp: handle failed after its dispatch " ++
-            "(at src/request_stamp.ts:24:",
+        // The SDK's text names where it threw after it: the place here.
+        "error[sidecar_failed]: .request_stamp: it threw&#10;  --&gt; src/request_stamp.ts:24:",
+        "&#10;  = saved: nothing&#10;  = cause: [handle] .request_stamp: handle failed after " ++
+            "its dispatch&#10;  = help: ",
+        "&#10;&#10;stage      handle_pending&#10;call took  ",
     }) |part| try page_expect(page, part);
 
     const failures_command = try command_of(shell, page, "tiger-web failures ");
@@ -93,7 +93,8 @@ test "scaffolded project: under dev a failure's page shows its record, and its c
         const shown = try shell.exec_raw("sh -c {command}", .{ .command = failures_command });
         try project_tests.replay_expect(shown, 0, &.{
             try shell.fmt("reference         {s}\n", .{hex}),
-            "failure text      [handle] .request_stamp: handle failed after its dispatch",
+            "error[sidecar_failed]: .request_stamp: it threw\n  --> src/request_stamp.ts:24:",
+            "  = cause: [handle] .request_stamp: handle failed after its dispatch\n  = help: ",
             "call took         ",
         }, &.{"call took         no call"});
     }

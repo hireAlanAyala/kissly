@@ -39,12 +39,14 @@ For the developer. This server was started with --development
 (tiger-web dev starts it so): its failure pages show their record.
 Without it, a page ends above.
 
-action     .create_order
+error[sidecar_failed]: .create_order: it threw
+  --> src/pay.ts:31:11
+  = saved: nothing
+  = cause: [handle] .create_order: card number missing
+  = help: correct your code there
+
 stage      handle_pending
-cause      sidecar_failed (application)
-applied    nothing
 call took  under 10 ms
-error      [handle] .create_order: card number missing (at src/pay.ts:31:11)
 
 Read it in full, then run it again, in the project:
 
@@ -63,9 +65,9 @@ What the page says beside the record:
   sidecar was ready, or every place was busy) has no record and no
   reference. The page says so, and where to look: the terminal that
   runs the server.
-- A handler that gave no answer in 5 seconds, and a process that ended
-  before it answered, say what that most often is: a loop that does not
-  end, a callback that threw.
+- What happened, and what to do about it, are the same words the
+  server's log, `tiger-web failures` and `tiger-web check` say
+  ([every cause](#every-cause)).
 - A record that could not be kept says why: more than 8 failures in
   one tick, a write that failed, or no room on the disk when the server
   started.
@@ -87,19 +89,21 @@ Every line the server writes about a failed action begins with its
 reference. Each failure has one summary line:
 
 ```
-ref=3f9a0c51d27e4b8890a1c6d2e5f70b13: given up: request .create_order at handle_pending: sidecar_failed (application), nothing_applied
+ref=3f9a0c51d27e4b8890a1c6d2e5f70b13: error[sidecar_failed]: request .create_order (application, handle_pending): it threw, at src/pay.ts:31:11; saved: nothing; cause: [handle] .create_order: card number missing; help: correct your code there
 ```
 
-It names the action, the step it was in, the cause and what the user
-was told. When your handler threw, a line before it holds what it threw.
+It holds what every error of tiger-web does, in the order they all have
+it, on one line: the cause's name, the action and the step it was in,
+what happened, your file and line, what of it is saved, what your code
+or the database said, and what to do.
 A worker's run that failed has a line of its own, with its dispatch
 and why:
 
 ```
-ref=8c04...: worker failed: .charge_order (dispatch op=412 index=0, worker_failed): card declined
+ref=8c04...: error[worker_failed]: worker .charge_order (dispatch op=412 index=0): it threw, at src/charge_order.ts:18:9; saved: nothing; cause: [worker] .charge_order: card declined; help: correct your code there. The run is not made again. Its failure action .charge_failed is submitted
 ```
 
-The cause's word in brackets says whose problem it is:
+The first word in brackets says whose problem it is:
 
 | Word | Meaning |
 |---|---|
@@ -201,6 +205,61 @@ the same, nothing of it saved:
 
 Nothing of the request was saved. Which rules belong in your schema,
 and which in your handlers: [rules](rules.md).
+
+### Every cause
+
+What each says, wherever a failure is told, and what to do. The
+sentence is about the action, the worker or the cron it names.
+
+| Cause | What happened | What to do |
+|---|---|---|
+| `sidecar_failed` | it threw | correct your code there |
+| `answer_over_limit` | its answer is over a limit | show less at once: a part of the rows, with a link to the next |
+| `answer_violation` | the server cannot read what its handlers answered | build the project again, and start it. If it comes again, it is a fault of tiger-web, not of your project: report it, with these lines |
+| `query_failed` | a query of its prefetch failed | compare the names in it with your migrations |
+| `write_failed` | the database refused a write | compare the write with the rules of its table, in your migrations |
+| `handle_refused` | it wrote or dispatched more than a handle may | save less in one action, or give the rest to a worker |
+| `page_too_large` | its page is larger than an answer holds | show less at once: a part of the rows, with a link to the next |
+| `commit_failed` | the server could not write its own part of the save | start the server again. If it comes again, report it, with these lines |
+| `no_room` | there was no room for what it asked for | wait until the work before it is done: a worker that takes long holds its place |
+| `no_log` | it dispatches a worker, and the server keeps no log now | look in the server's log for why it stopped, then start the server again |
+| `send_failed` | it could not be given to its handlers | wait until they run again: the server's log says what stopped them |
+| `sidecar_closed` | the process that runs its handlers ended before it answered | the server's log has what the process said last: a callback that threw, `process.exit`, or no memory left |
+| `time_limit` | it gave no answer in 5 s | look for a loop that does not end, or work for a worker. One process runs one action at a time, so it may have been another's |
+| `worker_failed` | it threw | correct your code there. The run is not made again |
+| `worker_result_too_large` | its result was larger than a worker's may be | name less in it, and save the rest |
+| `worker_queries_too_many` | it asked more queries than a worker may | ask for several rows in one query, with `queryAll` |
+| `worker_deadline` | it was not done in the time it has | give what it calls a time limit of its own, or the worker longer, with `// timeout` |
+| `worker_process_ended` | the process that runs it ended before it was done | the server's log has what the process said last: a callback that threw, `process.exit`, or no memory left |
+| `worker_server_restarted` | the server was started again before it was done | look at what it does outside, as a payment, before it is asked for again: it may have been done |
+| `refusal_unkept` | it wrote, and then refused without `keep: true` | refuse before the first write, or give `keep: true` to save what it wrote |
+| `items_undeliverable` | its answer is for the page's script, and no script asked | answer with the whole page, `page.html(markup, {})`, when `ctx.call` is null: no call of the page's script asked |
+| `request_deadline` | it waited too long for its turn, and was not run | look for the actions that take long: `tiger-web trace` shows them |
+| `items_unplaceable` | its answer puts an element into a page, or takes one out, and the whole page was asked for | answer with the whole page, `page.html(markup, {})`, when `ctx.call` is null: no call of the page's script asked |
+| `query_several_rows` | a `db.query` of its prefetch found more than one row | read a list with `db.queryAll`, or have the WHERE name one row |
+| `status_unknown` | its status is not one the build read in it | write each status as a text where it is returned, `return "not_found"` |
+| `get_writes` | a GET wrote | read in it, and write in an action that a POST asks for |
+| `sidecar_assertion` | an `assert` in it did not hold | look at what it is given there: either the rows or the assertion are wrong |
+| `sidecar_limit` | it went over a limit | tigerweb/guide/reference-limits.md has each limit, and what to do instead |
+| `sidecar_call_unreadable` | its handlers could not read what the server gave them, and did not run | build the project again, and start it. If it comes again, it is a fault of tiger-web, not of your project: report it, with these lines |
+| `write_constraint` | a rule of the table refused a write | look for the row before the write, and refuse with a status of your own; or change the rule, in a migration |
+| `write_refused` | the database cannot run a write of it | compare the names in it with your migrations |
+| `write_rows_unexpected` | a write changed another number of rows than it said | read the rows first, and refuse when they are not as the write needs them |
+| `database_locked` | another program held the database's lock | end what it does there, and try again |
+| `disk_full` | there is no room for the database | make room on its disk (`df -h` shows what is free), and try again |
+| `database_fault` | the database's disk failed | look at the disk (`dmesg`): your code is not at fault |
+| `route_null` | its route returned null | return the action's id and data in every path that is meant for it; one that is refused on purpose is no mistake |
+| `route_nothing` | its route returned nothing | a path through it has no `return`: add one, of the id and data or of null |
+| `route_id_malformed` | its route returned an id that is none | an id is 32 hex digits in small letters: give the one in the address, or `null` for a new one |
+| `database_not_writable` | the server may not write the database | `ls -la` in its folder says whose the files are: run the server as that user. Or its disk is mounted to be read only |
+| `database_damaged` | the database's file is damaged | put your last backup in its place, with `tiger-web restore` |
+| `not_a_database` | the database's file is not a database any more | put your last backup in its place, with `tiger-web restore` |
+| `clock_behind` | the last save is more than an hour ahead of the clock | set the clock right, or start the server with --clock-is-right=<today> when it is |
+| `pack_expired` | it saved a file that was added over an hour before and never saved | have the file added again, and saved within the hour |
+| `pack_not_read` | it saved the name of a file that was saved before and that none of its rows holds | read the row that holds the file in the prefetch: that shows who may use it |
+| `pack_deleted` | it saved the name of a file that was deleted | have the file added again: a deleted file is not kept a second time |
+| `pack_not_deleted` | it tried to delete a file that it may not delete | give `pack.delete` the name as a row of the prefetch holds it, and delete or change that row in the same handle |
+| `pack_not_shown` | its render answered with a file that cannot be shown | give `page.pack` the name a row holds, and link to it: the page's script can be given no file |
 
 ### A request that is too large
 
@@ -734,7 +793,9 @@ the parameters, the number of columns, a cell's size, the room a
 request has for rows). A refusal names the field and the limit:
 
 ```
-error: bad.json: operation: "create_products": no action of this build has that name
+error[text_refused]: bad.json is not a CALL the handlers can be given
+  = cause: operation: "create_products": no action of this build has that name
+  = help: correct that field. `tiger-web failures <reference> --export-text=<file>` writes a whole one
 ```
 
 The text writes the trip exactly: written as text and read back, it is

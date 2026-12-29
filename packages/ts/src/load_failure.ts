@@ -60,6 +60,8 @@ interface Place {
 }
 
 interface Failure {
+  /** Of the server's own list (`Name`, src/framework/start_error.zig). */
+  name: "handlers_syntax" | "handlers_import" | "handlers_threw";
   title: string;
   places: Place[];
   why: string;
@@ -74,7 +76,7 @@ export async function loadFailureText(error: unknown, genPath: string): Promise<
   const failure = syntaxFailure(error, project) ??
     importFailure(error, project, genPath) ??
     await thrownFailure(error, project, genPath);
-  const lines = [`error: ${failure.title}`];
+  const lines = [`error[${failure.name}]: ${failure.title}`];
   const places = failure.places.slice(0, places_max);
   for (const place of places) lines.push(...placeLines(place, project));
   // Under the last place's bar, as the build writes them.
@@ -136,6 +138,7 @@ function syntaxFailure(error: unknown, project: string): Failure | null {
 
 function syntaxError(text: string, places: Place[]): Failure {
   return {
+    name: "handlers_syntax",
     title: `a handler file is not valid JavaScript: ${lineFirst(text)}`,
     places,
     why: why_whole,
@@ -154,6 +157,7 @@ function importFailure(error: unknown, project: string, genPath: string): Failur
     if (name === undefined) return null;
     const place = importFind(filesOf(project), (specifier) => specifier === name);
     return {
+      name: "handlers_import",
       title: `a handler file imports a module Node does not have: ${name}`,
       places: place === null ? [] : [{ ...place, note: "no such built-in module" }],
       why: why_whole,
@@ -171,6 +175,7 @@ function importFailure(error: unknown, project: string, genPath: string): Failur
       const place = importFind([importer], (specifier) => packageIs(specifier, missing));
       const listed = packageListed(project, missing);
       return {
+        name: "handlers_import",
         title: `a handler file imports a package that is not installed: ${missing}`,
         places: [{
           ...(place ?? { path: importer, line: null, column: null, length: 0 }),
@@ -195,6 +200,7 @@ function importFailure(error: unknown, project: string, genPath: string): Failur
         : message.includes(`node_modules/${packageOf(specifier)}/`))
       : packageFind(project, importer);
     return {
+      name: "handlers_import",
       title: `a handler file's import cannot be loaded: ${ownPaths(lineFirst(message), project)}`,
       places: place === null ? [] : [{ ...place, note: "imported here" }],
       why: why_whole,
@@ -213,6 +219,7 @@ function importFailure(error: unknown, project: string, genPath: string): Failur
     const name = message.match(/does not provide an export named '([^']+)'/)?.[1] ??
       message.match(/^Named export '([^']+)' not found/)?.[1];
     return {
+      name: "handlers_import",
       title: name === undefined
         ? `a handler file's import cannot be loaded: ${lineFirst(message)}`
         : `a handler file imports a name its module does not export: ${name}`,
@@ -258,6 +265,7 @@ async function thrownFailure(error: unknown, project: string, genPath: string): 
     }
   }
   return {
+    name: "handlers_threw",
     title: `a handler file threw as it loaded: ${lineFirst(thrownText(error))}`,
     places,
     why: "code outside a file's functions runs once, as the file loads, before any request is " +

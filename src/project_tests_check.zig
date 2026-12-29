@@ -265,7 +265,7 @@ test "scaffolded project: check runs its handlers in the simulated server, twice
 
     // Nothing but the scaffold and its packages: no build came before.
     try check_expect(shell, project, 2, .{
-        .stderr = "error: nothing was played: the project has no .test file\n",
+        .stderr = "error[tests_missing]: nothing was played: the project has no .test file\n",
     });
     // Nor by it: it says so without compiling the program that plays tests.
     try std.testing.expectError(error.FileNotFound, dir.access("tigerweb/check/bin", .{}));
@@ -457,7 +457,7 @@ fn handlers_changed(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
     }) });
     const line = std.mem.count(u8, source, "\n") + 1;
     for ([_][]const u8{
-        "error: a handler file threw as it loaded: Error: no key\n",
+        "error[handlers_threw]: a handler file threw as it loaded: Error: no key\n",
         try shell.fmt(" --> {s}:{d}:7\n", .{ path, line }),
     }) |text| try check_expect(shell, project, 2, .{ .stderr = text });
 }
@@ -566,7 +566,8 @@ fn audit_expect(arena: std.mem.Allocator, dir: std.fs.Dir, expected: []const u8)
 }
 
 /// `tiger-web check` in the shell's directory, held to its exit code.
-/// What it says on standard error.
+/// What it says on standard error, without what it says once on a machine:
+/// which of these tests builds first is chance.
 fn audit_run(shell: *Shell, exit: u8, arguments: []const []const u8) ![]const u8 {
     const result = try shell.exec_raw("{cli} check {arguments}", .{
         .cli = project_tests.cli_exe,
@@ -574,7 +575,7 @@ fn audit_run(shell: *Shell, exit: u8, arguments: []const []const u8) ![]const u8
     });
     errdefer std.debug.print("{s}\n{s}\n", .{ result.stdout, result.stderr });
     try std.testing.expectEqual(std.process.Child.Term{ .Exited = exit }, result.term);
-    return result.stderr;
+    return machine_first_left_out(result.stderr);
 }
 
 /// A step a test takes for the first time, and what a test no longer
@@ -2614,7 +2615,7 @@ fn tests_refused(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
         .stdout = "1 test passed, 1 step\n",
     });
     try check_tests_expect(shell, project, &.{"tests/hoem.test"}, 2, .{
-        .stderr = "error: tests/hoem.test: there is no such test here\n",
+        .stderr = "error[test_missing]: tests/hoem.test cannot be read\n",
     });
     for ([_][]const u8{
         "note: not played: tests/later/home.test\n",

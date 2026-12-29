@@ -23,7 +23,7 @@ const item_id = "0123456789abcdef0123456789abcdef";
 /// What the worker's `db.query` throws, and where: the database's words,
 /// its SQL, and the line of the project.
 const query_said = "db.query: integer overflow: SELECT abs(-9223372036854775808) AS n " ++
-    "WHERE ?1 <> 'x' (at src/stamp_item.ts:14:";
+    "WHERE ?1 <> 'x'; help: ";
 
 const Declined = struct {
     body: []const u8,
@@ -70,7 +70,8 @@ test "scaffolded project: why a query did not run and a route declined is told w
     // says, and the failure action writes that into the item.
     const query = "{\"id\":\"" ++ item_id ++ "\",\"mode\":\"query\"}";
     try (try dev.request(.POST, "/stamp", query)).expect_ok();
-    try dev.wait_until_log_count("it threw: " ++ query_said, 1);
+    try dev.wait_until_log_count("it threw, at src/stamp_item.ts:14:", 1);
+    try dev.wait_until_log_count("; saved: nothing; cause: " ++ query_said, 1);
     try dev.wait_until_body(.GET, "/", "reason:db.query: integer overflow: SELECT abs(");
     try dev.wait_until_body(.GET, "/", "(at src/stamp_item.ts:14:");
 

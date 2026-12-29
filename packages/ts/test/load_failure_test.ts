@@ -92,7 +92,7 @@ const above = "export interface Row {\n  id: string;\n}\nexport const a = 1;\n";
 
 console.log("a syntax error the build's parser takes:");
 is("declared twice", { source: `${above}const count = 1;\nconst count = 2;\n` },
-  'error: a handler file is not valid JavaScript: The symbol "count" has already been declared\n' +
+  'error[handlers_syntax]: a handler file is not valid JavaScript: The symbol "count" has already been declared\n' +
   " --> src/a.ts:6:7\n  |\n5 | const count = 1;\n6 | const count = 2;\n" +
   '  |       ^ The symbol "count" has already been declared\n  |\n' + "PAD" + why_whole +
   "PAD = help: fix it there and save. The build reads each statement by itself, so an error " +
@@ -100,7 +100,7 @@ is("declared twice", { source: `${above}const count = 1;\nconst count = 2;\n` },
 {
   const got = said({ source: `${above}export const r = /(/;\n` });
   check("a regular expression, which only the engine refuses",
-    got.startsWith("error: a handler file is not valid JavaScript: Invalid regular expression") &&
+    got.startsWith("error[handlers_syntax]: a handler file is not valid JavaScript: Invalid regular expression") &&
     got.includes(" --> src/a.ts:5:18\n") && got.includes("  |                  ^^^ does not compile\n"),
     got);
 }
@@ -108,7 +108,7 @@ is("declared twice", { source: `${above}const count = 1;\nconst count = 2;\n` },
 console.log("an import:");
 is("a package that is not installed", {
   source: `${above}// import x from "left-pad-not";\nimport pad from "left-pad-not/sub";\nconsole.log(pad);\n`,
-}, "error: a handler file imports a package that is not installed: left-pad-not\n" +
+}, "error[handlers_import]: a handler file imports a package that is not installed: left-pad-not\n" +
   ' --> src/a.ts:6:17\n  |\n5 | // import x from "left-pad-not";\n' +
   '6 | import pad from "left-pad-not/sub";\n' +
   "  |                 ^^^^^^^^^^^^^^^^^^ `left-pad-not` is not in node_modules/\n  |\nPAD" + why_whole +
@@ -121,7 +121,7 @@ is("a package that is not installed", {
 
   const builtin = said({ source: `${above}import x from "node:fss";\nconsole.log(x);\n` });
   check("a module Node does not have",
-    builtin.startsWith("error: a handler file imports a module Node does not have: node:fss\n") &&
+    builtin.startsWith("error[handlers_import]: a handler file imports a module Node does not have: node:fss\n") &&
     builtin.includes(" --> src/a.ts:5:15\n"), builtin);
 
   const name = said({
@@ -129,7 +129,7 @@ is("a package that is not installed", {
     files: { "src/b.ts": "export const b = 1;\n" },
   });
   check("a name its module does not export",
-    name.startsWith("error: a handler file imports a name its module does not export: gone\n") &&
+    name.startsWith("error[handlers_import]: a handler file imports a name its module does not export: gone\n") &&
     name.includes(" --> src/a.ts:6:3\n") && name.includes("\n  |   ^^^^ The requested"), name);
 
   const inside = said({
@@ -149,20 +149,20 @@ is("a package that is not installed", {
     after: (project) => rmSync(join(project, "tigerweb/run/src/b.ts")),
   });
   check("a file no longer in the copy",
-    copy.startsWith("error: a handler file's import cannot be loaded: Cannot find module " +
+    copy.startsWith("error[handlers_import]: a handler file's import cannot be loaded: Cannot find module " +
       "'src/b.ts' imported from src/a.ts\n") && copy.includes(" --> src/a.ts:5:19\n"), copy);
 }
 
 console.log("a throw:");
 is("in the file's own code", {
   source: `${above}\n\n\n\n\nthrow new Error("DATABASE_KEY is not set");\n`,
-}, "error: a handler file threw as it loaded: Error: DATABASE_KEY is not set\n" +
+}, "error[handlers_threw]: a handler file threw as it loaded: Error: DATABASE_KEY is not set\n" +
   '  --> src/a.ts:10:7\n   |\n10 | throw new Error("DATABASE_KEY is not set");\n' +
   "   |       ^ thrown here\n   |\nPAD" + why_thrown, "   ");
 is("in a helper, called as the file loads", {
   source: `import { boom } from "${here}../lib/b.ts";\n${above}boom();\n`,
   files: { "lib/b.ts": "export function boom() {\n  throw new TypeError(\"no\");\n}\n" },
-}, "error: a handler file threw as it loaded: TypeError: no\n" +
+}, "error[handlers_threw]: a handler file threw as it loaded: TypeError: no\n" +
   ' --> lib/b.ts:2:9\n  |\n1 | export function boom() {\n2 |   throw new TypeError("no");\n' +
   "  |         ^ thrown here\n  |\n" +
   " --> src/a.ts:6:1\n  |\n5 | export const a = 1;\n6 | boom();\n" +
@@ -173,7 +173,7 @@ is("in a helper, called as the file loads", {
     files: { "src/b.ts": "throw 5;\n" },
   });
   check("no Error, so no line: the file that threw it, not its importer",
-    value.startsWith("error: a handler file threw as it loaded: 5, not an Error\n --> src/b.ts\n"),
+    value.startsWith("error[handlers_threw]: a handler file threw as it loaded: 5, not an Error\n --> src/b.ts\n"),
     value);
 
   const inside = said({
@@ -191,7 +191,7 @@ is("in a helper, called as the file loads", {
     source: `${above}throw new Error("one\\ntwo", { cause: new Error("three") });\n`,
   });
   check("a message of two lines, and a cause: both whole",
-    lines.startsWith("error: a handler file threw as it loaded: Error: one\n") &&
+    lines.startsWith("error[handlers_threw]: a handler file threw as it loaded: Error: one\n") &&
     lines.includes("\n  = thrown: one\n    two\n  = cause: Error: three\n"), lines);
 
   const long = said({ source: `${above}throw new Error("é".repeat(1e6) + "\\n" + "é".repeat(1e6));\n` });
@@ -250,7 +250,7 @@ console.log("where it is said:");
   const path = join(directory, "said");
   const source = `${above}throw new Error("x");\n`;
   const missing = said({ source }, { TIGERWEB_START_FAILURE: path });
-  check("the server's file is not there: printed", missing.startsWith("error: "), missing);
+  check("the server's file is not there: printed", missing.startsWith("error[handlers_threw]: "), missing);
   writeFileSync(path, "");
   const printed = said({ source }, { TIGERWEB_START_FAILURE: path });
   const left = readFileSync(path, "utf8");

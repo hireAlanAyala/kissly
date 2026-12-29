@@ -6,6 +6,7 @@
 //! (EROFS), as a service's often is, is `Unexpected` there.
 
 const std = @import("std");
+const command_error = @import("command_error.zig");
 const assert = std.debug.assert;
 const posix = std.posix;
 
@@ -48,30 +49,47 @@ pub fn refusal_write(
 ) !void {
     if (folder) |path| assert(path.len <= folder_size_max);
     const named = folder orelse "the server's working directory";
-    try writer.print("error: the server could not make the trace's file in {s}\n" ++
-        "  = cause: {s} (E{s})\n", .{
-        named, strerror(@intFromEnum(errno)), std.enums.tagName(posix.E, errno) orelse "?",
-    });
-    try writer.writeAll("  = why: the server writes it in the folder it was started in, ");
-    switch (errno) {
-        .ACCES, .PERM => try writer.print("and its user, {d}, may not write there\n" ++
-            "  = help: let that user write there for the time of the trace, as with " ++
-            "`sudo chown {d} {s}`. The server needs no new start\n", .{ user, user, named }),
-        .ROFS => try writer.print("and that folder can only be read by it\n" ++
+    const cause: Cause = .{ .errno = errno };
+    const title = "the server could not make the trace's file in {s}\n" ++
+        "  = cause: {}\n" ++
+        "  = why: the server writes it in the folder it was started in, ";
+    try switch (errno) {
+        .ACCES, .PERM => command_error.write(writer, .trace_unmade, title ++
+            "and its user, {d}, may not write there\n" ++
+            "  = help: let that user write there for the time of the trace, as with `sudo chown " ++
+            "{d} {s}`. The server needs no new start\n", .{ named, cause, user, user, named }),
+        .ROFS => command_error.write(writer, .trace_unmade, title ++ "and that folder can only " ++
+            "be read by it\n" ++
             "  = help: let the server write there, and start it again. The disk may be mounted " ++
             "read-only (`findmnt -T {s}`), or, under systemd, the service's file may say so " ++
-            "(ReadWritePaths= lets it write in a folder)\n", .{named}),
-        .NOSPC, .DQUOT => try writer.print("and the disk has no room there\n" ++
-            "  = help: make room (`df -h {s}`), and ask again\n", .{named}),
-        .EXIST => try writer.writeAll("named for the second it begins, and another trace began " ++
-            "in this one\n" ++
-            "  = help: ask again\n"),
-        .NOENT => try writer.writeAll("and that folder has been deleted since\n" ++
-            "  = help: start the server again, in the project's folder\n"),
-        else => try writer.writeAll("and the system refused it, as said above\n" ++
-            "  = help: start the server in a folder where its user can make a file\n"),
-    }
+            "(ReadWritePaths= lets it write in a folder)\n", .{ named, cause, named }),
+        .NOSPC, .DQUOT => command_error.write(writer, .trace_unmade, title ++
+            "and the disk has no room there\n" ++
+            "  = help: make room (`df -h {s}`), and ask again\n", .{ named, cause, named }),
+        .EXIST => command_error.write(writer, .trace_unmade, title ++ "named for the second it " ++
+            "begins, and another trace began in this one\n" ++
+            "  = help: ask again\n", .{ named, cause }),
+        .NOENT => command_error.write(writer, .trace_unmade, title ++ "and that folder has been " ++
+            "deleted since\n" ++
+            "  = help: start the server again, in the project's folder\n", .{ named, cause }),
+        else => command_error.write(writer, .trace_unmade, title ++ "and the system refused it\n" ++
+            "  = help: start the server in a folder where its user can make a file\n", .{
+            named, cause,
+        }),
+    };
 }
+
+/// The system's words, with the error's name.
+const Cause = struct {
+    errno: posix.E,
+
+    pub fn format(cause: Cause, comptime _: []const u8, _: anytype, w: anytype) !void {
+        try w.print("{s} (E{s})", .{
+            strerror(@intFromEnum(cause.errno)),
+            std.enums.tagName(posix.E, cause.errno) orelse "?",
+        });
+    }
+};
 
 /// strerror(3), which the standard library does not declare.
 extern "c" fn strerror(errno: c_int) [*:0]const u8;
@@ -84,7 +102,7 @@ test "trace file: why there is none, and the longest of it is one answer" {
 
     try refusal_write(text.writer(), .ACCES, "/srv/shop", 998);
     try std.testing.expectEqualStrings(
-        "error: the server could not make the trace's file in /srv/shop\n" ++
+        "error[trace_unmade]: the server could not make the trace's file in /srv/shop\n" ++
             "  = cause: Permission denied (EACCES)\n" ++
             "  = why: the server writes it in the folder it was started in, and its user, 998, " ++
             "may not write there\n" ++

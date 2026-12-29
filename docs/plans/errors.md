@@ -21,11 +21,35 @@ is worked on, not in one sweep.
     names its action.
   - It is one change of the protocol: the class of a failure, its place
     and its text, with sizes, and the shared test vectors.
-- [ ] 2. **The one shape**, printed by one function for each kind: starts,
-  commands, `check`, the development page, the log's line. The failed
-  request's causes get their table, and the guide its list from it (17 of
-  29 are missing).
-- [ ] 3. **The line of a failed save**, from the build's map.
+- [x] 2. **The one shape**, printed by one function for each kind:
+  - A start's names are in `src/framework/start_error.zig`, a command's in
+    `src/command_error.zig`, the flags' in `stdx/flags.zig`. The words stay
+    where the error is raised; their order, and that there is a `help`, is
+    checked as they are compiled (`stdx/error_shape.zig`).
+  - A failed request's causes have their table,
+    `src/framework/failure_words.zig`: the log's line, the development
+    page, `failures`, `check` and the guide's list ("Every cause") are
+    written from it, and `docs-check` holds the guide to it.
+  - What the commands refuse with, whole, is one file to read:
+    `src/testdata/command_errors.txt`.
+  - The words of every one, those that need a broken machine too, are in
+    `src/testdata/error_texts.txt`: a changed wording is a changed line of
+    it. That such an error is written when it should be has no test for
+    each: step 5.
+  - Not in the shape yet, each seldom seen: `benchmark`, the log's own
+    tool (`replay.zig`), what a process of the handlers says when its
+    environment was cleared, and a promise left behind (`left.ts`).
+- [ ] 3. **The line of a failed save**, from the build's map. What step 2
+  taught about it, for whoever builds it:
+  - The place has its line everywhere: `failure_words.Said` splits it from
+    the end of a record's text, ` (at file:line:column)`. A save that
+    breaks a rule has only to end its text so.
+  - The server knows which write it was and its SQL, and no more. The map
+    is the SQL's text to where the build read it, a constant table of the
+    generated project file, looked up only after a failure.
+  - To be found out first: whether the text the SDK sends is byte for byte
+    the one the scanner read (a template over several lines, a `$name`).
+  - The same SQL written in two places is two places: both are said.
 - [ ] 4. **The names raised in tests**, the gate, and the count of texts
   without a name that may only fall. It finds the 7 of the build's that no
   test causes, and the examples written by hand that no check produces.
@@ -52,7 +76,6 @@ Step 1 is done, and these are left of what it met:
 - A handler that loops for ever is recorded as the surroundings' fault.
 - A worker past its `// timeout`: how long it waited is said, not its
   line.
-- A refused start does not say that nothing was changed.
 
 In the build: `db.query` for a list passes, and fails at its first run; a
 button that calls a function no script has, a misspelt event, a signal no

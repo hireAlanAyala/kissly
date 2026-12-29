@@ -70,12 +70,13 @@ pub fn check(shell: *Shell, project: []const u8) !void {
 
     // In a folder that is not the project's, by the program's whole path.
     const elsewhere = try shell.fmt("{s}/{s}", .{ project, run });
-    try refused(shell, site, elsewhere, try shell.fmt("error: the server was started in {s}, " ++
-        "which is not in a project\n" ++
+    try refused(shell, site, elsewhere, try shell.fmt("error[project_missing]: the server was " ++
+        "started in {s}, which is not in a project\n" ++
+        "  = saved: nothing was changed\n" ++
         "  = why: it runs the project's handlers from the project's folder: no page could be " ++
         "answered\n" ++
-        "  = help: `cd` to the project's folder first, the one with .tigerweb in it " ++
-        "(systemd: WorkingDirectory=). Nothing was changed\n", .{site}));
+        "  = help: `cd` to the project's folder first, the one with .tigerweb in it (systemd: " ++
+        "WorkingDirectory=)\n", .{site}));
 
     // In the project's, of which a part was not copied.
     var dir = try std.fs.openDirAbsolute(project, .{});
@@ -84,12 +85,13 @@ pub fn check(shell: *Shell, project: []const u8) !void {
     try dir.rename(package, package ++ "-taken");
     defer dir.rename(package ++ "-taken", package) catch {};
 
-    try refused(shell, project, run, try shell.fmt("error: the framework's package is not " ++
-        "in {s}\n" ++
-        "  = why: the server runs the project's handlers with " ++ script ++ ", and it is " ++
-        "not there: no page could be answered\n" ++
-        "  = help: build the project there with `tiger-web build`, which writes it. A copy " ++
-        "of a built project needs all of its tigerweb/. Nothing was changed\n", .{project}));
+    try refused(shell, project, run, try shell.fmt("error[package_missing]: the framework's " ++
+        "package is not in {s}\n" ++
+        "  = saved: nothing was changed\n" ++
+        "  = why: the server runs the project's handlers with " ++ script ++
+        ", and it is not there: no page could be answered\n" ++
+        "  = help: build the project there with `tiger-web build`, which writes it. A copy of a " ++
+        "built project needs all of its tigerweb/\n", .{project}));
 }
 
 /// The program that is handed out, and the server it built, hold no path of
@@ -138,22 +140,23 @@ fn node_refused(shell: *Shell, project: []const u8, command: []const u8) !void {
     const path_kept = try shell.arena.allocator().dupe(u8, path);
     defer shell.env.put("PATH", path_kept) catch unreachable;
 
-    const rest = "  = why: the project's handlers run in Node.js, of version 22 or later: no " ++
-        "page could be answered\n" ++
-        "  = help: install a newer one where the server finds it, as /usr/bin/node. A service " ++
+    const why = "  = saved: nothing was changed\n" ++
+        "  = why: the project's handlers run in Node.js, of version 22 or later: no " ++
+        "page could be answered\n";
+    const rest = " where the server finds it, as /usr/bin/node. A service " ++
         "has a PATH of its own, so the `node` of your terminal can be another. Its PATH is {s}. " ++
-        "tigerweb/guide/on-the-internet.md has the commands. Nothing was changed\n";
+        "tigerweb/guide/on-the-internet.md has the commands\n";
     // The shell itself is found by its whole path.
     const run = try shell.fmt("PATH={s} {s}", .{ folder, command });
-    try refused_by(shell, project, run, try shell.fmt("error: the server finds no `node` to run " ++
-        "your handlers with\n" ++ rest, .{folder}));
+    try refused_by(shell, project, run, try shell.fmt("error[node_missing]: the server finds no " ++
+        "`node` to run your handlers with\n" ++ why ++ "  = help: install it" ++ rest, .{folder}));
 
     const node = try shell.fmt("{s}/node", .{folder});
     const file = try std.fs.cwd().createFile(node, .{ .mode = 0o755 });
     try file.writeAll("#!/bin/sh\necho v18.19.1\n");
     file.close();
-    try refused_by(shell, project, run, try shell.fmt("error: node v18.19.1 is too old to run " ++
-        "your handlers\n" ++ rest, .{folder}));
+    try refused_by(shell, project, run, try shell.fmt("error[node_old]: node v18.19.1 is too " ++
+        "old to run your handlers\n" ++ why ++ "  = help: install a newer one" ++ rest, .{folder}));
 }
 
 /// The command, run by a shell in `folder`, serves the project's page.
@@ -325,11 +328,14 @@ fn slow_starts(shell: *Shell, project: []const u8, site: []const u8, command: []
 
     // Two that never do: the server ends by itself, at its limit, and the
     // last it says is why.
-    const first = "error: the server stopped, because your handlers were not ready 30 s after " ++
-        "its start\n  = why: without them it can answer no page. ";
+    const first = "error[handlers_late]: the server stopped, because your handlers were not " ++
+        "ready 30 s after its start\n" ++
+        "  = saved: no table was changed: the version before this one starts on the data as it " ++
+        "is\n";
     for (servers[1..], [_][2][]const u8{
-        .{ "Their process runs, and has not said that it is ready\n", "" },
-        .{ "They were started again", "threw as it loaded: Error: no key for the payments" },
+        .{ "  = why: without them it can answer no page. Their process runs, and has not said " ++
+            "that it is ready\n", "" },
+        .{ "  = cause: ", "threw as it loaded: Error: no key for the payments" },
     }) |*server, words| {
         const term = try ended_wait(server, &timer);
         try std.testing.expectEqual(std.process.Child.Term{ .Exited = 1 }, term);
@@ -343,7 +349,7 @@ fn slow_starts(shell: *Shell, project: []const u8, site: []const u8, command: []
         // the built copy that ran.
         try std.testing.expectEqual(1, std.mem.count(u8, log, reason));
         try std.testing.expectEqual(2, std.mem.count(u8, log, words[1]));
-        try std.testing.expect(std.mem.indexOf(u8, last, ": error: a handler file " ++
+        try std.testing.expect(std.mem.indexOf(u8, last, "error[handlers_threw]: a handler file " ++
             "threw as it loaded: Error: no key for the payments --> src/list_items.ts:") != null);
     }
 }

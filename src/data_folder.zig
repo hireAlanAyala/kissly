@@ -15,6 +15,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
+const start_error = @import("framework/start_error.zig");
 const assert = std.debug.assert;
 
 const disk = @import("framework/disk.zig");
@@ -133,8 +134,9 @@ pub fn backup_refused(arena: std.mem.Allocator, w: anytype, data: []const u8) !b
         try leftover_write(w, folder, left);
         return true;
     }
-    try w.print("error: there is no database in {s}\n" ++
-        "  = help: correct --data: the folder the server was started on. Nothing was made\n", .{
+    try start_error.write(w, .database_missing, "there is no database in {s}\n" ++
+        "  = saved: nothing was made\n" ++
+        "  = help: correct --data: the folder the server was started on\n", .{
         folder,
     });
     return true;
@@ -143,9 +145,11 @@ pub fn backup_refused(arena: std.mem.Allocator, w: anytype, data: []const u8) !b
 /// A reset of the development data was stopped (`reset_command.zig`): files
 /// beside the database may be gone.
 pub fn resetting_write(w: anytype, db: []const u8) !void {
-    try w.print("error: a reset of {s} was stopped before it was done\n" ++
+    try start_error.write(w, .reset_stopped, "a reset of {s} was stopped before it was " ++
+        "done\n" ++
+        "  = saved: nothing was changed\n" ++
         "  = why: files that belong to the database may be deleted already\n" ++
-        "  = help: `tiger-web reset`, in the project, ends it. Nothing was changed\n", .{db});
+        "  = help: `tiger-web reset`, in the project, ends it\n", .{db});
 }
 
 /// The folder itself, or the one it will be made in.
@@ -171,11 +175,13 @@ fn folder_new_refused(
     if (made) {
         if (try folder_refused(w, folder)) return true;
     } else if (kind_of(parent)) |_| {} else |_| {
-        try w.print("error: the folder {s} is not there\n" ++
-            "  = why: " ++ command ++ " makes one folder, the last of the path: a disk that is " ++
-            "not mounted, or a name typed wrong, would be a new place that nobody looks in\n" ++
+        try start_error.write(w, .folder_missing, "the folder {s} is not there\n" ++
+            "  = saved: nothing was made\n" ++
+            "  = why: " ++ command ++ " makes one folder, the last of the path: a disk that " ++
+            "is not mounted, or a name typed wrong, would be a new place that nobody looks " ++
+            "in\n" ++
             "  = help: mount the disk, or correct the path. If it is right, `mkdir -p {s}` " ++
-            "makes what leads to it. Nothing was made\n", .{ parent, parent });
+            "makes what leads to it\n", .{ parent, parent });
         return true;
     }
     // What the folder will be on is what its parent is on.
@@ -185,10 +191,11 @@ fn folder_new_refused(
 /// `create` was given a folder that has a database, or that another
 /// `create` made one in meanwhile.
 pub fn database_there_write(w: anytype, folder: []const u8) !void {
-    try w.print("error: {s} holds a database already\n" ++
+    try start_error.write(w, .database_exists, "{s} holds a database already\n" ++
+        "  = saved: nothing was changed\n" ++
         "  = why: create makes a new one, once, and never in the place of another\n" ++
         "  = help: to run the site on it, give `start` this folder, with --data={s}. For " ++
-        "another site, take another folder. Nothing was changed\n", .{ folder, folder });
+        "another site, take another folder\n", .{ folder, folder });
 }
 
 fn kind_of(path: []const u8) !std.fs.File.Kind {
@@ -198,23 +205,28 @@ fn kind_of(path: []const u8) !std.fs.File.Kind {
 fn folder_refused(w: anytype, folder: []const u8) !bool {
     const kind = kind_of(folder) catch |err| switch (err) {
         error.FileNotFound, error.NotDir => {
-            try w.print("error: the folder {s} is not there\n" ++ missing_why ++
-                "  = help: mount the disk, or correct --data. For a new site, once: " ++
-                "`tiger-web create --data={s}`. Nothing was changed\n", .{ folder, folder });
+            try start_error.write(w, .folder_missing, "the folder {s} is not there\n" ++
+                "  = saved: nothing was changed\n" ++
+                missing_why ++ "  = help: mount the disk, or correct --data. For a new " ++
+                "site, once: `tiger-web create --data={s}`\n", .{ folder, folder });
             return true;
         },
         else => {
-            try w.print("error: the folder {s} cannot be looked into by this user: {s}\n" ++
-                "  = help: `ls -ld {s}` says whose it is: run the server as that user. " ++
-                "Nothing was changed\n", .{ folder, @errorName(err), folder });
+            try start_error.write(w, .folder_closed, "the folder {s} cannot be looked into by " ++
+                "this user: {s}\n" ++
+                "  = saved: nothing was changed\n" ++
+                "  = help: `ls -ld {s}` says whose it is: run the server as that user\n", .{
+                folder, @errorName(err), folder,
+            });
             return true;
         },
     };
     if (kind == .directory) return false;
-    try w.print("error: {s} is a file, and --data names a folder\n" ++
+    try start_error.write(w, .data_is_file, "{s} is a file, and --data names a folder\n" ++
+        "  = saved: nothing was changed\n" ++
         "  = why: a site's data is more than one file, and the server names them\n" ++
         "  = help: --data={s}, when its database is there as " ++ database_name ++
-        ". Nothing was changed\n", .{ folder, std.fs.path.dirname(folder) orelse "." });
+        "\n", .{ folder, std.fs.path.dirname(folder) orelse "." });
     return true;
 }
 
@@ -236,10 +248,11 @@ fn database_missing(
         try leftover_write(w, folder, left);
         return true;
     }
-    try w.print("error: there is no database in {s}\n" ++ missing_why ++
-        "  = help: if the site ran before, its database is in another place: mount its disk, " ++
-        "or correct --data. For a new site, once: `tiger-web create --data={s}`. Nothing was " ++
-        "changed\n", .{ folder, folder });
+    try start_error.write(w, .database_missing, "there is no database in {s}\n" ++
+        "  = saved: nothing was changed\n" ++
+        missing_why ++ "  = help: if the site ran before, its database is in another place: " ++
+        "mount its disk, or correct --data. For a new site, once: `tiger-web create " ++
+        "--data={s}`\n", .{ folder, folder });
     return true;
 }
 
@@ -256,13 +269,15 @@ fn leftover_find(arena: std.mem.Allocator, db: []const u8) !?[]const u8 {
 }
 
 fn leftover_write(w: anytype, folder: []const u8, left: []const u8) !void {
-    try w.print("error: the database of {s} is gone, and files of it are still there\n" ++
+    try start_error.write(w, .database_gone, "the database of {s} is gone, and files of it are " ++
+        "still there\n" ++
         "  --> {s}\n" ++
+        "  = saved: nothing was changed\n" ++
         "  = why: something deleted or moved " ++ database_name ++ " alone. Saved rows may be " ++
         "in what is left\n" ++
-        "  = help: ", .{ folder, left });
-    try migrations.restore_write(w, folder);
-    try w.writeAll(" For a new site, take another folder. Nothing was changed\n");
+        "  = help: {}. For a new site, take another folder\n", .{
+        folder, left, migrations.Restore{ .folder = folder },
+    });
 }
 
 // ---------------------------------------------------------------------
@@ -389,50 +404,70 @@ fn unsettled_refused(arena: std.mem.Allocator, w: anytype, data: []const u8) !bo
 
 pub fn unsettled_write(w: anytype, folder: []const u8, unsettled: *const Unsettled) !void {
     switch (unsettled.*) {
-        .restore_running => try w.print("error: a restore is putting a backup into {s} now\n" ++
-            "  = help: wait for it to end. Nothing was changed\n", .{folder}),
+        .restore_running => try start_error.write(w, .restore_running, "a restore is " ++
+            "putting a backup into {s} now\n" ++
+            "  = saved: nothing was changed\n" ++
+            "  = help: wait for it to end\n", .{folder}),
         .restore_stopped => |source| {
-            try w.print("error: a restore into {s} was stopped before it was done\n" ++
+            try start_error.write(w, .restore_stopped, "a restore into {s} was stopped " ++
+                "before it was done\n" ++
+                "  = saved: nothing is lost: what was there is kept\n" ++
                 "  = why: a start now would run on files that are partly the old ones\n" ++
                 "  = help: give it again, and it ends what it began: `tiger-web restore " ++
-                "--data={s} {s}`. Nothing is lost: what was there is kept\n", .{
+                "--data={s} {s}`\n", .{
                 folder, folder, source orelse "<your backup>",
             });
         },
         .rescued => |files| {
-            try w.print("error: what was saved in {s} is in another file\n", .{folder});
-            for (files) |file| try w.print("  --> {s}\n", .{file});
-            try w.print("  = why: the database was deleted, moved or replaced while a server " ++
-                "ran on it, and before it stopped the server wrote every save it had answered " ++
-                "to that file\n" ++
+            try start_error.write(w, .saves_elsewhere, "what was saved in {s} is in another " ++
+                "file\n" ++
+                "  --> {}\n" ++
+                "  = saved: nothing was changed\n" ++
+                "  = why: the database was deleted, moved or replaced while a server ran on " ++
+                "it, and before it stopped the server wrote every save it had answered to that " ++
+                "file\n" ++
                 "  = help: put it in its place, then start again: `tiger-web restore " ++
-                "--data={s} {s}`. Nothing was changed\n", .{ folder, files[files.len - 1] });
+                "--data={s} {s}`\n", .{
+                folder, Files{ .paths = files }, folder, files[files.len - 1],
+            });
         },
-        .rescue_running => try w.print("error: a server is still writing what was saved in {s} " ++
-            "to another file\n" ++
+        .rescue_running => try start_error.write(w, .rescue_running, "a server is still " ++
+            "writing what was saved in {s} to another file\n" ++
+            "  = saved: nothing was changed\n" ++
             "  = why: the database was deleted, moved or replaced while it ran\n" ++
-            "  = help: wait for it to end, and do not kill it: it has the only copy. What it " ++
-            "says then names the file. Nothing was changed\n", .{folder}),
+            "  = help: wait for it to end, and do not kill it: it has the only copy. What " ++
+            "it says then names the file\n", .{folder}),
         .rescue_stopped => {
-            try w.print("error: a server lost the database of {s}, and was killed while it " ++
-                "wrote what was saved to another file\n" ++
+            try start_error.write(w, .rescue_stopped, "a server lost the database of {s}, and " ++
+                "was killed while it wrote what was saved to another file\n" ++
+                "  = saved: nothing was changed\n" ++
                 "  = why: the database was deleted, moved or replaced under it. The copy is not " ++
                 "whole, so saves of the time since your last backup may be lost\n" ++
-                "  = help: ", .{folder});
-            try migrations.restore_write(w, folder);
-            try w.writeAll(" If the database was only moved, that file, given to the same " ++
-                "command, has the saves. Nothing was changed\n");
+                "  = help: {}. If the database was only moved, that file, given to the same " ++
+                "command, has the saves\n", .{ folder, migrations.Restore{ .folder = folder } });
         },
         .overwritten => {
-            try w.print("error: the database of {s} was written over while a server ran on it\n" ++
+            try start_error.write(w, .database_overwritten, "the database of {s} was written " ++
+                "over while a server ran on it\n" ++
+                "  = saved: nothing was changed\n" ++
                 "  = why: another program put its bytes into " ++ database_name ++ ", or cut it " ++
                 "or its -wal. What it holds now is not what was saved, and nobody has the rest\n" ++
-                "  = help: ", .{folder});
-            try migrations.restore_write(w, folder);
-            try w.writeAll(" Nothing was changed\n");
+                "  = help: {}\n", .{ folder, migrations.Restore{ .folder = folder } });
         },
     }
 }
+
+/// Files, a place each.
+const Files = struct {
+    paths: []const []const u8,
+
+    pub fn format(files: Files, comptime _: []const u8, _: anytype, w: anytype) !void {
+        for (files.paths, 0..) |path, index| {
+            if (index > 0) try w.writeAll("\n  --> ");
+            try w.writeAll(path);
+        }
+    }
+};
 
 // ---------------------------------------------------------------------
 // The place
@@ -443,13 +478,13 @@ fn place_refused(arena: std.mem.Allocator, w: anytype, folder: []const u8) !bool
     const there = if (kind_of(folder)) |_| folder else |_| std.fs.path.dirname(folder) orelse ".";
     const real = std.fs.cwd().realpathAlloc(arena, there) catch there;
     if (try project_find(arena, real)) |project| {
-        try w.print("error: {s} is inside the project, {s}\n" ++
+        try start_error.write(w, .data_in_project, "{s} is inside the project, {s}\n" ++
+            "  = saved: nothing was changed\n" ++
             "  = why: a deployment puts a new project in the place of the old one, and the " ++
             "data would go with it\n" ++
-            "  = help: take a folder of its own, as /var/lib/shop.", .{
-            folder, project,
+            "  = help: take a folder of its own, as /var/lib/shop{}\n", .{
+            folder, project, Elsewhere{ .folder = folder },
         });
-        try elsewhere_write(w, folder);
         return true;
     }
     if (file_system_of(there)) |system| {
@@ -460,40 +495,50 @@ fn place_refused(arena: std.mem.Allocator, w: anytype, folder: []const u8) !bool
 }
 
 fn file_system_write(w: anytype, folder: []const u8, system: FileSystem) !void {
+    const elsewhere: Elsewhere = .{ .folder = folder };
     switch (system.kind) {
-        .memory => try w.print("error: {s} is in memory ({s}), not on a disk\n" ++
+        .memory => try start_error.write(w, .data_in_memory, "{s} is in memory ({s}), not on a " ++
+            "disk\n" ++
+            "  = saved: nothing was changed\n" ++
             "  = why: everything in it is gone when the machine or the container stops\n" ++
-            "  = help: take a folder on a disk.", .{
-            folder, system.name,
-        }),
-        .network => try w.print("error: {s} is on a network or shared file system ({s})\n" ++
+            "  = help: take a folder on a disk{}\n", .{ folder, system.name, elsewhere }),
+        .network => try start_error.write(w, .data_on_network, "{s} is on a network or shared " ++
+            "file system ({s})\n" ++
+            "  = saved: nothing was changed\n" ++
             "  = why: SQLite's locks and shared memory do not hold there: a second server, " ++
             "or a break in the network, can damage the database\n" ++
-            "  = help: take a folder on a disk of this machine.", .{
-            folder, system.name,
+            "  = help: take a folder on a disk of this machine{}\n", .{
+            folder, system.name, elsewhere,
         }),
-        .container => try w.print("error: {s} is in the container's own files ({s}), not on a " ++
-            "volume\n" ++
+        .container => try start_error.write(w, .data_in_container, "{s} is in the container's " ++
+            "own files ({s}), not on a volume\n" ++
+            "  = saved: nothing was changed\n" ++
             "  = why: they are deleted with the container, and the next one starts without " ++
             "them\n" ++
             "  = help: mount a volume, and name it with --data: " ++
-            "`docker run -v shop-data:/data`, then --data=/data.", .{
-            folder, system.name,
+            "`docker run -v shop-data:/data`, then --data=/data{}\n", .{
+            folder, system.name, elsewhere,
         }),
     }
-    try elsewhere_write(w, folder);
 }
 
 /// The end of a place refused. With a database in it, whoever reads it
 /// would move the files, and leave one of them: a backup is whole.
-fn elsewhere_write(w: anytype, folder: []const u8) !void {
-    var path_buf: [std.fs.max_path_bytes]u8 = undefined;
-    const db = std.fmt.bufPrint(&path_buf, "{s}/" ++ database_name, .{folder}) catch "";
-    if (kind_of(db)) |_| try w.print(" The database that is here gets there in two steps: " ++
-        "`tiger-web backup --data={s} shop.db`, then `tiger-web restore --data=<new folder> " ++
-        "shop.db`.", .{folder}) else |_| {}
-    try w.writeAll(" Nothing was changed\n");
-}
+const Elsewhere = struct {
+    folder: []const u8,
+
+    pub fn format(elsewhere: Elsewhere, comptime _: []const u8, _: anytype, w: anytype) !void {
+        var path_buf: [std.fs.max_path_bytes]u8 = undefined;
+        const db = std.fmt.bufPrint(&path_buf, "{s}/" ++ database_name, .{
+            elsewhere.folder,
+        }) catch "";
+        if (kind_of(db)) |_| {} else |_| return;
+        try w.print(". The database that is here gets there in two steps: `tiger-web backup " ++
+            "--data={s} shop.db`, then `tiger-web restore --data=<new folder> shop.db`", .{
+            elsewhere.folder,
+        });
+    }
+};
 
 /// A folder of another user that this one may not write in. One it may is
 /// taken: a container platform gives a volume so, shared by its group.
@@ -505,11 +550,12 @@ fn folder_owner_refused(w: anytype, folder: []const u8) !bool {
     if (stat.uid == user) return false;
     std.fs.cwd().access(folder, .{ .mode = .read_write }) catch |err| switch (err) {
         error.PermissionDenied => {
-            try w.print("error: the folder {s} belongs to user {d}, and this one, {d}, may not " ++
-                "write in it\n" ++
+            try start_error.write(w, .folder_other_user, "the folder {s} belongs to user " ++
+                "{d}, and this one, {d}, may not write in it\n" ++
+                "  = saved: nothing was changed\n" ++
                 "  = why: the server makes files beside the database\n" ++
-                "  = help: run the command as user {d}, or let this one write in the folder, by " ++
-                "its group or as its owner: `chown {d} {s}`. Nothing was changed\n", .{
+                "  = help: run the command as user {d}, or let this one write in the " ++
+                "folder, by its group or as its owner: `chown {d} {s}`\n", .{
                 folder, stat.uid, user, stat.uid, user, folder,
             });
             return true;
@@ -596,11 +642,13 @@ fn owner_refused(w: anytype, path: []const u8, folder: []const u8) !bool {
     const stat = std.posix.fstatat(std.posix.AT.FDCWD, path, 0) catch return false;
     const user = std.os.linux.geteuid();
     if (stat.uid == user) return false;
-    try w.print("error: {s} belongs to another user: {d}, and this one is {d}\n" ++
-        "  = why: that user can change or take away what the server saves, and files this one " ++
-        "makes there are not that user's to read\n" ++
+    try start_error.write(w, .file_other_user, "{s} belongs to another user: {d}, and this " ++
+        "one is {d}\n" ++
+        "  = saved: nothing was changed\n" ++
+        "  = why: that user can change or take away what the server saves, and files this " ++
+        "one makes there are not that user's to read\n" ++
         "  = help: run the command as user {d}, or give this one the database's files: " ++
-        "`chown {d} {s}/" ++ database_name ++ "*`. Nothing was changed\n", .{
+        "`chown {d} {s}/" ++ database_name ++ "*`\n", .{
         path, stat.uid, user, stat.uid, user, folder,
     });
     return true;
@@ -616,11 +664,12 @@ fn files_refused(arena: std.mem.Allocator, w: anytype, db: []const u8) !bool {
     // SQLite takes an empty file for a new database, and deletes the -wal
     // beside it, with the rows that are in it.
     if (stat.size == 0) {
-        try w.print("error: {s} is empty\n" ++
+        try start_error.write(w, .database_empty, "{s} is empty\n" ++
+            "  = saved: nothing was changed\n" ++
             "  = why: a database never is: something cut the file\n" ++
-            "  = help: ", .{db});
-        try migrations.restore_write(w, std.fs.path.dirname(db) orelse ".");
-        try w.writeAll(" Nothing was changed\n");
+            "  = help: {}\n", .{
+            db, migrations.Restore{ .folder = std.fs.path.dirname(db) orelse "." },
+        });
         return true;
     }
     return false;
@@ -637,16 +686,18 @@ fn files_foreign_refused(arena: std.mem.Allocator, w: anytype, db: []const u8) !
         std.posix.AT.SYMLINK_NOFOLLOW,
     ) catch return false;
     if (std.posix.S.ISLNK(stat.mode)) {
-        try w.print("error: {s} is a link to another file\n" ++
-            "  = why: SQLite keeps rows beside the file it leads to, and the server keeps its " ++
-            "own beside the link: whoever moves one of them loses rows\n" ++
+        try start_error.write(w, .database_link, "{s} is a link to another file\n" ++
+            "  = saved: nothing was changed\n" ++
+            "  = why: SQLite keeps rows beside the file it leads to, and the server keeps " ++
+            "its own beside the link: whoever moves one of them loses rows\n" ++
             "  = help: name the folder the database is in: --data=<folder>. A link to that " ++
-            "folder is taken. Nothing was changed\n", .{db});
+            "folder is taken\n", .{db});
         return true;
     }
     if (!std.posix.S.ISREG(stat.mode)) {
-        try w.print("error: {s} is not a file\n" ++
-            "  = help: correct --data. Nothing was changed\n", .{db});
+        try start_error.write(w, .database_not_file, "{s} is not a file\n" ++
+            "  = saved: nothing was changed\n" ++
+            "  = help: correct --data\n", .{db});
         return true;
     }
     if (try owner_refused(w, db, folder)) return true;
@@ -661,12 +712,14 @@ fn unwritable_refused(w: anytype, folder: []const u8, db: []const u8) !bool {
     for ([_][]const u8{ db, folder }) |path| {
         std.fs.cwd().access(path, .{ .mode = .read_write }) catch |err| switch (err) {
             error.PermissionDenied, error.ReadOnlyFileSystem => {
-                try w.print("error: this user may not write {s}\n" ++
+                try start_error.write(w, .database_not_writable, "this user may not write {s}\n" ++
+                    "  = saved: nothing was changed\n" ++
                     "  = why: the server saves to the database, and to files it makes beside " ++
                     "it\n" ++
                     "  = help: `ls -la {s}` says whose they are, and what may be done with " ++
-                    "them. If the disk is read-only, `findmnt -T {s}` says so. Nothing was " ++
-                    "changed\n", .{ path, folder, folder });
+                    "them. If the disk is read-only, `findmnt -T {s}` says so\n", .{
+                    path, folder, folder,
+                });
                 return true;
             },
             else => {},
@@ -681,10 +734,11 @@ fn unwritable_refused(w: anytype, folder: []const u8, db: []const u8) !bool {
 /// text said lost saves. `free` is null when the system does not say.
 fn room_refused(w: anytype, db: []const u8, free: ?u64) !bool {
     if ((free orelse return false) >= disk.free_min) return false;
-    try w.print("error: the disk of {s} is almost full: {d} MB are free\n" ++
+    try start_error.write(w, .disk_full, "the disk of {s} is almost full: {d} MB are free\n" ++
+        "  = saved: nothing was changed\n" ++
         "  = why: a server starts with {d} MB free or more, so that it does not fail in the " ++
         "middle of a save. Nothing is wrong with the database\n" ++
-        "  = help: " ++ migrations.room_help ++ " Nothing was changed\n", .{
+        "  = help: " ++ migrations.room_help ++ "\n", .{
         db, free.? / disk.mb, disk.free_min / disk.mb,
     });
     return true;
@@ -756,7 +810,8 @@ const Env = struct {
     }
 };
 
-const never_words = "  = why: a start never makes a database: a disk that is not mounted, or a " ++
+const never_words = "  = saved: nothing was changed\n" ++
+    "  = why: a start never makes a database: a disk that is not mounted, or a " ++
     "name typed wrong, would be a new, empty site\n";
 
 test "data folder: a start on what is not there names it, and how a new site is made" {
@@ -764,20 +819,20 @@ test "data folder: a start on what is not there names it, and how a new site is 
     try env.init();
     defer env.deinit();
 
-    try env.refuses(start_refused, "none/", "error: the folder $/none is not there\n" ++
-        never_words ++ "  = help: mount the disk, or correct --data. For a new site, once: " ++
-        "`tiger-web create --data=$/none`. Nothing was changed\n");
+    try env.refuses(start_refused, "none/", "error[folder_missing]: the folder $/none is not " ++
+        "there\n" ++ never_words ++ "  = help: mount the disk, or correct --data. For a new " ++
+        "site, once: `tiger-web create --data=$/none`\n");
     try env.tmp.dir.makeDir("shop");
-    try env.refuses(start_refused, "shop", "error: there is no database in $/shop\n" ++
-        never_words ++ "  = help: if the site ran before, its database is in another place: " ++
-        "mount its disk, or correct --data. For a new site, once: " ++
-        "`tiger-web create --data=$/shop`. Nothing was changed\n");
+    try env.refuses(start_refused, "shop", "error[database_missing]: there is no database in " ++
+        "$/shop\n" ++ never_words ++ "  = help: if the site ran before, its database is in " ++
+        "another place: mount its disk, or correct --data. For a new site, once: `tiger-web " ++
+        "create --data=$/shop`\n");
     try env.tmp.dir.writeFile(.{ .sub_path = "shop/app.db", .data = "x" });
-    try env.refuses(start_refused, "shop/app.db", "error: $/shop/app.db is a file, and --data " ++
-        "names a folder\n" ++
+    try env.refuses(start_refused, "shop/app.db", "error[data_is_file]: $/shop/app.db is a " ++
+        "file, and --data names a folder\n" ++
+        "  = saved: nothing was changed\n" ++
         "  = why: a site's data is more than one file, and the server names them\n" ++
-        "  = help: --data=$/shop, when its database is there as tiger_web.db. Nothing was " ++
-        "changed\n");
+        "  = help: --data=$/shop, when its database is there as tiger_web.db\n");
 }
 
 test "data folder: files of a database that is gone are no place for a new one" {
@@ -792,13 +847,15 @@ test "data folder: files of a database that is gone are no place for a new one" 
         try env.tmp.dir.writeFile(.{ .sub_path = "shop/tiger_web.db" ++ suffix, .data = "" });
         try env.accepts(create_refused, "shop");
         try env.tmp.dir.writeFile(.{ .sub_path = "shop/tiger_web.db" ++ suffix, .data = "row" });
-        const words = "error: the database of $/shop is gone, and files of it are still there\n" ++
+        const words = "error[database_gone]: the database of $/shop is gone, and files of it " ++
+            "are still there\n" ++
             "  --> $/shop/tiger_web.db" ++ suffix ++ "\n" ++
+            "  = saved: nothing was changed\n" ++
             "  = why: something deleted or moved tiger_web.db alone. Saved rows may be in what " ++
             "is left\n" ++
             "  = help: put your last backup in its place: `tiger-web restore --data=$/shop " ++
-            "<your backup>`. It keeps what is there now, in a folder beside it. For a new " ++
-            "site, take another folder. Nothing was changed\n";
+            "<your backup>`. It keeps what is there now, in a folder beside it. For a new site, " ++
+            "take another folder\n";
         try env.refuses(start_refused, "shop", words);
         try env.refuses(create_refused, "shop", words);
         try env.tmp.dir.deleteFile("shop/tiger_web.db" ++ suffix);
@@ -812,11 +869,12 @@ test "data folder: an empty database, a link to one, and one that may not be wri
 
     try env.tmp.dir.makeDir("shop");
     try env.tmp.dir.writeFile(.{ .sub_path = "shop/tiger_web.db", .data = "" });
-    try env.refuses(start_refused, "shop", "error: $/shop/tiger_web.db is empty\n" ++
+    try env.refuses(start_refused, "shop", "error[database_empty]: $/shop/tiger_web.db is " ++
+        "empty\n" ++
+        "  = saved: nothing was changed\n" ++
         "  = why: a database never is: something cut the file\n" ++
-        "  = help: put your last backup in its place: `tiger-web restore --data=$/shop " ++
-        "<your backup>`. It keeps what is there now, in a folder beside it. Nothing was " ++
-        "changed\n");
+        "  = help: put your last backup in its place: `tiger-web restore --data=$/shop <your " ++
+        "backup>`. It keeps what is there now, in a folder beside it\n");
 
     try env.tmp.dir.writeFile(.{ .sub_path = "shop/tiger_web.db", .data = "pages" });
     try env.accepts(start_refused, "shop");
@@ -826,21 +884,23 @@ test "data folder: an empty database, a link to one, and one that may not be wri
 
     try env.tmp.dir.makeDir("linked");
     try env.tmp.dir.symLink("../shop/tiger_web.db", "linked/tiger_web.db", .{});
-    try env.refuses(start_refused, "linked", "error: $/linked/tiger_web.db is a link to " ++
-        "another file\n" ++
+    try env.refuses(start_refused, "linked", "error[database_link]: $/linked/tiger_web.db is a " ++
+        "link to another file\n" ++
+        "  = saved: nothing was changed\n" ++
         "  = why: SQLite keeps rows beside the file it leads to, and the server keeps its own " ++
         "beside the link: whoever moves one of them loses rows\n" ++
         "  = help: name the folder the database is in: --data=<folder>. A link to that folder " ++
-        "is taken. Nothing was changed\n");
+        "is taken\n");
 
     // Root writes whatever the mode says.
     if (std.os.linux.geteuid() == 0) return;
     try std.posix.fchmodat(env.tmp.dir.fd, "shop/tiger_web.db", 0o400, 0);
-    try env.refuses(start_refused, "shop", "error: this user may not write " ++
-        "$/shop/tiger_web.db\n" ++
+    try env.refuses(start_refused, "shop", "error[database_not_writable]: this user may not " ++
+        "write $/shop/tiger_web.db\n" ++
+        "  = saved: nothing was changed\n" ++
         "  = why: the server saves to the database, and to files it makes beside it\n" ++
         "  = help: `ls -la $/shop` says whose they are, and what may be done with them. If the " ++
-        "disk is read-only, `findmnt -T $/shop` says so. Nothing was changed\n");
+        "disk is read-only, `findmnt -T $/shop` says so\n");
 }
 
 test "data folder: create makes the last folder of a path, and never a second database" {
@@ -849,18 +909,22 @@ test "data folder: create makes the last folder of a path, and never a second da
     defer env.deinit();
 
     try env.accepts(create_refused, "shop");
-    try env.refuses(create_refused, "none/shop", "error: the folder $/none is not there\n" ++
-        "  = why: create makes one folder, the last of the path: a disk that is not mounted, " ++
-        "or a name typed wrong, would be a new place that nobody looks in\n" ++
-        "  = help: mount the disk, or correct the path. If it is right, `mkdir -p $/none` " ++
-        "makes what leads to it. Nothing was made\n");
+    try env.refuses(create_refused, "none/shop", "error[folder_missing]: the folder $/none is " ++
+        "not there\n" ++
+        "  = saved: nothing was made\n" ++
+        "  = why: create makes one folder, the last of the path: a disk that is not mounted, or " ++
+        "a name typed wrong, would be a new place that nobody looks in\n" ++
+        "  = help: mount the disk, or correct the path. If it is right, `mkdir -p $/none` makes " ++
+        "what leads to it\n");
     try env.tmp.dir.makeDir("shop");
     try env.accepts(create_refused, "shop");
     try env.tmp.dir.writeFile(.{ .sub_path = "shop/tiger_web.db", .data = "pages" });
-    try env.refuses(create_refused, "shop/", "error: $/shop holds a database already\n" ++
+    try env.refuses(create_refused, "shop/", "error[database_exists]: $/shop holds a database " ++
+        "already\n" ++
+        "  = saved: nothing was changed\n" ++
         "  = why: create makes a new one, once, and never in the place of another\n" ++
         "  = help: to run the site on it, give `start` this folder, with --data=$/shop. For " ++
-        "another site, take another folder. Nothing was changed\n");
+        "another site, take another folder\n");
 }
 
 test "data folder: a path inside a project, and one beside it" {
@@ -952,12 +1016,12 @@ test "data folder: a disk with less than the room a server needs" {
     try testing.expectEqualStrings("", text.items);
     try testing.expect(try room_refused(text.writer(), "app.db", disk.free_min - 1));
     try testing.expectEqualStrings(
-        "error: the disk of app.db is almost full: 63 MB are free\n" ++
+        "error[disk_full]: the disk of app.db is almost full: 63 MB are free\n" ++
+            "  = saved: nothing was changed\n" ++
             "  = why: a server starts with 64 MB free or more, so that it does not fail in the " ++
             "middle of a save. Nothing is wrong with the database\n" ++
             "  = help: make room on that disk (`df -h` shows what is free), then start again. " ++
-            "Delete no file whose name begins with the database's: saved rows are in them. " ++
-            "Nothing was changed\n",
+            "Delete no file whose name begins with the database's: saved rows are in them\n",
         text.items,
     );
 }

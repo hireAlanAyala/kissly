@@ -1,0 +1,199 @@
+//! Why a command is refused, or could not go on: `new`, `build`, `check`,
+//! `failures`, `replay`, `trace`, `create`, `backup`, `restore` and
+//! `reset`. One list of names, and the one function that prints them. The
+//! words are where each is raised. What the build says of a line of the
+//! project's source is `build_diagnostic.zig`'s, and what `check` says of
+//! a test's is `check_refusal.zig`'s. The shape: `stdx.error_shape`.
+
+const std = @import("std");
+const stdx = @import("stdx");
+const start_error = @import("framework/start_error.zig");
+
+/// What can be searched for, and never changes its meaning. A name that is
+/// a start's too (`start_error.zig`), or the flags' (`stdx.FlagsError`),
+/// says the same there.
+pub const Name = enum {
+    // The command line.
+    command_unknown,
+    /// A command, or an argument, that is there no more.
+    command_gone,
+    argument_gone,
+    argument_unknown,
+    argument_value,
+    data_unnamed,
+    /// Two flags that are given together, or not at all.
+    flags_apart,
+    language_missing,
+
+    // The project, and the machine it is built on.
+    project_missing,
+    project_exists,
+    version_missing,
+    version_other,
+    src_missing,
+    src_is_file,
+    src_outside,
+    actions_missing,
+    folder_missing,
+    folder_closed,
+    folder_unmade,
+    folder_unread,
+    folder_not_writable,
+    folder_shared,
+    files_many,
+    files_large,
+    file_large,
+    file_unread,
+    file_name,
+    annotation_unread,
+    node_missing,
+    node_old,
+    npm_missing,
+    install_failed,
+    packages_missing,
+    package_unnamed,
+    memory_low,
+    compiler_download,
+    wsl_1,
+    kernel_old,
+    io_uring_off,
+    io_uring_blocked,
+
+    // The build's own files, and the server it made.
+    registry_unread,
+    registry_damaged,
+    registry_conflict,
+    registry_number_twice,
+    registry_locked,
+    registry_moved,
+    manifest_damaged,
+    client_unchecked,
+    build_failed,
+    server_missing,
+    server_stale,
+    program_failed,
+    restart_failed,
+
+    // `check`.
+    tests_missing,
+    test_missing,
+    test_twice,
+    test_damaged,
+    check_failed,
+    random_failed,
+    units_failed,
+    pages_uninstalled,
+    pages_fault,
+    keep_one_test,
+    keep_name,
+    keep_number,
+    keep_unmigrated,
+    keep_exists,
+    keep_worker,
+    keep_large,
+    keep_empty,
+    keep_failed,
+
+    // `failures` and `replay`.
+    record_twice,
+    record_missing,
+    record_unread,
+    record_unknown,
+    record_is_folder,
+    record_is_database,
+    record_format,
+    record_empty,
+    record_damaged,
+    reference_missing,
+    reference_invalid,
+    reference_unknown,
+    reference_ambiguous,
+    call_unknown,
+    call_unnamed,
+    call_unreplayable,
+    export_twice,
+    export_exists,
+    export_folder,
+    export_failed,
+    text_alone,
+    text_refused,
+    texts_missing,
+    folder_large,
+    all_alone,
+    nothing_replayed,
+    handlers_unnamed,
+    handlers_unstarted,
+    handlers_late,
+    handlers_ended,
+    handlers_stale,
+
+    // `trace`.
+    trace_name,
+    trace_or_file,
+    trace_incomplete,
+    trace_unread,
+    trace_unmade,
+    trace_running,
+    server_unreachable,
+    server_ended,
+
+    // `benchmark`.
+    server_not_development,
+
+    // `create`, `backup`, `restore` and `reset`.
+    disk_full,
+    create_running,
+    create_failed,
+    backup_exists,
+    backup_among_data,
+    backup_failed,
+    backup_unread,
+    backup_closed,
+    backup_is_folder,
+    backup_not_site,
+    restore_stopped,
+    reset_stopped,
+    data_of_site,
+    data_unmarked,
+    data_unsure,
+    database_missing,
+    database_link,
+    database_linked,
+    database_damaged,
+    database_newer,
+    database_unrecorded,
+    database_not_created,
+    not_a_database,
+
+    /// What no command expects: a fault of ours.
+    command_failed,
+};
+
+/// One error, whole. `format` is everything after `error[name]: `.
+pub fn write(
+    writer: anytype,
+    comptime name: Name,
+    comptime format: []const u8,
+    args: anytype,
+) !void {
+    comptime stdx.error_shape.check(format);
+    try writer.print("error[" ++ @tagName(name) ++ "]: " ++ format, args);
+}
+
+/// The names that are in this list and in a start's: the same mistake,
+/// found by a command and by a start.
+const shared = [_]Name{
+    .argument_value,      .project_missing,      .folder_missing,   .folder_closed,
+    .node_missing,        .node_old,             .packages_missing, .handlers_late,
+    .disk_full,           .restore_stopped,      .reset_stopped,    .database_missing,
+    .database_link,       .database_linked,      .database_damaged, .database_newer,
+    .database_unrecorded, .database_not_created, .not_a_database,   .handlers_stale,
+};
+
+test "command error: a name that a start has too is one of those that mean the same" {
+    for (std.enums.values(Name)) |name| {
+        const both = std.meta.stringToEnum(start_error.Name, @tagName(name)) != null;
+        errdefer std.debug.print("{s} is in both lists\n", .{@tagName(name)});
+        try std.testing.expectEqual(both, std.mem.indexOfScalar(Name, &shared, name) != null);
+    }
+}

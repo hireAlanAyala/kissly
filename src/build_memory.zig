@@ -17,6 +17,7 @@
 //! control groups of version 1, and the build goes on.
 
 const std = @import("std");
+const command_error = @import("command_error.zig");
 const assert = std.debug.assert;
 
 const MiB = 1024 * 1024;
@@ -151,34 +152,33 @@ fn stat_field(text: []const u8, name: []const u8) ?u64 {
     return null;
 }
 
-/// Says it, when it is not enough.
+/// Says it, when it is not enough: an error of the one shape, or its
+/// warning, whose lines are the same.
 pub fn write(writer: anytype, free: Free, said: Answer) !void {
-    switch (said) {
-        .enough => return,
-        .little => try writer.writeAll("warning: there is little memory free to compile your " ++
-            "server with\n"),
-        .too_little => try writer.writeAll("error: there is not enough memory free to compile " ++
-            "your server with\n"),
-    }
-    try writer.print("  = found: {d} MB of memory and {d} MB of swap are free{s}\n", .{
+    const lines = "  = cause: {d} MB of memory and {d} MB of swap are free{s}\n" ++
+        "  = why: it takes about {d} MB. With less the system ends the compiler, or the " ++
+        "machine answers nobody for a long time\n" ++
+        "  = help: {s}build on another machine and copy the built project here " ++
+        "(tigerweb/guide/on-the-internet.md)\n";
+    const args = .{
         free.memory / MiB,
         free.swap / MiB,
         if (free.group) ", by the limit of the container or service this runs in" else "",
-    });
-    try writer.print("  = why: it takes about {d} MB. With less the system ends the " ++
-        "compiler, or the machine answers nobody for a long time{s}\n", .{
         warned_below / MiB,
-        if (said == .little) ". The build goes on" else "",
-    });
-    if (free.group) {
-        try writer.writeAll("  = help: give it 2 GB (`docker run --memory=2g`), or ");
-    } else {
-        try writer.writeAll("  = help: add 2 GB of swap, until the next reboot: `sudo fallocate " ++
-            "-l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && " ++
-            "sudo swapon /swapfile`. Or end other programs, or ");
+        if (free.group)
+            "give it 2 GB (`docker run --memory=2g`), or "
+        else
+            "add 2 GB of swap, until the next reboot: `sudo fallocate -l 2G /swapfile && " ++
+                "sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile`. " ++
+                "Or end other programs, or ",
+    };
+    switch (said) {
+        .enough => {},
+        .little => try writer.print("warning: there is little memory free to compile your " ++
+            "server with, and the build goes on\n" ++ lines, args),
+        .too_little => try command_error.write(writer, .memory_low, "there is not enough " ++
+            "memory free to compile your server with\n" ++ lines, args),
     }
-    try writer.writeAll("build on another machine and copy the built project here " ++
-        "(tigerweb/guide/on-the-internet.md)\n");
 }
 
 const testing = std.testing;
@@ -267,17 +267,17 @@ test "build memory: what is said has the numbers, and what to do there" {
             try testing.expect(std.mem.indexOf(u8, said, words) != null);
         }
     }.has;
-    try testing.expect(std.mem.startsWith(u8, text.items, "error: "));
-    try has(text.items, "  = found: 632 MB of memory and 5 MB of swap are free\n");
+    try testing.expect(std.mem.startsWith(u8, text.items, "error[memory_low]: "));
+    try has(text.items, "  = cause: 632 MB of memory and 5 MB of swap are free\n");
     try has(text.items, "sudo swapon /swapfile`");
-    try testing.expectEqual(null, std.mem.indexOf(u8, text.items, "The build goes on"));
+    try testing.expectEqual(null, std.mem.indexOf(u8, text.items, "the build goes on"));
 
     text.clearRetainingCapacity();
     free.group = true;
     try write(text.writer(), free, .little);
     try testing.expect(std.mem.startsWith(u8, text.items, "warning: "));
     try has(text.items, "are free, by the limit of the container");
-    try has(text.items, "The build goes on\n");
+    try has(text.items, "the build goes on\n");
     try has(text.items, "`docker run --memory=2g`");
     // No swap can be added from inside.
     try testing.expectEqual(null, std.mem.indexOf(u8, text.items, "swapon"));

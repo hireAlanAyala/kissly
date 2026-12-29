@@ -25,6 +25,7 @@
 //! step fails as "not tested here": never a pass (`lacks.mjs`).
 
 const std = @import("std");
+const command_error = @import("command_error.zig");
 const assert = std.debug.assert;
 
 const stdx = @import("stdx");
@@ -181,9 +182,11 @@ pub const Process = struct {
     /// Ours: the program of the pages could not carry a command out. Said
     /// here, where its own words are; the step then fails (`error_words`).
     fn fault_say(fault: []const u8) void {
-        std.io.getStdErr().writer().print("error: the program that runs the pages of " ++
-            "`check` failed. This is a fault of tiger-web, not of your page\n" ++
-            "  = cause: {s}\n  = help: send us this text and the test\n", .{
+        command_error.write(std.io.getStdErr().writer(), .pages_fault, "the program that " ++
+            "runs the pages of `check` failed. This is a fault of tiger-web, not of your " ++
+            "page\n" ++
+            "  = cause: {s}\n" ++
+            "  = help: send us this text and the test\n", .{
             fault,
         }) catch {};
     }

@@ -391,10 +391,10 @@ the record's text and starts it again at the next save. A worker's
 any other server the request, or the run, fails, and the server goes
 on.
 
-The server writes the text to its own log (`sidecar failed:
-.<operation> (<stage>): <reason>`), with unprintable bytes escaped, and
-the class as the cause in the line that follows it (`given up: ...:
-sidecar_assertion (application), ...`). That log is where an operator reads
+The server writes the text to its own log, with unprintable bytes
+escaped, and the class as the cause, in the one line a failure has
+(`error[sidecar_assertion]: request .<operation> (application, <stage>):
+..., at <place>; saved: nothing; cause: <reason>; help: ...`). That log is where an operator reads
 why a request failed; a sidecar's own output may go nowhere. Say which
 function of which operation failed. The client is never sent the
 reason.

@@ -16,6 +16,7 @@ const paths = @import("framework/testing/paths.zig");
 const sqlite = @import("framework/sqlite.zig").c;
 const marks = @import("framework/marks.zig");
 const failure_record = @import("framework/failure_record.zig");
+const failure_words = @import("framework/failure_words.zig");
 const failure_page = @import("framework/failure_page.zig");
 const declines = @import("framework/declines.zig");
 const checksum = @import("framework/checksum.zig").checksum;
@@ -103,7 +104,7 @@ test "failures: a handler that threw: the page, the line and the record name one
     const text = "[handle] .create_product: boom";
     h.sidecar.handle_fails = true;
     h.sidecar.fail_text = text;
-    const mark = marks.check("given up:");
+    const mark = marks.check("error[{s}]: {s} .{s} (");
     h.inject_post();
     const response = h.wait_response() orelse return error.TestUnexpectedResult;
     var line_buffer: [1024]u8 = undefined;
@@ -362,7 +363,7 @@ test "failures: a route that threw on two round trips is named by its text" {
     const text = "[route] .create_order: no such cart";
     h.sidecar.route_prefetch_fails = true;
     h.sidecar.fail_text = text;
-    const mark = marks.check("sidecar failed:");
+    const mark = marks.check("error[{s}]: {s} .{s} (");
     h.io.inject_post(TestHarness.http_slot, two_trips_path, "{\"q\":\"anything\"}");
     const response = h.wait_response() orelse return error.TestUnexpectedResult;
     var line_buffer: [1024]u8 = undefined;
@@ -398,7 +399,7 @@ test "failures: an answer the protocol does not allow is a violation, recorded" 
     answer.dispatches_deletes_none();
     answer.page(131_072);
     h.sidecar.handle_result_data = answer.data();
-    const mark = marks.check("given up:");
+    const mark = marks.check("error[{s}]: {s} .{s} (");
     h.inject_post();
     const response = h.wait_response() orelse return error.TestUnexpectedResult;
     var line_buffer: [1024]u8 = undefined;
@@ -454,7 +455,7 @@ test "failures: a write that fails is recorded with the CALL the sidecar was sen
     const row = "INSERT INTO login_codes (email, code, expires_at) VALUES ('a', 'b', 1);";
     try std.testing.expect(h.storage.execute(row, .{}));
     h.sidecar.write_sql = row;
-    const mark = marks.check("given up:");
+    const mark = marks.check("error[{s}]: {s} .{s} (");
     h.inject_post();
     const response = h.wait_response() orelse return error.TestUnexpectedResult;
     var line_buffer: [1024]u8 = undefined;
@@ -483,7 +484,7 @@ test "failures: a sidecar that does not answer in time" {
 
     h.connect_sidecar();
     h.connect_http();
-    const mark = marks.check("given up:");
+    const mark = marks.check("error[{s}]: {s} .{s} (");
     h.inject_post();
     h.run_server_until(TestHarness.handler_pending);
     // The sidecar is not ticked: it never answers.
@@ -520,7 +521,7 @@ test "failures: a sidecar that dies mid-request" {
 
     h.connect_sidecar();
     h.connect_http();
-    const mark = marks.check("given up:");
+    const mark = marks.check("error[{s}]: {s} .{s} (");
     h.inject_post();
     h.run_until(TestHarness.handler_pending);
     h.sidecar.disconnect();
@@ -554,7 +555,7 @@ test "failures: a request that succeeds is not recorded, and has no reference" {
 
     h.connect_sidecar();
     h.connect_http();
-    const mark = marks.check("given up:");
+    const mark = marks.check("error[{s}]: {s} .{s} (");
     h.inject_post();
     const response = h.wait_response() orelse return error.TestUnexpectedResult;
     try mark.expect_not_hit();
@@ -661,7 +662,7 @@ test "failures: a request whose write breaks a CHECK: nothing applied, the const
     h.sidecar.session = .{ .sign_in = 0x00112233445566778899aabbccddeeff };
     const wal_op_before = h.wal.?.op;
 
-    const mark = marks.check("given up:");
+    const mark = marks.check("error[{s}]: {s} .{s} (");
     h.inject_post();
     const response = h.wait_response() orelse return error.TestUnexpectedResult;
     var line_buffer: [1024]u8 = undefined;
@@ -708,9 +709,6 @@ const SaveRefused = struct {
     cause: failure_record.Cause,
     outcome: failure_record.Outcome = .failed,
     said: []const u8,
-    /// What the line says there is to do. Only a rule of the table gets
-    /// the advice about one.
-    advice: []const u8,
 };
 
 const saves_refused = [_]SaveRefused{
@@ -718,19 +716,16 @@ const saves_refused = [_]SaveRefused{
         .sql = lamp_oversell,
         .cause = .write_constraint,
         .said = sidecar_harness.lamp_oversell_refused,
-        .advice = "A rule of the table refused the row",
     },
     .{
         .sql = "UPDATE product SET version = 2 WHERE id = 'lamp';",
         .cause = .write_refused,
         .said = "no such table: product",
-        .advice = "compare its names with the migrations",
     },
     .{
         .sql = "UPDATE products SET colour = 2 WHERE id = 'lamp';",
         .cause = .write_refused,
         .said = "no such column: colour",
-        .advice = "compare its names with the migrations",
     },
     .{
         .before = "BEGIN IMMEDIATE;",
@@ -739,7 +734,6 @@ const saves_refused = [_]SaveRefused{
         .cause = .database_locked,
         .outcome = .nothing_applied,
         .said = "database is locked",
-        .advice = "Another program held the database's lock",
     },
     .{
         // Its size as it is, which the server's own pages fill.
@@ -750,14 +744,12 @@ const saves_refused = [_]SaveRefused{
         .cause = .disk_full,
         .outcome = .nothing_applied,
         .said = "database or disk is full",
-        .advice = "free some on its disk",
     },
     .{
         .before = "PRAGMA query_only = 1;",
         .after = "PRAGMA query_only = 0;",
         .cause = .database_not_writable,
         .said = "attempt to write a readonly database",
-        .advice = "its files are another user's",
     },
 };
 
@@ -797,7 +789,7 @@ fn expect_save_refused(refused: *const SaveRefused) !void {
     if (refused.before) |sql| script_run(&h, beside, sql);
     h.sidecar.write_sql = refused.sql;
     const wal_op_before = h.wal.?.op;
-    const mark = marks.check("given up:");
+    const mark = marks.check("error[{s}]: {s} .{s} (");
     h.inject_post();
     const response = h.wait_response() orelse return error.TestUnexpectedResult;
     var line_buffer: [1024]u8 = undefined;
@@ -821,8 +813,9 @@ fn expect_save_refused(refused: *const SaveRefused) !void {
         }),
     });
     for (saves_refused) |other| {
-        const same = std.mem.eql(u8, other.advice, refused.advice);
-        const there = std.mem.indexOf(u8, line, other.advice) != null;
+        const advice = failure_words.of(other.cause).help;
+        const same = std.mem.eql(u8, advice, failure_words.of(refused.cause).help);
+        const there = std.mem.indexOf(u8, line, advice) != null;
         try std.testing.expectEqual(same, there);
     }
     try expect_lamp_untouched(&h);
@@ -1051,7 +1044,7 @@ fn worker_run_fault(fault: RunFault) !void {
     try std.testing.expectEqual(@as(u32, 0), h.failures_count());
 
     const timeout_ticks = App.worker_timeout_ticks(worker_operation);
-    const mark = marks.check("worker failed: .");
+    const mark = marks.check("error[{s}]: worker .{s} (dispatch");
     switch (fault) {
         .threw => h.worker_answer(.{ .threw = "card declined" }),
         .result_too_large => h.worker_answer(.{ .raw = result_too_large }),
@@ -1117,7 +1110,7 @@ test "failures: a worker cut off by its process's end is recorded for that run, 
     const index = h.worker_in_flight_index().?;
     const id = h.server.worker_dispatch.entries[index].dispatch_id();
     const process = h.server.worker_dispatch.entries[index].owner;
-    const mark = marks.check("worker failed: .");
+    const mark = marks.check("error[{s}]: worker .{s} (dispatch");
     h.worker_process_close(process);
     var line_buffer: [1024]u8 = undefined;
     const line = line_copy(mark, &line_buffer);
@@ -1147,7 +1140,7 @@ test "failures: an operation a run named that does not commit is recorded with i
     const row_taken = "INSERT INTO login_codes (email, code, expires_at) VALUES ('a', 'b', 1);";
     try std.testing.expect(h.storage.execute(row_taken, .{}));
     h.sidecar.write_sql = row_taken;
-    const mark = marks.check("given up:");
+    const mark = marks.check("error[{s}]: {s} .{s} (");
     h.worker_answer(answer_named);
     try named_handled(&h);
     const call_len = h.sidecar.call_last_len;
@@ -1197,7 +1190,7 @@ test "failures: a two-trip query for one row that finds two fails the request, n
     try std.testing.expect(h.storage.execute(login_codes_two, .{}));
     h.sidecar.route_query_sql = "SELECT email FROM login_codes";
     h.sidecar.route_query_one = true;
-    const mark = marks.check("given up:");
+    const mark = marks.check("error[{s}]: {s} .{s} (");
     h.io.inject_post(TestHarness.http_slot, two_trips_path, "{}");
     const response = h.wait_response() orelse return error.TestUnexpectedResult;
     var line_buffer: [1024]u8 = undefined;
@@ -1272,7 +1265,7 @@ test "failures: a one-trip query for one row that finds two is not run again in 
     const row = "INSERT INTO products (id) VALUES ('" ++ id ++ "');";
     for (0..2) |_| try std.testing.expect(h.storage.execute(row, .{}));
 
-    const mark = marks.check("given up:");
+    const mark = marks.check("error[{s}]: {s} .{s} (");
     h.io.inject_post(TestHarness.http_slot, "/products", "{\"id\":\"" ++ id ++ "\"}");
     const response = h.wait_response() orelse return error.TestUnexpectedResult;
     var line_buffer: [1024]u8 = undefined;
@@ -1431,12 +1424,12 @@ test "failures: the development page shows the record, both forms, its error tex
         try header.duration().?.write(duration_stream.writer());
         var line_buffer: [256]u8 = undefined;
         const body = response.body;
-        try expect_contains(body, "action     .create_product&#10;stage      handle_pending" ++
-            "&#10;cause      sidecar_failed (application)&#10;applied    nothing&#10;");
-        try expect_contains(body, try std.fmt.bufPrint(&line_buffer, "call took  {s}&#10;", .{
+        try expect_contains(body, "error[sidecar_failed]: .create_product: it threw&#10;" ++
+            "  = saved: nothing&#10;  = cause: " ++ hostile_escaped ++ "&#10;  = help: ");
+        try expect_contains(body, "&#10;&#10;stage      handle_pending&#10;");
+        try expect_contains(body, try std.fmt.bufPrint(&line_buffer, "call took  {s}</pre>", .{
             duration_stream.getWritten(),
         }));
-        try expect_contains(body, "error      " ++ hostile_escaped ++ "</pre>");
         try expect_contains(body, try std.fmt.bufPrint(
             &line_buffer,
             "tiger-web failures --data=&#39;my shop/tiger_web.db&#39; {s}</pre>",
@@ -1548,7 +1541,7 @@ test "failures: a refusal with a write it does not keep: an application's failur
     answer.dispatches_deletes_none();
     answer.page(16);
     h.sidecar.handle_result_data = answer.data();
-    const mark = marks.check("given up:");
+    const mark = marks.check("error[{s}]: {s} .{s} (");
     h.inject_post();
     const response = h.wait_response() orelse return error.TestUnexpectedResult;
     var line_buffer: [1024]u8 = undefined;
@@ -1583,7 +1576,7 @@ fn request_failed_of_class(h: *TestHarness, class: protocol.FailureClass) !u128 
         h.sidecar.fail_text = null;
     }
 
-    const mark = marks.check("sidecar failed: .");
+    const mark = marks.check("error[{s}]: {s} .{s} (");
     h.inject_post();
     const response = h.wait_response() orelse return error.TestUnexpectedResult;
     try mark.expect_hit();

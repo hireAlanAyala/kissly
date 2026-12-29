@@ -55,6 +55,7 @@
 //! and the server compares it with its own.
 
 const std = @import("std");
+const command_error = @import("command_error.zig");
 const assert = std.debug.assert;
 const parse = @import("framework/parse.zig");
 const route_table = @import("framework/route_table.zig");
@@ -2098,8 +2099,10 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
     const stderr = std.io.getStdErr().writer();
 
     if ((project_zig_path == null) != (manifest_path == null)) {
-        try stderr.print("error: --project-zig and --manifest are written together, " ++
-            "each with the digest of both: give both or neither\n", .{});
+        try command_error.write(stderr, .flags_apart, "--project-zig and --manifest are written " ++
+            "together\n" ++
+            "  = why: each holds the digest of both\n" ++
+            "  = help: give both, or neither\n", .{});
         return error.BuildRefused;
     }
 
@@ -2125,11 +2128,13 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
     {
         var dir = std.fs.cwd().openDir(scan_dir, .{ .iterate = true }) catch |err| {
             switch (err) {
-                error.NotDir => try stderr.print(
-                    "error: {s} is a file: give the folder it is in\n",
-                    .{scan_dir},
-                ),
-                else => try stderr.print("error: cannot open the folder {s}: {s}\n", .{
+                error.NotDir => try command_error.write(stderr, .src_is_file, "{s} is a file, " ++
+                    "and the folder of actions is asked for\n" ++
+                    "  = help: give the folder it is in\n", .{scan_dir}),
+                else => try command_error.write(stderr, .folder_unread, "the folder {s} cannot " ++
+                    "be opened\n" ++
+                    "  = cause: {s}\n" ++
+                    "  = help: `ls -ld` says whose it is: let your user read it\n", .{
                     scan_dir, mistakes.error_words(err),
                 }),
             }
@@ -2156,7 +2161,9 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
 
         while (walker.next() catch |err| {
             const at = walker.name_buffer.items;
-            try stderr.print("error: cannot read the folder {s}/{s}: {s}\n", .{
+            try command_error.write(stderr, .folder_unread, "the folder {s}/{s} cannot be read\n" ++
+                "  = cause: {s}\n" ++
+                "  = help: `ls -ld` says whose it is: let your user read it\n", .{
                 dir_name, at, mistakes.error_words(err),
             });
             return error.BuildRefused;
@@ -2170,16 +2177,18 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
                     diagnostic.file_size_max,
                 ) catch continue;
                 const line = mistakes.annotation_first_line(text) orelse continue;
-                try stderr.print("error: {s}/{s}:{d}: an annotation in a file the build does " ++
-                    "not read\n  = help: name the file `{s}.ts`; a page is text in " ++
-                    "backticks, not JSX\n", .{
+                try command_error.write(stderr, .annotation_unread, "{s}/{s}:{d}: an " ++
+                    "annotation in a file the build does not read\n" ++
+                    "  = help: name the file `{s}.ts`; a page is text in backticks, not " ++
+                    "JSX\n", .{
                     dir_name, entry.path, line, std.fs.path.stem(entry.basename),
                 });
                 errors += 1;
                 continue;
             }
             if (mistakes.path_character(entry.path)) |char| {
-                try stderr.print("error: {s}/{}: a file's name has the character `{}` in it\n" ++
+                try command_error.write(stderr, .file_name, "{s}/{}: a file's name has the " ++
+                    "character `{}` in it\n" ++
                     "  = help: letters, digits, `.`, `_` and `-`\n", .{
                     dir_name,                     std.zig.fmtEscapes(entry.path),
                     std.zig.fmtEscapes(&.{char}),
@@ -2202,14 +2211,15 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
                 diagnostic.file_size_max,
             ) catch |err| {
                 switch (err) {
-                    error.FileTooBig => try stderr.print(
-                        "error: {s} is larger than {d} KiB, the most a file under {s} may " ++
-                            "be\n" ++
-                            "  = help: move some of its actions to a file of their own, and " ++
-                            "data to the database, or read it in a [worker]\n",
-                        .{ path, diagnostic.file_size_max / 1024, dir_name },
-                    ),
-                    else => try stderr.print("error: cannot read '{s}': {s}\n", .{
+                    error.FileTooBig => try command_error.write(stderr, .file_large, "{s} is " ++
+                        "larger than {d} KiB, the most a file under {s} may be\n" ++
+                        "  = help: move some of its actions to a file of their own, and data to " ++
+                        "the database, or read it in a [worker]\n", .{
+                        path, diagnostic.file_size_max / 1024, dir_name,
+                    }),
+                    else => try command_error.write(stderr, .file_unread, "{s} cannot be read\n" ++
+                        "  = cause: {s}\n" ++
+                        "  = help: `ls -l` says whose it is: let your user read it\n", .{
                         path, mistakes.error_words(err),
                     }),
                 }
@@ -2218,7 +2228,10 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             };
 
             if (files.items.len == diagnostic.files_max) {
-                try stderr.print("error: more than {d} handler files under '{s}'\n", .{
+                try command_error.write(stderr, .files_many, "there are more than {d} files of " ++
+                    "actions in {s}\n" ++
+                    "  = why: the build reads each of them, and no more than that\n" ++
+                    "  = help: put several actions of one subject into a file\n", .{
                     diagnostic.files_max, scan_dir,
                 });
                 return error.BuildRefused;
@@ -2800,7 +2813,9 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
     }
     if (project_zig_path) |out_path| {
         if (registry_path == null) {
-            try stderr.print("error: --project-zig needs --registry\n", .{});
+            try command_error.write(stderr, .flags_apart, "--project-zig needs --registry\n" ++
+                "  = why: the actions' numbers in it are the registry's\n" ++
+                "  = help: give both\n", .{});
             return error.BuildRefused;
         }
         var statuses = try statuses_collect(
@@ -2882,7 +2897,11 @@ fn schema_read(
     stderr: anytype,
 ) !annotation_migrations.Input {
     var dir = std.fs.cwd().openDir(schema_dir, .{}) catch |err| {
-        try stderr.print("error: cannot open directory '{s}': {}\n", .{ schema_dir, err });
+        try command_error.write(stderr, .folder_unread, "the folder {s} cannot be opened\n" ++
+            "  = cause: {s}\n" ++
+            "  = help: `ls -ld` says whose it is: let your user read it\n", .{
+            schema_dir, @errorName(err),
+        });
         return error.BuildRefused;
     };
     defer dir.close();
@@ -4339,10 +4358,15 @@ fn registry_load(
     ) catch |err| switch (err) {
         error.FileNotFound => return registry,
         else => {
-            try stderr.print(
-                "error: {s}: cannot read the operations file: {}\n",
-                .{ path, err },
-            );
+            try command_error.write(stderr, .registry_unread, "the actions' numbers cannot be " ++
+                "read\n" ++
+                "  --> {s}\n" ++
+                "  = cause: {s}\n" ++
+                "  = why: the numbers are kept in the saved data: without them the build cannot " ++
+                "go on\n" ++
+                "  = help: let your user read the file: `ls -l` says whose it is\n", .{
+                path, @errorName(err),
+            });
             return error.RegistryInvalid;
         },
     };
@@ -4357,17 +4381,23 @@ fn registry_unread_write(
     content: []const u8,
     err: anyerror,
 ) !void {
-    if (mistakes.merge_conflict_line(content)) |line| return stderr.print(
-        "error: {s}:{d}: a git merge left both sides of a conflict here\n" ++
-            "  = why: each action has its number for good: the logs of a running server " ++
-            "are read by it\n" ++
+    if (mistakes.merge_conflict_line(content)) |line| return command_error.write(
+        stderr,
+        .registry_conflict,
+        "a git merge left both sides of a conflict in the actions' numbers\n" ++
+            "  --> {s}:{d}\n" ++
+            "  = why: each action has its number for good: the logs of a running server are " ++
+            "read by " ++
+            "it\n" ++
             "  = help: keep the lines of both sides, and give one of two actions with one " ++
-            "number the next free one. Do not delete the file\n",
+            "number " ++
+            "the next free one. Do not delete the file\n",
         .{ path, line },
     );
-    try stderr.print("error: {s}: not JSON as the build writes it ({s})\n" ++
-        "  = help: take the file back from git. It gives each action its number for " ++
-        "good, so do not delete it\n", .{ path, @errorName(err) });
+    try command_error.write(stderr, .registry_damaged, "{s} is not JSON as the build writes it\n" ++
+        "  = cause: {s}\n" ++
+        "  = help: take the file back from git: it gives each action its number for good, so do " ++
+        "not delete it\n", .{ path, @errorName(err) });
 }
 
 pub fn registry_parse(
@@ -4385,7 +4415,10 @@ pub fn registry_parse(
         return error.RegistryInvalid;
     };
     if (parsed != .object) {
-        try stderr.print("error: {s}: the operations file must be a JSON object\n", .{path});
+        try command_error.write(stderr, .registry_damaged, "{s} is not a JSON object\n" ++
+            "  = help: take the file back from git: it gives each action its number for good\n", .{
+            path,
+        });
         return error.RegistryInvalid;
     }
 
@@ -4397,7 +4430,10 @@ pub fn registry_parse(
     while (entries.next()) |entry| {
         const name = entry.key_ptr.*;
         if (!operation_name_valid(name)) {
-            try stderr.print("error: {s}: '{s}' is not an action name\n", .{ path, name });
+            try command_error.write(stderr, .registry_damaged, "{s} names `{s}`, which is no " ++
+                "action's name\n" ++
+                "  = help: take the file back from git: it gives each action its number for " ++
+                "good\n", .{ path, name });
             return error.RegistryInvalid;
         }
         const value: OperationValue = switch (entry.value_ptr.*) {
@@ -4407,13 +4443,17 @@ pub fn registry_parse(
             },
             else => null,
         } orelse {
-            try stderr.print("error: {s}: the value of '{s}' must be an integer 0..{d}\n", .{
+            try command_error.write(stderr, .registry_damaged, "{s} gives `{s}` a value that is " ++
+                "not a whole number, 0 to {d}\n" ++
+                "  = help: take the file back from git: it gives each action its number for " ++
+                "good\n", .{
                 path, name, registry_value_max,
             });
             return error.RegistryInvalid;
         };
         if (names_by_value[value]) |name_other| {
-            try stderr.print("error: {s}: '{s}' and '{s}' both have value {d}\n" ++
+            try command_error.write(stderr, .registry_number_twice, "{s}: '{s}' and '{s}' " ++
+                "both have value {d}\n" ++
                 "  = help: give the newer of the two the next number no action has\n", .{
                 path, name_other, name, value,
             });
@@ -4426,13 +4466,17 @@ pub fn registry_parse(
     // The writer below always writes root, so a registry without it was
     // not written by the scanner.
     const name_root = names_by_value[registry_value_root] orelse {
-        try stderr.print("error: {s}: no '{s}' action with value {d}\n", .{
+        try command_error.write(stderr, .registry_damaged, "{s} does not give `{s}` the value " ++
+            "{d}\n" ++
+            "  = help: take the file back from git: it gives each action its number for good\n", .{
             path, registry_name_root, registry_value_root,
         });
         return error.RegistryInvalid;
     };
     if (!std.mem.eql(u8, name_root, registry_name_root)) {
-        try stderr.print("error: {s}: value {d} belongs to '{s}', not '{s}'\n", .{
+        try command_error.write(stderr, .registry_damaged, "{s} gives the value {d}, which is " ++
+            "`{s}`'s, to `{s}`\n" ++
+            "  = help: take the file back from git: it gives each action its number for good\n", .{
             path, registry_value_root, registry_name_root, name_root,
         });
         return error.RegistryInvalid;
@@ -4565,23 +4609,33 @@ pub fn registry_assign(
     return added;
 }
 
+/// " .cancel_order, .pay and 3 more": as many as are read at a glance,
+/// as a project's first build has them all.
+const ActionNames = struct {
+    actions: []const OperationEntry,
+
+    pub fn format(names: ActionNames, comptime _: []const u8, _: anytype, w: anytype) !void {
+        const named_max = 8;
+        const count = names.actions.len;
+        for (names.actions[0..@min(count, named_max)], 0..) |action, index| {
+            try w.print("{s} .{s}", .{ if (index == 0) "" else ",", action.name });
+        }
+        if (count > named_max) try w.print(" and {d} more", .{count - named_max});
+    }
+};
+
 /// `--locked`: which actions have no number in the file at `path`, and
 /// what to commit. `new` is what the build would add to it.
 fn registry_locked_write(stderr: anytype, path: []const u8, new: []const OperationEntry) !void {
     assert(new.len > 0);
     // The root's, which a file begins with, is no action's.
     const actions = if (new[0].value == registry_value_root) new[1..] else new;
-    // As many as are read at a glance: a project's first build has them all.
-    const named_max = 8;
-    try stderr.print("error: {s} has no number for", .{path});
-    for (actions[0..@min(actions.len, named_max)], 0..) |action, index| {
-        try stderr.print("{s} .{s}", .{ if (index == 0) "" else ",", action.name });
-    }
-    if (actions.len > named_max) try stderr.print(" and {d} more", .{actions.len - named_max});
-    try stderr.print(", and --locked gives none\n" ++
-        "  = why: the number is kept in the saved data, so a new one is read before it is " ++
-        "used\n" ++
-        "  = help: run `tiger-web build`, and commit {s}\n", .{path});
+    try command_error.write(stderr, .registry_locked, "{s} has no number for{}, and --locked " ++
+        "gives none\n" ++
+        "  = why: the number is kept in the saved data, so a new one is read before it is used\n" ++
+        "  = help: run `tiger-web build`, and commit {s}\n", .{
+        path, ActionNames{ .actions = actions }, path,
+    });
 }
 
 /// Whether the scan gives operation `name` a `[cron]` phase.

@@ -60,8 +60,13 @@ const check_refusal = @import("check_refusal.zig");
 const check_steps = @import("check_steps.zig");
 const http = @import("framework/http.zig");
 const cli_arguments = @import("cli_arguments.zig");
+const command_error = @import("command_error.zig");
+const failure_record = @import("framework/failure_record.zig");
+const failure_words = @import("framework/failure_words.zig");
+const start_error = @import("framework/start_error.zig");
 const guide_dir = @import("project_guide.zig").guide_dir ++ "/";
 const reference = @import("reference.zig");
+const stdx = @import("stdx");
 const limits = reference.limits;
 
 const guide_root = "docs/guide";
@@ -566,12 +571,18 @@ fn page_check(path: []const u8, text: []const u8) void {
             if (std.mem.eql(u8, name, "kind")) continue;
             if (std.mem.eql(u8, name, "...")) continue;
             if (std.meta.stringToEnum(build_diagnostic.Kind, name) != null) continue;
+            // A start's, a command's, and a failed request's.
+            if (std.meta.stringToEnum(start_error.Name, name) != null) continue;
+            if (std.meta.stringToEnum(command_error.Name, name) != null) continue;
+            if (std.meta.stringToEnum(stdx.FlagsError, name) != null) continue;
+            if (std.meta.stringToEnum(failure_record.Cause, name) != null) continue;
             // What `check` says of a test it refuses.
             if (std.mem.startsWith(u8, path, testing_prefix) and
                 std.meta.stringToEnum(check_refusal.Kind, name) != null) continue;
             if (excused_find(path, mention)) continue;
-            fail(path, line_number, "{s}: the build has no error of that name " ++
-                "(docs/guide/build-errors.md)", .{mention});
+            fail(path, line_number, "{s}: tiger-web has no error of that name " ++
+                "(docs/guide/build-errors.md, src/framework/start_error.zig, " ++
+                "src/command_error.zig, src/framework/failure_record.zig)", .{mention});
         }
 
         var mentions: MentionIterator = .{ .line = line };
@@ -584,6 +595,22 @@ fn page_check(path: []const u8, text: []const u8) void {
         }
     }
 }
+
+/// Every cause of a failed request has its row in the guide, with the
+/// words it is told in everywhere else (`failure_words.zig`).
+fn causes_check(text: []const u8) void {
+    for (std.enums.values(failure_record.Cause)) |cause| {
+        const words = failure_words.of(cause);
+        var buffer: [512]u8 = undefined;
+        const row = std.fmt.bufPrint(&buffer, "\n| `{s}` | {s} | {s} |\n", .{
+            @tagName(cause), words.what, words.help,
+        }) catch unreachable;
+        if (std.mem.indexOf(u8, text, row) != null) continue;
+        fail(causes_page, 1, "\"Every cause\" lacks this row: {s}", .{row[1 .. row.len - 1]});
+    }
+}
+
+const causes_page = "docs/guide/failures.md";
 
 /// The text without its blocks of code, and each line's end a space, so
 /// that what is written over two lines is found.
@@ -1220,6 +1247,7 @@ pub fn main() !void {
     for (paths.items) |path| {
         const text = try std.fs.cwd().readFileAlloc(arena, path, 1024 * 1024);
         page_check(path, text);
+        if (std.mem.eql(u8, path, causes_page)) causes_check(text);
         if (std.mem.startsWith(u8, path, recipes_root)) {
             recipes_read += 1;
             try recipe_check(arena, path, text);

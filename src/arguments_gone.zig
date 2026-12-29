@@ -5,6 +5,7 @@
 //! does anything.
 
 const std = @import("std");
+const command_error = @import("command_error.zig");
 
 const Gone = struct {
     command: []const u8,
@@ -85,25 +86,9 @@ const Help = union(enum) {
     text: []const u8,
     create: []const u8,
     trace: struct { port: ?[]const u8 = null, size: ?[]const u8 = null },
-};
 
-pub const Refusal = struct {
-    command: []const u8,
-    /// Null: the command itself is gone.
-    argument: ?[]const u8,
-    help: Help,
-
-    pub fn write(refusal: *const Refusal, writer: anytype) !void {
-        if (refusal.argument) |argument| {
-            try writer.print("error: `{s}` does not take `{s}` any more\n  = help: ", .{
-                refusal.command, argument,
-            });
-        } else {
-            try writer.print("error: there is no command `{s}` any more\n  = help: ", .{
-                refusal.command,
-            });
-        }
-        switch (refusal.help) {
+    pub fn format(help: Help, comptime _: []const u8, _: anytype, writer: anytype) !void {
+        switch (help) {
             .text => |text| try writer.writeAll(text),
             .create => |folder| try writer.print("write `tiger-web create --data={s}`", .{folder}),
             .trace => |given| {
@@ -114,7 +99,23 @@ pub const Refusal = struct {
                 try writer.writeAll("`: it ends by itself, or at Ctrl-C");
             },
         }
-        try writer.writeAll("\n");
+    }
+};
+
+pub const Refusal = struct {
+    command: []const u8,
+    /// Null: the command itself is gone.
+    argument: ?[]const u8,
+    help: Help,
+
+    pub fn write(refusal: *const Refusal, writer: anytype) !void {
+        const argument = refusal.argument orelse {
+            return command_error.write(writer, .command_gone, "there is no command `{s}` any " ++
+                "more\n" ++
+                "  = help: {}\n", .{ refusal.command, refusal.help });
+        };
+        try command_error.write(writer, .argument_gone, "`{s}` does not take `{s}` any more\n" ++
+            "  = help: {}\n", .{ refusal.command, argument, refusal.help });
     }
 };
 
@@ -244,15 +245,19 @@ test "arguments gone: each is refused with what is typed now, and no other is" {
 
 test "arguments gone: the new line has what was typed in it" {
     const cases = [_]struct { []const [*:0]const u8, []const u8 }{
-        .{ &.{ "create", "/var/lib/shop" }, "error: `create` does not take `/var/lib/shop` " ++
+        .{ &.{ "create", "/var/lib/shop" }, "error[argument_gone]: `create` does not take " ++
+            "`/var/lib/shop` " ++
             "any more\n  = help: write `tiger-web create --data=/var/lib/shop`\n" },
-        .{ &.{ "trace", "--max=50mb", ":3000" }, "error: `trace` does not take `--max=50mb` " ++
+        .{ &.{ "trace", "--max=50mb", ":3000" }, "error[argument_gone]: `trace` does not take " ++
+            "`--max=50mb` " ++
             "any more\n  = help: write `tiger-web trace --port=3000 --seconds=30 " ++
             "--file-max=50mb`: it ends by itself, or at Ctrl-C\n" },
-        .{ &.{ "trace", ":3000" }, "error: `trace` does not take `:3000` any more\n" ++
+        .{ &.{ "trace", ":3000" }, "error[argument_gone]: `trace` does not take `:3000` any " ++
+            "more\n" ++
             "  = help: write `tiger-web trace --port=3000 --seconds=30`: it ends by itself, " ++
             "or at Ctrl-C\n" },
-        .{ &.{ "trace", "--max=1gb" }, "error: `trace` does not take `--max=1gb` any more\n" ++
+        .{ &.{ "trace", "--max=1gb" }, "error[argument_gone]: `trace` does not take " ++
+            "`--max=1gb` any more\n" ++
             "  = help: write `tiger-web trace --port=<n> --seconds=30 --file-max=1gb`: it ends " ++
             "by itself, or at Ctrl-C\n" },
     };

@@ -26,6 +26,7 @@ const assert = std.debug.assert;
 const build_diagnostic = @import("build_diagnostic.zig");
 const check_steps = @import("check_steps.zig");
 const failure_record = @import("framework/failure_record.zig");
+const failure_words = @import("framework/failure_words.zig");
 const pack_name = @import("framework/pack_name.zig");
 const parse = @import("framework/parse.zig");
 const protocol = @import("framework/protocol.zig");
@@ -123,38 +124,12 @@ pub const Operation = struct {
     }
 };
 
-/// Why an operation gave no status, in a developer's words where the
-/// cause is the application's. The others by their name, which
-/// `docs/guide/failures.md` explains.
+/// Why an operation gave no status (`failure_words.zig`), and that what
+/// it wrote is gone, where it wrote.
 pub fn cause_words(cause: failure_record.Cause) []const u8 {
     return switch (cause) {
-        .sidecar_failed => "it threw",
-        .sidecar_assertion => "an `assert` in it did not hold",
-        .sidecar_limit => "it went over a limit",
-        .query_failed => "a query of its prefetch failed",
-        .query_several_rows => "a `db.query` of its prefetch found more than one row",
-        .write_constraint => "a rule of the table refused a write, and nothing of it is saved",
-        .write_refused => "the database cannot run a write of it, and nothing of it is saved",
-        .write_rows_unexpected => "a write changed another number of rows than it said, and " ++
-            "nothing of it is saved",
-        .write_failed => "the database refused a write, and nothing of it is saved",
-        .refusal_unkept => "it wrote, and then refused without `keep: true`",
-        .pack_expired => "it saved a file that was added over an hour before and never saved, " ++
-            "and nothing of it is saved",
-        .pack_not_read => "it saved the name of a file that was saved before and that none of " ++
-            "its rows holds, and nothing of it is saved",
-        .pack_not_shown => "its render answered with a file that cannot be shown",
-        .pack_deleted => "it saved the name of a file that was deleted, and nothing of it is " ++
-            "saved",
-        .pack_not_deleted => "it deleted a file that it may not delete, and nothing of it is " ++
-            "saved",
-        .status_unknown => "its status is not one the build read in it",
-        .get_writes => "a GET wrote",
-        .no_room => "there was no room for what it asked for, and nothing of it is saved",
-        .route_null => "its route returned null",
-        .route_nothing => "its route returned nothing",
-        .route_id_malformed => "its route returned an id that is none",
-        else => |other| @tagName(other),
+        inline else => |known| comptime failure_words.of(known).what ++
+            if (failure_words.rolled_back(known)) ", and nothing of it is saved" else "",
     };
 }
 

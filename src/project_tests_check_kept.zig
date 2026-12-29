@@ -54,7 +54,9 @@ test "scaffolded project: check keeps a test's rows, and a later test begins fro
 
     // Never written twice: the second time it would hold today's rows.
     try check_holds(shell, project, &items, 2, .{
-        .stderr = "error: `--keep` does not write over " ++ kept_path ++ "\n  = why: ",
+        .stderr = "error[keep_exists]: `--keep` does not write over " ++ kept_path ++
+            "\n" ++
+            "  = why: ",
     });
     try std.testing.expectEqualStrings(kept, try dir.readFileAlloc(arena, kept_path, 1 << 20));
 
@@ -263,20 +265,22 @@ fn refused(shell: *Shell, project: []const u8, dir: std.fs.Dir, kept: []const u8
 fn keep_refused(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
     const now = "tests/kept/0002_now.sql";
     const cases = [_]struct { u8, []const []const u8, []const u8 }{
-        .{ 1, &.{"--keep=" ++ now}, "error: `--keep` takes one test\n" },
-        .{ 1, &.{ "--keep", now, "tests/items.test" }, "error: `check` does not take `--keep`\n" ++
+        .{ 1, &.{"--keep=" ++ now}, "error[keep_one_test]: `--keep` takes one test\n" },
+        .{ 1, &.{ "--keep", now, "tests/items.test" }, "error[argument_unknown]: `check` does " ++
+            "not take `--keep`\n" ++
             "  = help: write `--keep=<file>`, once, and the test\n" },
-        .{ 1, &.{ "--kep=" ++ now, "tests/items.test" }, "error: `check` does not take `--kep=" ++
-            now ++ "`\n  = help: write `--keep=<file>`" },
-        .{ 1, &.{ "--keep=" ++ now, "tests/items.test", "tests/old.test" }, "error: `--keep` " ++
-            "takes one test\n" },
-        .{ 2, &.{ "--keep=tests/kept/0001_now.sql", "tests/items.test" }, "error: `--keep` " ++
-            "writes rows of the newest migration, 0002_add_items_weight.sql, and " ++
-            "`tests/kept/0001_now.sql` is numbered 1\n" },
-        .{ 2, &.{ "--keep=tests/now.sql", "tests/items.test" }, "error: `--keep` does not take " ++
-            "`tests/now.sql`\n" },
-        .{ 2, &.{ "--keep=/tmp/0002_now.sql", "tests/items.test" }, "error: `--keep` does not " ++
-            "take `/tmp/0002_now.sql`\n" },
+        .{ 1, &.{ "--kep=" ++ now, "tests/items.test" }, "error[argument_unknown]: `check` does " ++
+            "not take `--kep=" ++ now ++ "`\n" ++
+            "  = help: write `--keep=<file>`" },
+        .{ 1, &.{ "--keep=" ++ now, "tests/items.test", "tests/old.test" }, "error[keep_one" ++
+            "_test]: `--keep` takes one test\n" },
+        .{ 2, &.{ "--keep=tests/kept/0001_now.sql", "tests/items.test" }, "error[keep_" ++
+            "number]: `--keep` writes rows of the newest migration, 0002_add_items_weight.sql, " ++
+            "and `tests/kept/0001_now.sql` is numbered 1\n" },
+        .{ 2, &.{ "--keep=tests/now.sql", "tests/items.test" }, "error[keep_name]: `--keep` " ++
+            "does not take `tests/now.sql`\n" },
+        .{ 2, &.{ "--keep=/tmp/0002_now.sql", "tests/items.test" }, "error[keep_name]: " ++
+            "`--keep` does not take `/tmp/0002_now.sql`\n" },
     };
     for (cases) |case| {
         try check_holds(shell, project, case[1], case[0], .{
@@ -289,7 +293,7 @@ fn keep_refused(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
     try dir.writeFile(.{ .sub_path = "tests/fails.test", .data = fails_test });
     const fails = [_][]const u8{ "--keep=" ++ now, "tests/fails.test" };
     try check_holds(shell, project, &fails, 1, .{
-        .stderr = "error: " ++ now ++ " was not written: the test failed\n",
+        .stderr = "error[keep_failed]: " ++ now ++ " was not written: the test failed\n",
         .stdout = fails_shown,
     });
     try std.testing.expectError(error.FileNotFound, dir.access(now, .{}));
@@ -299,7 +303,8 @@ fn keep_refused(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
     try dir.writeFile(.{ .sub_path = "tests/empty.test", .data = empty_test });
     const empty = [_][]const u8{ "--keep=" ++ now, "tests/empty.test" };
     try check_holds(shell, project, &empty, 2, .{
-        .stderr = "error: " ++ now ++ " was not written: tests/empty.test left no row\n",
+        .stderr = "error[keep_empty]: " ++ now ++ " was not written: tests/empty.test left no " ++
+            "row\n",
         .stdout = "1 test passed, 1 step\n",
     });
     try std.testing.expectError(error.FileNotFound, dir.access(now, .{}));
@@ -311,8 +316,9 @@ fn keep_refused(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
     try dir.writeFile(.{ .sub_path = "tests/left.test", .data = left_test });
     const left = [_][]const u8{ "--keep=" ++ now, "tests/left.test" };
     try check_holds(shell, project, &left, 2, .{
-        .stderr = "error: " ++ now ++ " was not written: `answer` still runs at the end of " ++
-            "tests/left.test\n  = why: a worker that runs is no row",
+        .stderr = "error[keep_worker]: " ++ now ++ " was not written: `answer` still runs at " ++
+            "the end of tests/left.test\n" ++
+            "  = why: a worker that runs is no row",
         .stdout = "1 test passed, 3 steps\n",
     });
     try std.testing.expectError(error.FileNotFound, dir.access(now, .{}));

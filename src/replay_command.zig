@@ -40,6 +40,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
+const command_error = @import("command_error.zig");
 const assert = std.debug.assert;
 const failure_record = @import("framework/failure_record.zig");
 const protocol = @import("framework/protocol.zig");
@@ -90,14 +91,18 @@ pub fn sole_reference(source: Target, slot_count: u32, err: anytype) !?u128 {
         if (read != .valid) continue;
         if (reference) |found| {
             if (found != header.reference) {
-                try err.writeAll("error: the file holds records of more than one reference: " ++
-                    "give the one to replay\n");
+                try command_error.write(err, .reference_missing, "the file holds records of " ++
+                    "more than one failure\n" ++
+                    "  = help: give the reference of the one to replay: `tiger-web failures " ++
+                    "<file>` lists them\n", .{});
                 return null;
             }
         }
         reference = header.reference;
     }
-    if (reference == null) try err.writeAll("error: the file holds no record\n");
+    if (reference == null) try command_error.write(err, .record_empty, "the file holds no " ++
+        "record\n" ++
+        "  = help: `tiger-web failures <reference> --export=<file>` writes one\n", .{});
     return reference;
 }
 
@@ -121,7 +126,10 @@ pub fn run(
     const arena = arena_instance.allocator();
     const records = try records_read(arena, source, slot_count, reference, call_number);
     if (records.len == 0) {
-        try out.print("error: {x:0>32}: no record of CALL {?d}\n", .{ reference, call_number });
+        try command_error.write(out, .call_unknown, "{x:0>32} has no record of CALL {?d}\n" ++
+            "  = help: `tiger-web failures <reference>` shows the CALLs it has\n", .{
+            reference, call_number,
+        });
         return .refused;
     }
     var refused = false;
@@ -137,9 +145,12 @@ pub fn run(
     if (refused) return .refused;
 
     var handlers_process = HandlersProcess.start(allocator, handlers, .shown) catch |err| {
-        try out.print("error: the handlers' process could not be started ({}): {s}\n", .{
-            err,
-            handlers,
+        try command_error.write(out, .handlers_unstarted, "the process that runs the handlers " ++
+            "could not be started\n" ++
+            "  --> {s}\n" ++
+            "  = cause: {s}\n" ++
+            "  = help: run that command by hand: what stops it is said there\n", .{
+            handlers, @errorName(err),
         });
         return .refused;
     };
@@ -186,20 +197,25 @@ pub fn call_pick(
     assert(reference != 0);
     const records = try records_read(arena, source, slot_count, reference, call_number);
     if (records.len == 0) {
-        try err.print("error: {x:0>32}: no record of CALL {?d}\n", .{ reference, call_number });
+        try command_error.write(err, .call_unknown, "{x:0>32} has no record of CALL {?d}\n" ++
+            "  = help: `tiger-web failures <reference>` shows the CALLs it has\n", .{
+            reference, call_number,
+        });
         return null;
     }
     if (records.len > 1) {
-        try err.print("error: {x:0>32}: {d} records, a CALL each: name the one to write " ++
-            "as text with --call=<n>\n", .{ reference, records.len });
+        try command_error.write(err, .call_unnamed, "{x:0>32} has {d} CALLs, and one is written " ++
+            "as text\n" ++
+            "  = help: name it: `--call=1` is the first\n", .{ reference, records.len });
         return null;
     }
     const record = &records[0];
     if (refusal(record, project)) |unreplayable| {
-        try err.print("error: {x:0>32} CALL {d}: {s}\n", .{
-            reference,
-            record.header.call_number,
-            unreplayable.reason(),
+        try command_error.write(err, .call_unreplayable, "{x:0>32}: CALL {d} cannot be written " ++
+            "as text\n" ++
+            "  = cause: {s}\n" ++
+            "  = help: `tiger-web failures <reference>` shows what is kept of it\n", .{
+            reference, record.header.call_number, unreplayable.reason(),
         });
         return null;
     }
@@ -238,9 +254,12 @@ pub fn run_text(
 
     const arena = arena_instance.allocator();
     var handlers_process = HandlersProcess.start(allocator, handlers, .shown) catch |err| {
-        try out.print("error: the handlers' process could not be started ({}): {s}\n", .{
-            err,
-            handlers,
+        try command_error.write(out, .handlers_unstarted, "the process that runs the handlers " ++
+            "could not be started\n" ++
+            "  --> {s}\n" ++
+            "  = cause: {s}\n" ++
+            "  = help: run that command by hand: what stops it is said there\n", .{
+            handlers, @errorName(err),
         });
         return .refused;
     };
@@ -259,8 +278,12 @@ pub fn run_text(
     try out.writeAll("--- the handlers' output ---\n");
     var answer_by = try handlers_process.deadline_start();
     const sent = handlers_process.call_send(call, null) catch |err| {
-        try out.print("error: the CALL could not be sent ({}): the handlers' process " ++
-            "ended\n", .{err});
+        try command_error.write(out, .handlers_ended, "the handlers' process ended before it " ++
+            "was given the CALL\n" ++
+            "  = cause: {s}\n" ++
+            "  = help: what it printed as it ended is above: correct that, and replay again\n", .{
+            @errorName(err),
+        });
         return .refused;
     };
     assert(sent == .sent);
@@ -336,7 +359,11 @@ pub fn texts_folder_names(
     folder: []const u8,
 ) !?[]const []const u8 {
     var dir = std.fs.cwd().openDir(folder, .{ .iterate = true }) catch |failed| {
-        try err.print("error: {s}: {}\n", .{ folder, failed });
+        try command_error.write(err, .folder_unread, "the folder {s} cannot be opened\n" ++
+            "  = cause: {s}\n" ++
+            "  = help: `ls -ld {s}` says whose it is: let your user read it\n", .{
+            folder, @errorName(failed), folder,
+        });
         return null;
     };
     defer dir.close();
@@ -345,7 +372,8 @@ pub fn texts_folder_names(
     var entries = dir.iterate();
     while (try entries.next()) |entry| {
         if (names.items.len == texts_folder_entries_max) {
-            try err.print("error: {s}: over {d} files, the most replay runs at once\n" ++
+            try command_error.write(err, .folder_large, "{s}: over {d} files, the most " ++
+                "replay runs at once\n" ++
                 "  = help: keep the texts in several folders\n", .{
                 folder,
                 texts_folder_entries_max,
@@ -393,9 +421,12 @@ pub const TextsRun = struct {
 
         const arena = arena_instance.allocator();
         var process = HandlersProcess.start(allocator, handlers, .held_back) catch |err| {
-            try out.print("error: the handlers' process could not be started ({}): {s}\n", .{
-                err,
-                handlers,
+            try command_error.write(out, .handlers_unstarted, "the process that runs the " ++
+                "handlers could not be started\n" ++
+                "  --> {s}\n" ++
+                "  = cause: {s}\n" ++
+                "  = help: run that command by hand: what stops it is said there\n", .{
+                handlers, @errorName(err),
             });
             return false;
         };
@@ -480,7 +511,7 @@ pub const TextsRun = struct {
         }
         if (texts.refused > 0) return .refused;
         if (ran > 0) return .same;
-        try out.print("error: {s} holds no CALL as text\n" ++
+        try command_error.write(out, .texts_missing, "{s} holds no CALL as text\n" ++
             "  = help: `tiger-web failures --export-text=<file> <reference>` writes one\n", .{
             folder,
         });
@@ -741,9 +772,12 @@ fn batch_replay(
 
     for (records) |_| {
         processes[started] = HandlersProcess.start(allocator, handlers, .held_back) catch |err| {
-            try out.print("error: the handlers' process could not be started ({}): {s}\n", .{
-                err,
-                handlers,
+            try command_error.write(out, .handlers_unstarted, "the process that runs the " ++
+                "handlers could not be started\n" ++
+                "  --> {s}\n" ++
+                "  = cause: {s}\n" ++
+                "  = help: run that command by hand: what stops it is said there\n", .{
+                handlers, @errorName(err),
             });
             return false;
         };
@@ -931,8 +965,10 @@ fn summary_write(out: anytype, tally: *const Tally, again: []const u8) !void {
         try out.print("Each CALL ran in a process of its own. Replay one alone to see its " ++
             "handlers' output:\ntiger-web replay {s}<reference>\n", .{again});
     } else if (tally.same == 0) {
-        try out.writeAll("error: nothing was replayed: no record holds a CALL with its " ++
-            "answer (tiger-web dev keeps them;\na server keeps them with --failures=calls)\n");
+        try command_error.write(out, .nothing_replayed, "nothing was replayed: no record holds " ++
+            "what its handlers were given, with their answer\n" ++
+            "  = why: `tiger-web dev` keeps both, and a server only with --failures=calls\n" ++
+            "  = help: do it again under `tiger-web dev`, then replay\n", .{});
     }
 }
 
@@ -1259,9 +1295,10 @@ pub const HandlersProcess = struct {
     /// Ended, its exit said when it is not 0.
     fn stop(process: *HandlersProcess, out: anytype) void {
         const term = process.end() catch |err| {
-            out.print("error: the handlers' process could not be waited for: {}\n", .{
-                err,
-            }) catch {};
+            command_error.write(out, .handlers_ended, "how the handlers' process ended could " ++
+                "not be asked\n" ++
+                "  = cause: {s}\n" ++
+                "  = help: replay again\n", .{@errorName(err)}) catch {};
             return;
         };
         if (!process.late) term_write(out, term) catch {};
@@ -1408,34 +1445,47 @@ fn ready_check(
     const frame = switch (try process.frame_receive(deadline)) {
         .frame => |frame| frame,
         .ended => {
-            try out.print("error: the handlers' process ended before it was ready: {s}\n", .{
+            try command_error.write(out, .handlers_ended, "the handlers' process ended before " ++
+                "it was ready\n" ++
+                "  = cause: {s}\n" ++
+                "  = help: correct what it printed, and replay again\n", .{
                 output_where,
             });
             return null;
         },
         .late => {
-            try out.print("error: the handlers' process was not ready in {d} s: {s}\n", .{
-                @divExact(all_call_timeout_ms, 1_000),
-                output_where,
+            try command_error.write(out, .handlers_late, "the handlers' process was not ready " ++
+                "in {d} s\n" ++
+                "  = cause: {s}\n" ++
+                "  = help: code outside a handler file's functions holds it up, as one that " ++
+                "waits for a connection: move it into a worker\n", .{
+                @divExact(all_call_timeout_ms, 1_000), output_where,
             });
             return null;
         },
     };
     const ready = protocol.parse_ready_frame(frame) orelse {
-        try out.print("error: the handlers' process began with {d} bytes that are not " ++
-            "a READY\n", .{frame.len});
+        try command_error.write(out, .handlers_ended, "the handlers' process began with {d} " ++
+            "bytes that are not its greeting\n" ++
+            "  = help: this is a fault of tiger-web, not of your project: report it, with these " ++
+            "lines\n", .{frame.len});
         return null;
     };
     if (ready.version != protocol.protocol_version) {
-        try out.print("error: the handlers speak protocol version {d}, and this server " ++
-            "{d}: build the project again\n", .{ ready.version, protocol.protocol_version });
+        try command_error.write(out, .handlers_stale, "the handlers are of another build than " ++
+            "this server\n" ++
+            "  = cause: they speak version {d} of the protocol, and it speaks {d}\n" ++
+            "  = help: build the project again: `tiger-web build`, or dev\n", .{
+            ready.version, protocol.protocol_version,
+        });
         return null;
     }
     if (ready.registry_checksum != registry_checksum) {
-        try out.print("error: the handlers were loaded with registry {x:0>8}, and the " ++
-            "CALL is of {x:0>8}: build the project again (tiger-web build, or dev)\n", .{
-            ready.registry_checksum,
-            registry_checksum,
+        try command_error.write(out, .handlers_stale, "the handlers are of another build than " ++
+            "the record\n" ++
+            "  = cause: they have the actions of {x:0>8}, and it those of {x:0>8}\n" ++
+            "  = help: build the project again: `tiger-web build`, or dev\n", .{
+            ready.registry_checksum, registry_checksum,
         });
         return null;
     }
@@ -1458,8 +1508,12 @@ fn call_replay(
     try out.writeAll("--- the handlers' output ---\n");
     var answer_by = try process.deadline_start();
     const sent = process.call_send(record.call, null) catch |err| {
-        try out.print("error: the CALL could not be sent ({}): the handlers' process " ++
-            "ended\n", .{err});
+        try command_error.write(out, .handlers_ended, "the handlers' process ended before it " ++
+            "was given the CALL\n" ++
+            "  = cause: {s}\n" ++
+            "  = help: what it printed as it ended is above: correct that, and replay again\n", .{
+            @errorName(err),
+        });
         return .refused;
     };
     assert(sent == .sent);
@@ -1806,7 +1860,7 @@ test "replay: a file of one reference's records names it, and one of several is 
         4,
         output.writer(),
     ));
-    try testing.expect(std.mem.indexOf(u8, output.items, "more than one reference") != null);
+    try testing.expect(std.mem.indexOf(u8, output.items, "more than one failure") != null);
 }
 
 test "replay: a difference is said with whether the handlers were the recorded ones" {

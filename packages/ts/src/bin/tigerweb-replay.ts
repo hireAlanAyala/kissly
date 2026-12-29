@@ -37,7 +37,8 @@ let fingerprint: bigint;
 try {
   fingerprint = handlersFingerprint(process.cwd());
 } catch (e: any) {
-  console.error(`error: ${e?.message ?? e} — run 'tiger-web build' or 'tiger-web dev' first`);
+  console.error(`error[handlers_stale]: your handlers cannot be read\n  = cause: ${e?.message ?? e}\n` +
+    "  = help: `tiger-web build`, in the project's folder, writes what they are loaded from");
   process.exit(2);
 }
 

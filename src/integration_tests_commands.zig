@@ -37,19 +37,22 @@ test "commands: failures and replay read the project's data, or the one named" {
 
     // A word alone is a reference when it is one, and a file when not.
     const reference = "0123abcd";
-    const unknown = try std.fmt.allocPrint(arena, "error: {s}: '{s}': no record has this " ++
-        "reference\n  = why: only the newest failures are kept, as many as `failures_max` in " ++
-        ".tigerweb says\n  = help: `tiger-web failures", .{ record, reference });
+    const unknown = try std.fmt.allocPrint(arena, "error[reference_unknown]: {s}: '{s}': no " ++
+        "record has this reference\n" ++
+        "  = why: only the newest failures are kept, as many as `failures_max` in .tigerweb " ++
+        "says\n" ++
+        "  = help: `tiger-web failures", .{ record, reference });
     const lists = "` lists them\n";
     try testing.expectEqualStrings(
         try std.mem.concat(arena, u8, &.{ unknown, lists }),
         try site.expect_run(&.{ "failures", reference }, 1),
     );
-    try testing.expectEqualStrings("error: `0123abc` is too short for a reference\n" ++
-        "  = help: a reference is 32 digits, 0 to 9 and a to f, and is given by its first 8 " ++
-        "or more\n", try site.expect_run(&.{ "failures", "0123abc" }, 1));
+    try testing.expectEqualStrings("error[reference_invalid]: `0123abc` is too short for a " ++
+        "reference\n" ++
+        "  = help: a reference is 32 digits, 0 to 9 and a to f, and is given by its first 8 or " ++
+        "more\n", try site.expect_run(&.{ "failures", "0123abc" }, 1));
     const file_named = try site.expect_run(&.{ "failures", "./0123abcd" }, 1);
-    try said_expect(file_named, "error: ./0123abcd is not there\n");
+    try said_expect(file_named, "error[record_missing]: ./0123abcd is not there\n");
     const in_file = try site.expect_run(&.{ "failures", record, reference }, 1);
     try testing.expectEqualStrings(
         try std.mem.concat(arena, u8, &.{ unknown, " ", record, lists }),
@@ -63,12 +66,14 @@ test "commands: failures and replay read the project's data, or the one named" {
 
     // Two places at once, and a folder in the place of a file.
     try testing.expectEqualStrings(
-        try std.fmt.allocPrint(arena, "error: {s} and {s} each name a record\n" ++
+        try std.fmt.allocPrint(arena, "error[record_twice]: {s} and {s} each name a " ++
+            "record\n" ++
             "  = help: give one of them\n", .{ data, record }),
         try site.expect_run(&.{ "failures", data, record }, 1),
     );
     try testing.expectEqualStrings(
-        try std.fmt.allocPrint(arena, "error: {0s} is a folder, and not a record's file\n" ++
+        try std.fmt.allocPrint(arena, "error[record_is_folder]: {0s} is a folder, and not a " ++
+            "record's file\n" ++
             "  = help: a server's data is named with --data={0s}; with neither, the project's " ++
             "own is read\n", .{site.folder}),
         try site.expect_run(&.{ "failures", site.folder }, 1),
@@ -80,7 +85,7 @@ test "commands: failures and replay read the project's data, or the one named" {
     try testing.expectEqualStrings(none, try site.expect_run(&.{ "failures", data }, 0));
     try said_expect(
         try site.expect_run(&.{"failures"}, 1),
-        "error: . has no failure record in it (tiger_web.db.failures)\n",
+        "error[record_missing]: . has no failure record in it\n  --> tiger_web.db.failures\n",
     );
     try said_expect(
         try site.expect_run(&.{"reset"}, 1),
@@ -166,14 +171,16 @@ test "reset: neither kind of server starts on what one that was stopped left" {
     const wal = try site.path("tiger_web.db.wal");
     try std.fs.cwd().deleteFile(wal);
     try std.fs.cwd().makeDir(wal);
-    try said_expect(try site.expect_run(&.{"reset"}, 1), "error: the reset stopped: ");
+    try said_expect(try site.expect_run(&.{"reset"}, 1), "error[reset_stopped]: the reset " ++
+        "stopped: a file " ++ "could not be deleted\n");
     try std.fs.cwd().deleteDir(wal);
     for ([_]bool{ false, true }) |development| {
         site.development = development;
-        try site.refused(&.{}, "error: a reset of $DATA/tiger_web.db was stopped before it was " ++
-            "done\n" ++
+        try site.refused(&.{}, "error[reset_stopped]: a reset of $DATA/tiger_web.db was stopped " ++
+            "before it was done\n" ++
+            "  = saved: nothing was changed\n" ++
             "  = why: files that belong to the database may be deleted already\n" ++
-            "  = help: `tiger-web reset`, in the project, ends it. Nothing was changed\n");
+            "  = help: `tiger-web reset`, in the project, ends it\n");
     }
     _ = try site.expect_run(&.{"reset"}, 0);
 }
@@ -186,15 +193,15 @@ test "commands: in no project, the data has to be named" {
     // A folder with no `.tigerweb` in it or above it.
     try site.settings("");
     try site.project.?.dir.deleteFile(".tigerweb");
-    try testing.expectEqualStrings("error: which data is not said, and this folder is in no " ++
-        "project\n" ++
-        "  = help: name the folder the server was started on: --data=<folder>. Or go to " ++
-        "the project's folder: its own data is in .tigerweb\n", try site.expect_run(
+    try testing.expectEqualStrings("error[data_unnamed]: which data is not said, and this " ++
+        "folder is in no project\n" ++
+        "  = help: name the folder the server was started on: --data=<folder>. Or go to the " ++
+        "project's folder: its own data is in .tigerweb\n", try site.expect_run(
         &.{"failures"},
         1,
     ));
-    try testing.expectEqualStrings("error: reset deletes a project's development data, and this " ++
-        "folder is in no project\n" ++
+    try testing.expectEqualStrings("error[project_missing]: reset deletes a project's " ++
+        "development data, and this folder is in no project\n" ++
         "  = help: go to the project's folder, and give it again\n", try site.expect_run(
         &.{"reset"},
         1,
@@ -226,7 +233,8 @@ test "start: --log says what is logged, each level with what the one before it h
         }
     }
     const unknown = try site.expect_run(try start_of(&site, "--log=quiet"), 1);
-    try said_expect(unknown, "error: `--log` is warn, info, debug or trace, and `quiet` is none " ++
+    try said_expect(unknown, "error[argument_value]: `--log` is warn, info, debug or trace, " ++
+        "and `quiet` is none " ++
         "of them\n  = help: write one of them in its place\n");
 }
 
@@ -266,17 +274,20 @@ test "start: how many failures are kept is .tigerweb's, and --failures says what
     try site.settings("failures_max = 0\n");
     try said_expect(
         try site.expect_run(try start_of(&site, "--failures=calls"), 1),
-        "--failures=calls keeps what an action was given in the failure record, and " ++
-            "`failures_max = 0` in .tigerweb keeps none\n",
+        "error[failures_none]: --failures=calls keeps what an action was given, and .tigerweb " ++
+            "keeps no failure\n  --> .tigerweb: `failures_max = 0`\n",
     );
     try site.settings("failures_max = 16385\n");
-    try testing.expectEqualStrings("error: .tigerweb: failures_max = 16385 is out of range; it " ++
-        "is how many failures the server keeps, from 0 (none) to 16384; without the " ++
-        "line, 256\n", try site.expect_run(try start_of(&site, "--log=info"), 1));
+    try testing.expectEqualStrings("error[setting_invalid]: `failures_max = 16385` is out of " ++
+        "range\n" ++
+        "  --> .tigerweb\n" ++
+        "  = why: it is how many failures the server keeps, from 0 (none) to 16384\n" ++
+        "  = help: correct the line, or leave it out: without it, " ++
+        "256\n", try site.expect_run(try start_of(&site, "--log=info"), 1));
     try site.settings("failures = 3\n");
     try said_expect(
         try site.expect_run(try start_of(&site, "--log=info"), 1),
-        "error: .tigerweb:1: unknown key `failures`",
+        "error[setting_unknown]: there is no setting `failures`\n  --> .tigerweb:1\n",
     );
 }
 
@@ -293,8 +304,8 @@ test "benchmark: it loads a server whose data is there to be thrown away, and no
         port, "--connections=2", "--requests=20", "--ops=create_product:1",
     };
     try testing.expectEqualStrings(
-        try std.fmt.allocPrint(arena, "error: the server on port {0d} was not started with " ++
-            "--development, so nothing was sent\n" ++
+        try std.fmt.allocPrint(arena, "error[server_not_development]: the server on " ++
+            "port {0d} was not started with --development, so nothing was sent\n" ++
             "  = why: a load writes rows into its database, and they stay\n" ++
             "  = help: start one on a new folder, `tiger-web start --development " ++
             "--data=<folder> --port={0d}`, and delete the folder after\n", .{site.port}),

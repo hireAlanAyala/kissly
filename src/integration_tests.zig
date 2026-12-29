@@ -38,6 +38,7 @@ const tiger_web_handlers: []const u8 = @import("test_options").tiger_web_handler
 comptime {
     _ = @import("integration_tests_address.zig");
     _ = @import("integration_tests_commands.zig");
+    _ = @import("integration_tests_errors.zig");
     _ = @import("integration_tests_data.zig");
     _ = @import("integration_tests_keep.zig");
     _ = @import("integration_tests_room.zig");
@@ -621,9 +622,11 @@ test "start: in a folder its handlers cannot run in, it says which part is missi
 
     // Each is taken away in turn, the last a start looks for first.
     const steps = [_]struct { gone: []const u8, said: []const u8 }{
-        .{ .gone = "node_modules", .said = "error: the project's packages are not in " },
-        .{ .gone = "tigerweb", .said = "error: the framework's package is not in " },
-        .{ .gone = ".tigerweb", .said = "error: the server was started in " },
+        .{ .gone = "node_modules", .said = "error[packages_missing]: the project's packages " ++
+            "are not in " },
+        .{ .gone = "tigerweb", .said = "error[package_missing]: the framework's package is " ++
+            "not in " },
+        .{ .gone = ".tigerweb", .said = "error[project_missing]: the server was started in " },
     };
     for (steps) |step| {
         try folder.deleteTree(step.gone);
@@ -1371,13 +1374,15 @@ test "trace: what is refused, on stderr alone, exit 1" {
         .{ .arguments = &.{absent}, .said = "there is no such file" },
         .{ .arguments = &.{directory}, .said = "not a file" },
         .{ .arguments = &.{ "--port=3000", not_trace }, .said = "made before, is read: not both" },
-        .{ .arguments = &.{}, .said = "error: trace needs --port=<n>, the port of a running " ++
-            "server, and --seconds=<n>, how long to trace\n" },
-        .{ .arguments = &.{"--port=3000"}, .said = "error: trace needs --seconds=<n>, how" },
-        .{ .arguments = &.{"--seconds=1"}, .said = "error: trace needs --port=<n>, the port" },
+        .{ .arguments = &.{}, .said = "error[trace_incomplete]: trace needs --port=<n>, the " ++
+            "port of a running server, and --seconds=<n>, how long to trace\n" },
+        .{ .arguments = &.{"--port=3000"}, .said = "error[trace_incomplete]: trace needs " ++
+            "--seconds=<n>, how" },
+        .{ .arguments = &.{"--seconds=1"}, .said = "error[trace_incomplete]: trace needs " ++
+            "--port=<n>, the port" },
         .{ .arguments = &.{ "--port=0", "--seconds=1" }, .said = "0 is none" },
-        .{ .arguments = &.{ "--port=1", "--seconds=0" }, .said = "from 1 to 3600, given 0" },
-        .{ .arguments = &.{ "--port=1", "--seconds=3601" }, .said = "1 to 3600, given 3601" },
+        .{ .arguments = &.{ "--port=1", "--seconds=0" }, .said = "from 1 to 3600, and 0 is not" },
+        .{ .arguments = &.{ "--port=1", "--seconds=3601" }, .said = "1 to 3600, and 3601 is not" },
         .{ .arguments = &.{"3000"}, .said = "its name ends in .json" },
         .{
             .arguments = &.{ "--max=50mb", ":3000" },
@@ -1410,14 +1415,17 @@ test "start: --trace and --trace-max are given together, with a bound that holds
     const cases = [_]Case{
         .{
             .flags = &.{"--trace-max=50mb"},
-            .said = "--trace must be provided when using --trace-max",
+            .said = "error[trace_unbounded]: --trace-max is of --trace, which",
         },
         .{ .flags = &.{"--trace"}, .said = "--trace needs --trace-max=<size>" },
         .{
             .flags = &.{ "--trace", "--trace-max=100" },
-            .said = "--trace-max: a trace file holds at least",
+            .said = "`--trace-max` is a size, and `100` is not one it takes\n",
         },
-        .{ .flags = &.{ "--trace", "--trace-max=50tb" }, .said = "--trace-max: unknown unit" },
+        .{
+            .flags = &.{ "--trace", "--trace-max=50tb" },
+            .said = "`--trace-max` is a size, and `50tb` is not one it takes\n",
+        },
     };
     for (cases) |case| {
         const result = try shell.exec_raw(
