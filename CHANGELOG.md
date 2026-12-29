@@ -6,6 +6,27 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#198](https://github.com/hireAlanAyala/kissly/pull/198)
+
+  `kissly check`, after eight agents attacked one app with it: large numbers no longer stop it,
+  a test may pass 30 days in one step, and a button is found by its `aria-label` too.
+
+  - A test that holds a number of 2^52 or more no longer stops `check` with an integer
+    overflow. Its random requests are made from any number a test can hold.
+  - One step may run 800,000 crons and workers, where it was 50,000: 30 days of a project whose
+    three crons run every 10 seconds, in about two minutes. `kissly repl` has the same limit.
+    A step past it is told to pass the time in several steps, and that no cron is at fault.
+  - What `check` and `repl` keep of a step no longer grows with the runs in it. Runs that
+    answered alike and wrote nothing are kept as one, with a count.
+  - `clicks` and `types` find a control by its `aria-label` and by its visible text, where a
+    button with a text was found by the text alone. Two that match are refused as before, and
+    the refusal says what each is called, so buttons that all say "free" can be told apart.
+  - `error[hides_unshown]` says what to write in each case: the text misspelt, a page of
+    another test that shows it, or a text that only a mistake would put on a page. It says too
+    that a run of one test by name reads the `shows` of all of them.
+  - The guide's page about tests says, where it speaks of signing in, to write that once as a
+    list of steps, and shows an id given to a list.
+
 - [#197](https://github.com/hireAlanAyala/kissly/pull/197)
 
   `kissly restore` asks what the database is: the site, or a trial of it. Nothing chooses for you.

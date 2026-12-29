@@ -359,9 +359,10 @@ whole reasoning is written beside it.
   a backup, not a test's rows. `check_kept.file_size_max`
 - **Steps of one test:** 1,000. Five times a run of 200 requests kept as a
   test. `steps_max`
-- **Actions one step runs, crons among them, before it fails:** 50,000. A cron
-  of every minute runs 43,200 times in 30 days, the longest an `after` need
-  pass to see a session end. `step_operations_max`
+- **Actions one step runs, crons among them, before it fails:** 800,000. Three
+  crons of every ten seconds run 777,600 times in 30 days, the longest an
+  `after` need pass to see a session end. That takes about two minutes.
+  `step_operations_max`
 - **The time one `after` lets pass:** 366 days. Longer than anything the
   framework keeps. `after_seconds_max`
 - **Lists of steps of a project, the files `tests/*.steps`:** 100. Past that,

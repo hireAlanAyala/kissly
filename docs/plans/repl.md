@@ -383,7 +383,7 @@ in `project_tests_repl.zig`). Where it left the design above, and why:
   file with no name (`cli.zig`, `repl_input_take`). The CLI opens
   `/dev/null` on a standard descriptor that was closed
   (`descriptors_open`), for every command: the lock's file took its number.
-- **The limits are `check`'s**: 1,000 steps and 50,000 runs in a step, so
+- **The limits are `check`'s**: 1,000 steps and 800,000 runs in a step, so
   every test opens as `repl` and every run of it can be a test. Printing
   has its own: 80 lines under a step, 20,000 in `repl`, 160 columns.
 - **Refused before a step**: the end of a worker that does not run, and an

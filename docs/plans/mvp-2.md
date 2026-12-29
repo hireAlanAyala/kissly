@@ -139,7 +139,7 @@ What it asks of Kissly, most important first:
    dates and hours, and on where a setting a handler needs lives.
 7. [ ] Small: one refused test stops the whole run; `at` takes no
    seconds; `check` does not say that it leaves `.test.ts` files out; the
-   guide does not mention the 50,000 actions a step may run; the
+   guide does not mention the most actions a step may run; the
    `tsconfig.json` of `new` refuses an import that `testing.md` shows;
    the guide points to files that somebody with only the tool lacks.
 

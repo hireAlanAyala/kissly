@@ -78,6 +78,21 @@ const record_slots = 4_096;
 /// tells a person no more.
 pub const rows_counted_max = 10_000;
 
+/// How many of the operations of one step are kept before one that says
+/// nothing new is only counted (`Runner.operations_fold`). What it bounds:
+/// the memory a step takes, about 10 KiB, however long it lets pass. Why
+/// 64: more than a failure (12) or `repl` (8) shows of what a step ran, so
+/// that what is shown is what it would be with all of them kept.
+pub const operations_kept_max = 64;
+
+comptime {
+    assert(operations_kept_max > check_failure.lines_shown_max);
+    // The limit's own reason: three crons of every ten seconds, in the
+    // time a session lives.
+    assert(check_steps.step_operations_max >=
+        3 * constants.session_lifetime_ms / (10 * std.time.ms_per_s));
+}
+
 /// The most work of one step's SELECT, in instructions of SQLite's
 /// machine, so that a query with no end fails its test and does not
 /// hold the run: a few seconds. A query of a test reads tens of rows, a
@@ -371,6 +386,13 @@ pub const Runner = struct {
     steps: std.ArrayListUnmanaged(StepRun) = .empty,
     /// Those the step being played ran.
     operations: std.ArrayListUnmanaged(Operation) = .empty,
+    /// How many it ran, those that were folded with them.
+    ran: u32 = 0,
+    /// Where in `operations` the clock's last run is, when it says
+    /// nothing new: the next such run takes its place.
+    clock_last: ?usize = null,
+    /// The statuses answered so far, each once.
+    statuses: std.StringHashMapUnmanaged(void) = .empty,
     /// By the schedule's index of each cron: the ticks its next run comes
     /// after it is due (`runs late`). Zero when no step said so, and from
     /// when that run was held back.
@@ -416,6 +438,8 @@ pub const Runner = struct {
 
     fn play(runner: *Runner, step: *const Step, index: u32) !?Failure {
         runner.operations = .empty;
+        runner.ran = 0;
+        runner.clock_last = null;
         if (runner.pages) |*pages| pages.step_begin();
         const played = runner.play_checked(step, index);
         var failure = played catch |err| return runner.error_fail(step, index, err);
@@ -513,6 +537,7 @@ pub const Runner = struct {
         try runner.operations_take();
         try runner.steps.append(runner.arena, .{
             .operations = runner.operations.items,
+            .ran = runner.ran,
             .page = page,
             .log_end = try runner.log_size(),
             .log_op_next = runner.sim.wal.op,
@@ -638,6 +663,7 @@ pub const Runner = struct {
         } else return response;
         // It read, and was refused before anything of its answer was used.
         _ = runner.operations.orderedRemove(index);
+        runner.ran -= 1;
         const again = try runner.request_bytes(request, .browser);
         const shown = try runner.sim.request_run(again.bytes);
         try runner.sim.settle();
@@ -789,6 +815,7 @@ pub const Runner = struct {
                 if (operation.reference == reference) break operation;
             } else known: {
                 const added = try runner.operations.addOne(arena);
+                runner.ran += 1;
                 added.* = .{ .kind = record.kind(), .action = "", .reference = reference };
                 break :known added;
             };
@@ -801,7 +828,7 @@ pub const Runner = struct {
             if (record.call.len > 0) known.replayable = true;
             // The first of two CALLs has none: the next is the same
             // operation's, and has its answer.
-            const answer = try answer_of(arena, record) orelse continue;
+            const answer = try runner.answer_of(record) orelse continue;
             known.answer = answer;
             if (comptime !App.uses_pack) continue;
             if (answer == .status) known.deletes = try deletes_of(
@@ -810,6 +837,27 @@ pub const Runner = struct {
                 record,
             );
         }
+    }
+
+    /// What a CALL's record says its operation answered; null when that is
+    /// the next CALL's to say.
+    fn answer_of(runner: *Runner, record: *const sim_records.Record) !?Operation.Answer {
+        const arena = runner.arena;
+        if (record.header.cause != 0) {
+            // A stack names the project's files whole: from its directory,
+            // where this runs, they are the same on every machine.
+            const directory = try std.process.getCwdAlloc(arena);
+            const prefix = try std.mem.concat(arena, u8, &.{ directory, "/" });
+            return .{ .failed = .{
+                .cause = @enumFromInt(record.header.cause),
+                .text = try std.mem.replaceOwned(u8, arena, record.header.text(), prefix, ""),
+            } };
+        }
+        const answer = record.handle_answer() orelse return null;
+        // Kept once: a step can run hundreds of thousands of actions.
+        const status = try runner.statuses.getOrPut(arena, answer.status);
+        if (!status.found_existing) status.key_ptr.* = try arena.dupe(u8, answer.status);
+        return .{ .status = status.key_ptr.* };
     }
 
     // --- Workers ---
@@ -1360,11 +1408,79 @@ pub const Runner = struct {
             sim.time_pass(passed);
             left -= passed;
             try sim.settle();
+            const kept_before = runner.operations.items.len;
             try runner.operations_take();
+            runner.operations_fold(kept_before);
             try check_pages.time_told(runner);
-            const ran = runner.operations.items.len;
-            if (ran > check_steps.step_operations_max) return error.StepTooLong;
+            if (runner.ran > check_steps.step_operations_max) return error.StepTooLong;
         }
+    }
+
+    /// Of the operations taken since `kept_before`, which time's passing
+    /// gave, keep those that say something. A cron that runs every ten
+    /// seconds for a month is 259,200 runs, nearly all of which answered
+    /// as the run before, and all that is read of those is how many there
+    /// were and the last one's reference (`check_failure.again_write`):
+    ///
+    ///   - a run that answered as the one before it is counted with it;
+    ///   - past `operations_kept_max`, as when three crons take turns, a
+    ///     run whose like is kept already takes the place of the last
+    ///     such run. A failure shows the first few and says how many more.
+    ///
+    /// An answer that was not given before in the step is always kept, and
+    /// one that failed or deleted a file.
+    fn operations_fold(runner: *Runner, kept_before: usize) void {
+        const items = runner.operations.items;
+        assert(kept_before <= items.len);
+        var kept = kept_before;
+        for (items[kept_before..]) |operation| {
+            if (runner.foldable(&operation)) {
+                const last = if (kept > 0) &items[kept - 1] else null;
+                if (last != null and runner.foldable(last.?) and alike(last.?, &operation)) {
+                    const times = last.?.times + 1;
+                    last.?.* = operation;
+                    last.?.times = times;
+                    continue;
+                }
+                const known = kept >= operations_kept_max and for (items[0..kept]) |*other| {
+                    if (alike(other, &operation)) break true;
+                } else false;
+                if (known) {
+                    if (runner.clock_last != null and runner.clock_last.? + 1 == kept) {
+                        last.?.* = operation;
+                        continue;
+                    }
+                    runner.clock_last = kept;
+                }
+            }
+            items[kept] = operation;
+            kept += 1;
+        }
+        runner.operations.items.len = kept;
+        assert(runner.ran >= kept);
+    }
+
+    /// Whether another run like it can stand for it. Not the action of
+    /// the worker that the step itself ends (`timed out`): the step is
+    /// held to it.
+    fn foldable(runner: *const Runner, operation: *const Operation) bool {
+        if (operation.answer != .status or operation.deletes.len > 0) return false;
+        return switch (operation.kind) {
+            .cron => true,
+            .submitted => {
+                const ended = runner.ended.getLastOrNull() orelse return true;
+                return !ended.eql(operation.dispatch);
+            },
+            .request, .stream, .worker_run => false,
+        };
+    }
+
+    /// The same action, with the same status.
+    fn alike(a: *const Operation, b: *const Operation) bool {
+        if (a.answer != .status or b.answer != .status) return false;
+        if (a.kind != b.kind) return false;
+        if (!std.mem.eql(u8, a.action, b.action)) return false;
+        return std.mem.eql(u8, a.answer.status, b.answer.status);
     }
 
     // --- The database ---
@@ -1678,31 +1794,12 @@ fn simulation_error(
             .label = std.fmt.comptimePrint("more than {d} actions ran in this step", .{
                 check_steps.step_operations_max,
             }),
-            .note = "a cron runs at each of its times: let less time pass, or begin the test " ++
-                "later, with `at ...` as its first step",
+            .note = "a cron runs at each of its times, so this is the time that passes and no " ++
+                "fault of the crons: pass it in several steps, `after 240h` and `after 240h`, " ++
+                "or begin the test later, with `at ...` as its first step",
         },
         else => null,
     };
-}
-
-/// What a CALL's record says its operation answered; null when that is
-/// the next CALL's to say.
-fn answer_of(
-    arena: std.mem.Allocator,
-    record: *const sim_records.Record,
-) !?Operation.Answer {
-    if (record.header.cause != 0) {
-        // A stack names the project's files whole: from its directory,
-        // where this runs, they are the same on every machine.
-        const directory = try std.process.getCwdAlloc(arena);
-        const prefix = try std.mem.concat(arena, u8, &.{ directory, "/" });
-        return .{ .failed = .{
-            .cause = @enumFromInt(record.header.cause),
-            .text = try std.mem.replaceOwned(u8, arena, record.header.text(), prefix, ""),
-        } };
-    }
-    const answer = record.handle_answer() orelse return null;
-    return .{ .status = try arena.dupe(u8, answer.status) };
 }
 
 /// The packed files a handle's answer, which was applied, deletes.
@@ -1840,3 +1937,109 @@ pub const Values = struct {
         return filled.items;
     }
 };
+
+// =====================================================================
+// Tests
+// =====================================================================
+
+const testing = std.testing;
+
+test "check run: what time's passing ran is folded, and a failure reads the same of it" {
+    const PRNG = stdx.PRNG;
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    var prng = PRNG.from_seed_testing();
+    const actions = [_][]const u8{ "tidy", "send", "charge" };
+    const statuses = [_][]const u8{ "ok", "none", "late" };
+    for (0..200) |_| {
+        const crons = prng.range_inclusive(u32, 1, actions.len);
+        const odd = PRNG.ratio(prng.int_inclusive(u32, 4), 100);
+        const own: DispatchId = .{ .op = 7, .index = 0 };
+        var runner: Runner = undefined;
+        runner.operations = .empty;
+        runner.ran = 0;
+        runner.clock_last = null;
+        runner.ended = .empty;
+        try runner.ended.append(arena, own);
+        var all: std.ArrayListUnmanaged(Operation) = .empty;
+        var failed: u32 = 0;
+        for (0..prng.range_inclusive(u32, 0, 2_000)) |turn| {
+            const before = runner.operations.items.len;
+            for (0..crons) |place| {
+                var operation: Operation = .{
+                    .kind = .cron,
+                    .action = actions[place],
+                    .reference = all.items.len,
+                    .replayable = true,
+                    .answer = .{ .status = "ok" },
+                };
+                if (prng.chance(odd)) switch (prng.int_inclusive(u8, 4)) {
+                    0 => operation.answer = .{ .status = statuses[prng.index(&statuses)] },
+                    1 => operation.answer = .{
+                        .failed = .{ .cause = .sidecar_failed, .text = "" },
+                    },
+                    2 => operation.deletes = &.{"a file"},
+                    3 => operation.kind = .submitted,
+                    else => if (turn % 2 == 0) {
+                        operation.kind = .submitted;
+                        operation.dispatch = own;
+                    },
+                };
+                failed += @intFromBool(operation.failed());
+                try all.append(arena, operation);
+                try runner.operations.append(arena, operation);
+                runner.ran += 1;
+            }
+            runner.operations_fold(before);
+        }
+        const kept = runner.operations.items;
+        const step: StepRun = .{
+            .operations = kept,
+            .ran = runner.ran,
+            .log_end = 0,
+            .log_op_next = 0,
+            .commits_end = 0,
+        };
+        var step_all = step;
+        step_all.operations = all.items;
+        var text: std.ArrayListUnmanaged(u8) = .empty;
+        var text_all: std.ArrayListUnmanaged(u8) = .empty;
+        try check_failure.ran_write(text.writer(arena), 1, &step);
+        try check_failure.ran_write(text_all.writer(arena), 1, &step_all);
+        try testing.expectEqualStrings(text_all.items, text.items);
+        if (all.items.len == 0) continue;
+        try testing.expectEqual(all.getLast().reference, kept[kept.len - 1].reference);
+
+        // Each that is held to something is there, and each answer once.
+        var own_kept: u32 = 0;
+        var failed_kept: u32 = 0;
+        var deletes_kept: u32 = 0;
+        for (kept) |*operation| {
+            own_kept += @intFromBool(operation.dispatch.eql(own));
+            failed_kept += @intFromBool(operation.failed());
+            deletes_kept += @intFromBool(operation.deletes.len > 0);
+        }
+        try testing.expectEqual(failed, failed_kept);
+        var own_all: u32 = 0;
+        var deletes_all: u32 = 0;
+        var held: usize = 0;
+        for (all.items) |*operation| {
+            own_all += @intFromBool(operation.dispatch.eql(own));
+            deletes_all += @intFromBool(operation.deletes.len > 0);
+            const odd_one = operation.failed() or operation.deletes.len > 0 or
+                operation.dispatch.eql(own);
+            held += @intFromBool(odd_one);
+            if (operation.failed()) continue;
+            for (kept) |*other| {
+                if (Runner.alike(operation, other)) break;
+            } else return error.AnswerLost;
+        }
+        try testing.expectEqual(own_all, own_kept);
+        try testing.expectEqual(deletes_all, deletes_kept);
+        // One of the clock's last beside each that is held, and each answer.
+        try testing.expect(kept.len <= operations_kept_max + 2 * held + 1 +
+            2 * actions.len * statuses.len);
+    }
+}

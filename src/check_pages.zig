@@ -795,8 +795,13 @@ fn act_refused(
             if (clicks) "buttons or link" else "field",
             if (clicks) "say this" else "have this name",
         });
+        // A label a screen reader says may tell them apart (`page_code.mjs`).
+        const by_name = if (field_true(result, "called")) ", or by what it is called" else "";
         return failure.noted(try std.fmt.allocPrint(arena, "say which with `in #<id>` " ++
-            "after the step, an id of its own or of what it is in\nthey are: {s}", .{named}));
+            "after the step, an id of its own or of what it is in{s}\nthey are: {s}", .{
+            by_name,
+            named,
+        }));
     }
     if (std.mem.eql(u8, why.?, "too_long")) {
         return try runner.fail(index, step.act.types.text.source, "the field takes {d} " ++

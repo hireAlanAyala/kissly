@@ -92,16 +92,21 @@ export function pageAct(command) {
     return found.filter((element) => !hidden(element))
   }
 
-  // What a person can press, and the words on it.
+  // What a person can press, and what it is called: the words on it, and
+  // its `aria-label`, which a screen reader says in their place. Four
+  // rooms with a button "free" are told apart by the second. With neither,
+  // its `title`. A press is refused when two have the name, whichever way
+  // each has it.
   const pressable = 'button, a[href], input[type=submit], input[type=button], input[type=reset], ' +
     'input[type=image], summary, label, [role=button], [role=link]'
-  function pressName(element) {
-    if (element.localName === 'input') {
-      return fold(element.getAttribute('value') ?? element.getAttribute('alt') ?? '')
-    }
-    const text = textOf(element)
-    if (text !== '') return text
-    return fold(element.getAttribute('aria-label') ?? element.getAttribute('title') ?? '')
+  const labelOf = (element) => fold(element.getAttribute('aria-label') ?? '')
+  function pressNames(element) {
+    const text = element.localName === 'input'
+      ? fold(element.getAttribute('value') ?? element.getAttribute('alt') ?? '')
+      : textOf(element)
+    const names = [labelOf(element), text].filter((name) => name !== '')
+    if (names.length > 0) return names
+    return [fold(element.getAttribute('title') ?? '')]
   }
 
   // What a person can type in or choose from, and what it is called: its
@@ -119,11 +124,17 @@ export function pageAct(command) {
   }
 
   function one(candidates, namesOf, sought) {
+    // What a step can call this one instead, of several it named.
+    const labelApart = (element) => (labelOf(element) === sought ? '' : labelOf(element))
     const matches = candidates.filter((element) => namesOf(element).includes(sought))
     if (matches.length === 1) return { element: matches[0] }
     if (matches.length > 1) {
       return { refused: { why: 'several', count: matches.length,
-        named: matches.slice(0, namedMax).map(describe) } }
+        named: matches.slice(0, namedMax).map((element) => {
+          const label = labelApart(element)
+          return describe(element) + (label === '' ? '' : `, called ${short(label)}`)
+        }),
+        called: matches.some((element) => labelApart(element) !== '') } }
     }
     const has = []
     for (const element of candidates) {
@@ -136,7 +147,7 @@ export function pageAct(command) {
   function click() {
     const { root, refused } = rootOf()
     if (refused) return refused
-    const found = one(under(root, pressable), (element) => [pressName(element)], fold(command.text))
+    const found = one(under(root, pressable), pressNames, fold(command.text))
     if (found.refused) return found.refused
     const element = found.element
     const disabled = element.matches(':disabled')

@@ -69,8 +69,8 @@ const met = [_]Limit{
     }),
     framework.of(.tests, check_steps, "step_operations_max", .count, .{
         .what = "Actions one step runs, crons among them, before it fails",
-        .why = "A cron of every minute runs 43,200 times in 30 days, the longest an `after` " ++
-            "need pass to see a session end.",
+        .why = "Three crons of every ten seconds run 777,600 times in 30 days, the longest an " ++
+            "`after` need pass to see a session end. That takes about two minutes.",
     }),
     .{
         .group = .tests,
