@@ -253,12 +253,21 @@ An experiment that shows one of these is needed moves it to stage 4.
   attack, mending), whatever the project is worth. The person says how much time
   and money to trade for correctness, and the file asks for that much. A young
   project needs the least and has to move fast; it turns the level up as people
-  and money come to depend on it. To settle: the levels and what each leaves
-  out, said plainly; where it is written, asked for and not defaulted in
-  silence; whether money and access keep a floor at every level; what is owed
-  when the level goes up, as the rules never written down. The numbers to choose
-  by are the experiments': what each step cost and what it found. Experiment 2
-  can run its first requests at the lowest level.
+  and money come to depend on it. Accepted the same day:
+  - **Sketch**, to try an idea: built fast, the build's own checks, few or no tests.
+  - **Growing**, the first real users: the rules written down, a test for each.
+  - **Serious**, money or people depend on it: the whole loop, and attacks until
+    one finds nothing costly, at most five.
+  - **Money and signing in keep some care at every level.**
+  - **Going up has a step of its own**: the rules nobody wrote are written from
+    the code, and then it is attacked.
+  - **The level is asked for when a project begins**, never assumed in silence.
+  - Experiment 2 runs its first requests as a sketch and then goes up: what did
+    the speed save, and what did it cost later?
+
+  Left to design: where the level is written, how a new project asks for it, and
+  what exactly the floor is. The numbers to choose by are the experiments': what
+  each step cost and what it found.
 - **More help with change**: eight ideas from the real mistakes, ranked
   (`help-with-change.md`). Looked into and not built: input limits (`input-limits.md`),
   a state's values (`state-values.md`), marked copies. First of what is left: a worker
