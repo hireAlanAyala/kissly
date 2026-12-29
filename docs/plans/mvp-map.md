@@ -248,6 +248,17 @@ An experiment that shows one of these is needed moves it to stage 4.
 - **What touches what** (`code-map.md`): as text, then drawn beside the Next.js
   comparison. A list like it did not clearly help six readers, so it is tried on
   changes before anything is built (`copies-that-must-agree.md`).
+- **A level for the agent file** (owner, 2026-12-29): today every project's
+  `AGENTS.md` asks for the whole loop (rules, tests, breaking them, readers, an
+  attack, mending), whatever the project is worth. The person says how much time
+  and money to trade for correctness, and the file asks for that much. A young
+  project needs the least and has to move fast; it turns the level up as people
+  and money come to depend on it. To settle: the levels and what each leaves
+  out, said plainly; where it is written, asked for and not defaulted in
+  silence; whether money and access keep a floor at every level; what is owed
+  when the level goes up, as the rules never written down. The numbers to choose
+  by are the experiments': what each step cost and what it found. Experiment 2
+  can run its first requests at the lowest level.
 - **More help with change**: eight ideas from the real mistakes, ranked
   (`help-with-change.md`). Looked into and not built: input limits (`input-limits.md`),
   a state's values (`state-values.md`), marked copies. First of what is left: a worker
