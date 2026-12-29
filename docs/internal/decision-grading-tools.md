@@ -75,6 +75,50 @@ What to grade, then, is a change to an application that lives:
 The first build stays worth measuring for one thing: how much of the effort
 goes to Kissly.
 
+### How the years are measured
+
+From experiment 1b, 2026-12-28: one finished application, given one wanted
+change after another.
+
+1. **Say what each result will mean before there is one.** Written into the
+   plan, so that nobody can read a number their own way afterwards. The owner
+   expected a rising cost to be called a failure, and it is not one by itself.
+2. **Each change is made by a new agent** that has never seen the application.
+   It gets the owner's words and nothing of what we look for.
+3. **Hidden tests judge it**, written before from the rules and the request.
+   One that fails is read before it is counted: eight failed in the two runs
+   of request 04, and none showed a fault. They asked for our wording, or for
+   more than the request.
+   The proof is to play the test again with only that part changed.
+4. **Old data goes through each change**, and every row and sum of money is
+   compared with before.
+5. **Another agent looks for faults** and brings a failing test for each. We
+   play those tests ourselves, on the version before as well: a fault that was
+   there already is not the change's.
+6. **Cost is output tokens of all the agents together.** Minutes follow the
+   machine's load, and dollars change when a run is stopped and goes on.
+
+### How the numbers are read
+
+| Seen | Read as |
+|---|---|
+| A change costs more because the application has more rules | usual, and nothing against Kissly |
+| It costs more because the agent fights Kissly, or untangles code the change is not about | ours: a gap to mend |
+| Older features break more often | the real warning, also when the cost stays the same |
+| A piece of Kissly is missing | the best thing such a run gives |
+
+- **Compare a change only with itself**: the same request made early and made
+  late, on the same Kissly. A large request beside a small one says nothing.
+- **One run is a hint.** Two runs of the same request left entirely different
+  faults, so a difference of one or two is luck until it is seen again. Two
+  or three runs of each way, before something is made standard because of it.
+- **Do not judge before the last check is in.** The correctness agent looked
+  like a clear gain until the final reader had been through its second
+  request; then it was not.
+- **Other frameworks**: a claim that their applications grow dearer faster
+  needs the same year of changes given to both. A comparison of first builds
+  cannot show it.
+
 ## So that the edge is not an excuse
 
 Calling a miss "the developer's" is easy, so it needs proof: a test that
