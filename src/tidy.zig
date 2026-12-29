@@ -956,6 +956,10 @@ const shared_path_exceptions = [_]struct { path: []const u8, literal: []const u8
         .literal = "\"" ++ shared_tmp ++ "/framework_admin_3000.sock\"",
     },
     .{ .path = "src/main.zig", .literal = "\"" ++ shared_tmp ++ "/framework_sidecar_\"" },
+    // The folder a worker's process under `check` is given an empty one
+    // of its own over (a mount in its own view of the files): nothing is
+    // made in the shared one.
+    .{ .path = "src/check_worker_sandbox.zig", .literal = "\"" ++ shared_tmp ++ "\"" },
     // The same path, for a test's own server, and for `kissly dev`,
     // which removes what the server it ended left.
     .{

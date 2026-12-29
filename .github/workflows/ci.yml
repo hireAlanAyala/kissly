@@ -284,6 +284,12 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: '22' }
       - run: npm ci
+      # `kissly check` runs a worker's own code in a network of its own
+      # (src/check_worker_sandbox.zig), which Ubuntu 24.04 refuses a plain
+      # user until this is set. Without it `check` says so and runs no
+      # worker, and the tests of project_tests_check_workers.zig hold only
+      # that.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: ./zig/zig build test-project -Dtest-project-part=${{ matrix.part }}
 
   # Phase F of docs/plans/benchmark-tracking.md.

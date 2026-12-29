@@ -12,7 +12,8 @@ booking applications, 11 came from a service that was slow, late or failed
 
 **Begun 2026-12-29**: the parts below that need no new words. The same day four
 agents of four that mended an application wanted to run a worker's own code, and
-could not (`repl-trial.md`).
+could not (`repl-trial.md`). Built that day: "As built", below. What is left
+needs words that are the owner's.
 
 A worker is the one place an application talks to the outside: it charges
 the card. Our tests never run that code; a step only says how it ended. So
@@ -69,11 +70,124 @@ nothing where it should have asked.
 
 ## Order
 
-- [ ] The five mistakes planted in the shop's worker, as the measure.
-- [ ] The process with no network but ours, and the limit for one that
+- [x] The mistakes planted in copies of real workers, as the measure
+  (below).
+- [x] The process with no network but ours, and the limit for one that
   hangs.
-- [ ] The broken answers, the two tries, the file.
+- [x] The broken answers, the two tries, the file (`workers.txt`).
 - [ ] The syntax for where a worker may go, and for the written steps:
   shown to the owner first.
 - [ ] The written steps.
 - [ ] The command that saves real answers.
+
+## As built, 2026-12-29
+
+The part that needs no new word. `src/check_worker_code.zig` says how it is
+made; the guide's words are in `docs/guide/testing-check.md`.
+
+**Settled, with the reason.**
+
+- **When a worker is run.** At the first step, in the order of the tests'
+  names, that ends it, with that step's id and data, on that test's
+  database at that moment. One sample for a worker: more would say the
+  same of most workers and cost a start of node each. Only in a run of all
+  the tests, which passed.
+- **Not in every `check`.** A run is kept under a key of the worker's file,
+  every file its imports reach, the lockfiles, the project's build, and
+  what the step gave it. Each query it made is asked again and its answer
+  compared. All the same: what was said before is said again, and no
+  process is started. The shop's `check` with nothing changed takes what it
+  took (6 to 7 seconds, the same processor time within what two runs
+  differ by). A worker that is run costs about half a second, the start of
+  node; its twelve runs take 45 ms.
+- **What fails.** Two things, each one a fault whatever the application
+  means: a worker still running 5 seconds after its time was up when the
+  service never answers (a server kills its process then), and two tries
+  that send a different value in a field or header whose name holds
+  `idempoten`. Everything else is written down. A false alarm on a right
+  worker costs more than silence, and the shop and both booking
+  applications come out with nothing failed.
+- **The clock is the test's**, and runs on. The second try is one second
+  later, so that a value made of the time differs between the tries in
+  every run and is written `<varies>`.
+- **A worker that reads the database** is answered from the test's rows.
+  One that reads or writes a file is told there is none, and the file says
+  so.
+- **https is not answered.** The stand-in has no certificate a worker would
+  trust, and making it trust one is a word in the project. A worker that
+  asks an `https://` address, as a vendor's library does, is said to have
+  asked it, by name, and its cases are not run. Nothing fails for it.
+- **The developer's environment does not reach the worker**: `PATH`, `HOME`
+  and `TMPDIR` only. A worker that needs a key throws, and that is what
+  the file says.
+- **Linux, and a kernel that lets a plain user make a network of its
+  own.** Elsewhere one note says why, no worker is run, the file is left,
+  and `check` is not failed by it.
+
+**Where the design was wrong.**
+
+- "Time in a worker is not held still." With the machine's clock a worker
+  that compares the time with a row of the test (the booking application's
+  payment: is the hold over?) never reaches the service. The clock has to
+  be the test's.
+- It did not say that a worker reads the database. Five of the eight real
+  workers do before they send anything; without the test's rows they send
+  nothing.
+- "Two different tries fail, field by field, until let through." Letting a
+  field through is a new word, and without it a time stamp fails a right
+  worker. So only an idempotency key fails; the rest is shown.
+- "It fails on one that goes somewhere it did not name" needs the name:
+  not built. Every address a worker asks is in the file.
+- The measure was to be the shop's worker. It asks no service: its
+  provider is a function in its file. What `check` can say of it is `sent
+  nothing`, and how it ended.
+- Not in the design: a worker that never ends while nothing is left
+  unanswered is stopped after 10 seconds and not judged. Its real time
+  limit may be minutes, and nothing says it is not at work.
+
+**The measure.** Each mistake planted in a copy of a real worker, one at a
+time. Caught: `check` fails. Shown: the committed file changes, and the
+line says it.
+
+| Mistake | Booking application's payment | The shop's payment |
+|---|---|---|
+| A wrong amount | shown: `"pence": 200000` | shown: ends `payment_declined` |
+| A new key at each try, as a header | caught | (asks no service) |
+| A new key at each try, as a field `key` | shown, with a note | shown: `"charge_id": "<varies>"` |
+| A refusal dropped | shown: `ended, and named no action` | caught by the build |
+| An empty 200 taken as paid | shown: `-> payment_taken` | (asks no service) |
+| It hangs | caught | shown: `did not end in 10 seconds` |
+| A check before sending that is wrong | shown: `sent nothing` | shown: `threw` |
+
+Two caught of seven on the application that asks a service; the other five
+are a changed line a person has to read.
+
+## After an attack on it, 2026-12-29
+
+A second reader ran 40 workers of his own making against it. What changed:
+
+- **Time.** "The clock runs on" gave a worker 10 seconds, so one with its
+  own limit of 30 failed. Now the run's clock jumps to its next timer while
+  the worker only waits (its process says so, the stand-in says nothing is
+  on its way, both twice), up to the worker's own `// timeout`. After
+  `ctx.signal` the clock is the machine's, and the 5 seconds are real. What
+  the clock does not reach (a child process, a socket's own timeout in
+  `node:http`) is waited for 10 real seconds and not judged.
+- **Two processes.** Each try is a process of its own, the second begun
+  after the first has ended: a key made when the code is loaded now fails.
+- **Requests are compared as sets**, matched by method, address, key and
+  nearest body; a pair that is a guess fails nothing. They are written in
+  one order, whatever order they came in. After a run's end its process is
+  asked once more whether anything is on its way, so a request the worker
+  did not wait for is counted in every run.
+- **The machine.** A process namespace (a child cannot outlive the run, nor
+  `check`), every file read-only but a temporary folder in memory, `.env`
+  files empty.
+- **Secrets.** Hidden unless plain: four headers are shown, and no field
+  whose name says key, token, secret, password, signature, card.
+- **The key of a kept run** is every file of the project (4,096 files, 64
+  MiB; past that, run every time), not the files its imports reach: a
+  template read at run time, an alias of `tsconfig.json`, a renamed test.
+- **Still not the same at every run:** what a child process measures of the
+  machine's time (curl's "timed out after 4004 milliseconds"), and the name
+  of the machine's user.

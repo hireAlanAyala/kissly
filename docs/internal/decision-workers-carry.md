@@ -41,8 +41,10 @@ making a PDF. It stays there.
 
 ## What it puts off
 
-Running a worker's own code in `check` (`../plans/worker-code-tests.md`):
-designed, and not built until real applications show that workers kept this
-small still go wrong.
+Running a worker's own code in `check` (`../plans/worker-code-tests.md`)
+was put off until real applications showed that workers kept this small
+still go wrong. They did (11 of 49 mistakes in the booking applications),
+and the part that needs no new word was built on 2026-12-29: `check` runs
+each worker against a service that fails and writes `workers.txt`.
 
 It is a rule we teach. The build does not hold anyone to it.

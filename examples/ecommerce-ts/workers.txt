@@ -1,0 +1,27 @@
+# What each worker's own code did when `kissly check` ran it. Commit this file.
+#
+# A worker is run with the id and data of the first test that ends it, in a
+# process with no network, on a clock nobody waits for. Whatever it sends goes
+# to a stand-in that fails in six ways; each is tried twice, in two processes.
+#   read       what it asked the test's database
+#   sent       each request it sent, in a fixed order (not the order sent)
+#   ->         how its run ended when the service did that
+#   two tries  whether the second try sent what the first did
+# Read each `->`: is that what should happen when the service does this?
+# <varies> differed between the two tries, <id> is the id it was given,
+# <kept out> a value that may be a secret: only its name is written.
+# `check` fails for a worker that does not stop when its timeout has passed, and
+# for an idempotency key that is new at each try. The rest is for you to judge.
+
+charge_payment  ran  as tests/cancel_charged.test gave it  {"amount": 3998, "key": "$order"}
+charge_payment  read  SELECT total_cents FROM orders WHERE id = ?1
+charge_payment  sent  nothing
+charge_payment  asked nothing  -> payment_charged {"charge_id": "ch_<id>"}
+process_image  ran  as tests/image_of_another.test gave it  {"url": "https://example.com/new.jpg"}
+process_image  read  SELECT id FROM products WHERE id = ?1
+process_image  sent  nothing
+process_image  asked nothing  -> image_processed {"thumbnail_url": "https://cdn.example.com/<id>/thumb.jpg", "full_url": "https://example.com/new.jpg"}
+send_order_email  ran  as tests/confirmation_email.test gave it  {"email": "ann@example.com"}
+send_order_email  read  SELECT total_cents FROM orders WHERE id = ?1
+send_order_email  sent  nothing
+send_order_email  asked nothing  -> order_email_sent {}

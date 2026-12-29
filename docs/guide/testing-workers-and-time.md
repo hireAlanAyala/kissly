@@ -89,7 +89,8 @@ in an array does. `5`, `"5"` and `5.0` are three values, and `null` is
 not a field left out.
 
 It proves what your action asked for, and not what the worker's code then
-does: one that is told 3998 and charges 39 passes.
+does: one that is told 3998 and charges 39 passes. What it sent is in
+[`workers.txt`](testing-check.md#workerstxt).
 
 ## The clock
 

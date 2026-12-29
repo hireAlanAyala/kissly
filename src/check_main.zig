@@ -62,6 +62,7 @@ const check_pages = @import("check_pages.zig");
 const check_run = @import("check_run.zig");
 const check_steps = @import("check_steps.zig");
 const check_units = @import("check_units.zig");
+const check_worker_code = @import("check_worker_code.zig");
 const data_folder = @import("data_folder.zig");
 const failure_record = @import("dte/failure_record.zig");
 const checksum = @import("dte/checksum.zig").checksum;
@@ -102,6 +103,10 @@ const Arguments = struct {
     /// How the process of the pages is started, for the tests that open
     /// one (`check_pages.zig`): the CLI gives it when a test does.
     pages: ?[]const u8 = null,
+    /// How the process that runs a worker's own code is started
+    /// (`check_worker_code.zig`): the CLI gives the SDK's command. None,
+    /// and no worker's code is run.
+    workers: ?[]const u8 = null,
     /// Where the rows that the one test named leaves are written, for a
     /// later test to begin from (`check_kept.zig`).
     keep: ?[]const u8 = null,
@@ -111,7 +116,7 @@ const Arguments = struct {
     pub const help =
         \\Usage:
         \\  server-check --handlers=<command> --runs=<directory> --facts=<file>
-        \\      [--pages=<command>] [--keep=<file>] [-- <test> ...]
+        \\      [--pages=<command>] [--workers=<command>] [--keep=<file>] [-- <test> ...]
         \\
         \\  Started by `kissly check`.
         \\
@@ -304,6 +309,14 @@ fn run(
             .command = try std.mem.concat(arena, u8, &.{ handlers_environment, command }),
         } else null,
         .keep = arguments.keep,
+        // Of all the tests or of none: a worker's data is the first
+        // test's that ends it, and some of the tests have another first.
+        .workers = if (arguments.workers != null and named.all)
+            try check_worker_code.Runs.init(arena, try std.mem.concat(arena, u8, &.{
+                handlers_environment, arguments.workers.?,
+            }), App.build_digest, facts.workers)
+        else
+            null,
     };
     defer if (suite.pages) |*pages| pages.end();
     defer suite.ahead.deinit();
@@ -328,8 +341,14 @@ fn run(
     if (!named.all) return .passed;
     try suite.audit.finish();
     const accepted = try audit_keep(arena, &facts, &suite.audit.seen);
+    const workers_right = if (suite.workers) |*workers| right: {
+        var stdout = std.io.bufferedWriter(std.io.getStdOut().writer());
+        const right = try workers.finish(stdout.writer(), std.io.getStdErr().writer());
+        try stdout.flush();
+        break :right right;
+    } else true;
     const right = try suite.random_check(arena, &facts, files);
-    return if (accepted and right) .passed else .failed;
+    return if (accepted and workers_right and right) .passed else .failed;
 }
 
 /// The handlers' command for the tests, which says which asserts held.
@@ -453,6 +472,8 @@ const Suite = struct {
     /// they were not: said where it was found.
     keep: ?[]const u8 = null,
     keep_refused: bool = false,
+    /// What runs each worker's own code, at the first step that ends it.
+    workers: ?check_worker_code.Runs = null,
     passed: u32 = 0,
     failed: u32 = 0,
     steps: u32 = 0,
@@ -487,8 +508,12 @@ const Suite = struct {
         const data = try std.fs.path.join(arena, &.{ suite.runs, name });
         try std.fs.cwd().makePath(data);
         const db = try data_folder.database_path(arena, data);
+        if (suite.workers) |*workers| {
+            workers.test_path = file.path;
+        }
         var calls: check_run.Calls = .{ .arena = arena };
         const result = try check_run.run(arena, &.{
+            .workers = if (suite.workers) |*workers| workers else null,
             .allocator = suite.allocator,
             .db = db,
             .handlers = suite.handlers,

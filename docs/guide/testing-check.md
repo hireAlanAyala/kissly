@@ -97,8 +97,32 @@ step  orders.status pending -> failed complete_order  seen in fail_returns_stock
   an index, and `finds by` becomes `reads all of` in the diff.
 
 The list does not know the rules you never wrote, or what migrations and
-other programs do. Of a worker's own code it has the queries, and not
-what the worker does with them.
+other programs do. Of a worker's own code it has the queries only: the
+rest is in `workers.txt`.
+
+## `workers.txt`
+
+`check` runs each worker's own code, with the data of the first test
+that ends it. The worker has no network: what it sends comes to a
+stand-in that fails in six ways, each tried twice. Read the file and
+commit it:
+
+```text
+charge  sent  POST http://pay.example.test/charges
+charge  sent    {"cents": 1250}
+charge  402  -> refused {}
+charge  empty 200  -> threw "Unexpected end of JSON input": `charge_failed` runs, told "threw"
+charge  two tries  sent the same
+```
+
+Is each `->` right? An empty 200 that ends in `charged` is a mistake
+only you see. `<varies>` is what the two tries sent differently,
+`<kept out>` what may be a secret.
+
+The worker gets its whole `// timeout`, on a clock nobody waits for.
+`check` fails for a worker still running 5 seconds after it, and for an
+idempotency key that is new at each try.
+[What the worker is given](workers.md#under-kissly-check).
 
 ## Two errors that stop `check`
 
