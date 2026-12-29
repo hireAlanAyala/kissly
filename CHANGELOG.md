@@ -6,6 +6,26 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#194](https://github.com/hireAlanAyala/kissly/pull/194)
+
+  You say how careful your agent should be. A new project's `AGENTS.md` has a level, and the agent
+  asks you for it before it writes code.
+
+  - **Sketch**, to try an idea: built fast, almost nothing tested. **Growing**, when real people use
+    it: every rule written down, a test for each. **Serious**, when money or people depend on it:
+    other agents read it and attack it too, five times at most. Until now every project was asked
+    for the most.
+  - The level is one word near the top of `AGENTS.md`, and you can change it at any time. `kissly
+    new` leaves it `not chosen` and says so. With nobody to ask, the agent works as Growing and
+    says that first.
+  - Money and signing in get more care at every level.
+  - Five new pages in `framework/guide/`: `level-choosing.md`, `level-floor.md` (money and signing
+    in), `level-growing.md`, `level-serious.md`, and `level-going-up.md`, for code that was built
+    with less care than you now ask. `AGENTS.md` is shorter: the steps of the higher levels are in
+    their pages.
+  - A project you have keeps its own `AGENTS.md`, which asks for no level. To have one, take a new
+    project's.
+
 - [#193](https://github.com/hireAlanAyala/kissly/pull/193)
 
   The guide says how to write your side of a service that fails, answers late or never answers.

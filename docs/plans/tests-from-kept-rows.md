@@ -121,7 +121,7 @@ Measured on river 03: 407 lines in 124 files, 353 of them one request, the
 booking, in two forms; the price per hour became the total, so each needed
 arithmetic. It began 124 tests and few were about it. A list is for that,
 and the application had one, for signing in. Smallest thing: the guide's
-"Steps that many tests begin with", and `AGENTS.md`, say that the request
+"Steps that many tests begin with", and `level-growing.md`, say that the request
 most tests begin with is the next list; a test about the price writes it out.
 
 ## Rejected, beside the table's rows

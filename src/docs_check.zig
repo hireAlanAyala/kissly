@@ -23,7 +23,8 @@
 //! And `AGENTS.md`, which `kissly new` writes into a project, is read
 //! as a page is, and each thing it names between backticks is known: a
 //! page of the guide, a command, a word the tool says (`agents_words`), or
-//! one that is the text's own (`agents_own`).
+//! one that is the text's own (`agents_own`). So is what the pages name
+//! that it opens for a level (`agents_pages`).
 //!
 //! And on the pages about `kissly check` (`docs/guide/testing*.md`):
 //!
@@ -75,12 +76,22 @@ const roots = [_][]const u8{ guide_root, "site/docs" };
 
 /// What `kissly new` writes for an agent (`cli.zig`).
 const agents_path = "templates/ts/AGENTS.md";
+/// The pages of the guide that are the rest of `AGENTS.md`: a level opens
+/// the ones it needs, so that a sketch does not pay for reading them. What
+/// they name is held as what it names is.
+const agents_pages = [_][]const u8{
+    guide_root ++ "/level-choosing.md",
+    guide_root ++ "/level-floor.md",
+    guide_root ++ "/level-going-up.md",
+    guide_root ++ "/level-growing.md",
+    guide_root ++ "/level-serious.md",
+};
 
 const action_example = "templates/ts/src/create_item.ts";
 
-/// What `AGENTS.md` says of the tool, and the code that makes it so: when
-/// the code changes the word, the text is changed with it. A line's end in
-/// the text is a space here.
+/// What `AGENTS.md` and its pages say of the tool, and the code that makes
+/// it so: when the code changes the word, the text is changed with it. A
+/// line's end in the text is a space here.
 const agents_words = [_]struct { text: []const u8, file: []const u8, code: []const u8 }{
     .{ .text = "`given`", .file = "src/check_steps.zig", .code = "\"given\"" },
     .{ .text = "`NOT REACHED`", .file = "src/check_audit_list.zig", .code = "\"NOT REACHED\"" },
@@ -129,12 +140,15 @@ const agents_words = [_]struct { text: []const u8, file: []const u8, code: []con
     .{ .text = "`handle`", .file = action_example, .code = "function handle(" },
     .{ .text = "`render`", .file = action_example, .code = "function render(" },
     .{ .text = "`assert`", .file = "packages/ts/src/index.ts", .code = "export { assert }" },
+    .{ .text = "`ctx.user`", .file = "packages/ts/src/types.ts", .code = "user: string" },
+    .{ .text = "`ctx.visitor`", .file = "packages/ts/src/types.ts", .code = "visitor: string" },
+    .{ .text = "`AGENTS.md`", .file = "cli.zig", .code = ".{ \"AGENTS.md\", " },
     .{ .text = "`LIMIT`", .file = "src/build_diagnostic.zig", .code = "a `LIMIT` is not a number" },
     .{ .text = "`CHECK`", .file = guide_root ++ "/rules.md", .code = "`CHECK`" },
 };
 
-/// What `AGENTS.md` names that is not the tool's: the files it has the
-/// agent write, and examples.
+/// What `AGENTS.md` and its pages name that is not the tool's: the files
+/// they have the agent write, the levels, and examples.
 const agents_own = [_][]const u8{
     "`RULES.md`",
     "`src/refund.test.ts`",
@@ -146,6 +160,11 @@ const agents_own = [_][]const u8{
     "`<file>`",
     "`if (a && b || c)`",
     "`if (booking.paid) assert(booking.paid_cents > 0);`",
+    // The level, as its line in `AGENTS.md` says it.
+    "`not chosen`",
+    "`sketch`",
+    "`growing`",
+    "`serious`",
 };
 
 /// Pages written from the code: they are what the others are read
@@ -376,6 +395,13 @@ const word_budgets = [_]struct { path: []const u8, words: u32 }{
     // Each end of a worker in its examples says what it was told.
     .{ .path = "docs/guide/testing-workers-and-time.md", .words = 850 },
     .{ .path = "docs/guide/testing-check.md", .words = 800 },
+    // Read on top of `AGENTS.md`, before each feature: a level's page is
+    // what the level costs in reading.
+    .{ .path = "docs/guide/level-choosing.md", .words = 450 },
+    .{ .path = "docs/guide/level-floor.md", .words = 700 },
+    .{ .path = "docs/guide/level-going-up.md", .words = 750 },
+    .{ .path = "docs/guide/level-growing.md", .words = 900 },
+    .{ .path = "docs/guide/level-serious.md", .words = 1100 },
 };
 /// The website's recipes, each page's code taken from the app of its own
 /// that a test runs (`project_tests_recipe_*.zig`): a file of `schema.sql`
@@ -688,8 +714,8 @@ fn command_exists(name: []const u8) bool {
     return false;
 }
 
-/// What is between two backticks of `AGENTS.md`, them included, is
-/// something there is.
+/// What is between two backticks of `AGENTS.md` or its pages, them
+/// included, is something there is.
 fn agents_known(span: []const u8) bool {
     assert(span.len > 2);
     assert(span[0] == '`');
@@ -713,38 +739,52 @@ fn agents_known(span: []const u8) bool {
     return command_exists(command[0..end]);
 }
 
-fn agents_check(arena: std.mem.Allocator, text: []const u8) !void {
-    const words = try prose(arena, text);
+/// Each thing `AGENTS.md`, or a page of its own, names is known. Returns
+/// its prose.
+fn agents_spans_check(arena: std.mem.Allocator, path: []const u8) ![]const u8 {
+    const words = try prose(arena, try std.fs.cwd().readFileAlloc(arena, path, 1024 * 1024));
     var spans: u32 = 0;
     var rest = words;
     while (std.mem.indexOfScalar(u8, rest, '`')) |start| {
         const end = std.mem.indexOfScalarPos(u8, rest, start + 1, '`') orelse {
-            return fail(agents_path, 1, "a backtick is not closed", .{});
+            fail(path, 1, "a backtick is not closed", .{});
+            break;
         };
         const span = rest[start .. end + 1];
         rest = rest[end + 1 ..];
         spans += 1;
         if (span.len > 2 and agents_known(span)) continue;
-        fail(agents_path, 1, "{s} is no page of the guide, no command, and in neither " ++
+        fail(path, 1, "{s} is no page of the guide, no command, and in neither " ++
             "`agents_words` nor `agents_own`, src/docs_check.zig", .{span});
     }
     assert(spans > 0);
+    return words;
+}
+
+fn agents_check(arena: std.mem.Allocator) !void {
+    var texts: [1 + agents_pages.len][]const u8 = undefined;
+    for ([_][]const u8{agents_path} ++ agents_pages, &texts) |path, *text| {
+        text.* = try agents_spans_check(arena, path);
+    }
+    const words = try std.mem.concat(arena, u8, &texts);
 
     for (agents_words) |word| {
         if (std.mem.indexOf(u8, words, word.text) == null) {
-            fail("src/docs_check.zig", 1, "`agents_words` names {s}, which {s} does not say " ++
-                "any more: remove it", .{ word.text, agents_path });
+            fail("src/docs_check.zig", 1, "`agents_words` names {s}, which neither " ++
+                "{s} nor its pages say any more: remove it", .{ word.text, agents_path });
         }
         const code = try std.fs.cwd().readFileAlloc(arena, word.file, 1024 * 1024);
         if (std.mem.indexOf(u8, code, word.code) == null) {
-            fail(agents_path, 1, "it says {s}, and {s} has no {s} any more: change the text, " ++
-                "and `agents_words`, src/docs_check.zig", .{ word.text, word.file, word.code });
+            fail(agents_path, 1, "it, or a page of its own, says {s}, and {s} has no {s} " ++
+                "any more: change the text, and `agents_words`, src/docs_check.zig", .{
+                word.text, word.file, word.code,
+            });
         }
     }
     for (agents_own) |own| {
         if (std.mem.indexOf(u8, words, own) != null) continue;
-        fail("src/docs_check.zig", 1, "`agents_own` names {s}, which {s} does not say any " ++
-            "more: remove it", .{ own, agents_path });
+        fail("src/docs_check.zig", 1, "`agents_own` names {s}, which neither {s} nor its " ++
+            "pages say any more: remove it", .{ own, agents_path });
     }
 }
 
@@ -1256,7 +1296,7 @@ pub fn main() !void {
     }
     const agents = try std.fs.cwd().readFileAlloc(arena, agents_path, 1024 * 1024);
     page_check(agents_path, agents);
-    try agents_check(arena, agents);
+    try agents_check(arena);
 
     // Every page read is in the list once, or was said not to be.
     if (errors_count == 0) assert(recipes_read == recipes.len);

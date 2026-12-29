@@ -180,10 +180,13 @@ pub fn check_tests_expect(
 /// machine: whichever test is the first there is told that this build takes
 /// minutes (each run of these tests has a cache of its own), and of the
 /// compiler. On GitHub, where each part has a machine of its own, that is
-/// any of them.
+/// any of them. Nor the note that another command builds the project: a test
+/// that changes a file under a running `dev` meets that build or does not,
+/// by which of the two is first.
 fn machine_first_left_out(text: []const u8) []const u8 {
     // In the order they are said.
     const lines_first = [_][]const u8{
+        "note: another kissly command is building this project ",
         "[build]   the first build on this machine compiles everything, ",
         "          says nothing until it is done. ",
         "Downloading the Zig ",
@@ -210,6 +213,12 @@ test "machine_first_left_out: what a machine's first compile says, and nothing e
     const first = "[build]   the first build on this machine compiles everything, which takes " ++
         "1 to 7 minutes and\n          says nothing until it is done. Later ones are shorter\n";
     inline for ([_][]const u8{ first, first ++ downloaded }) |said| {
+        try std.testing.expectEqualStrings("", machine_first_left_out(said));
+        try std.testing.expectEqualStrings(audit_new, machine_first_left_out(said ++ audit_new));
+    }
+    const waited = "note: another kissly command is building this project (process 7): " ++
+        "waiting for it to end\n";
+    inline for ([_][]const u8{ waited, waited ++ first ++ downloaded }) |said| {
         try std.testing.expectEqualStrings("", machine_first_left_out(said));
         try std.testing.expectEqualStrings(audit_new, machine_first_left_out(said ++ audit_new));
     }

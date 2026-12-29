@@ -33,6 +33,10 @@ What differs from the design below:
   local time. "Which came first?" and "what time is it there?" had no page, and
   within `actions.md` they took a third of its budget.
 - Rule 3 is checked for every page already, not for the first alone.
+- Five pages the design does not have, `level-*.md` (2026-12-29): the steps of
+  `AGENTS.md` that only a higher level needs, moved out of it, the floor, the
+  question and going up. "Step 5" below is now step 1 of `level-serious.md`.
+  With them rule 5's count of 26 pages is passed; the count is not checked yet.
 
 ## 1. What the runs show
 
@@ -168,7 +172,7 @@ written from the code and already has each flag. `build-dev-deploy.md` is
 then empty and goes.
 
 `AGENTS.md` changes with it: its table of parts names the new pages with
-their words, and step 5 gives each reader its section.
+their words, and `level-serious.md`, step 1, gives each reader its section.
 
 How it meets `site/docs`: the site says why, and what Kissly is meant to be;
 the guide says what to type today. The guide links to a chapter for a reason

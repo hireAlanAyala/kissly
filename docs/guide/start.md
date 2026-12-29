@@ -162,7 +162,8 @@ kissly check
 ```
 
 The second plays every test and sends requests of its own: run it once, when
-the feature is whole. Then break the rule and see the test fail.
+the feature is whole. Then, unless `AGENTS.md` says `sketch`, break the rule
+and see the test fail.
 
 ## When it goes wrong
 
@@ -181,6 +182,11 @@ signed in, until you write it.
 
 | You are about to | Open, and its words |
 |---|---|
+| Begin, with no level in `AGENTS.md` | `level-choosing.md` 350 |
+| Take money, or sign people in | `level-floor.md` 650 |
+| Work at Growing | `level-growing.md` 850 |
+| Work at Serious | `level-serious.md` 1,000 |
+| Go up a level | `level-going-up.md` 700 |
 | Write another action, or cut a feature into several | `actions.md` 1,250 |
 | Decide where a rule is kept: status, `assert`, schema | `rules.md` 1,300 |
 | Compare times, or find which came last | `time.md` 500 |
