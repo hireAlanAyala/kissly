@@ -1,7 +1,26 @@
 # When the server may say "saved"
 
-The patches, scripts and first version it names are kept beside the worktrees,
-not in the repository.
+## Picking this up again
+
+- **Why it stopped** (owner, 2026-12-28): only a machine that loses its power
+  loses a save, and the last seconds at most; few of the first people will
+  meet it, and what they tell us is wanted early. Nothing in the design was
+  found to be impossible.
+- **When to go on:** before somebody runs a business on Kissly, and before
+  a site of ours takes payments. Sooner, when anyone reports a lost save.
+- **What stands until then:** the guide says it
+  (`../guide/on-the-internet.md`, "What it does not give you"). A server
+  that is killed loses nothing.
+- **What is open:** the fault at a start, which could damage a database and
+  must be reproduced first; what it costs on a good disk; whether a page
+  waits too. The last two are the owner's choice, with numbers.
+- **What not to do:** build it without the numbers. A loss of speed is not
+  accepted unseen.
+- **How to begin:** "The first step", at the end of this page. The first step
+  needs no rented machine and no decision.
+- **Where the rest is:** both prototypes as patches on main at #182 (`f9f04f3a`), the
+  measuring scripts, the raw results and one adviser's review are in the
+  owner's backed-up folder `kissly-designs`, and not in this repository.
 
 **State, 2026-12-28: deferred by the owner until after the first outside users. Nothing is built.** This file is
 written to be picked up cold. The first version, before two advisers reviewed it, is `DESIGN-1.md`. Every claim

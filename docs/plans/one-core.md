@@ -85,6 +85,6 @@ Where each process's `waiting` word lives when there are several processes (the 
 
 ## Files
 
-Kept beside the worktrees, not in the repository.
+In the owner's backed-up folder `kissly-designs`, not in this repository.
 
-`PROTOTYPE-waiting.patch` (sha256 in `.sha256`; on main 4effa8d5; a prototype: environment switches, one process only, words at fixed offsets, never run through the gates or the simulation). `bench/`: `run.sh` (one run), `m.sh`, `go4.sh`, `sum.py`, `build-proto.sh`.
+`PROTOTYPE-waiting.patch` (sha256 in `.sha256`; on main at #182, `f9f04f3a`; a prototype: environment switches, one process only, words at fixed offsets, never run through the gates or the simulation). `bench/`: `run.sh` (one run), `m.sh`, `go4.sh`, `sum.py`, `build-proto.sh`.
