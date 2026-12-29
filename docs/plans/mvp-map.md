@@ -236,6 +236,9 @@ An experiment that shows one of these is needed moves it to stage 4.
 
 ## Without a place in the order
 
+- **Our own practice** (`our-own-practice.md`; owner, 2026-12-28): what we ask of
+  applications, asked of Kissly itself, and a short agent file in place of
+  34,000 words. Most of it just before the first outside person.
 - **The DTE paper** (owner, 2026-12-28): the engine published under its own
   name: what it is, what it guarantees, what it does not, who came before
   and what is different, with the experiments' numbers. Written after the
