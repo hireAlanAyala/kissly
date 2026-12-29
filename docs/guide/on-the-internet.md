@@ -27,6 +27,9 @@ names.
 - **Node where a service finds it**, as `/usr/bin/node`. One installed by
   a version manager is in your own home folder, and the service has
   neither your `PATH` nor a look into it.
+- **Two processor cores.** The server and your handlers are two
+  processes that work at the same time. On a server with one core we
+  measured about 650 requests a second, and on two about 31,000.
 - **Memory.** The small project `tiger-web new` makes took about a fifth
   of a gigabyte. A project with [workers](workers.md) runs six more Node
   processes, unless `--workers` says otherwise, and they take more than

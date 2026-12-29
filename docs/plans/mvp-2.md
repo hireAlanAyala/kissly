@@ -793,8 +793,9 @@ faults were business rules. What could have pointed at them:
       core; that saves survive a power cut.
 - [ ] The docs' April numbers are replaced by these, and the scripts published.
 - [ ] **One core.** The two processes of a server take turns badly on it, and
-      the cheapest servers have one. Being designed, 2026-12-28. The speed on
-      two cores may not fall.
+      the cheapest servers have one. Put off until after the first outside
+      people (owner, 2026-12-28); the guide asks for two cores until then. The
+      speed on two cores may not fall.
 - [x] **Agents that read a feature when it is whole**, one for each part
       (owner's idea, 2026-12-28), are a step in `AGENTS.md`. Tried on the
       booking application: four of them took under four minutes side by side;
