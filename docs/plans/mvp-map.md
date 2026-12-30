@@ -27,16 +27,29 @@ as soon as these are done, in this order:
    person): `kissly benchmark` runs an earlier version and this one side by
    side and says which action got slower (stage 4). Before experiment 2, so that
    its agent tries it.
-5. **Brand-new machines, again**, with nothing asked of us
+5. **What TigerBeetle changed since we copied from it** (owner, 2026-12-30:
+   before the person). Their project is brought up to date, and each file we
+   inherited is held against theirs three ways: as it was when we copied it,
+   as theirs is now, as ours is now. Each change of theirs is taken, or
+   refused with its reason written down; faults they mended first.
+   - Our reading copy of their project is of 2026-02-21.
+   - First a list: each inherited file, and the commit of theirs it came from.
+     No such list is kept today.
+   - Their later compiler (Zig 0.16) is decided here on its own, never
+     together with their fixes.
+   - No throughput is lost by it: measured before and after.
+   - It comes before the new machines and the rehearsal, so that both try what
+     the person gets.
+6. **Brand-new machines, again**, with nothing asked of us
    (`fresh-machines.md`).
-6. **`dev` repaints the open page** (owner, 2026-12-30: before the person):
+7. **`dev` repaints the open page** (owner, 2026-12-30: before the person):
    after each save, keeping what is typed, and a changed stylesheet is swapped
    in place with nothing compiled (`dev-repaint.md`).
-7. **Experiment 2**: a new application from the guide alone. The rehearsal.
-8. **Clear errors**, the ones somebody new meets first (`errors.md`).
-9. **What we promise not to break**, and how they get a copy: 0.1.0
+8. **Experiment 2**: a new application from the guide alone. The rehearsal.
+9. **Clear errors**, the ones somebody new meets first (`errors.md`).
+10. **What we promise not to break**, and how they get a copy: 0.1.0
    (`versions.md`).
-10. **Problem reports by hand** (`problem-reports.md`).
+11. **Problem reports by hand** (`problem-reports.md`).
 
 After that person: the rest of stage 3, experiment 3 with the Next.js
 comparison, and rows compared with files.
