@@ -54,6 +54,19 @@ as soon as these are done, in this order:
    (`versions.md`).
 11. **Problem reports by hand** (`problem-reports.md`).
 
+**Four things in their own order** (owner, 2026-12-30: "we want to do a checksum,
+we want to do the benchmark, we want to do the zig sidecar correctly, and after
+that we want to do plugins"):
+
+1. **The bridge's checksum**: the known hole fixed, the transfer test passed,
+   then the checksum removed. Until then it stays on every message
+   (`adapter-kit.md`).
+2. **`kissly benchmark`**, item 4 above. It is being built, so it is finished
+   first.
+3. **Zig in the sidecar, done correctly**: a whole adapter that passes what
+   TypeScript's does (`adapter-kit.md`).
+4. **Plugins**, which are written in Zig and so rest on the three before.
+
 After that person: the rest of stage 3, experiment 3 with the Next.js
 comparison, and rows compared with files.
 **Before anyone puts a site online that matters**: experiment 4, the owner's own
