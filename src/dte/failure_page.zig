@@ -1115,18 +1115,39 @@ pub fn write_engine_refused_development(
     return @intCast(pos + event_len);
 }
 
+/// How a request was turned away before its action ran: each is another
+/// thing to look at. An action's `route` did it (`protocol.RouteDecline`),
+/// or the server, which runs no route for an address whose `:id` is none.
+pub const Declined = enum {
+    returned_null,
+    returned_nothing,
+    id_malformed,
+    no_match,
+    /// The address is an action's but for its `:id`
+    /// (`route_table.find_id_malformed`).
+    address_id_malformed,
+
+    pub fn of(decline: protocol.RouteDecline) Declined {
+        return switch (decline) {
+            inline else => |value| @field(Declined, @tagName(value)),
+        };
+    }
+};
+
 /// What the log, the failure record and, in development, the answer say
-/// of a route that turned a request away, after its action's name: each
-/// way it can (`protocol.RouteDecline`) is another thing to look at.
-/// `id_malformed`'s goes on with the id returned (`declined_id_words`).
-pub fn declined_words(decline: protocol.RouteDecline) []const u8 {
-    return switch (decline) {
+/// of a request turned away, after its action's name. The two that end
+/// in `: ` go on with what is no id (`declined_id_write`).
+pub fn declined_words(declined: Declined) []const u8 {
+    return switch (declined) {
         .returned_null => "its route returned null: the page sent the wrong shape, or a rule " ++
             "about typed input belongs in the handle",
         .returned_nothing => "its route returned nothing: a path through it ends with no " ++
             "`return`. Return an object to run the action, or null to turn the request away",
         .id_malformed => "its route returned an id that is none (one is 32 lowercase hex " ++
             "digits, not all zero), so the action did not run: ",
+        .address_id_malformed => "the id in the address is none (one is 32 lowercase hex " ++
+            "digits, not all zero; a parameter of another name, as `:slug`, takes any text), " ++
+            "so the action did not run: ",
         // No action's: said without a name, in the log alone.
         .no_match => "no route of the handlers takes this address",
     };
@@ -1136,11 +1157,30 @@ pub fn declined_words(decline: protocol.RouteDecline) []const u8 {
 /// byte is escaped into four (`\xff`).
 pub const declined_words_max = longest: {
     var longest: usize = 0;
-    for (std.enums.values(protocol.RouteDecline)) |decline| {
-        longest = @max(longest, declined_words(decline).len);
+    for (std.enums.values(Declined)) |declined| {
+        longest = @max(longest, declined_words(declined).len);
     }
     break :longest longest + 4 * protocol.declined_id_max;
 };
+
+/// The words of `declined` with what is no id after them, written into
+/// `buffer`. The bytes are the client's, or made of them: cut to
+/// `protocol.declined_id_max`, and escaped.
+pub fn declined_id_write(
+    buffer: *[protocol.failure_text_max]u8,
+    declined: Declined,
+    text: []const u8,
+) []const u8 {
+    comptime assert(declined_words_max <= protocol.failure_text_max);
+    // Pair: the words that go on, and no others, are given a text.
+    const words = declined_words(declined);
+    assert(std.mem.endsWith(u8, words, ": ") == (text.len > 0));
+    const shown = text[0..@min(text.len, protocol.declined_id_max)];
+    return std.fmt.bufPrint(buffer, "{s}{}", .{
+        words,
+        std.zig.fmtEscapes(shown),
+    }) catch unreachable; // `declined_words_max`.
+}
 
 comptime {
     // They are a record's text.

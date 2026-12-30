@@ -88,8 +88,7 @@ shorter name.
 In `check`: what a handler prints is not shown; the place of a wrong
 ending or an unquoted value is the line after it or the whole body; the
 help names actions the project does not have; no cure for each of `NULL`,
-a time, a date and money; a test file with a misspelt ending is passed
-over without a word.
+a time, a date and money.
 
 Under `dev`: one failure is said two or three times.
 

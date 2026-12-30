@@ -17,6 +17,19 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     `assets/`, a name that client code defines on `window`, an event a script may send.
     `window.name()` is never looked at.
 
+- [#207](https://github.com/hireAlanAyala/kissly/pull/207)
+
+  `kissly check` refuses a test whose ending is misspelt (`tests/book.tset`), and ends with 2. It
+  passed over it in silence, and said that everything passed.
+
+  - A whole test by another name (`book.txt`, `book.test.off`) is a note: it may be put aside.
+
+- [#206](https://github.com/hireAlanAyala/kissly/pull/206)
+
+  An address whose `:id` is no id names its action and shows the id, in the log and on the
+  page under `dev`. `/book/abc` was told as an address no route takes, though `/book/:id` was
+  there. A server users reach answers as before.
+
 - [#205](https://github.com/hireAlanAyala/kissly/pull/205)
 
   A save that breaks a rule of a table names the `db.execute` it came from: `--> src/book.ts:18:5`.
