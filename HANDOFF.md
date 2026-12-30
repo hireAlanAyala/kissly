@@ -391,6 +391,13 @@ refuses a tree that did not pass):
 bash src/scripts/gates.sh
 ```
 
+For a commit on a branch (minutes; its pull request runs the rest on
+GitHub, and is merged only when all of it passed there):
+
+```
+bash src/scripts/gates.sh --quick
+```
+
 For a commit of Markdown only (seconds):
 
 ```

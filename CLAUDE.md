@@ -174,7 +174,10 @@ python3 site/build.py        # the whole of site/out (kissly.dev) from its sourc
 # gates — every gate a commit must pass; records the tree when all pass.
 # The pre-commit hook refuses a commit whose files are not that tree
 # (install: see the top of src/scripts/gates.sh). --docs: tidy only,
-# accepted for a commit of Markdown files only. Either mode first
+# accepted for a commit of Markdown files only. --quick: the gates of
+# minutes (smoke, scan, example, unit-test, ledger), accepted on a
+# branch, never on main: its pull request runs the rest on GitHub, and is
+# merged only when every check there passed. Every mode first
 # refuses a changed file over tidy's 256 KiB blob limit (a file tidy
 # exempts by name passes). A failing
 # gate's output is kept in .git/gates/failures/, and the run stops
@@ -196,6 +199,7 @@ python3 site/build.py        # the whole of site/out (kissly.dev) from its sourc
 # test-adapter, test-rust, test-integration, test-project, test-client. What CI runs
 # beyond them (npm ci, the native addon, the seeded fuzz run): the top of
 # gates.sh.
+bash src/scripts/gates.sh --quick
 bash src/scripts/gates.sh
 bash src/scripts/gates.sh --keep-going
 bash src/scripts/gates.sh --docs
