@@ -940,6 +940,8 @@ pub const Kind = enum(u16) {
     // `page.run(code, values)`.
     client_action_computed,
     client_action_unknown,
+    client_function_unknown,
+    client_event_unknown,
     client_action_in_binding,
     client_operation_renamed,
     client_pack_access_missing,

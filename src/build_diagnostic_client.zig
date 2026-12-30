@@ -683,6 +683,21 @@ pub const texts_code = .{
             "[cron], which runs by itself, have none",
         "write the name as in the action's annotations",
     ),
+    .client_function_unknown = error_text(
+        "a handler calls a function that nothing defines",
+        "nothing is named `{name}`",
+        "no signals script of this file has a function of this name, no file of `assets/` says " ++
+            "it and no browser has it: the handler would throw, and do nothing",
+        "write it in a signals script of this file, `function {name}() {}`. A method of the " ++
+            "element is `this.{name}()`; what the build cannot see is `window.{name}()`",
+    ),
+    .client_event_unknown = error_text(
+        "a handler of an event that no browser has",
+        "`{name}` is no event",
+        "no browser sends an event of this name, and no script of the project sends events of " ++
+            "its own: the handler would never run",
+        "write the event's name after `on`",
+    ),
     .client_action_in_binding = error_text(
         "an action called inside `{{ }}`",
         "sent at every redraw",

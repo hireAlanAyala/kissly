@@ -78,8 +78,9 @@ Step 1 is done, and these are left of what it met:
   line.
 
 In the build: `db.query` for a list passes, and fails at its first run; a
-button that calls a function no script has, a misspelt event, a signal no
-page has; an action's name with a space is read as a shorter name.
+function that nothing defines, called from a signals script and not a
+handler; a signal no page has; an action's name with a space is read as a
+shorter name.
 
 In `check`: what a handler prints is not shown; the place of a wrong
 ending or an unquoted value is the line after it or the whole body; the
