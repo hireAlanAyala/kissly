@@ -2351,6 +2351,8 @@ poll at CPU speed), run_for_ns(10ms) when idle. Sidecar adaptive idle
 ## Kissly LSP — typed handler contexts for all languages
 
 **Dropped** (2026-12-29, `ideas-kept-and-dropped.md`). Kept as it was written.
+Help in the editor is meant to come some day, with no date (owner, 2026-12-30),
+and errors on save need no language server: `editor-help.md`.
 
 The correct primitive for user-space type inference. Replaces the
 per-language generated declaration files approach (7.8 + 7.9).
@@ -2439,7 +2441,8 @@ renderer.
 
 Previously: generate per-language `.d.ts` / `types.go` from schema.
 Now: the Kissly LSP reads manifest + schema.sql and provides types inline
-for all languages via a single LSP server. See "Kissly LSP" section above.
+for all languages via a single LSP server. See "Kissly LSP" section above, and
+`editor-help.md` for what is meant since 2026-12-30.
 
 ## Remote auth via worker pattern
 

@@ -276,6 +276,7 @@ syntax, and each change would have to be made in every language.
 | One core | A server of one core answered 656 requests a second, where Express did 14,300 (`mvp-2.md`, "One core"). The small mend for one core alone is built; the whole design was taken up on 2026-12-29, as behind Caddy on two cores it costs a third (`one-core.md`) | building |
 | Audit trail | Who changed what | to be designed |
 | Maybe | The developer names what must be tried | decided |
+| Help in the editor | Kissly's errors shown in the editor on a save; a language server only if it is still wanted then (`editor-help.md`) | meant, and **not a priority**: it helps whoever writes code by hand, which is rare (owner, 2026-12-30) |
 
 An experiment that shows one of these is needed moves it to stage 4.
 
