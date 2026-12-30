@@ -346,6 +346,11 @@ error[test_missing]: {s} is a folder, not a test
 error[tests_missing]: nothing was played: the project has no .test file
   = help: write tests/home.test, three lines: `test: the home page opens`, `ann GET /`, `    -> <the action's name> ok`
 
+error[test_ending]: a test is not played: its name does not end in .test
+  --> {s}
+  = why: `check` plays the files of tests/ whose names end in .test, and would say that all passed with this one left out
+  = help: give the file a name that ends in .test
+
 # src/check_pages.zig
 
 error[pages_fault]: the program that runs the pages of `check` failed. This is a fault of Kissly, not of your page
