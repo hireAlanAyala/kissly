@@ -4,6 +4,9 @@
 browser engine replaced it.** An item below about its requests or events
 is history.
 
+**Fuzzing: keep the input that found a real fault.** Not begun; the steps are
+in `our-own-practice.md`, "Inputs worth keeping" (owner, 2026-12-30).
+
 ## Mission critical
 
 Defects that lose or misdirect a developer's code without a word. Fixed

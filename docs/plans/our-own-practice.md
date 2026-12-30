@@ -58,8 +58,26 @@ new. Our fuzzers are played again from one number, the seed, which is kept in a
 repository of its own (`src/scripts/cfo.zig`). That is smaller, and has one
 fault: a seed means another input once its generator changes.
 
-- [ ] An input that found a real fault is kept itself, in the repository, as a
-  test that always runs. The others stay seeds.
+**The rule** (owner, 2026-12-30): an input that found a real fault is kept
+itself, in the repository, as a test that always runs. The others stay seeds.
+
+Not to be mixed up with the speed history, which is TigerBeetle's habit: a few
+numbers for each change on main, kept in `kissly-devhubdb` and drawn by the
+dashboard. That one says which change made something slower; an input says
+whether an old fault came back.
+
+What is to be done, in order:
+
+- [ ] A place: a folder beside the fuzzers with one file for each input, and
+  beside it a line that says what it broke, the day, and the change that mended it.
+- [ ] A test in `unit-test` that gives each file to the code it broke. It needs
+  no generator, so it holds when the generator changes.
+- [ ] A fuzzer that fails writes the input it failed on to a file, ready to be
+  moved there. Today it prints its seed only.
+- [ ] The first to bring in: the faults of the past whose seed still shows them,
+  and any damaged message that passes the bridge's new checksum
+  (TigerBeetle's, in place of the CRC-32 in shared memory).
+- [ ] No tool that thins them until there are hundreds: only real faults come in.
 
 ## What Ghostty has and we do not
 
