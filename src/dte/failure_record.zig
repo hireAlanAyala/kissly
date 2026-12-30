@@ -493,6 +493,17 @@ pub const Cause = enum(u8) {
         };
     }
 
+    /// The text of these may end in a place, the developer's own file and
+    /// line: where a handler threw, as the sidecar answered it, and where
+    /// the write is that failed (`write_places.zig`). The other causes of a
+    /// write are the disk's or another program's, and no line is at fault.
+    pub fn names_place(cause: Cause) bool {
+        return switch (cause) {
+            .write_constraint, .write_refused, .write_rows_unexpected => true,
+            else => cause.answered_by_sidecar(),
+        };
+    }
+
     /// A failure the sidecar answered, of any class: its text is the
     /// sidecar's own.
     pub fn answered_by_sidecar(cause: Cause) bool {

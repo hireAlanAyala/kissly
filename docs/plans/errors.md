@@ -39,17 +39,21 @@ is worked on, not in one sweep.
   - Not in the shape yet, each seldom seen: `benchmark`, the log's own
     tool (`replay.zig`), what a process of the handlers says when its
     environment was cleared, and a promise left behind (`left.ts`).
-- [ ] 3. **The line of a failed save**, from the build's map. What step 2
-  taught about it, for whoever builds it:
-  - The place has its line everywhere: `failure_words.Said` splits it from
-    the end of a record's text, ` (at file:line:column)`. A save that
-    breaks a rule has only to end its text so.
-  - The server knows which write it was and its SQL, and no more. The map
-    is the SQL's text to where the build read it, a constant table of the
-    generated project file, looked up only after a failure.
-  - To be found out first: whether the text the SDK sends is byte for byte
-    the one the scanner read (a template over several lines, a `$name`).
-  - The same SQL written in two places is two places: both are said.
+- [x] 3. **The line of a failed save**, from the build's list
+  (`src/dte/write_places.zig`):
+  - The text the SDK sends is byte for byte the one the build read: SQL
+    that is not one whole literal in the handle is refused
+    (`sql_not_literal`, `db_not_called`), and a template over several
+    lines, an escape and a `$name` are read as the language reads them.
+  - The list lies in the copy of the handlers that runs, and not in the
+    project file as first planned: that is compiled into the server, so a
+    line added to a handler would have compiled the server again, where
+    `dev` replaces the handlers' process in a second.
+  - It is looked in by the action and the SQL. The same SQL twice in one
+    handle is two places, and both are said; in two actions each has its
+    own.
+  - Every rule is checked at its own write: the build refuses a foreign
+    key checked at the commit (`foreign_key_deferred`).
 - [ ] 4. **The names raised in tests**, the gate, and the count of texts
   without a name that may only fall. It finds the 7 of the build's that no
   test causes, and the examples written by hand that no check produces.
@@ -71,8 +75,7 @@ What is left of the 114, 2026-12-27. A line goes when its test is there.
 
 Step 1 is done, and these are left of what it met:
 - A route that turned a request away: no line of the `return`.
-- A save that breaks a rule of a table: no line of the `db.execute`
-  (step 3), and not the values.
+- A save that breaks a rule of a table: not the values.
 - A handler that loops for ever is recorded as the surroundings' fault.
 - A worker past its `// timeout`: how long it waited is said, not its
   line.

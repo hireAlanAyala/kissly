@@ -608,6 +608,7 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     else
         null;
     if (sidecar_path) |path| try server.wire_sidecar(allocator, path, actual_port);
+    if (sidecar_path != null) server.write_places_path = server_processes.write_places_path;
 
     var listening: start_address.Listening = .{
         .address = opts.address,
