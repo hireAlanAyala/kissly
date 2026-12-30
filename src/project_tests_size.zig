@@ -363,10 +363,16 @@ test "a project at every limit of its size at once builds, starts and answers" {
     try std.testing.expectEqual(@as(usize, 21), unreached);
     try std.testing.expectEqualStrings(
         "1 test passed, 4 steps\n6400 random requests in 32 runs: nothing went wrong\n",
-        try project_tests_check.missed_left_out(arena, try project_tests_check.units_left_out(
-            checked.stdout,
-            project_tests_check.units_none,
-        )),
+        try project_tests_check.workers_left_out(
+            arena,
+            try project_tests_check.missed_left_out(
+                arena,
+                try project_tests_check.units_left_out(
+                    checked.stdout,
+                    project_tests_check.units_none,
+                ),
+            ),
+        ),
     );
 }
 

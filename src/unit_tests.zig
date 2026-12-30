@@ -245,6 +245,10 @@ comptime {
     _ = @import("check_notes.zig");
     _ = @import("check_shown.zig");
     _ = @import("check_units.zig");
+    _ = @import("check_worker_code.zig");
+    _ = @import("check_worker_said.zig");
+    _ = @import("check_worker_sandbox.zig");
+    _ = @import("check_worker_standin.zig");
     _ = @import("repl.zig");
     _ = @import("repl_shown.zig");
     _ = @import("repl_command.zig");
@@ -435,6 +439,7 @@ const excluded_files = [_][]const u8{
     "src/project_tests_check_units.zig",
     "src/project_tests_check_beside_dev.zig",
     "src/project_tests_check_random.zig",
+    "src/project_tests_check_workers.zig",
     "src/project_tests_failure_page.zig",
     "src/project_tests_mistakes.zig",
     "src/project_tests_shape.zig",

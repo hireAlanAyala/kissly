@@ -37,6 +37,7 @@ const check_page = @import("check_page.zig");
 const check_pages = @import("check_pages.zig");
 const check_random_inputs = @import("check_random_inputs.zig");
 const check_steps = @import("check_steps.zig");
+const check_worker_code = @import("check_worker_code.zig");
 const checksum = @import("dte/checksum.zig").checksum;
 const constants = @import("dte/constants.zig");
 const failure_record = @import("dte/failure_record.zig");
@@ -198,6 +199,9 @@ pub const Setup = struct {
     /// is whole (`Failure.step_whole`). A test ends at that step, and its
     /// worker is left as it was.
     repl: bool = false,
+    /// What runs each worker's own code, with the data of the first step
+    /// that ends it (`check_worker_code.zig`); none, and no worker's is.
+    workers: ?*check_worker_code.Runs = null,
 };
 
 pub const Result = struct {
@@ -314,6 +318,7 @@ pub const Play = struct {
             .expects = setup.expects,
             .repl = setup.repl,
             .learn = setup.learn,
+            .workers = setup.workers,
             .pages = if (setup.pages) |process| .{ .process = process } else null,
         };
         errdefer play.runner.scratch.deinit();
@@ -401,6 +406,7 @@ pub const Runner = struct {
     /// `Setup.repl`.
     repl: bool,
     learn: ?*check_random_inputs.Inputs,
+    workers: ?*check_worker_code.Runs = null,
     /// The last request that was sent, its `$names` filled in.
     sent: ?Sent = null,
     /// `rows_changed_watch`.
@@ -933,6 +939,23 @@ pub const Runner = struct {
             .data = told,
             .text = try check_failure.given_text(runner.arena, told, try runner.names_at(index)),
         };
+        // The worker's own code, with what it was told and the rows as they
+        // are now: before its end is played, which changes them.
+        if (runner.workers) |workers| try workers.step(&.{
+            .worker = end.worker.text,
+            .failure_action = @tagName(App.worker_failures[
+                @intFromEnum(App.Operation.from_string(end.worker.text).?)
+            ].?),
+            .id = id,
+            .data = told,
+            .given = runner.given.?.text,
+            .now_ms = @intCast(@divFloor(runner.sim.clock.now_us, std.time.us_per_ms)),
+            .timeout_ms = App.worker_timeouts_ms[
+                @intFromEnum(App.Operation.from_string(end.worker.text).?)
+            ].?,
+            .context = &runner.sim.storage,
+            .ask = worker_ask,
+        });
         if (end.given == null and runner.expects) try runner.ungiven.append(runner.arena, .{
             .step = index,
             .text = try std.fmt.allocPrint(runner.arena, "given {s}", .{runner.given.?.text}),
@@ -983,6 +1006,24 @@ pub const Runner = struct {
         };
         if (std.mem.eql(u8, status, end.status.text)) return null;
         return (try runner.fail(index, end.status, "it answered `{s}`", .{status})).whole();
+    }
+
+    /// A worker's query, asked of the run's database as the server asks
+    /// it for a worker's process (`check_worker_code.Ask`).
+    fn worker_ask(
+        context: *anyopaque,
+        sql: []const u8,
+        parameters: []const u8,
+        count: u8,
+        all: bool,
+        out: []u8,
+    ) check_worker_code.Answer {
+        const storage: *App.Storage = @ptrCast(@alignCast(context));
+        const mode: protocol.QueryMode = if (all) .query_all else .query;
+        if (storage.query_raw_worker(sql, parameters, count, mode, out)) |rows| {
+            return .{ .rows = rows };
+        }
+        return .{ .refused = storage.raw_error() };
     }
 
     /// How many rows of the project's tables the server's connection has

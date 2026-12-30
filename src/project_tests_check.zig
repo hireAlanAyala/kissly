@@ -156,10 +156,11 @@ pub fn check_tests_expect(
     try std.testing.expectEqual(std.process.Child.Term{ .Exited = exit }, result.term);
     const arena = shell.arena.allocator();
     // A page of the guide shows all of it, and so does the file it is in.
-    const said = if (std.mem.endsWith(u8, expected.stdout, units_none))
+    const said_all = if (std.mem.endsWith(u8, expected.stdout, units_none))
         result.stdout
     else
         try units_left_out(result.stdout, if (tests.len == 0) units_none else units_named);
+    const said = try workers_left_out(arena, said_all);
     if (expected.stderr.len == 0) {
         const stdout = try missed_left_out(arena, try again_left_out(arena, said));
         try std.testing.expectEqualStrings(expected.stdout, stdout);
@@ -167,13 +168,68 @@ pub fn check_tests_expect(
         const audit = exit == 0 and tests.len == 0;
         try std.testing.expectEqualStrings(
             if (audit) audit_new else "",
-            machine_first_left_out(result.stderr),
+            try workers_left_out(arena, machine_first_left_out(result.stderr)),
         );
         return;
     }
     const stdout = try missed_left_out(arena, said);
     try std.testing.expectEqualStrings(expected.stdout, stdout);
     try std.testing.expect(std.mem.indexOf(u8, result.stderr, expected.stderr) != null);
+}
+
+/// What `check` said, without what it says of the workers' own code
+/// (`check_worker_code.zig`): one line when it ran them, a note when their
+/// list is new or changed, and another note where the machine does not let
+/// it hold a process, as GitHub's does not. Which of these a run says is the
+/// machine's, and `project_tests_check_workers.zig` holds each.
+pub fn workers_left_out(arena: std.mem.Allocator, text: []const u8) ![]const u8 {
+    const ours = [_][]const u8{
+        " run on its own code, against a service that fails: ",
+        " run on their own code, against a service that fails: ",
+        "note: workers.txt is new: ",
+        "note: workers.txt changed: ",
+        "note: no worker's own code was run, ",
+    };
+    var kept: std.ArrayListUnmanaged(u8) = .empty;
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    next: while (lines.next()) |line| {
+        for (ours) |words| {
+            if (std.mem.indexOf(u8, line, words) != null) continue :next;
+        }
+        try kept.appendSlice(arena, line);
+        if (lines.index != null) try kept.append(arena, '\n');
+    }
+    return kept.items;
+}
+
+test "workers_left_out: the lines of the workers' own code, and no other" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const passed = "1 test passed, 2 steps\n";
+    const requests = "6400 random requests in 32 runs: nothing went wrong\n";
+    const ran = "1 worker run on its own code, against a service that fails: nothing failed " ++
+        "(workers.txt)\n";
+    const both = "3 workers run on their own code, against a service that fails: 1 failed\n";
+    try std.testing.expectEqualStrings(
+        passed ++ requests,
+        try workers_left_out(arena, passed ++ ran ++ requests),
+    );
+    try std.testing.expectEqualStrings(
+        passed ++ requests,
+        try workers_left_out(arena, passed ++ both ++ requests),
+    );
+    try std.testing.expectEqualStrings(
+        audit_new,
+        try workers_left_out(arena, audit_new ++ "note: workers.txt is new: read it\n" ++
+            "note: workers.txt changed: `git diff workers.txt`\n" ++
+            "note: no worker's own code was run, and workers.txt is as it was: why\n"),
+    );
+    // A failure of a worker is no such line: a test that meets one fails.
+    const failed = "failed: charge: its time was up, and it did not stop\n";
+    try std.testing.expectEqualStrings(failed, try workers_left_out(arena, failed));
+    try std.testing.expectEqualStrings("", try workers_left_out(arena, ""));
 }
 
 /// What `check` said, without what comes before it the first time on a
@@ -545,6 +601,14 @@ test "example shop: its rules, as its own tests state them" {
     // The list committed with the shop is that of its code and its tests:
     // when it is not, `kissly check` there writes it again.
     try audit_expect(arena, dir, audit);
+    // So is the list of what its workers' own code did, where this machine
+    // lets `check` run them (`project_tests_check_workers.zig`).
+    if (std.mem.indexOf(u8, passed.stderr, "note: no worker's own code was run") == null) {
+        try std.testing.expectEqualStrings(
+            try std.fs.cwd().readFileAlloc(arena, "examples/ecommerce-ts/workers.txt", 1 << 20),
+            try dir.readFileAlloc(arena, "workers.txt", 1 << 20),
+        );
+    }
 
     // A rule broken in a handler is found, by the test that states it.
     const path = "src/cancel_order.ts";
@@ -584,7 +648,9 @@ fn audit_run(shell: *Shell, exit: u8, arguments: []const []const u8) ![]const u8
     });
     errdefer std.debug.print("{s}\n{s}\n", .{ result.stdout, result.stderr });
     try std.testing.expectEqual(std.process.Child.Term{ .Exited = exit }, result.term);
-    return machine_first_left_out(result.stderr);
+    // Nor what it says of the workers' list, which changes with the tests
+    // that end them.
+    return workers_left_out(shell.arena.allocator(), machine_first_left_out(result.stderr));
 }
 
 /// A step a test takes for the first time, and what a test no longer

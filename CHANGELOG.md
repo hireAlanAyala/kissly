@@ -6,6 +6,43 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#202](https://github.com/hireAlanAyala/kissly/pull/202)
+
+  `kissly check` runs each worker's own code, against a service that fails. Until now a test
+  only said how a worker ended, and nothing of ours ran what it does. No new word is written
+  for it: a worker that a test ends is run with the id and data that test gave it.
+
+  - The worker runs in a process with no network but a stand-in of ours. The kernel holds it
+    there, on Linux: a name it looks up, an address it connects to, all of it comes to the
+    stand-in. Of the environment `check` was run in it is given `PATH`, `HOME` and `TMPDIR`,
+    so no key of yours reaches it, and a `.env` of the project is an empty file to it. Every
+    file is read-only for it but a temporary folder that is gone after, and a process it
+    starts ends with its run. What it asks the database is answered from the test's rows.
+  - Time is the test's. While the worker only waits, its clock jumps to its next timer, so
+    it is given its whole `// timeout` and nobody waits for it. Once `ctx.signal` is aborted
+    the clock is the machine's.
+  - The service fails in six ways, each tried twice, the second try in a new process, as
+    after a restart: the connection cut, no answer, 500, 400, 402, and a 200 with nothing
+    in it.
+  - `check` fails for two things. A worker that is still running 5 seconds after its timeout
+    passed, when the service never answers. And two tries of one job that send a different
+    idempotency key in the same request. Both say the file, what was sent and what to do.
+  - Everything else is written to `workers.txt`, beside `audit.txt`, to be read and
+    committed: the queries, each request with its headers and body, how each of the six
+    ended, and what two tries sent differently, as `<varies>`. A value that may be a secret
+    is `<kept out>`: every header but a few plain ones, and a field named like a key, a
+    token or a password. `git diff workers.txt` shows every later change.
+  - A worker is run again when any file of the project, its data, or what its queries read
+    has changed. With nothing changed `check` takes no longer than before.
+  - https cannot be answered, so a worker that asks a fixed `https://` address, as a vendor's
+    library does, is said to have asked it, and its six cases are not run. Reading or
+    writing a file (`pack`, `unpack`) is refused in the same way, in words.
+  - Where the machine does not let a program make a network of its own (some containers,
+    Ubuntu 24.04 until a `sysctl` is set), `check` says so in one note, runs no worker, and
+    the rest of it is as before.
+  - Not yet: steps you write for a worker, saying where it may go, and letting a field
+    through. Their words are to be decided (`docs/plans/worker-code-tests.md`).
+
 - [#200](https://github.com/hireAlanAyala/kissly/pull/200)
 
   How a person will install Kissly: `curl -fsSL https://kissly.dev/install | sh`. The address

@@ -329,6 +329,12 @@ const replay_handlers_typescript =
 const check_handlers_typescript =
     "export FRAMEWORK_LEFT_PROMISE_FAILS=1; " ++ replay_handlers_typescript;
 
+/// How `check` runs a TypeScript project's workers on their own code
+/// (`packages/ts/src/bin/framework-worker-run.ts`), from the project's
+/// directory, in a process `check` holds (`src/check_worker_code.zig`).
+const check_workers_typescript =
+    "exec node --import tsx " ++ package_dir ++ "/src/bin/framework-worker-run.ts";
+
 comptime {
     @setEvalBranchQuota(100_000);
     // The node the SDK says it needs is the one that is asked for.
@@ -1225,6 +1231,8 @@ fn cmd_check(
             build_lock.check_copy_path ++ "; " ++ check_handlers_typescript,
         "--runs=" ++ check_runs_path,
         "--facts=" ++ check_facts_path,
+        "--workers=export " ++ build_lock.copy_variable ++ "=" ++
+            build_lock.check_copy_path ++ "; " ++ check_workers_typescript,
     });
     if (pages) try argv.append(gpa, "--pages=" ++ check_pages_install.command);
     if (keep) |flag| try argv.append(gpa, flag);
@@ -2473,6 +2481,12 @@ const package_files = .{
         package_dir ++ "/src/bin/framework-replay.ts",
         @embedFile("packages/ts/src/bin/framework-replay.ts"),
     },
+    .{
+        package_dir ++ "/src/bin/framework-worker-run.ts",
+        @embedFile("packages/ts/src/bin/framework-worker-run.ts"),
+    },
+    .{ package_dir ++ "/src/worker_clock.ts", @embedFile("packages/ts/src/worker_clock.ts") },
+    .{ package_dir ++ "/src/worker_run.ts", @embedFile("packages/ts/src/worker_run.ts") },
     .{
         package_dir ++ "/src/bin/framework-codegen.ts",
         @embedFile("packages/ts/src/bin/framework-codegen.ts"),

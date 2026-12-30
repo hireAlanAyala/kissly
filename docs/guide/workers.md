@@ -6,8 +6,9 @@ picture.
 
 **A worker carries, an action decides.** Settle the amount and the key in the
 action that asks. Hand the answer on as it came, and read it in the action that
-comes after. `kissly check` tests what an action decides, and nothing in a
-worker.
+comes after. `kissly check` tests what an action decides. A worker's code it
+runs against a service that fails, and writes down what the worker sent
+([`workers.txt`](testing-check.md#workerstxt)).
 
 ## The four parts
 
@@ -164,6 +165,26 @@ that loses its power can lose the end of a run.
 - It may use the clock, randomness and `process.env`.
 - Data goes as JSON, up to 4,080 bytes to a worker and 4,096 bytes from it.
   `undefined` throws: write `null`.
+
+## Under `kissly check`
+
+`check` runs the worker's own code against a service of its own that fails
+([`workers.txt`](testing-check.md#workerstxt)). There:
+
+- **Time is the test's.** While the worker only waits, `setTimeout`,
+  `AbortSignal.timeout` and `Date` jump to its next timer, up to its `// timeout`.
+  Once `ctx.signal` is aborted the clock is the machine's, as on a server: a
+  worker that waits or tries again then is killed 5 seconds later, and fails.
+- **Each of the two tries is a process of its own**, as after a restart: a key
+  made when the code is loaded is new at the second try.
+- **Files are read-only**, but a temporary folder (`TMPDIR`, `/tmp`) that is
+  gone after. A `.env` of the project is an empty file, and of your environment
+  the worker gets `PATH`, `HOME` and `TMPDIR`.
+- **`<kept out>`** stands for a value that may be a secret: every header but a
+  few plain ones, and a field whose name says key, token, secret or password.
+- **`https` cannot be answered**: such a request is said, and no more.
+- Where the machine lets no program hold a network and files of its own, a note
+  says so and no worker is run.
 
 ## When there is no room
 

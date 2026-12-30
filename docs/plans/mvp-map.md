@@ -175,7 +175,7 @@ sorted into kept and dropped, with what the real mistakes of our applications sa
 
 | Name | What it gives | State |
 |---|---|---|
-| A worker's own code | Run against a stand-in for the outside service that is slow, fails or never answers (`worker-code-tests.md`). The other largest cause, 11 of 49 | designed; the part that needs no new words begun on 2026-12-29 |
+| A worker's own code | Run against a stand-in for the outside service that is slow, fails or never answers (`worker-code-tests.md`). The other largest cause, 11 of 49 | the part that needs no new words is built (2026-12-29): each worker a test ends is run in a process with no network but a stand-in, against six failures, and `workers.txt` is what it did. Open: where a worker may go, steps a developer writes, saved answers; their words are the owner's |
 | REPL | Play the steps of a test and see the values between the phases (`repl.md`) | the first part is in (#196). Tried by eight agents: no difference, in finding faults or mending them (`repl-trial.md`). The rest is paused by the owner until they have tried it and want more (`../internal/decision-repl-paused.md`) |
 | What a page has | A test says where a text stands, and what an element has: disabled, an address, a value (`page-content-tests.md`) | the owner's idea; with CSS selectors, words shown to the owner; to be designed in detail |
 | `// writes:` | A handle says which columns it owns, and the build refuses another writer (`draft_handle-write-ownership.md`) | designed in April |
@@ -348,8 +348,7 @@ An experiment that shows one of these is needed moves it to stage 4.
 | Interface trial | A table, a board, a drawing: no new primitive needed |
 
 Put aside: saves in order (`saves-in-order.md`), which cost more than it
-gave; tests of a worker's own code, until real applications ask
-(`../internal/decision-workers-carry.md`).
+gave.
 
 ## MVP 3.0
 

@@ -74,8 +74,8 @@ cost money or cannot be undone.
 - Break each new rule in the code and see its test fail. Put it back.
 - When a page's own script holds a rule or sends an action, test it by using
   the page: `ann opens`, `ann clicks` (`framework/guide/testing-pages.md`).
-- A worker's own code runs in no test. Try it against the service's test
-  account.
+- A worker's own code runs in no test. `check` runs it against a service that
+  fails: read `workers.txt`. Try it against the service's test account too.
 
 ## 4. Read what changed
 

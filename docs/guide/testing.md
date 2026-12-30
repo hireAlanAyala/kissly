@@ -161,7 +161,7 @@ Last, see each test fail once. Break the rule in your handler, run
 ## What these tests cannot do
 
 - See how a page looks: its sizes, its colours, what a style sheet hides.
-- Run a worker's own code. You say how it ended.
+- Judge a worker's own code. You say how it ended.
 - Send two requests at the same moment, or stop the server half way.
 - Read your real data. A test begins with what your migrations make
   or [kept rows](testing-kept-rows.md).

@@ -140,12 +140,13 @@ pub const CheckArgs = struct {
         \\With no test named, in this order:
         \\  every test of tests/*.test
         \\  audit.txt: the project's rules, and what reached each. Commit it
+        \\  workers.txt: what each worker's own code did, its service failing. Commit it
         \\  the tests it found before, that you have not kept
         \\      (framework/check/found/: keep one with mv to tests/)
         \\  6,400 requests of its own. A mistake is kept as a test
         \\  the tests of your functions (unit_tests in .framework): 5 minutes
-        \\The three in the middle only when every test passed. With tests named, only
-        \\those are played, on data made for them, and audit.txt is left alone.
+        \\The four in the middle only when every test passed. With tests named, only
+        \\those are played, on data made for them, and the two files are left alone.
         \\
         \\Options:
         \\  --keep=<file>       With one test named that passed: write the rows it left,
@@ -154,15 +155,16 @@ pub const CheckArgs = struct {
         \\                      file that is there, nor while a worker still runs
         \\
         \\Results, failures and the notes on tests: standard output. A refused test, and
-        \\what is said of audit.txt: standard error. A refused test does not stop the
+        \\what is said of the two files: standard error. A refused test does not stop the
         \\others. The same code and tests give the same output. What your actions print
         \\is not shown: kissly dev shows it.
         \\
         \\In CI:
-        \\  kissly check && git diff --exit-code audit.txt
+        \\  kissly check && git diff --exit-code audit.txt workers.txt
         \\
         \\Exit 0: every test passed, of both kinds, and no request of its own went wrong.
         \\     1: a test or a request of its own failed, the build refused the project,
+        \\        a worker does not stop or sends a new idempotency key at each try,
         \\        or audit.txt waits for you: grep "NOT ACCEPTED" audit.txt
         \\     2: a test was refused (error[...]), or there is none.
         \\Guide: framework/guide/testing.md
