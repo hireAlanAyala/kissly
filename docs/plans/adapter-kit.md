@@ -108,6 +108,24 @@ server's log, so one there would have gone by unseen.
   and no test planted it;
 - [ ] what is left of the second way is written in what Kissly promises.
 
+## Changing the hand-off without breaking it
+
+The owner, 2026-12-30: "When we rewrite the adapter primitive, we need to make sure
+that we don't cause any regressions or security issues". So, before the change is
+merged:
+
+- [ ] What the hand-off guarantees today is listed, each with its test. One with
+  no test gets it first, and it passes on the old code before any code moves.
+- [ ] Old and new are given the same calls and compared: answers byte for byte,
+  failures, restarts, timeouts, workers' queries, cancelled calls.
+- [ ] No throughput is lost, on both processors.
+- [ ] It goes in small steps, and each can be undone alone.
+- [ ] Who may read and write the shared memory is written down and tested: other
+  users of the machine, one process in another's place, and one person's bytes
+  left in a buffer that another's request uses next.
+- [ ] Lengths and offsets are checked in the core, once, and in no language.
+- [ ] A fresh attacker, who did not build it, tries to break it.
+
 ## What TigerBeetle shares, exactly
 
 | Shared, once | File |
