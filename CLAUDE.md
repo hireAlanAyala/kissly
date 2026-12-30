@@ -54,6 +54,26 @@ Rules distilled from concrete incidents. Each one cost hours or a commit to reve
 
 **Before you measure, or believe a measurement of, a correctness tool, an experiment or a change for users of the framework, read `docs/internal/decision-grading-tools.md`.** A rule the developer did not think of, or a test they did not write, is theirs and never a miss of ours. Sort each fault into ours and theirs first, report the two apart, and count partial help. A total of both points at the wrong thing to build.
 
+## How we write an essay
+
+The owner's recipe (2026-12-30), for every new essay on the site. Where the files live and which essays there are: `site/docs/STRUCTURE.md`, "Essays".
+
+We are not trying to convince anyone. We are looking for the person who already thinks like us, and we want to set off a part of their mind they hadn't noticed yet.
+
+1. **Name the one idea.** The title is a claim.
+2. **Brainstorm the points together.** Use what the owner has said before and what he says now, in his words.
+3. **Write one raw draft in a single go.** Take the points we missed, then set it aside.
+4. **Write down the points that hit.** One line each, in the order they land.
+5. **Cut the rest.** If a point explains more than it hits, it goes.
+6. **Connect them gently.** One short paragraph for each point, and no headings.
+7. **Say it with authority.** State it and move on.
+8. **Admit our own cost once.** One sentence.
+9. **End on the line they'll repeat.** Then stop.
+
+Leave out examples, code, named tools, Kissly and proof.
+
+Before it goes out, read only the first line of each paragraph. It should still make the argument, and every line should be true.
+
 ## Design Principles (from TigerBeetle)
 
 TB's design goals, in order: **Safety > Performance > Developer Experience.**

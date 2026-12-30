@@ -113,7 +113,7 @@ the door, the engine refuses its own markers, nothing else):
 
 Also open: a decision record and guide page for "the server is the
 truth" (private preview first); changes to the docs' story (the owner
-has not answered); one concrete story per essay (`docs/plans/todo.md`).
+has not answered).
 Never edit `site/` for accuracy: it states the owner's target.
 
 ### Standing rulings from this stretch

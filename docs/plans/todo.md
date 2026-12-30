@@ -780,16 +780,12 @@ ending outside a tag. Two wanted an explicit `html(...)`; the owner
 found that confusing, and "starts with a tag" answers their objection
 to guessing (no SQL string starts with `<`).
 
-## The site's essays: one story each (2026-12-24)
+## The site's essays: two of the first ones (2026-12-24)
 
 "Hidden control flow" and "Two copies of the truth" went live short on
 purpose (owner: "pick just a few key points... and just shoot for
-them"). Next to "Determinism" they assert where it proves. To do, at the
-same length and in the same three-point shape:
+them"). To do, at the same length:
 
-- One short concrete story in each, in place of its most abstract
-  paragraph (a moment, not a category: "a message is sent twice" is a
-  category).
 - "Hidden control flow": give "code is written faster than anyone reads
   it" an ending of its own; today it is half a sentence.
 - "Two copies of the truth": the opening ("wrong in one of them")
