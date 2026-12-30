@@ -571,6 +571,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         failures: ?*FailureWriter = null,
         /// Failure pages show their record (`--development`).
         failure_development: ?*failure_page.Development = null,
+        /// The list of where each write of the handlers is written, read
+        /// after one failed (`write_places.zig`): null, and none is said.
+        write_places_path: ?[]const u8 = null,
         /// The words of the failure being told, where they are made of
         /// more than one part (`Failures.answered_failure`,
         /// `route_declined`): written, logged, recorded and answered
@@ -3887,7 +3890,12 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             else
                 Storage.WriteView.init(sm.storage);
             if (slot.sidecar.handle_write_count > 0 and
-                !SidecarAnswer.writes_execute(&write_view, &slot.sidecar, slot.reference))
+                !SidecarAnswer.writes_execute(
+                    &write_view,
+                    &slot.sidecar,
+                    slot.reference,
+                    server.write_places_path,
+                ))
             {
                 server.transaction_undo(slot);
                 return Failures.database_cause(

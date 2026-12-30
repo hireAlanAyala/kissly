@@ -145,10 +145,12 @@ of, and the data is checked each time. It is SQLite's way. The loop
 cannot judge words and the list cannot be complete.
 
 **The line of a failed save costs a request that succeeds nothing.** The
-build reads every SQL text in the handlers, so it writes a map from the
-text to its file and line, read only after a failure. A text that is in
-two places names both. The map belongs to one build, and is not used for
-another's failure.
+build reads every SQL text in the handlers, so it writes a list from the
+action and the text to its file and line, read only after a failure
+(`src/dte/write_places.zig`). A text that is in two places of an action
+names both. The list lies in the copy of the handlers that runs and
+changes places with it, so it is of the code that answers. It is not
+compiled into the server: a saved handler does not compile it again.
 
 **A page's script that fails** is reported in development. In production
 it is not, yet: it is anybody's data, and would need a store, a limit and

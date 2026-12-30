@@ -17,6 +17,7 @@ const marks = @import("marks.zig");
 const pack_fields = @import("pack_fields.zig");
 const pack_name = @import("pack_name.zig");
 const project_shapes = @import("project.zig");
+const write_places = @import("write_places.zig");
 const log = marks.wrap_log(std.log.scoped(.sidecar_answer));
 
 /// The most of an unknown status an answer names that its record and log
@@ -1321,9 +1322,15 @@ pub fn SidecarAnswerType(comptime App: type) type {
         /// Run the writes of a parsed answer on `write_view`, each
         /// held to the rows it expects. False when one failed, SQLite's
         /// refusal or a count of rows other than the one expected
-        /// (`storage.write_failure` says which): the caller rolls the
+        /// (`storage.write_failure` says which, and where it is written
+        /// when the list at `places_path` does): the caller rolls the
         /// transaction back.
-        pub fn writes_execute(write_view: anytype, slot: *const Slot, reference: u128) bool {
+        pub fn writes_execute(
+            write_view: anytype,
+            slot: *const Slot,
+            reference: u128,
+            places_path: ?[]const u8,
+        ) bool {
             const protocol = @import("protocol.zig");
             assert(reference != 0);
             const data = slot.handle_writes();
@@ -1354,6 +1361,9 @@ pub fn SidecarAnswerType(comptime App: type) type {
                     .unstated, .any => null,
                 };
                 if (!write_view.execute_raw(sql, params, param_count, expected)) {
+                    if (places_path) |path| {
+                        write_place_say(write_view.storage, path, slot.operation, sql);
+                    }
                     // What to do about it is on the line of the failure
                     // (`Failures.slot_failed`), by its cause.
                     log.mark.warn("ref={x:0>32}: .{s}: handler write failed: {s}", .{
@@ -1366,6 +1376,20 @@ pub fn SidecarAnswerType(comptime App: type) type {
             }
             assert(dpos == data.len);
             return true;
+        }
+
+        /// Where the write that just failed is written, said with why.
+        fn write_place_say(
+            storage: anytype,
+            path: []const u8,
+            operation: App.Operation,
+            sql: []const u8,
+        ) void {
+            // The disk's fault, or another program's lock: no line's.
+            if (!FailureCause.of_write(storage.raw_fault).names_place()) return;
+            var buffer: [write_places.place_max]u8 = undefined;
+            const place = write_places.find(path, @tagName(operation), sql, &buffer) orelse return;
+            storage.write_failure_place_set(place);
         }
 
         /// The offset past the write at `start`:

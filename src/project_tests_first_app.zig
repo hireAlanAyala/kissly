@@ -230,7 +230,8 @@ fn rule_broken(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
     errdefer std.debug.print("{s}\n{s}\n", .{ failed.stdout, failed.stderr });
     try std.testing.expectEqual(std.process.Child.Term{ .Exited = 1 }, failed.term);
     try std.testing.expect(std.mem.indexOf(u8, failed.stdout, "UNIQUE constraint failed: " ++
-        "votes.item_id, votes.visitor, in write 1: INSERT INTO votes") != null);
+        "votes.item_id, votes.visitor, in write 1: INSERT INTO votes (item_id, visitor) " ++
+        "VALUES (?1, ?2) (at src/add_vote.ts:21:3)\n") != null);
     try dir.writeFile(.{ .sub_path = path, .data = source });
 }
 
