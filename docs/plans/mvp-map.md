@@ -60,7 +60,8 @@ that we want to do plugins"):
 
 1. **The bridge's checksum**: the known hole fixed, the transfer test passed,
    then the checksum removed. Until then it stays on every message
-   (`adapter-kit.md`).
+   (`adapter-kit.md`). It needs one core under every sidecar, TypeScript first
+   (`sidecar-core.md`).
 2. **`kissly benchmark`**, item 4 above. It is being built, so it is finished
    first.
 3. **Zig in the sidecar, done correctly**: a whole adapter that passes what

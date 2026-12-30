@@ -110,6 +110,8 @@ server's log, so one there would have gone by unseen.
 
 ## Changing the hand-off without breaking it
 
+The core that replaces it, and its order of steps: `sidecar-core.md`.
+
 The owner, 2026-12-30: "When we rewrite the adapter primitive, we need to make sure
 that we don't cause any regressions or security issues". So, before the change is
 merged:
