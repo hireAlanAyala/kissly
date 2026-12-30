@@ -144,15 +144,19 @@ const registry = {
 
 /** The stand-in's side. `quiet`: what it says when the worker says it
  *  only waits (its activity so far); null says nothing, as a stand-in
- *  that still reads a request does. What was asked is not in the list. */
+ *  that still reads a request does. What was asked is not in the list:
+ *  `asked` counts it, and goes on after the run's end, when the process
+ *  asks whether anything is still on its way. `asked_to_end` is the
+ *  count at the end: how long after it this side looks is the
+ *  machine's to say. */
 async function play(
   worker: string,
   data: string,
   answers: (said: Said, give: (line: string) => void) => void = () => {},
   quiet: (() => number) | null = null,
   timeout = 30_000,
-): Promise<Said[] & { asked: number }> {
-  const said = Object.assign([] as Said[], { asked: 0 });
+): Promise<Said[] & { asked: number; asked_to_end: number }> {
+  const said = Object.assign([] as Said[], { asked: 0, asked_to_end: 0 });
   let take: (line: string) => void = () => {};
   take = runner(registry, (one) => {
     if ("idle" in one) {
@@ -162,6 +166,7 @@ async function play(
       }
       return;
     }
+    if ("end" in one) said.asked_to_end = said.asked;
     said.push(one);
     answers(one, take);
   }, (run) => !run.asks);
@@ -178,15 +183,16 @@ async function play(
     JSON.stringify(said) ===
       '[{"end":{"kind":"named","action":"charged","data":"{\\"waited\\":60000}"}}]' &&
     realNow() - began < 5000, `${JSON.stringify(said)} ${realNow() - began}`);
-  check("the clock jumps only when told twice that nothing is on its way", said.asked === 2,
-    String(said.asked));
+  check("the clock jumps only when told twice that nothing is on its way",
+    said.asked_to_end === 2, String(said.asked_to_end));
 }
 {
   // The stand-in read something between the two answers: asked again.
   let activity = 0;
   const said = await play("sleeps", '{"ms": 60000}', undefined,
     () => (activity < 3 ? ++activity : activity), 120_000);
-  check("no jump while the stand-in's count still moves", said.asked === 4, String(said.asked));
+  check("no jump while the stand-in's count still moves", said.asked_to_end === 4,
+    String(said.asked_to_end));
 }
 {
   const began = realNow();
@@ -225,6 +231,9 @@ async function play(
 }
 {
   const said = await play("names", '{"amount": 3998}', undefined, null);
+  // Asked first, then the wait: a machine that stands still for the 30 ms
+  // has not let it ask.
+  await until(() => said.asked >= 1);
   const began = realNow();
   await until(() => realNow() - began > 30);
   check("nothing is said to be settled when the stand-in does not say that nothing comes",
