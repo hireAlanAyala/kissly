@@ -1,0 +1,23 @@
+test: a list that is done says so, and its page stops asking
+
+ann opens /
+    -> new_list ok
+ann clicks "Start"
+    -> start_list empty
+    shows #message "Write a task first."
+ann POST /lists/$list {"lines": "Lock the door"}
+    -> start_list ok
+let door = SELECT id FROM tasks
+ann opens /lists/$list
+    -> show_list ok
+bob opens /lists/$list
+    -> show_list ok
+bob clicks "Done"
+    -> finish_task ok
+    -> get_tasks ok
+    shows #all-done "All done."
+ann clicks "Done"
+    -> finish_task already_done
+    -> get_tasks ok
+    shows #message "Lock the door: somebody did it before you."
+    shows #all-done

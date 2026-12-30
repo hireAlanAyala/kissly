@@ -6,6 +6,9 @@ script opens a request to the same address and the server keeps it
 open: a stream. The server sends the page again on it whenever a table
 the page read is written.
 
+To ask yourself, for one part and as often as you choose, see
+[Update one part of a page](update-one-part.md).
+
 ## Making a page live
 
 This is a shop's order page. The route has `// live` under its

@@ -1,5 +1,9 @@
 # Live: a word on an element, not on a page
 
+**We compete on control, not on syntax** (owner, 2026-12-30). Our live features
+are not as implicit, as clean or as low in code as those of something like
+Convex, and the guide says so (`../guide/update-one-part.md`).
+
 Proposed 2026-12-27, the owner's to overrule: it is syntax. The owner: "The
 live primitive really does get awkward or loaded with cognitive overhead. We
 need to find the version of this primitive that is powerful and simple." One
