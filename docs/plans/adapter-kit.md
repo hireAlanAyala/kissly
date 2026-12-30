@@ -351,19 +351,19 @@ differs there.
 
 Steps 3 to 6 are worth doing if no second language ever comes.
 
-## Only the owner can answer
+## Decided
 
-1. **One repository?** Recommended: yes, each adapter a folder.
-2. **A small app for the kit, and the shop left as TypeScript's example?**
-   Recommended: yes.
-3. **Does the stopped Rust go on being built on every change?** Recommended:
-   no; marked stopped, brought up to date at its restart.
-4. **Is the kit a command a stranger runs** (`kissly adapter check`), or only
-   a build step of ours until somebody asks? Recommended: a build step now.
-5. **Must the markup be the same bytes in every language?** Recommended: yes
-   in the kit's app, or level 4 has to decode before it compares.
-6. **An unofficial adapter with its own hand-off, once the checksum goes
-   [hole]:** allowed and said to be unproved, or refused? Recommended: allowed
-   and said.
-7. **Does step 1, Node's newest version, go into the list before the person?**
-   Recommended: yes, they may well have it.
+By the owner, 2026-12-30:
+
+1. **One repository**, each adapter in a folder of its own that owns its checks.
+2. **An adapter somebody writes with a hand-off of its own is allowed**, and said to
+   be unproved.
+3. **The stopped Rust adapter is no longer built on every change.** It is marked
+   stopped, and brought up to date when it is begun again.
+
+By us, on the recommendations above; each is cheap to change:
+
+4. A small app for the kit; the shop stays TypeScript's example.
+5. The kit is a build step of ours until somebody outside asks for a command.
+6. The markup of the kit's app is the same bytes in every language.
+7. Node's newest version is tested before the first outside person.

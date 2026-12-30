@@ -27,9 +27,14 @@ today it does not.
 Nothing new to write: no word in a handler, no setting. A site that is shipped
 does none of this, and serves its files from the server as before.
 
-## Open
+## Decided (owner, 2026-12-30)
 
-- How it is built.
-- A save that changes a page's own scripts: today such a page says that it is
-  out of date, and has to be loaded again.
-- Whether a page opened before `rebuilt` waits for it, in place of failing.
+- A page whose own scripts changed waits, and says so, when something is typed in
+  it. With nothing typed it loads again.
+- Build errors stay in the terminal: on the page they would show code to whoever
+  can open it.
+- A page with no code for the browser is not repainted, and `dev` says so once at
+  its start.
+
+It is being built. A repaint sends one GET of the page's own address and nothing
+else, so no save is ever sent twice.
