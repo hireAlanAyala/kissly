@@ -27,6 +27,9 @@ as soon as these are done, in this order:
    person): `kissly benchmark` runs an earlier version and this one side by
    side and says which action got slower (stage 4). Before experiment 2, so that
    its agent tries it.
+   - Then **what we measure of Kissly itself** (owner, 2026-12-30): the sidecar
+     bridge's parts, then a whole TypeScript application and the steps of a
+     save, kept for every change on main (`measuring.md`).
 5. **What TigerBeetle changed since we copied from it** (owner, 2026-12-30:
    before the person). Their project is brought up to date, and each file we
    inherited is held against theirs three ways: as it was when we copied it,

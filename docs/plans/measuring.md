@@ -1,0 +1,72 @@
+# What we measure of Kissly itself
+
+From the owner's questions, 2026-12-30: which other pieces are to be measured, how
+TigerBeetle does it, and how it is kept from slowing the checks of a change.
+
+**The gap that matters: our dashboard does not measure what a user runs.** Its
+requests a second are of the shop in Zig, whose actions run inside the server. An
+application in TypeScript goes through Node and the sidecar bridge, and that is
+measured by hand only: last on 2026-12-25, over 300 commits ago
+(`../internal/throughput-log.md`).
+
+## What TigerBeetle does
+
+- **Seventeen numbers for each change that reaches main**: requests a second and
+  the slowest batch and query of one run of their own `benchmark` command, memory,
+  the size of the data, the time to start and to build, the length of the log, and how
+  long their CI took.
+- **One job, beside the others.** Each number is taken once. Nothing is run again
+  to make it steadier.
+- **No change is refused for its speed.** A person looks at the dashboard, and
+  before a release that is a written step. A service outside, Nyrkiö, looks for
+  the commit where a line moves; ours sends to it too, when it has a key.
+- **Small benchmarks run in the ordinary tests with tiny inputs**, only to
+  prove that they still work. Real figures are taken by hand. Their harness says
+  that finding a slowdown by itself is not its purpose.
+
+(Their devhub.zig on main, read 2026-12-30; the rest from our copy of 2026-02-21.)
+
+## What we add, in this order
+
+- [ ] 1. **A whole TypeScript application: reads, saves and the mix.** By `kissly
+  benchmark` on the example, once that command is finished: one run, no
+  comparison, its three figures kept. It is what TigerBeetle does with theirs, and
+  it tries the command on every change. Where it does not reach:
+  - It holds two versions of an application on one Kissly. Two versions of
+    Kissly under one application are held by `scripts -- compare`, which today asks
+    for one page only. It takes the same reads, saves and mix.
+  - A fault in the command would hide a slowdown from us and from users alike.
+    Before a release its figures are held against another load program once.
+  - `at least` figures are kept as such, and never drawn as a peak.
+- [ ] 2. **The steps of a save**: the wait for its turn, the SQL, the write to
+  disk. `kissly benchmark` sees a whole action and not these. The server's tracer
+  has spans for its stages: use them before anything new is made.
+- [ ] 3. **The time to start again** as the log grows.
+- [ ] 4. **Memory**: at rest, for each connection, for each open live page.
+- [ ] 6. **The developer's wait**: from saving a file to seeing it, and how long
+  `check` takes.
+
+5, the time from a save until every open page has it, belongs to the work on live
+pages and is a step of `live-1000.md`.
+
+1 and 2 follow the bridge's parts, which are being built now. 3, 4 and 6 come
+before the first outside person. Not added: how fast a worker runs, which is the
+speed of the service it calls.
+
+## How it is kept from choking the checks
+
+- **One job of its own, beside the others, never the longest.** On 2026-12-30 it
+  took 9 to 15 minutes, and the longest job 22 to 27. Its limit is 15: a new
+  number that would pass it takes the place of another, or is taken on main only.
+- **Nothing for the quick checks on a person's machine** but a run with tiny inputs.
+- **The length of the whole CI is a number too**, as TigerBeetle has it. We left
+  that one out when we copied; it comes back.
+- **What may refuse a change:**
+  - Memory and sizes: a fixed limit, as they hardly vary.
+  - Time: only old and new in turn on one machine, and only a large jump. This is
+    ours and not TigerBeetle's. If it refuses changes that slowed nothing, it goes
+    back to being a number.
+  - Requests a second and the disk: never. The same code gave 3,000 to 24,000 on
+    GitHub's machines.
+- **Figures to trust**: the whole application on a rented machine before each
+  release, for well under a dollar.
