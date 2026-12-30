@@ -385,7 +385,7 @@ with no test is shown as open.
 |---|---|---|
 | The readers' contract | What the build must accept and must refuse in handler code and SQL, one reader for each language (`mvp-2.md`, "The build's structure") | designed |
 | The database's contract | The rest of the 35 promises, SQLite's part set apart (`database-guarantees.md`) | begun |
-| The language's contract | How its process starts, answers and ends, and the bytes it sends (`multi-language-adapters.md`); held against TypeScript | designed |
+| The language's contract | How its process starts, answers and ends, and the bytes it sends (`multi-language-adapters.md`), and how each is developed and tested (`adapter-kit.md`); held against TypeScript | designed |
 | The client's contract | What the page's side must keep, each with its test: an answer is whole, an older answer never covers a newer, a value is never read as markup. And where the server still speaks browser, written down (`../internal/decision-page-runner.md`) | the split is written; its list is not begun |
 | Shared core, then Rust | One core under every language, then the second one, held to the contracts | Rust stopped, until the owner says |
 

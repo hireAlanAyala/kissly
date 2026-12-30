@@ -4,6 +4,9 @@
 **Goal:** implement the spec in `docs/internal/decision-multi-language-sidecar.md` across the existing TS adapter and prepare for Rust as the next.
 **Sequencing principle:** wire-format unification first (smallest, language-agnostic), then TS adapter cleanup, then a second-language adapter to prove the spec under real strict-typing pressure. Don't add languages 3-6 until Rust has shipped — first contact will surface spec gaps that need to be fixed once.
 
+**How each adapter is developed and tested** (one app, one set of tests, what
+"official" means), and a known hole in the hand-off: `adapter-kit.md`.
+
 ## First: the database's side (owner, 2026-12-27)
 
 Before work on another language starts again, these are done:
