@@ -296,6 +296,9 @@ const code_files = [_][]const u8{
     "examples/files/src/remove_contract.ts",
     "examples/files/tests/contract_is_private.test",
     "examples/files/tests/photo_shrinks.test",
+    "examples/one-part/src/show_list.ts",
+    "examples/one-part/src/get_tasks.ts",
+    "examples/one-part/tests/closing.test",
     "examples/ecommerce-ts/tests/cancel_charged.test",
     "examples/ecommerce-ts/tests/code_expires.test",
     "examples/ecommerce-ts/tests/ended_not_charged.test",
@@ -321,6 +324,7 @@ const code_pages = [_][]const u8{
     "docs/guide/testing-kept-rows.md",
     "docs/guide/testing-repl.md",
     "docs/guide/files.md",
+    "docs/guide/update-one-part.md",
 };
 
 /// The pages about `kissly check`: every page of the guide whose name
@@ -393,6 +397,7 @@ const word_budgets = [_]struct { path: []const u8, words: u32 }{
     .{ .path = "docs/guide/outside-services.md", .words = 1500 },
     .{ .path = "docs/guide/cron.md", .words = 1500 },
     .{ .path = "docs/guide/forms.md", .words = 1400 },
+    .{ .path = "docs/guide/update-one-part.md", .words = 950 },
     // Read beside `actions.md` or `rules.md`, never alone.
     .{ .path = "docs/guide/time.md", .words = 600 },
     // Read before each change of a site in use.

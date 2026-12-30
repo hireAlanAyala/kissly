@@ -166,6 +166,13 @@ await test('a timer fires when the time is moved to it, and not before', async (
   assert.match(await look('ann'), /<p id="said">1<\/p>/)
 })
 
+await test('an open page is before its person, not in a hidden tab', async () => {
+  await open('ann', `<p id=said></p><script>
+    said.textContent = document.hidden + ' ' + document.visibilityState
+  </script>`)
+  assert.match(await look('ann'), /<p id="said">false visible<\/p>/)
+})
+
 await test('a link and a script that sends the person on are navigations', async () => {
   await open('ann', '<a href="/next?a=1">Next</a><button onclick="location.href = \'/far\'">Far</button>')
   assert.deepEqual((await click('ann', 'Next')).leaves, [{ person: 'ann', url: '/next?a=1' }])

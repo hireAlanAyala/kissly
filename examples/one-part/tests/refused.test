@@ -1,0 +1,8 @@
+test: a list takes 30 tasks, of 60 characters at most
+
+ann POST /lists/$list {"lines": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}
+    -> start_list name_too_long
+ann POST /lists/$list {"lines": "x\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx"}
+    -> start_list too_many
+expect SELECT count(*) FROM tasks
+    -> 0

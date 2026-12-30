@@ -2570,6 +2570,7 @@ const guide_pages = pages: {
         "testing-workers-and-time.md",
         "testing.md",
         "time.md",
+        "update-one-part.md",
         "workers.md",
         "your-first-app.md",
     };

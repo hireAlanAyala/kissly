@@ -1,0 +1,30 @@
+test: what a coworker does is crossed out on an open page, and not on a new one
+
+ann POST /lists/$list {"lines": "Take out the bins\nLock the door"}
+    -> start_list ok
+let bins = SELECT id FROM tasks WHERE name = 'Take out the bins'
+let door = SELECT id FROM tasks WHERE name = 'Lock the door'
+ann opens /lists/$list
+    -> show_list ok
+    shows "Closing list: 2 tasks"
+    shows 2 #tasks li
+bob opens /lists/$list
+    -> show_list ok
+
+bob clicks "Done" in #task-$bins
+    -> finish_task ok
+    -> get_tasks ok
+    shows #message "Take out the bins: done."
+    shows #task-$bins s
+ann sees
+    hides #task-$bins s
+after 2s
+ann sees
+    shows #task-$bins s
+    shows #task-$door button
+
+cat opens /lists/$list
+    -> show_list ok
+    shows "Closing list: 2 tasks"
+    shows 1 #tasks li
+    hides "Take out the bins"

@@ -6,6 +6,14 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#213](https://github.com/hireAlanAyala/kissly/pull/213)
+
+  A page of the guide: how a page asks again for one of its parts, with the actions there are
+  (`update-one-part.md`, and its app, `examples/one-part`).
+
+  - Under `kissly check` an open page is a page somebody sees. `document.hidden` was `true`, so
+    code that rests in a hidden tab ran in no test.
+
 - [#209](https://github.com/hireAlanAyala/kissly/pull/209)
 
   Two checks of `worker_run_test.ts` fail no more on a machine that stands still for a moment.

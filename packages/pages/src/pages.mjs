@@ -561,6 +561,11 @@ function pageOpen(person, url, response) {
         }).observe(window.document, { subtree: true, childList: true, attributes: true })
       }
       clockInstall(page, window)
+      // The person has the page before them. jsdom says of a page it does
+      // not draw that it is hidden, and code that rests in a hidden tab
+      // would never run in a test.
+      Object.defineProperty(window.document, 'hidden', { value: false, configurable: true })
+      Object.defineProperty(window.document, 'visibilityState', { value: 'visible', configurable: true })
       window.fetch = (input, init) => pageFetch(page, input, init)
       window.Response = Response
       window.Headers = Headers
