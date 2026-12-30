@@ -6,6 +6,13 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#207](https://github.com/hireAlanAyala/kissly/pull/207)
+
+  `kissly check` refuses a test whose ending is misspelt (`tests/book.tset`), and ends with 2. It
+  passed over it in silence, and said that everything passed.
+
+  - A whole test by another name (`book.txt`, `book.test.off`) is a note: it may be put aside.
+
 - [#206](https://github.com/hireAlanAyala/kissly/pull/206)
 
   An address whose `:id` is no id names its action and shows the id, in the log and on the

@@ -1205,8 +1205,8 @@ fn cmd_check(
             var arena_state = std.heap.ArenaAllocator.init(gpa);
             defer arena_state.deinit();
 
-            try check_none.left_out_say(arena_state.allocator(), stderr);
-            try check_none.none_write(stderr);
+            const misspelt = try check_none.left_out_say(arena_state.allocator(), stderr);
+            if (misspelt == 0) try check_none.none_write(stderr);
             break :compiled true;
         }
         try server_compile(gpa, .check, .Debug, .baseline);

@@ -269,7 +269,8 @@ fn run(
         if (!try keep_takes(arena, path, &named)) return .refused;
     }
     if (paths.len == 0) {
-        try check_none.none_write(std.io.getStdErr().writer());
+        // Said already: a test whose ending is misspelt.
+        if (named.misspelt == 0) try check_none.none_write(std.io.getStdErr().writer());
         return .refused;
     }
     // Started by the first test that opens a page, or by the first
@@ -282,10 +283,10 @@ fn run(
 
     const read = try tests_read(arena, &named, if (pages) |*process| process else null);
     const files = read.files;
-    const refused: u32 = @intCast(paths.len - files.len);
+    const refused: u32 = @intCast(paths.len + named.misspelt - files.len);
     if (files.len == 0) {
         try std.io.getStdOut().writer().print("{d} of {d} {s} refused, nothing run\n", .{
-            refused, paths.len, tests_word(paths.len),
+            refused, refused, tests_word(refused),
         });
         return .refused;
     }
@@ -684,6 +685,9 @@ const Named = struct {
     paths: []const []const u8,
     /// None was named: they are the project's.
     all: bool,
+    /// The tests of the project whose endings are misspelt, which are
+    /// said and refused (`check_none.left_out_say`).
+    misspelt: u32,
 };
 
 /// Whether `--keep=<path>` can be done: one test, and a file that says
@@ -762,9 +766,9 @@ fn tests_named(arena: std.mem.Allocator, names: *std.process.ArgIterator) !?Name
         if (paths.items.len == check_steps.tests_max) return error.TestsTooMany;
         try paths.append(arena, path);
     }
-    if (paths.items.len > 0) return .{ .paths = paths.items, .all = false };
-    try check_none.left_out_say(arena, stderr);
-    return .{ .paths = try check_play.tests_list(arena), .all = true };
+    if (paths.items.len > 0) return .{ .paths = paths.items, .all = false, .misspelt = 0 };
+    const misspelt = try check_none.left_out_say(arena, stderr);
+    return .{ .paths = try check_play.tests_list(arena), .all = true, .misspelt = misspelt };
 }
 
 /// What was read of `tests/`.

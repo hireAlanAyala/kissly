@@ -77,6 +77,7 @@ pub const Name = enum {
     // `check`.
     tests_missing,
     test_missing,
+    test_ending,
     test_twice,
     test_damaged,
     check_failed,

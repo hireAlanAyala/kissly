@@ -332,9 +332,13 @@ test "scaffolded project: check runs its handlers in the simulated server, twice
     try check_expect(shell, project, 2, .{
         .stderr = "error[tests_missing]: nothing was played: the project has no .test file\n",
     });
+    // Its one test misspelt: that is said, and not that there is none.
+    try dir.makeDir("tests");
+    try dir.writeFile(.{ .sub_path = "tests/items.tset", .data = items_test });
+    try check_expect(shell, project, 2, .{ .stderr = ending_refused });
+    try dir.deleteFile("tests/items.tset");
     // Nor by it: it says so without compiling the program that plays tests.
     try std.testing.expectError(error.FileNotFound, dir.access("framework/check/bin", .{}));
-    try dir.makeDir("tests");
     try dir.writeFile(.{ .sub_path = "tests/items.test", .data = items_test });
     // Requests of its own too, and the same twice, the second time with
     // fewer cores than the lanes they are made in.
@@ -2642,9 +2646,22 @@ const failing_workers = [_]Failing{
     },
 };
 
+/// What `check` says of `tests/items.tset`.
+const ending_refused = "error[test_ending]: a test is not played: its name does not end in " ++
+    ".test\n  --> tests/items.tset\n";
+
 /// Tests refused before a run, each file's mistakes, and the others are
 /// played; and the tests that are played when some are named.
 fn tests_refused(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
+    // A name nothing plays (`items.tset`): once passed over, and `check`
+    // said that everything passed.
+    try dir.writeFile(.{ .sub_path = "tests/items.tset", .data = items_test });
+    try check_expect(shell, project, 2, .{
+        .stdout = "1 of 2 tests refused, 1 passed\n",
+        .stderr = ending_refused,
+    });
+    try dir.deleteFile("tests/items.tset");
+
     const wrong =
         \\test: what the project does not have
         \\
