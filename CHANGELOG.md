@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#000](https://github.com/hireAlanAyala/kissly/pull/000)
+- [#218](https://github.com/hireAlanAyala/kissly/pull/218)
 
   `kissly dev` draws the pages that are open again after each save, and compiles nothing for a
   changed file of `assets/`.
