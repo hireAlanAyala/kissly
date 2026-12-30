@@ -6,6 +6,17 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#208](https://github.com/hireAlanAyala/kissly/pull/208)
+
+  The build refuses two mistakes of a button that a browser passes over.
+
+  - `onclik="..."`, a slip of an event that browsers have (`client_event_unknown`).
+  - `onclick="svae()"`, a function that no signals script of the file has, no file of `assets/`
+    names and no browser has (`client_function_unknown`).
+  - What the build cannot be sure of is let through: a page that loads a script from outside
+    `assets/`, a name that client code defines on `window`, an event a script may send.
+    `window.name()` is never looked at.
+
 - [#203](https://github.com/hireAlanAyala/kissly/pull/203)
 
   A test of `kissly check` says where a text stands and what an element is: `shows` and `hides`
