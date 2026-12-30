@@ -1652,7 +1652,7 @@ const failing = [_]Failing{
         \\
     ++
         "  = keep_item: UNIQUE constraint failed: items.id, in write 1: INSERT " ++
-        "INTO items (id, name, created_at) VALUES (?1, ?2, ?3)\n" ++
+        "INTO items (id, name, created_at) VALUES (?1, ?2, ?3) (at src/keep_item.ts:19:3)\n" ++
         \\
         ,
     },

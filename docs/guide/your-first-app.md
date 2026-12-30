@@ -478,6 +478,7 @@ stays as it was, and under `dev` the page also shows why:
 
 ```
 error[write_constraint]: .add_vote: a rule of the table refused a write
+  --> src/add_vote.ts:21:3
   = saved: nothing
   = cause: UNIQUE constraint failed: votes.item_id, votes.visitor, in write 1: INSERT INTO votes (item_id, visitor) VALUES (?1, ?2)
 ```

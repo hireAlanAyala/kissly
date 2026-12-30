@@ -63,6 +63,7 @@ comptime {
     _ = @import("annotation_audit.zig");
     _ = @import("annotation_plans.zig");
     _ = @import("annotation_plans_test.zig");
+    _ = @import("annotation_write_places.zig");
     _ = @import("audit_facts.zig");
     _ = @import("annotation_sql.zig");
     _ = @import("annotation_binding.zig");
@@ -125,6 +126,7 @@ comptime {
     _ = @import("docs_check.zig");
     _ = @import("dte/supervisor.zig");
     _ = @import("dte/start_failure.zig");
+    _ = @import("dte/write_places.zig");
     _ = @import("dte/admin.zig");
 
     // SQLite-backed modules.
@@ -464,6 +466,7 @@ const excluded_files = [_][]const u8{
     "src/project_tests_stop.zig",
     "src/project_tests_reasons.zig",
     "src/project_tests_places.zig",
+    "src/project_tests_write_places.zig",
     "src/project_tests_one_processor.zig",
     "src/project_tests_first_app.zig",
     "src/project_tests_repl.zig",

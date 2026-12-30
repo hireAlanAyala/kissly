@@ -2839,6 +2839,8 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             try annotation_client.write(
                 allocator,
                 scan_dir,
+                annotations.items,
+                codes.items,
                 files.items,
                 result,
                 client_options,

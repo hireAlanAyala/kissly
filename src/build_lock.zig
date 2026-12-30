@@ -43,6 +43,9 @@ const handlers_name = "run";
 /// There when a project has an action, and was built.
 pub const run_path = "framework/" ++ handlers_name;
 
+/// The same of `check`'s copy.
+pub const check_run_path = check_copy_path ++ "/" ++ handlers_name;
+
 /// How many `replay`s run at once in a project; one more waits for the
 /// last folder. What it bounds: the copies left there, which the next
 /// replays write over. Why this number: each is a person's or an agent's,
