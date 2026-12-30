@@ -2266,9 +2266,13 @@ test "scaffolded project: a value of 60,000 bytes is written and read back whole
     const padded = try dev.request(.GET, "/long/" ++ "0" ** 30 ++ "ff", null);
     try std.testing.expect(std.mem.indexOf(u8, padded.body, "length=none whole=false<") != null);
     // Nor is a path's: the server refuses it before the sidecar is
-    // asked.
+    // asked, and names the action and the id in development.
     const path_refused = try dev.request(.GET, "/long/ff", null);
-    try std.testing.expectEqualStrings("invalid request\n", path_refused.body);
+    const malformed_id = comptime failure_page.declined_words(.address_id_malformed);
+    try std.testing.expectEqualStrings(
+        "invalid request\nread_long: " ++ malformed_id ++ "ff\n",
+        path_refused.body,
+    );
 
     // The template's create_item refuses an item without an id.
     const nameless = try dev.request(.POST, "/", "{\"name\":\"no id\"}");
