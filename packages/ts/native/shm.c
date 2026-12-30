@@ -709,6 +709,32 @@ static napi_value worker_finish_nothing(napi_env env, napi_callback_info info) {
   return NULL;
 }
 
+// markup.zig: whether the bytes hold a control byte markup may not.
+bool markup_control_held(const uint8_t *bytes, size_t length);
+
+// controlHeld(bytes, length) → bool: whether the first `length` bytes of
+// the Uint8Array `bytes`, UTF-8, hold a control byte markup may not. Nothing
+// of them is kept.
+static napi_value control_held(napi_env env, napi_callback_info info) {
+  size_t argc = 2;
+  napi_value argv[2];
+  napi_get_cb_info(env, info, &argc, argv, NULL, NULL);
+  napi_typedarray_type type = napi_int8_array;
+  size_t room = 0;
+  void *bytes = NULL;
+  uint32_t length = 0;
+  if (argc != 2 ||
+      napi_get_typedarray_info(env, argv[0], &type, &room, &bytes, NULL, NULL) != napi_ok ||
+      type != napi_uint8_array || napi_get_value_uint32(env, argv[1], &length) != napi_ok ||
+      length > room) {
+    napi_throw_error(env, NULL, "controlHeld takes a Uint8Array and a length within it");
+    return NULL;
+  }
+  napi_value result;
+  napi_get_boolean(env, length > 0 && markup_control_held(bytes, length), &result);
+  return result;
+}
+
 // Module init. The CRC's three-way pair assertion against Zig and TS
 // (`handoff_crc_self_test`): the same vector is asserted in
 // dte/worker_dispatch.zig ("CRC32 cross-language test vector")
@@ -719,6 +745,8 @@ static napi_value init(napi_env env, napi_value exports) {
   napi_value fn;
   napi_create_function(env, "processorYields", NAPI_AUTO_LENGTH, processor_yields_read, NULL, &fn);
   napi_set_named_property(env, exports, "processorYields", fn);
+  napi_create_function(env, "controlHeld", NAPI_AUTO_LENGTH, control_held, NULL, &fn);
+  napi_set_named_property(env, exports, "controlHeld", fn);
   napi_create_function(env, "mmapShm", NAPI_AUTO_LENGTH, mmap_shm, NULL, &fn);
   napi_set_named_property(env, exports, "mmapShm", fn);
   napi_create_function(env, "openRequests", NAPI_AUTO_LENGTH, open_requests, NULL, &fn);

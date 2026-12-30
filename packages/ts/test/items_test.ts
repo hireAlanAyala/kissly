@@ -54,6 +54,87 @@ check(html("<p>a</p>").kind === "html" && html("<p>a</p>").text === "<p>a</p>", 
 check(html("a\tb\nc\r").text === "a\tb\nc\r", "html: tab, line feed and carriage return kept");
 throws(() => html("a\x00b"), "control character U+0000 at 1", "html: NUL refused");
 throws(() => html("\x7f"), "U+007F", "html: DEL refused");
+
+// Markup is searched in native code (native/markup.zig), 32 bytes a step:
+// what `html` says is what a walk over the characters says, the character
+// and its place in the string, not in its bytes.
+function walked(markup: string): string | null {
+  for (let i = 0; i < markup.length; i++) {
+    const code = markup.charCodeAt(i);
+    const control = code < 0x20 || code === 0x7f;
+    if (control && code !== 0x09 && code !== 0x0a && code !== 0x0d) {
+      return `page.html(markup, place): holds the control character ` +
+        `U+${code.toString(16).padStart(4, "0").toUpperCase()} at ${i}; markup holds none but ` +
+        `tab, line feed and carriage return`;
+    }
+  }
+  return null;
+}
+
+function said(markup: string): string | null {
+  try {
+    const item = html(markup);
+    check(item.text === markup, "html: searched, and kept as given");
+    return null;
+  } catch (e: any) {
+    return e.message;
+  }
+}
+
+{
+  const codes = [...Array(0x82).keys(), 0xe9, 0x101, 0x201c, 0xd83d, 0xfeff];
+  let wrong = 0;
+  for (let length = 1; length <= 66; length++) {
+    const plain = "a".repeat(length);
+    for (let place = 0; place < length; place++) for (const code of codes) {
+      const markup = plain.slice(0, place) + String.fromCharCode(code) + plain.slice(place + 1);
+      if (said(markup) !== walked(markup)) wrong += 1;
+    }
+  }
+  check(wrong === 0, "html: every code at every place round one and two steps", wrong);
+}
+
+{
+  // A generator with a fixed seed (mulberry32): the same strings each run.
+  let state = 0x6b6973;
+  const below = (limit: number): number => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) % limit;
+  };
+  const alphabets = [0x80, 0x100, 0x3000, 0x10000];
+  let wrong = 0;
+  let refused = 0;
+  for (let run = 0; run < 20_000; run++) {
+    const alphabet = alphabets[below(alphabets.length)];
+    let markup = "";
+    for (let left = below(200); left > 0; left--) {
+      const code = 0x20 + below(alphabet - 0x20);
+      markup += code === 0x7f ? "\n" : String.fromCharCode(code);
+    }
+    for (let left = below(3); left > 0; left--) {
+      const place = below(markup.length + 1);
+      markup = markup.slice(0, place) + String.fromCharCode(below(0x21)) + markup.slice(place);
+    }
+    const expected = walked(markup);
+    if (expected !== null) refused += 1;
+    if (said(markup) !== expected) wrong += 1;
+  }
+  check(wrong === 0, "html: random markup, lone surrogates among it, as walked", wrong);
+  check(refused > 5_000 && refused < 15_000, "html: random markup, some refused", refused);
+}
+
+// The page's most, and past it: the control character is said first.
+{
+  const full = "a".repeat(page_max - 1);
+  check(said(`${full}\x01`) === walked(`${full}\x01`), "html: at the last byte of a full page");
+  check(said(`${full}aa\x01`) === walked(`${full}aa\x01`), "html: past a full page");
+  const wide = "\u201c".repeat(page_max / 3);
+  check(said(wide) === null, "html: a full page of three bytes a character");
+  check(said(`${wide}a`)?.includes(`would be ${page_max + 1} bytes`) === true,
+    "html: one byte over, counted in UTF-8", said(`${wide}a`));
+}
 throws(() => html(5 as any), "page.html(markup, place): markup is a number; it is a string", "html: not a string");
 
 // Its place is always given: left out, it is refused with the call to

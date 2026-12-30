@@ -2321,6 +2321,9 @@ const DeadFilesDetector = struct {
             // The root of the module that holds the browser engine's
             // sources (packages/client/), named by build.zig.
             "client_sources.zig",
+            // The Zig half of the native addon (packages/ts/native/), beside
+            // shm.c, named by build.zig.
+            "markup.zig",
             "fuzz_tests.zig",
             "integration_tests.zig",
             "project_tests.zig",

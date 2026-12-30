@@ -57,6 +57,7 @@ import { checkedIs } from "./rows.js";
 import { jsonLoss } from "./worker.js";
 import { limitError } from "./failure.js";
 import { argumentsCheck } from "./arguments.js";
+import { shmAddon } from "./shm_client.js";
 
 export type RenderItemKind = keyof typeof ItemKind;
 
@@ -143,7 +144,8 @@ export function pageMake(): Page {
         throw new Error(`${what}: markup is ${describe(markup)}; it is a string`);
       }
       const where = placeRead(place);
-      const refusal = markupRefusal(markup);
+      const cleared = markupCleared(markup);
+      const refusal = cleared === null ? markupRefusal(markup) : null;
       if (refusal !== null) throw new Error(`${what}: ${refusal}`);
       const document = documentIs(markup);
       if (document && where !== null) {
@@ -157,7 +159,7 @@ export function pageMake(): Page {
           `${what}: a whole document (markup that begins with <!doctype or <html) ` +
           `is the only markup of its page, and this page has other markup`));
       }
-      const bytes = state.markupBytes + Buffer.byteLength(markup, "utf8");
+      const bytes = state.markupBytes + (cleared ?? Buffer.byteLength(markup, "utf8"));
       if (bytes > page_max) {
         throw refuse(state, limitError(new Error(
           `${what}: the page's markup would be ${bytes} bytes; the most a response ` +
@@ -395,6 +397,23 @@ const documentStart = /^\s*<(?:!doctype|html)/i;
 
 function documentIs(markup: string): boolean {
   return documentStart.test(markup);
+}
+
+/// Where markup is encoded to be searched: a page's most, so markup that
+/// does not fit is over the limit by itself.
+const markupEncoded = new Uint8Array(page_max);
+const encoder = new TextEncoder();
+
+/// The bytes of `markup`, UTF-8, when it holds no control character it may
+/// not; null when it holds one or does not fit a page, for `markupRefusal`
+/// to say which and where. The search is the server's own, 32 bytes a step
+/// in the native addon: the expression below takes ten times as long over
+/// a page of 16 KB, and on the pages that hold none, which is nearly all,
+/// it is never run.
+function markupCleared(markup: string): number | null {
+  const { read, written } = encoder.encodeInto(markup, markupEncoded);
+  if (read < markup.length) return null;
+  return shmAddon().controlHeld(markupEncoded, written) ? null : written;
 }
 
 function markupRefusal(markup: string): string | null {

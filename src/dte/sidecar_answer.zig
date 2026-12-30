@@ -871,7 +871,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
             } else 0;
             assert(start <= bytes.len);
             const text = bytes[start..];
-            const markup_set: control_bytes.Set = .{ .allowed = "\t\n\r" };
+            const markup_set = control_bytes.markup;
             const json_set: control_bytes.Set = .{ .allowed = "", .refused = "<" };
             const refused = switch (kind) {
                 .html, .append, .prepend, .before, .after => control_bytes.find(text, markup_set),
