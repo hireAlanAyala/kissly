@@ -50,7 +50,7 @@ const NativePlatform = enum {
     }
 };
 
-/// Cross-compile the SHM native addon (shm.c) for all platforms.
+/// Cross-compile the SHM native addon (shm.c, markup.zig) for all platforms.
 /// Matches TigerBeetle's build_node_client pattern:
 /// - addLibrary(.dynamic) per platform
 /// - vendored node-api-headers
@@ -66,6 +66,7 @@ fn build_native_addon(b: *std.Build) *std.Build.Step {
             .name = "shm",
             .linkage = .dynamic,
             .root_module = b.createModule(.{
+                .root_source_file = b.path("packages/ts/native/markup.zig"),
                 .target = resolved_target,
                 .optimize = .ReleaseFast,
                 // Its debugging data named the folder it was built in, and
@@ -74,6 +75,9 @@ fn build_native_addon(b: *std.Build) *std.Build.Step {
             }),
         });
 
+        lib.root_module.addAnonymousImport("control_bytes", .{
+            .root_source_file = b.path("src/dte/control_bytes.zig"),
+        });
         lib.root_module.addCSourceFile(.{
             .file = b.path("packages/ts/native/shm.c"),
             .flags = &.{"-fPIC"},
@@ -2243,7 +2247,6 @@ fn build_adapter_tests(
         "packages/ts/test/ambient_test.ts",
         "packages/ts/test/locale_test.ts",
         "packages/ts/test/assert_test.ts",
-        "packages/ts/test/items_test.ts",
         "packages/ts/test/packs_test.ts",
         "packages/ts/test/prefetch_capture_test.ts",
         "packages/ts/test/worker_test.ts",
@@ -2254,12 +2257,9 @@ fn build_adapter_tests(
         "packages/ts/test/rows_test.ts",
         "packages/ts/test/round_trip_test.ts",
         "packages/ts/test/fuzz_test.ts",
-        "packages/ts/test/replay_test.ts",
         "packages/ts/test/fingerprint_test.ts",
         "packages/ts/test/load_failure_test.ts",
-        "packages/ts/test/failure_place_test.ts",
         "packages/ts/test/import_resolution_test.ts",
-        "packages/ts/test/binding_test.ts",
     }) |test_file| {
         const cmd = b.addSystemCommand(&.{ "npx", "--no", "--", "tsx", test_file });
         steps.test_adapter.dependOn(&cmd.step);
@@ -2268,12 +2268,17 @@ fn build_adapter_tests(
     // The native code, built from its source by this build: a prebuilt
     // one would be testing whatever was compiled last. The request
     // region's poll, and the worker region's calls with the worker host
-    // over them (both regions are read through it alone, rule H).
+    // over them (both regions are read through it alone, rule H). And the
+    // tests whose handlers write markup: it is searched there (items.ts).
     for ([_][]const u8{
         "packages/ts/test/shm_poll_test.ts",
         "packages/ts/test/worker_slot_test.ts",
         "packages/ts/test/worker_host_test.ts",
         "packages/ts/test/one_processor_test.ts",
+        "packages/ts/test/items_test.ts",
+        "packages/ts/test/replay_test.ts",
+        "packages/ts/test/failure_place_test.ts",
+        "packages/ts/test/binding_test.ts",
     }) |test_file| {
         const native = b.addSystemCommand(&.{ "npx", "--no", "--", "tsx", test_file });
         native.step.dependOn(steps.native_addon);

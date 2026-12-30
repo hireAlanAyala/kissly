@@ -23,6 +23,12 @@ pub const Set = struct {
     refused: []const u8 = "",
 };
 
+/// Markup: a tab, a line feed and a carriage return are its only control
+/// bytes. The server holds an answer's items to it (sidecar_answer.zig),
+/// and the TypeScript SDK the call that wrote them
+/// (packages/ts/native/markup.zig).
+pub const markup: Set = .{ .allowed = "\t\n\r" };
+
 /// The index of the first byte of `bytes` that `set` refuses, or null.
 pub fn find(bytes: []const u8, comptime set: Set) ?usize {
     var start: usize = 0;
