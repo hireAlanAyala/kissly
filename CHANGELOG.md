@@ -6,6 +6,11 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#209](https://github.com/hireAlanAyala/kissly/pull/209)
+
+  Two checks of `worker_run_test.ts` fail no more on a machine that stands still for a moment.
+  They failed now and then, on changes that had nothing to do with them. Only the test changed.
+
 - [#208](https://github.com/hireAlanAyala/kissly/pull/208)
 
   The build refuses two mistakes of a button that a browser passes over.
