@@ -6,6 +6,24 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#000](https://github.com/hireAlanAyala/kissly/pull/000)
+
+  The sidecar bridge's parts are measured apart, and tracked: the server publishing a CALL, a
+  process taking it and answering, the server collecting the answer, and by themselves the
+  checksum, the copies and the hand-off with next to no bytes; then the round trip between two
+  processes (`src/bridge_benchmark.zig`, in `zig build bench`; `zig build bench-bridge` alone).
+
+  - Node's half is measured the same way, through the real addon with a fixed page and no handler
+    (`packages/ts/test/bridge_benchmark.ts`), so the bridge's cost and a language's are apart.
+  - Every figure is a metric of devhub's batch, named `bridge_<side>_<part>_<size>`.
+  - CI compares each part with the base commit's, both run in turn on one runner
+    (`zig build scripts -- bridge-compare --base=<commit>`), and reports: over 1.10 of the base's
+    processor time is said as slower; where the base differs from itself by over 3% there is no
+    verdict. It refuses nothing there; `--refuse`, off, is for a quiet machine. Any commit that
+    has the benchmark can be the base.
+  - The instructions of a call's four parts are counted too (`bridge-count` under valgrind,
+    `bridge_instructions_<size>`): the same on every machine, where time is not.
+
 - [#213](https://github.com/hireAlanAyala/kissly/pull/213)
 
   A page of the guide: how a page asks again for one of its parts, with the actions there are

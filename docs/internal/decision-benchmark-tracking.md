@@ -294,6 +294,62 @@ has context the CI system doesn't — they know whether a commit is
 touching the hot path, they know whether the CI runner image changed
 that week, they know whether a dependency bumped.
 
+## The bridge's parts: tracked, compared base against head
+
+Owner, 2026-12-30: "lets make sure the different parts of the sidecar
+bridge can be measured separately, and lets start tracking this speed in
+the ci/cd". The section above still holds, on GitHub's machines for this
+too: nothing there refuses a change for its speed.
+
+The parts are `src/bridge_benchmark.zig` (the server's two, a Zig
+process's two, the checksum and the copies by themselves, the hand-off
+with next to no bytes, the round trip between two processes) and
+`packages/ts/test/bridge_benchmark.ts` (a Node process's two, through
+the real addon). Every figure is a metric of devhub's batch under the
+name its benchmark gives it (`bridge_<side or language>_<part>_<size>`),
+so main's history shows each. A language added later reports
+`bridge_<language>_take_` and `_answer_` and is in the batch with no
+change to `devhub.zig`.
+
+`zig build scripts -- bridge-compare --base=<commit>`
+(`src/scripts/bridge_compare.zig`) runs the benchmark of a base commit
+and of the head in turn on one machine, and judges each part:
+
+- No number is fixed. A part is compared with the same part of the
+  base, measured minutes apart on the same machine.
+- The parts are one thread's, and timed in that thread's processor
+  time, so a machine that gives the processor to someone else for a
+  moment does not lengthen them. Of several runs the median is taken.
+- The base is run twice a round, either side of the head. Where the
+  base's first runs and its second differ by over 3%, that part gets no
+  verdict, and the script says so. A part is slower at over 1.10 of the
+  base. On a desktop at work for others the medians of five runs of the
+  same build differed by 2.3% at most, by 0.1% for most parts.
+
+In CI's devhub job it reports and never refuses (the advisers' review,
+2026-12-30): a slower part is said in the step's output and the job
+stays green. A build or a run that fails, or numbers that are missing,
+fail the job. Refusing is `--refuse`, which is off, for a machine with
+nothing else on it. The base is any commit that has the benchmark: CI
+gives the parent; a fixed old version shows a drift of small losses that
+each pass against their parent.
+
+Instructions are counted beside time: `bridge-count`, the four parts at
+a fixed load, under valgrind's cachegrind, less an empty run
+(`bridge_instructions_<size>`, a call). The same program gave the same
+count to the instruction on every run here (base against base: 0), so
+it is the figure a refusal could one day rest on. It is not time: a
+second checksum of a quarter of the CALL added 24% to the publish's time
+and 5% to a call's instructions, since a table-driven checksum waits on
+memory more than it executes.
+
+Not judged, only recorded: calls a second between two processes (they
+depend on which processors the two are given), Node's parts (elapsed
+time: Node has no processor time for a thread on the versions the SDK
+supports), a part under 50 ns (the figures are whole nanoseconds), and
+the instructions. A base from before the benchmark gives no verdict, and
+so does a metric that only one side has.
+
 ## When a number jumps: first the machine, then the code
 
 GitHub does not promise the same processor for each run, and the
@@ -475,7 +531,9 @@ enforcement (bench-check in CI) is load-bearing.
 
 ## What this does NOT do
 
-- Does not fail CI on regression (noise > signal for hard thresholds)
+- Does not fail CI on regression (noise > signal for hard thresholds).
+  The bridge's parts are compared base against head and reported
+  ("The bridge's parts")
 - Does not post PR comments (metrics without context mislead)
 - Does not automatically roll back commits (human judgment required)
 - Does not compare against baseline files (baselines drift with

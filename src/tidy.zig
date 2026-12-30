@@ -862,6 +862,7 @@ fn tidy_process_exit(file: SourceFile, errors: *Errors) void {
         "src/source_archive.zig",
         "src/docs_check.zig",
         "src/write_ledger.zig",
+        "src/scripts/bridge_compare.zig",
         "src/scripts/cfo.zig",
         "src/scripts/compare.zig",
         "src/scripts/perf.zig",
@@ -2337,6 +2338,7 @@ const DeadFilesDetector = struct {
             "handoff_tsan_test.zig",
             // Benchmark binaries — each is its own build.addExecutable root.
             "aegis_checksum_benchmark.zig",
+            "bridge_benchmark.zig",
             "crc_frame_benchmark.zig",
             "hmac_session_benchmark.zig",
             "pack_name_benchmark.zig",

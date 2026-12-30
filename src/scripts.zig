@@ -15,6 +15,7 @@ const stdx = @import("stdx");
 const Shell = @import("shell.zig");
 
 const bench_calibrate = @import("./scripts/bench_calibrate.zig");
+const bridge_compare = @import("./scripts/bridge_compare.zig");
 const cfo = @import("./scripts/cfo.zig");
 const changelog = @import("./scripts/changelog.zig");
 const ci = @import("./scripts/ci.zig");
@@ -41,6 +42,7 @@ pub const std_options: std.Options = .{ .logFn = log_fn };
 
 const CLIArgs = union(enum) {
     @"bench-calibrate": bench_calibrate.CLIArgs,
+    @"bridge-compare": bridge_compare.CLIArgs,
     cfo: cfo.CLIArgs,
     changelog: void,
     ci: ci.CLIArgs,
@@ -59,6 +61,8 @@ const CLIArgs = union(enum) {
         \\  zig build scripts -- [-h | --help]
         \\
         \\  zig build scripts -- bench-calibrate
+        \\
+        \\  zig build scripts -- bridge-compare --base=<commit> [--rounds=<n>]
         \\
         \\  zig build scripts -- cfo [--budget=<duration>] [--refresh=<duration>] [--concurrency=<n>]
         \\
@@ -110,6 +114,7 @@ pub fn main() !void {
 
     switch (cli_args) {
         .@"bench-calibrate" => |args_bcal| try bench_calibrate.main(shell, gpa, args_bcal),
+        .@"bridge-compare" => |args_bridge| try bridge_compare.main(shell, gpa, args_bridge),
         .cfo => |args_cfo| try cfo.main(shell, gpa, args_cfo),
         .changelog => try changelog.main(shell, gpa),
         .ci => |args_ci| try ci.main(shell, gpa, args_ci),

@@ -104,6 +104,7 @@ const posix = std.posix;
 
 const stdx = @import("stdx");
 const Shell = @import("../shell.zig");
+const bridge_compare = @import("bridge_compare.zig");
 
 const log = std.log;
 
@@ -190,6 +191,11 @@ fn devhub_metrics(shell: *Shell, cli_args: CLIArgs) !void {
     const list_products_ns = try get_measurement(bench_output, "list_products", "ns");
     const update_product_ns = try get_measurement(bench_output, "update_product", "ns");
 
+    // The sidecar bridge's parts (`src/bridge_benchmark.zig`, and Node's
+    // half, `packages/ts/test/bridge_benchmark.ts`): every line they
+    // report, under the name they give it.
+    const bridge_metrics = try bridge_metrics_read(shell, bench_output);
+
     // SLA tier: start an ephemeral server, run `benchmark`,
     // parse its output, kill the server. The release install above
     // already produced `zig-out/bin/server`, so no re-build here.
@@ -204,7 +210,7 @@ fn devhub_metrics(shell: *Shell, cli_args: CLIArgs) !void {
     // partial duration that doesn't match the metric's name.
     // Revisit after `workflow_run` split (tracked follow-up).
 
-    const batch = MetricBatch{
+    var batch = MetricBatch{
         .timestamp = commit_timestamp,
         .attributes = .{
             .git_repo = "https://github.com/hireAlanAyala/kissly",
@@ -261,6 +267,11 @@ fn devhub_metrics(shell: *Shell, cli_args: CLIArgs) !void {
             .{ .name = "bench_log_lines", .value = sla.log_lines, .unit = "count" },
         },
     };
+    batch.metrics = try std.mem.concat(
+        shell.arena.allocator(),
+        Metric,
+        &.{ batch.metrics, bridge_metrics },
+    );
 
     if (cli_args.dry_run) {
         log.info("dry-run: MetricBatch follows (not uploaded)", .{});
@@ -308,6 +319,79 @@ fn devhub_metrics(shell: *Shell, cli_args: CLIArgs) !void {
 
     for (batch.metrics) |metric| {
         std.log.info("{s} = {} {s}", .{ metric.name, metric.value, metric.unit });
+    }
+}
+
+// --- The bridge's metrics ---
+//
+// Written fresh (no TB equivalent). The benchmarks name their own
+// metrics, so a part or a language added there is in the batch with no
+// change here (`bridge_compare.metrics_parse`, which CI's comparison
+// reads the same lines with). What must not go missing unseen is named
+// below: a benchmark that stopped reporting a part fails this run, as a
+// figure `get_measurement` cannot find does.
+
+const bridge_sizes = [_][]const u8{ "small", "medium", "large" };
+
+/// The metrics every batch holds, each for the three sizes: the
+/// server's two parts, a process's two in Zig and in Node, and the
+/// checksum and the copies by themselves.
+const bridge_parts = [_][]const u8{
+    "bridge_server_publish_", "bridge_server_collect_",
+    "bridge_zig_take_",       "bridge_zig_answer_",
+    "bridge_node_take_",      "bridge_node_answer_",
+    "bridge_checksum_",       "bridge_copy_",
+};
+
+fn bridge_metrics_read(shell: *Shell, bench_output: []const u8) ![]const Metric {
+    const arena = shell.arena.allocator();
+    const parsed = try bridge_compare.metrics_parse(arena, bench_output);
+    inline for (bridge_sizes) |size| {
+        inline for (bridge_parts) |part| try bridge_metric_require(parsed, part ++ size, "ns");
+        inline for (.{ "1", "8" }) |depth| {
+            const name = "bridge_round_trip_" ++ size ++ "_depth_" ++ depth;
+            try bridge_metric_require(parsed, name, "calls/s");
+        }
+    }
+    try bridge_metric_require(parsed, "bridge_handoff_empty", "ns");
+
+    // The instructions of a call's four parts: the same on every runner,
+    // where time is not. Left out where valgrind is not installed.
+    const counted = try bridge_compare.instructions(shell, ".");
+    const counted_len = if (counted == null) 0 else bridge_compare.instruction_sizes.len;
+
+    const metrics = try arena.alloc(Metric, parsed.len + counted_len);
+    for (metrics[0..parsed.len], parsed) |*metric, read| {
+        metric.* = .{ .name = read.name, .unit = read.unit, .value = read.value };
+    }
+    if (counted) |counts| {
+        inline for (bridge_compare.instruction_sizes, counts, metrics[parsed.len..]) |
+            size,
+            count,
+            *metric,
+        | {
+            metric.* = .{
+                .name = "bridge_instructions_" ++ size,
+                .unit = bridge_compare.instructions_unit,
+                .value = count,
+            };
+        }
+    }
+    return metrics;
+}
+
+fn bridge_metric_require(
+    parsed: []const bridge_compare.Metric,
+    name: []const u8,
+    unit: []const u8,
+) !void {
+    const metric = bridge_compare.metric_find(parsed, name) orelse {
+        std.log.err("can't extract '{s}' measurement", .{name});
+        return error.BadMeasurement;
+    };
+    if (!std.mem.eql(u8, metric.unit, unit)) {
+        std.log.err("'{s}' is in {s}, not {s}", .{ name, metric.unit, unit });
+        return error.BadMeasurement;
     }
 }
 

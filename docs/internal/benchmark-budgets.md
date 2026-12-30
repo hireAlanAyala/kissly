@@ -191,6 +191,47 @@ Prior budgets (500 / 2000 / 1000 µs, pre-phase-C) were 5-6× looser
 than `10 × max(3 runs)` under the current discipline. Tightened as
 part of the same pass that brought the file under `bench-check`.
 
+### bridge_benchmark.zig
+
+The sidecar bridge's parts, with the functions the server and a process
+call (`shm_bus.zig`, `shm_process.zig`): publish, take, answer, collect.
+The budget is on the four together for one call, per size. Calibrated
+2026-12-30 in Debug at the smoke mode's inputs
+(`samples=8 cycles=1 round_trip_ms=5 ./zig/zig build bench-bridge`), ns
+a call:
+
+| Size (CALL / answer) | Run 1   | Run 2   | Run 3   | max     | 10×       | budget    |
+|----------------------|---------|---------|---------|---------|-----------|-----------|
+| small, 200 / 300 B   |    2061 |    2085 |    2537 |    2537 |    25 370 |    30 000 |
+| medium, 2 / 4 KiB    |   19885 |   20765 |   20077 |   20765 |   207 650 |   250 000 |
+| large, 16 / 32 KiB   |  165181 |  163762 |  159323 |  165181 | 1 651 810 | 2 000 000 |
+
+ReleaseSafe, the same machine, the middle of thirty runs, ns a call.
+The checksum is a CALL's twice and its answer's twice, by itself; so are
+the copies. With next to no bytes the four parts take 75 ns together
+(`bridge_handoff_empty`).
+
+| Size   | publish | take (Zig) | answer (Zig) | collect | checksum | copies | take (Node) | answer (Node) |
+|--------|---------|------------|--------------|---------|----------|--------|-------------|---------------|
+| small  |      96 |         80 |          127 |     128 |      335 |     12 |         457 |           134 |
+| medium |     774 |        766 |         1586 |    1607 |     4457 |     87 |        1404 |          1453 |
+| large  |    6331 |       6221 |        12687 |   12883 |    35835 |   1428 |        7904 |         12372 |
+
+Between two processes, calls a second, one at a time and eight in flight:
+1,419,000 and 3,762,000 (small), 177,000 and 375,000 (medium), 23,600 and
+51,000 (large). The machine was at work for others, and the two processes
+were given no processors of their own: rough figures.
+
+Node's half is `packages/ts/test/bridge_benchmark.ts`, through the real
+addon with a fixed page and no handler; its smoke run is one of
+`test-adapter`'s and has no budget (it checks that every answer is
+whole). These figures are compared in CI, base against head, and
+reported (`decision-benchmark-tracking.md`, "The bridge's parts").
+
+Instructions a call, the four parts together (`bridge-count` under
+cachegrind): 5,376 (small), 52,839 (medium), 414,375 (large); the same
+to the instruction on every run.
+
 ## Regenerating
 
 Single command, automated across all three configurations (default,
