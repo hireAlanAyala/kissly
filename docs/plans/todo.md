@@ -12,12 +12,12 @@ in `our-own-practice.md`, "Inputs worth keeping" (owner, 2026-12-30).
 Defects that lose or misdirect a developer's code without a word. Fixed
 before anyone outside is handed the framework.
 
-- [ ] **A finished answer can be written over by its own process, and the wrong
-  value saved** (2026-12-30; found by reasoning, never seen; the owner: "we will
-  try to fix it later", so it does not hold up the first person). The bridge's
-  checksum stands in the way today and stays on until this is fixed. What can go
-  wrong, the likely fix and when it counts as fixed: `adapter-kit.md`, "A known
-  hole".
+- [ ] **An answer can be changed on its way to the server, and the wrong value
+  saved** (2026-12-30; made to happen on purpose, never seen outside a test).
+  TypeScript's adapter is covered by the checksum. The Zig process code is not
+  always, when an adapter with threads is built on it, so it is mended before the
+  Zig adapter. What can go wrong, the fix and when it counts as fixed:
+  `adapter-kit.md`, "A known hole".
 - [x] **The TypeScript adapter runs a phase by a fixed function name in
   one file per operation, not the function its annotation is above**
   (found in the syntax audit, 2026-12-13; read from the code, not yet

@@ -21,10 +21,10 @@ that bytes arrive whole is the job of the adapter's tests, which compare every
 byte, and a running site does not pay for it on each message. No flag and no
 mode in the product.
 
-**There is a known hole, not fixed** ("A known hole", below): a finished answer
-can be written over, and the wrong value saved. The owner, the same day: "we will
-try to fix it later". Until it is, the checksum stays on every message. What
-depends on it is marked **[hole]**.
+**There is a known hole, not fixed** ("A known hole", below): an answer can be
+changed on its way to the server, and the wrong value saved. It is fixed in the
+core, before a Zig adapter is built on it. Until then the checksum stays on every
+message. What depends on it is marked **[hole]**.
 
 1. **One repository, each adapter in its own folder that owns its checks.** The
    kit is made so that it runs on a folder from anywhere, so a split later is a
@@ -58,48 +58,55 @@ What I found that matters now:
 - Six vector files have no writer, two are written by TypeScript, and two
   have no reader.
 
-## A known hole: an answer written over after it was finished
+## A known hole: an answer changed on its way to the server
 
 **What can go wrong.** A process writes its answer into memory it shares with the
-server, says it is finished, and the server copies the answer. Nothing stops the
-process from writing there again. If it does, one value can become another that
-still reads as a good answer, and the server saves it. Nobody is told.
+server. If something else in that process writes there too, one value can become
+another that still reads as a good answer, and the server saves it. Nobody is
+told.
 
-Two ways, found by the two advisers when they were asked whether the bridge's
-checksum can go (2026-12-30). Neither has been seen to happen:
+Both ways below were made to happen on purpose, with real separate processes
+(2026-12-30). Neither has been seen outside a test.
 
-1. **A handler that was given up on goes on writing.** An adapter with threads
-   lets each handler write straight into the shared memory. One is slow, the
-   adapter finishes its call without it, and the server gives the place to
-   another person's request. The old thread writes into the new answer: a value
-   of one request is saved in another's. No path to it was seen in TypeScript's
-   adapter, which copies a finished answer over in one step. In a new adapter it
-   is an easy mistake.
-2. **A native library in the application's process writes through a stale
-   pointer** and hits an answer. Both advisers judge it rare. Any language can
-   load such a library, so no adapter's tests can rule it out.
+| | 1. A handler given up on goes on writing | 2. A native library writes through a stale pointer |
+|---|---|---|
+| How | An adapter with threads lets handlers write straight into shared memory. A slow one is given up on, its place goes to another request, and it writes into that answer | Code that is not ours, in the application's process, hits an answer by accident, between its copy and the server taking it |
+| TypeScript's adapter today | Not possible: the answer is built in private memory and copied once | Possible, judged very rare |
+| The Zig process code today | **Possible with threads** | Possible, judged very rare |
+| Does the checksum stop it? | **Not always.** On, one request's value was still saved in another's answer in 10 of 5,000 planted rounds | Yes: 1,000 of 1,000 refused. Off, a stray byte in a create was saved wrong in about 3 of 10 |
+| What closes it | Private memory and one copy: 0 of 5,000, with the checksum on or off | Only a check of the bytes |
 
-**What stands in the way today.** The checksum. It refuses the message when it
-was made from bytes the stray write did not reach, as TypeScript's is
-(`packages/ts/native/shm_handoff.h`, `handoff_finish`: over the private answer,
-before the copy). It is weaker in the Zig process's code (`call_answer`,
-`src/dte/shm_process.zig`), which makes it over the shared memory: damage done
-before that is stamped as good.
+**Why the checksum misses the first.** The Zig process code makes it over the
+shared memory, after the handler wrote there (`call_answer`, and the same in
+`worker_finish` and `worker_query`, `src/dte/shm_process.zig`). Damage done before
+that is stamped as good. This is the code every adapter's core is to be made from,
+so it is mended before anything is built on it.
 
-**So the checksum stays, on every message, until this is fixed.** It is nearly
-all of what the bridge costs, and both advisers would remove it once the transfer
-test passes; the TigerBeetle one only if every adapter uses the shared hand-off.
+**The fix:** a handler writes its answer in private memory; one function of the
+core checks that the place is still held, copies the answer and finishes; no
+adapter is given the shared memory's address. In both regions, requests and
+workers. The copy costs 7 to 450 ns for 300 bytes to 32 KB, where one pass of the
+checksum costs 140 ns to 14 us.
 
-**The likely fix, not decided:** a handler writes its answer in private memory;
-one function of the shared core checks that the place is still held, copies the
-answer and finishes; an adapter is never given the shared memory's address. That
-closes the first way. It does not close the second, whose risk is then accepted
-in words or stopped by something else.
+**The checksum stays on every message until then.** Removing it afterwards means
+accepting the second way, in words the owner has seen, since no test can rule it
+out. A cheaper check that still covers it exists: a plain sum took about a fifth
+of the time, and TigerBeetle's checksum was measured before.
 
-**Fixed when:** the first way, planted on purpose with a handler that goes on
-writing, cannot change an answer, in both regions (requests and workers); every
-planted fault fails the transfer test; and what is left of the second way is
-written in the guide's promises.
+**No mismatch is unexplained:** 8,159 lines in the logs of 173 CI runs all come
+from tests that plant them. But the end-to-end tests do not look at the real
+server's log, so one there would have gone by unseen.
+
+**Fixed when:**
+
+- [ ] every answer, worker's result and worker's query goes from private memory
+  through that one function;
+- [ ] a handler that goes on writing, planted on purpose, changes no answer, in
+  both regions;
+- [ ] every planted fault fails the transfer test;
+- [ ] an end-to-end test fails when the server's log says an answer was not whole
+  and no test planted it;
+- [ ] what is left of the second way is written in what Kissly promises.
 
 ## What TigerBeetle shares, exactly
 
