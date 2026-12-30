@@ -450,6 +450,17 @@ fn steps_refused(shell: *Shell, dir: std.fs.Dir) !void {
             "  = help: send the request the page sends, `ann POST /orders {...}`, or read " ++
             "the page once, `ann GET /orders`; `kissly check` plays a test that opens a page\n",
     });
+    // A line that looks for an element: answered by that program too.
+    try repl_expect(shell, dir, "empty", "ann GET /\n    shows #items\n", .{
+        .exit = 2,
+        .stdout = empty_start ++ "00:00:00 > ann GET /\n0 steps played, 1 not played\n",
+        .stderr = "error[repl_page]: `repl` does not look for an element yet\n" ++
+            "  --> standard input:1\n" ++
+            "  = why: `#items` is a selector, answered by the program that runs pages, which " ++
+            "`repl` does not start yet\n" ++
+            "  = help: a text in double quotes is read here, `shows \"Cancelled\"`; `kissly " ++
+            "check` plays a test that looks for an element\n",
+    });
 
     // The end of a worker nothing asked for: of an id that is known, and
     // of a worker that has ended.

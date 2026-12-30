@@ -11,6 +11,7 @@ ann types "5" in "Stock"
 ann clicks "Add product"
     -> create_product ok
     shows "Lamp — $19.99 — inv: 5"
+    shows #message "Product added."
 expect SELECT name, price_cents, inventory FROM products
     -> Lamp, 1999, 5
 bob sees
@@ -18,3 +19,6 @@ bob sees
     hides "No products"
 ann clicks "Add product"
     -> create_product invalid
+    shows #name-error "Give it a name."
+    hides #message "Product added."
+    shows 1 [id^="product-"]

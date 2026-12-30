@@ -853,6 +853,37 @@ const Repl = struct {
         }, failure);
     }
 
+    /// Whether the step has a line that looks for an element, which is
+    /// said: the program that runs pages answers it, and `repl` starts
+    /// none.
+    fn element_refused(
+        repl: *Repl,
+        stderr: anytype,
+        stdout: anytype,
+        step: *const Step,
+        place: u32,
+    ) !bool {
+        const lines: []const check_steps.PageLine = switch (step.action) {
+            .request => |*request| request.page,
+            else => &.{},
+        };
+        for (lines) |*line| {
+            const has = line.has orelse continue;
+            try repl.flush(stdout);
+            try command_error.write(stderr, .repl_page, "`repl` does not look for an " ++
+                "element yet\n" ++
+                "  --> {s}:{d}\n" ++
+                "  = why: `{s}` is a selector, answered by the program that runs pages, " ++
+                "which `repl` does not start yet\n" ++
+                "  = help: a text in double quotes is read here, `shows \"Cancelled\"`; " ++
+                "`kissly check` plays a test that looks for an element\n", .{
+                repl.file.path, place, has.selector.text,
+            });
+            return true;
+        }
+        return false;
+    }
+
     /// Whether the step is one `repl` does not play, which is said:
     /// a step on a page, the end of a worker that was not asked for, an
     /// end the server would refuse.
@@ -881,6 +912,7 @@ const Repl = struct {
                 "opens a page\n", .{ repl.file.path, place });
             return true;
         }
+        if (try repl.element_refused(stderr, stdout, step, place)) return true;
         if (step.action != .worker_end) return false;
         const refusal = try end_refusal(runner, &step.action.worker_end) orelse return false;
         try repl.flush(stdout);

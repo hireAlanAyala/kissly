@@ -911,6 +911,11 @@ fn request_said(
 ) ?struct { found: ?diagnostic.Diagnostic } {
     const own = phases_of(annotations, operation);
     const required = [_]Phase{ .translate, .prefetch, .render };
+    // A request that lacks no phase is not a slip of another's name:
+    // nothing below can be said of it. (Without this every action was
+    // compared with every annotation, letter by letter, in every build.)
+    if (own.contains(.translate) and own.contains(.prefetch) and
+        own.contains(.execute) and own.contains(.render)) return null;
     const first = for (annotations) |ann| {
         if (std.mem.eql(u8, ann.operation, operation)) break ann;
     } else unreachable;

@@ -24,6 +24,17 @@
 //   {do:'click', person, text, in}           press the one button or link
 //   {do:'type', person, text, control, in}   type in the one field
 //   {do:'look', person}                      what the person sees
+//   {do:'find', person, selectors, texts, foundSizeMax}
+//                                            the elements of the person's
+//                                            page that each selector
+//                                            matches (`page_code.mjs`)
+//   {do:'find', person:null, document, pieces, selectors, texts,
+//    foundSizeMax}                           the same of an answer nobody
+//                                            has open: a document, or the
+//                                            pieces of markup of an
+//                                            update (each base64); no
+//                                            script of it runs
+//   {do:'valid', selectors}                  which of them are selectors
 //   {do:'time', now_ms}                      the time is now this
 //   {do:'close', person}
 //
@@ -38,7 +49,8 @@
 //   lacks      what a page used that this page does not have: the test is
 //              then not one of that page (`lacks.mjs`)
 //   timer_ms   when the next timer of any page is due; null for none
-//   result     the command's own (`page_code.mjs`), for click, type, look
+//   result     the command's own (`page_code.mjs`), for click, type, look,
+//              find and valid
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import crypto from 'node:crypto'
@@ -614,6 +626,24 @@ function pageAct(command) {
   return result
 }
 
+// ---- an answer nobody has open ---------------------------------------------
+
+// A window for one question, with the answer's markup in it and none of
+// its scripts run: `check` asks of it what it asks of an open page.
+function answerAct(command) {
+  const text = (encoded) => Buffer.from(encoded, 'base64').toString('utf8')
+  const markup = command.document === undefined || command.document === null ? '' : text(command.document)
+  const pieces = command.pieces === undefined || command.pieces === null ? null : command.pieces.map(text)
+  // An update is a part of a page with a doctype: its ids and classes
+  // are matched letter for letter (`rootsOf` in page_code.mjs).
+  const dom = new JSDOM(pieces === null ? markup : '<!DOCTYPE html>', { runScripts: 'outside-only' })
+  try {
+    return dom.window.eval(pageActSource({ ...command, document: null, pieces, mode: 'answer' }))
+  } finally {
+    dom.window.close()
+  }
+}
+
 // ---- the commands --------------------------------------------------------
 
 function commandRun(command) {
@@ -632,6 +662,9 @@ function commandRun(command) {
       return null
     case 'answer': answerGive(command); return null
     case 'click': case 'type': case 'look': return pageAct(command)
+    case 'find':
+      return command.person === null ? answerAct(command) : pageAct({ ...command, mode: 'page' })
+    case 'valid': return answerAct({ ...command, document: null, pieces: null })
     case 'time': nowMs = command.now_ms; return null
     case 'close': pageClose(command.person); return null
   }

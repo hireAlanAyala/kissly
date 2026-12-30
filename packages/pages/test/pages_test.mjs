@@ -361,6 +361,243 @@ await test('a field takes no more than its `maxlength`; other words of a failure
   assert.match(mail.lacks[0].name, /a link that leaves the site \(mailto:\)/)
 })
 
+
+// ---- the elements a selector matches (`shows #booking "Cancelled"`) ----
+
+const foundSizeMax = 4 * 1024 * 1024
+const find = async (person, lines, more = {}) => (await ask({
+  do: 'find', person, selectors: lines.map((line) => line[0]), texts: lines.map((line) => line[1] ?? null),
+  foundSizeMax, ...more,
+})).result.found
+const markup = `<title>Booking</title><div id=booking>Status: <b>Open</b><i hidden> late</i></div>
+  <button id=pay class="primary big">Pay</button><button disabled>Cancel</button><button>Back</button>
+  <ul id=rooms><li>Red<li hidden>Blue<li style="display: none">Grey<li>Green</ul>
+  <input id=email name=email aria-invalid=true value=a><input id=agree type=checkbox>
+  <select id=colour><option>One<option selected>Two</select>
+  <details><summary>More</summary><p id=more>inside</p></details><dialog><p id=asked>sure?</p></dialog>
+  <template><p id=later>x</p></template><script type="text/plain" id=code>y</script>
+  <a href="/bookings/7/receipt">Receipt</a>`
+
+await test('a selector matches what a person sees of an open page, as it stands now', async () => {
+  await open('ann', markup + `<script>
+    document.getElementById('pay').onclick = () => {
+      document.getElementById('pay').disabled = true
+      document.getElementById('booking').firstChild.data = 'Status: paid '
+      document.getElementById('rooms').appendChild(document.createElement('li')).textContent = 'New'
+    }</script>`)
+  const before = await find('ann', [['#pay:disabled'], ['#rooms li'], ['#booking', 'Status'],
+    ['a[href="/bookings/7/receipt"]'], ['#email[aria-invalid="true"]'], ['#agree:checked']])
+  assert.deepEqual(before.map((found) => found.count), [0, 2, 1, 1, 1, 0])
+  // Asked for its text: each match as markup, without what is hidden in it.
+  assert.deepEqual(before[2].markup, ['<div id="booking">Status: <b>Open</b></div>'])
+  assert.deepEqual(before[1].markup, [])
+  assert.equal(before[1].hidden, 2)
+  await click('ann', 'Pay')
+  const after = await find('ann', [['#pay:disabled', 'Pay'], ['#rooms li', 'x'], ['#booking', 'x']])
+  assert.deepEqual(after.map((found) => found.count), [1, 3, 1])
+  assert.deepEqual(after[1].markup, ['<li>Red</li>', '<li>Green</li>', '<li>New</li>'])
+  assert.match(after[2].markup[0], /Status: paid/)
+  // A field holds what was typed, and a box what was ticked: the state is
+  // CSS's, the attribute is the markup's.
+  await type('ann', 'b@c.d', 'email')
+  const typed = await find('ann', [['#email', 'x'], ['#email[value="a"]'], ['#email[value="b@c.d"]']])
+  assert.deepEqual(typed[0].markup, ['<input id="email" name="email" aria-invalid="true" value="b@c.d">'])
+  assert.deepEqual(typed.map((found) => found.count), [1, 1, 0])
+})
+
+// What each of `lines` finds in `markup`: the same on a page a person has
+// open and in an answer nobody has open, as one rule says what matches.
+const lines = [['#rooms li:nth-child(2)'], ['#rooms li[style]'], ['#booking i'], ['#more'],
+  ['#asked'], ['#later'], ['#code'], ['title'], ['#colour option'], ['summary'], ['html'],
+  ['head'], ['body'], ['meta[name="robots"]'], ['#rooms li'], ['template'], ['template p']]
+const linesCount = [0, 0, 0, 0, 0, 0, 0, 1, 2, 1, 1, 1, 1, 1, 2, 0, 0]
+const linesHidden = [1, 1, 1, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 2, 1, 0]
+
+await test('what a page hides matches nothing; its head and the choices of a list do', async () => {
+  await open('ann', '<meta name=robots content=none>' + markup)
+  const found = await find('ann', lines)
+  assert.deepEqual(found.map((one) => one.count), linesCount)
+  assert.deepEqual(found.map((one) => one.hidden), linesHidden)
+  assert.deepEqual(found[0].brief, ['<li hidden>Blue</li>'])
+  // The whole of a list is there, and its text is the choice made.
+  const said = await find('ann', [['#colour', 'x'], ['#colour option', 'x'], ['title', 'x']])
+  assert.deepEqual(said[0].markup, ['<select id="colour"><option selected="">Two</option></select>'])
+  assert.deepEqual(said[1].markup, ['<option>One</option>', '<option selected="">Two</option>'])
+  assert.deepEqual(said[2].markup, ['<title>Booking</title>'])
+  // The page's text and the selectors agree on every one of them.
+  const seen = await look('ann')
+  for (const word of ['Blue', 'Grey', 'late', 'inside', 'sure?', '>x<', '>y<', 'Booking', 'One']) {
+    assert.equal(seen.includes(word), false, word)
+  }
+  assert.match(seen, /Two/)
+})
+
+await test('nothing matches: the nearest thing that does, and what is not there', async () => {
+  await open('ann', markup)
+  const found = await find('ann', [['#pay:disabled', 'Pay'], ['button.primary.small'],
+    ['#room li'], ['lamp'], ['#rooms > li:nth-child(9)'], ['button:disabled:not(.primary)[x]'],
+    ['#rooms > :checked'], ['#booking'], ['button:disabled', 'Pay'], ['button:checked', 'Pay'],
+    ['button:checked', 'Nobody']])
+  // Of the two buttons that are not disabled, the one that says "Pay".
+  assert.deepEqual(found[0].near,
+    { without: ':disabled', count: 1, brief: '<button id="pay" class="primary big">Pay</button>' })
+  assert.equal(found[1].near.without, '.small')
+  assert.equal(found[2].near, null)
+  assert.deepEqual(found[2].ids, ['#room'])
+  assert.deepEqual([found[3].near, found[3].ids, found[3].unknown], [null, [], undefined])
+  assert.deepEqual(found[4].near, { without: ':nth-child(9)', count: 2, brief: '<li>Red</li>' })
+  // The last part first.
+  assert.equal(found[5].near.without, '[x]')
+  // A part that leaves nothing where it stood leaves `*`.
+  assert.deepEqual(found[6].near, { without: ':checked', count: 2, brief: '<li>Red</li>' })
+  assert.equal(found[7].near, null)
+  assert.deepEqual(found[7].brief, ['<div id="booking">Status: Open</div>'])
+  assert.deepEqual(found[9].near,
+    { without: ':checked', count: 1, brief: '<button id="pay" class="primary big">Pay</button>' })
+  assert.equal(found[10].near.count, 3)
+  // One that matches is never said to be near.
+  assert.equal(found[8].count, 1)
+  assert.equal(found[8].near, null)
+})
+
+await test('a selector that is none is said, and no other is lost with it', async () => {
+  await open('ann', markup)
+  const found = await find('ann', [['li:'], ['#rooms li'], ['#1a'], ['a[href="x'], ['li:foo']])
+  assert.deepEqual(found.map((one) => one.why), ['invalid', null, 'invalid', null, 'invalid'])
+  assert.equal(found[1].count, 2)
+  const valid = (await ask({ do: 'valid', selectors: ['#rooms li', 'li:', '#1a', '[id="1a"]', '',
+    'button "Pay"', 'a:is(.b, #c) > d ~ e + f', 'p::first-line'] })).result.valid
+  assert.deepEqual(valid, [true, false, false, true, false, false, true, true])
+})
+
+await test('matches of more markup than the limit are refused, and never cut', async () => {
+  await open('ann', `<ul>${'<li>abcdefghij</li>'.repeat(10)}</ul>`)
+  const [counted, read, over] = await find('ann', [['li'], ['li', 'a'], ['li', 'a']], { foundSizeMax: 250 })
+  assert.equal(counted.count, 10)
+  assert.equal(read.markup.length, 10)
+  assert.deepEqual(over, { why: 'too_much' })
+})
+
+const b64 = (text) => Buffer.from(text).toString('base64')
+
+await test('an answer nobody has open: a document, and each piece of an update alone', async () => {
+  // The one rule: what the page hides matches in neither, and what it
+  // has in its head in both.
+  const answered = await find(null, lines,
+    { document: b64('<meta name=robots content=none>' + markup), pieces: null })
+  assert.deepEqual(answered.map((found) => found.count), linesCount)
+  assert.deepEqual(answered.map((found) => found.hidden), linesHidden)
+  const whole = await find(null, [['#rooms li', 'e'], ['#pay:disabled'], ['#booking', 'x']],
+    { document: b64(markup + '<script>document.title = "ran"</script>'), pieces: null })
+  assert.deepEqual(whole.map((found) => found.count), [2, 0, 1])
+  assert.deepEqual(whole[0].markup, ['<li>Red</li>', '<li>Green</li>'])
+  assert.deepEqual(whole[2].markup, ['<div id="booking">Status: <b>Open</b></div>'])
+  assert.equal(whole[1].near.without, ':disabled')
+  assert.equal(whole[0].pieces, null)
+  // Several pieces, each by itself, whatever element one begins with.
+  const pieces = [b64('<li id=a>One</li><li>Two</li>'), b64('<tr id=r><td>x</td></tr>'),
+    b64('<p id=late hidden>Late</p><template><b id=kept>x</b></template><i id=in>y</i>')]
+  const update = await find(null, [['li', 'One'], ['tr td'], ['#rooms li'], ['li, td'], ['#late'],
+    ['#kept'], ['#in'], ['li + li'], ['#r + p']], { document: null, pieces })
+  assert.deepEqual(update.map((found) => found.count), [2, 1, 0, 3, 0, 0, 1, 1, 0])
+  assert.deepEqual(update.map((found) => found.hidden), [0, 0, 0, 0, 1, 0, 0, 0, 0])
+  assert.deepEqual(update[0].markup, ['<li id="a">One</li>', '<li>Two</li>'])
+  assert.equal(update[2].pieces, 3)
+  assert.deepEqual(update[2].ids, ['#rooms'])
+  // A piece that is a whole document is asked as one: an action that
+  // answers a script with its page.
+  const page = await find(null, [['body > #rooms li'], ['html title'], ['#later']],
+    { document: null, pieces: [b64('<!DOCTYPE html>\n<html><head>' + markup)] })
+  assert.deepEqual(page.map((found) => [found.count, found.pieces]), [[2, null], [1, null], [0, null]])
+  // The engine's own marks are in no element's description.
+  const marked = await find(null, [['button']], { document: b64('<button id=a data-k-h-click="0">Go</button>'), pieces: null })
+  assert.deepEqual(marked[0].brief, ['<button id="a">Go</button>'])
+  // No page was opened for it, and none is left.
+  await assert.rejects(ask({ do: 'look', person: 'nobody' }))
+})
+
+await test('the page itself, its head and what is in it are never hidden', async () => {
+  const page = '<!DOCTYPE html><html hidden><head style="display: none"><title hidden>T</title>' +
+    '</head><body style="display: none"><p id=p>x</p></body></html>'
+  const counts = [['html'], ['head'], ['title'], ['body'], ['#p']]
+  const answered = await find(null, counts, { document: b64(page), pieces: null })
+  assert.deepEqual(answered.map((found) => [found.count, found.hidden]),
+    [[1, 0], [1, 0], [1, 0], [1, 0], [0, 1]])
+  await open('ann', page)
+  const opened = await find('ann', counts)
+  assert.deepEqual(opened.map((found) => [found.count, found.hidden]),
+    [[1, 0], [1, 0], [1, 0], [1, 0], [0, 1]])
+})
+
+await test('an update is a part of a page with a doctype: letter for letter', async () => {
+  const pieces = [b64('<button id=cancel class=Big>Cancel</button>')]
+  const found = await find(null, [['#cancel'], ['#Cancel'], ['.Big'], ['.big'], ['BUTTON']],
+    { document: null, pieces })
+  assert.deepEqual(found.map((one) => one.count), [1, 0, 1, 0, 1])
+  // A page with no doctype is what its browser makes of it.
+  const loose = await find(null, [['#Cancel']], { document: pieces[0], pieces: null })
+  assert.equal(loose[0].count, 1)
+})
+
+await test('a visible child of what is not visible is seen, by a selector and as text', async () => {
+  const page = `<section id=w><div id=c style="visibility: hidden">gone <img alt=pic>
+    <b id=v style="visibility: visible">seen</b><i id=n>not</i>
+    <input id=f value=typed><button id=g style="visibility: visible">Go</button></div></section>`
+  const selectors = [['#c'], ['#v'], ['#n'], ['#f'], ['#w', 'x'], ['#g']]
+  await open('ann', page)
+  for (const found of [await find('ann', selectors),
+    await find(null, selectors, { document: b64(page), pieces: null })]) {
+    assert.deepEqual(found.map((one) => one.count), [0, 1, 0, 0, 1, 1])
+    assert.match(found[4].markup[0], /seen/)
+    assert.doesNotMatch(found[4].markup[0], /gone|not|pic|typed/)
+  }
+  const seen = await look('ann')
+  assert.match(seen, /seen/)
+  assert.doesNotMatch(seen, /gone|not<|pic|typed/)
+  // It is pressed by its words, as what a person sees is.
+  assert.equal((await click('ann', 'Go')).result.why, null)
+})
+
+await test('a field named as a property of its form does not stand in for it', async () => {
+  const names = ['children', 'parentNode', 'parentElement', 'childNodes', 'localName', 'style',
+    'hasAttribute', 'getAttribute', 'cloneNode', 'outerHTML', 'nodeType', 'id', 'remove',
+    'querySelectorAll', 'matches', 'closest', 'getAttributeNames', 'innerHTML']
+  const fields = names.map((name) => `<input name=${name} value=${name}1>`).join('')
+  await open('ann', `<form id=f>${fields}<input name=note aria-label=Note><p hidden>Secret</p>
+    <b>Shown</b></form><img name=body alt=pic><img name=title alt=pic2><p id=after>After</p>`)
+  await type('ann', 'late', 'Note')
+  const found = await find('ann', [['#f', 'x'], ['#f input'], ['#f p'], ['#after'], ['#f > b']])
+  assert.deepEqual(found.map((one) => one.count), [1, names.length + 1, 0, 1, 1])
+  assert.match(found[0].markup[0], /value="late"/)
+  assert.match(found[0].markup[0], /children1/)
+  assert.doesNotMatch(found[0].markup[0], /Secret/)
+  assert.match(found[0].brief[0], /^<form id="f">Shown/)
+  const seen = await look('ann')
+  assert.match(seen, /value="late"/)
+  assert.match(seen, /After/)
+  assert.doesNotMatch(seen, /Secret/)
+})
+
+await test('what is pressed has the focus, as in a browser', async () => {
+  await open('ann', `<button id=go>Go</button><a id=to href="#top">To</a><input id=n aria-label=Name>
+    <label for=n>Its label</label><button id=off disabled>Off</button>`)
+  assert.equal((await find('ann', [['#go:focus']]))[0].count, 0)
+  await click('ann', 'Go')
+  assert.equal((await find('ann', [['#go:focus']]))[0].count, 1)
+  await click('ann', 'To')
+  assert.deepEqual((await find('ann', [['#to:focus'], ['#go:focus']])).map((one) => one.count), [1, 0])
+  await click('ann', 'Off')
+  assert.equal((await find('ann', [['#off:focus']]))[0].count, 0)
+})
+
+await test('a page nested too deep to copy is said so, and the next selector is answered', async () => {
+  const deep = '<div id=top>' + '<div>'.repeat(5000) + '<i id=zz>x</i>' + '</div>'.repeat(5000) + '</div>'
+  const found = await find(null, [['#top', 'x'], ['#zz'], ['#zz', 'x']], { document: b64(deep), pieces: null })
+  assert.deepEqual(found[0], { why: 'too_deep' })
+  assert.equal(found[1].count, 1)
+  assert.deepEqual(found[2].markup, ['<i id="zz">x</i>'])
+})
+
 child.stdin.end()
 await new Promise((resolve) => child.on('exit', resolve))
 

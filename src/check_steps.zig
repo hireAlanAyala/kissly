@@ -46,6 +46,7 @@ const pack_name = @import("dte/pack_name.zig");
 const pack_store = @import("dte/pack_store.zig");
 const parse_bytes = @import("dte/parse.zig");
 const protocol = @import("dte/protocol.zig");
+const check_has = @import("check_has.zig");
 const check_refusal = @import("check_refusal.zig");
 
 const Refusals = check_refusal.Refusals;
@@ -353,13 +354,29 @@ pub const Request = struct {
     opens: bool = false,
 };
 
-/// `shows "..."` or `hides "..."`.
+/// `shows "..."` or `hides "..."`; or, of an element, `shows #booking
+/// "Cancelled"` (`check_has.zig`).
 pub const PageLine = struct {
     kind: enum { shows, hides },
-    /// What the quoted text says, its escapes read.
+    /// What the quoted text says, its escapes read. Of an element, the
+    /// text it holds, and empty when the line says none.
     text: []const u8,
-    /// The quoted text, as written.
+    /// The quoted text, as written. Of an element, all that follows the
+    /// line's first word.
     source: Word,
+    has: ?Has = null,
+
+    /// The element a line looks for.
+    pub const Has = struct {
+        /// A CSS selector, as written, with its `$names`.
+        selector: Word,
+        /// Exactly so many: `shows 3 #rooms li`.
+        count: ?u32 = null,
+        /// Where the count and the text are written: a failure points at
+        /// the part that does not hold.
+        count_source: ?Word = null,
+        text_source: ?Word = null,
+    };
 };
 
 /// `charge_payment $order ends ...`: the worker running for an id ends,
@@ -1687,6 +1704,10 @@ const Parser = struct {
         const source = source_maybe orelse {
             return parser.refuse(.page_text_form, kind, "no text", help);
         };
+        const shows = std.mem.eql(u8, kind.text, "shows");
+        if (check_has.names_element(source.text)) {
+            return parser.has_read(step, shows, source);
+        }
         const text = try string_parse(parser.arena, source.text) orelse {
             return parser.refuse(.page_text_form, source, "not one quoted text", help);
         };
@@ -1695,9 +1716,42 @@ const Parser = struct {
                 "empty text: write a word of it");
         }
         try step.page.append(parser.arena, .{
-            .kind = if (std.mem.eql(u8, kind.text, "shows")) .shows else .hides,
+            .kind = if (shows) .shows else .hides,
             .text = text,
             .source = source,
+        });
+    }
+
+    /// `shows button:disabled "Pay"`: an element, the text it holds and
+    /// how many there are (`check_has.zig`).
+    fn has_read(parser: *Parser, step: anytype, shows: bool, source: Word) Error!void {
+        assert(step.page.items.len < page_lines_max);
+        const line = switch (try check_has.read(parser.arena, !shows, source)) {
+            .line => |line| line,
+            .refused => |refused| {
+                return parser.refuse(refused.kind, refused.at, refused.label, refused.help);
+            },
+        };
+        // A list's values are its player's, filled in where a step sends
+        // them; a selector is sent nowhere.
+        if (parser.kind == .list) {
+            if (name_next(line.selector.text, 0)) |name| {
+                const at = line.selector.part(name.start, name.end);
+                return parser.refuse(.page_has_form, at, "a value in a list's selector", "a " ++
+                    "list of steps looks for an element by a selector with no `$name` in it. " ++
+                    "Look for this one in the test, under a step after the `plays`");
+            }
+        }
+        try step.page.append(parser.arena, .{
+            .kind = if (shows) .shows else .hides,
+            .text = line.text,
+            .source = source,
+            .has = .{
+                .selector = line.selector,
+                .count = if (line.count) |count| count.value else null,
+                .count_source = if (line.count) |count| count.source else null,
+                .text_source = line.text_source,
+            },
         });
     }
 
@@ -2300,7 +2354,14 @@ const indent = "    ";
 fn page_lines_write(writer: anytype, lines: []const PageLine) !void {
     for (lines) |line| {
         try writer.print(indent ++ "{s} ", .{@tagName(line.kind)});
-        try std.json.stringify(line.text, .{}, writer);
+        if (line.has) |has| {
+            if (has.count) |count| try writer.print("{d} ", .{count});
+            try writer.writeAll(has.selector.text);
+            if (line.text.len > 0) try writer.writeAll(" ");
+        } else {
+            assert(line.text.len > 0);
+        }
+        if (line.text.len > 0) try std.json.stringify(line.text, .{}, writer);
         try writer.writeAll("\n");
     }
 }
@@ -2433,6 +2494,13 @@ fn page_lines_equal(a: []const PageLine, b: []const PageLine) bool {
     for (a, b) |line_a, line_b| {
         if (line_a.kind != line_b.kind) return false;
         if (!std.mem.eql(u8, line_a.text, line_b.text)) return false;
+        const has_a = line_a.has orelse {
+            if (line_b.has != null) return false;
+            continue;
+        };
+        const has_b = line_b.has orelse return false;
+        if (!has_a.selector.eql(has_b.selector)) return false;
+        if (has_a.count != has_b.count) return false;
     }
     return true;
 }
@@ -2782,6 +2850,89 @@ test "parse: the steps on a page, and their printing" {
     try testing.expectEqualStrings(test_page_text[first.len..], printed.items[first.len + 1 ..]);
 }
 
+const test_has_text =
+    \\test: a paid booking has a receipt
+    \\ann opens /bookings/$a
+    \\    -> get_booking ok
+    \\    shows button:disabled "Pay"
+    \\    shows #booking "Cancelled"
+    \\    shows a[href="/bookings/$a/receipt"]
+    \\    shows #email[aria-invalid="true"]
+    \\    hides #cancel
+    \\    shows 3 #rooms li
+    \\    shows "Cancelled"
+    \\ann POST /bookings/$a/pay
+    \\    -> pay_booking ok
+    \\    hides button:disabled "say \"Pay\""
+    \\    shows 2 #rooms li "free"
+    \\
+;
+
+test "parse: a line that looks for an element, and its printing" {
+    var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_instance.deinit();
+
+    const arena = arena_instance.allocator();
+    const read = try test_parse(arena, test_has_text);
+    const opened = read.steps[0].action.request.page;
+    try testing.expectEqual(@as(usize, 7), opened.len);
+    try testing.expectEqualStrings("button:disabled", opened[0].has.?.selector.text);
+    try testing.expectEqualStrings("Pay", opened[0].text);
+    try testing.expectEqualStrings("\"Pay\"", opened[0].has.?.text_source.?.text);
+    const receipt = "a[href=\"/bookings/$a/receipt\"]";
+    try testing.expectEqualStrings(receipt, opened[2].has.?.selector.text);
+    try testing.expectEqualStrings("", opened[2].text);
+    try testing.expect(opened[2].has.?.text_source == null);
+    try testing.expect(opened[4].kind == .hides);
+    try testing.expectEqual(@as(?u32, 3), opened[5].has.?.count);
+    try testing.expectEqualStrings("3", opened[5].has.?.count_source.?.text);
+    try testing.expectEqualStrings("#rooms li", opened[5].has.?.selector.text);
+    // A text alone is what it was.
+    try testing.expect(opened[6].has == null);
+    try testing.expectEqualStrings("\"Cancelled\"", opened[6].source.text);
+    for (opened) |line| {
+        const at = test_has_text[line.source.at..line.source.end()];
+        try testing.expectEqualStrings(line.source.text, at);
+    }
+    const paid = read.steps[1].action.request.page;
+    try testing.expectEqualStrings("say \"Pay\"", paid[0].text);
+    try testing.expectEqual(@as(?u32, 2), paid[1].has.?.count);
+    try testing.expectEqualStrings("free", paid[1].text);
+
+    var printed: std.ArrayListUnmanaged(u8) = .empty;
+    try write(printed.writer(arena), &read);
+    const first = "test: a paid booking has a receipt\n";
+    try testing.expectEqualStrings(first, printed.items[0..first.len]);
+    try testing.expectEqualStrings(test_has_text[first.len..], printed.items[first.len + 1 ..]);
+
+    // Two tests are the same when their lines look for the same: the
+    // selector, the count and the text.
+    const start = "test: a\nann GET /a\n    -> a ok\n    ";
+    const one = try test_parse(arena, start ++ "shows 2 #rooms li \"free\"\n");
+    const again = try test_parse(arena, start ++ "shows 2 #rooms li \"free\"\n");
+    try testing.expect(equal(&one, &again));
+    for ([_][]const u8{
+        "shows 2 #room li \"free\"\n", "shows 3 #rooms li \"free\"\n",
+        "shows #rooms li \"free\"\n",  "shows 2 #rooms li \"fre\"\n",
+        "shows 2 #rooms li\n",         "hides #rooms li \"free\"\n",
+        "shows \"free\"\n",
+    }) |other| {
+        const text = try std.mem.concat(arena, u8, &.{ start, other });
+        const read_other = try test_parse(arena, text);
+        try testing.expect(!equal(&one, &read_other));
+        try testing.expect(!equal(&read_other, &one));
+    }
+
+    // A list's values are filled in where a step sends them, and a
+    // selector is sent nowhere.
+    const list = "steps: a\nthey GET /a/$a\n    -> get ok\n    ";
+    var refusals: Refusals = .{};
+    try testing.expect(try parse_list(arena, list ++ "shows #row-$a\n", &refusals) == null);
+    try testing.expectEqual(check_refusal.Kind.page_has_form, refusals.items.get(0).kind);
+    refusals = .{};
+    try testing.expect(try parse_list(arena, list ++ "shows #row \"$a\"\n", &refusals) != null);
+}
+
 test "parse: a step on a page that is not the format is refused, at its place" {
     const cases = [_]struct { check_refusal.Kind, []const u8, []const u8 }{
         .{ .page_step_form, "{}", "test: a\nann opens /a {}\n    -> a ok" },
@@ -2941,7 +3092,14 @@ test "parse: what is not the format is refused, at its place" {
         .{ .answer_form, "root ok", "test: a\nann GET /\n    -> root ok\n    -> root ok" },
         .{ .answer_form, "paid ok", "test: a\npay $o ends paid\n    -> paid ok" },
         .{ .answer_form, "ok", "test: a\npay $o ends threw\n    -> ok" },
+        .{ .page_text_form, "\"Lamp", "test: a\nann GET /\n  -> root ok\n  shows \"Lamp" },
+        .{ .page_has_form, "'", "test: a\nann GET /\n  -> root ok\n  shows 'Lamp'" },
+        .{ .page_has_form, "2", "test: a\nann GET /\n  -> root ok\n  hides 2 li" },
+        .{ .page_selector_refused, ":hover", "test: a\nann GET /\n  -> root ok\n  shows a:hover" },
         .{ .page_text_form, "Lamp", "test: a\nann GET /\n  -> root ok\n  shows Lamp" },
+        .{ .page_text_form, "Lamp is", "test: a\nann GET /\n  -> root ok\n  hides Lamp is" },
+        .{ .page_selector_refused, "[hidden]", "test: a\nann GET /\n  -> a ok\n  shows [hidden]" },
+        .{ .page_selector_refused, "$a", "test: a\nann GET /\n  -> root ok\n  shows p $a" },
         .{ .page_text_form, "\" \"", "test: a\nann GET /\n  -> root ok\n  hides \" \"" },
         .{ .page_text_form, "\"a\" b", "test: a\nann GET /\n  -> root ok\n  hides \"a\" b" },
         .{ .value_form, "$lamp", "test: a\nexpect SELECT 1\n    -> $lamp" },

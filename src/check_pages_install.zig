@@ -4,7 +4,8 @@
 //! `framework/pages/`, and its one dependency, jsdom, which npm installs
 //! there from the lockfile this repository commits.
 //!
-//! Only a project with a test that opens a page gets any of it, the first
+//! Only a project with a test that opens a page, or looks for an element
+//! of one (`shows #booking "Cancelled"`), gets any of it, the first
 //! time `check` plays such a test (`wanted`): 29 packages, 23 MB, in `framework/`,
 //! which is no part of the project's own packages and never of a server.
 //! They are installed again only when the lockfile the CLI carries is
@@ -41,6 +42,10 @@ pub const Refused = union(enum) {
 
 /// The words that make a step one of a page, after the person's name.
 const page_words = [_][]const u8{ "opens", "clicks", "types", "sees" };
+
+/// The words under a step that look at its page: for a text in quotes,
+/// with no program; for an element, with the pages' own.
+const has_words = [_][]const u8{ "shows", "hides" };
 
 /// Whether a test this command plays has a step on a page: one of the
 /// tests named (`named`), or of all the project's when none is named, or
@@ -80,6 +85,11 @@ fn text_wants(text: []const u8) bool {
         const second = words.next() orelse continue;
         for (page_words) |word| {
             if (std.mem.eql(u8, second, word)) return true;
+        }
+        // `shows #booking "Cancelled"`: an element is looked for by the
+        // same program, of a page nobody opened too (`check_has.zig`).
+        for (has_words) |word| {
+            if (std.mem.eql(u8, first, word) and second[0] != '"') return true;
         }
     }
     return false;
@@ -154,4 +164,12 @@ test "text_wants: a step on a page, and no other line" {
     try std.testing.expect(!text_wants("test: ann opens the page\nann GET /orders\n"));
     try std.testing.expect(!text_wants("test: sees\nann POST /a {\"note\": \"he sees it\"}\n"));
     try std.testing.expect(!text_wants(""));
+    // A line that looks for an element, of a request's answer too.
+    const get = "test: a\nann GET /orders\n    -> list_orders ok\n";
+    try std.testing.expect(text_wants(get ++ "    shows #order \"Paid\"\n"));
+    try std.testing.expect(text_wants(get ++ "\thides  button:disabled\r\n"));
+    try std.testing.expect(text_wants(get ++ "    shows 3 #rooms li\n"));
+    try std.testing.expect(!text_wants(get ++ "    shows \"#order\"\n    hides \"3 li\"\n"));
+    try std.testing.expect(!text_wants("test: shows #order\nann POST /a {\"a\": \"shows #b\"}\n"));
+    try std.testing.expect(!text_wants(get ++ "    shows\n    hides\n"));
 }

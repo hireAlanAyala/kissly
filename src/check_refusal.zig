@@ -49,6 +49,8 @@ pub const Kind = enum {
     answer_missing,
     answer_form,
     page_text_form,
+    page_has_form,
+    page_selector_refused,
     page_step_form,
     value_form,
     packs_form,
@@ -88,6 +90,7 @@ pub const Kind = enum {
     time_backwards,
     page_closed,
     hides_unshown,
+    hides_unmatched,
 
     // The kept rows a test begins from.
     from_unknown,
@@ -178,6 +181,16 @@ fn text_of(kind: Kind) Text {
         .page_text_form => .{
             .title = "a page's text is not in quotes",
             .why = "the quotes say where the text ends, spaces included",
+        },
+        .page_has_form => .{
+            .title = "a line that looks for an element is not written as one",
+            .why = "the selector is read up to the text its element holds, and a line that " ++
+                "can be read two ways would be compared with a page one way",
+        },
+        .page_selector_refused => .{
+            .title = "a selector is not one a test's page answers",
+            .why = "an element that cannot be looked for is never found: `hides` would pass, " ++
+                "whatever the page has",
         },
         .page_step_form => .{
             .title = "a step on a page is not one",
@@ -346,6 +359,11 @@ fn text_of(kind: Kind) Text {
             .title = "a `hides` looks for a text no test shows",
             .why = "misspelt, the text is on no page, and the test would pass whatever the page " ++
                 "says",
+        },
+        .hides_unmatched => .{
+            .title = "a `hides` looks for an element no test shows",
+            .why = "misspelt, the selector matches nothing on any page, and the test would " ++
+                "pass whatever the page has",
         },
         .time_backwards => .{
             .title = "a step sets the clock back",

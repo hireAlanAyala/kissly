@@ -57,6 +57,7 @@ ann types "5" in "Stock"
 ann clicks "Add product"
     -> create_product ok
     shows "Lamp — $19.99 — inv: 5"
+    shows #message "Product added."
 expect SELECT name, price_cents, inventory FROM products
     -> Lamp, 1999, 5
 bob sees
@@ -77,6 +78,36 @@ of something it is in.
 
 A timer of the page fires when the test lets its time pass (`after
 2s`), and never by itself.
+
+## An element of the page
+
+`shows "Product added."` passes wherever the page says it. A CSS
+selector before the text says where; alone, it says the element is
+there. Ann presses again, and the form is empty now:
+
+```test
+ann clicks "Add product"
+    -> create_product invalid
+    shows #name-error "Give it a name."
+    hides #message "Product added."
+    shows 1 [id^="product-"]
+```
+
+- The selector is CSS's own, and says what an element is too:
+  `button:disabled`, `a[href="/orders/$order"]`,
+  `#email[aria-invalid="true"]`.
+- A number first is exactly so many: one product here, not two.
+- `hides` is none, or none that says the text. Some test must `shows`
+  the same selector, with that text: misspelt, a `hides` would always pass.
+- Under a request (`ann GET /`) these lines read its answer. An update
+  is a piece of a page: ask what stands around an element (`#rooms li`)
+  of an open page.
+- A `$name` is a value, in quotes or in an id: `#$order`.
+- Give what you test an `id`: a class or a path breaks when the page is
+  moved about.
+- What the page hides does not match, so no line asks for `[hidden]`.
+  A style sheet is not seen:
+  `.error` says the class is there, not that the text is red.
 
 ## When a step fails
 

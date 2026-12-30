@@ -1577,7 +1577,7 @@ test "docs_check: the table of every step is the parser's" {
         .{ "`after 10m`", "`after 10 minutes`" },
         .{ "`at 2026-12-24 18:00`", "`at 18:00`" },
         .{ "`ann GET /orders/$order`", "`ann GET orders/$order`" },
-        .{ "`shows \"Cancelled\"`", "`shows Cancelled`" },
+        .{ "`shows \"Cancelled\"`", "`shows 'Cancelled'`" },
         .{ "`given {\"amount\": 3998}`", "`given 3998`" },
         .{ "`-> Lamp, 5`", "`-> Lamp, true`" },
         .{ "| `let code = SELECT 1` | Keeps |\n", "" },

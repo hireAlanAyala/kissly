@@ -20,9 +20,11 @@ bob POST /orders/$order/retry_payment
 bob GET /
     -> page_load_dashboard ok
     hides "39.98"
+    hides a[href="/orders/$order"]
 ann GET /
     -> page_load_dashboard ok
-    shows "39.98"
+    shows #order-$order "39.98"
+    shows a[href="/orders/$order"]
 ann GET /orders/$order
     -> get_order ok
     shows "39.98"

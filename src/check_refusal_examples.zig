@@ -190,11 +190,28 @@ fn example_of(kind: Kind) Example {
         .answer_missing => .{ .text = name ++ "ann GET /products\n    shows \"Lamp\"\n" },
         .answer_form => .{ .text = name ++ "ann GET /products\n    -> list_products\n" },
         .page_text_form => .{
-            .text = name ++ "ann GET /products\n    -> list_products ok\n    shows Lamp\n",
+            .text = name ++ "ann GET /products\n    -> list_products ok\n    shows \"Lamp\n",
             .note = "The text is looked for in what a person reads: the page without its " ++
                 "tags, `&amp;` as `&`, and spaces and line ends as one space. What a field " ++
                 "holds, a picture's `alt`, a `title`, a `placeholder` and the texts an answer " ++
                 "sets with `page.sig` count too.",
+        },
+        .page_has_form => .{
+            .text = name ++ "ann GET /products\n    -> list_products ok\n" ++
+                "    shows #products 'Lamp'\n",
+            .note = "A line that does not begin with a quote looks for an element: a CSS " ++
+                "selector, to the line's end or to the text in double quotes that the element " ++
+                "holds. An element's name that begins with a capital letter, `shows Lamp`, " ++
+                "is read as a text whose quotes were forgotten.",
+        },
+        .page_selector_refused => .{
+            .text = name ++ "ann GET /products\n    -> list_products ok\n" ++
+                "    shows a:hover \"Lamp\"\n",
+            .note = "Refused so by name: `:hover`, `:active`, `:focus-visible`, `:visited`, " ++
+                "and every `::part`. So is `[hidden]` of the element looked for, as what a " ++
+                "page hides matches nothing, and a `$name` that is not in an id, a class or " ++
+                "the value of an attribute. A selector that is not CSS is refused under this " ++
+                "name too, by the program that runs the pages, before any test is played.",
         },
         .page_step_form => .{ .text = name ++ "ann clicks Pay\n    -> nothing\n" },
         .value_form => .{
@@ -304,6 +321,16 @@ fn example_of(kind: Kind) Example {
         },
         .rows_unordered => .{
             .text = name ++ "expect SELECT name FROM products\n    -> Lamp\n    -> Shade\n",
+        },
+        .hides_unmatched => .{
+            .text = name ++ order ++ "ann GET /orders/$order\n    -> get_order ok\n" ++
+                "    shows #cancel \"Cancel the order\"\n" ++
+                "ann POST /orders/$order/cancel\n    -> cancel_order ok\n" ++
+                "ann GET /orders/$order\n    -> get_order ok\n    hides #cancle\n",
+            .note = "As for a text, the `shows` may be in any test or played list. `hides " ++
+                "#cancel \"Cancel\"` needs a `shows` of `#cancel` with a text that says " ++
+                "\"Cancel\": the element shown with another text, or the text shown " ++
+                "elsewhere, is not enough.",
         },
         .time_backwards => .{ .text = name ++ "after 1h\nat 2026-01-01 00:00\n" },
         .page_closed => .{ .text = name ++ "ann sees\n" },

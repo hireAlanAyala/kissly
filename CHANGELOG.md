@@ -6,6 +6,41 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#203](https://github.com/hireAlanAyala/kissly/pull/203)
+
+  A test of `kissly check` says where a text stands and what an element is: `shows` and `hides`
+  take a CSS selector.
+
+  - `shows #booking "Cancelled"`: an element that matches says the text. `shows button:disabled`:
+    one is there. `shows 3 #rooms li`: exactly three are. `hides #cancel`: none is.
+    `shows "Cancelled"` alone is what it was.
+  - The lines work on an open page, on a live page after the server told it, and on the answer
+    to a request, by one rule of what matches. What a page hides never matches; `html`, `body`,
+    the head and the choices of a list do. A style sheet is not seen.
+  - An update is asked piece by piece, its ids letter for letter. A `hides` or a count whose
+    selector asks what stands around an element (`#rooms li`, `li:first-child`) fails under
+    one and says to open the page; so does a `shows` that no piece answers.
+  - A `$name` in a selector is a value and never a part of the selector: `#$order` and
+    `a[title="$name"]` match that value, whatever it holds. It stands in quotes, an id, a
+    class or an attribute's value, and is refused anywhere else.
+  - A `hides` of a selector that no test `shows` is refused before any test runs
+    (`error[hides_unmatched]`), so a misspelt one cannot pass. With a text, some test must show
+    that selector with that text.
+  - What is no selector is refused before any test runs (`error[page_selector_refused]`), with
+    its place. So is `[hidden]` of the element looked for, which can never match.
+  - A failure says what was found instead: how many there were, what the element says, or the
+    nearest element (``without `:disabled` it matches <button id="pay">Pay</button>``).
+  - A test of requests alone that looks for an element is given the program that opens pages
+    (jsdom, 23 MB, once). A project with no such line pays nothing.
+  - `shows Lamp`, its quotes forgotten, is refused when read, as it was: an element's name
+    that begins with a capital letter is a text without its quotes.
+  - A selector the program of the pages does not answer (30 seconds, a page thousands deep,
+    the program ended) fails its step, and the tests after it run.
+  - On an open page, a press gives the button, link or field the focus (`shows #go:focus`),
+    a seen child of an element with `visibility: hidden` is read, and a form's field named
+    `children` or `value` no longer stands in for the form's own.
+  - `kissly repl` refuses a step with such a line, in words, as it refuses `opens`.
+
 - [#202](https://github.com/hireAlanAyala/kissly/pull/202)
 
   `kissly check` runs each worker's own code, against a service that fails. Until now a test

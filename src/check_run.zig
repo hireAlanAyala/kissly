@@ -35,6 +35,7 @@ const check_failure = @import("check_failure.zig");
 const check_packs = @import("check_packs.zig");
 const check_page = @import("check_page.zig");
 const check_pages = @import("check_pages.zig");
+const check_pages_has = @import("check_pages_has.zig");
 const check_random_inputs = @import("check_random_inputs.zig");
 const check_steps = @import("check_steps.zig");
 const check_worker_code = @import("check_worker_code.zig");
@@ -637,7 +638,7 @@ pub const Runner = struct {
                 const line = runner.written.steps[index].line;
                 return (try runner.fail(index, line, "no action took it", .{})).whole();
             }
-            return try runner.page_check(request, page, index);
+            return try runner.page_check(request, page, response.bytes, index);
         }
         if (try runner.answer_check(request, answer, index)) |found| {
             var failure = found.whole();
@@ -646,7 +647,7 @@ pub const Runner = struct {
             if (answer != null and !answer.?.failed()) failure.page = page;
             return failure;
         }
-        return runner.page_check(request, page, index);
+        return runner.page_check(request, page, response.bytes, index);
     }
 
     /// Sent as a page's script asks. An action that shows a file
@@ -786,9 +787,20 @@ pub const Runner = struct {
         runner: *Runner,
         request: *const check_steps.Request,
         page: []const u8,
+        response: []const u8,
         index: u32,
     ) !?Failure {
-        for (request.page) |*line| {
+        // Of a line that looks for an element (`shows #id "text"`).
+        const where: check_pages_has.Where = if (request.opens)
+            .{ .open = request.who.text }
+        else
+            .{ .answer = response };
+        const asked = try check_pages_has.ask(runner, where, request.page);
+        for (request.page, 0..) |*line, at| {
+            if (line.has != null) {
+                if (try asked.failure(runner, at, page, index)) |found| return found.whole();
+                continue;
+            }
             const said = try check_page.says(runner.arena, page, line.text);
             switch (line.kind) {
                 .shows => if (said) continue,
