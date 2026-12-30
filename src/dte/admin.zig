@@ -28,6 +28,7 @@
 //! which has no admin socket.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const assert = std.debug.assert;
 const posix = std.posix;
 const stdx = @import("stdx");
@@ -188,7 +189,7 @@ pub const Socket = struct {
             log.warn("admin socket failed: {}", .{err});
             return socket;
         };
-        posix.bind(fd, @ptrCast(&address), @sizeOf(posix.sockaddr.un)) catch |err| {
+        bind_private(fd, &address) catch |err| {
             log.warn("admin socket bind failed: {}", .{err});
             posix.close(fd);
             return socket;
@@ -201,6 +202,26 @@ pub const Socket = struct {
         socket.listen_fd = fd;
         log.debug("admin socket: {s}", .{socket_path});
         return socket;
+    }
+
+    /// Bind with mode 0600, whatever the process's umask, so that no
+    /// other user of the machine can give the server a command: a
+    /// connect needs the right to write the socket. The mode is the
+    /// name's from the moment it exists, as the sidecars' socket's is
+    /// (`unix_bind_private`, io.zig, which says how; typed again here
+    /// because this file is the CLI's too, and takes no IO).
+    fn bind_private(fd: posix.fd_t, address: *const posix.sockaddr.un) !void {
+        assert(fd >= 0);
+        assert(address.path[0] != 0);
+        if (builtin.target.os.tag == .linux) {
+            try posix.fchmod(fd, 0o600);
+            try posix.bind(fd, @ptrCast(address), @sizeOf(posix.sockaddr.un));
+        } else {
+            const umask_before = std.c.umask(0o177);
+            defer _ = std.c.umask(umask_before);
+
+            try posix.bind(fd, @ptrCast(address), @sizeOf(posix.sockaddr.un));
+        }
     }
 
     pub fn deinit(socket: *Socket) void {
@@ -361,15 +382,21 @@ test "path_format: the port's socket, within the kernel's limit" {
 }
 
 test "Socket: two clients at once, each answered; a request is answered" {
-    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
     // A path of the test's own: a port's could be a running server's.
     const paths = @import("testing/paths.zig");
     var path_buffer: [paths.path_max]u8 = undefined;
     const socket_path = paths.temporary(&path_buffer, "admin_test", ".sock");
+    // The widest umask: a bind that left the mode to it would make the
+    // name open to every user.
+    const umask_before = std.os.linux.syscall1(.umask, 0);
     var socket = Socket.init_path(socket_path);
     defer socket.deinit();
 
+    _ = std.os.linux.syscall1(.umask, umask_before);
     try std.testing.expect(socket.listen_fd >= 0);
+    const stat = try posix.fstatat(posix.AT.FDCWD, socket_path, posix.AT.SYMLINK_NOFOLLOW);
+    try std.testing.expectEqual(@as(posix.mode_t, 0o600), stat.mode & 0o777);
 
     // The first client stays connected, as `kissly trace` does.
     var address: posix.sockaddr.un = .{ .family = posix.AF.UNIX, .path = undefined };

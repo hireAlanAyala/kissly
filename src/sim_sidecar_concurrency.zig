@@ -1243,3 +1243,154 @@ test "requests together: a hundred to a Zig operation, answered by one drain's l
     try std.testing.expect(h.pipeline_idle());
     try std.testing.expect(h.server.suspended_head == null);
 }
+
+/// Exchange what two slots of the region hold as their finished
+/// answers: the bytes, the length and the checksum, all three, so that
+/// each answer is still whole and its checksum still right. Only the
+/// request it answers is the other slot's.
+fn answers_swap(h: *TestHarness, slot_a: usize, slot_b: usize) void {
+    assert(slot_a != slot_b);
+    const region = h.server.shm_bus.region.?;
+    const a = &region.slots[slot_a];
+    const b = &region.slots[slot_b];
+    assert(a.header.response_len > 0);
+    assert(b.header.response_len > 0);
+    std.mem.swap(@TypeOf(a.response), &a.response, &b.response);
+    std.mem.swap(u32, &a.header.response_len, &b.header.response_len);
+    std.mem.swap(u32, &a.header.response_crc, &b.header.response_crc);
+}
+
+fn wal_size(h: *TestHarness) !u64 {
+    return (try std.fs.cwd().statFile(h.wal_path)).size;
+}
+
+/// What `write_again` has saved: the count its one row holds, 0 with
+/// no row.
+fn write_again_saved(h: *TestHarness) i64 {
+    const Count = struct { n: i64 };
+    const sql = "SELECT coalesce(sum(expires_at), 0) AS n FROM login_codes;";
+    return (h.storage.query(Count, sql, .{}) orelse unreachable).n;
+}
+
+/// Both clients were shown the framework's failure page, and never a
+/// page of a handler's. The answer the server looked at first is a
+/// violation (`failed`: its process is given up on), and the request
+/// beside it, out to that process, ends with it before its answer is
+/// looked at (`nothing_applied`). Which client is which is the order of
+/// their slots, so the two are counted and not named.
+fn expect_one_violation_one_ended(a: SimIO.HttpResponse, b: SimIO.HttpResponse) !void {
+    var failed: u8 = 0;
+    var nothing_applied: u8 = 0;
+    for ([_]SimIO.HttpResponse{ a, b }) |resp| {
+        try std.testing.expectEqual(@as(u16, 200), resp.status_code);
+        try std.testing.expect(std.mem.startsWith(u8, resp.body, "<!DOCTYPE html>"));
+        const outcome = resp.failure() orelse return error.TestUnexpectedResult;
+        switch (outcome) {
+            .failed => failed += 1,
+            .nothing_applied => nothing_applied += 1,
+            else => return error.TestUnexpectedResult,
+        }
+    }
+    try std.testing.expectEqual(@as(u8, 1), failed);
+    try std.testing.expectEqual(@as(u8, 1), nothing_applied);
+}
+
+test "answers swapped: two reads of one action, each given the other's answer: both refused" {
+    // The same action, two products, in two slots at once. Each answer
+    // is a good one, with a good checksum, of the right action: the one
+    // thing wrong with it is whose it is. The server tells by the
+    // request id (`shm_bus.zig`, `answer_copy`), and neither client is
+    // shown the other's page.
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true });
+    defer h.deinit();
+
+    h.connect_sidecar();
+    h.connect_http();
+    h.connect_http_b();
+    h.io.inject_get(TestHarness.http_slot, "/products/aabbccdd11223344aabbccdd11223344");
+    h.io.inject_get(TestHarness.http_slot_b, "/products/bbccddee22334455bbccddee22334455");
+    h.run_server_until(two_slots_handle_pending);
+    var slots: [2]usize = undefined;
+    var slots_count: usize = 0;
+    for (h.server.pipeline_slots, 0..) |*slot, index| {
+        if (slot.stage != .handle_pending) continue;
+        slots[slots_count] = index;
+        slots_count += 1;
+    }
+    try std.testing.expectEqual(@as(usize, 2), slots_count);
+    const wal_size_before = try wal_size(&h);
+
+    // The sidecar answers both, and the server has not looked yet.
+    h.sidecar.tick();
+    try std.testing.expectEqual(@as(u32, 2), h.sidecar.calls_processed);
+    answers_swap(&h, slots[0], slots[1]);
+
+    const mark = marks.check("its answer is not one");
+    const resps = h.wait_both_responses() orelse return error.TestUnexpectedResult;
+    try std.testing.expect(std.mem.indexOf(u8, mark.message(), "(another request's)") != null);
+    try mark.expect_hit();
+    try expect_one_violation_one_ended(resps.a, resps.b);
+    try std.testing.expectEqual(@as(u32, 2), h.sidecar.calls_processed);
+    try std.testing.expectEqual(wal_size_before, try wal_size(&h));
+    try std.testing.expectEqual(@as(i64, 0), write_again_saved(&h));
+}
+
+test "answers swapped: two writes of one action, each given the other's first answer: none saved" {
+    // Two writes of two trips, their first trips out together (the
+    // mutation turn lets no two handles be). Each first answer names
+    // the same action and asks for no row, so either could go on with
+    // the other's: the request id is what refuses it. Neither reaches
+    // its handle, so the write the sidecar would answer with is never
+    // asked for, and the database and the log hold what they held.
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true });
+    defer h.deinit();
+
+    h.connect_sidecar();
+    h.connect_http();
+    h.connect_http_b();
+    h.sidecar.write_sql = write_again;
+
+    // First the same two writes left alone: both are saved. What
+    // follows is then a check of the swap, and not of writes that are
+    // never made.
+    h.io.inject_post(TestHarness.http_slot, two_trips_path, "{\"name\":\"A\"}");
+    h.io.inject_post(TestHarness.http_slot_b, two_trips_path, "{\"name\":\"B\"}");
+    const saved = h.wait_both_responses() orelse return error.TestUnexpectedResult;
+    try saved.a.expect_ok();
+    try saved.b.expect_ok();
+    try std.testing.expectEqual(@as(i64, 2), write_again_saved(&h));
+    try std.testing.expectEqual(@as(u32, 4), h.sidecar.calls_processed);
+    h.prepare_next_request();
+    h.io.clear_response(TestHarness.http_slot_b);
+    if (h.io.clients[TestHarness.http_slot_b].server_closed) h.connect_http_b();
+
+    h.io.inject_post(TestHarness.http_slot, two_trips_path, "{\"name\":\"A\"}");
+    h.io.inject_post(TestHarness.http_slot_b, two_trips_path, "{\"name\":\"B\"}");
+    h.run_server_until(two_slots_route_prefetch_pending);
+    var slots: [2]usize = undefined;
+    var slots_count: usize = 0;
+    for (h.server.pipeline_slots, 0..) |*slot, index| {
+        if (slot.stage != .route_prefetch_pending) continue;
+        slots[slots_count] = index;
+        slots_count += 1;
+    }
+    try std.testing.expectEqual(@as(usize, 2), slots_count);
+    const wal_size_before = try wal_size(&h);
+
+    h.sidecar.tick();
+    try std.testing.expectEqual(@as(u32, 6), h.sidecar.calls_processed);
+    answers_swap(&h, slots[0], slots[1]);
+
+    const mark = marks.check("its answer is not one");
+    const resps = h.wait_both_responses() orelse return error.TestUnexpectedResult;
+    try std.testing.expect(std.mem.indexOf(u8, mark.message(), "(another request's)") != null);
+    try mark.expect_hit();
+    try expect_one_violation_one_ended(resps.a, resps.b);
+    // Neither handle was asked for, and nothing was saved.
+    try std.testing.expectEqual(@as(u32, 6), h.sidecar.calls_processed);
+    try std.testing.expect(h.server.mutation_turn == null);
+    try std.testing.expectEqual(wal_size_before, try wal_size(&h));
+    try std.testing.expectEqual(@as(i64, 2), write_again_saved(&h));
+}

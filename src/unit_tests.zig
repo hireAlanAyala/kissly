@@ -197,6 +197,7 @@ comptime {
     _ = @import("dte/wire_vectors.zig");
     _ = @import("dte/rust_constants.zig");
     _ = @import("dte/files.zig");
+    _ = @import("dte/testing/bridge_log.zig");
     _ = @import("dte/testing/paths.zig");
     _ = @import("dte/testing/port_held.zig");
     _ = @import("dte/testing/tls_server.zig");
@@ -468,6 +469,7 @@ const excluded_files = [_][]const u8{
     "src/project_tests_dev_refusal.zig",
     "src/project_tests_dev_end.zig",
     "src/project_tests_stop.zig",
+    "src/project_tests_handoff.zig",
     "src/project_tests_reasons.zig",
     "src/project_tests_places.zig",
     "src/project_tests_write_places.zig",

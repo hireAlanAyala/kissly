@@ -15,11 +15,21 @@ concurrency:
   group: core-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
-# At most 14 machines at once, of the 20 GitHub gives a public
+# At most 18 machines at once, of the 20 GitHub gives a public
 # repository. Two long suites are divided: `test` in two by build.zig's
 # modes, test-project in three by its list of tests. src/tidy.zig ("tidy
-# ci workflow", in smoke) fails when a part is not started, or when
-# `core-pipeline` does not wait for a job.
+# ci workflow", in smoke) fails when a part is not started, when
+# `core-pipeline` does not wait for a job, or when a version of Node is
+# not tested.
+#
+# Node: the oldest version the adapter runs on and the newest that is
+# out, both (docs/internal/decision-adapter-versions.md, rule 2). The
+# oldest is 22 (`node_major_min`, src/project_tools.zig), the newest 26
+# (out since 2026-05-05, long-term since 2026-10-28; 27 is due on
+# 2027-04-22: https://github.com/nodejs/Release). The newest runs the
+# adapter's own tests, the example's build and the whole of
+# test-project, on four machines more. The jobs of the oldest keep the
+# names they had, which a merge is held to.
 jobs:
   # Decides whether the heavy jobs below need to run. They are skipped for
   # a change that touches only files none of them reads:
@@ -241,6 +251,7 @@ jobs:
       matrix:
         include:
           - { os: 'ubuntu-latest', node: '22' }
+          - { os: 'ubuntu-latest', node: '26' }
           # macOS: test native addon loading on real hardware.
           # Pinned to macos-15: from the macOS 26.4 SDK on, libSystem's
           # stub lists only arm64e-macos, and Zig 0.14.1 does not match
@@ -264,6 +275,10 @@ jobs:
       # lockfile pins.
       - run: npm ci
       - run: ./zig/zig build ci -- examples
+      # The adapter's own tests, on the newest Node. On the oldest they
+      # are part of `ci -- test-sim` (the job `test`).
+      - if: matrix.node != '22'
+        run: ./zig/zig build test-adapter
 
   # The tests that scaffold a project and run it end to end, on three
   # machines. A part is every third test of the list compiled into the
@@ -277,12 +292,17 @@ jobs:
       fail-fast: false
       matrix:
         part: ['1/3', '2/3', '3/3']
+        node: ['22', '26']
+    # The oldest Node's jobs are named as before there were two:
+    # `test-project (1/3)`. The newest's say so: `test-project (1/3, node 26)`.
+    name: test-project (${{ matrix.part }}${{ matrix.node != '22' && format(', node {0}', matrix.node) || '' }})
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - run: sh zig/download.sh
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        with: { node-version: '22' }
+        with: { node-version: '${{ matrix.node }}' }
       - run: npm ci
       # `kissly check` runs a worker's own code in a network of its own
       # (src/check_worker_sandbox.zig), which Ubuntu 24.04 refuses a plain

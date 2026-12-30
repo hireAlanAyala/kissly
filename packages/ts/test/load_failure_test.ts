@@ -172,8 +172,16 @@ is("in a helper, called as the file loads", {
     source: `import "${here}b.ts";\n${above}`,
     files: { "src/b.ts": "throw 5;\n" },
   });
+  // Node 26 says three lines of its own first, whoever catches the
+  // throw: an empty one, the place in its loader that ran the file, and
+  // a mark under it (`node:internal/modules/esm/module_job:702`, seen
+  // with no framework: a module of `throw 5;`, imported and caught).
+  // Node 22 says nothing. They are not the framework's to keep back; its
+  // own words follow them, whole.
+  const nodes = /^\nnode:internal\/[^\n]*\n[^\n]*\n[^\n]*\n/;
   check("no Error, so no line: the file that threw it, not its importer",
-    value.startsWith("error[handlers_threw]: a handler file threw as it loaded: 5, not an Error\n --> src/b.ts\n"),
+    value.replace(nodes, "").startsWith("error[handlers_threw]: a handler file threw as it loaded: " +
+      "5, not an Error\n --> src/b.ts\n"),
     value);
 
   const inside = said({

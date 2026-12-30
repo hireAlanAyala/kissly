@@ -1429,6 +1429,9 @@ fn build_project_tests(
     project_tests.root_module.addOptions("test_options", project_tests_options);
     // `constants.zig`, which a limit the tests read is worked out from.
     project_tests.root_module.addOptions("build_options", options.build_options);
+    // The server's bus, which makes its region with the C library's
+    // `shm_open` (`src/project_tests_handoff.zig`).
+    project_tests.linkLibC();
 
     // Several processes that share the tests, and a check after them that
     // every test ran.

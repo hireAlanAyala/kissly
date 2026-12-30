@@ -359,6 +359,153 @@ function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer
     word(region, 0, HandoffRegion.assignment) === g2);
 }
 
+// --- A run given up on, which goes on (docs/plans/sidecar-core.md, step
+// 2): stopped while its function runs, and finished with nothing by its
+// host. The slot is then the same process's next run. Whatever the old
+// run's function still calls is refused and stores nothing, and what it
+// was given is its own: the next run's QUERY and RESULT are, as the
+// server reads them, that run's to the byte. The Zig process code does
+// not hold this yet (src/dte/shm_process.zig, "today, a known fault").
+{
+  console.log("a run given up on, which goes on:");
+  const region = regionMake();
+  const slots = workerSlotsOpen(region.name, mine);
+  const gA = publish(region, 0, mine, 70n, "w");
+  const callA = slots.take() as WorkerCall;
+  wordSet(region, 0, HandoffRegion.cancel, gA);
+  check("the run is stopped", slots.cancelled(callA));
+  slots.finishNothing(callA);
+  check("its host finishes it with nothing", word(region, 0, HandoffRegion.done) === gA &&
+    responseLen(region, 0) === 0);
+  wordSet(region, 0, HandoffRegion.assignment, 0n);
+  const gB = publish(region, 0, mine, 71n, "w");
+  const callB = slots.take() as WorkerCall;
+  check("the slot is the same process's next run", callB.slot === 0 && callB.assignment === gB &&
+    callB.requestId === 71n);
+
+  // Everything of the slot the server reads, or a process stores.
+  const answerAt = headerOf(0) + HandoffRegion.requestAreaOffset + frameMax;
+  const stored = (): string => [
+    word(region, 0, HandoffRegion.turn), word(region, 0, HandoffRegion.done),
+    word(region, 0, HandoffRegion.assignment), responseLen(region, 0),
+    region.buf.readUInt32LE(headerOf(0) + HandoffRegion.responseCrc),
+    region.buf.subarray(answerAt, answerAt + frameMax).toString("hex"),
+  ].join(",");
+  const queryA = Buffer.from([0x12, 0, 0, 0, 0, 0, 0, 0, 70, 0, 0, 0, 1, 0x41, 0, 0]);
+  const resultA = Buffer.from([0x11, 0, 0, 0, 0, 0, 0, 0, 70, 0, 0x11, 0x11]);
+  // What the old run's function can still do: each call, and a write
+  // over all it was given.
+  const oldRunGoesOn = (when: string): void => {
+    const before = stored();
+    const refused = (what: string, f: () => unknown) =>
+      check(`${when}: the old run's ${what}: refused, nothing stored`,
+        thrownBy(f).includes("is not held under assignment") && stored() === before);
+    refused("first QUERY", () => slots.query(callA, 1, queryA));
+    refused("next QUERY", () => slots.query(callA, 2, queryA));
+    refused("look for a reply", () => slots.reply(callA, 1, 0));
+    refused("look at cancel", () => slots.cancelled(callA));
+    refused("RESULT", () => slots.finish(callA, resultA));
+    refused("finish with nothing", () => slots.finishNothing(callA));
+    callA.name.fill(0xee);
+    callA.args.fill(0xee);
+    check(`${when}: the old run's writes over its name and args: nothing stored, and the next ` +
+      "run's are its own", stored() === before && decoder.decode(callB.name) === "w" &&
+      Buffer.from(callB.args).equals(Buffer.from([1, 2, 3, 4])));
+    check(`${when}: the slot is not held under the old assignment`, !slots.held(callA));
+  };
+
+  oldRunGoesOn("before the next run stored anything");
+  const queryB = Buffer.from([0x12, 0, 0, 0, 0, 0, 0, 0, 71, 0, 0, 0, 1, 0x42, 0, 0]);
+  check("the next run's QUERY stands", slots.query(callB, 1, queryB));
+  const queryRead = (): boolean => word(region, 0, HandoffRegion.turn) === gB + 1n &&
+    responseLen(region, 0) === queryB.length &&
+    region.buf.subarray(answerAt, answerAt + queryB.length).equals(queryB) &&
+    region.buf.readUInt32LE(headerOf(0) + HandoffRegion.responseCrc) ===
+      crcFrame(queryB.length, queryB);
+  check("as the server reads it: its own, with its length and CRC", queryRead());
+  oldRunGoesOn("while the next run's QUERY stands");
+  check("still its own", queryRead());
+
+  requestWrite(region, 0, queryResult(71n, 0, [9]));
+  wordSet(region, 0, HandoffRegion.reply, gB + 1n);
+  oldRunGoesOn("while the next run's answer waits");
+  const reply = slots.reply(callB, 1, 0);
+  check("the next run takes its answer", reply.kind === "answer" &&
+    Buffer.from(reply.frame).equals(queryResult(71n, 0, [9])));
+
+  const resultB = Buffer.from([0x11, 0, 0, 0, 0, 0, 0, 0, 71, 0, 0x22, 0x22]);
+  slots.finish(callB, resultB);
+  const resultRead = (): boolean => word(region, 0, HandoffRegion.done) === gB &&
+    responseLen(region, 0) === resultB.length &&
+    region.buf.subarray(answerAt, answerAt + resultB.length).equals(resultB) &&
+    region.buf.readUInt32LE(headerOf(0) + HandoffRegion.responseCrc) ===
+      crcFrame(resultB.length, resultB);
+  check("the next run's RESULT, as the server reads it: its own", resultRead());
+  oldRunGoesOn("after the next run finished");
+  check("still its own", resultRead());
+}
+
+// --- No byte past a CALL's end, or a reply's, reaches a run: after a long
+// one, a short one is its own bytes and no more. The native code copies
+// every CALL and every reply through one buffer of its own.
+{
+  console.log("a short CALL after a long one, a short reply after a long one:");
+  const region = regionMake();
+  const slots = workerSlotsOpen(region.name, mine);
+  const marked = (bytes: Uint8Array): number => {
+    let count = 0;
+    for (const byte of new Uint8Array(bytes.buffer)) if (byte === 0xaa) count += 1;
+    return count;
+  };
+
+  // A CALL that fills the request area, every byte of its args 0xAA.
+  const longArgs = new Uint8Array(frameMax - (1 + 8 + 2 + 1)).fill(0xaa);
+  const longFrame = new Uint8Array(frameMax);
+  const longLength = buildCallFrame(longFrame, 80n, "w", longArgs);
+  check("the long CALL fills the area", longLength === frameMax);
+  requestWrite(region, 0, longFrame);
+  wordSet(region, 0, HandoffRegion.owner, mine);
+  const gLong = region.next;
+  region.next += HandoffRegion.assignmentStep;
+  wordSet(region, 0, HandoffRegion.assignment, gLong);
+  const callLong = slots.take() as WorkerCall;
+  check("the long CALL's args, whole", Buffer.from(callLong.args).equals(Buffer.from(longArgs)));
+  slots.finishNothing(callLong);
+  wordSet(region, 0, HandoffRegion.assignment, 0n);
+
+  // The short one, in the same slot and in the other.
+  for (const slot of [0, 1]) {
+    const g = publish(region, slot, mine, 81n + BigInt(slot), "w");
+    const call = slots.take() as WorkerCall;
+    check(`slot ${slot}: the short CALL's args and name are its own, to the byte`,
+      call !== null && call.assignment === g &&
+      Buffer.from(call.args).equals(Buffer.from([1, 2, 3, 4])) && decoder.decode(call.name) === "w");
+    check(`slot ${slot}: and the memory behind them holds no byte of the long one`,
+      marked(call.args) === 0 && marked(call.name) === 0,
+      `${marked(call.args)} in the args, ${marked(call.name)} in the name`);
+
+    // A reply that fills the area, then a short one.
+    const query = Buffer.from([0x12, 0, 0, 0, 0, 0, 0, 0, 81 + slot, 0, 0, 0, 1, 0x41, 0, 0]);
+    check(`slot ${slot}: a QUERY stands`, slots.query(call, 1, query));
+    const longReply = queryResult(call.requestId, 0, new Array(frameMax - 12).fill(0xaa));
+    requestWrite(region, slot, longReply);
+    wordSet(region, slot, HandoffRegion.reply, g + 1n);
+    const first = slots.reply(call, 1, 0);
+    check(`slot ${slot}: the long reply, whole`, first.kind === "answer" &&
+      Buffer.from(first.frame).equals(longReply));
+    query.writeUInt16BE(1, 9);
+    check(`slot ${slot}: the second QUERY stands`, slots.query(call, 2, query));
+    requestWrite(region, slot, queryResult(call.requestId, 1, [7]));
+    wordSet(region, slot, HandoffRegion.reply, g + 2n);
+    const second = slots.reply(call, 2, 1);
+    check(`slot ${slot}: the short reply is its own, to the byte`, second.kind === "answer" &&
+      Buffer.from(second.frame).equals(queryResult(call.requestId, 1, [7])));
+    check(`slot ${slot}: and the memory behind it holds no byte of the long one`,
+      second.kind === "answer" && marked(second.frame) === 0);
+    slots.finishNothing(call);
+  }
+}
+
 // --- The finish: the RESULT, its length and CRC, then done = g.
 {
   console.log("the finish:");
