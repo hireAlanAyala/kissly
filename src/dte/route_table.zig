@@ -50,6 +50,36 @@ pub inline fn find(comptime routes: anytype, method: http.Method, path: []const 
     return null;
 }
 
+/// A route that a request misses by its `:id` alone.
+pub const IdMalformed = struct {
+    /// The route's place in the table.
+    index: usize,
+    /// What stands in the id's place: a slice of the request's path.
+    text: []const u8,
+};
+
+/// Of a request that is for no route (`find` gave none): the first route
+/// whose method and pattern it has, with something in the place of the
+/// `:id` that is no id. Null when there is none. Asked only to say why,
+/// so it is no part of a request's path.
+pub fn find_id_malformed(
+    comptime routes: anytype,
+    method: http.Method,
+    path: []const u8,
+) ?IdMalformed {
+    inline for (routes, 0..) |route, index| {
+        if (method == route.method) {
+            if (parse.match_route(path, route.pattern)) |params| {
+                // Pair: with an id, or a pattern that has none, `find`
+                // had this route.
+                assert(parse.route_params_id(&params) == null);
+                return .{ .index = index, .text = params.get("id").? };
+            }
+        }
+    }
+    return null;
+}
+
 /// The order of the table: of two patterns that match one address, the
 /// one with more fixed text, which is the one that wins, comes before.
 /// Patterns that never do are in an order too, so that the table is the
@@ -266,4 +296,51 @@ test "route table: a request is for one route, the vectors" {
         .text,
         out.items,
     );
+}
+
+test "route table: a request that misses its route by the id alone" {
+    const routes = [_]TestRoute{
+        .{ .action = "get_order", .method = .get, .pattern = "/orders/:id" },
+        .{ .action = "drop_order", .method = .delete, .pattern = "/orders/:id" },
+        .{ .action = "order_part", .method = .get, .pattern = "/orders/:id/:part" },
+        .{ .action = "get_page", .method = .post, .pattern = "/pages/:name" },
+    };
+    const cases = [_]struct {
+        method: http.Method,
+        path: []const u8,
+        action: ?[]const u8,
+        text: []const u8 = "",
+    }{
+        .{ .method = .get, .path = "/orders/abc", .action = "get_order", .text = "abc" },
+        .{ .method = .delete, .path = "/orders/abc", .action = "drop_order", .text = "abc" },
+        .{ .method = .get, .path = "/orders/7/lines", .action = "order_part", .text = "7" },
+        .{
+            .method = .get,
+            .path = "/orders/" ++ vector_upper,
+            .action = "get_order",
+            .text = vector_upper,
+        },
+        .{
+            .method = .get,
+            .path = "/orders/" ++ vector_zeros,
+            .action = "get_order",
+            .text = vector_zeros,
+        },
+        // Another method, another number of parts, nothing in the id's
+        // place, no route at all: the id is not what is wrong.
+        .{ .method = .put, .path = "/orders/abc", .action = null },
+        .{ .method = .get, .path = "/orders/abc/lines/1", .action = null },
+        .{ .method = .get, .path = "/orders/", .action = null },
+        .{ .method = .get, .path = "/order/abc", .action = null },
+        .{ .method = .get, .path = "/pages/abc", .action = null },
+    };
+    for (cases) |case| {
+        errdefer std.debug.print("{s} {s}\n", .{ @tagName(case.method), case.path });
+        try std.testing.expectEqual(null, find(routes, case.method, case.path));
+        const missed = find_id_malformed(routes, case.method, case.path);
+        try std.testing.expectEqual(case.action == null, missed == null);
+        const action = case.action orelse continue;
+        try std.testing.expectEqualStrings(action, routes[missed.?.index].action);
+        try std.testing.expectEqualStrings(case.text, missed.?.text);
+    }
 }

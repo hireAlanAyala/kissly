@@ -2742,7 +2742,14 @@ test "example shop: an order is checked before it is placed" {
     };
     for (paths_refused) |path| {
         const answer = try dev.request_with_cookie(.GET, path, null, cookie);
-        try std.testing.expectEqualStrings("invalid request\n", answer.response.body);
+        // `dev` says that the id is what is wrong with it.
+        const malformed_id = comptime failure_page.declined_words(.address_id_malformed);
+        try std.testing.expectEqualStrings(
+            try shell.fmt("invalid request\nget_order: {s}{s}\n", .{
+                malformed_id, path["/orders/".len..],
+            }),
+            answer.response.body,
+        );
     }
 }
 

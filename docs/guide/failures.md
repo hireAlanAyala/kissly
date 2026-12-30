@@ -188,6 +188,17 @@ ref=5be1...: .create_order: turned away: its route returned null: the page sent 
 Requests to addresses that are no route's are said the same way: the
 first in a minute with its address, then how many more there were.
 
+An address that is an action's but for its `:id` runs nothing either: an
+id is 32 lowercase hex digits, not all zero. The log names the action and
+what stood in the id's place, and under `dev` the page does too:
+
+```
+unmapped request: get /book/abc fd=9: .show_book: the id in the address is none (one is 32 lowercase hex digits, not all zero; a parameter of another name, as `:slug`, takes any text), so the action did not run: abc
+```
+
+Look at the link that led there. If the address is meant to hold a name
+and not an id, call the parameter something else in the route.
+
 A `db.query` that finds a second row is `query_several_rows`, the
 application's too: its record names the query and its SQL
 ([the rows](actions.md#prefetch-the-rows)). SQL that asks for the current time is
