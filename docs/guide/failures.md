@@ -158,11 +158,17 @@ record ([When it stops saving](build-dev-deploy.md#when-it-stops-saving)).
 
 A query of a prefetch gets those of the database's file as well: `database_locked` and
 the four after it. The record says what
-the database said, which write it was and its SQL:
+the database said, which write it was and its SQL. For the first three,
+which your code can put right, it ends with the file and line of the
+`db.execute`:
 
 ```
-CHECK constraint failed: product_inventory_not_negative, in write 1: UPDATE products SET inventory = inventory - ?2 WHERE id = ?1
+CHECK constraint failed: product_inventory_not_negative, in write 1: UPDATE products SET inventory = inventory - ?2 WHERE id = ?1 (at src/oversell.ts:22:3)
 ```
+
+The same SQL written twice in one `handle` is two lines, and both are
+said: `src/book.ts:28:5 or src/book.ts:31:5`. Which of them ran is not
+known.
 
 A `route` that ran and did not accept the request has a cause too. The
 browser gets the answer of an address that does not exist, and under

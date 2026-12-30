@@ -2584,6 +2584,21 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             assert(self.write_failure_len > 0);
         }
 
+        /// Say where the write is written that `write_failure` is of, at
+        /// its end. A long SQL is cut before it, and the place never.
+        pub fn write_failure_place_set(self: *Storage, place: []const u8) void {
+            assert(place.len > 0);
+            var buffer: [proto.failure_text_max]u8 = undefined;
+            const failure: proto.Failure = .{
+                .class = .threw, // Of no matter to the words.
+                .place = place,
+                .text = self.write_failure(),
+            };
+            const said = failure.said(&buffer);
+            stdx.copy_disjoint(.inexact, u8, &self.write_failure_buf, said);
+            self.write_failure_len = @intCast(said.len);
+        }
+
         /// Prepare a runtime SQL statement. Returns null on failure:
         /// SQL SQLite refuses, or SQL that holds no statement.
         /// SQL is []const u8 (length-prefixed from wire), not null-terminated.
@@ -4679,6 +4694,12 @@ test "execute_raw: a refused write says what SQLite said, which write, and its S
             "CHECK constraint failed: stock_not_negative, in write 2: " ++ oversold,
             s.write_failure(),
         );
+        s.write_failure_place_set("src/oversell.ts:9:3");
+        try std.testing.expectEqualStrings(
+            "CHECK constraint failed: stock_not_negative, in write 2: " ++ oversold ++
+                " (at src/oversell.ts:9:3)",
+            s.write_failure(),
+        );
         try std.testing.expect(s.in_transaction());
         s.rollback();
         try std.testing.expectEqual(@as(i64, 1), s.query(Stock, stock_sql, .{}).?.n);
@@ -4698,6 +4719,12 @@ test "execute_raw: a refused write says what SQLite said, which write, and its S
             failure,
             "no such column: missing, in write 1: UPDATE stock SET missing = 1",
         ));
+        // Its place takes the room of the SQL's end, and is whole.
+        const place = " (at src/pay.ts:31:3)";
+        s.write_failure_place_set("src/pay.ts:31:3");
+        const placed = s.write_failure();
+        try std.testing.expectEqual(@as(usize, proto.failure_text_max), placed.len);
+        try std.testing.expect(std.mem.endsWith(u8, placed, place));
         s.rollback();
     }
     // A conflict clause of ROLLBACK ends the transaction in SQLite, with

@@ -17,7 +17,9 @@
 //! - every file of the scanned directory that is not code (a `.sql`, a
 //!   `.json` a handler reads at run time), as it is now;
 //! - the `package.json` of each directory a copied file is in, which
-//!   tells the loader what kind of module a `.js` is.
+//!   tells the loader what kind of module a `.js` is;
+//! - the list of where each write is written, which the server reads
+//!   after one failed (`dte/write_places.zig`).
 //!
 //! And nothing else: no file of code the build did not read, and no
 //! link back into the project. So an import that the loader resolves
@@ -53,11 +55,13 @@ const command_error = @import("command_error.zig");
 const assert = std.debug.assert;
 
 const annotation_code = @import("annotation_code.zig");
+const annotation_write_places = @import("annotation_write_places.zig");
 const scanner = @import("annotation_scanner.zig");
 const client_build = @import("client_build.zig");
 const closure_reader = @import("client_closure.zig");
 const client_assets = @import("client_assets.zig");
 const diagnostic = @import("build_diagnostic.zig");
+const write_places = @import("dte/write_places.zig");
 
 const Annotation = scanner.Annotation;
 const FileRecord = scanner.FileRecord;
@@ -278,13 +282,17 @@ fn next_path_of(arena: std.mem.Allocator, path: []const u8) ![]const u8 {
     return std.fmt.allocPrint(arena, "{s}.next", .{path});
 }
 
-/// Writes the copy and the client file beside the ones that run
+/// Writes the copy, with the list of where each write is written
+/// (`dte/write_places.zig`), and the client file beside the ones that run
 /// (`<run_dir>.next`, `<table_path>.next`); leaves neither when the
 /// scan read no file in a sidecar's language. `swap` puts them in
 /// place.
 pub fn write(
     arena: std.mem.Allocator,
     scan_dir: []const u8,
+    annotations: []const Annotation,
+    /// The handler files' code, at the files' indexes.
+    codes: []const scanner.CodeRecord,
     files: []const FileRecord,
     result: Result,
     options: Options,
@@ -300,6 +308,10 @@ pub fn write(
     defer next.close();
 
     try copy_write(arena, next, scan_dir, scan_path, files, result);
+    try next.writeFile(.{
+        .sub_path = write_places.file_name,
+        .data = try annotation_write_places.text(arena, annotations, codes, files, result.members),
+    });
     try cwd.writeFile(.{ .sub_path = table_next_path, .data = result.output.table });
 }
 
@@ -597,7 +609,7 @@ test "annotation_client: the copy is what the scan read, and changes places afte
     try cwd.deleteFile("handlers/deep/gone.ts");
     try cwd.writeFile(.{ .sub_path = "handlers/new.ts", .data = "export const late = 1;\n" });
     try cwd.symLink("walker@host.1234", "handlers/.#page.ts", .{});
-    try write(arena, "handlers/", files, first, options);
+    try write(arena, "handlers/", &render, codes_first, files, first, options);
 
     // Nothing runs from it yet.
     try testing.expectError(error.FileNotFound, cwd.access("framework/run", .{}));
@@ -650,7 +662,7 @@ test "annotation_client: the copy is what the scan read, and changes places afte
     const second =
         try check(arena, &list, &render, codes_second, &files_second, "handlers", options);
     try testing.expectEqual(@as(u32, 0), list.errors_total);
-    try write(arena, "handlers", files_second.items, second, options);
+    try write(arena, "handlers", &render, codes_second, files_second.items, second, options);
     const still = try cwd.readFileAlloc(arena, "framework/run/handlers/page.ts", 1 << 20);
     try testing.expectEqualStrings(copied, still);
     try testing.expectEqualStrings(
@@ -684,7 +696,7 @@ test "annotation_client: the copy is what the scan read, and changes places afte
     const third = try check(arena, &list, &render, codes_third, &files_third, "handlers", options);
     try testing.expectEqual(@as(u32, 0), list.errors_total);
     try testing.expectEqual(@as(usize, 0), third.output.pieces.len);
-    try write(arena, "handlers", files_third.items, third, options);
+    try write(arena, "handlers", &render, codes_third, files_third.items, third, options);
     try swap(arena, options);
     try testing.expectEqualStrings(
         page_plain,
@@ -699,7 +711,7 @@ test "annotation_client: the copy is what the scan read, and changes places afte
     var files_none = std.ArrayList(FileRecord).init(arena);
     const none = try check(arena, &list, &.{}, &.{}, &files_none, "handlers", options);
     try testing.expect(none.scan_path == null);
-    try write(arena, "handlers", files_none.items, none, options);
+    try write(arena, "handlers", &.{}, &.{}, files_none.items, none, options);
     try swap(arena, options);
     try testing.expectError(error.FileNotFound, cwd.access("framework/run", .{}));
     try testing.expectError(error.FileNotFound, cwd.access(table_path_default, .{}));

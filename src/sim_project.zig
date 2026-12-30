@@ -26,6 +26,7 @@ const assert = std.debug.assert;
 
 const stdx = @import("stdx");
 const App = @import("app.zig");
+const build_lock = @import("build_lock.zig");
 const auth = @import("dte/auth.zig");
 const constants = @import("dte/constants.zig");
 const command = @import("failures_command.zig");
@@ -45,6 +46,7 @@ const SimIO = sim_io.SimIO;
 const Time = @import("dte/time.zig").Time;
 const Trace = @import("trace.zig");
 
+const write_places = @import("dte/write_places.zig");
 pub const Server = @import("dte/server.zig").ServerType(App, SimIO, App.Storage);
 const StateMachine = @import("state_machine.zig").StateMachineType(App.Storage);
 
@@ -83,6 +85,10 @@ const tick_ns = constants.tick_ms * std.time.ns_per_ms;
 /// the 2^31 ticks past which the server's own differences between two
 /// ticks would wrap (`cron.Schedule.advance`).
 pub const ticks_due_max: u32 = std.time.s_per_day * std.time.ms_per_s / constants.tick_ms;
+/// Where each write of the handlers is written: in `check`'s copy of
+/// them, which the handlers' process loads.
+const write_places_path = build_lock.check_run_path ++ "/" ++ write_places.file_name;
+
 /// More than any request takes when nothing is wrong: a page of the
 /// largest size, sent in random parts, takes a few hundred.
 const ticks_max = 2_000;
@@ -343,6 +349,7 @@ pub fn SimulationType(comptime Driver: type) type {
             errdefer sim.server.deinit(sim.allocator);
             sim.server.wire_connections();
             sim.server.failures = &sim.failures;
+            sim.server.write_places_path = write_places_path;
             if (App.uses_pack) try sim.packs_start();
             errdefer if (App.uses_pack) sim.packs_stop();
             // A test's server is a site's: every cron and worker runs.
