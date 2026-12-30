@@ -23,6 +23,29 @@ purpose, let a stranger attack it. Kissly's own code gets that in places only.
 | 5 | **Old applications are tests.** One of each version with its data, built and upgraded with every change | How "like SQLite on API churn" is kept | before the first outside person |
 | 6 | **A newcomer for each release.** A new agent builds a small feature from the guide's first page alone | Faults of the guide and the errors, before a person meets them | before the first outside person |
 
+## How far we follow TigerBeetle
+
+The owner, 2026-12-30: a sensible balance, that follows their philosophy and
+considers that LLMs write most of this code. TigerBeetle refuses commits written by
+one, as each line is understood by a second engineer. We have no such reader.
+Both advisers were asked, apart; where they agree it is written here.
+
+- **Kept as theirs**: limits, assertions, simulation, fuzzing, few
+  dependencies. They hold whoever typed the code.
+- **Replaced**: the reader of every line. By rules written before the code, a
+  checker that shares nothing with what it checks, faults planted that the tests
+  must notice, and real power cuts and restores. Two agents agreeing is weak: they
+  may share one misunderstanding.
+- **Not replaced by anything**: somebody who understands. The owner is asked to
+  understand the few promises whose failure loses data or lets a stranger in, and
+  what keeps each, and not every line.
+- **Dropped**: that each line is written by hand.
+- Copied code is looked at hardest where we changed what it assumed.
+
+First before the outside person, by both: the promises with their proof
+(habit 3), and the edit that breaks each, run by a script (habit 4), for data,
+sign-in and what one person may see of another's.
+
 ## The agent file
 
 `CLAUDE.md` is 34,311 words, and every agent that starts pays for all of it.

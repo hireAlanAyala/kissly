@@ -70,8 +70,8 @@ One reading says little. Over the last 40 changes, the tenth part's edges:
 | Requests a second | 2.3 times |
 
 - [ ] A script holds the middle of the newest changes against the middle of those
-  before, and names a number that moved and the first change it shows in. It runs
-  on main, refuses nothing, and writes on the dashboard. A slow drift, which no
+  before, and names a number that moved and the first change it shows in. Three
+  numbers are watched and the others only kept. It runs on main, refuses nothing, and writes on the dashboard. A slow drift, which no
   comparison of two neighbours sees, is what it is for.
 - [ ] The service outside is dropped if it stays silent: each try costs about two
   minutes.
@@ -86,10 +86,14 @@ One reading says little. Over the last 40 changes, the tenth part's edges:
   that one out when we copied; it comes back.
 - **What may refuse a change:**
   - Memory and sizes: a fixed limit, as they hardly vary.
-  - Time: only old and new in turn on one machine, and only a large jump. This is
-    ours and not TigerBeetle's. If it refuses changes that slowed nothing, it goes
-    back to being a number.
+  - Time, on GitHub's machines: never. Old and new in turn there say what they
+    find and refuse nothing (both advisers, 2026-12-30).
+  - Time, on a rented machine, for a change on the path of a request: a loss that
+    repeats. Unclear is measured again, never passed.
+  - Instructions counted at a fixed load, once we know how steady they are.
   - Requests a second and the disk: never. The same code gave 3,000 to 24,000 on
     GitHub's machines.
+- **Two bases, not one**: the version before, and a fixed old one. Held against
+  yesterday only, many small losses pass one at a time.
 - **Figures to trust**: the whole application on a rented machine before each
   release, for well under a dollar.
