@@ -28,13 +28,14 @@ const start_error = @import("start_error.zig");
 const log = std.log.scoped(.database_lock);
 
 /// The tries for a lock another process holds, 50 ms apart. What it
-/// bounds: the wait of a start beside a server that is running, one
-/// second. Why there is one: io_uring keeps a killed process's
+/// bounds: the wait of a start beside a server that is running, two
+/// seconds. Why there is one: io_uring keeps a killed process's
 /// descriptors open until its last operations have ended, so `dev`, or
 /// a supervisor, that starts the next server at once meets the lock of
-/// one that is gone. TigerBeetle tries three times. What the last
-/// failure gets: `error.DatabaseInUse`, and the start is refused.
-const attempts_max = 20;
+/// one that is gone. Why 40: TigerBeetle's number for the same lock;
+/// with 20 a start after a kill still failed daily in their crash
+/// tests. What the last failure gets: `error.DatabaseInUse`, and the start is refused.
+const attempts_max = 40;
 const attempt_interval_ns = 50 * std.time.ns_per_ms;
 
 pub const Error = error{ DatabaseInUse, DatabaseLinked, DatabaseUnopenable };

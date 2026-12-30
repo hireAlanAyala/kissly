@@ -6,6 +6,16 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#000](https://github.com/hireAlanAyala/kissly/pull/000)
+
+  Three faults TigerBeetle mended after we copied its files, mended here the same way.
+
+  - A comparison that the pinned Zig compiler can compile wrongly, used on the failure record at
+    every start, is written so that it cannot (`stdx.equal_bytes`).
+  - A server started right after one was killed waits up to two seconds for the database's lock,
+    not one: the system can hold a dead process's lock for a while.
+  - The actions CI runs are named by commit, not by a tag that can be moved.
+
 - [#216](https://github.com/hireAlanAyala/kissly/pull/216)
 
   The sidecar bridge's parts are measured apart, and tracked: the server publishing a CALL, a
