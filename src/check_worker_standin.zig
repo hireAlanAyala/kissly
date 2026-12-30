@@ -260,8 +260,8 @@ pub const Options = struct {
     names_path: [*:0]const u8,
     /// Where what the process prints as errors is kept.
     errors_path: [*:0]const u8,
-    /// `TMPDIR`, when `check` has one.
-    temporary: ?[*:0]const u8,
+    /// `TMPDIR`, as the worker is given it.
+    temporary: [*:0]const u8,
     /// The project's `.env` files: empty for the worker.
     hidden: []const [*:0]const u8,
     worker: []const u8,

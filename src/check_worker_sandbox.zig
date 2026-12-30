@@ -143,8 +143,8 @@ pub const names_file = "nameserver 127.0.0.1\noptions timeout:1 attempts:1\n";
 pub const Files = struct {
     /// A file that holds `names_file`.
     names_path: [*:0]const u8,
-    /// `TMPDIR`, when `check` has one.
-    temporary: ?[*:0]const u8,
+    /// `TMPDIR`, as the worker is given it.
+    temporary: [*:0]const u8,
     /// Files that are empty for the worker: the project's `.env` files.
     hidden: []const [*:0]const u8,
 };
@@ -176,7 +176,7 @@ const temporary_size_max = "size=256m,mode=1777";
 /// The folder every program of the machine puts its files of the moment
 /// in. Named here to be covered: the worker's process sees an empty one of
 /// its own in its place, and nothing is made in the machine's.
-const shared_temporary = "/tmp";
+pub const shared_temporary = "/tmp";
 
 pub fn files_hold(files: *const Files) ?Refusal {
     // Nothing mounted here is seen outside.
@@ -192,16 +192,16 @@ pub fn files_hold(files: *const Files) ?Refusal {
     if (!read_only("/", true)) return .read_only;
 
     if (!temporary_make(shared_temporary)) return .temporary;
-    if (files.temporary) |folder| {
-        // A `TMPDIR` under /tmp is under the new one now: made there.
-        std.fs.cwd().makePath(std.mem.span(folder)) catch {};
-        // Over what it was, unless it is the folder just made: one that is
-        // not there at all was no folder for the worker before either.
-        const there = std.fs.cwd().statFile(std.mem.span(folder)) catch null;
-        const ours = if (there) |stat| stat.kind == .directory else false;
-        if (ours and !under(std.mem.span(folder), shared_temporary)) {
-            if (!temporary_make(folder)) return .temporary;
-        }
+    const folder = std.mem.span(files.temporary);
+    assert(folder.len > 0);
+    // A `TMPDIR` under /tmp is under the new one now: made there.
+    std.fs.cwd().makePath(folder) catch {};
+    // Over what it was, unless it is the folder just made: one that is
+    // not there at all was no folder for the worker before either.
+    const there = std.fs.cwd().statFile(folder) catch null;
+    const ours = if (there) |stat| stat.kind == .directory else false;
+    if (ours and !under(folder, shared_temporary)) {
+        if (!temporary_make(files.temporary)) return .temporary;
     }
     if (files.hidden.len == 0) return null;
     const empty = shared_temporary ++ "/.check-empty";

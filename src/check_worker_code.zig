@@ -117,9 +117,18 @@ const standin_limit_ms = standin.tries_count * standin.Case.all.len *
     (standin.load_limit_ms + standin.run_limit_ms + standin.stop_grace_ms + 1000);
 
 /// The variables of `check`'s environment that the workers' process is
-/// given, when they are set: where programs are, and where files of the
-/// moment go. Nothing else of it: an application's keys are in the rest.
-const environment_passed = [_][]const u8{ "PATH", "HOME", "TMPDIR" };
+/// given, when they are set: where programs are. Nothing else of it but
+/// `TMPDIR` (`temporary_folder`): an application's keys are in the rest.
+const environment_passed = [_][]const u8{ "PATH", "HOME" };
+
+/// Where files of the moment go: `TMPDIR`, and `/tmp` where `check` has
+/// none. The worker is always given one: many machines set none, and what
+/// a worker did there would be written otherwise in `workers.txt`, which
+/// is to be the same on every machine.
+fn temporary_folder() [:0]const u8 {
+    const folder = posix.getenv("TMPDIR") orelse return sandbox.shared_temporary;
+    return if (folder.len > 0) folder else sandbox.shared_temporary;
+}
 
 /// An answer of the test's database to a worker's query.
 pub const Answer = union(enum) {
@@ -271,10 +280,6 @@ pub const Runs = struct {
             ended.worker,
         });
         const environment = try environment_make(arena);
-        const temporary: ?[*:0]const u8 = if (posix.getenv("TMPDIR")) |folder|
-            (try arena.dupeZ(u8, folder)).ptr
-        else
-            null;
 
         const to_check = try posix.pipe2(.{ .CLOEXEC = true });
         const from_check = try posix.pipe2(.{ .CLOEXEC = true });
@@ -283,7 +288,7 @@ pub const Runs = struct {
             .environment = environment,
             .names_path = names_path,
             .errors_path = errors_path,
-            .temporary = temporary,
+            .temporary = temporary_folder(),
             .hidden = runs.project.?.hidden,
             .worker = ended.worker,
             .id = id,
@@ -468,12 +473,16 @@ fn environment_make(arena: std.mem.Allocator) ![]const [*:0]const u8 {
         const value = posix.getenv(name) orelse continue;
         try environment.append(arena, try std.fmt.allocPrintZ(arena, "{s}={s}", .{ name, value }));
     }
+    const temporary = temporary_folder();
+    assert(temporary.len > 0);
+    try environment.append(arena, try std.fmt.allocPrintZ(arena, "TMPDIR={s}", .{temporary}));
     assert(environment.items.len <= standin.environment_max);
     return environment.items;
 }
 
 comptime {
-    assert(environment_passed.len <= standin.environment_max);
+    // And `TMPDIR`.
+    assert(environment_passed.len + 1 <= standin.environment_max);
 }
 
 /// The folders of this machine that a worker's words may hold, which
@@ -482,7 +491,7 @@ fn folders_make(arena: std.mem.Allocator) !said.Folders {
     return .{
         .project = try std.fs.cwd().realpathAlloc(arena, "."),
         .home = posix.getenv("HOME") orelse "",
-        .temporary = posix.getenv("TMPDIR") orelse "",
+        .temporary = temporary_folder(),
     };
 }
 

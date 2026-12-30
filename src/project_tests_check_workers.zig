@@ -150,7 +150,12 @@ const kept_run = "framework/check/workers/charge.run";
 const Said = struct { exit: u8, stdout: []const u8, stderr: []const u8 };
 
 fn check(shell: *Shell) !Said {
-    const result = try shell.exec_raw("{cli} check", .{ .cli = project_tests.cli_exe });
+    return check_after(shell, "");
+}
+
+/// `before`: what stands before the command.
+fn check_after(shell: *Shell, comptime before: []const u8) !Said {
+    const result = try shell.exec_raw(before ++ "{cli} check", .{ .cli = project_tests.cli_exe });
     return .{
         .exit = switch (result.term) {
             .Exited => |code| code,
@@ -565,7 +570,9 @@ test "scaffolded project: a worker's code changes nothing of the machine, and wa
         left,
     ) });
     var timer = try std.time.Timer.start();
-    const reached = try check(shell);
+    // On a machine that sets no `TMPDIR`, as many set none: the worker
+    // has one all the same.
+    const reached = try check_after(shell, "env -u TMPDIR ");
     const took_ms = timer.read() / std.time.ns_per_ms;
     errdefer std.debug.print("{s}\n{s}\n", .{ reached.stdout, reached.stderr });
     try std.testing.expectEqual(@as(u8, 0), reached.exit);
