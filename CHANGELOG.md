@@ -6,6 +6,13 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#207](https://github.com/hireAlanAyala/kissly/pull/207)
+
+  `kissly check` refuses a test whose ending is misspelt (`tests/book.tset`), and ends with 2. It
+  passed over it in silence, and said that everything passed.
+
+  - A whole test by another name (`book.txt`, `book.test.off`) is a note: it may be put aside.
+
 - [#203](https://github.com/hireAlanAyala/kissly/pull/203)
 
   A test of `kissly check` says where a text stands and what an element is: `shows` and `hides`
