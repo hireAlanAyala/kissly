@@ -25,10 +25,10 @@ Work in one row goes on side by side; a row waits for the one above.
 |---|---|---|
 | to 4 Jan | **Land what is open, begin nothing large.** `dev` repaints the open page (#218, faults being mended); the groundwork for the core (#219); `kissly benchmark` after a second attack | Open branches grow old, and the core touches the same files |
 | 5 to 8 Jan | **The core, and TypeScript on it** (`sidecar-core.md`, steps 3 to 6). Beside it: TigerBeetle's fifteen faults that are still ours; the errors somebody new meets first (`errors.md`) | The core is the largest risk left, so it comes first and has the most days to be watched |
-| 9 to 12 Jan | **The core attacked, compared with the old one, watched**; then the checksum removed (step 7). Beside it: **live pages for 1,000 people** (`live-1000.md`, steps 1 and 2), and what we measure of Kissly itself (`measuring.md`) | The checksum goes only after days in which it caught nothing. Live pages change the same server, so they wait for the core |
+| 9 to 12 Jan | **The core attacked, compared with the old one, watched**; then the checksum removed (step 7). Beside it: what we measure of Kissly itself (`measuring.md`) | The checksum goes only after days in which it caught nothing |
 | 13 to 14 Jan | **Brand-new machines** (`fresh-machines.md`) and **experiment 2**, a new application from the guide alone: the rehearsal | Both must try what the person gets |
 | 15 to 18 Jan | What the rehearsal showed is mended. **0.1.0** (`versions.md`), problem reports by hand (`problem-reports.md`) | |
-| from 19 Jan | **The first person.** Then Zig in the sidecar, then plugins | |
+| from 19 Jan | **The first person.** Then Zig in the sidecar, then plugins. Live pages for 1,000 people (`live-1000.md`) after them, or sooner when somebody meets the limit | Live pages work and are stable at 64 watchers (owner, 2026-12-30: later) |
 
 If it runs late, the person comes later: nothing is cut. If the core is not
 sound by 12 January it is looked at again, before more is built on it.
@@ -67,9 +67,7 @@ What each is, and what is left of it:
      theirs is worth borrowing (`todo.md`, "TigerBeetle: their larger new
      pieces").
 
-5. **Live pages for 1,000 people** in place of 64 (`live-1000.md`): kept, as an
-   update costs what a reload costs. Measured, and not built: main allows 64.
-6. **Brand-new machines, again**, with nothing asked of us; **experiment 2**; the
+5. **Brand-new machines, again**, with nothing asked of us; **experiment 2**; the
    errors somebody new meets first; **0.1.0**, and how they get a copy; problem
    reports by hand. Their pages are named in the table.
 
