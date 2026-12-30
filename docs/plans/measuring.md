@@ -19,7 +19,8 @@ measured by hand only: last on 2026-12-25, over 300 commits ago
   to make it steadier.
 - **No change is refused for its speed.** A person looks at the dashboard, and
   before a release that is a written step. A service outside, Nyrkiö, looks for
-  the commit where a line moves; ours sends to it too, when it has a key.
+  the commit where a line moves; ours sends to it too, and each time we
+  looked it did not answer (all 21 uploads of 2026-12-29 and 30).
 - **Small benchmarks run in the ordinary tests with tiny inputs**, only to
   prove that they still work. Real figures are taken by hand. Their harness says
   that finding a slowdown by itself is not its purpose.
@@ -52,6 +53,28 @@ pages and is a step of `live-1000.md`.
 1 and 2 follow the bridge's parts, which are being built now. 3, 4 and 6 come
 before the first outside person. Not added: how fast a worker runs, which is the
 speed of the service it calls.
+
+## The history, and who watches it
+
+Our history goes back to 2026-04-23: 282 changes, about twenty numbers each, 390 KB.
+It is kept for good. **What is missing is that anybody watches it.**
+
+One reading says little. Over the last 40 changes, the tenth part's edges:
+
+| Number | Low to high |
+|---|---|
+| Size of the program | 1.04 times |
+| The bridge's old checksum, 4 KB | 1.6 times |
+| Checking a cookie | 2.2 times |
+| Finding the route | 3.2 times |
+| Requests a second | 2.3 times |
+
+- [ ] A script holds the middle of the newest changes against the middle of those
+  before, and names a number that moved and the first change it shows in. It runs
+  on main, refuses nothing, and writes on the dashboard. A slow drift, which no
+  comparison of two neighbours sees, is what it is for.
+- [ ] The service outside is dropped if it stays silent: each try costs about two
+  minutes.
 
 ## How it is kept from choking the checks
 
