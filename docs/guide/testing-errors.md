@@ -278,14 +278,46 @@ error[page_text_form]: a page's text is not in quotes
  --> tests/paid_order.test:5:11
   |
 4 |     -> list_products ok
-5 |     shows Lamp
-  |           ^^^^ not one quoted text
+5 |     shows "Lamp
+  |           ^^^^^ not one quoted text
   |
   = why: the quotes say where the text ends, spaces included
   = help: write the text the page holds in double quotes: `shows "Order not found"`
 ```
 
 The text is looked for in what a person reads: the page without its tags, `&amp;` as `&`, and spaces and line ends as one space. What a field holds, a picture's `alt`, a `title`, a `placeholder` and the texts an answer sets with `page.sig` count too.
+
+## `page_has_form`
+
+```
+error[page_has_form]: a line that looks for an element is not written as one
+ --> tests/paid_order.test:5:21
+  |
+4 |     -> list_products ok
+5 |     shows #products 'Lamp'
+  |                     ^ a text in single quotes
+  |
+  = why: the selector is read up to the text its element holds, and a line that can be read two ways would be compared with a page one way
+  = help: the text an element holds is in double quotes: `shows #booking "Cancelled"`
+```
+
+A line that does not begin with a quote looks for an element: a CSS selector, to the line's end or to the text in double quotes that the element holds. An element's name that begins with a capital letter, `shows Lamp`, is read as a text whose quotes were forgotten.
+
+## `page_selector_refused`
+
+```
+error[page_selector_refused]: a selector is not one a test's page answers
+ --> tests/paid_order.test:5:12
+  |
+4 |     -> list_products ok
+5 |     shows a:hover "Lamp"
+  |            ^^^^^^ not seen by a test
+  |
+  = why: an element that cannot be looked for is never found: `hides` would pass, whatever the page has
+  = help: `:hover` asks where the pointer is, and no step moves one. The page of `check` draws nothing: name what the page sets, an attribute or a state, as `[aria-current="page"]`, `:disabled`, `:checked`
+```
+
+Refused so by name: `:hover`, `:active`, `:focus-visible`, `:visited`, and every `::part`. So is `[hidden]` of the element looked for, as what a page hides matches nothing, and a `$name` that is not in an id, a class or the value of an attribute. A selector that is not CSS is refused under this name too, by the program that runs the pages, before any test is played.
 
 ## `page_step_form`
 
@@ -778,6 +810,22 @@ error[hides_unshown]: a `hides` looks for a text no test shows
 ```
 
 The `shows` may be in any test of `tests/`, or in a list of steps that a test plays, and may show more than the text: `shows "Cancelled on Friday"` is enough for `hides "Cancelled"`. A test run by its name is held to the same: the others are read for their `shows`, and not played. In a copy of the project with only some of its tests, those are all there are.
+
+## `hides_unmatched`
+
+```
+error[hides_unmatched]: a `hides` looks for an element no test shows
+  --> tests/paid_order.test:12:11
+   |
+11 |     -> get_order ok
+12 |     hides #cancle
+   |           ^^^^^^^ no test shows this element
+   |
+   = why: misspelt, the selector matches nothing on any page, and the test would pass whatever the page has
+   = help: correct the selector if it is misspelt. If it is right, write `shows #cancle` at a step whose page has it, in this test or in another file of tests/: all of them are read, those this run does not play too. A selector is compared as it is written, its spaces and the names of its `$names` aside: `button[disabled]` is not `button:disabled`
+```
+
+As for a text, the `shows` may be in any test or played list. `hides #cancel "Cancel"` needs a `shows` of `#cancel` with a text that says "Cancel": the element shown with another text, or the text shown elsewhere, is not enough.
 
 ## `from_unknown`
 

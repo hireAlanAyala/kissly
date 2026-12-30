@@ -24,6 +24,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const check_failure = @import("check_failure.zig");
+const check_has = @import("check_has.zig");
 const check_lists = @import("check_lists.zig");
 const check_page = @import("check_page.zig");
 const check_refusal = @import("check_refusal.zig");
@@ -326,6 +327,7 @@ fn shown_verify(
     var shown: check_shown.Shown = .{ .arena = arena };
     try shown.test_add(text);
     var texts: std.StringHashMapUnmanaged(void) = .empty;
+    var selectors: std.StringHashMapUnmanaged(void) = .empty;
     for (read.steps) |*step| {
         if (step.action == .plays) assert(shown.played.contains(step.action.plays.list.text));
         const page = switch (step.action) {
@@ -335,12 +337,20 @@ fn shown_verify(
         };
         for (page) |*line| {
             if (line.kind != .shows) continue;
+            if (line.has) |has| {
+                // An element: its selector is shown, and no text alone.
+                const selector = try check_has.same(arena, has.selector.text);
+                assert(shown.elements.contains(selector));
+                try selectors.put(arena, selector, {});
+                if (line.text.len == 0) continue;
+            }
             const words = try check_page.spaces_one(arena, line.text);
             assert(shown.seen.contains(words));
             try texts.put(arena, words, {});
         }
     }
     assert(shown.seen.count() == texts.count());
+    assert(shown.elements.count() == selectors.count());
 }
 
 /// Read any bytes: whether they are a test.
@@ -592,13 +602,41 @@ fn action_random(
 
 fn page_lines_random(arena: std.mem.Allocator, prng: *PRNG) ![]const check_steps.PageLine {
     const page = try arena.alloc(check_steps.PageLine, prng.range_inclusive(u32, 0, 3));
-    for (page) |*line| line.* = .{
-        .kind = if (prng.boolean()) .shows else .hides,
-        .text = try page_text_random(arena, prng),
-        .source = .{ .text = "" },
-    };
+    for (page) |*line| {
+        line.* = .{
+            .kind = if (prng.boolean()) .shows else .hides,
+            .text = try page_text_random(arena, prng),
+            .source = .{ .text = "" },
+        };
+        // One in three looks for an element (`check_has.zig`).
+        if (prng.range_inclusive(u32, 0, 2) > 0) continue;
+        const selector = selectors_any[prng.index(&selectors_any)];
+        line.has = .{ .selector = .{ .text = selector } };
+        if (prng.boolean()) line.text = "";
+        // A count is said of what a page has, never of what it has not.
+        if (line.kind == .shows and prng.boolean()) {
+            line.has.?.count = prng.range_inclusive(u32, 1, check_has.count_max);
+        }
+    }
     return page;
 }
+
+/// Selectors as a test writes them: with quotes, spaces, brackets and a
+/// backslash of their own, none of which ends one. A list's has no
+/// `$name`, and a file of either kind is made of these.
+const selectors_any = [_][]const u8{
+    "#cancel",
+    "button:disabled",
+    "#rooms li",
+    "#rooms > li:nth-child(2n + 1)",
+    "a[href=\"/bookings/7/receipt\"]",
+    "a[title=\"say \\\"hi\\\" (now) ]\"]",
+    "li:not([data-a='x \"y\"'], .b)",
+    "#email[aria-invalid=\"true\"]",
+    "#a\\\"b",
+    "input:checked, select",
+    "a[href$=\"/receipt\"]",
+};
 
 /// A press, a text typed or a look, with what each may have under it.
 fn page_step_random(arena: std.mem.Allocator, prng: *PRNG) !check_steps.PageStep {

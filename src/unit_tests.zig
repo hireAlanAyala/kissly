@@ -238,7 +238,9 @@ comptime {
     _ = @import("check_refusal_examples.zig");
     _ = @import("check_packs.zig");
     _ = @import("check_page.zig");
+    _ = @import("check_has.zig");
     _ = @import("check_pages.zig");
+    _ = @import("check_pages_has.zig");
     _ = @import("check_run.zig");
     _ = @import("check_pages_install.zig");
     _ = @import("check_failure.zig");
@@ -435,6 +437,7 @@ const excluded_files = [_][]const u8{
     "src/project_tests_call_text.zig",
     "src/project_tests_check.zig",
     "src/project_tests_check_pages.zig",
+    "src/project_tests_check_has.zig",
     "src/project_tests_check_kept.zig",
     "src/project_tests_check_units.zig",
     "src/project_tests_check_beside_dev.zig",

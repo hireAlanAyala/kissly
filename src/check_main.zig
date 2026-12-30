@@ -59,6 +59,7 @@ const check_random = @import("check_random.zig");
 const check_random_inputs = @import("check_random_inputs.zig");
 const check_refusal = @import("check_refusal.zig");
 const check_pages = @import("check_pages.zig");
+const check_pages_has = @import("check_pages_has.zig");
 const check_run = @import("check_run.zig");
 const check_steps = @import("check_steps.zig");
 const check_units = @import("check_units.zig");
@@ -271,7 +272,15 @@ fn run(
         try check_none.none_write(std.io.getStdErr().writer());
         return .refused;
     }
-    const read = try tests_read(arena, &named);
+    // Started by the first test that opens a page, or by the first
+    // selector a test looks for an element with (`check_pages_has.zig`).
+    var pages: ?check_pages.Process = if (arguments.pages) |command| .{
+        .allocator = allocator,
+        .command = try std.mem.concat(arena, u8, &.{ handlers_environment, command }),
+    } else null;
+    defer if (pages) |*process| process.end();
+
+    const read = try tests_read(arena, &named, if (pages) |*process| process else null);
     const files = read.files;
     const refused: u32 = @intCast(paths.len - files.len);
     if (files.len == 0) {
@@ -304,10 +313,7 @@ fn run(
         // Megabytes: too large for the stack.
         .sim = try arena.create(check_run.Simulation),
         .frames = try arena.create([failure_record.frames_size]u8),
-        .pages = if (arguments.pages) |command| .{
-            .allocator = allocator,
-            .command = try std.mem.concat(arena, u8, &.{ handlers_environment, command }),
-        } else null,
+        .pages = if (pages) |*process| process else null,
         .keep = arguments.keep,
         // Of all the tests or of none: a worker's data is the first
         // test's that ends it, and some of the tests have another first.
@@ -318,7 +324,6 @@ fn run(
         else
             null,
     };
-    defer if (suite.pages) |*pages| pages.end();
     defer suite.ahead.deinit();
     defer suite.again.deinit();
 
@@ -467,7 +472,7 @@ const Suite = struct {
     sim: *check_run.Simulation,
     frames: *[failure_record.frames_size]u8,
     /// The process of the pages, started by the first test that opens one.
-    pages: ?check_pages.Process,
+    pages: ?*check_pages.Process,
     /// Where the rows the test leaves are written (`--keep`), and that
     /// they were not: said where it was found.
     keep: ?[]const u8 = null,
@@ -522,7 +527,7 @@ const Suite = struct {
             .frames = suite.frames,
             .calls = &calls,
             .learn = &suite.inputs,
-            .pages = if (suite.pages) |*pages| pages else null,
+            .pages = suite.pages,
             .kept = suite.audit.kept,
         }, &file.written);
         // Of a test that failed too, or the next would be given them.
@@ -777,7 +782,11 @@ const Read = struct {
 
 /// Read every test and check it against the project, and first the lists
 /// of steps they play. What is refused is said on standard error.
-fn tests_read(arena: std.mem.Allocator, named: *const Named) !Read {
+fn tests_read(
+    arena: std.mem.Allocator,
+    named: *const Named,
+    pages: ?*check_pages.Process,
+) !Read {
     const paths = named.paths;
     assert(paths.len > 0);
     assert(paths.len <= check_steps.tests_max);
@@ -787,6 +796,11 @@ fn tests_read(arena: std.mem.Allocator, named: *const Named) !Read {
 
     const lists = try check_play.lists_read(arena, &storage);
     const shown = try check_play.shown_read(arena, paths, lists);
+    if (pages) |process| for (lists) |*list| {
+        if (list.refusals.total > 0) continue;
+        const written = if (list.written) |*written| written else continue;
+        try check_pages_has.refuse(arena, process, written.steps, &list.refusals);
+    };
     const played = try arena.alloc(std.ArrayListUnmanaged([]const u8), lists.len);
     @memset(played, .empty);
 
@@ -809,6 +823,10 @@ fn tests_read(arena: std.mem.Allocator, named: *const Named) !Read {
             try played[index].append(arena, path);
         }
         if (read.written) |*written| try shown.refuse(written.steps, &refusals);
+        // A selector the pages' program does not read.
+        if (pages) |process| if (read.written) |*written| {
+            try check_pages_has.refuse(arena, process, written.steps, &refusals);
+        };
         // Of a test that is right so far: the rows it begins from.
         const rows: ?*const check_kept.File = rows: {
             const written = read.written orelse break :rows null;

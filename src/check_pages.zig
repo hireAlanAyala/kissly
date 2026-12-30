@@ -33,6 +33,7 @@ const App = @import("app.zig");
 const auth = @import("dte/auth.zig");
 const check_failure = @import("check_failure.zig");
 const check_page = @import("check_page.zig");
+const check_pages_has = @import("check_pages_has.zig");
 const check_run = @import("check_run.zig");
 const check_steps = @import("check_steps.zig");
 const constants = @import("dte/constants.zig");
@@ -131,7 +132,7 @@ pub const Process = struct {
     }
 
     /// One command, and its answer: `arena`'s memory.
-    fn ask(process: *Process, arena: std.mem.Allocator, command: anytype) !Answer {
+    pub fn ask(process: *Process, arena: std.mem.Allocator, command: anytype) !Answer {
         if (process.child == null) try process.start();
         const child = &process.child.?;
         var text: std.ArrayListUnmanaged(u8) = .empty;
@@ -284,7 +285,7 @@ pub const Session = struct {
         return @divFloor(runner.sim.clock.now_us, std.time.us_per_ms);
     }
 
-    fn ask(session: *Session, runner: *Runner, command: anytype) !Answer {
+    pub fn ask(session: *Session, runner: *Runner, command: anytype) !Answer {
         if (!session.begun) {
             session.begun = true;
             // What the last test left open is closed.
@@ -627,7 +628,7 @@ fn request_bytes(
 }
 
 /// An answer of the pages' program that it cannot have given.
-fn answer_fault(comptime what: []const u8) error{PagesFault} {
+pub fn answer_fault(comptime what: []const u8) error{PagesFault} {
     Process.fault_say("it answered with " ++ what);
     return error.PagesFault;
 }
@@ -734,7 +735,12 @@ pub fn play(runner: *Runner, step: *const check_steps.PageStep, index: u32) !?Fa
         failure.page = page;
         return failure;
     }
-    for (step.page) |*line| {
+    const asked = try check_pages_has.ask(runner, .{ .open = person.name }, step.page);
+    for (step.page, 0..) |*line, at| {
+        if (line.has != null) {
+            if (try asked.failure(runner, at, page, index)) |found| return found;
+            continue;
+        }
         const said = try check_page.says(runner.arena, page, line.text);
         switch (line.kind) {
             .shows => if (said) continue,

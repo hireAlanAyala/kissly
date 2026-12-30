@@ -272,7 +272,7 @@ const stopped =
     "2 of 3 tests failed\n";
 
 /// The scaffold's list on a live page: the scaffold's own is not.
-const watch_page =
+pub const watch_page =
     \\import type { RouteRequest, RouteResult, HandleContext } from "kissly";
     \\import type { PrefetchContext, PrefetchDb } from "kissly";
     \\import type { RenderContext, Page } from "kissly";

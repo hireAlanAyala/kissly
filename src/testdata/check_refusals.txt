@@ -179,11 +179,31 @@ error[page_text_form]: a page's text is not in quotes
  --> tests/paid_order.test:5:11
   |
 4 |     -> list_products ok
-5 |     shows Lamp
-  |           ^^^^ not one quoted text
+5 |     shows "Lamp
+  |           ^^^^^ not one quoted text
   |
   = why: the quotes say where the text ends, spaces included
   = help: write the text the page holds in double quotes: `shows "Order not found"`
+
+error[page_has_form]: a line that looks for an element is not written as one
+ --> tests/paid_order.test:5:21
+  |
+4 |     -> list_products ok
+5 |     shows #products 'Lamp'
+  |                     ^ a text in single quotes
+  |
+  = why: the selector is read up to the text its element holds, and a line that can be read two ways would be compared with a page one way
+  = help: the text an element holds is in double quotes: `shows #booking "Cancelled"`
+
+error[page_selector_refused]: a selector is not one a test's page answers
+ --> tests/paid_order.test:5:12
+  |
+4 |     -> list_products ok
+5 |     shows a:hover "Lamp"
+  |            ^^^^^^ not seen by a test
+  |
+  = why: an element that cannot be looked for is never found: `hides` would pass, whatever the page has
+  = help: `:hover` asks where the pointer is, and no step moves one. The page of `check` draws nothing: name what the page sets, an attribute or a state, as `[aria-current="page"]`, `:disabled`, `:checked`
 
 error[page_step_form]: a step on a page is not one
  --> tests/paid_order.test:3:12
@@ -532,6 +552,16 @@ error[hides_unshown]: a `hides` looks for a text no test shows
   |
   = why: misspelt, the text is on no page, and the test would pass whatever the page says
   = help: correct the text if it is misspelt. If it is right, write `shows "Cancled"` at a step whose page says it, in this test or in another file of tests/: all of them are read, those this run does not play too. If only a mistake would put it on a page, no step can show it: say with `shows` what the page says instead
+
+error[hides_unmatched]: a `hides` looks for an element no test shows
+  --> tests/paid_order.test:12:11
+   |
+11 |     -> get_order ok
+12 |     hides #cancle
+   |           ^^^^^^^ no test shows this element
+   |
+   = why: misspelt, the selector matches nothing on any page, and the test would pass whatever the page has
+   = help: correct the selector if it is misspelt. If it is right, write `shows #cancle` at a step whose page has it, in this test or in another file of tests/: all of them are read, those this run does not play too. A selector is compared as it is written, its spaces and the names of its `$names` aside: `button[disabled]` is not `button:disabled`
 
 error[from_unknown]: a test begins from kept rows there are not
  --> tests/paid_order.test:3:6

@@ -76,7 +76,8 @@ What you expect of a step is indented under it.
 |---|---|---|
 | `-> create_order ok` | a request | The action that answers, and its status. Always, and first |
 | `shows "Cancelled"` | a request | The page says it |
-| `hides "39.98"` | a request | The page does not. Some test `shows` it |
+| `shows #booking "Cancelled"` | a request | [That element](testing-pages.md#an-element-of-the-page) says it |
+| `hides "39.98"` | a request | It does not. Some test `shows` it |
 | `-> Lamp, 5` | `expect` | One row. A line for each row |
 | `given {"amount": 3998}` | a worker's end, before `->` | The whole of what the worker was told. Always |
 | `-> ok` | `ends <action>` | That action's status |
@@ -98,12 +99,10 @@ Workers and time have a page of their own:
 
 **What a page shows**
 
-- `shows` and `hides` read the page as a person reads it: the text
-  without its tags, and what a field holds.
-- A `hides` spelled wrong would always pass. So `check` refuses one whose
-  text no test `shows`.
-- Prefer `shows` to `expect`. The database can be right and the page
-  wrong.
+- `shows` and `hides` read the page as a person does: text without
+  tags, a field's value.
+- A misspelt `hides` would pass: `check` refuses one no test `shows`.
+- Prefer `shows` to `expect`: the database can be right, the page wrong.
 
 **What the database holds**
 

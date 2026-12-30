@@ -1125,6 +1125,11 @@ error[repl_large]: the steps are over {d} bytes
   = why: they are read whole before the first is played, as a test's file is, and a test's file is at most so long
   = help: send fewer steps
 
+error[repl_page]: `repl` does not look for an element yet
+  --> {s}:{d}
+  = why: `{s}` is a selector, answered by the program that runs pages, which `repl` does not start yet
+  = help: a text in double quotes is read here, `shows "Cancelled"`; `kissly check` plays a test that looks for an element
+
 error[repl_page]: `repl` does not open a page yet
   --> {s}:{d}
   = why: `opens`, `clicks`, `types` and `sees` run a page's own code, in a program that `repl` does not start yet

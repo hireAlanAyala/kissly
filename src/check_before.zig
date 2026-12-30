@@ -481,8 +481,11 @@ pub fn BeforeType(comptime Project: type) type {
         }
 
         fn page_line_check(before: *Before, line: *const check_steps.PageLine) Error!void {
+            // A selector's `$names` are filled in, as an id's of `in #...`.
+            if (line.has) |has| try before.names_known_check(has.selector);
             const name = before.name_known_in(line.text) orelse return;
-            try before.refuse(.value_in_page_text, line.source, "`${s}` is not looked up here", .{
+            const at = if (line.has) |has| has.text_source orelse line.source else line.source;
+            try before.refuse(.value_in_page_text, at, "`${s}` is not looked up here", .{
                 name,
             }, "write what the page says around it; what the app keeps is `expect " ++
                 "SELECT ...`", .{});
@@ -1318,6 +1321,20 @@ test "check: what the project does not have is refused, at its place" {
             "\"lamp $lamp\"",
             "expect SELECT",
             "ann GET /lamps\n  -> list_lamps ok\n  hides \"lamp $lamp\"",
+        },
+        // A line that looks for an element: its selector's `$names` have
+        // values, and its text holds none.
+        .{
+            .value_unknown,
+            "$shade",
+            "send it in a request above",
+            "ann GET /lamps\n  -> list_lamps ok\n  shows #lamp-$shade",
+        },
+        .{
+            .value_in_page_text,
+            "\"lamp $lamp\"",
+            "expect SELECT",
+            "ann GET /lamps\n  -> list_lamps ok\n  shows #lamps \"lamp $lamp\"",
         },
         .{ .sql_refused, "stok", "schema.sql", "expect SELECT stok FROM lamps\n  -> 1" },
         .{ .sql_refused, "lamps", "schema.sql", "expect SELECT stock FORM lamps x\n  -> 1" },

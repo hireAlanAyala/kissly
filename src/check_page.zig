@@ -52,6 +52,45 @@ pub fn text_of(arena: std.mem.Allocator, response: []const u8) error{OutOfMemory
     return page.text.items;
 }
 
+/// The markup `response` holds, for a selector to be asked of it
+/// (`check_pages_has.zig`): a document whole, or each item of markup of
+/// an answer of the browser's engine by itself, as `text_of` reads them.
+pub const Markup = union(enum) {
+    document: []const u8,
+    pieces: []const []const u8,
+};
+
+pub fn markup_of(arena: std.mem.Allocator, response: []const u8) error{OutOfMemory}!Markup {
+    const end = std.mem.indexOf(u8, response, "\r\n\r\n") orelse return .{ .document = "" };
+    const head = response[0 .. end + "\r\n".len];
+    const body = response[end + "\r\n\r\n".len ..];
+    const content_type = sim_project.header_value(head, "Content-Type") orelse "";
+    if (!std.mem.startsWith(u8, content_type, "text/event-stream")) return .{ .document = body };
+
+    // As `event_read`: an `html` line and a placement's begin an item of
+    // markup, a `+` line goes on with it, and any other line ends it.
+    var pieces: std.ArrayListUnmanaged([]const u8) = .empty;
+    var markup: std.ArrayListUnmanaged(u8) = .empty;
+    var lines = std.mem.splitScalar(u8, body, '\n');
+    while (lines.next()) |line| {
+        const data_prefix = "data: ";
+        if (!std.mem.startsWith(u8, line, data_prefix)) continue;
+        const data = line[data_prefix.len..];
+        const kind_end = std.mem.indexOfScalar(u8, data, ' ') orelse data.len;
+        const kind = data[0..kind_end];
+        const rest = data[@min(kind_end + 1, data.len)..];
+        if (std.mem.eql(u8, kind, "+")) {
+            if (markup.items.len > 0) try markup.append(arena, '\n');
+            try markup.appendSlice(arena, rest);
+            continue;
+        }
+        if (markup.items.len > 0) try pieces.append(arena, try markup.toOwnedSlice(arena));
+        if (std.mem.eql(u8, kind, "html")) try markup.appendSlice(arena, rest);
+    }
+    if (markup.items.len > 0) try pieces.append(arena, try markup.toOwnedSlice(arena));
+    return .{ .pieces = pieces.items };
+}
+
 /// Whether the page's text says `words`: anywhere in it, with one space
 /// for each run of spaces and line breaks in both.
 pub fn says(arena: std.mem.Allocator, text: []const u8, words: []const u8) error{OutOfMemory}!bool {
@@ -461,6 +500,29 @@ test "page text: what a person reads of a document" {
         try text_expect(case[1], response);
     }
     try text_expect("", "HTTP/1.1 200 OK\r\n");
+}
+
+test "page markup: a document whole, an answer's items of markup each by itself" {
+    var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_instance.deinit();
+
+    const arena = arena_instance.allocator();
+    const document = try markup_of(arena, document_head ++ "<ul id=a>\n<li>b</ul>");
+    try testing.expectEqualStrings("<ul id=a>\n<li>b</ul>", document.document);
+    try testing.expectEqualStrings("", (try markup_of(arena, "HTTP/1.1 204 No")).document);
+
+    const event = try markup_of(arena, event_head ++
+        "data: html <p id=a>\ndata: + one</p>\ndata: html <p>two</p>\n" ++
+        "data: signals {\"a\": \"<p>no</p>\"}\ndata: append #list\ndata: + <li>three\n" ++
+        "data: + </li>\ndata: remove #row-7\ndata: js say(\"<b>\")\n\n");
+    try testing.expectEqual(@as(usize, 3), event.pieces.len);
+    try testing.expectEqualStrings("<p id=a>\none</p>", event.pieces[0]);
+    try testing.expectEqualStrings("<p>two</p>", event.pieces[1]);
+    try testing.expectEqualStrings("<li>three\n</li>", event.pieces[2]);
+    // Every text the pieces hold is one `text_of` reads.
+    const text = try text_of(arena, event_head ++ "data: html <p id=a>\ndata: + one</p>\n\n");
+    try testing.expect(try says(arena, text, "one"));
+    try testing.expectEqual(@as(usize, 0), (try markup_of(arena, event_head ++ "\n")).pieces.len);
 }
 
 test "page text: the attributes a browser shows, and no other" {
