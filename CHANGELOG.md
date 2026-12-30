@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#000](https://github.com/hireAlanAyala/kissly/pull/000)
+- [#219](https://github.com/hireAlanAyala/kissly/pull/219)
 
   The socket of the handlers' processes is in the data folder, beside the database, and its
   owner's alone: `site.db.sock`. It was `/tmp/framework_sidecar_<port>.sock`, a name any user of
