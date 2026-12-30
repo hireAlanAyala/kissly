@@ -494,18 +494,78 @@ test "engine: in development, a request its route turns away is told which actio
     h.prepare_next_request();
 
     // An address that is no action's names none, though it is declined.
-    for ([_][]const u8{ "/nowhere/at/all", "/products/ff" }) |none| {
-        h.io.inject_get(TestHarness.http_slot, none);
-        const response = h.wait_response() orelse return error.TestUnexpectedResult;
-        try std.testing.expectEqualStrings("invalid request\n", response.body);
-        h.prepare_next_request();
-    }
+    h.io.inject_get(TestHarness.http_slot, "/nowhere/at/all");
+    const none = h.wait_response() orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqualStrings("invalid request\n", none.body);
+    h.prepare_next_request();
 
     // A server users reach says no more than before.
     h.server.failure_development = null;
     h.io.inject_get(TestHarness.http_slot, path);
     const production = h.wait_response() orelse return error.TestUnexpectedResult;
     try std.testing.expectEqualStrings("invalid request\n", production.body);
+}
+
+test "engine: an address whose id is none names its action in development, and only there" {
+    // `/book/abc` was told as an address no route takes, and the route
+    // was looked for where nothing was wrong with it.
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.connect_sidecar();
+    h.connect_http();
+    const words = comptime failure_page.declined_words(.address_id_malformed);
+    const path = "/products/<b>B3?from=mail";
+    const calls = h.sidecar.calls_processed;
+
+    // On a server users reach: the line names the action, and neither
+    // answer does.
+    const mark = marks.check("unmapped request");
+    h.io.inject_get(TestHarness.http_slot, path);
+    const production = h.wait_response() orelse return error.TestUnexpectedResult;
+    try std.testing.expectStringStartsWith(mark.message(), "unmapped request: get " ++ path);
+    try std.testing.expectStringEndsWith(
+        mark.message(),
+        ": .get_product: " ++ words ++ "<b>B3",
+    );
+    try mark.expect_hit();
+    try std.testing.expectEqualStrings("invalid request\n", production.body);
+    h.prepare_next_request();
+    h.io.inject_get_with_headers(TestHarness.http_slot, path, call_headers);
+    const notice = h.wait_response() orelse return error.TestUnexpectedResult;
+    try notice_expect(notice.body, .not_done);
+    try std.testing.expect(std.mem.indexOf(u8, notice.body, "get_product") == null);
+    h.prepare_next_request();
+
+    // Under `dev` both say it, and the page's its markup escaped.
+    h.failures_on_page("site.db");
+    h.io.inject_get(TestHarness.http_slot, path);
+    const plain = h.wait_response() orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqualStrings(
+        "invalid request\nget_product: " ++ words ++ "<b>B3\n",
+        plain.body,
+    );
+    h.prepare_next_request();
+    h.io.inject_get_with_headers(TestHarness.http_slot, path, call_headers);
+    const call = h.wait_response() orelse return error.TestUnexpectedResult;
+    try notice_expect(call.body, .not_done);
+    const escaped = "so the action did not run: &lt;b&gt;B3</p></div>";
+    try std.testing.expect(std.mem.indexOf(u8, call.body, escaped) != null);
+    h.prepare_next_request();
+
+    // A long one is cut, each byte of it escaped at its longest.
+    const long = "\xff" ** (2 * protocol.declined_id_max);
+    h.io.inject_get(TestHarness.http_slot, "/products/" ++ long);
+    const cut = h.wait_response() orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqualStrings(
+        "invalid request\nget_product: " ++ words ++
+            "\\xff" ** protocol.declined_id_max ++ "\n",
+        cut.body,
+    );
+
+    // No handler ran for any of them.
+    try std.testing.expectEqual(calls, h.sidecar.calls_processed);
 }
 
 test "engine: a failure to a call is the notice in an event, its element the engine's" {

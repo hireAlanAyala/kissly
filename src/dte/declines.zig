@@ -7,8 +7,9 @@
 //! has its own line, and the rest are counted and said in one line at the
 //! minute's end. An address no route takes is counted as the root's,
 //! whoever finds that it is none: the server's table or a handlers'
-//! process. A minute begins at a request turned away: one that comes
-//! after a quiet time is said at once.
+//! process; one that is an action's but for its `:id` is that action's. A
+//! minute begins at a request turned away: one that comes after a quiet
+//! time is said at once.
 //!
 //! A route that returned nothing is not here: it is a mistake in the
 //! route, with a line and a record each time, as a handler's that throws.
@@ -21,12 +22,13 @@ const failure_record = @import("failure_record.zig");
 const failure_page = @import("failure_page.zig");
 const project_shapes = @import("project.zig");
 const protocol = @import("protocol.zig");
+const Declined = failure_page.Declined;
 // The server's scope: these lines are the server's, wherever they are.
 const log = marks.wrap_log(std.log.scoped(.server));
 
 /// How long the requests after a first are counted before their line.
-/// It bounds the log: two lines for each action and way, so four an
-/// action, about 1 KiB, or 1.5 MiB a day of an action asked wrongly
+/// It bounds the log: two lines for each action and way, so six an
+/// action, about 1.5 KiB, or 2 MiB a day of an action asked wrongly
 /// without a pause. Under a second or so the log could still be filled;
 /// an hour would hide for an hour that a page sends the wrong shape to
 /// everyone and not to one visitor. A minute is what someone who looks
@@ -63,7 +65,7 @@ fn operation_values(comptime Operation: type) comptime_int {
 pub fn DeclinesType(comptime Operation: type) type {
     return struct {
         const Declines = @This();
-        const Counts = std.EnumArray(protocol.RouteDecline, u32);
+        const Counts = std.EnumArray(Declined, u32);
 
         /// The tick the window began in, or null: nothing is counted.
         window_start: ?u32 = null,
@@ -75,13 +77,14 @@ pub fn DeclinesType(comptime Operation: type) type {
         pub fn line_wanted(
             declines: *Declines,
             operation: Operation,
-            decline: protocol.RouteDecline,
+            declined: Declined,
             tick_now: u32,
         ) bool {
-            assert(visitors(decline));
-            assert((operation == .root) == (decline == .no_match));
+            // The one way that is not a visitor's to cause (`visitors`).
+            assert(declined != .returned_nothing);
+            assert((operation == .root) == (declined == .no_match));
             if (declines.window_start == null) declines.window_start = tick_now;
-            const count = declines.counts[@intFromEnum(operation)].getPtr(decline);
+            const count = declines.counts[@intFromEnum(operation)].getPtr(declined);
             count.* +|= 1;
             return count.* == 1;
         }
@@ -93,19 +96,19 @@ pub fn DeclinesType(comptime Operation: type) type {
             if (tick_now -% start < window_ticks) return;
 
             for (&declines.counts, 0..) |*counts, value| {
-                for (std.enums.values(protocol.RouteDecline)) |decline| {
-                    const count = counts.get(decline);
-                    if (count > 1) line_write(@enumFromInt(value), decline, count - 1);
+                for (std.enums.values(Declined)) |declined| {
+                    const count = counts.get(declined);
+                    if (count > 1) line_write(@enumFromInt(value), declined, count - 1);
                 }
                 counts.* = .initFill(0);
             }
             declines.window_start = null;
         }
 
-        fn line_write(operation: Operation, decline: protocol.RouteDecline, more: u32) void {
+        fn line_write(operation: Operation, declined: Declined, more: u32) void {
             assert(more > 0);
             // The words of an id that is none end where the id follows.
-            const words = std.mem.trimRight(u8, failure_page.declined_words(decline), ": ");
+            const words = std.mem.trimRight(u8, failure_page.declined_words(declined), ": ");
             if (operation == .root) {
                 log.mark.warn("turned away {d} more in a minute: {s}", .{ more, words });
             } else log.mark.warn(".{s}: turned away {d} more in a minute: {s}", .{
@@ -133,6 +136,7 @@ test "declines: the first of each action and way has a line, the rest are counte
     // Another way, another action and no action's are not hidden by it.
     try testing.expect(declines.line_wanted(.keep_item, .id_malformed, start));
     try testing.expect(declines.line_wanted(.get_item, .returned_null, start));
+    try testing.expect(declines.line_wanted(.get_item, .address_id_malformed, start));
     try testing.expect(declines.line_wanted(.root, .no_match, start));
 
     const quiet = marks.check("turned away");
