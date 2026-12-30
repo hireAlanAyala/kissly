@@ -6,6 +6,12 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#206](https://github.com/hireAlanAyala/kissly/pull/206)
+
+  An address whose `:id` is no id names its action and shows the id, in the log and on the
+  page under `dev`. `/book/abc` was told as an address no route takes, though `/book/:id` was
+  there. A server users reach answers as before.
+
 - [#203](https://github.com/hireAlanAyala/kissly/pull/203)
 
   A test of `kissly check` says where a text stands and what an element is: `shows` and `hides`
