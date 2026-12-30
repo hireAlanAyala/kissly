@@ -350,13 +350,14 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
             server.respond(conn, 0, len, .close);
         }
 
-        /// In development, answer a request whose address is an action's
-        /// and whose route turned it away: `unmapped_respond`'s
-        /// answer, naming the action and how its route did
+        /// In development, answer a request that an action's route turned
+        /// away: `unmapped_respond`'s answer, naming the action and why
         /// (`failure_page.declined_words`): `declined` as the handlers'
-        /// process said it, or null for a route the server runs itself (a
-        /// Zig handler's), which returned null. False, and nothing done, in
-        /// production and for an address that is no action's.
+        /// process said it, or null where the server itself did. That is
+        /// a route it runs (a Zig handler's), which returned null, or an
+        /// address that is an action's but for its `:id`. False, and
+        /// nothing done, in production and for an address that is no
+        /// action's.
         pub fn declined_respond(
             server: *Server,
             conn: *Connection,
@@ -366,11 +367,20 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
             assert(conn.state == .ready);
             const request = &conn.request.?;
             const one = declined orelse native: {
-                const match = Server.native_route(request.method, request.path) orelse
-                    return false;
+                if (Server.native_route(request.method, request.path)) |match| {
+                    break :native Declined{
+                        .action = @tagName(match.operation),
+                        .words = failure_page.declined_words(.returned_null),
+                    };
+                }
+                const missed = Server.Failures.address_id_malformed(request) orelse return false;
                 break :native Declined{
-                    .action = @tagName(match.operation),
-                    .words = failure_page.declined_words(.returned_null),
+                    .action = @tagName(missed.operation),
+                    .words = failure_page.declined_id_write(
+                        &server.failure_text_buf,
+                        .address_id_malformed,
+                        missed.text,
+                    ),
                 };
             };
 

@@ -53,6 +53,7 @@ const failure_page = @import("failure_page.zig");
 const cross_site = @import("cross_site.zig");
 const declines = @import("declines.zig");
 const http = @import("http.zig");
+const route_table = @import("route_table.zig");
 const handler_random = @import("handler_random.zig");
 const server_file = @import("server.zig");
 // The server's scope: these lines are the server's, wherever they are.
@@ -219,20 +220,20 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
         ) ?Failure {
             assert(slot.connection != null);
             assert((operation == .root) == (declined.decline == .no_match));
-            const words = failure_page.declined_words(declined.decline);
+            const how = failure_page.Declined.of(declined.decline);
             const line_wanted = calls_kept(server) or !declines.visitors(declined.decline) or
-                server.declines.line_wanted(operation, declined.decline, server.tick_count);
+                server.declines.line_wanted(operation, how, server.tick_count);
             const cause = failure_record.Cause.of_decline(declined.decline) orelse {
                 if (line_wanted) log.mark.warn("ref={x:0>32}: turned away: {s}", .{
-                    slot.reference, words,
+                    slot.reference, failure_page.declined_words(how),
                 });
                 return null;
             };
-            // The id is the client's bytes, or made of them: escaped.
-            const text = std.fmt.bufPrint(&server.failure_text_buf, "{s}{}", .{
-                words,
-                std.zig.fmtEscapes(declined.text),
-            }) catch unreachable; // `failure_page.declined_words_max`.
+            const text = failure_page.declined_id_write(
+                &server.failure_text_buf,
+                how,
+                declined.text,
+            );
             if (line_wanted) log.mark.warn("ref={x:0>32}: .{s}: turned away: {s}", .{
                 slot.reference,
                 @tagName(operation),
@@ -241,29 +242,57 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             return .{ .cause = cause, .text = text, .operation = operation };
         }
 
+        /// The action whose address a request has but for its `:id`, and
+        /// what stands there: of a request that `Server.native_route`
+        /// found no route for. Null when the id is not what is wrong. A
+        /// HEAD is no route's whatever its address.
+        pub fn address_id_malformed(request: *const http.Request) ?struct {
+            operation: App.Operation,
+            text: []const u8,
+        } {
+            if (request.head) return null;
+            const query = std.mem.indexOfScalar(u8, request.path, '?') orelse request.path.len;
+            @setEvalBranchQuota(project_shapes.branches_max);
+            const missed = route_table.find_id_malformed(
+                App.routes,
+                request.method,
+                request.path[0..query],
+            ) orelse return null;
+            assert(missed.text.len > 0);
+            return .{ .operation = App.routes[missed.index].operation, .text = missed.text };
+        }
+
         /// The line of a request the server itself turned away: its
-        /// address is no route's (the root's operation), or the route of
-        /// a Zig action, `operation`, returned null. Any visitor can ask
-        /// for either without end, so it is bounded as `route_declined`'s
-        /// lines are, and counted with them. No record.
+        /// address is no route's (the root's operation), or one's but for
+        /// its `:id` (`address_id_malformed`), or the route of a Zig
+        /// action, `operation`, returned null. Any visitor can ask for
+        /// each without end, so it is bounded as `route_declined`'s lines
+        /// are, and counted with them. No record.
         pub fn request_unmapped(
             server: *Server,
             conn: *const Connection,
             operation: App.Operation,
         ) void {
             assert(conn.state == .ready);
-            const decline: protocol.RouteDecline =
-                if (operation == .root) .no_match else .returned_null;
-            if (!calls_kept(server) and
-                !server.declines.line_wanted(operation, decline, server.tick_count)) return;
             const request = &conn.request.?;
+            const missed = if (operation == .root) address_id_malformed(request) else null;
+            const said = if (missed) |value| value.operation else operation;
+            const declined: failure_page.Declined = if (missed != null)
+                .address_id_malformed
+            else if (operation == .root) .no_match else .returned_null;
+            if (!calls_kept(server) and
+                !server.declines.line_wanted(said, declined, server.tick_count)) return;
             log.mark.warn("unmapped request: {s} {s} fd={d}{s}{s}: {s}", .{
                 if (request.head) "HEAD" else @tagName(request.method),
                 request.path,
                 conn.fd,
-                if (operation == .root) "" else ": .",
-                if (operation == .root) "" else @tagName(operation),
-                failure_page.declined_words(decline),
+                if (said == .root) "" else ": .",
+                if (said == .root) "" else @tagName(said),
+                failure_page.declined_id_write(
+                    &server.failure_text_buf,
+                    declined,
+                    if (missed) |value| value.text else "",
+                ),
             });
         }
 

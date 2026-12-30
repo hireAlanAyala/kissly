@@ -880,6 +880,11 @@ test "unmapped: requests no route takes do not fill the log, whatever addresses 
             .first = "unmapped request: post /products fd=",
             .rest = ".create_product: turned away 6 more in a minute: its route returned null",
         },
+        // An action's address, but for its `:id`: another each time.
+        .{
+            .first = "unmapped request: get /products/0?a=b fd=",
+            .rest = ".get_product: turned away 6 more in a minute: the id in the address is none",
+        },
     };
     for (&kinds, 0..) |*kind, kind_index| {
         const first = marks.check("unmapped request");
@@ -898,8 +903,9 @@ test "unmapped: requests no route takes do not fill the log, whatever addresses 
     }
 }
 
-/// A request no route takes, at another address each time, or one that a
-/// Zig action's route turns away; answered the same.
+/// A request no route takes, at another address each time, one that a
+/// Zig action's route turns away, or one whose `:id` is none; answered
+/// the same.
 fn unmapped_ask(server: *Server, io: *SimIO, kind: usize, index: usize) !void {
     clear_and_reconnect(io, server, 0);
     switch (kind) {
@@ -912,6 +918,14 @@ fn unmapped_ask(server: *Server, io: *SimIO, kind: usize, index: usize) !void {
             ));
         },
         1 => io.inject_post(0, "/products", "{}"),
+        2 => {
+            var buffer: [64]u8 = undefined;
+            io.inject_bytes(0, try std.fmt.bufPrint(
+                &buffer,
+                "GET /products/{d}?a=b HTTP/1.1\r\n\r\n",
+                .{index},
+            ));
+        },
         else => unreachable,
     }
     const response = run_until_response(server, io, 0, 500) orelse
