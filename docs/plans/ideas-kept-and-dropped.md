@@ -29,7 +29,7 @@ dropped idea comes back only with a new reason; the reason it went is here.
 | Objects in place of SQL, the tables made by the engine | the owner's notes | It hides what happens |
 | `[component]`, which is given all of `ctx` | the owner's notes | A plain function does it |
 | `.tiger` files: code, SQL and HTML in one | the chat, April | Every editor would need support for it |
-| A language server of our own | the chat, April | Help in the editor is not a cost worth designing for (owner, 2026-12-23) |
+| A language server of our own | the chat, April | Help in the editor is not a cost worth designing for (owner, 2026-12-23). Since 2026-12-30 the owner means to give that help some day, with no date; errors on save need no server (`editor-help.md`) |
 | Middleware, and "proxy" actions that pass a request on | the owner's notes | Control flow that no line shows |
 | A copy of the rules in the browser (WASM) that shows a save early | the owner's notes | A second copy of the truth |
 | React, Vue and Svelte as renderers | the owner's notes | They bring back what Kissly was a reaction to |
