@@ -22,6 +22,9 @@ const assert = std.debug.assert;
 
 const Shell = @import("shell.zig");
 const stdx = @import("stdx");
+const admin = @import("dte/admin.zig");
+const auth = @import("dte/auth.zig");
+const reference_given = @import("dte/reference_given.zig");
 const failure_page = @import("dte/failure_page.zig");
 
 comptime {
@@ -1481,5 +1484,250 @@ test "start: a server that faults stops, says where, and lets go of its database
         // bound may cut them on a slow machine: `panic_test.zig`, which
         // can give more time, reads those.
         try std.testing.expect(std.mem.indexOf(u8, said, "\nstack: 0x") != null);
+    }
+}
+
+/// A server in `folder`, begun by `sh` with the words `start_words`, its
+/// port in `<folder>/port`.
+fn benchmark_server_start(
+    arena: std.mem.Allocator,
+    env: *const std.process.EnvMap,
+    folder: []const u8,
+    comptime start_words: []const u8,
+) !std.process.Child {
+    const exe = try std.fs.cwd().realpathAlloc(arena, server_exe);
+    var server = std.process.Child.init(&.{
+        "sh",
+        "-c",
+        "cd \"$1\" && exec \"$0\" start " ++ start_words ++ " --port=0 --data=data >port 2>log",
+        exe,
+        folder,
+    }, arena);
+    server.stdin_behavior = .Ignore;
+    server.env_map = env;
+    try server.spawn();
+    return server;
+}
+
+test "benchmark: a site's server refuses the requests' trace and makes no file" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    const arena = shell.arena.allocator();
+    try shell.env.put("SECRET_KEY", "0123456789abcdef0123456789abcdef");
+
+    var random_bytes: [4]u8 = undefined;
+    std.crypto.random.bytes(&random_bytes);
+    const Case = struct { name: []const u8, development: bool, answer: []const u8 };
+    const cases = [_]Case{
+        .{ .name = "site", .development = false, .answer = "error: not a development server" },
+        .{ .name = "development", .development = true, .answer = "started" },
+    };
+    for (cases) |case| {
+        const folder_relative = try shell.fmt("./.zig-cache/tmp/framework-int-benchmark-{s}-{s}", .{
+            &std.fmt.bytesToHex(random_bytes, .lower), case.name,
+        });
+        try std.fs.cwd().makePath(folder_relative);
+        defer std.fs.cwd().deleteTree(folder_relative) catch {};
+
+        const folder = try std.fs.cwd().realpathAlloc(arena, folder_relative);
+
+        if (!case.development) {
+            const exe = try std.fs.cwd().realpathAlloc(arena, server_exe);
+            const made = try std.process.Child.run(.{
+                .allocator = arena,
+                .argv = &.{ exe, "create", "--data=data" },
+                .cwd = folder,
+                .env_map = &shell.env,
+            });
+            errdefer std.debug.print("create said: {s}\n", .{made.stderr});
+            try std.testing.expectEqual(@as(u8, 0), made.term.Exited);
+        }
+        var server = if (case.development)
+            try benchmark_server_start(arena, &shell.env, folder, "--development")
+        else
+            try benchmark_server_start(arena, &shell.env, folder, "--address=127.0.0.1");
+        defer {
+            _ = std.posix.kill(server.id, std.posix.SIG.KILL) catch {};
+            _ = server.wait() catch {};
+        }
+
+        const port = try port_wait(
+            arena,
+            try shell.fmt("{s}/port", .{folder}),
+            try shell.fmt("{s}/log", .{folder}),
+        );
+
+        const file = try shell.fmt("{s}/requests.txt", .{folder});
+        var line_buffer: [admin.command_size_max]u8 = undefined;
+        var answer_buffer: [admin.answer_size_max]u8 = undefined;
+        const line = admin.requests_trace_line(&line_buffer, 1024 * 1024, file);
+        const answer = try admin.request(port, line, &answer_buffer, 5);
+        errdefer std.debug.print("the {s} server answered: {s}\n", .{ case.name, answer });
+        try std.testing.expectEqualStrings(case.answer, answer);
+        // The site's server made no file; the development one did.
+        const made = if (std.fs.cwd().access(file, .{})) |_| true else |_| false;
+        try std.testing.expectEqual(case.development, made);
+    }
+}
+
+/// The visitor a server names in the cookie it sets for a request that
+/// had none, which gave `given` in the benchmark's header.
+fn visitor_set(
+    port: u16,
+    given: reference_given.Given,
+    key: *const auth.Key,
+    buffer: []u8,
+) !u128 {
+    var line: [reference_given.line_size]u8 = undefined;
+    var head: [256]u8 = undefined;
+    const request = try std.fmt.bufPrint(&head, "GET / HTTP/1.1\r\nHost: shop\r\n{s}" ++
+        "Connection: close\r\n\r\n", .{reference_given.line_write(&line, given)});
+    const answer = try answer_read(
+        std.net.Address.initIp4(.{ 127, 0, 0, 1 }, port),
+        request,
+        0,
+        .{ .piece_len = 0, .pause_ms = 0 },
+        buffer,
+    );
+    errdefer std.debug.print("the server answered: {s}\n", .{answer});
+    const named = "Set-Cookie: " ++ auth.cookie_name ++ "=";
+    const start = (std.mem.indexOf(u8, answer, named) orelse return error.NoCookie) + named.len;
+    const value = answer[start..][0..auth.cookie_value_max];
+    const identity = auth.verify_cookie(value, key) orelse return error.CookieOfAnotherKey;
+    return identity.visitor;
+}
+
+test "benchmark: only a development server with the published key takes a given reference" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    const arena = shell.arena.allocator();
+    const own = "0123456789abcdef0123456789abcdef";
+    var env_own = std.process.EnvMap.init(arena);
+    var env_published = std.process.EnvMap.init(arena);
+    var variables = shell.env.iterator();
+    // Bounded by the environment.
+    while (variables.next()) |variable| {
+        try env_own.put(variable.key_ptr.*, variable.value_ptr.*);
+        try env_published.put(variable.key_ptr.*, variable.value_ptr.*);
+    }
+    try env_own.put("SECRET_KEY", own);
+    env_published.remove("SECRET_KEY");
+
+    var random_bytes: [4]u8 = undefined;
+    std.crypto.random.bytes(&random_bytes);
+    const refused = "error: not a development server with the published key";
+    const Case = struct {
+        name: []const u8,
+        development: bool,
+        env: *const std.process.EnvMap,
+        key: auth.Key,
+        answer: []const u8,
+    };
+    const cases = [_]Case{
+        // A site: the command is refused, and the header is not looked at.
+        .{
+            .name = "site",
+            .development = false,
+            .env = &env_own,
+            .key = .init(own),
+            .answer = refused,
+        },
+        // A trial with the site's own key (`restore --as=trial` beside
+        // a SECRET_KEY): a person may reach it, so neither does it.
+        .{
+            .name = "own",
+            .development = true,
+            .env = &env_own,
+            .key = .init(own),
+            .answer = refused,
+        },
+        .{
+            .name = "published",
+            .development = true,
+            .env = &env_published,
+            .key = .init(auth.key_development),
+            .answer = admin.references_given_answer,
+        },
+    };
+    for (&cases) |*case| {
+        const folder_relative = try shell.fmt("./.zig-cache/tmp/framework-int-door-{s}-{s}", .{
+            &std.fmt.bytesToHex(random_bytes, .lower), case.name,
+        });
+        try std.fs.cwd().makePath(folder_relative);
+        defer std.fs.cwd().deleteTree(folder_relative) catch {};
+
+        const folder = try std.fs.cwd().realpathAlloc(arena, folder_relative);
+
+        if (!case.development) {
+            const exe = try std.fs.cwd().realpathAlloc(arena, server_exe);
+            const made = try std.process.Child.run(.{
+                .allocator = arena,
+                .argv = &.{ exe, "create", "--data=data" },
+                .cwd = folder,
+                .env_map = case.env,
+            });
+            errdefer std.debug.print("create said: {s}\n", .{made.stderr});
+            try std.testing.expectEqual(@as(u8, 0), made.term.Exited);
+        }
+        var server = if (case.development)
+            try benchmark_server_start(arena, case.env, folder, "--development")
+        else
+            try benchmark_server_start(arena, case.env, folder, "--address=127.0.0.1");
+        defer {
+            _ = std.posix.kill(server.id, std.posix.SIG.KILL) catch {};
+            _ = server.wait() catch {};
+        }
+
+        const port = try port_wait(
+            arena,
+            try shell.fmt("{s}/port", .{folder}),
+            try shell.fmt("{s}/log", .{folder}),
+        );
+        errdefer std.debug.print("the {s} server\n", .{case.name});
+        const given: reference_given.Given = .{
+            .reference = 0x1111_2222_3333_4444_5555_6666_7777_8888,
+            .visitor = 0x9999_aaaa_bbbb_cccc_dddd_eeee_ffff_0001,
+        };
+        const buffer = try arena.alloc(u8, 256 * 1024);
+        // Before it is told to, no server takes the header.
+        try std.testing.expect(try visitor_set(port, given, &case.key, buffer) != given.visitor);
+
+        var answer_buffer: [admin.answer_size_max]u8 = undefined;
+        const answer = try admin.request(port, admin.references_given_line, &answer_buffer, 5);
+        try std.testing.expectEqualStrings(case.answer, answer);
+
+        // The same reference and visitor sent twice: the server that
+        // was told draws what it was given both times; the others draw
+        // their own, two of them.
+        const first = try visitor_set(port, given, &case.key, buffer);
+        const second = try visitor_set(port, given, &case.key, buffer);
+        const told = std.mem.eql(u8, case.answer, admin.references_given_answer);
+        try std.testing.expectEqual(told, first == given.visitor);
+        try std.testing.expectEqual(told, second == given.visitor);
+        try std.testing.expectEqual(told, first == second);
+
+        // The count of its answers is a development server's too: a
+        // site's makes no file.
+        const file = try shell.fmt("{s}/answers.txt", .{folder});
+        var line_buffer: [admin.command_size_max]u8 = undefined;
+        const counted = try admin.request(
+            port,
+            admin.answers_counted_line(&line_buffer, file),
+            &answer_buffer,
+            5,
+        );
+        const made = if (std.fs.cwd().access(file, .{})) |_| true else |_| false;
+        try std.testing.expectEqual(case.development, made);
+        if (case.development) {
+            try std.testing.expectEqualStrings(admin.answers_counted_answer, counted);
+        } else {
+            try std.testing.expectEqualStrings("error: not a development server", counted);
+        }
     }
 }

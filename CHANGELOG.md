@@ -6,6 +6,73 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#000](https://github.com/hireAlanAyala/kissly/pull/000)
+
+  `kissly benchmark`: how long each action of your application takes under a program of
+  yours, and which actions got slower since an earlier commit.
+
+  - **Breaking:** `kissly benchmark` was refused as a command that is gone. It is a command
+    again, with other flags: `--against=<commit | none> --rows=<backup | none> --rounds=<n>
+    [--slower=<percent>] -- <program>`. All but `--slower` are always given.
+  - The program is a program that sends HTTP. It is given `ADDRESS` and `DATABASE` in its
+    environment, runs once a round, and each action it asks for gets a line: the time half
+    of its requests stayed under, the time 99 of 100 did, and the queries' part. The time is
+    the server's own, from taking the request up to writing its answer.
+  - With `--against=<commit>` the application as it was then is built beside, once, and
+    every round runs both. An action is `SLOWER`, `faster`, `the same` or `cannot say`, with
+    the reason. A machine that is busy makes the answer `cannot say`.
+  - An action is judged by its requests that were alone with the server: a request's time
+    holds its wait behind others sent beside it. A program that sends one request after
+    the other has each action judged; one that sends several at once gets one line, `all
+    together`, and no action named.
+  - No action is judged when the two versions were not sent the same requests, when
+    requests failed, when its answers are not the same by status and size, or with one
+    round. An action whose slow end (99 of 100) is slower is never `faster` or `the same`.
+    Requests that reached no action are counted in a line.
+  - It ends with 1 when an action is slower by more than `--slower`, with 0 only when every
+    action was judged and none is, and with 2 otherwise: the last line names what was not
+    judged.
+  - The server runs on a copy of the rows, as a trial: no cron and no worker runs, your data
+    is not written, and the copy is deleted after, also at Ctrl-C. After `kill -9` the copy
+    stays in the temporary folder until the next `kissly benchmark`, which deletes it: only
+    a folder that holds the file the command wrote in it, never one by its name alone.
+  - The copies may be in memory or in a container (`/tmp` on most machines): the rule that
+    data is on a disk is for a site's. The writes' line then says where the data was.
+  - Ctrl-C says `stopped` at any moment. A program that does not end in 5 seconds is killed,
+    with what it started.
+  - An earlier commit is taken whole, from a project in a subfolder of its repository too,
+    and with files marked `export-ignore`. A build of one that another `kissly benchmark`
+    is using is neither rewritten nor deleted.
+  - Requests the server gave up on are counted in a line `failed:` and are in no time.
+  - A trial gives the place of a worker it does not run back at once, and no longer up to
+    10 ms later: actions that ask for a worker were refused for room (`no_room`) on a trial
+    under a load a site takes.
+  - It warns before the first round when the computer is not quiet: how many processors
+    other programs use and which programs (by name, at most three), a battery, processors
+    held at a lower speed, a virtual machine whose host takes its time. A line `disturbed:`
+    at the end names the rounds others disturbed. It is a warning: no exit code changes.
+  - The built servers of earlier commits are kept in the cache, four at the most; the ones
+    used longest ago are deleted.
+  - After the table, the most requests a second this machine served, in three lines: `reads`
+    (the program's GETs, played over and over for a second), `writes` (its other requests,
+    once, on a fresh copy of the rows) and `the mix` (all of them, once). The program's
+    requests are kept on their way to the server and played back as fast as it answers, each
+    visitor's in their order, with the sign-in codes and ids the server drew the first time.
+    A figure is given only when the answers were the program's, by action, status and size;
+    it is `at least` when the server was not the limit, with the reason; `--slower` and the
+    exits hold the three too. With `--against=<commit>` the program runs once more for each
+    version, before the first round and not counted.
+  - `ADDRESS` names a forwarder of the benchmark's, not the server. The times of the table
+    are still the server's own.
+  - A development server with the published key takes two more commands on its admin
+    socket, for the benchmark: `answers_counted <file>` and `references_given`. A site's
+    server, and any server with a key of its own, refuses the second and never reads the
+    header `Benchmark-Reference`.
+  - The metric lines `requests_by_operation` and `requests_by_status` are gone: the server
+    counts its answers by action and status together.
+  - The main help says `replay` in one line, to keep its 30 lines.
+  - Guide: `docs/guide/benchmark.md`. Why: `docs/internal/decision-user-benchmark.md`.
+
 - [#217](https://github.com/hireAlanAyala/kissly/pull/217)
 
   Three faults TigerBeetle mended after we copied its files, mended here the same way.

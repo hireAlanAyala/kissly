@@ -528,6 +528,14 @@ fn example_expect(comptime Program: type, comptime name: []const u8, help: []con
         // What the shell takes, and the program never sees: `repl` reads
         // its steps from standard input, so its example gives it a file.
         if (std.mem.eql(u8, word, "<")) break;
+        // What `cli.zig` reads itself: `benchmark`'s program after `--`
+        // is any number of words, and the parser has no list. The parser
+        // is given the program's first word, as the one it knows.
+        if (std.mem.eql(u8, word, "--")) {
+            words[count] = try fixed.allocator().dupeZ(u8, split.next().?);
+            count += 1;
+            break;
+        }
         words[count] = try fixed.allocator().dupeZ(u8, word);
     }
     try std.testing.expectEqualStrings("kissly", std.mem.span(words[0]));

@@ -157,6 +157,10 @@ const as_known = [_][]const u8{
     // copy to look at is made one, and the site's start is told to take
     // the flag away.
     "src/start_runs.zig",
+    // The benchmark makes its own copies, always trials, so that nothing
+    // outside is reached: the argument it gives `restore`, and the words
+    // of the server's log that it holds the copy to. No operator is told.
+    "src/benchmark_round.zig",
 };
 
 /// Whether `path` is a file of tests only, whose texts are what a test

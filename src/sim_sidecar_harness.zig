@@ -84,7 +84,7 @@ const constants = @import("dte/constants.zig");
 const StateMachine = App.StateMachineWithType(Storage);
 const Trace = @import("trace.zig");
 
-const test_key: *const auth.Key = &auth.Key.init("framework-test-key-0123456789ab!");
+pub const test_key: *const auth.Key = &auth.Key.init("framework-test-key-0123456789ab!");
 
 // =====================================================================
 // SimSidecar — deterministic sidecar process simulator

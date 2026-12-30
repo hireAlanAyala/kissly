@@ -74,6 +74,11 @@ error[program_failed]: the program that runs the tests could not be run
   = cause: {s}
   = help: `kissly check` builds it again
 
+error[benchmark_earlier_build]: the application at {s} does not build with this Kissly
+  = saved: nothing was measured
+  = cause: {s}
+  = help: take a later commit for --against
+
 error[repl_start]: `repl` is not told what to begin from
   = help: <help>
 
@@ -283,6 +288,50 @@ error[backup_failed]: no backup was made
   = cause: {}
   = help: if the disk is full, make room on it (`df -h` shows what is free), then give the command again
 
+# src/benchmark_command.zig
+
+error[argument_unknown]: `benchmark` does not take `{s}`
+  = saved: nothing was started
+  = help: it takes --against, --rows, --rounds and --slower, each once, then `--` and the program: <example>
+
+error[argument_missing]: `benchmark` needs `--against=<commit | none>`, `--rows=<backup file | none>` and `--rounds=<n>`
+  = saved: nothing was started
+  = help: the first time: <example>
+
+error[benchmark_program_missing]: no program was given to send the requests
+  = saved: nothing was started
+  = help: write it after `--`: <example>
+
+error[argument_value]: `{s}` is given nothing
+  = saved: nothing was started
+  = help: --against=<commit | none>, --rows=<backup file | none>: the first time: <example>
+
+error[argument_value]: `--rounds` is a number from 1 to {d}, and `{s}` is none
+  = saved: nothing was started
+  = help: write --rounds=5: three rounds say only that a version is far slower, two say nothing of it
+
+error[argument_value]: `--slower` is a share of the earlier time, from 1% to {d}%, and `{s}` is none
+  = saved: nothing was started
+  = help: write --slower=10%: the command then ends with 1 when an action is over a tenth slower. Never milliseconds
+
+error[benchmark_commit_unknown]: --against names `{s}`, and {s} was not there at {s}
+  = saved: nothing was started
+  = help: take a later commit: `git log --oneline -- .` shows those that changed this folder
+
+error[benchmark_commit_unknown]: --against names `{s}`, which is no commit of this folder
+  = saved: nothing was started
+  = help: take one from `git log --oneline`, or write --against=none for this version alone
+
+error[command_failed]: another `kissly benchmark` is building the application as it was at {s}, and did not end in {d} minutes
+  = saved: nothing was measured
+  = help: stop it, or wait for it to end, and give the command again
+
+error[benchmark_rows_unreadable]: --rows names {s}, which is no backup of a database
+  --> {s}
+  = saved: nothing was started
+  = cause: {s}
+  = help: make one with `kissly backup --data=<folder> {s}`, or write --rows=none for empty tables
+
 # src/benchmark_driver.zig
 
 error[argument_value]: --port is the port of a server that runs, and 0 is none
@@ -294,6 +343,69 @@ error[server_unreachable]: no server on port {d} could be asked what its data is
 error[server_not_development]: the server on port {d} was not started with --development, so nothing was sent
   = why: a load writes rows into its database, and they stay
 <help>
+# src/benchmark_played.zig
+
+error[command_failed]: the benchmark could not play the requests back
+  = saved: nothing is kept; the copies are deleted
+  = cause: {s}
+  = help: run it again
+
+# src/benchmark_round.zig
+
+error[folder_unmade]: the folder for the benchmark's copies could not be made
+  --> {s}
+  = saved: nothing was started
+  = cause: {s}
+  = help: name a folder that can be written, and whose path is short, in TMPDIR
+
+error[benchmark_rows_unreadable]: --rows names {s}, a backup with a migration that {s} has not
+  --> {s}
+  = saved: nothing is kept; the copies are deleted
+  = cause: {s}
+  = help: take {s}a backup made before that migration for --rows
+
+error[benchmark_rows_unreadable]: --rows names {s}, which is no backup of a database
+  --> {s}
+  = saved: nothing is kept; the copies are deleted
+  = cause: {s}
+  = help: make one with `kissly backup --data=<folder> {s}`, or write --rows=none for empty tables
+
+error[command_failed]: the empty tables for the benchmark could not be made
+  = saved: nothing is kept; the copies are deleted
+  = cause: {s}
+  = help: `kissly dev` makes the same tables, and says what is wrong with schema.sql or a migration
+
+error[server_ended]: the benchmark's server {s}
+  = saved: nothing is kept; the copies are deleted
+  = cause: {s} was saved while the benchmark ran. The server said: {s}
+  = help: run it again, and save no file of src/ until it ends: `kissly dev` builds a saved file at once, over the files this server runs on
+
+error[server_ended]: the benchmark's server {s}
+  = saved: nothing is kept; the copies are deleted
+  = cause: {s}
+  = help: `kissly dev` starts the same server on the project's own data, and says what is wrong
+
+error[server_ended]: the benchmark's server could not be started
+  --> {s}/<server_path>
+  = saved: nothing is kept; the copies are deleted
+  = cause: {s}
+  = help: `kissly build` makes it again
+
+error[benchmark_trial_ran]: a worker or a cron ran on the benchmark's copy
+  = saved: the copies are deleted; what it sent outside was sent
+  = cause: its server did not say that the copy is a trial, so it runs them all. It was stopped before the program began. It said: {s}
+  = help: this is a fault of Kissly's: send us the lines above
+
+error[benchmark_program_failed]: the program <how> in round {d}
+  = saved: nothing is kept; the copies are deleted
+  = cause: {s}
+  = help: run it alone: ADDRESS=127.0.0.1:3000 DATABASE=<folder>/site.db {s}, against `kissly start --development`
+
+error[command_failed]: the benchmark could not listen for the program
+  = saved: nothing is kept; the copies are deleted
+  = cause: {s}
+  = help: run it again
+
 # src/build_memory.zig
 
 error[memory_low]: there is not enough memory free to compile your server with

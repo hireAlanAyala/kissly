@@ -163,6 +163,7 @@ comptime {
     // module's root (src/), as every file it imports.
     _ = @import("dte/handler_dispatch_test.zig");
     _ = @import("dte/handler_random.zig");
+    _ = @import("dte/reference_given.zig");
     _ = @import("dte/http.zig");
     _ = @import("dte/http_response.zig");
     _ = @import("dte/io.zig");
@@ -282,6 +283,16 @@ comptime {
     _ = @import("trace_event.zig");
     _ = @import("trace.zig");
     _ = @import("trace_command.zig");
+    _ = @import("benchmark_quiet.zig");
+    _ = @import("benchmark_requests.zig");
+    _ = @import("benchmark_verdict.zig");
+    _ = @import("benchmark_forward.zig");
+    _ = @import("benchmark_sender.zig");
+    _ = @import("benchmark_counts.zig");
+    _ = @import("benchmark_played.zig");
+    _ = @import("benchmark_rates.zig");
+    _ = @import("benchmark_round.zig");
+    _ = @import("benchmark_command.zig");
 
     // Shell + scripts.
     _ = @import("shell.zig");
@@ -395,6 +406,7 @@ const excluded_files = [_][]const u8{
     "src/sim_sidecar_native.zig",
     "src/sim_sidecar_places.zig",
     "src/sim_sidecar_random.zig",
+    "src/sim_sidecar_references.zig",
     "src/sim_sidecar_mutation_time.zig",
     "src/sim_sidecar_round_trips.zig",
     "src/sim_sidecar_saves.zig",

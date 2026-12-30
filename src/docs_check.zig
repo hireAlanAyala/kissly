@@ -209,6 +209,9 @@ const tick = "the server's tick, the grain a CALL's time is counted in";
 
 const excused = [_]Excused{
     .{ .path = "docs/guide/assets.md", .text = "16 bytes", .why = field_size },
+    .{ .path = "docs/guide/benchmark.md", .text = "0.18 ms", .why = example },
+    .{ .path = "docs/guide/benchmark.md", .text = "0.57 ms", .why = example },
+    .{ .path = "docs/guide/benchmark.md", .text = "0.08 ms", .why = example },
     .{ .path = "docs/guide/build-dev-deploy.md", .text = "12 MB", .why = measurement },
     .{ .path = "docs/guide/build-dev-deploy.md", .text = "49 MB", .why = measurement },
     .{ .path = "docs/guide/build-dev-deploy.md", .text = "340 MB", .why = measurement },

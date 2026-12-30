@@ -43,6 +43,8 @@
 16481 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
 16384 memset x1 dte.server.ServerType.wire_connections  # startup: a connection's buffer it receives into, for each
 14748 memset x1 dte.server.ServerType.init  # startup: the live streams' places, all free
+13440 memset x1 main.admin_command_run  # command: `answers_counted` of the admin socket, the answers' counts cleared after they are written
+13440 memset x1 trace.init  # startup: the answers' counts by action and status, none yet
 13224 memset x1 dte.storage.SqliteStorageType.open_file  # startup: the storage, before it is opened
 12288 memset x1 sort.block.block  # command: `trace` sorts the kinds of span it found
 10720 memset x1 debug.Dwarf.ElfModule.load  # crash: the server's debug information, read for a stack trace
@@ -68,9 +70,9 @@
 8192 memset x1 main.tables_open  # startup: the revoked sessions, empty before they are read
 8192 memset x3 sort.block.block  # command: `failures` and `replay` sort the records they found, and a refused start the rescued files
 8133 memset x1 dte.storage.SqliteStorageType.open_file  # startup: the storage, before it is opened
+6464 memcpy x1 main.server_run  # startup: the tracer, returned by `init`
 6400 memset x3 main.trace_summary  # command: `trace`, what is kept of the file, empty
 6400 memset x1 trace_command.Summary.deinit  # command: `trace`, what was kept of the file, let go
-6288 memcpy x1 main.server_run  # startup: the tracer, returned by `init`
 6200 memset x1 main.trace_summary  # command: `trace`, the thread ids, none seen yet
 5396 memset x1 dte.server.ServerType.request_take  # failure: a cross-site write refused, with --development only
 4992 memset x1 dte.server.ServerType.tick  # request: of none; the metrics' counts, begun again when they are logged, every 100 s
@@ -82,6 +84,6 @@
 4208 memset x1 dte.server.ServerType.poll_shm  # worker: its place let go, once for a run that ended
 4208 memset x1 dte.worker_dispatch.WorkerDispatchType.free  # worker: its place let go, once for a run that ended
 4134 memset x1 dte.server_workers.ServerWorkersType.run_ended_append  # worker: how it ended, for the log, once for a run that ended
-4111 memset x43 debug.panicExtra  # crash: the words of a panic
+4111 memset x44 debug.panicExtra  # crash: the words of a panic
 4104 memcpy x1 dte.server.ServerType.commit_dispatch  # request: once for each worker its handle dispatches, into the index: its body
 4097 memset x1 dte.pending_dispatch.PendingDispatch.init  # request: once for each worker its handle dispatches; and at startup, for each in the log

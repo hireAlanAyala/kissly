@@ -17,6 +17,7 @@ pub const CLIArgs = union(enum) {
     dev: DevArgs,
     check: CheckArgs,
     repl: ReplArgs,
+    benchmark: BenchmarkArgs,
 
     /// Every command there is to type, the server's too.
     pub const help = commands.main_help(std.meta.fieldNames(CLIArgs) ++ server_commands);
@@ -230,6 +231,65 @@ pub const ReplArgs = struct {
     @"--": void,
     /// `empty`, or a test's file: read by `cli.zig` (`repl_arguments`).
     start: []const u8,
+};
+
+pub const BenchmarkArgs = struct {
+    /// What the guide leans on (`docs/guide/benchmark.md`): the verdicts
+    /// and what each needs are said there, the exit codes here.
+    pub const help =
+        \\kissly benchmark: time each action under a program of yours
+        \\
+        \\Usage:
+        \\  kissly benchmark --against=<commit | none> --rows=<backup file | none>
+        \\                   --rounds=<n> [--slower=<percent>] -- <program>
+        \\
+        \\Example, the first time, and then against a commit:
+        \\  kissly benchmark --against=none --rows=none --rounds=3 -- node load.js
+        \\  kissly benchmark --against=9c5345c7 --rows=shop.backup --rounds=5
+        \\                   --slower=10% -- node load.js
+        \\
+        \\Always given:
+        \\  --against=<commit>  The earlier version this folder is held against: a
+        \\                      commit of this folder, built beside it. none: this
+        \\                      version alone
+        \\  --rows=<file>       The rows it runs on: a file `kissly backup` made,
+        \\                      copied for each round. none: empty tables
+        \\  --rounds=<n>        How often the program is run for each version, 1 to
+        \\                      100. 5 say SLOWER or faster; 3 only when the two are
+        \\                      far apart; 2 never
+        \\  -- <program>        Sends the requests, and ends. In its environment:
+        \\                      ADDRESS (127.0.0.1:<port>) and DATABASE (the copy's
+        \\                      file, to read an id or a sign-in code from)
+        \\
+        \\Options:
+        \\  --slower=<percent>  End with 1 when an action is slower by more than this
+        \\                      share of its earlier time, as 10%
+        \\
+        \\The server runs on a copy, as a trial: no cron and no worker runs, nothing
+        \\is sent outside, your data is not written, and the copy is deleted after.
+        \\An action's time is the server's own, from taking the request up to its
+        \\answer. A verdict takes 1,000 requests of the action in each round.
+        \\
+        \\Exit 0: said, and nothing is slower than --slower.
+        \\Exit 1: an action is slower than --slower.
+        \\Exit 2: refused, or no action could be compared (`cannot say`): in a
+        \\        script, not a pass.
+        \\Guide: framework/guide/benchmark.md
+        \\
+    ;
+
+    /// A commit of the project's repository, or `none`: read by `cli.zig`
+    /// (`benchmark_command.arguments_read`), as the program after `--` is
+    /// any number of words and `stdx.flags` has no list.
+    against: []const u8,
+    /// A backup's file, or `none`.
+    rows: []const u8,
+    rounds: u32,
+    /// A share of the earlier time, as `10%`.
+    slower: ?[]const u8 = null,
+    @"--": void,
+    /// The program that sends the requests, and its own arguments.
+    program: []const u8,
 };
 
 /// The commands of a project's server, which the CLI passes on to it.

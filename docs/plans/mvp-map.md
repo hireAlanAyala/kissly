@@ -26,7 +26,8 @@ as soon as these are done, in this order:
 4. **A benchmark of one's own application** (owner, 2026-12-29: before the
    person): `kissly benchmark` runs an earlier version and this one side by
    side and says which action got slower (stage 4). Before experiment 2, so that
-   its agent tries it.
+   its agent tries it. Built, with the three rates (2026-12-30):
+   `docs/internal/decision-user-benchmark.md`.
    - Then **what we measure of Kissly itself** (owner, 2026-12-30): the sidecar
      bridge's parts, then a whole TypeScript application and the steps of a
      save, kept for every change on main (`measuring.md`).
@@ -43,7 +44,7 @@ as soon as these are done, in this order:
      5d934474e of 2026-02-21. They have mended 64 faults in them since; 18
      faults are still in ours, four of them in the server a user runs. Kept
      outside the repository for now, with the scripts that made it.
-   - [ ] Three taken first: a comparison our compiler can get wrong, the wait for
+   - [x] Three taken first (#217): a comparison our compiler can get wrong, the wait for
      a killed server's lock, CI's actions named by commit.
    - [ ] The rest of the 18, each taken or refused with its reason.
    - Later, not part of this: their new event loop, Zig 0.16, and a look at what

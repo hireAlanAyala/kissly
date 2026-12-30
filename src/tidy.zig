@@ -968,6 +968,14 @@ const shared_path_exceptions = [_]struct { path: []const u8, literal: []const u8
         .literal = "\"" ++ shared_tmp ++ "/framework_sidecar_{d}.sock\"",
     },
     .{ .path = "cli.zig", .literal = "\"" ++ shared_tmp ++ "/framework_sidecar_{d}.sock\"" },
+    // `kissly benchmark`: the same path, of a server it ended, and the
+    // system's temporary directory when the environment names none, in
+    // which its folder is named by the process's id.
+    .{
+        .path = "src/benchmark_round.zig",
+        .literal = "\"" ++ shared_tmp ++ "/framework_sidecar_{d}.sock\"",
+    },
+    .{ .path = "src/benchmark_round.zig", .literal = "\"" ++ shared_tmp ++ "\";" },
     // TB's file: the system's temporary directory when the environment
     // names none.
     .{ .path = "src/dte/multiversion.zig", .literal = "\"" ++ shared_tmp ++ "\")" },

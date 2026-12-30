@@ -56,6 +56,7 @@ const project_guide = @import("src/project_guide.zig");
 const project_root = @import("src/project_root.zig");
 const project_settings = @import("src/project_settings.zig");
 const project_tools = @import("src/project_tools.zig");
+const benchmark = @import("src/benchmark_command.zig");
 
 /// The source a project's server is built from, packed by
 /// `src/source_archive.zig` when this binary was built, and the id
@@ -65,7 +66,7 @@ const framework_source_id = @embedFile("framework_source_id");
 
 /// The commit this binary was built from, passed on to every server it
 /// builds: a server says at startup which source it is.
-const git_commit: [40]u8 = @import("build_options").git_commit;
+const git_commit: [40]u8 = @import("build_options").git_commit.?;
 
 /// What the scanner writes for a project and the compiler reads.
 const project_file_path = "framework/project.generated.zig";
@@ -163,6 +164,7 @@ pub fn main() !u8 {
         return main_result(cmd_check(gpa, check.tests, check.keep));
     }
     if (repl_arguments()) |start| return main_result(cmd_repl(gpa, start));
+    if (benchmark_arguments()) |words| return cmd_benchmark(gpa, words);
 
     const cli = stdx.flags(&args, CLIArgs);
 
@@ -177,6 +179,8 @@ pub fn main() !u8 {
         .check => unreachable,
         // As `check`: `repl_arguments`.
         .repl => unreachable,
+        // As `check`: `benchmark_arguments`.
+        .benchmark => unreachable,
     };
     return main_result(result);
 }
@@ -1248,6 +1252,185 @@ fn cmd_check(
         check_program_path, @errorName(err),
     }) catch {};
     return error.CommandFailed;
+}
+
+// =============================================================
+// kissly benchmark
+// =============================================================
+
+/// What was typed after `benchmark`, when that is the command and its
+/// help is not asked for, which `flags` prints. By hand, as
+/// `check_arguments`: the program after `--` is any number of words.
+fn benchmark_arguments() ?[]const [*:0]const u8 {
+    const argv = std.os.argv;
+    if (argv.len < 2 or !std.mem.eql(u8, std.mem.span(argv[1]), "benchmark")) return null;
+    for (argv[2..]) |argument_z| {
+        const argument = std.mem.span(argument_z);
+        if (std.mem.eql(u8, argument, "--")) break;
+        if (std.mem.eql(u8, argument, "--help") or std.mem.eql(u8, argument, "-h")) return null;
+    }
+    return argv[2..];
+}
+
+/// `kissly benchmark` (`src/benchmark_command.zig`): this folder's
+/// server is built as `kissly build` builds it, the earlier commit's
+/// beside it, and the rounds are run. What it ends with is the command's
+/// exit: 2 for anything refused, the build of this folder too.
+fn cmd_benchmark(gpa: std.mem.Allocator, words_z: []const [*:0]const u8) !u8 {
+    var arena_state = std.heap.ArenaAllocator.init(gpa);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const words = try arena.alloc([]const u8, words_z.len);
+    for (words, words_z) |*word, word_z| word.* = std.mem.span(word_z);
+    const asked = switch (try benchmark.arguments_read(stderr, words)) {
+        .arguments => |read| read,
+        .refused => return benchmark.exit_refused,
+        .help => unreachable, // `benchmark_arguments`.
+    };
+    project_there() catch return benchmark.exit_refused;
+    const commit: ?benchmark.Commit = if (asked.against) |named|
+        try benchmark.commit_read(arena, stderr, named) orelse return benchmark.exit_refused
+    else
+        null;
+
+    // Before a server is started: there is no moment at which a Ctrl-C
+    // leaves one running, or a copy on the disk.
+    install_signal_handlers();
+    command_error.stop = &shutdown_requested;
+    benchmark_build(gpa) catch |err| {
+        if (benchmark.stopped_said(&shutdown_requested)) return benchmark.exit_refused;
+        _ = try main_result(err);
+        return benchmark.exit_refused;
+    };
+    // Its lock is held until the command ends.
+    const earlier: ?BenchmarkEarlier = if (commit) |*found|
+        try benchmark_earlier(arena, found) orelse {
+            _ = benchmark.stopped_said(&shutdown_requested);
+            return benchmark.exit_refused;
+        }
+    else
+        null;
+    defer if (earlier) |*built| built.lock.close();
+
+    const plan: benchmark.Plan = .{
+        .arguments = asked,
+        .project = try std.fs.cwd().realpathAlloc(arena, "."),
+        .commit = commit,
+        .earlier = if (earlier) |*built| built.folder else null,
+        .release = version,
+        .stop = &shutdown_requested,
+    };
+    var out = std.io.bufferedWriter(std.io.getStdOut().writer());
+    const exit = try benchmark.run(arena, out.writer(), &plan);
+    try out.flush();
+    return exit;
+}
+
+/// This folder's server, as `cmd_build` builds the one that ships, with
+/// nothing said of a build that passed.
+fn benchmark_build(gpa: std.mem.Allocator) !void {
+    const lock = try project_generate(gpa, .{
+        .registry_check = false,
+        .development = false,
+        .stop = &shutdown_requested,
+    });
+    defer lock.release();
+
+    try server_compile(gpa, .server, .ReleaseSafe, .baseline);
+    const digest = manifest_digest() orelse return error.ManifestInvalid;
+    try std.fs.cwd().writeFile(.{ .sub_path = server_digest_path, .data = &digest });
+}
+
+const BenchmarkEarlier = struct {
+    folder: []const u8,
+    /// Held shared: no other run builds in the folder or deletes it.
+    lock: benchmark.EarlierLock,
+};
+
+/// The application as it was at the commit, built with this program, in
+/// a folder of the user's cache that is kept: the next benchmark against
+/// that commit builds nothing. Null when it does not build, which is
+/// said, or at Ctrl-C.
+fn benchmark_earlier(
+    arena: std.mem.Allocator,
+    commit: *const benchmark.Commit,
+) !?BenchmarkEarlier {
+    var cache = try toolchain.cache_open(arena);
+    defer cache.dir.close();
+
+    const project = try std.fs.cwd().realpathAlloc(arena, ".");
+    // Named for the commit, the project it is of and this program's
+    // source: both versions are built with today's Kissly.
+    const folder = try std.fmt.allocPrint(arena, "{s}/benchmark/{s}-{x}-{s}", .{
+        cache.path,
+        commit.id,
+        std.hash.Wyhash.hash(0, project),
+        std.mem.trim(u8, framework_source_id, "\n "),
+    });
+    const mark = try std.fmt.allocPrint(arena, "{s}/" ++ benchmark.earlier_mark, .{folder});
+    const lock = try benchmark.EarlierLock.open(arena, folder);
+    errdefer lock.close();
+
+    // Twice at the most: not there and built, then there. A third time
+    // only when another run's trim deleted it between the two, before its
+    // lock was had again; the trim deletes those used last of all last.
+    for (0..3) |_| {
+        lock.take(.shared, commit, &shutdown_requested) catch |err| switch (err) {
+            error.Refused, error.Interrupted => return null,
+            else => return err,
+        };
+        if (path_exists(mark)) {
+            // Written again: its time says when it was last used.
+            try std.fs.cwd().writeFile(.{ .sub_path = mark, .data = "built\n" });
+            // The older builds go whether this one is built or found: the
+            // folder holds `earlier_builds_max` at the most, this one
+            // among them, and those that other runs use.
+            try benchmark.earlier_builds_trim(arena, std.fs.path.dirname(folder).?, folder);
+            return .{ .folder = folder, .lock = lock };
+        }
+        lock.take(.exclusive, commit, &shutdown_requested) catch |err| switch (err) {
+            error.Refused, error.Interrupted => return null,
+            else => return err,
+        };
+        // Another run built it while this one waited.
+        if (path_exists(mark)) continue;
+        if (!try benchmark_earlier_build(arena, commit, folder)) return null;
+        try std.fs.cwd().writeFile(.{ .sub_path = mark, .data = "built\n" });
+    }
+    return error.EarlierBuildDeleted;
+}
+
+/// Make the build in `folder`, whose lock the caller has alone. A folder
+/// whose build did not end has no mark, and is made again. False when it
+/// does not build, which is said.
+fn benchmark_earlier_build(
+    arena: std.mem.Allocator,
+    commit: *const benchmark.Commit,
+    folder: []const u8,
+) !bool {
+    stderr.print("building the application as it was at {s}, once\n", .{commit.short()}) catch {};
+    std.fs.cwd().deleteTree(folder) catch {};
+    const exported = try benchmark.commit_export(arena, commit, folder);
+    var cause: []const u8 = exported.said;
+    if (exported.passed) {
+        var program_buffer: [std.fs.max_path_bytes]u8 = undefined;
+        const program = try std.fs.selfExePath(&program_buffer);
+        const built = try std.process.Child.run(.{
+            .allocator = arena,
+            .argv = &.{ program, "build" },
+            .cwd = folder,
+            .max_output_bytes = 16 * 1024 * 1024,
+        });
+        if (built.term == .Exited and built.term.Exited == 0) return true;
+        cause = benchmark.build_error_first(built.stderr);
+    }
+    command_error.write(stderr, .benchmark_earlier_build, "the application at {s} does not " ++
+        "build with this Kissly\n" ++
+        "  = saved: nothing was measured\n" ++
+        "  = cause: {s}\n" ++
+        "  = help: take a later commit for --against\n", .{ commit.short(), cause }) catch {};
+    return false;
 }
 
 // =============================================================
@@ -2539,6 +2722,7 @@ const guide_pages = pages: {
         "actions.md",
         "after-a-write.md",
         "assets.md",
+        "benchmark.md",
         "build-dev-deploy.md",
         "build-errors.md",
         "changing-a-live-site.md",

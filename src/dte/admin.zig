@@ -5,6 +5,19 @@
 //! - `start_trace <bytes>`, `stop_trace`: the runtime trace
 //!   (`kissly trace`), answered `started: <path>`, `stopped: <bytes>
 //!   bytes`, and `stopped: limit reached` when the trace fills.
+//! - `requests_trace <bytes> <file>`: the requests alone, a line for
+//!   each one answered, into a new file at that path, of at most so many
+//!   bytes (`kissly benchmark`, for its own server on a copy). Only a
+//!   server started with `--development` takes it. Ended by `stop_trace`,
+//!   as any trace.
+//! - `answers_counted <file>`: the answers written since the server
+//!   started or was last asked, by action and status (`Tracer.
+//!   answers_write`), into a new file at that path, answered `written`;
+//!   the counts begin again. Only a development server takes it.
+//! - `references_given`: from here on the server takes each request's
+//!   reference and new visitor from its `Benchmark-Reference` header
+//!   (`reference_given.zig`), answered `given`. Only a development
+//!   server whose key is the published one takes it.
 //! - `sidecars-restart`: every sidecar process the server started is
 //!   replaced by one started now, from the command as it is on the disk
 //!   (`kissly dev`, after a handler changed), answered `restarting:
@@ -92,8 +105,71 @@ pub const DataKind = enum {
 /// What the client that began a trace is told when it reaches its bound.
 pub const trace_limit_answer = "stopped: limit reached\n";
 
-/// The most bytes of one command.
-pub const command_size_max = 48;
+/// The most bytes of one command. The longest is `requests_trace`, which
+/// names a file: 512 is room for a file in a temporary folder under a
+/// long name, and a longer path is refused by whoever would send it
+/// (`request` asserts it). It was 48 when no command named a file. A
+/// longer line is cut by the read, and is then no command (`unknown`).
+pub const command_size_max = 512;
+
+/// The most bytes of the path `requests_trace` names: the command, less
+/// its word, the longest number of bytes (20 digits), two spaces and the
+/// line's end.
+pub const requests_trace_path_max = command_size_max - requests_trace_word.len - 20 - 2;
+const requests_trace_word = "requests_trace ";
+const answers_counted_word = "answers_counted ";
+/// What a server that wrote the file answers.
+pub const answers_counted_answer = "written";
+
+/// The command `kissly benchmark` sends its servers before their first
+/// request.
+pub const references_given_line = "references_given\n";
+/// What a server that takes them from here on answers.
+pub const references_given_answer = "given";
+
+/// A file's path, kept in the command itself: what was received is
+/// written over by the next command.
+pub const Path = struct {
+    buffer: [requests_trace_path_max]u8,
+    len: u16,
+
+    pub fn slice(path: *const Path) []const u8 {
+        assert(path.len > 0);
+        assert(path.len <= requests_trace_path_max);
+        return path.buffer[0..path.len];
+    }
+};
+
+/// The line that asks for the requests' trace, written into `buffer`.
+pub fn requests_trace_line(
+    buffer: *[command_size_max]u8,
+    max_bytes: u64,
+    path: []const u8,
+) []const u8 {
+    assert(max_bytes > 0);
+    assert(path.len > 0);
+    assert(path.len <= requests_trace_path_max);
+    assert(path[0] == '/');
+    // One word: the command is words apart by spaces, and ends its line.
+    for (path) |byte| {
+        assert(byte != ' ');
+        assert(byte != '\n');
+    }
+    return std.fmt.bufPrint(buffer, requests_trace_word ++ "{d} {s}\n", .{ max_bytes, path }) catch
+        unreachable;
+}
+
+/// The line that asks for the answers' counts, written into `buffer`.
+pub fn answers_counted_line(buffer: *[command_size_max]u8, path: []const u8) []const u8 {
+    assert(path.len > 0);
+    assert(path.len <= requests_trace_path_max);
+    assert(path[0] == '/');
+    for (path) |byte| {
+        assert(byte != ' ');
+        assert(byte != '\n');
+    }
+    return std.fmt.bufPrint(buffer, answers_counted_word ++ "{s}\n", .{path}) catch unreachable;
+}
 
 /// The most bytes of an answer: `started: ` and the trace's path. 2 KiB
 /// is room for a directory deeper than any met; a longer one is answered
@@ -104,6 +180,11 @@ pub const Command = union(enum) {
     /// The trace's most bytes.
     start_trace: u64,
     stop_trace,
+    /// The requests alone, into a new file at `path`.
+    requests_trace: struct { max_bytes: u64, path: Path },
+    /// The answers' counts, into a new file at the path.
+    answers_counted: Path,
+    references_given,
     sidecars_restart,
     sidecars_status,
     data_kind,
@@ -120,10 +201,41 @@ pub fn command_parse(bytes: []const u8) Command {
         return .{ .start_trace = size };
     }
     if (std.mem.eql(u8, line, "stop_trace")) return .stop_trace;
+    if (std.mem.startsWith(u8, line, requests_trace_word)) {
+        return requests_trace_parse(line[requests_trace_word.len..]);
+    }
+    if (std.mem.startsWith(u8, line, answers_counted_word)) {
+        const path = path_parse(line[answers_counted_word.len..]) orelse return .unknown;
+        return .{ .answers_counted = path };
+    }
+    if (std.mem.eql(u8, bytes, references_given_line)) return .references_given;
     if (std.mem.eql(u8, bytes, sidecars_restart_line)) return .sidecars_restart;
     if (std.mem.eql(u8, bytes, sidecars_status_line)) return .sidecars_status;
     if (std.mem.eql(u8, bytes, data_kind_line)) return .data_kind;
     return .unknown;
+}
+
+/// `requests_trace`'s two words: the bytes, and a whole path from the
+/// root, with no space in it. Anything else is no command.
+fn requests_trace_parse(words: []const u8) Command {
+    const space = std.mem.indexOfScalar(u8, words, ' ') orelse return .unknown;
+    const max_bytes = std.fmt.parseInt(u64, words[0..space], 10) catch return .unknown;
+    if (max_bytes == 0) return .unknown;
+    const path = path_parse(words[space + 1 ..]) orelse return .unknown;
+    return .{ .requests_trace = .{ .max_bytes = max_bytes, .path = path } };
+}
+
+/// A command's last word, a file: a whole path from the root, with no
+/// space in it. Null for anything else.
+fn path_parse(path: []const u8) ?Path {
+    if (path.len == 0) return null;
+    if (path.len > requests_trace_path_max) return null;
+    if (path[0] != '/') return null;
+    if (std.mem.indexOfScalar(u8, path, ' ') != null) return null;
+    var kept: Path = .{ .buffer = undefined, .len = @intCast(path.len) };
+    @memset(&kept.buffer, 0);
+    stdx.copy_disjoint(.exact, u8, kept.buffer[0..path.len], path);
+    return kept;
 }
 
 /// How many clients the socket serves at once. A fifth waits in the
@@ -349,6 +461,39 @@ test "command_parse: each command, and what is none" {
     try std.testing.expectEqual(Command.unknown, command_parse("sidecars-restarts\n"));
     try std.testing.expectEqual(Command.unknown, command_parse("start_trace ten\n"));
     try std.testing.expectEqual(Command.unknown, command_parse("start_trace\n"));
+    var line_buffer: [command_size_max]u8 = undefined;
+    const longest = "/" ++ "a" ** (requests_trace_path_max - 1);
+    for ([_][]const u8{ "/run/of/a/benchmark/requests.txt", longest }) |path| {
+        const line = requests_trace_line(&line_buffer, std.math.maxInt(u64), path);
+        const asked = command_parse(line).requests_trace;
+        try std.testing.expectEqual(std.math.maxInt(u64), asked.max_bytes);
+        try std.testing.expectEqualStrings(path, asked.path.slice());
+    }
+    for ([_][]const u8{
+        "requests_trace\n",
+        "requests_trace 100\n",
+        "requests_trace 100 \n",
+        "requests_trace 0 /tmp/a\n",
+        "requests_trace ten /tmp/a\n",
+        "requests_trace 100 tmp/a\n",
+        "requests_trace 100 /tmp/a b\n",
+        "requests_trace 100 " ++ longest ++ "a\n",
+    }) |line| try std.testing.expectEqual(Command.unknown, command_parse(line));
+    for ([_][]const u8{ "/run/of/a/benchmark/answers.txt", longest }) |path| {
+        const asked = command_parse(answers_counted_line(&line_buffer, path)).answers_counted;
+        try std.testing.expectEqualStrings(path, asked.slice());
+    }
+    for ([_][]const u8{
+        "answers_counted\n",
+        "answers_counted \n",
+        "answers_counted tmp/a\n",
+        "answers_counted /tmp/a b\n",
+        "answers_counted " ++ longest ++ "a\n",
+        "references_given",
+        "references_given \n",
+        "references_given /tmp/a\n",
+    }) |line| try std.testing.expectEqual(Command.unknown, command_parse(line));
+    try std.testing.expectEqual(Command.references_given, command_parse(references_given_line));
     try std.testing.expectEqual(Command.unknown, command_parse("\n"));
     try std.testing.expectEqual(Command.unknown, command_parse(""));
 }

@@ -775,7 +775,7 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
         .stdx_module = stdx_module,
-        .git_commit = git_commit,
+        .build_options = main_options,
         .native_addon_step = native_addon_step,
     });
     build_zig_sidecar(b, .{ .install = steps.install }, .{
@@ -1501,7 +1501,9 @@ fn build_cli(
         target: std.Build.ResolvedTarget,
         optimize: std.builtin.OptimizeMode,
         stdx_module: *std.Build.Module,
-        git_commit: [40]u8,
+        /// The server's own: `kissly benchmark` sends and forwards with
+        /// the server's IO (`src/dte/io.zig`), which reads its constants.
+        build_options: *std.Build.Step.Options,
         native_addon_step: *std.Build.Step,
     },
 ) void {
@@ -1521,9 +1523,6 @@ fn build_cli(
     // when one of them changes and not otherwise.
     _ = source_archive_run.addDepFileOutputArg("framework_source.d");
 
-    const cli_options = b.addOptions();
-    cli_options.addOption([40]u8, "git_commit", options.git_commit);
-
     const cli_exe = b.addExecutable(.{
         .name = "kissly",
         .root_source_file = b.path("cli.zig"),
@@ -1531,7 +1530,7 @@ fn build_cli(
         .optimize = options.optimize,
     });
     cli_exe.root_module.addImport("stdx", options.stdx_module);
-    cli_exe.root_module.addOptions("build_options", cli_options);
+    cli_exe.root_module.addOptions("build_options", options.build_options);
     cli_exe.root_module.addAnonymousImport("framework_source", .{
         .root_source_file = archive,
     });

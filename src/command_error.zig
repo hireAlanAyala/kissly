@@ -20,6 +20,7 @@ pub const Name = enum {
     argument_gone,
     argument_unknown,
     argument_value,
+    argument_missing,
     data_unnamed,
     /// Two flags that are given together, or not at all.
     flags_apart,
@@ -147,8 +148,15 @@ pub const Name = enum {
     server_unreachable,
     server_ended,
 
-    // `benchmark`.
+    // `benchmark`: the framework's own (`benchmark_driver.zig`), then a
+    // project's (`benchmark_command.zig`).
     server_not_development,
+    benchmark_program_missing,
+    benchmark_commit_unknown,
+    benchmark_rows_unreadable,
+    benchmark_earlier_build,
+    benchmark_program_failed,
+    benchmark_trial_ran,
 
     // `create`, `backup`, `restore` and `reset`.
     disk_full,
@@ -181,6 +189,12 @@ pub const Name = enum {
     command_failed,
 };
 
+/// Set by `kissly benchmark`, which stops at a Ctrl-C by itself. The
+/// terminal sends it to every process the command started too: a
+/// compiler or a `node` that it ended is then no error, and no wrong one
+/// is said (`node could not be run`). Null: every error is written.
+pub var stop: ?*const std.atomic.Value(bool) = null;
+
 /// One error, whole. `format` is everything after `error[name]: `.
 pub fn write(
     writer: anytype,
@@ -189,6 +203,9 @@ pub fn write(
     args: anytype,
 ) !void {
     comptime stdx.error_shape.check(format);
+    if (stop) |flag| {
+        if (flag.load(.acquire)) return;
+    }
     try writer.print("error[" ++ @tagName(name) ++ "]: " ++ format, args);
 }
 
@@ -201,6 +218,21 @@ const shared = [_]Name{
     .database_link,       .database_linked,      .database_damaged, .database_newer,
     .database_unrecorded, .database_not_created, .not_a_database,   .handlers_stale,
 };
+
+test "command error: nothing is written once a benchmark is stopped" {
+    var buffer: [128]u8 = undefined;
+    var said = std.io.fixedBufferStream(&buffer);
+    var flag = std.atomic.Value(bool).init(false);
+    stop = &flag;
+    defer stop = null;
+
+    try write(said.writer(), .node_missing, "no node\n  = help: {s}\n", .{"install it"});
+    const whole = "error[node_missing]: no node\n  = help: install it\n";
+    try std.testing.expectEqualStrings(whole, said.getWritten());
+    flag.store(true, .release);
+    try write(said.writer(), .node_missing, "no node\n  = help: {s}\n", .{"install it"});
+    try std.testing.expectEqualStrings(whole, said.getWritten());
+}
 
 test "command error: a name that a start has too is one of those that mean the same" {
     for (std.enums.values(Name)) |name| {
