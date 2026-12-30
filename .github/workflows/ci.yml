@@ -79,7 +79,7 @@ jobs:
         # local gates cannot catch a job that loses this (found
         # 2026-12-10). The number is TigerBeetle's.
         with: { fetch-depth: 2147483647 }
-      - run: shellcheck ./zig/download.sh
+      - run: shellcheck ./zig/download.sh src/scripts/install.sh src/scripts/install_try.sh
       - run: sh zig/download.sh
       - run: ./zig/zig build ci -- smoke
 

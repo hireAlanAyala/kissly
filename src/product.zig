@@ -26,10 +26,14 @@ pub const env_cache = "KISSLY_CACHE";
 pub const joined = [_][]const u8{
     env_zig,
     env_cache,
+    // Of the install script (src/scripts/install.sh).
+    "KISSLY_DIR",
+    "KISSLY_VERSION",
     // The files of a release.
     "kissly-x86_64",
     "kissly-aarch64",
-    "kissly-universal",
+    // As install.sh writes either.
+    "kissly-$processor",
     // Another package, whose name begins as its does (a test).
     "kissly-extra",
     // A repository, and the site's project at Cloudflare.

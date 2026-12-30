@@ -1,69 +1,47 @@
 # cp-discipline: cp from tigerbeetle@5d934474eac1c0e7bb975b9a3f23dff1b5166c55:
-# .github/workflows/release_validate.yml. Phase 5c of docs/plans/release.md.
-# Stage 1 (this commit): verbatim cp.
-# Stage 2 (separate commit): drop dotnet/java setup steps for languages
-# we lack adapters in (Principled); drop --validate-release flag we don't
-# yet implement; adjust slack channel; keep ref: release verbatim
-# (two-branch model adopted at v0.1.0).
+# .github/workflows/release_validate.yml. Kept: by hand, and on a schedule,
+# "to catch any bugs due to changes in systems we do not control". Changed
+# (principled): what is held is what a person types, the address of the
+# install script and the program it installs, and not a build of the tag; once
+# a day; nothing before there is a release; no message to Slack (GitHub mails
+# a schedule's failure). After a release it is started by hand, once the
+# site has the new script.
 
 name: "Release (validate)"
 permissions: {}
 
 on:
   workflow_dispatch: # Manual triggering for debugging
-  workflow_run:
-    workflows: ["Release"]
-    types:
-      - completed
-
   schedule:
-    # Schedule a validation run every six hours to make sure we catch any bugs due to changes
-    # in systems we do not control.
-    - cron: 0 */6 * * *
+    - cron: 20 5 * * *
 
 jobs:
   validate:
-    runs-on: ubuntu-latest
-    if: ${{ !(github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'failure') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ['ubuntu-22.04', 'ubuntu-24.04-arm']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: release
-      # Run on the latest tag. The release branch is ahead of release tag over the weekend.
-      # NB: Temporarily overriden to cb22/release-validate-override - make sure to revert back
-      # before the next release!
-      - run: |
-          TAG=$(gh release list --limit 1 | cut -f1)
-          git fetch origin $TAG && git switch -d FETCH_HEAD
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      # cp-discipline: dropped setup-dotnet, setup-go, setup-java
-      # (Principled — no adapter packages for these languages).
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 'latest'
-
-      - run: ./zig/download.sh
-
-      # cp-discipline: --validate-release is a TB-specific ci subcommand
-      # we haven't implemented yet. Tracked follow-up: implement when we
-      # have a release validation pipeline. For now, just a smoke build.
-      - run: ./zig/zig build
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-
-  alert_failure:
-    runs-on: ubuntu-latest
-    needs: [validate]
-    if: ${{ always() && contains(needs.*.result, 'failure') }}
-    steps:
-      - name: Alert if anything failed
+      - id: release
         run: |
-          export URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" && \
-          # cp-discipline: same Slack-channel placeholder as release.yml.
-          # Operator configures before first cut.
-          # TODO(release-ops): replace TigerBeetle Slack channel ID below.
-          curl -d "text=Release validation failed! See ${URL} for more information." -d "channel=C04RWHT9EP5" -H "Authorization: Bearer ${{ secrets.SLACK_TOKEN }}" -X POST https://slack.com/api/chat.postMessage
+          newest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName || true)
+          echo "newest=$newest" >> "$GITHUB_OUTPUT"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - uses: actions/setup-node@v5
+        if: steps.release.outputs.newest != ''
+        with: { node-version: '22' }
+      - name: What a person types
+        if: steps.release.outputs.newest != ''
+        env:
+          NEWEST: ${{ steps.release.outputs.newest }}
+        run: |
+          curl -fsSL https://kissly.dev/install | sh
+          export PATH="$HOME/.local/bin:$PATH"
+          # The site gives the newest release.
+          kissly --version | grep -F "kissly ${NEWEST#v} ("
+          kissly new --ts myapp
+          cd myapp
+          kissly build

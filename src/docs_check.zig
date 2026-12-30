@@ -208,6 +208,7 @@ const tick = "the server's tick, the grain a CALL's time is counted in";
 
 const excused = [_]Excused{
     .{ .path = "docs/guide/assets.md", .text = "16 bytes", .why = field_size },
+    .{ .path = "docs/guide/build-dev-deploy.md", .text = "12 MB", .why = measurement },
     .{ .path = "docs/guide/build-dev-deploy.md", .text = "49 MB", .why = measurement },
     .{ .path = "docs/guide/build-dev-deploy.md", .text = "340 MB", .why = measurement },
     .{ .path = "docs/guide/build-dev-deploy.md", .text = "130 MB", .why = derived },
@@ -220,7 +221,6 @@ const excused = [_]Excused{
     .{ .path = "docs/guide/build-dev-deploy.md", .text = "1.2 GB", .why = measurement },
     .{ .path = "docs/guide/build-dev-deploy.md", .text = "7 minutes", .why = measurement },
     .{ .path = "docs/guide/your-first-app.md", .text = "2 GB", .why = measurement },
-    .{ .path = "docs/guide/your-first-app.md", .text = "7 minutes", .why = measurement },
     .{ .path = "docs/guide/build-dev-deploy.md", .text = "50 MB", .why = trace_file_max },
     .{ .path = "docs/guide/failures.md", .text = "10 ms", .why = tick },
     .{ .path = "docs/guide/failures.md", .text = "30 ms", .why = example },
@@ -242,7 +242,6 @@ const excused = [_]Excused{
     .{ .path = "docs/guide/scaling.md", .text = "50MB", .why = example },
     .{ .path = "docs/guide/scaling.md", .text = "5KB", .why = example },
     .{ .path = "docs/guide/start.md", .text = "2 GB", .why = measurement },
-    .{ .path = "docs/guide/start.md", .text = "7 minutes", .why = measurement },
     .{ .path = "docs/guide/workers.md", .text = "4,080 bytes", .why = derived },
     .{ .path = "docs/guide/testing-pages.md", .text = "23 MB", .why = measurement },
     .{

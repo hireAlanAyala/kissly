@@ -1,42 +1,41 @@
 // cp-discipline: cp from tigerbeetle@5d934474eac1c0e7bb975b9a3f23dff1b5166c55:
-// src/scripts/release.zig. Phase 5a of docs/plans/release.md.
+// src/scripts/release.zig, first adapted in phase 5a of docs/plans/release.md.
 //
-// Stage 1 (commit 44a7eab): verbatim cp.
-// Stage 2 (this commit): adapt with named-justification trims +
-// per-trim permission gate. Applied (two distinct substitutions —
-// must stay distinct, do NOT merge into a single sed):
-//   - Project name (paths, binary names, package names, dist subdirs):
-//     TigerBeetle → Kissly (CamelCase),
-//     tigerbeetle → kissly (lowercase, e.g. "zig-out/dist/kissly",
-//     "kissly-x86_64-linux.zip", "kissly").
-//   - GitHub org/repo (URL contexts ONLY: github.com/..., ghcr.io/...,
-//     git@github.com:...): tigerbeetle/tigerbeetle → hireAlanAyala/kissly.
-//     Never applied to filesystem paths or binary identifiers.
-//   - Email/domain placeholder: tigerbeetle.com → kissly.dev.
-//   - Drop dotnet/java/python build_/publish_ functions + dispatch
-//     arms (Principled — no adapter package on multi-language-adapters.md
-//     roadmap). Same Principled rationale drops their lines from the
-//     GitHub release-notes block in publish() (only Node.js remains).
-//   - Drop build_vortex_driver_target + dispatch (Principled — no Vortex
-//     analog in Kissly).
-//   - Drop publish_docs + dispatch (Principled — no separate docs repo;
-//     docs live in docs/ of the main repo).
-//   - Adapt Language enum to { go, node, rust, zig, docker } with go/rust
-//     as disabled-noop matching TB's pattern for unactivated languages.
-// Multi-language orchestration shape kept verbatim (recycled per
-// docs/plans/release.md locked decision).
+// What is left of it is its order: the version from the changelog; `--build`
+// apart from `--publish`; a draft first, made public once every file is in
+// it; the files spelled out where they are published. Dropped 2026-12-29,
+// each because it could not have run (docs/internal/decision-install.md):
+//   - The multiversion binary, the release before this one it is built
+//     with, and the oldest client (Principled: a program that upgrades
+//     itself while it runs is VSR's. `kissly` is a command, and a server is
+//     built by the project it is of).
+//   - Windows and macOS (Principled: the server needs io_uring).
+//   - The debug builds (Principled: a release keeps its debugging data and
+//     its assertions).
+//   - The client packages (Principled: `kissly` carries the package into a
+//     project) and Docker (Principled: a project has its own Dockerfile).
+//   - The zip (Principled: `unzip` is on few machines, `gzip` on all).
+//   - --devhub (Principled: devhub.zig builds what it measures itself).
+// Ours, not TB's: the hashes, the install script, and `--trial`.
 
-//! Orchestrates building and publishing a distribution of kissly --- a collection of (source
-//! and binary) artifacts which constitutes a release and which we upload to various registries.
+//! Makes a release: the program `kissly`, for both kinds of machine it runs
+//! on, and what a person installs it with.
 //!
-//! Concretely, the artifacts are:
+//!     zig build scripts -- release --sha=<sha> --build [--trial]
+//!     zig build scripts -- release --sha=<sha> --publish
 //!
-//! - Kissly binary build for all supported architectures
-//! - Kissly clients build for all supported languages
+//! `--build` writes into zig-out/release:
 //!
-//! This is implemented as a standalone zig script, rather as a step in build.zig, because this is
-//! a "meta" build system --- we need to orchestrate `zig build`, `go build`, `npm publish` and
-//! friends, and treat them as peers.
+//!     kissly-x86_64-linux.gz, kissly-aarch64-linux.gz
+//!     SHA256SUMS    of the two, as `sha256sum` writes and reads them
+//!     install.sh    src/scripts/install.sh with this version and hashes
+//!
+//! and sends nothing anywhere. `--trial` is a build of a commit that is no
+//! release: its version is 0.0.0-trial, and it cannot be published.
+//!
+//! `--publish` makes the release v<version> of those four files on GitHub.
+//! It is run by .github/workflows/release.yml, after what `--build` made was
+//! installed and used on a machine of each kind (src/scripts/install_try.sh).
 //!
 //! Note on verbosity: to ease debugging, try to keep the output to O(1) lines per command. The idea
 //! here is that, if something goes wrong, you can see _what_ goes wrong and easily copy-paste
@@ -50,570 +49,310 @@ const log = std.log;
 const assert = std.debug.assert;
 
 const Shell = @import("../shell.zig");
-const multiversion = @import("../dte/multiversion.zig");
 const changelog = @import("./changelog.zig");
 
 const MiB = stdx.MiB;
 
-const multiversion_binary_size_max = multiversion.multiversion_binary_size_max;
-
-// cp-discipline: dropped { dotnet, java, python, go, rust } (Principled — no
-// adapter package on multi-language-adapters.md roadmap). Each language slot
-// returns when its adapter actually lands per multi-language-adapters phases.
-// Resurrects easily from git history (TB's release.zig is the reference).
-const Language = enum { node, zig, docker };
-const LanguageSet = std.enums.EnumSet(Language);
 pub const CLIArgs = struct {
     sha: []const u8,
-    language: ?Language = null,
     build: bool = false,
     publish: bool = false,
-    // Set if there's no changelog entry for the current code. That is, if the top changelog
-    // entry describes a past release, and not the release we are creating here.
-    //
-    // This flag is used to test the release process on the main branch.
-    no_changelog: bool = false,
-    // Allow targeting only production x86_64 Linux, to speed up when invoked via devhub.
-    devhub: bool = false,
+    trial: bool = false,
 };
 
-const VersionInfo = struct {
-    // release_triple is a comptime parameter of the VSR used for the upgrade protocol.
-    release_triple: []const u8,
-    release_triple_client_min: []const u8,
-    // tag is the symbolic name of the release used as a git tag and a version for client libraries.
-    // Normally, the tag and the release_triple match, but it is possible to have different tags
-    // with matching release_triples, for hot-fixes.
-    tag: []const u8,
-    // The git tag/GitHub release to download to include in a multiversion binary.
-    tag_multiversion: []const u8,
-    commit_sha: []const u8,
-    commit_timestamp: stdx.InstantUnix,
+const release_dir = "zig-out/release";
+const version_trial = "0.0.0-trial";
+
+const Target = struct {
+    name: []const u8,
+    arch: std.Target.Cpu.Arch,
+    file: []const u8,
+    /// Where the hash goes in install.sh.
+    placeholder: []const u8,
+};
+
+const targets = [_]Target{
+    .{
+        .name = "x86_64-linux",
+        .arch = .x86_64,
+        .file = "kissly-x86_64-linux.gz",
+        .placeholder = "@SHA256_X86_64@",
+    },
+    .{
+        .name = "aarch64-linux",
+        .arch = .aarch64,
+        .file = "kissly-aarch64-linux.gz",
+        .placeholder = "@SHA256_AARCH64@",
+    },
+};
+
+/// `kissly` has 32 MB (2026-12-29). install.sh says that 45 MB have to be
+/// free, for the program and its download, and that the download has about
+/// 12: past either, its words are to be changed with these.
+const program_size_max = 34 * MiB;
+const file_size_max = 14 * MiB;
+
+/// GitHub takes 125,000 characters.
+const notes_size_max = 120_000;
+
+const Version = struct {
+    /// As the program says it, and in the tag `v<text>`.
+    text: []const u8,
+    /// The changelog's entry.
+    notes: []const u8,
 };
 
 pub fn main(shell: *Shell, gpa: std.mem.Allocator, cli_args: CLIArgs) !void {
     _ = gpa;
+    if (cli_args.sha.len != 40) return refuse("--sha is a commit's 40 digits", .{});
+    if (cli_args.build == cli_args.publish) {
+        return refuse("one of --build and --publish is given", .{});
+    }
+    if (cli_args.publish and cli_args.trial) return refuse("a trial is not published", .{});
 
-    const languages = if (cli_args.language) |language|
-        LanguageSet.initOne(language)
+    // What is built is the files that are here, whatever --sha says.
+    const head = try shell.exec_stdout("git rev-parse HEAD", .{});
+    if (!std.mem.eql(u8, head, cli_args.sha)) {
+        return refuse("--sha is {s}, and the files here are of {s}", .{ cli_args.sha, head });
+    }
+
+    const version: Version = if (cli_args.trial)
+        .{ .text = version_trial, .notes = "" }
     else
-        LanguageSet.initFull();
+        try version_read(shell);
+    log.info("release={s} sha={s}", .{ version.text, cli_args.sha });
 
-    if (cli_args.devhub) {
-        if (cli_args.language == null or cli_args.language.? != .zig) {
-            @panic("--devhub is only supported with --languages=zig.");
-        }
-    }
-
-    const changelog_text = try shell.project_root.readFileAlloc(
-        shell.arena.allocator(),
-        "CHANGELOG.md",
-        1 * MiB,
-    );
-    var changelog_iteratator = changelog.ChangelogIterator.init(changelog_text);
-    const release, const release_multiversion, const changelog_body = blk: {
-        if (cli_args.no_changelog) {
-            var last_release = changelog_iteratator.next_changelog().?;
-            while (last_release.release == null) {
-                last_release = changelog_iteratator.next_changelog().?;
-            }
-
-            break :blk .{
-                multiversion.Release.from(.{
-                    .major = last_release.release.?.triple().major,
-                    .minor = last_release.release.?.triple().minor,
-                    .patch = last_release.release.?.triple().patch + 1,
-                }),
-                last_release.release.?,
-                "",
-            };
-        } else {
-            const changelog_current = changelog_iteratator.next_changelog().?;
-            if (changelog_current.release == null) {
-                @panic("The last changelog entry must have a release version.");
-            }
-            const changelog_previous = while (changelog_iteratator.next_changelog()) |entry| {
-                // The release number can be null if it was tagged as "unreleased".
-                if (entry.release == null) continue;
-                break entry;
-            } else unreachable;
-            break :blk .{
-                changelog_current.release.?,
-                changelog_previous.release.?,
-                changelog_current.text_body,
-            };
-        }
-    };
-    assert(multiversion.Release.less_than({}, release_multiversion, release));
-
-    // Ensure we're building a version newer than the first multiversion release. That was
-    // bootstrapped with code to do a custom build of the release before that (see git history)
-    // whereas now past binaries are downloaded and the multiversion parts extracted.
-    const first_multiversion_release = "0.15.4";
-    assert(release.value >
-        (try multiversion.Release.parse(first_multiversion_release)).value);
-
-    // The minimum client version allowed to connect. This has implications for backwards
-    // compatibility and the upgrade path for replicas and clients. If there's no overlap
-    // between a replica version and minimum client version - eg, replica 0.15.4 requires
-    // client 0.15.4 - it means that upgrading requires coordination with clients, which
-    // will be very inconvenient for operators.
-    const release_triple_client_min = .{
-        .major = 0,
-        .minor = 16,
-        .patch = 4,
-    }; // NB: grep for 'TODO(client_release)' after changing!
-
-    const version_info = VersionInfo{
-        .release_triple = try shell.fmt(
-            "{[major]}.{[minor]}.{[patch]}",
-            release.triple(),
-        ),
-        .release_triple_client_min = try shell.fmt(
-            "{[major]}.{[minor]}.{[patch]}",
-            release_triple_client_min,
-        ),
-        .tag = try shell.fmt(
-            "{[major]}.{[minor]}.{[patch]}",
-            release.triple(),
-        ),
-        .tag_multiversion = try shell.fmt(
-            "{[major]}.{[minor]}.{[patch]}",
-            release_multiversion.triple(),
-        ),
-        .commit_sha = cli_args.sha,
-        .commit_timestamp = try shell.git_commit_timestamp(cli_args.sha),
-    };
-
-    // Typically GitHub tag matches the release triple in the binary exactly. For exceptional
-    // hot-fix releases, the tag can be different. To make a hot-fix release, set the tag manually
-    // here and remove the assert.
-    assert(std.mem.eql(u8, version_info.release_triple, version_info.tag));
-
-    log.info("release={s} sha={s}", .{ version_info.release_triple, version_info.commit_sha });
-    if (!std.mem.eql(u8, version_info.release_triple, version_info.tag)) {
-        log.warn("tag != release, tag={s}", .{version_info.tag});
-    }
-
-    if (cli_args.build) {
-        try build(shell, languages, version_info, cli_args.devhub);
-    }
-
-    if (cli_args.publish) {
-        assert(!cli_args.no_changelog);
-        assert(!cli_args.devhub);
-        try publish(shell, languages, changelog_body, version_info);
-    }
+    if (cli_args.build) try build(shell, version, cli_args.sha);
+    if (cli_args.publish) try publish(shell, version, cli_args.sha);
 }
 
-fn build(shell: *Shell, languages: LanguageSet, info: VersionInfo, devhub: bool) !void {
+/// Said, and the script ends: what is wrong is outside this program.
+fn refuse(comptime format: []const u8, args: anytype) error{ReleaseRefused} {
+    log.err(format, args);
+    return error.ReleaseRefused;
+}
+
+/// The changelog's newest entry, which the program has to be of too.
+fn version_read(shell: *Shell) !Version {
+    const arena = shell.arena.allocator();
+    const text = try shell.project_root.readFileAlloc(arena, "CHANGELOG.md", 10 * MiB);
+    var entries = changelog.ChangelogIterator.init(text);
+    const entry = entries.next_changelog().?;
+    const release = entry.release orelse return refuse(
+        "the newest entry of CHANGELOG.md is \"unreleased\": give it its version " ++
+            "(\"## Kissly 0.1.0\") and a line \"Released: <date>\"",
+        .{},
+    );
+    const triple = release.triple();
+    const version = try shell.fmt("{d}.{d}.{d}", .{ triple.major, triple.minor, triple.patch });
+
+    // The compiler holds the other places it is written in to this one.
+    const program = try shell.project_root.readFileAlloc(arena, "cli.zig", 1 * MiB);
+    const line = try shell.fmt("\npub const version = \"{s}\";\n", .{version});
+    if (std.mem.indexOf(u8, program, line) == null) {
+        return refuse("CHANGELOG.md is at {s}, and `version` in cli.zig is not", .{version});
+    }
+    return .{ .text = version, .notes = entry.text_body };
+}
+
+fn build(shell: *Shell, version: Version, sha: []const u8) !void {
     var section = try shell.open_section("build all");
     defer section.close();
 
-    try shell.project_root.deleteTree("zig-out/dist");
-    var dist_dir = try shell.project_root.makeOpenPath("zig-out/dist", .{});
-    defer dist_dir.close();
+    try shell.project_root.deleteTree(release_dir);
+    var dir = try shell.project_root.makeOpenPath(release_dir, .{});
+    defer dir.close();
 
-    log.info("building Kissly distribution into {s}", .{
-        try dist_dir.realpathAlloc(shell.arena.allocator(), "."),
-    });
-
-    if (languages.contains(.zig)) {
-        var dist_dir_framework = try dist_dir.makeOpenPath("kissly", .{});
-        defer dist_dir_framework.close();
-
-        if (devhub) {
-            try build_framework_target(shell, info, dist_dir_framework, false, "x86_64-linux");
-        } else {
-            try build_framework(shell, info, dist_dir_framework);
-        }
+    const arena = shell.arena.allocator();
+    const script = try shell.project_root.readFileAlloc(arena, "src/scripts/install.sh", 1 * MiB);
+    var install = try replace_once(arena, script, "@VERSION@", version.text);
+    var sums = std.ArrayList(u8).init(arena);
+    for (targets) |target| {
+        const hash = try build_target(shell, version, sha, target, dir);
+        install = try replace_once(arena, install, target.placeholder, &hash);
+        try sums.writer().print("{s}  {s}\n", .{ &hash, target.file });
     }
-
-    if (languages.contains(.node)) {
-        var dist_dir_node = try dist_dir.makeOpenPath("node", .{});
-        defer dist_dir_node.close();
-
-        try build_node(shell, info, dist_dir_node);
-    }
+    try dir.writeFile(.{ .sub_path = "SHA256SUMS", .data = sums.items });
+    try dir.writeFile(.{ .sub_path = "install.sh", .data = install });
+    log.info("written to {s}:\n{s}", .{ release_dir, sums.items });
 }
 
-fn build_framework(shell: *Shell, info: VersionInfo, dist_dir: std.fs.Dir) !void {
-    const targets = .{
-        "x86_64-linux",
-        "x86_64-windows",
-        "aarch64-linux",
-        "aarch64-macos", // Will build a universal binary.
-    };
-
-    inline for (.{ true, false }) |debug| {
-        inline for (targets) |target| {
-            try build_framework_target(shell, info, dist_dir, debug, target);
-        }
-    }
-}
-
-fn build_framework_target(
+/// Builds `kissly` for `target`, checks it, and writes it packed. Returns
+/// the hash of the packed file.
+fn build_target(
     shell: *Shell,
-    info: VersionInfo,
-    dist_dir: std.fs.Dir,
-    comptime debug: bool,
-    comptime target: []const u8,
-) !void {
-    var section = try shell.open_section(
-        "build kissly - " ++ target ++ " debug=" ++ if (debug) "true" else "false",
-    );
+    version: Version,
+    sha: []const u8,
+    target: Target,
+    dir: std.fs.Dir,
+) ![64]u8 {
+    var section = try shell.open_section(target.name);
     defer section.close();
 
-    // Build kissly binary for all OS/CPU combinations we support and copy the result to
-    // `dist`.
+    const arena = shell.arena.allocator();
+    // A folder of its own: `zig-out/dist` has the developer's.
+    const prefix = try shell.fmt("zig-out/release-build/{s}", .{target.name});
     try shell.exec_zig(
-        \\build
-        \\    -Dtarget={target}
-        \\    -Drelease={release}
-        \\    -Dgit-commit={commit}
-        \\    -Dconfig-release={release_triple}
-        \\    -Dconfig-release-client-min={release_triple_client_min}
-        \\    -Dmultiversion={tag_multiversion}
-    , .{
-        .target = target,
-        .release = if (debug) "false" else "true",
-        .commit = info.commit_sha,
-        .release_triple = info.release_triple,
-        .release_triple_client_min = info.release_triple_client_min,
-        .tag_multiversion = info.tag_multiversion,
-    });
+        "build cli --release=safe -Dtarget={target} -Dgit-commit={sha} --prefix {prefix}",
+        .{ .target = target.name, .sha = sha, .prefix = prefix },
+    );
+    const path = try shell.fmt("{s}/dist/kissly", .{prefix});
+    const program = try shell.project_root.readFileAlloc(arena, path, 512 * MiB);
 
-    const windows = comptime std.mem.eql(u8, target, "x86_64-windows");
-    const macos = comptime std.mem.eql(u8, target, "aarch64-macos");
+    try program_check(shell, version, sha, target, path, program);
 
-    const exe_name = "kissly" ++ if (windows) ".exe" else "";
-    const zip_name = "kissly-" ++
-        (if (macos) "universal-macos" else target) ++
-        (if (debug) "-debug" else "") ++
-        ".zip";
-
-    if ((std.mem.eql(u8, target, "x86_64-linux") and builtin.target.os.tag == .linux) or
-        (macos and builtin.target.os.tag == .macos) or
-        (windows and builtin.target.os.tag == .windows))
-    {
-        const output = try shell.exec_stdout("./{exe_name} version --verbose", .{
-            .exe_name = exe_name,
+    // By Zig's own gzip, with no name and no time in it: the same program
+    // is the same file on every machine.
+    var stream = std.io.fixedBufferStream(program);
+    var packed_bytes = std.ArrayList(u8).init(arena);
+    try std.compress.gzip.compress(stream.reader(), packed_bytes.writer(), .{ .level = .best });
+    if (packed_bytes.items.len > file_size_max) {
+        return refuse("{s} is over {d} bytes: change what install.sh says, and this limit", .{
+            target.file, file_size_max,
         });
-        assert(debug == (std.mem.indexOf(u8, output, "process.verify=true") != null));
-        const build_mode = if (debug)
-            "build.mode=builtin.OptimizeMode.Debug"
-        else
-            "build.mode=builtin.OptimizeMode.ReleaseSafe";
-        assert(std.mem.indexOf(u8, output, build_mode) != null);
+    }
+    try dir.writeFile(.{ .sub_path = target.file, .data = packed_bytes.items });
+    var hash: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(packed_bytes.items, &hash, .{});
+    return std.fmt.bytesToHex(hash, .lower);
+}
+
+/// Refuses a program that is not what a release promises.
+fn program_check(
+    shell: *Shell,
+    version: Version,
+    sha: []const u8,
+    target: Target,
+    path: []const u8,
+    program: []const u8,
+) !void {
+    const arena = shell.arena.allocator();
+    // A Debug build unpacks the compiler in 11 s, and this one in 4. The
+    // text is what `--version --verbose` writes: read here, since a program
+    // for the other processor does not run on this machine.
+    if (std.mem.indexOf(u8, program, "build.mode=ReleaseSafe") == null) {
+        return refuse("{s} is not built for release (--release=safe)", .{path});
+    }
+    if (program.len > program_size_max) {
+        return refuse(
+            "{s} is over {d} bytes: change what install.sh says of its size, and this limit",
+            .{ path, program_size_max },
+        );
     }
 
-    const zip_file = try dist_dir.createFile(zip_name, .{ .truncate = false, .exclusive = true });
-    defer zip_file.close();
-
-    try shell.zip_executable(
-        zip_file,
-        .{
-            .executable_name = exe_name,
-            .executable_mtime = info.commit_timestamp,
-            .max_size = multiversion.multiversion_binary_size_max,
-        },
-    );
-}
-
-fn build_node(shell: *Shell, info: VersionInfo, dist_dir: std.fs.Dir) !void {
-    var section = try shell.open_section("build node");
-    defer section.close();
-
-    try shell.pushd("./src/clients/node");
-    defer shell.popd();
-
-    const node_version = shell.exec_stdout("node --version", .{}) catch {
-        return error.NoNode;
+    // What `HandedOut` in build_project.zig took out is not there: the
+    // folders of whoever built it, and so their name.
+    const folders = [_][]const u8{
+        try shell.env_get("HOME"),
+        try shell.project_root.realpathAlloc(arena, "."),
     };
-    log.info("node version {s}", .{node_version});
-
-    try shell.exec_zig(
-        \\build clients:node -Drelease -Dconfig-release={release_triple}
-        \\ -Dconfig-release-client-min={release_triple_client_min}
-    , .{
-        .release_triple = info.release_triple,
-        .release_triple_client_min = info.release_triple_client_min,
-    });
-
-    try backup_create(shell.cwd, "package.json");
-    defer backup_restore(shell.cwd, "package.json");
-
-    try backup_create(shell.cwd, "package-lock.json");
-    defer backup_restore(shell.cwd, "package-lock.json");
-
-    try shell.exec(
-        "npm version --no-git-tag-version {tag}",
-        .{ .tag = info.tag },
-    );
-    try shell.exec("npm ci", .{});
-    try shell.exec("npm pack --quiet", .{});
-
-    try Shell.copy_path(
-        shell.cwd,
-        try shell.fmt("kissly-{s}.tgz", .{info.tag}),
-        dist_dir,
-        try shell.fmt("kissly-{s}.tgz", .{info.tag}),
-    );
+    for (folders) |folder| {
+        if (std.mem.indexOf(u8, program, folder) != null) {
+            return refuse("{s} has the builder's folder in it, {s}", .{ path, folder });
+        }
+    }
+    if (target.arch == builtin.target.cpu.arch) {
+        const said = try shell.exec_stdout("{program} --version", .{
+            .program = try shell.project_root.realpathAlloc(arena, path),
+        });
+        log.info("{s}", .{said});
+        const commit = try shell.fmt("({s})", .{sha[0..12]});
+        assert(std.mem.endsWith(u8, said, commit));
+        if (!std.mem.eql(u8, version.text, version_trial)) {
+            assert(std.mem.startsWith(u8, said, try shell.fmt("kissly {s} ", .{version.text})));
+        }
+    }
 }
 
-fn publish(
-    shell: *Shell,
-    languages: LanguageSet,
-    changelog_body: []const u8,
-    info: VersionInfo,
-) !void {
+fn replace_once(
+    arena: std.mem.Allocator,
+    text: []const u8,
+    placeholder: []const u8,
+    value: []const u8,
+) ![]const u8 {
+    if (std.mem.count(u8, text, placeholder) != 1) {
+        return refuse("install.sh: {s} is not there once", .{placeholder});
+    }
+    return std.mem.replaceOwned(u8, arena, text, placeholder, value);
+}
+
+fn publish(shell: *Shell, version: Version, sha: []const u8) !void {
     var section = try shell.open_section("publish all");
     defer section.close();
 
-    { // Sanity check that the new release doesn't exist but the multiversion does.
-        var tag_multiversion_exists = false;
-        var tag_exists = false;
-        const tags_exiting = try shell.exec_stdout(
-            "gh release list --json tagName --jq {query}",
-            .{ .query = ".[].tagName" },
-        );
-        var it = std.mem.splitScalar(u8, tags_exiting, '\n');
-        while (it.next()) |tag_existing| {
-            assert(std.mem.trim(u8, tag_existing, " \t\n\r").len == tag_existing.len);
-            if (std.mem.eql(u8, tag_existing, info.release_triple)) {
-                tag_exists = true;
-            }
-            if (std.mem.eql(u8, tag_existing, info.tag_multiversion)) {
-                tag_multiversion_exists = true;
-            }
+    // Here and elsewhere for publishing we explicitly spell out the files we are uploading
+    // instead of using a for loop to double-check the logic in `build`.
+    const artifacts: []const []const u8 = &.{
+        release_dir ++ "/kissly-x86_64-linux.gz",
+        release_dir ++ "/kissly-aarch64-linux.gz",
+        release_dir ++ "/SHA256SUMS",
+        release_dir ++ "/install.sh",
+    };
+    for (artifacts) |artifact| {
+        if (!shell.file_exists(artifact)) return refuse("{s} is not there", .{artifact});
+    }
+    // Of this version, and whole since it was built: they came from another
+    // machine.
+    const install = try shell.project_root.readFileAlloc(
+        shell.arena.allocator(),
+        release_dir ++ "/install.sh",
+        1 * MiB,
+    );
+    const line = try shell.fmt("\nversion_here={s}\n", .{version.text});
+    if (std.mem.indexOf(u8, install, line) == null) {
+        return refuse("{s}/install.sh is not of {s}", .{ release_dir, version.text });
+    }
+    {
+        try shell.pushd(release_dir);
+        defer shell.popd();
+
+        try shell.exec("sha256sum --check --strict SHA256SUMS", .{});
+    }
+
+    _ = try shell.env_get("GITHUB_TOKEN");
+    const tag = try shell.fmt("v{s}", .{version.text});
+    const tags_existing = try shell.exec_stdout(
+        "gh release list --limit 1000 --json tagName --jq {query}",
+        .{ .query = ".[].tagName" },
+    );
+    var it = std.mem.splitScalar(u8, tags_existing, '\n');
+    while (it.next()) |tag_existing| {
+        if (std.mem.eql(u8, tag_existing, tag)) {
+            return refuse("{s} is there already: a draft that was left is deleted by hand", .{tag});
         }
-        assert(!tag_exists);
-        assert(tag_multiversion_exists);
     }
 
-    assert(try shell.dir_exists("zig-out/dist"));
-
-    if (languages.contains(.zig)) {
-        _ = try shell.env_get("GITHUB_TOKEN");
-        const gh_version = shell.exec_stdout("gh --version", .{}) catch {
-            return error.NoGh;
-        };
-        log.info("gh version {s}", .{gh_version});
-
-        const release_included_min = blk: {
-            shell.project_root.deleteFile("kissly") catch {};
-            defer shell.project_root.deleteFile("kissly") catch {};
-
-            try shell.unzip_executable(
-                "zig-out/dist/kissly/kissly-x86_64-linux.zip",
-                "kissly",
-            );
-
-            const past_binary_contents = try shell.cwd.readFileAllocOptions(
-                shell.arena.allocator(),
-                "kissly",
-                multiversion_binary_size_max,
-                null,
-                8,
-                null,
-            );
-
-            const parsed_offsets = try multiversion.parse_elf(past_binary_contents);
-            const header_bytes =
-                past_binary_contents[parsed_offsets.x86_64.?.header_offset..][0..@sizeOf(
-                    multiversion.MultiversionHeader,
-                )];
-
-            const header = try multiversion.MultiversionHeader.init_from_bytes(header_bytes);
-            const release_min = header.past.releases[0];
-            const release_max = header.past.releases[header.past.count - 1];
-            assert(release_min < release_max);
-
-            break :blk multiversion.Release{ .value = release_min };
-        };
-
-        const notes = try shell.fmt(
-            \\# {[tag]s}
-            \\
-            \\### Supported upgrade versions
-            \\
-            \\Oldest supported client version: {[release_triple_client_min]s}
-            \\Oldest upgradable replica version: {[release_included_min]s}
-            \\
-            \\## Server
-            \\
-            \\* Binary: Download the zip for your OS and architecture from this page and unzip.
-            \\* Docker: `docker pull ghcr.io/hireAlanAyala/kissly:{[tag]s}`
-            \\* Docker (debug image): `docker pull ghcr.io/hireAlanAyala/kissly:{[tag]s}-debug`
-            \\
-            \\## Clients
-            \\
-            \\**NOTE**: Because of package manager caching, it may take a few
-            \\minutes after the release for this version to appear in the package
-            \\manager.
-            \\
-            \\You cannot run a newer client against an older cluster: clients are only compatible
-            \\with replicas from their own release *or newer*, subject to the newer release's
-            \\`Oldest supported client version`.
-            \\
-            \\* Node.js: `npm install --save-exact kissly@{[tag]s}`
-            \\
-            \\## Changelog
-            \\
-            \\{[changelog]s}
-        , .{
-            .tag = info.tag,
-            .release_triple_client_min = info.release_triple_client_min,
-            .release_included_min = release_included_min,
-            .changelog = changelog_body,
-        });
-
-        try shell.exec(
-            \\gh release create --draft
-            \\  --target {sha}
-            \\  --notes {notes}
-            \\  {tag}
-        , .{
-            .sha = info.commit_sha,
-            .notes = notes,
-            .tag = info.tag,
-        });
-
-        // Here and elsewhere for publishing we explicitly spell out the files we are uploading
-        // instead of using a for loop to double-check the logic in `build`.
-        const artifacts: []const []const u8 = &.{
-            "zig-out/dist/kissly/kissly-aarch64-linux-debug.zip",
-            "zig-out/dist/kissly/kissly-aarch64-linux.zip",
-            "zig-out/dist/kissly/kissly-universal-macos-debug.zip",
-            "zig-out/dist/kissly/kissly-universal-macos.zip",
-            "zig-out/dist/kissly/kissly-x86_64-linux-debug.zip",
-            "zig-out/dist/kissly/kissly-x86_64-linux.zip",
-            "zig-out/dist/kissly/kissly-x86_64-windows-debug.zip",
-            "zig-out/dist/kissly/kissly-x86_64-windows.zip",
-        };
-        try shell.exec("gh release upload {tag} {artifacts}", .{
-            .tag = info.tag,
-            .artifacts = artifacts,
-        });
-    }
-
-    if (languages.contains(.docker)) try publish_docker(shell, info);
-    if (languages.contains(.node)) try publish_node(shell, info);
-
-    if (languages.contains(.zig)) {
-        try shell.exec(
-            \\gh release edit --draft=false --latest=true
-            \\  {tag}
-        , .{ .tag = info.tag });
-
-        // cp-discipline: dropped publish_docs call (Principled — Kissly has
-        // no separate docs repo; docs live in docs/ of the main repo).
-    }
-}
-
-fn publish_node(shell: *Shell, info: VersionInfo) !void {
-    var section = try shell.open_section("publish node");
-    defer section.close();
-
-    assert(try shell.dir_exists("zig-out/dist/node"));
-
-    try shell.exec("npm publish {package}", .{
-        .package = try shell.fmt("zig-out/dist/node/kissly-{s}.tgz", .{
-            info.tag,
-        }),
-    });
-}
-
-// Docker is not required and not recommended for running Kissly. A container is published
-// just for convenience of consumers expecting one!
-fn publish_docker(shell: *Shell, info: VersionInfo) !void {
-    var section = try shell.open_section("publish docker");
-    defer section.close();
-
-    assert(try shell.dir_exists("zig-out/dist/kissly"));
-
+    const notes = if (version.notes.len <= notes_size_max) version.notes else try shell.fmt(
+        "What changed: https://github.com/hireAlanAyala/kissly/blob/{s}/CHANGELOG.md\n",
+        .{tag},
+    );
+    try shell.project_root.writeFile(.{ .sub_path = "zig-out/release-notes.md", .data = notes });
     try shell.exec(
-        \\docker login --username kissly --password {password} ghcr.io
+        \\gh release create --draft
+        \\  --target {sha}
+        \\  --title {title}
+        \\  --notes-file zig-out/release-notes.md
+        \\  {tag} {artifacts}
     , .{
-        .password = try shell.env_get("GITHUB_TOKEN"),
+        .sha = sha,
+        .title = try shell.fmt("Kissly {s}", .{version.text}),
+        .tag = tag,
+        .artifacts = artifacts,
     });
-
-    try shell.exec(
-        \\docker buildx create --use
-    , .{});
-
-    for ([_]bool{ true, false }) |debug| {
-        const triples = [_][]const u8{ "aarch64-linux", "x86_64-linux" };
-        const docker_arches = [_][]const u8{ "arm64", "amd64" };
-        for (triples, docker_arches) |triple, docker_arch| {
-            // We need to unzip binaries from dist. For simplicity, don't bother with a temporary
-            // directory.
-            shell.project_root.deleteFile("kissly") catch {};
-
-            const zip_path = try shell.fmt(
-                "./zig-out/dist/kissly/kissly-{s}{s}.zip",
-                .{ triple, if (debug) "-debug" else "" },
-            );
-            try shell.unzip_executable(zip_path, "kissly");
-
-            try shell.project_root.rename(
-                "kissly",
-                try shell.fmt("kissly-{s}", .{docker_arch}),
-            );
-        }
-        // Build docker container by copying pre-build executable inside.
-        //
-        // Kissly doesn't install its own signal handlers, and PID 1 doesn't have a default
-        // SIGTERM signal handler. (See https://github.com/krallin/tini#why-tini). Using "tini" as
-        // PID 1 ensures that signals work as expected, so e.g. "docker stop" will not hang.
-        try shell.exec_options(
-            .{
-                .stdin_slice =
-                \\FROM alpine:latest
-                \\RUN apk add --no-cache tini
-                \\ARG TARGETARCH
-                \\COPY kissly-${TARGETARCH} /kissly
-                \\ENTRYPOINT ["tini", "--", "/kissly"]
-                ,
-            },
-            \\docker buildx build
-            \\   --file - .
-            \\   --platform linux/amd64,linux/arm64
-            \\   --tag ghcr.io/hireAlanAyala/kissly:{tag}{debug}
-            \\   {tag_latest}
-            \\   --push
-        ,
-            .{
-                .tag = info.tag,
-                .debug = if (debug) "-debug" else "",
-                .tag_latest = @as(
-                    []const []const u8,
-                    if (debug) &.{} else &.{ "--tag", "ghcr.io/hireAlanAyala/kissly:latest" },
-                ),
-            },
-        );
-
-        // Sadly, there isn't an easy way to locally build & test a multiplatform image without
-        // pushing it out to the registry first. As docker testing isn't covered under not rocket
-        // science rule, let's do a best effort after-the-fact testing here.
-        const version_verbose = try shell.exec_stdout(
-            \\docker run ghcr.io/hireAlanAyala/kissly:{tag}{debug} version --verbose
-        , .{
-            .tag = info.tag,
-            .debug = if (debug) "-debug" else "",
-        });
-        const mode = if (debug) "Debug" else "ReleaseSafe";
-        assert(std.mem.indexOf(u8, version_verbose, mode) != null);
-        assert(std.mem.indexOf(u8, version_verbose, info.release_triple) != null);
-    }
+    try shell.exec("gh release edit --draft=false --latest=true {tag}", .{ .tag = tag });
 }
 
-fn backup_create(dir: std.fs.Dir, comptime file: []const u8) !void {
-    try Shell.copy_path(dir, file, dir, file ++ ".backup");
-}
+test "install.sh: each place a release writes in is there once" {
+    var arena_instance = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_instance.deinit();
 
-fn backup_restore(dir: std.fs.Dir, comptime file: []const u8) void {
-    dir.deleteFile(file) catch {};
-    Shell.copy_path(dir, file ++ ".backup", dir, file) catch {};
-    dir.deleteFile(file ++ ".backup") catch {};
+    const arena = arena_instance.allocator();
+    // Tests run with the repository root as working directory.
+    var text: []const u8 =
+        try std.fs.cwd().readFileAlloc(arena, "src/scripts/install.sh", 1 * MiB);
+    text = try replace_once(arena, text, "@VERSION@", "1.2.3");
+    for (targets) |target| text = try replace_once(arena, text, target.placeholder, "0" ** 64);
+    try std.testing.expect(std.mem.indexOf(u8, text, "\nversion_here=1.2.3\n") != null);
+    // None is left that nothing fills.
+    try std.testing.expectEqual(null, std.mem.indexOf(u8, text, "=@"));
 }

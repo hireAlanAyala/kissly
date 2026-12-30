@@ -8,11 +8,11 @@ Linux: on Windows or a Mac, read
 
 ## What you need
 
-- **`kissly`**, the one program you were given, on your `PATH`. In the
-  folder it is in:
+- **`kissly`**, one program, which this puts in `~/.local/bin` (from
+  version 0.1.0 on; [what it does](build-dev-deploy.md#get-kissly)):
 
   ```
-  sudo install -m 755 kissly /usr/local/bin/kissly
+  curl -fsSL https://kissly.dev/install | sh
   kissly --version
   ```
 
@@ -31,9 +31,9 @@ kissly dev
 ```
 
 It installs the project's packages, builds your server and starts it.
-The first run on a machine downloads a compiler and compiles everything.
-That takes 1 to 7 minutes, and nothing is printed for most of it. Later
-runs are much shorter. When it says
+The first time on a computer takes a few minutes: it downloads a compiler
+and builds the framework. It prints little while it works. After that,
+changes take seconds. When it says
 
 ```
   listening on http://localhost:38211

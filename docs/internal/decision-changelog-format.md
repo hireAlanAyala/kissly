@@ -71,7 +71,7 @@ We adopt the same discipline. **No tidy rule, no separate merge-coverage check**
 ```sh
 zig build scripts -- changelog   # generates next entry, bumps patch
 # review + edit the generated entry, fill in TigerTracks song
-zig build scripts -- release     # builds binary + publishes adapter packages + tags
+# then the steps of decision-install.md, "Making a release"
 ```
 
 **Exception:** if there are no merges since the last release, skip the week.
@@ -100,9 +100,9 @@ Per `tigerbeetle/src/scripts/release.zig:824-825`. The version tag is the user-f
 
 **Two-branch (TB-shape):**
 - `main` — development. Every PR lands here.
-- `release` — released code. Updated by `release.zig` via `git push origin {sha}:release` as part of cutting.
+- `release` — released code. Moved by hand, as TB's is: `git push origin main:release` says which commit a release is made of (`decision-install.md`, "Making a release").
 
-`changelog.zig` computes "merges since last release" via `origin/release..origin/main`. `release.yml` and `release_validate.yml` workflows check out `ref: release`.
+`changelog.zig` computes "merges since last release" via `origin/release..origin/main`. The `release.yml` workflow checks out `ref: release`.
 
 ## See also
 

@@ -173,11 +173,29 @@ test "scaffolded project: what projects had before is refused, with what is writ
         .{
             .text = "version = 0.2.0\n",
             .said = "error[version_other]: the project is built with Kissly 0.2.0, and this " ++
-                "is 0.1.0\n" ++
+                "is an older one, 0.1.0\n" ++
                 "  --> .framework\n" ++
                 "  = why: another version may read the project otherwise\n" ++
-                "  = help: use Kissly 0.2.0. Or, to move the project to this one, read what " ++
-                "changed since, and write `version = 0.1.0`\n",
+                "  = help: update this one: `curl -fsSL https://kissly.dev/install | " ++
+                "KISSLY_VERSION=0.2.0 sh`\n",
+        },
+        .{
+            .text = "version = 0.0.9\n",
+            .said = "error[version_other]: the project is built with Kissly 0.0.9, and this " ++
+                "is a newer one, 0.1.0\n" ++
+                "  --> .framework\n" ++
+                "  = why: another version may read the project otherwise\n" ++
+                "  = help: to move the project to this one, read what changed since, in " ++
+                "https://github.com/hireAlanAyala/kissly/blob/main/CHANGELOG.md, and write " ++
+                "`version = 0.1.0`. Or go back to 0.0.9: `curl -fsSL " ++
+                "https://kissly.dev/install | KISSLY_VERSION=0.0.9 sh`\n",
+        },
+        .{
+            // Never in a command that is copied.
+            .text = "version = 0.0.9 sh; rm\n",
+            .said = "error[version_other]: `version = 0.0.9 sh; rm` is no version of Kissly\n" ++
+                "  --> .framework\n" ++
+                "  = help: this one is 0.1.0: write `version = 0.1.0`\n",
         },
     };
     for (lines) |line| {

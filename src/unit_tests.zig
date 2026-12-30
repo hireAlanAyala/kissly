@@ -279,6 +279,7 @@ comptime {
     _ = @import("scripts/changelog.zig");
     _ = @import("scripts/compare.zig");
     _ = @import("scripts/guarantees.zig");
+    _ = @import("scripts/release.zig");
 
     // What the CLI builds a user's server with.
     _ = @import("source_archive.zig");

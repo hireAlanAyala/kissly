@@ -493,8 +493,7 @@ pub fn ran_write(writer: anytype, gutter: u32, step: *const StepRun) !void {
         var alike: u32 = 0;
         while (index < operations.len) : (index += 1) {
             const next = &operations[index];
-            if (!std.mem.eql(u8, next.action, operation.action)) break;
-            if (!std.mem.eql(u8, next.answer_words(), operation.answer_words())) break;
+            if (!ran_same(operation, next)) break;
             alike += next.times;
         }
         told += alike;
@@ -502,6 +501,26 @@ pub fn ran_write(writer: anytype, gutter: u32, step: *const StepRun) !void {
         if (alike > 1) try writer.print(" {d} times", .{alike});
     } else assert(told == step.ran);
     try writer.writeAll("\n");
+}
+
+/// Whether `ran_write` shows nothing of what comes after these: its
+/// lines are full and one more has begun, so that an operation after them
+/// changes the count of the rest and nothing else.
+pub fn ran_full(operations: []const Operation) bool {
+    var begun: u32 = 0;
+    for (operations, 0..) |*operation, index| {
+        if (index > 0 and ran_same(&operations[index - 1], operation)) continue;
+        begun += 1;
+        if (begun > lines_shown_max) return true;
+    }
+    return false;
+}
+
+/// Told as one: the same action, answered in the same words. Whether it
+/// was a cron's or deleted a file is not told.
+fn ran_same(a: *const Operation, b: *const Operation) bool {
+    if (!std.mem.eql(u8, a.action, b.action)) return false;
+    return std.mem.eql(u8, a.answer_words(), b.answer_words());
 }
 
 /// How to run the call again that this is about: the one that gave no

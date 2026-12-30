@@ -1426,6 +1426,9 @@ pub const Runner = struct {
     ///   - past `operations_kept_max`, as when three crons take turns, a
     ///     run whose like is kept already takes the place of the last
     ///     such run. A failure shows the first few and says how many more.
+    ///     Only once those it shows are all there (`check_failure.ran_full`):
+    ///     it tells as one what is kept apart, a run that deleted a file
+    ///     and one that did not.
     ///
     /// An answer that was not given before in the step is always kept, and
     /// one that failed or deleted a file.
@@ -1442,7 +1445,9 @@ pub const Runner = struct {
                     last.?.times = times;
                     continue;
                 }
-                const known = kept >= operations_kept_max and for (items[0..kept]) |*other| {
+                const full = kept >= operations_kept_max and
+                    check_failure.ran_full(items[0..kept]);
+                const known = full and for (items[0..kept]) |*other| {
                     if (alike(other, &operation)) break true;
                 } else false;
                 if (known) {

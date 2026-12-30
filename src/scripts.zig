@@ -78,8 +78,7 @@ const CLIArgs = union(enum) {
         \\
         \\  zig build scripts -- perf [--connections=<n>] [--requests=<n>]
         \\
-        \\  zig build scripts -- release --sha=<sha> [--language=<lang>]
-        \\        [--build] [--publish] [--no-changelog] [--devhub]
+        \\  zig build scripts -- release --sha=<sha> (--build [--trial] | --publish)
         \\
         \\  zig build scripts -- seeds [--budget=<duration>] [--runs=<n>]
         \\        [--only=<sim|sidecar|unit|stdx>] [--concurrency=<n>]
