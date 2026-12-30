@@ -263,15 +263,16 @@ pub fn saved(outcome: failure_record.Outcome) []const u8 {
 
 /// A record's text, with the place it names apart: the developer's own
 /// file and line, which the server put after the words of a failure its
-/// handlers answered (`protocol.Failure.said`).
+/// handlers answered or of a write that failed (`protocol.Failure.said`).
 pub const Said = struct {
     text: []const u8,
-    /// "src/pay.ts:31:11", or empty.
+    /// "src/pay.ts:31:11", or empty. Of a write that is in its action
+    /// twice, both: "src/pay.ts:31:3 or src/pay.ts:40:3".
     place: []const u8,
 
     pub fn of(cause: ?Cause, whole: []const u8) Said {
         const none = Said{ .text = whole, .place = "" };
-        if (cause) |known| if (!known.answered_by_sidecar()) return none;
+        if (cause) |known| if (!known.names_place()) return none;
         if (!std.mem.endsWith(u8, whole, ")")) return none;
         const words = " (at ";
         const start = std.mem.lastIndexOf(u8, whole, words) orelse return none;
@@ -363,4 +364,17 @@ test "failure words: a place is told from a text that only ends as one" {
     const said = Said.of(threw, "no (at a:1) (at src/b.ts:2:3)");
     try std.testing.expectEqualStrings("no (at a:1)", said.text);
     try std.testing.expectEqualStrings("src/b.ts:2:3", said.place);
+}
+
+test "failure words: the place of a write is told of what a handler can put right" {
+    const text = "UNIQUE constraint failed: a.b, in write 2: INSERT INTO a (at src/a.ts:3:5)";
+    for (std.enums.values(Cause)) |cause| {
+        const said = Said.of(cause, text);
+        const place = switch (cause) {
+            .write_constraint, .write_refused, .write_rows_unexpected => true,
+            else => cause.answered_by_sidecar(),
+        };
+        try std.testing.expectEqualStrings(if (place) "src/a.ts:3:5" else "", said.place);
+        if (!place) try std.testing.expectEqualStrings(text, said.text);
+    }
 }

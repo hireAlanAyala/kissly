@@ -164,6 +164,10 @@ pub const command_typescript = [_][]const u8{
 /// writes there (`cli.zig`, `package_dir`).
 pub const sidecar_script_typescript = "framework/node/src/bin/framework-sidecar.ts";
 
+/// The list of where each write of those handlers is written, in the copy
+/// of them that runs (`run_dir_default`, src/annotation_client.zig).
+pub const write_places_path = "framework/run/" ++ @import("write_places.zig").file_name;
+
 /// What the kernel says of a connection's peer, read at accept: the
 /// process that connected (`IO.peer_pid`) and its group
 /// (`IO.peer_group`), null where it names none.

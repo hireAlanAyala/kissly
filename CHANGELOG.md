@@ -17,6 +17,20 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     `assets/`, a name that client code defines on `window`, an event a script may send.
     `window.name()` is never looked at.
 
+- [#205](https://github.com/hireAlanAyala/kissly/pull/205)
+
+  A save that breaks a rule of a table names the `db.execute` it came from: `--> src/book.ts:18:5`.
+
+  - The line is on the development page, in the server's log, and in `kissly failures`, `replay`
+    and `check`. In an action with five saves there was only the SQL to look for.
+  - So is it for a write the database cannot run, and one that changed another number of rows
+    than `.expectRows` said. A full disk or another program's lock is no line's fault, and has
+    none.
+  - The same SQL twice in one `handle` is two lines, and both are said.
+  - A request that succeeds pays nothing: the build leaves the list beside the handlers, and
+    the server reads it after a write failed. A line added to a handler does not compile the
+    server again.
+
 - [#203](https://github.com/hireAlanAyala/kissly/pull/203)
 
   A test of `kissly check` says where a text stands and what an element is: `shows` and `hides`

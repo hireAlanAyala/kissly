@@ -70,6 +70,7 @@ const oversell_source =
 
 const product_id = "000000000000000000000000000000c1";
 const inventory_path = "/products/" ++ product_id ++ "/inventory";
+const refused_place = "src/oversell.ts:22:3";
 const refused_text = "CHECK constraint failed: product_inventory_not_negative, in write 1: " ++
     "UPDATE products SET inventory = inventory - ?2 WHERE id = ?1";
 
@@ -117,7 +118,8 @@ test "example shop: a handler that oversells is stopped by the schema's CHECK" {
     for ([_][]const u8{
         "Nothing was changed.",
         "error[write_constraint]: .oversell: a rule of the table refused a write&#10;" ++
-            "  = saved: nothing&#10;  = cause: " ++ refused_text,
+            "  --&gt; " ++ refused_place ++ "&#10;  = saved: nothing&#10;  = cause: " ++
+            refused_text,
     }) |part| {
         if (std.mem.indexOf(u8, oversold.body, part) == null) {
             std.debug.print("not on the page: {s}\npage: {s}\n", .{ part, oversold.body });
@@ -151,8 +153,8 @@ test "example shop: a handler that oversells is stopped by the schema's CHECK" {
         try project_tests.replay_expect(shown, 0, &.{
             try shell.fmt("reference         {s}\n", .{hex}),
             "error[write_constraint]: .",
-            "a rule of the table refused a write\n  = saved: nothing\n  = cause: " ++
-                refused_text ++ "\n  = help: ",
+            "a rule of the table refused a write\n  --> " ++ refused_place ++
+                "\n  = saved: nothing\n  = cause: " ++ refused_text ++ "\n  = help: ",
             "application",
         }, &.{});
     }
@@ -165,7 +167,7 @@ test "example shop: a handler that oversells is stopped by the schema's CHECK" {
         });
         try project_tests.replay_expect(replayed, 0, &.{
             "failed at execute_writes: write_constraint (application)",
-            "failure text      " ++ refused_text ++ "\n",
+            "failure text      " ++ refused_text ++ " (at " ++ refused_place ++ ")\n",
             "same: the handlers answer as they did. What failed came after their answer",
             "(write_constraint)",
         }, &.{"different"});
