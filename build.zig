@@ -50,7 +50,7 @@ const NativePlatform = enum {
     }
 };
 
-/// Cross-compile the SHM native addon (shm.c) for all platforms.
+/// Cross-compile the SHM native addon (shm.c, markup.zig) for all platforms.
 /// Matches TigerBeetle's build_node_client pattern:
 /// - addLibrary(.dynamic) per platform
 /// - vendored node-api-headers
@@ -66,6 +66,7 @@ fn build_native_addon(b: *std.Build) *std.Build.Step {
             .name = "shm",
             .linkage = .dynamic,
             .root_module = b.createModule(.{
+                .root_source_file = b.path("packages/ts/native/markup.zig"),
                 .target = resolved_target,
                 .optimize = .ReleaseFast,
                 // Its debugging data named the folder it was built in, and
@@ -74,6 +75,9 @@ fn build_native_addon(b: *std.Build) *std.Build.Step {
             }),
         });
 
+        lib.root_module.addAnonymousImport("control_bytes", .{
+            .root_source_file = b.path("src/dte/control_bytes.zig"),
+        });
         lib.root_module.addCSourceFile(.{
             .file = b.path("packages/ts/native/shm.c"),
             .flags = &.{"-fPIC"},
@@ -877,7 +881,11 @@ pub fn build(b: *std.Build) void {
     build_rust_tests(b, .{ .test_rust = steps.test_rust });
     build_install_tests(b, .{ .test_install = steps.test_install });
     build_surface_check(b, .{ .test_surface = steps.test_surface });
-    build_client_tests(b, .{ .install = steps.install, .test_client = steps.test_client });
+    build_client_tests(b, .{
+        .install = steps.install,
+        .test_client = steps.test_client,
+        .native_addon = native_addon_step,
+    });
     build_ledger(b, .{ .ledger = steps.ledger }, .{
         .stdx_module = stdx_module,
         .build_options = project_options,
@@ -2243,7 +2251,6 @@ fn build_adapter_tests(
         "packages/ts/test/ambient_test.ts",
         "packages/ts/test/locale_test.ts",
         "packages/ts/test/assert_test.ts",
-        "packages/ts/test/items_test.ts",
         "packages/ts/test/packs_test.ts",
         "packages/ts/test/prefetch_capture_test.ts",
         "packages/ts/test/worker_test.ts",
@@ -2254,12 +2261,9 @@ fn build_adapter_tests(
         "packages/ts/test/rows_test.ts",
         "packages/ts/test/round_trip_test.ts",
         "packages/ts/test/fuzz_test.ts",
-        "packages/ts/test/replay_test.ts",
         "packages/ts/test/fingerprint_test.ts",
         "packages/ts/test/load_failure_test.ts",
-        "packages/ts/test/failure_place_test.ts",
         "packages/ts/test/import_resolution_test.ts",
-        "packages/ts/test/binding_test.ts",
     }) |test_file| {
         const cmd = b.addSystemCommand(&.{ "npx", "--no", "--", "tsx", test_file });
         steps.test_adapter.dependOn(&cmd.step);
@@ -2268,12 +2272,17 @@ fn build_adapter_tests(
     // The native code, built from its source by this build: a prebuilt
     // one would be testing whatever was compiled last. The request
     // region's poll, and the worker region's calls with the worker host
-    // over them (both regions are read through it alone, rule H).
+    // over them (both regions are read through it alone, rule H). And the
+    // tests whose handlers write markup: it is searched there (items.ts).
     for ([_][]const u8{
         "packages/ts/test/shm_poll_test.ts",
         "packages/ts/test/worker_slot_test.ts",
         "packages/ts/test/worker_host_test.ts",
         "packages/ts/test/one_processor_test.ts",
+        "packages/ts/test/items_test.ts",
+        "packages/ts/test/replay_test.ts",
+        "packages/ts/test/failure_place_test.ts",
+        "packages/ts/test/binding_test.ts",
     }) |test_file| {
         const native = b.addSystemCommand(&.{ "npx", "--no", "--", "tsx", test_file });
         native.step.dependOn(steps.native_addon);
@@ -2350,7 +2359,11 @@ fn build_surface_check(b: *std.Build, steps: struct { test_surface: *std.Build.S
 /// parse5 is that test's alone, from the root's node_modules (`npm ci`).
 fn build_client_tests(
     b: *std.Build,
-    steps: struct { install: *std.Build.Step, test_client: *std.Build.Step },
+    steps: struct {
+        install: *std.Build.Step,
+        test_client: *std.Build.Step,
+        native_addon: *std.Build.Step,
+    },
 ) void {
     const model = b.addSystemCommand(&.{ "node", "packages/client/test/model_test.js" });
     model.setName("client model");
@@ -2377,6 +2390,9 @@ fn build_client_tests(
     chromium.setName("client browser: chromium");
     chromium.has_side_effects = true;
     chromium.step.dependOn(&wire.step);
+    // The stand-in's pages are written on the SDK's own page (test/sdk.js),
+    // whose markup is searched in the native addon.
+    chromium.step.dependOn(steps.native_addon);
     const firefox = b.addSystemCommand(&.{
         "node", "packages/client/test/browser_test.js", "--browser=firefox",
     });
