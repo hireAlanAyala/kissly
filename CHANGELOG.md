@@ -6,6 +6,20 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#000](https://github.com/hireAlanAyala/kissly/pull/000)
+
+  `kissly dev` draws the pages that are open again after each save, and compiles nothing for a
+  changed file of `assets/`.
+
+  - Each open page becomes what a reload would show, about half a second after the save, and keeps
+    what was typed, the focus and the scroll. It is asked for with one GET of its own address: no
+    action is ever sent again. A new stylesheet is in place before the old one goes.
+  - Page code that changed loads the page again when nothing was typed, and says that the page is
+    out of date when something was.
+  - A page opened while the handlers do not load is loaded by itself after the save that mends them.
+  - One tab asks for the whole browser, so any number of open tabs hold one connection.
+  - A built site holds none of it, neither in its engine's file nor in its server.
+
 - [#217](https://github.com/hireAlanAyala/kissly/pull/217)
 
   Three faults TigerBeetle mended after we copied its files, mended here the same way.

@@ -832,6 +832,7 @@ comptime {
     _ = @import("project_tests_client_outcome.zig");
     _ = @import("project_tests_dev_refusal.zig");
     _ = @import("project_tests_dev_end.zig");
+    _ = @import("project_tests_dev_repaint.zig");
     _ = @import("project_tests_stop.zig");
     _ = @import("project_tests_accounts.zig");
     _ = @import("project_tests_handle_answers.zig");

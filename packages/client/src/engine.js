@@ -160,13 +160,13 @@ function remember(list, entry) {
 // placed then would stand after it, and it would no longer be the
 // document's last node.
 function report(kind, detail) {
-  if (!development) return
+  if (!development) return null
   remember(record.reports, { kind, detail })
   const line =
     `kissly (development): ${kind}: ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`
   console.warn(line)
-  if (!answerScriptDone || dom.body(document) === null) reportsHeld.push(line)
-  else reportLine(line)
+  if (!answerScriptDone || dom.body(document) === null) { reportsHeld.push(line); return null }
+  return reportLine(line)
 }
 
 function reportLine(line) {
@@ -181,6 +181,7 @@ function reportLine(line) {
   dom.textContentSet(paragraph, line)
   dom.append(box, paragraph)
   while (dom.childElementCount(box) > reportLinesMax) dom.remove(dom.firstElementChild(box))
+  return paragraph
 }
 
 function failed(what, error) {
@@ -1997,6 +1998,20 @@ function policyViolation(event) {
 // Tests shorten the waiting policy, in development only.
 const options = { replyBeginMs, silenceMs: streamSilenceMs, retryMinMs: streamRetryMinMs,
   retryMaxMs: streamRetryMaxMs, backoffMaxMs: streamBackoffMaxMs }
+
+// What repaint.js takes of the engine: `kissly dev`'s repaint, which a
+// shipped site's file does not hold, and for which this is null there.
+export const inside = !development ? null : {
+  first: !second, options, ignoreMorph, report, noticeShow,
+  declarationsRefusal, documentApply, pageRead, redraw, liveNotice, unmarkedBraces, sentRead, keptRun,
+  state: () => state,
+  ready: () => ready,
+  build: () => build,
+  order: () => order,
+  writeOpen: () => [...callsOpen.values()].some((entry) => !entry.call.read),
+  liveNoticeRemove: () => { if (liveNoticeElement !== null) dom.remove(liveNoticeElement) },
+  step: (work) => { inStep = true; try { work() } finally { inStep = false } },
+}
 
 if (!second) {
   // Hidden until the first fill (client-light-state.md, "The first load").

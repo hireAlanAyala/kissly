@@ -224,6 +224,7 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
         /// Write the engine's answer of `slot` into `send_buf`, the
         /// buffer `page_buffer_reserve` chose, with `set_cookie`.
         pub fn write(
+            server: *const Server,
             slot: *const PipelineSlot,
             conn: *const Connection,
             send_buf: []u8,
@@ -252,10 +253,17 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
                     assert(retry_ms == null);
                     const live = App.is_live(slot.sidecar.operation);
                     const body = send_buf[http_response.header_reserve..];
-                    const len = client_wire.document_write(body, stamp_value, live, list);
+                    const document_len = client_wire.document_write(body, stamp_value, live, list);
                     if (constants.verify) {
-                        assert(http_response.header_reserve + len == answer_size);
+                        assert(http_response.header_reserve + document_len == answer_size);
                     }
+                    const len = Server.Changes.word_insert(
+                        server,
+                        conn.request.?.method != .get,
+                        body,
+                        document_len,
+                        client_wire.script_size(list, live),
+                    );
                     assert(http_response.header_reserve + len <= send_buf.len);
                     return http_response.backfill_headers(send_buf, len, set_cookie, true);
                 },

@@ -30,6 +30,11 @@
 //! `report_path`, and is a line of the development server's log: the
 //! terminal is where a developer, or an agent with no browser open, looks.
 //!
+//! Under `kissly dev` the project's own files are not in the binary: they
+//! are read from where the build put them (`server_dev_files.zig`), and a
+//! page's question whether something was saved is answered first
+//! (`server_changes.zig`). Neither is compiled into any other build.
+//!
 //! It owns every answer at a file's address, and every answer to a HEAD.
 //! Functions that take the server (`Server.Files`), as
 //! `server_answers.zig`'s do.
@@ -39,6 +44,7 @@ const assert = std.debug.assert;
 const stdx = @import("stdx");
 const files = @import("files.zig");
 const http = @import("http.zig");
+const server_dev_files = @import("server_dev_files.zig");
 const marks = @import("marks.zig");
 // The server's scope: these lines are the server's, wherever they are.
 const log = marks.wrap_log(std.log.scoped(.server));
@@ -78,6 +84,7 @@ pub fn ServerFilesType(comptime App: type, comptime Server: type) type {
             // Before the request is anyone's.
             assert(conn.identity == null);
             assert(conn.waiting == .none);
+            if (Server.Changes.respond(server, conn)) |responded| return responded;
             const request = &conn.request.?;
             if (request.head) assert(request.method == .get);
             if (server.failure_development != null) {
@@ -96,6 +103,9 @@ pub fn ServerFilesType(comptime App: type, comptime Server: type) type {
                     return Connection.file.respond(conn, header_len, body, .binary);
                 }
             }
+            if (App.development_assets) |directory| {
+                if (dev_file_respond(conn, directory)) |responded| return responded;
+            }
             if (std.mem.startsWith(u8, request.path, files.assets_prefix)) {
                 plain_path_report(server, request.path);
             }
@@ -104,6 +114,20 @@ pub fn ServerFilesType(comptime App: type, comptime Server: type) type {
             const response = unmapped_head;
             stdx.copy_disjoint(.exact, u8, conn.send_buf[0..response.len], response);
             return conn.set_response(0, response.len, .close);
+        }
+
+        /// Answer a GET or a HEAD of a project's file under `kissly dev`,
+        /// from where the build put it, as `respond` answers one of the
+        /// binary's. Null: `request` is for none.
+        fn dev_file_respond(conn: *Connection, directory: []const u8) ?Connection.Responded {
+            const request = &conn.request.?;
+            const mapped = server_dev_files.open(directory, request.path) orelse return null;
+            const header_len = files.header_write(&conn.send_buf, &mapped.file, !request.close);
+            if (request.head or mapped.memory.len == 0) {
+                mapped.unmap();
+                return Connection.file.respond(conn, header_len, &.{}, .binary);
+            }
+            return Connection.file.respond(conn, header_len, mapped.memory, .mapped);
         }
 
         /// The text a page reports of itself, or null for any other
