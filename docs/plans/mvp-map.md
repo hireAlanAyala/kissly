@@ -30,7 +30,11 @@ as soon as these are done, in this order:
    - Then **what we measure of Kissly itself** (owner, 2026-12-30): the sidecar
      bridge's parts, then a whole TypeScript application and the steps of a
      save, kept for every change on main (`measuring.md`).
-5. **What TigerBeetle changed since we copied from it** (owner, 2026-12-30:
+5. **One core under every sidecar, and TypeScript on it** (owner, 2026-12-30:
+   "before the first person"): the hole in the hand-off closed, then the
+   bridge's checksum removed (`sidecar-core.md`, steps 1 to 7). Before the new
+   machines and the rehearsal, so that both try what the person gets.
+6. **What TigerBeetle changed since we copied from it** (owner, 2026-12-30:
    before the person). Their project is brought up to date, and each file we
    inherited is held against theirs three ways: as it was when we copied it,
    as theirs is now, as ours is now. Each change of theirs is taken, or
@@ -43,16 +47,16 @@ as soon as these are done, in this order:
    - No throughput is lost by it: measured before and after.
    - It comes before the new machines and the rehearsal, so that both try what
      the person gets.
-6. **Brand-new machines, again**, with nothing asked of us
+7. **Brand-new machines, again**, with nothing asked of us
    (`fresh-machines.md`).
-7. **`dev` repaints the open page** (owner, 2026-12-30: before the person):
+8. **`dev` repaints the open page** (owner, 2026-12-30: before the person):
    after each save, keeping what is typed, and a changed stylesheet is swapped
    in place with nothing compiled (`dev-repaint.md`).
-8. **Experiment 2**: a new application from the guide alone. The rehearsal.
-9. **Clear errors**, the ones somebody new meets first (`errors.md`).
-10. **What we promise not to break**, and how they get a copy: 0.1.0
+9. **Experiment 2**: a new application from the guide alone. The rehearsal.
+10. **Clear errors**, the ones somebody new meets first (`errors.md`).
+11. **What we promise not to break**, and how they get a copy: 0.1.0
    (`versions.md`).
-11. **Problem reports by hand** (`problem-reports.md`).
+12. **Problem reports by hand** (`problem-reports.md`).
 
 **Four things in their own order** (owner, 2026-12-30: "we want to do a checksum,
 we want to do the benchmark, we want to do the zig sidecar correctly, and after

@@ -1,7 +1,8 @@
 # Plan: one core under every sidecar
 
-2026-12-30. Designed, and challenged by the two advisers. Nothing is built, and
-nothing of it is needed for the first outside person.
+2026-12-30. Designed, and challenged by the two advisers. Nothing is built. It is
+begun when `kissly benchmark` is done, and steps 1 to 7 come before the first
+outside person.
 
 **One small core in Zig becomes the only code that touches the memory shared with
 the server.** TypeScript uses it first and its own C goes; the Zig sidecar comes
@@ -44,8 +45,8 @@ Each step can be undone alone.
   between separate processes, on both processors, every planted fault caught.
 - [ ] 5. TypeScript on the core, still called the way it is today.
 - [ ] 6. TypeScript on the new calls: ask for a call, hand back an answer.
-- [ ] 7. The checksum removed, some time after 6, if the owner accepts what is
-  given up.
+- [ ] 7. The checksum removed, in a change of its own, once the tests have run on 6
+  for some days with no mismatch that nobody planted.
 - [ ] 8. The library compiled on the developer's machine; the ready-made Node file
   goes. Memory and socket handed to the process, with no names left to guess.
 - [ ] 9. The kit, the Zig sidecar, plugins.
@@ -54,14 +55,13 @@ Before 5 is merged: old and new are given the same calls, and the answers, the
 failures and what the database holds are compared; neither processor loses speed;
 and somebody who did not build it has tried to break it.
 
-## Only the owner can answer
+## Decided by the owner, 2026-12-30
 
-1. **A broken native library can still hit an answer in the microseconds before
-   the server reads it.** The checksum stops that today (1,000 of 1,000 planted).
-   Accept it and remove the checksum, or keep a cheaper check (about 4% on a page
-   of 9 KB, reckoned)? Recommended, by both advisers too: accept it. The same
-   library can damage the answer earlier, where no check sees it.
-2. `decision-adapter-core.md` lets TypeScript keep its own C if the core is
-   slower. Recommended: drop that. A slower core is mended, not lived beside.
-3. Steps 5 to 7 change what everybody runs. Before the first outside person, or
-   after? Recommended: after.
+1. **The checksum goes, and what is given up is accepted.** A broken native
+   library in the application's process can, very rarely, change an answer in the
+   microseconds before the server reads it, and nobody is told. The checksum
+   stops that today (1,000 of 1,000 planted). The same library can damage the
+   answer earlier, where no check sees it. It is said in what Kissly promises.
+2. **A slower core is mended.** TypeScript does not keep a hand-off of its own.
+3. **Steps 1 to 7 come before the first outside person.** 8 and 9 do not hold
+   that person up.

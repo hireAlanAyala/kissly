@@ -43,8 +43,8 @@ message. What depends on it is marked **[hole]**.
 7. **A protocol change is one commit** that changes the server, the vectors and
    every official adapter.
 8. **About three machines for each adapter** on a change; speed on main only.
-9. **Before the outside person: one step.** Node's newest version tested beside
-   its oldest. The transfer test comes with the hole's fix, and all else after.
+9. **Before the outside person: two steps.** Node's newest version tested beside
+   its oldest, and the hole's fix with its transfer test. All else after.
 
 What I found that matters now:
 
@@ -89,9 +89,8 @@ workers. The copy costs 7 to 450 ns for 300 bytes to 32 KB, where one pass of th
 checksum costs 140 ns to 14 us.
 
 **The checksum stays on every message until then.** Removing it afterwards means
-accepting the second way, in words the owner has seen, since no test can rule it
-out. A cheaper check that still covers it exists: a plain sum took about a fifth
-of the time, and TigerBeetle's checksum was measured before.
+living with the second way, which no test can rule out. The owner accepted that
+(2026-12-30), over a cheaper check at about 4% of a 9 KB page's speed.
 
 **No mismatch is unexplained:** 8,159 lines in the logs of 173 CI runs all come
 from tests that plant them. But the end-to-end tests do not look at the real
@@ -335,12 +334,12 @@ differs there.
 | | Step | Done when |
 |---|---|---|
 | 1 | Node's newest version beside 22 | `test-project` and the adapter's tests pass on both in CI |
+| 2 | The hole's fix, the transfer test and TypeScript on the core **[hole]** | `sidecar-core.md`, steps 1 to 7 |
 
 **After**, in order:
 
 | | Step | Done when |
 |---|---|---|
-| 2 | The hole's fix and the transfer test **[hole]** | "Fixed when", above; 5 million messages pass on both processors with the checksum off, and each planted fault fails it. Then the checksum can go |
 | 3 | Vectors: a writer for each, one list | No file without a writer; TypeScript reports each file read |
 | 4 | The kit's app in TypeScript, with its tests | `check` passes; each row of section 2's table is reached |
 | 5 | The random driver, TypeScript against kept answers | A planted wrong answer fails it |

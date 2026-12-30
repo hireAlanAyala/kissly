@@ -71,20 +71,21 @@ operations. The rest can be wrong only in bytes, which can be compared.
 ## The order
 
 1. The driver, over TypeScript and Rust.
-2. The core as a library, and Rust on it first: nobody runs Rust yet, and
-   it has no transport of its own.
-3. TypeScript onto it only if it is measured to lose nothing, on a
+2. The core as a library, and TypeScript on it first (changed by the owner,
+   2026-12-30; it said Rust first, and that TypeScript keeps its C if the
+   core is slower). It is merged when it is measured to lose nothing, on a
    trivial read, a list of 50 rows, a write, a two-trip read and a worker
-   that queries, on x86-64 and ARM64. Otherwise it keeps its C, and the
-   core serves the other languages.
+   that queries, on x86-64 and ARM64. A slower core is mended: two
+   hand-offs are never kept. The steps: `../plans/sidecar-core.md`.
+3. Zig on it next.
 4. Code generation and the fingerprint into the build, one at a time.
 5. Python, Go, Ruby and PHP after that, each measured first: without a
    compiler at run time, reading rows in the language may be slower than
    in an extension.
 
 Rust's own CRC, SHA-256, HMAC and JSON stay as they are written. What is
-not to be written there is shared memory, atomics, or polling. None of
-this holds up MVP 2.0.
+not to be written there is shared memory, atomics, or polling. Step 2
+comes before the first outside person; the rest does not hold up MVP 2.0.
 
 ## With it: a whole number JavaScript cannot hold
 
