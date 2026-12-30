@@ -29,11 +29,14 @@ as soon as these are done, in this order:
    its agent tries it.
 5. **Brand-new machines, again**, with nothing asked of us
    (`fresh-machines.md`).
-6. **Experiment 2**: a new application from the guide alone. The rehearsal.
-7. **Clear errors**, the ones somebody new meets first (`errors.md`).
-8. **What we promise not to break**, and how they get a copy: 0.1.0
+6. **`dev` repaints the open page** (owner, 2026-12-30: before the person):
+   after each save, keeping what is typed, and a changed stylesheet is swapped
+   in place with nothing compiled (`dev-repaint.md`).
+7. **Experiment 2**: a new application from the guide alone. The rehearsal.
+8. **Clear errors**, the ones somebody new meets first (`errors.md`).
+9. **What we promise not to break**, and how they get a copy: 0.1.0
    (`versions.md`).
-9. **Problem reports by hand** (`problem-reports.md`).
+10. **Problem reports by hand** (`problem-reports.md`).
 
 After that person: the rest of stage 3, experiment 3 with the Next.js
 comparison, and rows compared with files.
