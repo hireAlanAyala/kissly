@@ -2681,7 +2681,7 @@ passes can review them alongside TB's existing skips.
 ## TigerBeetle: their larger new pieces, and what else to borrow (owner, 2026-12-30)
 
 Later, not before the first person. The faults they mended are apart from
-this: `mvp-map.md`, "The order now", item 6. Neither part is begun.
+this: `mvp-map.md`, "The order now", item 4. Neither part is begun.
 
 **Bring in the larger pieces they made since we copied their code**
 (their commit 5d934474e of 2026-02-21). Each is decided on its own:
