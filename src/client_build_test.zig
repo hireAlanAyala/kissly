@@ -80,7 +80,7 @@ fn example_check(kind: Kind) !void {
     const files = files_buffer[0..files_count];
 
     var renders_buffer: [1]client_build.Render = undefined;
-    const result = try client_build.test_build_renders(
+    const result = try client_build.test_build_whole(
         files,
         &operations,
         renders_of(example.source, example_file, &renders_buffer),

@@ -645,6 +645,19 @@ In the build's format (`build_diagnostic.zig`).
     script**: a plain script's text is code and a data script's is
     parsed by its reader, and the markup encoder writes neither. Found
     by the pages in parse5 once they held scripts with content.
+24. **A handler's call of a function that nothing defines, and a
+    misspelt event** (2026-12-30; `src/client_unknown.zig`). `svae()`
+    threw in the console and `onclik` never ran, and the page said
+    nothing of either. A refusal that is wrong stops an application that
+    works, so both are refused only where the build has read all that
+    could make them right, which the policy allows (`script-src 'self'`):
+    the client code and the files of `assets/`. A page that loads any
+    other script leaves both unsaid. A name that stands anywhere in
+    `assets/`, or that client code says other than to call it, may be
+    defined there. An event is refused only when it is a slip of one a
+    browser has, and nothing in the project says `dispatchEvent`.
+    `window.name()` is never looked at: the way out for a function that
+    a browser has and the build's list does not.
 
 Refused by the engine in every mode: a marker that is not where the
 build wrote it (client-travel.md, "A marker is the build's only where
@@ -652,8 +665,8 @@ the build wrote it"), and a page or an answer whose signals scripts
 cannot stand together (above).
 
 A name declared as a signal twice on one page is refused in every
-mode, at load and before an answer is put in place. Not checked: a bare name that nothing declares (it needs the
-scopes tree-sitter does not give).
+mode, at load and before an answer is put in place. Not checked: a bare name that nothing declares, but for
+a function a handler calls (24).
 
 ## Large data
 

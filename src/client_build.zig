@@ -49,6 +49,8 @@ const client_engine = @import("client_engine.zig");
 const client_engine_check = @import("client_engine_check.zig");
 const client_assets = @import("client_assets.zig");
 const call_shape = @import("annotation_call_shape.zig");
+const client_unknown = @import("client_unknown.zig");
+const served_files = @import("dte/files.zig");
 
 const Span = diagnostic.Span;
 const Kind = diagnostic.Kind;
@@ -186,6 +188,8 @@ pub fn build(arena: std.mem.Allocator, list: *diagnostic.List, input: Input) !Ou
             }
         }
     }
+    // Last, and alone: what else is wrong may be why a name is unknown.
+    if (list.errors_total == 0) try project.unknowns_check(files);
 
     const table = try table_write_of(&project);
     // The engine's bytes: the engine of `packages/client/` joined with
@@ -369,6 +373,8 @@ const Project = struct {
     pieces: std.ArrayListUnmanaged(TablePiece) = .{},
     /// A piece calls the engine's `pack`.
     packs: bool = false,
+    /// The names its handlers use that may be nothing's.
+    unknowns: client_unknown.Unknowns = .{},
 
     fn refuse(project: *Project, kind: Kind, file: u16, span: Span, options: struct {
         name: []const u8 = "",
@@ -412,6 +418,93 @@ const Project = struct {
         }
         const near = found orelse return null;
         return try std.fmt.allocPrint(project.arena, "did you mean `action.{s}`?", .{near});
+    }
+
+    /// The handlers of events no browser has, and those that call a
+    /// function nothing defines: refused where the build has read all
+    /// that could make it so (`client_unknown.zig`), else not said.
+    fn unknowns_check(project: *Project, builds: []const FileBuild) !void {
+        const assets = project.input.assets orelse return;
+        for (builds) |*file| if (!scripts_known(file, assets)) return;
+
+        const unknowns = &project.unknowns;
+        calls: for (unknowns.calls.items) |call| {
+            if (unknowns.may_define(call.name)) continue;
+            for (assets.built) |*asset| {
+                if (client_unknown.word_in(asset.bytes, call.name)) continue :calls;
+            }
+            project.refuse(.client_function_unknown, call.file, call.span, .{
+                .name = call.name,
+                .help_code = try project.function_near(builds, call),
+            }) catch {};
+        }
+
+        const event_sent = "dispatchEvent";
+        for (assets.built) |*asset| {
+            if (client_unknown.word_in(asset.bytes, event_sent)) return;
+        }
+        for (builds) |*file| if (client_unknown.word_in(file.content, event_sent)) return;
+        for (unknowns.events.items) |event| {
+            const meant = client_unknown.event_meant(event.name).?;
+            project.refuse(.client_event_unknown, event.file, event.span, .{
+                .name = event.name,
+                .help_code = try std.fmt.allocPrint(
+                    project.arena,
+                    "did you mean `on{s}`?",
+                    .{meant},
+                ),
+            }) catch {};
+        }
+    }
+
+    /// Whether every script the file's pages load is a file of `assets/`.
+    fn scripts_known(file: *const FileBuild, assets: *const client_assets.Table) bool {
+        for (file.literals, file.pass.pieces.tokens) |*literal, *found| {
+            const tokens = if (found.*) |*tokens| tokens else continue;
+            for (tokens.attributes) |attribute| {
+                if (!std.mem.eql(u8, attribute.name, "src")) continue;
+                if (!std.mem.eql(u8, tokens.tags[attribute.tag].name, "script")) continue;
+                if (attribute.value_start == none or attribute.value_end == none) return false;
+                const path = literal.text[attribute.value_start..attribute.value_end];
+                const name = stdx.cut_prefix(path, served_files.assets_prefix) orelse return false;
+                if (assets.find(name) == null) return false;
+            }
+        }
+        return true;
+    }
+
+    /// The function a call may mean: one of its file's scripts of nearly
+    /// that name, or one of that name in another file, whose scripts are
+    /// its own pages'.
+    fn function_near(
+        project: *const Project,
+        builds: []const FileBuild,
+        call: client_unknown.Found,
+    ) !?[]const u8 {
+        for (builds) |*file| {
+            if (file.file == call.file or !file.functions.contains(call.name)) continue;
+            return try std.fmt.allocPrint(
+                project.arena,
+                "{s} has a `{s}`, for the pages written in that file alone",
+                .{ project.input.files[file.file].path, call.name },
+            );
+        }
+        var nearest: usize = std.math.maxInt(usize);
+        var found: ?[]const u8 = null;
+        for (builds) |*file| {
+            if (file.file != call.file) continue;
+            var names = file.functions.keyIterator();
+            while (names.next()) |name| {
+                const away = mistakes.name_distance(call.name, name.*) orelse continue;
+                // Of two as near, the first by name: the same each build.
+                if (away > nearest) continue;
+                if (away == nearest and std.mem.lessThan(u8, found.?, name.*)) continue;
+                nearest = away;
+                found = name.*;
+            }
+        }
+        const near = found orelse return null;
+        return try std.fmt.allocPrint(project.arena, "did you mean `{s}`?", .{near});
     }
 
     /// A render returns no value: it writes its answer on `page`, and
@@ -1318,6 +1411,15 @@ const FileBuild = struct {
         const edits = try js.signal_edits(arena, &tree, tree.root, resolve);
         try file.checks(&tree, edits.references, position, .handler);
         try file.mirror_check(handler, &tree, edits.references);
+        try file.unknowns_read(&tree, edits.unresolved, position);
+        const event_name = attribute.name["on".len..];
+        if (client_unknown.event_meant(event_name) != null) {
+            try file.project.unknowns.events.append(arena, .{
+                .name = event_name,
+                .file = file.file,
+                .span = span_of(literal, attribute.name_start, attribute.name_end),
+            });
+        }
         // Async only when its own code awaits: an async function's
         // `return false` and its throw reach the browser as a promise,
         // after the event is over.
@@ -1495,6 +1597,30 @@ const FileBuild = struct {
         }
     }
 
+    /// The functions a handler calls that are no name of its own, of its
+    /// file's scripts or of the browser.
+    fn unknowns_read(
+        file: *FileBuild,
+        tree: *const js.Tree,
+        unresolved: []const u32,
+        position: Position,
+    ) !void {
+        for (tree.nodes, 0..) |node, index| {
+            if (node.kind != .call_expression) continue;
+            const callee = client_unknown.callee_of(tree, @intCast(index)) orelse continue;
+            if (std.mem.indexOfScalar(u32, unresolved, callee) == null) continue;
+            const name = tree.text(callee);
+            if (client_unknown.function_known(name)) continue;
+            if (client_unknown.in_try(tree, callee)) continue;
+            const called = tree.node(callee);
+            try file.project.unknowns.calls.append(file.project.arena, .{
+                .name = name,
+                .file = file.file,
+                .span = position.span_of(called.start, called.end),
+            });
+        }
+    }
+
     const Where = enum { script, handler, binding };
 
     /// The checks every piece's code is held to, its names resolved.
@@ -1506,6 +1632,7 @@ const FileBuild = struct {
         where: Where,
     ) Errors!void {
         const arena = file.project.arena;
+        try file.project.unknowns.piece_read(arena, tree);
         for (references) |reference| {
             if (reference.resolution != .script_other) continue;
             const node = tree.node(reference.node);
@@ -2761,6 +2888,26 @@ pub fn test_build_renders(
     return test_build_roots(files, roots_buffer[0..roots_count], operations, renders);
 }
 
+/// `test_build_renders` of a project whose `assets/` the build read and
+/// found empty, as it does for a project (`Input.assets`): only there is
+/// it sure of what nothing defines (`unknowns_check`). The other tests'
+/// pages call functions that no page of theirs has.
+pub fn test_build_whole(
+    files: []const File,
+    operations: []const Operation,
+    renders: []const Render,
+) !*TestBuild {
+    var roots_buffer: [16]closure_reader.Root = undefined;
+    var roots_count: usize = 0;
+    for (files, 0..) |file, index| {
+        if (closure_reader.grammar_of(file.path) == null) continue;
+        roots_buffer[roots_count] = .{ .file = @intCast(index), .page = true };
+        roots_count += 1;
+    }
+    const roots = roots_buffer[0..roots_count];
+    return test_build_of(files, roots, operations, renders, &client_assets.empty);
+}
+
 /// The same, with the handler files named: `page` is whether the file
 /// holds a render. A file of `files` that is no root is in the
 /// project's directory, and read when a root imports it.
@@ -2769,6 +2916,16 @@ pub fn test_build_roots(
     roots: []const closure_reader.Root,
     operations: []const Operation,
     renders: []const Render,
+) !*TestBuild {
+    return test_build_of(files, roots, operations, renders, null);
+}
+
+fn test_build_of(
+    files: []const File,
+    roots: []const closure_reader.Root,
+    operations: []const Operation,
+    renders: []const Render,
+    assets: ?*const client_assets.Table,
 ) !*TestBuild {
     const result = try testing.allocator.create(TestBuild);
     result.* = .{
@@ -2786,6 +2943,7 @@ pub fn test_build_roots(
         .operations = operations,
         .renders = renders,
         .development = true,
+        .assets = assets,
     }, stderr);
     assert(closed.sources.len <= closed.members.len);
     result.output = closed.output;

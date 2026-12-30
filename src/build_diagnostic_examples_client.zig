@@ -517,6 +517,19 @@ pub fn example_code(kind: Kind) ?Example {
             .at = "save_nte",
             .name = "save_nte",
         },
+        .client_function_unknown => .{
+            .path = ts,
+            .source = page("<button onclick=\"save_note()\">x</button>"),
+            .at = "save_note",
+            .name = "save_note",
+        },
+        .client_event_unknown => .{
+            .path = ts,
+            .source = page("<button onclik=\"action.save_note(null, {})\">x</button>"),
+            .at = "onclik",
+            .name = "clik",
+            .help_code = "did you mean `onclick`?",
+        },
         .client_action_in_binding => .{
             .path = ts,
             .source = page("<p>{{action.save_note(null, {})}}</p>"),

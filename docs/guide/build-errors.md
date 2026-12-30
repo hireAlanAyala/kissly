@@ -4008,6 +4008,39 @@ error[client_action_unknown]: the server has no action of this name
   = help: write the name as in the action's annotations
 ```
 
+## `client_function_unknown`
+
+a handler calls a function that nothing defines.
+
+```
+error[client_function_unknown]: a handler calls a function that nothing defines
+ --> src/notes.ts:2:31
+  |
+1 | export function render(ctx, page) {
+2 |   page.html(`<button onclick="save_note()">x</button>`, {});
+  |                               ^^^^^^^^^ nothing is named `save_note`
+  |
+  = why: no signals script of this file has a function of this name, no file of `assets/` says it and no browser has it: the handler would throw, and do nothing
+  = help: write it in a signals script of this file, `function save_note() {}`. A method of the element is `this.save_note()`; what the build cannot see is `window.save_note()`
+```
+
+## `client_event_unknown`
+
+a handler of an event that no browser has.
+
+```
+error[client_event_unknown]: a handler of an event that no browser has
+ --> src/notes.ts:2:22
+  |
+1 | export function render(ctx, page) {
+2 |   page.html(`<button onclik="action.save_note(null, {})">x</button>`, {});
+  |                      ^^^^^^ `clik` is no event
+  |
+  = why: no browser sends an event of this name, and no script of the project sends events of its own: the handler would never run
+  = help: write the event's name after `on`
+          did you mean `onclick`?
+```
+
 ## `client_action_in_binding`
 
 an action called inside `{{ }}`.

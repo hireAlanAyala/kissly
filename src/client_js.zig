@@ -321,6 +321,9 @@ pub const Edit = struct { start: u32, end: u32, text: []const u8 };
 pub const Edits = struct {
     edits: []const Edit,
     references: []const Reference,
+    /// The identifiers read that are no name of the code's own and none
+    /// of the file's, by their nodes: the browser's, or nothing's.
+    unresolved: []const u32,
 };
 
 const Names = std.StringHashMapUnmanaged(void);
@@ -475,7 +478,11 @@ pub fn signal_edits(
     };
     const top: Scope = .{ .parent = null, .names = .{} };
     try walk.visit(root, &top);
-    return .{ .edits = walk.edits.items, .references = walk.references.items };
+    return .{
+        .edits = walk.edits.items,
+        .references = walk.references.items,
+        .unresolved = walk.unresolved.items,
+    };
 }
 
 fn WalkType(comptime Resolver: type) type {
@@ -485,6 +492,7 @@ fn WalkType(comptime Resolver: type) type {
         resolver: Resolver,
         edits: std.ArrayListUnmanaged(Edit) = .{},
         references: std.ArrayListUnmanaged(Reference) = .{},
+        unresolved: std.ArrayListUnmanaged(u32) = .{},
 
         const Walk = @This();
         const Error = std.mem.Allocator.Error;
@@ -498,7 +506,10 @@ fn WalkType(comptime Resolver: type) type {
         fn reference(walk: *Walk, identifier: u32, scope: *const Scope, write: bool) !void {
             const name = walk.tree.text(identifier);
             if (scope.has(name)) return;
-            const resolution = walk.resolver.resolve(name) orelse return;
+            const resolution = walk.resolver.resolve(name) orelse {
+                if (!write) try walk.unresolved.append(walk.arena, identifier);
+                return;
+            };
             const n = walk.tree.node(identifier);
             const text = try std.fmt.allocPrint(
                 walk.arena,
