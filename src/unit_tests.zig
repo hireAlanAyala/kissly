@@ -288,6 +288,7 @@ comptime {
     _ = @import("scripts.zig");
     _ = @import("scripts/cfo.zig");
     _ = @import("scripts/changelog.zig");
+    _ = @import("scripts/bridge_compare.zig");
     _ = @import("scripts/compare.zig");
     _ = @import("scripts/guarantees.zig");
     _ = @import("scripts/release.zig");
@@ -418,6 +419,7 @@ const excluded_files = [_][]const u8{
     "src/handoff_tsan_test.zig",
     // Benchmark files — compiled as separate binaries by build.zig.
     "src/aegis_checksum_benchmark.zig",
+    "src/bridge_benchmark.zig",
     "src/crc_frame_benchmark.zig",
     "src/hmac_session_benchmark.zig",
     "src/wal_parse_benchmark.zig",

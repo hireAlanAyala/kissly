@@ -1129,6 +1129,7 @@ An application's own business rules go in its schema (CHECK, UNIQUE: a write tha
 |---|---|
 | `src/state_machine_benchmark.zig` | Pipeline-tier — per-operation prefetch/commit throughput, regression detector |
 | `src/aegis_checksum_benchmark.zig` | Primitive-tier — Aegis-128L MAC (WAL hash chain) throughput |
+| `src/bridge_benchmark.zig` | The sidecar bridge's parts, each with the functions the server and a process call: publish, take, answer, collect, the checksum and the copies by themselves, the hand-off with next to no bytes (processor time), and the round trip between two processes (calls a second). `zig build bench-bridge` runs it alone; as a program (`zig build bridge-count`) it runs the parts at a fixed load for an instruction counter. Node's half: `packages/ts/test/bridge_benchmark.ts` |
 | `src/crc_frame_benchmark.zig` | Primitive-tier — SHM frame CRC32 across canonical payload sizes, cross-language pair-assertion |
 | `src/hmac_session_benchmark.zig` | Primitive-tier — session cookie HMAC-SHA256 verify throughput |
 | `src/wal_parse_benchmark.zig` | Primitive-tier — WAL body parse (skip_writes_section + parse_one_dispatch) throughput |
@@ -1169,6 +1170,7 @@ An application's own business rules go in its schema (CHECK, UNIQUE: a write tha
 | `src/scripts/release.zig` | Makes a release: `kissly` for both processors, built for release, checked and packed, with hashes and the install script, into zig-out/release (`--build`, with `--trial` for a commit that is none); `--publish`, run by release.yml (`docs/internal/decision-install.md`) |
 | `src/scripts/install.sh` | What `curl -fsSL https://kissly.dev/install \| sh` runs. A release writes its version and hashes into it. `install_test.ts` holds it to every machine and download it refuses (`zig build test-install`); `install_try.sh` installs a release's files as a person does, and uses them |
 | `src/scripts/bench_calibrate.zig` | Recalibrate budgets in `*_benchmark.zig` from a fresh measurement |
+| `src/scripts/bridge_compare.zig` | `zig build scripts -- bridge-compare --base=<commit>`: the bridge's benchmark at the base and at the head, run in turn on one machine; each part judged by its medians, no verdict where the base differs from itself; and the instructions of a call counted under valgrind (`bridge-count`). CI's devhub job runs it and it reports only; `--refuse` exits 1 on a slower part. Also reads the benchmarks' `bridge_` lines for `devhub.zig` |
 | `src/scripts/compare.zig` | `zig build scripts -- compare`: the example's server at the last commit measured and in the working tree, run in turn through the real sidecar on pinned cores, medians of five; the verdict and the line in `docs/internal/throughput-log.md` |
 | `src/scripts/pack_bucket.zig` | The contract test of uploaded files against a real bucket; needs an account, so no gate runs it |
 | `src/scripts/perf.zig` | `perf record` driver for hot-path profiling |

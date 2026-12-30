@@ -333,6 +333,39 @@ jobs:
       # space for benchmarking.
       - run: sudo rm -rf /usr/local/lib/android # Free up disk space for benchmarking.
       - run: sh zig/download.sh
+      # Node's half of the bridge is one of the benchmarks (`zig build
+      # bench` runs packages/ts/test/bridge_benchmark.ts on the
+      # repository's tsx).
+      - uses: actions/setup-node@v5
+        with: { node-version: '22' }
+      - run: npm ci
+      # valgrind counts the instructions of the bridge's parts, which are
+      # the same on every runner. The limit: as kcov's in `coverage`.
+      - timeout-minutes: 5
+        run: sudo apt-get update && sudo apt-get install -y valgrind
+      # The sidecar bridge's parts at this commit against the commit it
+      # is built on, both run in turn on this runner
+      # (src/scripts/bridge_compare.zig). It reports and never refuses
+      # here: a slower part is said in the step's output, and the job
+      # stays green. A build or a run that fails, or numbers that are
+      # missing, fail it. What may refuse (`--refuse`) is run on a
+      # machine with nothing else on it. The base is the pull request's,
+      # the merge group's, or on main the commit before the push. Exit 2
+      # is no verdict, which is said and passes: a base from before the
+      # benchmark, or a runner too busy to judge on. Before the devhub
+      # step, which empties .zig-cache and leaves it root's.
+      - name: bridge-compare (the bridge's parts, base against head; reports only)
+        timeout-minutes: 15
+        run: |
+          BASE="${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}"
+          ./zig/zig build scripts -- --help > /dev/null
+          code=0
+          zig-out/bin/scripts bridge-compare --base="$BASE" || code=$?
+          if [ "$code" = 2 ]; then
+            echo "::warning::bridge-compare: no verdict; the step's output says why."
+            exit 0
+          fi
+          exit "$code"
       - name: devhub (dry-run on PRs, real upload on main)
         env:
           DEVHUBDB_PAT: ${{ secrets.DEVHUBDB_PAT }}
@@ -350,6 +383,10 @@ jobs:
           # zig-out/ and .zig-cache/ root-owned, breaking subsequent
           # non-sudo `zig build` with permission-denied. Safe on CI
           # (ephemeral runner); unsafe on a persistent dev machine.
+          #
+          # `env "PATH=$PATH"`: sudo puts its own PATH in place of the
+          # job's, and the benchmarks run Node (the bridge's half of it)
+          # with the node and npx that setup-node put first on it.
           if [ "${{ github.ref }}" = "refs/heads/main" ]; then
             if [ -z "$DEVHUBDB_PAT" ]; then
               # Secret not yet registered (see plan's Blocking-on-human).
@@ -359,9 +396,9 @@ jobs:
               echo "::warning::DEVHUBDB_PAT not registered; skipping upload until the secret is in place."
               exit 0
             fi
-            sudo -E ./zig/zig build scripts -- devhub --sha="$SHA"
+            sudo -E env "PATH=$PATH" ./zig/zig build scripts -- devhub --sha="$SHA"
           else
-            sudo -E ./zig/zig build scripts -- devhub --sha="$SHA" --dry-run
+            sudo -E env "PATH=$PATH" ./zig/zig build scripts -- devhub --sha="$SHA" --dry-run
           fi
 
   # The unit tests and the fuzzers under kcov, several at once, merged into

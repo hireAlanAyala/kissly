@@ -679,6 +679,14 @@ pub fn build(b: *std.Build) void {
             "Run the browser engine's arrival model and its tests in headless Chromium and Firefox",
         ),
         .bench = b.step("bench", "Run micro-benchmarks (real mode)"),
+        .bench_bridge = b.step(
+            "bench-bridge",
+            "Run the bridge's benchmark alone (real mode), as bridge-compare does",
+        ),
+        .bridge_count = b.step(
+            "bridge-count",
+            "Install bridge-count: the bridge's parts at a fixed load, to count instructions of",
+        ),
         .ledger = b.step(
             "ledger",
             "Check the production server's large fixed-size writes against src/write_ledger.txt",
@@ -901,7 +909,13 @@ pub fn build(b: *std.Build) void {
     // --- Benchmarks ---
     build_bench(
         b,
-        .{ .unit_test = steps.unit_test, .bench = steps.bench },
+        .{
+            .unit_test = steps.unit_test,
+            .bench = steps.bench,
+            .bench_bridge = steps.bench_bridge,
+            .bridge_count = steps.bridge_count,
+            .native_addon = native_addon_step,
+        },
         .{
             .target = target,
             .optimize = optimize,
@@ -2283,6 +2297,9 @@ fn build_adapter_tests(
         "packages/ts/test/replay_test.ts",
         "packages/ts/test/failure_place_test.ts",
         "packages/ts/test/binding_test.ts",
+        // Node's half of the bridge, in smoke mode: it runs, and its
+        // answers are whole.
+        "packages/ts/test/bridge_benchmark.ts",
     }) |test_file| {
         const native = b.addSystemCommand(&.{ "npx", "--no", "--", "tsx", test_file });
         native.step.dependOn(steps.native_addon);
@@ -2747,6 +2764,11 @@ fn build_bench(
     steps: struct {
         unit_test: *std.Build.Step,
         bench: *std.Build.Step,
+        /// The bridge's benchmark and no other: what
+        /// `scripts -- bridge-compare` runs at the base and at the head.
+        bench_bridge: *std.Build.Step,
+        bridge_count: *std.Build.Step,
+        native_addon: *std.Build.Step,
     },
     options: struct {
         target: std.Build.ResolvedTarget,
@@ -2759,6 +2781,17 @@ fn build_bench(
 ) void {
     if (!project_is_reference(b)) return;
 
+    // Node's half of the bridge (packages/ts/test/bridge_benchmark.ts),
+    // through the addon this build compiles. Its smoke run is one of
+    // `test-adapter`'s. tsx: the repository's own (`build_adapter_tests`).
+    const bench_node = b.addSystemCommand(&.{
+        "npx",                                  "--no",        "--", "tsx",
+        "packages/ts/test/bridge_benchmark.ts", "--benchmark",
+    });
+    bench_node.step.dependOn(steps.native_addon);
+    bench_node.has_side_effects = true;
+    steps.bench.dependOn(&bench_node.step);
+
     const bench_sources = [_][]const u8{
         "src/state_machine_benchmark.zig",
         "src/aegis_checksum_benchmark.zig",
@@ -2767,6 +2800,7 @@ fn build_bench(
         "src/wal_parse_benchmark.zig",
         "src/route_match_benchmark.zig",
         "src/pack_name_benchmark.zig",
+        "src/bridge_benchmark.zig",
     };
 
     const bench_smoke_options = b.addOptions();
@@ -2805,5 +2839,25 @@ fn build_bench(
         const bench_run = test_run(b, bench_real, "bench");
         bench_run.has_side_effects = true;
         steps.bench.dependOn(&bench_run.step);
+        if (std.mem.eql(u8, src, "src/bridge_benchmark.zig")) {
+            steps.bench_bridge.dependOn(&bench_run.step);
+        }
+    }
+
+    // The same file as a program: the parts at a fixed load, for an
+    // instruction counter (`scripts -- bridge-compare`).
+    {
+        const count = b.addExecutable(.{
+            .name = "bridge-count",
+            .root_source_file = b.path("src/bridge_benchmark.zig"),
+            .target = options.target,
+            .optimize = options.optimize,
+        });
+        count.root_module.addImport("stdx", options.stdx_module);
+        project_add(b, count, options.stdx_module);
+        count.root_module.addOptions("build_options", options.build_options);
+        count.root_module.addOptions("test_options", bench_real_options);
+        link_sqlite(count);
+        steps.bridge_count.dependOn(&b.addInstallArtifact(count, .{}).step);
     }
 }
