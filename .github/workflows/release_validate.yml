@@ -30,7 +30,7 @@ jobs:
           echo "newest=$newest" >> "$GITHUB_OUTPUT"
         env:
           GITHUB_TOKEN: ${{ github.token }}
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         if: steps.release.outputs.newest != ''
         with: { node-version: '22' }
       - name: What a person types

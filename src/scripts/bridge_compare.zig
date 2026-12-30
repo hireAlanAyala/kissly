@@ -453,9 +453,14 @@ fn base_checkout(shell: *Shell, dir: []const u8, commit: []const u8) !void {
             .commit = commit,
         });
     }
-    try shell.exec("cp -a --update=none zig/. {dir}/zig/", .{ .dir = dir });
+    // Over whatever is there, then the commit's own files put back. `cp`'s
+    // options for "only what is missing" differ between its versions: the one
+    // on GitHub's machines refused ours.
+    try shell.exec("cp -a --remove-destination zig/. {dir}/zig/", .{ .dir = dir });
     try shell.pushd(dir);
     defer shell.popd();
+
+    try shell.exec("git checkout --quiet -- zig", .{});
 
     // The directory's name says which commit it is; so does git.
     const checked_out = try shell.exec_stdout("git rev-parse HEAD", .{});
