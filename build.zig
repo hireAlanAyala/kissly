@@ -881,7 +881,11 @@ pub fn build(b: *std.Build) void {
     build_rust_tests(b, .{ .test_rust = steps.test_rust });
     build_install_tests(b, .{ .test_install = steps.test_install });
     build_surface_check(b, .{ .test_surface = steps.test_surface });
-    build_client_tests(b, .{ .install = steps.install, .test_client = steps.test_client });
+    build_client_tests(b, .{
+        .install = steps.install,
+        .test_client = steps.test_client,
+        .native_addon = native_addon_step,
+    });
     build_ledger(b, .{ .ledger = steps.ledger }, .{
         .stdx_module = stdx_module,
         .build_options = project_options,
@@ -2355,7 +2359,11 @@ fn build_surface_check(b: *std.Build, steps: struct { test_surface: *std.Build.S
 /// parse5 is that test's alone, from the root's node_modules (`npm ci`).
 fn build_client_tests(
     b: *std.Build,
-    steps: struct { install: *std.Build.Step, test_client: *std.Build.Step },
+    steps: struct {
+        install: *std.Build.Step,
+        test_client: *std.Build.Step,
+        native_addon: *std.Build.Step,
+    },
 ) void {
     const model = b.addSystemCommand(&.{ "node", "packages/client/test/model_test.js" });
     model.setName("client model");
@@ -2382,6 +2390,9 @@ fn build_client_tests(
     chromium.setName("client browser: chromium");
     chromium.has_side_effects = true;
     chromium.step.dependOn(&wire.step);
+    // The stand-in's pages are written on the SDK's own page (test/sdk.js),
+    // whose markup is searched in the native addon.
+    chromium.step.dependOn(steps.native_addon);
     const firefox = b.addSystemCommand(&.{
         "node", "packages/client/test/browser_test.js", "--browser=firefox",
     });
