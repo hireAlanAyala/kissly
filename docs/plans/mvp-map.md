@@ -46,6 +46,9 @@ as soon as these are done, in this order:
    - [ ] Three taken first: a comparison our compiler can get wrong, the wait for
      a killed server's lock, CI's actions named by commit.
    - [ ] The rest of the 18, each taken or refused with its reason.
+   - Later, not part of this: their new event loop, Zig 0.16, and a look at what
+     else of theirs is worth borrowing (`todo.md`, "TigerBeetle: their larger
+     new pieces").
    - [ ] What they made faster, and their new event loop: looked at on their own.
    - Their later compiler (Zig 0.16) is decided here on its own, never
      together with their fixes.

@@ -2678,6 +2678,38 @@ TB-shape — match TB's `state_machine_tests.zig` / `vsr.zig` /
 These are bucket-tagged in tidy.zig's `tidy_lines`. Future TB-port
 passes can review them alongside TB's existing skips.
 
+## TigerBeetle: their larger new pieces, and what else to borrow (owner, 2026-12-30)
+
+Later, not before the first person. The faults they mended are apart from
+this: `mvp-map.md`, "The order now", item 6. Neither part is begun.
+
+**Bring in the larger pieces they made since we copied their code**
+(their commit 5d934474e of 2026-02-21). Each is decided on its own:
+
+- [ ] **Their new event loop** (2e133ca78, 2026-05-08): on Linux the kernel
+  waits with a deadline, with no timer entries of its own. The one change of
+  theirs for speed that reaches what our server does on Linux while it
+  serves. Measure before and after on a rented machine. Our wrapper around
+  their file has to be settled with it: "dte/io.zig wrapper" below.
+- [ ] **Their later shape of it** (b93fd3e0b, 2026-10-15, and fd229a03e,
+  2026-12-03): the loop in their standard library, one type for every
+  backend. Read before taking the first, so that it is not taken twice.
+- [ ] **Zig 0.16** (87dd415c5, 2026-09-28): they went there straight from the
+  0.14.1 we use. The compiler fault we work around is closed there. The move
+  brought them faults of its own, which they mended afterwards: take those
+  with it.
+
+**Scope out what else of theirs is worth borrowing.** The list of 2026-12-30
+looked only at files we had already copied.
+
+- [ ] Go through the primitives they have and we do not, those we wrote
+  ourselves where they have one, and those we copied and use too little (the
+  "TB-saturation pass" below is one).
+- [ ] For each: what it does, what of ours it would replace or protect, what
+  it costs, and take or refuse with the reason. The bar is the owner's: much
+  better than what we have, and more correct. What is taken is copied
+  exactly first, then edited.
+
 ## dte/io.zig wrapper — invisible TB drift (tracked, deferred)
 
 `dte/io.zig` (292 lines) wraps `dte/io/linux.zig` (cp'd from
