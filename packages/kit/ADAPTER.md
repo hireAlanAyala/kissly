@@ -80,17 +80,18 @@ when the two differ.
 | `same-answer` | the same CALL gets the same answer whatever CALLs came before it, and in a fresh process | the kit checks it |
 | `no-leak` | no byte of an earlier visitor's CALL shows up in a later answer | the kit checks it |
 | `after-throw` | a request asked after one that failed, in any phase, is answered as it was before, in whatever way the language has for a phase to fail | the kit checks it |
+| `nothing-left` | nothing a phase leaves behind reaches another request by way of what the framework gives it | the kit checks it |
 | `phase-says` | every phase says what happens next, by its return or through db and page; a phase that says nothing, or passes an error up, fails its request and nothing is saved | the kit will check it; not yet: the kit's app has no action whose helper fails and whose phase settles it yet |
 | `after-bug` | where a bug ends the process, only the request it was answering fails: no half answer is written, and the process that takes its place answers the next as before | the kit will check it; not yet: it is built with the share through a real server |
-| `limits` | a value exactly at each limit is carried, and one past it is refused | the kit will check it; not yet: the random CALLs over the pipe are not built yet |
-| `malformed` | malformed input is refused, and never answered as if it were good | the kit will check it; not yet: the random CALLs over the pipe are not built yet |
-| `memory` | its memory stays flat over a long run of CALLs | the kit will check it; not yet: the random CALLs over the pipe are not built yet |
-| `behaviour` | the kit's app, written in it, passes the shared tests | the kit will check it; not yet: the kit's app is not written yet |
+| `limits` | a value exactly at each limit is carried, and one past it is refused | the kit will check it; not yet: the requests at each limit, and one past it, are not written yet |
+| `malformed` | malformed input is refused, and never answered as if it were good | the kit will check it; not yet: the damaged CALLs are not sent over the pipe yet |
+| `memory` | its memory stays flat over a long run of CALLs | the kit will check it; not yet: the long run that measures memory is not written yet |
+| `behaviour` | the kit's app, written in it, passes the shared tests | the kit will check it; not yet: the shared tests of the kit's app are not written yet |
 | `failure` | READY only when it can answer; it ends when its socket closes; it leaves nothing behind; killed, the next one starts | the kit will check it; not yet: the failure kinds are not built yet |
 | `hand-off` | every byte that passes through its own loop arrives whole | the kit will check it; not yet: the transfer test does not take an adapter's loop yet |
 | `served` | a share of the same CALLs, sent through a real server, gets the same answers as over the pipe | the kit will check it; not yet: the share through a real server is not built yet |
-| `tree` | the build's output for the kit's app equals every other adapter's | the kit will check it; not yet: the kit's app is not written yet |
-| `everything` | it gives a developer everything the framework offers, in their own language: the kit's app uses each thing, and what an adapter lacks is refused in words | the kit will check it; not yet: the kit's app is not written yet |
+| `tree` | the build's output for the kit's app equals every other adapter's | the kit will check it; not yet: no second language has built the kit's app yet, and nothing compares two builds |
+| `everything` | it gives a developer everything the framework offers, in their own language: the kit's app uses each thing, and what an adapter lacks is refused in words | the kit will check it; not yet: the kit's app has requests, reads, saves, random and a sign-in; no worker, cron, live page or packed file yet |
 | `one-list` | every name a developer can use is on the one list of all languages (packages/vectors/surface.json); a name on no row is not met | the kit will check it; not yet: the list does not cover every name yet, and no adapter prints its names |
 | `benchmark` | it has its benchmark, which runs and prints its figures | the kit checks it |
 | `messages` | its message for each situation names the developer's file and line | the kit will check it; not yet: the message rules wait until a second language has been through the kit |

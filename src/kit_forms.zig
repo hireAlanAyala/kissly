@@ -269,7 +269,9 @@ pub fn adapter_refusal(
         if (std.fs.path.isAbsolute(adapter.app.folder)) return "`app`'s folder is not relative";
     }
     for (adapter.absent.map.keys()) |name| {
-        var known = std.mem.eql(u8, name, "app");
+        // `leave_behind`: the one action of the kit's app a language may be
+        // unable to write (packages/kit/app/app.json, `leaves`).
+        var known = std.mem.eql(u8, name, "app") or std.mem.eql(u8, name, "leave_behind");
         inline for (@typeInfo(Commands).@"struct".fields) |field| {
             known = known or std.mem.eql(u8, name, field.name);
         }

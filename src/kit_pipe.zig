@@ -46,6 +46,11 @@ const context_size = 92;
 
 /// The phases of a request, as the action that throws is told one.
 const phases = [_][]const u8{ "route", "prefetch", "handle", "render" };
+/// What the action that leaves a text behind is told to leave it on: the
+/// context of its handle, the context of its render, `random`. Not `db`
+/// or `page`: one is made for each request, and the build has the other
+/// used for nothing but its calls.
+const places = [_][]const u8{ "handle", "render", "random" };
 
 /// The folder a project's actions are in, in every language.
 const actions_folder = "src";
@@ -53,12 +58,13 @@ const actions_folder = "src";
 /// commands are given as `KIT_BUILD`.
 const build_folder = "kit_build";
 
-pub const Rule = enum { same_answer, no_leak, after_throw };
+pub const Rule = enum { same_answer, no_leak, after_throw, nothing_left };
 
 pub const rule_ids = std.EnumArray(Rule, []const u8).init(.{
     .same_answer = "same-answer",
     .no_leak = "no-leak",
     .after_throw = "after-throw",
+    .nothing_left = "nothing-left",
 });
 
 pub const Options = struct {
@@ -115,7 +121,7 @@ const Action = struct {
     body: std.json.ArrayHashMap(BodyKind),
     rows: []const RowSet,
 
-    const BodyKind = enum { text, code, phase };
+    const BodyKind = enum { text, code, phase, place };
     const CellKind = enum { text, integer, float_or_null, boolean, id };
     const RowSet = struct {
         key: []const u8,
@@ -125,7 +131,12 @@ const Action = struct {
     };
 };
 
-const App = struct { throws: []const u8, actions: []const Action };
+const App = struct { throws: []const u8, leaves: []const u8, actions: []const Action };
+
+/// Which request `question_make` makes: of any action asked of every
+/// process, of the one that throws (in that phase), of the one that leaves
+/// its text behind.
+const Ask = union(enum) { any, throws: usize, leaves };
 
 /// One request the kit asks: its first CALL, and what its second is made
 /// of once the first is answered.
@@ -201,7 +212,7 @@ const Pipe = struct {
         var prng = stdx.PRNG.from_seed(options.seed);
         try pipe.visitors_make(&prng);
         const questions = try pipe.arena.alloc(Question, options.requests);
-        for (questions) |*question| question.* = try pipe.question_make(&prng, null);
+        for (questions) |*question| question.* = try pipe.question_make(&prng, .any);
         assert(pipe.action_throws() < pipe.app.actions.len);
 
         // The long-lived process: every question, in order.
@@ -226,6 +237,7 @@ const Pipe = struct {
         try pipe.same_answer(&prng, &long, questions, answers);
         pipe.no_leak(questions, answers);
         try pipe.after_throw(&prng, questions);
+        try pipe.nothing_left(&prng);
         if (try long.end()) |words| return words;
         return null;
     }
@@ -349,8 +361,10 @@ const Pipe = struct {
             };
             var routed = false;
             var prefetched = false;
+            var written = false;
             for (manifest.annotations) |annotation| {
                 if (!std.mem.eql(u8, annotation.operation, action.name)) continue;
+                written = true;
                 if (annotation.route_match) |route| {
                     routed = std.mem.eql(u8, route.method, @tagName(action.method)) and
                         std.mem.eql(u8, route.pattern, action.path) and
@@ -366,6 +380,11 @@ const Pipe = struct {
                             std.mem.eql(u8, key.mode, mode);
                     }
                 }
+            }
+            if (std.mem.eql(u8, action.name, pipe.app.leaves) and pipe.leaves_absent() != null) {
+                if (!written) continue;
+                return print(arena, "`absent` names .{s}, which the adapter's copy of the app " ++
+                    "has", .{action.name});
             }
             if (!routed or !prefetched) {
                 return print(arena, "the adapter's copy of the app has no .{s} as the kit's app " ++
@@ -432,12 +451,13 @@ const Pipe = struct {
 
     /// A request made up from the seed: who asks, of which action, with
     /// what body, and the rows its prefetch is given. `only`: that action.
-    fn question_make(pipe: *Pipe, prng: *stdx.PRNG, thrown_in: ?usize) !Question {
+    fn question_make(pipe: *Pipe, prng: *stdx.PRNG, ask: Ask) !Question {
         const arena = pipe.arena;
-        const action_index: u32 = if (thrown_in == null)
-            pipe.action_draw(prng)
-        else
-            pipe.action_throws();
+        const action_index: u32 = switch (ask) {
+            .any => pipe.action_draw(prng),
+            .throws => pipe.action_throws(),
+            .leaves => pipe.action_named(pipe.app.leaves),
+        };
         const action = &pipe.app.actions[action_index];
         const visitor_index: u32 = @intCast(prng.index(pipe.visitors));
         const visitor = &pipe.visitors[visitor_index];
@@ -496,9 +516,13 @@ const Pipe = struct {
                         const digits = prng.int_inclusive(u32, 999_999);
                         try body.writer().print("{d:0>6}", .{digits});
                     },
-                    .phase => try body.appendSlice(
-                        phases[thrown_in orelse prng.int_inclusive(u8, phases.len - 1)],
-                    ),
+                    .phase => try body.appendSlice(phases[
+                        switch (ask) {
+                            .throws => |phase| phase,
+                            else => prng.int_inclusive(u8, phases.len - 1),
+                        }
+                    ]),
+                    .place => try body.appendSlice(places[prng.index(&places)]),
                 }
                 try body.append('"');
             }
@@ -558,18 +582,28 @@ const Pipe = struct {
     fn action_draw(pipe: *Pipe, prng: *stdx.PRNG) u32 {
         while (true) {
             const index: u32 = @intCast(prng.index(pipe.app.actions));
+            // Asked by its own rule only: a copy of the app may not have it.
+            if (std.mem.eql(u8, pipe.app.actions[index].name, pipe.app.leaves)) continue;
             const throws = std.mem.eql(u8, pipe.app.actions[index].name, pipe.app.throws);
             if (!throws or prng.int_inclusive(u8, 3) == 0) return index;
         }
     }
 
     fn action_throws(pipe: *Pipe) u32 {
+        return pipe.action_named(pipe.app.throws);
+    }
+
+    fn action_named(pipe: *Pipe, name: []const u8) u32 {
         for (pipe.app.actions, 0..) |action, index| {
-            if (std.mem.eql(u8, action.name, pipe.app.throws)) return @intCast(index);
+            if (std.mem.eql(u8, action.name, name)) return @intCast(index);
         }
-        std.debug.panic("kit: app.json names .{s} as what throws, and has no such action", .{
-            pipe.app.throws,
-        });
+        std.debug.panic("kit: app.json names .{s}, and has no such action", .{name});
+    }
+
+    /// Why the adapter's copy has no action that leaves a text behind, when
+    /// its author says the language cannot write one.
+    fn leaves_absent(pipe: *Pipe) ?[]const u8 {
+        return pipe.options.adapter.absent.map.get(pipe.app.leaves);
     }
 
     /// Some of the questions the long-lived process answered, asked again
@@ -738,7 +772,7 @@ const Pipe = struct {
         var classes: [phases.len]u8 = @splat(0);
         for (phases, 0..) |phase, phase_index| {
             if (words != null) break;
-            const throws = try pipe.question_make(prng, phase_index);
+            const throws = try pipe.question_make(prng, .{ .throws = phase_index });
             const failed = process.ask(&throws) catch |err| {
                 words = print(pipe.arena, "the request that throws in {s} had no answer: {s}", .{
                     phase, process.why(err),
@@ -778,6 +812,83 @@ const Pipe = struct {
                 "before it", .{ thrown, classes[0], classes[1], classes[2], classes[3], probes }),
         });
         assert(words != null or thrown == phases.len);
+    }
+
+    /// A process that has answered nothing is asked, over and over, for an
+    /// action that puts its request's text on something it was given and
+    /// shows what it found there. No answer holds an earlier request's text.
+    /// A request the adapter refuses for it left nothing.
+    fn nothing_left(pipe: *Pipe, prng: *stdx.PRNG) !void {
+        const finding = &pipe.findings;
+        if (pipe.leaves_absent()) |reason| {
+            // The build was held to it: the copy has no such action.
+            finding.set(.nothing_left, .{ .verdict = .met, .words = print(
+                pipe.arena,
+                "not asked: the adapter's copy of the app has no .{s}, and its author says " ++
+                    "the language cannot write one: {s}",
+                .{ pipe.app.leaves, reason },
+            ) });
+            return;
+        }
+        var process = Process.start(pipe) catch |err| {
+            finding.set(.nothing_left, .{ .verdict = .not_met, .words = pipe.start_words(err) });
+            return;
+        };
+        if (try process.ready_refusal()) |words| {
+            process.kill();
+            finding.set(.nothing_left, .{ .verdict = .not_met, .words = words });
+            return;
+        }
+        const asked = try pipe.arena.alloc(Question, pipe.options.probes);
+        var words: ?[]const u8 = null;
+        var refused: u32 = 0;
+        var answered: u32 = 0;
+        asking: for (asked, 0..) |*question, index| {
+            question.* = try pipe.question_make(prng, .leaves);
+            const answer = process.ask(question) catch |err| {
+                words = print(pipe.arena, "request {d} of .{s} had no answer: {s}", .{
+                    index + 1, pipe.app.leaves, process.why(err),
+                });
+                break;
+            };
+            // Routed, or nothing was tried: a first answer that is not a
+            // success has no second.
+            if (answer.second == null) {
+                words = print(pipe.arena, "request {d} of .{s} did not reach its handle", .{
+                    index + 1, pipe.app.leaves,
+                });
+                break;
+            }
+            if (answer.failure_class() == null) answered += 1 else refused += 1;
+            for (asked[0..index], 0..) |*earlier, earlier_index| {
+                for (earlier.marks) |mark| {
+                    if (!answer.holds(mark)) continue;
+                    words = print(pipe.arena, "request {d} of .{s} was answered with a text " ++
+                        "request {d} left behind", .{
+                        index + 1, pipe.app.leaves, earlier_index + 1,
+                    });
+                    break :asking;
+                }
+            }
+        }
+        if (try process.end()) |ended| words = words orelse ended;
+        finding.set(.nothing_left, if (words) |said| .{
+            .verdict = .not_met,
+            .words = print(pipe.arena, "{s} (seed {d})", .{ said, pipe.options.seed }),
+        } else .{
+            .verdict = .met,
+            .words = print(pipe.arena, "requests that put a text on what they were given (the " ++
+                "context of handle and of render, random): {s}, and no answer held an " ++
+                "earlier one's text", .{
+                if (answered == 0)
+                    "the adapter refused each"
+                else if (refused == 0)
+                    "each was answered"
+                else
+                    "the adapter refused some and answered the others",
+            }),
+        });
+        assert(words != null or refused + answered == asked.len);
     }
 };
 

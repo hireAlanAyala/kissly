@@ -530,29 +530,34 @@ function dbExecute(sql: string, parameters: readonly unknown[]): Write {
   if (shape !== null) throw thrownAt(new Error(shape), dbExecute);
   return writeRecord(_writes, "db.execute", dbExecute, sql, parameters.slice());
 }
-const _emptyRows: any[] = [];
-const _emptyParams: Record<string, string> = {};
+const _emptyRows: any[] = Object.freeze([]) as any;
+const _emptyParams: Record<string, string> = Object.freeze({});
 // The operation's randomness, every phase's `random`: one object, given
 // each CALL's seed before any phase runs (random.ts).
-const _random = new HandlerRandom();
+const _random = Object.seal(new HandlerRandom());
 const _noPackNames: readonly string[] = Object.freeze([]);
-const _handleCtx: any = {
+// The contexts of `handle` and of `render` are one object each for the
+// life of the process, their fields set again for each CALL: a field an
+// action added would still be there for the next visitor's request. They
+// are sealed, as `random` and `db` are, so the line that adds one throws
+// (`givenNote` says what to do instead). Sealing costs a CALL nothing.
+const _handleCtx: any = Object.seal({
   action: "", id: "", now: 0, now_us: 0, visitor: null, user: null, random: _random, call: null,
   data: {}, packs: packsNone,
   params: _emptyParams,
   rows: _emptyRows, prefetched: {},
-};
-const _writeDb: WriteDb = { execute: dbExecute };
+});
+const _writeDb: WriteDb = Object.freeze({ execute: dbExecute });
 
 // A render that is not run has no items.
 const _noItems: readonly RenderItem[] = Object.freeze([]);
 
-const _renderCtx: any = {
+const _renderCtx: any = Object.seal({
   action: "", id: "", now: 0, now_us: 0, visitor: null, user: null, random: _random, call: null,
   status: "", data: {},
   params: _emptyParams,
   rows: _emptyRows, prefetched: {},
-};
+});
 
 // Reverse map: operation int value → operation name.
 const reverseOpMap: Record<number, string> = {};
@@ -1073,6 +1078,18 @@ function rowMissingNote(e: any, prefetched: Record<string, unknown>): string {
   return `. Found no row: ${missing.map((key) => `\`${key}\``).join(", ")}${listMeant(name)}`;
 }
 
+/// An action puts a field of its own on something a phase is given: the
+/// engine names the field, and this why it is refused and what to write
+/// instead. Empty for anything else thrown.
+function givenNote(e: any): string {
+  if (!(e instanceof TypeError)) return "";
+  const name = /^Cannot add property (.+), object is not extensible$/.exec(e.message)?.[1];
+  if (name === undefined) return "";
+  return `. What a phase is given (\`ctx\`, \`random\`, \`db\`) takes no field of yours: ` +
+    `it would still be there for the next visitor's request. Pass \`${name}\` to the ` +
+    `function that needs it, or work it out again from the rows`;
+}
+
 /// Run `handle` (and `render`, for a request) and build the RESULT. A
 /// submitted operation's and a cron's carry no page: the server refuses
 /// one.
@@ -1112,7 +1129,7 @@ function handleRender(
       // (ambient.ts), as every phase is.
       r = phaseRun("handle", runHandle, scope, handle, ctx, _writeDb);
     } catch (e: any) {
-      throw phaseError("handle", opName, e, rowMissingNote(e, prefetched));
+      throw phaseError("handle", opName, e, rowMissingNote(e, prefetched) + givenNote(e));
     }
     // Not "ok": the request fails as if handle had thrown, and nothing
     // it wrote is sent.
@@ -1164,7 +1181,7 @@ function handleRender(
       returned = phaseRun("render", renderFn, rc, page);
     } catch (e: any) {
       pageSealQuiet(page);
-      throw phaseError("render", opName, e, rowMissingNote(e, prefetched));
+      throw phaseError("render", opName, e, rowMissingNote(e, prefetched) + givenNote(e));
     }
     if (thenable(returned)) {
       settleIgnored(returned);

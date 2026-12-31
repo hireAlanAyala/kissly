@@ -7,17 +7,18 @@ bytes           met          13 vector files: a case of each changed by seed, ea
 same-answer     met          240 requests, 60 of them asked again of the same process and of a new one: the same bytes
 no-leak         met          240 answers of 6 visitors: none holds a text of another visitor's earlier request (and the search finds a text that is there: some answers show their own request's)
 after-throw     met          a request that failed in each of 4 phases (classes 1, 1, 1, 1); the 60 requests asked after each were answered as before it
+nothing-left    met          requests that put a text on what they were given (the context of handle and of render, random): the adapter refused each, and no answer held an earlier one's text
 phase-says      NOT CHECKED  the kit's app has no action whose helper fails and whose phase settles it yet
 after-bug       NOT CHECKED  it is built with the share through a real server
-limits          NOT CHECKED  the random CALLs over the pipe are not built yet
-malformed       NOT CHECKED  the random CALLs over the pipe are not built yet
-memory          NOT CHECKED  the random CALLs over the pipe are not built yet
-behaviour       NOT CHECKED  the kit's app is not written yet
+limits          NOT CHECKED  the requests at each limit, and one past it, are not written yet
+malformed       NOT CHECKED  the damaged CALLs are not sent over the pipe yet
+memory          NOT CHECKED  the long run that measures memory is not written yet
+behaviour       NOT CHECKED  the shared tests of the kit's app are not written yet
 failure         NOT CHECKED  the failure kinds are not built yet
 hand-off        NOT CHECKED  the transfer test does not take an adapter's loop yet
 served          NOT CHECKED  the share through a real server is not built yet
-tree            NOT CHECKED  the kit's app is not written yet
-everything      NOT CHECKED  the kit's app is not written yet
+tree            NOT CHECKED  no second language has built the kit's app yet, and nothing compares two builds
+everything      NOT CHECKED  the kit's app has requests, reads, saves, random and a sign-in; no worker, cron, live page or packed file yet
 one-list        NOT CHECKED  the list does not cover every name yet, and no adapter prints its names
 
 quality, checked by the kit
@@ -32,6 +33,6 @@ state           NO
 one-core        partly: the adapter links the core once; a native package an application installs could link a second copy, and nothing checks
 nothing-added   partly: one call is its own, match_route, kept with its reason in packages/vectors/surface_exceptions.json; the calls are held to the one list by test-surface
 
-correctness: 4 met, 0 NOT MET, 12 NOT CHECKED (the kit has no test yet), 0 not run
+correctness: 5 met, 0 NOT MET, 12 NOT CHECKED (the kit has no test yet), 0 not run
 quality: 1 met, 0 NOT MET, 1 NOT CHECKED (the kit has no test yet), 0 not run
 declared by the author: 0 enforced, 5 partly, 1 no

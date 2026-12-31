@@ -139,6 +139,14 @@
       "tested": true
     },
     {
+      "id": "nothing-left",
+      "kind": "checked",
+      "class": "correctness",
+      "rule": "nothing a phase leaves behind reaches another request by way of what the framework gives it",
+      "planted": "by the kit: a copy of the app that keeps the text where the next request finds it",
+      "tested": true
+    },
+    {
       "id": "phase-says",
       "kind": "checked",
       "class": "correctness",
@@ -163,7 +171,7 @@
       "rule": "a value exactly at each limit is carried, and one past it is refused",
       "planted": "by the kit's controls",
       "tested": false,
-      "owed": "the random CALLs over the pipe are not built yet"
+      "owed": "the requests at each limit, and one past it, are not written yet"
     },
     {
       "id": "malformed",
@@ -172,7 +180,7 @@
       "rule": "malformed input is refused, and never answered as if it were good",
       "planted": "by the kit's controls",
       "tested": false,
-      "owed": "the random CALLs over the pipe are not built yet"
+      "owed": "the damaged CALLs are not sent over the pipe yet"
     },
     {
       "id": "memory",
@@ -181,7 +189,7 @@
       "rule": "its memory stays flat over a long run of CALLs",
       "planted": "by the kit's controls",
       "tested": false,
-      "owed": "the random CALLs over the pipe are not built yet"
+      "owed": "the long run that measures memory is not written yet"
     },
     {
       "id": "behaviour",
@@ -190,7 +198,7 @@
       "rule": "the kit's app, written in it, passes the shared tests",
       "planted": "by the kit's controls",
       "tested": false,
-      "owed": "the kit's app is not written yet"
+      "owed": "the shared tests of the kit's app are not written yet"
     },
     {
       "id": "failure",
@@ -226,7 +234,7 @@
       "rule": "the build's output for the kit's app equals every other adapter's",
       "planted": "by the kit: one SQL text changed",
       "tested": false,
-      "owed": "the kit's app is not written yet"
+      "owed": "no second language has built the kit's app yet, and nothing compares two builds"
     },
     {
       "id": "everything",
@@ -235,7 +243,7 @@
       "rule": "it gives a developer everything the framework offers, in their own language: the kit's app uses each thing, and what an adapter lacks is refused in words",
       "planted": "by the kit's controls",
       "tested": false,
-      "owed": "the kit's app is not written yet"
+      "owed": "the kit's app has requests, reads, saves, random and a sign-in; no worker, cron, live page or packed file yet"
     },
     {
       "id": "one-list",

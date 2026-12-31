@@ -85,6 +85,19 @@ differ, this section holds.
   declines where it must throw, and an adapter with no app. Each must be
   NOT MET in its own words; the app with no fault must be met. A control
   is run on the rules it names and no other.
+- **Nothing left behind** (`nothing-left`). A fifth action,
+  `leave_behind`, puts its request's text on what it was given (the
+  context of its handle, of its render, or `random`) and shows what it
+  found there; the kit asks it 60 times of one process, and no answer may
+  hold an earlier request's text. TypeScript failed this before its two
+  contexts were sealed (they are one object each for the life of the
+  process). `db` is not asked: the build already has it used for nothing
+  but its calls. A language that cannot write the action names it in
+  `absent` with the reason, its copy is held to having none, and the
+  report says the rule is met by that and on whose word. The control keeps
+  the text in a variable of the file instead. In a TypeScript project
+  that is not a module the line that adds a field does nothing and says
+  nothing: the field is not kept, and the developer is not told.
 - **Not built yet**: the limits, malformed CALLs, memory over a long run,
   the kept answers (each naming its rule), the failure kinds, an author's
   three faults, the transfer test through an adapter's loop, the share

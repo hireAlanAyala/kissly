@@ -1,5 +1,6 @@
 {
   "throws": "throw_at",
+  "leaves": "leave_behind",
   "actions": [
     {
       "name": "get_item",
@@ -61,6 +62,16 @@
       "path": "/throw",
       "query": [],
       "body": { "at": "phase" },
+      "rows": [
+        { "key": "first", "all": 0, "columns": [{ "name": "name", "kind": "text" }] }
+      ]
+    },
+    {
+      "name": "leave_behind",
+      "method": "post",
+      "path": "/leave",
+      "query": [],
+      "body": { "on": "place", "text": "text" },
       "rows": [
         { "key": "first", "all": 0, "columns": [{ "name": "name", "kind": "text" }] }
       ]

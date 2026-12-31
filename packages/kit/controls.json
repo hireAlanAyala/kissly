@@ -311,5 +311,28 @@
     ],
     "expect": "fails",
     "says": "the adapter has no copy of the kit's app: a control of the rules that need no app"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "nothing-left"
+    ],
+    "expect": "passes",
+    "says": "nothing-left    met"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "nothing-left"
+    ],
+    "fault": [
+      {
+        "file": "src/leave_behind.ts",
+        "find": "const before = given.left;\n  given.left = text;",
+        "replace": "const before = (globalThis as any).left;\n  (globalThis as any).left = text;"
+      }
+    ],
+    "expect": "fails",
+    "says": "was answered with a text request"
   }
 ]
