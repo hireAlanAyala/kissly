@@ -805,17 +805,18 @@ pub fn park_answer(env: *Env, call: Call, index: usize) void {
     }
 }
 
-/// A parked request's client goes: its large buffer is back.
+/// A parked request's client goes: its large buffer is back. So is that
+/// of any other the server cuts in the ticks this takes (`parks_tick`).
 pub fn park_release(env: *Env) void {
     const first = env.prng.index(&env.parks);
     for (0..parks_max) |offset| {
         const index = (first + offset) % parks_max;
         if (!env.parks[index].active) continue;
         const free = env.server.response_pool.free_count();
-        const large = env.parks[index].large;
+        const large = parks_large(env);
         env.parks[index] = .{};
         client_close_wait(env, park_client_first + index);
-        assert(env.server.response_pool.free_count() == free + @intFromBool(large));
+        assert(env.server.response_pool.free_count() == free + large - parks_large(env));
         return;
     }
 }

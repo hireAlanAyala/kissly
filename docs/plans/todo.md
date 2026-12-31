@@ -2032,9 +2032,9 @@ Found 2026-12-10, with the failure page (da17a4c,
   server's bound: the worker names and which operations write in the
   generated registry, the request's kind in the CALL, `body_max` in
   the READY checksum.
-- [ ] **`zig/download.win.ps1` still names only the mirror that was
-  unreachable on 2026-12-10** (`zig/download.sh` and `src/toolchain.zig`
-  fall back to ziglang.org).
+- [x] **`zig/download.win.ps1` still names only the mirror that was
+  unreachable on 2026-12-10.** Done 2026-12-31: it has the sources and the
+  limit of `zig/download.sh`, held by a test. It was not run on Windows.
 - [x] **CI on the 2026-12-10 push failed in every job at the compiler
   download.** `zig/download.sh` fetched Zig only from the mirror, which
   now redirects to a host that resets the connection; the CLI

@@ -190,10 +190,12 @@ comptime {
     _ = @import("dte/sqlite_memory.zig");
     _ = @import("dte/statement_cache.zig");
     _ = @import("dte/statement_cache_test.zig");
+    _ = @import("dte/storage_reads_hold_test.zig");
     _ = @import("dte/shm_layout.zig");
     _ = @import("dte/shm_process.zig");
     _ = @import("dte/sidecar_dispatch.zig");
     _ = @import("dte/sse.zig");
+    _ = @import("dte/storage_own_writes_test.zig");
     _ = @import("dte/client_wire.zig");
     _ = @import("dte/wire_vectors.zig");
     _ = @import("dte/rust_constants.zig");
@@ -572,37 +574,43 @@ test "unit_tests_aggregator_is_complete" {
         1 * 1024 * 1024,
     );
 
-    var walker = try root.walk(allocator);
-    defer walker.deinit();
+    // Not `Dir.walk`: it opens every directory before we could skip it,
+    // and one of the build's cache can go in that moment, deleted by a
+    // test that runs beside this one (seen on 2026-12-31).
+    var directories = std.ArrayList([]const u8).init(allocator);
+    try directories.append(".");
 
     var test_files = std.ArrayList([]const u8).init(allocator);
     var file_count: u32 = 0;
 
-    while (try walker.next()) |entry| {
-        if (entry.kind != .file) continue;
-        if (!std.mem.endsWith(u8, entry.path, ".zig")) continue;
+    while (directories.pop()) |directory_path| {
+        var directory = try root.openDir(directory_path, .{ .iterate = true });
+        defer directory.close();
 
-        // Skip paths that go through excluded directories.
-        var path_it = std.mem.splitScalar(u8, entry.path, '/');
-        var skip_this = false;
-        while (path_it.next()) |component| {
-            if (should_skip_dir(component)) {
-                skip_this = true;
-                break;
+        var entries = directory.iterate();
+        while (try entries.next()) |entry| {
+            const path = if (std.mem.eql(u8, directory_path, "."))
+                try allocator.dupe(u8, entry.name)
+            else
+                try std.fs.path.join(allocator, &.{ directory_path, entry.name });
+
+            if (entry.kind == .directory) {
+                if (!should_skip_dir(entry.name)) try directories.append(path);
+                continue;
             }
-        }
-        if (skip_this) continue;
+            if (entry.kind != .file) continue;
+            if (!std.mem.endsWith(u8, path, ".zig")) continue;
 
-        // Exclude files that are intentionally not aggregated.
-        if (should_exclude(entry.path)) continue;
+            // Exclude files that are intentionally not aggregated.
+            if (should_exclude(path)) continue;
 
-        file_count += 1;
-        try std.testing.expect(file_count <= max_source_files);
+            file_count += 1;
+            try std.testing.expect(file_count <= max_source_files);
 
-        if (try file_has_test_block(allocator, root, entry.path)) {
-            try test_files.append(try allocator.dupe(u8, entry.path));
+            if (try file_has_test_block(allocator, root, path)) try test_files.append(path);
         }
     }
+    try std.testing.expect(test_files.items.len > 0);
 
     // For each test-carrying file, assert `@import("<path>")` appears
     // in this file's source. The @import strings are relative to this

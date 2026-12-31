@@ -10,10 +10,10 @@ first, with what to do until it does.
 
 | | Held | In part | Open |
 |---|---|---|---|
-| The 35 promises | 14 | 17 | 4 |
-| Their claims | 60 | 5 | 23 |
-| The nine nobody can do without | 5 | 3 | 1 |
-| Their claims | 24 | 1 | 5 |
+| The 35 promises | 14 | 18 | 3 |
+| Their claims | 60 | 6 | 22 |
+| The nine nobody can do without | 5 | 4 | 0 |
+| Their claims | 24 | 2 | 4 |
 
 The nine are 1, 3, 4, 5, 8, 10, 18, 20, 25. They are first in each part below.
 
@@ -31,7 +31,7 @@ The nine are 1, 3, 4, 5, 8, 10, 18, 20, 25. They are first in each part below.
 
 **No other program's save falls between them.**
 
-- Today: Another program that writes to the database can do so between two queries of one handler, which then sees a total that does not fit its list.
+- Today: Only when SQLite refuses the server the hold on its reads (another program has locked the whole database, the disk fails): the queries then read one by one, and another program's save can fall between two.
 - Until then: Do not write to the database with another program while the server runs.
 - Waits for: promise 2.
 
@@ -394,11 +394,13 @@ not here yet.
   - break: in `src/dte/sqlite.zig`, caught by "guarantees: a damaged file is the database's fault, in a query and in a write"
   - break: in `src/dte/failure_record.zig`, caught by "failures: a save that cannot be made is told by SQLite's own code, and nothing remains"
 
-### 8. All the rows given to one handler are of one moment: open (one of the nine)
+### 8. All the rows given to one handler are of one moment: in part (one of the nine)
 
 - **open.** No save of this server's falls between two queries of one handler.
-- **open.** No other program's save falls between them.
-  - as it is today: "guarantees: another program's save falls between two queries of one handler" in `src/database_guarantees_test.zig`
+- **in part.** No other program's save falls between them.
+  - the mistake: "guarantees: another program's save does not fall between two queries of one handler" in `src/database_guarantees_test.zig`
+  - correct code: "guarantees: another program's save does not fall between two queries of one handler" in `src/database_guarantees_test.zig`
+  - break: in `src/dte/storage.zig`, caught by "guarantees: another program's save does not fall between two queries of one handler"
 
 ### 9. What an action read is still true when it saves: in part
 

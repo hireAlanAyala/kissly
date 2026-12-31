@@ -38,16 +38,42 @@ pub const env_cache = product.env_cache;
 
 /// Where the compiler archive is downloaded from, tried in order: the
 /// first that gives it is used. Its SHA-256 (below) is checked whatever
-/// the source, so the second adds no trust. Two because the mirror was
-/// unreachable on 2026-12-10 (it redirected to a host that reset the
-/// connection); ziglang.org asks automated users to prefer mirrors, so
-/// it is second. Each serves `<source>/<version>/<archive name>`.
-/// `zig/download.sh` lists the same sources in the same order (a test
-/// below checks).
+/// the source, so a mirror adds no trust. Each serves
+/// `<source>/<archive name>`, which is what ziglang.org asks of a mirror;
+/// some have a folder for each version too, and more have not.
+///
+/// The three mirrors are of its list
+/// (https://ziglang.org/download/community-mirrors.txt), run by three
+/// different parties: on 2026-12-31 each had the archive of every
+/// platform, and gave this program and curl the whole of one. Three,
+/// because the one there was until then stopped answering twice
+/// (2026-12-10 and 2026-12-31). ziglang.org is last: it asks automated
+/// users to prefer mirrors, and it is slow. `zig/download.sh` and
+/// `zig/download.win.ps1` list the same sources in the same order (a
+/// test below checks).
 const zig_sources = [_][]const u8{
-    "https://pkg.machengine.org/zig",
-    "https://ziglang.org/download",
+    "https://zig.linus.dev/zig",
+    "https://zig.chainsafe.dev",
+    "https://zig.mirror.mschae23.de/zig",
+    "https://ziglang.org/download/" ++ zig_version,
 };
+
+/// How long a source may send nothing, in seconds, before it is given up
+/// on: from the start of the download to its first byte (the name, the
+/// connection, TLS, the answer's head), and between two parts after that.
+/// Without it a source that is up and silent held a user's first build
+/// for ever, with no word.
+///
+/// 30, because a network that lost packets is silent for a while and then
+/// goes on: TCP sends again after about 1, 2, 4 and 8 seconds, 15 in all,
+/// and this is twice that. All four sources silent is two minutes, and
+/// then the error. What takes longer is ended, and the next source asked.
+///
+/// It is no bound on the whole: a slow network that keeps sending is let
+/// finish, however long it takes. "Keeps sending" is one TLS record, at
+/// most 16 KiB, in this time, since a part of one cannot be read: about
+/// 550 bytes a second.
+const zig_source_silence_s = 30;
 
 /// One line per platform a server can be built on: the archive's name
 /// and its SHA-256. `zig/download.sh` holds the same lines for the
@@ -173,15 +199,13 @@ pub fn compiler_ensure(
     }
 
     inline for (zig_sources) |source| {
-        const url = source ++ "/" ++ zig_version ++ "/" ++ zig_archive.name;
-        if (download(arena, url, archive)) |_| {
+        const url = source ++ "/" ++ zig_archive.name;
+        if (download(url, archive, zig_source_silence_s)) |_| {
             log.info("compiler archive: downloaded {s}", .{url});
             break;
-        } else |err| {
-            log.warn("compiler archive: could not download {s}: {s}", .{
-                url,
-                @errorName(err),
-            });
+        } else |err| switch (err) {
+            // `download` has said why.
+            error.DownloadFailed, error.SourceSilent => {},
         }
     } else {
         command_error.write(stderr, .compiler_download, "the compiler that builds your server " ++
@@ -200,10 +224,70 @@ pub fn compiler_ensure(
 /// disk.
 const archive_part_size = 64 * 1024;
 
-/// Write what `url` gives into `file`, from its start. A part at a time:
-/// kept in memory, the archive took up to twice its 49 MB there.
-fn download(arena: std.mem.Allocator, url: []const u8, file: std.fs.File) !void {
-    var client = std.http.Client{ .allocator = arena };
+/// Write what `url` gives into `file`, from its start, or say in the log
+/// why not. `silence_s`: see `zig_source_silence_s`.
+///
+/// In a process of its own, whose alarm (`alarm(2)`) is set again at each
+/// part that comes and ends it when none does. The standard library's HTTP
+/// client takes no time limit, and it looks up the name, connects, does
+/// TLS and follows a redirect inside its own calls, where nobody else has
+/// the socket to set one on. The alarm bounds all of it alike.
+fn download(
+    url: []const u8,
+    file: std.fs.File,
+    silence_s: u32,
+) error{ DownloadFailed, SourceSilent }!void {
+    assert(url.len > 0);
+    assert(silence_s > 0);
+
+    const child = std.posix.fork() catch |err| {
+        log.warn("compiler archive: could not download {s}: no process for it: {s}", .{
+            url,
+            @errorName(err),
+        });
+        return error.DownloadFailed;
+    };
+    if (child == 0) {
+        // `_exit`: what the parent has to do at its own end is not done here.
+        download_in_child(url, file, silence_s) catch |err| {
+            log.warn("compiler archive: could not download {s}: {s}", .{ url, @errorName(err) });
+            std.c._exit(1);
+        };
+        std.c._exit(0);
+    }
+
+    const status = std.posix.waitpid(child, 0).status;
+    if (std.posix.W.IFEXITED(status)) {
+        if (std.posix.W.EXITSTATUS(status) == 0) return;
+        return error.DownloadFailed;
+    }
+    assert(std.posix.W.IFSIGNALED(status));
+    const signal = std.posix.W.TERMSIG(status);
+    if (signal == std.posix.SIG.ALRM) {
+        log.warn("compiler archive: could not download {s}: " ++
+            "it sent nothing for {d} seconds", .{ url, silence_s });
+        return error.SourceSilent;
+    }
+    log.warn("compiler archive: could not download {s}: signal {d} ended it", .{ url, signal });
+    return error.DownloadFailed;
+}
+
+/// A part at a time: kept in memory, the archive took up to twice its
+/// 49 MB there.
+fn download_in_child(url: []const u8, file: std.fs.File, silence_s: u32) !void {
+    // Whoever started this program may have had the alarm ignored or
+    // blocked, which a process inherits. Then it would bound nothing.
+    std.posix.sigaction(std.posix.SIG.ALRM, &.{
+        .handler = .{ .handler = std.posix.SIG.DFL },
+        .mask = std.posix.empty_sigset,
+        .flags = 0,
+    }, null);
+    std.posix.sigprocmask(std.posix.SIG.SETMASK, &std.posix.empty_sigset, null);
+    _ = std.c.alarm(silence_s);
+
+    // Its own memory, which the process's end gives back: a thread of the
+    // parent may have held the parent's allocator when this one was made.
+    var client = std.http.Client{ .allocator = std.heap.page_allocator };
     defer client.deinit();
 
     var header_buffer: [16 * 1024]u8 = undefined;
@@ -225,6 +309,7 @@ fn download(arena: std.mem.Allocator, url: []const u8, file: std.fs.File) !void 
     while (size <= zig_archive_size_max) {
         const count = try request.read(&part);
         if (count == 0) return;
+        _ = std.c.alarm(silence_s);
         try file.writeAll(part[0..count]);
         size += count;
     }
@@ -465,7 +550,7 @@ pub fn server_build(arena: std.mem.Allocator, options: struct {
 // Tests
 // =====================================================================
 
-test "zig_sources, zig_archives: the same sources, names and hashes as zig/download.sh" {
+test "zig_sources, zig_archives: the same sources, names and hashes as in zig/" {
     // Tests run with the repository root as working directory.
     const script = try std.fs.cwd().readFileAlloc(
         std.testing.allocator,
@@ -474,12 +559,31 @@ test "zig_sources, zig_archives: the same sources, names and hashes as zig/downl
     );
     defer std.testing.allocator.free(script);
 
-    const sources_line = comptime line: {
-        var line: []const u8 = "ZIG_SOURCES=\"" ++ zig_sources[0];
-        for (zig_sources[1..]) |source| line = line ++ " " ++ source;
-        break :line line ++ "\"\n";
-    };
-    try std.testing.expect(std.mem.indexOf(u8, script, sources_line) != null);
+    const script_windows = try std.fs.cwd().readFileAlloc(
+        std.testing.allocator,
+        "zig/download.win.ps1",
+        64 * 1024,
+    );
+    defer std.testing.allocator.free(script_windows);
+
+    try std.testing.expect(std.mem.indexOf(u8, script, "\n" ++ script_sources_line) != null);
+    const windows_sources_line = "\n$ZIG_SOURCES = \"" ++ script_sources ++ "\"\n";
+    try std.testing.expect(std.mem.indexOf(u8, script_windows, windows_sources_line) != null);
+    try std.testing.expect(std.mem.indexOf(u8, script, "\n" ++ script_silence_line) != null);
+    try std.testing.expect(
+        std.mem.indexOf(u8, script_windows, "\n$" ++ script_silence_line) != null,
+    );
+    // The archives for Windows, where no server is built, are in the two
+    // scripts only.
+    var lines = std.mem.splitScalar(u8, script, '\n');
+    var windows_count: u32 = 0;
+    while (lines.next()) |line| {
+        if (!std.mem.startsWith(u8, line, "zig-")) continue;
+        if (std.mem.indexOf(u8, line, "-windows-") == null) continue;
+        windows_count += 1;
+        try std.testing.expect(std.mem.indexOf(u8, script_windows, line) != null);
+    }
+    try std.testing.expectEqual(2, windows_count);
     try std.testing.expect(
         std.mem.indexOf(u8, script, "ZIG_RELEASE=\"" ++ zig_version ++ "\"") != null,
     );
@@ -489,6 +593,228 @@ test "zig_sources, zig_archives: the same sources, names and hashes as zig/downl
         const line = "\n" ++ archive.name ++ " " ++ archive.sha256 ++ "\n";
         try std.testing.expect(std.mem.indexOf(u8, script, line) != null);
     }
+}
+
+/// The sources as the two scripts write them.
+const script_sources = sources: {
+    var sources: []const u8 = zig_sources[0];
+    for (zig_sources[1..]) |source| sources = sources ++ " " ++ source;
+    break :sources sources;
+};
+const script_sources_line = "ZIG_SOURCES=\"" ++ script_sources ++ "\"\n";
+const script_silence_line = std.fmt.comptimePrint(
+    "ZIG_SILENCE_SECONDS={d}\n",
+    .{zig_source_silence_s},
+);
+
+/// A source of the archive, here: one connection, answered in one way.
+const TestSource = struct {
+    /// What stands for `zig_source_silence_s`. Short, as a test waits for
+    /// it; not 1, as a loaded machine may keep a thread waiting that long.
+    const silence_s = 3;
+    /// How long a source waits for its client to leave. Past it the client
+    /// had no bound: the source ends the connection, so that the test fails
+    /// and does not hang.
+    const patience_s = 4 * silence_s;
+
+    const part = "a part of the archive\n" ** 40;
+    const part_wait_ms = 100;
+    /// Together longer than `silence_s`, each wait far below it.
+    const parts_count = (silence_s + 1) * std.time.ms_per_s / part_wait_ms;
+
+    const Way = enum {
+        /// Accepts, and says nothing.
+        silent,
+        /// Sends half of what it promised, and then nothing.
+        half,
+        /// Sends all of it, slowly.
+        slow,
+    };
+
+    way: Way,
+    server: std.net.Server,
+    thread: std.Thread,
+    /// The client left before the source's patience ended. Read once
+    /// `end` has joined the thread.
+    client_left: bool,
+
+    fn start(source: *TestSource, way: Way) !void {
+        source.* = .{
+            .way = way,
+            .server = try std.net.Address.initIp4(.{ 127, 0, 0, 1 }, 0).listen(.{}),
+            .thread = undefined,
+            .client_left = false,
+        };
+        errdefer source.server.deinit();
+        source.thread = try std.Thread.spawn(.{}, run, .{source});
+    }
+
+    fn end(source: *TestSource) void {
+        source.thread.join();
+        source.server.deinit();
+    }
+
+    fn run(source: *TestSource) void {
+        source.answer() catch |err| {
+            std.debug.print("source {s}: {s}\n", .{ @tagName(source.way), @errorName(err) });
+        };
+    }
+
+    fn answer(source: *TestSource) !void {
+        // Longer than every source before it in a list may take.
+        var polled = [_]std.posix.pollfd{.{
+            .fd = source.server.stream.handle,
+            .events = std.posix.POLL.IN,
+            .revents = 0,
+        }};
+        const accept_ms = 4 * patience_s * std.time.ms_per_s;
+        if (try std.posix.poll(&polled, accept_ms) == 0) return error.NobodyCame;
+        const client = (try source.server.accept()).stream;
+        defer client.close();
+
+        const patience = std.posix.timeval{ .sec = patience_s, .usec = 0 };
+        try std.posix.setsockopt(
+            client.handle,
+            std.posix.SOL.SOCKET,
+            std.posix.SO.RCVTIMEO,
+            std.mem.asBytes(&patience),
+        );
+        const parts_sent: u32 = switch (source.way) {
+            .silent => 0,
+            .half => parts_count / 2,
+            .slow => parts_count,
+        };
+        if (source.way != .silent) {
+            // The whole request, so that closing resets nothing.
+            var request: [4096]u8 = undefined;
+            var size: usize = 0;
+            while (std.mem.indexOf(u8, request[0..size], "\r\n\r\n") == null) {
+                const count = try client.read(request[size..]);
+                if (count == 0) return error.RequestCut;
+                size += count;
+            }
+            try client.writer().print(
+                "HTTP/1.1 200 OK\r\nContent-Length: {d}\r\n\r\n",
+                .{parts_count * part.len},
+            );
+        }
+        for (0..parts_sent) |_| {
+            if (source.way == .slow) std.time.sleep(part_wait_ms * std.time.ns_per_ms);
+            try client.writeAll(part);
+        }
+        // Until the client leaves: what it still says is of no interest.
+        var rest: [4096]u8 = undefined;
+        while (true) {
+            const count = client.read(&rest) catch |err| switch (err) {
+                error.WouldBlock => return,
+                error.ConnectionResetByPeer => 0,
+                else => return err,
+            };
+            if (count == 0) break;
+        }
+        source.client_left = true;
+    }
+};
+
+fn download_from(way: TestSource.Way, file: std.fs.File) !void {
+    var source: TestSource = undefined;
+    try source.start(way);
+    const result = result: {
+        defer source.end();
+
+        var url_buffer: [64]u8 = undefined;
+        const url = try std.fmt.bufPrint(&url_buffer, "http://127.0.0.1:{d}/archive", .{
+            source.server.listen_address.getPort(),
+        });
+        break :result download(url, file, TestSource.silence_s);
+    };
+    try std.testing.expect(source.client_left);
+    return result;
+}
+
+test "download: a silent source is left, one that stops half way too, a slow one is not" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const file = try tmp.dir.createFile("archive", .{ .read = true });
+    defer file.close();
+
+    try std.testing.expectError(error.SourceSilent, download_from(.silent, file));
+    try std.testing.expectEqual(0, try file.getEndPos());
+
+    try std.testing.expectError(error.SourceSilent, download_from(.half, file));
+    try std.testing.expect(try file.getEndPos() > 0);
+
+    // Whole, with nothing left of the half before it.
+    try download_from(.slow, file);
+    const whole = TestSource.part ** TestSource.parts_count;
+    const written = try tmp.dir.readFileAlloc(std.testing.allocator, "archive", 2 * whole.len);
+    defer std.testing.allocator.free(written);
+
+    try std.testing.expectEqualStrings(whole, written);
+}
+
+test "zig/download.sh: leaves a silent source and one that stops half way, takes a slow one" {
+    var arena_instance = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_instance.deinit();
+
+    const arena = arena_instance.allocator();
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    var sources: [3]TestSource = undefined;
+    var started: u32 = 0;
+    var ended = false;
+    defer if (!ended) for (sources[0..started]) |*source| source.end();
+
+    for (&sources, [_]TestSource.Way{ .silent, .half, .slow }) |*source, way| {
+        try source.start(way);
+        started += 1;
+    }
+
+    // The script itself, with the sources here and their short limit.
+    const script = try std.fs.cwd().readFileAlloc(arena, "zig/download.sh", 64 * 1024);
+    const sources_here = try std.fmt.allocPrint(arena, "ZIG_SOURCES=\"" ++
+        "http://127.0.0.1:{d} http://127.0.0.1:{d} http://127.0.0.1:{d}\"\n", .{
+        sources[0].server.listen_address.getPort(),
+        sources[1].server.listen_address.getPort(),
+        sources[2].server.listen_address.getPort(),
+    });
+    const silence_here = std.fmt.comptimePrint(
+        "ZIG_SILENCE_SECONDS={d}\n",
+        .{TestSource.silence_s},
+    );
+    try std.testing.expectEqual(1, std.mem.count(u8, script, script_sources_line));
+    try std.testing.expectEqual(1, std.mem.count(u8, script, script_silence_line));
+    const script_sources_here =
+        try std.mem.replaceOwned(u8, arena, script, script_sources_line, sources_here);
+    const script_here = try std.mem.replaceOwned(
+        u8,
+        arena,
+        script_sources_here,
+        script_silence_line,
+        silence_here,
+    );
+    try tmp.dir.writeFile(.{ .sub_path = "download.sh", .data = script_here });
+
+    const result = try std.process.Child.run(.{
+        .allocator = arena,
+        .argv = &.{ "sh", "download.sh" },
+        .cwd_dir = tmp.dir,
+    });
+    for (&sources) |*source| source.end();
+    ended = true;
+    errdefer std.debug.print("{s}{s}\n", .{ result.stdout, result.stderr });
+
+    for (&sources) |*source| try std.testing.expect(source.client_left);
+    // It took the third whole, and then refused it: it is no compiler.
+    try std.testing.expectEqual(2, std.mem.count(u8, result.stdout, "Could not download http://"));
+    try std.testing.expectEqual(1, std.mem.count(u8, result.stdout, "\nDownloaded http://"));
+    try std.testing.expect(std.mem.indexOf(u8, result.stdout, "Checksum mismatch.") != null);
+    try std.testing.expectEqual(std.process.Child.Term{ .Exited = 1 }, result.term);
+    const taken = try tmp.dir.statFile(zig_archive.name);
+    try std.testing.expectEqual(TestSource.parts_count * TestSource.part.len, taken.size);
 }
 
 test "cache_path: override, XDG, then the platform's default" {

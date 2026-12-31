@@ -6,6 +6,52 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#237](https://github.com/hireAlanAyala/kissly/pull/237)
+
+  A first build downloads the Zig compiler again, and no longer waits for ever for a source that
+  is silent. The one mirror it asked first is gone.
+
+  - Three mirrors of Zig's own list are asked, then ziglang.org. The archive's SHA-256 is checked
+    whichever gave it, as before.
+  - A source that sends nothing for 30 seconds is left for the next, and a warning says so. A slow
+    network that keeps sending is let finish.
+  - `zig/download.sh` and `zig/download.win.ps1`, for Kissly's own source, do the same.
+
+- [#236](https://github.com/hireAlanAyala/kissly/pull/236)
+
+  A site that packs files no longer stops when another program holds the database's lock for over
+  a second, or the disk is full, as a worker that named no action ends.
+
+  - The write that lets that worker's files go has no save round it. Its refusal was taken for a
+    transaction that SQLite had ended, and the next save stopped the server with an assertion.
+  - Now the server runs on and the write is owed: it says one line, ends saves as after a save that
+    met the same, and makes the write later, no sooner than a second on and not while saves are
+    refused. A lock that is kept is waited for once.
+  - The server's six other writes of this kind are in a save's transaction and were right: each is
+    now tested under another program's lock and in a database that cannot grow.
+  - `docs/internal/decision-database.md`, "A server that takes no saves", has each write.
+
+- [#235](https://github.com/hireAlanAyala/kissly/pull/235)
+
+  The reads of one tick are of one state of the database, and take SQLite's lock on its files
+  once: a query by itself took and let go that lock, two `fcntl` and an `fstat`, which under load
+  was about two fifths of the server's time for a page.
+
+  - The storage keeps one statement of its own stopped at its row, from the first query outside a
+    transaction (`Storage.reads_hold`). It lets go before every transaction and every write, when a
+    mutation takes its turn, at the tick, and before the server waits: at most one tick.
+  - Every save of the server is in the state held. Another program's save is seen at the next tick,
+    as a live page saw it before. All the queries of one handler now see one state (promise 8).
+  - The -wal is moved into the database and begun again as before for the server's own saves, with
+    nothing held. Another program's checkpoint waits for at most a tick, and one that does not
+    wait mostly fails on a busy server: give it a timeout (`.timeout 5000` in the `sqlite3` tool).
+    Beside another program that writes without pause the -wal grows further than it did.
+  - A hold that SQLite refuses leaves each query to read by itself. No statement that writes starts
+    while held: checked at each statement in the simulations and fuzzers, which run with a read
+    held from each tick on. It found one write of the framework's own that had to let go first
+    (the end of a worker's holds on packed files).
+  - `docs/internal/decision-reads-hold.md` has the rule, its ends and what was not done.
+
 - [#234](https://github.com/hireAlanAyala/kissly/pull/234)
 
   The TypeScript SDK's native code keeps no hand-off of its own: it calls the core, the one

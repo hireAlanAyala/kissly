@@ -2158,6 +2158,12 @@ pub const TestHarness = struct {
         h.tick_observer = null;
         h.kills_observer = null;
         h.storage = try Storage.init(options.database);
+        // A page was read just after each tick's check, as on a busy
+        // server: the work of the tick and of the IO after it meets the
+        // reads held. One that writes without letting them go is found
+        // by the storage's check of every statement (`reads_held_check`),
+        // and a turn taken without it by `slot_reads_begin`.
+        h.storage.test_reads_held_after_check = true;
         h.os = SimOS.init(options.seed ^ 0x05);
         h.env_requests = std.process.EnvMap.init(allocator);
         h.env_workers = std.process.EnvMap.init(allocator);
@@ -2915,6 +2921,19 @@ pub const TestHarness = struct {
         h.io.run_for_ns(10 * std.time.ns_per_ms);
         h.kills_take();
         if (h.tick_observer) |observe| observe(h);
+        h.wait_ask();
+    }
+
+    /// Pair with main.zig's `run_loop`, which asks the server what to
+    /// wait for after its IO: with nothing in flight the answer is to
+    /// wait for the kernel, and the server has let the reads go.
+    fn wait_ask(h: *TestHarness) void {
+        if (h.server.stop != null) return;
+        switch (h.server.wait_next(1, 0)) {
+            .block_ns => assert(!h.storage.reads_held),
+            .poll => {},
+            .tick => unreachable,
+        }
     }
 
     /// One tick of everything.
@@ -2959,6 +2978,7 @@ pub const TestHarness = struct {
         h.io.run_for_ns(10 * std.time.ns_per_ms);
         h.kills_take();
         if (h.tick_observer) |observe| observe(h);
+        h.wait_ask();
     }
 
     /// The worker processes take the runs out to them, as a worker host

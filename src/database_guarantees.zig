@@ -1170,21 +1170,42 @@ pub const guarantees = [_]Guarantee{
             },
             .{
                 .says = "No other program's save falls between them.",
+                .mistakes = &.{
+                    .{
+                        .file = unit_guarantees,
+                        .name = "guarantees: another program's save does not fall between " ++
+                            "two queries of one handler",
+                    },
+                },
+                .correct = &.{
+                    .{
+                        .file = unit_guarantees,
+                        .name = "guarantees: another program's save does not fall between " ++
+                            "two queries of one handler",
+                    },
+                },
+                .breaks = &.{
+                    .{
+                        .file = storage,
+                        .text = "            self.reads_hold_begin();\n" ++
+                            "            const statement = self.raw_begin(sql, by) orelse {",
+                        .wrong = "            const statement = self.raw_begin(sql, by) orelse {",
+                        .fails = .{
+                            .file = unit_guarantees,
+                            .name = "guarantees: another program's save does not fall " ++
+                                "between two queries of one handler",
+                        },
+                    },
+                },
                 .missing = .{
                     .kind = .not_so,
-                    .happens = "Another program that writes to the database can do so between " ++
-                        "two queries of one handler, which then sees a total that does not fit " ++
-                        "its list.",
+                    .happens = "Only when SQLite refuses the server the hold on its reads " ++
+                        "(another program has locked the whole database, the disk fails): the " ++
+                        "queries then read one by one, and another program's save can fall " ++
+                        "between two.",
                     .meanwhile = "Do not write to the database with another program while the " ++
                         "server runs.",
                     .waits = "promise 2",
-                    .today = &.{
-                        .{
-                            .file = unit_guarantees,
-                            .name = "guarantees: another program's save falls between two " ++
-                                "queries of one handler",
-                        },
-                    },
                 },
             },
         },

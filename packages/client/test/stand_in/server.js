@@ -66,6 +66,19 @@ export function documentSendWhole(res, document, cookie = null, policyOf = undef
   res.writeHead(200, headers)
   res.end(document)
 }
+// A document in two parts, the second when the test asks for it: what the
+// page does while it is not whole yet, which no server says the time of.
+function documentSendParts(res, document, ctl) {
+  const at = document.indexOf(ctl.documentUntil)
+  if (at < 0) throw new Error(`the document has no ${ctl.documentUntil}`)
+  ctl.documentUntil = null
+  res.sendDate = false
+  // WebKitGTK shows nothing of a page until enough of it has come: spaces.
+  const enough = Buffer.alloc(64 * 1024, ' ')
+  res.writeHead(200, documentHeaders(document.length + enough.length))
+  res.write(Buffer.concat([document.subarray(0, at), enough]))
+  ctl.documentRest = () => { ctl.documentRest = null; res.end(document.subarray(at)) }
+}
 // A stream is written on its socket as the server writes it: node's own
 // chunked answer adds `Connection: keep-alive` and `Keep-Alive`, which
 // the server does not send. The connection is the stream's to its end:
@@ -195,6 +208,11 @@ export function standIn(engineFile) {
     packs: packsNone(),
     // A development server (`devNew`), or null: a shipped site's.
     dev: null,
+    // The answers to `/engine-places` a test holds back, or null: sent.
+    placesHeld: null,
+    // The next document stops before this text, or null; `documentRest`
+    // sends the rest.
+    documentUntil: null, documentRest: null,
   }
   const db = () => ctl.db
   const routes = routesOf(db, ctl)
@@ -480,6 +498,7 @@ export function standIn(engineFile) {
     }
     // Where the pieces of the table with a number are written (`w`).
     if (pathname === '/engine-places') {
+      if (ctl.placesHeld !== null) await new Promise((resolve) => ctl.placesHeld.push(resolve))
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
       return res.end(JSON.stringify({ build: ctl.build, places }))
     }
@@ -518,6 +537,7 @@ export function standIn(engineFile) {
       }
       const sum = sumOf(result.items)
       const document = Buffer.from(documentOf(engineBuild, `${ctl.build} ${sum}`, found.route.live, result.items, word))
+      if (ctl.documentUntil !== null) return documentSendParts(res, document, ctl)
       return documentSendWhole(res, document, cookies(req).kv === undefined ? visitorCookie() : null, found.route.policy)
     }
 
@@ -553,7 +573,12 @@ export function standIn(engineFile) {
       ctl.dev.version = version
       for (const answer of ctl.dev.held.splice(0)) answer()
     },
+    // Sends what `ctl.placesHeld` holds, and holds no more.
+    placesRelease() { for (const answer of ctl.placesHeld?.splice(0) ?? []) answer(); ctl.placesHeld = null },
     reset() {
+      control.placesRelease()
+      ctl.documentUntil = null
+      ctl.documentRest?.()
       if (ctl.dev !== null) for (const answer of ctl.dev.held.splice(0)) answer()
       ctl.dev = null
       ctl.db = database()
