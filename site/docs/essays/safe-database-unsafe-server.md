@@ -8,7 +8,7 @@ Then we put a server in front of them, and throw it all out the window.
 
 The server makes no such promise. The same request can give a different answer, and nobody can say why.
 
-Even the best databases have this problem. They can't fix it, because it isn't theirs. It happens before anything reaches them.
+Even the best database can't stop its users from wasting its guarantees.
 
 So we have the most reliable storage ever built, taking orders from the least reliable part of the system.
 
