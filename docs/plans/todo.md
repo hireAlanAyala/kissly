@@ -1502,6 +1502,16 @@ and `docs/internal/decision-runtime-topology.md`.
   `shared_memory_count_all`), so the shared memory a killed server left
   behind, from any run, fails it. Remove stale regions before running
   it, or count only the test's own port.
+- **Test runs leave their servers' shared memory behind** (found
+  2026-12-31). A killed server leaves its regions, and the next server on
+  the same port replaces them; tests take a new port each time, so nothing
+  does. About 2,000 pairs held 24 GB of a development machine's memory
+  after a week. A test that starts a server is to remove its regions when
+  it ends.
+- **Two servers on one port in separate networks of one machine break each
+  other** (found 2026-12-31): the shared memory is named by port, and
+  `/dev/shm` is not separated with the network. Refuse the second, or name
+  the regions so that they cannot meet.
 
 ### Investigated for the owner, 2026-12-05: nothing built
 
