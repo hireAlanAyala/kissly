@@ -49,3 +49,14 @@ else, so no save is ever sent twice. How it works: the tops of
   condition in `src/dte/server.zig`).
 - [ ] The answer of a form sent without an action has no script of the
   engine's, so it is neither drawn again nor says that it is not.
+- [ ] Attributes of `<html>` that a save changed are not drawn: a page's own
+  code often sets them (a theme), and drawing would undo it. The guide says to
+  reload.
+- [ ] A stylesheet moved to the other side of a `<style>` is put beside the
+  other stylesheets. It is looks only, and a reload shows it.
+- [ ] Handlers started again with the same bytes are no news. A page
+  that became the failure page because another request ended the process stays
+  it until the next change, or a reload.
+- [ ] A live page's body is its stream's to draw, which keeps neither an open
+  dialog nor what was typed into an element edited in place, on a shipped site
+  as well. Found by reading; to be tried and mended in the engine.

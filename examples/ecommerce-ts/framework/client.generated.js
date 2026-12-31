@@ -1764,7 +1764,13 @@ function placeOf(element) {
   const name = dom.localName(element).toLowerCase()
   return name === 'image' ? 'img' : name
 }
-const whereOf = (entry) => (typeof entry.w === 'string' ? ` (${entry.w})` : '')
+// Where a piece of the page's code is written: in development alone, and by
+// repaint.js, which has the places (`placeSaid`).
+const placeOfPiece = (number) => inside?.placeSaid?.(number) ?? null
+function whereOf(entry) {
+  const place = placeOfPiece(entry.w)
+  return place === null ? '' : ` (${place})`
+}
 const attributeMarker = /^data-k-a-(\d{1,9})$/
 const scriptAttribute = 'data-k-s'
 // The list of first values one signals script's element holds, in UTF-16
@@ -2437,9 +2443,10 @@ function staleSay() {
   for (const [name, entry] of store) {
     if (!entry.newer || entry.moves || entry.own || entry.said) continue
     if (entry.drawn !== redraws || Object.is(entry.sent, entry.value)) continue
-    const at = [...instances.keys()].map((id) => scripts[id].s?.[name]).find((w) => w !== undefined)
-    if (at === undefined) continue
+    const number = [...instances.keys()].map((id) => scripts[id].s?.[name]).find((w) => w !== undefined)
+    if (number === undefined) continue
     entry.said = true
+    const at = placeOfPiece(number) ?? 'its place is not known'
     const kind = 'the page shows an old value'
     const detail = `the signal \`${name}\` (${at}) took its value from the server when the page ` +
       'was loaded, and an update has brought another. A signal takes the server\'s value once. ' +
@@ -3650,6 +3657,19 @@ const inside = !development ? null : {
   build: () => build,
   order: () => order,
   writeOpen: () => [...callsOpen.values()].some((entry) => !entry.call.read),
+  // Another build ended streams of this page: only a reload opens them.
+  streamsEnded: () => state.outOfDate && Object.values(streams).some((stream) => stream.stopped),
+  // The server's build is the page's own again: a notice that the page is
+  // out of date is no longer true.
+  upToDate(parsed) {
+    state = { ...state, outOfDate: false }
+    const box = dom.getElementById(document, failureId)
+    if (box === null || dom.getAttribute(box, failureMarker) !== 'out-of-date') return
+    if (box === failureBox) { dom.remove(box); failureBox = null; return }
+    // The page's own element: as its markup has it.
+    const own = dom.getElementById(parsed, failureId)
+    if (own !== null) morph(box, dom.importNode(document, own, true), 'outer')
+  },
   liveNoticeRemove: () => { if (liveNoticeElement !== null) dom.remove(liveNoticeElement) },
   step: (work) => { inStep = true; try { work() } finally { inStep = false } },
 }

@@ -103,8 +103,8 @@ server's log, so one there would have gone by unseen.
 - [ ] a handler that goes on writing, planted on purpose, changes no answer, in
   both regions;
 - [ ] every planted fault fails the transfer test;
-- [ ] an end-to-end test fails when the server's log says an answer was not whole
-  and no test planted it;
+- [x] an end-to-end test fails when the server's log says an answer was not whole
+  and no test planted it (`src/dte/testing/bridge_log.zig`);
 - [ ] what is left of the second way is written in what Kissly promises.
 
 ## Changing the hand-off without breaking it

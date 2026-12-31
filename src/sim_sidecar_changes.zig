@@ -9,6 +9,7 @@
 //! - The question is held until other handlers are paired, and answered at
 //!   once when they were before it came: the document's word closes the
 //!   race with the page's first question.
+//! - The same handlers started anew are no news to the page they failed.
 //! - While nothing can draw a page nothing is answered, and what is held
 //!   is bounded in time and in number.
 //! - A request of another site, another method, and a server started
@@ -200,8 +201,9 @@ test "changes: a page that answered a form says so, and a failure page waits for
     );
     h.prepare_next_request();
 
-    // With no process of the handlers: the page says that nothing could
-    // draw it, and its question waits for one.
+    // Under a page whose handlers ended: it names the ones that failed it.
+    // The same started anew are no news, or a page that ends its handlers
+    // would be loaded, and end them, without end. Others are.
     h.sidecar.handle_fails = false;
     handlers_stop(&h);
     h.io.inject_get(TestHarness.http_slot, page_path);
@@ -209,12 +211,35 @@ test "changes: a page that answered a form says so, and a failure page waits for
         h.tick_server();
         if (h.io.read_response(TestHarness.http_slot)) |response| break response;
     } else return error.TestUnexpectedResult;
-    try testing.expectEqualStrings("none", try word_of(response.body));
+    try testing.expectEqualStrings(version, try word_of(response.body));
+    try ask(&h, client_first, version, "");
+    // Nor is an older one told of them while nothing can draw a page.
+    try ask(&h, client_first + 1, "0000000000000001-0000000000000001", "");
+    try testing.expect(answer(&h, client_first) == null);
+    try testing.expect(answer(&h, client_first + 1) == null);
+    handlers_start(&h, .same);
+    try testing.expect(answer(&h, client_first) == null);
+    try testing.expectEqualStrings(version, answer(&h, client_first + 1).?);
+    handlers_stop(&h);
+    handlers_start(&h, .other);
+    try testing.expect(!std.mem.eql(u8, version, answer(&h, client_first).?));
+}
+
+test "changes: before any handlers were paired the version is none, and the first are news" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.failures_on_page("app.db");
+    for (0..4) |_| h.tick_server();
     try ask(&h, client_first, "none", "");
     try testing.expect(answer(&h, client_first) == null);
-    // The same code as before: nothing changed, and the page can be drawn.
-    handlers_start(&h, .same);
-    try testing.expectEqualStrings(version, answer(&h, client_first).?);
+    h.connect_sidecar();
+    for (0..64) |_| h.tick_all();
+    h.connect_http();
+    var buffer: [64]u8 = undefined;
+    const first = try version_drawn(&h, &buffer);
+    try testing.expectEqualStrings(first, answer(&h, client_first).?);
 }
 
 test "changes: a page with no room for the word goes without it, and is not refused" {

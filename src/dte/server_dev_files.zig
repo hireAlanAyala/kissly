@@ -9,6 +9,18 @@
 //! its address is not sent: such an address is answered as one that no
 //! route has, as the shipped server answers it.
 //!
+//! **Two directories.** A build puts its files in place before the server
+//! runs it: the server may be compiled first, for seconds, and a build that
+//! is refused is never run at all. The handlers that answer meanwhile are of
+//! the build before, and name its addresses. So `dev` keeps the files of the
+//! build that serves in a second directory (`served_keep`, called when one
+//! does), and a file that is not in the first is looked for there.
+//!
+//! **And one list**, `places_path`: where each piece of the pages' code is
+//! written, which the engine says when a piece goes wrong. It lies in the
+//! copy of the handlers that runs, and not in the engine's file, for the
+//! reason `write_places.zig` gives.
+//!
 //! In a build for `kissly dev` alone (`App.development_assets`): in a
 //! shipped site's server no file is opened for a request.
 //!
@@ -21,6 +33,14 @@ const assert = std.debug.assert;
 const files = @import("files.zig");
 
 const page_size = std.heap.page_size_min;
+
+/// Where a page asks for the places, and where they are.
+pub const places_address = files.engine_prefix ++ "places";
+pub const places_file_name = "page_places.json";
+const places_directory = "framework/run";
+
+/// What the second directory's name has after the first's.
+const served_suffix = "-served";
 
 /// What an address of the build's says: the file's name under the
 /// directory, and the digest of its bytes.
@@ -73,7 +93,15 @@ pub const Mapped = struct {
 pub fn open(directory: []const u8, path: []const u8) ?Mapped {
     assert(directory.len > 0);
     const address = Address.read(path) orelse return null;
-    const memory = map(directory, &address) catch return null;
+    if (open_in(directory, path, &address)) |mapped| return mapped;
+    var buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const served = std.fmt.bufPrint(&buffer, "{s}" ++ served_suffix, .{directory}) catch
+        return null;
+    return open_in(served, path, &address);
+}
+
+fn open_in(directory: []const u8, path: []const u8, address: *const Address) ?Mapped {
+    const memory = map(directory, address) catch return null;
     const digest = files.digest_of(memory);
     if (!std.mem.eql(u8, &files.digest_hex(digest), address.digest)) {
         if (memory.len > 0) std.posix.munmap(memory);
@@ -108,6 +136,20 @@ fn map(directory: []const u8, address: *const Address) ![]align(page_size) const
     // Not waited for: what is no file (a pipe) has nobody to open it.
     const flags: std.posix.O = .{ .NOFOLLOW = true, .NONBLOCK = true, .CLOEXEC = true };
     const file: std.fs.File = .{ .handle = try std.posix.openat(dir.fd, name, flags, 0) };
+    return map_file(file);
+}
+
+/// The list of places, or null when there is none that can be sent. Its
+/// name is ours: nothing of the request is in it.
+pub fn places_open() ?[]align(page_size) const u8 {
+    const path = places_directory ++ "/" ++ places_file_name;
+    const file = std.fs.cwd().openFile(path, .{}) catch return null;
+    const memory = map_file(file) catch return null;
+    return if (memory.len > 0) memory else null;
+}
+
+/// All of `file`, which is closed.
+fn map_file(file: std.fs.File) ![]align(page_size) const u8 {
     defer file.close();
 
     const stat = try file.stat();
@@ -125,6 +167,43 @@ fn map(directory: []const u8, address: *const Address) ![]align(page_size) const
         file.handle,
         0,
     );
+}
+
+/// Make the second directory of `directory` hold the files that it holds
+/// now, and no others: the build that put them there serves. As links to
+/// the same files, since the build writes none over (`annotation_files.write`).
+///
+/// Run by `dev`. At most `files.files_max` files, as a build has. When it
+/// fails, or while it runs, what is missing is of a build that no longer
+/// answers.
+pub fn served_keep(gpa: std.mem.Allocator, directory: []const u8) !void {
+    assert(directory.len > 0);
+    const kept_path = try std.mem.concat(gpa, u8, &.{ directory, served_suffix });
+    defer gpa.free(kept_path);
+
+    const cwd = std.fs.cwd();
+    try cwd.deleteTree(kept_path);
+    var from = cwd.openDir(directory, .{ .iterate = true }) catch |err| switch (err) {
+        error.FileNotFound => return,
+        else => return err,
+    };
+    defer from.close();
+
+    var walker = try from.walk(gpa);
+    defer walker.deinit();
+
+    var kept = try cwd.makeOpenPath(kept_path, .{});
+    defer kept.close();
+
+    // A directory comes before what is in it.
+    while (try walker.next()) |entry| switch (entry.kind) {
+        .directory => try kept.makePath(entry.path),
+        .file => std.posix.linkat(from.fd, entry.path, kept.fd, entry.path, 0) catch {
+            // A file system with no links.
+            try from.copyFile(entry.path, kept, entry.path, .{});
+        },
+        else => {},
+    };
 }
 
 // =====================================================================
@@ -214,4 +293,52 @@ test "server_dev_files: only the bytes of its address are sent, and no link is f
     defer mapped.unmap();
 
     try testing.expectEqualStrings("body {}", mapped.file.bytes);
+}
+
+test "server_dev_files: the files of the build that serves are sent until another serves" {
+    const gpa = testing.allocator;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const root = try tmp.dir.realpathAlloc(gpa, ".");
+    defer gpa.free(root);
+
+    const directory = try std.fmt.allocPrint(gpa, "{s}/assets", .{root});
+    defer gpa.free(directory);
+
+    // A project with no file has none to keep.
+    try served_keep(gpa, directory);
+    const names = [_][]const u8{ "css/site.css", "gone.css" };
+    var buffers: [names.len + 1][files.path_size_max]u8 = undefined;
+    try tmp.dir.makePath("assets/css");
+    for (names) |name| try tmp.dir.writeFile(.{ .sub_path = try std.fmt.bufPrint(
+        &buffers[0],
+        "assets/{s}",
+        .{name},
+    ), .data = "old" });
+    try served_keep(gpa, directory);
+
+    // A build that does not serve yet: one file changed, one gone.
+    try tmp.dir.deleteFile("assets/gone.css");
+    try tmp.dir.deleteFile("assets/css/site.css");
+    try tmp.dir.writeFile(.{ .sub_path = "assets/css/site.css", .data = "new" });
+    const new = files.asset_path(&buffers[names.len], names[0], files.digest_of("new"));
+    for (names, buffers[0..names.len]) |name, *buffer| {
+        const mapped = open(directory, files.asset_path(buffer, name, files.digest_of("old"))).?;
+        defer mapped.unmap();
+
+        try testing.expectEqualStrings("old", mapped.file.bytes);
+    }
+    for (0..2) |_| {
+        const mapped = open(directory, new).?;
+        defer mapped.unmap();
+
+        try testing.expectEqualStrings("new", mapped.file.bytes);
+        // It serves: the old ones go.
+        try served_keep(gpa, directory);
+    }
+    for (names, buffers[0..names.len]) |name, *buffer| {
+        const old = files.asset_path(buffer, name, files.digest_of("old"));
+        try testing.expect(open(directory, old) == null);
+    }
 }

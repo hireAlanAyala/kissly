@@ -34,6 +34,8 @@ export const plain = {
   // the signal of an AbortController and a BroadcastChannel.
   onPage: ['length'], loads: ['length'], styles: ['length'], wanted: ['length'], files: ['length'],
   signal: ['addEventListener'], channel: ['close'],
+  // Its question for the places, and the word it adds to an attribute.
+  request: ['open'], openKept: ['length'],
   // An attribute node, an event, a response, a URLSearchParams, a number.
   attribute: ['name'], event: ['target'], response: ['body'], query: ['toString'], b: ['toString'],
   // The engine's records: a binding and its part, a step of a decision, a

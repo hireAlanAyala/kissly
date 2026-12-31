@@ -110,7 +110,7 @@ $ks.seen += 'img-load:' + this.id + ' '
   24: { e: "error", t: "img", f: function ($ks, $kf, action, event) {
 $ks.seen += 'img-error:' + this.id + ' '
 } },
-  25: { w: "pages/form.js:50:20", e: "click", t: "button", f: function ($ks, $kf, action, event) {
+  25: { w: 0, e: "click", t: "button", f: function ($ks, $kf, action, event) {
 $ks.seen += 'plain '; throw new Error('plain threw')
 } },
   26: { e: "click", t: "button", f: async function ($ks, $kf, action, event) {
@@ -119,7 +119,7 @@ await null; $ks.seen += 'later '; throw new Error('later threw')
   27: { e: "click", t: "a", f: function ($ks, $kf, action, event) {
 $ks.seen += 'stay '; return false
 } },
-  28: { w: "pages/form.js:44:23", e: "click", t: "button", f: async function ($ks, $kf, action, event) {
+  28: { w: 1, e: "click", t: "button", f: async function ($ks, $kf, action, event) {
 await action.fail(null, {}); $ks.seen += 'done '
 } },
   30: { e: "submit", t: "form", f: function ($ks, $kf, action, event) {
@@ -167,7 +167,7 @@ const texts = {
   12: { k: "a", f: function ($ks, $kf) { return ($ks.body) } },
   13: { k: "a", f: function ($ks, $kf) { return ($ks.sending || $ks.body.length === 0) } },
   14: { k: "a", f: function ($ks, $kf) { return ($ks.noteId) } },
-  20: { w: "pages/form.js:53:14", k: "t", f: function ($ks, $kf) { return ($ks.seen) } },
+  20: { w: 2, k: "t", f: function ($ks, $kf) { return ($ks.seen) } },
   21: { k: "a", f: function ($ks, $kf) { return ($ks.seen) } },
   30: { k: "t", f: function ($ks, $kf) { return ($ks.q = 'set by a binding') } },
   31: { k: "t", f: function ($ks, $kf) { return ($ks.extra) } },
@@ -226,14 +226,14 @@ return {  }
   7: { names: ["extra"], first: ["e"], functions: [], make: function ($ks, $kf, action) {
 return {  }
 } },
-  8: { s: {"back": "pages/stale.js:18:5", "same": "pages/stale.js:18:12", "told": "pages/stale.js:18:26", "chance": "pages/stale.js:18:33", "hidden": "pages/stale.js:18:42", "panel": "pages/stale.js:18:51"}, names: ["back", "same", "name", "told", "chance", "hidden", "panel", "open"], first: [null, null, null, null, null, null, null, false], functions: [], make: function ($ks, $kf, action) {
+  8: { s: {"back": 3, "same": 4, "told": 5, "chance": 6, "hidden": 7, "panel": 8}, names: ["back", "same", "name", "told", "chance", "hidden", "panel", "open"], first: [null, null, null, null, null, null, null, false], functions: [], make: function ($ks, $kf, action) {
 return {  }
 } },
-  9: { s: {"extraSeen": "pages/stale.js:27:5"}, names: ["extraSeen"], first: [null], functions: ["extraText"], make: function ($ks, $kf, action) {
+  9: { s: {"extraSeen": 9}, names: ["extraSeen"], first: [null], functions: ["extraText"], make: function ($ks, $kf, action) {
 function extraText() { return 'extra ' + $ks.extraSeen }
 return { extraText }
 } },
-  10: { s: {"part": "pages/stale.js:36:5"}, names: ["part"], first: [null], functions: [], make: function ($ks, $kf, action) {
+  10: { s: {"part": 10}, names: ["part"], first: [null], functions: [], make: function ($ks, $kf, action) {
 return {  }
 } },
 }

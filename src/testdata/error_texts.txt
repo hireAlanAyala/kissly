@@ -917,7 +917,13 @@ error[log_unnamed]: {s} does not say which log is its own
 error[argument_value]: --sidecar is the path of a socket, and this one has {d} bytes
   --> {s}
   = why: the system takes 1 to {d}
-  = help: give a shorter one, as /tmp/shop.sock
+  = help: give a shorter one, as /run/shop/handlers.sock
+
+error[data_name_long]: --data has {d} bytes, and at most {d} when the server starts the handlers' processes
+  --> {s}/<data_folder.sidecar_socket_name>
+  = saved: nothing was changed
+  = why: they connect to a socket in that folder, and the system takes a socket's path of at most {d} bytes
+  = help: name the folder by a shorter path. One counted from the folder the server is started in is as good: `cd /srv && kissly start --data=shop`
 
 error[argument_value]: --clock-is-right is a day, and `{s}` is none
   = help: write today's as `--clock-is-right={}`

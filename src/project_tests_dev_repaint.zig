@@ -5,7 +5,8 @@
 //! The first saves files under a real `dev`, with a page open in a real
 //! browser (`packages/client/test/dev_repaint_page.js`), and holds the
 //! server to one process throughout: neither a handler's body nor a
-//! stylesheet compiles it.
+//! stylesheet compiles it. Then a save that does compile it, while pages of
+//! the server before are asked for.
 //!
 //! The second looks for all of it in a built site and must find nothing: in
 //! its files, and in what its server answers, started as a deployment
@@ -113,6 +114,8 @@ const traces = [_][]const u8{
     "engine-dev?",
     "engine-dev\"",
     "engine-dev'",
+    "engine-places",
+    "page_places",
     // As it is declared: a server's debug names have the bare word.
     "pub const development_assets",
     "framework/assets",
@@ -175,6 +178,11 @@ test "scaffolded project: dev draws the open page again after a save, and compil
         .project = project,
     });
     try std.testing.expectEqual(server, (try dev.dev_server_pid()).?);
+    try shell.exec("node packages/client/test/dev_repaint_page.js {base} {project} compiled", .{
+        .base = try shell.fmt("http://localhost:{d}", .{dev.port}),
+        .project = project,
+    });
+    try std.testing.expect(server != (try dev.dev_server_pid()).?);
 }
 
 test "scaffolded project: a built site holds nothing of dev's repaint, and answers as if none" {

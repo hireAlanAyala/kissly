@@ -190,7 +190,7 @@ as it starts:
 | `--pack`, in a project with [files](files.md) | Refused: where people's files go is yours to say. In a project without files, nothing | Give a bucket, private and of this site alone: [Where files are kept](files.md#where-files-are-kept). With `--development` files go in a folder beside the database, which no backup has |
 | `--pack-hour-site`, `--pack-hour-person`, `--pack-hour-strangers`, in a project with files | Refused: how much may be added in an hour bounds your bill, and is yours to say | Begin with the recommended `1GiB`, `256MiB` and `512MiB`, which `create` prints: [How much may be added in an hour](files.md#how-much-may-be-added-in-an-hour) |
 | `--trace` | Nothing is traced | Keep it. When a page is slow, [trace the running server](build-dev-deploy.md#when-a-page-is-slow) |
-| The two sockets in `/tmp` | `framework_sidecar_3000.sock` for your handlers' processes, `framework_admin_3000.sock` for `kissly trace` | Nothing to do. They are named by the port, and only the user who runs the site can use them. With `PrivateTmp=yes` in the unit, `trace` does not find its own |
+| The two sockets | `site.db.sock`, beside the database, for your handlers' processes; `/tmp/framework_admin_3000.sock` for `kissly trace` | Nothing to do. Only the user who runs the site can use them. The first is in the folder `--data` names, whose path may have at most 94 bytes: a path counted from where the server is started is as good as a whole one. The second is named by the port; with `PrivateTmp=yes` in the unit, `trace` does not find it |
 
 **Never on a server that people reach:** `--development` shows them what
 your code threw, and takes an empty folder for a new site.

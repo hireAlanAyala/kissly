@@ -16,6 +16,12 @@
 
 const std = @import("std");
 const paths = @import("dte/testing/paths.zig");
+/// `data_folder.zig`'s `sidecar_socket_name` and `socket_folder_max`,
+/// written again: that file brings the database with it, which this
+/// binary does not link. A value that differs fails the tests that use
+/// it, which expect the server's own words.
+const sidecar_socket_name = "site.db.sock";
+const socket_folder_max = 94;
 const PortHeld = @import("dte/testing/port_held.zig").PortHeld;
 const builtin = @import("builtin");
 const assert = std.debug.assert;
@@ -292,11 +298,9 @@ const ServerCommanded = struct {
     fn kill(server: *ServerCommanded) void {
         _ = std.posix.kill(server.child.id, std.posix.SIG.KILL) catch {};
         _ = server.child.wait() catch {};
+        // Its socket, which a killed server leaves, is in its data's
+        // folder, and goes with it (`server_commanded_files_remove`).
         paths.shared_memory_remove(server.port);
-        // Its socket, named by its port, which a killed server leaves.
-        var socket_buffer: [paths.path_max]u8 = undefined;
-        const socket = paths.sidecar_socket(&socket_buffer, server.port);
-        std.fs.cwd().deleteFile(socket) catch {};
     }
 
     /// Wait until the log holds `text`; its count then.
@@ -532,15 +536,10 @@ test "start: a command that exits is reaped and started again, with no zombie, a
     try std.testing.expect(second[0] != first[0]);
     try std.testing.expect(try process_gone_wait(first[0]));
     try std.testing.expect(try process_gone_wait(first[1]));
-    var socket_buffer: [paths.path_max]u8 = undefined;
     _ = try server.log_wait(arena, try shell.fmt(
-        "exited before it paired with the server: its command '{s} framework-{d} {s}' " ++
-            "was ended by signal 9",
-        .{
-            ServerCommanded.command,
-            server.port,
-            paths.sidecar_socket(&socket_buffer, server.port),
-        },
+        "exited before it paired with the server: its command '{s} framework-{d} {s}/" ++
+            sidecar_socket_name ++ "' was ended by signal 9",
+        .{ ServerCommanded.command, server.port, base },
     ));
 
     // The server's children in the request sidecar's group (the worker
@@ -592,15 +591,11 @@ test "start: a command that cannot be executed is named, with the errno of its e
     var server = try ServerCommanded.start(shell, base, null);
     defer server.kill();
 
-    var socket_buffer: [paths.path_max]u8 = undefined;
     // Said at each start that fails; the backoff between them holds.
     _ = try server.log_wait(
         shell.arena.allocator(),
-        try shell.fmt("its command '{s} framework-{d} {s}' could not be executed: NOENT", .{
-            ServerCommanded.command,
-            server.port,
-            paths.sidecar_socket(&socket_buffer, server.port),
-        }),
+        try shell.fmt("its command '{s} framework-{d} {s}/" ++ sidecar_socket_name ++
+            "' could not be executed: NOENT", .{ ServerCommanded.command, server.port, base }),
     );
 }
 
@@ -655,7 +650,8 @@ test "start: two servers each listen for their handlers on a socket of their own
     const arena = shell.arena.allocator();
     // The default was one name for every server: the second took the
     // socket over, and the first's sidecars, started again, connected
-    // to the second, which refused them. It is named by the port now.
+    // to the second, which refused them. It is in each server's data
+    // folder now, and its owner's alone.
     var bases: [2][paths.path_max]u8 = undefined;
     const base_first = paths.temporary(&bases[0], "int_socket_first", "");
     const base_second = paths.temporary(&bases[1], "int_socket_second", "");
@@ -671,21 +667,142 @@ test "start: two servers each listen for their handlers on a socket of their own
     const said = "sidecar: expected on ";
     var sockets: [2][]const u8 = .{ "", "" };
 
-    for ([_]*const ServerCommanded{ &first, &second }, &sockets) |server, *socket| {
+    const servers = [_]*const ServerCommanded{ &first, &second };
+    for (servers, [_][]const u8{ base_first, base_second }, &sockets) |server, base, *socket| {
         _ = try server.log_wait(arena, said);
         const log = try std.fs.cwd().readFileAlloc(arena, server.log_path, 1 << 20);
         const start = std.mem.indexOf(u8, log, said).? + said.len;
         const end = std.mem.indexOfScalarPos(u8, log, start, '\n') orelse log.len;
         socket.* = log[start..end];
-        try std.testing.expect(std.mem.endsWith(
-            u8,
+        try std.testing.expectEqualStrings(
+            try shell.fmt("{s}/" ++ sidecar_socket_name, .{base}),
             socket.*,
-            try shell.fmt("_{d}.sock", .{server.port}),
-        ));
+        );
         _ = try server.log_wait(arena, try shell.fmt("listening on {s}", .{socket.*}));
+        // No other user of the machine can connect to it.
+        const stat = try std.posix.fstatat(std.posix.AT.FDCWD, socket.*, 0);
+        try std.testing.expect(std.posix.S.ISSOCK(stat.mode));
+        try std.testing.expectEqual(@as(std.posix.mode_t, 0o600), stat.mode & 0o777);
     }
     try std.testing.expect(first.port != second.port);
     try std.testing.expect(!std.mem.eql(u8, sockets[0], sockets[1]));
+}
+
+test "start: a data folder with no room in its path for the handlers' socket is refused" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    var base_buffer: [paths.path_max]u8 = undefined;
+    const base = paths.temporary(&base_buffer, "int_socket_long", "");
+    defer server_commanded_files_remove(shell, base);
+
+    const project = try shell.fmt("{s}.project", .{base});
+    try ServerCommanded.project_write(shell, project, "sleep 600");
+    const program = try std.fs.cwd().realpathAlloc(shell.arena.allocator(), server_handlers);
+    try shell.pushd(project);
+    defer shell.popd();
+
+    // The longest that has room starts the processes; one byte more is
+    // refused, and nothing is made. A socket's path holds 107 bytes.
+    const room = socket_folder_max;
+    comptime assert(room == 94);
+    const data_long = try shell.fmt("{s}/{s}", .{ base, "a" ** 100 });
+    const data = data_long[0 .. room + 1];
+    assert(data[data.len - 1] == 'a');
+    const result = try shell.exec_raw(
+        "{program} start --development --port=0 --workers=1 --data={data}",
+        .{ .program = program, .data = data },
+    );
+    errdefer said_print(result);
+    try std.testing.expectEqual(std.process.Child.Term{ .Exited = 1 }, result.term);
+    try std.testing.expectEqualStrings(try shell.fmt(
+        "error[data_name_long]: --data has 95 bytes, and at most 94 when the server starts " ++
+            "the handlers' processes\n" ++
+            "  --> {s}/site.db.sock\n" ++
+            "  = saved: nothing was changed\n" ++
+            "  = why: they connect to a socket in that folder, and the system takes a socket's " ++
+            "path of at most 107 bytes\n" ++
+            "  = help: name the folder by a shorter path. One counted from the folder the " ++
+            "server is started in is as good: `cd /srv && kissly start --data=shop`\n",
+        .{data},
+    ), result.stderr);
+    try std.testing.expectError(error.FileNotFound, std.fs.cwd().access(data, .{}));
+}
+
+test "start: a killed server's socket is replaced by the next; a second server leaves it alone" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    const arena = shell.arena.allocator();
+    var base_buffer: [paths.path_max]u8 = undefined;
+    const base = paths.temporary(&base_buffer, "int_socket_again", "");
+    defer server_commanded_files_remove(shell, base);
+
+    const socket = try shell.fmt("{s}/" ++ sidecar_socket_name, .{base});
+    const listening = try shell.fmt("listening on {s}", .{socket});
+
+    var first = try ServerCommanded.start(shell, base, "sleep 600");
+    var first_killed = false;
+    defer if (!first_killed) first.kill();
+
+    _ = try first.log_wait(arena, listening);
+    const stat_first = try std.posix.fstatat(std.posix.AT.FDCWD, socket, 0);
+    try socket_connects(socket);
+
+    // A second server on the folder is refused for the database, before
+    // it touches the socket: the first's is the same file, and answers.
+    {
+        const project = try shell.fmt("{s}.project", .{base});
+        const program = try std.fs.cwd().realpathAlloc(arena, server_handlers);
+        try shell.pushd(project);
+        defer shell.popd();
+
+        const result = try shell.exec_raw(
+            "{program} start --development --port=0 --workers=1 --data={data}",
+            .{ .program = program, .data = base },
+        );
+        errdefer said_print(result);
+        try std.testing.expectEqual(std.process.Child.Term{ .Exited = 1 }, result.term);
+        const in_use = "/site.db is in use by another server, process ";
+        try std.testing.expect(std.mem.indexOf(u8, result.stderr, in_use) != null);
+    }
+    const stat_after = try std.posix.fstatat(std.posix.AT.FDCWD, socket, 0);
+    try std.testing.expectEqual(stat_first.ino, stat_after.ino);
+    try socket_connects(socket);
+
+    // Killed, it leaves the name, and nothing listens on it.
+    first.kill();
+    first_killed = true;
+    _ = try std.posix.fstatat(std.posix.AT.FDCWD, socket, 0);
+    try std.testing.expectError(error.ConnectionRefused, socket_connects(socket));
+
+    // The next start on the folder takes the name over, as private. Its
+    // port and its log are new files: the first's are not read for it.
+    try std.fs.cwd().deleteFile(try shell.fmt("{s}.port", .{base}));
+    try std.fs.cwd().deleteFile(try shell.fmt("{s}.log", .{base}));
+    var second = try ServerCommanded.start(shell, base, "sleep 600");
+    defer second.kill();
+
+    _ = try second.log_wait(arena, listening);
+    const stat_second = try std.posix.fstatat(std.posix.AT.FDCWD, socket, 0);
+    try std.testing.expectEqual(@as(std.posix.mode_t, 0o600), stat_second.mode & 0o777);
+    try socket_connects(socket);
+}
+
+/// Connect to the Unix socket at `path`, and leave.
+fn socket_connects(path: []const u8) !void {
+    var address: std.posix.sockaddr.un = .{ .path = undefined };
+    assert(path.len < address.path.len);
+    @memset(&address.path, 0);
+    stdx.copy_disjoint(.exact, u8, address.path[0..path.len], path);
+    const fd = try std.posix.socket(std.posix.AF.UNIX, std.posix.SOCK.STREAM, 0);
+    defer std.posix.close(fd);
+
+    try std.posix.connect(fd, @ptrCast(&address), @sizeOf(std.posix.sockaddr.un));
 }
 
 test "start: a sidecar socket path that is too long is refused, not a crash" {

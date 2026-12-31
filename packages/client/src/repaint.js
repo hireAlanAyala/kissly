@@ -7,16 +7,18 @@
 // What it sends, all of it:
 //   GET /engine-dev?seen=<version>   the question: is there another version?
 //   GET <the page's own address>     the repaint
+//   GET /engine-places               where the page's code is written, when
+//                                    a piece of it has something to say
 // Nothing else, ever. An action is never sent again: a document that
 // answered a form is not asked for again and not reloaded (`posted`), and
 // what a document's answer script would run is not run.
 //
 // A version is the server's word for what it draws pages with; it is only
-// ever compared. The document says the one it was drawn under in an
-// element the server writes in development alone:
+// ever compared, and a later one is the greater. The document says the one
+// it was drawn under in an element the server writes in development alone:
 //   <script type="engine-dev">VERSION</script>
 //   <script type="engine-dev">VERSION posted</script>   it answered a form
-//   <script type="engine-dev">none</script>   nothing could draw it then
+//   <script type="engine-dev">none</script>   nothing had drawn anything yet
 // A document without that element is no development server's: nothing here
 // runs.
 import * as dom from './dom.js'
@@ -30,9 +32,12 @@ const questionMs = 25000 + 10000
 // The server gone is asked for this often: a save that compiles the server
 // takes seconds, and a quarter of one is not seen. It answers from memory.
 const askAgainMs = 250
-// This long, then the page says so and asks when it is next shown: the
-// longest compile of the server seen is under a minute.
+// This long, then the page says so and asks this often instead: the
+// longest compile of the server seen is under a minute. It never stops
+// asking: a `dev` started the next day is heard of by a tab that nobody
+// touched, and by every tab that it asks for.
 const askForMs = 60000
+const askSlowMs = 5000
 // The old stylesheet stays until the new one is loaded, or this long: one
 // that never loads must not keep the old version for ever.
 const sheetWaitMs = 5000
@@ -76,6 +81,38 @@ function buildOf(parsed) {
 const failureOf = (parsed) => dom.getAttribute(dom.body(parsed), 'data-framework-failure')
 const scriptsOf = (parsed) => [...dom.querySelectorAllOf(parsed, 'script[src]')]
   .map((script) => dom.getAttribute(script, 'src')).join('\n')
+
+// --- where the page's code is written -------------------------------------------
+
+// The table has a number for each piece, and the places are a list of the
+// server's, asked for when there is one to say. In the table they would make
+// the engine's file, and so the build, another for each line that moved
+// (src/client_build.zig, `where_write`). Asked for without a pause, since
+// what is said is said at once.
+let places = null
+function placeSaid(number) {
+  if (typeof number !== 'number') return null
+  if (places === null) {
+    places = []
+    try {
+      const said = JSON.parse(placesAsk())
+      // Of another build the numbers are other pieces'. Before the page has
+      // read its own (''), nobody could have saved.
+      if (['', said.build].includes(inside.build())) places = said.places
+    } catch { /* No list: no place is better than a wrong one. */ }
+  }
+  return places[number] ?? null
+}
+function placesAsk() {
+  // `kissly check` runs a page with no server to ask (pages.mjs).
+  const given = globalThis[Symbol.for('engine-places')]
+  if (typeof given === 'function') return given()
+  const request = new XMLHttpRequest()
+  request.open('GET', '/engine-places', false)
+  request.send()
+  return request.responseText
+}
+inside.placeSaid = placeSaid
 
 // --- one line on the page ----------------------------------------------------
 
@@ -151,12 +188,31 @@ function stylesApply(parsed) {
   for (const old of styles.splice(wanted.length)) dom.remove(old)
 }
 
-// --- whether a reload would lose something ------------------------------------
+// --- what was typed -------------------------------------------------------------
 
 // What was typed into an element that is no control (`contenteditable`) has
 // no first value to compare with: once it was, it is taken for typed.
-let edited = false
+const edited = new Set()
 let formSentAt = -Infinity
+
+// The whole of what is edited: an element inside is edited by it.
+function editedAdd(element) {
+  const editable = (node) => node instanceof HTMLElement && dom.isContentEditable(node)
+  if (!editable(element)) return
+  while (editable(dom.parentElement(element))) element = dom.parentElement(element)
+  edited.add(element)
+}
+
+// What the browser shows in an input before anyone touches it: some have a
+// value of their own (a colour, a range), and some correct the markup's.
+function inputFirst(control) {
+  const untouched = dom.createElement(document, 'input')
+  for (const name of ['type', 'min', 'max', 'step', 'value']) {
+    const value = dom.getAttribute(control, name)
+    if (value !== null) dom.setAttribute(untouched, name, value)
+  }
+  return untouched.value
+}
 
 function controlTyped(control) {
   if (control instanceof HTMLSelectElement) {
@@ -172,17 +228,132 @@ function controlTyped(control) {
   if (control.type === 'file') return control.files.length > 0
   if (control.type === 'checkbox' || control.type === 'radio')
     return control.checked !== control.defaultChecked
-  return control.value !== control.defaultValue
+  return control.value !== inputFirst(control)
 }
 
-const typed = () => edited ||
-  [...dom.querySelectorAllOf(document, 'input, textarea, select')].some(controlTyped)
+// Every element of the page that holds something a person put there.
+function typed() {
+  for (const element of edited) if (!dom.isConnected(element)) edited.delete(element)
+  return [...edited,
+    ...[...dom.querySelectorAllOf(document, 'input, textarea, select')].filter(controlTyped)]
+}
+
+// The element of `parsed` that is the same one as `element`, or null when
+// that is not sure: what was typed is never put in another field, and never
+// drawn away. The same is one of its kind with its id; with none, the only
+// one with its name in the page, or in the part of it whose id both have (a
+// row of a list).
+function sameOf(parsed, element) {
+  const tag = dom.localName(element)
+  const kindOf = (other) => (other instanceof HTMLInputElement ? other.type : '')
+  const nameOf = (other) => JSON.stringify([kindOf(other), dom.getAttribute(other, 'name'),
+    ['checkbox', 'radio'].includes(kindOf(other)) ? dom.getAttribute(other, 'value') : null])
+  const selector = edited.has(element) ? `${tag}[contenteditable]` : tag
+  const allOf = (root) => [...dom.querySelectorAllOf(root, selector)]
+  const [here, there] = [allOf(document), allOf(parsed)]
+  const only = (keyOf) => {
+    const key = keyOf(element)
+    if (key === null) return null
+    const same = [here, there].map((all) => all.filter((other) => keyOf(other) === key))
+    return same.every((found) => found.length === 1) ? same[1][0] : null
+  }
+  const partOf = (other) => {
+    const part = dom.parentElement(other) && dom.closest(dom.parentElement(other), '[id]')
+    return part === null ? null : JSON.stringify([dom.id(part), nameOf(other)])
+  }
+  return only((other) => (dom.id(other) === '' ? null : JSON.stringify([dom.id(other), kindOf(other)]))) ??
+    only(nameOf) ?? only(partOf)
+}
+
+// What a control holds, and how it is put back: where the new markup says
+// another first value, the swap takes that one.
+function heldOf(control) {
+  if (control instanceof HTMLSelectElement) {
+    const chosen = [...control.selectedOptions].map((option) => option.value)
+    return {
+      fits: (other) => chosen.every((value) => [...other.options].some((option) => option.value === value)),
+      putBack() {
+        for (const option of control.options) {
+          const selected = chosen.includes(option.value)
+          if (option.selected !== selected) option.selected = selected
+        }
+      },
+    }
+  }
+  if (control instanceof HTMLInputElement && ['checkbox', 'radio'].includes(control.type)) {
+    const { checked } = control
+    return { fits: () => true, putBack() { if (control.checked !== checked) control.checked = checked } }
+  }
+  if (edited.has(control) || control.type === 'file') return { fits: () => true, putBack() {} }
+  const { value, selectionStart, selectionEnd } = control
+  return { fits: () => true, putBack() {
+    if (control.value === value) return
+    control.value = value
+    if (selectionStart !== null) control.setSelectionRange(selectionStart, selectionEnd)
+  } }
+}
+
+// Prepares both documents so that the swap keeps what the person put in the
+// page: each element that holds something is matched with its own in
+// `parsed`, by an id that both have during the swap, and a dialog or a
+// `<details>` is left open or closed as it is. `exceptIn`: the parts the
+// swap does not touch. -> { why } or { done }, which is called after the
+// swap and leaves nothing of this on the page.
+const visited = 'data-engine-visited'
+const preserve = 'data-preserve-attr'
+const openKept = ' open'
+function keep(parsed, exceptIn) {
+  const { ignoreMorph } = inside
+  const pairs = []
+  for (const old of typed()) {
+    if (exceptIn.some((part) => dom.contains(part, old))) continue
+    const same = sameOf(parsed, old)
+    const held = heldOf(old)
+    if (same === null || pairs.some((pair) => pair.same === same) || !held.fits(same)) {
+      const name = dom.getAttribute(old, 'name') ?? dom.getAttribute(old, 'id')
+      return { why: `you typed in <${dom.localName(old)}${name === null ? '' : ` ${name}`}>, and the ` +
+        'new page has no field that is surely the same one. The page stays as it was, with what ' +
+        'you typed. Give the field a name or an id that stays, or reload the page and type again' }
+    }
+    pairs.push({ old, same, held, idOld: dom.getAttribute(old, 'id'), idNew: dom.getAttribute(same, 'id') })
+  }
+  for (const [index, { old, same }] of pairs.entries()) {
+    for (const element of [old, same]) dom.setAttribute(element, 'id', `engine-kept-${index}`)
+    dom.setAttribute(same, visited, '')
+    // Its content is the person's: nothing in it is drawn.
+    if (edited.has(old)) for (const element of [old, same]) dom.setAttribute(element, ignoreMorph, '')
+  }
+  // The browser holds a modal dialog by more than its attribute: without
+  // the attribute the page would be held by a dialog that nobody sees.
+  for (const element of dom.querySelectorAllOf(parsed, 'dialog, details'))
+    dom.setAttribute(element, preserve, (dom.getAttribute(element, preserve) ?? '') + openKept)
+  return { done() {
+    const set = (element, name, value) => {
+      if (value === null) dom.removeAttribute(element, name)
+      else dom.setAttribute(element, name, value)
+    }
+    for (const { old, held, idOld, idNew } of pairs) {
+      // In a part that a project's own `data-ignore-morph` keeps, the swap
+      // did not come by.
+      set(old, 'id', dom.hasAttribute(old, visited) ? idNew : idOld)
+      dom.removeAttribute(old, visited)
+      if (edited.has(old)) dom.removeAttribute(old, ignoreMorph)
+      held.putBack()
+    }
+    for (const element of dom.querySelectorAllOf(document, 'dialog, details')) {
+      const kept = dom.getAttribute(element, preserve)
+      if (kept !== null && kept.endsWith(openKept))
+        set(element, preserve, kept.slice(0, -openKept.length) || null)
+    }
+  } }
+}
 
 // The page loaded again by the browser: a GET of its address, never of a
 // document that answered a form (`posted` is asked before this), and never
 // while something would be lost by it.
 function reloadOrSay() {
-  if (typed() || inside.writeOpen() || performance.now() - formSentAt < formSentMs) {
+  const found = typed()
+  if (found.length > 0 || inside.writeOpen() || performance.now() - formSentAt < formSentMs) {
     inside.noticeShow({ marker: 'out-of-date', heading: 'This page is out of date.',
       paragraph: 'Nothing was changed. Reload to continue. What you typed is still here.' })
     return
@@ -241,10 +412,15 @@ function documentDraw(parsed) {
     dom.setAttribute(element, ignoreMorph, '')
     dom.setAttribute(dom.getElementById(parsed, dom.id(element)), ignoreMorph, '')
   }
+  const { why, done } = keep(parsed, drawn)
+  if (why !== undefined) {
+    for (const element of drawn) dom.removeAttribute(element, ignoreMorph)
+    return why
+  }
   inside.liveNoticeRemove()
   try {
     inside.step(() => {
-      inside.documentApply(parsed)
+      try { inside.documentApply(parsed) } finally { done() }
       inside.pageRead()
       inside.redraw()
     })
@@ -299,7 +475,12 @@ async function repaintOnce() {
     return word
   }
   // Code that has run cannot be taken back.
-  if (build !== inside.build() || scriptsOf(parsed) !== scripts) { reloadOrSay(); return word }
+  if (build !== inside.build() || scriptsOf(parsed) !== scripts || inside.streamsEnded()) {
+    reloadOrSay()
+    return word
+  }
+  places = null // The lines may have moved.
+  inside.upToDate(parsed)
   // The server's two scripts are not of the page: what they would run is
   // an answer's, and nothing is answered here.
   for (const script of dom.querySelectorAllOf(parsed,
@@ -332,7 +513,7 @@ function heard(version) {
 const lockName = 'engine-dev'
 let channel = null
 let asking = null // the AbortController of this tab's part in the question
-let wake = null // ends the wait of a tab that gave up asking
+let wake = null // ends the wait of the tab that asks
 
 async function questionAsk(seen, signal) {
   const response = await fetch(`/engine-dev?seen=${seen}`, { credentials: 'omit',
@@ -345,30 +526,31 @@ async function questionAsk(seen, signal) {
 }
 
 // Asks until `signal` ends it. A server that is gone is asked again and
-// again for a time; then it is said, and asked when a tab is next shown.
+// again for a time; then it is said, and asked less often, and at once when
+// a tab is shown or opened.
 async function questionsAsk(signal) {
   let goneAt = null
+  let said = false
   while (!signal.aborted) {
+    let pauseMs = askAgainMs
     try {
       const version = await questionAsk(wanted, signal)
-      if (goneAt !== null) { goneAt = null; tellAll({ answering: true }) }
-      if (version !== wanted) tellAll({ version })
+      goneAt = null
+      if (said) { said = false; tellAll({ answering: true }) }
+      if (version !== wanted) { tellAll({ version }); continue }
       // Nothing changed: the server's time to hold a question is up, or its
       // places were full and this one was given to another. Asked again
       // after a moment, so that full places are never a race for them.
-      else await wait(askAgainMs)
     } catch {
       if (signal.aborted) return
       goneAt ??= performance.now()
-      if (performance.now() - goneAt < options.askForMs) { await wait(askAgainMs); continue }
-      tellAll({ answering: false })
-      await new Promise((resolve) => {
-        wake = resolve
-        signal.addEventListener('abort', resolve)
-      })
-      wake = null
-      goneAt = performance.now()
+      if (performance.now() - goneAt >= options.askForMs) {
+        pauseMs = options.askSlowMs
+        if (!said) { said = true; tellAll({ answering: false }) }
+      }
     }
+    await Promise.race([wait(pauseMs), new Promise((resolve) => { wake = resolve })])
+    wake = null
   }
 }
 
@@ -386,9 +568,11 @@ function told(message) {
   if (message.version !== undefined) heard(message.version)
   if (message.answering === false) say('`kissly dev` is not answering.')
   if (message.answering === true) say(null)
-  if (message.have !== undefined && asksForAll && message.have !== wanted)
+  // A tab of an older version missed what was told before it opened. One of
+  // a newer was drawn by a server that this one has not heard yet.
+  if (message.have !== undefined && asksForAll && message.have < wanted)
     tellAll({ version: wanted })
-  if (message.shown === true && wake !== null) wake()
+  if ((message.have !== undefined || message.shown === true) && wake !== null) wake()
 }
 
 let asksForAll = false
@@ -397,8 +581,8 @@ function questionsStart() {
   if (asking !== null) return
   asking = new AbortController()
   const { signal } = asking
-  // A failure page of a moment when nothing could draw: only the server
-  // knows when that has passed, so the page asks for itself.
+  // A failure page drawn before anything could draw a page: only the
+  // server knows when that has passed, so the page asks for itself.
   if (page.version === none || navigator.locks === undefined) {
     if (page.version === none || visible()) questionsAsk(signal)
     else asking = null
@@ -429,7 +613,7 @@ function shown() {
   }
   if (!visible()) return
   if (wake !== null) wake()
-  else if (channel !== null) channel.postMessage({ shown: true })
+  if (channel !== null) channel.postMessage({ shown: true })
   repaint()
 }
 
@@ -442,9 +626,7 @@ export function start() {
   sheets = sheetsOf(document)
   styles = stylesOf(document)
   dom.addEventListener(document, 'visibilitychange', shown)
-  dom.addEventListener(document, 'input', (event) => {
-    if (event.target instanceof HTMLElement && dom.isContentEditable(event.target)) edited = true
-  }, true)
+  dom.addEventListener(document, 'input', (event) => editedAdd(event.target), true)
   // Asked at the window, after every listener of the page's had its say.
   addEventListener('submit', (event) => {
     if (!event.defaultPrevented) formSentAt = performance.now()
@@ -458,7 +640,7 @@ export function start() {
 
 if (inside.first) {
   // Tests shorten the waits.
-  Object.assign(options, { questionMs, askForMs })
+  Object.assign(options, { questionMs, askForMs, askSlowMs })
   if (dom.readyState(document) === 'loading')
     dom.addEventListener(document, 'DOMContentLoaded', start)
   else start()

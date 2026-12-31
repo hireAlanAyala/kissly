@@ -948,26 +948,17 @@ const shared_path_exceptions = [_]struct { path: []const u8, literal: []const u8
         .path = "src/dte/testing/paths.zig",
         .literal = "\"" ++ shared_dev_shm ++ "/framework-3000\"",
     },
-    // What an operator is told: the server's admin socket, and the
-    // default of `--sidecar`, each named by the port; and the test of
-    // the first, which makes nothing.
+    // What an operator is told: the server's admin socket, named by
+    // the port; and its test, which makes nothing.
     .{ .path = "src/dte/admin.zig", .literal = "\"" ++ shared_tmp ++ "/framework_admin_\"" },
     .{
         .path = "src/dte/admin.zig",
         .literal = "\"" ++ shared_tmp ++ "/framework_admin_3000.sock\"",
     },
-    .{ .path = "src/main.zig", .literal = "\"" ++ shared_tmp ++ "/framework_sidecar_\"" },
     // The folder a worker's process under `check` is given an empty one
     // of its own over (a mount in its own view of the files): nothing is
     // made in the shared one.
     .{ .path = "src/check_worker_sandbox.zig", .literal = "\"" ++ shared_tmp ++ "\"" },
-    // The same path, for a test's own server, and for `kissly dev`,
-    // which removes what the server it ended left.
-    .{
-        .path = "src/dte/testing/paths.zig",
-        .literal = "\"" ++ shared_tmp ++ "/framework_sidecar_{d}.sock\"",
-    },
-    .{ .path = "cli.zig", .literal = "\"" ++ shared_tmp ++ "/framework_sidecar_{d}.sock\"" },
     // TB's file: the system's temporary directory when the environment
     // names none.
     .{ .path = "src/dte/multiversion.zig", .literal = "\"" ++ shared_tmp ++ "\")" },
@@ -2497,6 +2488,26 @@ fn ci_workflow_mistake(text: []const u8) ?[]const u8 {
     // The rest of `ci -- clients`.
     if (mem.count(u8, text, "zig build ci -- examples\n") != 1) return "no `ci -- examples`";
 
+    // Node's oldest version and its newest, both: every part of
+    // test-project, the example's build, and on the newest the adapter's
+    // own tests, which the oldest runs in `ci -- test-sim`
+    // (docs/internal/decision-adapter-versions.md, rule 2).
+    if (mem.count(u8, text, "\n        node: ['22', '26']\n") != 1 or
+        mem.count(u8, text, "with: { node-version: '${{ matrix.node }}' }\n") != 2)
+    {
+        return "test-project does not run on both versions of Node";
+    }
+    if (mem.count(u8, text, "\n          - { os: 'ubuntu-latest', node: '22' }\n") != 1 or
+        mem.count(u8, text, "\n          - { os: 'ubuntu-latest', node: '26' }\n") != 1)
+    {
+        return "the example is not built on both versions of Node";
+    }
+    const adapter_newest = "\n      - if: matrix.node != '22'\n" ++
+        "        run: ./zig/zig build test-adapter\n";
+    if (mem.count(u8, text, adapter_newest) != 1) {
+        return "the adapter's tests do not run on the newest Node";
+    }
+
     // The halves of `ci -- test`, on both machines.
     if (mem.count(u8, text, "\n        half: [test-unit, test-sim]\n") != 2 or
         mem.count(u8, text, "zig build ci -- ${{ matrix.half }}\n") != 2)
@@ -2538,6 +2549,13 @@ test "tidy ci workflow: a lost part is seen" {
         .{ "['1/3', '2/3', '3/3']", "['1/3', '2/3', '4/3']" },
         .{ "-Dtest-project-part=${{ matrix.part }}", "-Dtest-project-part=1/3" },
         .{ "half: [test-unit, test-sim]", "half: [test-unit]" },
+        .{ "node: ['22', '26']", "node: ['22']" },
+        .{
+            "node-version: '${{ matrix.node }}' }\n      - run: npm ci\n      # `kissly",
+            "node-version: '22' }\n      - run: npm ci\n      # `kissly",
+        },
+        .{ "- { os: 'ubuntu-latest', node: '26' }\n", "" },
+        .{ "run: ./zig/zig build test-adapter\n", "run: true\n" },
         .{ "clients, test-project, ", "clients, " },
         .{ "\n  smoke:\n", "\n  another:\n" },
     }) |change| {

@@ -134,8 +134,8 @@ the process that runs your TypeScript (the sidecar) and, in a project with worke
 It prints its address, `listening on http://localhost:38211`,
 once a page can be served. After a saved file it says `rebuilt`,
 once that serves. Between the save and that line a page
-opened is the failure page, which loads the page by itself once there is
-one. If the handlers do not start, or are not
+opened is the failure page, which loads the page by itself once the saved
+code runs. If the handlers do not start, or are not
 ready after 10 seconds, it says so and goes on watching: save a fix.
 
 What a saved file causes depends on what changed:
@@ -161,11 +161,19 @@ write for it, and a site you deploy has none of it.
 - Code that runs in the page (`on…`, `{{ }}`, a script of `assets/`) cannot be
   swapped. When it changed, the page is loaded again if nothing was typed. If
   something was, the page says that it is out of date and waits for you.
+  Code that only moved to other lines is no change.
+- What was typed stays in the field it was typed in, found by its id, or by its
+  name where that is the only one. When no field is surely the same, the
+  page stays as it was and names the field: give it a name or an id.
+- An open `<dialog>` or `<details>` stays open.
 - A page that cannot be drawn after the save stays as it was, and says why at
   its foot.
+- While `dev` is stopped, the page says that it is not answering, and goes on
+  asking. It is drawn again when `dev` is back.
 - Reload these yourself: a page that is the answer of a form sent without an
   action, and every page of a project whose pages have no code of their own.
-  `dev` says so of the second when it starts.
+  `dev` says so of the second when it starts. Reload too for changed
+  attributes of `<html>`, or a stylesheet moved to the other side of a `<style>`.
 
 Across a server restart the database and its write-ahead log are kept,
 and logged-in sessions survive if `SECRET_KEY` is set. Requests in

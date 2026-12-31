@@ -129,7 +129,22 @@ async function packAnswer(req, res, pathname, ctl) {
 // Its count of changes starts at 9: the next one's digits are not decimal.
 export const devVersion = (start, changes) => [start, changes].map((n) => n.toString(16).padStart(16, '0')).join('-')
 const devNew = () => ({ version: devVersion(1, 9), held: [], gone: false, sheetsHeld: new Set(), sheets: [],
-  failing: false, page: { words: 'one', sheets: [51], style: 'p { margin: 1px }', script: null, count: 0 } })
+  failing: false, page: { words: 'one', sheets: [51], style: 'p { margin: 1px }', script: null, count: 0, fields: '' } })
+
+// Where the numbered pieces of project.generated.js are written.
+const places = [
+  'pages/form.js:50:20',
+  'pages/form.js:44:23',
+  'pages/form.js:53:14',
+  'pages/stale.js:18:5',
+  'pages/stale.js:18:12',
+  'pages/stale.js:18:26',
+  'pages/stale.js:18:33',
+  'pages/stale.js:18:42',
+  'pages/stale.js:18:51',
+  'pages/stale.js:27:5',
+  'pages/stale.js:36:5',
+]
 
 function database() {
   return {
@@ -462,6 +477,11 @@ export function standIn(engineFile) {
       const { held } = ctl.dev
       held.push(answer)
       return res.on('close', () => { if (held.includes(answer)) held.splice(held.indexOf(answer), 1) })
+    }
+    // Where the pieces of the table with a number are written (`w`).
+    if (pathname === '/engine-places') {
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+      return res.end(JSON.stringify({ build: ctl.build, places }))
     }
     if (pathname.startsWith('/dev-script-')) { res.writeHead(200, { 'content-type': 'text/javascript' }); return res.end('') }
     const request = req.headers['engine-request']

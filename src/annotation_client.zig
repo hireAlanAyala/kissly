@@ -19,7 +19,10 @@
 //! - the `package.json` of each directory a copied file is in, which
 //!   tells the loader what kind of module a `.js` is;
 //! - the list of where each write is written, which the server reads
-//!   after one failed (`dte/write_places.zig`).
+//!   after one failed (`dte/write_places.zig`);
+//! - in development, the list of where each piece of the pages' code is
+//!   written, which a page asks for when it has one to say
+//!   (`dte/server_dev_files.zig`).
 //!
 //! And nothing else: no file of code the build did not read, and no
 //! link back into the project. So an import that the loader resolves
@@ -312,6 +315,9 @@ pub fn write(
         .sub_path = write_places.file_name,
         .data = try annotation_write_places.text(arena, annotations, codes, files, result.members),
     });
+    if (result.output.places) |places| {
+        try next.writeFile(.{ .sub_path = client_build.places_file_name, .data = places });
+    }
     try cwd.writeFile(.{ .sub_path = table_next_path, .data = result.output.table });
 }
 

@@ -7,8 +7,8 @@
 //! is an address like any that no route has.
 //!
 //! **A version** is what the server draws pages with, as a word that is
-//! only ever compared: the server's own start, and how many times other
-//! handlers than before were paired since (`live.zig`,
+//! only ever compared, a later one the greater: the server's own start, and
+//! how many times other handlers than before were paired since (`live.zig`,
 //! `handlers_paired`). A save that changes a handler or a file of
 //! `assets/` changes the second; one that compiles the server changes the
 //! first.
@@ -22,8 +22,15 @@
 //! the version, as text: at once when it is another than the one seen,
 //! else when one comes, at most `question_held_ms` later. While no process
 //! runs the handlers there is nothing a page could be drawn with, so
-//! nothing is answered: a page drawn then says `none`, and the question
-//! with it is answered when a process is there.
+//! nothing is answered.
+//!
+//! **A document drawn while no process runs them** (the failure page) says
+//! the version of the last that did: the handlers that failed it, which
+//! ended under its request, or that a save has just replaced. So it is
+//! loaded again when others are there, and not for the same ones started
+//! anew: a page whose handler ends its process would else be loaded, and
+//! end it, for ever. Before any was paired it says `none`, which every
+//! version is another than.
 //!
 //! It owns the questions held. Asked before a request is anyone's
 //! (`server_files.zig`): no visitor, no cookie, no slot, no CALL. A held
@@ -61,7 +68,7 @@ const questions_max = 8;
 
 /// 16 hex digits, a dash, 16 more: every version is this long.
 const version_size = 16 + 1 + 16;
-/// The version of a document drawn while nothing ran the handlers.
+/// The version of a document drawn before anything ran the handlers.
 const version_none = "none";
 const posted_word = " posted";
 const word_open = "<script type=\"engine-dev\">";
@@ -102,20 +109,26 @@ pub fn ServerChangesType(comptime App: type, comptime Server: type) type {
             return built and server.failure_development != null;
         }
 
-        /// What a page is drawn with now, or `none`.
+        /// The last handlers paired, or `none`.
         fn version(server: *const Server) Version {
-            if (!server.sidecar_any_ready()) return version_of(version_none);
             const state = &server.changes;
-            assert(state.start_ms > 0);
             const changes = server.live.streams.handlers_changes;
             // Pair: a ready process was paired (`handlers_paired`).
-            assert(changes > 0);
+            if (server.sidecar_any_ready()) assert(changes > 0);
+            if (changes == 0) return version_of(version_none);
+            assert(state.start_ms > 0);
             var text: [version_size]u8 = undefined;
             const written = std.fmt.bufPrint(&text, "{x:0>16}-{x:0>16}", .{
                 state.start_ms, changes,
             }) catch unreachable;
             assert(written.len == version_size);
             return version_of(written);
+        }
+
+        /// Whether a page that has `seen` would be drawn otherwise now.
+        fn news(server: *const Server, now: *const Version, seen: *const Version) bool {
+            if (!server.sidecar_any_ready()) return false;
+            return !same(now, seen);
         }
 
         fn version_of(text: []const u8) Version {
@@ -145,14 +158,13 @@ pub fn ServerChangesType(comptime App: type, comptime Server: type) type {
             if (state.held.count() == 0) return;
             assert(runs(server));
             const now = version(server);
-            const none = version_of(version_none);
             // Backwards: an answer takes its question out.
             var index: usize = state.held.count();
             while (index > 0) {
                 index -= 1;
                 const held = &state.held.slice()[index];
                 const elapsed = server.tick_count -% held.since_tick;
-                if (!same(&now, &none) and !same(&now, &held.seen)) {
+                if (news(server, &now, &held.seen)) {
                     answer_held(server, index, &now);
                 } else if (elapsed >= question_held_ticks or server.stopping) {
                     const seen = held.seen;
@@ -185,8 +197,7 @@ pub fn ServerChangesType(comptime App: type, comptime Server: type) type {
             const seen = version_of(seen_text);
 
             const now = version(server);
-            const none = version_of(version_none);
-            if (!same(&now, &none) and !same(&now, &seen)) {
+            if (news(server, &now, &seen)) {
                 return conn.set_response(0, answer_write(conn, &now), .close);
             }
             const state = &server.changes;

@@ -15,29 +15,44 @@ experiment finds is mended before the next stage starts.**
 **A person comes before the hardening** (owner, 2026-12-29). No large new syntax
 is left that would change what they write: what is planned adds to it. So
 somebody else runs Kissly on their own computer, with nothing important in it,
-as soon as these are done, in this order:
+as soon as what is below is done.
 
-1. **What is being built lands**: a worker's own code in `check`. A trial copy
-   that sends nothing is in (#199).
-2. **Live pages for 1,000 people** in place of 64 (`live-1000.md`): kept, as an
-   update costs what a reload costs.
-3. **What a page has** (stage 3): `shows` and `hides` take a CSS selector, and a
-   count (`page-content-tests.md`).
-4. **A benchmark of one's own application** (owner, 2026-12-29: before the
+**The schedule** (2026-12-30). The days are aims: something is done when its
+checks passed and an attacker found nothing serious, not when its day comes.
+Work in one row goes on side by side; a row waits for the one above.
+
+| Days | What | Why then |
+|---|---|---|
+| to 4 Jan | **Land what is open, begin nothing large.** `dev` repaints the open page (#218, faults being mended); the groundwork for the core (#219); `kissly benchmark` after a second attack | Open branches grow old, and the core touches the same files |
+| 5 to 8 Jan | **The core, and TypeScript on it** (`sidecar-core.md`, steps 3 to 6). Beside it: TigerBeetle's fifteen faults that are still ours; the errors somebody new meets first (`errors.md`) | The core is the largest risk left, so it comes first and has the most days to be watched |
+| 9 to 12 Jan | **The core attacked, compared with the old one, watched**; then the checksum removed (step 7). Beside it: what we measure of Kissly itself (`measuring.md`) | The checksum goes only after days in which it caught nothing |
+| 13 to 14 Jan | **Brand-new machines** (`fresh-machines.md`) and **experiment 2**, a new application from the guide alone: the rehearsal | Both must try what the person gets |
+| 15 to 18 Jan | What the rehearsal showed is mended. **0.1.0** (`versions.md`), problem reports by hand (`problem-reports.md`) | |
+| from 19 Jan | **The first person.** Then Zig in the sidecar, then plugins. Live pages for 1,000 people (`live-1000.md`) after them, or sooner when somebody meets the limit; then **live updates by row** and not by table (owner, 2026-12-30), beginning with pages that read one row by its key | Live pages work and are stable at 64 watchers (owner, 2026-12-30: later) |
+
+If it runs late, the person comes later: nothing is cut. If the core is not
+sound by 12 January it is looked at again, before more is built on it.
+
+What the owner decides, by when: that 0.1.0 is released, and who the first
+person is, both by 15 January.
+
+What each is, and what is left of it:
+
+1. **`dev` repaints the open page** (owner, 2026-12-30: before the person):
+   after each save, keeping what is typed, and a changed stylesheet is swapped
+   in place with nothing compiled (`dev-repaint.md`).
+2. **A benchmark of one's own application** (owner, 2026-12-29: before the
    person): `kissly benchmark` runs an earlier version and this one side by
    side and says which action got slower (stage 4). Before experiment 2, so that
    its agent tries it.
    - Then **what we measure of Kissly itself** (owner, 2026-12-30): the sidecar
      bridge's parts, then a whole TypeScript application and the steps of a
      save, kept for every change on main (`measuring.md`).
-5. **One core under every sidecar, and TypeScript on it** (owner, 2026-12-30:
+3. **One core under every sidecar, and TypeScript on it** (owner, 2026-12-30:
    "before the first person"): the hole in the hand-off closed, then the
-   bridge's checksum removed (`sidecar-core.md`, steps 1 to 7). Before the new
-   machines and the rehearsal, so that both try what the person gets.
-6. **What TigerBeetle changed since we copied from it** (owner, 2026-12-30:
-   before the person). Their project is brought up to date, and each file we
-   inherited is held against theirs three ways: as it was when we copied it,
-   as theirs is now, as ours is now. Each change of theirs is taken, or
+   bridge's checksum removed (`sidecar-core.md`, steps 1 to 7).
+4. **What TigerBeetle changed since we copied from it** (owner, 2026-12-30:
+   before the person). Each change of theirs to a file we inherited is taken, or
    refused with its reason written down; faults they mended first.
    - [x] The list (2026-12-30): 71 files began as theirs, all from their commit
      5d934474e of 2026-02-21. They have mended 64 faults in them since; 18
@@ -46,25 +61,19 @@ as soon as these are done, in this order:
    - [x] Three taken first (#217): a comparison our compiler can get wrong, the wait for
      a killed server's lock, CI's actions named by commit.
    - [ ] The rest of the 18, each taken or refused with its reason.
-   - Later, not part of this: their new event loop, Zig 0.16, and a look at what
-     else of theirs is worth borrowing (`todo.md`, "TigerBeetle: their larger
-     new pieces").
-   - [ ] What they made faster, and their new event loop: looked at on their own.
-   - Their later compiler (Zig 0.16) is decided here on its own, never
-     together with their fixes.
    - No throughput is lost by it: measured before and after.
-   - It comes before the new machines and the rehearsal, so that both try what
-     the person gets.
-7. **Brand-new machines, again**, with nothing asked of us
-   (`fresh-machines.md`).
-8. **`dev` repaints the open page** (owner, 2026-12-30: before the person):
-   after each save, keeping what is typed, and a changed stylesheet is swapped
-   in place with nothing compiled (`dev-repaint.md`).
-9. **Experiment 2**: a new application from the guide alone. The rehearsal.
-10. **Clear errors**, the ones somebody new meets first (`errors.md`).
-11. **What we promise not to break**, and how they get a copy: 0.1.0
-   (`versions.md`).
-12. **Problem reports by hand** (`problem-reports.md`).
+   - After the person: their new event loop, what they made faster, Zig 0.16
+     (decided on its own, never together with their fixes), and what else of
+     theirs is worth borrowing (`todo.md`, "TigerBeetle: their larger new
+     pieces").
+
+5. **Brand-new machines, again**, with nothing asked of us; **experiment 2**; the
+   errors somebody new meets first; **0.1.0**, and how they get a copy; problem
+   reports by hand. Their pages are named in the table.
+
+Done of this list: a trial copy that sends nothing (#199), a worker's own code
+in `check` (#202), and what a page shows by CSS selector and count
+(`page-content-tests.md`).
 
 **Four things in their own order** (owner, 2026-12-30: "we want to do a checksum,
 we want to do the benchmark, we want to do the zig sidecar correctly, and after
@@ -74,7 +83,7 @@ that we want to do plugins"):
    then the checksum removed. Until then it stays on every message
    (`adapter-kit.md`). It needs one core under every sidecar, TypeScript first
    (`sidecar-core.md`).
-2. **`kissly benchmark`**, item 4 above. It is being built, so it is finished
+2. **`kissly benchmark`**, item 2 above. It is being built, so it is finished
    first.
 3. **Zig in the sidecar, done correctly**: a whole adapter that passes what
    TypeScript's does (`adapter-kit.md`).

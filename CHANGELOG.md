@@ -16,9 +16,51 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     action is ever sent again. A new stylesheet is in place before the old one goes.
   - Page code that changed loads the page again when nothing was typed, and says that the page is
     out of date when something was.
-  - A page opened while the handlers do not load is loaded by itself after the save that mends them.
+  - A page opened while the handlers do not load is loaded by itself after the save that mends them,
+    and once only: a page whose handler ends its process is not loaded for ever.
+  - What was typed stays in its own field when fields are added before it, also in one with no id
+    and in an element edited in place. Where no field is surely the same, nothing is drawn and the
+    page says which field needs a name. An open dialog stays open.
+  - A line added above a page's code compiles nothing and leaves open pages as they are.
   - One tab asks for the whole browser, so any number of open tabs hold one connection.
   - A built site holds none of it, neither in its engine's file nor in its server.
+
+- [#219](https://github.com/hireAlanAyala/kissly/pull/219)
+
+  The socket of the handlers' processes is in the data folder, beside the database, and its
+  owner's alone: `site.db.sock`. It was `/tmp/framework_sidecar_<port>.sock`, a name any user of
+  the machine could guess and take first.
+
+  - It is private from the moment its name exists: the mode is set on the socket before it is
+    bound (Linux), and read back; a socket that others can reach stops the start.
+  - A `--data` whose path has more than 94 bytes is refused at the start, in words
+    (`data_name_long`), when the server starts the handlers' processes: a socket's whole path
+    has 107. A path counted from where the server is started is as good as a whole one.
+  - The admin socket (`kissly trace`, `benchmark`, `dev`) is its owner's alone too. It stays in
+    `/tmp`, named by the port, because its clients are given a port and no folder.
+  - Two servers on one folder, a socket left by a killed server and a restart are as they were,
+    each with a test.
+
+  Before the sidecar's core is rewritten (`docs/plans/sidecar-core.md`, step 2), what today's
+  hand-off holds has its tests, each seen to fail with its guard broken.
+
+  - Through Node's real native code and the server's real bus (`project_tests_handoff.zig`): a
+    handler given up on that goes on writing changes nobody's answer; a write into a finished
+    answer is refused; no byte past a CALL's end reaches a handler after a longer one.
+  - The Zig process code sums an answer where the handler can still write. That fault is on
+    record as tests of what happens today (`shm_process.zig`, "today, a known fault"), both
+    regions, and is mended in step 3.
+  - Every end-to-end test fails when the real server's log has a line of the bridge that says
+    an answer was not whole (`dte/testing/bridge_log.zig`).
+  - Two answers swapped between two requests of one action are refused, and nothing is saved.
+  - A sidecar's and a worker's start, stop, time limit and death are judged by the rows and the
+    log afterwards, where they were judged by the answers.
+  - CI runs the adapter's tests, the example's build and all of `test-project` on Node 26, the
+    newest, beside 22, the oldest. Tidy fails a workflow that drops either.
+  - Two tests met Node 26 saying something else than Node 22, and nothing of Kissly's wrong.
+    A file that throws a value that is no Error gets three lines of Node's own above Kissly's
+    error. `fs.rmSync` on a read-only folder fails with no `code`, so the test of a worker's
+    sandbox removes with `unlinkSync`.
 
 - [#217](https://github.com/hireAlanAyala/kissly/pull/217)
 

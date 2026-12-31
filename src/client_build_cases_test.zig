@@ -295,8 +295,8 @@ fn expect_copy_tagged(
     try testing.expectEqualStrings(expected, copy);
 }
 
-/// The `// path:line:column` line the table writes before an entry
-/// whose text is at the `needle` of `source`.
+/// The `// place N` line the table writes before an entry whose text is
+/// at the `needle` of `source`, with N that place's number in the list.
 fn place_line(
     result: *TestBuild,
     path: []const u8,
@@ -304,11 +304,16 @@ fn place_line(
     needle: []const u8,
 ) ![]const u8 {
     const at = diagnostic.location(source, offset_of(source, needle, 1));
-    return std.fmt.allocPrint(
-        result.arena.allocator(),
-        "\n  // {s}:{d}:{d}\n",
-        .{ path, at.line, at.column },
-    );
+    const arena = result.arena.allocator();
+    const place = try std.fmt.allocPrint(arena, "{s}:{d}:{d}", .{ path, at.line, at.column });
+    const Places = struct { build: []const u8, places: []const []const u8 };
+    const said = try std.json.parseFromSliceLeaky(Places, arena, result.output.places.?, .{});
+    for (said.places, 0..) |other, index| {
+        if (!std.mem.eql(u8, place, other)) continue;
+        return std.fmt.allocPrint(arena, "\n  // place {d}\n", .{index});
+    }
+    std.debug.print("no place {s}\n", .{place});
+    return error.TestUnexpectedResult;
 }
 
 // =====================================================================
@@ -1014,14 +1019,14 @@ test "client_build cases: positions: the same file without the hole" {
     // positions: the {{ }} after four holes is placed at its text.
     const text = try std.mem.concat(arena, u8, &.{
         try place_line(result, "h/m.ts", multi_fixed, "{{n + 1}}"),
-        "  #: { w: \"h/m.ts:#:#\", k: \"t\", f: function ($ks, $kf) { return ($ks.n + 1) } },",
+        "  #: { w: #, k: \"t\", f: function ($ks, $kf) { return ($ks.n + 1) } },",
     });
     try expect_pattern(table_section(table, "texts"), text);
     // positions: a handler key is the text, the position the attribute
     // value.
     const handler = try std.mem.concat(arena, u8, &.{
         try place_line(result, "h/m.ts", multi_fixed, "n = n + 1\""),
-        "  #: { w: \"h/m.ts:#:#\", e: \"click\", t: \"button\", " ++
+        "  #: { w: #, e: \"click\", t: \"button\", " ++
             "f: function ($ks, $kf, action, event) {\n$ks.n = $ks.n + 1\n} },",
     });
     try expect_pattern(table_section(table, "handlers"), handler);
@@ -1632,11 +1637,11 @@ test "client_build cases: [3 helper] the helper's handler has one id in both pag
     const entry = try std.mem.concat(result.arena.allocator(), u8, &.{
         "\n  ",
         copy[start..end],
-        ": { w: \"",
+        ": { w: ",
     });
     const at = std.mem.indexOf(u8, handlers, entry).?;
     const rest = handlers[at..][0..std.mem.indexOf(u8, handlers[at..], "window.").?];
-    try testing.expect(std.mem.endsWith(u8, rest, "\", e: \"click\", t: \"button\", " ++
+    try testing.expect(std.mem.endsWith(u8, rest, ", e: \"click\", t: \"button\", " ++
         "f: function ($ks, $kf, action, event) {\n"));
 }
 

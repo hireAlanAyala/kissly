@@ -13,6 +13,7 @@ const constants = @import("dte/constants.zig");
 const c = @import("dte/sqlite.zig").c;
 const protocol = @import("dte/protocol.zig");
 const paths = @import("dte/testing/paths.zig");
+const bridge_log = @import("dte/testing/bridge_log.zig");
 const shm_layout = @import("dte/shm_layout.zig");
 const test_options = @import("test_options");
 const sim_production = @import("sim_production.zig");
@@ -273,6 +274,12 @@ pub const Production = struct {
         std.fs.cwd().deleteFile(port_path) catch {};
         var environment = try std.process.getEnvMap(arena);
         try environment.put("SECRET_KEY", @import("sim_io.zig").test_secret);
+        // The folder as counted from the project, where the server is
+        // started: the socket of its handlers' processes is in it, and a
+        // socket's path has 107 bytes, which a checkout's own path may be
+        // most of (`data_folder.socket_folder_max`).
+        const project = try std.fs.cwd().realpathAlloc(arena, sim_production.project_path);
+        const data = try std.fs.path.relative(arena, project, std.fs.path.dirname(production.db).?);
         var child = std.process.Child.init(&.{
             "sh",
             "-c",
@@ -282,7 +289,7 @@ pub const Production = struct {
                 ">\"$1.port\" 2>>\"$1.server.log\"",
             test_options.cli_exe,
             production.db,
-            std.fs.path.dirname(production.db).?,
+            data,
         }, arena);
         child.cwd = sim_production.project_path;
         child.env_map = &environment;
@@ -320,7 +327,12 @@ pub const Production = struct {
             const name = paths.shared_memory(&path_buf, production.port, region);
             std.fs.deleteFileAbsolute(name) catch {};
         }
-        std.fs.deleteFileAbsolute(paths.sidecar_socket(&path_buf, production.port)) catch {};
+        // Nothing here plants an answer that is not its process's: the
+        // real server's log has no such line of the bridge, or the test
+        // fails when it has ended (`dte/testing/bridge_log.zig`). The log
+        // is one file for every start of this server, read whole.
+        const log_path = production.path(".server.log") catch return;
+        bridge_log.check_file(std.testing.allocator, log_path, 0);
     }
 
     /// Send one request, and read its response whole: on the connection

@@ -1,5 +1,5 @@
 //! The root of every test program: Zig 0.14.1's own runner
-//! (`zig/lib/compiler/test_runner.zig`), with five things of ours, each
+//! (`zig/lib/compiler/test_runner.zig`), with six things of ours, each
 //! marked "(ours)" where it is. `test_add` in `build.zig` gives it to
 //! every test program.
 //!
@@ -14,6 +14,7 @@
 //!     ends and a wait that nothing answers fail like any other.
 //!   - The coverage mark a failed test left set is cleared, so that what
 //!     is read is that failure (`dte/marks.zig`).
+//!   - A harness can fail a test after it has ended (`after_test`).
 //!   - One program can be run as several processes that share its tests
 //!     (`--shared=`): each takes the next one nobody has, and writes
 //!     down what it ran, for the build to check (`test_shared` in
@@ -65,6 +66,12 @@ var part: stdx.Part = .whole;
 /// Set by what a test may leave behind when it fails and the next test
 /// is not to find: `dte/marks.zig` (ours).
 pub var after_failure: ?*const fn () void = null;
+
+/// Set by a harness that judges something once a test has ended, where
+/// nothing can be returned as it happens (a server stopped in a `defer`):
+/// `dte/testing/bridge_log.zig`. Asked after every test; its error is the
+/// test's, when the test had none of its own (ours).
+pub var after_test: ?*const fn () anyerror!void = null;
 
 pub const std_options: std.Options = .{
     .logFn = log,
@@ -173,7 +180,10 @@ fn test_run(test_fn: std.builtin.TestFn) anyerror!void {
 
     errdefer if (after_failure) |clear| clear();
 
-    return test_fn.func();
+    const result = test_fn.func();
+    const after: anyerror!void = if (after_test) |check| check() else {};
+    try result;
+    return after;
 }
 
 fn mainServer() !void {

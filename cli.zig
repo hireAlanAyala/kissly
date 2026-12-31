@@ -39,6 +39,7 @@ const http = @import("src/dte/http.zig");
 const failure_record = @import("src/dte/failure_record.zig");
 const protocol = @import("src/dte/protocol.zig");
 const admin = @import("src/dte/admin.zig");
+const server_dev_files = @import("src/dte/server_dev_files.zig");
 const secrets = @import("src/dte/secrets.zig");
 const start_address = @import("src/start_address.zig");
 const toolchain = @import("src/toolchain.zig");
@@ -69,6 +70,8 @@ const git_commit: [40]u8 = @import("build_options").git_commit;
 
 /// What the scanner writes for a project and the compiler reads.
 const project_file_path = "framework/project.generated.zig";
+/// Where the build puts the files of `assets/` as they are served.
+const assets_path = "framework/assets";
 
 /// What the scanner writes for a project and the SDK's codegen reads:
 /// every annotation, by phase. `dev` reads it for whether the project
@@ -1744,7 +1747,24 @@ const DevProcesses = struct {
         /// Said once each, however long it lasts.
         failed_said: bool = false,
         slow_said: bool = false,
+        assets_kept: bool = false,
     };
+
+    /// Keep the files of `assets/` of the build that is starting: until
+    /// another serves, pages name them. Once it serves, when those of the
+    /// build before are named no more; or, when a file is saved sooner,
+    /// before the next build puts its own in their place.
+    fn assets_keep(dev: *DevProcesses) void {
+        const starting = if (dev.starting) |*starting| starting else return;
+        if (starting.assets_kept) return;
+        starting.assets_kept = true;
+        server_dev_files.served_keep(dev.gpa, assets_path) catch |err| {
+            stderr.print("[dev]     the files of assets/ could not be kept for the next " ++
+                "build ({s}): while it is made, pages may lack them\n", .{
+                @errorName(err),
+            }) catch {};
+        };
+    }
 
     fn start(dev: *DevProcesses) !void {
         assert(dev.server == null);
@@ -1865,6 +1885,7 @@ const DevProcesses = struct {
         switch (sidecars_status(dev.server.?.port)) {
             .ready => {
                 const rebuilt = starting.rebuilt;
+                dev.assets_keep();
                 dev.starting = null;
                 if (dev.running_said) {
                     assert(rebuilt);
@@ -1973,6 +1994,8 @@ fn manifest_counts(gpa: std.mem.Allocator) !Counts {
 const ServerChild = struct {
     child: std.process.Child,
     port: u16,
+    /// The data's folder, as the server was given it: the caller's.
+    data: []const u8,
     shm_name_buf: [32]u8,
     shm_name_len: u8,
 
@@ -1997,6 +2020,7 @@ const ServerChild = struct {
         var server = ServerChild{
             .child = undefined,
             .port = 0,
+            .data = options.data,
             .shm_name_buf = undefined,
             .shm_name_len = 0,
         };
@@ -2137,12 +2161,11 @@ const ServerChild = struct {
         const workers = std.fmt.bufPrintZ(&name_buf, "/{s}-workers", .{server.shm_name()}) catch
             unreachable;
         _ = std.c.shm_unlink(workers.ptr);
-        // Named by the port as well (`sidecar_path_default` in main.zig).
-        var path_buf: [64]u8 = undefined;
-        const socket = std.fmt.bufPrint(&path_buf, "/tmp/framework_sidecar_{d}.sock", .{
-            server.port,
-        }) catch unreachable;
-        std.fs.deleteFileAbsolute(socket) catch {};
+        // In the data's folder (`sidecar_path_default` in main.zig); none
+        // was made in a folder whose name is too long for one.
+        var path_buf: data_folder.SocketPathBuffer = undefined;
+        const socket = data_folder.sidecar_socket_path(&path_buf, server.data) orelse return;
+        std.fs.cwd().deleteFile(socket) catch {};
     }
 };
 
@@ -2254,6 +2277,7 @@ fn assertion_say(gpa: std.mem.Allocator, data: []const u8) void {
 ///
 /// What was restarted is said once it serves (`DevProcesses.ready_check`).
 fn dev_reload(gpa: std.mem.Allocator, dev: *DevProcesses) !void {
+    dev.assets_keep();
     const lock = project_generate(gpa, .{
         .registry_check = false,
         .development = true,

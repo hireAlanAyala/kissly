@@ -71,7 +71,7 @@ const { server, control } = standIn(engineFile)
 const ctl = control.ctl
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
 const base = `http://127.0.0.1:${server.address().port}`
-const { name, browser, js, logs, close, navigate, back, type, preload, newPage, notRestored: bfcacheNotUsed } = await launchers[browserName].launch({ pages: 7 })
+const { name, browser, js, logs, close, navigate, back, type, preload, newPage, notRestored: bfcacheNotUsed } = await launchers[browserName].launch({ pages: 8 })
 console.log(`browser: ${name}, ${browser}`)
 
 const results = []
@@ -1821,6 +1821,79 @@ async function sectionAA() {
   await words('two')
   check('... and is loaded when something can', await js('typeof kissly.action'), 'object')
 
+  // What a person has under their hands, in fields with no id.
+  const opened = async (fields) => { await openDev(); save({ fields }); await until(`document.getElementById('fields').childNodes.length > 0`, 'the fields'); await questions(1) }
+  const field = (name) => `document.querySelector('#fields [name=${name}]')`
+  const typeIn = async (element, words) => { await js(`${element}.focus()`); await type(words) }
+  // Firefox types into an element edited in place only where a caret is.
+  const caretIn = (element) => js(`${element}.focus(); getSelection().selectAllChildren(${element})`)
+  const holds = () => js(`[...document.querySelectorAll('#fields input, #fields textarea')].map((e) => [e.name, e.type === 'checkbox' ? e.checked : e.value])`)
+  const label = (name) => `<label>${name} <input name="${name}"></label>`
+  await opened(label('name') + label('mail'))
+  await typeIn(field('name'), 'Ann')
+  await typeIn(field('mail'), 'mine')
+  save({ words: 'two', fields: label('title') + label('name') + label('mail') })
+  await words('two')
+  check('a field added before others with no id: what was typed stays in its own, and the focus',
+    [await holds(), await js(`document.activeElement.name`), await js(`document.querySelectorAll('#fields [id]').length`)],
+    [[['title', ''], ['name', 'Ann'], ['mail', 'mine']], 'mail', 0])
+  await opened('<input name="a" value="1"><input type="checkbox" name="c"><textarea name="t">old</textarea><select name="s"><option>x</option><option>y</option></select>')
+  await typeIn(field('a'), 'more')
+  await typeIn(field('t'), 'more')
+  const typedText = await js(`[${field('a')}.value, ${field('t')}.value]`)
+  await js(`${field('c')}.checked = true; ${field('s')}.value = 'y'`)
+  save({ words: 'two', fields: '<input name="a" value="2"><input type="checkbox" name="c"><textarea name="t">new</textarea><select name="s"><option>w</option><option>x</option><option selected>y</option></select>' })
+  await words('two')
+  check('... and another first value in the markup does not take its place', await js(`[${field('a')}.value, ${field('t')}.value, ${field('c')}.checked, ${field('s')}.value]`), [...typedText, true, 'y'])
+  // Rows of a list have one name for all their fields, and an id of their own.
+  const row = (id) => `<p id="row-${id}"><input name="amount"></p>`
+  await opened(row(1) + row(2))
+  await typeIn(`document.querySelector('#row-2 input')`, '7')
+  save({ words: 'two', fields: row(0) + row(1) + row(2) })
+  await words('two')
+  check('... and a row\'s field is found by its row', await holds(), [['amount', ''], ['amount', ''], ['amount', '7']])
+  const nameless = '<input><input>'
+  await opened(nameless)
+  await typeIn(`document.querySelector('#fields input')`, 'mine')
+  save({ words: 'two', fields: '<input>' + nameless })
+  await until(`document.getElementById('engine-repaint') !== null`, 'the line that says so')
+  check('... and where no one can say which field it is, nothing is drawn or lost, and the page says what to do',
+    [(await line()).includes('Give the field a name or an id that stays'), await text('#title'), await holds(), await js('window.__mark')], [true, 'one', [['', 'mine'], ['', '']], 1])
+
+  await opened('<div contenteditable>first</div><p>a</p>')
+  await caretIn(`document.querySelector('#fields div')`)
+  await type('mine')
+  const written = await text('#fields div')
+  save({ words: 'two', fields: '<div contenteditable>second</div><p>b</p>' })
+  await words('two')
+  check('what was typed into an element that is edited in place stays, and the rest is drawn', [written !== 'first', await text('#fields div') === written, await text('#fields p'), await js(`document.querySelectorAll('[data-ignore-morph], [data-engine-visited]').length`)], [true, true, 'b', 0])
+
+  await opened('<dialog id="dialog"><input id="inner"><b>a</b></dialog><details><summary>s</summary>x</details>')
+  await js(`document.getElementById('dialog').showModal(); document.querySelector('details').open = true`)
+  await typeIn(`document.getElementById('inner')`, 'mine')
+  save({ words: 'two', fields: '<dialog id="dialog"><input id="inner"><b>b</b></dialog><details><summary>s</summary>y</details>' })
+  await words('two')
+  const dialog = () => js(`(() => { const d = document.getElementById('dialog'); return [d.open, d.matches(':modal'), document.activeElement.id, document.getElementById('inner').value, document.querySelector('#dialog b').textContent, document.querySelector('details').open, document.querySelectorAll('[data-preserve-attr]').length] })()`)
+  check('an open dialog is drawn and stays open, with what was typed in it, as does a <details>', await dialog(), [true, true, 'inner', 'mine', 'b', true, 0])
+  check('... and closes as before', await js(`(() => { const d = document.getElementById('dialog'); d.close(); return [d.open, d.matches(':modal')] })()`), [false, false])
+
+  // Code changed and put back.
+  await openDev()
+  await js(`document.getElementById('text').value = 'kept'`)
+  rebuilt(7)
+  save({ words: 'two' })
+  await until(`document.getElementById('engine-failure')?.hasAttribute('data-framework-failure')`, 'the notice')
+  ctl.build = buildFirst
+  save({ words: 'three' })
+  await words('three')
+  check('code changed and put back: the page is drawn, and no longer says that it is out of date', [await js(`document.getElementById('engine-failure')?.textContent ?? ''`), await js(`document.getElementById('text').value`)], ['', 'kept'])
+  await opened('<input type="color"><input type="range">')
+  rebuilt(7)
+  save({ words: 'two' })
+  await until(`window.__mark === undefined && document.getElementById('title')?.textContent === 'two'`, 'the page loaded anew')
+  check('a colour and a range that nobody touched are not taken for typed: the page is loaded anew', true, true)
+  ctl.build = buildFirst
+
   // The server gone, and back.
   await openDev()
   await js('kissly.debug.options.askForMs = 100')
@@ -1834,6 +1907,34 @@ async function sectionAA() {
   await js(`document.dispatchEvent(new Event('visibilitychange'))`)
   await words('back')
   check('... and when it is shown again it asks, and the line goes', [await line(), await js('window.__mark')], [null, 1])
+  // The page in view all the time, and nothing touched: it goes on asking.
+  const goneAgain = async (slowMs, version, w) => {
+    await openDev()
+    await js(`Object.assign(kissly.debug.options, { askForMs: 100, askSlowMs: ${slowMs} })`)
+    ctl.dev.gone = true
+    for (const answer of ctl.dev.held.splice(0)) answer()
+    await until(`document.getElementById('engine-repaint') !== null`, 'the line that says so')
+    Object.assign(ctl.dev, { gone: false, version })
+    ctl.dev.page.words = w
+  }
+  await goneAgain(50, devVersion(2, 1), 'by itself')
+  await words('by itself')
+  check('... and with nobody touching it, it is drawn and the line goes', [await line(), await js('window.__mark')], [null, 1])
+  // A tab opened then wakes the one that asks for all, however long it rests.
+  await goneAgain(1e8, devVersion(2, 1), 'opened')
+  const later = await newPage()
+  await later.preload(shownAs)
+  await later.navigate(base + '/dev')
+  await words('opened')
+  await questions(1)
+  ctl.dev.page.words = 'saved'
+  control.devSave(devVersion(2, 2)) // Of the server that was started since.
+  for (let t = 0; !(await later.js(`document.getElementById('title')?.textContent === 'saved'`).catch(() => false)); t += 15) {
+    if (t > 8000) throw new Error('timed out waiting for the tab that was opened later')
+    await sleep(15)
+  }
+  check('... and a tab opened after that is drawn after the next save, as the first is', true, true)
+  await later.navigate('about:blank')
 
   // One question for a whole browser.
   await openDev()

@@ -121,6 +121,9 @@ pub fn ServerFilesType(comptime App: type, comptime Server: type) type {
         /// binary's. Null: `request` is for none.
         fn dev_file_respond(conn: *Connection, directory: []const u8) ?Connection.Responded {
             const request = &conn.request.?;
+            if (std.mem.eql(u8, request.path, server_dev_files.places_address)) {
+                return places_respond(conn);
+            }
             const mapped = server_dev_files.open(directory, request.path) orelse return null;
             const header_len = files.header_write(&conn.send_buf, &mapped.file, !request.close);
             if (request.head or mapped.memory.len == 0) {
@@ -128,6 +131,22 @@ pub fn ServerFilesType(comptime App: type, comptime Server: type) type {
                 return Connection.file.respond(conn, header_len, &.{}, .binary);
             }
             return Connection.file.respond(conn, header_len, mapped.memory, .mapped);
+        }
+
+        /// Answer a page that asks where its code is written. Never kept
+        /// by the browser: a line moves with a save, the address does not.
+        fn places_respond(conn: *Connection) ?Connection.Responded {
+            const request = &conn.request.?;
+            if (request.head) return null;
+            const memory = server_dev_files.places_open() orelse return null;
+            const header = std.fmt.bufPrint(&conn.send_buf, "HTTP/1.1 200 OK\r\n" ++
+                "Content-Type: application/json\r\n" ++
+                "Cache-Control: no-store\r\n" ++
+                "Content-Length: {d}\r\n" ++
+                "{s}\r\n", .{
+                memory.len, if (request.close) "Connection: close\r\n" else "",
+            }) catch unreachable;
+            return Connection.file.respond(conn, @intCast(header.len), memory, .mapped);
         }
 
         /// The text a page reports of itself, or null for any other
