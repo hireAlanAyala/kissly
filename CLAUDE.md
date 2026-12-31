@@ -74,6 +74,11 @@ We are not trying to convince anyone. We are looking for the person who already 
 8. **Admit our own cost once.** One sentence.
 9. **End on the line they'll repeat.** Then stop.
 
+Two things we never do (owner, 2026-12-31):
+
+- **Never write in a cryptic or technical way.** Use words anyone would say out loud. If a line sounds clever but has to be worked out, say it plainly.
+- **Never leave the reader to arrive at their own conclusion.** Say what each point means for them, in the same paragraph. Don't hint, and don't put two facts side by side and hope.
+
 Leave out examples, code, named tools, Kissly and proof.
 
 Before it goes out, read only the first line of each paragraph. It should still make the argument, and every line should be true.
