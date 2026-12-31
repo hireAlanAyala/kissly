@@ -19,6 +19,24 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - The first `kissly check` after an update adds these lines to a project's list. None of them
     waits for a person, and `check` passes as before: read them in `git diff audit.txt`.
 
+- [#222](https://github.com/hireAlanAyala/kissly/pull/222)
+
+  The mistakes a new person makes first are said where they are, with the cure.
+
+  - The build refuses a function that nothing defines in a page's script and in a `{{ }}` too
+    (`client_function_unknown`), and not only in a handler such as `onclick`. It names the
+    `action.x(...)` that was meant, and says when the function runs on the server.
+  - The build refuses a signal that no page has (`client_signal_unknown`), and a `db.query`, which
+    gives one row, used as a list (`query_used_as_list`): `db.queryAll` was meant. Where only the
+    run can know, the failure names the same cure.
+  - `genId()` in a page's handler was refused as a function that nothing defines. It is the
+    engine's, and passes.
+  - `kissly check` points at the character that is wrong in a test's data, and its help names the
+    project's own actions and statuses. Where a test fails, `= printed:` shows what the handler
+    printed.
+  - `kissly dev` says a failure once: the handlers' processes and the server each said it. A
+    worker that catches a failed query and goes on is said to, once, with the line that asked.
+
 - [#220](https://github.com/hireAlanAyala/kissly/pull/220)
 
   The guide's page about one part of a page (`update-one-part.md`) has the part follow the

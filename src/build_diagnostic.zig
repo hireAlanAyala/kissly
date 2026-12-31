@@ -848,6 +848,7 @@ pub const Kind = enum(u16) {
     write_replace,
     query_all_without_limit,
     query_all_limit_not_number,
+    query_used_as_list,
     // SQL against the project's tables (`annotation_queries.zig`).
     sql_column_unknown,
     sql_table_unknown,
@@ -941,6 +942,7 @@ pub const Kind = enum(u16) {
     client_action_computed,
     client_action_unknown,
     client_function_unknown,
+    client_signal_unknown,
     client_event_unknown,
     client_action_in_binding,
     client_operation_renamed,
@@ -2220,6 +2222,15 @@ const texts_sql = .{
         "write the number in the SQL: `LIMIT 50`. When a page asks for more or fewer, write " ++
             "the most it may ask for, and leave out in the [handle] or the [render] what it " ++
             "did not",
+    ),
+    .query_used_as_list = related_text(
+        "one row is used as a list",
+        "a list's method, and `{name}` is one row",
+        "its queries are here",
+        "`db.query` gives one row, or null when it finds none, and neither has this method: " ++
+            "the call would throw each time",
+        "read a list with `db.queryAll` in the [prefetch], its SQL ending with the most rows " ++
+            "it may give: `{name}: db.queryAll(\"SELECT ... LIMIT 50\", [])`",
     ),
 };
 

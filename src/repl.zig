@@ -64,6 +64,7 @@ const build_diagnostic = @import("build_diagnostic.zig");
 const check_before = @import("check_before.zig");
 const check_failure = @import("check_failure.zig");
 const check_kept = @import("check_kept.zig");
+const check_names = @import("check_names.zig");
 const check_lists = @import("check_lists.zig");
 const check_play = @import("check_play.zig");
 const check_refusal = @import("check_refusal.zig");
@@ -437,7 +438,7 @@ const Reader = struct {
 
     fn read(reader: *Reader, text: []const u8) !Read {
         const arena = reader.arena;
-        var result: Read = .{};
+        var result: Read = .{ .refusals = .{ .names = check_names.of(App) } };
         const parsed = try check_steps.parse_repl(
             arena,
             text,
