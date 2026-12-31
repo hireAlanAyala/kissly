@@ -4,6 +4,7 @@
 // page offers to try again, as a new attempt (retry_payment.ts).
 
 import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "kissly";
+import { assert } from "kissly";
 
 // [prefetch] .payment_declined
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
@@ -13,7 +14,8 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 // [handle] .payment_declined
 export function handle(ctx: HandleContext, db: WriteDb): string {
   const order = ctx.prefetched.order;
-  if (!order) return "not_found";
+  // An order is never deleted.
+  assert(order !== null);
   if (order.payment_status !== "charging") return "ignored";
   db.execute("UPDATE orders SET payment_status = 'declined' WHERE id = ?1", [ctx.id]).expectRows(1);
   return "ok";

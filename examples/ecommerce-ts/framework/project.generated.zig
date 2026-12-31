@@ -797,11 +797,11 @@ pub const operation_statuses = [40][]const Status{
     &.{.ok}, // .purge_login_codes
     &.{ .not_signed_in, .ok }, // .logout_everywhere
     &.{ .not_found, .ignored, .ok }, // .image_failed
-    &.{ .not_found, .ignored, .ok }, // .image_processed
+    &.{ .ignored, .ok }, // .image_processed
     &.{ .not_found, .ignored, .ok }, // .order_email_failed
-    &.{ .not_found, .ignored, .ok }, // .order_email_sent
-    &.{ .not_found, .ignored, .ok }, // .payment_charged
-    &.{ .not_found, .ignored, .ok }, // .payment_declined
+    &.{ .ignored, .ok }, // .order_email_sent
+    &.{ .ignored, .ok }, // .payment_charged
+    &.{ .ignored, .ok }, // .payment_declined
     &.{ .not_found, .ignored, .ok }, // .payment_failed
     &.{ .not_found, .order_not_pending, .not_retryable, .ok }, // .retry_payment
 };
@@ -907,4 +907,4 @@ pub fn schema(comptime Schema: type, comptime Migration: type) Schema {
 /// and of the manifest written with it, as the scanner computed it.
 /// A sidecar states in READY the digest of the build its table was
 /// generated in, and the server refuses a sidecar of another build.
-pub const build_digest: u128 = 0x429aac5fa584bd0dc000521e52c20a94;
+pub const build_digest: u128 = 0xe8193cd12a4819fa8ef0c7b0b365e6bd;

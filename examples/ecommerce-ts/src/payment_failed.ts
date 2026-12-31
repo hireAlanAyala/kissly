@@ -35,6 +35,8 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 export function handle(ctx: HandleContext, db: WriteDb): string {
   const failure = ctx.data as WorkerFailure<{ amount: number; key: string }, { charge_id?: string }>;
   const order = ctx.prefetched.order;
+  // Not an assert, as nothing would run after it: a failure action that
+  // fails is held, and keeps one of its worker's sixteen places.
   if (!order) return "not_found";
   if (order.payment_status !== "charging") return "ignored";
   const charge_id = failure.ended === "operation_failed" &&
