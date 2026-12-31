@@ -194,6 +194,7 @@ comptime {
     _ = @import("dte/shm_process.zig");
     _ = @import("dte/sidecar_dispatch.zig");
     _ = @import("dte/sse.zig");
+    _ = @import("dte/storage_own_writes_test.zig");
     _ = @import("dte/client_wire.zig");
     _ = @import("dte/wire_vectors.zig");
     _ = @import("dte/rust_constants.zig");

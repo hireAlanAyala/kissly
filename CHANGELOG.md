@@ -6,6 +6,20 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#000](https://github.com/hireAlanAyala/kissly/pull/000)
+
+  A site that packs files no longer stops when another program holds the database's lock for over
+  a second, or the disk is full, as a worker that named no action ends.
+
+  - The write that lets that worker's files go has no save round it. Its refusal was taken for a
+    transaction that SQLite had ended, and the next save stopped the server with an assertion.
+  - Now the server runs on and the write is owed: it says one line, ends saves as after a save that
+    met the same, and makes the write later, no sooner than a second on and not while saves are
+    refused. A lock that is kept is waited for once.
+  - The server's six other writes of this kind are in a save's transaction and were right: each is
+    now tested under another program's lock and in a database that cannot grow.
+  - `docs/internal/decision-database.md`, "A server that takes no saves", has each write.
+
 - [#227](https://github.com/hireAlanAyala/kissly/pull/227)
 
   The guide says how to find which function of yours makes an action slow, with Node's profiler.

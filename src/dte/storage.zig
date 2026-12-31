@@ -1325,7 +1325,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             const code = c.sqlite3_exec(self.db, "COMMIT;", null, null, null);
             if (code != c.SQLITE_OK) {
                 if (commit_found_full(self.db)) {
-                    self.own_write_failed("commit: no room", "the end of the save");
+                    self.own_write_failed("commit: no room", "the end of the save", true);
                     return .full;
                 }
                 std.debug.panic("sqlite3_exec failed: {s}", .{c.sqlite3_errmsg(self.db)});
@@ -1507,7 +1507,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             defer _ = c.sqlite3_reset(stmt);
 
             if (c.sqlite3_step(stmt) != c.SQLITE_DONE) {
-                self.own_write_failed("log marker: write refused", "the log's place");
+                self.own_write_failed("log marker: write refused", "the log's place", true);
                 return false;
             }
             // The row was read at startup and only this function
@@ -1591,7 +1591,8 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             defer _ = c.sqlite3_reset(upsert);
 
             if (c.sqlite3_step(upsert) != c.SQLITE_DONE) {
-                self.own_write_failed("revoke: write refused", "a user's sign-out everywhere");
+                const what = "a user's sign-out everywhere";
+                self.own_write_failed("revoke: write refused", what, true);
                 return false;
             }
 
@@ -1601,25 +1602,36 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             defer _ = c.sqlite3_reset(prune);
 
             if (c.sqlite3_step(prune) != c.SQLITE_DONE) {
-                self.own_write_failed("revoke: write refused", "the end of old sign-outs");
+                self.own_write_failed("revoke: write refused", "the end of old sign-outs", true);
                 return false;
             }
             return true;
         }
 
-        /// One of the framework's own writes, `what`, in the transaction
-        /// of a handle, was refused at its step, which was the last call
-        /// on the connection: kept as a handler's write that failed is
-        /// (`write_failure`), for the caller to say with its reference.
+        /// One of the framework's own writes, `what`, was refused at its
+        /// step, which was the last call on the connection: kept as a
+        /// handler's write that failed is (`write_failure`), for the
+        /// caller to say with its reference.
+        ///
+        /// `in_transaction_before`: whether the caller had a transaction
+        /// open as the write began. Only such a one can have been ended
+        /// by SQLite, and only it has a `rollback` to come that clears
+        /// the word of it. A write with none round it (the end of a
+        /// worker's holds, `storage_packs.holds_end`) was asked here as
+        /// "is none open now", so a lock or a full disk left the word
+        /// standing, and the next `begin` stopped the server (found
+        /// 2026-12-31).
         pub fn own_write_failed(
             self: *Storage,
             comptime site: []const u8,
             comptime what: []const u8,
+            in_transaction_before: bool,
         ) void {
             assert(!self.raw_rolled_back);
+            if (!in_transaction_before) assert(!self.in_transaction());
             self.raw_failed_sqlite(site);
             // A full disk can end the transaction itself.
-            if (!self.in_transaction()) self.raw_rolled_back = true;
+            if (in_transaction_before and !self.in_transaction()) self.raw_rolled_back = true;
             const words = ", in the server's own write of " ++ what;
             comptime assert(raw_error_max + words.len <= proto.failure_text_max);
             const said = std.fmt.bufPrint(&self.write_failure_buf, "{s}" ++ words, .{
@@ -1854,7 +1866,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
 
             bind_ok(c.sqlite3_bind_text(stmt, 1, file.ptr, @intCast(file.len), null));
             if (c.sqlite3_step(stmt) != c.SQLITE_DONE) {
-                self.own_write_failed("pack: write refused", "a file's name");
+                self.own_write_failed("pack: write refused", "a file's name", true);
                 return false;
             }
             return true;

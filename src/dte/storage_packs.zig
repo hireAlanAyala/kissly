@@ -217,11 +217,17 @@ fn bind_file(stmt: *c.sqlite3_stmt, index: c_int, file: []const u8) void {
     bind_ok(c.sqlite3_bind_text(stmt, index, file.ptr, @intCast(file.len), null));
 }
 
-/// A write of ours in the transaction under way. False when SQLite refused
-/// it (a full disk): the caller rolls back, as for any write that fails.
+/// A write of ours, in the transaction under way or with none
+/// (`holds_end`). False when SQLite refused it (another program's lock, a
+/// full disk). In a transaction the caller rolls back, as for any write
+/// that fails. With none there is nothing to roll back, and nothing is
+/// left that says there is: the write is still owed, and its caller sees
+/// to it.
 fn written(storage: anytype, stmt: *c.sqlite3_stmt) bool {
+    const in_transaction_before = storage.in_transaction();
     if (c.sqlite3_step(stmt) == c.SQLITE_DONE) return true;
-    storage.own_write_failed("pack: write refused", "a file that is deleted or held");
+    const what = "a file that is deleted or held";
+    storage.own_write_failed("pack: write refused", what, in_transaction_before);
     return false;
 }
 
