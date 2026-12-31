@@ -6,6 +6,19 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#223](https://github.com/hireAlanAyala/kissly/pull/223)
+
+  `audit.txt` says who reads each column: a `reads` line for each action and worker, beside
+  `writes`.
+
+  - It is SQLite's own word on each statement, so what a search for the column's name does not find
+    is there too: `SELECT *`, a view, a trigger, a foreign key. The last three are named, as in
+    `through view open_orders`.
+  - A column that nothing reads has a line that says so. A query that only counts rows has a line
+    for its table. An action written in Zig has a note that what it reads and writes is not listed.
+  - The first `kissly check` after an update adds these lines to a project's list. None of them
+    waits for a person, and `check` passes as before: read them in `git diff audit.txt`.
+
 - [#220](https://github.com/hireAlanAyala/kissly/pull/220)
 
   The guide's page about one part of a page (`update-one-part.md`) has the part follow the
