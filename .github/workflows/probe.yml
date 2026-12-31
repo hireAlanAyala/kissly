@@ -14,12 +14,14 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with: { node-version: '26' }
+      - run: sh zig/download.sh
       - run: npm ci
+      - run: ./zig/zig build native-addon
       - run: |
           for i in $(seq ${{ matrix.load }}); do (while :; do :; done) & done
           end=$((SECONDS + 240)); n=0; bad=0
           while [ $SECONDS -lt $end ]; do
             n=$((n + 1))
-            node packages/client/test/browser_test.js A,Z --browser=firefox > out.txt 2>&1 || { bad=$((bad + 1)); [ $bad -le 6 ] && grep -aE -A2 "FAIL|PROBE|Error" out.txt; }
+            node packages/client/test/browser_test.js Z --browser=firefox > out.txt 2>&1 || { bad=$((bad + 1)); [ $bad -le 6 ] && grep -aE -A2 "FAIL|PROBE|Error" out.txt; }
           done
           head -c 1500 out.txt; echo "RUNS $n BAD $bad"
