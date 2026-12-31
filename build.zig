@@ -91,7 +91,12 @@ fn build_native_addon(
         });
         core.root_module.addImport("stdx", options.stdx_module);
         core.root_module.addOptions("build_options", options.build_options);
-        core.bundle_compiler_rt = true;
+        // The addon has a C library, and takes `memcpy` from it. The
+        // compiler's support code is one object: brought in for anything
+        // (the stack probe), it would bring its own `memcpy`, a slow one,
+        // and that one would be used.
+        core.bundle_compiler_rt = false;
+        core.root_module.stack_check = false;
 
         const lib = b.addLibrary(.{
             .name = "shm",

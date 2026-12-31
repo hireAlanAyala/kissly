@@ -22,6 +22,18 @@
 //! commit: how a difference planted in a copy is shown to be caught.
 //!
 //! It fails unless every seed is equal and every named line fits its rule.
+//!
+//! What it does not see:
+//! - What changes no byte of a line: a system call, a yield of the
+//!   processor, time. `one_processor_test.ts` counts the yields.
+//! - What ends the process (the transcript's header lists those cases).
+//! - Its own faults. Nothing tests this file or the transcript: with the
+//!   lines compared only in part, or a field no longer written, it says
+//!   "equal" for two trees that differ. Before trusting an "equal", plant
+//!   a difference in a copy of the head and see it found (`--base-tree`).
+//! - No gate runs it, and its base is a commit: `test-adapter` runs the
+//!   transcript on the tree alone, which shows that every kind of step
+//!   was seen and compares nothing.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -194,23 +206,30 @@ fn transcript_run(
     options: Options,
     out: []const u8,
 ) !Run {
-    const result = try shell.exec_raw(
-        "node --import tsx {script} --tree={tree} --seed={seed} --steps={steps} " ++
-            "--section={section} --out={out}",
+    // Its standard error goes to a file: the native code says there each
+    // answer it refuses for its request id, which the section of named
+    // differences makes thousands of. The file's end is what a run that
+    // failed says.
+    const says_path = try shell.fmt("{s}.says", .{out});
+    const command = try shell.fmt(
+        "exec node --import tsx {s} --tree={s} --seed={d} --steps={d} --section={s} " ++
+            "--out={s} 2> {s}",
         .{
-            .script = transcript_path,
-            .tree = side.tree,
-            .seed = options.seed,
-            .steps = options.steps,
-            .section = @tagName(options.section),
-            .out = out,
+            transcript_path,           side.tree, options.seed, options.steps,
+            @tagName(options.section), out,       says_path,
         },
     );
+    const result = try shell.exec_raw("sh -c {command}", .{ .command = command });
+    const says = try shell.cwd.readFileAlloc(shell.arena.allocator(), says_path, says_size_max);
     return .{
         .whole = result.term == .Exited and result.term.Exited == 0,
-        .says = result.stderr,
+        .says = says[says.len -| says_shown_max..],
     };
 }
+
+/// A run's standard error: a line of 150 bytes for each refused answer.
+const says_size_max = 64 * 1024 * 1024;
+const says_shown_max = 4096;
 
 // ---------------------------------------------------------------------
 // One seed.

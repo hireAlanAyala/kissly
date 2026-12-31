@@ -392,6 +392,11 @@ pub fn LibraryType(comptime Plant: type) type {
             /// finds nothing gives it up, since what the process waits
             /// for cannot come while it looks.
             processor_one: bool = false,
+            /// A process of requests took a CALL since its last take that
+            /// found none. It takes until none is left, so the take that
+            /// ends a round that ran something is not a look that found
+            /// nothing: the processor is not given up for it.
+            round_served: std.atomic.Value(bool) = .init(false),
             /// The tickets held: a worker process with one has a run on.
             held: std.atomic.Value(u32) = .init(0),
             /// When a CALL was last taken or finished, monotonic.
@@ -811,10 +816,21 @@ pub fn LibraryType(comptime Plant: type) type {
                 .none => {
                     call_out.* = std.mem.zeroes(Call);
                     call_out.idle_ms = idle_now(instance);
-                    look_empty(instance);
+                    // A load and a store, not one step: takes are one at a
+                    // time, and this is every look of a process that waits.
+                    if (instance.round_served.load(.monotonic)) {
+                        instance.round_served.store(false, .monotonic);
+                    } else {
+                        look_empty(instance);
+                    }
                     return .none;
                 },
                 .call => |call| {
+                    // A worker process looks once for a run, and every
+                    // look of its that finds none is an empty one.
+                    if (instance.role == .requests) {
+                        instance.round_served.store(true, .monotonic);
+                    }
                     _ = instance.held.fetchAdd(1, .monotonic);
                     instance.worked_ns.store(monotonic_ns(), .monotonic);
                     const base = @intFromPtr(call.frame.ptr);
@@ -1414,7 +1430,8 @@ pub fn header_write(writer: anytype) !void {
     try writer.writeAll(
         \\/* yields: the looks that found nothing and gave the processor up, on
         \\   a machine that gives this process one (sidecar_take NONE,
-        \\   sidecar_reply WAITING). */
+        \\   sidecar_reply WAITING). A process of requests takes until NONE:
+        \\   the NONE that ends a round that took a CALL is not such a look. */
         \\
     );
     try header_struct(writer, Counters, "sidecar_counters");

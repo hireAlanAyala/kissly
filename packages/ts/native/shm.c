@@ -123,6 +123,7 @@ typedef struct {
   sidecar_frame *frame;
   uint8_t *copy; // SIDECAR_FRAME_MAX bytes: what the core copies a frame into
   uint32_t slot_count;
+  uint32_t role; // SIDECAR_ROLE_REQUESTS or SIDECAR_ROLE_WORKER
   region_run *runs; // slot_count of them
   bool polling; // inside pollRequests: its callback may not close the region
 } region;
@@ -207,7 +208,7 @@ static napi_value region_open(napi_env env, napi_callback_info info, uint32_t ro
   if (protocol != (int64_t)about.protocol || frame_max != (int64_t)about.frame_max) {
     snprintf(message, sizeof(message),
              "this JavaScript was generated for protocol %lld and frames of %lld bytes, and the "
-             "native addon beside it is of protocol %u and frames of %u: rebuild the native addon",
+             "native addon beside it is of protocol %u and frames of %u: run `kissly build`, which puts both in place",
              (long long)protocol, (long long)frame_max, about.protocol, about.frame_max);
     return fail(env, message);
   }
@@ -248,6 +249,7 @@ static napi_value region_open(napi_env env, napi_callback_info info, uint32_t ro
   if (status == SIDECAR_OK) status = sidecar_info_read(opened->core, &region_info);
   if (status == SIDECAR_OK) {
     opened->slot_count = region_info.slot_count;
+    opened->role = role;
     opened->runs = calloc(region_info.slot_count, sizeof(region_run));
   }
   if (status != SIDECAR_OK || opened->runs == NULL) {
@@ -291,6 +293,27 @@ static region *handle_arg(napi_env env, napi_callback_info info, const char *cal
   return region_of(env, argv[0], call);
 }
 
+// Whether the region is of the role the call is for: a poll takes
+// requests, the worker calls a worker's runs. Thrown when not.
+static bool role_is(napi_env env, const region *opened, uint32_t role, const char *call) {
+  if (opened->role == role) return true;
+  char message[96];
+  snprintf(message, sizeof(message), "%s: a handle of %s", call,
+           role == SIDECAR_ROLE_REQUESTS ? "openWorkers" : "openRequests");
+  napi_throw_error(env, NULL, message);
+  return false;
+}
+
+// The bytes of a Buffer or a Uint8Array. Nothing else is bytes: another
+// typed array's length counts elements.
+static bool bytes_of(napi_env env, napi_value value, void **data, size_t *len) {
+  bool is_typed = false;
+  napi_typedarray_type type = napi_int8_array;
+  if (napi_is_typedarray(env, value, &is_typed) != napi_ok || !is_typed) return false;
+  if (napi_get_typedarray_info(env, value, &type, len, data, NULL, NULL) != napi_ok) return false;
+  return type == napi_uint8_array;
+}
+
 static napi_value close_region(napi_env env, napi_callback_info info) {
   region *opened = handle_arg(env, info, "closeRegion");
   if (opened == NULL) return NULL;
@@ -316,7 +339,8 @@ static napi_value processor_yields_read(napi_env env, napi_callback_info info) {
 //
 // pollRequests(handle, callback) → how many CALLs were answered
 //   callback(slotIndex, funcIndex, requestId, argsBuffer) → resultBuffer
-//   funcIndex: 0=route, 1=prefetch, 2=handle, 3=render, -1=unknown
+//   funcIndex: 0=route, 1=prefetch, 2=handle, 3=render, 4=handle_render,
+//   5=route_prefetch, 6=submitted_prefetch, -1=unknown
 //   argsBuffer is a copy of the process's own: the frame is used again
 //   by the next CALL, and a handler may keep what it was given.
 //   CALLs are taken until none is left, at most one for each slot: a
@@ -354,6 +378,7 @@ static napi_value poll_requests(napi_env env, napi_callback_info info) {
   if (argc != 2) return fail(env, "pollRequests takes 2 arguments");
   region *opened = region_of(env, argv[0], "pollRequests");
   if (opened == NULL) return NULL;
+  if (!role_is(env, opened, SIDECAR_ROLE_REQUESTS, "pollRequests")) return NULL;
   if (opened->polling) return fail(env, "pollRequests: from inside the region's own poll");
   napi_value callback = argv[1];
   int found = 0;
@@ -399,16 +424,7 @@ static napi_value poll_requests(napi_env env, napi_callback_info info) {
 
     void *result_data = NULL;
     size_t result_len = 0;
-    bool is_buf = false;
-    napi_is_buffer(env, js_result, &is_buf);
-    if (is_buf) {
-      napi_get_buffer_info(env, js_result, &result_data, &result_len);
-    } else {
-      napi_is_typedarray(env, js_result, &is_buf);
-      if (is_buf) {
-        napi_get_typedarray_info(env, js_result, NULL, &result_len, &result_data, NULL, NULL);
-      }
-    }
+    bool is_buf = bytes_of(env, js_result, &result_data, &result_len);
     if (!is_buf || result_len == 0) {
       call_abandon(opened, &call);
       continue;
@@ -425,19 +441,33 @@ static napi_value poll_requests(napi_env env, napi_callback_info info) {
       napi_throw_range_error(env, NULL, message);
       return NULL;
     }
-    // Checked by the core, then copied into the answer area, then `done`.
-    status = sidecar_finish(opened->core, call.ticket, (const uint8_t *)result_data,
-                            (uint32_t)result_len);
-    if (status == SIDECAR_NOT_THIS_CALL) {
-      char message[160];
-      snprintf(message, sizeof(message),
-               "pollRequests: a result that does not begin with the request id of its CALL "
-               "(%llu): not written, and the CALL is finished with nothing",
-               (unsigned long long)call.request_id);
+    // An answer that does not begin with its CALL's request id: the core
+    // refuses it below and finishes the CALL with nothing, and the server,
+    // which sees no more than that, ends this process at once. The cause
+    // is said here, on standard error, before the finish can be seen: the
+    // throw's words would come too late to be printed.
+    const uint8_t *answer = (const uint8_t *)result_data;
+    uint64_t answer_id = 0;
+    for (size_t at = 1; at < 9 && at < result_len; at++) answer_id = answer_id << 8 | answer[at];
+    if (result_len < 9 || answer_id != call.request_id) {
+      char message[168];
+      int said = snprintf(message, sizeof(message),
+                          "pollRequests: a result that does not begin with the request id of "
+                          "its CALL (%llu): not written, and the CALL is finished with nothing\n",
+                          (unsigned long long)call.request_id);
+      ssize_t written = write(STDERR_FILENO, message, (size_t)said);
+      (void)written;
+      status = sidecar_finish(opened->core, call.ticket, answer, (uint32_t)result_len);
+      // The core's check is this one: it cannot have taken the answer.
+      if (status != SIDECAR_NOT_THIS_CALL) abort();
+      message[said - 1] = 0;
       return fail(env, message);
     }
-    // TOO_LONG was refused above; NOT_HELD and QUERY_STANDS cannot be: the
-    // CALL was taken in this call, on the one thread, and asks nothing.
+    // Checked by the core, then copied into the answer area, then `done`.
+    status = sidecar_finish(opened->core, call.ticket, answer, (uint32_t)result_len);
+    // NOT_THIS_CALL and TOO_LONG were refused above; NOT_HELD and
+    // QUERY_STANDS cannot be: the CALL was taken in this call, on the one
+    // thread, and asks nothing.
     if (status != SIDECAR_OK) abort();
     found++;
   }
@@ -505,6 +535,7 @@ static int worker_args(napi_env env, napi_callback_info info, size_t argc_expect
   }
   *opened = region_of(env, argv[0], call);
   if (*opened == NULL) return 0;
+  if (!role_is(env, *opened, SIDECAR_ROLE_WORKER, call)) return 0;
   bool lossless = false;
   if (napi_get_value_uint32(env, argv[1], index) != napi_ok || *index >= (*opened)->slot_count) {
     napi_throw_range_error(env, NULL, "a worker slot past the region");
@@ -589,6 +620,7 @@ static int worker_finish_checked(napi_env env, region *opened, region_run *run, 
 
 static napi_value take_worker(napi_env env, napi_callback_info info) {
   region *opened = handle_arg(env, info, "takeWorker");
+  if (opened != NULL && !role_is(env, opened, SIDECAR_ROLE_WORKER, "takeWorker")) return NULL;
   if (opened == NULL) return NULL;
   napi_value result;
   napi_get_null(env, &result);
@@ -670,10 +702,9 @@ static napi_value worker_query(napi_env env, napi_callback_info info) {
   }
   void *query = NULL;
   size_t query_len = 0;
-  bool is_buf = false;
-  napi_is_typedarray(env, argv[4], &is_buf);
-  if (!is_buf) return fail(env, "workerQuery: the QUERY is a Uint8Array");
-  napi_get_typedarray_info(env, argv[4], NULL, &query_len, &query, NULL, NULL);
+  if (!bytes_of(env, argv[4], &query, &query_len)) {
+    return fail(env, "workerQuery: the QUERY is a Uint8Array");
+  }
   if (query_len == 0 || query_len > SIDECAR_FRAME_MAX) {
     napi_throw_range_error(env, NULL, "workerQuery: a QUERY of 1 byte to the slot's area");
     return NULL;
@@ -772,13 +803,10 @@ static napi_value worker_finish(napi_env env, napi_callback_info info) {
   if (run == NULL) return NULL;
   void *data = NULL;
   size_t len = 0;
-  bool is_buf = false;
-  napi_is_typedarray(env, argv[3], &is_buf);
-  if (!is_buf) {
+  if (!bytes_of(env, argv[3], &data, &len)) {
     if (!worker_finish_checked(env, opened, run, index, NULL, 0, "workerFinish")) return NULL;
     return fail(env, "workerFinish: the RESULT is a Uint8Array");
   }
-  napi_get_typedarray_info(env, argv[3], NULL, &len, &data, NULL, NULL);
   if (len == 0 || len > SIDECAR_FRAME_MAX) {
     if (!worker_finish_checked(env, opened, run, index, NULL, 0, "workerFinish")) return NULL;
     napi_throw_range_error(env, NULL, "workerFinish: a RESULT of 1 byte to the slot's area: "

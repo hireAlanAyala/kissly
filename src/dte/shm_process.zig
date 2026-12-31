@@ -437,17 +437,23 @@ pub fn CoreType(comptime Plant: type) type {
 
             const count: u8 = @intCast(core.slots.len);
             assert(core.cursor < count);
-            for (0..count) |step| {
-                const index: u8 = @intCast((core.cursor + step) % count);
+            // Round the region without a division for each slot: this is
+            // every look of a process that waits.
+            var index: u8 = core.cursor;
+            for (0..count) |_| {
+                assert(index < count);
+                const next: u8 = if (index + 1 == count) 0 else index + 1;
                 switch (core.slot_take(index, frame)) {
                     .none, .other => {},
                     .refused => |why| core.refused.getPtr(why).* += 1,
                     .call => |call| {
-                        core.cursor = (index + 1) % count;
+                        core.cursor = next;
                         return .{ .call = call };
                     },
                 }
+                index = next;
             }
+            assert(index == core.cursor);
             return .none;
         }
 

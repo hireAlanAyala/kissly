@@ -22,11 +22,12 @@ const mine = 0x1111_2222_3333_4444n;
 /** The request id of every CALL here. */
 const requestId = 7n;
 
-/** A region of one slot, as the server makes it, and its view of it. */
+/** A region of two slots, as the server makes it, and its view of it. A
+ *  process that ran the CALL in the first looks on, at the second. */
 function regionMake(name: string): Buffer {
   const slotSize = HandoffRegion.blockSize + frameMax * 2;
-  const bytes = Buffer.alloc(HandoffRegion.regionHeaderSize + slotSize);
-  bytes.writeUInt16LE(1, 0);
+  const bytes = Buffer.alloc(HandoffRegion.regionHeaderSize + 2 * slotSize);
+  bytes.writeUInt16LE(2, 0);
   bytes.writeUInt32LE(frameMax, 4);
   writeFileSync(`/dev/shm/${name}`, bytes);
   return shmAddon().mmapShm(`/${name}`, bytes.length);
@@ -86,6 +87,9 @@ function looks(): Record<string, number> {
     publish(region, "charge");
     let call: any = null;
     look(workers, "workers: a run", () => { call = addon.takeWorker(workers); });
+    look(workers, "workers: no other run", () => {
+      if (addon.takeWorker(workers) !== null) throw new Error("a run no server gave");
+    });
     look(workers, "workers: a query handed over", () => {
       if (!addon.workerQuery(workers, call.slot, call.assignment, 1, frameOf(0x12))) {
         throw new Error("the run was stopped");
@@ -143,12 +147,13 @@ function check(name: string, seen: Record<string, number>, given_up: string[]): 
       console.error(`  ${name}: ${look}: FAILED: given up ${yields} times, not ${expected}`);
     }
   }
-  if (Object.keys(seen).length !== 7) throw new Error("a look was not made");
+  if (Object.keys(seen).length !== 8) throw new Error("a look was not made");
 }
 
 const allowed = processorsAllowed();
 check("one processor", looksOn(allowed.slice(0, 1)),
-  ["requests: none", "workers: no run", "workers: its answer not there yet"]);
+  ["requests: none", "workers: no run", "workers: no other run",
+    "workers: its answer not there yet"]);
 if (allowed.length > 1) check("two processors", looksOn(allowed.slice(0, 2)), []);
 
 if (failed > 0) {

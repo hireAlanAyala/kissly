@@ -240,6 +240,40 @@ function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer
   regionEnd(region);
 }
 
+// --- An answer is the run's own bytes: not the memory that the next
+// answer's frame, or the next CALL's, is copied into.
+{
+  const region = regionMake();
+  const slots = slotsOpen(region, mine);
+  const g = publish(region, 0, mine, 22n, "w");
+  const call = slots.take() as WorkerCall;
+  const query = Buffer.from([0x12, 0, 0, 0, 0, 0, 0, 0, 22, 0, 0, 0, 1, 0x41, 0, 0]);
+  const answerTo = (k: number, frame: Buffer): Uint8Array => {
+    query.writeUInt16BE(k - 1, 9);
+    slots.query(call, k, query);
+    requestWrite(region, 0, frame);
+    wordSet(region, 0, HandoffRegion.reply, g + BigInt(k));
+    const reply = slots.reply(call, k, k - 1);
+    return reply.kind === "answer" ? reply.frame : new Uint8Array(0);
+  };
+  const frame1 = queryResult(22n, 0, [1, 1, 1, 1, 1, 1, 1, 1]);
+  const frame2 = queryResult(22n, 1, [2, 2, 2, 2, 2, 2, 2, 2]);
+  const kept1 = answerTo(1, frame1);
+  check("the first answer is given", frame1.equals(kept1));
+  const kept2 = answerTo(2, frame2);
+  check("the second answer is given", frame2.equals(kept2));
+  check("the first, kept, is unchanged by the second", frame1.equals(kept1),
+    Buffer.from(kept1).toString("hex"));
+  publish(region, 1, mine, 23n, "another_worker");
+  const callNext = slots.take();
+  check("another run's CALL is taken", callNext?.requestId === 23n);
+  check("both answers, kept, are unchanged by that CALL",
+    frame1.equals(kept1) && frame2.equals(kept2), Buffer.from(kept2).toString("hex"));
+  slots.finishNothing(call);
+  if (callNext !== null) slots.finishNothing(callNext);
+  regionEnd(region);
+}
+
 // --- A stop with no QUERY standing: the next is refused, nothing stored.
 {
   const region = regionMake();

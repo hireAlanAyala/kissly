@@ -2,8 +2,8 @@
 //!
 //! The server and the process of the handlers look at shared memory without
 //! a pause. With one processor between them, each gives it up after a look
-//! that found nothing (`dte/processor.zig`, and `look_empty` of
-//! `packages/ts/native/shm.c`). Without that, in either of the two, a
+//! that found nothing (`dte/processor.zig`, and `look_empty` of the core,
+//! `sidecar_core.zig`). Without that, in either of the two, a
 //! request waits until Linux takes the processor from the one that looks,
 //! and the site is as right and very slow: nothing but a clock finds it.
 //!

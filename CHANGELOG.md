@@ -25,8 +25,9 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
       CALL is finished with nothing and the call throws. It used to be stored for the
       server to refuse. The visitor gets the same failure page, and the database is the
       same. A request's poll takes one CALL at a time, so no other CALL is held when it
-      throws; the process ends by the throw and the server starts another, as it did for
-      an answer too long for a slot.
+      throws. The server ends the process, as it does for any answer that is not one, and
+      starts another; the process says the cause on its standard error before the CALL
+      is finished, since the server's own line says only that it finished with no answer.
     - Requests that wait together are run starting after the slot served last, round the
       region. They used to be run from slot 0 each time, so a waiting request no longer
       waits behind every lower slot. No document promised an order.
@@ -43,6 +44,23 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     reported as a race; request areas that cannot be written (`RegionMap` in
     `src/dte/shm_process.zig`); the ordered loads and stores on ARM, counted per function
     (`handoff_checks.sh disasm`).
+  - On a machine with one processor a process of requests gives the processor up after a
+    poll that found nothing, and not after one that ran a request, as before: the core
+    does not count the take that ends a round that ran something as an empty look.
+    `one_processor_test.ts` counts it, in a region of two slots.
+  - The native code takes bytes from a `Buffer` or a `Uint8Array` only (another typed
+    array's length counts elements), and a handle is of one role: a poll on a worker
+    region's, or a worker call on the request region's, throws.
+  - The file Node loads takes `memcpy` and `memset` from the C library, as it did. With the
+    core's stack probe came the compiler's support code and its own slow `memcpy`, which
+    every copy of a CALL and an answer then used: the core in the addon is built without
+    either. The file is 281 KB, not 472 KB, and exports 20 names, not 476. The core's look
+    over the slots divides nothing.
+  - An attack on this change planted 28 faults in the native code and the JavaScript
+    above it. Seven were caught by no test that runs: each has one now, in
+    `shm_poll_test.ts` and `worker_slot_test.ts` (what a handler was given and a query's
+    answer are copies; what a poll counts; the number of each function name; a close or a
+    poll from inside a poll; a collected handle gives its core back).
 
   Two versions of the native code under the TypeScript SDK can be given the same calls and
   compared to the byte: `zig build scripts -- handoff-compare --base=<commit>`. It is what a
