@@ -346,9 +346,15 @@ An experiment that shows one of these is needed moves it to stage 4.
 - **Kept, and waiting for an application that needs them**
   (`ideas-kept-and-dropped.md`): `pack.info`, a stored file's size and kind;
   a mark for a part of a page that an update leaves alone.
-- **What touches what** (`code-map.md`): as text, then drawn beside the Next.js
-  comparison. A list like it did not clearly help six readers, so it is tried on
-  changes before anything is built (`copies-that-must-agree.md`).
+- **What touches what, asked on the command line** (`code-map.md`; owner,
+  2026-12-30): name a column, an action, a worker or a page, and the answer is
+  data that a language model can understand: what changes it, what reads it, who
+  asks for it. Sketched as `kissly touches`; the name, the form of the output
+  and its place in the order are open (`copies-that-must-agree.md`, "As data").
+  Then the same answers drawn, beside the Next.js comparison; the drawn map may
+  run partly on the command (the owner's idea, not settled). A list like it did
+  not clearly help six readers, so it is tried on changes before anything is
+  built: the owner said to run that trial, 2026-12-30, and it is under way.
 - **A level for the agent file** (owner, 2026-12-29): built. The person says
   how much time and money to trade for correctness, and a project's `AGENTS.md`
   asks for that much. Before, every project was asked for the whole loop.

@@ -12,9 +12,13 @@ writes, which pages and workers call it, and which other actions meet it in
 the same tables. It answers "if I change this, what else can move?", one of
 our promises (`../internal/promises.md`). Text first: an agent reads it too.
 
+The owner, 2026-12-30: it is asked on the command line, its output is more
+data than prose, so that a language model can understand it, and it is on the
+roadmap (`mvp-map.md`). The sketch, `kissly touches`, and what is still open:
+`copies-that-must-agree.md`, "As data".
+
 The build and `check` know most of it: the actions, their queries, who writes
-which column (`audit.txt`). To look at first: whether this belongs in
-`audit.txt`, or needs a command.
+which column (`audit.txt`). What no file says yet is who reads a column.
 
 **Tried once, and not shown to help**: six readers looked for known faults, three with
 a list of where actions meet (4, 4 and 2 of eight found) and three without (1, 2 and
