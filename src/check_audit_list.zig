@@ -1,7 +1,8 @@
 //! The list an auditor reads (`audit.txt`), as text: the project's rules
-//! and what reached each, who writes each column, how each query finds its
-//! rows, and the steps the rows took. What the code says is given (`audit_facts.zig`), and what the
-//! tests reached (`Seen`, collected by `check_audit.zig`).
+//! and what reached each, who writes and who reads each column, how each
+//! query finds its rows, and the steps the rows took. What the code says is
+//! given (`audit_facts.zig`), and what the tests reached (`Seen`, collected
+//! by `check_audit.zig`).
 //!
 //! One fact is one line, whole by itself, so that `grep` is the search
 //! and `git diff` the review (`docs/internal/decision-plain-text.md`):
@@ -10,6 +11,7 @@
 //!     rule     cancel_order not_found  src/cancel_order.ts    NOT REACHED
 //!     rule     forget_me deletes a packed file  src/forget_me.ts   NOT REACHED
 //!     writes   orders.status cancel_order  src/cancel_order.ts   a change
+//!     reads    orders.status list_orders  src/list_orders.ts     in its SQL
 //!     query    list_orders orders  src/list_orders.ts     finds by orders.user_id
 //!     step     orders.status pending -> cancelled cancel_order   seen in paid.test
 //!
@@ -215,7 +217,7 @@ pub const Alike = struct {
 /// action.
 pub const Named = struct { worker: []const u8, action: []const u8, failure: []const u8 };
 
-const Kind = enum { note, rule, writes, deletes, query, step };
+const Kind = enum { note, rule, writes, deletes, reads, query, step };
 
 const Line = struct {
     kind: Kind,
@@ -304,6 +306,7 @@ pub fn lines_make(arena: std.mem.Allocator, facts: *const Facts, seen: *const Se
     const notes_end = maker.lines.items.len;
     try rules_make(&maker);
     try writers_make(&maker);
+    try readers_make(&maker);
     try queries_make(&maker);
     try steps_make(&maker);
     // Among the notes, and only in a list that has the words: every
@@ -341,6 +344,11 @@ fn notes_make(maker: *Maker) !void {
         "`held by the database`: SQLite refuses every write that breaks it. No test is asked for",
         "`writes` and `deletes`: the actions whose SQL writes a column or deletes rows, tested " ++
             "or not",
+        "`reads`: the actions and workers whose SQL reads a column, tested or not, as SQLite " ++
+            "says it of each statement. To fetch it, to find rows by it or to change it: " ++
+            "what the code then does with it is not said",
+        "`through`: no SQL of the action's own reads it. A view, a trigger or a foreign key " ++
+            "that its SQL sets off does. A view reads each column it has, asked for or not",
         "`query`: how SQLite finds the rows of each query in the code, tested or not, and of " ++
             "the triggers and foreign keys it sets off. A fact, and no fault: a small table may " ++
             "well be read whole",
@@ -491,6 +499,59 @@ fn writers_make(maker: *Maker) !void {
         const subject = try maker.print("{s} {s}  {s}", .{ found.table, found.action, found.file });
         try maker.add(.deletes, subject, "its rows");
     }
+}
+
+/// By column, in the schema's order; then what is read of a table and is no
+/// column of it.
+fn readers_make(maker: *Maker) !void {
+    const facts = maker.facts;
+    for (facts.columns, 0..) |*column, index| {
+        var read = false;
+        for (facts.reads) |*found| {
+            const name = found.column orelse continue;
+            if (!std.mem.eql(u8, found.table, column.table)) continue;
+            if (!std.mem.eql(u8, name, column.name)) continue;
+            read = true;
+            try reader_make(maker, found);
+        }
+        if (!read) {
+            const subject = try maker.print("{s}.{s}", .{ column.table, column.name });
+            try maker.add(.reads, subject, "NO ACTION OR WORKER READS IT");
+        }
+        const last = index + 1 == facts.columns.len or
+            !std.mem.eql(u8, facts.columns[index + 1].table, column.table);
+        if (!last) continue;
+        for (facts.reads) |*found| {
+            if (!std.mem.eql(u8, found.table, column.table)) continue;
+            if (found.column) |name| {
+                if (column_known(facts, found.table, name)) continue;
+            }
+            try reader_make(maker, found);
+        }
+    }
+}
+
+fn column_known(facts: *const Facts, table: []const u8, name: []const u8) bool {
+    for (facts.columns) |*column| {
+        if (!std.mem.eql(u8, column.table, table)) continue;
+        if (std.mem.eql(u8, column.name, name)) return true;
+    }
+    return false;
+}
+
+fn reader_make(maker: *Maker, found: *const audit_facts.Read) !void {
+    const subject = try maker.print("{s}{s}{s} {s}  {s}", .{
+        found.table,  if (found.column == null) "" else ".", found.column orelse "",
+        found.action, found.file,
+    });
+    if (found.through.len > 0) {
+        const through = try std.mem.join(maker.arena, ", ", found.through);
+        return maker.add(.reads, subject, try maker.print("through {s}", .{through}));
+    }
+    try maker.add(.reads, subject, if (found.column == null)
+        "whether it has rows, or how many"
+    else
+        "in its SQL");
 }
 
 fn queries_make(maker: *Maker) !void {
@@ -898,6 +959,36 @@ const test_facts: Facts = .{
         .{ .column = 0, .action = "fix", .file = "src/fix.ts", .makes = true, .changes = true },
     },
     .deletes = &.{.{ .table = "orders", .action = "purge", .file = "src/purge.ts" }},
+    .reads = &.{
+        .{
+            .table = "orders",
+            .column = null,
+            .action = "count",
+            .file = "src/count.ts",
+            .through = &.{},
+        },
+        .{
+            .table = "orders",
+            .column = "rowid",
+            .action = "newest",
+            .file = "src/newest.ts",
+            .through = &.{},
+        },
+        .{
+            .table = "orders",
+            .column = "state",
+            .action = "charge",
+            .file = "src/charge.ts",
+            .through = &.{},
+        },
+        .{
+            .table = "orders",
+            .column = "state",
+            .action = "purge",
+            .file = "src/purge.ts",
+            .through = &.{ "trigger kept", "a foreign key" },
+        },
+    },
     .queries = &.{
         .{ .action = "buy", .name = "stock", .file = "src/buy.ts", .how = "reads all of stock" },
         .{ .action = "buy", .name = "stock", .file = "src/buy.ts", .how = "sorts for ORDER BY" },
@@ -979,6 +1070,11 @@ test "audit list: every line there is" {
         \\writes orders.state fix src/fix.ts in a new row, and in one there is
         \\writes orders.note NO ACTION WRITES IT
         \\deletes orders purge src/purge.ts its rows
+        \\reads orders.state charge src/charge.ts in its SQL
+        \\reads orders.state purge src/purge.ts through trigger kept, a foreign key
+        \\reads orders.note NO ACTION OR WORKER READS IT
+        \\reads orders count src/count.ts whether it has rows, or how many
+        \\reads orders.rowid newest src/newest.ts in its SQL
         \\query buy stock src/buy.ts reads all of stock
         \\query buy stock src/buy.ts sorts for ORDER BY
         \\step orders.state (new) -> "" buy seen in a.test, b.test
@@ -1198,6 +1294,25 @@ test "audit list: a list in the words of before is compared, and not taken for a
     const lost = try compare(arena, &test_facts, before, fewer_lines);
     try testing.expectEqual(@as(usize, 1), lost.lost.len);
     try testing.expectEqualStrings("rule buy ok src/buy.ts", lost.lost[0].key);
+}
+
+test "audit list: a list of before `reads` lines is taken as it is: nothing waits" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const seen = try test_seen(arena, &test_steps);
+    const lines = try lines_make(arena, &test_facts, &seen);
+    var before: std.ArrayListUnmanaged(u8) = .empty;
+    var reads: u32 = 0;
+    for (lines) |*line| {
+        if (line.kind == .reads) reads += 1 else {
+            try line_write(before.writer(arena), line);
+            try before.append(arena, '\n');
+        }
+    }
+    try testing.expectEqual(@as(u32, 5), reads);
+    try testing.expect((try compare(arena, &test_facts, before.items, lines)).none());
 }
 
 test "audit list: while it waits it says what is reached now, and waits the same" {

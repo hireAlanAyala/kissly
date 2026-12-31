@@ -17,6 +17,8 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 export function handle(ctx: HandleContext, db: WriteDb): string {
   const failure = ctx.data as WorkerFailure<{ url: string }>;
   const product = ctx.prefetched.product;
+  // Not an assert, as nothing would run after it: a failure action that
+  // fails is held, and keeps one of its worker's sixteen places.
   if (!product) return "not_found";
   if (product.image_status !== "processing") return "ignored";
   if (product.image_url !== failure.data.url) return "ignored";

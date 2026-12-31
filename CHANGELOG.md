@@ -10,6 +10,27 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
   The guide says how to find which function of yours makes an action slow, with Node's profiler.
 
+- [#225](https://github.com/hireAlanAyala/kissly/pull/225)
+
+  The guide has an agent close each new status that no test reached (`level-growing.md`, step 4):
+  a test, an `assert` where the code rules it out, or a word to the person why it stays.
+
+  - `kissly check` is as it was: such a status is listed in `audit.txt` and fails nothing. Why it
+    does not fail is in `docs/internal/decision-rejected-checks.md`.
+
+- [#223](https://github.com/hireAlanAyala/kissly/pull/223)
+
+  `audit.txt` says who reads each column: a `reads` line for each action and worker, beside
+  `writes`.
+
+  - It is SQLite's own word on each statement, so what a search for the column's name does not find
+    is there too: `SELECT *`, a view, a trigger, a foreign key. The last three are named, as in
+    `through view open_orders`.
+  - A column that nothing reads has a line that says so. A query that only counts rows has a line
+    for its table. An action written in Zig has a note that what it reads and writes is not listed.
+  - The first `kissly check` after an update adds these lines to a project's list. None of them
+    waits for a person, and `check` passes as before: read them in `git diff audit.txt`.
+
 - [#222](https://github.com/hireAlanAyala/kissly/pull/222)
 
   The mistakes a new person makes first are said where they are, with the cure.
