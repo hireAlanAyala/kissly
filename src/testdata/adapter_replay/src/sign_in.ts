@@ -7,7 +7,7 @@ import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleCont
 // match POST /sign-in
 export function route(req: RouteRequest): RouteResult | null {
   const account = accountRead(req.body);
-  if (account === null || !/^[0-9a-f]{32}$/.test(account) || /^0+$/.test(account)) return null;
+  if (account === null || account === "") return null;
   return { id: account };
 }
 

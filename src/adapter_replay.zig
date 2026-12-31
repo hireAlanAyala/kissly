@@ -320,6 +320,8 @@ const item_names = [_][]const u8{
     "\u{1f600}" ** 51,
 };
 
+/// Accounts that are none, most of them ids that are none, which each
+/// adapter tells from an id by itself.
 const sign_in_bodies_bad = [_][]const u8{
     "",
     "no",
@@ -330,6 +332,26 @@ const sign_in_bodies_bad = [_][]const u8{
     "{\"account\":\"B3\"}",
     "{\"account\":\"0000000000000000000000000000000G\"}",
     "{\"account\":\"00000000000000000000000000000000\"}",
+    "{\"account\":\"00000000-0000-0000-0000-000000000000\"}",
+    "{\"account\":\"-\"}",
+    "{\"account\":\"" ++ "a" ** 31 ++ "\"}",
+    "{\"account\":\"" ++ "a" ** 33 ++ "\"}",
+    "{\"account\":\"" ++ "A" ** 32 ++ "\"}",
+    "{\"account\":\"" ++ "a" ** 15 ++ "_" ++ "a" ** 16 ++ "\"}",
+    "{\"account\":\"+" ++ "a" ** 31 ++ "\"}",
+    "{\"account\":\" " ++ "a" ** 32 ++ "\"}",
+    // Longer than what is told of it, cut inside a character or beside one.
+    "{\"account\":\"" ++ "a" ** 100 ++ "\"}",
+    "{\"account\":\"" ++ "a" ** 63 ++ "\u{e9}\"}",
+    "{\"account\":\"" ++ "a" ** 62 ++ "\u{e9}b\"}",
+    "{\"account\":\"" ++ "a" ** 61 ++ "\u{1f600}\"}",
+};
+
+/// One that is an id, with its dashes and without.
+const sign_in_bodies_same = [_][]const u8{
+    "{\"account\":\"" ++ id_milk ++ "\"}",
+    "{\"account\":\"" ++ id_milk[0..8] ++ "-" ++ id_milk[8..12] ++ "-" ++ id_milk[12..] ++
+        "\"}",
 };
 
 const votes_queries = [_][]const u8{
@@ -365,8 +387,9 @@ fn requests_known_send(people: *const People) !void {
         try people.send(.engine, .POST, target, try create_body(shell, name), &cookie);
     }
     // Signed in, and signed in already.
-    const account = "{\"account\":\"" ++ id_milk ++ "\"}";
-    for (0..2) |_| try people.send(.engine, .POST, "/sign-in", account, &cookie);
+    for (sign_in_bodies_same) |body| {
+        try people.send(.engine, .POST, "/sign-in", body, &cookie);
+    }
     for (sign_in_bodies_bad) |body| {
         try people.send(.engine, .POST, "/sign-in", body, &cookie);
     }

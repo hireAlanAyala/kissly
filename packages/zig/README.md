@@ -38,9 +38,22 @@ an action may write after `t.` is a closed list (`src/sdk.zig`, held by
 language's own: `std.json` for a body, a buffer on the stack for text that is put
 together, `std.debug.assert`.
 
-- **No id is null.** `ctx.id` is `?u128`, and a route gives `null` or an id. Zero is no
-  id: a route that gives it fails that request, by name. Bound to a statement, null is
-  NULL.
+- **A route gives an id as text**, `params.get("id")`, or `null` for none: 32 lowercase
+  hex digits, with or without dashes, and not all zeros. Text that is no id turns the
+  request away, as returning null does, and the server's record shows the text. Text of
+  no bytes fails the request, by name. This is the TypeScript adapter's rule. One
+  difference: a name the request does not have is `null` in Zig, which is no id, where
+  TypeScript's `undefined` fails the request.
+- **No id is null.** `ctx.id` is `?u128`. Bound to a statement, null is NULL.
+- **A read gives one row or a list**, and the field of `Prefetch` says which: `?Row`, or
+  `[]const Row`, never optional: no rows is an empty slice. Anything else there is refused
+  by the build. The most rows is said once, at the read: `storage.query_all(Row, 50, sql,
+  .{})`. One more fails the request, by name, so the SQL has a `LIMIT` of no more.
+- **Rows live as long as the CALL.** They and their text are in the adapter's memory,
+  which is written over with zeros when the request is answered: a slice kept past it, in
+  a `var` outside the functions, is a fault.
+- **A prefetch may run twice for one request**: once to say what it reads, and again when
+  the rows arrive, to say how many each list may hold. It is never given a row.
 - **An action writes all four phases.** A handle that decides nothing says so, and the
   build refuses an action without one: `pub fn handle(_: Context, _: *t.Db)
   t.HandleResult { return .{ .status = .ok }; }`.
@@ -52,7 +65,8 @@ together, `std.debug.assert`.
   it or fails; for any other write the handle makes on its own `db`, the build asks for
   the rows. It does not see a write that a helper function makes.
 - **A render writes on its page** and returns nothing. The page's most bytes of markup
-  are `t.page_max`.
+  are `t.page_max`, so that is the size of a buffer it is put together in:
+  `var buffer: [t.page_max]u8 = undefined;`. The stack holds several at once.
 - **A phase leaves nothing for a later one.** The context is the request, the rows and the
   handle's status; a phase cannot write on it, nor on text in it, and what the handle
   returns has a status and a session and no field of the action's own. What the types do
@@ -61,7 +75,7 @@ together, `std.debug.assert`.
 - **A phase returns no error.** A function it calls may, and the phase settles it: a
   route returns null, a handle a status, a render puts something on the page. The build
   refuses a `try` in a phase, and a `catch` that says nothing: `catch return`,
-  `catch {}`, `catch unreachable`.
+  `catch { return; }`, `catch {}`, `catch unreachable`.
 
 ## The two commands
 

@@ -40,9 +40,6 @@ pub const ZigPlacement = enum {
     }
 };
 
-/// The word of a field's type that makes its read a list.
-const list_type = "BoundedListType";
-
 /// Mark every annotation of a Zig file as its placement says, and for
 /// `process` hold each Zig phase to its rules (`annotation_zig_phases.zig`)
 /// and give each prefetch its keys. Before any check that reads
@@ -75,10 +72,17 @@ pub fn place(
             .none, .skipped, .refused => continue,
         };
         const code = files[ann.file_index].code;
-        if (try prefetch_keys_read(arena, code, function.header.text(code))) |keys| {
-            ann.prefetch_keys = keys;
-        } else {
-            diagnostics.add(scanner.annotation_diagnostic(.prefetch_struct_unread, ann.*, ""));
+        switch (try prefetch_keys_read(arena, code, function.header.text(code))) {
+            .keys => |keys| ann.prefetch_keys = keys,
+            .struct_unread => diagnostics.add(
+                scanner.annotation_diagnostic(.prefetch_struct_unread, ann.*, ""),
+            ),
+            .field_unread => |field| diagnostics.add(diagnostic.make(
+                .prefetch_field_unread,
+                ann.file_index,
+                field.type_span,
+                .{ .annotation = ann.span, .name = field.name },
+            )),
         }
     }
 
@@ -177,29 +181,38 @@ fn zig_file(path: []const u8) bool {
     return std.mem.endsWith(u8, path, ".zig");
 }
 
+/// What a prefetch's struct says of its reads.
+pub const PrefetchKeys = union(enum) {
+    keys: []const PrefetchKey,
+    /// The return type names no such declaration of the file (none, not
+    /// public, not a struct written there, or the file does not parse), or
+    /// a field's name is not a plain one.
+    struct_unread,
+    /// A field whose type no read gives.
+    field_unread: struct { name: []const u8, type_span: diagnostic.Span },
+};
+
 /// The names of the reads of the prefetch whose declaration is `header`
 /// (`pub fn name(...) Type`), in `source`: the fields, in their order,
 /// of the struct its return type names, which the file declares as
-/// `pub const Name = struct { ... };`. A field is a list when its type
-/// names `BoundedListType`. A file may hold several operations, each
+/// `pub const Name = struct { ... };`. A field is a list when its type is
+/// a slice of a row, `[]const Row`, and one row when it is an optional
+/// one, `?Row`; a row is a struct, which a type's name does not say, so
+/// the compiler holds it to that. A file may hold several operations, each
 /// with a struct of its own, so the struct is found by the function and
 /// not by a fixed name.
-///
-/// Null: the return type names no such declaration of the file (none,
-/// not public, not a struct written there, or the file does not parse),
-/// or a field's name is not a plain one.
 pub fn prefetch_keys_read(
     arena: std.mem.Allocator,
     source: []const u8,
     header: []const u8,
-) error{OutOfMemory}!?[]const PrefetchKey {
-    const returned = return_type(header) orelse return null;
+) error{OutOfMemory}!PrefetchKeys {
+    const returned = return_type(header) orelse return .struct_unread;
     // The tree's slices are of this copy, which the keys outlive.
     const text = try arena.dupeZ(u8, source);
     var tree = try std.zig.Ast.parse(arena, text, .zig);
     defer tree.deinit(arena);
 
-    if (tree.errors.len > 0) return null;
+    if (tree.errors.len > 0) return .struct_unread;
 
     // The last name of the type that is a struct of the file: `Rows` of
     // `?Rows`, and of a type made from it, `Made(Rows)`.
@@ -209,10 +222,11 @@ pub fn prefetch_keys_read(
         var start = end;
         while (start > 0 and name_char(returned[start - 1])) start -= 1;
         if (start == end) break;
-        if (try struct_fields(arena, &tree, returned[start..end])) |keys| return keys;
+        const keys = try struct_fields(arena, &tree, returned[start..end]);
+        if (keys != .struct_unread) return keys;
         end = start;
     }
-    return null;
+    return .struct_unread;
 }
 
 /// What follows a function's parameters in its declaration: its return
@@ -235,32 +249,71 @@ fn struct_fields(
     arena: std.mem.Allocator,
     tree: *const std.zig.Ast,
     name: []const u8,
-) error{OutOfMemory}!?[]const PrefetchKey {
+) error{OutOfMemory}!PrefetchKeys {
     assert(name.len > 0);
     for (tree.rootDecls()) |declaration| {
         const variable = tree.fullVarDecl(declaration) orelse continue;
         if (!std.mem.eql(u8, tree.tokenSlice(variable.ast.mut_token + 1), name)) continue;
-        if (variable.visib_token == null) return null;
-        if (variable.ast.init_node == 0) return null;
+        if (variable.visib_token == null) return .struct_unread;
+        if (variable.ast.init_node == 0) return .struct_unread;
 
         var buffer: [2]std.zig.Ast.Node.Index = undefined;
         const container = tree.fullContainerDecl(&buffer, variable.ast.init_node) orelse
-            return null;
-        if (tree.tokens.items(.tag)[container.ast.main_token] != .keyword_struct) return null;
+            return .struct_unread;
+        if (tree.tokens.items(.tag)[container.ast.main_token] != .keyword_struct) {
+            return .struct_unread;
+        }
 
         var keys = std.ArrayList(PrefetchKey).init(arena);
         for (container.ast.members) |member| {
             const field = tree.fullContainerField(member) orelse continue;
             const key = tree.tokenSlice(field.ast.main_token);
-            if (!name_plain(key)) return null;
-            if (field.ast.type_expr == 0) return null;
-            const field_type = tree.getNodeSource(field.ast.type_expr);
-            const list = std.mem.indexOf(u8, field_type, list_type) != null;
-            try keys.append(.{ .key = key, .mode = if (list) .query_all else .query });
+            if (!name_plain(key)) return .struct_unread;
+            if (field.ast.type_expr == 0) return .struct_unread;
+            if (field_mode(tree, field.ast.type_expr)) |mode| {
+                try keys.append(.{ .key = key, .mode = mode });
+                continue;
+            }
+            const span = tree.nodeToSpan(field.ast.type_expr);
+            return .{ .field_unread = .{
+                .name = key,
+                .type_span = .{ .start = span.start, .end = span.end },
+            } };
         }
-        return keys.items;
+        return .{ .keys = keys.items };
     }
-    return null;
+    return .struct_unread;
+}
+
+/// The read that gives a field of this type; null when none does.
+fn field_mode(
+    tree: *const std.zig.Ast,
+    type_node: std.zig.Ast.Node.Index,
+) ?@FieldType(PrefetchKey, "mode") {
+    if (tree.nodes.items(.tag)[type_node] == .optional_type) {
+        const row = tree.nodes.items(.data)[type_node].lhs;
+        return if (row_may_be(tree, row)) .query else null;
+    }
+    const pointer = tree.fullPtrType(type_node) orelse return null;
+    // Not one a phase could write on.
+    if (pointer.size != .slice or pointer.const_token == null) return null;
+    return if (row_may_be(tree, pointer.ast.child_type)) .query_all else null;
+}
+
+/// Whether a type may be a row's: a name that is not one of the
+/// language's own types, or a struct written in place.
+fn row_may_be(tree: *const std.zig.Ast, node: std.zig.Ast.Node.Index) bool {
+    return switch (tree.nodes.items(.tag)[node]) {
+        .identifier => !std.zig.primitives.isPrimitive(tree.getNodeSource(node)),
+        .field_access => true,
+        .grouped_expression => row_may_be(tree, tree.nodes.items(.data)[node].lhs),
+        else => container: {
+            var buffer: [2]std.zig.Ast.Node.Index = undefined;
+            const container = tree.fullContainerDecl(&buffer, node) orelse break :container false;
+            const word = tree.tokens.items(.tag)[container.ast.main_token];
+            break :container word == .keyword_struct;
+        },
+    };
 }
 
 fn name_char(char: u8) bool {
@@ -295,14 +348,14 @@ test "prefetch keys: the fields of the struct the return type names, a list by i
         \\pub const Status = enum { ok, not_found };
         \\pub const Prefetch = struct {
         \\    order: ?t.OrderRow,
-        \\    items: ?t.BoundedListType(t.OrderItemRow, t.order_items_max),
+        \\    items: []const t.OrderItemRow,
         \\};
-        \\pub const Other = struct { stock: ?u32 };
+        \\pub const Other = struct { stock: ?StockRow };
         \\pub const None = struct {};
     ;
     // Its optional, and a type made from it.
     inline for (.{ "?Prefetch", "t.Queries(Prefetch)" }) |returned| {
-        const keys = (try prefetch_keys_read(arena, source, header_test ++ returned)).?;
+        const keys = (try prefetch_keys_read(arena, source, header_test ++ returned)).keys;
         try testing.expectEqual(@as(usize, 2), keys.len);
         try testing.expectEqualStrings("order", keys[0].key);
         try testing.expect(keys[0].mode == .query);
@@ -310,11 +363,11 @@ test "prefetch keys: the fields of the struct the return type names, a list by i
         try testing.expect(keys[1].mode == .query_all);
     }
     // A second operation of the file has its own.
-    const other = (try prefetch_keys_read(arena, source, header_test ++ "?Other")).?;
+    const other = (try prefetch_keys_read(arena, source, header_test ++ "?Other")).keys;
     try testing.expectEqual(@as(usize, 1), other.len);
     try testing.expectEqualStrings("stock", other[0].key);
     // No read at all is a struct with no field.
-    const none = (try prefetch_keys_read(arena, source, header_test ++ "?None")).?;
+    const none = (try prefetch_keys_read(arena, source, header_test ++ "?None")).keys;
     try testing.expectEqual(@as(usize, 0), none.len);
 }
 
@@ -329,35 +382,71 @@ test "prefetch keys: what is not that declaration is not read as it" {
         // None.
         "pub const Status = enum { ok };\n",
         // Not public: the adapter could not name it.
-        "const Prefetch = struct { order: ?u32 };\n",
+        "const Prefetch = struct { order: ?Row };\n",
         // Another file's, whose fields are not here to read.
         "pub const Prefetch = rows.Prefetch;\n",
         // Not a struct.
         "pub const Prefetch = union { order: u32 };\n",
         // A name the generated file would have to quote.
-        "pub const Prefetch = struct { @\"an order\": ?u32 };\n",
+        "pub const Prefetch = struct { @\"an order\": ?Row };\n",
         // Inside another declaration: not the file's.
-        "pub const inner = struct { pub const Prefetch = struct { order: ?u32 }; };\n",
+        "pub const inner = struct { pub const Prefetch = struct { order: ?Row }; };\n",
         // A file that is not Zig.
-        "pub const Prefetch = struct { order: ?u32 \n",
+        "pub const Prefetch = struct { order: ?Row \n",
     };
     for (unread) |source| {
-        try testing.expectEqual(
-            @as(?[]const PrefetchKey, null),
-            try prefetch_keys_read(arena, source, header),
-        );
+        try testing.expect(try prefetch_keys_read(arena, source, header) == .struct_unread);
     }
     // A return type that names nothing of the file, and none at all.
-    const source = "pub const Prefetch = struct { order: ?u32 };\n";
+    const source = "pub const Prefetch = struct { order: ?Row };\n";
     const headers = [_][]const u8{
         header_test ++ "?rows.Order",
         header_test ++ "void",
         "pub fn prefetch(",
     };
     for (headers) |h| {
-        try testing.expectEqual(
-            @as(?[]const PrefetchKey, null),
-            try prefetch_keys_read(arena, source, h),
+        try testing.expect(try prefetch_keys_read(arena, source, h) == .struct_unread);
+    }
+}
+
+test "prefetch keys: a field is one row or a list of them, and any other is refused" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+
+    const header = header_test ++ "t.Queries(Prefetch)";
+    for ([_]struct { []const u8, @FieldType(PrefetchKey, "mode") }{
+        .{ "?Row", .query },
+        .{ "?rows.Order", .query },
+        .{ "?(Row)", .query },
+        .{ "?struct { name: []const u8 }", .query },
+        .{ "[]const Row", .query_all },
+        .{ "[]const rows.Order", .query_all },
+        .{ "[]const struct { name: []const u8 }", .query_all },
+    }) |case| {
+        const field_type, const mode = case;
+        const source = try std.fmt.allocPrint(arena, "pub const Prefetch = " ++
+            "struct {{ first: ?Row, found: {s} }};\n", .{field_type});
+        const keys = (try prefetch_keys_read(arena, source, header)).keys;
+        try testing.expectEqual(2, keys.len);
+        try testing.expectEqualStrings("found", keys[1].key);
+        try testing.expectEqual(mode, keys[1].mode);
+    }
+    for ([_][]const u8{
+        "Row",              "u32",          "?u32",         "?[]const u8",
+        "[]const u8",       "[]Row",        "?[]const Row", "[]const []const u8",
+        "*const Row",       "[*]const Row", "[4]Row",       "??Row",
+        "?t.List(Row, 20)", "?enum { a }",
+    }) |field_type| {
+        errdefer std.debug.print("the type: {s}\n", .{field_type});
+        const source = try std.fmt.allocPrint(arena, "pub const Prefetch = " ++
+            "struct {{ first: ?Row, found: {s} }};\n", .{field_type});
+        const field = (try prefetch_keys_read(arena, source, header)).field_unread;
+        try testing.expectEqualStrings("found", field.name);
+        try testing.expectEqualStrings(
+            field_type,
+            source[field.type_span.start..field.type_span.end],
         );
     }
 }
@@ -365,7 +454,7 @@ test "prefetch keys: what is not that declaration is not read as it" {
 const action_zig =
     \\pub const Rows = struct {
     \\    order: ?t.OrderRow,
-    \\    items: ?t.BoundedListType(t.OrderItemRow, 20),
+    \\    items: []const t.OrderItemRow,
     \\};
     \\
     \\// [route] .get_order
@@ -523,6 +612,26 @@ test "placement: a Zig prefetch in a process whose struct is another file's is r
         try testing.expect(refusal.kind == .prefetch_struct_unread);
         try testing.expectEqual(@as(usize, 0), annotations[1].prefetch_keys.len);
     }
+}
+
+test "placement: a field of a Zig prefetch's struct that no read gives is refused, at its type" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+
+    const source = try std.mem.replaceOwned(u8, arena, action_zig, "[]const t.Ord", "[]t.Ord");
+    var scanned: Scanned = .{ .annotations = std.ArrayList(Annotation).init(arena) };
+    try scanned.add(arena, "src/get_order.zig", source);
+    const annotations = scanned.annotations.items;
+    try place(arena, &scanned.diagnostics, .process, annotations, scanned.files[0..1]);
+    try testing.expectEqual(@as(u32, 1), scanned.diagnostics.errors_total);
+    const refusal = scanned.diagnostics.errors[0];
+    try testing.expect(refusal.kind == .prefetch_field_unread);
+    try testing.expectEqualStrings("items", refusal.name.slice());
+    const refused = source[refusal.span.start..refusal.span.end];
+    try testing.expectEqualStrings("[]t.OrderItemRow", refused);
+    try testing.expectEqual(@as(usize, 0), annotations[1].prefetch_keys.len);
 }
 
 test "placement: a Zig action in a process that leaves its handle out is refused" {

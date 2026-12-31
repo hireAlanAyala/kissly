@@ -12,11 +12,11 @@ const items_shown_max = 20;
 const ItemRow = struct { id: []const u8, name: []const u8, created_at: i64 };
 /// One more than a page holds: whether it is there says whether there is a
 /// next page.
-pub const Prefetch = struct { items: ?t.BoundedListType(ItemRow, items_shown_max + 1) };
+pub const Prefetch = struct { items: []const ItemRow };
 pub const Data = struct { before: []const u8, before_id: []const u8 };
 
-pub const Request = t.RequestContextType(Data);
-pub const Context = t.HandlerContextType(Prefetch, Data, Status);
+pub const Request = t.RequestContext(Data);
+pub const Context = t.HandlerContext(Prefetch, Data, Status);
 
 // [route] .browse_items
 // match GET /browse
@@ -49,14 +49,10 @@ pub fn handle(_: Context, _: *t.Db) t.HandleResult {
     return .{ .status = .ok };
 }
 
-/// The page around the items, and for each a name of 100 characters, at
-/// most 4 bytes each, in its element.
-const markup_max = 1024 + items_shown_max * (4 * 100 + 16);
-
 // [render] .browse_items
 pub fn render(ctx: Context, page: *t.Page) void {
-    var buffer: [markup_max]u8 = undefined;
-    const markup = document_write(&buffer, ctx.prefetched.items.?.slice()) catch {
+    var buffer: [t.page_max]u8 = undefined;
+    const markup = document_write(&buffer, ctx.prefetched.items) catch {
         page.html("<p>The items could not be shown.</p>", .{});
         return;
     };

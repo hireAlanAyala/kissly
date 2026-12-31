@@ -211,7 +211,7 @@ pub fn AdapterType(comptime actions: type) type {
                     call, whole.?.operation,
                 });
                 encode.result_begin(frame, request_id, .route_declined);
-                return encode.route_declined(frame, null);
+                return encode.route_declined(frame, .{ .decline = .no_match, .operation = 0 });
             };
             inline for (routes, 0..) |route, index| {
                 if (index == found.index) {
@@ -237,7 +237,10 @@ pub fn AdapterType(comptime actions: type) type {
                         running,
                     );
                     encode.result_begin(frame, request_id, .route_declined);
-                    return encode.route_declined(frame, @intFromEnum(route.operation));
+                    return encode.route_declined(frame, .{
+                        .decline = .returned_null,
+                        .operation = @intFromEnum(route.operation),
+                    });
                 }
             }
             unreachable;
@@ -259,48 +262,53 @@ pub fn AdapterType(comptime actions: type) type {
                 return memory.refuse(.threw, "it gave the action .{s}: a route's message is its " ++
                     "own action's", .{@tagName(message.operation)});
             }
+            // Zero is how no id is written on the wire.
+            const id: u128 = switch (message.id) {
+                .none => 0,
+                .some => |id| id,
+                // As if the route had returned null, and the id told.
+                .malformed => |text| {
+                    encode.result_begin(frame, request_id, .route_declined);
+                    return encode.route_declined(frame, .{
+                        .decline = .id_malformed,
+                        .operation = @intFromEnum(Action.operation),
+                        .text = text,
+                    });
+                },
+                .empty => return memory.refuse(.threw, "it gives the id \"\": an id is 32 " ++
+                    "lowercase hex digits, and the action did not run. Give null if the action " ++
+                    "has none", .{}),
+            };
             // Read back as the handle will read it: what the prefetch is
             // given is what the handle is given.
             const data = json.read(Action.Data, message.data, "the route's data") catch return;
+            const call: Routed = .{ .request_id = request_id, .asked = asked, .id = id };
             var reads: storage.Storage = .{};
-            running.*.?.phase = "prefetch";
-            const queries = Action.phases.prefetch(.{
-                .id = message.id,
-                .data = data,
-                .visitor = asked.visitor,
-                .user = if (asked.user == 0) null else asked.user,
-                .now = @divFloor(asked.now_us, std.time.us_per_ms),
-                .now_us = asked.now_us,
-                .random = .{ .seed = asked.seed },
-            }, &reads);
-            if (memory.refused() != null) return;
-            const numbers = queries_check(queries, &reads) orelse return;
+            const declared = prefetch_run(Action, &call, data, &reads, running) orelse return;
 
             if (whole) |read| {
                 // The rows are for the parameters the server took from the
                 // request. The route decides them, and the handle is never
                 // given rows read for others.
-                if (params_match(&numbers, &reads, read.params)) {
+                if (params_match(&declared.numbers, &reads, read.params)) {
                     memory.statements_clear();
-                    return action_run(Action, &.{
-                        .request_id = request_id,
-                        .asked = asked,
-                        .id = message.id orelse 0,
-                    }, data, &read.rows, frame, running);
+                    const rows_max = &declared.rows_max;
+                    return action_run(Action, &call, data, rows_max, &read.rows, frame, running);
                 }
             }
             encode.result_begin(frame, request_id, if (whole == null) .success else .rerouted);
             encode.route_result(
                 frame,
                 @intFromEnum(Action.operation),
-                message.id orelse 0,
+                id,
                 message.data,
             );
             const start = frame.used;
-            const fields = @typeInfo(@TypeOf(queries)).@"struct".fields;
+            const fields = @typeInfo(storage.QueriesType(Action.Prefetch)).@"struct".fields;
             frame.byte(fields.len);
             inline for (fields, 0..) |field, index| {
-                encode.declaration(frame, field.type.mode, reads.asked[numbers[index]].bytes());
+                const statement = reads.asked[declared.numbers[index]];
+                encode.declaration(frame, field.type.mode, statement.bytes());
             }
             frame.byte(fields.len);
             inline for (fields) |field| encode.key(frame, field.name, field.type.mode);
@@ -310,6 +318,30 @@ pub fn AdapterType(comptime actions: type) type {
                     frame.used - start, wire.declarations_max,
                 });
             }
+        }
+
+        /// Run the prefetch, which says what it reads and is never given a
+        /// row. Null when it was refused.
+        fn prefetch_run(
+            comptime Action: type,
+            call: *const Routed,
+            data: Action.Data,
+            reads: *storage.Storage,
+            running: *?Running,
+        ) ?DeclaredType(storage.QueriesType(Action.Prefetch)) {
+            assert(reads.count == 0);
+            running.*.?.phase = "prefetch";
+            const queries = Action.phases.prefetch(.{
+                .id = if (call.id == 0) null else call.id,
+                .data = data,
+                .visitor = call.asked.visitor,
+                .user = if (call.asked.user == 0) null else call.asked.user,
+                .now = @divFloor(call.asked.now_us, std.time.us_per_ms),
+                .now_us = call.asked.now_us,
+                .random = .{ .seed = call.asked.seed },
+            }, reads);
+            if (memory.refused() != null) return null;
+            return queries_check(queries, reads);
         }
 
         // -------------------------------------------------------------
@@ -373,8 +405,15 @@ pub fn AdapterType(comptime actions: type) type {
                     running.* = .{ .phase = "route", .operation = name.name };
                     const given = if (body.len > 0) body else "{}";
                     const data = json.read(Action.Data, given, "the route's data") catch return;
+                    // The CALL has the rows and not the reads they are of:
+                    // the prefetch is asked again how many each may give.
+                    var reads: storage.Storage = .{};
+                    const declared = prefetch_run(Action, &call, data, &reads, running) orelse
+                        return;
+                    memory.statements_clear();
+                    const rows_max = &declared.rows_max;
                     var rows: Rows = .{ .bytes = taker.bytes, .pos = taker.pos };
-                    return action_run(Action, &call, data, &rows, frame, running);
+                    return action_run(Action, &call, data, rows_max, &rows, frame, running);
                 }
             }
             unreachable;
@@ -399,33 +438,34 @@ pub fn AdapterType(comptime actions: type) type {
             comptime Action: type,
             call: *const Routed,
             data: Action.Data,
+            rows_max: *const [@typeInfo(Action.Prefetch).@"struct".fields.len]u32,
             rows: *Rows,
             frame: *Frame,
             running: *?Running,
         ) void {
             assert(memory.refused() == null);
-            // In the CALL's memory and not on the stack: its lists are
-            // held whole in it.
-            const ctx = memory.allocator().create(Action.HandlerContext) catch
-                return memory.refuse_full();
-            ctx.id = if (call.id == 0) null else call.id;
-            ctx.data = data;
-            ctx.visitor = call.asked.visitor;
-            ctx.user = if (call.asked.user == 0) null else call.asked.user;
-            ctx.now = @divFloor(call.asked.now_us, std.time.us_per_ms);
-            ctx.now_us = call.asked.now_us;
-            ctx.random = .{ .seed = call.asked.seed };
-            ctx.status = .ok;
             running.*.?.phase = "prefetch";
-            rows.read_all(Action.Prefetch, &ctx.prefetched);
+            var prefetched: Action.Prefetch = undefined;
+            rows.read_all(Action.Prefetch, rows_max, &prefetched);
             if (memory.refused() != null) return;
+            var ctx: Action.HandlerContext = .{
+                .id = if (call.id == 0) null else call.id,
+                .data = data,
+                .visitor = call.asked.visitor,
+                .user = if (call.asked.user == 0) null else call.asked.user,
+                .now = @divFloor(call.asked.now_us, std.time.us_per_ms),
+                .now_us = call.asked.now_us,
+                .random = .{ .seed = call.asked.seed },
+                .prefetched = prefetched,
+                .status = .ok,
+            };
 
             // All of their memory is the handle's: a prefetch that ran in
             // this CALL has given its own back.
             assert(memory.statements_used == 0);
             var db: storage.Db = .{};
             running.*.?.phase = "handle";
-            const result: context.HandleResult = Action.phases.handle(ctx.*, &db);
+            const result: context.HandleResult = Action.phases.handle(ctx, &db);
             if (memory.refused() != null) return;
             const status = status_find(Action, result.status) orelse {
                 // Not one the build read in the handle. The status alone
@@ -446,7 +486,7 @@ pub fn AdapterType(comptime actions: type) type {
             ctx.status = status;
             running.*.?.phase = "render";
             var page: Page = .{};
-            Action.phases.render(ctx.*, &page);
+            Action.phases.render(ctx, &page);
             if (memory.refused() != null) return;
             if (page.count == 0) {
                 return memory.refuse(.threw, "it wrote nothing on page; every branch of a " ++
@@ -492,19 +532,28 @@ fn status_find(comptime Action: type, status: project.Status) ?Action.Status {
     return null;
 }
 
-/// The number of each field's read, in the fields' order; null when it
-/// was refused. Every field holds a read of its own, and every read is in
-/// a field: the server would run one that is in none for nothing.
+/// What a prefetch declared, in the order of its fields: each one's read,
+/// and the most rows it gives.
+fn DeclaredType(comptime Queries: type) type {
+    const count = @typeInfo(Queries).@"struct".fields.len;
+    return struct { numbers: [count]u8, rows_max: [count]u32 };
+}
+
+/// Each field's read, in the fields' order; null when it was refused.
+/// Every field holds a read of its own, and every read is in a field: the
+/// server would run one that is in none for nothing.
 fn queries_check(
     queries: anytype,
     reads: *const storage.Storage,
-) ?[@typeInfo(@TypeOf(queries)).@"struct".fields.len]u8 {
+) ?DeclaredType(@TypeOf(queries)) {
     const fields = @typeInfo(@TypeOf(queries)).@"struct".fields;
-    var numbers: [fields.len]u8 = undefined;
+    var declared: DeclaredType(@TypeOf(queries)) = undefined;
     // The field each read is in.
     var held: [wire.queries_max]?[]const u8 = @splat(null);
-    inline for (fields, &numbers) |field, *number| {
-        number.* = @field(queries, field.name).number;
+    inline for (fields, &declared.numbers, &declared.rows_max) |field, *number, *rows_max| {
+        const query = @field(queries, field.name);
+        number.* = query.number;
+        rows_max.* = if (field.type.mode == .query_all) query.max else 1;
         if (number.* >= reads.count) {
             memory.refuse(.threw, "`{s}` is no read this prefetch asked for: it is what " ++
                 "storage.query or storage.query_all gives", .{field.name});
@@ -523,7 +572,7 @@ fn queries_check(
         return null;
     }
     assert(reads.count == fields.len);
-    return numbers;
+    return declared;
 }
 
 /// Whether the parameters the server gave its reads are the ones the

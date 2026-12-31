@@ -9,7 +9,6 @@ const project = @import("project");
 const protocol = @import("protocol");
 
 const context = @import("context.zig");
-const memory = @import("memory.zig");
 const Page = @import("page.zig").Page;
 const storage = @import("storage.zig");
 
@@ -32,7 +31,6 @@ pub fn ActionType(comptime name: []const u8, comptime Phases: type) type {
             // are held to it.
             keys_check(name, Prefetch);
             status_check(name, Status);
-            size_check(name, Context);
             route_check(name, @TypeOf(Phases.route));
             prefetch_check(name, @TypeOf(Phases.prefetch), RequestContext, Prefetch);
             handle_check(name, @TypeOf(Phases.handle), Context);
@@ -49,11 +47,11 @@ const Shape = enum {
     fn text(shape: Shape) []const u8 {
         return switch (shape) {
             .route => "`pub fn route(params: t.RouteParams, body: []const u8) ?t.Message`",
-            .prefetch => "`pub fn prefetch(ctx: t.RequestContextType(Data), storage: " ++
+            .prefetch => "`pub fn prefetch(ctx: t.RequestContext(Data), storage: " ++
                 "*t.Storage) t.Queries(Prefetch)`",
-            .handle => "`pub fn handle(ctx: t.HandlerContextType(Prefetch, Data, Status), " ++
+            .handle => "`pub fn handle(ctx: t.HandlerContext(Prefetch, Data, Status), " ++
                 "db: *t.Db) t.HandleResult`",
-            .render => "`pub fn render(ctx: t.HandlerContextType(Prefetch, Data, Status), " ++
+            .render => "`pub fn render(ctx: t.HandlerContext(Prefetch, Data, Status), " ++
                 "page: *t.Page) void`",
         };
     }
@@ -200,16 +198,6 @@ fn status_check(comptime name: []const u8, comptime Status: type) void {
         if (!@hasField(Status, @tagName(status))) @compileError("[handle] ." ++ name ++
             ": it answers `." ++ @tagName(status) ++ "`, which " ++ @typeName(Status) ++
             " does not have");
-    }
-}
-
-fn size_check(comptime name: []const u8, comptime Context: type) void {
-    if (@sizeOf(Context) > memory.context_size_max) {
-        @compileError(std.fmt.comptimePrint("[prefetch] .{s}: its rows and data take {d} " ++
-            "bytes when its lists are full; the most is {d} (context_size_max). Give a list " ++
-            "a smaller length, or read less of each row", .{
-            name, @sizeOf(Context), memory.context_size_max,
-        }));
     }
 }
 

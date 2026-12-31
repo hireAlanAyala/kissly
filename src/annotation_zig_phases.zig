@@ -6,7 +6,8 @@
 //!   no phase returns an error, and it is refused here so that the words
 //!   say what to do, which the compiler's do not. A `catch` that throws
 //!   the error away and says nothing is refused as well: `catch return`,
-//!   `catch {}` and `catch unreachable`. Any other `catch` settles it, and
+//!   in a block of its own or not, `catch {}` and `catch unreachable`. Any
+//!   other `catch` settles it, and
 //!   `catch return null` in a route is one. Only the four phase functions
 //!   are read: a helper may return an error, or ignore one.
 //! - A write that can miss says its rows, as a TypeScript one does
@@ -184,10 +185,13 @@ fn silent(tree: *const Ast, caught: Node.Index) ?[]const u8 {
     const data = tree.nodes.items(.data)[caught];
     return switch (tree.nodes.items(.tag)[caught]) {
         .@"return" => if (data.lhs == 0) "catch return" else null,
-        .block_two, .block_two_semicolon => if (data.lhs == 0 and data.rhs == 0)
-            "catch {}"
-        else
-            null,
+        .block_two, .block_two_semicolon => block: {
+            if (data.lhs == 0 and data.rhs == 0) break :block "catch {}";
+            // A `return` alone in it says no more for the braces.
+            const alone = data.rhs == 0 and tree.nodes.items(.tag)[data.lhs] == .@"return";
+            const value = if (alone) tree.nodes.items(.data)[data.lhs].lhs else 0;
+            break :block if (alone and value == 0) "catch return" else null;
+        },
         .unreachable_literal => "catch unreachable",
         else => null,
     };
@@ -361,6 +365,19 @@ test "phase errors: a catch that says nothing is refused in each phase, and a he
         try refusals_expect(comptime phase_source(phase, "    a() catch |err| {};"), &.{
             .{ .phase_catch_silent, "catch |err| {}", "catch {}" },
         });
+        // Nor do braces around the return.
+        const lines = "catch {\n        return;\n    }";
+        inline for (.{
+            .{ "catch { return; }", "catch { return; }" },
+            .{ "catch |err| { return; }", "catch |err| { return; }" },
+            // Of several lines, the first is pointed at.
+            .{ lines, "catch {" },
+        }) |case| {
+            const caught, const at = case;
+            try refusals_expect(comptime phase_source(phase, "    a() " ++ caught ++ ";"), &.{
+                .{ .phase_catch_silent, at, "catch return" },
+            });
+        }
     }
 }
 
@@ -369,8 +386,13 @@ test "phase errors: a catch that settles the error is left alone" {
         .{ "route", "    const b = a() catch return null;" },
         .{ "handle", "    a() catch return .{ .status = .bad };" },
         .{ "handle", "    const b = a() catch 0;" },
+        .{ "route", "    const b = a() catch { return null; };" },
+        .{ "handle", "    a() catch { return .{ .status = .bad }; };" },
+        .{ "render", "    a() catch { page.html(\"\", .{}); };" },
         .{ "render", "    a() catch {\n        page.html(\"\", .{});\n        return;\n    };" },
         .{ "render", "    const b = a() catch |err| switch (err) {\n        else => 0,\n    };" },
+        // Code after a return: the compiler refuses it.
+        .{ "render", "    a() catch { return; b(); };" },
         // What is said to be unreachable is no error here.
         .{ "render", "    const b = c orelse unreachable;" },
         .{ "handle", "    // a() catch {};\n    b(\"catch {}\");" },

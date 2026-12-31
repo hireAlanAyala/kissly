@@ -11,8 +11,8 @@ const VotesRow = struct { votes: u32 };
 pub const Prefetch = struct { before: ?BeforeRow, votes: ?VotesRow };
 pub const Data = struct {};
 
-pub const Request = t.RequestContextType(Data);
-pub const Context = t.HandlerContextType(Prefetch, Data, Status);
+pub const Request = t.RequestContext(Data);
+pub const Context = t.HandlerContext(Prefetch, Data, Status);
 
 /// Room to read a request's body in: twice the most a body is.
 const body_memory = 8192;
@@ -27,9 +27,8 @@ pub fn route(_: t.RouteParams, body: []const u8) ?t.Message {
         .ignore_unknown_fields = true,
         .duplicate_field_behavior = .use_last,
     }) catch return null;
-    const account = t.parse_uuid(read.account) orelse return null;
-    if (account == 0) return null;
-    return t.Message.init(.sign_in, account, Data{});
+    if (read.account.len == 0) return null;
+    return t.Message.init(.sign_in, read.account, Data{});
 }
 
 // [prefetch] .sign_in

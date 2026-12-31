@@ -235,6 +235,14 @@ fn example_annotation_b(kind: Kind) ?Example {
             .at = "[prefetch] .get_order",
             .in = "[prefetch] .get_order",
         },
+        .prefetch_field_unread => .{
+            .path = zig,
+            .source = "// [prefetch] .get_order\n" ++
+                "pub const Prefetch = struct { order: ?OrderRow, total: u32 };\n",
+            .at = "u32",
+            .in = "[prefetch] .get_order",
+            .name = "total",
+        },
         .phase_try => .{
             .path = zig,
             .source = "// [handle] .place_order\n" ++

@@ -8,12 +8,15 @@ const project = @import("project");
 const protocol = @import("protocol");
 
 const bytes = @import("bytes.zig");
+const calls_test = @import("calls_test.zig");
 const Bytes = bytes.Bytes;
 
 const wire = protocol.wire;
 
-/// The program `build.zig` compiled from the app.
+/// The program `build.zig` compiled from the app, as a project's is when
+/// it is built for a server, and as it is built while it is written.
 const program = @import("paths").program;
+const program_debug = @import("paths").program_debug;
 
 /// How long an answer may take before the test fails instead of waiting
 /// for ever: an answer takes under a millisecond, and a loaded machine
@@ -29,7 +32,7 @@ const Running = struct {
     /// Where its answers are read.
     answers: std.fs.File,
 
-    fn start() !Running {
+    fn start(which: []const u8) !Running {
         // Not closed when the program is executed: it writes to it.
         const pipe = try std.posix.pipe();
         defer std.posix.close(pipe[1]);
@@ -39,7 +42,7 @@ const Running = struct {
         _ = try std.posix.fcntl(pipe[0], std.posix.F.SETFD, std.posix.FD_CLOEXEC);
 
         var number: [12]u8 = undefined;
-        const child = try child_start(&.{ program, "replay" }, .{
+        const child = try child_start(&.{ which, "replay" }, .{
             "FRAMEWORK_REPLAY_FD",
             try std.fmt.bufPrint(&number, "{d}", .{pipe[1]}),
         });
@@ -137,7 +140,7 @@ var answer_buffer: [wire.frame_max]u8 = undefined;
 var expected_buffer: [wire.frame_max]u8 = undefined;
 
 test "the program: READY, an answer to each CALL, and its end when its input ends" {
-    var running = try Running.start();
+    var running = try Running.start(program);
     const hello = (try running.read(&answer_buffer)) orelse return error.TestNoReady;
     const ready = wire.parse_ready_frame(hello) orelse return error.TestNoReady;
     try testing.expectEqual(wire.ReadyPayload{
@@ -182,6 +185,25 @@ test "the program: READY, an answer to each CALL, and its end when its input end
         "handle_render: the CALL ends inside its args\n");
 }
 
+test "the program has the stack for two buffers of the page's size, in both ways it is built" {
+    const name = "n" ** (protocol.page_max / 2 - 40);
+    var call: Bytes = .{};
+    calls_test.list_call(&call, &.{ name, name });
+    for ([_][]const u8{ program, program_debug }) |which| {
+        var running = try Running.start(which);
+        _ = (try running.read(&answer_buffer)) orelse return error.TestNoReady;
+        var frame: Bytes = .{};
+        call_frame(&frame, 1, "handle_render", call.slice());
+        try running.write(frame.slice());
+        const answer = (try running.read(&answer_buffer)) orelse return error.TestNoAnswer;
+        const expected = bytes.Adapter.answer("handle_render", 1, call.slice(), &expected_buffer);
+        try testing.expectEqualSlices(u8, expected, answer);
+        // Nearly all of both buffers was written.
+        try testing.expect(answer.len > protocol.page_max - 40);
+        try running.end(0, "");
+    }
+}
+
 test "the program ends when its input is no CALL, and says so" {
     for ([_]struct { []const u8, []const u8 }{
         .{ "", "" },
@@ -197,7 +219,7 @@ test "the program ends when its input is no CALL, and says so" {
             "is no CALL\n" },
     }) |case| {
         const input, const printed = case;
-        var running = try Running.start();
+        var running = try Running.start(program);
         _ = (try running.read(&answer_buffer)) orelse return error.TestNoReady;
         try running.child.stdin.?.writeAll(input);
         try running.end(if (input.len == 0) 0 else 1, printed);

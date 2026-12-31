@@ -69,14 +69,18 @@ pub fn failure(frame: *Frame, class: wire.FailureClass, place: []const u8, text:
 }
 
 /// `[decline: u8][operation: u16 BE][id_len: u16 BE][id]`: which route
-/// turned the request away, or zero when no route is for it. A Zig route
-/// returns a message or null, so the two others there are never happen
-/// and no id is said.
-pub fn route_declined(frame: *Frame, operation: ?u16) void {
-    const decline: wire.RouteDecline = if (operation == null) .no_match else .returned_null;
-    frame.byte(@intFromEnum(decline));
-    frame.int(u16, operation orelse 0);
-    frame.int(u16, 0);
+/// turned the request away, or zero when no route is for it, and the id
+/// it gave when that is none. A Zig route returns a message or null, so
+/// `returned_nothing` never happens.
+pub fn route_declined(frame: *Frame, declined: wire.RouteDeclined) void {
+    assert(declined.decline != .returned_nothing);
+    assert((declined.operation == 0) == (declined.decline == .no_match));
+    assert((declined.text.len > 0) == (declined.decline == .id_malformed));
+    assert(declined.text.len <= wire.declined_id_max);
+    frame.byte(@intFromEnum(declined.decline));
+    frame.int(u16, declined.operation);
+    frame.int(u16, @intCast(declined.text.len));
+    frame.raw(declined.text);
 }
 
 /// A route's answer before its declarations:

@@ -7,6 +7,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 const testing = std.testing;
 const protocol = @import("protocol");
+const stdx = @import("stdx");
 const adapter = @import("adapter");
 const t = @import("kissly");
 
@@ -136,7 +137,7 @@ test "frames.json: a route's result, its declarations and its reads' names" {
         const sql = try declared(arena, &vector, "queries", index, "sql");
         const parameter = try declared(arena, &vector, "queries", index, "parameters[0].text");
         if (index == 0) {
-            const parsed: ?u128 = t.parse_uuid(parameter);
+            const parsed: ?u128 = stdx.parse_uuid(parameter);
             const read = storage.query(Row, sql, .{parsed.?});
             try testing.expectEqual(0, read.number);
         } else {
@@ -172,20 +173,25 @@ fn declared_mode(vector: *const Vector, list: []const u8, index: usize) !wire.Qu
     return std.meta.intToEnum(wire.QueryMode, mode);
 }
 
-test "frames.json: a route that declines, by its action and by none" {
+test "frames.json: a route that declines: by its action, by its id, and by none" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
 
     const arena = arena_state.allocator();
     for ([_][]const u8{
         "route_declined: the action's route returned null",
+        "route_declined: the action's route returned an id that is none",
         "route_declined: no route takes the request",
     }) |name| {
         const vector = try vector_find(arena, name);
         var frame: Frame = .{ .buffer = &frame_buffer };
         adapter.encode.result_begin(&frame, vector.int(u64, "request_id"), .route_declined);
-        const operation = vector.int(u16, "route_declined.operation");
-        adapter.encode.route_declined(&frame, if (operation == 0) null else operation);
+        const decline = vector.int(u8, "route_declined.decline");
+        adapter.encode.route_declined(&frame, .{
+            .decline = try std.meta.intToEnum(wire.RouteDecline, decline),
+            .operation = vector.int(u16, "route_declined.operation"),
+            .text = vector.field_bytes(arena, "route_declined.id"),
+        });
         try frame_expect(&vector, &frame);
     }
 }
@@ -263,7 +269,7 @@ const VectorRow = struct {
     note: ?[]const u8,
 };
 const VectorRows = struct {
-    items: ?t.BoundedListType(VectorRow, 2),
+    items: []const VectorRow,
     none: ?Row,
 };
 
@@ -286,10 +292,10 @@ test "frames.json: a second trip's rows, a cell of every type" {
     const before_rows = wire.operation_context_size + 2 + 16 + 2 + 2 + 2 + body.len + 2;
     var rows: adapter.Rows = .{ .bytes = call.args, .pos = before_rows };
     var read: VectorRows = undefined;
-    rows.read_all(VectorRows, &read);
+    rows.read_all(VectorRows, &.{ 2, 1 }, &read);
     try testing.expectEqual(null, adapter.memory.refused());
 
-    const items = read.items.?.slice();
+    const items = read.items;
     try testing.expectEqual(2, items.len);
     for (items, 0..) |item, index| {
         const cell = struct {
@@ -299,7 +305,7 @@ test "frames.json: a second trip's rows, a cell of every type" {
             }
         }.of;
         const id_text = vector.field_bytes(arena, try cell(arena, index, 0, "text"));
-        try testing.expectEqual(t.parse_uuid(id_text).?, item.id);
+        try testing.expectEqual(stdx.parse_uuid(id_text).?, item.id);
         const name = vector.field_bytes(arena, try cell(arena, index, 1, "text"));
         try testing.expectEqualStrings(name, item.name);
         const price = vector.int(i64, try cell(arena, index, 2, "integer"));
@@ -348,7 +354,7 @@ test "param_vectors.json: each value, source and list a statement binds" {
         const source = row.get("source").?.string;
         for ([_][]const u8{ "id", "visitor", "user" }) |name| {
             if (!std.mem.eql(u8, source, name)) continue;
-            const id = t.parse_uuid(request.get(name).?.string).?;
+            const id = stdx.parse_uuid(request.get(name).?.string).?;
             try expect_bound(arena, row, statement_bytes(.{id}));
             ids += 1;
         }
@@ -603,9 +609,10 @@ test "random_vectors.json: every value a name gives, and the limits" {
     }
 
     // The seed's own derivation is the server's: an adapter is given it.
-    const random: t.Random = .{ .seed = hex_bytes(arena, all.get("seed").?.string)[0..32].* };
+    const seed = hex_bytes(arena, all.get("seed").?.string)[0..32];
+    const random: adapter.context.Random = .{ .seed = seed.* };
     for (all.get("id").?.array.items) |vector| {
-        const id = t.parse_uuid(vector.object.get("id").?.string).?;
+        const id = stdx.parse_uuid(vector.object.get("id").?.string).?;
         try testing.expectEqual(id, random.id(random_name(vector)));
     }
     for (all.get("int").?.array.items) |vector| {

@@ -7,11 +7,11 @@ pub const Status = enum { ok, none };
 const votes_max = 5;
 
 const VoteRow = struct { item_id: []const u8 };
-pub const Prefetch = struct { votes: ?t.BoundedListType(VoteRow, votes_max) };
+pub const Prefetch = struct { votes: []const VoteRow };
 pub const Data = struct { most: u8 };
 
-pub const Request = t.RequestContextType(Data);
-pub const Context = t.HandlerContextType(Prefetch, Data, Status);
+pub const Request = t.RequestContext(Data);
+pub const Context = t.HandlerContext(Prefetch, Data, Status);
 
 // [route] .my_votes
 // match GET /votes
@@ -35,13 +35,13 @@ pub fn prefetch(ctx: Request, storage: *t.Storage) t.Queries(Prefetch) {
 
 // [handle] .my_votes
 pub fn handle(ctx: Context, _: *t.Db) t.HandleResult {
-    if (ctx.prefetched.votes.?.slice().len == 0) return .{ .status = .none };
+    if (ctx.prefetched.votes.len == 0) return .{ .status = .none };
     return .{ .status = .ok };
 }
 
 // [render] .my_votes
 pub fn render(ctx: Context, page: *t.Page) void {
-    const found = ctx.prefetched.votes.?.slice();
+    const found = ctx.prefetched.votes;
     const votes = found[0..@min(found.len, ctx.data.most)];
     const last: ?[]const u8 = switch (ctx.status) {
         .ok => votes[votes.len - 1].item_id,

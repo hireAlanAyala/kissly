@@ -231,7 +231,19 @@ test "refused: more rows than there is room for, and row sets that are not the r
     many.raw(&.{1});
     many.rows(&.{ "id", "name" }, 5);
     try bytes.failure_expect("handle_render", many.slice(), .limit, "[prefetch] .add_note: " ++
-        "`notes`: 5 rows, and its list holds 4: give the SQL a LIMIT the list has room for");
+        "`notes`: 5 rows, and its storage.query_all gives at most 4: give the SQL a LIMIT of " ++
+        "no more");
+
+    // As many as there may be, and no bytes for them: it ends early.
+    var short: Bytes = .{};
+    short.handle_render(0, add_note, 0, "{\"name\":\"N\",\"pinned\":false,\"parent\":null}");
+    short.raw(&.{1});
+    short.rows(&.{ "id", "name" }, 4);
+    const at_rows = short.used;
+    var words: [200]u8 = undefined;
+    const said_short = try std.fmt.bufPrint(&words, "[prefetch] .add_note: `notes`: its rows " ++
+        "cannot be read, at byte {d} of the CALL's args", .{at_rows});
+    try bytes.failure_expect("handle_render", short.slice(), .call_unreadable, said_short);
 
     var two: Bytes = .{};
     item_call(&two, "{}");
@@ -259,6 +271,23 @@ test "refused: more rows than there is room for, and row sets that are not the r
         "[prefetch] .get_item: `item`: its rows cannot be read, at byte {d} of the CALL's args",
         .{at},
     ));
+}
+
+test "refused: a CALL that ends early says so, and not that its rows are too many" {
+    defer adapter.memory.clear();
+
+    // More rows allowed than there is memory for, and a CALL that says it
+    // has them and holds one.
+    const Prefetch = struct { names: []const struct { name: []const u8 } };
+    const most = adapter.memory.arena_size;
+    var call: Bytes = .{};
+    call.raw(&.{1});
+    call.rows(&.{"name"}, most);
+    call.cell(.{ .text = "one" });
+    var rows: adapter.Rows = .{ .bytes = call.slice(), .pos = 0 };
+    var prefetched: Prefetch = undefined;
+    rows.read_all(Prefetch, &.{most}, &prefetched);
+    try testing.expectEqual(.call_unreadable, adapter.memory.refused().?.class.?);
 }
 
 test "refused: data that is not of the action's type" {
@@ -297,7 +326,7 @@ test "refused: data that is not of the action's type" {
 const Mistake = enum {
     none,
     message_of_another,
-    id_of_zero,
+    id_empty,
     read_not_returned,
     read_returned_twice,
     read_made_by_hand,
@@ -316,6 +345,8 @@ const Mistake = enum {
     random_bytes_large,
 };
 var mistake: Mistake = .none;
+/// The id the route below gives.
+var id_given: ?[]const u8 = null;
 
 const Row = struct { value: []const u8 };
 const Pair = struct { account: ?Row, code: ?Row };
@@ -336,15 +367,22 @@ const Mistaken = adapter.AdapterType(struct {
         pub const render = app.get_item.render;
     };
     pub const add_note = app.add_note;
+    pub const list_notes = app.list_notes;
     pub const sign_in = struct {
-        const Context = t.HandlerContextType(Pair, NoData, PairStatus);
+        const Context = t.HandlerContext(Pair, NoData, PairStatus);
 
         pub fn route(_: t.RouteParams, _: []const u8) ?t.Message {
-            const id: ?u128 = if (mistake == .id_of_zero) 0 else null;
+            if (mistake == .id_empty) return t.Message.init(.sign_in, "", NoData{});
+            const given = id_given orelse return t.Message.init(.sign_in, null, NoData{});
+            // In a buffer of the route's own, as text it decoded would be.
+            var buffer: [128]u8 = undefined;
+            const id = std.fmt.bufPrint(&buffer, "{s}", .{given}) catch unreachable;
+            defer @memset(&buffer, 0xaa);
+
             return t.Message.init(.sign_in, id, NoData{});
         }
 
-        pub fn prefetch(_: t.RequestContextType(NoData), storage: *t.Storage) t.Queries(Pair) {
+        pub fn prefetch(_: t.RequestContext(NoData), storage: *t.Storage) t.Queries(Pair) {
             const text: []const u8 = if (mistake == .reads_too_large) long_text else "";
             const one = storage.query(Row, "SELECT 1", .{text});
             if (mistake == .read_returned_twice) return .{ .account = one, .code = one };
@@ -374,7 +412,7 @@ const Mistaken = adapter.AdapterType(struct {
 });
 
 /// Draw from an operation's randomness what it does not have.
-fn draw(random: *const t.Random) void {
+fn draw(random: *const adapter.context.Random) void {
     var token: [protocol.handler_random.bytes_max + 1]u8 = undefined;
     const name_long = "n" ** (protocol.handler_random.name_max + 1);
     switch (mistake) {
@@ -446,8 +484,9 @@ test "refused: what a phase returns" {
 
     try mistaken_expect(.message_of_another, "route_prefetch", .threw, "[route] .get_item: it " ++
         "gave the action .add_note: a route's message is its own action's");
-    try mistaken_expect(.id_of_zero, "route_prefetch", .threw, "[route] .sign_in: it gives the " ++
-        "id zero, which is no id: an action about nothing in particular is given null");
+    try mistaken_expect(.id_empty, "route_prefetch", .threw, "[route] .sign_in: it gives the " ++
+        "id \"\": an id is 32 lowercase hex digits, and the action did not run. Give null if " ++
+        "the action has none");
     try mistaken_expect(.read_not_returned, "route_prefetch", .threw, "[prefetch] .sign_in: it " ++
         "asks for a read it does not return: SELECT 3");
     try mistaken_expect(.read_returned_twice, "route_prefetch", .threw, "[prefetch] .sign_in: " ++
@@ -466,6 +505,71 @@ test "refused: what a phase returns" {
     try mistaken_expect(.writes_and_page_too_large, "handle_render", .limit, "[render] " ++
         ".sign_in: the answer, its writes and its page together, is more than the " ++
         "262144 bytes a frame holds (frame_max)");
+}
+
+test "an id that is none turns the request away, and is told, cut on a character" {
+    defer id_given = null;
+
+    const digits = bytes.id_text;
+    // As `runRoute` answers each (packages/ts/src/route_request.ts), and
+    // most of them are those of its tests.
+    for ([_][2][]const u8{
+        .{ "7", "7" },
+        .{ "-", "-" },
+        .{ "a" ** 31, "a" ** 31 },
+        .{ "a" ** 33, "a" ** 33 },
+        .{ "A" ** 32, "A" ** 32 },
+        .{ "a" ** 15 ++ "_" ++ "a" ** 16, "a" ** 15 ++ "_" ++ "a" ** 16 },
+        .{ "+" ++ "a" ** 31, "+" ++ "a" ** 31 },
+        .{ "-0x" ++ "a" ** 29, "-0x" ++ "a" ** 29 },
+        .{ "a" ** 31 ++ "g", "a" ** 31 ++ "g" },
+        .{ digits ++ " ", digits ++ " " },
+        .{ "0" ** 32, "0" ** 32 },
+        .{ "0" ** 8 ++ "-" ++ "0" ** 24, "0" ** 8 ++ "-" ++ "0" ** 24 },
+        .{ "a" ** 100, "a" ** 64 },
+        .{ "a" ** 63 ++ "\u{e9}", "a" ** 63 },
+        .{ "a" ** 62 ++ "\u{e9}b", "a" ** 62 ++ "\u{e9}" },
+        .{ "a" ** 61 ++ "\u{1f600}b", "a" ** 61 },
+        // No text at all: told as text all the same.
+        .{ "\xff", "\u{fffd}" },
+        .{ "\x80" ** 100, "\u{fffd}" ** 21 },
+    }) |case| {
+        const given, const told = case;
+        errdefer std.debug.print("the id: {s}\n", .{given});
+        id_given = given;
+        const declined = wire.parse_route_declined(
+            try mistaken_answer("route_prefetch", .route_declined),
+        ) orelse return error.TestNone;
+        try testing.expectEqual(wire.RouteDecline.id_malformed, declined.decline);
+        try testing.expectEqual(@intFromEnum(project.Operation.sign_in), declined.operation);
+        try testing.expectEqualStrings(told, declined.text);
+    }
+    // One that is an id, whatever dashes are in it.
+    for ([_][]const u8{
+        digits, "01020304-0506-0708-090a-0b0c0d0e0f10", "-" ++ digits ++ "--",
+    }) |given| {
+        id_given = given;
+        const data = try mistaken_answer("route_prefetch", .success);
+        try testing.expectEqual(bytes.id, std.mem.readInt(u128, data[2..18], .little));
+    }
+}
+
+test "an id that is none turns a request of one trip away too" {
+    id_given = "B3";
+    defer id_given = null;
+
+    var args: Bytes = .{};
+    const sign_in = @intFromEnum(project.Operation.sign_in);
+    args.one_trip(0, sign_in, 2, "/sign-in", "", "");
+    args.raw(&.{0});
+    const frame = Mistaken.answer("handle_render", 1, args.slice(), &mistaken_out);
+    try testing.expect(adapter.memory.untouched());
+    const payload = wire.parse_sidecar_frame(frame).?.payload;
+    const result = wire.parse_result_payload(payload) orelse return error.TestNoPayload;
+    try testing.expectEqual(wire.ResultFlag.route_declined, result.flag);
+    const declined = wire.parse_route_declined(result.data) orelse return error.TestNone;
+    try testing.expectEqual(wire.RouteDecline.id_malformed, declined.decline);
+    try testing.expectEqualStrings("B3", declined.text);
 }
 
 test "refused: what an action asks of its randomness, past what there is" {

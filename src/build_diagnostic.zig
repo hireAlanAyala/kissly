@@ -699,6 +699,7 @@ pub const Kind = enum(u16) {
     action_in_two_languages,
     zig_beside_typescript,
     prefetch_struct_unread,
+    prefetch_field_unread,
     phase_try,
     phase_catch_silent,
     zig_handle_left_out,
@@ -1257,6 +1258,14 @@ const texts_annotation = .{
         "the fields of that struct are the names of the prefetch's reads, and the " ++
             "build writes them down for the server, which names a CALL's rows by them",
         "declare the struct in the action's file, public, with a field for each read",
+    ),
+    .prefetch_field_unread = error_text(
+        "a field of a Zig [prefetch]'s struct is no read",
+        "no read gives `{name}` this type",
+        "each field of that struct is filled by a read of its own: one row, or a list " ++
+            "of them that no phase can write on",
+        "write `?Row` for one row, or `[]const Row` for a list, `Row` a struct with a " ++
+            "field for each column; a value that is no row belongs in the route's data",
     ),
     .phase_try = error_text(
         "a phase of a Zig action has a `try`",

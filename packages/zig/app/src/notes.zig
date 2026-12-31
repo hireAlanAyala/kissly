@@ -16,13 +16,13 @@ const NoteRow = struct { id: u128, name: []const u8 };
 
 pub const Notes = struct {
     /// One more than may be kept is read, to tell a full list by.
-    notes: ?t.BoundedListType(NoteRow, notes_max + 1),
+    notes: []const NoteRow,
 };
 
 pub const Data = struct { name: []const u8, pinned: bool, parent: ?u128 };
 
-pub const Request = t.RequestContextType(Data);
-pub const Context = t.HandlerContextType(Notes, Data, Status);
+pub const Request = t.RequestContext(Data);
+pub const Context = t.HandlerContext(Notes, Data, Status);
 
 // [route] .add_note
 // match POST /notes
@@ -56,7 +56,7 @@ pub fn prefetch(ctx: Request, storage: *t.Storage) t.Queries(Notes) {
 // [handle] .add_note
 pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
     if (ctx.data.name.len == 0) return .{ .status = .name_missing };
-    if (ctx.prefetched.notes.?.slice().len >= notes_max) return .{ .status = .too_many };
+    if (ctx.prefetched.notes.len >= notes_max) return .{ .status = .too_many };
     db.execute(
         "INSERT INTO notes (id, visitor, name, pinned, parent, added_at) " ++
             "VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -74,7 +74,7 @@ pub fn render(ctx: Context, page: *t.Page) void {
     switch (ctx.status) {
         .ok => {
             page.html("<li>New</li>", .{ .append = "#notes" });
-            page.sig(.{ .message = ctx.data.name, .kept = ctx.prefetched.notes.?.slice().len + 1 });
+            page.sig(.{ .message = ctx.data.name, .kept = ctx.prefetched.notes.len + 1 });
         },
         .name_missing => page.sig(.{ .message = "A note needs a name." }),
         .too_many => page.sig(.{ .message = "There is no room for another note." }),

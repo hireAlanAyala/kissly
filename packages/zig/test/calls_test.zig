@@ -115,7 +115,7 @@ test "route_prefetch: a route that gives null, and an address of no route" {
         } },
         .{ 2, "/nothing", "", .{ .decline = .no_match, .operation = 0 } },
         // The address of one, by another method.
-        .{ 0, "/notes", "", .{ .decline = .no_match, .operation = 0 } },
+        .{ 0, "/sign-in", "", .{ .decline = .no_match, .operation = 0 } },
         // An id that is none does not match its route.
         .{ 0, "/items/B3", "", .{ .decline = .no_match, .operation = 0 } },
     };
@@ -225,6 +225,55 @@ test "handle_render: a write, its random id of the CALL's seed, and a page of tw
         .{ .append, "#notes\n<li>New</li>" },
         .{ .signals, "{\"message\":\"A \\u003cb>\",\"kept\":3}" },
     });
+}
+
+/// The args of `list_notes`, with notes of these names.
+pub fn list_call(call: *Bytes, names: []const []const u8) void {
+    call.handle_render(0, @intFromEnum(project.Operation.list_notes), 0, "{}");
+    call.raw(&.{1});
+    call.rows(&.{"name"}, @intCast(names.len));
+    for (names) |name| call.cell(.{ .text = name });
+}
+
+test "handle_render: a page of the most markup there may be, from two buffers of that size" {
+    const before = "<!DOCTYPE html><title>Notes</title><ul>";
+    const around = before.len + "</ul>".len + 2 * "<li></li>".len;
+    const long = "n" ** wire.cell_value_max;
+    for ([_]usize{ 0, 1 }) |over| {
+        var call: Bytes = .{};
+        const rest = protocol.page_max - around - long.len + over;
+        list_call(&call, &.{ long, long[0..rest] });
+        const result = try bytes.answer("handle_render", call.slice());
+        try testing.expectEqual(wire.ResultFlag.success, result.flag);
+        var reader: Reader = .{ .bytes = result.data };
+        try bytes.said_expect(&reader, .{ .status = "ok" });
+        if (over == 0) {
+            _ = reader.take(4);
+            const markup = reader.take(reader.int(u32, .big));
+            try testing.expectEqual(protocol.page_max, markup.len);
+            try testing.expect(std.mem.startsWith(u8, markup, before ++ "<li>nnn"));
+            try testing.expect(std.mem.endsWith(u8, markup, "nnn</li></ul>"));
+        } else {
+            const words = "<p>The notes do not fit a page.</p>";
+            try bytes.pieces_expect(&reader, &.{.{ .html, words }});
+        }
+    }
+}
+
+test "a list with no row is a slice of none, and one of the most rows is whole" {
+    for ([_]u32{ 0, 1, 100 }) |count| {
+        var names: [100][]const u8 = @splat("a");
+        names[99] = "z";
+        var call: Bytes = .{};
+        list_call(&call, names[100 - count ..]);
+        const result = try bytes.answer("handle_render", call.slice());
+        try testing.expectEqual(wire.ResultFlag.success, result.flag);
+        const markup = "<!DOCTYPE html><title>Notes</title><ul>" ++ "<li>a</li>" ** 99 ++
+            "<li>z</li></ul>";
+        const shown = if (count == 0) "<ul></ul>" else markup[markup.len - 5 - 10 * count ..];
+        try testing.expect(std.mem.endsWith(u8, result.data, shown));
+        try testing.expectEqual(count, std.mem.count(u8, result.data, "<li>"));
+    }
 }
 
 test "a write says its rows: none said, a count, or any" {

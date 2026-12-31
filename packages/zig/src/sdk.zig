@@ -9,27 +9,18 @@
 //! action is not given.
 
 const adapter = @import("adapter");
-const project = @import("project");
 const protocol = @import("protocol");
-const stdx = @import("stdx");
-
-/// The project's operations and statuses, as the build wrote them.
-pub const Operation = project.Operation;
-pub const Status = project.Status;
 
 pub const RouteParams = protocol.parse.RouteParams;
 pub const Message = adapter.context.Message;
 pub const HandleResult = adapter.context.HandleResult;
 pub const Session = adapter.context.Session;
-pub const RequestContextType = adapter.context.RequestContextType;
-pub const HandlerContextType = adapter.context.HandlerContextType;
-/// What `ctx.random` is.
-pub const Random = adapter.context.Random;
+pub const RequestContext = adapter.context.RequestContextType;
+pub const HandlerContext = adapter.context.HandlerContextType;
 
 pub const Storage = adapter.storage.Storage;
 pub const Db = adapter.storage.Db;
 pub const Page = adapter.Page;
-pub const BoundedListType = adapter.storage.BoundedListType;
 /// `t.Queries(Prefetch)`: what a prefetch returns.
 pub const Queries = adapter.storage.QueriesType;
 pub const Blob = adapter.statement.Blob;
@@ -38,8 +29,6 @@ pub const Blob = adapter.statement.Blob;
 /// pieces together.
 pub const page_max = protocol.page_max;
 
-/// 32 lowercase hex digits as an id, or null.
-pub const parse_uuid = stdx.parse_uuid;
 /// Text into markup, escaped: `t.html.escaped`.
 pub const html = struct {
     pub const escaped = protocol.html.escaped;

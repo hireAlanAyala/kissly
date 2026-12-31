@@ -9,14 +9,13 @@ const VoteRow = struct { item_id: u128 };
 pub const Prefetch = struct { item: ?ItemRow, vote: ?VoteRow };
 pub const Data = struct {};
 
-pub const Request = t.RequestContextType(Data);
-pub const Context = t.HandlerContextType(Prefetch, Data, Status);
+pub const Request = t.RequestContext(Data);
+pub const Context = t.HandlerContext(Prefetch, Data, Status);
 
 // [route] .add_vote
 // match POST /items/:id/votes
 pub fn route(params: t.RouteParams, _: []const u8) ?t.Message {
-    const id = t.parse_uuid(params.get("id") orelse return null) orelse return null;
-    return t.Message.init(.add_vote, id, Data{});
+    return t.Message.init(.add_vote, params.get("id"), Data{});
 }
 
 // [prefetch] .add_vote
@@ -43,13 +42,9 @@ pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
     return .{ .status = .ok };
 }
 
-/// A sentence with an item's name in it: the schema holds a name to 100
-/// characters, each of at most 4 bytes.
-const message_max = 4 * 100 + 64;
-
 // [render] .add_vote
 pub fn render(ctx: Context, page: *t.Page) void {
-    var buffer: [message_max]u8 = undefined;
+    var buffer: [t.page_max]u8 = undefined;
     const message = switch (ctx.status) {
         .ok => std.fmt.bufPrint(
             &buffer,

@@ -10,11 +10,11 @@ pub const Status = enum { ok };
 const items_max = 50;
 
 const ItemRow = struct { id: []const u8, name: []const u8, votes: u32 };
-pub const Prefetch = struct { items: ?t.BoundedListType(ItemRow, items_max) };
+pub const Prefetch = struct { items: []const ItemRow };
 pub const Data = struct {};
 
-pub const Request = t.RequestContextType(Data);
-pub const Context = t.HandlerContextType(Prefetch, Data, Status);
+pub const Request = t.RequestContext(Data);
+pub const Context = t.HandlerContext(Prefetch, Data, Status);
 
 // [route] .list_items
 // match GET /
@@ -43,14 +43,10 @@ pub fn handle(_: Context, _: *t.Db) t.HandleResult {
     return .{ .status = .ok };
 }
 
-/// The page around the items, and for each a name of 100 characters, at
-/// most 4 bytes each, in its element.
-const markup_max = 2048 + items_max * (4 * 100 + 256);
-
 // [render] .list_items
 pub fn render(ctx: Context, page: *t.Page) void {
-    var buffer: [markup_max]u8 = undefined;
-    const markup = document_write(&buffer, ctx.prefetched.items.?.slice()) catch {
+    var buffer: [t.page_max]u8 = undefined;
+    const markup = document_write(&buffer, ctx.prefetched.items) catch {
         page.html("<p>The items could not be shown.</p>", .{});
         return;
     };

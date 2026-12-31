@@ -2,8 +2,8 @@
 //!
 //! A row set is the columns' names and then the rows. Each column goes to
 //! the field of its name: a column with no field, a field with no column,
-//! a value that is not of its field's type and more rows than a list
-//! holds are refused, naming the read and the column. What is wrong then
+//! a value that is not of its field's type and more rows than its
+//! `query_all` says are refused, naming the read and the column. What is wrong then
 //! is the SQL or the row's type, and the process goes on.
 
 const std = @import("std");
@@ -26,8 +26,15 @@ pub const Rows = struct {
     pos: usize,
 
     /// Read every row set into `prefetched`, in the order of its fields:
-    /// the order the first trip gave the reads in.
-    pub fn read_all(rows: *Rows, comptime Prefetch: type, prefetched: *Prefetch) void {
+    /// the order the first trip gave the reads in. `rows_max` is the most
+    /// rows of each. A list's rows are in the CALL's memory, as their
+    /// texts are.
+    pub fn read_all(
+        rows: *Rows,
+        comptime Prefetch: type,
+        rows_max: *const [@typeInfo(Prefetch).@"struct".fields.len]u32,
+        prefetched: *Prefetch,
+    ) void {
         const fields = @typeInfo(Prefetch).@"struct".fields;
         const count = if (rows.pos < rows.bytes.len) rows.bytes[rows.pos] else {
             return memory.refuse(.call_unreadable, "the CALL ends before its row sets", .{});
@@ -37,15 +44,14 @@ pub const Rows = struct {
             return memory.refuse(.call_unreadable, "the server sent {d} row sets for the {d} " ++
                 "reads of the prefetch", .{ count, fields.len });
         }
-        inline for (fields) |field| {
-            const Child = @typeInfo(field.type).optional.child;
-            if (comptime storage.list_is(Child)) {
-                // Its place in the CALL's memory, which is zeros: a list
-                // is not written past its rows.
-                @field(prefetched, field.name) = .{};
-                rows.list_read(Child, &@field(prefetched, field.name).?, field.name);
+        inline for (fields, rows_max) |field, max| {
+            const read = comptime storage.Read.of(field.type).?;
+            const into = &@field(prefetched, field.name);
+            if (read.list) {
+                rows.list_read(read.row, into, field.name, max);
             } else {
-                rows.row_read(Child, &@field(prefetched, field.name), field.name);
+                assert(max == 1);
+                rows.row_read(read.row, into, field.name);
             }
             if (memory.refused() != null) return;
         }
@@ -68,18 +74,31 @@ pub const Rows = struct {
         into.* = rows.cells_read(Row, &header.columns, name, 0);
     }
 
-    fn list_read(rows: *Rows, comptime List: type, into: *List, name: []const u8) void {
-        const header = rows.header_read(List.list_row, name) orelse return;
-        if (header.rows > List.list_max) {
-            return memory.refuse(.limit, "`{s}`: {d} rows, and its list holds {d}: give the " ++
-                "SQL a LIMIT the list has room for", .{ name, header.rows, List.list_max });
+    fn list_read(
+        rows: *Rows,
+        comptime Row: type,
+        into: *[]const Row,
+        name: []const u8,
+        max: u32,
+    ) void {
+        into.* = &.{};
+        const header = rows.header_read(Row, name) orelse return;
+        if (header.rows > max) {
+            return memory.refuse(.limit, "`{s}`: {d} rows, and its storage.query_all gives at " ++
+                "most {d}: give the SQL a LIMIT of no more", .{ name, header.rows, max });
         }
-        for (0..header.rows) |index| {
-            into.rows[index] = rows.cells_read(List.list_row, &header.columns, name, index) orelse
-                return;
-            into.len += 1;
+        // A cell is a byte at least: more rows than there are bytes for is
+        // a CALL that ends early, and not one that is too large.
+        assert(rows.pos <= rows.bytes.len);
+        if (header.rows > (rows.bytes.len - rows.pos) / header.columns.len) {
+            return rows.unreadable(name);
         }
-        assert(into.len == header.rows);
+        const list = memory.allocator().alloc(Row, header.rows) catch
+            return memory.refuse_full();
+        for (list, 0..) |*row, index| {
+            row.* = rows.cells_read(Row, &header.columns, name, index) orelse return;
+        }
+        into.* = list;
     }
 
     fn HeaderType(comptime Row: type) type {

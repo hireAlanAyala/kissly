@@ -322,6 +322,23 @@ error[prefetch_struct_unread]: a Zig [prefetch] returns no struct that the build
   = help: declare the struct in the action's file, public, with a field for each read
 ```
 
+## `prefetch_field_unread`
+
+a field of a Zig [prefetch]'s struct is no read.
+
+```
+error[prefetch_field_unread]: a field of a Zig [prefetch]'s struct is no read
+ --> handlers/orders.zig:2:56
+  |
+1 | // [prefetch] .get_order
+2 | pub const Prefetch = struct { order: ?OrderRow, total: u32 };
+  |                                                        ^^^ no read gives `total` this type
+  |
+  = in: [prefetch] .get_order
+  = why: each field of that struct is filled by a read of its own: one row, or a list of them that no phase can write on
+  = help: write `?Row` for one row, or `[]const Row` for a list, `Row` a struct with a field for each column; a value that is no row belongs in the route's data
+```
+
 ## `phase_try`
 
 a phase of a Zig action has a `try`.

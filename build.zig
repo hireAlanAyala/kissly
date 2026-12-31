@@ -2544,7 +2544,14 @@ fn build_zig_adapter(
         .actions = &.{directory ++ "/app/src"},
         .operations = directory ++ "/app/operations.json",
     }, options);
-    const program = adapter_program(b, directory, &app, options);
+    // As a server is built, and as it is while an action is written: what
+    // an action has on its stack must fit in both.
+    var options_release = options;
+    options_release.optimize = .ReleaseSafe;
+    const program = adapter_program(b, directory, &app, options_release);
+    var options_debug = options;
+    options_debug.optimize = .Debug;
+    const program_debug = adapter_program(b, directory, &app, options_debug);
 
     // The first app, written in Zig, and what the replay adds to it. Its
     // folder is what the adapter's commands are run in.
@@ -2600,6 +2607,7 @@ fn build_zig_adapter(
     // The tests start the program: where it is, compiled into them.
     const paths = b.addOptions();
     paths.addOptionPath("program", program.getEmittedBin());
+    paths.addOptionPath("program_debug", program_debug.getEmittedBin());
     tests.root_module.addOptions("paths", paths);
     tests.root_module.addImport("fingerprint", app.fingerprint);
     steps.test_zig_adapter.dependOn(&test_run(b, tests, "test-zig-adapter").step);
@@ -2693,14 +2701,14 @@ const adapter_mistakes = [_]struct { []const u8, []const u8 }{
     .{
         "prefetch_anytype",
         "error: [prefetch] .get_item: a parameter of it is `anytype`: say its type. It " ++
-            "is `pub fn prefetch(ctx: t.RequestContextType(Data), storage: *t.Storage) " ++
+            "is `pub fn prefetch(ctx: t.RequestContext(Data), storage: *t.Storage) " ++
             "t.Queries(Prefetch)`; this one is `fn (context.RequestContextType(items.Data), " ++
             "anytype) storage.QueriesType(items.Prefetch)`",
     },
     .{
         "handle_returns",
         "error: [handle] .get_item: it does not return a t.HandleResult. It is `pub fn " ++
-            "handle(ctx: t.HandlerContextType(Prefetch, Data, Status), db: *t.Db) " ++
+            "handle(ctx: t.HandlerContext(Prefetch, Data, Status), db: *t.Db) " ++
             "t.HandleResult`; this one is `fn " ++
             "(context.HandlerContextType(items.Prefetch,items.Data,items.Status), " ++
             "*storage.Db) items.Status`",
@@ -2708,7 +2716,7 @@ const adapter_mistakes = [_]struct { []const u8, []const u8 }{
     .{
         "render_page",
         "error: [render] .get_item: it returns nothing: what it answers is what it writes on " ++
-            "the page. It is `pub fn render(ctx: t.HandlerContextType(Prefetch, Data, " ++
+            "the page. It is `pub fn render(ctx: t.HandlerContext(Prefetch, Data, " ++
             "Status), page: *t.Page) void`; this one is `fn " ++
             "(context.HandlerContextType(items.Prefetch,items.Data,items.Status), " ++
             "*page.Page) []const u8`",
@@ -2717,7 +2725,7 @@ const adapter_mistakes = [_]struct { []const u8, []const u8 }{
         "render_markup",
         "error: [render] .get_item: it is not given the page, which it writes its answer on: " ++
             "`page.html(markup, .{});`. It is `pub fn render(ctx: " ++
-            "t.HandlerContextType(Prefetch, Data, Status), page: *t.Page) void`; this one is " ++
+            "t.HandlerContext(Prefetch, Data, Status), page: *t.Page) void`; this one is " ++
             "`fn (context.HandlerContextType(items.Prefetch,items.Data,items.Status)) " ++
             "[]const u8`",
     },
@@ -2733,7 +2741,7 @@ const adapter_mistakes = [_]struct { []const u8, []const u8 }{
         "prefetch_error",
         "error: [prefetch] .get_item: a phase returns no error: a helper may, and the phase " ++
             "catches it and leaves what can fail to the route, which returns null. It is " ++
-            "`pub fn prefetch(ctx: t.RequestContextType(Data), storage: *t.Storage) " ++
+            "`pub fn prefetch(ctx: t.RequestContext(Data), storage: *t.Storage) " ++
             "t.Queries(Prefetch)`; this one is `fn (context.RequestContextType(items.Data), " ++
             "*storage.Storage) error{Bad}!storage.QueriesType(items.Prefetch)`",
     },
@@ -2741,7 +2749,7 @@ const adapter_mistakes = [_]struct { []const u8, []const u8 }{
         "handle_error",
         "error: [handle] .get_item: a phase returns no error: a helper may, and the phase " ++
             "catches it and returns a status, which the render puts in words. It is `pub fn " ++
-            "handle(ctx: t.HandlerContextType(Prefetch, Data, Status), db: *t.Db) " ++
+            "handle(ctx: t.HandlerContext(Prefetch, Data, Status), db: *t.Db) " ++
             "t.HandleResult`; this one is `fn " ++
             "(context.HandlerContextType(items.Prefetch,items.Data,items.Status), " ++
             "*storage.Db) error{Bad}!context.HandleResult`",
@@ -2750,7 +2758,7 @@ const adapter_mistakes = [_]struct { []const u8, []const u8 }{
         "render_error",
         "error: [render] .get_item: a phase returns no error: a helper may, and the phase " ++
             "catches it and puts something on the page. It is `pub fn render(ctx: " ++
-            "t.HandlerContextType(Prefetch, Data, Status), page: *t.Page) void`; this one is " ++
+            "t.HandlerContext(Prefetch, Data, Status), page: *t.Page) void`; this one is " ++
             "`fn (context.HandlerContextType(items.Prefetch,items.Data,items.Status), " ++
             "*page.Page) error{Bad}!void`",
     },
@@ -2783,7 +2791,7 @@ const adapter_mistakes = [_]struct { []const u8, []const u8 }{
     .{
         "handle_context_pointer",
         "error: [handle] .get_item: its context is not the one its render is given. It is " ++
-            "`pub fn handle(ctx: t.HandlerContextType(Prefetch, Data, Status), db: *t.Db) " ++
+            "`pub fn handle(ctx: t.HandlerContext(Prefetch, Data, Status), db: *t.Db) " ++
             "t.HandleResult`; this one is `fn " ++
             "(*context.HandlerContextType(items.Prefetch,items.Data,items.Status), " ++
             "*storage.Db) context.HandleResult`",
@@ -2834,15 +2842,52 @@ const adapter_mistakes = [_]struct { []const u8, []const u8 }{
     },
     .{
         "render_plain",
-        "error: the field `item` of mistakes.mistakes.PrefetchPlain is not a read: write " ++
-            "`?Row` for one row, or `?t.BoundedListType(Row, max)` for a list. A value that " ++
-            "is no row belongs in the route's data",
+        "error: the field `item` of mistakes.mistakes.PrefetchPlain is a u32, which no read " ++
+            "gives: write `?Row` for one row, or `[]const Row` for a list. A value that is no " ++
+            "row belongs in the route's data",
     },
     .{
-        "render_size",
-        "error: [prefetch] .get_item: its rows and data take 1600160 bytes when its " ++
-            "lists are full; the most is 1048576 (context_size_max). Give a list a smaller " ++
-            "length, or read less of each row",
+        "render_list_mutable",
+        "error: the field `item` of mistakes.mistakes.render_list_type.PrefetchList is a " ++
+            "[]mistakes.mistakes.Row, which no read gives: write `?Row` for one row, or " ++
+            "`[]const Row` for a list. A value that is no row belongs in the route's data",
+    },
+    .{
+        "render_list_optional",
+        "error: the field `item` of mistakes.mistakes.render_list_type.PrefetchList is a " ++
+            "?[]const mistakes.mistakes.Row, which no read gives: write `?Row` for one row, or " ++
+            "`[]const Row` for a list. A value that is no row belongs in the route's data",
+    },
+    .{
+        "render_list_of_text",
+        "error: the field `item` of mistakes.mistakes.render_list_type.PrefetchList is a " ++
+            "[]const []const u8, which no read gives: write `?Row` for one row, or " ++
+            "`[]const Row` for a list. A value that is no row belongs in the route's data",
+    },
+    .{
+        "render_list",
+        "error: [prefetch] .get_item: it does not return the reads of the render's Prefetch. It " ++
+            "is `pub fn prefetch(ctx: t.RequestContext(Data), storage: *t.Storage) " ++
+            "t.Queries(Prefetch)`; this one is `fn (context.RequestContextType(items.Data), " ++
+            "*storage.Storage) storage.QueriesType(items.Prefetch)`",
+    },
+    .{
+        "prefetch_list_of_none",
+        "error: storage.query_all: a list of at most 0 rows holds none",
+    },
+    // The words are the compiler's, and the types it names are no names of
+    // `t`: each is shown where it is declared, with what it does have.
+    .{
+        "route_operation",
+        "error: enum 'project.generated.Operation' has no member named 'get_itme'",
+    },
+    .{
+        "handle_status_unknown",
+        "error: enum 'project.generated.Status' has no member named 'gone'",
+    },
+    .{
+        "handle_random",
+        "error: no field or member function named 'uuid' in 'random.Random'",
     },
     .{
         "render_key",

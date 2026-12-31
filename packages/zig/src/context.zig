@@ -7,6 +7,7 @@ const protocol = @import("protocol");
 
 const json = @import("json.zig");
 const memory = @import("memory.zig");
+const query_reader = @import("query.zig");
 
 /// The operation's randomness, drawn by name from the CALL's seed.
 pub const Random = @import("random.zig").Random;
@@ -23,16 +24,31 @@ comptime {
     assert(body_max <= protocol.http.body_max_ceiling);
 }
 
-/// What a route gives: the action, the id it is about (null for none),
-/// and its data, a struct of the action's own.
+/// What a route gives: the action, the id it is about as text, 32
+/// lowercase hex digits with or without dashes (null for none), and its
+/// data, a struct of the action's own.
 pub const Message = struct {
     operation: project.Operation,
-    id: ?u128,
+    id: Id,
     /// The data as JSON: in the CALL's memory, so that text in it may
     /// have been in the route's own buffer.
     data: []const u8,
 
-    pub fn init(comptime operation: project.Operation, id: ?u128, data: anytype) Message {
+    /// The id as it was read when it was given: its text may have been in
+    /// the route's own buffer. What is wrong with it is said when the
+    /// route returns the message, and not before.
+    const Id = union(enum) {
+        none,
+        some: u128,
+        /// Text that is no id, as much of it as is shown: whoever sent the
+        /// request wrote it, most likely, and the request is turned away.
+        malformed: []const u8,
+        /// Text of no bytes: a name misspelt, or a field the body did not
+        /// hold. The route's own fault.
+        empty,
+    };
+
+    pub fn init(comptime operation: project.Operation, id: ?[]const u8, data: anytype) Message {
         comptime {
             const info = @typeInfo(@TypeOf(data));
             if (info != .@"struct" or
@@ -42,13 +58,34 @@ pub const Message = struct {
                     "`Data{ .name = name }`; this is " ++ @typeName(@TypeOf(data)));
             }
         }
-        // On the wire a zero is how no id is written: given as one, it
-        // would arrive as none.
-        if (id != null and id.? == 0) {
-            memory.refuse(.threw, "it gives the id zero, which is no id: an action about " ++
-                "nothing in particular is given null", .{});
-        }
-        return .{ .operation = operation, .id = id, .data = data_write(data) };
+        const given: Id = if (id) |text| id_read(text) else .none;
+        return .{
+            .operation = operation,
+            .id = given,
+            .data = switch (given) {
+                .none, .some => data_write(data),
+                // The action does not run.
+                .malformed, .empty => "",
+            },
+        };
+    }
+
+    /// By the server's rule for an id in an address, which is every
+    /// language's (`idParse`, `packages/ts/src/routing.ts`): 32 zeros are
+    /// none either.
+    fn id_read(text: []const u8) Id {
+        if (text.len == 0) return .empty;
+        if (protocol.parse.id_parse(text)) |id| return .{ .some = id };
+        // A character that begins before the cut is whole within 3 bytes
+        // more of it.
+        const most = protocol.wire.declined_id_max;
+        const start = query_reader.text_utf8(text[0..@min(text.len, most + 3)]);
+        const shown = memory.allocator().dupe(u8, protocol.wire.text_cut(start, most)) catch {
+            memory.refuse_full();
+            return .empty;
+        };
+        if (memory.refused() == null) assert(shown.len > 0);
+        return .{ .malformed = shown };
     }
 
     /// Empty when it was refused: the CALL fails when the route returns.

@@ -15,15 +15,14 @@ pub const Prefetch = struct { item: ?ItemRow };
 
 pub const Data = struct {};
 
-pub const Request = t.RequestContextType(Data);
-pub const Context = t.HandlerContextType(Prefetch, Data, Status);
+pub const Request = t.RequestContext(Data);
+pub const Context = t.HandlerContext(Prefetch, Data, Status);
 
 // [route] .get_item
 // match GET /items/:id
 pub fn route(params: t.RouteParams, body: []const u8) ?t.Message {
     _ = body;
-    const id = t.parse_uuid(params.get("id") orelse return null) orelse return null;
-    return t.Message.init(.get_item, id, Data{});
+    return t.Message.init(.get_item, params.get("id"), Data{});
 }
 
 // [prefetch] .get_item

@@ -17,8 +17,8 @@ const stdx = @import("stdx");
 const wire = protocol.wire;
 
 /// The bytes for a CALL's values: the request's text made UTF-8, the
-/// route's data as JSON, the strings and lists read from it, and the
-/// context a handle and a render are given, the rows in it.
+/// route's data as JSON, the strings and lists read from it, and the rows
+/// of the lists a handle and a render are given.
 ///
 /// Why 4 MiB: the request's text is at most `cell_value_max` (64 KiB)
 /// of path and as much of body, each byte of which becomes three when it
@@ -27,22 +27,16 @@ const wire = protocol.wire;
 /// a target the server's `max_header_size` holds to 8 KiB); the data is
 /// written once and read once, a string of it copied when it holds
 /// an escape, and a list of it grown by halves (under 1 MiB for 64 KiB of
-/// the shortest elements); the context
-/// is at most `context_size_max` (1 MiB). A request of one trip has all
-/// of them, under 3 MiB. A page of it that no CALL touches is never the machine's.
+/// the shortest elements); a row takes a frame's bytes for its cells (256
+/// KiB for all of them) and here its type's, at most six times as many
+/// while a cell is text, a number or an id (an empty text is 3 bytes there
+/// and 16 here: 1.4 MiB). A request of one trip has all of them, under
+/// 3.2 MiB. Rows of nothing but NULL take more for their bytes (an
+/// optional id is 1 byte there and 32 here), and a frame full of those may
+/// not fit. A page of it that no CALL touches is never the machine's.
 /// What an excess gets: the CALL fails, the limit named.
 /// Who checks: `alloc`, at each value.
 pub const arena_size = 4 * 1024 * 1024;
-
-/// The most bytes of the context of one action: its data, and its rows
-/// held whole in their lists.
-///
-/// Why 1 MiB: four times the frame its rows come in. A list that could
-/// hold more has a length no CALL can fill, or rows far larger here than
-/// on the wire.
-/// What an excess gets: the action does not compile, in words.
-/// Who checks: `action_check.zig`.
-pub const context_size_max = 1024 * 1024;
 
 /// The bytes for the statements of one phase, a prefetch's reads or a
 /// handle's writes, as they are bound: a frame's, as neither can be
@@ -53,7 +47,7 @@ pub const statements_size = wire.frame_max;
 pub const page_size = wire.frame_max;
 
 comptime {
-    assert(arena_size >= 2 * (2 * 3 * wire.cell_value_max + context_size_max));
+    assert(arena_size >= 2 * 3 * wire.cell_value_max + 12 * wire.frame_max);
     assert(wire.declarations_max < statements_size);
     assert(protocol.page_max < page_size);
 }

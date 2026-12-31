@@ -10,8 +10,8 @@ pub const Status = enum { ok, name_missing, name_too_long };
 pub const Prefetch = struct {};
 pub const Data = struct { name: []const u8 };
 
-pub const Request = t.RequestContextType(Data);
-pub const Context = t.HandlerContextType(Prefetch, Data, Status);
+pub const Request = t.RequestContext(Data);
+pub const Context = t.HandlerContext(Prefetch, Data, Status);
 
 /// The longest name, in the units a browser counts text in. The schema
 /// holds the same number, in characters.
@@ -23,7 +23,6 @@ const body_memory = 8192;
 // [route] .create_item
 // match POST /items/:id
 pub fn route(params: t.RouteParams, body: []const u8) ?t.Message {
-    const id = t.parse_uuid(params.get("id") orelse return null) orelse return null;
     var buffer: [body_memory]u8 = undefined;
     var memory = std.heap.FixedBufferAllocator.init(&buffer);
     const Body = struct { name: ?[]u8 = null };
@@ -37,7 +36,9 @@ pub fn route(params: t.RouteParams, body: []const u8) ?t.Message {
     for (name) |*char| {
         if (char.* < ' ') char.* = ' ';
     }
-    return t.Message.init(.create_item, id, Data{ .name = std.mem.trim(u8, name, " ") });
+    return t.Message.init(.create_item, params.get("id"), Data{
+        .name = std.mem.trim(u8, name, " "),
+    });
 }
 
 // [prefetch] .create_item
@@ -62,9 +63,6 @@ pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
     return .{ .status = .ok };
 }
 
-/// The name, each unit of it at most 3 bytes, with words around it.
-const message_max = 3 * name_max + 32;
-
 // The answer sets the page's signals. It does not send the list: the page
 // is live, and shows the new item by itself.
 
@@ -72,7 +70,7 @@ const message_max = 3 * name_max + 32;
 pub fn render(ctx: Context, page: *t.Page) void {
     switch (ctx.status) {
         .ok => {
-            var buffer: [message_max]u8 = undefined;
+            var buffer: [t.page_max]u8 = undefined;
             const message = std.fmt.bufPrint(&buffer, "Added {s}.", .{ctx.data.name}) catch
                 "Added.";
             page.sig(.{ .name = "", .message = message });
