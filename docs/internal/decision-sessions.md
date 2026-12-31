@@ -272,7 +272,7 @@ it keeps the visitor, which outlives any session.
   newest cutoff (from the table) but not the stamps the old one gave.
   A cookie stamped up to 60 s ahead of the new clock and revoked right
   after the restart gets a cutoff of the new clock's time, and escapes
-  that revoke until its clock catches up (at most 60 s).
+  that revoke for as long as the cookie lives (at most 30 days).
 - **Pruning is by the wall clock.** A clock set years ahead and back
   prunes cutoffs early; the cookies they covered would be expired by
   that clock, not by the real one.
@@ -280,8 +280,6 @@ it keeps the visitor, which outlives any session.
   table is in the database; start-up recovery does not replay the log
   into it (`decision-wal-dispatch-crash.md`), and a copy restored from
   before a revoke does not have it. `kissly replay` does apply them.
-- **No `Secure` attribute.** The server does not know whether a proxy
-  in front of it speaks TLS.
 - **The key is not hidden from the server's own user.** The processes
   that run the project's code are started without `SECRET_KEY`
   (`src/dte/secrets.zig`: a list of the server's secrets, which is

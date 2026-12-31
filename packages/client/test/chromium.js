@@ -40,6 +40,8 @@ function browserFind() {
 export const startMs = Number(process.env.CLIENT_BROWSER_START_MS ?? 60000)
 export const attempts = 3
 const closeWaitMs = 3000
+// How long a tab that a page opens (`openedPage`) is waited for.
+export const openedMs = 15000
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 // A browser installed as a snap sees a /tmp of its own and, of the home
@@ -145,7 +147,9 @@ export async function launch(options = {}) {
   for (const failure of failures) console.log(`${browser}: ${failure} (started again)`)
   const { chrome, profile, port, target } = started
   const pages = []
+  const driven = new Set() // the sockets' addresses, one for each tab
   async function pageOf(socketUrl) {
+    driven.add(socketUrl)
     const socket = await connect(socketUrl)
     const commands = commandsOver(socket)
     pages.push(socket)
@@ -202,8 +206,19 @@ export async function launch(options = {}) {
   // Another tab of the same profile.
   const newPage = async () => pageOf(
     (await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json()).webSocketDebuggerUrl)
+  // The tab a page opened (`window.open`): the one nobody here drives yet.
+  const openedPage = async () => {
+    for (let waited = 0; waited < openedMs; waited += 50) {
+      const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()
+      const found = targets.filter((t) => t.type === 'page' && !driven.has(t.webSocketDebuggerUrl))
+      if (found.length > 1) throw new Error(`${found.length} tabs were opened, not one`)
+      if (found.length === 1) return pageOf(found[0].webSocketDebuggerUrl)
+      await sleep(50)
+    }
+    throw new Error(`no tab was opened within ${openedMs} ms`)
+  }
   // Resolves when the browser has exited (SIGTERM, then SIGKILL), its
   // profile removed: a run leaves no process and no directory behind.
   const close = () => { for (const socket of pages) socket.close(); return groupStop(chrome, profile) }
-  return { name: 'chromium', browser, profile, newPage, close, ...first }
+  return { name: 'chromium', browser, profile, newPage, openedPage, close, ...first }
 }
