@@ -83,7 +83,7 @@
 //!     parses per-bench metrics via `get_measurement`, builds
 //!     `MetricBatch`.
 //!   - `CLIArgs` — `sha: []const u8` + `dry_run: bool = false`.
-//!     `skip_kcov` is `coverage.zig`'s.
+//!     Their `skip_kcov` is `coverage.zig`'s `kcov`.
 //!
 //! **Execution order note (plan 2026-04-22 revision):** at this
 //! file's ship time, `MetricBatch.metrics` carries only primitive +
@@ -150,7 +150,9 @@ fn devhub_metrics(shell: *Shell, cli_args: CLIArgs) !void {
     // below (TB deletes theirs and unzips from `zig-out/dist/`).
     var timer = try std.time.Timer.start();
 
-    const build_time_debug_ms = blk: {
+    // Not in a dry run, which prints 0 for it: it proves nothing that
+    // other jobs do not, and costs that one, the longest, minutes.
+    const build_time_debug_ms = if (cli_args.dry_run) 0 else blk: {
         timer.reset();
         try shell.exec_zig("build install", .{});
         break :blk timer.read() / std.time.ns_per_ms;
