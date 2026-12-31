@@ -1,12 +1,27 @@
-# A phase always returns something normal
+# Every phase says what happens next
 
-**A phase returns an answer of its own, always. It is your code, so you are in
-control of it** (owner, 2026-12-31). An error is not passed up out of a phase
-for somebody else to deal with. "I'm not sure that I believe in throwing
-errors up and just letting them go wild."
+**Every phase says what happens next. Kissly makes it happen. Saying nothing
+is illegal** (owner, 2026-12-31).
 
-This is a feature. The person who wrote the action is the only one who knows
-what the visitor should be told, so that is where it is decided.
+A phase does nothing itself. It says what should happen, by what it returns or
+through what it is given:
+
+| Phase | How it says it |
+|---|---|
+| `route` | returns whom the request is for, or that it is not its own |
+| `prefetch` | returns what to read |
+| `handle` | returns a status, and lists its saves with `db` |
+| `render` | writes what the person sees with `page` |
+
+An error passed up out of a phase does not say what happens next. It leaves
+that to somebody else. The owner: "you're in control of that code. I think
+this is actually a feature. I'm not sure that I believe in throwing errors up
+and just letting them go wild." The person who wrote the action is the only
+one who knows what the visitor should be told, so that is where it is decided.
+
+So when something goes wrong, a phase says what happens next all the same. And
+a phase that fails half way has left nothing to undo, because nothing it asked
+for has happened yet.
 
 ## The rule, for every language
 
@@ -16,7 +31,8 @@ what the visitor should be told, so that is where it is decided.
 - **The build says so when it is not.** A `throw`, a `raise`, or an error
   passed on (`try`, `?`) from the phase itself is refused, in words that say
   what to write instead. So is a catch that says nothing: the visitor would
-  get a blank page and nobody would know.
+  get half a page and nobody would know. A `render` that writes nothing at all
+  already fails its request.
 - **Only the phase itself.** The functions it calls pass errors in whatever
   way their language likes. The phase settles the result once.
 - **`assert` stays.** It is for what can only be a bug. It fails the request:
