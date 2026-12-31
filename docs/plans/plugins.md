@@ -147,7 +147,7 @@ list of faults, and warn.
 ## Checkout: the design of the first version
 
 One payment for one order, on Stripe's own page. Written down 2026-12-31, not
-built. Lines marked **[open]** are the owner's to decide.
+built.
 
 **What the person fills in:** the site's address, the currency, and the query that
 reads what an order costs from their own tables. The key is `STRIPE_KEY` in the
@@ -177,12 +177,13 @@ before it.
 **Not in it:** subscriptions, which are a plugin of their own, and refunds, which
 the staff make at Stripe.
 
-**[open] Is a webhook optional?** Recommended: yes. The cron finds every payment
-without one, only later. A webhook would be a reason to go and ask, and since
-nothing in it is believed, it needs no signature (`webhooks.md`; the recipe
-"Ask, don't trust"). Against it: Stripe's own guide says that webhooks are
-required, and Kissly answers 200 even when an action failed, so Stripe would not
-send again. The cron covers that.
+**The webhook follows our recipe "Ask, don't trust"** (owner, 2026-12-31;
+`site/docs/recipes/ask-dont-trust.md`). The plugin brings the action that receives
+Stripe's message. The message is only a reason to ask Stripe, so it needs no
+signature. Connecting it at Stripe is optional: the cron finds every payment
+without it, only later. Stripe's own guide says webhooks are required, and
+`PLUGIN.md` says why this one works without. Kissly answers 200 even when an action
+failed, so Stripe would not send again; the cron covers that too.
 
 **A gap it shows:** an action cannot know its own site's address, so the person
 types it in.
