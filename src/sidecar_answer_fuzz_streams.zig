@@ -225,7 +225,12 @@ pub fn stream_response_read(env: *Env) ?SimIO.HttpResponse {
     }
     env.request.stream_response = if (retry) .retry else if (notice) .notice else .event;
     env.request.stream_consumed = @intCast(consumed);
-    return .{ .status_code = 200, .body = data, .set_cookie = set_cookie_of(head) };
+    return .{
+        .status_code = 200,
+        .body = data,
+        .set_cookie = set_cookie_of(head),
+        .clears_cache = sim_io.cache_headers_check(head),
+    };
 }
 
 /// One chunk of a chunked response at the start of `bytes`: its data

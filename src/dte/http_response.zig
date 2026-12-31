@@ -86,13 +86,15 @@ pub fn close_instead(send_buf: []u8, response: Response) Response {
 /// "Content-Length: NNNNNN\r\n" (24 for the 6 digits of a large
 /// buffer's page; 28 for the 10 of any u32) +
 /// "Cache-Control: no-cache\r\n" (25) +
+/// "Vary: Cookie\r\n" (14) +
 /// "Connection: keep-alive\r\n" (24) +
-/// "Set-Cookie: __Host-visit_id=...;...\r\n" (`auth.set_cookie_header_max`,
-/// 235) + "\r\n" (2) = 371 at most (a Content-Length of 10 digits), and
+/// "Set-Cookie: __Host-visit_id=...;...\r\n" (235) and
+/// "Clear-Site-Data: \"cache\"\r\n" (26; `cookie_header_max`, 261) +
+/// "\r\n" (2) = 411 at most (a Content-Length of 10 digits), and
 /// for a document of the browser's engine its policy
-/// (`client_wire.policy_header`, 80): 451. Rounded up to 512, as
-/// `docs/plans/client-travel.md` (section 3) has it: room for one more
-/// header without moving every budget again. Checked below.
+/// (`client_wire.policy_header`, 80): 491. Rounded up to 512, as
+/// `docs/plans/client-travel.md` (section 3) has it. 21 bytes are left:
+/// the next header moves every budget. Checked below.
 pub const header_reserve: u32 = 512;
 
 comptime {
@@ -102,10 +104,9 @@ comptime {
     const headers_max = "HTTP/1.1 200 OK\r\n".len +
         "Content-Type: text/html; charset=utf-8\r\n".len +
         "Content-Length: ".len + 10 + "\r\nConnection: keep-alive\r\n".len +
-        "Cache-Control: no-cache\r\n".len +
-        auth.set_cookie_header_max + "\r\n".len;
-    assert(headers_max == 371);
-    assert(headers_max + client_wire.policy_header.len == 451);
+        backfill_cache.len + cookie_header_max + "\r\n".len;
+    assert(headers_max == 411);
+    assert(headers_max + client_wire.policy_header.len == 491);
     assert(headers_max + client_wire.policy_header.len <= header_reserve);
 }
 
@@ -173,7 +174,7 @@ pub fn page_max(buffer: ResponseBuffer) u32 {
 /// | form                    | budget in a large buffer, one line       |
 /// |-------------------------|------------------------------------------|
 /// | a full page             | 131,072-512 = 130,560                    |
-/// | the engine's event      | 131,072-352-102 = 130,618                |
+/// | the engine's event      | 131,072-384-102 = 130,586                |
 /// | the engine's document   | 131,072-512-240 = 130,320 (live; 130,325)|
 ///
 /// What the SDK cannot see stays the server's to refuse, as the
@@ -201,7 +202,7 @@ const engine_document_page_max: u32 = http.response_large_max - header_reserve -
 comptime {
     assert(answer_page_max == 130_320);
     assert(answer_page_max == engine_document_page_max);
-    assert(engine_event_page_max == 130_618);
+    assert(engine_event_page_max == 130_586);
     // At the limit, a page of one line fits every form.
     assert(answer_page_max <= page_max(.large));
     assert(answer_page_max <= engine_event_page_max);
@@ -216,24 +217,21 @@ comptime {
     assert(page_max(.large) == 130_560);
     // A large page is one a connection's buffer cannot hold.
     assert(page_max(.large) > page_max(.connection));
-    // The event stream's headers keep 256 bytes for a cookie
-    // (`sse.headers_max`): the longest the server writes fits.
-    const sse_headers_without_cookie = sse.headers_max - 256;
-    assert(auth.set_cookie_header_max <= 256);
-    assert(sse_headers_without_cookie + auth.set_cookie_header_max <= sse.headers_max);
+    // The event stream's headers keep `sse.cookie_room` bytes for a
+    // cookie (`sse.headers_max`): the longest the server writes fits.
+    assert(cookie_header_max <= sse.cookie_room);
     // And, after the longest cookie, the `retry` event an answer to a
     // request that polls begins with (`sse.encode_headers`): no
     // answer's budget is less for it.
-    assert(sse_headers_without_cookie + auth.set_cookie_header_max + sse.retry_event_max <=
-        sse.headers_max);
+    assert(cookie_header_max + sse.retry_event_max <= sse.cookie_room);
 }
 
 /// The most bytes of a stream's event, its first or a later one: what a
 /// connection's own buffer (`http.send_buf_max`) leaves once the answer
 /// that opens a stream is in it, the longest of its parts
 /// (`sse.stream_open_frame`): the headers with room for the longest
-/// cookie and the chunk's size line (`sse.stream_event_offset`, 391),
-/// and the chunk's CR LF. 65,536 - 391 - 2 = 65,143.
+/// cookie and the chunk's size line (`sse.stream_event_offset`, 423),
+/// and the chunk's CR LF. 65,536 - 423 - 2 = 65,111.
 ///
 /// One bound for every event of a stream: a page fits a stream or does
 /// not, whenever it is rendered. A stream never borrows a large buffer
@@ -250,13 +248,9 @@ pub const stream_page_max: u32 = stream_event_max -
     (client_wire.event_empty_size + client_wire.html_line_overhead);
 
 comptime {
-    assert(sse.stream_event_offset == 391);
-    assert(stream_event_max == 65_143);
-    assert(stream_page_max == 65_041);
-    // The stream's headers keep 256 bytes for a cookie, as an SSE
-    // answer's (`sse.stream_headers_max`): the longest the server
-    // writes fits.
-    assert(auth.set_cookie_header_max <= 256);
+    assert(sse.stream_event_offset == 423);
+    assert(stream_event_max == 65_111);
+    assert(stream_page_max == 65_009);
     // Every chunk a connection's buffer holds has a size of at most
     // five hex digits (`sse.stream_chunk_head_max`).
     assert(http.send_buf_max < 1 << 20);
@@ -324,14 +318,12 @@ pub fn backfill_headers(
     stdx.copy_disjoint(.exact, u8, hdr_buf[pos..][0..cl_str.len], cl_str);
     pos += cl_str.len;
 
-    const conn_cache = header_connection ++ header_keep_alive ++ "\r\n" ++
-        "Cache-Control: no-cache\r\n";
+    const conn_cache = header_connection ++ header_keep_alive ++ "\r\n" ++ backfill_cache;
     stdx.copy_disjoint(.exact, u8, hdr_buf[pos..][0..conn_cache.len], conn_cache);
     pos += conn_cache.len;
 
     if (set_cookie_header) |cookie_hdr| {
-        assert(cookie_hdr.len > 0);
-        assert(cookie_hdr.len <= auth.set_cookie_header_max);
+        assert(cookie_header_valid(cookie_hdr));
         stdx.copy_disjoint(.exact, u8, hdr_buf[pos..][0..cookie_hdr.len], cookie_hdr);
         pos += cookie_hdr.len;
     }
@@ -365,14 +357,50 @@ const backfill_status_line = "HTTP/1.1 200 OK\r\n";
 const backfill_content_type = "Content-Type: text/html; charset=utf-8\r\n";
 const backfill_length_prefix = "Content-Length: ";
 
-/// Formatted Set-Cookie header value.
-pub const CookieHeader = struct {
-    buf: [auth.set_cookie_header_max]u8,
-    len: u8,
+/// What a browser may do with a page it keeps, on every page with a
+/// Content-Length. `no-cache`: ask before using it again, which no
+/// browser does for Back. `Vary: Cookie`: the copy is good only for the
+/// cookie it was made for, so Back after a sign-out does not show it from
+/// the browser's ordinary cache. Never `no-store`: Firefox and WebKitGTK
+/// then ask the server at every Back, and Firefox loses what was typed
+/// (docs/internal/decision-sessions.md, "Back after signing out").
+///
+/// Not on the answers to the engine's requests, whose own say `no-store`
+/// (`requestOf`, `engine.js`), nor on the failure pages, which say so
+/// themselves: no browser keeps those in its ordinary cache.
+const backfill_cache = "Cache-Control: no-cache\r\n" ++ "Vary: Cookie\r\n";
 
-    comptime {
-        assert(auth.set_cookie_header_max <= std.math.maxInt(u8));
-    }
+/// Sent after the cookie, when the answer changes who is signed in on
+/// this browser: it forgets the pages it keeps for Back whole (its
+/// back/forward cache), which no header of the page itself reaches, and
+/// its ordinary cache but in WebKitGTK, where `Vary: Cookie` does it.
+pub const clear_site_data_header = "Clear-Site-Data: \"cache\"\r\n";
+
+/// The longest a `CookieHeader` is: 235 + 26 = 261 bytes.
+pub const cookie_header_max = auth.set_cookie_header_max + clear_site_data_header.len;
+
+comptime {
+    assert(clear_site_data_header.len == 26);
+    assert(cookie_header_max == 261);
+}
+
+/// Whether `text` is what `format_cookie_header` writes when it writes
+/// anything: the cookie's line, alone or with `clear_site_data_header`.
+/// Every place that puts it among a response's headers asserts it.
+pub fn cookie_header_valid(text: []const u8) bool {
+    if (!std.mem.startsWith(u8, text, "Set-Cookie: ")) return false;
+    if (text.len == auth.set_cookie_header_max) return std.mem.endsWith(u8, text, "\r\n");
+    if (text.len != cookie_header_max) return false;
+    return std.mem.endsWith(u8, text, "\r\n" ++ clear_site_data_header);
+}
+
+/// The header lines that tell a browser who it is from this answer on:
+/// the Set-Cookie line, and `clear_site_data_header` when who is signed
+/// in changes. One text, so an answer that carries the one carries the
+/// other.
+pub const CookieHeader = struct {
+    buf: [cookie_header_max]u8,
+    len: u16,
 
     pub fn slice(self: *const CookieHeader) []const u8 {
         return self.buf[0..self.len];
@@ -383,10 +411,13 @@ pub const CookieHeader = struct {
 /// with the handle's session change applied, signed, stamped with
 /// `identity.issued_ms`. Zero-length when the cookie the browser sent
 /// stays right: a visitor it already had, a session still valid, and no
-/// change to this browser's session (a plain revoke changes none). A
-/// new visitor, and one whose session was over (`user_ended`), get one
-/// whatever the handle answered. Signing out keeps the visitor and
-/// writes the user id zero.
+/// change to this browser's session (a revoke of another user changes
+/// none). A new visitor, and one whose session was over (`user_ended`),
+/// get one whatever the handle answered. Signing out, and revoking the
+/// user signed in here, keep the visitor and write the user id zero.
+///
+/// With it goes `clear_site_data_header`, but for a visitor who is only
+/// new: no cookie the server can read said that somebody was signed in.
 ///
 /// Called only for an answer whose session change took effect: after
 /// the commit (a handler's page, or the page for writes saved and not
@@ -401,18 +432,25 @@ pub fn format_cookie_header(
     if (identity.cookie_stale()) assert(identity.user == 0);
     var result = CookieHeader{ .buf = undefined, .len = 0 };
 
-    const changes = session.changes_browser();
-    if (!changes and !identity.cookie_stale()) return result;
-    const user: u128 = if (changes) session.user_after() else identity.user;
+    const changed: ?u128 = identity.user_changed(session);
+    if (changed == null and !identity.is_new_visitor) return result;
+    const user: u128 = changed orelse 0;
     if (session == .sign_in or session == .revoke_sign_in) assert(user != 0);
+    if (changed == null) assert(identity.user == 0);
 
     const hdr = auth.format_set_cookie_header(
-        &result.buf,
+        result.buf[0..auth.set_cookie_header_max],
         .{ .visitor = identity.visitor, .user = user, .issued_ms = identity.issued_ms },
         secret_key,
     );
     assert(hdr.len == auth.set_cookie_header_max);
     result.len = @intCast(hdr.len);
+    if (changed != null) {
+        const clear = clear_site_data_header;
+        stdx.copy_disjoint(.exact, u8, result.buf[result.len..][0..clear.len], clear);
+        result.len += clear.len;
+    }
+    assert(cookie_header_valid(result.slice()));
     return result;
 }
 
@@ -427,8 +465,8 @@ test "close_instead: a kept response says close, and nothing else of it changes"
     const expected = try allocator.alloc(u8, http.response_large_max);
     defer allocator.free(expected);
 
-    var cookie: [auth.set_cookie_header_max]u8 = undefined;
-    @memset(&cookie, 'c');
+    const cookie = "Set-Cookie: " ++ "c" ** (auth.set_cookie_header_max - 14) ++ "\r\n" ++
+        clear_site_data_header;
     const body_most = http.response_large_max - header_reserve;
     const body_lens = [_]usize{ 0, 9, 10, 99, 100, 12_345, body_most };
     for (body_lens) |body_len| {
@@ -440,7 +478,7 @@ test "close_instead: a kept response says close, and nothing else of it changes"
                 const kept = backfill_headers(
                     buffer,
                     body_len,
-                    if (with_cookie) &cookie else null,
+                    if (with_cookie) cookie else null,
                     policy,
                 );
                 try std.testing.expectEqual(After.keep, kept.after);
@@ -463,5 +501,68 @@ test "close_instead: a kept response says close, and nothing else of it changes"
                 );
             }
         }
+    }
+}
+
+test "cookie header: Clear-Site-Data goes with a change of who is signed in, and only then" {
+    const key = auth.Key.init("0123456789abcdef0123456789abcdef");
+    const signed_in: Identity = .{ .visitor = 1, .user = 7, .is_new_visitor = false };
+    const nobody: Identity = .{ .visitor = 1, .user = 0, .is_new_visitor = false };
+    const new: Identity = .{ .visitor = 1, .user = 0, .is_new_visitor = true };
+    const over: Identity = .{
+        .visitor = 1,
+        .user = 0,
+        .is_new_visitor = false,
+        .user_ended = true,
+    };
+    // `user`: whom the cookie names, null for no cookie at all.
+    const Case = struct { identity: Identity, session: SessionChange, user: ?u128, clears: bool };
+    const cases = [_]Case{
+        .{ .identity = signed_in, .session = .none, .user = null, .clears = false },
+        .{ .identity = signed_in, .session = .{ .revoke = 8 }, .user = null, .clears = false },
+        .{ .identity = nobody, .session = .none, .user = null, .clears = false },
+        .{ .identity = nobody, .session = .{ .revoke = 8 }, .user = null, .clears = false },
+        .{ .identity = new, .session = .none, .user = 0, .clears = false },
+        .{ .identity = new, .session = .{ .revoke = 8 }, .user = 0, .clears = false },
+
+        .{ .identity = signed_in, .session = .sign_out, .user = 0, .clears = true },
+        .{ .identity = signed_in, .session = .{ .sign_in = 8 }, .user = 8, .clears = true },
+        .{ .identity = signed_in, .session = .{ .revoke = 7 }, .user = 0, .clears = true },
+        .{ .identity = signed_in, .session = .{ .revoke_sign_in = 7 }, .user = 7, .clears = true },
+        .{ .identity = nobody, .session = .{ .sign_in = 8 }, .user = 8, .clears = true },
+        .{ .identity = new, .session = .{ .sign_in = 8 }, .user = 8, .clears = true },
+        .{ .identity = over, .session = .none, .user = 0, .clears = true },
+        .{ .identity = over, .session = .{ .revoke = 7 }, .user = 0, .clears = true },
+        .{ .identity = over, .session = .{ .sign_in = 8 }, .user = 8, .clears = true },
+    };
+    for (cases) |case| {
+        const header = format_cookie_header(&case.identity, case.session, &key);
+        const text = header.slice();
+        const user = case.user orelse {
+            try std.testing.expectEqual(@as(usize, 0), text.len);
+            continue;
+        };
+        const value_at = "Set-Cookie: ".len + auth.cookie_name.len + "=".len;
+        const value = text[value_at..][0..auth.cookie_value_max];
+        try std.testing.expectEqual(user, auth.verify_cookie(value, &key).?.user);
+        const line = "\r\nClear-Site-Data: \"cache\"\r\n";
+        try std.testing.expectEqual(case.clears, std.mem.endsWith(u8, text, line));
+        const lines: usize = if (case.clears) 2 else 1;
+        try std.testing.expectEqual(lines, std.mem.count(u8, text, "\r\n"));
+    }
+}
+
+test "backfill_headers: every page varies with the cookie, and none says no-store" {
+    var buffer: [http.send_buf_max]u8 = undefined;
+    for ([_]bool{ false, true }) |policy| {
+        const response = backfill_headers(&buffer, 0, null, policy);
+        const headers = buffer[response.offset..][0..response.len];
+        try std.testing.expectEqual(1, std.mem.count(u8, headers, "\r\nVary: Cookie\r\n"));
+        try std.testing.expectEqual(
+            1,
+            std.mem.count(u8, headers, "\r\nCache-Control: no-cache\r\n"),
+        );
+        try std.testing.expect(std.mem.indexOf(u8, headers, "no-store") == null);
+        try std.testing.expect(std.mem.indexOf(u8, headers, "Clear-Site-Data") == null);
     }
 }

@@ -84,18 +84,32 @@ pub fn check(arena: std.mem.Allocator) !?Refusal {
     if (try file_system_type(arena)) |name| {
         if (shared_folder(name)) return .{ .shared_folder = name };
     }
-    if (kernel_old(release_text)) return .kernel_old;
+    return io_uring_check();
+}
 
-    var ring = std.os.linux.IoUring.init(1, 0) catch |err| return switch (err) {
-        error.SystemOutdated => .kernel_old,
-        error.PermissionDenied => if (io_uring_sysctl_off())
-            .io_uring_sysctl
-        else
-            .io_uring_blocked,
-        else => null,
+/// Why the server cannot have io_uring here, whatever the folder: asked
+/// also by `kissly benchmark`, before it builds. Null when it can, or
+/// when the kernel's age is not judged.
+pub fn io_uring_check() ?Refusal {
+    if (builtin.os.tag != .linux) return null;
+    const release = std.posix.uname().release;
+    if (kernel_old(std.mem.sliceTo(&release, 0))) return .kernel_old;
+    var ring = std.os.linux.IoUring.init(1, 0) catch |err| {
+        return io_uring_refusal(err, io_uring_sysctl_off());
     };
     ring.deinit();
     return null;
+}
+
+/// Of a kernel that is new enough. Such a kernel has the system call: one
+/// that answers as if it did not (`SystemOutdated`, ENOSYS) is a
+/// container's filter, as Podman's is; Docker's answers EPERM.
+fn io_uring_refusal(err: anyerror, sysctl_off: bool) ?Refusal {
+    return switch (err) {
+        error.SystemOutdated => .io_uring_blocked,
+        error.PermissionDenied => if (sysctl_off) .io_uring_sysctl else .io_uring_blocked,
+        else => null,
+    };
 }
 
 pub fn write(writer: anytype, refusal: Refusal, project_path: []const u8) !void {
@@ -131,7 +145,7 @@ pub fn write(writer: anytype, refusal: Refusal, project_path: []const u8) !void 
             "is blocked here\n" ++
             "  = why: the server does its input and output with io_uring, and Docker and " ++
             "Podman do not let a container use it unless told to\n" ++
-            "  = help: run `dev` outside the container, or start the container with " ++
+            "  = help: run the command outside the container, or start the container with " ++
             "`--security-opt seccomp=unconfined`\n", .{}),
     }
 }
@@ -298,6 +312,13 @@ test "dev machine: the kernels that are refused" {
         "",      "custom",
     };
     for (new) |release| try std.testing.expect(!kernel_old(release));
+}
+
+test "dev machine: a container that forbids io_uring is not an old kernel" {
+    try std.testing.expectEqual(.io_uring_blocked, io_uring_refusal(error.SystemOutdated, false));
+    try std.testing.expectEqual(.io_uring_blocked, io_uring_refusal(error.PermissionDenied, false));
+    try std.testing.expectEqual(.io_uring_sysctl, io_uring_refusal(error.PermissionDenied, true));
+    try std.testing.expectEqual(null, io_uring_refusal(error.SystemResources, false));
 }
 
 test "dev machine: this one is not refused, and every refusal says what to do" {

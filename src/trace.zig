@@ -109,6 +109,8 @@ pub const EventTracing = @import("trace_event.zig").EventTracing;
 pub const EventTiming = @import("trace_event.zig").EventTiming;
 pub const EventTimingAggregate = @import("trace_event.zig").EventTimingAggregate;
 pub const EventMetricAggregate = @import("trace_event.zig").EventMetricAggregate;
+const Operation = @import("trace_event.zig").Operation;
+const Status = @import("trace_event.zig").Status;
 
 // Ours: pub, so that `main.zig` holds a trace file's bound to at least
 // one event of the largest size (`trace_size_min`).
@@ -130,10 +132,60 @@ time_start: stdx.Instant,
 
 log_trace: bool,
 
+/// Ours (TigerBeetle times no request as a whole): the requests being
+/// timed for `kissly benchmark`, by the slot each holds
+/// (`request_start`). All null on a server that writes no trace.
+requests: [EventTracing.slots_max]?Request = @splat(null),
+
+/// Ours: the answers the server wrote, by action and status: how many,
+/// and their bytes together (`answer_count`). `kissly benchmark` holds
+/// what its sender was answered against what the developer's program
+/// was (`answers_write`, the admin socket's `answers_counted`). One
+/// place for each action and status there is, the action's first.
+answers: []Answers,
+
+/// One action's answers of one status.
+pub const Answers = struct {
+    count: u64 = 0,
+    /// The responses' bytes, headers and all.
+    bytes: u64 = 0,
+};
+
+/// One past the largest value of an enum of the project's: its actions
+/// count from 0 and its statuses from 1, with no gap, so a value is its
+/// own place in a table. At most 1,000 of each (`protocol.zig`).
+fn values_end(comptime Enum: type) u32 {
+    @setEvalBranchQuota(@import("dte/project.zig").branches_max);
+    var end: u32 = 0;
+    for (std.meta.fields(Enum)) |field| end = @max(end, field.value + 1);
+    assert(end > 0);
+    return end;
+}
+
+const answers_operations = values_end(Operation);
+const answers_statuses = values_end(Status);
+
+/// How an action is reached, as the routes say: `kissly benchmark` plays
+/// the GETs as reads. `none`: no route names it (a worker's action, a
+/// cron's).
+pub const AnswersMethod = enum { none, get, other, both };
+
+/// A request that is being timed.
+const Request = struct {
+    started: stdx.Instant,
+    /// The time its statements took so far, and when the ones that run
+    /// now began.
+    queries_ns: u64 = 0,
+    queries_started: ?stdx.Instant = null,
+};
+
 pub const Options = struct {
     /// The tracer still validates start/stop state even when writer=null.
     writer: ?std.io.AnyWriter = null,
     log_trace: bool = false,
+    /// Ours: the writer is given the requests' lines alone
+    /// (`request_stop`), and no span. Read only where there is a writer.
+    requests_only: bool = false,
 };
 
 pub fn init(
@@ -148,16 +200,26 @@ pub fn init(
     const buffer = try allocator.alloc(u8, trace_span_size_max);
     errdefer allocator.free(buffer);
 
+    // Ours. 16 bytes for each action and status: 19 KiB for the example,
+    // and 16 MiB for a project at both limits. All of it is written here
+    // once, at the start; a request then writes the one place of its
+    // action and status (`answer_count`).
+    const answers = try allocator.alloc(Answers, answers_operations * answers_statuses);
+    errdefer allocator.free(answers);
+    @memset(answers, .{});
+
     return .{
         .time = time,
         .options = options,
         .buffer = buffer,
+        .answers = answers,
         .time_start = time.monotonic(),
         .log_trace = options.log_trace,
     };
 }
 
 pub fn deinit(tracer: *Tracer, allocator: std.mem.Allocator) void {
+    allocator.free(tracer.answers);
     allocator.free(tracer.buffer);
     tracer.* = undefined;
 }
@@ -206,6 +268,7 @@ pub fn start(tracer: *Tracer, event: Event) void {
     }
 
     const writer = tracer.options.writer orelse return;
+    if (tracer.options.requests_only) return;
     const time_elapsed = time_now.duration_since(tracer.time_start);
 
     var buffer_stream = std.io.fixedBufferStream(tracer.buffer);
@@ -315,10 +378,182 @@ pub fn cancel_slot(tracer: *Tracer, slot_idx: u8) void {
             }
         }
     }
+    // Ours: a request that was given up on, or gave its slot back to
+    // wait, has no line (`request_stop`).
+    tracer.requests[slot_idx] = null;
+}
+
+// Ours, to the next `fn write_stop`: a whole request's time, for
+// `kissly benchmark`. The spans above time a stage and name no request
+// as a whole, and a one-trip request's queries run before its first
+// stage. Each of these four begins by asking whether a trace is being
+// written, and does nothing more on a server that writes none: that
+// question is all a site's request pays, four to eight times, and no
+// clock is read for it (`docs/internal/decision-user-benchmark.md`,
+// "What a site pays").
+
+/// Ours: an answer of `bytes` was written for a request of `operation`,
+/// which ended with `status_answered`. All a site's request pays for the
+/// counts: one place of the table, added to.
+pub fn answer_count(
+    tracer: *Tracer,
+    operation: Operation,
+    status_answered: Status,
+    bytes: u32,
+) void {
+    const index = @as(usize, @intFromEnum(operation)) * answers_statuses +
+        @intFromEnum(status_answered);
+    const answers = &tracer.answers[index];
+    answers.count += 1;
+    answers.bytes += bytes;
+}
+
+/// Ours: every action and status that was answered since the server
+/// started or `answers_clear`, a line each, in the order of the actions
+/// and of the statuses:
+///
+///     answers <action> <status> <get | other | both | none> <count> <bytes>
+///
+/// `methods` says how each action is reached, by its value.
+pub fn answers_write(
+    tracer: *const Tracer,
+    writer: anytype,
+    methods: *const [answers_operations]AnswersMethod,
+) !void {
+    assert(tracer.answers.len == answers_operations * answers_statuses);
+    // Bounded: 1,000 actions by 1,000 statuses at the most.
+    for (std.enums.values(Operation)) |operation| {
+        const first = @as(usize, @intFromEnum(operation)) * answers_statuses;
+        for (std.enums.values(Status)) |status| {
+            const answers = tracer.answers[first + @intFromEnum(status)];
+            if (answers.count == 0) {
+                assert(answers.bytes == 0);
+                continue;
+            }
+            try writer.print("answers {s} {s} {s} {d} {d}\n", .{
+                @tagName(operation),
+                @tagName(status),
+                @tagName(methods[@intFromEnum(operation)]),
+                answers.count,
+                answers.bytes,
+            });
+        }
+    }
+}
+
+/// Ours: how each action is reached, from the project's routes: the
+/// table `answers_write` takes.
+pub fn answers_methods(routes: anytype) [answers_operations]AnswersMethod {
+    var methods: [answers_operations]AnswersMethod = @splat(.none);
+    for (routes) |route| {
+        const method = &methods[@intFromEnum(route.operation)];
+        const reached: AnswersMethod = if (route.method == .get) .get else .other;
+        method.* = if (method.* == .none or method.* == reached) reached else .both;
+    }
+    return methods;
+}
+
+pub fn answers_clear(tracer: *Tracer) void {
+    assert(tracer.answers.len == answers_operations * answers_statuses);
+    @memset(tracer.answers, .{});
+}
+
+/// A request took the slot: its time begins. From here to
+/// `request_stop` is what `kissly benchmark` calls the request's time:
+/// the wait for a slot before it is not in it.
+pub fn request_start(tracer: *Tracer, slot: u8) void {
+    if (tracer.options.writer == null) return;
+    assert(slot < EventTracing.slots_max);
+    // One that was begun and never stopped (a stream's first page, a
+    // slot given back) is written over.
+    tracer.requests[slot] = .{ .started = tracer.time.monotonic() };
+}
+
+/// The request's statements begin to run: its queries, or its writes
+/// with their commit.
+pub fn request_queries_start(tracer: *Tracer, slot: u8) void {
+    if (tracer.options.writer == null) return;
+    assert(slot < EventTracing.slots_max);
+    // Null: the trace began after the request did, or the slot runs a
+    // cron or a worker's operation, which is no request.
+    const request = if (tracer.requests[slot]) |*request| request else return;
+    assert(request.queries_started == null);
+    request.queries_started = tracer.time.monotonic();
+}
+
+pub fn request_queries_stop(tracer: *Tracer, slot: u8) void {
+    if (tracer.options.writer == null) return;
+    assert(slot < EventTracing.slots_max);
+    const request = if (tracer.requests[slot]) |*request| request else return;
+    // Null: the trace began between the start and here.
+    const started = request.queries_started orelse return;
+    request.queries_started = null;
+    request.queries_ns +|= tracer.time.monotonic().duration_since(started).ns;
+}
+
+/// The request's answer is written, in `bytes`: it is counted
+/// (`answer_count`), and it is one line of the trace, whole.
+///
+///     request <start> <duration> <queries> <visitor> <action> <status>
+///
+/// The three times in microseconds, the start since the server's own;
+/// `visitor` is a number that two requests of one visitor share. The
+/// line is written with one write, from the tracer's one buffer
+/// (`trace_span_size_max`, 1 KiB): the numbers take at most 84 bytes of
+/// it and an action's name 255 (`protocol.operation_name_max`). A
+/// status's name has no bound of its own, and a line that does not fit
+/// is not written and is said in the log.
+pub fn request_stop(
+    tracer: *Tracer,
+    slot: u8,
+    operation: Operation,
+    status_answered: Status,
+    visitor: u64,
+    bytes: u32,
+) void {
+    tracer.answer_count(operation, status_answered, bytes);
+    const writer = tracer.options.writer orelse return;
+    assert(slot < EventTracing.slots_max);
+    // The names are looked up here, after the question: a site's request
+    // does not pay for them.
+    const action = @tagName(operation);
+    const status = @tagName(status_answered);
+    assert(action.len > 0);
+    assert(status.len > 0);
+    const request = tracer.requests[slot] orelse return;
+    tracer.requests[slot] = null;
+    // Pair: the server runs a request's statements in one go.
+    assert(request.queries_started == null);
+
+    const time_now = tracer.time.monotonic();
+    const duration = time_now.duration_since(request.started);
+    assert(request.queries_ns <= duration.ns);
+    var buffer_stream = std.io.fixedBufferStream(tracer.buffer);
+    buffer_stream.writer().print("request {d} {d} {d} {d} {s} {s}\n", .{
+        request.started.duration_since(tracer.time_start).to_us(),
+        duration.to_us(),
+        request.queries_ns / std.time.ns_per_us,
+        visitor,
+        action,
+        status,
+    }) catch {
+        log.err("request: line too large: {s} {s}", .{ action, status });
+        return;
+    };
+    writer.writeAll(buffer_stream.getWritten()) catch |err| {
+        std.debug.panic("Tracer.request_stop: {}\n", .{err});
+    };
+}
+
+/// A trace begins or ends (`main.zig`): no request that was being timed
+/// for the one before is timed for the next.
+pub fn requests_forget(tracer: *Tracer) void {
+    tracer.requests = @splat(null);
 }
 
 fn write_stop(tracer: *Tracer, stack: u32, time_elapsed: stdx.Duration) void {
     const writer = tracer.options.writer orelse return;
+    if (tracer.options.requests_only) return;
     var buffer_stream = std.io.fixedBufferStream(tracer.buffer);
 
     buffer_stream.writer().print(
@@ -664,4 +899,104 @@ test "failure counters: one slot per counter and outcome, named in the metric li
 
     tracer.emit_metrics();
     try std.testing.expect(tracer.events_metric[requests.slot()] == null);
+}
+
+test "a request's line: its time, its queries' time, its visitor, action and status" {
+    // The least slots a project's server has is two.
+    comptime assert(EventTracing.slots_max >= 2);
+    var sim = init_time(.{ .resolution = 1000 });
+    const time = sim.time();
+
+    var written = std.ArrayList(u8).init(std.testing.allocator);
+    defer written.deinit();
+
+    var tracer = try Tracer.init(std.testing.allocator, time, .{});
+    defer tracer.deinit(std.testing.allocator);
+
+    // No trace is written: nothing is kept, and nothing is said.
+    tracer.request_start(1);
+    try std.testing.expectEqual(null, tracer.requests[1]);
+    tracer.request_queries_start(1);
+    tracer.request_queries_stop(1);
+    tracer.request_stop(1, .create_product, .ok, 7, 100);
+
+    tracer.options.writer = written.writer().any();
+    tracer.options.requests_only = true;
+    // One that began before the trace did has no line.
+    tracer.request_queries_start(1);
+    tracer.request_queries_stop(1);
+    tracer.request_stop(1, .create_product, .ok, 7, 100);
+    try std.testing.expectEqualStrings("", written.items);
+
+    time.tick();
+    tracer.request_start(1);
+    time.tick();
+    tracer.request_queries_start(1);
+    time.tick();
+    time.tick();
+    tracer.request_queries_stop(1);
+    // A span is not written beside it.
+    tracer.start(.{ .pipeline_stage = .{ .stage = .render, .slot = 1 } });
+    time.tick();
+    tracer.stop(.{ .pipeline_stage = .{ .stage = .render, .slot = 1 } });
+    tracer.request_queries_start(1);
+    time.tick();
+    tracer.request_queries_stop(1);
+    tracer.request_stop(1, .create_product, .ok, 7, 100);
+    try std.testing.expectEqualStrings("request 1 5 3 7 create_product ok\n", written.items);
+    try std.testing.expectEqual(null, tracer.requests[1]);
+
+    // A slot that is given up has none, and neither has the next trace
+    // one of a request begun under this one.
+    written.clearRetainingCapacity();
+    tracer.request_start(1);
+    tracer.cancel_slot(1);
+    tracer.request_stop(1, .create_product, .ok, 7, 100);
+    tracer.request_start(0);
+    tracer.requests_forget();
+    tracer.request_stop(0, .create_product, .ok, 7, 100);
+    try std.testing.expectEqualStrings("", written.items);
+}
+
+// Ours: the answers' counts (`answer_count`), for `kissly benchmark`.
+test "answers counted: by action and status, their bytes, how each is reached, and cleared" {
+    var sim = init_time(.{ .resolution = 1000 });
+    var tracer = try Tracer.init(std.testing.allocator, sim.time(), .{});
+    defer tracer.deinit(std.testing.allocator);
+
+    var written = std.ArrayList(u8).init(std.testing.allocator);
+    defer written.deinit();
+
+    const Route = struct { operation: Operation, method: enum { get, post, put } };
+    const methods = comptime answers_methods(&[_]Route{
+        .{ .operation = .create_product, .method = .post },
+        .{ .operation = .list_products, .method = .get },
+        .{ .operation = .get_product, .method = .get },
+        .{ .operation = .get_product, .method = .put },
+    });
+    try std.testing.expectEqual(AnswersMethod.both, methods[@intFromEnum(Operation.get_product)]);
+    try std.testing.expectEqual(AnswersMethod.none, methods[@intFromEnum(Operation.root)]);
+
+    try tracer.answers_write(written.writer(), &methods);
+    try std.testing.expectEqualStrings("", written.items);
+
+    tracer.answer_count(.list_products, .ok, 300);
+    tracer.answer_count(.create_product, .ok, 100);
+    tracer.answer_count(.create_product, .ok, 150);
+    tracer.answer_count(.create_product, .not_found, 80);
+    // A request's line counts its answer, with or without a trace.
+    tracer.request_stop(1, .get_product, .ok, 7, 4000);
+    try tracer.answers_write(written.writer(), &methods);
+    try std.testing.expectEqualStrings(
+        "answers create_product ok other 2 250\n" ++
+            "answers create_product not_found other 1 80\n" ++
+            "answers get_product ok both 1 4000\n" ++
+            "answers list_products ok get 1 300\n",
+        written.items,
+    );
+
+    tracer.answers_clear();
+    written.clearRetainingCapacity();
+    try tracer.answers_write(written.writer(), &methods);
+    try std.testing.expectEqualStrings("", written.items);
 }

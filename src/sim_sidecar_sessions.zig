@@ -67,6 +67,8 @@ fn cookie_naming(
     try std.testing.expectEqual(expected, who(cookie));
     try std.testing.expect(cookie.issued_ms >= sim_io.cookie_issued_ms);
     try std.testing.expect(cookie.issued_ms <= h.server.state_machine.now_ms + 1);
+    // Named by a sign-in's answer alone: the pages kept go with it.
+    if (cookie.user != 0) try std.testing.expect(resp.clears_cache);
     return cookie;
 }
 
@@ -107,6 +109,7 @@ test "sessions: a sign-in sets the cookie with the commit: the same visitor, the
     const cookie = (try resp.cookie()) orelse return error.TestUnexpectedResult;
     try std.testing.expectEqual(default_identity.visitor, cookie.visitor);
     try std.testing.expectEqual(user_signed_in, cookie.user);
+    try std.testing.expect(resp.clears_cache);
 
     // The next request, with that cookie, is the user's.
     h.prepare_next_request();
@@ -118,6 +121,7 @@ test "sessions: a sign-in sets the cookie with the commit: the same visitor, the
     try resp_next.expect_ok();
     try std.testing.expectEqual(who(cookie), call_last(&h));
     try std.testing.expectEqual(@as(?auth.CookieIdentity, null), try resp_next.cookie());
+    try std.testing.expect(!resp_next.clears_cache);
 }
 
 test "sessions: a sign-out keeps the visitor and clears the user" {
@@ -134,6 +138,63 @@ test "sessions: a sign-out keeps the visitor and clears the user" {
     const cookie = (try resp.cookie()) orelse return error.TestUnexpectedResult;
     try std.testing.expectEqual(default_identity.visitor, cookie.visitor);
     try std.testing.expectEqual(@as(u128, 0), cookie.user);
+    try std.testing.expect(resp.clears_cache);
+}
+
+test "sessions: who is signed in changes: the browser forgets its pages, in every form of answer" {
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true });
+    defer h.deinit();
+    defer native_script.reset();
+
+    h.connect_sidecar();
+    h.connect_http();
+    native_script.dispatch_count = 0;
+    const Change = struct { session: App.SessionChange, clears: bool };
+    const changes = [_]Change{
+        .{ .session = .none, .clears = false },
+        .{ .session = .{ .sign_in = user_signed_in }, .clears = true },
+        .{ .session = .sign_out, .clears = true },
+        // Signed in here, so signed out here.
+        .{ .session = .{ .revoke = default_identity.user }, .clears = true },
+        .{ .session = .{ .revoke = user_signed_in }, .clears = false },
+        .{ .session = .{ .revoke_sign_in = user_signed_in }, .clears = true },
+    };
+    const Form = enum { page, call, native_page, native_call, native_not_shown };
+    var visitor: u128 = 100;
+    for (changes) |change| {
+        for (std.enums.values(Form)) |form| {
+            h.prepare_next_request();
+            // Signed in now, after every cutoff the cases before wrote.
+            visitor += 1;
+            const now_ms = h.sm.now_ms + std.time.ms_per_s;
+            h.io.cookie = cookie_stamped(visitor, default_identity.user, now_ms);
+            h.sidecar.session = change.session;
+            native_script.session = change.session;
+            native_script.render_len = switch (form) {
+                .native_not_shown => sidecar_harness.Server.Answers.native_page_max + 1,
+                .page, .call, .native_page, .native_call => 10,
+            };
+            const slot = TestHarness.http_slot;
+            switch (form) {
+                .page => h.inject_post(),
+                .call => h.inject_post_call(),
+                .native_page => h.io.inject_post(slot, native_path, ""),
+                .native_call, .native_not_shown => {
+                    h.io.inject_post_call(slot, native_path, "", App.engine_build);
+                },
+            }
+            const resp = h.wait_response() orelse return error.TestUnexpectedResult;
+            errdefer std.debug.print("{s}, {s}\n", .{ @tagName(form), @tagName(change.session) });
+            if (form == .native_not_shown) {
+                try resp.expect_failure_notice(.saved_not_shown);
+            } else {
+                try resp.expect_ok();
+            }
+            try std.testing.expectEqual(change.clears, resp.clears_cache);
+            try std.testing.expectEqual(change.clears, resp.set_cookie != null);
+        }
+    }
 }
 
 test "sessions: a request with no cookie is a new visitor, named by its CALL and its cookie" {
@@ -151,6 +212,8 @@ test "sessions: a request with no cookie is a new visitor, named by its CALL and
     try std.testing.expect(called.visitor != 0);
     try std.testing.expectEqual(@as(u128, 0), called.user);
     const cookie = try cookie_naming(&h, resp, called);
+    // Nobody was signed in: there is no page to forget.
+    try std.testing.expect(!resp.clears_cache);
 
     // Sent back, the cookie is the same visitor, and nothing new is set.
     h.prepare_next_request();
@@ -546,6 +609,8 @@ fn request_as(h: *TestHarness, cookie: sim_io.SimIO.RequestCookie) !struct {
     const called = call_last(h);
     const set = try resp.cookie();
     if (set != null) _ = try cookie_naming(h, resp, called);
+    // A cookie set here is one whose session was over.
+    try std.testing.expectEqual(set != null, resp.clears_cache);
     return .{ .called = called, .cookie = set };
 }
 
@@ -562,19 +627,21 @@ test "sessions: a revoke ends the user's cookies; the next request names nobody,
     const resp = h.wait_response() orelse return error.TestUnexpectedResult;
     try resp.expect_ok();
     try std.testing.expect(row_new_committed(&h));
-    // A plain revoke changes no browser's cookie by itself.
-    try std.testing.expectEqual(@as(?auth.CookieIdentity, null), try resp.cookie());
+    // The browser that asked is told in the same answer: its cookie
+    // names nobody, and it forgets the pages it keeps.
+    const nobody: Who = .{ .visitor = default_identity.visitor, .user = 0 };
+    _ = try cookie_naming(&h, resp, nobody);
+    try std.testing.expect(resp.clears_cache);
     const before_ms = h.storage.revoked_read(default_identity.user) orelse
         return error.TestUnexpectedResult;
     try std.testing.expect(before_ms >= default_identity.issued_ms);
     try std.testing.expect(before_ms <= h.sm.now_ms);
 
-    // The same cookie again: its visitor, nobody signed in, and the
-    // cookie that says so.
+    // The same cookie again, as another browser sends it: its visitor,
+    // nobody signed in, and the cookie that says so.
     const mark = marks.check("session: revoked");
     const after = try request_as(&h, .{ .signed = default_identity });
     try mark.expect_hit();
-    const nobody: Who = .{ .visitor = default_identity.visitor, .user = 0 };
     try std.testing.expectEqual(nobody, after.called);
     const rewritten = after.cookie orelse return error.TestUnexpectedResult;
 

@@ -1604,7 +1604,12 @@ fn response_check(env: *Env, request: *Request, response: SimIO.HttpResponse) vo
     var page_buffer: [page_max]u8 = undefined;
     assert(std.mem.eql(u8, response.body, request_page(&page_buffer, request.tag)));
     const user: u128 = switch (request.session) {
-        .none, .revoke => return response_cookie_ended_check(env, request, cookie),
+        .none => return response_cookie_ended_check(env, request, cookie),
+        .revoke => |user| {
+            // The user signed in on this browser, revoked: the answer says so.
+            if (user == request.cookie_user) assert(cookie != null);
+            return response_cookie_ended_check(env, request, cookie);
+        },
         .sign_in, .revoke_sign_in => |user| user,
         .sign_out => 0,
     };
@@ -1612,6 +1617,7 @@ fn response_check(env: *Env, request: *Request, response: SimIO.HttpResponse) vo
         "streams fuzz: request {d} changed its session, and its answer set no cookie",
         .{request.tag},
     );
+    assert(response.clears_cache);
     assert(identity.visitor == visitor_id(request.visitor));
     assert(identity.user == user);
     // A sign-in is stamped after every cutoff committed before it.

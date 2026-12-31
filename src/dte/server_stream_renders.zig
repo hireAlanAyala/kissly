@@ -351,6 +351,7 @@ pub fn ServerStreamRendersType(comptime App: type, comptime Server: type) type {
                     assert(!server.state_machine.storage.reads_held);
                 }
             }
+            server.tracer.request_queries_start(server.slot_index(slot));
             _ = server.state_machine.storage.tables_read_take();
             if (slot.reads_counter == null) {
                 slot.reads_counter = server.state_machine.storage.commits.counter;
@@ -363,6 +364,7 @@ pub fn ServerStreamRendersType(comptime App: type, comptime Server: type) type {
             assert(slot.kind != .none);
             assert(slot.reads_counter != null);
             slot.reads |= server.state_machine.storage.tables_read_take();
+            server.tracer.request_queries_stop(server.slot_index(slot));
         }
 
         /// What a stream's render that ended with a page tells the

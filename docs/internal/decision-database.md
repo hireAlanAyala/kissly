@@ -336,8 +336,9 @@ people with keys that were given to it by mistake.
 - **A cron not run** is off in the schedule (`cron.zig`, `off`): never
   due, never failed, no backoff, no record.
 - **A worker not run** is dropped, not kept. Its dispatch is saved with
-  its action, as on a site. Once a tick (`not_run_end`) each such
-  dispatch is ended with `no_answer` and a reason that says why, through
+  its action, as on a site. At each poll (`not_run_end`; once a tick
+  held its place for up to 10 ms, and a benchmark's orders were refused
+  for room) each such dispatch is ended with `no_answer` and a reason that says why, through
   the log's own entry for a run that ended, and its failure action
   starts. Nothing waits for a later start: a worker named later runs
   only what is asked from then on. No failure record is written, since

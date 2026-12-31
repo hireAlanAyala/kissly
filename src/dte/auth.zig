@@ -8,6 +8,12 @@ const Sha256 = std.crypto.hash.sha2.Sha256;
 
 pub const key_length = HmacSha256.key_length;
 
+/// The key of a development server that was given none. It is in our
+/// source, for everybody to read: whoever has the key of a server signs
+/// in to it as anyone. A server without `--development` refuses to start
+/// with it (`start_refusal.key_refused`).
+pub const key_development: *const [key_length]u8 = "framework-dev-default-key-0!!!!!";
+
 /// The server's secret key, ready for HMAC-SHA256. HMAC hashes two
 /// 64-byte blocks made of the key alone before it reaches a message;
 /// they are hashed once, at the start, and every request's two HMACs (its
@@ -23,6 +29,16 @@ pub const Key = struct {
     /// SHA-256 with the key's inner block hashed, and its outer one.
     inner: Sha256,
     outer: Sha256,
+
+    /// Whether the key is the published development key: the lock of
+    /// the door for references given from outside
+    /// (`reference_given.zig`). The two hashes' states are compared:
+    /// each followed from one whole block, the key's.
+    pub fn published(key: *const Key) bool {
+        const known = comptime Key.init(key_development);
+        return std.mem.eql(u32, &key.inner.s, &known.inner.s) and
+            std.mem.eql(u32, &key.outer.s, &known.outer.s);
+    }
 
     pub fn init(secret: *const [key_length]u8) Key {
         // For a test's key, made at compile time.

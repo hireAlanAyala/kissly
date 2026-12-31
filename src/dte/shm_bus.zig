@@ -508,6 +508,9 @@ pub fn SharedMemoryBusType(comptime options: Options) type {
             }
             const answer = answers[slot_index][0..response_len];
             stdx.copy_disjoint(.exact, u8, answer, slot.response[0..response_len]);
+            // Everything from here is of the copy. A test writes the
+            // shared area now, as a process out of turn would.
+            if (options.answer_copied) |copied| copied(slot_index, slot);
             if (shm_layout.crc_frame(response_len, answer) != response_crc) {
                 why.* = "a CRC that does not match";
                 return null;
@@ -802,6 +805,9 @@ pub const Options = struct {
     /// the server read an answer. Weaker only in the control of
     /// `handoff_tsan_test.zig`, which must then report a race.
     done_load: std.builtin.AtomicOrder = .seq_cst,
+    /// For a test: called when the server has copied an answer out of the
+    /// shared memory and has checked nothing of it yet. No server has one.
+    answer_copied: ?fn (slot_index: u8, slot: *const anyopaque) void = null,
 };
 
 // =====================================================================
@@ -840,7 +846,7 @@ const TestSeen = struct {
     }
 };
 
-fn test_call(bus: *TestBus, slot_index: u8, request_id: u64) void {
+fn test_call(bus: anytype, slot_index: u8, request_id: u64) void {
     const request = bus.get_slot_request_buf(slot_index).?;
     request[0] = @intFromEnum(protocol.CallTag.call);
     std.mem.writeInt(u64, request[1..9], request_id, .big);
@@ -888,6 +894,52 @@ test "shm_bus: the server reads an answer from its own copy, not shared memory" 
     // The failure record reads the same copy.
     const frames = bus.frames(0, 41);
     try std.testing.expectEqualSlices(u8, seen.first[0..20], frames.answer);
+}
+
+/// The answer area changes between the server's copy and its checks: the
+/// bytes that the stored CRC is right for are written there, over the
+/// ones the server copied, for which it is wrong.
+const TestBusRewritten = SharedMemoryBusType(.{
+    .slot_count = 2,
+    .answer_copied = struct {
+        fn copied(_: u8, slot_opaque: *const anyopaque) void {
+            const Slot = shm_layout.HandoffSlotType(protocol.frame_max);
+            const slot: *Slot = @constCast(@ptrCast(@alignCast(slot_opaque)));
+            @memset(slot.response[10..20], 0x5C);
+        }
+    }.copied,
+});
+
+test "shm_bus: an answer is checked on the server's copy, whatever the shared area holds then" {
+    var seen: TestSeen = .{};
+    var bus: TestBusRewritten = .{};
+    bus.create_test(TestSeen.on_frame, TestSeen.on_broken, &seen);
+    defer bus.deinit();
+
+    // The process stores an answer whose CRC is another answer's, and
+    // writes that other answer once the server has copied the first: a
+    // check of the shared area would pass, and the server would hand on
+    // the copy, which nothing vouches for.
+    test_call(&bus, 0, 41);
+    const slot = &bus.region.?.slots[0];
+    slot.response[0] = @intFromEnum(protocol.CallTag.result);
+    std.mem.writeInt(u64, slot.response[1..9], 41, .big);
+    slot.response[9] = 0;
+    @memset(slot.response[10..20], 0x5C);
+    slot.header.response_len = 20;
+    slot.header.response_crc = shm_layout.crc_frame(20, &slot.response);
+    @memset(slot.response[10..20], 0x66);
+    const assignment = @atomicLoad(u64, &slot.header.assignment, .seq_cst);
+    @atomicStore(u64, &slot.header.done, assignment, .seq_cst);
+
+    bus.poll_responses();
+    try std.testing.expectEqual(@as(u32, 0), seen.frames);
+    try std.testing.expectEqual(@as(u32, 1), seen.broken);
+    // The area holds what the CRC is right for: only the copy was read.
+    try std.testing.expectEqual(
+        slot.header.response_crc,
+        shm_layout.crc_frame(20, &slot.response),
+    );
 }
 
 test "shm_bus: assignments are new multiples of 128; owner before assignment, in the slot" {

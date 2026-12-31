@@ -30,11 +30,11 @@ Write it
                         passes between the phases of each action
   reset                 Delete the development data, to begin again
 
-When something fails
+When something fails, or is slow
   failures [<reference>]          List what failed, or show one
-  replay <reference>              Run a failed request again on the code as
-                                  it is now; it changes no data
+  replay <reference>              Run a failed request again; it changes no data
   trace --port=<n> --seconds=<n>  Say where a running server's time goes
+  benchmark ... -- <program>      Time each action; say which got slower
 
 Run it as a site: `build` on your machine, the rest on the server's
   build                                                Build the server to ship
@@ -239,6 +239,59 @@ Guide: framework/guide/testing-repl.md
 No flags.
 
 Arguments, in order: `<start>`.
+
+### `kissly benchmark`
+
+```text
+kissly benchmark: time each action under a program of yours
+
+Usage:
+  kissly benchmark --against=<commit | none> --rows=<backup file | none>
+                   --rounds=<n> [--slower=<percent>] -- <program>
+
+Example, the first time, and then against a commit:
+  kissly benchmark --against=none --rows=none --rounds=3 -- node load.js
+  kissly benchmark --against=9c5345c7 --rows=shop.backup --rounds=5
+                   --slower=10% -- node load.js
+
+Always given:
+  --against=<commit>  The earlier version this folder is held against: a
+                      commit of this folder, built beside it. none: this
+                      version alone
+  --rows=<file>       The rows it runs on: a file `kissly backup` made,
+                      copied for each round. none: empty tables
+  --rounds=<n>        How often the program is run for each version, 1 to
+                      100. 5 say SLOWER or faster; 3 only when the two are
+                      far apart; 2 never
+  -- <program>        Sends the requests, and ends. In its environment:
+                      ADDRESS (127.0.0.1:<port>) and DATABASE (the copy's
+                      file, to read an id or a sign-in code from)
+
+Options:
+  --slower=<percent>  End with 1 when an action is slower by more than this
+                      share of its earlier time, as 10%
+
+The server runs on a copy, as a trial: no cron and no worker runs, nothing
+is sent outside, your data is not written, and the copy is deleted after.
+An action's time is the server's own, from taking the request up to its
+answer. A verdict takes 1,000 requests of the action in each round.
+
+Exit 0: said, and nothing is slower than --slower.
+Exit 1: an action is slower than --slower.
+Exit 2: refused, or an action with enough requests was not judged (`cannot
+        say`), or its rounds are further apart than --slower: in a script,
+        not a pass.
+Guide: framework/guide/benchmark.md
+```
+
+| Flag | Takes | When not given |
+|---|---|---|
+| `--against` | text | required |
+| `--rows` | text | required |
+| `--rounds` | a number | required |
+| `--slower` | text | not set |
+
+Arguments, in order: `<program>`.
 
 
 ## The project's server

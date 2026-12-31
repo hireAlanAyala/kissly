@@ -26,6 +26,8 @@
 const std = @import("std");
 const assert = std.debug.assert;
 
+const product = @import("product.zig");
+
 pub const build_path = "framework/build.lock";
 pub const check_path = "framework/check.lock";
 
@@ -51,6 +53,12 @@ pub const check_run_path = check_copy_path ++ "/" ++ handlers_name;
 /// replays write over. Why this number: each is a person's or an agent's,
 /// and more than a few were left in a debugger and forgotten.
 const replays_max = 8;
+
+/// How many `benchmark`s run at once in a project; one more waits for the
+/// last folder. What it bounds: the builds there, about 60 MB each, which
+/// each run deletes at its end. Why this number: two at once disturb each
+/// other's times, so more than a few were started by mistake.
+const benchmarks_max = 4;
 
 /// How often a command that waits asks again: what a person does not
 /// notice.
@@ -116,6 +124,9 @@ pub const BuildLock = struct {
             "another kissly command is building this project"
         else if (std.mem.eql(u8, path, check_path))
             "another `kissly check` or `kissly repl` is running in this project"
+        else if (std.mem.startsWith(u8, path, benchmark_dir))
+            std.fmt.comptimePrint("{d} `kissly benchmark` are running in this project, the " ++
+                "last of them", .{benchmarks_max})
         else
             std.fmt.comptimePrint("{d} `kissly replay` are running in this project, the " ++
                 "last of them", .{replays_max});
@@ -170,21 +181,84 @@ pub fn copy(gpa: std.mem.Allocator, to: []const u8) !bool {
     return true;
 }
 
-pub const Replay = struct {
+/// A folder one command has for as long as it runs.
+pub const Folder = struct {
     lock: BuildLock,
-    /// Its folder, for `copy`.
     path: [:0]const u8,
 };
 
-/// A folder no other `replay` that runs has.
-pub fn replay_take() !Replay {
-    try std.fs.cwd().makePath("framework/replay");
-    inline for (0..replays_max) |index| {
-        const path = std.fmt.comptimePrint("framework/replay/{d}", .{index});
+const replay_dir = "framework/replay";
+pub const benchmark_dir = "framework/benchmark";
+/// In a benchmark's folder: written when it is made. No other is deleted.
+const benchmark_mark = "made-by-" ++ product.command ++ "-benchmark";
+
+/// A folder no other `replay` that runs has, for `copy`.
+pub fn replay_take() !Folder {
+    return (try folder_take(replay_dir, replays_max, null)).?;
+}
+
+/// A folder no other `benchmark` that runs has: its whole build goes
+/// there, so that `dev`, which serves from `framework/`, keeps its own.
+/// Made empty, after what killed runs left is deleted. Null when `stop` is
+/// set first; `PathAlreadyExists` when a folder is there that no run made.
+pub fn benchmark_take(stop: *const std.atomic.Value(bool)) !?Folder {
+    try benchmarks_left_delete();
+    const folder = try folder_take(benchmark_dir, benchmarks_max, stop) orelse return null;
+    errdefer folder.lock.release();
+
+    // One killed while this waited for its folder.
+    benchmark_delete(folder.path);
+    try std.fs.cwd().makeDir(folder.path);
+    var dir = try std.fs.cwd().openDir(folder.path, .{});
+    defer dir.close();
+
+    try dir.writeFile(.{ .sub_path = benchmark_mark, .data = "" });
+    return folder;
+}
+
+/// The run ended: its build is deleted, and another may have the folder.
+pub fn benchmark_give(folder: *const Folder) void {
+    assert(std.mem.startsWith(u8, folder.path, benchmark_dir));
+    benchmark_delete(folder.path);
+    folder.lock.release();
+}
+
+/// Delete the builds of runs that were killed: marked, and locked by
+/// nobody.
+fn benchmarks_left_delete() !void {
+    inline for (0..benchmarks_max) |index| {
+        const path = std.fmt.comptimePrint(benchmark_dir ++ "/{d}", .{index});
+        const opened = std.fs.cwd().openFile(path ++ ".lock", .{ .mode = .read_write });
+        if (opened) |file| {
+            defer file.close();
+
+            if (try BuildLock.taken(file)) benchmark_delete(path);
+        } else |_| {}
+    }
+}
+
+/// Delete the folder when its mark says that a run made it. The lock is
+/// held by the caller.
+fn benchmark_delete(path: []const u8) void {
+    var dir = std.fs.cwd().openDir(path, .{}) catch return;
+    const ours = if (dir.access(benchmark_mark, .{})) |_| true else |_| false;
+    dir.close();
+    if (ours) std.fs.cwd().deleteTree(path) catch {};
+}
+
+fn folder_take(
+    comptime dir: []const u8,
+    comptime folders_max: u32,
+    stop: ?*const std.atomic.Value(bool),
+) !?Folder {
+    comptime assert(folders_max >= 1);
+    try std.fs.cwd().makePath(dir);
+    inline for (0..folders_max) |index| {
+        const path = std.fmt.comptimePrint(dir ++ "/{d}", .{index});
         const lock_path = path ++ ".lock";
-        if (index == replays_max - 1) {
-            const lock = try BuildLock.take(lock_path, null);
-            return .{ .lock = lock.?, .path = path };
+        if (index == folders_max - 1) {
+            const lock = try BuildLock.take(lock_path, stop) orelse return null;
+            return .{ .lock = lock, .path = path };
         }
         const file = try std.fs.cwd().createFile(lock_path, .{ .truncate = false });
         errdefer file.close();
@@ -193,6 +267,44 @@ pub fn replay_take() !Replay {
         file.close();
     }
     comptime unreachable;
+}
+
+test "build lock: a benchmark's folder is its own, and a person's is not deleted" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const before = try std.fs.cwd().openDir(".", .{});
+    try tmp.dir.setAsCwd();
+    defer before.setAsCwd() catch unreachable;
+
+    var stop = std.atomic.Value(bool).init(false);
+    const first = (try benchmark_take(&stop)).?;
+    try std.testing.expectEqualStrings(benchmark_dir ++ "/0", first.path);
+    try tmp.dir.access(benchmark_dir ++ "/0/" ++ benchmark_mark, .{});
+    benchmark_give(&first);
+    const gone = tmp.dir.access(benchmark_dir ++ "/0", .{});
+    try std.testing.expectError(error.FileNotFound, gone);
+
+    // Two killed runs: the next deletes what both left.
+    inline for (.{ "/0", "/2" }) |name| {
+        try tmp.dir.makePath(benchmark_dir ++ name);
+        const mark = benchmark_dir ++ name ++ "/" ++ benchmark_mark;
+        try tmp.dir.writeFile(.{ .sub_path = mark, .data = "" });
+        try tmp.dir.writeFile(.{ .sub_path = benchmark_dir ++ name ++ "/old", .data = "" });
+        try tmp.dir.writeFile(.{ .sub_path = benchmark_dir ++ name ++ ".lock", .data = "" });
+    }
+    const second = (try benchmark_take(&stop)).?;
+    const old = tmp.dir.access(benchmark_dir ++ "/0/old", .{});
+    try std.testing.expectError(error.FileNotFound, old);
+    const left = tmp.dir.access(benchmark_dir ++ "/2", .{});
+    try std.testing.expectError(error.FileNotFound, left);
+    benchmark_give(&second);
+
+    // One with no mark is a person's.
+    try tmp.dir.makePath(benchmark_dir ++ "/0");
+    try tmp.dir.writeFile(.{ .sub_path = benchmark_dir ++ "/0/mine.txt", .data = "" });
+    try std.testing.expectError(error.PathAlreadyExists, benchmark_take(&stop));
+    try tmp.dir.access(benchmark_dir ++ "/0/mine.txt", .{});
 }
 
 test "build lock: another process is not given it too" {

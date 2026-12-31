@@ -14,10 +14,9 @@ const project_root = @import("project_root.zig");
 const project_tools = @import("project_tools.zig");
 const script = @import("dte/server_processes.zig").sidecar_script_typescript;
 
-/// The key of a development server that was given none. It is in our
-/// source, for everybody to read: whoever has the key of a server signs
-/// in to it as anyone.
-pub const key_development: *const [auth.key_length]u8 = "framework-dev-default-key-0!!!!!";
+/// The key of a development server that was given none
+/// (`auth.key_development`, which says why it is no secret).
+pub const key_development = auth.key_development;
 
 pub const KeyRefusal = union(enum) {
     missing,
