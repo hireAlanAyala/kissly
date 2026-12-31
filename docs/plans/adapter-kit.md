@@ -150,6 +150,25 @@ differ, this section holds.
   is shown, the command, the message rules, the build's warning, the page for
   an author. The rules are not frozen until then.
 
+- **Next: saying what happens next** (`phase-says`; ruled 2026-12-31). The
+  rule is held at run time only, the same in every language, with no
+  build check per language. The kit asks each language four things: a
+  route that gives back nothing is declined as one that returned nothing;
+  a handle that gives back nothing, or an empty status, fails the request
+  and nothing is saved; a render that writes nothing fails; an error that
+  escapes a lifecycle fails, with the class of a thrown error, and nothing
+  is saved. Today only the last is asked, in part, by `after-throw`:
+  that the answer is a failure and the request after it is answered as
+  before. To build: one action that says nothing in the lifecycle its
+  request names, and a control for each case. An empty status is asked of
+  every language. Where a compiler makes a case impossible to write, the
+  report says so as an outcome of its own, "the compiler refuses it",
+  neither met nor not checked; it counts only when the adapter names a
+  test that such an action does not compile, with the compiler's message.
+  A bare declaration stays NOT CHECKED. The owner's word for route,
+  prefetch, handle and render is "lifecycle", in new text; what exists is
+  renamed later in one change.
+
 Built: the rule `bytes` and the rule `benchmark`. Everything else on the list
 prints NOT CHECKED.
 
