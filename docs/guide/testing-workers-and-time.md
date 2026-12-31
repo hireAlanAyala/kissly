@@ -10,7 +10,7 @@ The examples are
 ```test
 ann POST /orders {"id": "$order", "items": [{"product_id": "$lamp", "quantity": 2}]}
     -> create_order ok
-charge_payment $order ends payment_declined {"reason": "card refused"}
+charge_payment $order ends payment_declined {"key": "$order", "reason": "card refused"}
     given {"amount": 3998, "key": "$order"}
     -> ok
 ```
