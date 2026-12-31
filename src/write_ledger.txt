@@ -7,16 +7,16 @@
 13631904 memset x2 dte.server.ServerType.wire_sidecar  # startup: the messages of the control socket, allocated once
 10604544 memset x1 dte.server.ServerType.init  # startup: the connections, allocated once
 9502720 memset x1 dte.server.ServerType.wire_sidecar  # startup: the workers' shared memory, zeroed once
-2424832 memset x1 dte.server.ServerType.wire_sidecar  # startup: the requests' shared memory, zeroed once
+4784128 memset x1 dte.server.ServerType.wire_sidecar  # startup: the requests' shared memory, zeroed once
+3223296 memset x1 dte.server.ServerType.init  # startup: the slots' large memory, allocated once
+2097152 memset x1 dte.server.ServerType.wire_sidecar  # startup: the server's copies of the answers, allocated once
 2097152 memset x5 replay_command.run_all  # command: `replay --all`, its processes' frames
-1611648 memset x1 dte.server.ServerType.init  # startup: the slots' large memory, allocated once
 1048576 memset x1 dte.server.ServerType.init  # startup: the large response buffers, allocated once
-1048576 memset x1 dte.server.ServerType.wire_sidecar  # startup: the server's copies of the answers, allocated once
 807952 memset x1 backup_command.workers_beside  # command: `backup` and `restore`, the index the log is read into
 807952 memset x1 dte.pending_dispatch.PendingIndexType.create  # startup: the index of dispatches, allocated once: 32 a worker
 807952 memset x1 dte.server.ServerType.init  # startup: the same, for a server given no index that the log was read into
-639008 memcpy x1 dte.server.ServerType.init  # startup: the server's struct, returned by `init`
-639008 memcpy x1 main.server_run  # startup: the server's struct, returned by `init`
+639152 memcpy x1 dte.server.ServerType.init  # startup: the server's struct, returned by `init`
+639152 memcpy x1 main.server_run  # startup: the server's struct, returned by `init`
 524288 memset x1 main.failures_reference_run  # command: `failures`, a record's frames
 524288 memset x1 replay_command.records_read  # command: `replay`, a record's frames
 262144 memset x1 dte.server.ServerType.wire_sidecar  # startup: the server's copy of a worker's answer, allocated once
@@ -70,7 +70,8 @@
 8192 memset x1 main.tables_open  # startup: the revoked sessions, empty before they are read
 8192 memset x3 sort.block.block  # command: `failures` and `replay` sort the records they found, and a refused start the rescued files
 8128 memset x1 dte.storage.SqliteStorageType.open_file  # startup: the storage, before it is opened
-6512 memcpy x1 main.server_run  # startup: the tracer, returned by `init`
+7936 memset x1 dte.server.ServerType.init  # startup: the slots' structs, all idle, set once
+6928 memcpy x1 main.server_run  # startup: the tracer, returned by `init`
 6400 memset x3 main.trace_summary  # command: `trace`, what is kept of the file, empty
 6400 memset x1 trace_command.Summary.deinit  # command: `trace`, what was kept of the file, let go
 6200 memset x1 main.trace_summary  # command: `trace`, the thread ids, none seen yet

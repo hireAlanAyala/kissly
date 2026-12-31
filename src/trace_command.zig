@@ -890,7 +890,7 @@ test "trace: what our tracer wrote is read back, every number known" {
     try summary_expect(
         traced.text.items,
         .{ .not_reached = 4096 },
-        "trace    t.json: 23 events in 2159 bytes, over 1.860 ms\n" ++
+        "trace    t.json: 23 events in 2161 bytes, over 1.860 ms\n" ++
             "kind     handle_pending create_product  count       4  total      1.560 ms  " ++
             "median   0.020 ms  p99   1.500 ms  longest   1.500 ms\n" ++
             "kind     execute_writes op 7            count       1  total      0.100 ms  " ++

@@ -29,6 +29,14 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     always sent this way.
   - Why, the rules for a send in flight, and what was measured:
     `docs/internal/decision-answers-together.md`.
+  - 8 requests are in flight at once, where 4 were (`pipeline_slots_default`,
+    `build_project.zig`; the repository's own build takes the same). With answers leaving
+    together more in flight means larger groups: pages 26,300 to 28,200 a second, nine pages
+    to a save +8%, saves and their slowest 1% the same. What ships, both changes against
+    neither: pages 21,538 to 28,221 a second, saves 14,175 to 15,410, nine pages to a save
+    18,720 and 2,079 to 23,747 and 2,639; a server holds 52.3 MB where it held 47.5. 16 was
+    measured and not taken: a save among pages then waits 15 ms, not 2
+    (`docs/internal/decision-runtime-topology.md`).
 
 - [#241](https://github.com/hireAlanAyala/kissly/pull/241)
 

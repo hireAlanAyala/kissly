@@ -74,9 +74,10 @@ about 21,500 to about 26,300 a second (+22%), saves from 14,200 to 15,900,
 and interrupts from 56,400 to 39,800 a second. One connection alone is the
 same.
 
-A prototype, not merged, on top of it: 8 requests in flight in place of 4,
-about 28,300 pages (+9%). 16 or 32 in flight gives more pages, but with
-every connection busy a save then waits five times longer: not taken.
+**8 requests in flight in place of 4** (built, on top of it,
+`decision-runtime-topology.md`): about 28,200 pages (+7%), saves the same.
+16 adds little more (2% among nine pages to a save), and with every
+connection busy a save then waits 15 ms, not 2: not taken.
 
 After these the limit moves towards Node.
 

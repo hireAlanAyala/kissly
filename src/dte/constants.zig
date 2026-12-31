@@ -53,7 +53,7 @@ comptime {
 /// multiplexing, one TS process handles many concurrent requests.
 /// Native handlers use every slot too: one staged commit_dispatch
 /// loop serves both (`docs/internal/decision-runtime-topology.md`).
-/// The default of 4 is reasoned, not measured: see todo.md.
+/// The default, 8, is measured (`build_project.pipeline_slots_default`).
 pub const pipeline_slots_max: u8 = build_options.pipeline_slots;
 
 comptime {

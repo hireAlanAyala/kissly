@@ -474,18 +474,14 @@ pub fn build(b: *std.Build) void {
         "sidecar-count",
         "Number of sidecar connections (default 1)",
     ) orelse 1;
-    // 4 concurrent in-flight requests is the default for both native
-    // and sidecar modes. Back-of-envelope: at 5k–50k req/s with
-    // 10–50 µs per request, ~4 requests are in-flight at peak under
-    // the framework's typical web workload (one slot busy on prefetch
-    // IO, one on handle, one on render, one accept-side). Sidecar
-    // deployments override via -Dpipeline-slots= when their handler
-    // latency profile differs.
+    // 8 requests in flight is the default, the one a project's server
+    // has, and measured (`build_project.pipeline_slots_default`).
+    // `-Dpipeline-slots=` is for measuring others.
     const pipeline_slots: u8 = b.option(
         u8,
         "pipeline-slots",
-        "Number of concurrent pipeline slots (default 4)",
-    ) orelse 4;
+        "Number of concurrent pipeline slots (default 8)",
+    ) orelse build_project.pipeline_slots_default;
     // How many large response buffers the server allocates at startup
     // (`response_large_buffers_max` in src/dte/constants.zig).
     // Provisional until measured; an option of this repository's build
@@ -575,12 +571,24 @@ pub fn build(b: *std.Build) void {
         .release_client_min = "0.0.0",
     });
 
-    // The same with the slots a project's server has: for the fuzzers,
-    // and for the tests of what takes more slots than two
-    // (`src/sim_sidecar_slots.zig`).
+    // The same with the slots a project's server has: for the fuzzers.
     const sidecar_slots_options = build_options_for(b, .{
         .sidecar_count = 2,
         .pipeline_slots = build_project.pipeline_slots_default,
+        .response_large_buffers = 2,
+        .config_verify = true,
+        .git_commit = git_commit,
+        .release = "65535.0.0",
+        .release_client_min = "0.0.0",
+    });
+
+    // The same with four: for the tests of what takes more slots than
+    // two (`src/sim_sidecar_slots.zig`). Four and not a project's
+    // eight, because those tests fill every slot but one, and the
+    // simulated IO has six clients to do it with.
+    const sidecar_four_slots_options = build_options_for(b, .{
+        .sidecar_count = 2,
+        .pipeline_slots = 4,
         .response_large_buffers = 2,
         .config_verify = true,
         .git_commit = git_commit,
@@ -819,7 +827,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .stdx_module = stdx_module,
         .build_options = sidecar_sim_options,
-        .slots_build_options = sidecar_slots_options,
+        .slots_build_options = sidecar_four_slots_options,
         .test_filter = test_filter,
     });
     if (test_filter == null) {

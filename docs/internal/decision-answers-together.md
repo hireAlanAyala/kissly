@@ -116,6 +116,20 @@ the same (47.5 MB). In every full load both processors are full before
 and after (the server's thread 95%, Node 98%): the gain is less of
 Linux's work for each page on the server's.
 
+## What ships
+
+The table above is this change alone, with 4 requests in flight. The
+server ships with 8 (`build_project.pipeline_slots_default`, changed
+beside this; `decision-runtime-topology.md`). The same rounds, the
+same machine, both changes against neither:
+
+| Load | Neither | Both |
+|---|---|---|
+| Pages, 64 connections | 21,538 a second | 28,221 [27,949 to 28,519], slowest 1% 8.6 ms |
+| Saves, 64 connections | 14,175, slowest 1% 8.9 ms | 15,410 [14,836 to 15,873], slowest 1% 8.3 ms |
+| Nine pages to a save | 18,720 and 2,079 | 23,747 and 2,639, the saves' slowest 1% 8.6 ms |
+| Memory | 47.5 MB | 52.3 MB |
+
 ## What was not chosen
 
 - **The same calls, made at the end of the look.** Measured as a build
