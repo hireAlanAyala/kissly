@@ -35,5 +35,4 @@ export function render(ctx: RenderContext, page: Page): void {
       page.sig({ message: "That item is not there any more." });
       return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

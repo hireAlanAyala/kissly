@@ -6,7 +6,9 @@ import type { RouteRequest, PrefetchContext, PrefetchDb, HandleContext, WriteDb,
 // [route] .start_payment
 // match POST /orders/:id
 export function route(req: RouteRequest) {
-  const { charge } = JSON.parse(req.body);
+  let sent;
+  try { sent = JSON.parse(req.body); } catch { return null; }
+  const { charge } = sent ?? {};
   if (typeof charge !== "string") return null;
   return { id: req.params.id, data: { charge } };
 }

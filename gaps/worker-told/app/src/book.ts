@@ -6,7 +6,9 @@ import { worker } from "kissly";
 // [route] .book
 // match POST /bookings/:id
 export function route(req: RouteRequest): RouteResult | null {
-  const { hours } = JSON.parse(req.body);
+  let sent;
+  try { sent = JSON.parse(req.body); } catch { return null; }
+  const { hours } = sent ?? {};
   if (!Number.isInteger(hours)) return null;
   return { id: req.params.id, data: { hours } };
 }
@@ -34,5 +36,4 @@ export function render(ctx: RenderContext, page: Page): void {
     case "booked_before": page.html(`<p id="booking">This booking was made already.</p>`, {}); return;
     case "hours_wrong": page.html(`<p id="booking">Book one to four hours.</p>`, {}); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

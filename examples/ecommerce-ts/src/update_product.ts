@@ -12,7 +12,8 @@ function problems_of(edit: any) {
 // [route] .update_product
 // match PUT /products/:id
 export function route(req: RouteRequest): RouteResult | null {
-  const parsed = JSON.parse(req.body || "{}");
+  let parsed;
+  try { parsed = JSON.parse(req.body || "{}"); } catch { return null; }
   if (parsed === null || typeof parsed !== "object") return null;
   return {
     id: req.params.id,
@@ -69,5 +70,4 @@ export function render(ctx: RenderContext, page: Page): void {
     case "not_found": refuse(ctx, page, problems, "Product not found"); return;
     case "version_conflict": refuse(ctx, page, problems, "Version conflict"); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

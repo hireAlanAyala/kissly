@@ -3,7 +3,9 @@ import type { RouteRequest, PrefetchContext, PrefetchDb, HandleContext, WriteDb,
 // [route] .add_contract
 // match POST /contracts/:id
 export function route(req: RouteRequest) {
-  return { id: req.params.id, data: JSON.parse(req.body) };
+  let sent;
+  try { sent = JSON.parse(req.body); } catch { return null; }
+  return { id: req.params.id, data: sent };
 }
 
 // [prefetch] .add_contract

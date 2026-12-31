@@ -12,7 +12,9 @@ The message arrives. Find the order, and go and ask:
 // [route] .bank_event
 // match POST /bank
 export function route(req) {
-  return { data: { charge: String(JSON.parse(req.body).charge) } };
+  let sent;
+  try { sent = JSON.parse(req.body); } catch { return null; }
+  return { data: { charge: String(sent?.charge) } };
 }
 
 // [prefetch] .bank_event

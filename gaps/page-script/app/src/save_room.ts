@@ -5,7 +5,9 @@ import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleCont
 // [route] .save_room
 // match POST /rooms/:id
 export function route(req: RouteRequest): RouteResult | null {
-  const { name, hour_cents } = JSON.parse(req.body);
+  let sent;
+  try { sent = JSON.parse(req.body); } catch { return null; }
+  const { name, hour_cents } = sent ?? {};
   const text = String(name ?? "").replace(/[\x00-\x1f<>&"']/g, " ").trim();
   return { id: req.params.id, data: { name: text, hour_cents } };
 }
@@ -34,5 +36,4 @@ export function render(ctx: RenderContext, page: Page): void {
     case "name_wrong": page.sig({ message: "Give the room a name of at most 60 characters." }); return;
     case "price_wrong": page.sig({ message: "A price is from 0.01 to 1000.00 pounds." }); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

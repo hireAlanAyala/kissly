@@ -51,7 +51,6 @@ const restock_source =
     \\  switch (ctx.status) {
     \\    case "ok": page.html(`<div>${ctx.prefetched.day.day}</div>`, {}); return;
     \\  }
-    \\  throw new Error("unreachable: " + ctx.status);
     \\}
     \\
 ;

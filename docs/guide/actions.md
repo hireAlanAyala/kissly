@@ -37,6 +37,26 @@ setting is a constant in a file you import, or a row when it changes without a
 deployment. A service's key belongs to the worker, which may read
 `process.env`.
 
+## None of them passes an error up
+
+Only you know what the visitor should be told. When something goes wrong,
+`route` returns `null`, `handle` returns a status, `render` writes what the
+person sees.
+
+- **The build refuses a `throw` in the four functions, and a `catch` that says
+  nothing**: an empty one, or one that only returns.
+- **A function they call may throw**, as `JSON.parse` does for a body that is
+  not JSON. The caller settles it:
+
+  ```ts
+  let sent;
+  try { sent = JSON.parse(req.body); } catch { return null; }
+  ```
+
+- **The build reads the four functions' own lines, not what they call.** A
+  throw nobody catches fails the request, with a [record](failures.md).
+- `assert` stays, for what can only be a [bug](rules.md).
+
 ## `route`: the shape of the request
 
 - The id is 32 lowercase hex digits, or left out: then `ctx.id` is `null`. A
@@ -111,9 +131,7 @@ db.query("SELECT CAST(balance AS TEXT) AS balance FROM accounts WHERE id = ?1", 
   refused.
 - `"ok"` after `worker.<name>(...)` means asked for, not done.
 - **Its answer is a status, and beside it only `keep` and
-  [`session`](sessions.md).** Any other field is refused, by the build where it
-  is written out and by the server otherwise. What the page shows, the render
-  reads from `ctx.data` and `ctx.prefetched`.
+  [`session`](sessions.md).** Any other field is refused.
 
 ## A status, and the render that shows it
 
@@ -127,10 +145,10 @@ export function render(ctx: RenderContext, page: Page): void {
     case "ok": page.html("<p>Ordered</p>", {}); return;
     case "sold_out": page.html("<p>Sold out</p>", {}); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }
 ```
 
+- Nothing follows the last branch: a render that writes nothing fails.
 - Test `ctx.status` itself, in the render. `if (ctx.status === "ok")` counts
   too; `default:`, `!==` and a test in a helper do not.
 - A function that several handles share returns what is wrong, and each handle

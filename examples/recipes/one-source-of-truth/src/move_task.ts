@@ -4,7 +4,9 @@ import { board } from "./get_board.js";
 // [route] .move_task
 // match PUT /tasks/:id
 export function route(req: RouteRequest) {
-  const { to } = JSON.parse(req.body);
+  let sent;
+  try { sent = JSON.parse(req.body); } catch { return null; }
+  const { to } = sent ?? {};
   if (!["todo", "doing", "done"].includes(to)) return null;
   return { id: req.params.id, data: { to } };
 }

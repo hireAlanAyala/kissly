@@ -32,5 +32,4 @@ export function render(ctx: RenderContext, page: Page): void {
     case "not_offered": page.html(`<p id="wait">The time is not on offer to you.</p>`, {}); return;
     case "offer_over": page.html(`<p id="wait">The offer is over.</p>`, {}); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

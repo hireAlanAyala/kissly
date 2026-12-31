@@ -28,5 +28,4 @@ export function render(ctx: RenderContext, page: Page): void {
     case "ok": page.html(`<p id="booking">Held for you.</p>`, {}); return;
     case "booked_before": page.html(`<p id="booking">This booking was made already.</p>`, {}); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

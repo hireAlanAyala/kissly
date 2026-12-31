@@ -27,5 +27,4 @@ export function render(ctx: RenderContext, page: Page): void {
     case "ok": page.html("<div>Signed out on every other browser</div>", {}); return;
     case "not_signed_in": page.html('<div class="error">Not signed in</div>', {}); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

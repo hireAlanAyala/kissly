@@ -27,5 +27,4 @@ export function render(ctx: RenderContext, page: Page): void {
     case "ok": page.html(`<p id="payment">Your card is being charged.</p>`, {}); return;
     case "asked_before": page.html(`<p id="payment">This payment was started already.</p>`, {}); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

@@ -100,7 +100,6 @@ export function render(ctx: RenderContext, page: Page): void {
     case "way_missing": page.sig({ message: "Say how you come." }); return;
     case "seats_wrong": page.sig({ message: "From 1 to 10 seats." }); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }
 ```
 
@@ -134,7 +133,8 @@ differ:
 // [route] .create_product
 // match POST /products
 export function route(req: RouteRequest): RouteResult | null {
-  const parsed = JSON.parse(req.body || "{}");
+  let parsed;
+  try { parsed = JSON.parse(req.body || "{}"); } catch { return null; }
   if (parsed === null || typeof parsed !== "object") return null;
   const id = String(parsed.id || "");
   if (!/^[0-9a-f]{32}$/.test(id)) return null;
@@ -169,7 +169,6 @@ export function render(ctx: RenderContext, page: Page): void {
       page.sig({ ...problems, message: "Product already exists" });
       return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }
 ```
 

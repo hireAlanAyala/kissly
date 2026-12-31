@@ -5,7 +5,8 @@ import { any_problem, product_problems } from "./limits.js";
 // [route] .create_product
 // match POST /products
 export function route(req: RouteRequest): RouteResult | null {
-  const parsed = JSON.parse(req.body || "{}");
+  let parsed;
+  try { parsed = JSON.parse(req.body || "{}"); } catch { return null; }
   if (parsed === null || typeof parsed !== "object") return null;
   // The page names it: 32 lowercase hex digits (create_order.ts).
   const id = String(parsed.id || "");
@@ -53,5 +54,4 @@ export function render(ctx: RenderContext, page: Page): void {
     case "invalid": answer(ctx, page, { ...problems, message: "" }, problem_list(problems)); return;
     case "version_conflict": refuse(ctx, page, problems, "Product already exists"); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

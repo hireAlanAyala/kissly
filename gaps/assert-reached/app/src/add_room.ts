@@ -3,7 +3,9 @@ import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleCont
 // [route] .add_room
 // match POST /rooms/:id
 export function route(req: RouteRequest): RouteResult | null {
-  const { name, hour_cents, capacity } = JSON.parse(req.body);
+  let sent;
+  try { sent = JSON.parse(req.body); } catch { return null; }
+  const { name, hour_cents, capacity } = sent ?? {};
   if (typeof name !== "string") return null;
   if (!Number.isSafeInteger(hour_cents) || !Number.isSafeInteger(capacity)) return null;
   return { id: req.params.id, data: { name: name.replace(/[\x00-\x1f<>&]/g, " ").trim(), hour_cents, capacity } };
@@ -35,5 +37,4 @@ export function render(ctx: RenderContext, page: Page): void {
     case "price_wrong": page.html(`<p id="room">A price is from 0.01 to 1000.00.</p>`, {}); return;
     case "capacity_wrong": page.html(`<p id="room">A room holds 1 to 100 people.</p>`, {}); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

@@ -663,12 +663,12 @@ no SQL runs. `kissly check` tests an action with its database.
 
 #### A worked example: the example shop
 
-A product sent with its closing brace missing fails. The page says
-`Reference: b629f5621b44fb61232b155b37d1a7ca`, and `kissly failures`
-lists it:
+A product sent with its closing brace missing is turned away: its
+route catches the body that is not JSON and returns `null`. Under
+`kissly dev` that is kept too, and `kissly failures` lists it:
 
 ```
-2026-12-13T00:03:00.077Z  b629f5621b44fb61232b155b37d1a7ca  application  sidecar_failed  .create_product(1)  request  failed  under 10 ms
+2026-12-13T00:03:00.077Z  b629f5621b44fb61232b155b37d1a7ca  application  route_null  .create_product(1)  request  nothing_applied  under 10 ms
 ```
 
 Write it as text:
@@ -710,22 +710,17 @@ kissly failures --export-text=lamp.json b629f562
   "answer": {
     "protocol": 28,
     "handlers": "5f0b1c7e93d24a68b1f7c0e2a9d43b16",
-    "bytes": "1100000000000000020101005e5b726f7574655d..."
+    "bytes": "110000000000000004020100010000"
   }
 }
 ```
 
-(The bytes are cut short here.) Run it, and it fails again, with the
-stack:
+Run it, and the route turns it away again:
 
 ```
 --- the handlers' output ---
-[route] .create_product: Expected ',' or '}' after property value in JSON at position 87 (line 1 column 88)
-    at JSON.parse (<anonymous>)
-    at route (src/create_product.ts:8:23)
-    ...
 --- end of the handlers' output ---
-same: it fails as it did when recorded, with the same text.
+same: the answer is the recorded one, byte for byte (15 bytes).
 ```
 
 The body was not JSON, so the text holds it as `body_text`. Delete

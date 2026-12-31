@@ -4,7 +4,9 @@ import { worker } from "kissly";
 // [route] .save_note
 // match POST /notes/:id
 export function route(req: RouteRequest) {
-  const { text } = JSON.parse(req.body);
+  let sent;
+  try { sent = JSON.parse(req.body); } catch { return null; }
+  const { text } = sent ?? {};
   if (typeof text !== "string") return null;
   // Pasted text can hold control characters, which no page may.
   const clean = text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, " ");

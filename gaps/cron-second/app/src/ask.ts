@@ -25,5 +25,4 @@ export function render(ctx: RenderContext, page: Page): void {
     case "ok": page.html(`<p id="wait">You will be offered the time.</p>`, {}); return;
     case "asked_before": page.html(`<p id="wait">You asked already.</p>`, {}); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

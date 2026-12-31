@@ -3,7 +3,8 @@ import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleCont
 // [route] .add_collection_member
 // match POST /collections/:id/members
 export function route(req: RouteRequest): RouteResult | null {
-  const parsed = JSON.parse(req.body || "{}");
+  let parsed;
+  try { parsed = JSON.parse(req.body || "{}"); } catch { return null; }
   if (parsed === null || typeof parsed !== "object") return null;
   const product_id = String(parsed.product_id || "");
   if (product_id.length !== 32) return null;
@@ -38,5 +39,4 @@ export function render(ctx: RenderContext, page: Page): void {
     case "not_found": page.html('<div class="error">Collection not found</div>', {}); return;
     case "product_not_found": page.html('<div class="error">Product not found</div>', {}); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

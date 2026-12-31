@@ -24,7 +24,13 @@ What it costs: in Rust and Zig, passing an error on is the habit.
 
 ## Owed in TypeScript
 
-- [ ] The build refuses a `throw` in a phase, and a catch that says nothing.
+- [x] The build refuses a `throw` in a phase, and a catch that says nothing
+  (`phase_throw`, `phase_catch_says_nothing`, `src/annotation_phase_errors.zig`).
+  It reads the phase's own statements. A function written inside the phase or
+  anywhere else, and the language's own (`JSON.parse`), may throw: what the
+  phase does not catch fails the request at run time. A route that reads a body
+  catches the parse and returns `null`; one call for it in every language
+  (`req.json()`) is not decided.
 - [ ] Every action writes its `handle`, if only `return "ok"`.
 - [ ] `db.execute(sql, [...], { rows: 1 })` in place of `.expectRows(1)`, as in
   every language.

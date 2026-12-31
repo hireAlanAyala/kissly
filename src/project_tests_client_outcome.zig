@@ -127,7 +127,6 @@ const ledger_source =
     \\    case "ok": page.html(`<p id="last">Added ${ctx.data.name}.</p>`, {}); return;
     \\    case "no_name": page.html(`<p id="last">Give it a name.</p>`, {}); return;
     \\  }
-    \\  throw new Error("unreachable: " + ctx.status);
     \\}
     \\
     \\// [route] .add_big

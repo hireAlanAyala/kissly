@@ -46,5 +46,4 @@ export function render(ctx: RenderContext, page: Page): void {
     case "cancelled_before": page.html(`<p id="cancel">This booking was cancelled already.</p>`, {}); return;
     case "started": page.html(`<p id="cancel">It has started, and cannot be cancelled.</p>`, {}); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

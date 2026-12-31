@@ -104,6 +104,7 @@ const annotation_statuses = @import("annotation_statuses.zig");
 const audit_facts = @import("audit_facts.zig");
 const render_checks = @import("annotation_render_checks.zig");
 const handle_checks = @import("annotation_handle_checks.zig");
+const phase_errors = @import("annotation_phase_errors.zig");
 const sql_calls = @import("annotation_sql.zig");
 const Binding = annotation_binding.Binding;
 
@@ -2516,6 +2517,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
     // sidecar handler may not call").
     for (codes.items, 0..) |file, index| {
         nondeterminism_check(&diagnostics, @intCast(index), file, annotations.items);
+        try phase_errors.check(allocator, &diagnostics, @intCast(index), file, annotations.items);
     }
 
     // --- SQL validation ---
@@ -3366,7 +3368,7 @@ pub fn server_queries(
 /// `req.params.name`, `req.params.name || "text"` or
 /// `req.params.name ?? "text"` (any one string literal), or a `const`
 /// bound to one of those, where `parsed` is a `const` bound to
-/// `JSON.parse(req.body || "{}")`.
+/// `JSON.parse(req.body || "{}")`, or a `let` given it once.
 pub fn route_trace_ts(
     allocator: std.mem.Allocator,
     body: []const u8,
@@ -3610,17 +3612,28 @@ const Fallback = struct {
     }
 };
 
-/// The expression a `const name = ...;` in `body` binds. Null
+/// The expression a `const name = ...;` in `body` binds, or the one a
+/// `name = ...;` gives a `let name;` (a body parsed in a `try`). Null
 /// if there is not exactly one such binding.
 fn js_const_initializer(body: []const u8, name: []const u8) ?[]const u8 {
     var found: ?[]const u8 = null;
+    var previous: []const u8 = "";
     var tokens = CodeTokenIterator{ .body = body, .line_comment = "//" };
     while (tokens.next()) |token| {
-        if (!std.mem.eql(u8, body[token.start..token.end], "const")) continue;
-        const declared = tokens.next() orelse return null;
-        if (!std.mem.eql(u8, body[declared.start..declared.end], name)) continue;
-        const after = std.mem.trimLeft(u8, body[declared.end..], " \t");
-        if (!std.mem.startsWith(u8, after, "=")) return null;
+        const text = body[token.start..token.end];
+        defer previous = text;
+
+        if (!std.mem.eql(u8, text, name)) continue;
+        const bound = std.mem.eql(u8, previous, "const");
+        if (std.mem.eql(u8, previous, "let")) continue;
+        if (token.member) continue;
+        const after = std.mem.trimLeft(u8, body[token.end..], " \t");
+        const assigned = std.mem.startsWith(u8, after, "=") and
+            !std.mem.startsWith(u8, after, "==") and !std.mem.startsWith(u8, after, "=>");
+        if (!assigned) {
+            if (bound) return null;
+            continue;
+        }
         if (found != null) return null;
         const start = body.len - after.len + 1;
         const end = js_index_top_level(body[start..], ";") orelse return null;

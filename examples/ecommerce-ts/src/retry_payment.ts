@@ -80,5 +80,4 @@ export function render(ctx: RenderContext, page: Page): void {
         '<div id="retry-payment" class="error">The payment is not one to try again</div>');
       return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

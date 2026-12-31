@@ -59,7 +59,9 @@ import { codes_an_hour_max, codes_apart_ms, email_of, wrong_max } from "./login.
 // [route] .request_code
 // match POST /login/code
 export function route(req: RouteRequest): RouteResult | null {
-  return { data: { email: email_of(JSON.parse(req.body).email) } };
+  let sent;
+  try { sent = JSON.parse(req.body); } catch { return null; }
+  return { data: { email: email_of(sent?.email) } };
 }
 
 // [prefetch] .request_code
@@ -93,7 +95,6 @@ export function render(ctx: RenderContext, page: Page): void {
     case "too_soon": page.sig({ message: "You asked less than a minute ago. Look in your mail first." }); return;
     case "too_many": page.sig({ message: "That is a lot of codes. Try again in an hour." }); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }
 ```
 
@@ -153,7 +154,9 @@ import { code_lasts_ms, email_of, wrong_max } from "./login.ts";
 // [route] .sign_in
 // match POST /login
 export function route(req: RouteRequest): RouteResult | null {
-  const { email, code } = JSON.parse(req.body);
+  let sent;
+  try { sent = JSON.parse(req.body); } catch { return null; }
+  const { email, code } = sent ?? {};
   return { data: { email: email_of(email), code: String(code ?? "").replace(/[^0-9]/g, "") } };
 }
 
@@ -190,7 +193,6 @@ export function render(ctx: RenderContext, page: Page): void {
     case "code_wrong": page.sig({ message: "That is not the last code we sent to this browser." }); return;
     case "code_over": page.sig({ message: "That code is over. Ask for a new one." }); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }
 ```
 

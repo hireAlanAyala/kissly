@@ -3,7 +3,9 @@ import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleCont
 // [route] .save_room
 // match POST /rooms/:id
 export function route(req: RouteRequest): RouteResult | null {
-  const { name } = JSON.parse(req.body);
+  let sent;
+  try { sent = JSON.parse(req.body); } catch { return null; }
+  const { name } = sent ?? {};
   const text = String(name ?? "").replace(/[\x00-\x1f]/g, " ").trim();
   return { id: req.params.id, data: { name: text } };
 }
@@ -28,5 +30,4 @@ export function render(ctx: RenderContext, page: Page): void {
     case "saved_before": page.html(`<p id="saved">This room was saved already.</p>`, {}); return;
     case "name_wrong": page.html(`<p id="saved">Give the room a name of at most 60 characters.</p>`, {}); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

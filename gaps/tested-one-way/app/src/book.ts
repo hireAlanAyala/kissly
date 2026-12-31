@@ -5,7 +5,9 @@ import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleCont
 // [route] .book
 // match POST /bookings/:id
 export function route(req: RouteRequest): RouteResult | null {
-  const { hours_ahead } = JSON.parse(req.body);
+  let sent;
+  try { sent = JSON.parse(req.body); } catch { return null; }
+  const { hours_ahead } = sent ?? {};
   if (!Number.isInteger(hours_ahead) || hours_ahead < 1 || hours_ahead > 720) return null;
   return { id: req.params.id, data: { hours_ahead } };
 }
@@ -30,5 +32,4 @@ export function render(ctx: RenderContext, page: Page): void {
     case "ok": page.html(`<p id="booking">Booked and paid.</p>`, {}); return;
     case "booked_before": page.html(`<p id="booking">This booking was made already.</p>`, {}); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

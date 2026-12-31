@@ -63,7 +63,6 @@ export function render(ctx: RenderContext, page: Page): void {
       page.html(orderPage(ctx.id, '<div id="order-line" class="error">Order not found</div>'), {});
       return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }
 
 // A payment the worker could not settle (`unknown`: payment_failed.ts)

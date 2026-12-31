@@ -30,5 +30,4 @@ export function render(ctx: RenderContext, page: Page): void {
     case "ok": page.html('<div class="product">Deleted</div>', {}); return;
     case "not_found": page.html('<div class="error">Product not found</div>', {}); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

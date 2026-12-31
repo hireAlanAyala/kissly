@@ -63,7 +63,6 @@ const oversell_source =
     \\    case "ok": page.html("<div>Sold</div>", {}); return;
     \\    case "not_found": page.html('<div class="error">Product not found</div>', {}); return;
     \\  }
-    \\  throw new Error("unreachable: " + ctx.status);
     \\}
     \\
 ;

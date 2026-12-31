@@ -4,7 +4,9 @@ import { board } from "./get_board.js";
 // [route] .add_task
 // match POST /tasks/:id
 export function route(req: RouteRequest) {
-  const { name } = JSON.parse(req.body);
+  let sent;
+  try { sent = JSON.parse(req.body); } catch { return null; }
+  const { name } = sent ?? {};
   // The form sends no other: it asks for a name, of 60 characters at most.
   if (typeof name !== "string" || name === "" || name.length > 60) return null;
   // Pasted text can hold a character no page may show.

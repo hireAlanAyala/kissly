@@ -5,7 +5,9 @@ import { PRICE } from "./show_cabin.js";
 // [route] .book
 // match POST /bookings/:id
 export function route(req: RouteRequest) {
-  const { starts, terms } = JSON.parse(req.body);
+  let sent;
+  try { sent = JSON.parse(req.body); } catch { return null; }
+  const { starts, terms } = sent ?? {};
   const starts_at = Date.parse(starts);
   if (Number.isNaN(starts_at)) return null;
   return { id: req.params.id, data: { starts_at, terms } };

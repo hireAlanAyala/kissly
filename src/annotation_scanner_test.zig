@@ -3295,6 +3295,36 @@ test "route trace: the shapes the example app's routes take" {
     try expect(old_key.field("target_id") == .unknown);
 }
 
+test "route trace: a body parsed in a try, its catch turning the request away" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const settled = test_route_trace(arena,
+        \\  let parsed;
+        \\  try { parsed = JSON.parse(req.body || "{}"); } catch { return null; }
+        \\  if (parsed === null || typeof parsed !== "object") return null;
+        \\  const id = parsed.id ?? null;
+        \\  return { id, data: { id, name: String(parsed.name || "") } };
+    , "/products");
+    try std.testing.expectEqualStrings("id", settled.id.body_field.field);
+    try std.testing.expectEqualStrings("name", settled.field("name").body_field.field);
+
+    // Given twice, or a field of something else: not followed.
+    const twice = test_route_trace(arena,
+        \\  let parsed;
+        \\  try { parsed = JSON.parse(req.body); } catch { parsed = {}; }
+        \\  return { id: parsed.id ?? null };
+    , "/products");
+    try std.testing.expect(twice.id == .unknown);
+    const member = test_route_trace(arena,
+        \\  let parsed;
+        \\  req.parsed = JSON.parse(req.body);
+        \\  return { id: parsed.id ?? null };
+    , "/products");
+    try std.testing.expect(member.id == .unknown);
+}
+
 test "route trace: a shape that is not followed is unknown, never guessed" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();

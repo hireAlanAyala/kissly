@@ -26,5 +26,4 @@ export function render(ctx: RenderContext, page: Page): void {
     case "ok": page.html(`<div>Collection: ${ctx.prefetched.collection.name}</div>`, {}); return;
     case "not_found": page.html('<div class="error">Collection not found</div>', {}); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

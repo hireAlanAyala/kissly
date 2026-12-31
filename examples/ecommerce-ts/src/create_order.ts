@@ -36,7 +36,8 @@ function lines_of(items: Item[]): Item[] {
 // [route] .create_order
 // match POST /orders
 export function route(req: RouteRequest): RouteResult | null {
-  const parsed = JSON.parse(req.body || "{}");
+  let parsed;
+  try { parsed = JSON.parse(req.body || "{}"); } catch { return null; }
   if (parsed === null || typeof parsed !== "object") return null;
   const id = String(parsed.id || "");
   if (!hex32.test(id) || !Array.isArray(parsed.items)) return null;
@@ -167,5 +168,4 @@ export function render(ctx: RenderContext, page: Page): void {
     case "total_too_large": refuse(ctx, page, problems, "The order's total is too large"); return;
     case "too_many_products": refuse(ctx, page, problems, `An order holds at most ${order_products_max} products`); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

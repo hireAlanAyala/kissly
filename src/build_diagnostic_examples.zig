@@ -942,6 +942,23 @@ fn example_code_a(kind: Kind) ?Example {
             .at = "export function render(ctx: RenderContext, out: Page)",
             .in = "[render] .get_order",
         },
+        .phase_throw => .{
+            .path = ts,
+            .source = "// [handle] .place_order\nexport function handle(ctx, db) {\n" ++
+                "  if (!ctx.prefetched.product) throw new Error(\"no product\");\n",
+            .at = "throw",
+            .in = "[handle] .place_order",
+            .name = "refuse with a status, `return \"not_found\";`",
+        },
+        .phase_catch_says_nothing => .{
+            .path = ts,
+            .source = "// [route] .place_order\nexport function route(req) {\n" ++
+                "  let sent = {};\n" ++
+                "  try { sent = JSON.parse(req.body); } catch {}\n",
+            .at = "catch {}",
+            .in = "[route] .place_order",
+            .name = "turn the request away, `return null;`",
+        },
         .clock_read => .{
             .path = ts,
             .source = render ++ "  const today = Date.now();\n",

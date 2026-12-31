@@ -57,5 +57,4 @@ export function render(ctx: RenderContext, page: Page): void {
     case "payment_charging": page.html('<div class="error">The payment is being taken: try again in a moment</div>', {}); return;
     case "payment_unknown": page.html('<div class="error">It is not known whether the payment went through: try the payment again first</div>', {}); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

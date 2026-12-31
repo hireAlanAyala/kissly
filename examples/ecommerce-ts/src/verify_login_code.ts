@@ -18,7 +18,8 @@ function problems_of(login: any) {
 // [route] .verify_login_code
 // match POST /login/verify
 export function route(req: RouteRequest): RouteResult | null {
-  const parsed = JSON.parse(req.body || "{}");
+  let parsed;
+  try { parsed = JSON.parse(req.body || "{}"); } catch { return null; }
   if (parsed === null || typeof parsed !== "object") return null;
   const email = String(parsed.email || "");
   const code = String(parsed.code || "");
@@ -78,7 +79,6 @@ export function render(ctx: RenderContext, page: Page): void {
     case "code_expired": code_refused(ctx, page, "Code expired"); return;
     case "too_many_guesses": code_refused(ctx, page, "Too many wrong codes. Ask for a new one"); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }
 
 function code_refused(ctx: RenderContext, page: Page, code_error: string): void {

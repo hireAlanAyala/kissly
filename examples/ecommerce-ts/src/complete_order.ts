@@ -12,7 +12,8 @@ function problems_of(completion: any) {
 // [route] .complete_order
 // match POST /orders/:id/complete
 export function route(req: RouteRequest): RouteResult | null {
-  const parsed = JSON.parse(req.body || "{}");
+  let parsed;
+  try { parsed = JSON.parse(req.body || "{}"); } catch { return null; }
   if (parsed === null || typeof parsed !== "object") return null;
   // The page's buttons send it; no person types it.
   const result = String(parsed.result || "");
@@ -94,5 +95,4 @@ export function render(ctx: RenderContext, page: Page): void {
     case "payment_charging": refuse(ctx, page, problems, "The payment is being taken: try again in a moment"); return;
     case "payment_unknown": refuse(ctx, page, problems, "It is not known whether the payment went through: try the payment again first"); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

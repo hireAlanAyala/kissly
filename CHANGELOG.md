@@ -18,6 +18,23 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     (`handle_answer_field_unknown`); the SDK refuses any other when the handle returns, and
     the action fails in the handle's name. A request pays one look at the names of the
     object its handle returned, and nothing when it returns its status alone.
+  - Breaking: the build refuses a `throw` written in a `route`, `prefetch`, `handle` or
+    `render` (`phase_throw`), and a `catch` there that is empty or only returns
+    (`phase_catch_says_nothing`). Each error shows the line to write for its phase: `return
+    null;`, a status, or what the person sees. The build reads the four functions' own
+    lines and no further: a function they call may throw, and what nobody catches fails the
+    request with a record, as before. `assert` stays, and a worker still throws to fail. A
+    request pays nothing for it.
+  - The `throw new Error("unreachable: " + ctx.status)` that ended every render is gone from
+    the examples, the template and the guide, with no line in its place: the build holds a
+    render to every status of its handle, and a render that writes nothing fails the
+    request and says so.
+  - Every route of the examples, the template and the guide that reads a body settles one
+    that is not JSON itself, `try { sent = JSON.parse(req.body); } catch { return null; }`.
+    Before, such a body made the route throw and was recorded as a failure of the
+    application, which any visitor could cause. The build follows a body parsed this way
+    as it followed `const parsed = JSON.parse(...)`, so those actions still answer in one
+    trip.
 
 - [#241](https://github.com/hireAlanAyala/kissly/pull/241)
 

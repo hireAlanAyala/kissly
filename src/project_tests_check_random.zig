@@ -654,7 +654,6 @@ const hold_source =
     \\    case "over": page.html("<p>Not held</p>", {}); return;
     \\    case "not_found": page.html("<p>Not asked for</p>", {}); return;
     \\  }
-    \\  throw new Error("unreachable: " + ctx.status);
     \\}
     \\
 ;

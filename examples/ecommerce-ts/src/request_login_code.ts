@@ -9,7 +9,8 @@ function problems_of(login: any) {
 // [route] .request_login_code
 // match POST /login/request
 export function route(req: RouteRequest): RouteResult | null {
-  const parsed = JSON.parse(req.body || "{}");
+  let parsed;
+  try { parsed = JSON.parse(req.body || "{}"); } catch { return null; }
   if (parsed === null || typeof parsed !== "object") return null;
   return { data: { email: String(parsed.email || "") } };
 }
@@ -43,5 +44,4 @@ export function render(ctx: RenderContext, page: Page): void {
     case "ok": answer(ctx, page, { ...problems, message: "Code sent" }, "<div>Code sent</div>"); return;
     case "invalid": answer(ctx, page, { ...problems, message: "" }, problem_list(problems)); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

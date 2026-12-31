@@ -112,8 +112,16 @@ pub const HandleCode = struct {
     tokens: std.ArrayList(handle_end.Token),
     /// A render's tests of its status (`render_read`); none for a handle.
     status_tests: std.ArrayList(StatusTest),
+    /// Each `throw` of its own code: none of a function written inside
+    /// it (`annotation_phase_errors.zig`).
+    throws: std.ArrayList(Span),
+    /// Each `catch` of its own code that says nothing, from its `catch`
+    /// to its `}` (`catch_silent`).
+    catches_silent: std.ArrayList(Span),
 
     pub fn deinit(code: *HandleCode) void {
+        code.catches_silent.deinit();
+        code.throws.deinit();
         code.status_tests.deinit();
         code.tokens.deinit();
         code.blocks.deinit();
@@ -179,6 +187,8 @@ fn function_read(
             .writes = std.ArrayList(Write).init(allocator),
             .tokens = std.ArrayList(handle_end.Token).init(allocator),
             .status_tests = std.ArrayList(StatusTest).init(allocator),
+            .throws = std.ArrayList(Span).init(allocator),
+            .catches_silent = std.ArrayList(Span).init(allocator),
         },
         .stack = std.ArrayList(Open).init(allocator),
         .render = render,
@@ -369,6 +379,19 @@ const Walk = struct {
             }
             if (write_call(content, pos, word_end, end)) |call| {
                 try walk.code.writes.append(.{ .call = call, .block = walk.block_innermost() });
+            }
+            // A statement of the phase's own: one inside any bracket
+            // that is not its block is in a function written there.
+            if (walk.foreign == 0) {
+                if (std.mem.eql(u8, text, "throw")) try walk.code.throws.append(span);
+                if (std.mem.eql(u8, text, "catch")) {
+                    if (catch_silent(content, word_end, end, walk.line_comment)) |past| {
+                        try walk.code.catches_silent.append(.{
+                            .start = span.start,
+                            .end = @intCast(past),
+                        });
+                    }
+                }
             }
             if (std.mem.eql(u8, text, "if")) {
                 walk.chain_pending = walk.chain_continued() orelse chain: {
@@ -781,6 +804,34 @@ fn code_skip(content: []const u8, pos: usize, end: usize, line_comment: []const 
         return close + 2;
     }
     return null;
+}
+
+/// Past the `}` of a `catch` whose word ends at `from`, when it says
+/// nothing: its block is empty (comments are nothing), or holds only a
+/// `return` of nothing (`return;`, `return undefined;`). Null for a
+/// catch that does anything else, which settles the error its own way.
+fn catch_silent(content: []const u8, from: usize, end: usize, line_comment: []const u8) ?usize {
+    assert(from <= end);
+    var open = code_next(content, from, end, line_comment);
+    if (open < end and content[open] == '(') {
+        const bound = skip_balanced(content[0..end], open, '(', ')') orelse return null;
+        open = code_next(content, bound, end, line_comment);
+    }
+    if (open == end or content[open] != '{') return null;
+    const close = skip_balanced(content[0..end], open, '{', '}') orelse return null;
+    const inside_end = close - 1;
+    assert(content[inside_end] == '}');
+    var pos = code_next(content, open + 1, inside_end, line_comment);
+    if (pos == inside_end) return close;
+    if (!word_is(content, pos, inside_end, "return")) return null;
+    pos = code_next(content, pos + "return".len, inside_end, line_comment);
+    if (word_is(content, pos, inside_end, "undefined")) {
+        pos = code_next(content, pos + "undefined".len, inside_end, line_comment);
+    }
+    if (pos < inside_end and content[pos] == ';') {
+        pos = code_next(content, pos + 1, inside_end, line_comment);
+    }
+    return if (pos == inside_end) close else null;
 }
 
 /// `db.execute` or `worker.<name>` for the word `db` or `worker` at

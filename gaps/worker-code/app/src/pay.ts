@@ -4,7 +4,9 @@ import { worker } from "kissly";
 // [route] .pay
 // match POST /payments/:id
 export function route(req: RouteRequest): RouteResult | null {
-  const { card } = JSON.parse(req.body);
+  let sent;
+  try { sent = JSON.parse(req.body); } catch { return null; }
+  const { card } = sent ?? {};
   if (typeof card !== "string" || card.length < 1 || card.length > 40) return null;
   return { id: req.params.id, data: { card } };
 }
@@ -29,5 +31,4 @@ export function render(ctx: RenderContext, page: Page): void {
     case "ok": page.html(`<p id="payment">Your card is being charged.</p>`, {}); return;
     case "asked_before": page.html(`<p id="payment">This payment was started already.</p>`, {}); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }
