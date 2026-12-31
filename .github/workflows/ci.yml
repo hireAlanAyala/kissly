@@ -299,7 +299,11 @@ jobs:
         run: ./zig/zig build test-adapter
       # The adapter kit: the TypeScript adapter held to the kit's rules, and
       # its report compared with the one kept in packages/kit/reports/.
-      - run: ./zig/zig build test-kit
+      # On the oldest Node, the leg that does not run test-adapter: it is
+      # the version the adapter names as its oldest, and that leg has the
+      # time.
+      - if: matrix.node == '22'
+        run: ./zig/zig build test-kit
 
   # The tests that scaffold a project and run it end to end, on four
   # machines. A part is every fourth test of the list compiled into the

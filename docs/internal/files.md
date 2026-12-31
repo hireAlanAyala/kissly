@@ -619,6 +619,25 @@ An application's own business rules go in its schema (CHECK, UNIQUE: a write tha
 | `src/scripts.zig` | Automation scripts dispatcher root — invoked via `zig build scripts` |
 | `src/tidy.zig` | Sole mechanical-discipline checker — banned patterns, line length, dead code, defer newlines, benchmark discipline. For `.rs`: 100 columns, no trailing whitespace, the reminders (and `dbg!`, `todo!`, `unimplemented!`), and `deny(unsafe_code)` lifted only by a file in `rust_unsafe_files` (rustc and clippy hold the rest: `unsafe` itself, its `// SAFETY:`, rustfmt, 70 lines). Wired to `zig build tidy`, run from `ci -- smoke` |
 
+## The adapter kit (`packages/kit/`, `src/kit_*.zig`)
+
+One set of rules every language's adapter is held to, and a report that
+shows what an adapter does not meet. Run by `zig build test-kit`; the
+plan and what is built are in `docs/plans/adapter-kit.md`.
+
+| File | Role |
+|---|---|
+| `packages/kit/rules.json` | The one list of rules: each with its words, who checks it (the kit, or the author's declaration), whether the kit has its test yet and, if not, what is missing |
+| `packages/kit/ADAPTER.md` | The rules for an adapter's author. Its table of rules is held to `rules.json` by a test in `kit_forms.zig` |
+| `packages/kit/app/` | What every language's copy of the kit's app shares: the tables, the operations' numbers, and `app.json` (each action's request and the rows the kit gives its prefetch). TypeScript's copy is `packages/ts/kit_app/` |
+| `packages/kit/controls.json`, `packages/kit/controls/` | Broken adapters and faults planted in a copy of the app, each of which the kit must find NOT MET in the words given: the kit's own test |
+| `packages/kit/reports/` | The kept report of each adapter, without digests; `test-kit` makes it again and fails when it differs (`-Dkit-report=write` keeps the new one) |
+| `packages/ts/adapter.json` | TypeScript's entry: its commands for each vector file, its benchmark, its copy of the app and how to build and run it, what it lacks and why, and what its author declares |
+| `src/kit_runner.zig` | The program `test-kit` runs: reads the rules and an adapter's `adapter.json`, runs each rule's test, runs the controls, prints the report and compares it with the kept one |
+| `src/kit_forms.zig` | The forms the kit reads (`rules.json`, `adapter.json`, `controls.json`), their refusals, the report's text, and the damage done to one case of a vector file by seed (`damage`) |
+| `src/kit_pipe.zig` | The rules judged by answers over replay's pipe: builds an adapter's copy of the app, plays the server (requests made up by seed, both CALLs of each, rows it invents), and judges `same-answer`, `no-leak`, `after-throw`, `nothing-left`, `limits` and `malformed` |
+| `src/protocol_page_test.zig` | Holds the constants table of `docs/internal/sidecar-protocol.md` to `packages/vectors/primitives.json` |
+
 ## Scripts (`src/scripts/`) — CI gates, devhub uploader, perf
 
 | File | Role |
