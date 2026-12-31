@@ -122,7 +122,6 @@ const checksum = @import("dte/checksum.zig").checksum;
 const wal = @import("dte/wal.zig");
 const pd = @import("dte/pending_dispatch.zig");
 const protocol = @import("dte/protocol.zig");
-const shm_process = @import("dte/shm_process.zig");
 const shm_layout = @import("dte/shm_layout.zig");
 const App = @import("app.zig");
 const harness = @import("sim_sidecar_harness.zig");
@@ -1092,7 +1091,8 @@ fn worker_owns(h: *TestHarness, slot: u8, process: u64) bool {
     const dispatch = &h.server.worker_dispatch;
     const entry = &dispatch.entries[slot];
     assert(entry.owner == process);
-    return !shm_process.call_cancelled(&dispatch.region.?.slots[slot], entry.assignment);
+    const header = &dispatch.region.?.slots[slot].header;
+    return @atomicLoad(u64, &header.cancel, .seq_cst) != entry.assignment;
 }
 
 fn run_act(env: *Env, index: usize) void {

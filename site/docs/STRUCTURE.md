@@ -56,7 +56,8 @@ After: "Slow action? Say 'Clearing…'. Never say 'Cleared'."
 Beliefs and concepts that don't fit into the docs: the ideas behind Kissly, written out at length. Files live in essays/.
 How a new one is written: `CLAUDE.md`, "How we write an essay" (owner, 2026-12-30). Leave out a point another essay already makes. The essays from before that recipe have headings, and some have a story.
 Short: read in two minutes. Plain words.
-Pages: Does it work?, Determinism (philosophy, not SDK detail), Hidden control flow, Implicit code, Explicitness is About Control, Two copies of the truth, I wanted to be the best UI developer (the owner's own story), Agents should decide less, Primitives, Responsibility, Check it again.
+Signed "Alan Marks" by `site/build.py`: don't write the name in the file. A source is the last paragraph and begins "Source: "; the name goes before it.
+Pages: Does it work?, Safe database, unsafe server, Determinism (philosophy, not SDK detail), Hidden control flow, Implicit code, Explicitness is About Control, Two copies of the truth, Client state sucks, I wanted to be the best UI developer (the owner's own story), Agents should decide less, Primitives, Responsibility, Check it again.
 Primitives, Implicit code and Explicitness is About Control have no story and no worked example, on purpose (owner, 2026-12-28, 2026-12-29 and 2026-12-30): each states, in as few words as it can, and is not about Kissly.
 
 ## Reference

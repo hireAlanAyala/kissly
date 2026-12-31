@@ -14,9 +14,9 @@
 //!
 //!   - `bridge_server_publish_<size>`: the CALL built in the slot and
 //!     published (`build_call`, `finalize_slot_send`).
-//!   - `bridge_zig_take_<size>`: a process takes it (`call_take`).
-//!   - `bridge_zig_answer_<size>`: the process writes its answer and
-//!     finishes (`build_result`, `call_answer`).
+//!   - `bridge_zig_take_<size>`: a process takes it (`Core.take`).
+//!   - `bridge_zig_answer_<size>`: the process builds its answer in its
+//!     own memory and hands it over (`build_result`, `Core.finish`).
 //!   - `bridge_server_collect_<size>`: the server collects the answer
 //!     (`poll_responses`).
 //!   - `bridge_checksum_<size>`: the checksums of one call by themselves:
@@ -167,7 +167,7 @@ const Collected = struct {
 /// A CALL a process took and has not answered: what `answer` needs of it
 /// once the one copy buffer holds a later CALL.
 const Held = struct {
-    assignment: u64,
+    ticket: shm_process.Ticket,
     request_id: u64,
     answer: u32,
 };
@@ -178,11 +178,13 @@ const Bridge = struct {
     bus: *Bus,
     collected: *Collected,
     map: shm_process.RequestsMap,
-    holders: [slot_count]shm_process.Holder = @splat(.{}),
+    core: shm_process.Core,
     held: [slot_count]Held = undefined,
     /// A process's one copy of the CALL it is taking, as the Zig
     /// sidecar's and the addon's.
-    copy: []u8,
+    copy: shm_process.Frame,
+    /// Where a process builds its answer, as they do: its own memory.
+    page: []u8,
     /// Args and pages are cut from these bytes.
     bytes: []u8,
     request_id: u64 = 1,
@@ -206,11 +208,14 @@ const Bridge = struct {
         const bytes = try arena.alloc(u8, 64 * 1024);
         var prng = stdx.PRNG.from_seed(seed);
         prng.fill(bytes);
+        const map = try shm_process.RequestsMap.open(name, slot_count);
         bridge.* = .{
             .bus = bus,
             .collected = collected,
-            .map = try shm_process.RequestsMap.open(name, slot_count),
-            .copy = try arena.alloc(u8, protocol.frame_max),
+            .map = map,
+            .core = shm_process.Core.init(map.slots, process_id),
+            .copy = shm_process.Frame.init(try arena.alloc(u8, protocol.frame_max)),
+            .page = try arena.alloc(u8, protocol.frame_max),
             .bytes = bytes,
             .name_buf = bridge.name_buf,
             .name_len = name.len,
@@ -247,28 +252,27 @@ const Bridge = struct {
         bridge.bus.finalize_slot_send(slot, @intCast(len), process_id);
     }
 
-    /// The process's half, first part.
+    /// The process's half, first part: the CALL of `slot`, which is the
+    /// next the core finds (it looks first at the slot after the one it
+    /// served last, and a cycle publishes them in order).
     fn take(bridge: *Bridge, slot: u8) void {
-        const taken = shm_process.call_take(
-            &bridge.map.slots[slot],
-            &bridge.holders[slot],
-            process_id,
-            bridge.copy,
-        );
-        switch (taken) {
-            .call => |call| bridge.held[slot] = .{
-                .assignment = call.assignment,
-                .request_id = call.request_id,
-                .answer = answer_size(call.args),
+        switch (bridge.core.take(&bridge.copy)) {
+            .call => |call| {
+                assert(call.ticket.slot() == slot);
+                bridge.held[slot] = .{
+                    .ticket = call.ticket,
+                    .request_id = call.request_id,
+                    .answer = answer_size(call.args),
+                };
             },
-            .none, .other, .finished => @panic("bridge benchmark: a CALL was not taken"),
+            .none, .busy => @panic("bridge benchmark: a CALL was not taken"),
         }
     }
 
     /// The process's half, second part.
     fn answer(bridge: *Bridge, slot: u8) void {
         const held = bridge.held[slot];
-        answer_write(&bridge.map.slots[slot], held, bridge.bytes);
+        answer_write(&bridge.core, held, bridge.page, bridge.bytes);
     }
 
     /// The server's half, second part: every slot's answer.
@@ -284,16 +288,18 @@ fn answer_size(args: []const u8) u32 {
     return std.mem.readInt(u32, args[0..4], .little);
 }
 
-/// A process's answer: the page written in its answer area, then the
-/// finish. What `zig_sidecar.zig` does with its own page.
-fn answer_write(slot: anytype, held: Held, bytes: []const u8) void {
+/// A process's answer: the page built in `page`, its own memory, then
+/// the finish, which copies it into the slot. What `zig_sidecar.zig` does
+/// with its own page.
+fn answer_write(core: *shm_process.Core, held: Held, page: []u8, bytes: []const u8) void {
     const len = protocol.build_result(
-        &slot.response,
+        page,
         held.request_id,
         .success,
         bytes[0..held.answer],
     ).?;
-    shm_process.call_answer(slot, held.assignment, process_id, @intCast(len));
+    const finished = core.finish(held.ticket, page[0..len]);
+    assert(finished == .ok);
 }
 
 /// The calling thread's processor time.
@@ -418,7 +424,7 @@ fn copy_measure(bridge: *Bridge, run: Run, size: Size, counter: *u64) Duration {
     var samples: [samples_max]Duration = undefined;
     const call_len = call_frame_size(size);
     const answer_len = answer_frame_size(size);
-    const target = bridge.copy;
+    const target = bridge.copy.bytes;
     for (samples[0..run.samples]) |*sample| {
         var lap = Lap.start();
         for (0..run.cycles * slot_count) |index| {
@@ -445,8 +451,10 @@ fn copy_measure(bridge: *Bridge, run: Run, size: Size, counter: *u64) Duration {
 /// gone or kills it.
 fn process_run(region: []const u8, parent: posix.pid_t, bytes: []const u8) noreturn {
     const map = shm_process.RequestsMap.open(region, slot_count) catch posix.exit(1);
-    var holders: [slot_count]shm_process.Holder = @splat(.{});
-    const copy = std.heap.page_allocator.alloc(u8, protocol.frame_max) catch posix.exit(1);
+    var core = shm_process.Core.init(map.slots, process_id);
+    const allocator = std.heap.page_allocator;
+    var copy = shm_process.Frame.init(allocator.alloc(u8, protocol.frame_max) catch posix.exit(1));
+    const page = allocator.alloc(u8, protocol.frame_max) catch posix.exit(1);
     // With one processor for both, the server cannot publish while this
     // looks (`processor.zig`).
     const processor_one = processor.one();
@@ -455,17 +463,19 @@ fn process_run(region: []const u8, parent: posix.pid_t, bytes: []const u8) noret
         looks +%= 1;
         if (looks % 4096 == 0 and std.c.getppid() != parent) posix.exit(0);
         var found = false;
-        for (map.slots, &holders) |*slot, *holder| {
-            switch (shm_process.call_take(slot, holder, process_id, copy)) {
+        // Every CALL that waits, as a pass over the slots was.
+        for (0..slot_count) |_| {
+            switch (core.take(&copy)) {
                 .call => |call| {
                     found = true;
-                    answer_write(slot, .{
-                        .assignment = call.assignment,
+                    answer_write(&core, .{
+                        .ticket = call.ticket,
                         .request_id = call.request_id,
                         .answer = answer_size(call.args),
-                    }, bytes);
+                    }, page, bytes);
                 },
-                .none, .other, .finished => {},
+                .none => break,
+                .busy => unreachable, // one thread
             }
         }
         if (!found and processor_one) processor.yield();

@@ -329,6 +329,16 @@ test "cron: the turn given back: a submitted operation, then a cron, then reques
     try std.testing.expect(purge_due(&h));
 
     const calls_before = h.sidecar.calls_order_count;
+    // Two CALLs are out, the first request's and the submitted
+    // operation's first trip. The process runs them in that order: which
+    // it takes first is its own affair.
+    const submitted_slot = for (h.server.pipeline_slots, 0..) |*slot, index| {
+        if (slot.stage != .idle and slot.kind == .submitted) break index;
+    } else return error.TestUnexpectedResult;
+    _ = h.sidecar.call_hold(submitted_slot);
+    h.sidecar.tick();
+    h.sidecar.call_release(submitted_slot);
+    h.sidecar.tick();
     const both = h.wait_both_responses() orelse return error.TestUnexpectedResult;
     try both.a.expect_ok();
     try both.b.expect_ok();
