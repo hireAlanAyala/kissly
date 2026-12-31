@@ -1,0 +1,138 @@
+# Decision: answers that are ready together leave together
+
+## What goes wrong without it
+
+An answer used to be sent by a call of its own (`sendto`) the moment it
+was written. A look that found six answers entered Linux six times, and
+each entry cost more than the page's own code beside it
+(`network-cost.md`: 27 µs of Linux to 17 µs of ours for a small page).
+
+## The rule
+
+An answer's bytes are never sent within the call that wrote them. The
+connection queues one send on the ring (`Connection.send_queue`), and
+how it ended is told by that send's completion and by nothing else. The
+server gives Linux what it queued before it hands control back
+(`IO.submit_queued`): the answers one look found leave in one entry.
+
+It is the path the server always had for a socket that would not take
+an answer at once, and the only path on macOS (kqueue's `send_now`
+always says no). Now it is the only path anywhere, so its rules are the
+only rules.
+
+**Who owns a queued send.** The connection, from `set_response` to the
+completion's callback: it is `.sending` (a stream: `.streaming` or
+`.ending`) with `send_completion.operation == .send` the whole time,
+which `invariants` asserts. The slot that made the answer was let go
+before. The buffer, the connection's own or a borrowed large one, is
+not written and not given back until the completion is back
+(`send_complete` and `close` assert that no send is with the kernel).
+The connection is not closed, freed or used again meanwhile, so the
+socket a queued entry names cannot have become another client's. To end
+one early its socket is shut down, and the send comes back failed.
+
+**What may happen meanwhile**
+
+| Who | What it does with a send in flight |
+|---|---|
+| The slow-client rule (`connection_bounds.zig`) | As before: it watches what the client acknowledged, and shuts down one that takes too little; the send fails and its callback closes |
+| The request's deadline, a CALL's time limit | Both end before an answer is written. A send has no limit of the server's but the slow-client rule and Linux's own |
+| The idle and arrival limits | Count from the completion |
+| The client goes | The send fails, or the receive after it does; the callback closes |
+| The server stops | A stop that waits counts a connection with a send out and lets it finish. One that does not wait exits after a tick or a look, each of which has submitted: the last failure page is Linux's when the process ends |
+| The handlers' process is lost | Its slots are failed and their clients answered: more queued sends. An answer already out belongs to its connection, not to the process |
+| The next request on the connection | Read in the completion's callback, never inside the dispatch that answered: `dispatch_request` asserts it is not entered twice |
+
+**Which sends**
+
+| Send | Ring first? | Why |
+|---|---|---|
+| A page, a save's answer, a failure page, a refusal the server writes as a page | Yes | They are what a look finds |
+| A large answer | Yes | The same call; its buffer was already held to the completion whenever the socket was full |
+| An answer one send does not finish | The first send. After a partial completion: what the socket takes at once, then the ring | The first is the one that travels with others; the rest is the code that was there |
+| A stream's opening answer, events, heartbeats, its terminating chunk, its refusal with `retry` | Yes | Found in a look or made in a tick, up to 64 at once. A stream has one way too |
+| A file, a packed file (`connection_files.zig`) | No | Headers then body within the pass that read the request: the ring would add a trip and save no call. Not measured |
+| The refusal of a request over a limit, a development upload's answer | No | A connection that is ending, with a bounded machine of its own. Rare |
+
+**When the ring is submitted.** `Server.tick`, `Server.poll` and the
+processes' start-up tick end with `IO.submit_queued`; a wait
+(`IO.run_once_for_ns`) ends with it, and `IO.run` already submitted what
+its callbacks queued. So every place an answer is made is followed by an
+entry before the loop does anything else, and a lone answer leaves at
+once: it waits for no later answer, no tick and no timeout. Nothing is
+entered when nothing is queued. The simulated IO asserts it: an
+operation queued and not submitted before the IO runs again stops the
+test (`SimIO.submit_owed`).
+
+**A full submission queue.** The ring has 256 entries and every entry
+into Linux empties it. An operation that finds it full waits in a list
+of the ring's, and `submit_queued` goes round until that list is empty.
+What bounds it: an operation is a completion some owner holds, so no
+more can wait than exist. Nothing is dropped, nothing allocated.
+
+**macOS.** `submit_queued` is nothing on kqueue: its operations are
+tried in the next `run`, as they were. Nothing else changes there.
+
+## What it costs
+
+- A request written behind another on one connection is read when the
+  answer before it is sent, one entry later, where it used to be found
+  inside the same pass. Browsers do not write requests that way.
+- An answer that leaves alone gains nothing, and costs the server's
+  thread about 3 µs more than the call did: its completion is one more
+  thing to take from the ring. Measured: 66% to 69% of its processor at
+  10,000 requests a second on 64 connections, 39% to 41% for one
+  connection in turn. One connection in turn was no slower (6,287 and
+  6,345 a second). Held at 10,000 a second the slowest 1% of saves had
+  a higher median, 1.7 ms [1.4 to 2.3] before and 2.2 ms [1.5 to 2.4]
+  after, over 8 and 11 rounds: the ranges overlap, so a small real
+  delay is neither shown nor ruled out.
+
+## What was measured
+
+2026-12-31, on a rented virtual machine with two processors (AMD, Linux
+6.8, Dallas), the load from a second machine beside it, the example
+shop's first page (3.6 KB, one query) and its save. Before and after in
+turn, five rounds of 8 s each; the median, and the range in brackets.
+In every round the saves the clients were told of are the rows moved,
+and no answer was wrong.
+
+| Load | Before | After | |
+|---|---|---|---|
+| Pages, 64 connections | 21,538 a second [21,499 to 22,033] | 26,287 [25,860 to 26,531] | +22% |
+| slowest 1% of them | 10.3 ms | 9.5 ms | |
+| Saves, 64 connections | 14,175 [13,275 to 14,443] | 15,851 [15,570 to 15,916] | +12% |
+| slowest 1% of them | 8.9 ms [8.1 to 10.2] | 7.7 ms [7.2 to 9.0] | |
+| Nine pages to a save, 64 connections | 18,720 and 2,079 | 21,948 and 2,439 | +17% |
+| slowest 1% of the saves | 9.3 ms [8.4 to 10.0] | 8.6 ms [8.1 to 9.0] | |
+| One connection, each page in turn | 6,287, 0.15 ms each | 6,345, 0.15 ms | the same |
+| 500 a second on 16 connections | 0.29 ms, slowest 1% 0.9 ms | 0.28 ms, 0.6 ms | the same |
+| The mix beside 32 live pages open | 18,082 and 2,009 | 21,615 and 2,401 | +20% |
+| events the live pages got | 84 | 84 | the same |
+| Pages beside 8 readers that take 1 KB each 10 ms | 22,051; the readers 1,512 answers | 26,547; 1,512 | +20%; the same |
+
+Interrupts fell from 56,400 to 39,800 a second under pages. Memory is
+the same (47.5 MB). In every full load both processors are full before
+and after (the server's thread 95%, Node 98%): the gain is less of
+Linux's work for each page on the server's.
+
+## What was not chosen
+
+- **The same calls, made at the end of the look.** Measured as a build
+  that was not kept: pages +18%
+  (25,381), the mix +14%, saves +9%: most of the gain, not all. It also needs a state the ring does
+  not: an answer written with nothing started.
+- **Leaving the submission to the next entry**, as the prototype did.
+  The next entry is usually at once, but a tick's work can come first,
+  and a server that stops would exit with an answer still queued.
+
+## Not tested
+
+- Real hardware, and https: every number is from one kind of rented
+  virtual machine, over plain connections on a private network.
+- More than 64 connections, and pages larger than a socket's buffer
+  under load (a large answer's path is tested, not measured).
+- macOS: compiled, not run; its path did not change.
+- A server that stops with a send queued is tested at the connection
+  (`sim_connection_answers.zig`), not as a killed process with a real
+  client.

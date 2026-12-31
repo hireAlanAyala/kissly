@@ -113,6 +113,38 @@ pub const IO = struct {
         }
     }
 
+    /// Ours, not TigerBeetle's: pass all queued submissions to the kernel now, and run no
+    /// completion. For Kissly's answers, which are queued here in place of one `sendto` each: the
+    /// server calls this when a tick or a look ends, so that every send queued in it enters the
+    /// kernel in one `io_uring_enter()`, and none waits for a later one. The kernel sends during
+    /// the call when the socket has room; the completions run in the next `run()`.
+    ///
+    /// Nothing is left behind a full submission queue either: the operations that found it full
+    /// (`unqueued`) are given the entries each submission frees, until none is left. Bounded: every
+    /// pass submits at least one of them, and there are no more than were waiting.
+    pub fn submit_queued(self: *IO) !void {
+        assert(self.cancel_all_status == .inactive);
+        // As in `run()`: no timeout of `run_for_ns()` is outstanding between its calls.
+        var timeouts: usize = 0;
+        var etime = false;
+
+        const passes_max = self.unqueued.count() + 1;
+        for (0..passes_max) |_| {
+            var copy = self.unqueued;
+            self.unqueued.reset();
+            while (copy.pop()) |completion| self.enqueue(completion);
+
+            const queued = self.ring.sq.sqe_tail -% self.ring.sq.sqe_head;
+            if (queued == 0) break;
+            try self.flush_submissions(0, &timeouts, &etime);
+            if (self.unqueued.empty()) break;
+        } else unreachable;
+        assert(self.unqueued.empty());
+        assert(self.ring.sq.sqe_tail -% self.ring.sq.sqe_head == 0);
+        assert(timeouts == 0);
+        assert(etime == false);
+    }
+
     /// Pass all queued submissions to the kernel and run for `nanoseconds`.
     /// The `nanoseconds` argument is a u63 to allow coercion to the i64 used
     /// in the kernel_timespec struct.

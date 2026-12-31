@@ -44,6 +44,11 @@ pub const IO = struct {
         return self.flush(false);
     }
 
+    /// Ours, not TigerBeetle's: pair of `io/linux.zig`'s `submit_queued()`, and nothing here.
+    /// kqueue has no submission queue: an operation is tried in the `run()` that follows it,
+    /// which is where every send of this platform has always been made (`send_now()` says no).
+    pub fn submit_queued(_: *IO) !void {}
+
     /// Pass all queued submissions to the kernel and run for `nanoseconds`.
     /// The `nanoseconds` argument is a u63 to allow coercion to the i64 used
     /// in the __kernel_timespec struct.

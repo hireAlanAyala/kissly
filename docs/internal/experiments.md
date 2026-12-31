@@ -26,7 +26,7 @@ Both look at shared memory without a rest: the fastest way known on two processo
 |---|---|---|---|---|
 | Where a small page's time goes (31 Dec) | 58% of the server's processor is Linux's network work, 37% our code. Plain Node pays the same | Normal, no fault | A profile with far more than 2.5 interrupts a page | [network-cost](network-cost.md) |
 | One database lock for all the reads of a tick (30 and 31 Dec) | Pages +22%, mix +18%, saves +5%. Another program's checkpoint must now wait, or mostly fails | Built | - | [decision-reads-hold](decision-reads-hold.md) |
-| Answers that are ready together leave together (31 Dec) | Pages +23% (21,478 to 26,406), mix +22%, saves +10% | Open: a prototype | Listed below | [network-cost](network-cost.md); private notes, `cores` |
+| Answers that are ready together leave together (31 Dec) | Pages +22% (21,538 to 26,287), mix +17%, saves +12%. The same calls made at the end of the look: +18% | Built | - | [decision-answers-together](decision-answers-together.md) |
 | 8 requests in flight in place of 4 (31 Dec) | On top of that: pages +9% (26,062 to 28,325), mix +12%, saves the same. Without it, on 5 Dec: nothing (rough) | Open: a prototype | Listed below | [network-cost](network-cost.md); [concurrency-findings](concurrency-findings.md) |
 | 16 or 32 in flight (31 Dec) | 31,233 and 35,291 pages, but under full load a save waits 15 ms, not 2 to 3 | No | Saves no longer stand behind pages | private notes, `cores` |
 | Interrupts put off 0.2 ms, a Linux setting (31 Dec) | Pages +10% on top of answers together. A lone visitor waits 0.22 ms, not 0.15 | Open: the owner's choice | The owner takes the trade | private notes, `cores` |
@@ -100,14 +100,13 @@ First what the first outside person needs, then speed, then the rest.
 2. **The new core attacked, then the checksum removed**: 19% more on a page of 15 products. It goes after some days without a mismatch nobody planted ([sidecar-core](../plans/sidecar-core.md)).
 3. **New machines, round 2**: no finding may stop, lose or mislead ([fresh-machines](../plans/fresh-machines.md)).
 4. **Experiment 2, a new application from the guide alone**: the rehearsal for the first person. Is Kissly under 10% of the effort? ([mvp-map](../plans/mvp-map.md)).
-5. **Answers that leave together, built properly**: the largest gain known. It must hold with live pages open and a client that reads slowly ([network-cost](network-cost.md)).
-6. **8 in flight, on top of it**: one constant. The slowest 1% of saves may not get worse ([network-cost](network-cost.md)).
-7. **A save's call before the pages waiting at Node**: among pages a save holds its turn 194 µs, among saves 59. A design first; it decides whether 16 or 32 in flight can be used (private notes, `cores`).
-8. **What Node costs a page**: at most 30 µs, and the next limit. A new profile decides between less work and a second process (private notes, `cores`).
-9. **Four processors**: nothing known. One build on two and on four (private notes, `cores`).
-10. **Random requests that act more like people**: before experiment 3. The mistakes kept aside decide ([random-requests](../plans/random-requests.md)).
-11. **The agent for tests, again**: two or three runs each way. It wins if fewer planted faults go unnoticed for fewer tokens of the main agent ([specialist-agents](../plans/specialist-agents.md)).
-12. **Live pages for 1,000**: after the first person. The last watcher within 0.2 s, and other saves as fast as with none ([live-1000](../plans/live-1000.md)).
+5. **8 in flight, on top of it**: one constant. The slowest 1% of saves may not get worse ([network-cost](network-cost.md)).
+6. **A save's call before the pages waiting at Node**: among pages a save holds its turn 194 µs, among saves 59. A design first; it decides whether 16 or 32 in flight can be used (private notes, `cores`).
+7. **What Node costs a page**: at most 30 µs, and the next limit. A new profile decides between less work and a second process (private notes, `cores`).
+8. **Four processors**: nothing known. One build on two and on four (private notes, `cores`).
+9. **Random requests that act more like people**: before experiment 3. The mistakes kept aside decide ([random-requests](../plans/random-requests.md)).
+10. **The agent for tests, again**: two or three runs each way. It wins if fewer planted faults go unnoticed for fewer tokens of the main agent ([specialist-agents](../plans/specialist-agents.md)).
+11. **Live pages for 1,000**: after the first person. The last watcher within 0.2 s, and other saves as fast as with none ([live-1000](../plans/live-1000.md)).
 
 13. **A passkey sign-in and "Sign in with Google", built as plugins with nothing changed in Kissly** (owner, 2026-12-31), after 4 January. Kissly only remembers who somebody is; how they prove it is the application's, and that is the part that changes with the years. Passkeys are the hard case, never tried here: a question from the server, the browser's own answer, a signature to check. It passes if it is ordinary actions, a table and `signIn`, and `check` can test it. If it needs a hook, or data passed unseen with every action, the interface is wrong, and we know before outsiders use it ([cookie-findings](cookie-findings.md)).
     **Its other half: "Sign in with Google"**, which most applications want sooner. The way through, read in the code and not tried: Google sends the person back with a link, and a link may sign nobody in; so the page opens, a worker asks Google, the page is drawn again, and one last call signs in. It passes if a person waits no more than about two seconds longer than Google takes, a forged or repeated answer signs nobody in, and nobody is signed in to another person's account by a link they were sent. Then it is a plugin, so that no application works it out again. Written down with it: ending one sign-in when the service says so. Left until somebody needs them: a login posted back through the browser (SAML), which the check against other sites refuses; and a service that keeps the whole session itself, which is not to be fitted.

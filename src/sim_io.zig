@@ -147,6 +147,17 @@ pub const SimIO = struct {
     /// Logical tick counter for completion scheduling.
     current_tick: u64,
 
+    /// The operations queued since the kernel was last entered
+    /// (`submit_queued`, `run_for_ns`): what a ring holds and the kernel has
+    /// not been given. An answer's send is one (`Connection.send_queue`).
+    submit_owed: u32,
+    /// Whoever queues gives the kernel what it queued before the loop
+    /// runs IO again: the server does when a tick or a look ends
+    /// (`Server.tick`, `Server.poll`). `run_for_ns` asserts it. False
+    /// for a test that drives connections with no server, and is the
+    /// loop itself.
+    submit_required: bool,
+
     const PendingOp = struct {
         completion: *Completion,
         active: bool,
@@ -253,6 +264,8 @@ pub const SimIO = struct {
         sim.peer_group_known = true;
         sim.peer_groups = null;
         sim.current_tick = 0;
+        sim.submit_owed = 0;
+        sim.submit_required = true;
         for (&sim.pending) |*p| {
             p.* = .{ .completion = undefined, .active = false };
         }
@@ -854,6 +867,7 @@ pub const SimIO = struct {
             .callback = callback,
             .buffer = buffer,
         };
+        self.submit_owed += 1;
         self.enqueue(completion);
     }
 
@@ -874,7 +888,15 @@ pub const SimIO = struct {
             .callback = callback,
             .buffer_const = buffer,
         };
+        self.submit_owed += 1;
         self.enqueue(completion);
+    }
+
+    /// The kernel is given what was queued, as `IO.submit_queued` gives it,
+    /// and no completion runs. An operation is ready at the next
+    /// `run_for_ns` either way: what this models is who owes the entry.
+    pub fn submit_queued(self: *SimIO) void {
+        self.submit_owed = 0;
     }
 
     /// Non-blocking send — SimIO equivalent. Returns null on fault
@@ -980,6 +1002,12 @@ pub const SimIO = struct {
     /// Same mechanism as TB's packet_simulator: packets have ready_at
     /// timestamps, step() only delivers packets where ready_at <= now.
     pub fn run_for_ns(self: *SimIO, _: u64) void {
+        // Nothing the server queued waits for this entry: it was
+        // submitted where it was queued (`submit_required`).
+        if (self.submit_required) assert(self.submit_owed == 0);
+        // A run submits what its own callbacks queue, as `IO.run` does.
+        defer self.submit_owed = 0;
+
         self.current_tick += 1;
         if (self.current_tick > ticks_max) self.ticks_max_passed();
 

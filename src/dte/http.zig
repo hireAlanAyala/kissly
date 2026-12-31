@@ -116,8 +116,8 @@ pub fn recv_buf_size(comptime request_body_max: u32) u32 {
 pub const request_size_min = "GET / HTTP/1.1\r\n\r\n".len;
 
 /// The most whole requests a connection's receive buffer holds at once:
-/// a client that writes many short ones together. The server's drain
-/// after a dispatch is bounded by it (`Server.drain_passes_max`).
+/// a client that writes many short ones together. What bounds the
+/// files answered in one pass (`Server.request_take`).
 pub fn requests_per_buffer_max(comptime request_body_max: u32) u32 {
     return recv_buf_size(request_body_max) / request_size_min;
 }

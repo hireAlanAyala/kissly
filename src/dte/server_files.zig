@@ -75,10 +75,11 @@ pub fn ServerFilesType(comptime App: type, comptime Server: type) type {
 
         /// Answer the ready request on `conn` if it is a file's or a
         /// HEAD. Null when it is neither: the request is the routes'.
-        /// Else what became of the answer within this call, as
-        /// `Connection.set_response` says it: the server acts on it
-        /// when this returns (`Server.request_take`), and is never
-        /// called back from inside.
+        /// Else what became of the answer within this call
+        /// (`Connection.Responded`: a file may be sent whole within it;
+        /// an answer placed by `set_response` never is, `.pending`):
+        /// the server acts on it when this returns
+        /// (`Server.request_take`), and is never called back from inside.
         pub fn respond(server: *Server, conn: *Connection) ?Connection.Responded {
             assert(conn.state == .ready);
             // Before the request is anyone's.
@@ -92,7 +93,8 @@ pub fn ServerFilesType(comptime App: type, comptime Server: type) type {
                     log.mark.warn("a page reports: {s}", .{text.const_slice()});
                     const response = report_taken;
                     stdx.copy_disjoint(.exact, u8, conn.send_buf[0..response.len], response);
-                    return conn.set_response(0, response.len, .close);
+                    conn.set_response(0, response.len, .close);
+                    return .pending;
                 }
             }
             if (request.method != .get) return null;
@@ -113,7 +115,8 @@ pub fn ServerFilesType(comptime App: type, comptime Server: type) type {
             Server.Failures.request_unmapped(server, conn, .root);
             const response = unmapped_head;
             stdx.copy_disjoint(.exact, u8, conn.send_buf[0..response.len], response);
-            return conn.set_response(0, response.len, .close);
+            conn.set_response(0, response.len, .close);
+            return .pending;
         }
 
         /// Answer a GET or a HEAD of a project's file under `kissly dev`,

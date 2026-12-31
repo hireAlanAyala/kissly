@@ -6,6 +6,30 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#242](https://github.com/hireAlanAyala/kissly/pull/242)
+
+  Answers that are ready together leave together. An answer is no longer sent by a call of its
+  own: its send is queued on the ring, and the server gives Linux what it queued when a look or
+  a tick ends, in one entry (`IO.submit_queued`). On a rented machine with two processors and
+  64 connections: pages 21,500 to 26,300 a second, saves 14,200 to 15,900, nine pages to a
+  save +17%; one connection alone the same.
+
+  - An answer's and a stream's first send is always the ring's (`Connection.send_queue`), and
+    its end is told only by its completion. `set_response` returns nothing; the branches for an
+    answer sent within the call are gone, for streams too (`Connection.Sent`).
+  - A lone answer is not held back: every look, tick and wait ends by submitting, and nothing
+    is entered when nothing is queued. The simulated IO stops a test in which an operation is
+    queued and the IO runs again before it was submitted.
+  - A full submission queue loses nothing: `submit_queued` goes round until the ring's list of
+    operations that found it full is empty.
+  - A request written behind another on one connection is read when the answer before it is
+    sent, no longer inside the pass that answered. `dispatch_request` asserts it is not entered
+    from inside itself, and the drain's bound is tighter for it.
+  - Files and the refusal of a request over a limit are sent as before. macOS is unchanged: it
+    always sent this way.
+  - Why, the rules for a send in flight, and what was measured:
+    `docs/internal/decision-answers-together.md`.
+
 - [#241](https://github.com/hireAlanAyala/kissly/pull/241)
 
   The TypeScript SDK's loops are JavaScript's own, and the native code under them is one call

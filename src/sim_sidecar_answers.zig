@@ -752,6 +752,61 @@ test "large page: a page that fits a connection's buffer borrows nothing, one mo
     try std.testing.expectEqual(@as(i64, 1), rows_holding(&h, "b", "code"));
 }
 
+test "an answer in flight: the handlers' process lost, and the page still reaches its client" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.connect_sidecar();
+    h.connect_http();
+
+    // One page in a connection's own buffer, one in a borrowed one,
+    // both with the kernel: their clients take nothing.
+    var fits = try answer_with_page("a", page_max_full);
+    defer fits.deinit();
+
+    var over = try answer_with_page("b", page_max_full + 1);
+    defer over.deinit();
+
+    post_unread(&h, stalled_clients[0], &fits, pool_count);
+    post_unread(&h, stalled_clients[1], &over, pool_count - 1);
+
+    // A third request is with the handlers when their process ends.
+    h.inject_post();
+    h.run_until(TestHarness.handler_pending);
+    h.sidecar.disconnect();
+    h.run_server_until(TestHarness.sidecar_disconnected);
+    const failed = h.wait_response() orelse return error.TestUnexpectedResult;
+    try failed.expect_failure(.nothing_applied);
+
+    // The two answered before are no slot's and not the process's:
+    // each send is its connection's, and the borrowed buffer with it.
+    for (stalled_clients[0..2]) |client| {
+        const fd = h.io.clients[client].fd;
+        for (h.server.connections) |*conn| {
+            if (conn.fd != fd) continue;
+            try std.testing.expectEqual(.sending, conn.state);
+            try std.testing.expectEqual(.send, conn.send_completion.operation);
+        }
+        try std.testing.expectEqual(@as(u32, 0), h.io.clients[client].recv_len);
+    }
+    try std.testing.expectEqual(pool_count - 1, pool_free(&h));
+
+    for (stalled_clients[0..2]) |client| {
+        h.io.stall_client(client, false);
+        for (0..TestHarness.max_wait_ticks) |_| {
+            h.tick_server();
+            if (h.io.read_response(client)) |response| {
+                try response.expect_ok();
+                break;
+            }
+        } else return error.TestUnexpectedResult;
+    }
+    try std.testing.expectEqual(pool_count, pool_free(&h));
+    try std.testing.expectEqual(@as(i64, 1), rows_holding(&h, "a", "code"));
+    try std.testing.expectEqual(@as(i64, 1), rows_holding(&h, "b", "code"));
+}
+
 /// Every large buffer held by a client that does not read, then one
 /// each way a response ends.
 fn pool_hold_all(h: *TestHarness, answers: []Answer) !void {
@@ -1663,4 +1718,69 @@ test "slot buffers: a CALL's rows are its own" {
             h.prepare_next_request();
         }
     }
+}
+
+/// The connection of the harness's one HTTP client, when it has an
+/// answer's send queued.
+fn http_sending(h: *TestHarness) bool {
+    const fd = h.io.clients[TestHarness.http_slot].fd;
+    for (h.server.connections) |*conn| {
+        if (conn.fd != fd) continue;
+        if (conn.state != .sending) return false;
+        assert(conn.send_completion.operation == .send);
+        return true;
+    }
+    return false;
+}
+
+test "an answer's send is given to the ring by the look that found it, or the tick that made it" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.connect_sidecar();
+    h.connect_http();
+
+    // A look finds the handlers' answer. With no tick after it, the
+    // send it queued is already the ring's when the look returns: a
+    // loop that waits next waits with the answer on its way.
+    h.io.inject_get(TestHarness.http_slot, "/products/aabbccdd11223344aabbccdd11223344");
+    h.run_server_until(TestHarness.handler_pending);
+    try std.testing.expectEqual(@as(u32, 0), h.io.submit_owed);
+    const tick_count = h.server.tick_count;
+    for (0..8) |_| {
+        h.sidecar.tick();
+        h.server.poll();
+        try std.testing.expectEqual(@as(u32, 0), h.io.submit_owed);
+        if (http_sending(&h)) break;
+        h.io.run_for_ns(10 * std.time.ns_per_ms);
+    } else return error.TestUnexpectedResult;
+    try std.testing.expectEqual(tick_count, h.server.tick_count);
+    try std.testing.expect(h.io.read_response(TestHarness.http_slot) == null);
+    h.io.run_for_ns(10 * std.time.ns_per_ms);
+    const page = h.io.read_response(TestHarness.http_slot) orelse
+        return error.TestUnexpectedResult;
+    try std.testing.expectEqual(@as(u16, 200), page.status_code);
+
+    // A tick makes an answer: the page of a request whose handlers
+    // did not answer in time. Its send is the ring's when the tick
+    // returns.
+    h.prepare_next_request();
+    h.io.inject_get(TestHarness.http_slot, "/products/aabbccdd11223344aabbccdd11223344");
+    h.run_server_until(TestHarness.handler_pending);
+    for (0..constants.sidecar_response_timeout_ticks + 8) |_| {
+        h.server.tick();
+        try std.testing.expectEqual(@as(u32, 0), h.io.submit_owed);
+        const sending = http_sending(&h);
+        // The harness's part of a tick (`TestHarness.tick_server`).
+        h.worker_calls_take();
+        h.kills_take();
+        h.supervision_tick();
+        if (sending) break;
+        h.io.run_for_ns(10 * std.time.ns_per_ms);
+        h.kills_take();
+    } else return error.TestUnexpectedResult;
+    try std.testing.expect(h.io.read_response(TestHarness.http_slot) == null);
+    const failed = h.wait_response() orelse return error.TestUnexpectedResult;
+    try failed.expect_failure(.nothing_applied);
 }

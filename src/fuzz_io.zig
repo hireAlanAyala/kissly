@@ -247,6 +247,9 @@ pub const FuzzIO = struct {
         };
     }
 
+    /// Pair of `IO.submit_queued`: this IO holds nothing back.
+    pub fn submit_queued(_: *FuzzIO) void {}
+
     pub fn send_now(self: *FuzzIO, fd: fd_t, buffer: []const u8) ?usize {
         if (!self.prng.chance(self.send_now_success_probability)) return null;
         const local = self.get_conn(fd) orelse return null;
