@@ -2808,3 +2808,25 @@ part itself is right in both.
 - [ ] After 30 seconds with no place or no server, "No answer came. Please try
   again." appears, and stays after the page follows again by itself.
 - [ ] When both are mended, their gotcha goes from the guide's page.
+
+## What a server keeps on its disk, and what could live in a bucket (owner, 2026-12-30)
+
+The owner: Kissly makes a lot of data on a server's disk. Take an inventory of what
+can be copied to a bucket and fetched when it is wanted, so that it need not always be
+on the disk. For later: after the first outside person.
+
+- [ ] **The inventory first**: for each file, its size on a new site and on a busy one,
+  how it grows, who reads it and how soon, and what is lost if it is gone.
+
+| What | Size today | Could it leave the disk? |
+|---|---|---|
+| The database | The application's own | No: every request reads it |
+| The server's log (`<db>.wal`) | **Grows with every save, for ever; a start reads all of it** | The most to gain. A design is there in which it goes altogether (`one-durable-thing.md`); before that, its old part |
+| The failure record (`<db>.failures`) | 130 MB from the first start, never more | The older failures, fetched by their reference |
+| Each deployed version | About 70 MB for a small application | All but the running one and the one before it |
+| Backups | A whole copy each | Yes |
+| Uploaded files | The application's own | A real site's are in a bucket already |
+
+- [ ] What must hold: nothing leaves the disk before its copy was read back whole; a
+  start never waits for the bucket; and what a person asked to be erased is erased there
+  too.

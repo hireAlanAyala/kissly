@@ -99,7 +99,9 @@ that we want to do plugins"):
 4. **Plugins**, which are written in Zig and so rest on the three before.
 
 After that person: the rest of stage 3, experiment 3 with the Next.js
-comparison, and rows compared with files.
+comparison, and rows compared with files. And **less on the server's disk**
+(owner, 2026-12-30): what can be copied to a bucket and fetched when it is
+wanted (`todo.md`, "What a server keeps on its disk").
 **Before anyone puts a site online that matters**: experiment 4, the owner's own
 application on a real server.
 
