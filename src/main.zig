@@ -2710,6 +2710,7 @@ fn run_loop(state: *RunState) void {
                     state.server.poll();
                     if (state.processor_one) looked_on_one_processor(state);
                 },
+                // The server has let its reads go (`wait_next`).
                 .block_ns => |wait_ns| state.io.run_once_for_ns(wait_ns),
             }
             // The IO's callbacks reach the server too (a frame read
@@ -2956,6 +2957,9 @@ fn files_lost(state: *RunState) noreturn {
     const database_copy = @import("dte/database_copy.zig");
     const workers = database_copy.Workers.of_pending(arena, server.pending_index) catch
         database_copy.Workers{ .kinds = &.{} };
+    // What is written out is the newest the open files hold, not the
+    // state the reads were held at.
+    server.state_machine.storage.reads_release();
     rescue.run(arena, std.io.getStdErr().writer().any(), &.{
         .connection = server.state_machine.storage.db,
         .data = state.data,

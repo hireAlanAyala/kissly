@@ -712,7 +712,7 @@ const Stats = struct {
 };
 
 /// A CALL the sidecar has seen and not answered yet: one per slot.
-const PendingCall = struct { assignment: u64, due_tick: u64, silent: bool };
+const PendingCall = struct { taken: shm_process.Call, due_tick: u64, silent: bool };
 
 const Env = struct {
     allocator: std.mem.Allocator,
@@ -736,13 +736,18 @@ const Env = struct {
     clients: [clients_max]Client,
     watchers: [watchers_max]Watcher,
 
-    /// The simulated sidecar process: its id, the last CALL it saw in
-    /// each slot, and the one it has yet to answer there.
+    /// The simulated sidecar process: its id, and the CALL it has yet to
+    /// answer in each slot.
     process: u64,
-    holders: [Server.pipeline_slots_max]shm_process.Holder,
+    /// The process's side of the request region (rule H), made with it.
+    core: shm_process.Core,
     pending: [Server.pipeline_slots_max]?PendingCall,
-    /// The process's own copy of the CALL it reads: never shared memory.
-    call_buf: [protocol.frame_max]u8,
+    /// The process's own copies of its CALLs, one per slot, each kept
+    /// until it is answered, and one to take the next CALL into.
+    frames: [Server.pipeline_slots_max + 1]shm_process.Frame,
+    call_bufs: [Server.pipeline_slots_max + 1][protocol.frame_max]u8,
+    /// Where it builds a RESULT.
+    result_buf: [protocol.frame_max]u8,
 
     /// Ticks since the start: the fuzzer's clock.
     ticks: u64,
@@ -920,7 +925,8 @@ fn env_init(env: *Env, allocator: std.mem.Allocator, seed: u64) !void {
     env.swarm = Swarm.init(&env.prng);
     env.tag_next = 1;
     env.process = 0x7100;
-    env.holders = @splat(.{});
+    env.core = .init(&env.server.shm_bus.region.?.slots, env.process);
+    for (&env.frames, &env.call_bufs) |*frame, *buf| frame.* = .init(buf);
     env.pending = @splat(null);
     env.ticks = 0;
     env.mutation_last_us = 0;
@@ -969,6 +975,10 @@ fn server_init(env: *Env, seed: u64) !void {
     const wal_path = try std.fmt.bufPrintZ(&env.wal_path_buf, "{s}/app.db.wal", .{dir});
 
     env.storage = try Storage.init(":memory:");
+    // A page read just after each tick's check: the work that follows
+    // meets the reads held, and one that did not let them go is found
+    // (`Storage.reads_held_check`, `slot_reads_begin`).
+    env.storage.test_reads_held_after_check = true;
     accounts_init(env);
 
     env.io.init_in_place(env.prng.int(u64));
@@ -1951,7 +1961,7 @@ fn bus_connections_closed(env: *Env) bool {
 fn sidecar_connect(env: *Env) void {
     assert(!env.server.sidecar_any_ready());
     env.process += 0x1_0000;
-    env.holders = @splat(.{});
+    env.core = .init(&env.server.shm_bus.region.?.slots, env.process);
     env.pending = @splat(null);
     env.io.connect_client(sidecar_client, sidecar_listen_fd);
     for (0..request_ticks_max) |_| {
@@ -2009,29 +2019,31 @@ fn sidecar_replace(env: *Env) void {
 /// after its delay, or never.
 fn calls_take(env: *Env) void {
     if (!env.server.sidecar_any_ready()) return;
-    const region = env.server.shm_bus.region orelse return;
-    for (&region.slots, &env.holders, &env.pending) |*slot, *holder, *pending| {
-        // A process runs only the CALLs given to it; one given up before
-        // it ran is finished with nothing as it is taken (rule H).
-        const taken = shm_process.call_take(slot, holder, env.process, &env.call_buf);
-        const assignment = switch (taken) {
-            .call => |call| call.assignment,
-            .none, .other => continue,
-            .finished => |why| {
-                assert(why == .cancelled);
-                continue;
-            },
+    // A process runs only the CALLs given to it; one given up before it
+    // ran is finished with nothing as it is taken (rule H).
+    while (true) {
+        const spare = &env.frames[Server.pipeline_slots_max];
+        const taken = switch (env.core.take(spare)) {
+            .call => |call| call,
+            .none => break,
+            .busy => unreachable,
         };
+        const index = taken.ticket.slot();
+        std.mem.swap(shm_process.Frame, spare, &env.frames[index]);
+        const pending = &env.pending[index];
         // Pair: a slot is given again only after its last `done`.
         assert(pending.* == null);
         const silent = env.prng.chance(env.swarm.call_silent);
         if (silent) env.stats.calls_silent += 1;
         pending.* = .{
-            .assignment = assignment,
+            .taken = taken,
             .due_tick = env.ticks + env.prng.int_inclusive(u32, env.swarm.delay_ticks_max),
             .silent = silent,
         };
     }
+    // The server writes CALLs whole, and none twice.
+    assert(env.core.refused.get(.unreadable) == 0);
+    assert(env.core.refused.get(.ran_already) == 0);
 }
 
 /// The CALLs due, answered in a random order.
@@ -2049,13 +2061,12 @@ fn calls_answer(env: *Env) void {
     for (due[0..due_count]) |index| {
         const call = env.pending[index].?;
         env.pending[index] = null;
-        call_answer(env, index, call.assignment);
+        call_answer(env, call.taken);
     }
 }
 
 const Call = struct {
-    slot: u8,
-    assignment: u64,
+    ticket: shm_process.Ticket,
     request_id: u64,
     function: Function,
     /// The visitor and the time the operation's context names.
@@ -2066,17 +2077,18 @@ const Call = struct {
     const Function = enum { handle_render, route_prefetch, submitted_prefetch };
 };
 
-fn call_answer(env: *Env, slot_index: u8, assignment: u64) void {
+fn call_answer(env: *Env, taken: shm_process.Call) void {
     if (!env.server.sidecar_any_ready()) return;
-    const slot = &env.server.shm_bus.region.?.slots[slot_index];
     // Given up since: finished with nothing, the slot the server's.
-    const taken = shm_process.call_again(slot, assignment, env.process, &env.call_buf) orelse
+    if (env.core.stopped(taken.ticket) == .stopped) {
+        const finished = env.core.finish(taken.ticket, &.{});
+        assert(finished == .ok);
         return;
+    }
     // [context][args]
     const context = protocol.operation_context_read(taken.args).?;
     const call: Call = .{
-        .slot = slot_index,
-        .assignment = assignment,
+        .ticket = taken.ticket,
         .request_id = taken.request_id,
         .function = std.meta.stringToEnum(Call.Function, taken.name).?,
         .visitor = context.visitor,
@@ -2434,7 +2446,7 @@ fn route_read_encode(encoder: *Encoder, body: []const u8) void {
 }
 
 fn result_write(env: *Env, call: Call, flag: protocol.ResultFlag, data: []const u8) void {
-    const slot = &env.server.shm_bus.region.?.slots[call.slot];
-    const len = protocol.build_result(&slot.response, call.request_id, flag, data).?;
-    shm_process.call_answer(slot, call.assignment, env.process, @intCast(len));
+    const len = protocol.build_result(&env.result_buf, call.request_id, flag, data).?;
+    const finished = env.core.finish(call.ticket, env.result_buf[0..len]);
+    assert(finished == .ok);
 }

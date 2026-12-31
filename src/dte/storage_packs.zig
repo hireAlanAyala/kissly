@@ -335,6 +335,8 @@ pub fn held(storage: anytype, file: []const u8) bool {
 pub fn holds_end(storage: anytype, op: u64, dispatch: u8, at_ms: i64) Ended {
     assert(op > 0);
     assert(at_ms > 0);
+    // With no transaction it is a write by itself.
+    storage.reads_release();
     storage_file.framework_statement_begin();
     defer storage_file.framework_statement_end();
 
@@ -436,6 +438,7 @@ pub fn erase_next(
 /// nothing.
 pub fn erased(storage: anytype, file: []const u8) bool {
     assert(!storage.in_transaction());
+    storage.reads_release();
     storage_file.framework_statement_begin();
     defer storage_file.framework_statement_end();
 
@@ -452,6 +455,9 @@ pub fn erased(storage: anytype, file: []const u8) bool {
 /// False when it could not be done now (a reader holds the journal).
 pub fn sync(storage: anytype) bool {
     assert(!storage.in_transaction());
+    // This connection's own reads, held at an older state, would be the
+    // reader that keeps it from finishing.
+    storage.reads_release();
     storage_file.framework_statement_begin();
     defer storage_file.framework_statement_end();
 
@@ -512,6 +518,7 @@ pub const PutBack = struct {
 /// in the copy is not one of ours; the copy is then not used.
 pub fn put_back(storage: anytype, clock_ms: i64, as: RestoredAs) ?PutBack {
     assert(!storage.in_transaction());
+    storage.reads_release();
     assert(clock_ms > 0);
     storage_file.framework_statement_begin();
     defer storage_file.framework_statement_end();

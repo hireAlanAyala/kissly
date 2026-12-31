@@ -320,6 +320,77 @@ instructions) are in `docs/internal/models/handoff/` and run by
 code, Zig and C, runs on threads under ThreadSanitizer in both regions
 (`src/handoff_tsan_test.zig`, `packages/ts/native/test/`).
 
+## The core's calls
+
+The process side of rule H is written once, as the core
+(`src/dte/shm_process.zig`, `Core`). A process is never given an
+address in the shared memory. It takes a CALL as a copy in its own
+buffer, with a **ticket**; it builds its answer in its own memory and
+hands the bytes back with the ticket. One function of the core
+(`publish`) checks that the slot is still the process's, copies the
+bytes into the answer area and stores the word that hands the slot
+over. So a handler that was given up on and writes late writes its own
+memory, and the ticket it still holds is dead: it reaches no slot.
+
+A ticket is one number: the assignment (a multiple of 128) plus the
+slot's index (under 32). The server never uses an assignment twice in
+a region, so no ticket is made twice.
+
+| Call | Given | Statuses |
+|---|---|---|
+| `take` | a buffer of the process's | none, busy, a CALL (ticket, frame, request id, name, arguments) |
+| `finish` | ticket, the answer's bytes (none: finished with nothing) | ok, not_held, query_stands, too_long, not_this_call |
+| `stopped` | ticket | ok, stopped, not_held |
+| `query` | ticket, the QUERY's bytes | ok, stopped, not_held, query_stands, queries_spent, too_long, not_this_call |
+| `reply` | ticket, a buffer of the process's | the QUERY_RESULT, waiting, stopped, broken, not_held, no_query |
+
+What the core keeps of each slot is in its own memory, under a lock of
+that slot. Every call but `take` compares the ticket with it first, and
+the check and the last store are one step under the lock: of two
+threads that finish one ticket, one finishes and the other is told
+`not_held`. Which call may follow which:
+
+| The slot is | Call | It becomes | Status |
+|---|---|---|---|
+| free (and: a dead, invented or another slot's ticket) | finish, query, reply, stopped | free | not_held; nothing of the slot is loaded |
+| free | take, a CALL of this process's | running | the CALL |
+| free | take: a CALL it cannot read, has run, or given up before it ran | free; `done = g` stored with nothing | none (counted in `refused`) |
+| any | take while another thread is in take | the same | busy |
+| running | finish with no bytes | free | ok |
+| running | finish, the answer naming the CALL's request id | free | ok |
+| running | finish, longer than the area | free, finished with nothing | too_long |
+| running | finish, another request id, or under 9 bytes | free, finished with nothing | not_this_call |
+| running | query (the run's next, at most 65) | standing | ok |
+| running | query, `cancel = g` | running | stopped; nothing stored |
+| running | query after the 65th was answered | running | queries_spent; nothing stored |
+| running | query, too long; another request id or under 11 bytes | running | too_long; not_this_call; nothing stored |
+| running | reply | running | no_query |
+| standing | reply, `cancel = g` | standing | stopped |
+| standing | reply, `reply` not yet `g + k` | standing | waiting |
+| standing | reply, `reply = g + k` | running | the QUERY_RESULT, or broken (not this query's answer) |
+| standing | query | standing | query_stands; nothing stored |
+| standing | finish, not stopped | standing | query_stands; nothing stored |
+| standing | finish, `cancel = g` | free | as from running: the server then reads only `done` |
+| running, standing | stopped | the same | ok or stopped: one load, no lock |
+| running, standing | take | the same | passed over: its assignment is the one seen |
+
+The process writes the request id in each frame it hands over and the
+core compares it with the CALL's; the server compares again on its own
+copy. A QUERY's id is the process's to choose, and the core keeps it
+for the reply's check. The core clears what an earlier frame left in
+the process's buffer past the end of each frame it copies in, so a
+handler never sees another request's bytes there.
+
+If the server gives a slot again while the core still holds it, or
+takes it back before `done`, the server is broken: the core says so in
+one line and stops the process, as before.
+
+What a test stores that no core would (an answer of another request, a
+QUERY of no kind) is written by `src/dte/testing/process_fault.zig`,
+named as a fault. The TypeScript process's native code
+(`packages/ts/native/shm_handoff.h`) takes the same steps and is not
+yet this core.
+
 ## Frame Types
 
 The request region and the worker region use the same frames:

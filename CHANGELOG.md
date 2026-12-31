@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#000](https://github.com/hireAlanAyala/kissly/pull/000)
+- [#236](https://github.com/hireAlanAyala/kissly/pull/236)
 
   A site that packs files no longer stops when another program holds the database's lock for over
   a second, or the disk is full, as a worker that named no action ends.
@@ -19,6 +19,50 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - The server's six other writes of this kind are in a save's transaction and were right: each is
     now tested under another program's lock and in a database that cannot grow.
   - `docs/internal/decision-database.md`, "A server that takes no saves", has each write.
+
+- [#235](https://github.com/hireAlanAyala/kissly/pull/235)
+
+  The reads of one tick are of one state of the database, and take SQLite's lock on its files
+  once: a query by itself took and let go that lock, two `fcntl` and an `fstat`, which under load
+  was about two fifths of the server's time for a page.
+
+  - The storage keeps one statement of its own stopped at its row, from the first query outside a
+    transaction (`Storage.reads_hold`). It lets go before every transaction and every write, when a
+    mutation takes its turn, at the tick, and before the server waits: at most one tick.
+  - Every save of the server is in the state held. Another program's save is seen at the next tick,
+    as a live page saw it before. All the queries of one handler now see one state (promise 8).
+  - The -wal is moved into the database and begun again as before for the server's own saves, with
+    nothing held. Another program's checkpoint waits for at most a tick, and one that does not
+    wait mostly fails on a busy server: give it a timeout (`.timeout 5000` in the `sqlite3` tool).
+    Beside another program that writes without pause the -wal grows further than it did.
+  - A hold that SQLite refuses leaves each query to read by itself. No statement that writes starts
+    while held: checked at each statement in the simulations and fuzzers, which run with a read
+    held from each tick on. It found one write of the framework's own that had to let go first
+    (the end of a worker's holds on packed files).
+  - `docs/internal/decision-reads-hold.md` has the rule, its ends and what was not done.
+
+- [#230](https://github.com/hireAlanAyala/kissly/pull/230)
+
+  The Zig code of a handlers' process is now the core that every sidecar will rest on
+  (`src/dte/shm_process.zig`, `Core`). A process is given no address in the memory it shares
+  with the server. The protocol, the memory's layout and TypeScript's side are unchanged.
+
+  - A process takes a request as a copy in its own buffer, with a ticket, and hands its answer
+    back from its own memory with the ticket. One function checks the ticket, copies the bytes
+    and finishes, as one step under a lock of the slot. A worker's queries and result go the
+    same way.
+  - A handler that was given up on and writes late changes nothing, for requests and for
+    workers: it writes its own memory, and its ticket is dead. The five tests that recorded the
+    wrong result are turned round.
+  - Every call in a wrong order has a status of its own and stores nothing: a ticket finished
+    twice, a query while one stands, a finish under a query, an answer that names another
+    request or is too long. The table is in `docs/internal/sidecar-protocol.md`, "The core's
+    calls".
+  - The checksum is made from the process's own bytes, so a stray write into the shared memory
+    after the copy is refused by the server. It was made over the shared memory.
+  - A take starts at the slot after the one it served last, lets in one thread at a time, and
+    clears what an earlier request left in the buffer past the end of this one.
+  - What a test stores that no core would is written by `src/dte/testing/process_fault.zig`.
 
 - [#227](https://github.com/hireAlanAyala/kissly/pull/227)
 

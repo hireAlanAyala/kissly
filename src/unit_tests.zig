@@ -190,6 +190,7 @@ comptime {
     _ = @import("dte/sqlite_memory.zig");
     _ = @import("dte/statement_cache.zig");
     _ = @import("dte/statement_cache_test.zig");
+    _ = @import("dte/storage_reads_hold_test.zig");
     _ = @import("dte/shm_layout.zig");
     _ = @import("dte/shm_process.zig");
     _ = @import("dte/sidecar_dispatch.zig");

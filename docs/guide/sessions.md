@@ -177,7 +177,8 @@ case "signed_out":
   revoked, live pages included.
 - The cookie is `__Host-visit_id`, `Secure`, `HttpOnly` and
   `SameSite=Lax`. A browser keeps a `Secure` cookie only over HTTPS or
-  on `http://localhost`: a site served over plain HTTP to any other
+  on `http://localhost` (Chromium and Firefox do there, WebKitGTK does
+  not, Safari was not tried): a site served over plain HTTP to any other
   host (a phone on the local network, say) gets no cookie back, so
   every request is a new visitor and nobody can stay signed in.
 - A write from another site is refused before any handler runs
