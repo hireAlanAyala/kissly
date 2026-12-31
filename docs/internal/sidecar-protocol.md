@@ -606,6 +606,19 @@ answer to a later one.
 [args: remaining bytes]       — function-specific payload
 ```
 
+A CALL is exactly as long as its fields say. One that is shorter, or has
+bytes left over, cannot be read: the adapter answers a failure of class
+`call_unreadable` and runs no action. It never reads a shorter field in
+its place, and never reads past the CALL's end, where a shared buffer
+may still hold an earlier frame's bytes.
+
+The server sends no such CALL. Every CALL the sidecar simulation's tests
+record is read to its last byte, and a test that finds one cut short or
+with bytes after its args stops (`calls_as_text_check` in
+`src/sim_sidecar_harness.zig`): a request in one trip and in two, a
+submitted operation, a cron's run. A worker's CALL and the answers to
+its queries are not read so by any test yet.
+
 ### RESULT (0x11) — sidecar → server
 
 ```

@@ -1209,7 +1209,7 @@ test "kit: the page for an adapter's author shows the rules of the list, each of
     try testing.expectEqualStrings(try rules_table(arena, &rules), page[start..stop]);
     // And the page names each of the rules it opens with by the list's id.
     const opened_with = [_][]const u8{
-        "phase-says", "after-throw", "everything", "nothing-added", "one-list",
+        "phase-says", "after-throw", "everything", "nothing-added", "one-list", "idiomatic",
     };
     for (opened_with) |id| {
         try testing.expect(rules.find(id) != null);

@@ -44,12 +44,23 @@ that writes nothing (`phase-says`). What a build refuses, we read.
 
 ## 2. Everything Kissly offers, and nothing of its own
 
-What your adapter does not have yet, it refuses in words. What a developer
-can write in a few lines is theirs to write: you add no helper of your own.
+What your adapter does not have yet, it refuses in words.
+
+Your adapter adds no utility of its own. Beside Kissly's names, a developer
+meets only what is standard in their language: its own JSON reader, its own
+lists, its own way to write text. What they can write in a few lines is
+theirs to write.
+
+An action reads as ordinary code of its language. Someone who knows the
+language and not Kissly should find nothing odd in it but Kissly's names.
+Where Kissly's shape and the language's habit differ, the language's habit
+decides how it is written, and never what it does.
 
 Checked by the kit's app, which uses each thing Kissly offers (`everything`;
-the app does not reach everything yet). That you added nothing is declared
-in `adapter.json`, and we read the code (`nothing-added`).
+the app does not reach everything yet). That you added no utility
+(`nothing-added`) and that an action reads as ordinary code (`idiomatic`)
+are declared in `adapter.json`. No check judges them: we read the kit's app
+as you wrote it in your language.
 
 ## 3. One list holds every name
 
@@ -100,7 +111,8 @@ when the two differ.
 | `outside` | an action cannot reach the network, files, timers or another process in a phase | the author declares it; we read the code |
 | `state` | nothing an action keeps in memory reaches a later CALL | the author declares it; we read the code |
 | `one-core` | the shared core is linked once in a process, and the adapter has no hand-off of its own | the author declares it; we read the code |
-| `nothing-added` | it adds nothing of its own to what the framework offers a developer | the author declares it; we read the code |
+| `nothing-added` | it adds no utility that is not standard in the language | the author declares it; we read the code |
+| `idiomatic` | an action reads as ordinary code of its language | the author declares it; we read the code |
 <!-- rules: end -->
 
 A row of the vectors is passed over only when the vectors mark it (`skip`).

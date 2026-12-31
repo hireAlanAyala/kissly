@@ -140,6 +140,44 @@ differ, this section holds.
 Built: the rule `bytes` and the rule `benchmark`. Everything else on the list
 prints NOT CHECKED.
 
+## Every fault found, and what holds it now
+
+A mended fault is not done until its row is full: a question the kit asks
+of every language, a small test in the adapter that had it, and both seen
+failing with the fault put back. "Open" says what a row still lacks.
+
+| Fault | The kit's rule | The adapter's test | Seen failing |
+|---|---|---|---|
+| TypeScript: a field put on `ctx` or `random` stayed for the next request | `nothing-left` | `failure_place_test.ts`, "a field put on the context" | both, seals taken off |
+| TypeScript: `db` given to a function that could add to it | the build refuses it (`db_not_called`); the kit does not ask | the build's own | when the kit's action was first written |
+| TypeScript: a first CALL cut short read as a shorter path or body | `malformed` | `call_cut_test.ts`, cut at each byte | both |
+| TypeScript: a second CALL's fields cut short, refused as a throw | `malformed` | `call_cut_test.ts` | both |
+| TypeScript: rows cut inside their last value read on into an earlier frame's bytes | `malformed` | `call_cut_test.ts`, last value a text and a blob | the test, with both of its guards out (each alone holds it); the kit by chance of where it cuts |
+| TypeScript: bytes left over after a CALL accepted | `malformed` | `call_cut_test.ts`, 1 byte and 64 | both |
+| TypeScript: a worker's CALL that ends at its id run with no data | open: the kit has no worker | `worker_host_test.ts` | the test |
+| TypeScript: bytes after a query answer's rows accepted, in a worker and under `check` | open: the kit has no worker | `worker_host_test.ts`, `worker_run_test.ts` | both tests |
+| TypeScript: the note on "not extensible" blamed `ctx` for the developer's own frozen object | open: `messages` is not built | `failure_place_test.ts`, "own" | the test |
+| TypeScript: the same note told to pass `0` after a push onto the empty rows | open: `messages` | `failure_place_test.ts`, "pushes" | the test |
+| TypeScript: a project that is not a module drops an added field without a word | `nothing-left` is met; no refusal is built, by ruling | none | not a fault of the rule |
+| Zig: one bad value ended the process | `malformed` (a value with no type's tag), `after-throw` | `packages/zig/test/refusals_test.zig`, on its branch | open: not confirmed by its author yet; the kit when Zig is in it |
+| Zig: READY's fingerprint was not real | open: the kit holds READY to the protocol, registry and build, not the fingerprint | `packages/zig/fingerprint.zig`, on its branch | open: not confirmed by its author yet |
+| Zig: raw bytes of 0x80 and over in a query | `bytes`, by `query_param_vectors.json` | `packages/zig/test/vectors_test.zig`, all 1,088 rows, on its branch | open: not confirmed by its author yet |
+| Zig: its test of the parameter vectors passed over 14 of 15 `sources` rows and every `lists` row | `bytes`: a case of each kind is damaged, and only rows the vectors mark may be passed over | `vectors_test.zig`, "each value, source and list a statement binds" | open: not confirmed by its author yet |
+| Zig: the build let `catch { return; }` through, a catch that says nothing | open: `phase-says` | open: its author mends it next | open |
+| Zig: a page gets no client build step | open: no rule yet ("the same markup gives the same bytes after the build in every language") | open: the build's, on its own branch | open |
+| Server: a worker's QUERY with bytes after its last parameter is run (`protocol.zig` `parse_query_payload`, `storage.zig` `bind_raw_values`) | not the kit's | open: read, not run | open |
+| Kit: the kept report held a count that changed with the seed | `controls.json`, `kept-stale`; the report is made again on every run | | when found |
+| Kit: the control for `after-throw` was missed 1 run in 5 | its three controls; 8 runs on new seeds | | when found |
+| Kit: TypeScript's fuzz test gave the row reader a buffer exactly as long as its input, so reading past the end could not show | `call_cut_test.ts` sends a longer CALL before each cut one | | with the guards out |
+| Kit: a test's hand-made CALL was one byte too long, and passed | the reader refuses it now | `failure_place_test.ts` | when the reader was mended |
+| Kit: the simulation skipped a server CALL it could not write as text, so a CALL of the wrong length passed | `calls_as_text_check` stops on one | | a byte planted after a server CALL |
+
+Relatives looked for, by reading every reader of a frame (TypeScript, the
+server, Rust): no other reader goes past its bytes. Rust's readers hold
+every length and refuse what is left over; what Rust lacks is a test that
+cuts at every byte in order. The server's reader of a worker's QUERY is
+the one open row above.
+
 ## The page to read alone
 
 **The owner:** "the adapter have a standardized development and testing

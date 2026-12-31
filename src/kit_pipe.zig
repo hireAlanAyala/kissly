@@ -175,9 +175,9 @@ const failure_class_limit = 3;
 const failure_class_unreadable = 4;
 
 /// A CALL made unreadable, in a way the protocol's page says it is: bytes
-/// missing from the first CALL or from the second, or a value of the rows
-/// whose type tag is none of the five.
-const Damage = enum { first_cut, second_cut, tag };
+/// missing from the first CALL or from the second, bytes left over after
+/// either, or a value of the rows whose type tag is none of the five.
+const Damage = enum { first_cut, second_cut, first_more, second_more, tag };
 
 /// One request the kit asks: its first CALL, and what its second is made
 /// of once the first is answered.
@@ -1057,7 +1057,8 @@ const Pipe = struct {
             const question = &questions[index];
             const kind = prng.enum_uniform(Damage);
             if (question.action == throwing) continue;
-            if (kind != .first_cut and answers[index].second == null) continue;
+            const first = kind == .first_cut or kind == .first_more;
+            if (!first and answers[index].second == null) continue;
             if (kind == .tag and question.tag_offset == null) continue;
             const name = pipe.app.actions[question.action].name;
             const answer = process.ask_damaged(question, kind, prng) catch |err| {
@@ -1095,9 +1096,9 @@ const Pipe = struct {
         } else .{
             .verdict = .met,
             .words = print(pipe.arena, "{d} CALLs made unreadable (bytes missing from a first " ++
-                "CALL or a second, a value with no type's tag): each was refused as a CALL " ++
-                "that cannot be read, and the request asked after it was answered as before; " ++
-                "not asked yet: a damaged frame, and bytes left over", .{asked}),
+                "CALL or a second, bytes left over after either, a value with no type's " ++
+                "tag): each was refused as a CALL that cannot be read, and the request asked " ++
+                "after it was answered as before; not asked yet: a damaged frame", .{asked}),
         });
         assert(words != null or asked == wanted);
         if (words == null) for (damaged.values) |count| assert(count > 0);
@@ -1190,6 +1191,10 @@ const Process = struct {
             try process.send(question.first[0..cut]);
             return .{ .first = try process.result(), .second = null };
         }
+        if (damage != null and damage.? == .first_more) {
+            try process.send(try more(arena, question.first, prng.?));
+            return .{ .first = try process.result(), .second = null };
+        }
         try process.send(question.first);
         const first = try process.result();
         if (first.len == 0 or first[0] != flag_success) return .{ .first = first, .second = null };
@@ -1208,7 +1213,8 @@ const Process = struct {
         try second.appendSlice(question.rows);
         var sent: []u8 = second.items;
         if (damage) |kind| switch (kind) {
-            .first_cut => unreachable,
+            .first_cut, .first_more => unreachable,
+            .second_more => sent = try more(arena, sent, prng.?),
             .second_cut => {
                 const header = call_header_size("handle_render");
                 sent = sent[0 .. header + prng.?.index(sent[header..])];
@@ -1346,6 +1352,14 @@ const Process = struct {
 };
 
 /// `[tag][request id: u64 BE][name_len: u16 BE][name]`: a CALL up to its args.
+/// `frame` with 1 to 8 bytes after it that no field of it counts.
+fn more(arena: std.mem.Allocator, frame: []const u8, prng: *stdx.PRNG) ![]u8 {
+    const longer = try arena.alloc(u8, frame.len + 1 + prng.int_inclusive(u8, 7));
+    stdx.copy_disjoint(.inexact, u8, longer, frame);
+    prng.fill(longer[frame.len..]);
+    return longer;
+}
+
 /// `[tag][request id: 8][name's length: 2][name]`.
 fn call_header_size(name: []const u8) usize {
     return 1 + 8 + 2 + name.len;

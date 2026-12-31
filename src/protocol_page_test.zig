@@ -84,3 +84,29 @@ test "protocol page: every constant in its table is the vectors' number" {
     // Every name on the list is a row: a name left behind checks nothing.
     try testing.expectEqual(@as(u32, rows_not_in_vectors.len), listed_seen);
 }
+
+test "protocol page: the rule on a CALL's length names the test that holds the server to it" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const page = try std.fs.cwd().readFileAlloc(arena, page_path, 1024 * 1024);
+    const harness = try std.fs.cwd().readFileAlloc(
+        arena,
+        "src/sim_sidecar_harness.zig",
+        1024 * 1024,
+    );
+    try testing.expect(std.mem.indexOf(
+        u8,
+        page,
+        "A CALL is exactly as long as its fields say.",
+    ) != null);
+    try testing.expect(std.mem.indexOf(u8, page, "`calls_as_text_check`") != null);
+    // The check the page names is there, and stops on a length that is wrong.
+    try testing.expect(std.mem.indexOf(u8, harness, "fn calls_as_text_check(") != null);
+    try testing.expect(std.mem.indexOf(
+        u8,
+        harness,
+        "the server sent a CALL that is not exactly as long",
+    ) != null);
+}

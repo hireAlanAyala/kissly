@@ -63,6 +63,10 @@
     "nothing-added": {
       "answer": "partly",
       "not": "one call is its own, match_route, kept with its reason in packages/vectors/surface_exceptions.json; the calls are held to the one list by test-surface"
+    },
+    "idiomatic": {
+      "answer": "partly",
+      "not": "nothing checks it: the kit's app as written in TypeScript (packages/ts/kit_app) is what we read to judge it"
     }
   }
 }

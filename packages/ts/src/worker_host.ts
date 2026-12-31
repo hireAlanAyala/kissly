@@ -522,7 +522,12 @@ export class WorkerHost {
     let rows: any[];
     try {
       const dv = new DataView(rowSet.buffer, rowSet.byteOffset, rowSet.byteLength);
-      rows = readRowSet(dv, 0, `a row of \`${sqlShown(sql)}\``, mode === "query").result?.rows || [];
+      const read = readRowSet(dv, 0, `a row of \`${sqlShown(sql)}\``, mode === "query");
+      // The row set is the rest of the answer, exactly.
+      if (read.offset !== rowSet.length) {
+        throw new Error(`${rowSet.length - read.offset} bytes are left after its rows`);
+      }
+      rows = read.result?.rows || [];
     } catch (e: any) {
       // A whole number this language would round (serde.ts): the answer
       // was read, and the refusal is the query's.
@@ -557,9 +562,14 @@ function workerContext(
   }
   let id = "";
   for (let b = id_size - 1; b >= 0; b--) id += hexTable[args[b]];
-  let data: unknown = {};
+  // The data is always there, `{}` at the least: a CALL that ends at its
+  // id was cut short, and is not run as if it had none.
+  if (args.length === id_size) {
+    throw unreadableError(new Error(`the CALL of .${worker} ends at its id: no data`));
+  }
+  let data: unknown;
   try {
-    if (args.length > id_size) data = JSON.parse(decoder.decode(args.subarray(id_size)));
+    data = JSON.parse(decoder.decode(args.subarray(id_size)));
   } catch (e: any) {
     throw unreadableError(
       new Error(`the CALL of .${worker} has data that is not JSON: ${e?.message}`));

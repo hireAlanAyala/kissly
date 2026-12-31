@@ -2418,7 +2418,21 @@ pub const TestHarness = struct {
             const call = frames[0..header.call_len];
             _ = CallText.export_text(arena, call, answer, &diagnostic) catch |err| switch (err) {
                 error.OutOfMemory => unreachable,
-                error.Refused => continue,
+                error.Refused => {
+                    // A CALL is exactly as long as its fields say
+                    // (docs/internal/sidecar-protocol.md): every CALL this
+                    // server sent in a sim test with a record, of a request
+                    // in one trip and in two, a submitted operation and a
+                    // cron's run, is read here to its last byte.
+                    const words = diagnostic.message;
+                    if (std.mem.indexOf(u8, words, "cut short") != null or
+                        std.mem.indexOf(u8, words, "bytes after") != null)
+                    {
+                        std.debug.panic("the server sent a CALL that is not exactly as long " ++
+                            "as its fields say: {s}", .{words});
+                    }
+                    continue;
+                },
             };
         }
     }

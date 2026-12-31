@@ -11,7 +11,7 @@ nothing-left    met          requests that put a text on what they were given (t
 phase-says      NOT CHECKED  the kit's app has no action whose helper fails and whose phase settles it yet
 after-bug       NOT CHECKED  it is built with the share through a real server
 limits          met          21 writes, a value of 65535 bytes, a page of 130320 bytes and 16 items are carried whole, and one more of each is refused as over a limit; not asked yet: the other limits
-malformed       met          60 CALLs made unreadable (bytes missing from a first CALL or a second, a value with no type's tag): each was refused as a CALL that cannot be read, and the request asked after it was answered as before; not asked yet: a damaged frame, and bytes left over
+malformed       met          60 CALLs made unreadable (bytes missing from a first CALL or a second, bytes left over after either, a value with no type's tag): each was refused as a CALL that cannot be read, and the request asked after it was answered as before; not asked yet: a damaged frame
 memory          NOT CHECKED  the long run that measures memory is not written yet
 behaviour       NOT CHECKED  the shared tests of the kit's app are not written yet
 failure         NOT CHECKED  the failure kinds are not built yet
@@ -32,7 +32,8 @@ outside         partly: fetch and the timers are withheld in a phase; node:fs, n
 state           NO
 one-core        partly: the adapter links the core once; a native package an application installs could link a second copy, and nothing checks
 nothing-added   partly: one call is its own, match_route, kept with its reason in packages/vectors/surface_exceptions.json; the calls are held to the one list by test-surface
+idiomatic       partly: nothing checks it: the kit's app as written in TypeScript (packages/ts/kit_app) is what we read to judge it
 
 correctness: 7 met, 0 NOT MET, 10 NOT CHECKED (the kit has no test yet), 0 declared, 0 not run
 quality: 1 met, 0 NOT MET, 1 NOT CHECKED (the kit has no test yet), 0 declared, 0 not run
-declared by the author: 0 enforced, 5 partly, 1 no
+declared by the author: 0 enforced, 6 partly, 1 no

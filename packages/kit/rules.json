@@ -297,7 +297,12 @@
     {
       "id": "nothing-added",
       "kind": "declared",
-      "rule": "it adds nothing of its own to what the framework offers a developer"
+      "rule": "it adds no utility that is not standard in the language"
+    },
+    {
+      "id": "idiomatic",
+      "kind": "declared",
+      "rule": "an action reads as ordinary code of its language"
     }
   ]
 }
