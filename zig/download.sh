@@ -2,12 +2,15 @@
 set -eu
 
 # Kissly: TB has one source, ZIG_MIRROR. These are tried in order and the
-# first that gives the archive is used. The checksum below is checked whatever
-# the source, so the second adds no trust. Two because the mirror was
-# unreachable on 2026-12-10 (CI failed in every job here); ziglang.org asks
-# automated users to prefer mirrors, so it is second. Each serves the archive
-# at <source>/<release>/<archive name>, so the checksums are keyed by name.
-ZIG_SOURCES="https://pkg.machengine.org/zig https://ziglang.org/download"
+# first that gives the archive is used: src/toolchain.zig says why these
+# (zig_sources), and a test there holds this list and the one in
+# download.win.ps1 to its own. The checksum below is checked whatever the
+# source, so a mirror adds no trust. Each serves the archive at
+# <source>/<archive name>, so the checksums are keyed by name.
+ZIG_SOURCES="https://zig.linus.dev/zig https://zig.chainsafe.dev https://zig.mirror.mschae23.de/zig https://ziglang.org/download/0.14.1"
+# Kissly: how long a source may send nothing before the next is asked. The
+# reasoning is beside the same limit in src/toolchain.zig (zig_source_silence_s).
+ZIG_SILENCE_SECONDS=30
 ZIG_RELEASE="0.14.1"
 ZIG_CHECKSUMS=$(cat<<EOF
 zig-aarch64-linux-0.14.1.tar.xz f7a654acc967864f7a050ddacfaa778c7504a0eca8d2b678839c21eea47c992b
@@ -60,7 +63,14 @@ ZIG_DIRECTORY=$(basename "$ZIG_ARCHIVE" "$ZIG_EXTENSION")
 zig_download() {
     # Download, making sure we download to the same output document, without wget adding "-1" etc. if the file was previously partially downloaded:
     if command -v curl > /dev/null; then
-        curl --silent --show-error --fail --location --retry 3 --retry-all-errors --output "$ZIG_ARCHIVE" "$ZIG_URL"
+        # Kissly: curl by itself waits five minutes to connect, and for ever for a source that stops sending.
+        # --connect-timeout bounds the name, the connection and TLS; --speed-limit and --speed-time end a transfer
+        # of less than one byte a second for that long, so a slow one that keeps sending is left alone.
+        # --retry-max-time: what fails at once is tried again, a source that was waited for is not.
+        curl --silent --show-error --fail --location --retry 3 --retry-all-errors \
+            --retry-max-time "$ZIG_SILENCE_SECONDS" --connect-timeout "$ZIG_SILENCE_SECONDS" \
+            --speed-limit 1 --speed-time "$ZIG_SILENCE_SECONDS" \
+            --output "$ZIG_ARCHIVE" "$ZIG_URL"
     elif command -v wget > /dev/null; then
         # -4 forces `wget` to connect to ipv4 addresses, as ipv6 fails to resolve on certain distros.
         # Only A records (for ipv4) are used in DNS:
@@ -70,8 +80,10 @@ zig_download() {
             ipv4=""
         fi
 
+        # Kissly: -T bounds the name, the connection and each wait for a byte (15 minutes by itself), -t the tries
+        # (20 by itself): the next source is the second try. Short options, as Alpine's wget may have no long ones.
         # shellcheck disable=SC2086 # We control ipv4 and it'll always either be empty or -4
-        wget $ipv4 --quiet --output-document="$ZIG_ARCHIVE" "$ZIG_URL"
+        wget $ipv4 -T "$ZIG_SILENCE_SECONDS" -t 1 --quiet --output-document="$ZIG_ARCHIVE" "$ZIG_URL"
     else
         echo "Neither curl nor wget available."
         exit 1
@@ -81,7 +93,7 @@ zig_download() {
 # Kissly: each source in order, until one gives the archive.
 ZIG_DOWNLOADED=""
 for ZIG_SOURCE in $ZIG_SOURCES; do
-    ZIG_URL="${ZIG_SOURCE}/${ZIG_RELEASE}/${ZIG_ARCHIVE}"
+    ZIG_URL="${ZIG_SOURCE}/${ZIG_ARCHIVE}"
     if zig_download; then
         ZIG_DOWNLOADED="$ZIG_URL"
         echo "Downloaded $ZIG_DOWNLOADED"

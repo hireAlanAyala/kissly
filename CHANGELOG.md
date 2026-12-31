@@ -6,6 +6,17 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#237](https://github.com/hireAlanAyala/kissly/pull/237)
+
+  A first build downloads the Zig compiler again, and no longer waits for ever for a source that
+  is silent. The one mirror it asked first is gone.
+
+  - Three mirrors of Zig's own list are asked, then ziglang.org. The archive's SHA-256 is checked
+    whichever gave it, as before.
+  - A source that sends nothing for 30 seconds is left for the next, and a warning says so. A slow
+    network that keeps sending is let finish.
+  - `zig/download.sh` and `zig/download.win.ps1`, for Kissly's own source, do the same.
+
 - [#230](https://github.com/hireAlanAyala/kissly/pull/230)
 
   The Zig code of a handlers' process is now the core that every sidecar will rest on
