@@ -23,7 +23,7 @@ Work in one row goes on side by side; a row waits for the one above.
 
 | Days | What | Why then |
 |---|---|---|
-| to 4 Jan | **Land what is open, begin nothing large.** `dev` repaints the open page (#218, in); the groundwork for the core (#219, in); `kissly benchmark` after a second attack | Open branches grow old, and the core touches the same files |
+| to 4 Jan | **Land what is open, and go on with the core** (owner, 2026-12-30: now, as so much waits on it). `dev` repaints the open page (#218, in); the groundwork for the core (#219, in); `kissly benchmark` after a second attack | Open branches grow old, and the core touches the same files |
 | 5 to 8 Jan | **The core, and TypeScript on it** (`sidecar-core.md`, steps 3 to 6). Beside it: TigerBeetle's fifteen faults that are still ours; the errors somebody new meets first (`errors.md`) | The core is the largest risk left, so it comes first and has the most days to be watched |
 | 9 to 12 Jan | **The core attacked, compared with the old one, watched**; then the checksum removed (step 7). Beside it: what we measure of Kissly itself (`measuring.md`) | The checksum goes only after days in which it caught nothing |
 | 13 to 14 Jan | **Brand-new machines** (`fresh-machines.md`) and **experiment 2**, a new application from the guide alone: the rehearsal | Both must try what the person gets |
