@@ -124,6 +124,36 @@ sends compared, which finds a key made anew at each try (fault 42). In the
 guide: the failure action may itself ask for a worker that looks up what
 happened. No cron and no guess.
 
+### What a power cut does to the example shop today
+
+Made to happen on 2026-12-31, on the real server: the server was killed, and
+its log cut to where it stood some moments before, as when the machine loses
+the log's end and keeps the database. Nobody has seen either on a real site.
+
+1. **An order without its charge.** The order is `charging` and no worker is
+   left. Nobody could cancel, complete or retry it. The shop has a cron for it
+   now (`mark_lost_charges.ts`): after an hour the order is `unknown`, and a
+   person's retry sends the same key. A test can stand there, as rows kept in a
+   file have no worker (`tests/charge_lost.test`).
+2. **Two charges for one order.** Not mended:
+   - A charge is declined. The order is `declined`.
+   - The customer tries again: `charging`, with a new key. The card is charged.
+   - Before that answer is saved, the power goes. The database has both
+     saves. The log has how the first run ended, and nothing after it.
+   - The start sends the first ending again. `payment_declined` finds the
+     order `charging`, as it was the first time, and writes `declined`.
+   - The next retry makes another key, and the card is charged again.
+
+   The guard looks at the order's state and not at which attempt is ending. An
+   action that compared the attempt's key would refuse the old ending. The
+   rows end it for every application: the retry's save and the end of the
+   first run are then in one place.
+
+The shop's two other workers can be lost in the same way: an email stays
+`sending`, an image `processing`. The page then says something untrue, and
+nobody is stopped: another image can be given, and an order has no way to
+send its email again in any case. They have no cron.
+
 ## Order of building
 
 After `server.zig`'s split and `keep-the-data.md`'s first four steps. Each

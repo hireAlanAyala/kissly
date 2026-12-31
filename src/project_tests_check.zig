@@ -576,11 +576,22 @@ test "example shop: its rules, as its own tests state them" {
     var steps_tests: u32 = 0;
     var entries = tests.iterate();
     while (try entries.next()) |entry| {
+        // `kept/`, the rows a test starts from: copied below.
+        if (entry.kind == .directory) continue;
         const target = try shell.fmt("tests/{s}", .{entry.name});
         try tests.copyFile(entry.name, dir, target, .{});
         if (std.mem.endsWith(u8, entry.name, ".test")) steps_tests += 1;
     }
     assert(steps_tests > 0);
+    try dir.makeDir("tests/kept");
+    var kept = try tests.openDir("kept", .{ .iterate = true });
+    defer kept.close();
+
+    var kept_entries = kept.iterate();
+    while (try kept_entries.next()) |entry| {
+        const target = try shell.fmt("tests/kept/{s}", .{entry.name});
+        try kept.copyFile(entry.name, dir, target, .{});
+    }
     const audit = try std.fs.cwd().readFileAlloc(arena, "examples/ecommerce-ts/audit.txt", 1 << 20);
     try dir.writeFile(.{ .sub_path = "audit.txt", .data = audit });
 

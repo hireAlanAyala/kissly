@@ -149,6 +149,17 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
   The guide says how to find which function of yours makes an action slow, with Node's profiler.
 
+- [#228](https://github.com/hireAlanAyala/kissly/pull/228)
+
+  The example shop finds an order whose charge was lost. A machine that loses its power can keep the
+  order and lose the server's record of its worker. The order stayed `charging`, and could not be
+  cancelled, completed or retried.
+
+  - A cron, `mark_lost_charges`, marks it `unknown` an hour after the charge was asked for. It asks
+    for no charge: a person's retry sends the same key.
+  - Its test begins from kept rows, which have no worker: so a test can stand where a worker was
+    lost (`tests/charge_lost.test`).
+
 - [#225](https://github.com/hireAlanAyala/kissly/pull/225)
 
   The guide has an agent close each new status that no test reached (`level-growing.md`, step 4):

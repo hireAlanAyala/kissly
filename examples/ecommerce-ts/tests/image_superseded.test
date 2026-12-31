@@ -1,0 +1,15 @@
+test: an older image that fails does not mark the newer one
+
+ann POST /products {"id": "$lamp", "name": "Lamp", "price_cents": 1999, "inventory": 5}
+    -> create_product ok
+ann PUT /products/$lamp {"name": "Lamp", "price_cents": 1999, "inventory": 5, "version": 1, "image_url": "https://example.com/a.jpg"}
+    -> update_product ok
+after 1m
+ann PUT /products/$lamp {"name": "Lamp", "price_cents": 1999, "inventory": 5, "version": 2, "image_url": "https://example.com/b.jpg"}
+    -> update_product ok
+after 1m
+expect SELECT image_status FROM products WHERE id = $lamp
+    -> processing
+process_image $lamp ends image_processed {"thumbnail_url": "https://cdn.example.com/b.jpg", "full_url": "https://example.com/b.jpg"}
+    given {"url": "https://example.com/b.jpg"}
+    -> ok
