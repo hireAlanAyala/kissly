@@ -36,6 +36,23 @@ process starts goes in the build.**
   Rust would have been a third. (2026-12-31: that C is deleted. The addon
   links the core and calls it, step 2 below.)
 
+## What an adapter is responsible for
+
+**An adapter gives a developer everything Kissly offers, in their own
+language, and adds nothing of its own** (owner, 2026-12-31).
+
+- **Everything:** what an action can do in one language it can do in every
+  language, under the same name. What an adapter does not have yet it
+  refuses in words; it is never quietly missing.
+- **Nothing of its own:** no convenience for the language. The test: could
+  the developer write it themselves, with the language's own library or a
+  few lines in their app? Then it is theirs to write.
+
+First used on the Zig adapter. A small builder for a page's markup was
+proposed for it, because Zig has no short way to join strings, and refused:
+"I don't think that's our place to do. If anything, rely on them to build
+their own helper."
+
 ## Why not all of it
 
 - A crossing is not free. One text value made through N-API was measured
