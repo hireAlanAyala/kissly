@@ -149,9 +149,8 @@ list of faults, and warn.
 One payment for one order, on Stripe's own page. Written down 2026-12-31, not
 built.
 
-**What the person fills in:** the site's address, the currency, and the query that
-reads what an order costs from their own tables. The key is `STRIPE_KEY` in the
-environment. Stripe's check of a business takes the longest; a test key works
+**What the person fills in:** the currency, and a view that says what an order costs,
+read from their own tables. The key and the site's address are given to the server. Stripe's check of a business takes the longest; a test key works
 before it.
 
 **What happens:**
@@ -185,8 +184,18 @@ without it, only later. Stripe's own guide says webhooks are required, and
 `PLUGIN.md` says why this one works without. Kissly answers 200 even when an action
 failed, so Stripe would not send again; the cron covers that too.
 
+**What Stripe asks of a plugin** (read 2026-12-31, in their
+[page on plugins](https://docs.stripe.com/stripe-apps/plugins/decide-migration)):
+
+- [ ] It may not ask for the account's secret key. Ours takes a restricted key
+  (`rk_`), which the person makes with only the rights it needs, and refuses `sk_`.
+- [ ] Stripe would rather have such a key come from an app of its own, a "Stripe
+  App", and allows one made by hand where an app does not fit. Which one a copied
+  plugin needs is to be asked of Stripe before it is official.
+- [ ] Its name does not hold the word Stripe.
+
 **A gap it shows:** an action cannot know its own site's address, so the person
-types it in.
+gives it to the server beside the key.
 
 **Others imagined, to try the shape on:** comments, team invites, an activity
 log.
