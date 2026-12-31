@@ -1,0 +1,15 @@
+test: a name with a character no page may hold is refused, and the home page still opens
+
+ann POST /products {"id": "$lamp", "name": "Lamp\u007f", "price_cents": 1999, "inventory": 5}
+    -> create_product invalid
+    shows "The name holds a character that cannot be shown."
+ann POST /products {"id": "$lamp", "name": "Lamp\u0007", "price_cents": 1999, "inventory": 5}
+    -> create_product invalid
+    shows "The name holds a character that cannot be shown."
+ann POST /collections {"id": "$lights", "name": "Lights\u007f"}
+    -> create_collection invalid
+    shows "The name holds a character that cannot be shown."
+bob GET /
+    -> page_load_dashboard ok
+    shows "No products"
+    shows "No collections"
