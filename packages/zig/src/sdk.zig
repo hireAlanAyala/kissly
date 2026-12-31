@@ -35,7 +35,7 @@ pub const Blob = statement.Blob;
 /// 32 lowercase hex digits as an id, or null.
 pub const parse_uuid = stdx.parse_uuid;
 /// The fields of a request's body: `t.parse.json_string_field`.
-pub const parse = protocol.parse;
+pub const parse = @import("body.zig");
 /// Text into markup, escaped: `t.html.escaped`.
 pub const html = protocol.html;
 

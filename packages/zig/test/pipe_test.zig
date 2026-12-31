@@ -144,7 +144,7 @@ test "the program: READY, an answer to each CALL, and its end when its input end
         .version = wire.protocol_version,
         .registry_checksum = comptime wire.registry_checksum(project.Operation),
         .process = 1,
-        .handlers_fingerprint = 0,
+        .handlers_fingerprint = @import("fingerprint").handlers_fingerprint,
         .build_digest = project.build_digest,
         .role = .requests,
     }, ready);

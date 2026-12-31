@@ -44,6 +44,8 @@ const actions = struct {
             mistakes.render_size
         else if (chosen("render", "column"))
             mistakes.render_column
+        else if (chosen("render", "key"))
+            mistakes.render_key
         else
             items.render;
     };
@@ -59,6 +61,19 @@ const mistakes = struct {
     const PrefetchSize = struct { item: ?t.BoundedListType(Row, 100_000) };
     const RowPointer = struct { at: *u32 };
     const PrefetchColumn = struct { item: ?RowPointer };
+    /// Longer than the wire has room for.
+    const PrefetchKey = @Type(.{ .@"struct" = .{
+        .layout = .auto,
+        .fields = &.{.{
+            .name = "a" ** 256,
+            .type = ?Row,
+            .default_value_ptr = null,
+            .is_comptime = false,
+            .alignment = @alignOf(?Row),
+        }},
+        .decls = &.{},
+        .is_tuple = false,
+    } });
 
     /// No body.
     fn route_shape(params: t.RouteParams) ?t.Message {
@@ -113,6 +128,14 @@ const mistakes = struct {
     /// A list no CALL can fill.
     fn render_size(
         ctx: t.HandlerContextType(PrefetchSize, Data, Status),
+    ) []const u8 {
+        _ = ctx;
+        return "";
+    }
+
+    /// A read whose name does not fit.
+    fn render_key(
+        ctx: t.HandlerContextType(PrefetchKey, Data, Status),
     ) []const u8 {
         _ = ctx;
         return "";

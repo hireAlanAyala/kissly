@@ -103,6 +103,12 @@ pub fn prefetch_fields(comptime Prefetch: type) []const std.builtin.Type.StructF
             "(queries_max)", .{ @typeName(Prefetch), fields.len, wire.queries_max }));
     }
     for (fields) |field| {
+        if (field.name.len > wire.prefetch_key_max) {
+            @compileError(std.fmt.comptimePrint("a field of {s} has a name of {d} bytes; the " ++
+                "most is {d} (prefetch_key_max)", .{
+                @typeName(Prefetch), field.name.len, wire.prefetch_key_max,
+            }));
+        }
         const info = @typeInfo(field.type);
         const read = info == .optional and @typeInfo(info.optional.child) == .@"struct";
         if (!read) @compileError("the field `" ++ field.name ++ "` of " ++ @typeName(Prefetch) ++

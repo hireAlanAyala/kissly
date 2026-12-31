@@ -15,6 +15,15 @@ const protocol = @import("protocol");
 
 const encode = @import("encode.zig");
 
+/// Which code the actions are, as the build hashed it
+/// (`packages/zig/fingerprint.zig`).
+const handlers_fingerprint = @import("fingerprint").handlers_fingerprint;
+
+comptime {
+    // 0 is how "unknown" is said.
+    assert(handlers_fingerprint != 0);
+}
+
 const wire = protocol.wire;
 
 /// The environment variable that names the descriptor answers go to.
@@ -46,8 +55,7 @@ pub fn serve(comptime Adapter: type, input: std.fs.File, output: std.fs.File) Er
     encode.ready(&hello, .{
         .registry_checksum = comptime wire.registry_checksum(project.Operation),
         .process = replay_process,
-        // Of what code the actions are is not said yet: 0, "unknown".
-        .handlers_fingerprint = 0,
+        .handlers_fingerprint = handlers_fingerprint,
         .build_digest = project.build_digest,
         .role = .requests,
     });

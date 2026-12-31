@@ -8,9 +8,8 @@ const protocol = @import("protocol");
 const json = @import("json.zig");
 const memory = @import("memory.zig");
 
-/// The operation's randomness, drawn by name from the CALL's seed: the
-/// server's own derivation (docs/internal/decision-handler-random.md).
-pub const Random = protocol.handler_random.HandlerRandom;
+/// The operation's randomness, drawn by name from the CALL's seed.
+pub const Random = @import("random.zig").Random;
 
 /// The most bytes of JSON a route's data may be: the server's limit for
 /// the project (`body_max` in `.framework`, or its default).

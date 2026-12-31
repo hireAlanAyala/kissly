@@ -4,9 +4,11 @@
 //! the next CALL, its memory as it was before the first.
 
 const std = @import("std");
+const assert = std.debug.assert;
 const testing = std.testing;
 const project = @import("project");
 const protocol = @import("protocol");
+const stdx = @import("stdx");
 const t = @import("kissly");
 const app = @import("actions").actions;
 
@@ -14,6 +16,8 @@ const bytes = @import("bytes.zig");
 const Bytes = bytes.Bytes;
 
 const wire = protocol.wire;
+/// What an action has as `ctx.random`.
+const Random = @FieldType(t.RequestContextType(struct {}), "random");
 
 const get_item = @intFromEnum(project.Operation.get_item);
 const add_note = @intFromEnum(project.Operation.add_note);
@@ -85,7 +89,7 @@ test "refused: args that end early, or go on" {
         ".get_item: the CALL has 1 bytes after its rows");
 }
 
-test "refused: a method that is none, and a query that is not ASCII" {
+test "refused: a method that is none" {
     var method: Bytes = .{};
     method.route_prefetch(0, 9, "/notes", "{\"name\":\"N\"}");
     try bytes.failure_expect(
@@ -94,10 +98,6 @@ test "refused: a method that is none, and a query that is not ASCII" {
         .call_unreadable,
         "route_prefetch: unknown method 9",
     );
-    var query: Bytes = .{};
-    query.route_prefetch(0, 2, "/notes?pinned=\xc3\xa9", "{\"name\":\"N\"}");
-    try bytes.failure_expect("route_prefetch", query.slice(), .call_unreadable, "the request's " ++
-        "query is not ASCII, which is not read in the Zig sidecar");
 }
 
 test "refused: a second trip with a section that is not built" {
@@ -306,6 +306,15 @@ const Mistake = enum {
     signs_in_no_one,
     writes_and_page_too_large,
     page_empty,
+    body_field_unnamed,
+    random_id_unnamed,
+    random_id_name_long,
+    random_int_unnamed,
+    random_int_of_none,
+    random_int_large,
+    random_bytes_unnamed,
+    random_bytes_of_none,
+    random_bytes_large,
 };
 var mistake: Mistake = .none;
 
@@ -332,7 +341,10 @@ const Mistaken = t.AdapterType(struct {
     pub const sign_in = struct {
         const Context = t.HandlerContextType(Pair, NoData, PairStatus);
 
-        pub fn route(_: t.RouteParams, _: []const u8) ?t.Message {
+        pub fn route(_: t.RouteParams, body: []const u8) ?t.Message {
+            if (mistake == .body_field_unnamed) {
+                if (t.parse.json_bool_field(body, "") != null) return null;
+            }
             return t.Message.init(.sign_in, 0, NoData{});
         }
 
@@ -346,7 +358,8 @@ const Mistaken = t.AdapterType(struct {
             return .{ .account = one, .code = two };
         }
 
-        pub fn handle(_: Context, db: *t.Db) t.HandleResult {
+        pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
+            draw(&ctx.random);
             if (mistake == .writes_and_page_too_large) {
                 for (0..3) |_| db.execute("INSERT INTO a VALUES (?1)", .{long_text});
             }
@@ -364,6 +377,23 @@ const Mistaken = t.AdapterType(struct {
     };
 });
 
+/// Draw from an operation's randomness what it does not have.
+fn draw(random: *const Random) void {
+    var token: [protocol.handler_random.bytes_max + 1]u8 = undefined;
+    const name_long = "n" ** (protocol.handler_random.name_max + 1);
+    switch (mistake) {
+        .random_id_unnamed => assert(random.id("") != 0),
+        .random_id_name_long => assert(random.id(name_long) != 0),
+        .random_int_unnamed => _ = random.int("", 6),
+        .random_int_of_none => _ = random.int("die", 0),
+        .random_int_large => _ = random.int("die", (1 << 32) + 1),
+        .random_bytes_unnamed => random.bytes("", token[0..32]),
+        .random_bytes_of_none => random.bytes("token", token[0..0]),
+        .random_bytes_large => random.bytes("token", &token),
+        else => {},
+    }
+}
+
 var mistaken_out: [wire.frame_max]u8 = undefined;
 
 fn mistaken_expect(
@@ -379,6 +409,17 @@ fn mistaken_expect(
         return error.TestNoFailure;
     try testing.expectEqualStrings(words, failure.text);
     try testing.expectEqual(class, failure.class);
+
+    // The process answers the next CALL, as it would have.
+    mistake = .none;
+    const next = try mistaken_answer(call, .success);
+    try testing.expectEqualSlices(u8, if (std.mem.eql(u8, call, "route_prefetch"))
+        "\x00\x03" ++ "\x00" ** 16 ++ "\x00\x02{}\x02" ++
+            "\x00\x00\x08SELECT 1\x01\x03\x00\x00" ++
+            "\x00\x00\x08SELECT 2\x01\x03\x00\x00" ++
+            "\x02\x07account\x00\x04code\x00"
+    else
+        "\x00\x02ok\x00\x00\x00\x00\x00\x01\x01\x00\x00\x00\x03<p>", next);
 }
 
 /// The data of what the mistaken actions answer a CALL of `sign_in` with.
@@ -427,6 +468,104 @@ test "refused: what a phase returns" {
     try mistaken_expect(.writes_and_page_too_large, "handle_render", .limit, "[render] " ++
         ".sign_in: the answer, its writes and its page together, is more than the " ++
         "262144 bytes a frame holds (frame_max)");
+}
+
+test "refused: what an action asks of its randomness and of a body, past what there is" {
+    const name = "ctx.random.{s}: the name is {d} bytes; it is 1 to 64 (name_max)";
+    const large = "ctx.random.bytes: {d} bytes are asked for; one name gives 1 to 256 (bytes_max)";
+    const bound = "ctx.random.int: its bound is {d}; it is 1 to 4294967296 (int_bound_max)";
+    inline for (.{
+        .{ .random_id_unnamed, name, .{ "id", 0 } },
+        .{ .random_id_name_long, name, .{ "id", 65 } },
+        .{ .random_int_unnamed, name, .{ "int", 0 } },
+        .{ .random_int_of_none, bound, .{0} },
+        .{ .random_int_large, bound, .{4294967297} },
+        .{ .random_bytes_unnamed, name, .{ "bytes", 0 } },
+        .{ .random_bytes_of_none, large, .{0} },
+        .{ .random_bytes_large, large, .{257} },
+    }) |case| {
+        const chosen, const format, const values = case;
+        const words = std.fmt.comptimePrint("[handle] .sign_in: " ++ format, values);
+        try mistaken_expect(chosen, "handle_render", .limit, words);
+    }
+    try mistaken_expect(.body_field_unnamed, "route_prefetch", .threw, "[route] .sign_in: " ++
+        "t.parse.json_bool_field: the field's name is empty");
+
+    // The other readers of a body.
+    try testing.expectEqual(null, t.parse.json_u32_field("{\"\":1}", ""));
+    try refused_expect(.threw, "t.parse.json_u32_field: the field's name is empty");
+    var out: [4]u8 = undefined;
+    try testing.expectEqual(null, t.parse.json_string_field("{\"\":\"a\"}", "", &out));
+    try refused_expect(.threw, "t.parse.json_string_field: the field's name is empty");
+}
+
+test "refused: any CALL with some of its bytes others, and the next is answered" {
+    var prng = stdx.PRNG.from_seed(testing.random_seed);
+    var refusals: u32 = 0;
+    const rounds = 20_000;
+    for (0..rounds) |_| {
+        var call: Bytes = .{};
+        const name = call_any(&call, prng.int_inclusive(u8, 4));
+        for (0..prng.range_inclusive(u8, 1, 6)) |_| {
+            // After the context half the time, where most is read.
+            const least: usize = if (prng.boolean()) wire.operation_context_size else 0;
+            const at = prng.range_inclusive(usize, least, call.used - 1);
+            call.buffer[at] = switch (prng.int_inclusive(u8, 3)) {
+                0 => 0,
+                1 => 0xff,
+                2 => call.buffer[at] +% 1,
+                else => prng.int(u8),
+            };
+        }
+        // `answer` holds the RESULT to its form and the memory to zeros.
+        const result = try bytes.answer(name, call.slice());
+        if (result.flag != .failure) continue;
+        refusals += 1;
+        const failure = wire.parse_failure(result.data) orelse return error.TestNoFailure;
+        try testing.expect(failure.text.len > 0);
+    }
+    // Both happened, often: the changes reach past the first check.
+    try testing.expect(refusals > rounds / 4);
+    try testing.expect(refusals < rounds * 9 / 10);
+    for (0..5) |kind| {
+        var call: Bytes = .{};
+        const name = call_any(&call, @intCast(kind));
+        const result = try bytes.answer(name, call.slice());
+        try testing.expectEqual(wire.ResultFlag.success, result.flag);
+    }
+}
+
+/// A CALL each of the app's actions answers.
+fn call_any(call: *Bytes, kind: u8) []const u8 {
+    switch (kind) {
+        0 => call.route_prefetch(0, 0, "/items/" ++ bytes.id_text, ""),
+        1 => call.route_prefetch(0, 2, "/notes?pinned=%C3%A9", "{\"name\":\"a \\u00e9 b\"}"),
+        2 => {
+            item_call(call, "{}");
+            item_row(call);
+        },
+        3 => {
+            call.handle_render(0, add_note, 0, "{\"name\":\"\\n\",\"pinned\":true,\"parent\":\"" ++
+                bytes.id_text ++ "\"}");
+            call.raw(&.{1});
+            call.rows(&.{ "id", "name" }, 2);
+            for (0..2) |_| {
+                call.cell(.{ .text = bytes.id_text });
+                call.cell(.{ .text = "one" });
+            }
+        },
+        4 => {
+            const sign_in = @intFromEnum(project.Operation.sign_in);
+            call.handle_render(bytes.user, sign_in, 0, "{\"code\":\"123456\"}");
+            call.raw(&.{2});
+            call.rows(&.{"email"}, 0);
+            call.rows(&.{ "user_id", "sent_at" }, 1);
+            call.cell(.{ .text = bytes.id_text });
+            call.cell(.{ .integer = -5 });
+        },
+        else => unreachable,
+    }
+    return if (kind < 2) "route_prefetch" else "handle_render";
 }
 
 test "a handle the action skips answers ok and writes nothing" {
@@ -634,6 +773,11 @@ test "refused: a CALL whose values do not fit the memory there is" {
     const words = std.fmt.comptimePrint("the values of one request are more than the {d} bytes " ++
         "there are for them (arena_size)", .{t.memory.arena_size});
     const values = t.memory.allocator();
+    // Aligned as it is asked for, past the arena's own alignment too.
+    _ = try values.alloc(u8, 1);
+    const aligned = try values.alignedAlloc(u8, 4096, 8);
+    try testing.expect(std.mem.isAligned(@intFromPtr(aligned.ptr), 4096));
+    t.memory.clear();
     try testing.expectError(error.OutOfMemory, values.alloc(u8, t.memory.arena_size + 1));
     _ = try values.alloc(u8, t.memory.arena_size);
     try testing.expectError(error.OutOfMemory, values.alloc(u8, 1));

@@ -9,14 +9,26 @@ const testing = std.testing;
 const protocol = @import("protocol");
 const t = @import("kissly");
 
+const Adapter = @import("bytes.zig").Adapter;
+
 const wire = protocol.wire;
 const Frame = t.encode.Frame;
 const JsonObject = std.json.ObjectMap;
+/// What an action has as `ctx.random`.
+const Random = @FieldType(t.RequestContextType(struct {}), "random");
 
-const frames_json = @embedFile("frames.json");
-const params_json = @embedFile("param_vectors.json");
-const canonical_json = @embedFile("json_vectors.json");
-const answers_json = @embedFile("answer_vectors.json");
+/// The vectors as this build was given them.
+const vectors_built = .{
+    .{ "frames.json", @embedFile("frames.json") },
+    .{ "param_vectors.json", @embedFile("param_vectors.json") },
+    .{ "json_vectors.json", @embedFile("json_vectors.json") },
+    .{ "answer_vectors.json", @embedFile("answer_vectors.json") },
+    .{ "random_vectors.json", @embedFile("random_vectors.json") },
+    .{ "query_param_vectors.json", @embedFile("query_param_vectors.json") },
+};
+
+/// The most bytes of one file of vectors.
+const vectors_size_max = 4 * 1024 * 1024;
 
 /// What a vector says of a frame's fields, read out by name.
 const Vector = struct {
@@ -56,13 +68,25 @@ fn hex_bytes(arena: std.mem.Allocator, hex: []const u8) []const u8 {
     return std.fmt.hexToBytes(bytes, hex) catch unreachable;
 }
 
-fn document(arena: std.mem.Allocator, text: []const u8) !JsonObject {
+/// The vectors of a file: of the folder KIT_VECTORS names, when it is
+/// set, and else those the build was given.
+fn document(arena: std.mem.Allocator, comptime file: []const u8) !JsonObject {
+    const text = if (std.posix.getenv("KIT_VECTORS")) |folder|
+        try std.fs.cwd().readFileAlloc(
+            arena,
+            try std.fs.path.join(arena, &.{ folder, file }),
+            vectors_size_max,
+        )
+    else inline for (vectors_built) |built| {
+        const name, const content = built;
+        if (comptime std.mem.eql(u8, name, file)) break @as([]const u8, content);
+    } else comptime unreachable;
     return (try std.json.parseFromSliceLeaky(std.json.Value, arena, text, .{})).object;
 }
 
 /// The frame whose name begins so.
 fn vector_find(arena: std.mem.Allocator, name: []const u8) !Vector {
-    const all = try document(arena, frames_json);
+    const all = try document(arena, "frames.json");
     try testing.expectEqual(wire.protocol_version, all.get("protocol_version").?.integer);
     for (all.get("frames").?.array.items) |each| {
         const frame = each.object;
@@ -292,30 +316,63 @@ test "frames.json: a second trip's rows, a cell of every type" {
     try testing.expectEqual(null, read.none);
 }
 
-test "param_vectors.json: each kind of value a statement binds" {
+test "param_vectors.json: each value, source and list a statement binds" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
 
     const arena = arena_state.allocator();
-    const all = try document(arena, params_json);
+    const all = try document(arena, "param_vectors.json");
     const values = all.get("values").?.array.items;
     try testing.expect(values.len >= 18);
     for (values) |each| {
-        defer t.memory.clear();
-
-        const expected = hex_bytes(arena, each.object.get("hex").?.string);
-        const bound = parameter_bytes(arena, each.object.get("value").?);
-        try testing.expectEqual(null, t.memory.refused());
-        try testing.expectEqualSlices(u8, expected, bound);
+        const row = each.object;
+        if (try skipped(row)) continue;
+        try expect_bound(arena, row, parameter_bytes(arena, row.get("value").?));
     }
-    // An id is given as one, and crosses as its digits.
-    const source = all.get("sources").?.array.items[0].object;
-    try testing.expectEqualStrings("id", source.get("source").?.string);
-    const id = t.parse_uuid(all.get("request").?.object.get("id").?.string).?;
+    const lists = all.get("lists").?.array.items;
+    try testing.expect(lists.len >= 7);
+    for (lists) |each| {
+        const row = each.object;
+        if (try skipped(row)) continue;
+        // A list is bound as its JSON text, which the action has.
+        try expect_bound(arena, row, statement_bytes(.{row.get("json").?.string}));
+    }
+    const request = all.get("request").?.object;
+    const sources = all.get("sources").?.array.items;
+    try testing.expect(sources.len >= 15);
+    var ids: u32 = 0;
+    for (sources) |each| {
+        const row = each.object;
+        if (try skipped(row)) continue;
+        try expect_bound(arena, row, parameter_bytes(arena, row.get("value").?));
+        // An id is given as one, and crosses as its digits.
+        const source = row.get("source").?.string;
+        for ([_][]const u8{ "id", "visitor", "user" }) |name| {
+            if (!std.mem.eql(u8, source, name)) continue;
+            const id = t.parse_uuid(request.get(name).?.string).?;
+            try expect_bound(arena, row, statement_bytes(.{id}));
+            ids += 1;
+        }
+    }
+    try testing.expectEqual(3, ids);
+}
+
+/// Whether a row may be passed over: when the value in it is as another
+/// adapter writes it. One for adapters whose language has a single type
+/// of number is ours to compare: Zig has two.
+fn skipped(row: JsonObject) !bool {
+    const skip = (row.get("skip") orelse return false).string;
+    if (std.mem.eql(u8, skip, "not the one writing")) return true;
+    try testing.expectEqualStrings("one number type", skip);
+    return false;
+}
+
+fn expect_bound(arena: std.mem.Allocator, row: JsonObject, bound: []const u8) !void {
     defer t.memory.clear();
 
-    const expected = hex_bytes(arena, source.get("hex").?.string);
-    try testing.expectEqualSlices(u8, expected, statement_bytes(.{id}));
+    errdefer std.debug.print("the vector: {s}\n", .{row.get("name").?.string});
+    try testing.expectEqual(null, t.memory.refused());
+    try testing.expectEqualSlices(u8, hex_bytes(arena, row.get("hex").?.string), bound);
 }
 
 fn parameter_bytes(arena: std.mem.Allocator, value: std.json.Value) []const u8 {
@@ -350,7 +407,7 @@ test "json_vectors.json: text as a page writes it for the browser" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
 
-    const all = try document(arena_state.allocator(), canonical_json);
+    const all = try document(arena_state.allocator(), "json_vectors.json");
     const canonical = all.get("canonical").?.array.items;
     try testing.expect(canonical.len >= 6);
     for (canonical) |each| {
@@ -434,7 +491,7 @@ test "answer_vectors.json: each piece of a page, in the order they were written"
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
 
-    const all = try document(arena_state.allocator(), answers_json);
+    const all = try document(arena_state.allocator(), "answer_vectors.json");
     var kinds_seen = std.EnumSet(wire.ItemKind).initEmpty();
     for (all.get("answers").?.array.items) |answer| {
         defer t.memory.clear();
@@ -500,7 +557,7 @@ test "answer_vectors.json: signals and code with its values" {
 
     defer t.memory.clear();
 
-    const all = try document(arena_state.allocator(), answers_json);
+    const all = try document(arena_state.allocator(), "answer_vectors.json");
     var page: t.Page = .{};
     page.sig(.{ .d = "after1", .n = 2.5, .ok = true });
     page.sig(.{ .message = "Saved" });
@@ -520,4 +577,95 @@ test "answer_vectors.json: signals and code with its values" {
     }
     try testing.expectEqual(3, found);
     try testing.expectEqual(t.memory.page_used, pos);
+}
+
+fn random_name(vector: std.json.Value) []const u8 {
+    return vector.object.get("name").?.string;
+}
+
+test "random_vectors.json: every value a name gives, and the limits" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const all = try document(arena, "random_vectors.json");
+    const derivation = protocol.handler_random;
+    for ([_]struct { []const u8, u64 }{
+        .{ "name_max", derivation.name_max },
+        .{ "bytes_max", derivation.bytes_max },
+        .{ "int_bound_max", derivation.int_bound_max },
+    }) |limit| {
+        const name, const value = limit;
+        try testing.expectEqual(value, @as(u64, @intCast(all.get(name).?.integer)));
+    }
+
+    // The seed's own derivation is the server's: an adapter is given it.
+    const random: Random = .{ .seed = hex_bytes(arena, all.get("seed").?.string)[0..32].* };
+    for (all.get("id").?.array.items) |vector| {
+        const id = t.parse_uuid(vector.object.get("id").?.string).?;
+        try testing.expectEqual(id, random.id(random_name(vector)));
+    }
+    for (all.get("int").?.array.items) |vector| {
+        const bound: u64 = @intCast(vector.object.get("n").?.integer);
+        const value = random.int(random_name(vector), bound);
+        try testing.expectEqual(vector.object.get("value").?.integer, value);
+    }
+    for (all.get("bytes").?.array.items) |vector| {
+        const expected = hex_bytes(arena, vector.object.get("hex").?.string);
+        const target = try arena.alloc(u8, @intCast(vector.object.get("n").?.integer));
+        random.bytes(random_name(vector), target);
+        try testing.expectEqualSlices(u8, expected, target);
+    }
+    try testing.expectEqual(null, t.memory.refused());
+}
+
+test "query_param_vectors.json: every parameter of every query, whatever its bytes" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    defer t.memory.clear();
+
+    const arena = arena_state.allocator();
+    const all = try document(arena, "query_param_vectors.json");
+    var not_ascii: u32 = 0;
+    for (all.get("vectors").?.array.items, 0..) |vector, index| {
+        const query = hex_bytes(arena, vector.object.get("query").?.string);
+        errdefer std.debug.print("vector {d}: {s}\n", .{ index, query });
+
+        const read = Adapter.param_read(query, vector.object.get("name").?.string);
+        try testing.expectEqual(null, t.memory.refused());
+        switch (vector.object.get("value").?) {
+            .null => try testing.expectEqual(null, read),
+            .string => |hex| {
+                const value = read orelse return error.TestNoValue;
+                try testing.expectEqualSlices(u8, hex_bytes(arena, hex), value);
+            },
+            else => return error.TestVectorMalformed,
+        }
+        t.memory.clear();
+        const ascii = for (query) |byte| {
+            if (byte >= 0x80) break false;
+        } else true;
+        try testing.expectEqual(vector.object.get("ascii").?.bool, ascii);
+        if (!ascii) not_ascii += 1;
+    }
+    // Both the server's reader and the adapter's own had some.
+    try testing.expect(not_ascii > 100);
+    try testing.expect(not_ascii < all.get("vectors").?.array.items.len);
+}
+
+test "a query's value that does not fit the CALL's memory is refused" {
+    defer t.memory.clear();
+
+    for ([_][]const u8{ "q=abc", "q=ab\xc3\xa9" }) |query| {
+        // Room for the first copy, or for none.
+        for ([_]usize{ query.len, 0 }) |room| {
+            _ = try t.memory.allocator().alloc(u8, t.memory.arena_size - room);
+            const read = Adapter.param_read(query, "q");
+            const ascii = std.mem.eql(u8, query, "q=abc");
+            try testing.expectEqual(ascii and room > 0, read != null);
+            try testing.expectEqual(read == null, t.memory.refused() != null);
+            t.memory.clear();
+        }
+    }
 }

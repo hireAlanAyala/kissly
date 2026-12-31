@@ -25,6 +25,7 @@ const encode = @import("encode.zig");
 const json = @import("json.zig");
 const memory = @import("memory.zig");
 const Page = @import("page.zig").Page;
+const query_reader = @import("query.zig");
 const Rows = @import("rows.zig").Rows;
 const storage = @import("storage.zig");
 
@@ -43,6 +44,9 @@ pub fn AdapterType(comptime actions: type) type {
     @setEvalBranchQuota(branches_max);
     const names = std.meta.declarations(actions);
     return struct {
+        /// How a request's query is read, for the vectors that say it.
+        pub const param_read = query_reader.param_read;
+
         /// The phase that runs, for the words of what is refused in it.
         const Running = struct { phase: []const u8, operation: []const u8 };
 
@@ -157,8 +161,8 @@ pub fn AdapterType(comptime actions: type) type {
             running: *?Running,
         ) void {
             const method_byte = taker.take(1);
-            const target = text_utf8(taker.sized());
-            const body = text_utf8(taker.sized());
+            const target = query_reader.text_utf8(taker.sized());
+            const body = query_reader.text_utf8(taker.sized());
             if (!taker.finished("route_prefetch")) return;
             const method = std.meta.intToEnum(protocol.http.Method, method_byte[0]) catch {
                 return memory.refuse(.call_unreadable, "route_prefetch: unknown method {d}", .{
@@ -461,15 +465,7 @@ fn query_params_add(
     params: *protocol.parse.RouteParams,
 ) void {
     inline for (query_names) |name| {
-        // Decoded, a value is never longer than its query.
-        const buffer = memory.allocator().alloc(u8, query.len) catch
-            return memory.refuse_full();
-        switch (protocol.query_string.param_read(query, name, buffer)) {
-            .absent => {},
-            .value => |value| param_set(params, name, value),
-            .unreadable => return memory.refuse(.call_unreadable, "the request's query is not " ++
-                "ASCII, which is not read in the Zig sidecar", .{}),
-        }
+        if (query_reader.param_read(query, name)) |value| param_set(params, name, value);
     }
 }
 
@@ -497,18 +493,6 @@ comptime {
             }));
         }
     }
-}
-
-/// A request's text as an action reads it: UTF-8, each byte sequence that
-/// is none replaced by U+FFFD, as every adapter does.
-fn text_utf8(bytes: []const u8) []const u8 {
-    if (std.unicode.utf8ValidateSlice(bytes)) return bytes;
-    const size = std.fmt.count("{}", .{std.unicode.fmtUtf8(bytes)});
-    const text = memory.allocator().alloc(u8, size) catch {
-        memory.refuse_full();
-        return "";
-    };
-    return std.fmt.bufPrint(text, "{}", .{std.unicode.fmtUtf8(bytes)}) catch unreachable;
 }
 
 /// Takes a CALL's args apart, in order. Past their end it gives zeros and

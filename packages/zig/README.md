@@ -18,15 +18,17 @@ types:
 - workers, crons, and the actions a worker submits (`submitted_prefetch`);
 - packed files, `ctx.call`, a write's expected rows, `keep` beside a refusal, and
   revoking a user;
-- the fingerprint of the actions' code in READY: it is 0, "unknown";
-- the place of a failure, the line to open: it is always empty;
-- a query with a byte that is not ASCII: the request is refused, where the
-  TypeScript adapter reads it.
+- the place of a failure, the line to open: it is always empty.
 
-A route is given at most four parameters, its path's and its query's together. An id
-of zero is no id: `ctx.id` is zero when the route gave none, and a statement or an
-item that is given it is refused. `ctx.random` with an empty or too long name stops
-the process, where TypeScript fails the request.
+A route is given at most four parameters, its path's and its query's together. That is
+the framework's limit and not this adapter's (`max_route_params` in
+`src/dte/parse.zig`): a route with more is a build error in every project. An id of
+zero is no id: `ctx.id` is zero when the route gave none, and a statement or an item
+that is given it is refused.
+
+What a CALL holds, or an action gives a function of `kissly`, fails that request by
+name and the process answers the next. Only a panic in an action's own code ends it:
+an index past its end, an `unreachable`, an `assert` of its own.
 
 ## The two commands
 
@@ -56,6 +58,7 @@ The pipe:
 - Each frame, both ways, is `[len: u32 LE][frame]`, with no checksum: `packages/ts/src/replay.ts`.
 - Answers go to the descriptor in `FRAMEWORK_REPLAY_FD`, and one below 3 is refused: `packages/ts/src/bin/framework-replay.ts`.
 - The first frame written is a READY, before any CALL is read: `packages/ts/src/replay.ts`.
+- That READY's fingerprint of the actions' code is the first 16 bytes of a SHA-256, read big-endian, and a hash of 0 is said as 1; which files are hashed, and in what form, is each adapter's (`fingerprint.zig` here): `packages/ts/src/fingerprint.ts`.
 - That READY names the process 1, never a live one's, and the role of requests: `packages/ts/src/replay.ts`.
 - The process ends when its input does; an input that ends inside a frame is an error: `packages/ts/src/replay.ts`.
 - Standard output and standard error are the developer's terminal: `src/replay_command.zig`.
@@ -64,6 +67,7 @@ Reading a CALL:
 
 - Bytes of a path or a body that are not UTF-8 become U+FFFD, and a byte order mark is kept: `packages/ts/src/dispatch.ts`.
 - `route` is given a path's parameters as they were sent, not percent-decoded: `packages/ts/src/routing.ts`.
+- A query is read in two steps. Its raw bytes are read as UTF-8 first; then `+` and `%XX` are read in each name and value, and the bytes that gives are read as UTF-8 again. So a raw C3 beside `%a9` is two U+FFFD and not `é`. The server's own reader takes a query of ASCII alone: `packages/ts/test/query_param_vectors_test.ts`.
 - A `// query` parameter with the name of a path's takes its place: `packages/ts/src/route_request.ts`.
 - A second trip whose body is empty has the data `{}`: `packages/ts/src/dispatch.ts`.
 - The row sets are in the order of the action's prefetch keys, and a set with no row still has its columns' names: `src/dte/protocol.zig`.

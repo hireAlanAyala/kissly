@@ -2544,7 +2544,10 @@ fn build_zig_adapter(
         .optimize = options.optimize,
     });
     app.imports_add(tests.root_module, options.stdx_module);
-    for ([_][]const u8{ "frames", "param_vectors", "json_vectors", "answer_vectors" }) |name| {
+    for ([_][]const u8{
+        "frames",              "param_vectors", "json_vectors", "answer_vectors", "random_vectors",
+        "query_param_vectors",
+    }) |name| {
         tests.root_module.addAnonymousImport(b.fmt("{s}.json", .{name}), .{
             .root_source_file = b.path(b.fmt("packages/vectors/{s}.json", .{name})),
         });
@@ -2553,7 +2556,18 @@ fn build_zig_adapter(
     const paths = b.addOptions();
     paths.addOptionPath("program", program.getEmittedBin());
     tests.root_module.addOptions("paths", paths);
+    tests.root_module.addImport("fingerprint", app.fingerprint);
     steps.test_zig_adapter.dependOn(&test_run(b, tests, "test-zig-adapter").step);
+
+    const fingerprint_tests = test_add(b, .{
+        .name = "adapter-fingerprint-test",
+        .root_source_file = b.path(directory ++ "/fingerprint.zig"),
+        .target = options.target,
+        .optimize = options.optimize,
+    });
+    fingerprint_tests.root_module.addImport("stdx", options.stdx_module);
+    const fingerprint_run = test_run(b, fingerprint_tests, "test-zig-adapter");
+    steps.test_zig_adapter.dependOn(&fingerprint_run.step);
 
     // An action that is not of its shape does not compile, and is told
     // why: each mistake alone, and the words it must be answered with.
@@ -2630,6 +2644,11 @@ const adapter_mistakes = [_]struct { []const u8, []const u8 }{
             "length, or read less of each row",
     },
     .{
+        "render_key",
+        "error: a field of mistakes.mistakes.PrefetchKey has a name of 256 bytes; the most is " ++
+            "255 (prefetch_key_max)",
+    },
+    .{
         "render_column",
         "error: the field `at` of the row mistakes.mistakes.RowPointer is a *u32, which " ++
             "no column gives. It is a bool, a whole number of at most 64 bits, a float, text " ++
@@ -2656,6 +2675,8 @@ const AdapterApp = struct {
     sdk: *std.Build.Module,
     /// The project's actions, and the table of them.
     actions: *std.Build.Module,
+    /// What all of it hashes to, for READY.
+    fingerprint: *std.Build.Module,
 
     fn imports_add(
         app: *const AdapterApp,
@@ -2695,17 +2716,35 @@ fn adapter_app(
     _ = source.addCopyDirectory(b.path(scan_dir), "", .{});
     const actions_root = source.addCopyFile(table, "actions.generated.zig");
 
+    // Of the files in the repository, and not of their copies: it reads
+    // them, so it is run again when one of them is another.
+    const fingerprint = b.addRunArtifact(b.addExecutable(.{
+        .name = "actions-fingerprint",
+        .root_source_file = b.path(directory ++ "/fingerprint.zig"),
+        .target = b.graph.host,
+    }));
+    fingerprint.setCwd(b.path("."));
+    fingerprint.addFileArg(project_file);
+    fingerprint.addFileArg(table);
+    for ([_][]const u8{ scan_dir, directory ++ "/src" }) |path| {
+        fingerprint.addArg(path);
+        files_input_add(b, fingerprint, path);
+    }
+    const fingerprint_file = fingerprint.addOutputFileArg("fingerprint.generated.zig");
+
     const app: AdapterApp = .{
         .protocol = b.createModule(.{ .root_source_file = b.path("src/adapter_protocol.zig") }),
         .project = b.createModule(.{ .root_source_file = project_file }),
         .sdk = b.createModule(.{ .root_source_file = b.path(directory ++ "/src/sdk.zig") }),
         .actions = b.createModule(.{ .root_source_file = actions_root }),
+        .fingerprint = b.createModule(.{ .root_source_file = fingerprint_file }),
     };
     app.protocol.addImport("stdx", options.stdx_module);
     app.protocol.addOptions("build_options", options.build_options);
     app.sdk.addImport("stdx", options.stdx_module);
     app.sdk.addImport("protocol", app.protocol);
     app.sdk.addImport("project", app.project);
+    app.sdk.addImport("fingerprint", app.fingerprint);
     app.actions.addImport("kissly", app.sdk);
     return app;
 }

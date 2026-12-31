@@ -47,7 +47,9 @@ test "route_prefetch: a read by its id: the action, the id, its data and one rea
 
 test "route_prefetch: data from a body and a query; a list; no id" {
     var call: Bytes = .{};
-    call.route_prefetch(0, 2, "/notes?other=1&pinned=yes", "{\"name\":\"a \\\"b\\\" \xc3\xa9\"}");
+    // The other parameter is not ASCII: the query is read all the same.
+    const path = "/notes?other=\xc3\xa9\xff&pinned=yes";
+    call.route_prefetch(0, 2, path, "{\"name\":\"a \\\"b\\\" \xc3\xa9\"}");
     const result = try bytes.answer("route_prefetch", call.slice());
     try testing.expectEqual(wire.ResultFlag.success, result.flag);
 

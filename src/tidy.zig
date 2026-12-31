@@ -2350,12 +2350,13 @@ const DeadFilesDetector = struct {
             "archive_names.zig",
             // The Zig sidecar's adapter (`build_zig_adapter` in build.zig):
             // what it takes from the server, the root of the module a
-            // project's actions import, its tests, and the actions that
-            // must not compile.
+            // project's actions import, its tests, the actions that must
+            // not compile, and the tool that hashes its source.
             "adapter_protocol.zig",
             "sdk.zig",
             "adapter_test.zig",
             "mistakes.zig",
+            "fingerprint.zig",
             // Benchmark binaries — each is its own build.addExecutable root.
             "aegis_checksum_benchmark.zig",
             "bridge_benchmark.zig",

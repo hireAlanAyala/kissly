@@ -22,9 +22,11 @@ const wire = protocol.wire;
 ///
 /// Why 4 MiB: the request's text is at most `cell_value_max` (64 KiB)
 /// of path and as much of body, each byte of which becomes three when it
-/// is not UTF-8 (384 KiB); the data is written once and read once, a
-/// string of it copied when it holds an escape, and a list of it grown by
-/// halves (under 1 MiB for 64 KiB of the shortest elements); the context
+/// is not UTF-8 (384 KiB), and a query's parameters are decoded each in a
+/// copy of their own, on the first trip alone, which has no context; the
+/// data is written once and read once, a string of it copied when it holds
+/// an escape, and a list of it grown by halves (under 1 MiB for 64 KiB of
+/// the shortest elements); the context
 /// is at most `context_size_max` (1 MiB). Twice what those come to. A
 /// page of it that no CALL touches is never the machine's.
 /// What an excess gets: the CALL fails, the limit named.
@@ -87,8 +89,8 @@ const Arena = struct {
         _: usize,
     ) ?[*]u8 {
         const values: *Arena = @ptrCast(@alignCast(context));
-        assert(alignment.toByteUnits() <= 16);
-        const start = alignment.forward(values.used);
+        const base = @intFromPtr(&values.buffer);
+        const start = alignment.forward(base + values.used) - base;
         if (size > arena_size or start > arena_size - size) return null;
         values.used = @intCast(start + size);
         values.touched = @max(values.touched, values.used);
