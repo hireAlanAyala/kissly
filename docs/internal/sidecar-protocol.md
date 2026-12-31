@@ -1067,8 +1067,9 @@ an answer that refuses with writes or dispatches and a keep byte of 0
 fails, none of them applied (the failure page, "nothing was changed",
 cause `refusal_unkept` in the failure record). The handle said its
 refusal keeps them with `keep: true` beside its status; the keep byte
-is then 1. A keep byte other than 0 or 1, or 1 beside `ok`, breaks the
-protocol. The adapter sends what the handle returned, and the build
+is then 1. A keep byte other than 0 or 1, or 1 beside an `ok` that is one of the
+operation's statuses, breaks the protocol; beside a status the operation
+does not have, the keep byte says nothing. The adapter sends what the handle returned, and the build
 refuses the handle that can answer this (`write_before_refusal`).
 
 The status is one the build read in the operation's handle: its

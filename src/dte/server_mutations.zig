@@ -269,6 +269,10 @@ pub fn ServerMutationsType(comptime App: type, comptime Server: type) type {
             // Pair: the turn is only ever the first one's (`invariants`).
             if (server.mutation_turn) |holder| assert(holder == index);
             server.mutation_turn = index;
+            // Its rows are read next, and its transaction rests on them:
+            // they are the database's as it is now, with what another
+            // program committed since the tick, and all of one state.
+            server.state_machine.storage.reads_release();
             return true;
         }
 

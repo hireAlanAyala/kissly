@@ -217,11 +217,17 @@ fn bind_file(stmt: *c.sqlite3_stmt, index: c_int, file: []const u8) void {
     bind_ok(c.sqlite3_bind_text(stmt, index, file.ptr, @intCast(file.len), null));
 }
 
-/// A write of ours in the transaction under way. False when SQLite refused
-/// it (a full disk): the caller rolls back, as for any write that fails.
+/// A write of ours, in the transaction under way or with none
+/// (`holds_end`). False when SQLite refused it (another program's lock, a
+/// full disk). In a transaction the caller rolls back, as for any write
+/// that fails. With none there is nothing to roll back, and nothing is
+/// left that says there is: the write is still owed, and its caller sees
+/// to it.
 fn written(storage: anytype, stmt: *c.sqlite3_stmt) bool {
+    const in_transaction_before = storage.in_transaction();
     if (c.sqlite3_step(stmt) == c.SQLITE_DONE) return true;
-    storage.own_write_failed("pack: write refused", "a file that is deleted or held");
+    const what = "a file that is deleted or held";
+    storage.own_write_failed("pack: write refused", what, in_transaction_before);
     return false;
 }
 
@@ -329,6 +335,8 @@ pub fn held(storage: anytype, file: []const u8) bool {
 pub fn holds_end(storage: anytype, op: u64, dispatch: u8, at_ms: i64) Ended {
     assert(op > 0);
     assert(at_ms > 0);
+    // With no transaction it is a write by itself.
+    storage.reads_release();
     storage_file.framework_statement_begin();
     defer storage_file.framework_statement_end();
 
@@ -430,6 +438,7 @@ pub fn erase_next(
 /// nothing.
 pub fn erased(storage: anytype, file: []const u8) bool {
     assert(!storage.in_transaction());
+    storage.reads_release();
     storage_file.framework_statement_begin();
     defer storage_file.framework_statement_end();
 
@@ -446,6 +455,9 @@ pub fn erased(storage: anytype, file: []const u8) bool {
 /// False when it could not be done now (a reader holds the journal).
 pub fn sync(storage: anytype) bool {
     assert(!storage.in_transaction());
+    // This connection's own reads, held at an older state, would be the
+    // reader that keeps it from finishing.
+    storage.reads_release();
     storage_file.framework_statement_begin();
     defer storage_file.framework_statement_end();
 
@@ -506,6 +518,7 @@ pub const PutBack = struct {
 /// in the copy is not one of ours; the copy is then not used.
 pub fn put_back(storage: anytype, clock_ms: i64, as: RestoredAs) ?PutBack {
     assert(!storage.in_transaction());
+    storage.reads_release();
     assert(clock_ms > 0);
     storage_file.framework_statement_begin();
     defer storage_file.framework_statement_end();

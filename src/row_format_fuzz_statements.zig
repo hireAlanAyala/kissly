@@ -261,7 +261,10 @@ pub const Pair = struct {
             assert(storage.statements.running == null);
             var next = c.sqlite3_next_stmt(storage.db, null);
             while (next) |stmt| : (next = c.sqlite3_next_stmt(storage.db, stmt)) {
-                assert(c.sqlite3_stmt_busy(stmt) == 0);
+                // None is left at a row but the one that holds the reads
+                // (`Storage.reads_hold`).
+                const holds = storage.reads_held and stmt == storage.reads_hold_stmt;
+                assert((c.sqlite3_stmt_busy(stmt) != 0) == holds);
             }
         }
         const read_kept = pair.kept.tables_read_take();
