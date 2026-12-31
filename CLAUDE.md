@@ -50,6 +50,10 @@ Rules distilled from concrete incidents. Each one cost hours or a commit to reve
 
 - **When adding a new fuzzer, register it in CFO too.** Wiring `foo_fuzz.zig` into `src/fuzz_tests.zig` is half the job — the fuzzer also needs an entry in `src/scripts/cfo.zig`'s `Fuzzer` enum and weights table, or it gets zero continuous-fuzzing coverage and rides on smoke-seed luck alone. CFO calls `fuzz {tag_name}`, so enum tags must match `fuzz_tests.zig` Fuzzers exactly. The 2026-04-30 audit found four boundary fuzzers (`message_bus`, `worker_dispatch`, `codec`, `render`) registered in `fuzz_tests.zig` but missing from CFO entirely, plus a stale `sidecar` entry that referenced a non-existent fuzzer (silently failing every CFO dispatch attempt for an unknown duration). The TB-shape testing-layer model — smoke for sanity, CFO for swarm coverage, VOPR/sim for correctness — only works when each layer is actually running. Verify `cfo.zig`'s roster matches `fuzz_tests.zig` whenever you touch either.
 
+- **Open the pull request and stop: one session lands.** Do not merge unless the owner told this session to. On 2026-12-31 two sessions merged without knowing of each other, and an hour of checks on four finished changes counted for nothing: a merge changes what the others were tested on. A pull request runs a short set of tests. The whole suite runs once, on the branch `landing`, for all that lands with it, and main gets that very commit (`src/scripts/land.sh`).
+  - Finished changes land together, at most four.
+  - A failed test is never run again before its log and its seed are kept.
+
 ## Grading anything made for developers
 
 **Before you measure, or believe a measurement of, a correctness tool, an experiment or a change for users of the framework, read `docs/internal/decision-grading-tools.md`.** A rule the developer did not think of, or a test they did not write, is theirs and never a miss of ours. Sort each fault into ours and theirs first, report the two apart, and count partial help. A total of both points at the wrong thing to build.
@@ -206,8 +210,8 @@ python3 site/build.py        # the whole of site/out (kissly.dev) from its sourc
 # (install: see the top of src/scripts/gates.sh). --docs: tidy only,
 # accepted for a commit of Markdown files only. --quick: the gates of
 # minutes (smoke, scan, example, unit-test, ledger), accepted on a
-# branch, never on main: its pull request runs the rest on GitHub, and is
-# merged only when every check there passed. Every mode first
+# branch, never on main: GitHub runs the rest before it lands
+# (src/scripts/land.sh). Every mode first
 # refuses a changed file over tidy's 256 KiB blob limit (a file tidy
 # exempts by name passes). A failing
 # gate's output is kept in .git/gates/failures/, and the run stops
@@ -1213,6 +1217,8 @@ An application's own business rules go in its schema (CHECK, UNIQUE: a write tha
 | `src/scripts/compare.zig` | `zig build scripts -- compare`: the example's server at the last commit measured and in the working tree, run in turn through the real sidecar on pinned cores, medians of five; the verdict and the line in `docs/internal/throughput-log.md` |
 | `src/scripts/pack_bucket.zig` | The contract test of uploaded files against a real bucket; needs an account, so no gate runs it |
 | `src/scripts/perf.zig` | `perf record` driver for hot-path profiling |
+| `src/scripts/ci_suite.sh` | Which jobs a run of CI starts, for a pull request, a push to `landing` and one to main; any doubt is everything. On main it asks `ci_proven.sh` whether the whole suite passed on that very commit. `ci_suite_test.sh` tests both, `land.sh` and `retry.sh` (CI's downloads, up to three times; never a test) |
+| `src/scripts/land.sh` | For the one session that lands: `prepare <PR>...` makes a commit of each finished pull request on top of main and pushes them to `landing`; `finish` pushes that commit to main when CI passed on it, and closes them |
 | `src/scripts/gaps.sh` | Kissly's own gaps tried again (`docs/internal/gap-loop.md`): each case in `gaps/` is a small application, right and wrong, given to `kissly check`; a closed gap that is missed, or an open one that is found, fails it. By hand, not in the gates |
 | `src/scripts/test_rust.sh` | `zig build test-rust` and CI's rust job (x86-64 and arm64): the pinned rustc or a failure, then `cargo fmt --check`, `cargo clippy --all-targets -D warnings` and `cargo test`, offline and locked, with RUSTFLAGS and compiler wrappers shut out, output under `.zig-cache/engine-target` |
 

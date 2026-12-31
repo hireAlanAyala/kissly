@@ -14,7 +14,7 @@
 # accepted for a commit that changes only Markdown files.
 #
 # A tree that passed only the quick gates (gates.sh --quick) is accepted
-# on a branch, whose pull request runs the rest on GitHub, and never on
+# on a branch, as GitHub runs the rest before it lands, and never on
 # main or on no branch.
 #
 # What cannot be read is a refusal too: a git command that fails says
