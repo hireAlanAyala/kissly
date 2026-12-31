@@ -143,7 +143,7 @@ pub fn restore(
     file: []const u8,
     as: RestoredAs,
 ) Error!void {
-    if (data_folder.restore_refused(arena, errors, data) catch true) return error.Refused;
+    if (data_folder.restore_refused(arena, errors, data, as) catch true) return error.Refused;
     if (try file_refused(errors, data, file, as)) return error.Refused;
     const folder = data_folder.folder_name(data);
     const made = if (posix.mkdir(folder, 0o700)) |_| true else |err| switch (err) {

@@ -128,6 +128,22 @@ export function handle(_ctx: HandleContext) {
   streams. The pages open them again by themselves, and come back
   rendered for the new user.
 
+### Back, after signing out
+
+**Back does not show that person's pages.** Whenever who is signed in on a
+browser changes, the server tells the browser to forget the pages it kept.
+There is nothing for you to write. While somebody stays signed in, Back
+works as ever.
+
+What stays yours:
+
+- A page that is open in another tab stays there until it is loaded again.
+  Mark a private page `// live` and it changes by itself.
+- What one person typed can be filled in for the next, where two share a
+  browser. Put `autocomplete="off"` on a field where that matters.
+- A browser signed out from somewhere else learns it at its next request.
+  Until then, Back shows what it kept.
+
 ## How long a sign-in lasts
 
 A sign-in lasts 30 days from the moment it was made. Using the site

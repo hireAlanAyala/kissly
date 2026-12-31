@@ -14,14 +14,19 @@
 // call answered what it must not; by the core's abort when the server
 // broke the protocol.
 
+#define _GNU_SOURCE
 #include <poll.h>
 #include <pthread.h>
+#include <sched.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/prctl.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -34,6 +39,7 @@ void sidecar_planted_set(uint8_t fault);
 // The protocol's numbers an adapter writes (src/dte/protocol.zig; the
 // driver asserts each against the server's own).
 enum { tag_call = 0x10, tag_result = 0x11, tag_query = 0x12, tag_query_result = 0x13 };
+enum { tag_ready = 0x20, ready_size = 48 };
 enum { flag_success = 0x00, query_mode_all = 0x01, query_answer_rows = 0x00 };
 enum { sql_max = 4096, worker_result_max = 4096, worker_result_data_min = 2 };
 
@@ -69,11 +75,25 @@ enum act {
   act_run_query = 10,
   // The same with one query: the core finds out at the run's finish.
   act_run_finish = 11,
+  // The adapter that keeps the server's socket itself: it connects and
+  // says READY, and the core is opened by sidecar_open_region.
+  act_region = 12,
+  // Close the descriptor the core gave to poll; then a process of
+  // requests waits, and a worker process closes its core.
+  act_descriptor = 13,
+  // Change the last byte of the SQL of every QUERY that has any.
+  act_corrupt_query = 14,
+  // act_region, with a READY whose fingerprint is not the handlers'.
+  act_ready_wrong = 15,
 };
 
 static uint64_t seed;
 static enum act act;
 static sidecar_core *core;
+// act_region: the server's socket, which is this process's and not the
+// core's.
+static int own_socket = -1;
+static int own_start;
 
 static void fail(const char *format, ...) {
   va_list args;
@@ -185,6 +205,16 @@ static sidecar_frame *frame_make(uint8_t **bytes) {
 // Idle after a take that found nothing, or a reply not there yet.
 // Whether the server has ended.
 static int idle(uint32_t idle_ms) {
+  if (own_start) {
+    // The core has no socket: its wait only sleeps, and the end of the
+    // server is the process's own to find.
+    if (idle_ms == 0) return 0;
+    expect(sidecar_wait(core, 0), SIDECAR_OK, "wait, a core with no socket");
+    struct pollfd fds = {own_socket, POLLIN, 0};
+    uint8_t byte;
+    if (poll(&fds, 1, (int)idle_ms) <= 0) return 0;
+    return recv(own_socket, &byte, 1, MSG_DONTWAIT) == 0;
+  }
   if (act != act_loop) {
     if (idle_ms == 0) return 0;
     return sidecar_wait(core, idle_ms) == SIDECAR_ENDED;
@@ -432,6 +462,8 @@ static void workers_run(void) {
     if (act == act_run_finish) queries = 1;
     for (uint32_t query = 0; query < queries; query++) {
       uint32_t len = query_build(out, request_id, query);
+      // [..][sql][mode][no parameters]: the SQL's last byte of content.
+      if (act == act_corrupt_query && len > 25) out[len - 3] ^= 1;
       if (act == act_misuse) {
         uint32_t reply_len = 0;
         expect(sidecar_reply(core, ticket, frame, &reply_len), SIDECAR_NO_QUERY, "reply, no query");
@@ -482,17 +514,54 @@ static void workers_run(void) {
   }
 }
 
+// Every function of the header that takes a core or opens one, by
+// number: the first call of a fork's child may be any of them.
+enum { core_calls = 16 };
+
+static void core_call(int which, sidecar_frame *frame) {
+  sidecar_call call;
+  sidecar_info info;
+  sidecar_counters counters;
+  sidecar_ready_options ready = {0, {0}, {0}};
+  sidecar_options options = {NULL, 0};
+  sidecar_region_options region = {"none", 1, SIDECAR_ROLE_REQUESTS, 0, NULL};
+  sidecar_core *other = NULL;
+  sidecar_frame *made = NULL;
+  uint8_t byte = 0;
+  uint32_t number = 0;
+  int descriptor = 0;
+  switch (which) {
+    case 0: sidecar_take(core, frame, &call); break;
+    case 1: sidecar_finish(core, 32, NULL, 0); break;
+    case 2: sidecar_stopped(core, 32); break;
+    case 3: sidecar_query(core, 32, &byte, 1); break;
+    case 4: sidecar_reply(core, 32, frame, &number); break;
+    case 5: sidecar_collected(core, 32); break;
+    case 6: sidecar_wait(core, 0); break;
+    case 7: sidecar_wait_arm(core, &number); break;
+    case 8: sidecar_wait_descriptor(core, &descriptor); break;
+    case 9: sidecar_info_read(core, &info); break;
+    case 10: sidecar_counters_read(core, &counters); break;
+    case 11: sidecar_frame_open(core, &byte, 1, &made); break;
+    case 12: sidecar_ready(core, &ready); break;
+    case 13: sidecar_open(&options, &other); break;
+    case 14: sidecar_open_region(&region, &other); break;
+    case 15: sidecar_close(core); break;
+    default: fail("no such call");
+  }
+}
+
 // A child made by fork calls the core: the core stops it there, with a
-// line. With the planted core it is not stopped, and has the region too.
-static void fork_check(sidecar_frame *frame) {
+// line, whichever function it calls first. With the planted core it is
+// not stopped, and has the region too.
+static void fork_check(sidecar_frame *frame, int which) {
   int words[2];
   if (pipe(words) != 0) fail("pipe");
   pid_t child = fork();
   if (child < 0) fail("fork");
   if (child == 0) {
     dup2(words[1], 2);
-    sidecar_call call;
-    sidecar_take(core, frame, &call);
+    core_call(which, frame);
     _exit(0);
   }
   close(words[1]);
@@ -507,11 +576,203 @@ static void fork_check(sidecar_frame *frame) {
   int status = 0;
   if (waitpid(child, &status, 0) != child) fail("waitpid");
   if (!WIFSIGNALED(status) || WTERMSIG(status) != SIGABRT) {
-    fail("a child made by fork used the core and was not stopped");
+    fail("a child made by fork used the core and was not stopped (call %d)", which);
   }
   if (strstr(said, "kissly core: used in a child made by fork") != said) {
     fail("the child's line: %s", said);
   }
+}
+
+// --- A timer signal shorter than a wait ---
+
+static volatile sig_atomic_t signals;
+
+static void on_timer(int signal) {
+  (void)signal;
+  // Three seconds of signals inside one wait: it does not return.
+  if (++signals > 3000) {
+    static const char said[] = "transfer_client: a wait did not return while signals arrived\n";
+    if (write(2, said, sizeof(said) - 1) < 0) _exit(8);
+    _exit(9);
+  }
+}
+
+// A signal every millisecond, and a wait of thirty seconds: the wait
+// returns OK at the first signal. One that started again at every signal
+// would never return.
+static void signals_check(sidecar_core *waiting, const char *what) {
+  struct sigaction action;
+  memset(&action, 0, sizeof(action));
+  action.sa_handler = on_timer;
+  // A poll is not started again by the kernel, with this or without.
+  action.sa_flags = SA_RESTART;
+  if (sigaction(SIGALRM, &action, NULL) != 0) fail("sigaction");
+  struct itimerval every = {{0, 1000}, {0, 1000}}, never = {{0, 0}, {0, 0}};
+  signals = 0;
+  if (setitimer(ITIMER_REAL, &every, NULL) != 0) fail("setitimer");
+  expect(sidecar_wait(waiting, 30000), SIDECAR_OK, what);
+  if (setitimer(ITIMER_REAL, &never, NULL) != 0) fail("setitimer");
+  if (signals == 0) fail("%s: it returned before a signal arrived", what);
+  signal(SIGALRM, SIG_IGN);
+}
+
+// --- A core opened by the region's name ---
+
+static void region_name(char *out, size_t size, int worker) {
+  const char *shm = getenv("SHM");
+  if (shm == NULL) fail("SHM is not set");
+  snprintf(out, size, "%s%s", shm, worker ? "-workers" : "");
+}
+
+// May this process run on one processor only, or on all it had.
+static cpu_set_t processors;
+
+static int processors_one(int one) {
+  cpu_set_t set = processors;
+  if (one) {
+    CPU_ZERO(&set);
+    for (int cpu = 0; cpu < CPU_SETSIZE; cpu++) {
+      if (!CPU_ISSET(cpu, &processors)) continue;
+      CPU_SET(cpu, &set);
+      break;
+    }
+  }
+  if (sched_setaffinity(0, sizeof(set), &set) != 0) fail("sched_setaffinity");
+  return CPU_COUNT(&processors);
+}
+
+// A second core of this process, on the same region under an id the
+// server gives no CALL: what sidecar_open_region refuses, what a core
+// with no socket answers, and what it counts. It never reaches a slot.
+static void region_second_check(int worker, uint64_t process) {
+  char name[128];
+  uint8_t message[256];
+  region_name(name, sizeof(name), worker);
+  uint32_t role = worker ? SIDECAR_ROLE_WORKER : SIDECAR_ROLE_REQUESTS;
+  sidecar_region_options options = {name, process, role, sizeof(message), message};
+  sidecar_core *second = NULL;
+  // The core this process has for the region is the one of sidecar_open.
+  expect(sidecar_open_region(&options, &second), SIDECAR_OUT_OF_ORDER, "region, this process's");
+  options.role = 3;
+  expect(sidecar_open_region(&options, &second), SIDECAR_INVALID, "region, a role that is none");
+  options.role = role;
+  options.region = "no/such";
+  expect(sidecar_open_region(&options, &second), SIDECAR_REFUSED, "region, a path");
+  if (strstr((const char *)message, "has a / in it") == NULL) fail("region, a path: %s", message);
+  if (second != NULL) fail("a refused open gave a core");
+  options.region = name;
+  options.process = process + 1000000;
+
+  // Opened while the process may run on one processor: a look that
+  // finds nothing gives the processor up, and is counted.
+  int count = processors_one(1);
+  expect(sidecar_open_region(&options, &second), SIDECAR_OK, "region");
+  processors_one(0);
+  expect(sidecar_open_region(&options, &second), SIDECAR_OUT_OF_ORDER, "region, a second time");
+
+  sidecar_info info;
+  expect(sidecar_info_read(second, &info), SIDECAR_OK, "region, info");
+  if (info.process != options.process || info.role != role) fail("region, info");
+  sidecar_ready_options ready = {0, {0}, {0}};
+  int descriptor = -7;
+  expect(sidecar_ready(second, &ready), SIDECAR_OUT_OF_ORDER, "region, ready");
+  expect(sidecar_wait_descriptor(second, &descriptor), SIDECAR_OUT_OF_ORDER, "region, descriptor");
+  if (descriptor != -7) fail("a refused call stored a descriptor");
+  expect(sidecar_wait(second, 1), SIDECAR_OK, "region, wait");
+  signals_check(second, "wait, a core with no socket, under a timer signal");
+
+  uint8_t *bytes = malloc(SIDECAR_FRAME_MAX);
+  sidecar_frame *frame = NULL;
+  sidecar_call call;
+  sidecar_counters counters = {77};
+  expect(sidecar_counters_read(second, NULL), SIDECAR_INVALID, "counters, nowhere");
+  expect(sidecar_frame_open(second, bytes, SIDECAR_FRAME_MAX, &frame), SIDECAR_OK, "region, frame");
+  expect(sidecar_counters_read(second, &counters), SIDECAR_OK, "counters");
+  if (counters.yields != 0) fail("a core that never looked counted %llu yields",
+                                 (unsigned long long)counters.yields);
+  for (uint64_t looks = 1; looks <= 3; looks++) {
+    expect(sidecar_take(second, frame, &call), SIDECAR_NONE, "region, take");
+    expect(sidecar_counters_read(second, &counters), SIDECAR_OK, "counters");
+    if (counters.yields != looks) fail("%llu looks on one processor counted %llu yields",
+                                       (unsigned long long)looks,
+                                       (unsigned long long)counters.yields);
+  }
+  expect(sidecar_close(second), SIDECAR_OK, "region, close");
+  expect(sidecar_counters_read(second, &counters), SIDECAR_OUT_OF_ORDER, "counters, closed");
+
+  // Opened with more than one processor: nothing is given up.
+  if (count > 1) {
+    expect(sidecar_open_region(&options, &second), SIDECAR_OK, "region, again");
+    expect(sidecar_frame_open(second, bytes, SIDECAR_FRAME_MAX, &frame), SIDECAR_OK, "frame");
+    expect(sidecar_take(second, frame, &call), SIDECAR_NONE, "region, take");
+    expect(sidecar_counters_read(second, &counters), SIDECAR_OK, "counters");
+    if (counters.yields != 0) fail("a look on %d processors gave the processor up", count);
+    expect(sidecar_close(second), SIDECAR_OK, "region, close");
+  }
+  free(bytes);
+}
+
+// The frame checksum of the protocol: CRC-32 of the length, 4 bytes
+// little-endian, then the bytes (src/dte/shm_layout.zig, crc_frame).
+static uint32_t crc_bytes(uint32_t crc, const uint8_t *bytes, uint32_t len) {
+  for (uint32_t at = 0; at < len; at++) {
+    crc ^= bytes[at];
+    for (int bit = 0; bit < 8; bit++) crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1)));
+  }
+  return crc;
+}
+
+// act_region: the whole start by the adapter's own hand. The region by
+// its name, then the server's socket and READY, which the core of
+// sidecar_open would have done.
+static void region_start(int worker, uint64_t process) {
+  char name[128];
+  uint8_t message[256];
+  region_name(name, sizeof(name), worker);
+  uint32_t role = worker ? SIDECAR_ROLE_WORKER : SIDECAR_ROLE_REQUESTS;
+  sidecar_region_options options = {name, process, role, sizeof(message), message};
+  sidecar_status opened = sidecar_open_region(&options, &core);
+  if (opened == SIDECAR_REFUSED) fail("open_region: %s", (const char *)message);
+  expect(opened, SIDECAR_OK, "open_region");
+
+  const char *sock = getenv("SOCK");
+  struct sockaddr_un address;
+  memset(&address, 0, sizeof(address));
+  address.sun_family = AF_UNIX;
+  if (sock == NULL || strlen(sock) >= sizeof(address.sun_path)) fail("SOCK");
+  strcpy(address.sun_path, sock);
+  own_socket = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+  if (own_socket < 0 || connect(own_socket, (struct sockaddr *)&address, sizeof(address)) != 0) {
+    fail("the server's socket %s", sock);
+  }
+  // [length, big-endian][checksum, little-endian], then READY:
+  // [tag][protocol][registry][process][fingerprint][digest][role].
+  uint8_t frame[8 + ready_size] = {0, 0, 0, ready_size};
+  uint8_t *ready = frame + 8;
+  ready[0] = tag_ready;
+  ready[1] = (uint8_t)(SIDECAR_PROTOCOL >> 8);
+  ready[2] = (uint8_t)SIDECAR_PROTOCOL;
+  ready[3] = 0x01, ready[4] = 0x02, ready[5] = 0x03, ready[6] = 0x04;
+  u64_write(ready + 7, process);
+  for (int byte = 0; byte < 16; byte++) {
+    ready[15 + byte] = (uint8_t)(0xA0 + byte);
+    ready[31 + byte] = (uint8_t)(0xB0 + byte);
+  }
+  if (act == act_ready_wrong) ready[15] ^= 1;
+  ready[47] = (uint8_t)role;
+  const uint8_t length[4] = {ready_size, 0, 0, 0};
+  uint32_t crc = ~crc_bytes(crc_bytes(0xFFFFFFFFu, length, 4), ready, ready_size);
+  for (int byte = 0; byte < 4; byte++) frame[4 + byte] = (uint8_t)(crc >> (8 * byte));
+  if (send(own_socket, frame, sizeof(frame), MSG_NOSIGNAL) != (ssize_t)sizeof(frame)) {
+    fail("READY was not sent");
+  }
+
+  // No socket of the core's: nothing of one, and a take at once.
+  sidecar_ready_options said = {0, {0}, {0}};
+  int descriptor = -1;
+  expect(sidecar_ready(core, &said), SIDECAR_OUT_OF_ORDER, "ready, a core with no socket");
+  expect(sidecar_wait_descriptor(core, &descriptor), SIDECAR_OUT_OF_ORDER,
+         "wait_descriptor, a core with no socket");
 }
 
 int main(int argc, char **argv) {
@@ -537,6 +798,22 @@ int main(int argc, char **argv) {
   expected = malloc(SIDECAR_FRAME_MAX);
   const char *role = getenv("FRAMEWORK_ROLE");
   int worker = role != NULL && strcmp(role, "worker") == 0;
+  if (sched_getaffinity(0, sizeof(processors), &processors) != 0) fail("sched_getaffinity");
+  own_start = act == act_region || act == act_ready_wrong;
+  if (own_start) {
+    region_start(worker, strtoull(getenv("FRAMEWORK_PROCESS"), NULL, 10));
+    if (worker) workers_run();
+    else requests_run();
+    // The core never learns of the end: it still answers as before it.
+    sidecar_call none;
+    sidecar_frame *last = NULL;
+    uint8_t *last_bytes = malloc(SIDECAR_FRAME_MAX);
+    expect(sidecar_frame_open(core, last_bytes, SIDECAR_FRAME_MAX, &last), SIDECAR_OK, "frame");
+    expect(sidecar_take(core, last, &none), SIDECAR_NONE, "take, after the end, no socket");
+    expect(sidecar_wait(core, 1), SIDECAR_OK, "wait, after the end, no socket");
+    expect(sidecar_close(core), SIDECAR_OK, "close");
+    return 0;
+  }
 
   uint8_t message[512];
   sidecar_options options = {message, sizeof(message)};
@@ -550,7 +827,10 @@ int main(int argc, char **argv) {
   expect(sidecar_frame_open(NULL, bytes, SIDECAR_FRAME_MAX, &frame), SIDECAR_INVALID,
          "frame, no core");
   expect(sidecar_open(NULL, &core), SIDECAR_INVALID, "open, no options");
-  if (sidecar_open(&options, &core) != SIDECAR_OK) fail("open: %s", (const char *)message);
+  // A refusal is REFUSED and nothing else, with its words.
+  sidecar_status opened = sidecar_open(&options, &core);
+  if (opened == SIDECAR_REFUSED) fail("open: %s", (const char *)message);
+  expect(opened, SIDECAR_OK, "open");
   sidecar_core *again = NULL;
   expect(sidecar_open(&options, &again), SIDECAR_OUT_OF_ORDER, "open, a second time");
   if (again != NULL) fail("a refused open gave a core");
@@ -588,7 +868,23 @@ int main(int argc, char **argv) {
   expect(sidecar_wait_descriptor(core, &descriptor), SIDECAR_OK, "wait_descriptor");
   if (descriptor < 0) fail("the descriptor is %d", descriptor);
   expect(sidecar_take(core, (sidecar_frame *)bytes, &call), SIDECAR_INVALID, "take, no frame");
-  if (act == act_fork || act == act_misuse) fork_check(frame);
+  if (act == act_fork) fork_check(frame, 0);
+  if (act == act_misuse) {
+    for (int which = 0; which < core_calls; which++) fork_check(frame, which);
+  }
+  if (act == act_misuse) {
+    signals_check(core, "wait, under a timer signal");
+    region_second_check(worker, info.process);
+  }
+  if (act == act_descriptor) {
+    // The descriptor is the core's: closed by the adapter, the core's
+    // next look at it stops the process, with a line, and so does the
+    // core's own close of it.
+    close(descriptor);
+    if (worker) sidecar_close(core);
+    else sidecar_wait(core, 1);
+    fail("the core used a descriptor that was closed, and said nothing");
+  }
 
   if (worker) workers_run();
   else requests_run();

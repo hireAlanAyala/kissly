@@ -12,9 +12,19 @@
    sidecar_wait_arm. The functions that take a ticket are for any
    thread. No function may be called from a signal handler: the thread
    the signal interrupted may hold a slot's lock. A child made by fork
-   never uses a core: it has its parent's memory and not its place with
-   the server, and the core aborts such a child at its first call, with
-   a line on standard error.
+   never uses a core, its parent's or one it would open: it has its
+   parent's memory and not its place with the server, and the core
+   aborts such a child at its first call, with a line on standard
+   error. A program that wants children with cores forks before its
+   first open, or starts each child as a program of its own (exec).
+
+   Link the library once in a process. Two copies of it (two shared
+   objects that each hold the archive) know nothing of each other's
+   cores: both open the same region as the same process, and both take
+   the same CALL. The archive shows the sidecar_ functions and no
+   other name, and takes four from the program's C library: environ,
+   getauxval, memcpy and memset. A program with no C library gives
+   them itself.
 
    A ticket names one CALL of one core, from the sidecar_take that gave
    it to the sidecar_finish that ends it. No number is a ticket twice
@@ -136,7 +146,8 @@ void sidecar_about_read(sidecar_about *out);
 /* A sidecar's start: find the region and the socket the server gave
    this process (its environment: SHM, SOCK, FRAMEWORK_ROLE,
    FRAMEWORK_PROCESS), map the region, connect. Before the handlers and
-   their libraries load. Then sidecar_ready.
+   their libraries load. Then sidecar_ready. The connect waits at most
+   five seconds for a server that does not accept, and is then REFUSED.
    OK; REFUSED, the words in options->message; OUT_OF_ORDER: this process
    has a core for that region and process id; BUSY; INVALID. */
 sidecar_status sidecar_open(const sidecar_options *options, sidecar_core **out);
@@ -155,12 +166,16 @@ sidecar_status sidecar_open_region(const sidecar_region_options *options,
 
 /* Give a core's place back: its region out of the map, its socket
    closed, its frames gone. The caller promises that no call is running
-   on the core on any thread, and that none starts. CALLs it holds are
-   not finished: the server gives them up as it does those of a process
-   that ended. The pointer is dead: a call with it answers OUT_OF_ORDER
-   until a later open is given the same place, and from then on it is
-   that core's pointer, where a ticket or a frame of the closed core is
-   NOT_HELD or INVALID.
+   on the core on any thread, and that none starts: nothing checks it,
+   and a call that is inside the core while it is closed reads memory
+   the close gave back. CALLs it holds are not finished: the server
+   gives them up as it does those of a process that ended. The pointer
+   is dead: a call with it answers OUT_OF_ORDER until a later open is
+   given the same place, and from then on it is that core's pointer. A
+   ticket of the closed core is NOT_HELD there. A frame of the closed
+   core is not: its pointer is INVALID until the new core has made as
+   many frames, and from then on names one of the new core's. Keep no
+   frame past the close of its core.
    OK; OUT_OF_ORDER: closed already; BUSY; INVALID. */
 sidecar_status sidecar_close(sidecar_core *core);
 
@@ -183,6 +198,10 @@ sidecar_status sidecar_frame_open(sidecar_core *core, uint8_t *bytes, uint32_t s
                                 sidecar_frame **out);
 
 /* The next CALL of this process's, copied into frame. The owning thread.
+   The copy replaces what the frame held, a CALL that is not finished
+   too, and the core does not know who still reads it: an adapter whose
+   handlers read a CALL in its frame after the next take gives each CALL
+   that can be held at once a frame of its own.
    OK, with a ticket: the slot is held until sidecar_finish.
    NONE: out->idle_ms is 0, take again at once (the core bounds that
    itself), or over 0: sleep at most that long, by sidecar_wait or by
@@ -229,7 +248,8 @@ sidecar_status sidecar_reply(sidecar_core *core, uint64_t ticket, sidecar_frame 
 sidecar_status sidecar_collected(sidecar_core *core, uint64_t ticket);
 
 /* Sleep at most ms milliseconds (SIDECAR_WAIT_MS_MAX at most), less when
-   the server's socket closes. It may return at once. With ms 0 it looks
+   the server's socket closes or a signal arrives: a signal ends the
+   sleep, with OK. It may return at once. With ms 0 it looks
    at the socket and never blocks. Allowed after sidecar_take answered
    NONE and after sidecar_reply answered WAITING. The owning thread.
    OK: look again; ENDED: the server closed the socket, exit;
@@ -249,8 +269,9 @@ sidecar_status sidecar_wait_arm(sidecar_core *core, uint32_t *ms);
 
 /* The descriptor a sleep after sidecar_wait_arm ends on: one for the life
    of the core, readable when the sleep should end. The adapter only
-   polls it for reading, and never reads, writes or closes it. Another
-   thread may poll it while the owning thread is in any call.
+   polls it for reading, and never reads, writes or closes it: the core
+   aborts the process, with a line, when it finds the descriptor closed.
+   Another thread may poll it while the owning thread is in any call.
    OK; OUT_OF_ORDER: before sidecar_ready, or the core has no socket;
    INVALID. */
 sidecar_status sidecar_wait_descriptor(sidecar_core *core, int *descriptor);

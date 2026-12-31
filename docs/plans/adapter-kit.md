@@ -33,6 +33,12 @@ fault against it as a library (`zig build test-transfer`). TypeScript runs on th
 core. Until the list there is done the checksum stays on every
 message. What depends on it is marked **[hole]**.
 
+**An adapter links the core once in a process.** Which cores are open is the
+library's own memory: two copies of it in one process (the adapter's native
+library and a plugin that carries its own) both open the same region as the
+same process, and both run the same request. The header says so and nothing
+checks it; a plugin reaches the core through its adapter, never by linking it.
+
 1. **One repository, each adapter in its own folder that owns its checks.** The
    kit is made so that it runs on a folder from anywhere, so a split later is a
    move. The owner's choice.

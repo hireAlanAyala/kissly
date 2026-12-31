@@ -374,10 +374,10 @@ test "handle answer: a write with no SQL is refused" {
 /// The most bytes of page a response carries, worked out here and not
 /// taken from the server's constants, so these tests check it: the send
 /// buffer (65,536) less the full page's header reserve (512), or less
-/// the event stream's headers with room for a cookie (352) and the
+/// the event stream's headers with room for a cookie (384) and the
 /// framing of an event of one line (102).
 const page_max_full = 65_536 - 512;
-const page_max_call = 65_536 - 352 - 102;
+const page_max_call = 65_536 - 384 - 102;
 
 /// A POST whose answer inserts the row of `email` and renders a page of
 /// `page_len`.
@@ -482,8 +482,8 @@ test "call: a page of many lines arrives with every line" {
 
 test "call: a page of only line breaks fits by its size once encoded" {
     // The worst case: each byte a line, 8 bytes in the event
-    // (`client_wire.event_size`). 8,135 fit a connection's buffer; one more
-    // borrows a large buffer; 16,327 fit that; one more is
+    // (`client_wire.event_size`). 8,131 fit a connection's buffer; one more
+    // borrows a large buffer; 16,323 fit that; one more is
     // refused whole, nothing applied, though it is far under the
     // budget of a page of one line.
     var h: TestHarness = undefined;
@@ -493,13 +493,13 @@ test "call: a page of only line breaks fits by its size once encoded" {
     h.connect_sidecar();
     h.connect_http();
 
-    const breaks = try std.testing.allocator.alloc(u8, 16_328);
+    const breaks = try std.testing.allocator.alloc(u8, 16_324);
     defer std.testing.allocator.free(breaks);
 
     @memset(breaks, '\n');
 
     const emails = [_][]const u8{ "a", "b", "c" };
-    for ([_]usize{ 8_135, 8_136, 16_327 }, emails) |page_len, email| {
+    for ([_]usize{ 8_131, 8_132, 16_323 }, emails) |page_len, email| {
         var answer = try answer_with_page_bytes(email, breaks[0..page_len]);
         defer answer.deinit();
 
@@ -539,7 +539,7 @@ test "call: a page of only line breaks fits by its size once encoded" {
 /// worked out here as `page_max_full` is: less the header reserve, or
 /// less the event stream's headers and the framing of one event.
 const page_large_max_full = 131_072 - 512;
-const page_large_max_call = 131_072 - 352 - 102;
+const page_large_max_call = 131_072 - 384 - 102;
 /// The SDK's `page_max`: the least of every form's budget, the engine's
 /// live document's (131,072 less the header reserve and the document's
 /// wrapping with its answer script, 240). Over it, a sidecar broke the

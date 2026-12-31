@@ -55,6 +55,7 @@ const failure_record = @import("failure_record.zig");
 const failure_words = @import("failure_words.zig");
 const cross_site = @import("cross_site.zig");
 const client_wire = @import("client_wire.zig");
+const http_response = @import("http_response.zig");
 
 /// What the server knows about a request it could not carry out, and
 /// so what the page may tell the reader.
@@ -262,7 +263,7 @@ pub const response_size_max: u32 = size_max: {
             }
         }
     }
-    break :size_max size + auth.set_cookie_header_max;
+    break :size_max size + http_response.cookie_header_max;
 };
 
 comptime {
@@ -273,7 +274,7 @@ comptime {
 }
 
 /// Copy a navigation's failure page for `outcome` into `buffer`, in `words`, with
-/// the `set_cookie` header line when there is one (the server's: a new
+/// the `set_cookie` header lines when there are any (the server's: a new
 /// visitor's cookie, or the session change of writes saved and not
 /// shown), and the operation's `reference` when it held a slot; returns
 /// its length. The caller sends it and closes the connection.
@@ -287,9 +288,7 @@ pub fn write(
     assert(buffer.len >= response_size_max);
     assert(words_valid(outcome, words));
     if (set_cookie) |cookie_header| {
-        assert(cookie_header.len == auth.set_cookie_header_max);
-        assert(std.mem.startsWith(u8, cookie_header, "Set-Cookie: "));
-        assert(std.mem.endsWith(u8, cookie_header, "\r\n"));
+        assert(http_response.cookie_header_valid(cookie_header));
     }
     if (reference) |value| assert(value != 0);
     switch (words) {
@@ -315,7 +314,7 @@ pub fn write(
 
 fn write_bytes(buffer: []u8, comptime bytes: []const u8, set_cookie: ?[]const u8) u32 {
     const head_len = comptime response_head_len(bytes);
-    comptime assert(bytes.len + auth.set_cookie_header_max <= response_size_max);
+    comptime assert(bytes.len + http_response.cookie_header_max <= response_size_max);
     var pos: usize = 0;
     stdx.copy_disjoint(.exact, u8, buffer[0..head_len], bytes[0..head_len]);
     pos += head_len;
@@ -496,7 +495,7 @@ pub fn write_development(
 ) u32 {
     assert(buffer.len >= development_response_size_max);
     assert(words_valid(outcome, words));
-    if (set_cookie) |cookie_header| assert(cookie_header.len == auth.set_cookie_header_max);
+    if (set_cookie) |cookie_header| assert(http_response.cookie_header_valid(cookie_header));
     const shown: ?*const Shown = if (reference) |value| shown: {
         assert(value != 0);
         const shown = &development.shown.?;
@@ -1110,7 +1109,7 @@ pub fn write_engine(
     development: ?*const Development,
 ) u32 {
     assert(buffer.len >= engine_response_size_max);
-    if (set_cookie) |cookie_header| assert(cookie_header.len == auth.set_cookie_header_max);
+    if (set_cookie) |cookie_header| assert(http_response.cookie_header_valid(cookie_header));
     const pos = sse.encode_headers(buffer, set_cookie, retry_ms);
     const event_len = write_engine_event(buffer[pos..], notice, build, reference, development);
     assert(pos + event_len <= engine_response_size_max);
@@ -1573,12 +1572,17 @@ test "failure page: outcome_of finds none in a page that is not one" {
 }
 
 test "failure page: a cookie's header sits among the headers, the body unchanged" {
-    const cookie = "Set-Cookie: __Host-visit_id=" ++ "a" ** auth.cookie_value_max ++
+    const cookie_line = "Set-Cookie: __Host-visit_id=" ++ "a" ** auth.cookie_value_max ++
         "; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=31536000\r\n";
-    comptime assert(cookie.len == auth.set_cookie_header_max);
+    comptime assert(cookie_line.len == auth.set_cookie_header_max);
     var plain: [response_size_max]u8 = undefined;
     var with_cookie: [response_size_max]u8 = undefined;
-    for (std.enums.values(Outcome)) |outcome| {
+    // A new visitor's, and that of a change of who is signed in.
+    const cookies = [_][]const u8{
+        cookie_line,
+        cookie_line ++ http_response.clear_site_data_header,
+    };
+    for (cookies) |cookie| for (std.enums.values(Outcome)) |outcome| {
         const plain_len = write(&plain, outcome, .outcome, null, 0x1234);
         const len = write(&with_cookie, outcome, .outcome, cookie, 0x1234);
         try testing.expectEqual(plain_len + cookie.len, len);
@@ -1588,7 +1592,7 @@ test "failure page: a cookie's header sits among the headers, the body unchanged
         try testing.expect(std.mem.endsWith(u8, parsed.head, cookie));
         try testing.expectEqual(@as(?Outcome, outcome), outcome_of(parsed.body));
         try testing.expectEqual(@as(?u128, 0x1234), reference_of(parsed.body));
-    }
+    };
 }
 
 test "failure page: the reference is on the page, and read back; none without it" {

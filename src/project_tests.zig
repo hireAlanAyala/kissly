@@ -36,6 +36,9 @@ const EntryHeader = @import("dte/wal.zig").EntryHeader;
 const project_tests_items = @import("project_tests_items.zig");
 const project_tests_secrets = @import("project_tests_secrets.zig");
 const project_tests_start = @import("project_tests_start.zig");
+const project_tests_benchmark_rates = @import("project_tests_benchmark_rates.zig");
+const project_tests_benchmark_slower = @import("project_tests_benchmark_slower.zig");
+const project_tests_benchmark_trial = @import("project_tests_benchmark_trial.zig");
 const project_tests_trial = @import("project_tests_trial.zig");
 const project_tests_types = @import("project_tests_types.zig");
 const failure_page = @import("dte/failure_page.zig");
@@ -850,6 +853,7 @@ comptime {
     _ = @import("project_tests_whole_numbers.zig");
     _ = @import("project_tests_reasons.zig");
     _ = @import("project_tests_places.zig");
+    _ = @import("project_tests_sign_out.zig");
     _ = @import("project_tests_said_once.zig");
     _ = @import("project_tests_handoff.zig");
     _ = @import("project_tests_write_places.zig");
@@ -2129,6 +2133,8 @@ test "scaffolded project: a cron runs at its interval and dispatches a worker" {
 
     // And on a database put back as a trial neither runs, but by name.
     try project_tests_trial.check(shell, project);
+    // And `kissly benchmark` runs neither, on the copy it makes.
+    try project_tests_benchmark_trial.check(shell, project);
 }
 
 /// Write `refused` at `path` in the project, build, and expect the build
@@ -2840,6 +2846,30 @@ test "example shop: a visitor signs in with a code, is signed in on later reques
         "action            .request_login_code(",
         "same: the answer is the recorded one, byte for byte (",
     }, &.{});
+}
+
+test "example shop: a benchmark plays the program's requests back for the three rates" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    const project = try project_scaffold_example(shell);
+    defer std.fs.cwd().deleteTree(project) catch {};
+
+    try project_tests_benchmark_rates.check(shell, project);
+}
+
+test "example shop: a benchmark says SLOWER of the action that was made slower, and of a rate" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    const project = try project_scaffold_example(shell);
+    defer std.fs.cwd().deleteTree(project) catch {};
+
+    try project_tests_benchmark_slower.check(shell, project);
 }
 
 test "example shop: signed in on two browsers, one signs out the other and stays" {

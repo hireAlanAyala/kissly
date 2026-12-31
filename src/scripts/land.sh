@@ -6,7 +6,8 @@
 #   bash src/scripts/land.sh finish          when CI passed on `landing`
 #
 # prepare: one commit for each pull request on top of main, with its author,
-# title and text, as GitHub's squash makes it. It refuses on a conflict. Then
+# title and text, as GitHub's squash makes it. It refuses on a conflict. One
+# built on another of them is named after it, and adds only its own part. Then
 # it pushes the branch `landing`, where CI runs the whole suite once, for all.
 # finish: pushes that commit to main, if the suite passed on exactly it, and
 # closes the pull requests. Never forced: git refuses when main has moved,
@@ -32,7 +33,7 @@ prepare() {
     [ $# -ge 1 ] || refuse "no pull request is named"
     [ $# -le 4 ] || refuse "more than four at once: a failure would not say whose it is"
     [ "$(printf '%s\n' "$@" | sort -u | wc -l)" = $# ] || refuse "one is named twice"
-    local landing base tip tree head pull user login number
+    local landing base tip tree head pull user login number earlier from heads=()
     landing=$(landing_read) || refuse "$remote could not be read"
     git fetch --quiet "$remote" refs/heads/main
     base=$(git rev-parse FETCH_HEAD)
@@ -45,7 +46,16 @@ prepare() {
         git fetch --quiet "$remote" "refs/pull/$number/head"
         head=$(git rev-parse FETCH_HEAD)
         [ "$head" = "$(jq -r .head.sha <<<"$pull")" ] || refuse "#$number was just pushed to"
-        tree=$(git merge-tree --write-tree --name-only "$tip" "$head") ||
+        # Built on an earlier one here: that one is in `tip` as one commit,
+        # which git does not know for it, so git is told where it began.
+        from=()
+        for earlier in "${heads[@]}"; do
+            if git merge-base --is-ancestor "$earlier" "$head"; then
+                from=("--merge-base=$earlier")
+            fi
+        done
+        heads+=("$head")
+        tree=$(git merge-tree --write-tree --name-only "${from[@]}" "$tip" "$head") ||
             refuse "#$number conflicts with main or with one before it:"$'\n'"$tree"
         [ "$tree" != "$(git rev-parse "$tip^{tree}")" ] || refuse "#$number changes nothing"
         # The author as GitHub writes one: the account's own address there.

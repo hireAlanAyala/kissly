@@ -229,7 +229,9 @@ signals {"message":"Saved"}
 - Two headers are added: `Content-Security-Policy: script-src 'self';
   object-src 'none'; base-uri 'none'`, and never `Cache-Control:
   no-store`, which would keep the page out of the browser's
-  back/forward cache. Styles are not restricted. The header reserve
+  back/forward cache. Styles are not restricted. Since 2026-12-31 a page
+  also says `Vary: Cookie` (`decision-sessions.md`, "Back after signing
+  out"). The header reserve
   grows from 384 bytes to 512, and every budget and pinned test with
   it.
 

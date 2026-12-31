@@ -36,8 +36,9 @@ pub const SessionChange = union(enum) {
         };
     }
 
-    /// The change sets this browser's cookie: it signs in or out. A
-    /// plain revoke changes no browser's cookie by itself.
+    /// The change is to this browser: it signs in or out. A plain
+    /// revoke names a user and no browser; when the user is the one
+    /// signed in here, `Identity.user_changed` says so.
     pub fn changes_browser(session: SessionChange) bool {
         return switch (session) {
             .none, .revoke => false,
@@ -89,6 +90,24 @@ pub const Identity = struct {
     /// The response sets the cookie even with no session change.
     pub fn cookie_stale(identity: *const Identity) bool {
         return identity.is_new_visitor or identity.user_ended;
+    }
+
+    /// The user this browser has from this answer on, zero for nobody,
+    /// when the answer changes who is signed in on it; null when it does
+    /// not. It does when the handle signed in or out, when it revoked the
+    /// user signed in here, and when the session the cookie named was
+    /// over. A new visitor alone is no change: nobody was signed in.
+    pub fn user_changed(identity: *const Identity, session: SessionChange) ?u128 {
+        if (identity.cookie_stale()) assert(identity.user == 0);
+        return switch (session) {
+            .sign_in, .revoke_sign_in => |user| user,
+            .sign_out => 0,
+            .revoke => |user| {
+                assert(user != 0);
+                return if (user == identity.user or identity.user_ended) 0 else null;
+            },
+            .none => if (identity.user_ended) 0 else null,
+        };
     }
 };
 

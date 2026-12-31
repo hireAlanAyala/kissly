@@ -52,7 +52,8 @@ export function addressOwn() {
 
 // options.pages: how many windows the browser starts with (its inspector
 // cannot open one); newPage gives the next. options.insecure: a certificate
-// nobody signed is accepted (a proxy's own, in a measurement).
+// nobody signed is accepted (a proxy's own, in a measurement). options.flags:
+// more of MiniBrowser's.
 export async function launch(options = {}) {
   const browser = find('CLIENT_WEBKIT', browserPaths, 'WebKitGTK\'s MiniBrowser')
   const compositor = find('CLIENT_WEBKIT_COMPOSITOR', compositorPaths, 'a Wayland compositor to run it unseen')
@@ -98,7 +99,8 @@ export async function launch(options = {}) {
       if (sway.exitCode !== null || waited > startMs) throw new Error(`${compositor} did not start: ${sway.output}`)
       await sleep(50)
     }
-    const mini = run(browser, ['--enable-developer-extras=true', ...(options.insecure === true ? ['--ignore-tls-errors'] : []), ...Array(pagesCount).fill('about:blank')],
+    const mini = run(browser, ['--enable-developer-extras=true', ...(options.insecure === true ? ['--ignore-tls-errors'] : []), ...(options.flags ?? []),
+      ...Array(pagesCount).fill('about:blank')],
       { ...environment, WAYLAND_DISPLAY: display, GDK_BACKEND: 'wayland', WEBKIT_INSPECTOR_HTTP_SERVER: inspector })
     for (let waited = 0; ; waited += 100) {
       const listed = await fetch(`http://${inspector}/`).then((r) => r.text(), () => '')

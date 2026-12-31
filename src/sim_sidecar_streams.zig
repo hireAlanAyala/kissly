@@ -31,6 +31,7 @@ const stdx = @import("stdx");
 const storage = @import("dte/storage.zig");
 const Trace = @import("trace.zig");
 const SimIO = @import("sim_io.zig").SimIO;
+const cache_headers_check = @import("sim_io.zig").cache_headers_check;
 const test_key = @import("sim_io.zig").test_key;
 const cookie_issued_ms = @import("sim_io.zig").cookie_issued_ms;
 const project = @import("project");
@@ -310,6 +311,46 @@ test "streams: a new visitor's cookie is set on its stream's answer" {
     try std.testing.expectEqual(call.visitor, cookie.visitor);
     try std.testing.expectEqual(@as(u128, 0), cookie.user);
     try std.testing.expectEqual(cookie.visitor, h.server.live.streams.entries[0].visitor);
+    // Nobody was signed in: no page of theirs to forget.
+    try std.testing.expect(!cache_headers_check(headers_of(&h, client_first)));
+}
+
+test "streams: a stream asked for after its session is over tells the browser to forget its pages" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.connect_sidecar();
+    // Signed in when its page was loaded: a live page left open past the
+    // 30 days learns it here, and by no other request.
+    h.io.cookie = .{ .signed = .{
+        .visitor = 1,
+        .user = 1,
+        .issued_ms = h.sm.now_ms - constants.session_lifetime_ms - std.time.ms_per_hour,
+    } };
+    for (0..constants.live_streams_per_visitor_max) |index| {
+        try stream_open(&h, client_first + index, order_path);
+        try expect_stream(&h, client_first + index, 0);
+        try std.testing.expect(cache_headers_check(headers_of(&h, client_first + index)));
+    }
+    // Refused, it is told so too.
+    const refused = client_first + constants.live_streams_per_visitor_max;
+    try client_connect(&h, refused);
+    stream_request(&h, refused, order_path);
+    try wait_closed(&h, refused, true);
+    _ = try refusal_retry(&h, refused);
+    try std.testing.expect(cache_headers_check(headers_of(&h, refused)));
+
+    // Its session valid, a stream says nothing of it.
+    h.io.cookie = cookie_of(2);
+    try stream_open(&h, refused + 1, order_path);
+    try std.testing.expect(!cache_headers_check(headers_of(&h, refused + 1)));
+}
+
+/// The headers a client was sent, each line with its CR LF.
+fn headers_of(h: *TestHarness, client: usize) []const u8 {
+    const bytes = received(h, client);
+    return bytes[0 .. std.mem.indexOf(u8, bytes, "\r\n\r\n").? + 2];
 }
 
 test "streams: a visitor's fifth is refused with a retry, before any CALL" {

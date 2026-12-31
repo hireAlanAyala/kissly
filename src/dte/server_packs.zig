@@ -661,7 +661,7 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
             );
             var text_buffer: [pack_pass.Answer.size_max]u8 = undefined;
             const text = said.write(&text_buffer);
-            comptime assert(256 + auth.set_cookie_header_max + pack_pass.Answer.size_max <=
+            comptime assert(256 + http_response.cookie_header_max + pack_pass.Answer.size_max <=
                 http.send_buf_max);
             const response = std.fmt.bufPrint(&conn.send_buf, "HTTP/1.1 200 OK\r\n" ++
                 "Content-Type: application/json\r\n" ++
@@ -741,7 +741,7 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
                 slot.sidecar.handle_session,
                 server.state_machine.secret_key,
             );
-            comptime assert(256 + auth.set_cookie_header_max + pack_store.link_size_max <=
+            comptime assert(256 + http_response.cookie_header_max + pack_store.link_size_max <=
                 http.send_buf_max);
             const written = std.fmt.bufPrint(&conn.send_buf, "HTTP/1.1 302 Found\r\n" ++
                 "Location: {s}\r\n" ++
