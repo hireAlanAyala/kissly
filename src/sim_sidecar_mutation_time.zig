@@ -183,6 +183,17 @@ fn clock_back_in_flight(path_second: []const u8) !void {
     try std.testing.expect(h.sm.now_us < first_us);
     try std.testing.expectEqual(first_us, h.server.pipeline_slots[holder].now_us);
 
+    // The process runs the first's CALL before the second's: which it
+    // takes first is its own affair.
+    if (two_trips) {
+        const second = for (h.server.pipeline_slots, 0..) |*slot, index| {
+            if (slot.stage == .route_prefetch_pending) break index;
+        } else return error.TestUnexpectedResult;
+        _ = h.sidecar.call_hold(second);
+        h.sidecar.tick();
+        h.sidecar.call_release(second);
+        h.sidecar.tick();
+    }
     const resps = h.wait_both_responses() orelse return error.TestUnexpectedResult;
     try resps.a.expect_ok();
     try resps.b.expect_ok();

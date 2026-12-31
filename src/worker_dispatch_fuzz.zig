@@ -44,6 +44,7 @@ const wd_mod = @import("dte/worker_dispatch.zig");
 const protocol = @import("dte/protocol.zig");
 const shm_layout = @import("dte/shm_layout.zig");
 const shm_process = @import("dte/shm_process.zig");
+const process_fault = @import("dte/testing/process_fault.zig");
 const FuzzArgs = @import("fuzz_lib.zig").FuzzArgs;
 const DummyStorage = @import("fuzz_lib.zig").DummyStorage;
 const PRNG = @import("stdx").PRNG;
@@ -58,6 +59,8 @@ const log = std.log.scoped(.fuzz);
 const owners = [_]u64{ 0xF021, 0xF022, 0xF023, 0xF024, 0xF025 };
 comptime {
     assert(owners.len < slot_count);
+    // The QUERY past the most is the last a run can hand over.
+    assert(shm_layout.exchanges_max == constants.worker_queries_max + 1);
 }
 
 const timeout_min_ticks = constants.worker_timeout_min_ms / constants.tick_ms;
@@ -80,8 +83,11 @@ const Run = struct {
     /// The run has come to its end: never twice (I3).
     ended: bool = false,
     queries: u8 = 0,
-    /// Its assignment (rule H).
+    /// Its assignment (rule H), and the ticket its process took it
+    /// under: none for a process reaped before it was sent, which takes
+    /// nothing.
     assignment: u64 = 0,
+    ticket: shm_process.Ticket = .none,
     /// Its process stored `done = g`: it stores nothing more.
     finished: bool = false,
     /// Its process handed the turn over and waits (stopping: its turn is
@@ -131,6 +137,8 @@ const Fuzz = struct {
     wd: *WorkerDispatch,
     models: [slot_count]Run = [_]Run{.{}} ** slot_count,
     phases: [owners.len]Phase = [_]Phase{.live} ** owners.len,
+    /// Each process's side of the region.
+    cores: [owners.len]shm_process.Core,
     counters: Counters = .{},
     prng: *PRNG,
     tick: u32 = 1,
@@ -156,7 +164,8 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
         wd.assignments_next.next = shm_layout.assignment_limit - step * left;
     }
 
-    var fuzz: Fuzz = .{ .wd = &wd, .prng = &prng };
+    var fuzz: Fuzz = .{ .wd = &wd, .prng = &prng, .cores = undefined };
+    for (&fuzz.cores, owners) |*core, owner| core.* = .init(&wd.region.?.slots, owner);
 
     for (0..events_max) |_| {
         fuzz.tick +%= 1;
@@ -406,7 +415,22 @@ fn fuzz_dispatch(fuzz: *Fuzz) void {
         .dispatched_tick = fuzz.tick,
         .timeout_ticks = timeout_ticks,
     };
+    if (fuzz.phases[owner_index(owner)] == .live) call_take(fuzz, slot);
     fuzz.counters.dispatches += 1;
+}
+
+/// The process the run in `slot` was given to takes its CALL.
+fn call_take(fuzz: *Fuzz, slot: u8) void {
+    const run = &fuzz.models[slot];
+    assert(run.ticket == .none);
+    var frame = shm_process.Frame.init(&process_buf);
+    const call = core_of(fuzz, slot).take(&frame).call;
+    assert(call.ticket.slot() == slot);
+    assert(call.ticket.assignment() == run.assignment);
+    assert(call.request_id == run.request_id);
+    assert(std.mem.eql(u8, call.name, "fuzz_worker"));
+    assert(std.mem.eql(u8, call.args, "fuzz_args"));
+    run.ticket = call.ticket;
 }
 
 /// Random bytes of `len`, in a buffer of this function's.
@@ -605,53 +629,67 @@ fn fuzz_not_an_answer(fuzz: *Fuzz) void {
     const how = fuzz.prng.enum_uniform(How);
     const not_an_answer = fuzz.prng.enum_uniform(NotAnAnswer);
     const pair = &wd.region.?.slots[slot];
-    // The bytes, length and CRC of a frame that is not this run's.
-    var frame_len: u32 = 0;
-    switch (not_an_answer) {
+    // The bytes of a frame that is not this run's, or whose checksum the
+    // process then has wrong.
+    const frame: []const u8 = frame: switch (not_an_answer) {
         .request_id_other => {
             const other = request_id +% fuzz.prng.range_inclusive(u64, 1, 1_000_000);
-            frame_len = frame_put(pair, result_tag, other, none[0..none_len]);
+            break :frame frame_build(result_tag, other, none[0..none_len]);
         },
         .checksum_bad, .tag_other => {
             const tag: u8 = if (not_an_answer == .tag_other) tag: {
                 const tags = [_]protocol.CallTag{ .call, .query_result, .ready };
                 break :tag @intFromEnum(tags[fuzz.prng.index(&tags)]);
             } else if (how == .turn) query_tag else result_tag;
-            frame_len = frame_put(pair, tag, request_id, none[0..none_len]);
+            break :frame frame_build(tag, request_id, none[0..none_len]);
         },
         .frame_short => {
             // Too short to be one: of a RESULT, the tag and part of the
             // request id; of a QUERY, its tag and request id alone, or
             // with an unknown mode.
-            var frame = [_]u8{0} ** 15;
+            const short = process_buf[0..15];
+            @memset(short, 0);
             if (how == .turn) {
-                frame[0] = query_tag;
-                std.mem.writeInt(u64, frame[1..9], request_id, .big);
-                frame[13] = 0xFF; // an unknown mode, after query_id and sql_len 0.
-                const len: usize = if (fuzz.prng.boolean()) 9 else 15;
-                frame_len = raw_put(pair, frame[0..len]);
-            } else {
-                frame[0] = result_tag;
-                frame_len = raw_put(pair, frame[0..fuzz.prng.range_inclusive(usize, 1, 8)]);
+                short[0] = query_tag;
+                std.mem.writeInt(u64, short[1..9], request_id, .big);
+                short[13] = 0xFF; // an unknown mode, after query_id and sql_len 0.
+                break :frame short[0..if (fuzz.prng.boolean()) 9 else 15];
             }
+            short[0] = result_tag;
+            break :frame short[0..fuzz.prng.range_inclusive(usize, 1, 8)];
         },
-        .nothing => frame_len = 0,
-    }
-    pair.header.response_len = frame_len;
-    pair.header.response_crc = shm_layout.crc_frame(frame_len, &pair.response);
-    if (not_an_answer == .checksum_bad) pair.header.response_crc +%= 1;
+        .nothing => &.{},
+    };
     const run = &fuzz.models[slot];
+    const core = core_of(fuzz, slot);
+    // A frame of this run goes through the core, and its checksum is
+    // spoilt after. One that is not is stored past the core, which looks
+    // at some of it itself: the refusal here is the server's.
     switch (how) {
-        .unhanded => {},
+        .unhanded => frame_plant(pair, frame),
         .finished => {
-            @atomicStore(u64, &pair.header.done, run.assignment, .seq_cst);
+            switch (not_an_answer) {
+                .checksum_bad, .nothing => {
+                    const finished = core.finish(run.ticket, frame);
+                    assert(finished == .ok);
+                },
+                .request_id_other, .frame_short, .tag_other => {
+                    process_fault.answer(core, run.ticket, frame);
+                },
+            }
             run.finished = true;
         },
-        .turn => {
-            const turn = shm_layout.exchange(run.assignment, @as(u64, run.queries) + 1);
-            @atomicStore(u64, &pair.header.turn, turn, .seq_cst);
+        .turn => switch (not_an_answer) {
+            .checksum_bad => {
+                const stood = core.query(run.ticket, frame);
+                assert(stood == .ok);
+            },
+            .request_id_other, .frame_short, .tag_other, .nothing => {
+                process_fault.query(core, run.ticket, frame);
+            },
         },
     }
+    if (not_an_answer == .checksum_bad) pair.header.response_crc +%= 1;
     const reply = pair.header.reply;
     wd.poll_completions(&DummyStorage{}, fuzz.tick);
     // Nothing is answered.
@@ -727,31 +765,23 @@ fn refused_query(fuzz: *Fuzz, slot: u8) void {
     const run = &fuzz.models[slot];
     const pair = &wd.region.?.slots[slot];
     const k: u64 = @as(u64, run.queries) + 1;
-    // Built in the process's own memory, then handed over.
-    const Frame = struct {
-        var bytes: [1 + 8 + 6 + std.math.maxInt(u16)]u8 = undefined;
-    };
-    const frame_len = shm_process.frame_write(&Frame.bytes, query_tag, run.request_id, payload);
-    const stood = shm_process.worker_query(
-        pair,
-        run.assignment,
-        run.owner,
-        k,
-        Frame.bytes[0..frame_len],
-    );
-    assert(stood == .stood);
+    const core = core_of(fuzz, slot);
+    const stood = core.query(run.ticket, frame_build(query_tag, run.request_id, payload));
+    assert(stood == .ok);
 
     const over_limit = run.queries == constants.worker_queries_max;
     wd.poll_completions(&DummyStorage{}, fuzz.tick);
     // Answered either way, on its turn: [tag][request_id][query_id] and
     // why there are no rows, under reply = g + k.
     assert(pair.header.reply == shm_layout.exchange(run.assignment, k));
-    const answer = pair;
-    const answered = answer.request[0..answer.header.request_len];
+    // Its process takes the answer.
+    var frame = shm_process.Frame.init(&process_buf);
+    const answered = core.reply(run.ticket, &frame).answer;
     const failed = protocol.parse_query_answer(answered[11..]).?.failed;
     if (over_limit) assert(failed.fault == .limit);
     assert(failed.text.len > 0);
-    assert(answer.request[0] == @intFromEnum(protocol.CallTag.query_result));
+    assert(answered[0] == @intFromEnum(protocol.CallTag.query_result));
+    run.queries += 1;
     if (over_limit) {
         const entry = &wd.entries[slot];
         assert(entry.state == .in_flight);
@@ -770,7 +800,6 @@ fn refused_query(fuzz: *Fuzz, slot: u8) void {
         fuzz.models[slot].stop_tick = fuzz.tick;
         fuzz.counters.ends_queries += 1;
     } else {
-        fuzz.models[slot].queries += 1;
         assert(wd.entries[slot].state == .in_flight);
         fuzz.counters.refused_queries += 1;
     }
@@ -841,12 +870,15 @@ fn fuzz_stopped_answer(fuzz: *Fuzz) void {
     const request_id = run.request_id;
     const Write = enum { empty, result, result_other, query, bytes };
     var write = fuzz.prng.enum_uniform(Write);
-    // A process that waits on its QUERY hands nothing more over.
-    if (run.waiting and write == .query) write = .empty;
+    // A process that waits on its QUERY, or has handed over the last it
+    // may, hands no other over.
+    const queries_spent = run.queries == shm_layout.exchanges_max;
+    if ((run.waiting or queries_spent) and write == .query) write = .empty;
     var payload: [protocol.worker_result_payload_max]u8 = undefined;
     switch (write) {
         .empty => {
-            shm_process.call_finish_nothing(pair, run.assignment, run.owner);
+            const finished = core_of(fuzz, slot).finish(run.ticket, &.{});
+            assert(finished == .ok);
             run.finished = true;
         },
         .result, .result_other => {
@@ -858,26 +890,23 @@ fn fuzz_stopped_answer(fuzz: *Fuzz) void {
             finish_result(fuzz, slot, id, payload[0..payload_len]);
         },
         .query => {
-            // A QUERY: [query_id][sql_len][sql][mode][param_count], the
-            // steps of `shm_process.worker_query` after its look at
-            // `cancel`.
+            // A QUERY: [query_id][sql_len][sql][mode][param_count]. The
+            // core looked at `cancel` before the stop and stores after it:
+            // here the two are one step, so it is stored past the core's
+            // look.
             const sql = "SELECT 1";
             std.mem.writeInt(u16, payload[0..2], 0, .big);
             std.mem.writeInt(u16, payload[2..4], sql.len, .big);
             stdx.copy_disjoint(.exact, u8, payload[4..][0..sql.len], sql);
             payload[4 + sql.len] = 0;
             payload[5 + sql.len] = 0;
-            const frame_len = frame_put(pair, query_tag, request_id, payload[0 .. 6 + sql.len]);
-            pair.header.response_len = frame_len;
-            pair.header.response_crc = shm_layout.crc_frame(frame_len, &pair.response);
-            const turn = shm_layout.exchange(run.assignment, @as(u64, run.queries) + 1);
-            @atomicStore(u64, &pair.header.turn, turn, .seq_cst);
+            const frame = frame_build(query_tag, request_id, payload[0 .. 6 + sql.len]);
+            process_fault.query(core_of(fuzz, slot), run.ticket, frame);
             run.waiting = true;
         },
         .bytes => {
             const payload_len = protocol.build_worker_result(&payload, .none);
-            const result = payload[0..payload_len];
-            pair.header.response_len = frame_put(pair, result_tag, request_id, result);
+            frame_plant(pair, frame_build(result_tag, request_id, payload[0..payload_len]));
         },
     }
     const reply = pair.header.reply;
@@ -1008,6 +1037,7 @@ fn fuzz_process_closes(fuzz: *Fuzz) void {
             }
             assert(wd.idle(owner));
             phase.* = .live;
+            process_new(fuzz, owner);
         },
         .closed => unreachable,
     }
@@ -1058,7 +1088,16 @@ fn fuzz_process_reaped(fuzz: *Fuzz) void {
         .closed => .live,
         .reaped => unreachable,
     };
-    if (phase.* == .live) assert(wd.idle(owner));
+    if (phase.* == .live) {
+        assert(wd.idle(owner));
+        process_new(fuzz, owner);
+    }
+}
+
+/// The id stands for a new process: it knows nothing of the last one's
+/// CALLs.
+fn process_new(fuzz: *Fuzz, owner: u64) void {
+    fuzz.cores[owner_index(owner)] = .init(&fuzz.wd.region.?.slots, owner);
 }
 
 fn owner_index(owner: u64) usize {
@@ -1075,25 +1114,44 @@ fn owner_index(owner: u64) usize {
 const result_tag = @intFromEnum(protocol.CallTag.result);
 const query_tag = @intFromEnum(protocol.CallTag.query);
 
-/// The process finishes the run in `slot` with a RESULT for
-/// `request_id`, `[tag][request_id u64 BE][payload]`: its bytes, length
-/// and CRC, then `done = g` (`shm_process.worker_finish`). Once.
-fn finish_result(fuzz: *Fuzz, slot: u8, request_id: u64, payload: []const u8) void {
+/// The processes' own memory, one frame at a time: a CALL or an answer
+/// being read, or a frame being built.
+var process_buf: [constants.frame_max]u8 = undefined;
+
+/// The core of the process that has the run in `slot`.
+fn core_of(fuzz: *Fuzz, slot: u8) *shm_process.Core {
     assert(slot < slot_count);
+    return &fuzz.cores[owner_index(fuzz.models[slot].owner)];
+}
+
+/// The process finishes the run in `slot` with a RESULT for
+/// `request_id`, `[tag][request_id u64 BE][payload]`. Once. The core
+/// refuses another request's: that is stored past it, for the server.
+fn finish_result(fuzz: *Fuzz, slot: u8, request_id: u64, payload: []const u8) void {
     const run = &fuzz.models[slot];
     assert(!run.finished);
-    const pair = &fuzz.wd.region.?.slots[slot];
-    shm_process.worker_finish(pair, run.assignment, run.owner, result_tag, request_id, payload);
+    const core = core_of(fuzz, slot);
+    const frame = frame_build(result_tag, request_id, payload);
+    if (request_id == run.request_id) {
+        const finished = core.finish(run.ticket, frame);
+        assert(finished == .ok);
+    } else {
+        process_fault.answer(core, run.ticket, frame);
+    }
     run.finished = true;
 }
 
-/// `[tag][request_id u64 BE][payload]` in the slot's answer area, and
-/// nothing stored in its header: its length.
-fn frame_put(pair: *WorkerDispatch.SlotPair, tag: u8, request_id: u64, payload: []const u8) u32 {
-    return shm_process.frame_write(&pair.response, tag, request_id, payload);
+/// `[tag][request_id u64 BE][payload]` in the process's own memory.
+fn frame_build(tag: u8, request_id: u64, payload: []const u8) []const u8 {
+    return process_buf[0..shm_process.frame_write(&process_buf, tag, request_id, payload)];
 }
 
-fn raw_put(pair: *WorkerDispatch.SlotPair, frame: []const u8) u32 {
-    stdx.copy_disjoint(.exact, u8, pair.response[0..frame.len], frame);
-    return @intCast(frame.len);
+/// What a process stopped between two stores leaves in the slot: a
+/// frame's bytes, length and CRC, and neither `turn` nor `done`. The core
+/// makes its stores in one call, so they are planted here.
+fn frame_plant(pair: *WorkerDispatch.SlotPair, frame: []const u8) void {
+    const len: u32 = @intCast(frame.len);
+    stdx.copy_disjoint(.exact, u8, pair.response[0..len], frame);
+    pair.header.response_len = len;
+    pair.header.response_crc = shm_layout.crc_frame(len, frame);
 }
