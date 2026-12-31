@@ -34,6 +34,12 @@ server, and the server sends each from its own memory. Nothing is read
 from the disk when a request comes, and no path is taken from a
 request: a server that is deployed is one file, as before.
 
+Under `kissly dev` the server reads them from the folder the build writes
+them to, `framework/assets/`, at the same addresses and with the same
+checks. So a saved stylesheet compiles nothing, and
+[the open pages](build-dev-deploy.md#develop-kissly-dev) are drawn with it
+in about a second.
+
 ## The address holds the file's digest
 
 The build does not serve `/assets/css/site.css`. It serves

@@ -1429,6 +1429,9 @@ fn build_project_tests(
     project_tests.root_module.addOptions("test_options", project_tests_options);
     // `constants.zig`, which a limit the tests read is worked out from.
     project_tests.root_module.addOptions("build_options", options.build_options);
+    // The server's bus, which makes its region with the C library's
+    // `shm_open` (`src/project_tests_handoff.zig`).
+    project_tests.linkLibC();
 
     // Several processes that share the tests, and a check after them that
     // every test ran.
@@ -2402,10 +2405,15 @@ fn build_client_tests(
     wire.setName("client wire");
     wire.has_side_effects = true;
     wire.step.dependOn(&explore.step);
+    // The tests' own connection to a browser.
+    const socket = b.addSystemCommand(&.{ "node", "packages/client/test/socket_test.js" });
+    socket.setName("client socket");
+    socket.has_side_effects = true;
+    socket.step.dependOn(&wire.step);
     const chromium = b.addSystemCommand(&.{ "node", "packages/client/test/browser_test.js" });
     chromium.setName("client browser: chromium");
     chromium.has_side_effects = true;
-    chromium.step.dependOn(&wire.step);
+    chromium.step.dependOn(&socket.step);
     // The stand-in's pages are written on the SDK's own page (test/sdk.js),
     // whose markup is searched in the native addon.
     chromium.step.dependOn(steps.native_addon);

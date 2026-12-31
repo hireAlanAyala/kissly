@@ -1,8 +1,7 @@
 # Plan: one core under every sidecar
 
-2026-12-30. Designed, and challenged by the two advisers. Nothing is built. It is
-begun when `kissly benchmark` is done, and steps 1 to 7 come before the first
-outside person.
+2026-12-30. Designed, and challenged by the two advisers. Steps 1 and 2
+are in (#219); step 3 is next. Steps 1 to 7 come before the first outside person.
 
 **One small core in Zig becomes the only code that touches the memory shared with
 the server.** TypeScript uses it first and its own C goes; the Zig sidecar comes
@@ -33,12 +32,19 @@ Reading rows and building answers stay in each language, as decided.
 
 Each step can be undone alone.
 
-- [ ] 1. The control socket leaves `/tmp`, where its name can be guessed and taken
-  first, for the data folder, open to its owner only.
-- [ ] 2. The tests that are missing, passed on today's code first: an abandoned
+- [x] 1. The control socket leaves `/tmp`, where its name can be guessed and taken
+  first, for the data folder, open to its owner only. (`site.db.sock`. The admin
+  socket is its owner's alone and stays in `/tmp`: its clients know a port and no
+  folder. Open, for the owner: give them the folder, or have them check who
+  answers.)
+- [x] 2. The tests that are missing, passed on today's code first: an abandoned
   handler; a stray write after the copy; no unplanted mismatch in the real
   server's log; nothing past a call's end reaches a handler; two answers
   swapped; start, stop, cancel and death. Node's newest version beside 22.
+  (Where each is: the changelog. The abandoned handler on the Zig process code is
+  on record as tests of today's wrong result, `shm_process.zig`; step 3 turns
+  them round. Node 26 has not run on GitHub yet: the first run there is the test
+  of the workflow.)
 - [ ] 3. The Zig process code takes the core's shape, and the abandoned handler
   changes nothing on it.
 - [ ] 4. The core as a library, and the transfer test: five million messages

@@ -74,6 +74,10 @@ error[program_failed]: the program that runs the tests could not be run
   = cause: {s}
   = help: `kissly check` builds it again
 
+error[folder_unmade]: the benchmark's build needs a folder of its own in <build_lock.benchmark_dir>/, and what is there is not one it made
+  = saved: nothing was started
+  = help: move what is in <build_lock.benchmark_dir>/ out of framework/, which is the build's
+
 error[benchmark_earlier_build]: the application at {s} does not build with this Kissly
   = saved: nothing was measured
   = cause: {s}
@@ -314,6 +318,20 @@ error[argument_value]: `--slower` is a share of the earlier time, from 1% to {d}
   = saved: nothing was started
   = help: write --slower=10%: the command then ends with 1 when an action is over a tenth slower. Never milliseconds
 
+error[benchmark_commit_unknown]: --against names a commit, and there is no `git` here to read it with
+  = saved: nothing was started
+  = help: install git, or open the terminal where it is installed. --against=none times this version alone
+
+error[benchmark_commit_unknown]: --against names a commit, and this folder is in no git repository
+  = saved: nothing was started
+  = cause: {s}
+  = help: `git init`, and a commit of what is here, is what a later version is held against. --against=none times this version alone
+
+error[benchmark_commit_unknown]: --against names a commit, and git refuses this folder
+  = saved: nothing was started
+  = cause: {s}
+  = help: do what git says there, and give the command again. --against=none times this version alone
+
 error[benchmark_commit_unknown]: --against names `{s}`, and {s} was not there at {s}
   = saved: nothing was started
   = help: take a later commit: `git log --oneline -- .` shows those that changed this folder
@@ -358,17 +376,23 @@ error[folder_unmade]: the folder for the benchmark's copies could not be made
   = cause: {s}
   = help: name a folder that can be written, and whose path is short, in TMPDIR
 
+error[disk_full]: <what>: the disk of the copies is full
+  --> {s}
+  = saved: nothing is kept; the copies are deleted
+  = cause: {s}
+  = help: make room in that folder{s}. Or name one on another disk in TMPDIR
+
 error[benchmark_rows_unreadable]: --rows names {s}, a backup with a migration that {s} has not
   --> {s}
   = saved: nothing is kept; the copies are deleted
   = cause: {s}
   = help: take {s}a backup made before that migration for --rows
 
-error[benchmark_rows_unreadable]: --rows names {s}, which is no backup of a database
+error[benchmark_rows_unreadable]: no copy could be made of {s}, which --rows names
   --> {s}
   = saved: nothing is kept; the copies are deleted
   = cause: {s}
-  = help: make one with `kissly backup --data=<folder> {s}`, or write --rows=none for empty tables
+  = help: --rows takes a file that `kissly backup` made of this project's database, or `none` for empty tables
 
 error[command_failed]: the empty tables for the benchmark could not be made
   = saved: nothing is kept; the copies are deleted
@@ -377,24 +401,24 @@ error[command_failed]: the empty tables for the benchmark could not be made
 
 error[server_ended]: the benchmark's server {s}
   = saved: nothing is kept; the copies are deleted
-  = cause: {s} was saved while the benchmark ran. The server said: {s}
-  = help: run it again, and save no file of src/ until it ends: `kissly dev` builds a saved file at once, over the files this server runs on
-
-error[server_ended]: the benchmark's server {s}
-  = saved: nothing is kept; the copies are deleted
   = cause: {s}
   = help: `kissly dev` starts the same server on the project's own data, and says what is wrong
 
 error[server_ended]: the benchmark's server could not be started
-  --> {s}/<server_path>
+  --> {s}/{s}
   = saved: nothing is kept; the copies are deleted
   = cause: {s}
-  = help: `kissly build` makes it again
+  = help: run it again: it is built again
 
 error[benchmark_trial_ran]: a worker or a cron ran on the benchmark's copy
   = saved: the copies are deleted; what it sent outside was sent
   = cause: its server did not say that the copy is a trial, so it runs them all. It was stopped before the program began. It said: {s}
   = help: this is a fault of Kissly's: send us the lines above
+
+error[server_ended]: the benchmark's server {s}
+  = saved: nothing is kept; the copies are deleted
+  = cause: asked for it, it gave this: {s}. Its log ends so, which may be of something else: {s}
+  = help: run it again. If it says the same, it is a fault of Kissly's: send us the lines above
 
 error[benchmark_program_failed]: the program <how> in round {d}
   = saved: nothing is kept; the copies are deleted
@@ -687,7 +711,7 @@ error[io_uring_off]: io_uring is turned off on this machine
 
 error[io_uring_blocked]: io_uring is blocked here
   = why: the server does its input and output with io_uring, and Docker and Podman do not let a container use it unless told to
-  = help: run `dev` outside the container, or start the container with `--security-opt seccomp=unconfined`
+  = help: run the command outside the container, or start the container with `--security-opt seccomp=unconfined`
 
 # src/dte/database_lock.zig
 
@@ -1029,7 +1053,13 @@ error[log_unnamed]: {s} does not say which log is its own
 error[argument_value]: --sidecar is the path of a socket, and this one has {d} bytes
   --> {s}
   = why: the system takes 1 to {d}
-  = help: give a shorter one, as /tmp/shop.sock
+  = help: give a shorter one, as /run/shop/handlers.sock
+
+error[data_name_long]: --data has {d} bytes, and at most {d} when the server starts the handlers' processes
+  --> {s}/<data_folder.sidecar_socket_name>
+  = saved: nothing was changed
+  = why: they connect to a socket in that folder, and the system takes a socket's path of at most {d} bytes
+  = help: name the folder by a shorter path. One counted from the folder the server is started in is as good: `cd /srv && kissly start --data=shop`
 
 error[argument_value]: --clock-is-right is a day, and `{s}` is none
   = help: write today's as `--clock-is-right={}`

@@ -20,7 +20,7 @@ export const plain = {
   // src/dom.js is the one place the platform's accessors are taken.
   dom: '*', ofNode: '*', ofElement: '*', ofDocument: '*', prototype: '*',
   // Constructors and namespaces of the platform: none is a node.
-  Object: '*', Function: '*', Node: '*',
+  Object: '*', Function: '*', Node: '*', Promise: '*',
   // Strings and arrays.
   list: ['length'], parts: ['length'], handlerPrefix: ['length'],
   // A decision's steps and an answer's items, in the order written.
@@ -30,6 +30,12 @@ export const plain = {
   text: ['length'], sent: ['length'], kept: ['length'],
   // The elements a placement's selector matched, spread into an array.
   found: ['length'],
+  // The repaint's lists of a head's links and styles, a control's files;
+  // the signal of an AbortController and a BroadcastChannel.
+  onPage: ['length'], loads: ['length'], styles: ['length'], wanted: ['length'], files: ['length'],
+  signal: ['addEventListener'], channel: ['close'],
+  // Its question for the places, and the word it adds to an attribute.
+  request: ['open'], openKept: ['length'],
   // An attribute node, an event, a response, a URLSearchParams, a number.
   attribute: ['name'], event: ['target'], response: ['body'], query: ['toString'], b: ['toString'],
   // The engine's records: a binding and its part, a step of a decision, a

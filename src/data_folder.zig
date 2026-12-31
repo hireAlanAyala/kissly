@@ -49,6 +49,49 @@ pub const restoring_name = database_name ++ ".restoring";
 pub const restored_name = database_name ++ ".restored";
 pub const replaced_prefix = database_name ++ ".replaced-";
 
+/// The socket the processes a server starts for the handlers connect to,
+/// when `--sidecar` names no other. In the folder, and its owner's alone
+/// (`open_unix_listener`, io.zig): it was named by the port in the
+/// machine's temporary folder, where another user could make the name
+/// first, and could connect. Each server has its own, since one folder
+/// has one server (`dte/database_lock.zig`); a killed server leaves it,
+/// and the next start on the folder takes its place.
+pub const sidecar_socket_name = database_name ++ ".sock";
+
+/// The most bytes of a Unix socket's path: the kernel's address holds
+/// 108, the last a zero (`sockaddr_un`, unix(7)).
+pub const socket_path_max = 107;
+
+comptime {
+    const address_path_size = @typeInfo(std.meta.FieldType(std.posix.sockaddr.un, .path)).array.len;
+    assert(socket_path_max == address_path_size - 1);
+}
+
+/// The longest name of a folder whose socket has a path: a start refuses
+/// a longer one (`main.zig`, `validate_config_opts`), since the socket
+/// can be nowhere else. What an excess gets: that refusal, before
+/// anything is made. A path counted from where the server is started is
+/// as good as a whole one, and shorter; the name goes when the processes
+/// are handed the socket itself (`docs/plans/sidecar-core.md`, step 8).
+pub const socket_folder_max = socket_path_max - "/".len - sidecar_socket_name.len;
+
+pub const SocketPathBuffer = [socket_path_max]u8;
+
+/// The socket of the folder `data`, as short as the folder was given.
+/// Null: the folder's name is too long for a socket to be in it.
+pub fn sidecar_socket_path(buffer: *SocketPathBuffer, data: []const u8) ?[]const u8 {
+    assert(data.len > 0);
+    const folder = folder_name(data);
+    if (std.mem.eql(u8, folder, ".")) return sidecar_socket_name;
+    if (folder.len > socket_folder_max) return null;
+    const slash = if (folder[folder.len - 1] == '/') "" else "/";
+    const path = std.fmt.bufPrint(buffer, "{s}{s}" ++ sidecar_socket_name, .{ folder, slash }) catch
+        unreachable;
+    assert(path.len <= socket_path_max);
+    assert(std.mem.endsWith(u8, path, sidecar_socket_name));
+    return path;
+}
+
 /// What a server and SQLite keep beside the database.
 const suffixes = [_][]const u8{ "-wal", "-shm", log_suffix, failures_suffix };
 
@@ -833,6 +876,25 @@ pub fn files_private(arena: std.mem.Allocator, db: []const u8) !void {
 // =====================================================================
 
 const testing = std.testing;
+
+test "sidecar_socket_path: in the folder, as short as it was given, or none" {
+    var buffer: SocketPathBuffer = undefined;
+    try testing.expectEqualStrings("site.db.sock", sidecar_socket_path(&buffer, ".").?);
+    try testing.expectEqualStrings("site.db.sock", sidecar_socket_path(&buffer, "./").?);
+    try testing.expectEqualStrings("data/site.db.sock", sidecar_socket_path(&buffer, "data").?);
+    try testing.expectEqualStrings("data/site.db.sock", sidecar_socket_path(&buffer, "data//").?);
+    try testing.expectEqualStrings("/site.db.sock", sidecar_socket_path(&buffer, "/").?);
+    try testing.expectEqualStrings(
+        "/var/lib/shop/site.db.sock",
+        sidecar_socket_path(&buffer, "/var/lib/shop").?,
+    );
+    // The longest folder: its socket's path is the kernel's longest.
+    const longest = "/" ++ "a" ** (socket_folder_max - 1);
+    try testing.expectEqual(socket_path_max, sidecar_socket_path(&buffer, longest).?.len);
+    try testing.expectEqual(null, sidecar_socket_path(&buffer, longest ++ "a"));
+    // A slash at its end is not counted.
+    try testing.expectEqual(socket_path_max, sidecar_socket_path(&buffer, longest ++ "/").?.len);
+}
 
 const Env = struct {
     arena_state: std.heap.ArenaAllocator,

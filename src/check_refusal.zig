@@ -21,6 +21,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
 const build_diagnostic = @import("build_diagnostic.zig");
+const check_names = @import("check_names.zig");
 const check_steps = @import("check_steps.zig");
 
 /// The most mistakes of one file that are kept: the build's own number
@@ -387,6 +388,8 @@ pub const Refusal = struct {
 pub const Refusals = struct {
     items: stdx.BoundedArrayType(Refusal, refusals_max) = .{},
     total: u32 = 0,
+    /// The project's, for the help. Null where a text is read of none.
+    names: ?*const check_names.Names = null,
 
     pub fn add(
         refusals: *Refusals,

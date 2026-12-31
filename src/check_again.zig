@@ -85,7 +85,7 @@ pub const Again = struct {
     }
 
     /// Null when the process ends or does not answer.
-    fn answer_get(
+    pub fn answer_get(
         process: *replay.HandlersProcess,
         call: []const u8,
         deadline: *replay.Deadline,

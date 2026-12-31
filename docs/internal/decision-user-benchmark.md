@@ -359,6 +359,85 @@ is never slower" drew its seed at each run, and failed one run in
 sixteen on a draw of four rounds (`faster`). The rule does not say
 never (`separation_min`); the test now has one seed, as the table's.
 
+## After the second attack
+
+`MEND-2.md`; A numbers are its. The rule over all of it: a verdict says
+only what was measured, and what could not be judged is said.
+
+**An action is named only when it is slower by itself (A1).** With one
+connection, as the guide tells, an action nobody touched was `SLOWER`
+when it was always sent right after the changed one: the handlers'
+process and the processor's caches are cold after a longer request, and
+garbage one action leaves is collected in another's time. "Alone with
+the server" does not make a time the action's own. So an action the
+rounds call slower is timed again: its own requests of the last round,
+sent by themselves on one connection, each with the reference it had,
+to a server on a fresh copy, a round of each version in turn, as many
+rounds as were counted, held to the same rule (`round.itself`,
+`verdict.by_itself`). It stays `SLOWER` when half of them, or all of
+them counted, are slower there too. Else the row is `cannot say: slower
+among the others (...), not sent by itself (...)`. Which request was
+which action's is told by their order (`requests.sequence`): the
+forwarder kept them in the order they came and the server's lines say
+when each was taken up. That holds only when no two were with the
+server at once and each reached an action; the pass then checks that
+only this action answered, as often, with the same statuses. Where the
+order does not tell, or the action is answered otherwise without the
+others (a page only a signed-in visitor gets), the row says it could
+not be timed by itself and is `cannot say`: the claim is dropped, not
+guessed. The cost is the slower action's requests again, twice a round,
+and the last round's requests of both versions held to the end (the
+forwarder's bound, 256 MiB each). Considered and not taken: naming only
+the action with the most added time (two changed actions lose one, and
+a victim alone is still named), and the reference in the server's line
+(a new argument on every request of a site).
+
+**The slow end is of every request, and the mean is held too (A2).** The
+times of the requests alone left out exactly the slow ones: a request
+of 27 ms is never alone when others come every 2 ms. `99 of 100 under`
+is now of all of an action's requests, and beside it what one request
+took with all counted (`sum_us`). Both are held to the rule beside the
+half. They hold waits, so neither makes an action `SLOWER`; an action
+is `the same` or `faster` only when both are too, and `cannot say` when
+either is slower or cannot be said (one request in 200 at 26 ms moves
+only the mean). On a machine at work for others these vary more than
+the half, so fewer rows are `the same` there. When the half is slower,
+how much slower is the most of the three, so a version worse at both
+ends is held to `--slower` by its worse one. `all together` is given
+whenever a request was not alone.
+
+**A rate of rounds that were not disturbed (A3).** One round `at least`
+made the line `at least`. Rounds where both figures are exact are
+judged by themselves and the line says of how many; rounds where only
+this version's is exact may say `SLOWER`, the earlier one's `faster`.
+Two `at least` are still not compared (ruling 1); the line gives the
+reason, and a fall to under half under the same reason is worded as
+something to look at.
+
+**A build of its own (A5).** The benchmark built this folder into
+`framework/`, the files a running `kissly dev` serves: dev's server went
+on until its handlers' process next started, and then every page failed
+with `build mismatch`. The run now builds into `framework/benchmark/<n>/`
+(`build_lock.benchmark_take`), marked as its own and swept by the next
+run when one was killed. So the version timed is fixed at the start: a
+file saved while it runs is in no time, the message for it is gone, and
+the header says when the folder or its commit changed meanwhile.
+`Later:` names the commit read before the build (A4e).
+
+**Reasons that are what was seen (A4).** No git, no repository and git
+refusing the folder (its own words kept) are three messages, none of
+them "no commit". A full disk is said as that, with the folder and what
+is free, and no help names the backup as the fault. When the server
+gives another answer than asked for, the answer is shown, and its log's
+last lines are said to be perhaps of something else; the wait for the
+counts is 30 seconds, not 5. Why two runs got no answer was not found.
+A hangup ends the run as Ctrl-C does; a `TMPDIR` that cannot be written
+and a kernel that refuses io_uring are refused before anything starts.
+
+**The exit, again (A6).** An action with under 1,000 requests no longer
+makes it 2 while another was judged: a program that signs in as the
+guide tells could never end with 0. A `cannot say` row shows its times.
+
 ## A computer that is not quiet
 
 Owner: "benchmark should warn if a computer isnt quiet"
@@ -456,6 +535,21 @@ the machine being at work for others; `the copy's data was in memory
 (...)`; the refusals of an empty `--against` or `--rows`, of a folder
 that was not there at the commit, of a backup with a migration a version
 has not; `another kissly benchmark is building ...: waiting for it`;
-`<file> was saved while the benchmark ran`; `TMPDIR is not used, as its
+`<file> was saved while the benchmark ran` (gone after the second
+attack: the build is the run's own); `TMPDIR is not used, as its
 path ...`; `the program did not end in the 5 seconds it was given: it is
 killed, with what it started`.
+
+After the second attack: `<action> is slower in your program: its
+requests are timed by themselves` and `about N minutes more, by the
+first run` (both on standard error); the reasons `slower among the
+others (...), not sent by itself (...)`, `...; not timed by itself:
+requests came at once, or reached no action`, `...: it is answered
+otherwise there`, `a few of its requests are far slower: a request X ms,
+was Y`, `half are not slower, and the rest cannot be said: ...`; `too
+little for N rounds to say` in place of `too close for N rounds`; the
+second line of a `cannot say` row, its times; `It changed while the
+benchmark ran: the times are of what it was at the start.`; on a rate's
+line `(N of M rounds; in the others ...)`, and under it `both are at
+least, as ...; this version's is N times lower: look at it` and
+`<commit>'s was at least in N of M rounds, as ...`.

@@ -2681,7 +2681,7 @@ passes can review them alongside TB's existing skips.
 ## TigerBeetle: their larger new pieces, and what else to borrow (owner, 2026-12-30)
 
 Later, not before the first person. The faults they mended are apart from
-this: `mvp-map.md`, "The order now", item 6. Neither part is begun.
+this: `mvp-map.md`, "The order now", item 4. Neither part is begun.
 
 **Bring in the larger pieces they made since we copied their code**
 (their commit 5d934474e of 2026-02-21). Each is decided on its own:
@@ -2797,3 +2797,14 @@ is searched for control characters in JavaScript, 25 microseconds a page. A plai
 loop in C takes 1. Without the check the rate rose by 23%. Keep the check, and do
 it in the native part that copies the page anyway. The checksum of what passes
 between the two processes is the next cost, 8% on each side.
+
+## A notice stays after a live part follows again (2026-12-30)
+
+Found while the gotchas of `guide/update-one-part.md` were tried. Looks only: the
+part itself is right in both.
+
+- [ ] A first call that failed says "This could not be done", and the notice stays
+  after a later call follows.
+- [ ] After 30 seconds with no place or no server, "No answer came. Please try
+  again." appears, and stays after the page follows again by itself.
+- [ ] When both are mended, their gotcha goes from the guide's page.

@@ -21,6 +21,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 
+const annotation_row_as_list = @import("annotation_row_as_list.zig");
 const diagnostic = @import("build_diagnostic.zig");
 const scanner = @import("annotation_scanner.zig");
 const sql_calls = @import("annotation_sql.zig");
@@ -63,6 +64,8 @@ pub fn check(
             call_check(diagnostics, ann, content, prefix, call);
         }
     }
+    // The other half of the choice between one row and a list.
+    annotation_row_as_list.check(diagnostics, annotations, files);
 }
 
 fn call_check(

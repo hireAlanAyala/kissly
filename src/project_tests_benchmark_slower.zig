@@ -80,6 +80,40 @@ fn starts(said: []const u8, start: []const u8) bool {
     return false;
 }
 
+/// What a build leaves for `kissly dev` to serve: every file of
+/// `framework/` by name, size and time written, in one number whatever
+/// their order. Not the benchmark's own folder, and not Kissly's package
+/// and guide, which every command writes again, each file renamed over
+/// the old one, the same bytes from the same program (`package_write`),
+/// nor the empty files the commands lock each other out with. `said`:
+/// each file counted is printed.
+fn served_files(dir: std.fs.Dir, said: bool) !u64 {
+    var framework = try dir.openDir("framework", .{ .iterate = true });
+    defer framework.close();
+
+    var walker = try framework.walk(std.testing.allocator);
+    defer walker.deinit();
+
+    var all: u64 = 0;
+    // Bounded by the files of a build.
+    while (try walker.next()) |entry| {
+        const own = [_][]const u8{ "benchmark", "node" ++ std.fs.path.sep_str, "guide" };
+        const skipped = for (own) |prefix| {
+            if (std.mem.startsWith(u8, entry.path, prefix)) break true;
+        } else false;
+        if (skipped or std.mem.endsWith(u8, entry.path, ".lock")) continue;
+        if (said) std.debug.print("framework/{s}\n", .{entry.path});
+        if (entry.kind != .file) continue;
+        const stat = try framework.statFile(entry.path);
+        var hash = std.hash.Wyhash.init(0);
+        hash.update(entry.path);
+        hash.update(std.mem.asBytes(&stat.size));
+        hash.update(std.mem.asBytes(&stat.mtime));
+        all ^= hash.final();
+    }
+    return all;
+}
+
 pub fn check(shell: *Shell, project: []const u8) !void {
     assert(std.fs.path.isAbsolute(project));
     const arena = shell.arena.allocator();
@@ -96,6 +130,7 @@ pub fn check(shell: *Shell, project: []const u8) !void {
     const planted = try std.mem.replaceOwned(u8, arena, handler, handle_before, handle_planted);
     try dir.writeFile(.{ .sub_path = handler_path, .data = planted });
 
+    const served_before = try served_files(dir, false);
     const result = try std.process.Child.run(.{
         .allocator = arena,
         .argv = &.{
@@ -109,8 +144,17 @@ pub fn check(shell: *Shell, project: []const u8) !void {
     });
     const said = result.stdout;
     errdefer std.debug.print("\nbenchmark said:\n{s}{s}\n", .{ said, result.stderr });
+    // It built beside the files a `kissly dev` of this folder serves,
+    // and wrote none of them (the second attack, A5).
+    errdefer _ = served_files(dir, true) catch {};
+    try std.testing.expectEqual(served_before, try served_files(dir, false));
     // The table names the action that was changed, and not the other.
     try std.testing.expect(starts(said, "SLOWER      list_products "));
+    // Named because it is slower by itself too (the second attack, A1):
+    // its own requests of the last round, sent again with no other
+    // action's between, on a fresh copy.
+    try std.testing.expect(std.mem.indexOf(u8, result.stderr, "list_products is slower in " ++
+        "your program: its requests are timed by themselves\n") != null);
     try std.testing.expect(!starts(said, "SLOWER      get_product "));
     try std.testing.expect(!starts(said, "faster "));
     // The reads' rate is slower with it, where the machine let a rate

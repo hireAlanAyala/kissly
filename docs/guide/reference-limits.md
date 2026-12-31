@@ -188,6 +188,11 @@ whole reasoning is written beside it.
 - **How far the last save may be ahead of the clock:** 1 hour. Past it one of
   the two is wrong, and nothing is saved until the clock is set, or a person
   says that it is right (`start --clock-is-right`). `clock_ahead_max_ms`
+- **The path of the folder `--data` names, as it is given, when the server
+  starts the handlers' processes:** 94 bytes. Their socket is a file in that
+  folder, and the system gives a socket's whole path 107 bytes. A longer one
+  is refused at the start; a path counted from where the server is started is
+  as good as a whole one. `data_folder.socket_folder_max`
 
 ## Workers
 

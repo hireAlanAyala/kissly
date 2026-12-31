@@ -77,8 +77,16 @@ pub const Action = struct {
     /// Half of its requests took at most this long, in microseconds: of
     /// those alone, or of all when it `waited`.
     half_us: u32,
-    /// 99 of 100 took at most this long.
+    /// 99 of 100 took at most this long: of all of them, alone or not.
+    /// A request that took long is the one others come to wait beside,
+    /// so the slow end of those alone would leave out the slow ones
+    /// (the second attack, A2). It holds waits, so it never makes an
+    /// action `SLOWER`: it keeps one from being called the same.
     most_us: u32,
+    /// The time of all of them together, alone or not: the mean is what
+    /// one request in 200 that takes 26 ms moves, and neither time
+    /// above does.
+    sum_us: u64 = 0,
     /// Half of its requests spent at most this long in their statements.
     queries_half_us: u32,
     /// By name, in the order of the names.
@@ -260,7 +268,8 @@ pub fn read(arena: std.mem.Allocator, text: []const u8) ReadError!Round {
             .alone = @intCast(alone),
             .waited = !own and alone < collected.times.items.len,
             .half_us = part_under(times, 50),
-            .most_us = part_under(times, 99),
+            .most_us = part_under(collected.times.items, 99),
+            .sum_us = sum_of(collected.times.items),
             .queries_half_us = part_under(queries, 50),
             .statuses = collected.statuses.items,
         };
@@ -274,6 +283,55 @@ pub fn read(arena: std.mem.Allocator, text: []const u8) ReadError!Round {
         .busy_us = busy_us,
         .full = text.len + full_margin > file_size_max,
     };
+}
+
+fn sum_of(times: []const u32) u64 {
+    var sum: u64 = 0;
+    for (times) |time| sum += time;
+    assert(sum <= times.len * @as(u64, std.math.maxInt(u32)));
+    return sum;
+}
+
+/// Which of `round`'s actions each request was, in the order the server
+/// took them up: for giving each request the program sent its action,
+/// by its place (`benchmark_round.zig`, `itself`). `text` is the file
+/// `round` was read from. Null when two requests were with the server
+/// at once: their order there is not the order they were sent in.
+pub fn sequence(
+    arena: std.mem.Allocator,
+    text: []const u8,
+    round: *const Round,
+) error{OutOfMemory}!?[]const u32 {
+    assert(text.len <= file_size_max);
+    const all = try arena.alloc(Taken, round.requests);
+    var count: u32 = 0;
+    // Bounded: as `read`, which read these lines.
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    while (lines.next()) |text_line| {
+        if (text_line.len == 0) break;
+        const line = line_read(text_line).?;
+        const index = for (round.actions, 0..) |*action, index| {
+            if (std.mem.eql(u8, action.name, line.action)) break index;
+        } else unreachable;
+        all[count] = .{
+            .start_us = line.start_us,
+            .end_us = line.start_us + line.duration_us,
+            .duration_us = line.duration_us,
+            .queries_us = line.queries_us,
+            .action = @intCast(index),
+        };
+        count += 1;
+    }
+    assert(count == round.requests);
+    std.mem.sort(Taken, all, {}, Taken.before);
+    const found = try arena.alloc(u32, count);
+    var reach_us: u64 = 0;
+    for (all, found) |request, *action| {
+        if (request.start_us < reach_us) return null;
+        reach_us = request.end_us;
+        action.* = request.action;
+    }
+    return found;
 }
 
 fn status_count(
@@ -381,9 +439,12 @@ test "benchmark requests: an action's times are of its requests that were alone"
     try testing.expectEqual(2 * alone_min, quick.count);
     try testing.expectEqual(alone_min, quick.alone);
     try testing.expect(!quick.waited);
-    // Of all of them, 99 of 100 would be under 950.
+    // Half is of those alone. The slow end and the sum are of all of
+    // them: the ones that took long are the ones never alone (A2).
     try testing.expectEqual(50, quick.half_us);
-    try testing.expectEqual(50, quick.most_us);
+    try testing.expectEqual(950, quick.most_us);
+    try testing.expectEqual(alone_min * 50 + alone_min * 950, quick.sum_us);
+    try testing.expectEqual(null, try sequence(arena_state.allocator(), text.items, &round));
     // None of `slow` was alone: its times are all it has, and it says so.
     const slow = round.action("slow").?;
     try testing.expectEqual(0, slow.alone);
@@ -396,6 +457,14 @@ test "benchmark requests: an action's times are of its requests that were alone"
     const few = try read(arena_state.allocator(), "request 1 5 1 1 a ok\nrequest 6 5 1 1 a ok\n");
     try testing.expectEqual(2, few.action("a").?.alone);
     try testing.expect(!few.action("a").?.waited);
+
+    // Which action each request was, in the order they were taken up:
+    // the lines are in the order they were answered in.
+    const turns = "request 20 5 1 1 b ok\nrequest 1 5 1 1 a ok\nrequest 6 5 1 1 b ok\n";
+    const taken = try read(arena_state.allocator(), turns);
+    const order = (try sequence(arena_state.allocator(), turns, &taken)).?;
+    try testing.expectEqualSlices(u32, &.{ 0, 1, 1 }, order);
+    try testing.expectEqualStrings("b", taken.actions[order[1]].name);
 }
 
 test "benchmark requests: 99 of 100, and half, of one to a thousand values" {

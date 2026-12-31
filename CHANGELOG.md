@@ -29,9 +29,16 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     requests failed, when its answers are not the same by status and size, or with one
     round. An action whose slow end (99 of 100) is slower is never `faster` or `the same`.
     Requests that reached no action are counted in a line.
+  - An action is called `SLOWER` only when it is slower too with its own requests sent by
+    themselves, which the command does after the rounds: an action nobody changed is
+    answered slower after a slow one, and its row says `slower among the others`.
+  - `99 of 100 under` is of all of an action's requests. An action is `the same` only when
+    half of its requests, 99 of 100, and what one request took with all counted are each
+    the same; a `cannot say` row shows its times.
+  - A rate with some rounds `at least` is judged by the others, and says of how many.
   - It ends with 1 when an action is slower by more than `--slower`, with 0 only when every
-    action was judged and none is, and with 2 otherwise: the last line names what was not
-    judged.
+    action with 1,000 requests was judged and none is, and with 2 otherwise: the last line
+    names what was not judged. After the first run it says about how long the rest takes.
   - The server runs on a copy of the rows, as a trial: no cron and no worker runs, your data
     is not written, and the copy is deleted after, also at Ctrl-C. After `kill -9` the copy
     stays in the temporary folder until the next `kissly benchmark`, which deletes it: only
@@ -72,6 +79,90 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     counts its answers by action and status together.
   - The main help says `replay` in one line, to keep its 30 lines.
   - Guide: `docs/guide/benchmark.md`. Why: `docs/internal/decision-user-benchmark.md`.
+
+- [#222](https://github.com/hireAlanAyala/kissly/pull/222)
+
+  The mistakes a new person makes first are said where they are, with the cure.
+
+  - The build refuses a function that nothing defines in a page's script and in a `{{ }}` too
+    (`client_function_unknown`), and not only in a handler such as `onclick`. It names the
+    `action.x(...)` that was meant, and says when the function runs on the server.
+  - The build refuses a signal that no page has (`client_signal_unknown`), and a `db.query`, which
+    gives one row, used as a list (`query_used_as_list`): `db.queryAll` was meant. Where only the
+    run can know, the failure names the same cure.
+  - `genId()` in a page's handler was refused as a function that nothing defines. It is the
+    engine's, and passes.
+  - `kissly check` points at the character that is wrong in a test's data, and its help names the
+    project's own actions and statuses. Where a test fails, `= printed:` shows what the handler
+    printed.
+  - `kissly dev` says a failure once: the handlers' processes and the server each said it. A
+    worker that catches a failed query and goes on is said to, once, with the line that asked.
+
+- [#220](https://github.com/hireAlanAyala/kissly/pull/220)
+
+  The guide's page about one part of a page (`update-one-part.md`) has the part follow the
+  database, where it asked every two seconds: a small action with `// live`, called once.
+
+  - It says what to look out for, each tried first: the part's own address needs the page's check
+    of who asks, a first call that fails is not made again, and a fifth tab has no place.
+  - Its app, `examples/one-part`, has no timer. Its test uses five tabs, and stops and starts the
+    server under open pages.
+
+- [#218](https://github.com/hireAlanAyala/kissly/pull/218)
+
+  `kissly dev` draws the pages that are open again after each save, and compiles nothing for a
+  changed file of `assets/`.
+
+  - Each open page becomes what a reload would show, about half a second after the save, and keeps
+    what was typed, the focus and the scroll. It is asked for with one GET of its own address: no
+    action is ever sent again. A new stylesheet is in place before the old one goes.
+  - Page code that changed loads the page again when nothing was typed, and says that the page is
+    out of date when something was.
+  - A page opened while the handlers do not load is loaded by itself after the save that mends them,
+    and once only: a page whose handler ends its process is not loaded for ever.
+  - What was typed stays in its own field when fields are added before it, also in one with no id
+    and in an element edited in place. Where no field is surely the same, nothing is drawn and the
+    page says which field needs a name. An open dialog stays open.
+  - A line added above a page's code compiles nothing and leaves open pages as they are.
+  - One tab asks for the whole browser, so any number of open tabs hold one connection.
+  - A built site holds none of it, neither in its engine's file nor in its server.
+
+- [#219](https://github.com/hireAlanAyala/kissly/pull/219)
+
+  The socket of the handlers' processes is in the data folder, beside the database, and its
+  owner's alone: `site.db.sock`. It was `/tmp/framework_sidecar_<port>.sock`, a name any user of
+  the machine could guess and take first.
+
+  - It is private from the moment its name exists: the mode is set on the socket before it is
+    bound (Linux), and read back; a socket that others can reach stops the start.
+  - A `--data` whose path has more than 94 bytes is refused at the start, in words
+    (`data_name_long`), when the server starts the handlers' processes: a socket's whole path
+    has 107. A path counted from where the server is started is as good as a whole one.
+  - The admin socket (`kissly trace`, `benchmark`, `dev`) is its owner's alone too. It stays in
+    `/tmp`, named by the port, because its clients are given a port and no folder.
+  - Two servers on one folder, a socket left by a killed server and a restart are as they were,
+    each with a test.
+
+  Before the sidecar's core is rewritten (`docs/plans/sidecar-core.md`, step 2), what today's
+  hand-off holds has its tests, each seen to fail with its guard broken.
+
+  - Through Node's real native code and the server's real bus (`project_tests_handoff.zig`): a
+    handler given up on that goes on writing changes nobody's answer; a write into a finished
+    answer is refused; no byte past a CALL's end reaches a handler after a longer one.
+  - The Zig process code sums an answer where the handler can still write. That fault is on
+    record as tests of what happens today (`shm_process.zig`, "today, a known fault"), both
+    regions, and is mended in step 3.
+  - Every end-to-end test fails when the real server's log has a line of the bridge that says
+    an answer was not whole (`dte/testing/bridge_log.zig`).
+  - Two answers swapped between two requests of one action are refused, and nothing is saved.
+  - A sidecar's and a worker's start, stop, time limit and death are judged by the rows and the
+    log afterwards, where they were judged by the answers.
+  - CI runs the adapter's tests, the example's build and all of `test-project` on Node 26, the
+    newest, beside 22, the oldest. Tidy fails a workflow that drops either.
+  - Two tests met Node 26 saying something else than Node 22, and nothing of Kissly's wrong.
+    A file that throws a value that is no Error gets three lines of Node's own above Kissly's
+    error. `fs.rmSync` on a read-only folder fails with no `code`, so the test of a worker's
+    sandbox removes with `unlinkSync`.
 
 - [#217](https://github.com/hireAlanAyala/kissly/pull/217)
 

@@ -55,8 +55,12 @@ is worked on, not in one sweep.
   - Every rule is checked at its own write: the build refuses a foreign
     key checked at the commit (`foreign_key_deferred`).
 - [ ] 4. **The names raised in tests**, the gate, and the count of texts
-  without a name that may only fall. It finds the 7 of the build's that no
-  test causes, and the examples written by hand that no check produces.
+  without a name that may only fall. It finds the examples written by hand
+  that no check produces.
+  - Done, 2026-12-30: the build's names that no test caused have each a
+    project, or a file, that makes them (`project_tests_mistakes.zig`,
+    `annotation_scanner_test.zig`). The six reasons a `prefetch` is refused
+    (`prefetch_*`) are tested by the check's own error, not by their name.
 - [ ] 5. **Outside failures**: the list, then the loop that fails the first
   operation, the second, and so on, for storage and for the handlers'
   processes. With the disk's part of `keep-the-data.md`, step 5.
@@ -80,17 +84,17 @@ Step 1 is done, and these are left of what it met:
 - A worker past its `// timeout`: how long it waited is said, not its
   line.
 
-In the build: `db.query` for a list passes, and fails at its first run; a
-function that nothing defines, called from a signals script and not a
-handler; a signal no page has; an action's name with a space is read as a
-shorter name.
+In the build: an action's name with a space is read as a shorter name;
+text put into a name nothing declares (`nme = this.value`) passes; a
+`db.query` used as a list is refused where it is read as
+`ctx.prefetched.items.map(...)`, and taken out of `ctx.prefetched` first,
+or given to a function, it fails at its first run, which names the cure.
 
-In `check`: what a handler prints is not shown; the place of a wrong
-ending or an unquoted value is the line after it or the whole body; the
-help names actions the project does not have; no cure for each of `NULL`,
-a time, a date and money.
+In `check`: no cure for each of `NULL`, a time, a date and money; what a
+worker's own code prints is not shown.
 
-Under `dev`: one failure is said two or three times.
+Under `dev`: a failed `assert` is said by the server that stops, and by
+`dev`, which says that it stopped.
 
 Left as they are, being rare or the language's: a misspelt field of
 `data` (types), `undefined` written into a page, a script from another

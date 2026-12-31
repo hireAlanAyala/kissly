@@ -161,7 +161,14 @@ fn slower_read(writer: anytype, text: []const u8) !?f64 {
 // git: the earlier commit.
 // ---------------------------------------------------------------------
 
-const Git = struct { passed: bool, said: []const u8 };
+const Git = struct {
+    passed: bool,
+    said: []const u8,
+    /// What it wrote on standard error: its last lines.
+    complained: []const u8 = "",
+    /// There is no `git` to run.
+    missing: bool = false,
+};
 
 /// The folder's own index is asked, whatever index the command was
 /// started under: a hook of git's, and our gates, run their programs
@@ -174,6 +181,8 @@ fn git(arena: std.mem.Allocator, arguments: []const []const u8) !Git {
     try argv.appendSlice(arena, arguments);
     var env = std.process.getEnvMap(arena) catch return error.OutOfMemory;
     env.remove("GIT_INDEX_FILE");
+    // Its own words, which are read (`repository_there`) and shown.
+    try env.put("LC_ALL", "C");
     const result = std.process.Child.run(.{
         .allocator = arena,
         .argv = argv.items,
@@ -181,10 +190,14 @@ fn git(arena: std.mem.Allocator, arguments: []const []const u8) !Git {
         .max_output_bytes = audit_size_max,
     }) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
-        else => return .{ .passed = false, .said = "" },
+        error.FileNotFound => return .{ .passed = false, .said = "", .missing = true },
+        else => return .{ .passed = false, .said = "", .complained = @errorName(err) },
     };
-    const passed = result.term == .Exited and result.term.Exited == 0;
-    return .{ .passed = passed, .said = std.mem.trimRight(u8, result.stdout, "\n") };
+    return .{
+        .passed = result.term == .Exited and result.term.Exited == 0,
+        .said = std.mem.trimRight(u8, result.stdout, "\n"),
+        .complained = round.last_lines(result.stderr),
+    };
 }
 
 pub const Commit = struct {
@@ -208,10 +221,52 @@ pub fn uncommitted(arena: std.mem.Allocator) !bool {
     return status.passed and status.said.len > 0;
 }
 
+/// The commit the folder is at, all its digits. Null without git, and in
+/// a repository with no commit.
+pub fn head_read(arena: std.mem.Allocator) !?[]const u8 {
+    const head = try git(arena, &.{ "rev-parse", "--verify", "--quiet", "HEAD" });
+    if (!head.passed or head.said.len != 40) return null;
+    return head.said;
+}
+
+/// Whether git works in this folder, asked before a commit is looked for:
+/// what is wrong with git or the folder is no fault of the commit's name.
+/// Said when it does not.
+fn repository_there(arena: std.mem.Allocator, writer: anytype) !bool {
+    const inside = try git(arena, &.{ "rev-parse", "--git-dir" });
+    if (inside.passed) return true;
+    if (inside.missing) {
+        try command_error.write(writer, .benchmark_commit_unknown, "--against names a commit, " ++
+            "and there is no `git` here to read it with\n" ++
+            "  = saved: nothing was started\n" ++
+            "  = help: install git, or open the terminal where it is installed. " ++
+            "--against=none times this version alone\n", .{});
+    } else if (std.mem.indexOf(u8, inside.complained, "not a git repository") != null) {
+        try command_error.write(writer, .benchmark_commit_unknown, "--against names a commit, " ++
+            "and this folder is in no git repository\n" ++
+            "  = saved: nothing was started\n" ++
+            "  = cause: {s}\n" ++
+            "  = help: `git init`, and a commit of what is here, is what a later version is " ++
+            "held against. " ++
+            "--against=none times this version alone\n", .{inside.complained});
+    } else {
+        try command_error.write(writer, .benchmark_commit_unknown, "--against names a commit, " ++
+            "and git refuses this folder\n" ++
+            "  = saved: nothing was started\n" ++
+            "  = cause: {s}\n" ++
+            "  = help: do what git says there, and give the command again. " ++
+            "--against=none times this version alone\n", .{
+            if (inside.complained.len == 0) "git said nothing" else inside.complained,
+        });
+    }
+    return false;
+}
+
 /// The commit `--against` names, of the repository this folder is in.
 /// Refused, and said, when it is none, or has not the project's folder.
 pub fn commit_read(arena: std.mem.Allocator, writer: anytype, named: []const u8) !?Commit {
     assert(named.len > 0);
+    if (!try repository_there(arena, writer)) return null;
     // A name that begins as a flag is none: git would read it as one.
     const verify = try std.fmt.allocPrint(arena, "{s}^{{commit}}", .{named});
     const found: Git = if (named[0] == '-')
@@ -505,6 +560,12 @@ pub const Plan = struct {
     /// The developer's project, whole from the root.
     project: []const u8,
     commit: ?Commit,
+    /// This version's build, from the project's folder.
+    build: []const u8,
+    /// The commit the folder was at before the build, all its digits, and
+    /// whether the folder had changes that commit has not: what was timed.
+    head: ?[]const u8,
+    changed: bool,
     /// The earlier commit's application, built: null with no commit.
     earlier: ?[]const u8,
     /// This program's version, as it is said.
@@ -516,6 +577,14 @@ const Measured = struct {
     /// A round of each, in the rounds' order.
     now: []round.Measured,
     was: ?[]round.Measured,
+    /// What each action that was slower in the program took sent by
+    /// itself (`itself_run`).
+    itself: []const ItselfFound = &.{},
+};
+
+const ItselfFound = struct {
+    action: []const u8,
+    found: verdict.Itself,
 };
 
 /// Every round: the earlier version and this one in turn, the one that
@@ -544,10 +613,22 @@ fn rounds_run(arena: std.mem.Allocator, plan: *const Plan, folder: []const u8) !
         .program = plan.arguments.program,
         .rows = rows,
         .rows_named = plan.arguments.rows orelse "none",
+        // One round gives no verdict, and so nothing to time again.
+        .keep_round = if (plan.earlier != null and plan.arguments.rounds > 1)
+            plan.arguments.rounds
+        else
+            0,
     };
-    var now_version: round.Version = .{ .folder = plan.project };
+    var now_version: round.Version = .{
+        .folder = plan.project,
+        .build = plan.build,
+    };
     var was_version: round.Version = .{ .folder = plan.earlier orelse plan.project };
+    defer round.kept_free(&now_version);
+    defer round.kept_free(&was_version);
+
     const count = plan.arguments.rounds;
+    var timer = std.time.Timer.start() catch @panic("clock unavailable");
     var measured: Measured = .{
         .now = try arena.alloc(round.Measured, count),
         .was = if (plan.earlier == null) null else try arena.alloc(round.Measured, count),
@@ -560,6 +641,8 @@ fn rounds_run(arena: std.mem.Allocator, plan: *const Plan, folder: []const u8) !
         _ = try round.run(arena, &options, &was_version, null, 1);
         _ = try round.run(arena, &options, &now_version, null, 1);
         stderr.writeAll("the connections are found: a run of each version, not counted\n") catch {};
+        // A counted round is a run of each too.
+        took_write(timer.read() * count);
     }
     const now = &now_version;
     const earlier = &was_version;
@@ -575,8 +658,90 @@ fn rounds_run(arena: std.mem.Allocator, plan: *const Plan, folder: []const u8) !
             if (!earlier_first) was[index] = try round.run(arena, &options, earlier, now, number);
         }
         stderr.print("round {d} of {d} done\n", .{ number, count }) catch {};
+        const first_alone = measured.was == null and index == 0;
+        if (first_alone and count > 1) took_write(timer.read() * (count - 1));
     }
+    if (measured.was != null) try itself_run(arena, &options, now, earlier, &measured);
     return measured;
+}
+
+/// How long the rest will take, by what the first run took: said once,
+/// since a program of a quarter of an hour is else waited for blind
+/// (the second attack, A6). The first run finds the connections too, so
+/// it is the longest.
+fn took_write(rest_ns: u64) void {
+    const minutes = (rest_ns + 30 * std.time.ns_per_s) / std.time.ns_per_min;
+    if (minutes < 2) return;
+    stderr.print("about {d} minutes more, by the first run\n", .{minutes}) catch {};
+}
+
+/// Each action the rounds say is slower, timed again by itself: its
+/// own requests of the last round, a round of each version in turn, as
+/// many rounds as were counted, held to the same rule
+/// (`verdict.by_itself`). Bounded by the actions and the rounds.
+fn itself_run(
+    arena: std.mem.Allocator,
+    options: *const round.Options,
+    now: *round.Version,
+    earlier: *round.Version,
+    measured: *Measured,
+) !void {
+    assert(measured.was != null);
+    assert(measured.itself.len == 0);
+    var found: std.ArrayListUnmanaged(ItselfFound) = .empty;
+    for (try rows_of(arena, measured)) |row| {
+        if (row.verdict != .slower or row.whole) continue;
+        stderr.print("{s} is slower in your program: its requests are timed by themselves\n", .{
+            row.action,
+        }) catch {};
+        try found.append(arena, .{
+            .action = row.action,
+            .found = try itself_time(arena, options, now, earlier, row.action, measured.now.len),
+        });
+    }
+    measured.itself = found.items;
+}
+
+fn itself_time(
+    arena: std.mem.Allocator,
+    options: *const round.Options,
+    now: *round.Version,
+    earlier: *round.Version,
+    name: []const u8,
+    rounds: usize,
+) !verdict.Itself {
+    assert(rounds > 1);
+    assert(rounds <= verdict.rounds_max);
+    // Half and mean, of this version and the earlier one, by round.
+    const times = try arena.alloc([4]u32, rounds);
+    for (times, 0..) |*time, index| {
+        // In turn, as the rounds: neither is always the one that goes
+        // first.
+        const versions: [2]*round.Version = if (index % 2 == 0)
+            .{ earlier, now }
+        else
+            .{ now, earlier };
+        for (versions) |version| {
+            const place: usize = if (version == now) 0 else 2;
+            switch (try round.itself(arena, options, version, name)) {
+                .untimed => |why| return .{ .untimed = why },
+                .timed => |timed| {
+                    time[place] = timed.half_us;
+                    time[place + 1] = timed.mean_us;
+                },
+            }
+        }
+    }
+    const columns = try arena.alloc(u32, rounds * 4);
+    for (times, 0..) |time, index| {
+        for (time, 0..) |value, column| columns[column * rounds + index] = value;
+    }
+    return .{ .timed = .{
+        .now_half = columns[0..rounds],
+        .now_mean = columns[rounds..][0..rounds],
+        .was_half = columns[2 * rounds ..][0..rounds],
+        .was_mean = columns[3 * rounds ..][0..rounds],
+    } };
 }
 
 const stderr = std.io.getStdErr().writer();
@@ -669,7 +834,9 @@ fn whole_row(
     for ([_]?[]const round.Measured{ measured.now, measured.was }) |version| {
         for (version orelse continue) |*one| {
             fewest = @min(fewest, one.round.requests);
-            for (one.round.actions) |*action| waited = waited or action.waited;
+            // Some of an action's requests were not alone: their times
+            // are in its slow end and its mean, and in no half (A2).
+            for (one.round.actions) |*action| waited = waited or action.alone < action.count;
         }
     }
     if (!waited) return null;
@@ -690,7 +857,7 @@ fn whole_row(
 /// Under the row of all together.
 const whole_advice = "            requests were with the server side by side, and a time then " ++
     "holds the wait\n" ++
-    "            behind another: no action is named. Run the program with one " ++
+    "            behind another: this line names no action. Run the program with one " ++
     "connection\n";
 
 /// The table's rows: an action of this version against the earlier
@@ -704,7 +871,12 @@ fn rows_of(arena: std.mem.Allocator, measured: *const Measured) ![]verdict.Row {
         const now = try action_rounds(arena, measured.now, name);
         if (measured.was) |was| {
             const earlier = try action_rounds(arena, was, name);
-            try rows.append(arena, verdict.judge(name, now, earlier, given));
+            var row = verdict.judge(name, now, earlier, given);
+            for (measured.itself) |*itself| {
+                if (row.verdict != .slower) break;
+                if (std.mem.eql(u8, itself.action, name)) verdict.by_itself(&row, itself.found);
+            }
+            try rows.append(arena, row);
         } else {
             try rows.append(arena, verdict.alone(name, now));
         }
@@ -768,9 +940,18 @@ fn header_write(
     } else {
         try writer.print("version: this folder, built with Kissly {s}\n", .{plan.release});
     }
-    // The version timed is the folder's, and no commit's then (F8).
-    const changed = try uncommitted(arena);
+    // The version timed is the folder's as it was built at the start,
+    // and no commit's when it had changes then (F8; the second attack,
+    // A4e: a commit made while it ran is not the one that was timed).
+    const changed = plan.changed;
     if (changed) try writer.writeAll("This folder has changes that are not committed. ");
+    const head_now = try head_read(arena);
+    const head_moved = (head_now == null) != (plan.head == null) or
+        (head_now != null and !std.mem.eql(u8, head_now.?, plan.head.?));
+    if (head_moved or try uncommitted(arena) != changed) {
+        try writer.writeAll("It changed while the benchmark ran: the times are of what it " ++
+            "was at the start. ");
+    }
     if (varies) |shares| {
         // By action: all requests in one heap have a middle that jumps
         // between a slow action and a fast one.
@@ -787,10 +968,7 @@ fn header_write(
     }
     // Only when that commit is the version timed.
     if (plan.commit == null and !changed) {
-        const head = try git(arena, &.{ "rev-parse", "--verify", "--quiet", "HEAD" });
-        if (head.passed and head.said.len == 40) {
-            try writer.print(" Later: --against={s}", .{head.said[0..commit_digits]});
-        }
+        if (plan.head) |head| try writer.print(" Later: --against={s}", .{head[0..commit_digits]});
     }
     try writer.writeByte('\n');
     try program_write(arena, writer, measured.now);
@@ -1188,6 +1366,37 @@ test "benchmark: an earlier commit's files are the project's, every one, and onl
         "  = saved: nothing was started\n" ++
         "  = help: take a later commit: `git log --oneline -- .` shows those that changed this " ++
         "folder\n", .{first}), said.items);
+}
+
+test "benchmark: no repository, and git refusing the folder, are said as that" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    var said = std.ArrayList(u8).init(arena);
+    const before = try std.fs.cwd().openDir(".", .{});
+    defer before.setAsCwd() catch unreachable;
+
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    // The root is in no repository.
+    try (try std.fs.openDirAbsolute("/", .{})).setAsCwd();
+    try testing.expectEqual(null, try head_read(arena));
+    try testing.expectEqual(null, try commit_read(arena, said.writer(), "HEAD"));
+    try testing.expect(std.mem.startsWith(u8, said.items, "error[benchmark_commit_unknown]: " ++
+        "--against names a commit, and this folder is in no git repository\n"));
+    try testing.expect(std.mem.indexOf(u8, said.items, "  = cause: fatal: not a git ") != null);
+
+    // One that git does not read: its own words are there.
+    try repository_make(arena, &tmp, "echo a >a.txt; commit one; git config " ++
+        "core.repositoryformatversion 99");
+    try tmp.dir.setAsCwd();
+    said.clearRetainingCapacity();
+    try testing.expectEqual(null, try commit_read(arena, said.writer(), "HEAD"));
+    try testing.expect(std.mem.startsWith(u8, said.items, "error[benchmark_commit_unknown]: " ++
+        "--against names a commit, and git refuses this folder\n"));
+    try testing.expect(std.mem.indexOf(u8, said.items, ", found 99") != null);
 }
 
 test "benchmark: whether the project's folder is as its last commit has it" {

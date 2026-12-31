@@ -34,15 +34,17 @@ const admin = @import("dte/admin.zig");
 const disk = @import("dte/disk.zig");
 const command_error = @import("command_error.zig");
 const answers_counted = @import("benchmark_counts.zig");
+const build_lock = @import("build_lock.zig");
 const forward = @import("benchmark_forward.zig");
 const played = @import("benchmark_played.zig");
 const product = @import("product.zig");
 const quiet = @import("benchmark_quiet.zig");
 const rates = @import("benchmark_rates.zig");
 const requests = @import("benchmark_requests.zig");
+const verdict = @import("benchmark_verdict.zig");
 
-/// The project's server, as `kissly build` leaves it.
-pub const server_path = "framework/bin/server";
+/// The version's server, in the folder of its build (`Version.build`).
+const server_name = "bin/server";
 
 /// Where a run's folder is made when `TMPDIR` names no folder: the
 /// system's. The folder's name ends with the process's id, so two runs
@@ -54,8 +56,7 @@ const folder_prefix = product.command ++ "-benchmark-";
 const server_id_name = "server.id";
 /// In a run's folder: written when the command makes the folder. Only a
 /// folder that has it is ever deleted: a person's folder may have a name
-/// as ours, a date for its number. Its time is the run's start
-/// (`file_saved`).
+/// as ours, a date for its number.
 const folder_mark = "made-by-" ++ product.command ++ "-benchmark";
 
 /// How often something that will come is looked for: a port, an answer,
@@ -76,11 +77,6 @@ const stop_seconds_max = 10;
 /// Ctrl-C is waiting. Past it, it is killed with what it started.
 const program_stop_seconds = 5;
 
-/// The most files of src/ looked at for one saved while the benchmark
-/// ran: a project has at most 1,000 actions, in a few files each at the
-/// most. In a larger one a file past it is not named.
-const files_looked_at_max = 10_000;
-
 /// The most kept of what a command or the program wrote on standard
 /// error, to say why it failed: its last lines.
 const said_size_max = 2048;
@@ -97,11 +93,31 @@ pub const Failure = error{ Refused, Interrupted, OutOfMemory };
 pub const Version = struct {
     /// The application's folder, whole from the root.
     folder: []const u8,
+    /// Its build, from that folder: the server and what its handlers'
+    /// process loads. An earlier commit's is where `kissly build` leaves
+    /// one; this folder's is the run's own (`build_lock.benchmark_take`),
+    /// as `framework/` is what a `kissly dev` serves.
+    build: []const u8 = "framework",
     /// A backup of its empty tables, once made (`--rows=none`).
     empty_backup: ?[]const u8 = null,
     /// At how many connections its requests are played, found in its
     /// first round (`benchmark_played.zig`).
     levels: played.Levels = .{},
+    /// The requests of its last counted round, kept to time an action
+    /// by itself (`itself`); `kept_free` frees them.
+    last: ?KeptRound = null,
+};
+
+/// A round's requests, and which action each reached.
+pub const KeptRound = struct {
+    /// Owns the requests' memory.
+    forwarder: *forward.Forwarder,
+    kept: forward.Kept,
+    /// Which of `actions` each request reached, by its place. Null when
+    /// their order does not tell (`requests.sequence`).
+    sequence: ?[]const u32,
+    actions: []const requests.Action,
+    round_ns: u64,
 };
 
 pub const Options = struct {
@@ -115,6 +131,9 @@ pub const Options = struct {
     rows: ?[]const u8,
     /// As it was typed, for what is said.
     rows_named: []const u8,
+    /// The round whose requests each version keeps (`Version.last`): the
+    /// last one, when there are rounds enough for a verdict. 0: none.
+    keep_round: u32 = 0,
 };
 
 pub const WorkerCount = struct {
@@ -180,6 +199,34 @@ pub fn folder_in_memory(folder: []const u8) bool {
     return magic == 0x01021994 or magic == 0x858458f6;
 }
 
+/// Refused when the folder of a run could not be made. Asked before
+/// anything is built: the build runs `node`, which makes a folder of its
+/// own in the same place, and says less when it cannot.
+pub fn temporary_check(arena: std.mem.Allocator) Failure!void {
+    const temporary = temporary_folder(posix.getenv("TMPDIR")).folder;
+    leftovers_remove(arena, temporary);
+    const folder = try run_folder(arena, temporary);
+    folder_mark_new(temporary, folder) catch |err| return folder_refused(folder, err);
+    folder_delete(folder);
+}
+
+fn run_folder(arena: std.mem.Allocator, temporary: []const u8) ![]const u8 {
+    return std.fmt.allocPrint(arena, "{s}/" ++ folder_prefix ++ "{d}", .{
+        temporary, std.os.linux.getpid(),
+    });
+}
+
+fn folder_refused(folder: []const u8, err: anyerror) Failure {
+    command_error.write(stderr, .folder_unmade, "the folder for the benchmark's copies " ++
+        "could not be made\n" ++
+        "  --> {s}\n" ++
+        "  = saved: nothing was started\n" ++
+        "  = cause: {s}\n" ++
+        "  = help: name a folder that can be written, and whose path is short, in " ++
+        "TMPDIR\n", .{ folder, @errorName(err) }) catch {};
+    return error.Refused;
+}
+
 /// The folder of this run, made, after what a killed run left is taken
 /// away. Its path is the arena's.
 pub fn folder_make(arena: std.mem.Allocator) Failure![]const u8 {
@@ -191,9 +238,7 @@ pub fn folder_make(arena: std.mem.Allocator) Failure![]const u8 {
     }
     const temporary = named.folder;
     leftovers_remove(arena, temporary);
-    const folder = try std.fmt.allocPrint(arena, "{s}/" ++ folder_prefix ++ "{d}", .{
-        temporary, std.os.linux.getpid(),
-    });
+    const folder = try run_folder(arena, temporary);
     // The server is told the file of its lines by its whole path, in one
     // command of the admin socket.
     const longest = folder.len + "/requests.txt".len;
@@ -202,16 +247,7 @@ pub fn folder_make(arena: std.mem.Allocator) Failure![]const u8 {
         error.NameTooLong
     else
         folder_mark_new(temporary, folder);
-    made catch |err| {
-        command_error.write(stderr, .folder_unmade, "the folder for the benchmark's copies " ++
-            "could not be made\n" ++
-            "  --> {s}\n" ++
-            "  = saved: nothing was started\n" ++
-            "  = cause: {s}\n" ++
-            "  = help: name a folder that can be written, and whose path is short, in " ++
-            "TMPDIR\n", .{ folder, @errorName(err) }) catch {};
-        return error.Refused;
-    };
+    made catch |err| return folder_refused(folder, err);
     return folder;
 }
 
@@ -219,7 +255,18 @@ pub fn folder_make(arena: std.mem.Allocator) Failure![]const u8 {
 /// is there is nobody's of ours, whatever its name: an error.
 fn folder_mark_new(temporary: []const u8, folder: []const u8) !void {
     assert(std.mem.startsWith(u8, folder, temporary));
-    try std.fs.cwd().makePath(temporary);
+    // Each folder of the path, from the root. Not `makePath`: where the
+    // system makes none (/proc) it goes back and forth for ever.
+    var folders = try std.fs.path.componentIterator(temporary);
+    while (folders.next()) |part| {
+        std.fs.cwd().makeDir(part.path) catch |err| switch (err) {
+            error.PathAlreadyExists => {},
+            else => {
+                // A folder above it may be closed, and its own be there.
+                std.fs.cwd().access(part.path, .{}) catch return err;
+            },
+        };
+    }
     try std.fs.cwd().makeDir(folder);
     var dir = try std.fs.cwd().openDir(folder, .{});
     defer dir.close();
@@ -318,7 +365,7 @@ fn server_command(
     arguments: []const []const u8,
 ) Failure!Ran {
     var argv: std.ArrayListUnmanaged([]const u8) = .empty;
-    try argv.append(arena, server_path);
+    try argv.append(arena, try std.fs.path.join(arena, &.{ version.build, server_name }));
     try argv.appendSlice(arena, arguments);
     // Its own copy: the server and the program are not given it.
     var command_env = std.process.EnvMap.init(arena);
@@ -362,8 +409,58 @@ fn migration_newer(said: []const u8) ?[]const u8 {
     return line[start..];
 }
 
+/// The line of what a command, the server or its admin socket said that
+/// says a disk has no room; null when none does. Its advice is not looked
+/// at: a server's command ends many a refusal with what to do `if the
+/// disk is full`.
+fn disk_full_said(said: []const u8) ?[]const u8 {
+    var lines = std.mem.splitScalar(u8, said, '\n');
+    // Bounded by what was said: its last lines.
+    while (lines.next()) |line| {
+        if (std.mem.startsWith(u8, line, "  = help: ")) continue;
+        if (std.mem.startsWith(u8, line, "  = why: ")) continue;
+        for ([_][]const u8{
+            // The name of the refusal, SQLite's words, the system's.
+            "error[disk_full]",             "disk is full",
+            "NoSpaceLeft",                  "DiskQuota",
+            // A running server's (`server_saves.zig`).
+            "disk of the database is full", "is almost full",
+            "found no room on the disk",    "has no room left for the",
+        }) |words| {
+            if (std.mem.indexOf(u8, line, words) == null) continue;
+            const cause = "  = cause: ";
+            return if (std.mem.startsWith(u8, line, cause)) line[cause.len..] else line;
+        }
+    }
+    return null;
+}
+
+/// The disk the copies are on is full: said as that, whatever failed of
+/// it, with the line `said` that says so. The rows given and the project have no part in it.
+fn disk_refused(options: *const Options, comptime what: []const u8, said: []const u8) Failure {
+    const temporary = std.fs.path.dirname(options.folder).?;
+    var free_buffer: [64]u8 = undefined;
+    const free = if (disk.free_bytes_at(temporary)) |bytes|
+        std.fmt.bufPrint(&free_buffer, ": {d} MB are free there now", .{
+            bytes / disk.mb,
+        }) catch unreachable
+    else
+        "";
+    command_error.write(stderr, .disk_full, what ++ ": the disk of the copies is full\n" ++
+        "  --> {s}\n" ++
+        "  = saved: nothing is kept; the copies are deleted\n" ++
+        "  = cause: {s}\n" ++
+        "  = help: make room in that folder{s}. Or name one on another disk in TMPDIR\n", .{
+        temporary, said, free,
+    }) catch {};
+    return error.Refused;
+}
+
 fn copy_refused(options: *const Options, version: *const Version, said: []const u8) Failure {
     if (options.stop.load(.acquire)) return error.Interrupted;
+    if (disk_full_said(said)) |line| {
+        return disk_refused(options, "the benchmark's copy could not be made", line);
+    }
     const newer = if (options.rows == null) null else migration_newer(said);
     if (newer) |migration| {
         const named = version_named(options, version);
@@ -379,14 +476,16 @@ fn copy_refused(options: *const Options, version: *const Version, said: []const 
             if (this) "" else "a later commit for --against, or ",
         }) catch {};
     } else if (options.rows != null) {
-        command_error.write(stderr, .benchmark_rows_unreadable, "--rows names {s}, which is no " ++
-            "backup of a database\n" ++
+        // The file is there (`rounds_run`), and may be a good backup: no
+        // command that writes over it is named.
+        command_error.write(stderr, .benchmark_rows_unreadable, "no copy could be made of {s}, " ++
+            "which --rows names\n" ++
             "  --> {s}\n" ++
             "  = saved: nothing is kept; the copies are deleted\n" ++
             "  = cause: {s}\n" ++
-            "  = help: make one with `kissly backup --data=<folder> {s}`, or write " ++
-            "--rows=none for empty tables\n", .{
-            options.rows_named, options.rows_named, said, options.rows_named,
+            "  = help: --rows takes a file that `kissly backup` made of this project's " ++
+            "database, or `none` for empty tables\n", .{
+            options.rows_named, options.rows_named, said,
         }) catch {};
     } else {
         command_error.write(stderr, .command_failed, "the empty tables for the benchmark could " ++
@@ -442,8 +541,10 @@ const Server = struct {
     }
 
     /// Ask it to end, wait, and take away what it leaves when a signal
-    /// ends it: its shared memory and its handlers' socket, named by its
-    /// port (`ServerChild.remove_leftovers` in `cli.zig`).
+    /// ends it: its shared memory, named by its port
+    /// (`ServerChild.remove_leftovers` in `cli.zig`). Its handlers'
+    /// socket is in its data folder (`site.db.sock`), which goes with
+    /// the copy.
     fn stop(server: *Server) void {
         if (!server.gone()) posix.kill(server.id, posix.SIG.TERM) catch {};
         const polls_max = stop_seconds_max * std.time.ns_per_s / poll_ns;
@@ -461,10 +562,6 @@ const Server = struct {
             const name = std.fmt.bufPrintZ(&name_buffer, format, .{server.port}) catch unreachable;
             _ = std.c.shm_unlink(name.ptr);
         }
-        const socket = std.fmt.bufPrint(&name_buffer, "/tmp/framework_sidecar_{d}.sock", .{
-            server.port,
-        }) catch unreachable;
-        std.fs.deleteFileAbsolute(socket) catch {};
     }
 };
 
@@ -516,44 +613,16 @@ const Paths = struct {
     }
 };
 
-/// A file of the project's src/ that was saved since the run's folder was
-/// made, as `src/work.ts`. Null when none was, or when the server is the
-/// earlier version's, which runs on none of them.
-fn file_saved(paths: *const Paths, arena: std.mem.Allocator) !?[]const u8 {
-    const options = paths.options;
-    if (!std.mem.eql(u8, paths.version.folder, options.project)) return null;
-    const mark_path = try std.fs.path.join(arena, &.{ options.folder, folder_mark });
-    const began = (try std.fs.cwd().statFile(mark_path)).mtime;
-    const src_path = try std.fs.path.join(arena, &.{ options.project, "src" });
-    var src = try std.fs.cwd().openDir(src_path, .{ .iterate = true });
-    defer src.close();
-
-    var walker = try src.walk(arena);
-    defer walker.deinit();
-
-    for (0..files_looked_at_max) |_| {
-        const entry = try walker.next() orelse return null;
-        if (entry.kind != .file) continue;
-        const stat = entry.dir.statFile(entry.basename) catch continue;
-        if (stat.mtime > began) return try std.fmt.allocPrint(arena, "src/{s}", .{entry.path});
-    }
-    return null;
-}
-
-fn server_refused(paths: *const Paths, arena: std.mem.Allocator, what: []const u8) Failure {
+fn server_refused(
+    paths: *const Paths,
+    arena: std.mem.Allocator,
+    comptime what: []const u8,
+) Failure {
     if (paths.options.stop.load(.acquire)) return error.Interrupted;
-    if (file_saved(paths, arena) catch null) |file| {
-        const said = std.fs.cwd().readFileAlloc(arena, paths.server_log, log_size_max) catch "";
-        command_error.write(stderr, .server_ended, "the benchmark's server {s}\n" ++
-            "  = saved: nothing is kept; the copies are deleted\n" ++
-            "  = cause: {s} was saved while the benchmark ran. The server said: {s}\n" ++
-            "  = help: run it again, and save no file of src/ until it ends: `kissly dev` " ++
-            "builds a saved file at once, over the files this server runs on\n", .{
-            what, file, last_lines(said),
-        }) catch {};
-        return error.Refused;
-    }
     const log = std.fs.cwd().readFileAlloc(arena, paths.server_log, log_size_max) catch "";
+    if (disk_full_said(last_lines(log))) |line| {
+        return disk_refused(paths.options, "the benchmark's server " ++ what, line);
+    }
     command_error.write(stderr, .server_ended, "the benchmark's server {s}\n" ++
         "  = saved: nothing is kept; the copies are deleted\n" ++
         "  = cause: {s}\n" ++
@@ -571,6 +640,14 @@ fn server_start(
     paths: *const Paths,
 ) Failure!Server {
     const data_flag = try std.fmt.allocPrint(arena, "--data={s}", .{paths.data});
+    const server_path = try std.fs.path.join(arena, &.{ version.build, server_name });
+    // Which build the handlers' process loads: the program is not told.
+    var start_env = std.process.EnvMap.init(arena);
+    var variables = env.iterator();
+    while (variables.next()) |variable| {
+        try start_env.put(variable.key_ptr.*, variable.value_ptr.*);
+    }
+    try start_env.put(build_lock.copy_variable, version.build);
     // The shell only names the two files, and becomes the server: its id
     // is the server's.
     const redirect = "out=$1; log=$2; shift 2; exec \"$@\" >\"$out\" 2>\"$log\"";
@@ -582,16 +659,16 @@ fn server_start(
         "--log=warn", "--failures=failures",
     }, arena);
     child.cwd = version.folder;
-    child.env_map = env;
+    child.env_map = &start_env;
     child.stdin_behavior = .Ignore;
     child.spawn() catch |err| {
         command_error.write(stderr, .server_ended, "the benchmark's server could not be " ++
             "started\n" ++
-            "  --> {s}/" ++ server_path ++ "\n" ++
+            "  --> {s}/{s}\n" ++
             "  = saved: nothing is kept; the copies are deleted\n" ++
             "  = cause: {s}\n" ++
-            "  = help: `kissly build` makes it again\n", .{
-            version.folder, @errorName(err),
+            "  = help: run it again: it is built again\n", .{
+            version.folder, server_path, @errorName(err),
         }) catch {};
         return error.Refused;
     };
@@ -658,9 +735,48 @@ fn trial_check(arena: std.mem.Allocator, paths: *const Paths) Failure!void {
     return error.Refused;
 }
 
-/// One answer of the server's admin socket to one line.
+/// How long the server is given to answer its admin socket. It reads it
+/// once a tick (10 ms), in the one thread that also syncs the database's
+/// file at a checkpoint: beside other programs' builds a checkpoint of
+/// 1,100 writes held that thread for 1.2 seconds (strace, 2026-12-31).
+/// Five seconds were too short twice in six runs beside five builds; that
+/// a longer sync was why is likely, and was not seen. Why 30: six times
+/// that, and who ends the command by a signal waits no longer.
+const admin_seconds_max = 30;
+
+/// One answer of the server's admin socket to one line. None is said as
+/// one that begins with `error: `, as the server says its own.
 fn admin_ask(server: *const Server, line: []const u8, buffer: []u8) []const u8 {
-    return admin.request(server.port, line, buffer, 5) catch "error: no answer";
+    return admin.request(server.port, line, buffer, admin_seconds_max) catch |err| switch (err) {
+        error.AdminUnreachable => "error: its admin socket could not be reached",
+        error.AdminNoAnswer => std.fmt.comptimePrint("error: no answer on its admin socket, " ++
+            "which is waited for {d} seconds at the most", .{admin_seconds_max}),
+    };
+}
+
+/// The server did not do what it was asked on its admin socket: said with
+/// what it answered, and with its log's last lines as those, not as the
+/// cause.
+fn answer_refused(
+    paths: *const Paths,
+    arena: std.mem.Allocator,
+    comptime what: []const u8,
+    answered: []const u8,
+) Failure {
+    if (paths.options.stop.load(.acquire)) return error.Interrupted;
+    if (disk_full_said(answered)) |line| {
+        return disk_refused(paths.options, "the benchmark's server " ++ what, line);
+    }
+    const log = std.fs.cwd().readFileAlloc(arena, paths.server_log, log_size_max) catch "";
+    command_error.write(stderr, .server_ended, "the benchmark's server {s}\n" ++
+        "  = saved: nothing is kept; the copies are deleted\n" ++
+        "  = cause: asked for it, it gave this: {s}. Its log ends so, which may be of " ++
+        "something else: {s}\n" ++
+        "  = help: run it again. If it says the same, it is a fault of Kissly's: send us the " ++
+        "lines above\n", .{
+        what, answered, if (log.len == 0) "it is empty" else last_lines(log),
+    }) catch {};
+    return error.Refused;
 }
 
 // ---------------------------------------------------------------------
@@ -911,7 +1027,8 @@ pub const Bench = struct {
         var answer_buffer: [admin.answer_size_max]u8 = undefined;
         const given = admin_ask(&served.server, admin.references_given_line, &answer_buffer);
         if (!std.mem.eql(u8, given, admin.references_given_answer)) {
-            return server_refused(&bench.paths, arena, "did not take the requests' references");
+            const what = "did not take the requests' references";
+            return answer_refused(&bench.paths, arena, what, given);
         }
         return served;
     }
@@ -938,7 +1055,8 @@ pub const Served = struct {
         const asked = admin.answers_counted_line(&line_buffer, bench.paths.answers);
         const answered = admin_ask(&served.server, asked, &answer_buffer);
         if (!std.mem.eql(u8, answered, admin.answers_counted_answer)) {
-            return server_refused(&bench.paths, bench.arena, "did not count its answers");
+            const what = "did not count its answers";
+            return answer_refused(&bench.paths, bench.arena, what, answered);
         }
         const text = std.fs.cwd().readFileAlloc(
             bench.arena,
@@ -982,6 +1100,8 @@ pub const Served = struct {
 /// the passes' servers write the same files.
 const Said = struct {
     round: requests.Round,
+    /// Asked for with `sequenced`.
+    sequence: ?[]const u32,
     workers_not_run: []const WorkerCount,
     requests_failed: []const WorkerCount,
 };
@@ -992,6 +1112,7 @@ fn said_read(
     round_number: u32,
     sent: usize,
     recorded: []const answers_counted.Count,
+    sequenced: bool,
 ) Failure!Said {
     const paths = &bench.paths;
     const text = std.fs.cwd().readFileAlloc(arena, paths.lines, requests.file_size_max) catch "";
@@ -1020,6 +1141,7 @@ fn said_read(
     const log = std.fs.cwd().readFileAlloc(arena, paths.server_log, log_size_max) catch "";
     return .{
         .round = round,
+        .sequence = if (sequenced) try requests.sequence(arena, text, &round) else null,
         .workers_not_run = try workers_not_run(arena, log),
         .requests_failed = try requests_failed(arena, log),
     };
@@ -1057,6 +1179,17 @@ fn others_use(
     return quiet.use_of(first, after, own, quiet.processors_now());
 }
 
+/// The server writes a line for each request it answers from here on.
+fn trace_start(bench: *const Bench, served: *Served) Failure!void {
+    var line_buffer: [admin.command_size_max]u8 = undefined;
+    var answer_buffer: [admin.answer_size_max]u8 = undefined;
+    const lines = bench.paths.lines;
+    const asked = admin.requests_trace_line(&line_buffer, requests.file_size_max, lines);
+    const started = admin_ask(&served.server, asked, &answer_buffer);
+    if (std.mem.eql(u8, started, "started")) return;
+    return answer_refused(&bench.paths, bench.arena, "did not time its requests", started);
+}
+
 /// The program's run: through a forwarder, which keeps its requests,
 /// while the server writes a line for each one it answers.
 fn program_round(
@@ -1067,13 +1200,7 @@ fn program_round(
 ) Failure!?quiet.Use {
     const arena = bench.arena;
     const paths = &bench.paths;
-    var line_buffer: [admin.command_size_max]u8 = undefined;
-    var answer_buffer: [admin.answer_size_max]u8 = undefined;
-    const asked = admin.requests_trace_line(&line_buffer, requests.file_size_max, paths.lines);
-    const started = admin_ask(&served.server, asked, &answer_buffer);
-    if (!std.mem.eql(u8, started, "started")) {
-        return server_refused(paths, arena, "did not time its requests");
-    }
+    try trace_start(bench, served);
     const sample_before = quiet.sample_now();
     const ended_before = quiet.children_ended_ticks();
     const self_before = self_ticks();
@@ -1097,7 +1224,8 @@ fn trace_stop(bench: *const Bench, served: *Served) Failure!void {
     if (std.mem.startsWith(u8, stopped, "stopped")) return;
     // The file was full, and the server closed it then.
     if (std.mem.eql(u8, stopped, "error: tracing not active")) return;
-    return server_refused(&bench.paths, bench.arena, "did not end the file of its requests");
+    const what = "did not end the file of its requests";
+    return answer_refused(&bench.paths, bench.arena, what, stopped);
 }
 
 /// One round of one version. What it returns is the arena's. `other` is
@@ -1134,7 +1262,8 @@ pub fn run(
             "  = help: run it again\n", .{@errorName(err)}) catch {};
         return error.Refused;
     };
-    defer forwarder.deinit();
+    var forwarder_kept = false;
+    defer if (!forwarder_kept) forwarder.deinit();
 
     const others = try program_round(&bench, &served, forwarder, round_number);
     // Its connections end first: what the server counts from here on is
@@ -1142,7 +1271,8 @@ pub fn run(
     const kept = try forwarder.stop();
     try trace_stop(&bench, &served);
     const recorded = try served.answers();
-    const said = try said_read(arena, &bench, round_number, kept.requests.len, recorded);
+    const keep = options.keep_round == round_number;
+    const said = try said_read(arena, &bench, round_number, kept.requests.len, recorded, keep);
     var failed: u64 = 0;
     for (said.requests_failed) |count| failed += count.count;
     const no_action: ?u64 = if (kept.unkept != null or said.round.full)
@@ -1158,6 +1288,17 @@ pub fn run(
         .other = if (other) |version_other| &version_other.levels else null,
         .round_ns = said.round.duration_us * std.time.ns_per_us,
     }, &served);
+    if (keep) {
+        assert(version.last == null);
+        version.last = .{
+            .forwarder = forwarder,
+            .kept = kept,
+            .sequence = said.sequence,
+            .actions = said.round.actions,
+            .round_ns = said.round.duration_us * std.time.ns_per_us,
+        };
+        forwarder_kept = true;
+    }
     return .{
         .round = said.round,
         .workers_not_run = said.workers_not_run,
@@ -1166,6 +1307,101 @@ pub fn run(
         .no_action = no_action,
         .rates = found,
     };
+}
+
+/// Free the requests a version kept of its last round.
+pub fn kept_free(version: *Version) void {
+    const last = version.last orelse return;
+    last.forwarder.deinit();
+    version.last = null;
+}
+
+/// What an action's requests took, sent by themselves.
+pub const Itself = union(enum) {
+    timed: struct { half_us: u32, mean_us: u32 },
+    untimed: verdict.Untimed,
+};
+
+/// Which of the round's requests reached the action at `index`, when
+/// their places tell: every request was kept, each reached an action,
+/// and no two were with the server at once.
+fn itself_order(arena: std.mem.Allocator, last: *const KeptRound, index: usize) !?[]const u32 {
+    const sequence = last.sequence orelse return null;
+    if (last.kept.unkept != null) return null;
+    if (sequence.len != last.kept.requests.len) return null;
+    const order = try arena.alloc(u32, last.actions[index].count);
+    var count: u32 = 0;
+    for (sequence, 0..) |action, place| {
+        if (action != index) continue;
+        order[count] = @intCast(place);
+        count += 1;
+    }
+    assert(count == order.len);
+    return order;
+}
+
+/// The requests of the action `name` in the version's last round, sent
+/// again by themselves: one after the other on one connection, to a
+/// server on a fresh copy of the rows, each with the reference it had,
+/// nothing of another action between (the second attack, A1). An action
+/// nobody changed is answered slower after a request that took longer,
+/// or one that left garbage; here it follows only itself. `untimed`
+/// when its requests cannot be told from the others', or are answered
+/// otherwise without them: a page only a signed-in visitor gets, a row
+/// another action's request made.
+pub fn itself(
+    arena: std.mem.Allocator,
+    options: *const Options,
+    version: *Version,
+    name: []const u8,
+) Failure!Itself {
+    assert(name.len > 0);
+    const last = &(version.last orelse return .{ .untimed = .order });
+    const index = for (last.actions, 0..) |*action, index| {
+        if (std.mem.eql(u8, action.name, name)) break index;
+    } else return .{ .untimed = .order };
+    const recorded = &last.actions[index];
+    const order = try itself_order(arena, last, index) orelse return .{ .untimed = .order };
+
+    var bench = try Bench.init(arena, options, version);
+    defer bench.paths.delete();
+
+    var served = try bench.serve();
+    defer served.stop();
+
+    try trace_start(&bench, &served);
+    const sent = try played.once_alone(.{
+        .arena = arena,
+        .bench = &bench,
+        .kept = &last.kept,
+        .recorded = &.{},
+        .levels = &version.levels,
+        .other = null,
+        .round_ns = last.round_ns,
+    }, served.port(), order);
+    try trace_stop(&bench, &served);
+    if (sent.given_up or sent.unanswered > 0 or sent.streams > 0) return .{ .untimed = .answers };
+    if (try served.failed() > 0) return .{ .untimed = .answers };
+
+    const lines = bench.paths.lines;
+    const text = std.fs.cwd().readFileAlloc(arena, lines, requests.file_size_max) catch "";
+    const round = requests.read(arena, text) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.RequestsDamaged => return server_refused(&bench.paths, arena, "wrote a line of " ++
+            "a request that cannot be read"),
+    };
+    // Pair, of the places: only this action answered, as often, and
+    // with the statuses it answered the program with.
+    if (round.actions.len != 1) return .{ .untimed = .answers };
+    const again = &round.actions[0];
+    if (!std.mem.eql(u8, again.name, name)) return .{ .untimed = .answers };
+    if (again.statuses.len != recorded.statuses.len) return .{ .untimed = .answers };
+    for (again.statuses, recorded.statuses) |now, before| {
+        if (!std.mem.eql(u8, now.name, before.name)) return .{ .untimed = .answers };
+        if (now.count != before.count) return .{ .untimed = .answers };
+    }
+    assert(again.count == recorded.count);
+    return .{ .timed = .{ .half_us = again.half_us, .mean_us = verdict.mean_us(again) } };
 }
 
 const testing = std.testing;
@@ -1248,6 +1484,11 @@ test "benchmark round: only a folder the command made is deleted" {
     const person_path = try std.fs.path.join(arena, &.{ temporary, person });
     folder_delete(person_path);
     try tmp.dir.access(person ++ "/results.txt", .{});
+    // Where no folder can be made, that is said, and at once.
+    if (builtin.os.tag == .linux) {
+        const nowhere = folder_mark_new("/proc/nope", "/proc/nope/" ++ left);
+        try testing.expectError(error.FileNotFound, nowhere);
+    }
     // Nor is it taken for a run's own.
     const made = folder_mark_new(temporary, person_path);
     try testing.expectError(error.PathAlreadyExists, made);
@@ -1279,34 +1520,27 @@ test "benchmark round: the migration a backup has and the build has not" {
     try testing.expectEqual(null, migration_newer(""));
 }
 
-test "benchmark round: a file of src/ saved while it ran, and only for this folder's server" {
-    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
-    defer arena_state.deinit();
-
-    const arena = arena_state.allocator();
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-
-    const folder = try tmp.dir.realpathAlloc(arena, ".");
-    var stop = std.atomic.Value(bool).init(false);
-    const options = options_testing(folder, &stop);
-    const version: Version = .{ .folder = folder };
-    const paths = try Paths.init(arena, &options, &version);
-    try tmp.dir.makePath("src/orders");
-    try tmp.dir.writeFile(.{ .sub_path = "src/orders/work.ts", .data = "" });
-    try tmp.dir.writeFile(.{ .sub_path = folder_mark, .data = "" });
-    const file = try tmp.dir.openFile("src/orders/work.ts", .{ .mode = .read_write });
-    defer file.close();
-
-    const began = (try tmp.dir.statFile(folder_mark)).mtime;
-    try file.updateTimes(began - std.time.ns_per_s, began - std.time.ns_per_s);
-    try testing.expectEqual(null, try file_saved(&paths, arena));
-    try file.updateTimes(began + std.time.ns_per_s, began + std.time.ns_per_s);
-    try testing.expectEqualStrings("src/orders/work.ts", (try file_saved(&paths, arena)).?);
-
-    const earlier: Version = .{ .folder = "/cache/benchmark/earlier" };
-    const paths_earlier = try Paths.init(arena, &options, &earlier);
-    try testing.expectEqual(null, try file_saved(&paths_earlier, arena));
+test "benchmark round: a full disk is told from what is said, and from its advice" {
+    for ([_][]const u8{
+        "error[disk_full]: the disk of /small/data has no room for a copy of the database: 83 " ++
+            "MB are needed, and 73 MB are free\n  = saved: nothing was changed\n",
+        "error[restore_stopped]: the restore stopped\n  = cause: database or disk is full\n",
+        "error[create_failed]: a/site.db could not be made\n  = cause: NoSpaceLeft\n",
+        "error: the file was not written: NoSpaceLeft",
+        "warning(server): the disk of a/site.db is almost full: 60 MB are free. Until 128 MB\n",
+    }) |said| {
+        errdefer std.debug.print("{s}\n", .{said});
+        try testing.expect(disk_full_said(said) != null);
+    }
+    for ([_][]const u8{
+        "",
+        "error[not_a_database]: bad.backup is not a database\n",
+        "error[restore_stopped]: the restore stopped\n  = cause: AccessDenied\n" ++
+            "  = help: if the disk is full, make room on it (`df -h` shows what is free)\n",
+    }) |said| {
+        errdefer std.debug.print("{s}\n", .{said});
+        try testing.expectEqual(null, disk_full_said(said));
+    }
 }
 
 test "benchmark round: what Ctrl-C ended is stopped, and no failure" {

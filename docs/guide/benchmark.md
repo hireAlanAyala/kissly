@@ -19,9 +19,10 @@ await fetch(at + "/login/request", { method: "POST", body: ... });
 Send each action you care about 1,000 times or more: under that, nothing
 is said of it. Send one request after the other, on one connection: a
 request's time holds its wait behind the others your program sent beside
-it, and an action is judged only by requests that were alone with the
-server. The three rates below are found with many connections whatever
-your program does.
+it. So `half under` is of an action's requests that were alone with the
+server, and it is judged only when 1,000 were; `99 of 100 under` is of
+all of them. The three rates below are found with many connections
+whatever your program does.
 
 A program is not the page's script. An action whose render writes
 `page.sig`, `page.run`, a placement or a removal answers the script
@@ -66,20 +67,30 @@ The application as it was at that commit is built beside yours, once, and
 each round runs your program on both. Each action then gets one word:
 
 - `SLOWER` or `faster`: every round of one version was beyond every round
-  of the other, by more than the rounds of one version differ.
-- `the same`: the difference is under what this machine varies by.
-- `cannot say`, with its reason: too few requests, or too few alone with
-  the server; the two versions were not sent the same requests, or did
-  not answer the same (each status as often, in pages of the same size);
-  requests failed; its rounds were too far apart, or too close for the
-  rounds there were; half of its requests are as fast and its slow end is
-  slower. More rounds say more: one says nothing, three say only what is
-  near twice as slow, seven say a tenth.
+  of the other, by more than the rounds of one version differ. An action
+  that is slower is then timed again, its own requests sent by
+  themselves, and named `SLOWER` only when it is slower there too: an
+  action nobody changed is answered slower after a slow one. Else its
+  row says `slower among the others`.
+- `the same`: half of its requests, 99 of 100, and what one request took
+  with all counted are each within what this machine varies by.
+- `cannot say`, with its reason and its times: too few requests, or too
+  few alone with the server; the two versions were not sent the same
+  requests, or did not answer the same (each status as often, in pages
+  of the same size); requests failed; its rounds were too far apart, or
+  the difference too little for the rounds there were; half of its
+  requests are no slower, and its slow end or a few requests are, or
+  cannot be said. More rounds say more: one says nothing, three say only
+  what is near twice as slow, seven say a tenth.
 
 When one action was not sent the same in both versions, no action is
 judged: a server asked for less answers the rest in another time. An
 action the earlier commit answered and yours never has a line that says
-so. A row shows `99 of 100` for both versions.
+so. After the first run it says about how long the rest takes.
+
+Your folder is built once, at the start, beside the files `kissly dev`
+serves: dev goes on serving, and a file saved while the benchmark runs
+is in no time.
 
 Under a `SLOWER` action is the time its queries took in both. That is
 where to look first: a query that reads a whole table. `audit.txt`, when
@@ -87,10 +98,10 @@ where to look first: a query that reads a whole table. `audit.txt`, when
 
 With `--slower=10%` the command ends with 1 when an action is `SLOWER` by
 more than that, so a script can refuse the change. It ends with 0 only
-when every action was judged and none is slower than that. It ends with 2
-when it was refused, or when an action was not judged, or its rounds were
-further apart than the share you gave: the last line names it, as it may
-be the slower one.
+when every action with 1,000 requests was judged and none is slower than
+that. It ends with 2 when it was refused, or when such an action was not
+judged, or its rounds were further apart than the share you gave: the
+last line names it, as it may be the slower one.
 
 ## The most it serves
 
@@ -115,7 +126,8 @@ in pages of the same size.
 `at least` means the server may do more, and the line says why: Kissly's
 sender or this machine was the slow part, your program had no more
 visitors to play side by side, or more connections changed the answers
-(one visitor needs what another made: put it in `--rows`).
+(one visitor needs what another made: put it in `--rows`). When only some
+rounds were `at least`, the figure is of the others, and says of how many.
 
 `cannot say` gives no figure, and its reason. A write is played once, so
 writes and the mix need 1,000 of them and enough to last a second: the

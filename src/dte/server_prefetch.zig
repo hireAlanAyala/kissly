@@ -150,8 +150,9 @@ pub fn ServerPrefetchType(comptime App: type, comptime Server: type) type {
 
                 const rows = result orelse {
                     failure.set(storage, msg.operation, index, query.sql);
-                    // Not always the end: a request may take two trips.
-                    log.mark.warn("ref={x:0>32}: 1-RT: prefetch query failed: {s}", .{
+                    // For `--log=debug` only: the slot's one line says it,
+                    // where the request does not take two trips instead.
+                    log.mark.debug("ref={x:0>32}: 1-RT: prefetch query failed: {s}", .{
                         reference,
                         failure.text(),
                     });
@@ -208,7 +209,8 @@ pub fn ServerPrefetchType(comptime App: type, comptime Server: type) type {
             );
             const rows = result orelse {
                 failure.set(server.state_machine.storage, operation, index, declaration.sql);
-                log.mark.warn("ref={x:0>32}: prefetch query failed: {s}", .{
+                // For `--log=debug` only: the slot's one line says it.
+                log.mark.debug("ref={x:0>32}: prefetch query failed: {s}", .{
                     reference,
                     failure.text(),
                 });

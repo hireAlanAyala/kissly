@@ -9,8 +9,8 @@ The rule in one line: **the action's own `render` sends back what it
 changed.** A word goes in a signal, `page.sig`, and a piece of the page
 in `page.html`, put in place by its `id`. Make the page
 [live](live-partial-updates.md) only when other people's changes, or a
-worker's, must appear by themselves. Or have it
-[ask for one part again](update-one-part.md), when you say so.
+worker's, must appear by themselves, or
+[only the part of it](update-one-part.md) that must follow them.
 
 That is not a restriction to work around. It keeps every `render` a
 plain function of its inputs: the same inputs give the same page, so a
@@ -378,7 +378,7 @@ return { tasks: db.queryAll("SELECT id, name FROM tasks WHERE id IN (SELECT valu
 |---|---|
 | to say what the write did | compute it in `render` from the rows read and the action's data (`ctx.data`) |
 | to show the piece that changed | `page.html` with that piece, in the same `render` |
-| to show what others change | a live page, or a page that [asks for one part again](update-one-part.md) |
+| to show what others change | a live page, or [one live part](update-one-part.md) of a page |
 | to show a number or id made at the write | make it in the handler, not in the database |
 | to know whether a row was there | prefetch it and return a status |
 | to know whether a write was done | `await` the call; `catch` it for the rest |

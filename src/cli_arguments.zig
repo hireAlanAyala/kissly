@@ -272,8 +272,9 @@ pub const BenchmarkArgs = struct {
         \\
         \\Exit 0: said, and nothing is slower than --slower.
         \\Exit 1: an action is slower than --slower.
-        \\Exit 2: refused, or no action could be compared (`cannot say`): in a
-        \\        script, not a pass.
+        \\Exit 2: refused, or an action with enough requests was not judged (`cannot
+        \\        say`), or its rounds are further apart than --slower: in a script,
+        \\        not a pass.
         \\Guide: framework/guide/benchmark.md
         \\
     ;

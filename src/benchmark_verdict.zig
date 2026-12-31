@@ -17,10 +17,21 @@
 //!   same in both, rounds too far apart, or a difference too small for
 //!   the rounds there were.
 //!
-//! The verdict is of the time half of the requests stay under. The time
-//! 99 of 100 stay under is shown for both versions, and held to the same
-//! rule in one direction: an action whose slow end is slower is never
-//! called `faster` or `the same` (`slow_end`).
+//! The verdict is of the time half of the requests stay under. Two more
+//! times are held to the same rule beside it (`Beside`): the time 99 of
+//! 100 stay under, and the mean, both of every request of the action.
+//! An action is `the same` or `faster` only when both of those are too;
+//! one that is slower, or that cannot be said, makes the row `cannot
+//! say`, with its figures. One request in 50 that takes twenty times as
+//! long leaves the half as it was and moves the slow end; one in 200
+//! moves neither, and the mean (the second attack, A2). On a machine at
+//! work for others these two vary more than the half does, so fewer
+//! rows are `the same` there: that is the price of the word being true.
+//!
+//! `SLOWER` names an action only when it is slower sent by itself too
+//! (`by_itself`, the second attack, A1): an action that nobody changed is
+//! answered slower after a request that took longer, or that left
+//! garbage, and its time in the program cannot tell the two apart.
 //!
 //! What a verdict that names an action may rest on (the first attack,
 //! F9, F5, F3b):
@@ -149,6 +160,14 @@ pub const Reason = union(enum) {
     one_round,
     /// The time 99 of 100 stay under is slower, and half is not.
     slow_end: struct { now_us: u32, was_us: u32 },
+    /// Half is the same or faster, and one of the two times beside it
+    /// is slower (the mean), or cannot be said.
+    beside_half: struct { which: Beside, slower: bool, now_us: u32, was_us: u32 },
+    /// Slower in the program, and not when its requests were sent by
+    /// themselves: half of them, of both ways.
+    among: struct { now_us: u32, was_us: u32, itself_now_us: u32, itself_was_us: u32 },
+    /// Slower in the program, and it could not be timed by itself.
+    itself_untimed: struct { now_us: u32, was_us: u32, why: Untimed },
     /// Requests a round, of each version: the program did not send the
     /// two the same.
     requests_differ: struct { now: u32, was: u32 },
@@ -160,11 +179,25 @@ pub const Reason = union(enum) {
     close: struct { change: f64, apart: f64, rounds: u32 },
 };
 
+/// The two times held beside the half.
+pub const Beside = enum { most, mean };
+
+/// Why an action's requests could not be timed by themselves.
+pub const Untimed = enum {
+    /// Which request was which action's is told by their order, and two
+    /// were with the server at once, or one reached no action.
+    order,
+    /// Sent by themselves they were not answered as in the program: they
+    /// need what another action's requests did first.
+    answers,
+};
+
 /// The middle of the rounds, in microseconds.
 pub const Middle = struct {
     half_us: u32,
     most_us: u32,
     queries_us: u32,
+    mean_us: u32 = 0,
 };
 
 pub const Row = struct {
@@ -211,12 +244,14 @@ fn middle(rounds: Rounds) Middle {
     var half: [rounds_max]u32 = undefined;
     var most: [rounds_max]u32 = undefined;
     var queries: [rounds_max]u32 = undefined;
+    var mean: [rounds_max]u32 = undefined;
     var count: u32 = 0;
     for (rounds) |round| {
         const action = round orelse continue;
         half[count] = action.half_us;
         most[count] = action.most_us;
         queries[count] = action.queries_half_us;
+        mean[count] = mean_us(action);
         count += 1;
     }
     assert(count > 0);
@@ -224,7 +259,14 @@ fn middle(rounds: Rounds) Middle {
         .half_us = middle_of(half[0..count]),
         .most_us = middle_of(most[0..count]),
         .queries_us = middle_of(queries[0..count]),
+        .mean_us = middle_of(mean[0..count]),
     };
+}
+
+/// What one of the action's requests took, all of them counted.
+pub fn mean_us(action: *const requests.Action) u32 {
+    assert(action.count > 0);
+    return @intCast(@min(action.sum_us / action.count, std.math.maxInt(u32)));
 }
 
 const Extent = struct {
@@ -410,7 +452,7 @@ pub fn judge_times(now: []const u32, was: []const u32) Judged {
     return said;
 }
 
-const Which = enum { half, most };
+const Which = enum { half, most, mean };
 
 /// One time of each round, which every round has.
 fn times_of(rounds: Rounds, which: Which, buffer: *[rounds_max]u32) []const u32 {
@@ -419,6 +461,7 @@ fn times_of(rounds: Rounds, which: Which, buffer: *[rounds_max]u32) []const u32 
         time.* = switch (which) {
             .half => round.?.half_us,
             .most => round.?.most_us,
+            .mean => mean_us(round.?),
         };
     }
     return buffer[0..rounds.len];
@@ -439,22 +482,107 @@ pub fn judge(name: []const u8, now: Rounds, was: Rounds, round_reason: ?Reason) 
         return row;
     }
     var buffers: [2][rounds_max]u32 = undefined;
-    const half = judge_times(
-        times_of(now, .half, &buffers[0]),
-        times_of(was, .half, &buffers[1]),
-    );
+    var said: [3]Judged = undefined;
+    for ([_]Which{ .half, .most, .mean }, &said) |which, *judged_time| {
+        judged_time.* = judge_times(
+            times_of(now, which, &buffers[0]),
+            times_of(was, which, &buffers[1]),
+        );
+    }
+    const half = said[0];
     row.verdict = half.verdict;
     row.reason = half.reason;
     row.change = half.change;
     row.apart = half.apart;
-    if (half.verdict != .same and half.verdict != .faster) return row;
-    // The slow end, by the same rule: a change that makes one request
-    // in ten far slower leaves half of them as they were.
-    const end = judge_times(times_of(now, .most, &buffers[0]), times_of(was, .most, &buffers[1]));
-    if (end.verdict != .slower) return row;
-    row.verdict = .cannot_say;
-    row.reason = .{ .slow_end = .{ .now_us = row.now.most_us, .was_us = row.was.?.most_us } };
+    switch (half.verdict) {
+        .cannot_say => {},
+        // How much slower is the most of the three that are: a version
+        // whose slow end is slower too is not held to the half's few
+        // percent (A2c).
+        .slower => for (said[1..]) |other| {
+            if (other.verdict == .slower) row.change = @max(row.change, other.change);
+        },
+        .same, .faster => row.reason = beside_half(&row, said[1], said[2]),
+    }
+    if (row.reason != null) row.verdict = .cannot_say;
     return row;
+}
+
+/// Why an action whose half is the same or faster is not called so:
+/// the first of its slow end slower, its mean slower, and either of
+/// them not said.
+fn beside_half(row: *const Row, most: Judged, mean: Judged) ?Reason {
+    assert(row.verdict == .same or row.verdict == .faster);
+    const now = row.now;
+    const was = row.was.?;
+    if (most.verdict == .slower) {
+        return .{ .slow_end = .{ .now_us = now.most_us, .was_us = was.most_us } };
+    }
+    for ([_]bool{ true, false }) |slower| {
+        for ([_]Beside{ .mean, .most }, [_]Judged{ mean, most }) |which, judged_time| {
+            const wanted: Verdict = if (slower) .slower else .cannot_say;
+            if (judged_time.verdict != wanted) continue;
+            return .{ .beside_half = .{
+                .which = which,
+                .slower = slower,
+                .now_us = if (which == .mean) now.mean_us else now.most_us,
+                .was_us = if (which == .mean) was.mean_us else was.most_us,
+            } };
+        }
+    }
+    return null;
+}
+
+/// An action's requests sent by themselves, a round of each version:
+/// what `by_itself` is given.
+pub const Itself = union(enum) {
+    /// Half of them took this, and each of them this, by round.
+    timed: struct {
+        now_half: []const u32,
+        was_half: []const u32,
+        now_mean: []const u32,
+        was_mean: []const u32,
+    },
+    untimed: Untimed,
+};
+
+/// A row that says `SLOWER` of an action, held to its requests sent by
+/// themselves: it stays only when they are slower there too, by half
+/// of them or by all of them.
+pub fn by_itself(row: *Row, found: Itself) void {
+    assert(row.verdict == .slower);
+    assert(!row.rate);
+    assert(!row.whole);
+    const now_us = row.now.half_us;
+    const was_us = row.was.?.half_us;
+    row.verdict = .cannot_say;
+    switch (found) {
+        .untimed => |why| row.reason = .{ .itself_untimed = .{
+            .now_us = now_us,
+            .was_us = was_us,
+            .why = why,
+        } },
+        .timed => |timed| {
+            assert(timed.now_half.len > 1);
+            const half = judge_times(timed.now_half, timed.was_half);
+            const mean = judge_times(timed.now_mean, timed.was_mean);
+            if (half.verdict == .slower or mean.verdict == .slower) {
+                row.verdict = .slower;
+                return;
+            }
+            var sorted: [2][rounds_max]u32 = undefined;
+            for ([_][]const u32{ timed.now_half, timed.was_half }, &sorted) |times, *copy| {
+                for (times, copy[0..times.len]) |time, *target| target.* = time;
+            }
+            const rounds = timed.now_half.len;
+            row.reason = .{ .among = .{
+                .now_us = now_us,
+                .was_us = was_us,
+                .itself_now_us = middle_of(sorted[0][0..rounds]),
+                .itself_was_us = middle_of(sorted[1][0..rounds]),
+            } };
+        },
+    }
 }
 
 /// An action of the one version there is.
@@ -532,23 +660,37 @@ fn held(row: *const Row, slower: ?f64) bool {
 }
 
 /// `slower`: the share `--slower` gave, or null. 0 only when every
-/// action was judged and none is slower than the share: one that was not
-/// judged may be the slower one. A rate that was not judged says so on
+/// action with enough requests was judged and none is slower than the
+/// share: one that was not judged may be the slower one. An action with
+/// too few requests for a verdict (`few`) says so on its row and does
+/// not end the command with 2 while another was judged: a program that
+/// signs in as a person does has a few requests of that action, and a
+/// script could never use its exit (the second attack, A6). A rate that was not judged says so on
 /// its line and does not end the command with 2: a rate is `at least`
 /// whenever the program's visitors are the limit, on any machine.
 pub fn exit_of(rows: []const Row, slower: ?f64) Exit {
     var compared: u32 = 0;
     var unheld: u32 = 0;
+    var few: u32 = 0;
+    var judged_count: u32 = 0;
     for (rows) |*row| {
         const verdict = row.verdict orelse continue;
         compared += 1;
-        if (!row.rate and !held(row, slower)) unheld += 1;
-        const limit = slower orelse continue;
+        const limit = slower orelse std.math.inf(f64);
         if (verdict == .slower and row.change > limit) return .slower;
+        if (row.rate) continue;
+        if (held(row, slower)) {
+            judged_count += 1;
+        } else if (row.reason != null and row.reason.? == .few) {
+            few += 1;
+        } else {
+            unheld += 1;
+        }
     }
     // Nothing to compare with: the table is all there is to say.
     if (compared == 0) return .fine;
     if (unheld > 0) return .cannot_say;
+    if (few > 0 and judged_count == 0) return .cannot_say;
     return .fine;
 }
 
@@ -644,12 +786,41 @@ pub fn reason_write(writer: anytype, reason: Reason, against: []const u8) !void 
         .rounds_apart => |apart| try writer.print("its rounds are {} apart: too far to say", .{
             Percent{ .share = apart },
         }),
-        .close => |close| try writer.print("{} {s}, and its rounds are {} apart: too close " ++
-            "for {d} rounds", .{
+        .close => |close| try writer.print("{} {s}, where its own rounds are {} apart: too " ++
+            "little for {d} rounds to say", .{
             Percent{ .share = close.change },
             if (close.change > 0) "slower" else "faster",
             Percent{ .share = close.apart },
             close.rounds,
+        }),
+        .beside_half => |beside_it| {
+            const now = Milliseconds{ .us = beside_it.now_us };
+            const was = Milliseconds{ .us = beside_it.was_us };
+            const what = if (beside_it.which == .mean) "a request" else "99 of 100 under";
+            if (beside_it.slower) {
+                try writer.print("a few of its requests are far slower: {s} {} ms, was {}", .{
+                    what, now, was,
+                });
+            } else {
+                try writer.print("half are not slower, and the rest cannot be said: {s} {} ms, " ++
+                    "was {}", .{ what, now, was });
+            }
+        },
+        .among => |among| try writer.print("slower among the others ({} ms, was {}), not " ++
+            "sent by itself ({} ms, was {})", .{
+            Milliseconds{ .us = among.now_us },
+            Milliseconds{ .us = among.was_us },
+            Milliseconds{ .us = among.itself_now_us },
+            Milliseconds{ .us = among.itself_was_us },
+        }),
+        .itself_untimed => |untimed| try writer.print("slower among the others ({} ms, was " ++
+            "{}); not timed by itself: {s}", .{
+            Milliseconds{ .us = untimed.now_us },
+            Milliseconds{ .us = untimed.was_us },
+            switch (untimed.why) {
+                .order => "requests came at once, or reached no action",
+                .answers => "it is answered otherwise there",
+            },
         }),
     }
 }
@@ -669,6 +840,14 @@ pub fn row_write(writer: anytype, row: *const Row, name_width: usize, against: [
     try writer.writeByteNTimes(' ', name_width - row.action.len);
     if (row.reason) |reason| {
         try reason_write(writer, reason, against);
+        try writer.writeByte('\n');
+        // Its times all the same: what is not judged is still measured.
+        if (row.whole or row.rate or reason == .absent_now) return;
+        const now = row.now;
+        try writer.print("              half under {} ms", .{Milliseconds{ .us = now.half_us }});
+        if (row.was) |was| try writer.print(", was {}", .{Milliseconds{ .us = was.half_us }});
+        try writer.print("   99 of 100 under {} ms", .{Milliseconds{ .us = now.most_us }});
+        if (row.was) |was| try writer.print(", was {}", .{Milliseconds{ .us = was.most_us }});
         return writer.writeByte('\n');
     }
     if (row.whole) {
@@ -778,6 +957,7 @@ const Made = struct {
                 .alone = count,
                 .half_us = half,
                 .most_us = half * 3,
+                .sum_us = @as(u64, half) * 2 * count,
                 .queries_half_us = half / 2,
                 .statuses = &made.statuses,
             };
@@ -957,7 +1137,9 @@ test "benchmark verdict: the rows' words, and how the command ends" {
         \\SLOWER      list_orders half under 28.4 ms, was 4.0    99 of 100 under 85.2 ms, was 11.9
         \\              queries 14.2 ms, was 2.0.  audit.txt: reads all of `orders`, was: by id
         \\the same    get_order   half under  4.0 ms             99 of 100 under 11.9 ms, was 11.8
-        \\cannot say  list_orders 9.9% slower, and its rounds are 2.5% apart: too close for 3 rounds
+        \\cannot say  list_orders 9.9% slower, where its own rounds are 2.5% apart: too little for
+    ++ " 3 rounds to say\n" ++
+        \\              half under 4.5 ms, was 4.1   99 of 100 under 13.4 ms, was 12.2
         \\Slower than --slower=10%: list_orders. Exit 1.
         \\
     , text.items);
@@ -996,6 +1178,100 @@ test "benchmark verdict: the rows' words, and how the command ends" {
     );
 }
 
+test "benchmark verdict: the slow end and the mean are held beside the half (A2)" {
+    var now: Made = .{};
+    var was: Made = .{};
+    const level = [_]u32{ 80, 81, 80, 82, 80, 81, 80 };
+    now.init(&level, 1100);
+    was.init(&level, 1100);
+    try testing.expectEqual(.same, judge("a", now.rounds(), was.rounds(), null).verdict);
+
+    // One request in 200 takes 26 ms: half and 99 of 100 as they were,
+    // and each request two and a half times what it took.
+    for (now.actions[0..level.len]) |*action| action.sum_us += 6 * 26_000;
+    const mean = judge("a", now.rounds(), was.rounds(), null);
+    try testing.expectEqual(.cannot_say, mean.verdict);
+    try testing.expect(mean.reason.?.beside_half.slower);
+    try testing.expectEqual(Beside.mean, mean.reason.?.beside_half.which);
+
+    // The slow end too far apart to say, as on a machine at work for
+    // others: not `the same` (A2e).
+    now.init(&level, 1100);
+    now.actions[3].most_us = 2900;
+    const unsure = judge("a", now.rounds(), was.rounds(), null);
+    try testing.expectEqual(.cannot_say, unsure.verdict);
+    try testing.expect(!unsure.reason.?.beside_half.slower);
+    try testing.expectEqual(Beside.most, unsure.reason.?.beside_half.which);
+
+    // Worse in both ways never ends better than worse in one (A2c): the
+    // half 8% slower and the slow end twenty times: over --slower=10%.
+    const slower_level = [_]u32{ 87, 88, 87, 89, 87, 88, 87 };
+    now.init(&slower_level, 1100);
+    for (now.actions[0..level.len]) |*action| action.most_us = 27_600;
+    const both = [_]Row{judge("a", now.rounds(), was.rounds(), null)};
+    try testing.expectEqual(.slower, both[0].verdict);
+    try testing.expect(both[0].change > 10);
+    try testing.expectEqual(.slower, exit_of(&both, 0.10));
+    now.init(&level, 1100);
+    for (now.actions[0..level.len]) |*action| action.most_us = 27_600;
+    const end = [_]Row{judge("a", now.rounds(), was.rounds(), null)};
+    try testing.expectEqual(27_600, end[0].reason.?.slow_end.now_us);
+    try testing.expectEqual(.cannot_say, exit_of(&end, 0.10));
+}
+
+test "benchmark verdict: SLOWER names an action only when it is slower by itself too (A1)" {
+    const slow = [_]u32{ 100, 101, 100, 102, 100 };
+    const level = [_]u32{ 80, 81, 80, 82, 80 };
+    var row = judged(&slow, &level);
+    try testing.expectEqual(.slower, row.verdict);
+    // By itself it is as it was: the program made it slower, not its code.
+    by_itself(&row, .{ .timed = .{
+        .now_half = &level,
+        .was_half = &level,
+        .now_mean = &level,
+        .was_mean = &level,
+    } });
+    try testing.expectEqual(.cannot_say, row.verdict);
+    try testing.expectEqual(100, row.reason.?.among.now_us);
+    try testing.expectEqual(80, row.reason.?.among.itself_now_us);
+    const rows = [_]Row{row};
+    try testing.expectEqual(.cannot_say, exit_of(&rows, 0.10));
+
+    // Slower by itself too, by its half or by all its requests: named.
+    for ([_]bool{ true, false }) |half| {
+        row = judged(&slow, &level);
+        by_itself(&row, .{ .timed = .{
+            .now_half = if (half) &slow else &level,
+            .was_half = &level,
+            .now_mean = if (half) &level else &slow,
+            .was_mean = &level,
+        } });
+        try testing.expectEqual(.slower, row.verdict);
+        try testing.expectEqual(null, row.reason);
+    }
+
+    row = judged(&slow, &level);
+    by_itself(&row, .{ .untimed = .answers });
+    try testing.expectEqual(.cannot_say, row.verdict);
+    try testing.expectEqual(Untimed.answers, row.reason.?.itself_untimed.why);
+}
+
+test "benchmark verdict: an action with too few requests does not end the command with 2" {
+    var now: Made = .{};
+    var was: Made = .{};
+    now.init(&.{ 4000, 4000, 4000 }, 20);
+    was.init(&.{ 4000, 4000, 4000 }, 20);
+    const sign_in = judge("sign_in", now.rounds(), was.rounds(), null);
+    try testing.expectEqual(20, sign_in.reason.?.few);
+    const same = judged(&.{ 3900, 3950, 4000 }, &.{ 3920, 3980, 3940 });
+    try testing.expectEqual(.fine, exit_of(&.{ sign_in, same }, 0.10));
+    // No action was judged: there is nothing the 0 would be of.
+    try testing.expectEqual(.cannot_say, exit_of(&.{sign_in}, 0.10));
+    // Any other reason still ends it with 2.
+    const close = judged(&.{ 4400, 4450, 4510 }, &.{ 4000, 4050, 4100 });
+    try testing.expectEqual(.cannot_say, exit_of(&.{ sign_in, same, close }, 0.10));
+}
+
 test "benchmark verdict: each reason's words" {
     var text = std.ArrayList(u8).init(testing.allocator);
     defer text.deinit();
@@ -1015,6 +1291,12 @@ test "benchmark verdict: each reason's words" {
         .{ .beside = 212 },
         .one_round,
         .{ .slow_end = .{ .now_us = 18_400, .was_us = 600 } },
+        .{ .beside_half = .{ .which = .mean, .slower = true, .now_us = 210, .was_us = 80 } },
+        .{ .beside_half = .{ .which = .most, .slower = false, .now_us = 2900, .was_us = 320 } },
+        .{ .beside_half = .{ .which = .mean, .slower = false, .now_us = 140, .was_us = 80 } },
+        .{ .among = .{ .now_us = 100, .was_us = 80, .itself_now_us = 80, .itself_was_us = 80 } },
+        .{ .itself_untimed = .{ .now_us = 100, .was_us = 80, .why = .order } },
+        .{ .itself_untimed = .{ .now_us = 100, .was_us = 80, .why = .answers } },
     }) |reason| {
         try reason_write(text.writer(), reason, "3f228b72");
         try text.append('\n');
@@ -1025,7 +1307,7 @@ test "benchmark verdict: each reason's words" {
         \\6,000 answered in a round, was 5,788: they did not do the same work
         \\the answers differ: `ok` 5,788, was 6,000
         \\its rounds are 31.4% apart: too far to say
-        \\4.8% faster, and its rounds are 2.1% apart: too close for 4 rounds
+        \\4.8% faster, where its own rounds are 2.1% apart: too little for 4 rounds to say
         \\3f228b72 answered it 1,000 times a round, and this version never
         \\the versions were not given the same requests: list_orders 0 in a round, was 1,000
         \\the versions were not given the same requests: 1,000 reached no action in a round, was 0
@@ -1034,6 +1316,14 @@ test "benchmark verdict: each reason's words" {
         \\212 of its requests in a round were alone with the server: too few, it takes 1,000
         \\one round gives no verdict: it takes --rounds=3 or more
         \\its slow end is slower: 99 of 100 under 18.4 ms, was 0.60
+        \\a few of its requests are far slower: a request 0.21 ms, was 0.08
+        \\half are not slower, and the rest cannot be said: 99 of 100 under 2.9 ms, was 0.32
+        \\half are not slower, and the rest cannot be said: a request 0.14 ms, was 0.08
+        \\slower among the others (0.10 ms, was 0.08), not sent by itself (0.08 ms, was 0.08)
+        \\slower among the others (0.10 ms, was 0.08); not timed by itself: requests came at once,
+    ++ " or reached no action\n" ++
+        \\slower among the others (0.10 ms, was 0.08); not timed by itself: it is answered
+    ++ " otherwise there\n" ++
         \\
     , text.items);
 }

@@ -302,6 +302,8 @@ const code_files = [_][]const u8{
     "examples/one-part/src/show_list.ts",
     "examples/one-part/src/get_tasks.ts",
     "examples/one-part/tests/closing.test",
+    // Put in the app's page by `project_tests_one_part.zig`.
+    "src/testdata/one_part_follow.js",
     "examples/ecommerce-ts/tests/cancel_charged.test",
     "examples/ecommerce-ts/tests/code_expires.test",
     "examples/ecommerce-ts/tests/ended_not_charged.test",

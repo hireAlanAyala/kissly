@@ -34,7 +34,13 @@ const modules = [
   { name: './pack.js', file: path.join(source, 'pack.js') },
   { name: './project.generated.js', file: null },
   { name: './engine.js', file: path.join(source, 'engine.js') },
+  // The repaint of `kissly dev`: joined only with a table that says
+  // development, so a shipped site's file does not hold it.
+  { name: './repaint.js', file: path.join(source, 'repaint.js'), development: true },
 ]
+// The table's word for it, on a line of its own above anything of a
+// project's code (src/client_build.zig, table_write_of).
+const developmentLine = /^const development = (true|false)$/m
 
 const importNamed = /^import \{ ([\w$, ]+) \} from '(\.[^']+)'$/
 const importAll = /^import \* as ([\w$]+) from '(\.[^']+)'$/
@@ -49,7 +55,10 @@ const tableExports = `export { ${tableNames} }\n`
 export function bundle(tablePath) {
   const scopes = new Map() // module name -> its scope's variable
   const parts = ['"use strict";\n(() => {\n']
+  const said = developmentLine.exec(fs.readFileSync(tablePath, 'utf8'))
+  if (said === null) throw new Error('the table does not say whether it is of development')
   for (const [index, module] of modules.entries()) {
+    if (module.development && said[1] !== 'true') continue
     const scope = `module${index}`
     const body = module.file === null
       ? table(fs.readFileSync(tablePath, 'utf8'))

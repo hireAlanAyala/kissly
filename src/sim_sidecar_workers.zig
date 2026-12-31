@@ -2888,3 +2888,129 @@ test "worker: a process reaped before its close was read is given no run" {
     } else return error.TestUnexpectedResult;
     try std.testing.expectEqual(@as(u8, 1), h.worker_calls_of(waiting));
 }
+
+// ---------------------------------------------------------------------
+// A worker process's start, a run stopped at its deadline and a
+// process's death, judged by the rows the database holds afterwards.
+// (The tests above judge them by the log's entries.)
+// ---------------------------------------------------------------------
+
+/// The write the operation a run submits makes in these tests: one row,
+/// which counts the times it was committed.
+const save_sql = "INSERT INTO login_codes (email, code, expires_at) VALUES ('s', 's', 1) " ++
+    "ON CONFLICT DO UPDATE SET expires_at = expires_at + 1;";
+
+fn saves(h: *TestHarness) i64 {
+    const Count = struct { n: i64 };
+    const sql = "SELECT coalesce(sum(expires_at), 0) AS n FROM login_codes;";
+    return (h.storage.query(Count, sql, .{}) orelse unreachable).n;
+}
+
+fn log_size(h: *TestHarness) !u64 {
+    return (try std.fs.cwd().statFile(h.wal_path)).size;
+}
+
+test "saved: a worker dispatched with no worker process runs once when one starts" {
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true });
+    defer h.deinit();
+
+    // The handlers' process, and no worker process yet.
+    h.connect_sidecar_unsettled();
+    h.run_until(TestHarness.crons_settled);
+    h.connect_http();
+    h.sidecar.dispatch_worker_name = worker_name;
+    h.inject_post();
+    const resp = h.wait_response() orelse return error.TestUnexpectedResult;
+    try resp.expect_ok();
+    h.sidecar.dispatch_worker_name = null;
+    try std.testing.expectEqual(@as(u8, 1), h.server.pending_index.len);
+    const id = h.server.pending_index.entries[0].id;
+    for (0..50) |_| h.tick_all();
+    try std.testing.expect(!h.worker_in_flight());
+    try std.testing.expectEqual(@as(u8, 0), h.worker_calls_of(id));
+    try std.testing.expectEqual(@as(i64, 0), saves(&h));
+
+    // The processes start: the run goes out, once, and what it names is
+    // saved, once.
+    h.sidecar.write_sql = save_sql;
+    const log_before = try log_size(&h);
+    h.connect_workers();
+    h.run_until(TestHarness.worker_in_flight);
+    try std.testing.expectEqual(@as(i64, 0), saves(&h));
+    h.worker_answer(answer_named);
+    try std.testing.expect(h.worker_lifecycle_settles());
+    try std.testing.expectEqual(worker_named, h.sidecar.submitted_handle_last.?.operation);
+    try std.testing.expectEqual(@as(i64, 1), saves(&h));
+    const log_saved = try log_size(&h);
+    try std.testing.expect(log_before < log_saved);
+    for (0..50) |_| h.tick_all();
+    try std.testing.expectEqual(@as(u8, 1), h.worker_calls_of(id));
+    try std.testing.expectEqual(@as(i64, 1), saves(&h));
+    try std.testing.expectEqual(log_saved, try log_size(&h));
+}
+
+test "saved: a run stopped at its deadline: its failure is saved once, its late answer never" {
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true });
+    defer h.deinit();
+
+    h.connect_sidecar();
+    h.connect_http();
+    _ = try h.dispatch_worker();
+    const index = h.worker_in_flight_index().?;
+    const request_id = h.server.worker_dispatch.entries[index].request_id;
+    h.sidecar.write_sql = save_sql;
+    try std.testing.expectEqual(@as(i64, 0), saves(&h));
+
+    _ = try run_to_deadline(&h, index);
+    h.run_until(submitted_settled);
+    try std.testing.expectEqual(
+        worker_failure_operation,
+        h.sidecar.submitted_handle_last.?.operation,
+    );
+    try std.testing.expectEqual(@as(i64, 1), saves(&h));
+    const log_saved = try log_size(&h);
+
+    // The function returns after all, naming an operation: a whole
+    // RESULT to that very CALL, finished as any.
+    h.worker_answer_call(index, request_id, answer_named);
+    h.run_until(TestHarness.worker_lifecycle_settled);
+    for (0..50) |_| h.tick_all();
+    try std.testing.expectEqual(
+        worker_failure_operation,
+        h.sidecar.submitted_handle_last.?.operation,
+    );
+    try std.testing.expectEqual(@as(i64, 1), saves(&h));
+    try std.testing.expectEqual(log_saved, try log_size(&h));
+}
+
+test "saved: a run whose process died: its failure is saved once, and it is not run again" {
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true });
+    defer h.deinit();
+
+    h.connect_sidecar();
+    h.connect_http();
+    _ = try h.dispatch_worker();
+    const index = h.worker_in_flight_index().?;
+    const id = h.server.worker_dispatch.entries[index].dispatch_id();
+    h.sidecar.write_sql = save_sql;
+
+    h.worker_process_close(worker_process_of(&h, index));
+    h.run_until(submitted_settled);
+    try std.testing.expectEqual(
+        worker_failure_operation,
+        h.sidecar.submitted_handle_last.?.operation,
+    );
+    try std.testing.expectEqual(@as(i64, 1), saves(&h));
+    const log_saved = try log_size(&h);
+
+    // The process started in its place is given nothing of that run.
+    h.connect_workers();
+    for (0..50) |_| h.tick_all();
+    try std.testing.expect(!h.worker_in_flight());
+    try std.testing.expectEqual(@as(u8, 1), h.worker_calls_of(id));
+    try std.testing.expectEqual(@as(i64, 1), saves(&h));
+    try std.testing.expectEqual(log_saved, try log_size(&h));
+}

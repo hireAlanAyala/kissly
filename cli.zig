@@ -39,6 +39,7 @@ const http = @import("src/dte/http.zig");
 const failure_record = @import("src/dte/failure_record.zig");
 const protocol = @import("src/dte/protocol.zig");
 const admin = @import("src/dte/admin.zig");
+const server_dev_files = @import("src/dte/server_dev_files.zig");
 const secrets = @import("src/dte/secrets.zig");
 const start_address = @import("src/start_address.zig");
 const toolchain = @import("src/toolchain.zig");
@@ -57,6 +58,7 @@ const project_root = @import("src/project_root.zig");
 const project_settings = @import("src/project_settings.zig");
 const project_tools = @import("src/project_tools.zig");
 const benchmark = @import("src/benchmark_command.zig");
+const benchmark_round = @import("src/benchmark_round.zig");
 
 /// The source a project's server is built from, packed by
 /// `src/source_archive.zig` when this binary was built, and the id
@@ -70,6 +72,12 @@ const git_commit: [40]u8 = @import("build_options").git_commit.?;
 
 /// What the scanner writes for a project and the compiler reads.
 const project_file_path = "framework/project.generated.zig";
+/// Where the build puts the files of `assets/` as they are served.
+const assets_path = "framework/assets";
+/// Where a build's files are, those above among them: what `dev`, `check`
+/// and the server that ships are made of. A `benchmark`'s are in a folder
+/// of its own (`build_lock.benchmark_take`).
+const build_dir = "framework";
 
 /// What the scanner writes for a project and the SDK's codegen reads:
 /// every annotation, by phase. `dev` reads it for whether the project
@@ -522,7 +530,7 @@ fn replay_build_try(gpa: std.mem.Allocator, of_check: bool) !ReplayBuild {
     // A folder no other `replay` has. Taken before the build's lock, as a
     // `check` does: a wait for the last of them holds up no `dev`.
     try project_there();
-    const replay = try replay_folder_take();
+    const replay = try command_folder_take(null);
     // Held until this process becomes the program (`exec` closes it), so
     // that no other build puts another in its place first.
     const lock = try project_generate_quiet(gpa, null, client_development(gpa), null);
@@ -847,6 +855,8 @@ fn project_generate(
         stop: ?*const std.atomic.Value(bool) = null,
         /// The build's lock, when the caller holds it already.
         held: ?BuildLock = null,
+        /// The folder every generated file is written in.
+        into: []const u8 = build_dir,
     },
 ) !BuildLock {
     // Arena for scanner (allocates freely, freed after scan completes).
@@ -873,15 +883,16 @@ fn project_generate(
         try std.fs.cwd().makePath(std.fs.path.dirname(audit_path).?);
     }
 
+    const generated = try Generated.init(allocator, options.into, options.development);
     // Step 1: Run the annotation scanner (linked in-process — no subprocess).
     scanner.scan(allocator, .{
         .scan_dir = actions_dir ++ "/",
-        .manifest_path = manifest_path,
+        .manifest_path = generated.manifest,
         .registry_path = registry_path,
         .registry_check = options.registry_check,
-        .project_zig_path = project_file_path,
+        .project_zig_path = generated.project_file,
         .body_max = body_max.value,
-        .client = .{ .development = options.development },
+        .client = generated.client,
         .schema_dir = ".",
         .audit_path = options.audit_path,
     }) catch |err| switch (err) {
@@ -893,13 +904,50 @@ fn project_generate(
     };
 
     // Step 2: the module that binds the handlers.
-    try codegen_run(allocator);
+    try codegen_run(allocator, &generated);
 
     // Step 3: the copy of the handlers the scan made, put in place of
     // the one that ran, now that the module importing it is written.
-    try scanner.client_swap(allocator, .{ .development = options.development });
+    try scanner.client_swap(allocator, generated.client);
     return lock;
 }
+
+/// The files one build writes, all in one folder: what the module and the
+/// project file name, they name beside themselves.
+const Generated = struct {
+    manifest: []const u8,
+    project_file: []const u8,
+    handlers: []const u8,
+    operations: []const u8,
+    client: ClientOptions,
+
+    const ClientOptions = @typeInfo(@FieldType(scanner.ScanOptions, "client")).optional.child;
+
+    fn init(arena: std.mem.Allocator, into: []const u8, development: bool) !Generated {
+        assert(!std.fs.path.isAbsolute(into));
+        assert(std.mem.startsWith(u8, into, build_dir));
+        const join = std.fs.path.join;
+        const generated: Generated = .{
+            .manifest = try join(arena, &.{ into, "manifest.json" }),
+            .project_file = try join(arena, &.{ into, "project.generated.zig" }),
+            .handlers = try join(arena, &.{ into, "handlers.generated.ts" }),
+            .operations = try join(arena, &.{ into, "operations.ts" }),
+            .client = .{
+                .run_dir = try join(arena, &.{ into, "run" }),
+                .table_path = try join(arena, &.{ into, "project.generated.js" }),
+                .development = development,
+            },
+        };
+        if (std.mem.eql(u8, into, build_dir)) {
+            // Pair: where the other commands look for them.
+            assert(std.mem.eql(u8, generated.manifest, manifest_path));
+            assert(std.mem.eql(u8, generated.project_file, project_file_path));
+            assert(std.mem.eql(u8, generated.client.table_path, client_file_path));
+            assert(std.mem.eql(u8, generated.client.run_dir, build_lock.run_path));
+        }
+        return generated;
+    }
+};
 
 /// A lock in `framework/` (`build_lock.zig`), which is made when it is
 /// not there.
@@ -922,17 +970,20 @@ fn build_lock_take(path: []const u8, stop: ?*const std.atomic.Value(bool)) !Buil
     return lock orelse error.Interrupted;
 }
 
-/// A `replay`'s folder, refused as a lock is (`build_lock_take`).
-fn replay_folder_take() !build_lock.Replay {
+/// A folder of a command's own, refused as a lock is (`build_lock_take`):
+/// a `replay`'s, or a `benchmark`'s, whose wait `stop` ends.
+fn command_folder_take(stop: ?*const std.atomic.Value(bool)) !build_lock.Folder {
     std.fs.cwd().makeDir("framework") catch |err| switch (err) {
         error.PathAlreadyExists => {},
         else => return err,
     };
-    const replay = replay: {
-        std.fs.cwd().access("framework", .{ .mode = .read_write }) catch |err| break :replay err;
-        break :replay build_lock.replay_take();
+    const folder = folder: {
+        std.fs.cwd().access("framework", .{ .mode = .read_write }) catch |err| break :folder err;
+        const flag = stop orelse break :folder build_lock.replay_take();
+        const taken = build_lock.benchmark_take(flag) catch |err| break :folder err;
+        break :folder taken orelse return error.Interrupted;
     };
-    return replay catch |err| switch (err) {
+    return folder catch |err| switch (err) {
         error.AccessDenied, error.PermissionDenied, error.NoSpaceLeft, error.ReadOnlyFileSystem => {
             return generated_refused(err);
         },
@@ -980,7 +1031,7 @@ fn tools_refused(missing: project_tools.Missing) error{ProjectRefused} {
 /// The program that writes `framework/handlers.generated.ts` and
 /// `framework/operations.ts` from the scan's manifest: the SDK's own, by
 /// `node` itself. What it refuses it has said.
-fn codegen_run(allocator: std.mem.Allocator) !void {
+fn codegen_run(allocator: std.mem.Allocator, generated: *const Generated) !void {
     var environment = try secrets.project_environment(allocator);
     defer environment.deinit();
 
@@ -989,10 +1040,10 @@ fn codegen_run(allocator: std.mem.Allocator) !void {
     environment.remove(pack_start.env_secret);
 
     var child = std.process.Child.init(&.{
-        "node",        "--import",
-        "tsx",         package_dir ++ "/src/bin/framework-codegen.ts",
-        manifest_path, "framework/handlers.generated.ts",
-        registry_path, "framework/operations.ts",
+        "node",             "--import",
+        "tsx",              package_dir ++ "/src/bin/framework-codegen.ts",
+        generated.manifest, generated.handlers,
+        registry_path,      generated.operations,
     }, allocator);
     child.env_map = &environment;
     child.stderr_behavior = .Inherit;
@@ -1060,6 +1111,25 @@ fn server_compile(
     optimize: toolchain.Optimize,
     cpu: toolchain.Cpu,
 ) !void {
+    const prefix = switch (program) {
+        .server => switch (optimize) {
+            .ReleaseSafe => build_dir,
+            .Debug => "framework/dev",
+        },
+        .check => check_dir,
+    };
+    const kind = toolchain.Kind{ .program = program, .optimize = optimize, .cpu = cpu };
+    return server_compile_into(gpa, kind, project_file_path, prefix);
+}
+
+/// `project_file` is the one the scan wrote, and the program goes into
+/// `prefix`/bin.
+fn server_compile_into(
+    gpa: std.mem.Allocator,
+    kind: toolchain.Kind,
+    project_file: []const u8,
+    prefix: []const u8,
+) !void {
     var arena_instance = std.heap.ArenaAllocator.init(gpa);
     defer arena_instance.deinit();
 
@@ -1068,7 +1138,6 @@ fn server_compile(
     var cache = try toolchain.cache_open(arena);
     defer cache.dir.close();
 
-    const kind = toolchain.Kind{ .program = program, .optimize = optimize, .cpu = cpu };
     const succeeded = toolchain.succeeded(cache.dir, framework_source_id, kind);
     if (build_memory.read(arena)) |free| {
         const answer = build_memory.answer(free, succeeded);
@@ -1085,19 +1154,12 @@ fn server_compile(
         framework_source,
         framework_source_id,
     );
-    const prefix = switch (program) {
-        .server => switch (optimize) {
-            .ReleaseSafe => "framework",
-            .Debug => "framework/dev",
-        },
-        .check => check_dir,
-    };
     try std.fs.cwd().makePath(prefix);
     try toolchain.server_build(arena, .{
         .zig_exe = zig_exe,
         .source_path = source_path,
         .cache_dir_path = cache.path,
-        .project_file = try std.fs.cwd().realpathAlloc(arena, project_file_path),
+        .project_file = try std.fs.cwd().realpathAlloc(arena, project_file),
         .prefix = try std.fs.cwd().realpathAlloc(arena, prefix),
         .kind = kind,
         .git_commit = &git_commit,
@@ -1293,12 +1355,28 @@ fn cmd_benchmark(gpa: std.mem.Allocator, words_z: []const [*:0]const u8) !u8 {
         try benchmark.commit_read(arena, stderr, named) orelse return benchmark.exit_refused
     else
         null;
+    if (dev_machine.io_uring_check()) |refusal| {
+        try dev_machine.write(stderr, refusal, ".");
+        return benchmark.exit_refused;
+    }
 
     // Before a server is started: there is no moment at which a Ctrl-C
     // leaves one running, or a copy on the disk.
     install_signal_handlers();
     command_error.stop = &shutdown_requested;
-    benchmark_build(gpa) catch |err| {
+    benchmark_round.temporary_check(arena) catch return benchmark.exit_refused;
+    const build = benchmark_folder_take() catch |err| {
+        if (benchmark.stopped_said(&shutdown_requested)) return benchmark.exit_refused;
+        _ = try main_result(err);
+        return benchmark.exit_refused;
+    };
+    defer build_lock.benchmark_give(&build);
+
+    // What is timed, as it is before the build reads it: a commit made
+    // while the rounds run is another version.
+    const head = try benchmark.head_read(arena);
+    const changed = try benchmark.uncommitted(arena);
+    benchmark_build(gpa, build.path) catch |err| {
         if (benchmark.stopped_said(&shutdown_requested)) return benchmark.exit_refused;
         _ = try main_result(err);
         return benchmark.exit_refused;
@@ -1318,6 +1396,9 @@ fn cmd_benchmark(gpa: std.mem.Allocator, words_z: []const [*:0]const u8) !u8 {
         .project = try std.fs.cwd().realpathAlloc(arena, "."),
         .commit = commit,
         .earlier = if (earlier) |*built| built.folder else null,
+        .build = build.path,
+        .head = head,
+        .changed = changed,
         .release = version,
         .stop = &shutdown_requested,
     };
@@ -1327,19 +1408,46 @@ fn cmd_benchmark(gpa: std.mem.Allocator, words_z: []const [*:0]const u8) !u8 {
     return exit;
 }
 
+/// The folder of this run's build, which is given back when it ends.
+fn benchmark_folder_take() !build_lock.Folder {
+    return command_folder_take(&shutdown_requested) catch |err| switch (err) {
+        error.PathAlreadyExists => {
+            command_error.write(stderr, .folder_unmade, "the benchmark's build needs a folder " ++
+                "of its own in " ++ build_lock.benchmark_dir ++ "/, and what is there is not " ++
+                "one it made\n" ++
+                "  = saved: nothing was started\n" ++
+                "  = help: move what is in " ++ build_lock.benchmark_dir ++ "/ out of " ++
+                "framework/, which is the build's\n", .{}) catch {};
+            return error.ProjectRefused;
+        },
+        else => return err,
+    };
+}
+
 /// This folder's server, as `cmd_build` builds the one that ships, with
-/// nothing said of a build that passed.
-fn benchmark_build(gpa: std.mem.Allocator) !void {
+/// nothing said of a build that passed: whole in `into`, so that no file
+/// is written that a `dev` of this folder serves or loads again, before,
+/// during or after. A file saved from here on is in no round either.
+fn benchmark_build(gpa: std.mem.Allocator, into: []const u8) !void {
+    assert(std.mem.startsWith(u8, into, build_lock.benchmark_dir ++ "/"));
+    var arena_state = std.heap.ArenaAllocator.init(gpa);
+    defer arena_state.deinit();
+
     const lock = try project_generate(gpa, .{
         .registry_check = false,
         .development = false,
         .stop = &shutdown_requested,
+        .into = into,
     });
-    defer lock.release();
-
-    try server_compile(gpa, .server, .ReleaseSafe, .baseline);
-    const digest = manifest_digest() orelse return error.ManifestInvalid;
-    try std.fs.cwd().writeFile(.{ .sub_path = server_digest_path, .data = &digest });
+    // The compiler reads `into` alone: a `dev` builds beside it.
+    lock.release();
+    const generated = try Generated.init(arena_state.allocator(), into, false);
+    const kind: toolchain.Kind = .{
+        .program = .server,
+        .optimize = .ReleaseSafe,
+        .cpu = .baseline,
+    };
+    try server_compile_into(gpa, kind, generated.project_file, into);
 }
 
 const BenchmarkEarlier = struct {
@@ -1927,7 +2035,24 @@ const DevProcesses = struct {
         /// Said once each, however long it lasts.
         failed_said: bool = false,
         slow_said: bool = false,
+        assets_kept: bool = false,
     };
+
+    /// Keep the files of `assets/` of the build that is starting: until
+    /// another serves, pages name them. Once it serves, when those of the
+    /// build before are named no more; or, when a file is saved sooner,
+    /// before the next build puts its own in their place.
+    fn assets_keep(dev: *DevProcesses) void {
+        const starting = if (dev.starting) |*starting| starting else return;
+        if (starting.assets_kept) return;
+        starting.assets_kept = true;
+        server_dev_files.served_keep(dev.gpa, assets_path) catch |err| {
+            stderr.print("[dev]     the files of assets/ could not be kept for the next " ++
+                "build ({s}): while it is made, pages may lack them\n", .{
+                @errorName(err),
+            }) catch {};
+        };
+    }
 
     fn start(dev: *DevProcesses) !void {
         assert(dev.server == null);
@@ -2048,6 +2173,7 @@ const DevProcesses = struct {
         switch (sidecars_status(dev.server.?.port)) {
             .ready => {
                 const rebuilt = starting.rebuilt;
+                dev.assets_keep();
                 dev.starting = null;
                 if (dev.running_said) {
                     assert(rebuilt);
@@ -2156,6 +2282,8 @@ fn manifest_counts(gpa: std.mem.Allocator) !Counts {
 const ServerChild = struct {
     child: std.process.Child,
     port: u16,
+    /// The data's folder, as the server was given it: the caller's.
+    data: []const u8,
     shm_name_buf: [32]u8,
     shm_name_len: u8,
 
@@ -2180,6 +2308,7 @@ const ServerChild = struct {
         var server = ServerChild{
             .child = undefined,
             .port = 0,
+            .data = options.data,
             .shm_name_buf = undefined,
             .shm_name_len = 0,
         };
@@ -2320,12 +2449,11 @@ const ServerChild = struct {
         const workers = std.fmt.bufPrintZ(&name_buf, "/{s}-workers", .{server.shm_name()}) catch
             unreachable;
         _ = std.c.shm_unlink(workers.ptr);
-        // Named by the port as well (`sidecar_path_default` in main.zig).
-        var path_buf: [64]u8 = undefined;
-        const socket = std.fmt.bufPrint(&path_buf, "/tmp/framework_sidecar_{d}.sock", .{
-            server.port,
-        }) catch unreachable;
-        std.fs.deleteFileAbsolute(socket) catch {};
+        // In the data's folder (`sidecar_path_default` in main.zig); none
+        // was made in a folder whose name is too long for one.
+        var path_buf: data_folder.SocketPathBuffer = undefined;
+        const socket = data_folder.sidecar_socket_path(&path_buf, server.data) orelse return;
+        std.fs.cwd().deleteFile(socket) catch {};
     }
 };
 
@@ -2437,6 +2565,7 @@ fn assertion_say(gpa: std.mem.Allocator, data: []const u8) void {
 ///
 /// What was restarted is said once it serves (`DevProcesses.ready_check`).
 fn dev_reload(gpa: std.mem.Allocator, dev: *DevProcesses) !void {
+    dev.assets_keep();
     const lock = project_generate(gpa, .{
         .registry_check = false,
         .development = true,
@@ -2799,6 +2928,12 @@ fn install_signal_handlers() void {
     };
     std.posix.sigaction(std.posix.SIG.INT, &act, null);
     std.posix.sigaction(std.posix.SIG.TERM, &act, null);
+    // The terminal's window was closed: what was started ends too. One
+    // started to outlive its terminal (`nohup`) ignores it, and goes on.
+    var before: std.posix.Sigaction = undefined;
+    std.posix.sigaction(std.posix.SIG.HUP, null, &before);
+    if (before.handler.handler == std.posix.SIG.IGN) return;
+    std.posix.sigaction(std.posix.SIG.HUP, &act, null);
 }
 
 fn signal_handler(_: c_int) callconv(.C) void {

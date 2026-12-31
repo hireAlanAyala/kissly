@@ -159,6 +159,12 @@ pub const IO = struct {
     /// they are accepted (it holds one more than asked). One past them,
     /// a client's non-blocking connect fails at once (EAGAIN), so the
     /// caller asks for as many as may connect before it next accepts.
+    ///
+    /// The socket is its owner's alone (mode 0600) from the moment its
+    /// name exists (`unix_bind_private`): a connect needs the right to
+    /// write it, so no other user of the machine can connect. Its mode is
+    /// read back from the name before the listen, and a socket another
+    /// user could connect to is removed and refused.
     pub fn open_unix_listener(_: *IO, path: []const u8, backlog: u31) !fd_t {
         assert(path.len > 0);
         assert(path.len < 108);
@@ -180,11 +186,46 @@ pub const IO = struct {
         stdx.copy_disjoint(.exact, u8, addr.path[0..path.len], path);
         addr.path[path.len] = 0;
 
-        try posix.bind(fd, @ptrCast(&addr), @sizeOf(posix.sockaddr.un));
+        try unix_bind_private(fd, &addr);
+        errdefer posix.unlinkZ(@ptrCast(unlink_path[0 .. path.len + 1])) catch {};
+        // The pair of `unix_bind_private`: what the kernel made, asked of
+        // the name and not of the descriptor.
+        const stat = try posix.fstatatZ(
+            posix.AT.FDCWD,
+            @ptrCast(unlink_path[0 .. path.len + 1]),
+            posix.AT.SYMLINK_NOFOLLOW,
+        );
+        if (!posix.S.ISSOCK(stat.mode)) return error.SocketNotPrivate;
+        if (stat.mode & 0o077 != 0) return error.SocketNotPrivate;
         try posix.listen(fd, backlog);
 
         log.debug("unix listener bound on {s} fd={d} backlog={d}", .{ path, fd, backlog });
         return fd;
+    }
+
+    /// Bind a Unix socket to its path with mode 0600, whatever the
+    /// process's umask: the name is never there with another mode, as it
+    /// would be with a chmod after the bind, in which time another user
+    /// could connect.
+    ///
+    /// Linux: the mode of the file a bind makes is the mode of the
+    /// socket's own inode, less the umask (unix(7)), so it is set on the
+    /// descriptor first. That touches nothing else of the process.
+    /// Elsewhere a socket's descriptor has no mode to set, and the umask
+    /// is narrowed for the one call: no other thread makes a file while
+    /// a listener is opened, which is at the start.
+    fn unix_bind_private(fd: fd_t, address: *const posix.sockaddr.un) !void {
+        assert(fd > 0);
+        assert(address.path[0] != 0);
+        if (is_linux) {
+            try posix.fchmod(fd, 0o600);
+            try posix.bind(fd, @ptrCast(address), @sizeOf(posix.sockaddr.un));
+        } else {
+            const umask_before = std.c.umask(0o177);
+            defer _ = std.c.umask(umask_before);
+
+            try posix.bind(fd, @ptrCast(address), @sizeOf(posix.sockaddr.un));
+        }
     }
 
     const is_linux = builtin.target.os.tag == .linux;
@@ -845,6 +886,48 @@ test "io: a close leaves a receive in flight, and the socket open, until the pee
     posix.close(test_case.client);
     try test_case.run_until_done(&.{&receive});
     try std.testing.expectEqual(@as(?i32, 0), receive.result);
+}
+
+test "io: a unix listener's socket is its owner's alone from its bind, whatever the umask" {
+    if (builtin.target.os.tag != .linux) return error.SkipZigTest;
+    var io = try IO.init();
+    defer io.deinit();
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    var path_buffer: [96]u8 = undefined;
+    const path = try std.fmt.bufPrint(&path_buffer, ".zig-cache/tmp/{s}/s.sock", .{tmp.sub_path});
+    // The widest umask: a bind that left the mode to it would make the
+    // name open to every user (0777).
+    const umask_before = std.os.linux.syscall1(.umask, 0);
+    defer _ = std.os.linux.syscall1(.umask, umask_before);
+
+    const first = try io.open_unix_listener(path, 1);
+    const stat_first = try posix.fstatat(posix.AT.FDCWD, path, posix.AT.SYMLINK_NOFOLLOW);
+    try std.testing.expect(posix.S.ISSOCK(stat_first.mode));
+    try std.testing.expectEqual(@as(posix.mode_t, 0o600), stat_first.mode & 0o777);
+    // The umask is the process's as it was: nothing but the socket was
+    // narrowed.
+    try tmp.dir.writeFile(.{ .sub_path = "other", .data = "", .flags = .{ .mode = 0o666 } });
+    try std.testing.expectEqual(@as(posix.mode_t, 0o666), (try tmp.dir.statFile("other")).mode &
+        0o777);
+
+    // The name a killed server left: the next listener takes its place,
+    // as private, and its owner connects to it.
+    posix.close(first);
+    const second = try io.open_unix_listener(path, 1);
+    defer posix.close(second);
+
+    const stat_second = try posix.fstatat(posix.AT.FDCWD, path, posix.AT.SYMLINK_NOFOLLOW);
+    try std.testing.expectEqual(@as(posix.mode_t, 0o600), stat_second.mode & 0o777);
+    var address: posix.sockaddr.un = .{ .path = undefined };
+    @memset(&address.path, 0);
+    stdx.copy_disjoint(.exact, u8, address.path[0..path.len], path);
+    const client = try posix.socket(posix.AF.UNIX, posix.SOCK.STREAM, 0);
+    defer posix.close(client);
+
+    try posix.connect(client, @ptrCast(&address), @sizeOf(posix.sockaddr.un));
 }
 
 // The per-OS implementations are TigerBeetle's, and so are their tests.

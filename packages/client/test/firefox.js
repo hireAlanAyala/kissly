@@ -1,5 +1,5 @@
-// A headless Firefox driven over WebDriver BiDi, with node's own WebSocket:
-// no npm package and no geckodriver. The same small interface as
+// A headless Firefox driven over WebDriver BiDi, with a WebSocket of our
+// own (socket.js): no npm package and no geckodriver. The same small interface as
 // chromium.js (a page: js, navigate, back, type, preload, logs; newPage for
 // another tab of the same profile; close). A Firefox that is asked for and
 // not found fails the run; it never skips.
@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
+import { connect, commandsOver } from './socket.js'
 import { profileMake, groupStop, startMs, attempts } from './chromium.js'
 
 // Where Firefox is looked for, in order: the path in CLIENT_FIREFOX, then
@@ -141,12 +142,7 @@ async function start(browser, options) {
       if (waited >= startMs) throw new Error(`did not listen within ${startMs} ms`)
       await sleep(50)
     }
-    const socket = new WebSocket(address + '/session')
-    await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(`its WebDriver BiDi socket (${address}) did not open within ${startMs} ms`)), startMs)
-      socket.addEventListener('open', () => { clearTimeout(timer); resolve() })
-      socket.addEventListener('error', () => { clearTimeout(timer); reject(new Error(`its WebDriver BiDi socket (${address}) did not open`)) })
-    })
+    const socket = await connect(address + '/session')
     return { firefox, profile, socket }
   } catch (error) {
     await groupStop(firefox, profile)
@@ -166,23 +162,22 @@ export async function launch(options = {}) {
   const { firefox, profile, socket } = started
   const stop = () => groupStop(firefox, profile)
   let sequence = 0
-  const pending = new Map()
+  const commands = commandsOver(socket)
   const logsOf = new Map() // context -> the lines of its console
-  socket.addEventListener('message', (message) => {
-    const data = JSON.parse(message.data)
-    if (data.id !== undefined && pending.has(data.id)) { pending.get(data.id)(data); pending.delete(data.id) }
+  socket.on.text = (text) => {
+    const data = JSON.parse(text)
+    if (data.id !== undefined) commands.answered(data.id, data.result, data.type === 'error' ? `${data.error}: ${data.message}` : null)
     if (data.method !== 'log.entryAdded') return
     const entry = data.params
     const logs = logsOf.get(entry.source?.context)
     if (logs === undefined) return
     if (entry.type === 'console') logs.push(`console.${entry.method}: ${entry.text}`)
     else logs.push(`log.${entry.level}: ${entry.text}`)
-  })
-  const bidi = (method, params = {}) => new Promise((resolve, reject) => {
+  }
+  const bidi = (method, params = {}) => {
     const id = ++sequence
-    pending.set(id, (data) => (data.type === 'error' ? reject(new Error(`${method}: ${data.error}: ${data.message}`)) : resolve(data.result)))
-    socket.send(JSON.stringify({ id, method, params }))
-  })
+    return commands.ask(id, method, params, { id, method, params })
+  }
   // options.insecure: a certificate nobody signed is accepted (a proxy's own, in a measurement).
   await bidi('session.new', { capabilities: options.insecure === true ? { alwaysMatch: { acceptInsecureCerts: true } } : {} })
   await bidi('session.subscribe', { events: ['log.entryAdded'] })

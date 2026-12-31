@@ -571,6 +571,15 @@ const Player = struct {
     }
 };
 
+/// One pass of `order` at one connection, each request as it was sent:
+/// an action's requests by themselves (`round.itself`).
+pub fn once_alone(context: Round, port: u16, order: []const u32) Failure!sender.Played {
+    assert(order.len > 0);
+    assert(order.len <= context.kept.requests.len);
+    const player: Player = .{ .context = &context, .kind = .mix, .order = order, .reads = &.{} };
+    return (try player.play(port, order, 1, .once)).played;
+}
+
 /// The round's three figures. `served` is the round's server, on the
 /// rows as the program left them: it is stopped when the reads are
 /// played.

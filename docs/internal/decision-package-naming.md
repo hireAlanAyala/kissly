@@ -29,7 +29,7 @@ identifier, or in a file's name is refused, and so is every name the product had
 |---|---|---|
 | Tables, the reserved prefix | `framework_` | One database has one framework. The prefix says "not yours" as `sqlite_` does; a bare `log` would not, and would take the name from the application |
 | The cookie | `__Host-visit_id` | A browser does not keep ports apart: on one localhost a plain `session` or `id` is another program's too |
-| The database and what is beside it | `site.db`, `site.db.wal`, `site.db.failures` | In a folder that is the site's alone |
+| The database and what is beside it | `site.db`, `site.db.wal`, `site.db.failures`, `site.db.sock` (the socket of the handlers' processes, since 2026-12-30: it was `/tmp/framework_sidecar_<port>.sock`, a name another user could take first) | In a folder that is the site's alone |
 | Shared memory, sockets | `/dev/shm/framework-<port>`, `/tmp/framework_admin_<port>.sock` | Folders of the whole machine: the word says whose, the port which |
 | What the engine serves, and what it and the client say to each other | `/engine-<build>.js`, `/engine-pack/`, `Engine-Request`, `#engine-failure` | The addresses of packed files are in databases and in mails: dear to change. Not `client-`, the word for the sender: `data-client-id` and `/client-list` are an application's own. No route of an application may begin `/engine-`, and the build says so |
 | The project's folder and settings | `framework/`, `.framework`, `framework/bin/server` | They are in a service's file, a Dockerfile, a `.gitignore`. A folder of the command's name would collide with the command put into the project |

@@ -504,6 +504,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             set_cookie: ?[]const u8,
             retry_ms: ?u32,
             reference: ?u128,
+            method: http.Method,
         ) u32 {
             if (retry_ms != null) assert(client == .engine_stream);
             // A request with no slot is told whether the handlers run.
@@ -528,7 +529,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             }
             const development = server.failure_development orelse
                 return failure_page.write(buffer, outcome, words, set_cookie, reference);
-            return failure_page.write_development(
+            const len = failure_page.write_development(
                 buffer,
                 outcome,
                 words,
@@ -536,6 +537,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
                 reference,
                 development,
             );
+            return Server.Changes.failure_page_watch(server, method != .get, buffer, len);
         }
 
         /// Refuse a cross-site write (`cross_site.zig`): the failure

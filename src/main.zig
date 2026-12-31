@@ -604,7 +604,7 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     // short-circuit on that flag.
     var sidecar_path_buffer: SidecarPathBuffer = undefined;
     const sidecar_path: ?[]const u8 = if (opts.sidecar != null or sidecar_supervised(opts))
-        opts.sidecar orelse sidecar_path_default(&sidecar_path_buffer, actual_port)
+        opts.sidecar orelse sidecar_path_default(&sidecar_path_buffer, opts.data)
     else
         null;
     if (sidecar_path) |path| try server.wire_sidecar(allocator, path, actual_port);
@@ -697,7 +697,7 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
             return err;
         };
         server.accepting = true;
-        log_startup_opts(opts, &runs, actual_port, processor_one);
+        log_startup_opts(opts, &runs, processor_one);
         listening_say(&listening, opts.development);
         run_loop(&state);
     } else {
@@ -718,7 +718,7 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
         try trace_from_start(&state, trace_max_bytes);
         stop_signals_install();
         try tables_open(&state, &tables);
-        log_startup_opts(opts, &runs, actual_port, processor_one);
+        log_startup_opts(opts, &runs, processor_one);
         listening_say(&listening, opts.development);
         emit_port(actual_port);
         run_loop(&state);
@@ -2207,7 +2207,6 @@ fn listening_say(listening: *const start_address.Listening, development: bool) v
 fn log_startup_opts(
     opts: ServerOptions,
     runs: *const start_runs.Runs,
-    actual_port: u16,
     processor_one: bool,
 ) void {
     // cp-discipline: from tigerbeetle@5d934474:src/tigerbeetle/main.zig:331-334.
@@ -2240,7 +2239,7 @@ fn log_startup_opts(
         // handshake, which the server logs then.
         var path_buffer: SidecarPathBuffer = undefined;
         log.debug("sidecar: expected on {s}", .{
-            opts.sidecar orelse sidecar_path_default(&path_buffer, actual_port),
+            opts.sidecar orelse sidecar_path_default(&path_buffer, opts.data),
         });
         if (App.has_workers) {
             if (sidecar_supervised(opts)) {
@@ -2416,29 +2415,15 @@ fn log_open_refused(
     };
 }
 
-/// Where the processes the server starts for the handlers connect: named
-/// by the server's port, as its shared memory is
-/// (`/dev/shm/framework-<port>`), so each server on a machine has its own.
-/// One fixed name was shared by every server started so: the second took
-/// the socket over, and the first's sidecars, started again, connected to
-/// the second, which refused to pair with them.
-const sidecar_path_prefix = "/tmp/framework_sidecar_";
-const sidecar_path_suffix = ".sock";
-/// The longest path: a port has at most 5 digits. Under the 107 bytes a
-/// Unix socket's path holds (`io.zig` asserts it at the listen).
-const SidecarPathBuffer = [sidecar_path_prefix.len + 5 + sidecar_path_suffix.len]u8;
+/// Where the processes the server starts for the handlers connect: in
+/// the data's folder, beside the database (`data_folder.zig` says why,
+/// `sidecar_socket_name`). A folder whose name is too long for it was
+/// refused before this (`validate_config_opts`).
+const SidecarPathBuffer = data_folder.SocketPathBuffer;
 
-comptime {
-    assert(@sizeOf(SidecarPathBuffer) <= 107);
-}
-
-fn sidecar_path_default(buffer: *SidecarPathBuffer, port: u16) []const u8 {
-    assert(port > 0);
-    const path = std.fmt.bufPrint(buffer, sidecar_path_prefix ++ "{d}" ++ sidecar_path_suffix, .{
-        port,
-    }) catch unreachable;
-    assert(path.len > sidecar_path_prefix.len + sidecar_path_suffix.len);
-    return path;
+fn sidecar_path_default(buffer: *SidecarPathBuffer, data: []const u8) []const u8 {
+    assert(data.len > 0);
+    return data_folder.sidecar_socket_path(buffer, data).?;
 }
 
 fn validate_config_opts(opts: ServerOptions) error{InvalidConfig}!*const [auth.key_length]u8 {
@@ -2452,8 +2437,28 @@ fn validate_config_opts(opts: ServerOptions) error{InvalidConfig}!*const [auth.k
                 "this one has {d} bytes\n" ++
                 "  --> {s}\n" ++
                 "  = why: the system takes 1 to {d}\n" ++
-                "  = help: give a shorter one, as /tmp/shop.sock\n", .{
+                "  = help: give a shorter one, as /run/shop/handlers.sock\n", .{
                 path.len, path, path_max,
+            }) catch {};
+            return error.InvalidConfig;
+        }
+    }
+    if (sidecar_supervised(opts)) {
+        // The socket of the handlers' processes is made in the folder.
+        const folder = data_folder.folder_name(opts.data);
+        if (folder.len > data_folder.socket_folder_max) {
+            start_error.write(stderr, .data_name_long, "--data has {d} bytes, and at most {d} " ++
+                "when the server starts the handlers' processes\n" ++
+                "  --> {s}/" ++ data_folder.sidecar_socket_name ++ "\n" ++
+                "  = saved: nothing was changed\n" ++
+                "  = why: they connect to a socket in that folder, and the system takes a " ++
+                "socket's path of at most {d} bytes\n" ++
+                "  = help: name the folder by a shorter path. One counted from the folder the " ++
+                "server is started in is as good: `cd /srv && kissly start --data=shop`\n", .{
+                folder.len,
+                data_folder.socket_folder_max,
+                folder,
+                data_folder.socket_path_max,
             }) catch {};
             return error.InvalidConfig;
         }
