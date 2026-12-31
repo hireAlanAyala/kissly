@@ -2,7 +2,7 @@
 
 DOTS is the server under Kissly: Deterministic, Ordered, Transactional Server. This document is a
 technical overview of how it works inside. It includes a problem statement, an overview, the reasons
-for the design decisions, what the design does not do, and the work of others that it is made from.
+for the design decisions, what DOTS will never do, and the work of others that it is made from.
 
 ## Problem Statement
 
@@ -347,20 +347,50 @@ Since then the compiler's output is read by a tool, and each large write of memo
 to be listed with a reason. A new one stops the build. Speed is lost in small, reasonable steps, so
 it is guarded in the same way as correctness: by something that fails.
 
-## What DOTS Does Not Do
+## What DOTS Will Never Do
 
-A design is known by its edges, and these are ours today:
+Most of these are ordinary in a web server, and people ask for them. They are left out on purpose,
+and no version will add them. Each would make one application easier to write today and every
+application harder to trust.
 
-- **It runs on one machine.** There is no second copy that takes over. When the machine is down, so
-  is the application.
-- **A power cut can lose the last seconds.** What was saved survives the death of the server, but it
-  is not forced to the disk at each commit. The saves, and the requests for work in them, can be
-  lost with the machine.
-- **One slow query holds up everyone.** Nothing stops it yet.
-- **It trusts that it is alone.** Another program that writes to the same database while the server
-  runs can undo the order.
-- **It does not know your rules.** It keeps the rule you wrote true under load, late and after a
-  crash. It cannot say that the rule is right, or that one is missing.
+**Middleware.** Nothing runs before, after or around an action that the action does not show. No
+hooks, no filters, no listeners. The price is a line repeated in each action that needs it. What it
+buys is that reading the action is reading what happens.
+
+**Try again for you.** Work that failed is not run a second time by the server, whatever failed. A
+silent retry charges the card twice, or hides for a month that a service is down. The failure goes
+to an action of yours, and asking again is a line in it.
+
+**Remove your duplicates.** Two calls that look the same both run. A second comment is a comment,
+and a second order is a mistake, and only the application knows which one it is looking at. It says
+so in its tables, with a key that may exist once.
+
+**Let a decision ask a question.** No query from inside `handle`, no lazy loading, no transaction
+held open while your code thinks. A decision that can fetch one more row can fetch it at another
+moment than the first.
+
+**Let a decision look outside.** No clock, no chance and no network, not even for a line of logging
+the time. The first exception would end replay for every action that calls it.
+
+**Hide your SQL.** There are no objects that load and save themselves. What is read and what is
+written is there as SQL, in the action that does it, and the build checks each statement against
+your tables. A layer that writes the queries also hides which rows a decision rests on.
+
+**Say "probably saved".** When the server does not know, it stops without answering. A comforting
+page about an unknown result is the one answer that cannot be taken back.
+
+**Warn you.** The build refuses, or it says nothing. A warning that is sometimes wrong teaches
+people to pass over the ones that are right.
+
+**Go back.** There is no "down" for a migration. Code that undoes a change to the tables is written
+for the worst day and first run on it. A mistake is mended by the next step forward, or by a backup.
+
+**Sell you a way out.** A convention can be left, with a marker and a reason beside it. A guarantee
+has no switch. If one application could turn off "whole or not at all", the word "guarantee" would
+mean nothing in any of them.
+
+What DOTS does not do *yet* is another list, and a shorter-lived one. It is kept with the promises,
+each with what to do until then: [What Kissly promises](promises.md).
 
 ## Conclusion
 
