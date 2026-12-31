@@ -192,8 +192,7 @@ if (order.payment_status === "unknown") return "payment_unknown";
 **Every value of a state gets its own line.** Where code decides by a column whose
 `CHECK` lists its values, write one branch for each value and let the end fail. An
 `else` decides for the values you did not think of, and for the one added next
-year. Only a function of its own may
-[`throw`](actions.md#none-of-them-passes-an-error-up).
+year.
 
 ```ts
 // Not this: a refused refund is told as on its way.

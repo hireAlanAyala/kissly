@@ -824,8 +824,6 @@ pub const Kind = enum(u16) {
     handle_async,
     render_async,
     render_page_not_named,
-    phase_error_escapes,
-    phase_catch_silent,
     clock_read,
     randomness_unseeded,
     outside_reached,
@@ -2064,23 +2062,6 @@ const texts_phase_code = .{
         "a render writes its answer on `page`, and the build reads what it writes by " ++
             "that name: the code of `page.run` is compiled into the page's script",
         "name it `page`: `export function render(ctx: RenderContext, page: Page) {`",
-    ),
-    .phase_error_escapes = error_text(
-        "a phase has a `throw`",
-        "it would pass the error up, and a phase passes none",
-        "every phase says what happens next, and Kissly makes it happen: it is your " ++
-            "code, and only you know what the visitor should be told; the build reads " ++
-            "the phase's own statements, so a function it calls may throw, and the phase " ++
-            "settles that with a `try` and a `catch`",
-        "{name}; for what can only be a bug, `assert(condition);`",
-    ),
-    .phase_catch_silent = error_text(
-        "a phase catches an error and says nothing",
-        "the error ends here, and nobody is told",
-        "every phase says what happens next; a catch that is empty, or only returns, " ++
-            "throws the error away, and the visitor is answered as if nothing had gone " ++
-            "wrong",
-        "say it in the catch: {name}",
     ),
     .clock_read = error_text(
         "a handler reads the machine's clock",

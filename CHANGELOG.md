@@ -18,13 +18,11 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     (`handle_answer_field_unknown`); the SDK refuses any other when the handle returns, and
     the action fails in the handle's name. A request pays one look at the names of the
     object its handle returned, and nothing when it returns its status alone.
-  - Breaking: the build refuses a `throw` written in a `route`, `prefetch`, `handle` or
-    `render` (`phase_error_escapes`), and a `catch` there that is empty or only returns
-    (`phase_catch_silent`). Each error shows the line to write for its phase: `return
-    null;`, a status, or what the person sees. The build reads the four functions' own
-    lines and no further: a function they call may throw, and what nobody catches fails the
-    request with a record, as before. `assert` stays, and a worker still throws to fail. A
-    request pays nothing for it.
+  - A lifecycle that says nothing fails its request at run time, in every language, as
+    before: a route that returns nothing, a handle with no status, a render that writes
+    nothing, an error nobody catches. The build does not read a lifecycle for a `throw` or
+    an empty `catch` (two checks that did were on this branch for one commit, and are out).
+    What nothing sees: a `catch` that hides an error and then answers `"ok"`.
   - The `throw new Error("unreachable: " + ctx.status)` that ended every render is gone from
     the examples, the template and the guide, with no line in its place: the build holds a
     render to every status of its handle, and a render that writes nothing fails the

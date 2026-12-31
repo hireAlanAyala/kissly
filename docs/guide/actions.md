@@ -37,24 +37,22 @@ setting is a constant in a file you import, or a row when it changes without a
 deployment. A service's key belongs to the worker, which may read
 `process.env`.
 
-## None of them passes an error up
+## Each lifecycle says what happens next
 
 Only you know what the visitor should be told. When something goes wrong,
 `route` returns `null`, `handle` returns a status, `render` writes what the
 person sees.
 
-- **The build refuses a `throw` in the four functions, and a `catch` that says
-  nothing**: an empty one, or one that only returns.
-- **A function they call may throw**, as `JSON.parse` does for a body that is
-  not JSON. The caller settles it:
+- **Saying nothing fails the request**, in the action's name: a `route` that
+  returns nothing, a `handle` with no status, a `render` that writes nothing.
+- **An error nobody catches fails it too**, with a [record](failures.md), and
+  nothing is saved. Catch what you can answer, as a body that is not JSON:
 
   ```ts
   let sent;
   try { sent = JSON.parse(req.body); } catch { return null; }
   ```
 
-- **The build reads the four functions' own lines, not what they call.** A
-  throw nobody catches fails the request, with a [record](failures.md).
 - `assert` stays, for what can only be a [bug](rules.md).
 
 ## `route`: the shape of the request

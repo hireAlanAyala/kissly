@@ -104,7 +104,6 @@ const annotation_statuses = @import("annotation_statuses.zig");
 const audit_facts = @import("audit_facts.zig");
 const render_checks = @import("annotation_render_checks.zig");
 const handle_checks = @import("annotation_handle_checks.zig");
-const phase_errors = @import("annotation_phase_errors.zig");
 const sql_calls = @import("annotation_sql.zig");
 const Binding = annotation_binding.Binding;
 
@@ -2517,7 +2516,6 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
     // sidecar handler may not call").
     for (codes.items, 0..) |file, index| {
         nondeterminism_check(&diagnostics, @intCast(index), file, annotations.items);
-        try phase_errors.check(allocator, &diagnostics, @intCast(index), file, annotations.items);
     }
 
     // --- SQL validation ---

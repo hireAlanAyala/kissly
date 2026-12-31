@@ -14,7 +14,6 @@ is illegal** (owner, 2026-12-31).
 the visitor should be told. When something goes wrong, the phase says what
 happens next all the same.
 
-- The build refuses a `throw` in a phase, and a catch that says nothing.
 - A function the phase calls may pass errors as its language likes. The phase
   settles the result.
 - `assert` stays, for what can only be a bug. The request fails, nothing is
@@ -22,15 +21,29 @@ happens next all the same.
 
 What it costs: in Rust and Zig, passing an error on is the habit.
 
+## What holds the rule
+
+The rule is held once, for every language, at run time, by what was there
+already (owner, 2026-12-31). No build check per language reads a phase for a
+`throw` or an empty `catch`: TypeScript had the two for one commit
+(`phase_error_escapes`, `phase_catch_silent`), and they were taken out.
+
+| Saying nothing | What happens | Held by |
+|---|---|---|
+| a `route` returns nothing | the request is turned away as `returned_nothing`, recorded, "its route returned nothing: a path through it ends with no `return`" | `packages/ts/test/route_request_test.ts`, `src/sim_sidecar_failures.zig` |
+| a `handle` returns nothing, or no status | the request fails: "handle returned nothing; it returns its status" | `packages/ts/test/sidecar_limits_test.ts`; the build's `handle_return_missing` before it runs |
+| a `render` writes nothing | the request fails: "the render wrote nothing on page; every branch of a render writes its answer" | `packages/ts/test/sidecar_limits_test.ts`, `packages/ts/test/items_test.ts` |
+| an error escapes | the request fails in the action's name, with a record, nothing saved | `src/sim_sidecar_failures.zig` |
+
+**What this leaves unseen:** a `catch` that hides an error and then answers
+`"ok"`. The phase said what happens next, so nothing fails, and nobody is told
+that something went wrong.
+
 ## Owed in TypeScript
 
-- [x] The build refuses a `throw` in a phase, and a catch that says nothing
-  (`phase_error_escapes`, `phase_catch_silent`, `src/annotation_phase_errors.zig`).
-  It reads the phase's own statements. A function written inside the phase or
-  anywhere else, and the language's own (`JSON.parse`), may throw: what the
-  phase does not catch fails the request at run time. A route that reads a body
-  catches the parse and returns `null`; one call for it in every language
-  (`req.json()`) is not decided.
+- [x] A route that reads a body catches the parse and returns `null`; one call
+  for it in every language (`req.json()`) is not decided. The line that ended
+  every render, `throw new Error("unreachable: ...")`, is gone.
 - [x] Every action writes its `handle`, if only `return "ok"`: the build refuses
   a sidecar's `[handle]` with no function under it (`handle_left_out`,
   `binding_need_check`), and the SDK's tables hold no null handle. A native

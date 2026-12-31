@@ -2254,40 +2254,6 @@ error[render_page_not_named]: a [render]'s second parameter is not named `page`
   = help: name it `page`: `export function render(ctx: RenderContext, page: Page) {`
 ```
 
-## `phase_error_escapes`
-
-a phase has a `throw`.
-
-```
-error[phase_error_escapes]: a phase has a `throw`
- --> src/orders.ts:3:32
-  |
-2 | export function handle(ctx, db) {
-3 |   if (!ctx.prefetched.product) throw new Error("no product");
-  |                                ^^^^^ it would pass the error up, and a phase passes none
-  |
-  = in: [handle] .place_order
-  = why: every phase says what happens next, and Kissly makes it happen: it is your code, and only you know what the visitor should be told; the build reads the phase's own statements, so a function it calls may throw, and the phase settles that with a `try` and a `catch`
-  = help: refuse with a status, `return "not_found";`; for what can only be a bug, `assert(condition);`
-```
-
-## `phase_catch_silent`
-
-a phase catches an error and says nothing.
-
-```
-error[phase_catch_silent]: a phase catches an error and says nothing
- --> src/orders.ts:4:40
-  |
-3 |   let sent = {};
-4 |   try { sent = JSON.parse(req.body); } catch {}
-  |                                        ^^^^^^^^ the error ends here, and nobody is told
-  |
-  = in: [route] .place_order
-  = why: every phase says what happens next; a catch that is empty, or only returns, throws the error away, and the visitor is answered as if nothing had gone wrong
-  = help: say it in the catch: turn the request away, `return null;`
-```
-
 ## `clock_read`
 
 a handler reads the machine's clock.
