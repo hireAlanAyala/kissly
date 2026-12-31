@@ -109,6 +109,10 @@ pub const Adapter = struct {
     language: []const u8,
     version_oldest: u32,
     version_command: []const u8,
+    /// 1 when the language's numbers are of one type, 2 when a whole number
+    /// and a float are two. Only an adapter of 1 may pass over the vector
+    /// rows marked "one number type" (`skips_of`).
+    number_types: u32,
     endings: []const []const u8,
     hand_off: enum { core, own },
     built: []const []const u8,
@@ -213,6 +217,9 @@ pub fn adapter_refusal(
         }
     }
     if (adapter.version_command.len == 0) return "version_command is empty";
+    if (adapter.number_types != 1 and adapter.number_types != 2) {
+        return "number_types is neither 1 nor 2";
+    }
     if (adapter.endings.len == 0) return "endings is empty";
 
     inline for (@typeInfo(Commands).@"struct".fields) |field| {
@@ -332,7 +339,46 @@ const Leaf = struct {
     end: u32,
     kind: enum { string, number, boolean, null },
     path: []const u8,
+    /// The `skip` of the innermost object that holds the leaf and has one:
+    /// the vectors' own mark on a row some languages may pass over.
+    skip: []const u8 = "",
 };
+
+/// The marks an adapter may pass over (`skip` in a vector's row). A row
+/// marked otherwise, or not at all, is passed over by nobody: one of its
+/// values is changed like any other, and a command that passes then has
+/// not read it.
+pub const skip_one_number_type = "one number type";
+pub const skip_not_the_one_writing = "not the one writing";
+
+pub fn skips_of(adapter: *const Adapter) []const []const u8 {
+    return switch (adapter.number_types) {
+        1 => &.{ skip_not_the_one_writing, skip_one_number_type },
+        2 => &.{skip_not_the_one_writing},
+        else => unreachable,
+    };
+}
+
+fn skip_among(skips: []const []const u8, skip: []const u8) bool {
+    if (skip.len == 0) return false;
+    for (skips) |allowed| {
+        if (std.mem.eql(u8, allowed, skip)) return true;
+    }
+    return false;
+}
+
+/// How many rows of a vector file are marked with one of `skips`.
+pub fn skips_count(arena: std.mem.Allocator, original: []const u8, skips: []const []const u8) !u32 {
+    var leaves: Leaves = .{ .arena = arena, .text = original };
+    try leaves.value();
+    var count: u32 = 0;
+    for (leaves.found.items) |leaf| {
+        if (leaf.kind != .string) continue;
+        if (!std.mem.eql(u8, std.fs.path.basename(leaf.path), "skip")) continue;
+        if (skip_among(skips, original[leaf.start + 1 .. leaf.end - 1])) count += 1;
+    }
+    return count;
+}
 
 /// Every leaf of a JSON text with its path: an object's key is a part of
 /// the path, an array's elements are `[]`. The text is one the server wrote
@@ -350,6 +396,8 @@ const Leaves = struct {
         switch (leaves.text[leaves.at]) {
             '{' => {
                 leaves.at += 1;
+                const first = leaves.found.items.len;
+                var skip: []const u8 = "";
                 while (true) {
                     leaves.blank();
                     if (leaves.text[leaves.at] == '}') break;
@@ -364,8 +412,19 @@ const Leaves = struct {
                     const length = leaves.path.items.len;
                     if (length > 0) try leaves.path.append(leaves.arena, '/');
                     try leaves.path.appendSlice(leaves.arena, key);
+                    const value_first = leaves.found.items.len;
                     try leaves.value();
                     leaves.path.shrinkRetainingCapacity(length);
+                    if (std.mem.eql(u8, key, "skip") and
+                        leaves.found.items.len == value_first + 1 and
+                        leaves.found.items[value_first].kind == .string)
+                    {
+                        const marked = leaves.found.items[value_first];
+                        skip = leaves.text[marked.start + 1 .. marked.end - 1];
+                    }
+                }
+                for (leaves.found.items[first..]) |*found| {
+                    if (found.skip.len == 0) found.skip = skip;
                 }
                 leaves.at += 1;
             },
@@ -453,10 +512,12 @@ pub const Damage = struct {
 /// number has one digit turned, a boolean is the other. So a reader that
 /// only parses the file, or holds it to a checksum of its own, is not
 /// counted as having noticed. Any other file has one bit of one byte turned.
+/// A row the vectors mark with one of `skips` is left as it is.
 pub fn damage(
     arena: std.mem.Allocator,
     vector: *const VectorFile,
     original: []const u8,
+    skips: []const []const u8,
     seed: u64,
 ) !Damage {
     assert(original.len > 0);
@@ -473,6 +534,7 @@ pub fn damage(
     var cases: std.ArrayListUnmanaged(Leaf) = .empty;
     for (leaves.found.items) |leaf| {
         if (leaf.kind == .null) continue;
+        if (skip_among(skips, leaf.skip)) continue;
         if (case_path(vector.cases, leaf.path)) try cases.append(arena, leaf);
     }
     // The rule list names paths this file does not have: the list is stale.
@@ -779,7 +841,7 @@ test "kit: damage changes one value of one case, and the file stays JSON of its 
 
     var places = std.StringHashMap(void).init(arena);
     for (0..400) |seed| {
-        const damaged = try damage(arena, &vector, original, seed);
+        const damaged = try damage(arena, &vector, original, &.{}, seed);
         try testing.expect(!std.mem.eql(u8, damaged.bytes, original));
         // It parses to the same shape, and what is no case's is untouched.
         const after = try std.json.parseFromSliceLeaky(Shape, arena, damaged.bytes, .{});
@@ -804,13 +866,13 @@ test "kit: damage changes one value of one case, and the file stays JSON of its 
     try testing.expectEqual(@as(u32, 8), places.count());
 
     // The same seed, the same damage.
-    const first = try damage(arena, &vector, original, 7);
-    const again = try damage(arena, &vector, original, 7);
+    const first = try damage(arena, &vector, original, &.{}, 7);
+    const again = try damage(arena, &vector, original, &.{}, 7);
     try testing.expectEqualStrings(first.bytes, again.bytes);
 
     // Paths the file does not have: the rule list is stale, and says so.
     const stale: VectorFile = .{ .file = "x.json", .cases = &.{"cases/[]/hexx"} };
-    try testing.expectError(error.NoCaseInTheFile, damage(arena, &stale, original, 1));
+    try testing.expectError(error.NoCaseInTheFile, damage(arena, &stale, original, &.{}, 1));
 }
 
 test "kit: damage turns one bit of a file that is not JSON" {
@@ -822,7 +884,7 @@ test "kit: damage turns one bit of a file that is not JSON" {
     const original = [_]u8{0} ** 64;
     const vector: VectorFile = .{ .file = "rows.bin", .cases = &.{} };
     for (0..100) |seed| {
-        const damaged = try damage(arena, &vector, &original, seed);
+        const damaged = try damage(arena, &vector, &original, &.{}, seed);
         var bits: u32 = 0;
         for (damaged.bytes) |byte| bits += @popCount(byte);
         try testing.expectEqual(@as(u32, 1), bits);
@@ -894,7 +956,7 @@ const rules_for_tests =
 
 const adapter_for_tests =
     \\{ "kit": 1, "name": "sample", "state": "active", "language": "sh",
-    \\  "version_oldest": 5, "version_command": "echo v7", "endings": [".sh"],
+    \\  "version_oldest": 5, "version_command": "echo v7", "number_types": 2, "endings": [".sh"],
     \\  "hand_off": "core", "built": [],
     \\  "commands": { "serve": "s", "replay": "r", "worker": "", "benchmark": "b" },
     \\  "absent": { "worker": "it has no workers yet" },
@@ -1009,4 +1071,52 @@ test "kit: the report counts met, not met, not checked and not run apart, by cla
         \\declared by the author: 1 enforced, 1 partly, 0 no
         \\
     , report);
+}
+
+test "damage: a row the vectors mark is left alone only for a language that may pass it over" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+
+    const original =
+        \\{"rows": [
+        \\  {"name": "a", "hex": "0a0b"},
+        \\  {"name": "b", "hex": "0c0d", "skip": "one number type"},
+        \\  {"hex": "0e0f", "name": "c", "skip": "not the one writing"},
+        \\  {"name": "d", "hex": "1a1b", "skip": "a mark nobody may pass over"}
+        \\]}
+    ;
+    const vector: VectorFile = .{ .file = "x.json", .cases = &.{"rows/[]/hex"} };
+    const Shape = struct {
+        rows: []const struct { name: []const u8, hex: []const u8, skip: []const u8 = "" },
+    };
+    const before = try std.json.parseFromSliceLeaky(Shape, arena, original, .{});
+
+    var one: Adapter = undefined;
+    one.number_types = 1;
+    var two: Adapter = undefined;
+    two.number_types = 2;
+    try testing.expectEqual(@as(u32, 2), try skips_count(arena, original, skips_of(&one)));
+    try testing.expectEqual(@as(u32, 1), try skips_count(arena, original, skips_of(&two)));
+    try testing.expectEqual(@as(u32, 0), try skips_count(arena, original, &.{}));
+
+    // Which rows were changed, over many seeds: one bit a row.
+    const expected = [_]struct { skips: []const []const u8, rows: u4 }{
+        .{ .skips = skips_of(&one), .rows = 0b1001 },
+        .{ .skips = skips_of(&two), .rows = 0b1011 },
+        .{ .skips = &.{}, .rows = 0b1111 },
+    };
+    for (expected) |expect| {
+        var changed: u4 = 0;
+        for (0..200) |seed| {
+            const damaged = try damage(arena, &vector, original, expect.skips, seed);
+            const after = try std.json.parseFromSliceLeaky(Shape, arena, damaged.bytes, .{});
+            for (before.rows, after.rows, 0..) |a, b, row| {
+                try testing.expectEqualStrings(a.skip, b.skip);
+                if (!std.mem.eql(u8, a.hex, b.hex)) changed |= @as(u4, 1) << @intCast(row);
+            }
+        }
+        try testing.expectEqual(expect.rows, changed);
+    }
 }

@@ -42,6 +42,18 @@ differ, this section holds.
 - **The kit is held to its own controls** (`packages/kit/controls/`): broken
   adapters it must refuse or fail in fixed words, and an honest one it must
   pass, before it judges anything.
+- **Rows a language may pass over.** A vector row is passed over only
+  when the vectors mark it (`skip` in `param_vectors.json`): "one number
+  type" for a language whose numbers are of one type (`number_types` in
+  `adapter.json`), "not the one writing" for any. The kit changes every
+  other row, so an adapter that chooses a skip of its own is NOT MET; the
+  report counts the rows left alone.
+- **A query's raw high byte** is read in two steps and never refused; the
+  rule is on the protocol page, its cases are `query_param_vectors.json`.
+  The server's note that Node keeps only the low byte of a raw character
+  beside an escape was not seen on Node 22.23.4.
+- **CI** runs `test-kit` in the job `clients`, on the oldest and the
+  newest Node.
 - **Everything, and nothing of its own** (the owner). An adapter gives a
   developer everything the framework offers, in their own language: checked,
   by the kit's app using each thing, and what an adapter lacks is refused in

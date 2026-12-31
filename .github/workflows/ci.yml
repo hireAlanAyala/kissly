@@ -297,6 +297,9 @@ jobs:
       # are part of `ci -- test-sim` (the job `test`).
       - if: matrix.node != '22'
         run: ./zig/zig build test-adapter
+      # The adapter kit: the TypeScript adapter held to the kit's rules, and
+      # its report compared with the one kept in packages/kit/reports/.
+      - run: ./zig/zig build test-kit
 
   # The tests that scaffold a project and run it end to end, on four
   # machines. A part is every fourth test of the list compiled into the

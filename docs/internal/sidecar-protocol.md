@@ -1641,16 +1641,41 @@ them. Each names the code that refuses.
 | A read that answers with writes, dispatches or a session change is refused, nothing applied | `src/dte/sidecar_answer.zig`, `get_refusal` |
 | SQL that names the framework's own tables is denied | `src/dte/authorizer.zig`, `denied` |
 
+## Reading a request's target and body
+
+What `route` is given of a request, the same in every language.
+
+- **The path and the body are text.** Their bytes are read as UTF-8, and
+  each sequence that is not UTF-8 becomes U+FFFD (the WHATWG decoder's
+  rule: the longest valid start of a sequence is replaced as one). A
+  byte order mark at the start is kept.
+- **A path's parameters are given as they were sent.** `%20` in a
+  segment is those three characters; nothing in the path is
+  percent-decoded.
+- **A `// query` parameter** is read from what follows the first `?`, in
+  two steps. First the raw bytes are read as UTF-8, as above. Then one
+  leading `?` is dropped and the text is split on `&`, empty parts
+  skipped; a part is a name up to its first `=` and the value after it,
+  or the whole part and an empty value. In each, `+` is a space and
+  `%` with two hex digits is the byte they name (any other `%` is
+  itself); the bytes that gives are read as UTF-8 the same way. The
+  value of a name is its first part's; a name with no part is not given.
+- **A raw byte of 0x80 or above in a query is read, never refused**, by
+  the first step. So a character written half raw and half as an escape
+  (raw `C3`, then `%a9`) is two U+FFFD, not one character.
+- **A query parameter with the name of a path's takes its place.**
+
+The cases are `packages/vectors/query_param_vectors.json`: 1,088
+queries, 195 of them with a raw high byte. The server reads a query
+itself only when every byte is ASCII (`src/dte/query_string.zig`); any
+other goes to the adapter on two trips. The path stays as the server
+parses it (`src/dte/http.zig`: no control byte, no space; a byte of
+0x80 or above is let through).
+
 ## Not ruled yet
 
 Where two adapters differ and no rule here decides, neither is wrong:
-the rule is owed to this page.
-
-- **A query with a byte of 0x80 or above.** The server's reader
-  (`src/dte/query_string.zig`) calls such a query unreadable and leaves
-  it to the adapter, on two trips. The TypeScript adapter reads it with
-  Node's `URLSearchParams`; the Zig adapter refuses the request by name.
-  What an adapter must do with it is not written.
+the rule is owed to this page. Nothing is open today.
 
 ## Implementing an Adapter
 

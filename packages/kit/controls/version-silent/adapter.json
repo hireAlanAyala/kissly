@@ -5,6 +5,7 @@
   "language": "sh",
   "version_oldest": 5,
   "version_command": "echo unknown",
+  "number_types": 2,
   "endings": [
     ".sh"
   ],

@@ -565,10 +565,21 @@ const Run = struct {
         // passes by having run nothing.
         assert(damaged_count == files.len * cases);
         assert(damaged_count > 0);
+        var skipped: u32 = 0;
+        for (files) |*file| {
+            if (file.cases.len == 0) continue;
+            const path = try std.fs.path.join(run.arena, &.{ run.options.vectors, file.file });
+            const original = try std.fs.cwd().readFileAlloc(run.arena, path, forms.file_size_max);
+            skipped += try forms.skips_count(run.arena, original, forms.skips_of(run.adapter));
+        }
         return .{ .verdict = .met, .words = print(
             run.arena,
-            "{d} vector files: a case of each changed by seed, each change noticed",
-            .{files.len},
+            "{d} vector files: a case of each changed by seed, each change noticed; " ++
+                "{d} rows the vectors mark for a language of {d} number {s} left alone",
+            .{
+                files.len,                skipped,
+                run.adapter.number_types, if (run.adapter.number_types == 1) "type" else "types",
+            },
         ) };
     }
 
@@ -604,7 +615,13 @@ const Run = struct {
             var hash = std.hash.Wyhash.init(run.options.seed);
             hash.update(file.file);
             hash.update(std.mem.asBytes(&case));
-            const damaged = forms.damage(run.arena, file, original, hash.final()) catch |err| {
+            const damaged = forms.damage(
+                run.arena,
+                file,
+                original,
+                forms.skips_of(run.adapter),
+                hash.final(),
+            ) catch |err| {
                 std.debug.panic("kit: {s}: {s}: the rule list names no case this file has", .{
                     file.file, @errorName(err),
                 });

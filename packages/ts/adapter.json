@@ -5,6 +5,7 @@
   "language": "node",
   "version_oldest": 22,
   "version_command": "node --version",
+  "number_types": 1,
   "endings": [
     ".ts"
   ],

@@ -21,7 +21,9 @@
     {
       "file": "param_vectors.json",
       "cases": [
-        "sources/[]/hex"
+        "values/[]/hex",
+        "sources/[]/hex",
+        "lists/[]/hex"
       ]
     },
     {
