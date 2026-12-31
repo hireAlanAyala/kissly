@@ -36,7 +36,7 @@ def write(path, text):
 # The essays by subject (owner, 2026-12-31): a drop-down each in the menu,
 # a heading each on the essays' page, which is written here and is no file.
 # A subject has three essays or more; one past seven or so is split.
-ESSAYS = [("Correctness", ['essays/does-it-work.md', 'essays/safe-database-unsafe-server.md', 'essays/determinism.md', 'essays/check-it-again.md']),
+ESSAYS = [("Correctness", ['essays/does-it-work.md', 'essays/prod-is-untested.md', 'essays/safe-database-unsafe-server.md', 'essays/determinism.md', 'essays/check-it-again.md']),
           ("Clear code", ['essays/hidden-control-flow.md', 'essays/implicit-code.md', 'essays/explicitness-is-about-control.md']),
           ("The client", ['essays/two-copies-of-the-truth.md', 'essays/client-state-sucks.md', 'essays/the-best-ui-developer.md']),
           ("Philosophy", ['essays/the-linux-way.md', 'essays/primitives.md', 'essays/responsibility.md', 'essays/agents-should-decide-less.md'])]

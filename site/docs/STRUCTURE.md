@@ -58,7 +58,7 @@ How a new one is written: `CLAUDE.md`, "How we write an essay" (owner, 2026-12-3
 Short: read in two minutes. Plain words.
 Signed "Alan Marks" by `site/build.py`: don't write the name in the file. A source is the last paragraph and begins "Source: "; the name goes before it.
 Grouped by subject (owner, 2026-12-31), a drop-down each in the menu: the list `ESSAYS` in `site/build.py`. A subject has three essays or more; split one that passes about seven. The page "Essays", which lists every title under its subject, is written by the build and has no file. An essay the reader has read gets a tick. Their browser keeps, and sends nowhere, how long each was open, how far they scrolled and how much of it they saw; for now a little scroll counts as read (owner, 2026-12-31), and an essay that fits the screen after three seconds. The rule is `essay_read` in `template.html`.
-- Correctness: Does it work?, Safe database, unsafe server, Determinism (philosophy, not SDK detail), Check it again.
+- Correctness: Does it work?, Prod is untested, Safe database, unsafe server, Determinism (philosophy, not SDK detail), Check it again.
 - Clear code: Hidden control flow, Implicit code, Explicitness is About Control.
 - The client: Two copies of the truth, Client state sucks, I wanted to be the best UI developer (the owner's own story).
 - Philosophy: The Linux way, Primitives, Responsibility, Agents should decide less.
