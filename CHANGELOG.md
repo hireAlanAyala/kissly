@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#221](https://github.com/hireAlanAyala/kissly/pull/221)
+- [#222](https://github.com/hireAlanAyala/kissly/pull/222)
 
   The mistakes a new person makes first are said where they are, with the cure.
 
