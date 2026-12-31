@@ -165,8 +165,15 @@ async function settle(n, ms) { await until(`window.__promises[${n}] !== 'pending
 const text = (selector) => js(`document.querySelector(${JSON.stringify(selector)})?.textContent ?? null`)
 const record = 'kissly.debug.record'
 const decisions = () => js(`${record}.decisions.length`)
-async function nextDecision(before) { await until(`${record}.decisions.length > ${before}`, 'a decision'); return js(`${record}.decisions[${before}]`) }
-const reports = () => js(`(window.__t ??= []).push(['asked', performance.now()]), ${record}.reports.map((r) => r.kind + ': ' + (typeof r.detail === 'string' ? r.detail : JSON.stringify(r.detail)))`)
+// The answer decided on, and all of it done: the page's own timer runs after
+// the task that applies it. Firefox answers a question inside that task, where
+// the page reads its places with a request it waits for (`placesAsk` in
+// src/repaint.js), and what the answer makes the page say is not said yet.
+async function nextDecision(before) {
+  await until(`${record}.decisions.length > ${before}`, 'a decision')
+  return js(`new Promise((resolve) => setTimeout(() => resolve(${record}.decisions[${before}])))`)
+}
+const reports = () => js(`${record}.reports.map((r) => r.kind + ': ' + (typeof r.detail === 'string' ? r.detail : JSON.stringify(r.detail)))`)
 const streamOpens = (op) => ctl.log.filter((l) => l.kind === 'stream-open' && (op === undefined || l.op === op)).length
 const runs = (s) => sections === null || sections.has(s)
 // An id as a path carries one: 32 hex digits. The stand-in's rows have short ones.
@@ -1645,16 +1652,7 @@ async function sectionZ() {
   check('a signal an answer set with page.sig: nothing said', [await settle(await start(`kissly.action.tell(null, {})`)), await commit({ told: 'second' }).then(() => text('#told')), await said()], ['resolved', 'by an answer', []])
   await opened()
   await commit({ told: 'third' })
-  await 0; const zNames = await names()
-  if (zNames[0] !== 'told') {
-    const dump = `JSON.stringify({ d: ${record}.decisions, r: ${record}.reports, w: ${record}.waits, e: ${record}.errors, t: window.__t, told: document.getElementById('told')?.textContent, version: document.getElementById('version')?.textContent, s: document.querySelector('[data-k-s]')?.textContent, value: kissly.debug.value('told'), old: window.__old })`
-    console.log('PROBE at once', await js(dump))
-    await sleep(500)
-    console.log('PROBE later', await js(dump))
-    console.log('PROBE names later', JSON.stringify(await names()))
-    console.log('PROBE server', JSON.stringify(ctl.log.slice(-14)), JSON.stringify(ctl.db.stale))
-  }
-  check('... and said where no answer has set it', zNames, ['told'])
+  check('... and said where no answer has set it', await names(), ['told'])
 
   // A signal of a part that one update has and another has not.
   await opened()
