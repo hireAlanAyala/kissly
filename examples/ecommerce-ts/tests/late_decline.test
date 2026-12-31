@@ -1,0 +1,24 @@
+test: a decline that comes again after a retry does not end the retry, whose charge is not made twice
+
+ann POST /products {"id": "$lamp", "name": "Lamp", "price_cents": 1999, "inventory": 5}
+    -> create_product ok
+ann POST /orders {"id": "$order", "items": [{"product_id": "$lamp", "quantity": 2}]}
+    -> create_order ok
+charge_payment $order ends payment_declined {"key": "$order", "reason": "card refused"}
+    given {"amount": 3998, "key": "$order"}
+    -> ok
+ann POST /orders/$order/retry_payment
+    -> retry_payment ok
+let key_new = SELECT charge_key FROM orders WHERE id = $order
+charge_payment $order ends payment_declined {"key": "$order", "reason": "card refused"}
+    given {"amount": 3998, "key": "$key_new"}
+    -> ignored
+after 1h
+ann GET /orders/$order
+    -> get_order ok
+    shows "payment: unknown"
+ann POST /orders/$order/retry_payment
+    -> retry_payment ok
+charge_payment $order ends payment_charged {"charge_id": "ch_1"}
+    given {"amount": 3998, "key": "$key_new"}
+    -> ok

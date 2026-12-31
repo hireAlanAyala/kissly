@@ -11,7 +11,7 @@ expect SELECT count(*) FROM orders
     -> 0
 ann POST /orders {"id": "$order", "items": [{"product_id": "$lamp", "quantity": 3}, {"product_id": "$lamp", "quantity": 2}]}
     -> create_order ok
-charge_payment $order ends payment_declined {"reason": "card refused"}
+charge_payment $order ends payment_declined {"key": "$order", "reason": "card refused"}
     given {"amount": 9995, "key": "$order"}
     -> ok
 expect SELECT inventory FROM products WHERE id = $lamp
