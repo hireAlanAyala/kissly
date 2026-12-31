@@ -47,6 +47,9 @@
     },
     "one-core": {
       "answer": "enforced"
+    },
+    "nothing-added": {
+      "answer": "no"
     }
   }
 }

@@ -618,7 +618,7 @@ answer to a later one.
 | Flag | Value | Meaning | The client gets |
 |------|-------|---------|-----------------|
 | success | 0x00 | `data` is the function's result | the rendered page |
-| failure | 0x01 | the sidecar ran the CALL and refused it (a handler threw, an assertion failed, a limit refused at the call, a CALL it could not read); `data` is the failure's class and the reason (below) | the failure page, "nothing was changed, trying again will not help", and nothing of the reason |
+| failure | 0x01 | the sidecar ran the CALL and refused it (a handler threw, an assertion failed, a limit refused at the call, a CALL it could not read); `data` is the failure's class, its place and its text (below) | the failure page, "nothing was changed, trying again will not help", and nothing of the text |
 | route_declined | 0x02 | the request is refused: its route turned it away, or no route is for it; `data` says how, and whose route (below) | the same response as an unknown URL |
 | rerouted | 0x03 | the rows sent are not the ones the named operation's `prefetch` asks for; `data` is its `route_prefetch` result | the rendered page, after one more CALL |
 
@@ -664,9 +664,35 @@ The server writes the text to its own log, with unprintable bytes
 escaped, and the class as the cause, in the one line a failure has
 (`error[sidecar_assertion]: request .<operation> (application, <stage>):
 ..., at <place>; saved: nothing; cause: <reason>; help: ...`). That log is where an operator reads
-why a request failed; a sidecar's own output may go nowhere. Say which
-function of which operation failed. The client is never sent the
-reason.
+why a request failed; a sidecar's own output may go nowhere. The client
+is never sent the reason.
+
+**How the text begins.** The text of a failure in a request's function
+begins with the function and the operation, then what went wrong:
+
+```
+[handle] .create_order: x is undefined
+```
+
+The word in brackets is `route`, `prefetch`, `handle` or `render`; the
+name is the operation's in the registry, after a space and a dot, and a
+colon ends it. The server reads the operation from there when the CALL
+does not settle it: in answer to `route_prefetch`, and to a
+`handle_render` with a route section. A text that begins otherwise is
+still taken, but the log and the failure record of a `route_prefetch`
+then name no operation. Nothing is dispatched by it. A limit refused in
+one of these functions begins the same way. A CALL that could not be
+read ran no function, and its text has no such beginning. Nor has the
+text of a worker's failure: the server knows which worker it ran.
+
+**How an assertion is told from another failure.** By the class alone:
+the server never reads the text for it. The adapter knows its own
+`assert` by a mark it puts on what that `assert` raises, never by the
+message or the type, which a handler can make itself. The mark stays when
+the function's name is put before the text. An assertion the handler
+caught still fails the CALL: the adapter keeps it and answers with it
+when the function ends. The text is `assertion failed`, and the place is
+the line that called `assert`.
 
 A sidecar that sends `failure` is alive and ran the request, so the
 same request fails the same way: the client is told trying again will
@@ -895,7 +921,7 @@ without a page, and either with visitor 0.
 ### handle_render CALL args
 
 ```
-[context: 72 bytes]           — the operation's context (above)
+[context: 92 bytes]           — the operation's context (above)
 [operation: u16 BE]           — Operation enum value
 [id: 16 bytes LE]             — entity UUID (u128)
 [route_len: u16 BE]           — 0 = no route section
@@ -990,8 +1016,8 @@ The route section says whether the handler's `route` still has to run.
 ```
 [status_len: u16 BE]
 [status: status_len bytes]    — status string (e.g., "ok", "not_found")
-[session: u8]                 — 0=none, 1=sign in, 2=sign out
-[user: 16 bytes LE]           — only after 1: the user to sign in as, never 0
+[session: u8]                 — 0=none, 1=sign in, 2=sign out, 3=revoke, 4=revoke and sign in
+[user: 16 bytes LE]           — only after 1, 3 and 4: the user it is about, never 0
 [keep: u8]                    — 1: a refusal keeps its writes and dispatches; else 0
 [write_count: u8]
 [rows: ...]                   — write_count × { u8 kind (0 unstated, 1 exactly, 2 any), u32 BE rows }
@@ -1125,17 +1151,34 @@ with no session change, writes, dispatches or items, so that the server
 records why. A handle that returns no status, or an empty one, has
 failed: the adapter answers with the failure flag, never with `ok`.
 
-The answer to a GET only reads: one with writes, dispatches or a session
-change fails, nothing applied (cause `get_writes`). The adapter does not
+The answer to a GET only reads: one with writes, dispatches, deleted
+files or a session change of any kind fails, nothing applied (cause
+`get_writes`). The adapter does not
 know a request's method here, and sends what the handle answered.
 
-The session part signs the browser in as a user or out. The server sets
-the cookie only once the answer's writes have committed and the page is
-sent (or the page that says the writes were saved but not shown), with
-the same visitor and the new user (0 after a sign-out). A session byte
-other than 0, 1 or 2, a sign-in as user 0, and any session change from a
-submitted operation or a cron's run (which have no browser) are refused
-as a broken protocol.
+The session part changes who is signed in:
+
+| Session | Value | A user follows | What it does | With no browser |
+|---|---|---|---|---|
+| none | 0 | no | nothing | allowed |
+| sign in | 1 | yes | signs this browser in as the user | refused |
+| sign out | 2 | no | signs this browser out | refused |
+| revoke | 3 | yes | ends every session of the user, on every browser | allowed |
+| revoke and sign in | 4 | yes | the same, then signs this browser in as the user | refused |
+
+A revoke makes every cookie of the user issued until then name nobody;
+the cookie of a sign-in with it is issued after that.
+
+An operation with no browser is a submitted operation or a cron's run.
+The server sets the cookie only once the answer's writes have committed
+and the page is sent (or the page that says the writes were saved but
+not shown), with the same visitor and the new user (0 after a sign-out).
+A revoke is written in the transaction of the answer's writes. After a
+plain revoke this browser's cookie changes only when the user is the one
+signed in on it. A session byte past 4, a user of 0 after 1, 3 or 4, and
+a change the last column refuses are a broken protocol. A revoke from an
+operation that does not write fails, nothing applied, as a write from one
+does, and is no broken protocol.
 
 An answer that does not parse, or is over one of these limits, breaks
 the protocol: after its request is answered the server closes the
@@ -1146,8 +1189,8 @@ please try again). So an adapter must refuse at the call everything
 the server would refuse here. These refusals do not close the
 connection, because an adapter cannot always see them coming: a
 dispatch naming no worker, a GET that writes, a status not on its list,
-writes or dispatches from an operation that does not write, and an
-answer to the engine whose html is within
+writes, dispatches, deleted files or a revoke from an operation that does
+not write, and an answer to the engine whose html is within
 `page_max` and does not fit once encoded (each line of it is a data line
 of its own, 8 bytes more per line break). The same holds for a route result: one that does not parse
 or whose declarations are over a limit closes the connection; a route
@@ -1164,7 +1207,7 @@ is for a request, with no route: run the operation's `prefetch` on the
 id and data given (the body, as the handlers' `ctx.data`).
 
 ```
-[context: 72 bytes]           — this operation's context (above): its own time and seed, visitor and user 0
+[context: 92 bytes]           — this operation's context (above): its own time and seed, visitor and user 0
 [operation: u16 BE]           — the named or failure operation, or the cron
 [id: 16 bytes LE]             — the id the worker named, or the one that was dispatched; 0 for a cron
 [body_len: u16 BE]
@@ -1223,7 +1266,7 @@ gone with that `handle`.
 ### route_prefetch CALL args (2-RT first half)
 
 ```
-[context: 72 bytes]           — the operation's context (above): the second CALL carries the same
+[context: 92 bytes]           — the operation's context (above): the second CALL carries the same
 [method: u8]                  — 0=GET, 1=PUT, 2=POST, 3=DELETE
 [path_len: u16 BE]
 [path: path_len bytes]
@@ -1262,8 +1305,8 @@ assignment `g`, the process holds the slot until it stores `done = g`,
 and in between the two sides take turns for the run's queries.
 Differences:
 
-- **Slot count**: `max_in_flight_workers` (default 16), read from the
-  region header; an adapter refuses more.
+- **Slot count**: `worker_processes_max` (16), one for each worker
+  process there can be; read it from the region header.
 - **CALL**: server sends worker function name + args (the id and the
   body the handler dispatched).
 - **One run per process.** The server gives a worker process a CALL
@@ -1391,22 +1434,25 @@ After the RESULT's tag and request id:
 success  [flag: 0x00][operation: u16 BE]
          operation == 0: nothing follows. The run named no operation.
          operation != 0: [id: 16 bytes LE][data: JSON, 2 to worker_result_max bytes]
-failure  [flag: 0x01][class: u8][text: 0 to worker_result_max bytes]
+failure  [flag: 0x01][class: u8]
+         [place_len: u16 BE][place: 0 to failure_place_max bytes]
+         [text_len: u16 BE][text: 0 to failure_text_max bytes]
 ```
 
 `operation` is the value of the operation the worker named with
 `action.x(id, data)`, as a CALL carries one. The server checks that
 it names an operation and one this worker's source names; a RESULT
 that fails either check, or does not parse (bytes after operation 0,
-data under 2 bytes or over the limit, a flag that is neither), fails
-the run as `threw`, with the cause `answer_violation`. With the failure
-flag, `data` is a failure as a request's is: its class (`threw`,
+data under 2 bytes, over the limit or not JSON, a flag that is neither,
+a failure not of this layout), fails the run as `threw`, with the cause
+`answer_violation`, and its process is replaced. With the failure
+flag, what follows is a failure as a request's is: its class (`threw`,
 `assertion`, `limit`, `call_unreadable`), its place and its text: the
 worker threw, an assertion failed, the adapter
 refused a limit or what the worker did (a second `operation` call, a
 throw after one, a returned value). The class goes into the failure
 record; the failure operation is told `ended: "threw"` for each, and
-the text and place as its `reason`. The
+the text and place as its `reason`. After a failure the
 process takes its next run. `route_declined` and `rerouted` break
 the protocol. `packages/vectors/worker_result_vectors.json` holds
 frames and their meaning for testing an implementation.
@@ -1438,6 +1484,7 @@ applied, nothing is logged) when the section is not exactly this:
 - a name that is empty or longer than 64 bytes, or args longer than
   4096 bytes or shorter than the 16 bytes of the id;
 - an entry that is cut short;
+- a body, the args after the id, that is not JSON;
 - a name that is not one of the project's workers (an operation with a
   `[worker]` phase).
 
@@ -1462,6 +1509,72 @@ Returned in QUERY_RESULT and in handle_render CALL row sets.
 
 A column has no type of its own: read each value by its own tag.
 
+## Replay's pipe
+
+`kissly replay` gives recorded CALLs to the project's handlers again, and
+`kissly check` plays the project's tests on them. Neither uses shared
+memory or the control socket. Both start the handlers' process with a
+pipe each way, and an adapter has a second way to start, for them:
+
+- **How it is started.** By `sh -c <command>`, in the project's folder.
+  The command of a TypeScript project is `exec node --import tsx
+  framework/node/src/bin/framework-replay.ts`; `kissly replay
+  --handlers=<command>` takes another. Begin it with `exec`, so that the
+  handlers' process is the one started, and ends with it. `SHM`, `SOCK`,
+  `FRAMEWORK_ROLE` and `FRAMEWORK_PROCESS` are not part of this start.
+- **In and out.** CALLs come on standard input. Answers go to the
+  descriptor whose number, in decimal, is in `FRAMEWORK_REPLAY_FD`, open
+  already and 3 or more. Standard output is the handlers' own: what they
+  print goes there, and never a frame.
+- **A frame**, both ways, is `[len: u32 LE][frame]`, `len` the bytes of
+  the frame alone, at most `frame_max`. There is no CRC. The length is
+  little-endian here, and big-endian on the control socket.
+- **READY first.** The first frame the process writes is the READY
+  payload of [READY handshake](#ready-handshake), all `ready_frame_size`
+  (48) bytes, before it reads a CALL. `role` is 1, `requests`; `process`
+  is any id but 0 (the TypeScript SDK sends 1). The version and the
+  `registry_checksum` must be the server's. Replay does not compare
+  `build_digest`; `check` holds it to the build it plays.
+  `handlers_fingerprint` is made as the live process makes it: replay
+  compares it with the record's.
+- **Then one answer for each CALL**, in order: the frame that came is a
+  CALL whole, tag, request id, name and args, and the frame that goes
+  back is its RESULT whole, with the same request id. The next CALL is
+  sent only when the answer has arrived, so flush each answer (and the
+  READY) before reading again: one left in a buffer stops both sides.
+  The CALLs are `handle_render`, `route_prefetch` and
+  `submitted_prefetch`. A worker's CALL never comes here.
+- **The same answer.** Answer with the code the live process answers
+  with. Replay compares the bytes with the recorded ones, and `check`
+  asks a second process the same and compares: the same CALL gives the
+  same bytes. A failure is an answer like any other, and the process
+  goes on to the next CALL.
+- **The end.** When standard input ends between two frames, the process
+  exits with 0. Do not wait for anything else: replay waits for the
+  process to end. An input that ends inside a frame, or a length over
+  `frame_max`, is an error. A process that cannot load the handlers
+  writes why to standard error and exits with 2, with no READY.
+- **Time.** Replay gives the READY 10 seconds and each answer 10 seconds
+  (with `--all`, both together, each CALL in a process of its own), and
+  no limit under a debugger. `check` gives each 30 seconds. A process
+  that is late is killed, and `--all` and `check` end every process with
+  a kill: keep nothing for the end.
+
+Under `check` three more variables may be set. An adapter that reads none
+of them still answers every CALL:
+
+- `FRAMEWORK_ASSERTS_SEEN` names a file. Before each answer goes, add to
+  it the place of each `assert` that ran and was not told before, a line
+  each (`src/buy.ts:14:3`).
+- `FRAMEWORK_REPLAY_QUIET` is `1`: do not print why a CALL failed. What
+  the handlers print is still printed.
+- `FRAMEWORK_LEFT_PROMISE_FAILS` is `1`: work a handler left running that
+  failed is a failure of its CALL, class `threw`. It is part of the
+  TypeScript project's own command.
+
+`check` runs a worker's own code in another process, by another exchange
+that is not part of this protocol (`packages/ts/src/worker_run.ts`).
+
 ## Constants
 
 | Name | Value | Description |
@@ -1471,9 +1584,8 @@ A column has no type of its own: read each value by its own tag.
 | `ready_frame_size` | 48 | READY payload, its `role` last |
 | `operation_context_size` | 92 | The operation's time, visitor, user, seed and order of dispatch that begin the args of route_prefetch, handle_render and submitted_prefetch |
 | `session_user_size` | 16 | The user a handle answer's sign-in names |
-| `pipeline_slots_max` | 8 (default) | Request SHM slot count |
-| `max_in_flight_workers` | 16 | Worker SHM slot count |
-| `worker_processes_max` | 16 | Max worker processes ready at once |
+| `pipeline_slots_max` | 4 (default) | Request SHM slot count: read it from the region header |
+| `worker_processes_max` | 16 | Max worker processes ready at once, and the worker SHM slot count |
 | `worker_stop_grace_ms` | 5000 | After a run's deadline, how long its process has to answer before it is killed |
 | `worker_queries_max` | 64 | Max QUERY round-trips per worker |
 | `worker_name_max` | 64 | Max worker function name length |
@@ -1500,11 +1612,16 @@ A column has no type of its own: read each value by its own tag.
 | `json_depth_max` | 16 | Max nesting of a js or signals item, its own object counted |
 | `selector_max` | 256 | Max selector of a placement or a remove item, in bytes |
 | `pack_download_max` | 100 | Max name a packed file is saved under, in bytes |
+| `max_route_params` | 4 | Max parameters of one route, in its path and its query together; a route with more is a build error |
 | `page_max` | 130320 | Max page of a response: the page of one line every form of answer carries from a large buffer (a full page 130,560, the engine's event 130,586, its live document 130,320); over a connection's own buffer it borrows a large one, refused when none is free. A page of many lines, or a live page's over a stream's event, can still be refused as the render's failure |
 
-These limits come from `packages/vectors` (the TypeScript SDK reads
-them from its generated `protocol_generated.ts`): take them from there,
-not from this table.
+Take these from `constants` in `packages/vectors/primitives.json` (the
+TypeScript SDK reads them from its generated `protocol_generated.ts`),
+not from this table. Five of them are not in that file
+(`max_route_params` is the build's, `src/dte/parse.zig`):
+`session_user_size`, `pipeline_slots_max`, `worker_stop_grace_ms`,
+`parameters_max` and `max_route_params`. A test holds every other row of
+the table to the file (`src/protocol_page_test.zig`).
 
 ## What the server refuses, whatever an adapter does
 
@@ -1524,19 +1641,46 @@ them. Each names the code that refuses.
 | A read that answers with writes, dispatches or a session change is refused, nothing applied | `src/dte/sidecar_answer.zig`, `get_refusal` |
 | SQL that names the framework's own tables is denied | `src/dte/authorizer.zig`, `denied` |
 
+## Not ruled yet
+
+Where two adapters differ and no rule here decides, neither is wrong:
+the rule is owed to this page.
+
+- **A query with a byte of 0x80 or above.** The server's reader
+  (`src/dte/query_string.zig`) calls such a query unreadable and leaves
+  it to the adapter, on two trips. The TypeScript adapter reads it with
+  Node's `URLSearchParams`; the Zig adapter refuses the request by name.
+  What an adapter must do with it is not written.
+
 ## Implementing an Adapter
 
-An adapter must:
+Build an adapter on the core ([The core as a library](#the-core-as-a-library)):
+link `libsidecar_core.a` and call it as `packages/core/sidecar_core.h`
+says. The core opens the shared memory, connects to the control socket,
+sends READY, and does the process side of rule H. The adapter reads
+frames, runs the handlers and builds answers, all in its own memory. The
+library is for Linux.
 
-1. **Open SHM regions**: POSIX `shm_open` of the name given (`SHM`,
-   `/framework-{port}`) + `mmap`; the request region twice, its request
-   areas read-only from a read-only descriptor (SHM Region Layout).
-   Read `slot_count` and `frame_max` from the region header.
-2. **Poll request slots** under rule H: take each assignment as the
-   steps above say, run the CALL from your own copy, write the RESULT
-   and store `done = g` as the very last step. An assignment you do
-   not run still gets `done`, with no answer.
-3. **Handle three CALL types**:
+With the core, an adapter:
+
+1. **Compares the numbers** it was generated for with
+   `sidecar_about_read`.
+2. **Opens** with `sidecar_open`, before the handlers and their libraries
+   load, and makes a frame with `sidecar_frame_open`. The open is refused
+   when `SHM`, `SOCK`, `FRAMEWORK_ROLE` or `FRAMEWORK_PROCESS` is not
+   set: whoever starts a process for a server with `--sidecar` sets all
+   four, the last to 64 random bits in decimal, not 0. The adapter keeps
+   the socket itself only if it must: then `sidecar_open_region`, and
+   READY and the end of the server are its own work.
+3. **Loads the handlers, then says READY** with `sidecar_ready`: the
+   registry's checksum, the handlers' fingerprint and the build's digest
+   (see [READY handshake](#ready-handshake)). One that cannot load them
+   exits without it.
+4. **Takes CALLs** with `sidecar_take`. After `NONE` it waits as
+   `idle_ms` says, with `sidecar_wait` or with `sidecar_wait_arm` and its
+   own event loop, and takes again.
+5. **Answers three CALLs, in a process of requests**, each with one
+   `sidecar_finish` of the whole RESULT:
    - `handle_render` (name = "handle_render") — run `handle` and
      `render`; first run `route` when the CALL carries a route section.
    - `route_prefetch` (name = "route_prefetch") — 2-RT first half: run
@@ -1547,18 +1691,50 @@ An adapter must:
    - `submitted_prefetch` (name = "submitted_prefetch") — the first
      trip of an operation a worker submitted, or of a cron: run its
      `prefetch`.
-4. **Poll worker slots, in a worker process** (`FRAMEWORK_ROLE=worker`): same
-   protocol, different region, one run at a time. Worker CALLs name
-   the worker function. A run's queries take turns in its slot
-   (`turn`, `reply`); the RESULT names the operation, and a stopped
-   run (`cancel = g`) finishes with nothing.
-5. **Signal readiness**: connect to the control socket and send READY
-   (see [READY handshake](#ready-handshake)). Keep the socket open:
-   the server treats its close as the sidecar dying.
-6. **Exit when the control socket closes.** The server is gone or has
-   refused the READY, and nothing more will arrive. A sidecar that
-   stays keeps polling the shared memory of a server that no longer
-   exists. Whoever started it starts another.
+6. **Runs workers, in a worker process** (`FRAMEWORK_ROLE=worker`), one
+   run at a time. A CALL names the worker function. Each query is a
+   `sidecar_query`, then `sidecar_reply` until it is no longer `WAITING`.
+   The RESULT names the operation. The adapter asks `sidecar_stopped`
+   while the run is on; a stopped run finishes with no bytes, waits until
+   `sidecar_collected` says `OK`, and the process exits.
+7. **Exits when the core says `ENDED`.** The server is gone or has
+   refused the READY, and nothing more will arrive. Whoever started the
+   process starts another.
+8. **Answers replay's pipe** ([Replay's pipe](#replays-pipe)), with the
+   same code that answers a CALL.
+
+**Exit codes.** The server does not read one for its meaning: it logs it,
+and starts another process whatever it is. The TypeScript adapter exits
+with 1 when the socket closes, when it cannot start, and when it cannot
+vouch for its own state, and with 0 after a run the server stopped. Under
+replay and `check` the codes 0 and 2 have a meaning
+([Replay's pipe](#replays-pipe)).
+
+### An adapter with a hand-off of its own
+
+An adapter may do the core's part itself. It is allowed, and unproved:
+the transfer test and the thread checks are of the core, and say nothing
+of another hand-off. `packages/vectors/transport_vectors.json` holds the
+steps to test it against. It must do what the core does:
+
+1. **Open its SHM region**: POSIX `shm_open` of the name given (`SHM`,
+   `framework-{port}`, with no `/` in it; `shm_open` wants one before
+   it; a worker process adds `-workers`) + `mmap`, twice, the request
+   areas read-only from a read-only descriptor (SHM Region Layout).
+   Read `slot_count` and `frame_max` from the region header.
+2. **Poll the slots** under rule H: take each assignment as the
+   steps above say, run the CALL from its own copy, write the RESULT
+   and store `done = g` as the very last step. An assignment it does
+   not run still gets `done`, with no answer.
+3. **Take a run's turns, in a worker process**: `turn` and `reply` for
+   its queries, and nothing in answer to a stopped run (`cancel = g`).
+4. **Signal readiness**: connect to the control socket and send READY.
+   Keep the socket open: the server treats its close as the sidecar
+   dying.
+5. **Exit when the control socket closes.** A sidecar that stays keeps
+   polling the shared memory of a server that no longer exists.
+
+### The vectors
 
 An adapter is checked against the vectors the server writes
 (`zig build vectors` writes them again; `ci -- scan` fails when a

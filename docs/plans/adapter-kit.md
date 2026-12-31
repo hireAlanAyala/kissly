@@ -42,6 +42,11 @@ differ, this section holds.
 - **The kit is held to its own controls** (`packages/kit/controls/`): broken
   adapters it must refuse or fail in fixed words, and an honest one it must
   pass, before it judges anything.
+- **Everything, and nothing of its own** (the owner). An adapter gives a
+  developer everything the framework offers, in their own language: checked,
+  by the kit's app using each thing, and what an adapter lacks is refused in
+  words and shown NOT MET. That it adds nothing of its own is declared, and
+  read by us before an adapter is called official.
 - **Later, after a second language has been through it**: the report a user
   is shown, the command, the message rules, the build's warning, the page for
   an author. The rules are not frozen until then.

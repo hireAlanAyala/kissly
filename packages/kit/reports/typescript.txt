@@ -15,6 +15,7 @@ failure         NOT CHECKED  the failure kinds are not built yet
 hand-off        NOT CHECKED  the transfer test does not take an adapter's loop yet
 served          NOT CHECKED  the share through a real server is not built yet
 tree            NOT CHECKED  the kit's app is not written yet
+everything      NOT CHECKED  the kit's app is not written yet
 
 quality, checked by the kit
 benchmark       met          it ran and printed its figures; no speed is judged
@@ -26,7 +27,8 @@ randomness      partly: Math.random and the random calls of crypto are withheld 
 outside         partly: fetch and the timers are withheld in a phase; node:fs, node:net and child processes are not
 state           NO
 one-core        partly: the adapter links the core once; a native package an application installs could link a second copy, and nothing checks
+nothing-added   partly: one call is its own, match_route, kept with its reason in packages/vectors/surface_exceptions.json; the calls are held to the one list by test-surface
 
-correctness: 1 met, 0 NOT MET, 11 NOT CHECKED (the kit has no test yet), 0 not run
+correctness: 1 met, 0 NOT MET, 12 NOT CHECKED (the kit has no test yet), 0 not run
 quality: 1 met, 0 NOT MET, 1 NOT CHECKED (the kit has no test yet), 0 not run
-declared by the author: 0 enforced, 4 partly, 1 no
+declared by the author: 0 enforced, 5 partly, 1 no

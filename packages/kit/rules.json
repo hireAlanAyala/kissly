@@ -212,6 +212,15 @@
       "owed": "the kit's app is not written yet"
     },
     {
+      "id": "everything",
+      "kind": "checked",
+      "class": "correctness",
+      "rule": "it gives a developer everything the framework offers, in their own language: the kit's app uses each thing, and what an adapter lacks is refused in words",
+      "planted": "by the kit's controls",
+      "tested": false,
+      "owed": "the kit's app is not written yet"
+    },
+    {
       "id": "benchmark",
       "kind": "checked",
       "class": "quality",
@@ -252,6 +261,11 @@
       "id": "one-core",
       "kind": "declared",
       "rule": "the shared core is linked once in a process, and the adapter has no hand-off of its own"
+    },
+    {
+      "id": "nothing-added",
+      "kind": "declared",
+      "rule": "it adds nothing of its own to what the framework offers a developer"
     }
   ]
 }

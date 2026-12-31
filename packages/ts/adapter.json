@@ -53,6 +53,10 @@
     "one-core": {
       "answer": "partly",
       "not": "the adapter links the core once; a native package an application installs could link a second copy, and nothing checks"
+    },
+    "nothing-added": {
+      "answer": "partly",
+      "not": "one call is its own, match_route, kept with its reason in packages/vectors/surface_exceptions.json; the calls are held to the one list by test-surface"
     }
   }
 }
