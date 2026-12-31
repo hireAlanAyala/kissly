@@ -2,7 +2,7 @@
 
 Most sites never need this page. One server answers thousands of requests
 a second, and a site that is slow is usually waiting for one query or one
-handler: [find which](build-dev-deploy.md#when-a-page-is-slow) first.
+handler: [find which](build-dev-deploy.md#profiling-actions) first.
 
 ## What one server does
 
