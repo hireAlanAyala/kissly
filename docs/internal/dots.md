@@ -353,24 +353,40 @@ Most of these are ordinary in a web server, and people ask for them. They are le
 and no version will add them. Each would make one application easier to write today and every
 application harder to trust.
 
-**Middleware.** Nothing runs before, after or around an action that the action does not show. No
-hooks, no filters, no listeners. The price is a line repeated in each action that needs it. What it
-buys is that reading the action is reading what happens.
+**Act behind your back.** No implicit behaviour, because each piece of it opens a space of
+situations that nobody can predict or test. No middleware, no hooks and no listeners: nothing runs
+before, after or around an action that the action does not show. No automatic retries either: a
+second attempt nobody asked for can charge a card twice, or hide for a month that a service is down.
+The price is a line you write yourself. What it buys is that reading the action is reading what
+happens.
 
-**Try again for you.** Work that failed is not run a second time by the server, whatever failed. A
-silent retry charges the card twice, or hides for a month that a service is down. The failure goes
-to an action of yours, and asking again is a line in it.
-
-**Remove your duplicates.** Two calls that look the same both run. A second comment is a comment,
-and a second order is a mistake, and only the application knows which one it is looking at. It says
-so in its tables, with a key that may exist once.
+**Leave a side effect uncontrolled.** Deciding changes nothing. It is given no clock, no chance and
+no network, and its writes come back as a list that the server runs. What must reach the outside
+goes through a worker, is recorded before it begins, and ends in an action of yours. There is no
+third way for the world to be touched.
 
 **Let a decision ask a question.** No query from inside `handle`, no lazy loading, no transaction
 held open while your code thinks. A decision that can fetch one more row can fetch it at another
 moment than the first.
 
-**Let a decision look outside.** No clock, no chance and no network, not even for a line of logging
-the time. The first exception would end replay for every action that calls it.
+**Use two databases.** One application has one database. With two, a change can be saved in one and
+lost in the other, and no order covers both. "Whole or not at all" is a promise only one database
+can keep.
+
+**Share the pen.** The database has one writer, and it is the server. A second program that writes
+is a change with no place in the order, whose rows no decision knew of. Others may read.
+
+**Take memory after the start.** The server takes all the memory it will hold when it starts, and
+none later. A busy hour cannot make it grow until something is killed. SQLite, the one part we did
+not write, takes and returns its own while a statement runs.
+
+**Give a person an HTTP status.** There is no 404 and no 500 in the browser. The page says what
+happened, to the person it happened to, and there is no second signal to disagree with it. Another
+company's machine, which reads no pages, is the one exception the design allows.
+
+**Remove your duplicates.** Two calls that look the same both run. A second comment is a comment,
+and a second order is a mistake, and only the application knows which one it is looking at. It says
+so in its tables, with a key that may exist once.
 
 **Hide your SQL.** There are no objects that load and save themselves. What is read and what is
 written is there as SQL, in the action that does it, and the build checks each statement against
@@ -382,7 +398,7 @@ page about an unknown result is the one answer that cannot be taken back.
 **Warn you.** The build refuses, or it says nothing. A warning that is sometimes wrong teaches
 people to pass over the ones that are right.
 
-**Go back.** There is no "down" for a migration. Code that undoes a change to the tables is written
+**Migrate down.** There is no "down" for a migration. Code that undoes a change to the tables is written
 for the worst day and first run on it. A mistake is mended by the next step forward, or by a backup.
 
 **Sell you a way out.** A convention can be left, with a marker and a reason beside it. A guarantee
