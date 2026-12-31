@@ -362,6 +362,13 @@ pub const Served = struct {
     embed: []const u8,
     bytes: []const u8,
 
+    /// Whether it is the project's own: every other is the engine's.
+    fn asset(file: *const Served) bool {
+        const own = std.mem.startsWith(u8, file.path, files.assets_prefix);
+        assert(own != std.mem.startsWith(u8, file.path, files.engine_prefix));
+        return own;
+    }
+
     fn before(_: void, a: Served, b: Served) bool {
         return std.mem.order(u8, a.path, b.path) == .lt;
     }
@@ -416,11 +423,16 @@ pub fn built(
 /// Writes the files the project file embeds into `out_dir`, the project
 /// file's directory, and removes those of an earlier build that this
 /// one does not have.
-pub fn write(out_dir: []const u8, result: Built) !void {
+///
+/// The server of `kissly dev` sends the project's files from here while
+/// this runs (`dte/server_dev_files.zig`): one that did not change is not
+/// touched, and one that did is a new file under the old name, never the
+/// old one written over, whose bytes may be on their way to a browser.
+pub fn write(arena: std.mem.Allocator, out_dir: []const u8, result: Built) !void {
     var dir = try std.fs.cwd().openDir(out_dir, .{});
     defer dir.close();
 
-    try dir.deleteTree(assets_dir);
+    try assets_remove(arena, dir, result);
     if (result.engine_build == 0) {
         dir.deleteFile(engine_file_name) catch |err| switch (err) {
             error.FileNotFound => {},
@@ -429,24 +441,100 @@ pub fn write(out_dir: []const u8, result: Built) !void {
     }
     for (result.served) |file| {
         if (std.fs.path.dirname(file.embed)) |parent| try dir.makePath(parent);
-        try dir.writeFile(.{ .sub_path = file.embed, .data = file.bytes });
+        if (file_holds(arena, dir, file)) continue;
+        var written = try dir.atomicFile(file.embed, .{});
+        defer written.deinit();
+
+        try written.file.writeAll(file.bytes);
+        try written.finish();
+    }
+}
+
+/// Whether the file of an earlier build is this one, byte for byte. One
+/// that cannot be read is written again.
+fn file_holds(arena: std.mem.Allocator, dir: std.fs.Dir, file: Served) bool {
+    const stat = dir.statFile(file.embed) catch return false;
+    if (stat.kind != .file) return false;
+    if (stat.size != file.bytes.len) return false;
+    const there = dir.readFileAlloc(arena, file.embed, file.bytes.len) catch return false;
+    return std.mem.eql(u8, there, file.bytes);
+}
+
+/// Removes from `assets/` in `dir` every file that `result` does not
+/// hold, and the directories that leaves empty: a file may take the place
+/// of a directory of its name, and a directory a file's. Bounded by what
+/// earlier builds wrote there, themselves within `files`' limits.
+fn assets_remove(arena: std.mem.Allocator, dir: std.fs.Dir, result: Built) !void {
+    var assets = dir.openDir(assets_dir, .{ .iterate = true, .no_follow = true }) catch |err| {
+        switch (err) {
+            error.FileNotFound => return,
+            else => return err,
+        }
+    };
+    defer assets.close();
+
+    var held = std.StringHashMap(void).init(arena);
+    for (result.served) |file| try held.put(file.embed, {});
+    var directories = std.ArrayList([]const u8).init(arena);
+    var walker = try assets.walk(arena);
+    defer walker.deinit();
+
+    while (try walker.next()) |entry| {
+        const path = try std.fmt.allocPrint(arena, "{s}/{s}", .{ assets_dir, entry.path });
+        if (entry.kind == .directory) {
+            try directories.append(path);
+        } else if (!held.contains(path)) {
+            try dir.deleteFile(path);
+        }
+    }
+    // The walk gives a directory before what is in it: backwards, each is
+    // empty by its turn if nothing in it is left.
+    while (directories.pop()) |path| {
+        dir.deleteDir(path) catch |err| switch (err) {
+            error.DirNotEmpty => {},
+            else => return err,
+        };
     }
 }
 
 /// The project file's text for the files: empty when there is none. As
 /// `zig fmt` writes it.
+///
+/// `assets_kept`: given by a build for `kissly dev` alone, the directory
+/// under which `write` put the project's own files, from the project's.
+/// The text then names it in place of the files, whose bytes and addresses
+/// are no part of the server: it reads them from there, and a stylesheet
+/// that is saved changes nothing that is compiled.
 pub fn project_text(
     arena: std.mem.Allocator,
     annotations: []const Annotation,
     registry: []const OperationEntry,
     result: Built,
+    assets_kept: ?[]const u8,
 ) ![]const u8 {
-    if (result.served.len == 0) {
-        assert(result.engine_build == 0);
-        return "";
-    }
     var out = std.ArrayList(u8).init(arena);
     const w = out.writer();
+    if (assets_kept) |directory| {
+        assert(directory.len > 0);
+        try w.writeAll(
+            \\
+            \\/// The build is `kissly dev`'s: its server sends the files of `assets/`
+            \\/// from this directory, from the project's own, each at the address that
+            \\/// `build` gives it, and tells the pages that are open of a save.
+            \\
+        );
+        try w.print("pub const development_assets = \"{}/{s}\";\n", .{
+            std.zig.fmtEscapes(directory), assets_dir,
+        });
+    }
+    var embedded: u32 = 0;
+    for (result.served) |file| {
+        if (assets_kept == null or !file.asset()) embedded += 1;
+    }
+    if (embedded == 0) {
+        assert(result.engine_build == 0);
+        return out.items;
+    }
     if (result.engine_build != 0) {
         try w.writeAll(
             \\
@@ -469,6 +557,7 @@ pub fn project_text(
     );
     for (result.served) |file| {
         assert(file.digest == files.digest_of(file.bytes));
+        if (assets_kept != null and file.asset()) continue;
         try w.writeAll("        .{\n");
         try w.print("            .path = \"{}\",\n", .{std.zig.fmtEscapes(file.path)});
         try w.print(
@@ -584,7 +673,7 @@ test "annotation_files: the project file's text for an engine, as zig fmt writes
     try testing.expectEqual(@as(usize, 1), result.served.len);
     try testing.expectEqualStrings(&files.engine_path(digest), result.served[0].path);
 
-    const text = try project_text(arena, &annotations, &registry, result);
+    const text = try project_text(arena, &annotations, &registry, result, null);
     const expected = try std.fmt.allocPrint(arena,
         \\pub const engine_build: u128 = 0x{x:0>32};
         \\
@@ -631,7 +720,117 @@ test "annotation_files: a project with no engine and no file adds nothing" {
     }, &client_assets.empty);
     try testing.expectEqual(@as(u128, 0), result.engine_build);
     const registry = [_]OperationEntry{.{ .name = "show_page", .value = 1 }};
-    try testing.expectEqualStrings("", try project_text(arena, &.{}, &registry, result));
+    try testing.expectEqualStrings("", try project_text(arena, &.{}, &registry, result, null));
+}
+
+/// A file of `assets/` as `built` gives one.
+fn test_served(arena: std.mem.Allocator, name: []const u8, bytes: []const u8) !Served {
+    const digest = files.digest_of(bytes);
+    const buffer = try arena.create([files.path_size_max]u8);
+    return .{
+        .path = files.asset_path(buffer, name, digest),
+        .content_type = "text/css; charset=utf-8",
+        .digest = digest,
+        .embed = try std.fmt.allocPrint(arena, "{s}/{s}", .{ assets_dir, name }),
+        .bytes = bytes,
+    };
+}
+
+test "annotation_files: in development the project file names the directory and no asset" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const engine = "\"use strict\";\n";
+    const digest = files.digest_of(engine);
+    const engine_served: Served = .{
+        .path = &files.engine_path(digest),
+        .content_type = files.engine_content_type,
+        .digest = digest,
+        .embed = engine_file_name,
+        .bytes = engine,
+    };
+    const registry = [_]OperationEntry{.{ .name = "show_page", .value = 1 }};
+    const texts = [_][]const u8{ "body { color: red }", "body { color: tan }" };
+    var kept: [texts.len][]const u8 = undefined;
+    var shipped: [texts.len][]const u8 = undefined;
+    for (texts, &kept, &shipped) |text, *kept_text, *shipped_text| {
+        const result: Built = .{
+            .engine_build = digest,
+            .served = &.{ try test_served(arena, "site.css", text), engine_served },
+        };
+        kept_text.* = try project_text(arena, &.{}, &registry, result, "kissly");
+        shipped_text.* = try project_text(arena, &.{}, &registry, result, null);
+    }
+    // A stylesheet saved changes nothing that `dev` compiles...
+    try testing.expectEqualStrings(kept[0], kept[1]);
+    const named = "pub const development_assets = \"kissly/assets\";\n";
+    try testing.expect(std.mem.indexOf(u8, kept[0], named) != null);
+    try testing.expect(std.mem.indexOf(u8, kept[0], "site.") == null);
+    try testing.expect(std.mem.indexOf(u8, kept[0], "@embedFile(\"client.generated.js\")") != null);
+    // ... and a shipped site's holds the file, and nothing of the directory.
+    try testing.expect(!std.mem.eql(u8, shipped[0], shipped[1]));
+    try testing.expect(std.mem.indexOf(u8, shipped[0], "@embedFile(\"assets/site.css\")") != null);
+    try testing.expect(std.mem.indexOf(u8, shipped[0], "development") == null);
+
+    // Both are what `zig fmt` writes, as is one with no file at all.
+    const none: Built = .{ .engine_build = 0, .served = &.{} };
+    const bare = try project_text(arena, &.{}, &registry, none, "kissly");
+    for ([_][]const u8{ kept[0], shipped[0], bare }) |text| {
+        const source = try std.mem.concatWithSentinel(arena, u8, &.{ "const a = 1;\n", text }, 0);
+        var tree = try std.zig.Ast.parse(arena, source, .zig);
+        defer tree.deinit(arena);
+
+        try testing.expectEqual(@as(usize, 0), tree.errors.len);
+        try testing.expectEqualStrings(source, try tree.render(arena));
+    }
+}
+
+test "annotation_files: a file that did not change is not touched, a changed one is a new file" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const out_dir = try tmp.dir.realpathAlloc(arena, ".");
+    try write(arena, out_dir, .{ .engine_build = 0, .served = &.{
+        try test_served(arena, "a.css", "a one"),
+        try test_served(arena, "css/b.css", "b one"),
+        try test_served(arena, "gone/deep/c.css", "c"),
+        try test_served(arena, "turned.css", "a file"),
+    } });
+    const a = try tmp.dir.statFile("assets/a.css");
+    const b = try tmp.dir.statFile("assets/css/b.css");
+    // A server sending the old bytes holds the old file open.
+    const sending = try tmp.dir.openFile("assets/css/b.css", .{});
+    defer sending.close();
+
+    try write(arena, out_dir, .{ .engine_build = 0, .served = &.{
+        try test_served(arena, "a.css", "a one"),
+        try test_served(arena, "css/b.css", "b two"),
+        try test_served(arena, "turned.css/d.css", "in a directory of that name"),
+    } });
+    try testing.expectEqual(a.inode, (try tmp.dir.statFile("assets/a.css")).inode);
+    try testing.expect(b.inode != (try tmp.dir.statFile("assets/css/b.css")).inode);
+    var buffer: [64]u8 = undefined;
+    try testing.expectEqualStrings("b one", buffer[0..try sending.readAll(&buffer)]);
+    try testing.expectEqualStrings("b two", try tmp.dir.readFile("assets/css/b.css", &buffer));
+    try testing.expectEqualStrings(
+        "in a directory of that name",
+        try tmp.dir.readFile("assets/turned.css/d.css", &buffer),
+    );
+    // What this build does not have is gone, with its directories.
+    try testing.expectError(error.FileNotFound, tmp.dir.access("assets/gone", .{}));
+
+    // Nothing is left when a project has no file.
+    try write(arena, out_dir, .{ .engine_build = 0, .served = &.{} });
+    var assets = try tmp.dir.openDir("assets", .{ .iterate = true });
+    defer assets.close();
+
+    var entries = assets.iterate();
+    try testing.expectEqual(@as(?std.fs.Dir.Entry, null), try entries.next());
 }
 
 test "annotation_files: an entry the system does not say the kind of is asked itself" {

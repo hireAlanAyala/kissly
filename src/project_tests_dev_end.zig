@@ -58,6 +58,10 @@ test "scaffolded project: a server stopped under dev ends dev, and no trace of o
         defer dev.stop();
 
         try dev.wait_until_serving();
+        // This project's pages have no code of their own: `dev` says at its
+        // start, once, what that leaves out (`dte/server_changes.zig`).
+        const reload = "is not drawn again after a save: reload it\n";
+        try std.testing.expectEqual(1, std.mem.count(u8, try dev.log_read(), reload));
         const server = (try dev.dev_server_pid()).?;
         try std.posix.kill(server, end.signal);
         const term = try dev.child.?.wait();

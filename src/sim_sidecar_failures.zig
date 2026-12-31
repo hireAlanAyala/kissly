@@ -1441,7 +1441,12 @@ test "failures: the development page shows the record, both forms, its error tex
             .{hex},
         ));
         // Nothing of the text is markup, or a line of the event stream.
-        try std.testing.expect(std.mem.indexOf(u8, body, "<script") == null);
+        // The three scripts a navigation's failure page ends with are the
+        // server's (`server_changes.zig`, `failure_page_watch`).
+        const scripts: usize = if (is_call) 0 else 3;
+        try std.testing.expectEqual(scripts, std.mem.count(u8, body, "<script"));
+        const document_end = std.mem.indexOf(u8, body, "</html>") orelse 0;
+        try std.testing.expect(std.mem.indexOf(u8, body[0..document_end], "<script") == null);
         try std.testing.expect(std.mem.indexOf(u8, body, "<p>owned") == null);
         if (is_call) {
             const event_head = "event: answer\ndata: at ";
@@ -1451,7 +1456,9 @@ test "failures: the development page shows the record, both forms, its error tex
             try std.testing.expect(std.mem.indexOfScalar(u8, body, '\r') == null);
             try std.testing.expect(std.mem.endsWith(u8, body, "</section></div>\n\n"));
         } else {
-            try std.testing.expect(std.mem.endsWith(u8, body, "</section></body>\n</html>\n"));
+            const end = "</section></body>\n</html>\n";
+            try std.testing.expect(document_end > 0);
+            try std.testing.expect(std.mem.indexOf(u8, body, end ++ "<script") != null);
         }
     }
 }

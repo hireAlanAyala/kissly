@@ -2852,12 +2852,14 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
         var served_text: []const u8 = "";
         if (client) |result| {
             const served = try annotation_files.built(allocator, result, &assets.table);
-            try annotation_files.write(std.fs.path.dirname(out_path) orelse ".", served);
+            const served_dir = std.fs.path.dirname(out_path) orelse ".";
+            try annotation_files.write(allocator, served_dir, served);
             served_text = try annotation_files.project_text(
                 allocator,
                 annotations.items,
                 registry.items,
                 served,
+                if (opts.client.?.development) served_dir else null,
             );
         }
         // So are its tables (`annotation_migrations.zig`).

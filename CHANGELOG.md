@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#000](https://github.com/hireAlanAyala/kissly/pull/000)
+- [#221](https://github.com/hireAlanAyala/kissly/pull/221)
 
   The mistakes a new person makes first are said where they are, with the cure.
 
@@ -23,6 +23,35 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     printed.
   - `kissly dev` says a failure once: the handlers' processes and the server each said it. A
     worker that catches a failed query and goes on is said to, once, with the line that asked.
+
+- [#220](https://github.com/hireAlanAyala/kissly/pull/220)
+
+  The guide's page about one part of a page (`update-one-part.md`) has the part follow the
+  database, where it asked every two seconds: a small action with `// live`, called once.
+
+  - It says what to look out for, each tried first: the part's own address needs the page's check
+    of who asks, a first call that fails is not made again, and a fifth tab has no place.
+  - Its app, `examples/one-part`, has no timer. Its test uses five tabs, and stops and starts the
+    server under open pages.
+
+- [#218](https://github.com/hireAlanAyala/kissly/pull/218)
+
+  `kissly dev` draws the pages that are open again after each save, and compiles nothing for a
+  changed file of `assets/`.
+
+  - Each open page becomes what a reload would show, about half a second after the save, and keeps
+    what was typed, the focus and the scroll. It is asked for with one GET of its own address: no
+    action is ever sent again. A new stylesheet is in place before the old one goes.
+  - Page code that changed loads the page again when nothing was typed, and says that the page is
+    out of date when something was.
+  - A page opened while the handlers do not load is loaded by itself after the save that mends them,
+    and once only: a page whose handler ends its process is not loaded for ever.
+  - What was typed stays in its own field when fields are added before it, also in one with no id
+    and in an element edited in place. Where no field is surely the same, nothing is drawn and the
+    page says which field needs a name. An open dialog stays open.
+  - A line added above a page's code compiles nothing and leaves open pages as they are.
+  - One tab asks for the whole browser, so any number of open tabs hold one connection.
+  - A built site holds none of it, neither in its engine's file nor in its server.
 
 - [#219](https://github.com/hireAlanAyala/kissly/pull/219)
 

@@ -71,6 +71,7 @@ export const insertAdjacentElement = method(ofElement, 'insertAdjacentElement')
 // Moving a node without resetting its state, where the browser has it.
 export const moveBefore = 'moveBefore' in ofElement ? method(ofElement, 'moveBefore') : null
 export const style = getter(HTMLElement.prototype, 'style')
+export const isContentEditable = getter(HTMLElement.prototype, 'isContentEditable')
 // An element's id is its attribute's value, and '' with none.
 export function id(element) {
   return getAttribute(element, 'id') ?? ''
@@ -78,6 +79,8 @@ export function id(element) {
 
 // A document: the page's, or one an answer's markup was parsed into.
 export const body = getter(ofDocument, 'body')
+export const head = getter(ofDocument, 'head')
+export const hidden = getter(ofDocument, 'hidden')
 export const documentElement = getter(ofDocument, 'documentElement')
 export const title = getter(ofDocument, 'title')
 export const titleSet = setter(ofDocument, 'title')

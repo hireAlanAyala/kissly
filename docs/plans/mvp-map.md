@@ -23,7 +23,7 @@ Work in one row goes on side by side; a row waits for the one above.
 
 | Days | What | Why then |
 |---|---|---|
-| to 4 Jan | **Land what is open, begin nothing large.** `dev` repaints the open page (#218, faults being mended); the groundwork for the core (#219, in); `kissly benchmark` after a second attack | Open branches grow old, and the core touches the same files |
+| to 4 Jan | **Land what is open, begin nothing large.** `dev` repaints the open page (#218, in); the groundwork for the core (#219, in); `kissly benchmark` after a second attack | Open branches grow old, and the core touches the same files |
 | 5 to 8 Jan | **The core, and TypeScript on it** (`sidecar-core.md`, steps 3 to 6). Beside it: TigerBeetle's fifteen faults that are still ours; the errors somebody new meets first (`errors.md`) | The core is the largest risk left, so it comes first and has the most days to be watched |
 | 9 to 12 Jan | **The core attacked, compared with the old one, watched**; then the checksum removed (step 7). Beside it: what we measure of Kissly itself (`measuring.md`) | The checksum goes only after days in which it caught nothing |
 | 13 to 14 Jan | **Brand-new machines** (`fresh-machines.md`) and **experiment 2**, a new application from the guide alone: the rehearsal | Both must try what the person gets |
@@ -274,8 +274,9 @@ three are ranked in stage 1 and begun):
 
 - **The name.** Done (#191, #192): the command, the package and the
   documents say Kissly, and `tidy` refuses the old name. The core has a name of
-  its own, as TigerBeetle's `vsr` has: **DTE**, the Deterministic Transaction
-  Engine: it does not run the application's code, as node does, but asks it for
+  its own, as TigerBeetle's `vsr` has: **DOTS**, the Deterministic, Ordered,
+  Transactional Server (it was DTE until 2026-12-30; the folder `src/dte` is still
+  to be renamed, in one change when no branch is open): it does not run the application's code, as node does, but asks it for
   decisions. The rest of the inside, a project's folder, the tables and the
   cookie carry plain words and never the product's name, so that another rename
   is one run (`src/scripts/rename_product.py`).
@@ -380,7 +381,8 @@ An experiment that shows one of these is needed moves it to stage 4.
 - **Inputs that broke something are kept** (owner, 2026-12-30): the input itself,
   as a test that always runs, where a fuzzer found a real fault; seeds for the rest.
   The steps are in `our-own-practice.md`, "Inputs worth keeping". Not begun.
-- **The DTE paper** (owner, 2026-12-28): the engine published under its own
+- **The DOTS paper** (owner, 2026-12-28; first draft 2026-12-30, `../internal/dots.md`):
+  the server published under its own
   name: what it is, what it guarantees, what it does not, who came before
   and what is different, with the experiments' numbers. Written after the
   experiments. First the others are read properly (Convex, SpacetimeDB,
@@ -411,7 +413,7 @@ new to say.
 
 | What | Why | Instead |
 |---|---|---|
-| **Live updates by row**: a live page follows the rows it shows, and not their tables (owner, 2026-12-30) | A page can already follow one part alone, at once or on a timer. The gain left is small, and a mistake would show old data with nothing said | At once: a live action for the part ([Part of a page](../guide/live-partial-updates.md#part-of-a-page)). On a timer: [Update one part of a page](../guide/update-one-part.md). The reasons in full: [`live-1000.md`](live-1000.md), "Not planned" |
+| **Live updates by row**: a live page follows the rows it shows, and not their tables (owner, 2026-12-30) | A page can already follow one part alone, at once or on a timer. The gain left is small, and a mistake would show old data with nothing said | A live action for the part: [Update one part of a page](../guide/update-one-part.md). On a timer, where more than 64 pages are open at once: the same action without `// live`. The reasons in full: [`live-1000.md`](live-1000.md), "Not planned" |
 
 ## Done
 

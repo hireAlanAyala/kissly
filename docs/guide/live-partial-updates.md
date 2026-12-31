@@ -6,8 +6,8 @@ script opens a request to the same address and the server keeps it
 open: a stream. The server sends the page again on it whenever a table
 the page read is written.
 
-To ask yourself, for one part and as often as you choose, see
-[Update one part of a page](update-one-part.md).
+To have only one part follow, with an app to run and what to look out
+for, see [Update one part of a page](update-one-part.md).
 
 ## Making a page live
 
@@ -220,12 +220,14 @@ the page is told to ask again, as for any first render that fails.
   changed an action's address, an open page is out of date. At its next
   request it says "This page is out of date. Nothing was changed. Reload
   to continue.", and it opens no stream again until it is reloaded. A
-  live page asks by itself, so it says so within seconds.
+  live page asks by itself, so it says so within seconds. Under
+  `kissly dev` it is loaded again by itself when nothing was typed.
 - After any other deploy open pages go on working, and a live one shows
   what the new version renders: its stream ended with the old server, and
   the page asks again after about a second. Under `kissly dev` a save
-  that changes only markup keeps the server and the stream, and the open
-  page is sent the new version as soon as the handlers run again. Pages
+  that changes only markup or a stylesheet keeps the server and the
+  stream, and [every open page](build-dev-deploy.md#develop-kissly-dev),
+  live or not, is drawn again as soon as the handlers run. Live pages
   are rendered one at a time, as after a write.
 - A page left by a link closes its streams, and one that comes back
   from the browser's back/forward cache opens them again.

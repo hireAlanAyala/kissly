@@ -679,6 +679,30 @@ fn development_assemble(
     return @intCast(out.pos);
 }
 
+/// Add `tail` after the document of a development page (`write_development`)
+/// of `len` bytes in `buffer`, its Content-Length counted again. Returns
+/// its new length.
+pub fn development_append(buffer: []u8, len: u32, tail: []const u8) u32 {
+    assert(tail.len > 0);
+    assert(std.mem.startsWith(u8, buffer[0..len], navigation_head_before_length));
+    const digits_at = navigation_head_before_length.len;
+    const digits_end = std.mem.indexOfScalarPos(u8, buffer[0..len], digits_at, '\r').?;
+    const body_len = std.fmt.parseInt(u32, buffer[digits_at..digits_end], 10) catch unreachable;
+    assert(body_len < len);
+    var digits_buffer: [10]u8 = undefined;
+    const digits = stdx.format_u32(&digits_buffer, body_len + @as(u32, @intCast(tail.len)));
+    const rest_at = digits_at + digits.len;
+    const rest_len = len - digits_end;
+    assert(rest_at + rest_len + tail.len <= buffer.len);
+    // A digit more, or as many: then the rest stays where it is.
+    assert(rest_at >= digits_end);
+    if (rest_at > digits_end)
+        stdx.copy_right(.exact, u8, buffer[rest_at..][0..rest_len], buffer[digits_end..len]);
+    stdx.copy_disjoint(.exact, u8, buffer[digits_at..rest_at], digits);
+    stdx.copy_disjoint(.exact, u8, buffer[rest_at + rest_len ..][0..tail.len], tail);
+    return @intCast(rest_at + rest_len + tail.len);
+}
+
 const navigation_head_before_length = "HTTP/1.1 200 OK\r\n" ++
     "Content-Type: text/html; charset=utf-8\r\n" ++
     "Cache-Control: no-store\r\n" ++

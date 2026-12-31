@@ -198,6 +198,7 @@ comptime {
     _ = @import("dte/wire_vectors.zig");
     _ = @import("dte/rust_constants.zig");
     _ = @import("dte/files.zig");
+    _ = @import("dte/server_dev_files.zig");
     _ = @import("dte/testing/bridge_log.zig");
     _ = @import("dte/testing/paths.zig");
     _ = @import("dte/testing/port_held.zig");
@@ -386,6 +387,7 @@ const excluded_files = [_][]const u8{
     "src/sim_sidecar.zig",
     "src/sim_sidecar_answers.zig",
     "src/sim_sidecar_calls.zig",
+    "src/sim_sidecar_changes.zig",
     "src/sim_sidecar_concurrency.zig",
     "src/sim_sidecar_harness.zig",
     "src/sim_sidecar_cron.zig",
@@ -471,6 +473,7 @@ const excluded_files = [_][]const u8{
     "src/project_tests_migrations.zig",
     "src/project_tests_dev_refusal.zig",
     "src/project_tests_dev_end.zig",
+    "src/project_tests_dev_repaint.zig",
     "src/project_tests_stop.zig",
     "src/project_tests_handoff.zig",
     "src/project_tests_reasons.zig",

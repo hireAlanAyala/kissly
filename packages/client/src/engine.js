@@ -123,7 +123,13 @@ function placeOf(element) {
   const name = dom.localName(element).toLowerCase()
   return name === 'image' ? 'img' : name
 }
-const whereOf = (entry) => (typeof entry.w === 'string' ? ` (${entry.w})` : '')
+// Where a piece of the page's code is written: in development alone, and by
+// repaint.js, which has the places (`placeSaid`).
+const placeOfPiece = (number) => inside?.placeSaid?.(number) ?? null
+function whereOf(entry) {
+  const place = placeOfPiece(entry.w)
+  return place === null ? '' : ` (${place})`
+}
 const attributeMarker = /^data-k-a-(\d{1,9})$/
 const scriptAttribute = 'data-k-s'
 // The list of first values one signals script's element holds, in UTF-16
@@ -160,13 +166,13 @@ function remember(list, entry) {
 // placed then would stand after it, and it would no longer be the
 // document's last node.
 function report(kind, detail) {
-  if (!development) return
+  if (!development) return null
   remember(record.reports, { kind, detail })
   const line =
     `kissly (development): ${kind}: ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`
   console.warn(line)
-  if (!answerScriptDone || dom.body(document) === null) reportsHeld.push(line)
-  else reportLine(line)
+  if (!answerScriptDone || dom.body(document) === null) { reportsHeld.push(line); return null }
+  return reportLine(line)
 }
 
 function reportLine(line) {
@@ -181,6 +187,7 @@ function reportLine(line) {
   dom.textContentSet(paragraph, line)
   dom.append(box, paragraph)
   while (dom.childElementCount(box) > reportLinesMax) dom.remove(dom.firstElementChild(box))
+  return paragraph
 }
 
 function failed(what, error) {
@@ -795,9 +802,10 @@ function staleSay() {
   for (const [name, entry] of store) {
     if (!entry.newer || entry.moves || entry.own || entry.said) continue
     if (entry.drawn !== redraws || Object.is(entry.sent, entry.value)) continue
-    const at = [...instances.keys()].map((id) => scripts[id].s?.[name]).find((w) => w !== undefined)
-    if (at === undefined) continue
+    const number = [...instances.keys()].map((id) => scripts[id].s?.[name]).find((w) => w !== undefined)
+    if (number === undefined) continue
     entry.said = true
+    const at = placeOfPiece(number) ?? 'its place is not known'
     const kind = 'the page shows an old value'
     const detail = `the signal \`${name}\` (${at}) took its value from the server when the page ` +
       'was loaded, and an update has brought another. A signal takes the server\'s value once. ' +
@@ -1997,6 +2005,33 @@ function policyViolation(event) {
 // Tests shorten the waiting policy, in development only.
 const options = { replyBeginMs, silenceMs: streamSilenceMs, retryMinMs: streamRetryMinMs,
   retryMaxMs: streamRetryMaxMs, backoffMaxMs: streamBackoffMaxMs }
+
+// What repaint.js takes of the engine: `kissly dev`'s repaint, which a
+// shipped site's file does not hold, and for which this is null there.
+export const inside = !development ? null : {
+  first: !second, options, ignoreMorph, report, noticeShow,
+  declarationsRefusal, documentApply, pageRead, redraw, liveNotice, unmarkedBraces, sentRead, keptRun,
+  state: () => state,
+  ready: () => ready,
+  build: () => build,
+  order: () => order,
+  writeOpen: () => [...callsOpen.values()].some((entry) => !entry.call.read),
+  // Another build ended streams of this page: only a reload opens them.
+  streamsEnded: () => state.outOfDate && Object.values(streams).some((stream) => stream.stopped),
+  // The server's build is the page's own again: a notice that the page is
+  // out of date is no longer true.
+  upToDate(parsed) {
+    state = { ...state, outOfDate: false }
+    const box = dom.getElementById(document, failureId)
+    if (box === null || dom.getAttribute(box, failureMarker) !== 'out-of-date') return
+    if (box === failureBox) { dom.remove(box); failureBox = null; return }
+    // The page's own element: as its markup has it.
+    const own = dom.getElementById(parsed, failureId)
+    if (own !== null) morph(box, dom.importNode(document, own, true), 'outer')
+  },
+  liveNoticeRemove: () => { if (liveNoticeElement !== null) dom.remove(liveNoticeElement) },
+  step: (work) => { inStep = true; try { work() } finally { inStep = false } },
+}
 
 if (!second) {
   // Hidden until the first fill (client-light-state.md, "The first load").
