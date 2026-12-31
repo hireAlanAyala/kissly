@@ -810,6 +810,10 @@ fn server_init(env: *Env, seed: u64) !void {
     const wal_path = try std.fmt.bufPrintZ(&env.wal_path_buf, "{s}/app.db.wal", .{dir});
 
     env.storage = try Storage.init(db_path);
+    // A page read just after each tick's check: the work that follows
+    // meets the reads held, and one that did not let them go is found
+    // (`Storage.reads_held_check`, `slot_reads_begin`).
+    env.storage.test_reads_held_after_check = true;
     for (0..2) |index| {
         var id_hex: [32]u8 = undefined;
         stdx.write_uuid_to_buf(&id_hex, account_id(@intCast(index)));

@@ -150,7 +150,12 @@ test "reads hold: every write, begin, checkpoint and tick outside a transaction 
 
     const storage = &env.storage;
     const key: [32]u8 = @splat(1);
+    // Once in a database's life, so before the rest and not among them.
+    try testing.expect(try env.count() > 0);
+    try env.expect_held(true);
+    try env.other_adds(99);
     try testing.expectEqual(null, storage.packs_create(&key));
+    try env.expect_held(false);
     _ = try storage.packs_begin();
 
     const Ender = enum {
@@ -164,6 +169,8 @@ test "reads hold: every write, begin, checkpoint and tick outside a transaction 
         pack_hours_forget,
         packs_erased,
         packs_sync,
+        packs_put_back,
+        packs_holds_end,
     };
     for (std.enums.values(Ender)) |ender| {
         errdefer std.debug.print("{s}\n", .{@tagName(ender)});
@@ -195,6 +202,10 @@ test "reads hold: every write, begin, checkpoint and tick outside a transaction 
             .pack_hours_forget => try testing.expect(storage.pack_hours_forget()),
             .packs_erased => _ = storage_packs.erased(storage, "a"),
             .packs_sync => try testing.expect(storage_packs.sync(storage)),
+            .packs_put_back => _ = storage_packs.put_back(storage, 1, .trial),
+            // No dispatch holds a file: its write changes no row, and is
+            // a write all the same.
+            .packs_holds_end => _ = storage_packs.holds_end(storage, 1, 0, 1),
         }
         try env.expect_held(false);
     }
@@ -232,7 +243,7 @@ test "reads hold: another program's checkpoint is kept back while held, and no l
     // The state held is older than the -wal's end.
     try testing.expect(!try env.other_checkpoints());
     try testing.expect(try env.wal_size() > 0);
-    // As the server lets go before it waits (`Server.wait_begin`).
+    // As the server lets go before it waits (`Server.wait_next`).
     storage.reads_release();
     try testing.expect(try env.other_checkpoints());
     try testing.expectEqual(@as(u64, 0), try env.wal_size());

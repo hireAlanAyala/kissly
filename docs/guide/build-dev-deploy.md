@@ -558,6 +558,11 @@ that is safe to start. Its crons and workers run too, as the site's.
 SQLite's own copy (`sqlite3 ... ".backup ..."`) can be restored too. It
 does not say which workers had not finished.
 
+A checkpoint from the `sqlite3` tool beside a running server
+(`PRAGMA wal_checkpoint(TRUNCATE);`) needs `.timeout 5000` before it.
+Without it the tool does not wait for the server's reads, and on a busy
+server it mostly answers `1|...`: not done, and nothing harmed.
+
 ### What a trial does not run
 
 **A trial runs no cron and no worker.** Only a worker reaches outside,

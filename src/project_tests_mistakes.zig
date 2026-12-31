@@ -95,6 +95,18 @@ const mistakes_annotation = [_]Mistake{
         .at = "[prefetch]",
     },
     .{
+        .kind = .action_in_two_files,
+        .path = note,
+        .from = "",
+        .to = "// [route] .list_items\n// match GET /\n" ++
+            "export function route() { return {}; }\n" ++
+            "// [prefetch] .list_items\nexport function prefetch() { return {}; }\n" ++
+            "// [handle] .list_items\nexport function handle(): string { return \"ok\"; }\n" ++
+            "// [render] .list_items\n" ++
+            "export function render(_ctx: any, page: any): void { page.html(\"\", {}); }\n",
+        .at = "[route]",
+    },
+    .{
         .kind = .code_under_annotation,
         .path = create,
         .from = "// [handle] .create_item\n",
@@ -131,6 +143,20 @@ const mistakes_route = [_]Mistake{
         .from = "POST",
         .to = "PATCH",
         .at = "PATCH",
+    },
+    .{
+        .kind = .match_malformed,
+        .path = create,
+        .from = "// match POST /items/:id",
+        .to = "// match /items/:id",
+        .at = "// match /items/:id",
+    },
+    .{
+        .kind = .query_malformed,
+        .path = list,
+        .from = "// match GET /\n",
+        .to = "// match GET /\n// query q, sort\n",
+        .at = "// query q, sort",
     },
     .{
         .kind = .match_words_after,
@@ -170,6 +196,20 @@ const mistakes_route = [_]Mistake{
 };
 
 const mistakes_sdk = [_]Mistake{
+    .{
+        .kind = .worker_not_declared,
+        .path = note,
+        .from = "",
+        .to = "import { worker, HandleContext, Page } from \"kissly\";\n" ++
+            "// [route] .ask_note\n// match POST /notes/:id\n" ++
+            "export function route(req: any) { return { id: req.params.id }; }\n" ++
+            "// [prefetch] .ask_note\nexport function prefetch() { return {}; }\n" ++
+            "// [handle] .ask_note\nexport function handle(ctx: HandleContext): string {\n" ++
+            "  worker.send_mail(ctx.id, {});\n  return \"ok\";\n}\n" ++
+            "// [render] .ask_note\n" ++
+            "export function render(_ctx: any, page: Page): void { page.html(\"\", {}); }\n",
+        .at = "send_mail",
+    },
     .{
         .kind = .sdk_name_not_imported,
         .path = note,
@@ -269,6 +309,22 @@ const mistakes_sdk = [_]Mistake{
 };
 
 const mistakes_sql = [_]Mistake{
+    .{
+        .kind = .render_sql_not_select,
+        .path = create,
+        .from = "  const { existing, items } = ctx.prefetched;\n",
+        .to = "  const { existing, items } = ctx.prefetched;\n" ++
+            "  const sql = \"UPDATE items SET name = ?1\";\n",
+        .at = "UPDATE items",
+    },
+    .{
+        .kind = .query_used_as_list,
+        .path = create,
+        .from = "  const { existing, items } = ctx.prefetched;\n",
+        .to = "  const items = ctx.prefetched.existing.map((item: any) => item);\n" ++
+            "  const existing = null;\n",
+        .at = "map((item: any)",
+    },
     .{
         .kind = .prefetch_key_not_name,
         .path = list,

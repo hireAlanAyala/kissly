@@ -922,7 +922,10 @@ pub fn WorkerDispatchType(comptime max_entries: u8) type {
                 ),
             };
             if (!over_limit and row_set == null) {
-                log.mark.warn("ref={x:0>32}: worker .{s}: query failed: {s}: {s}", .{
+                // For `--log=debug` only: the worker is told. A run it
+                // fails has the server's one line, and one that caught
+                // it the worker's own (`worker_host.ts`).
+                log.mark.debug("ref={x:0>32}: worker .{s}: query failed: {s}: {s}", .{
                     entry.reference,
                     entry.name(),
                     failure.text(),

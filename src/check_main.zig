@@ -55,6 +55,7 @@ const check_lists = @import("check_lists.zig");
 const check_none = @import("check_none.zig");
 const check_notes = @import("check_notes.zig");
 const check_play = @import("check_play.zig");
+const check_printed = @import("check_printed.zig");
 const check_random = @import("check_random.zig");
 const check_random_inputs = @import("check_random_inputs.zig");
 const check_refusal = @import("check_refusal.zig");
@@ -308,6 +309,12 @@ fn run(
             .allocator = allocator,
             .handlers = handlers_unseen,
         },
+        .printed = try check_printed.Printed.init(
+            allocator,
+            arena,
+            arguments.runs,
+            handlers_unseen,
+        ),
         .inputs = .{ .arena = arena },
         .lists = read.lists,
         .ahead = .{ .tests_left = @intCast(files.len) },
@@ -327,6 +334,7 @@ fn run(
     };
     defer suite.ahead.deinit();
     defer suite.again.deinit();
+    defer suite.printed.deinit();
 
     // It loads the project while the first test is played.
     try suite.again.restart();
@@ -467,6 +475,8 @@ const Suite = struct {
     /// Every CALL of the tests is given again to this process, the same
     /// for them all.
     again: check_again.Again,
+    /// What they print, of a test that failed.
+    printed: check_printed.Printed,
     /// What the tests teach the requests `check` makes up.
     inputs: check_random_inputs.Inputs,
     lists: []const check_lists.List,
@@ -542,10 +552,13 @@ const Suite = struct {
             const step = try suite.again.step_differing(&calls) orelse break :failure null;
             break :failure check_again.failure_of(&file.written, step, result.names);
         };
-        if (failure_found) |*failure| {
+        if (failure_found) |found| {
             suite.failed += 1;
+            var failure = found;
+            const step = failure.wrote orelse failure.step;
+            failure.printed = try suite.printed.of_step(arena, &calls, step);
             // Its files stay, for `replay` and `failures`.
-            return check_play.failure_write(arena, file, data, &result, failure, null);
+            return check_play.failure_write(arena, file, data, &result, &failure, null);
         }
         suite.passed += 1;
         suite.steps += @intCast(result.steps.len);

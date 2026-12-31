@@ -969,6 +969,10 @@ fn server_init(env: *Env, seed: u64) !void {
     const wal_path = try std.fmt.bufPrintZ(&env.wal_path_buf, "{s}/app.db.wal", .{dir});
 
     env.storage = try Storage.init(":memory:");
+    // A page read just after each tick's check: the work that follows
+    // meets the reads held, and one that did not let them go is found
+    // (`Storage.reads_held_check`, `slot_reads_begin`).
+    env.storage.test_reads_held_after_check = true;
     accounts_init(env);
 
     env.io.init_in_place(env.prng.int(u64));

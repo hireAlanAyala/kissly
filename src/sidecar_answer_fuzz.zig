@@ -1779,6 +1779,10 @@ fn env_init(env: *Env, allocator: std.mem.Allocator, seed: u64) !void {
     const wal_path = try std.fmt.bufPrintZ(&env.wal_path_buf, "{s}/app.db.wal", .{dir});
 
     env.storage = try Storage.init(":memory:");
+    // A page read just after each tick's check: the work that follows
+    // meets the reads held, and one that did not let them go is found
+    // (`Storage.reads_held_check`, `slot_reads_begin`).
+    env.storage.test_reads_held_after_check = true;
     const taken = "INSERT INTO login_codes (email, code, expires_at) VALUES ('taken', 'x', 1);";
     assert(env.storage.execute(taken, .{}));
 

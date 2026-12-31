@@ -32,7 +32,7 @@ older state or that an open read keeps back:
 | The tick (`changes_check`) | `PRAGMA data_version` is the held state's, so another program's save would never be seen, and no live page sent |
 | `write_lock_free` | It would be told of the old state, not of the lock |
 | The packs' checkpoint (`storage_packs.sync`) | This connection would be the reader that keeps it from finishing |
-| The loop's wait (`Server.wait_begin`) | A server with nothing to do keeps nobody's checkpoint back |
+| The loop's wait (`Server.wait_next`, when it says to wait) | A server with nothing to do keeps nobody's checkpoint back |
 | The rescue of a lost database | What is written out is the newest |
 
 **Its bound** is one tick (10 ms) and the work of one pass of the loop.
@@ -46,15 +46,55 @@ It is never held across a wait, a transaction or a commit.
 - Not what another program saved since the hold began, for at most a
   tick. The tick sees that save (`changes_check`) and the pages drawn
   after it have it.
+- A save's rows are of a state taken with its turn or after it, each
+  time the turn is given (`slot_reads_begin` asserts it).
 - All the queries of one handler see one state, which they did not
   before (promise 8 of `database-guarantees.md`).
 
 ## The -wal
 
 SQLite moves the -wal into the database at a commit, and begins it again
-at the next write when no reader is in it. Both happen with nothing
-held, as before. Another program's checkpoint waits for a held state for
-at most a tick.
+at the next write when no reader is in it. For the server's own saves
+both happen with nothing held, as before: its -wal does not grow under
+pages and saves without pause (tested). For another program's they do
+not, and two things are worse than before.
+
+**A checkpoint by another program that does not wait mostly fails on a
+busy server.** `PRAGMA wal_checkpoint(TRUNCATE)` from the `sqlite3`
+tool, which waits for nothing unless told to, beside page load
+(2026-12-31, three runs each, a noisy machine):
+
+| | Not done, without the hold | Not done, with it |
+|---|---|---|
+| No timeout | 0 of 21, 1 of 57, 1 of 69 | 62 of 64, 50 of 57, 100 of 101 |
+| A timeout of 5 s | 0 of 472 | 0 of 104 |
+
+It answers `1|...` and harms nothing. A program that waits is kept back
+for at most a tick, so the rule for one that checkpoints beside a
+running server is a timeout: `.timeout 5000` in the tool,
+`sqlite3_busy_timeout` in a program. The guide says so
+(`build-dev-deploy.md`, beside SQLite's own copy).
+
+**The -wal grows further beside another program that writes without
+pause.** SQLite moves the -wal at that program's commit only when no
+reader is at an older state, and on a busy server one now nearly always
+is. Pages without pause from 50 callers, the other program committing
+one row of 3 kB at a time, the -wal's largest size from an empty one
+(2026-12-31, each number a run, a noisy machine):
+
+| The other program | Without the hold | With it |
+|---|---|---|
+| About 400 saves a second, 15 to 25 s | 4.2, 4.2, 4.3, 4.3 MB | 4.4, 5.6, 6.6, 9.2, 17.3 MB |
+| About 2,000 a second, 15 s | 4.2, 4.3, 4.3 MB | 5.1, 12.8, 27.2 MB |
+| About 2,000 a second, 60 to 80 s | 4.2, 98.8 MB | 10.2, 58.4 MB |
+| As fast as it can | 225 MB, 5.7 GB | 573 MB, 2.1 GB |
+
+The ordinary case is worse; the case with no bound was there before. It
+takes another program that never rests, and the server's own saves do
+not cause it. Accepted for the locks saved on every page: the server is
+the database's writer, and another program beside it is a tool used for
+a moment. Not done: a tick that holds nothing now and then, so that
+such a program's checkpoint gets through.
 
 ## Failures
 
@@ -72,12 +112,34 @@ at most a tick.
 - `reads_release` asserts the flag against the statement, and that no
   read transaction is left.
 - Under `constants.verify`, SQLite calls `reads_held_check` as each
-  statement starts: none that writes starts while held. It finds a write
-  whose function forgot the release, in every simulation and fuzzer.
-- `src/dte/storage_reads_hold_test.zig`; the mutation turn and the
-  loop's wait in `src/sim_sidecar_concurrency.zig`. The simulation's
-  loop tells the server of its wait as `main.zig`'s does
-  (`TestHarness.tick_server`).
+  statement starts: none that writes starts while held. This is the one
+  check at the place where every write begins. It finds a write whose
+  function forgot the release **only when a read is held as that write
+  starts**, and says nothing otherwise. A test's own pages left one held
+  at few such places: an attack planted three faults that every test
+  passed (2026-12-31).
+- So the simulations and three fuzzers (`sidecar_answer`,
+  `mutation_turn`, `streams`; `packs` through the harness) run with a
+  read held from each tick's check on
+  (`Storage.test_reads_held_after_check`), as a page read just after it
+  leaves them on a busy server. Every write, and every turn taken, that
+  a simulation or one of these fuzzers reaches then meets a held read.
+  What no test reaches is still not found.
+- `slot_reads_begin` and the native prefetch assert that a slot with the
+  turn reads with nothing held: pair of `Mutations.turn_take`, which
+  lets go each time it gives the turn, also to a slot that had it (a
+  save rerouted from one trip to two).
+- `Server.wait_next` lets go itself when it says to wait, so the loop
+  cannot wait without it; the simulation's loop asks as `main.zig`'s
+  does and asserts nothing is held (`TestHarness.wait_ask`).
+- The three faults, planted again, each fail for its reason: `holds_end`
+  without its release (`reads_held_check`, in the simulations),
+  `turn_take` that lets go only for a new turn (`slot_reads_begin`, in
+  the simulations and `mutation_turn`), `wait_next` without its release
+  (`wait_ask`).
+- `src/dte/storage_reads_hold_test.zig` (each function that lets go, by
+  name: `Ender`); the mutation turn and the loop's wait in
+  `src/sim_sidecar_concurrency.zig`.
 - `streams_fuzz.zig` writes from another connection beside live pages,
   and `mutation_turn_fuzz.zig` holds reads beside saves: both run with
   the check above.
@@ -97,4 +159,6 @@ connection just wrote it lets go first (`reads_release`).
   nothing.
 - **A wait of its own for the hold**: it waits as a query does
   (`busy_timeout_ms`). Where another program has locked the whole
-  database, a read waits twice.
+  database, the hold waits and then the query: not seen when tried (all
+  readers locked out for 8 s, with and without the hold a page answered
+  at 8.1 s), since the lock is gone when the hold has it.

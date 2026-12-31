@@ -146,6 +146,8 @@ test "reads hold: a page's read holds them, and the tick and the loop's wait let
     try h.init();
     defer h.deinit();
 
+    // This test's reads are its own: the harness holds none for it.
+    h.storage.test_reads_held_after_check = false;
     h.connect_sidecar();
     h.connect_http();
     h.tick_server();
@@ -156,7 +158,8 @@ test "reads hold: a page's read holds them, and the tick and the loop's wait let
     try std.testing.expect(h.storage.reads_held);
     // With the sidecar: the loop looks again without waiting.
     try std.testing.expectEqual(Server.Wait.poll, h.server.wait_next(10, 0));
-    h.tick_server();
+    try std.testing.expect(h.storage.reads_held);
+    h.server.tick();
     try std.testing.expect(!h.storage.reads_held);
 
     const response = h.wait_response() orelse return error.TestUnexpectedResult;
@@ -164,8 +167,10 @@ test "reads hold: a page's read holds them, and the tick and the loop's wait let
     // Nothing in flight: the loop waits, and holds nothing while it does.
     _ = lamp_count(&h);
     try std.testing.expect(h.storage.reads_held);
+    // Due for its tick, the loop does not wait: the tick lets go.
+    try std.testing.expectEqual(Server.Wait.tick, h.server.wait_next(10, 10));
+    try std.testing.expect(h.storage.reads_held);
     try std.testing.expect(h.server.wait_next(10, 0) == .block_ns);
-    h.server.wait_begin();
     try std.testing.expect(!h.storage.reads_held);
 }
 

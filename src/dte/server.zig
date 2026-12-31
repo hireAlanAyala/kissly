@@ -883,19 +883,17 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// Polling only while a request is in flight is the mechanism
         /// of 98c0b88 (362 to 45k req/s). Keeping the decision here
         /// keeps `main.zig` from reasoning about pipeline state.
-        pub fn wait_next(server: *const Server, tick_ns: u64, elapsed_ns: u64) Wait {
+        ///
+        /// Before it says to wait for the kernel (`Wait.block_ns`) it
+        /// lets the reads go, so that a server with nothing to do keeps
+        /// no program's checkpoint back (`Storage.reads_hold`). Here and
+        /// not in the loop: the loop cannot wait without asking.
+        pub fn wait_next(server: *Server, tick_ns: u64, elapsed_ns: u64) Wait {
             assert(tick_ns > 0);
             if (elapsed_ns >= tick_ns) return .tick;
             if (server.any_slot_active()) return .poll;
-            return .{ .block_ns = tick_ns - elapsed_ns };
-        }
-
-        /// The loop is about to wait for the kernel (`Wait.block_ns`):
-        /// the reads are let go, so that a server with nothing to do
-        /// keeps no program's checkpoint back (`Storage.reads_hold`).
-        pub fn wait_begin(server: *Server) void {
-            assert(!server.any_slot_active());
             server.state_machine.storage.reads_release();
+            return .{ .block_ns = tick_ns - elapsed_ns };
         }
 
         /// Initialize the server. Allocates the connection pool on the heap.
@@ -2952,6 +2950,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
 
             // Pair: `dispatch_native` gave the slot its connection's.
             assert(slot.identity != null);
+            // Pair: `Mutations.turn_take`, as in `slot_reads_begin`.
+            if (Mutations.turn_held(server, slot)) assert(!sm.storage.reads_held);
 
             slot.cache = handler.handler_prefetch(sm.storage, msg);
             // Prefetch result is null when the row doesn't exist (404)

@@ -16,6 +16,7 @@ const assert = std.debug.assert;
 const authorizer = @import("dte/authorizer.zig");
 const build_diagnostic = @import("build_diagnostic.zig");
 const check_lists = @import("check_lists.zig");
+const check_names = @import("check_names.zig");
 const check_refusal = @import("check_refusal.zig");
 const check_steps = @import("check_steps.zig");
 const http = @import("dte/http.zig");
@@ -1031,7 +1032,7 @@ const SqliteStorageType = @import("dte/storage.zig").SqliteStorageType;
 /// method, one with an id, a worker with one action it names and one it fails to,
 /// and two crons: one of every 30 seconds and one of every hour.
 const TestProject = struct {
-    const Operation = enum(u16) {
+    pub const Operation = enum(u16) {
         list_lamps = 0,
         search_lamps = 1,
         get_lamp = 2,
@@ -1042,27 +1043,27 @@ const TestProject = struct {
         tidy_lamps = 7,
         count_lamps = 8,
 
-        fn is_worker(operation: Operation) bool {
+        pub fn is_worker(operation: Operation) bool {
             return operation == .ship_lamp;
         }
     };
     const Status = enum { ok, not_found, sold_out };
     const Route = struct { operation: Operation, method: http.Method, pattern: []const u8 };
-    const routes: []const Route = &.{
+    pub const routes: []const Route = &.{
         .{ .operation = .get_lamp, .method = .get, .pattern = "/lamps/:id" },
         .{ .operation = .list_lamps, .method = .get, .pattern = "/lamps" },
         .{ .operation = .search_lamps, .method = .get, .pattern = "/lamps/search" },
         .{ .operation = .make_lamp, .method = .post, .pattern = "/lamps" },
     };
-    const operation_statuses = [_][]const Status{
+    pub const operation_statuses = [_][]const Status{
         &.{.ok}, &.{.ok},               &.{ .ok, .not_found }, &.{ .ok, .sold_out },
         &.{},    &.{ .ok, .not_found }, &.{.ok},               &.{.ok},
         &.{.ok},
     };
-    const worker_failures = [_]?Operation{
+    pub const worker_failures = [_]?Operation{
         null, null, null, null, .ship_failed, null, null, null, null,
     };
-    const worker_operations = [_][]const Operation{
+    pub const worker_operations = [_][]const Operation{
         &.{}, &.{}, &.{}, &.{}, &.{.lamp_shipped}, &.{}, &.{}, &.{}, &.{},
     };
     const cron_intervals_ms = [_]?u32{
@@ -1089,6 +1090,62 @@ fn test_check(arena: std.mem.Allocator, steps: []const u8, refusals: *Refusals) 
     try BeforeType(TestProject).check(arena, storage.db, &.{}, &written, refusals);
     return text;
 }
+
+test "check: the help of a line not understood names this project's own" {
+    const names = check_names.of(TestProject);
+    const Case = struct { check_refusal.Kind, []const u8, []const u8, *const check_names.Names };
+    for ([_]Case{
+        .{ .answer_missing, "ann POST /lamps {}", "`-> make_lamp ok`; its statuses: ok, " ++
+            "sold_out", names },
+        .{ .answer_form, "ann GET /lamps/$lamp?a=1\n  -> ok", "`-> get_lamp ok`; its " ++
+            "statuses: ok, not_found", names },
+        // A path no action has: another action, as one is written.
+        .{ .answer_missing, "ann POST /lamp", "`-> make_lamp ok`", names },
+        .{ .answer_missing, "ann clicks \"Add\"", "`-> make_lamp ok`; when", names },
+        .{ .answer_form, "ship_lamp $lamp ends threw\n  -> ok", "`-> ship_failed ok`; its " ++
+            "statuses: ok", names },
+        .{ .ending_form, "ship_lamp $lamp ended ok", "`ship_lamp $lamp ends " ++
+            "lamp_shipped {...}`, or `ends threw`", names },
+        .{ .step_unknown, "ship_lamp ends threw", "`ship_lamp $id ends " ++
+            "lamp_shipped {...}`", names },
+        .{ .ending_form, "sell_lamp $lamp ended", "the project's workers: ship_lamp;", names },
+        .{ .ending_form, "ship_lamp $lamp ended", "the project has no worker,", check_names.of(
+            TestProjectBare,
+        ) },
+    }) |case| {
+        errdefer std.debug.print("{s}\n", .{case[1]});
+        var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+        defer arena_state.deinit();
+
+        const arena = arena_state.allocator();
+        const text = try std.fmt.allocPrint(arena, "test: a\n{s}\n", .{case[1]});
+        var refusals: Refusals = .{ .names = case[3] };
+        try testing.expect(try check_steps.parse(arena, text, &refusals) == null);
+        try testing.expectEqual(1, refusals.total);
+        const refusal = refusals.items.get(0);
+        try testing.expectEqual(case[0], refusal.kind);
+        errdefer std.debug.print("{s}\n", .{refusal.help});
+        try testing.expect(std.mem.indexOf(u8, refusal.help, case[2]) != null);
+        try testing.expect(std.mem.indexOf(u8, refusal.help, "order") == null);
+        try testing.expect(std.mem.indexOf(u8, refusal.help, "payment") == null);
+    }
+}
+
+/// A project with one page, and no worker.
+const TestProjectBare = struct {
+    pub const Operation = enum(u16) {
+        home = 0,
+
+        pub fn is_worker(_: Operation) bool {
+            return false;
+        }
+    };
+    const Route = struct { operation: Operation, method: http.Method, pattern: []const u8 };
+    pub const routes: []const Route = &.{.{ .operation = .home, .method = .get, .pattern = "/" }};
+    pub const operation_statuses = [_][]const enum { ok }{&.{.ok}};
+    pub const worker_failures = [_]?Operation{null};
+    pub const worker_operations = [_][]const Operation{&.{}};
+};
 
 const test_setup =
     \\ann POST /lamps {"id": "$lamp"}

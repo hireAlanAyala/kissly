@@ -5,6 +5,7 @@
 // writes committed (get_order.ts is live).
 
 import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "kissly";
+import { assert } from "kissly";
 
 // [prefetch] .payment_charged
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
@@ -17,11 +18,17 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 // is). Anything else was decided since, and is left as it is. The order is
 // still pending: while its payment is either, it cannot be cancelled or
 // fail (cancel_order.ts, complete_order.ts).
+//
+// `ignored` is for an action run twice. A machine that loses its power can
+// keep these writes and lose the log's word that they were made; the next
+// start then runs the action again. No test sees it: `kissly check` cuts no
+// power. The same holds for every action a worker ends in.
 
 // [handle] .payment_charged
 export function handle(ctx: HandleContext, db: WriteDb): string {
   const order = ctx.prefetched.order;
-  if (!order) return "not_found";
+  // An order is never deleted.
+  assert(order !== null);
   if (order.payment_status !== "charging" && order.payment_status !== "unknown") return "ignored";
   db.execute("UPDATE orders SET payment_status = 'paid', charge_id = ?2 WHERE id = ?1",
     [ctx.id, ctx.data.charge_id]).expectRows(1);

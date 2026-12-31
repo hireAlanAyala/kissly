@@ -67,7 +67,7 @@
 8192 memset x1 main.cmd_copy  # command: `restore`, the note that a stopped one left
 8192 memset x1 main.tables_open  # startup: the revoked sessions, empty before they are read
 8192 memset x3 sort.block.block  # command: `failures` and `replay` sort the records they found, and a refused start the rescued files
-8134 memset x1 dte.storage.SqliteStorageType.open_file  # startup: the storage, before it is opened
+8128 memset x1 dte.storage.SqliteStorageType.open_file  # startup: the storage, before it is opened
 6400 memset x3 main.trace_summary  # command: `trace`, what is kept of the file, empty
 6400 memset x1 trace_command.Summary.deinit  # command: `trace`, what was kept of the file, let go
 6288 memcpy x1 main.server_run  # startup: the tracer, returned by `init`

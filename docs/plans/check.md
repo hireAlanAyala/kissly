@@ -157,7 +157,8 @@ step   orders.payment_status charging -> paid   payment_charged   order_paid.tes
    step too. It is the application's state machine, drawn from what the
    code did.
 3. **Who changes what**: the handlers that write a column, from the SQL
-   the build reads, so also those no test ran.
+   the build reads, so also those no test ran. Since 2026-12-31 also who
+   reads it (below, "Who reads a column").
 
 Three is known from the code and is whole; one and two say what was seen,
 and are as good as the tests and the random requests. Neither knows that
@@ -204,6 +205,21 @@ rulings left open:
   that no test reaches any more fails.
 - **Workers**: "tested" of what a test says one was `given`. The asserts
   in their own code say that it does not run in a test.
+
+**Who reads a column** (owner, 2026-12-31). `writes` lines said who changes
+a column, and no line said who then goes by it: `reads` lines do.
+
+- **SQLite's own word on each statement**, as `writes` is
+  (`src/annotation_audit.zig`). So `SELECT *`, a view, a trigger and a foreign
+  key are in it, none of which a search for the column's name finds.
+- **Each statement is asked about twice**, without foreign keys and with them.
+  What only the second reads is said to be read `through a foreign key`.
+- **A query that reads no column**, `SELECT count(*)`, has a line for its table.
+- **A column that nothing reads** has a line that says so.
+- **Not in it**: what the code does with the value, the actions written in Zig
+  (each has a `note` line), and what `migrate` and other programs read.
+- **The first run of a newer Kissly adds these lines, and nothing waits.** Only a
+  step nobody accepted and a rule no test reaches any more do.
 
 **What a line may say** (2026-12-28, after two applications were built
 with it). The list is read for the rules no test would notice, and four
@@ -527,6 +543,26 @@ deeper. The twelve: 100 of 120. The shop as it is: nothing.
 
 The fuzzer's stand-in application has no retry, so a second end is tried
 by the unit test and by the planted fault, not by the fuzzer.
+
+### An ending run twice: a gap, not built
+
+Found 2026-12-31, when the shop's last answers that nothing reached were looked at one by
+one. An action that a worker ends in can run a second time: a machine that loses its power
+may keep the action's writes and lose the log's word that it ran, and the next start sends
+it again (`../internal/decision-wal-dispatch-crash.md`, "The machine dies"). The action has
+to notice, and the shop's do: `payment_charged`, `payment_declined`, `payment_failed`,
+`order_email_sent` and `order_email_failed` answer `ignored`.
+
+`check` cuts no power, so it calls those five "a refusal nobody has seen work". An action
+that lacks the refusal is not found either. To try it, a run would send an ending again
+after it was saved, with the same data.
+
+That a row is gone cannot happen so: a request for a worker whose own save is not in the
+database is set aside at the start. So the shop's four actions that a worker names
+assert that the row is there, where they answered `not_found`: a failed one sends the
+run to its failure action. The three failure actions keep the status. Nothing runs after
+them, and one that fails is held, in one of its worker's sixteen places, so an
+application that does delete rows would in the end be refused its worker.
 
 ### The request again
 

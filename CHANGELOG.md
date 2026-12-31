@@ -17,12 +17,54 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     mutation takes its turn, at the tick, and before the server waits: at most one tick.
   - Every save of the server is in the state held. Another program's save is seen at the next tick,
     as a live page saw it before. All the queries of one handler now see one state (promise 8).
-  - The -wal is moved into the database and begun again as before, with nothing held. Another
-    program's checkpoint waits for at most a tick.
+  - The -wal is moved into the database and begun again as before for the server's own saves, with
+    nothing held. Another program's checkpoint waits for at most a tick, and one that does not
+    wait mostly fails on a busy server: give it a timeout (`.timeout 5000` in the `sqlite3` tool).
+    Beside another program that writes without pause the -wal grows further than it did.
   - A hold that SQLite refuses leaves each query to read by itself. No statement that writes starts
-    while held: checked at each statement in the simulations and fuzzers, which found one write of
-    the framework's own that had to let go first (the end of a worker's holds on packed files).
+    while held: checked at each statement in the simulations and fuzzers, which run with a read
+    held from each tick on. It found one write of the framework's own that had to let go first
+    (the end of a worker's holds on packed files).
   - `docs/internal/decision-reads-hold.md` has the rule, its ends and what was not done.
+
+- [#225](https://github.com/hireAlanAyala/kissly/pull/225)
+
+  The guide has an agent close each new status that no test reached (`level-growing.md`, step 4):
+  a test, an `assert` where the code rules it out, or a word to the person why it stays.
+
+  - `kissly check` is as it was: such a status is listed in `audit.txt` and fails nothing. Why it
+    does not fail is in `docs/internal/decision-rejected-checks.md`.
+
+- [#223](https://github.com/hireAlanAyala/kissly/pull/223)
+
+  `audit.txt` says who reads each column: a `reads` line for each action and worker, beside
+  `writes`.
+
+  - It is SQLite's own word on each statement, so what a search for the column's name does not find
+    is there too: `SELECT *`, a view, a trigger, a foreign key. The last three are named, as in
+    `through view open_orders`.
+  - A column that nothing reads has a line that says so. A query that only counts rows has a line
+    for its table. An action written in Zig has a note that what it reads and writes is not listed.
+  - The first `kissly check` after an update adds these lines to a project's list. None of them
+    waits for a person, and `check` passes as before: read them in `git diff audit.txt`.
+
+- [#222](https://github.com/hireAlanAyala/kissly/pull/222)
+
+  The mistakes a new person makes first are said where they are, with the cure.
+
+  - The build refuses a function that nothing defines in a page's script and in a `{{ }}` too
+    (`client_function_unknown`), and not only in a handler such as `onclick`. It names the
+    `action.x(...)` that was meant, and says when the function runs on the server.
+  - The build refuses a signal that no page has (`client_signal_unknown`), and a `db.query`, which
+    gives one row, used as a list (`query_used_as_list`): `db.queryAll` was meant. Where only the
+    run can know, the failure names the same cure.
+  - `genId()` in a page's handler was refused as a function that nothing defines. It is the
+    engine's, and passes.
+  - `kissly check` points at the character that is wrong in a test's data, and its help names the
+    project's own actions and statuses. Where a test fails, `= printed:` shows what the handler
+    printed.
+  - `kissly dev` says a failure once: the handlers' processes and the server each said it. A
+    worker that catches a failed query and goes on is said to, once, with the line that asked.
 
 - [#220](https://github.com/hireAlanAyala/kissly/pull/220)
 

@@ -2710,10 +2710,8 @@ fn run_loop(state: *RunState) void {
                     state.server.poll();
                     if (state.processor_one) looked_on_one_processor(state);
                 },
-                .block_ns => |wait_ns| {
-                    state.server.wait_begin();
-                    state.io.run_once_for_ns(wait_ns);
-                },
+                // The server has let its reads go (`wait_next`).
+                .block_ns => |wait_ns| state.io.run_once_for_ns(wait_ns),
             }
             // The IO's callbacks reach the server too (a frame read
             // from a sidecar's socket).

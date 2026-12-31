@@ -813,6 +813,13 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         test_commit_full: bool = false,
         /// Test only: what `free_bytes` finds, without a disk.
         test_free_bytes: ?u64 = null,
+        /// Test only, for simulations and fuzzers: the tick's check ends
+        /// with the reads held, as a page read just after it leaves them
+        /// on a busy server. A test's own pages leave them held at few
+        /// of the places that write or take the turn, so one that forgot
+        /// its `reads_release` met no held read, and `reads_held_check`
+        /// had nothing to find.
+        test_reads_held_after_check: bool = false,
 
         /// The statement that moves the marker (`log_marker_advance`),
         /// prepared when the row is first read or created.
@@ -1089,6 +1096,8 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             // another program committed since is never seen.
             self.reads_release();
             assert(!self.in_transaction());
+            defer if (test_hooks and self.test_reads_held_after_check) self.reads_hold_begin();
+
             self.writes_outside_transaction_mark();
             const version = self.data_version_read() orelse {
                 // Not known: taken as changed. More is sent, never less.
