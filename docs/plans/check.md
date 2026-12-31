@@ -544,6 +544,26 @@ deeper. The twelve: 100 of 120. The shop as it is: nothing.
 The fuzzer's stand-in application has no retry, so a second end is tried
 by the unit test and by the planted fault, not by the fuzzer.
 
+### An ending run twice: a gap, not built
+
+Found 2026-12-31, when the shop's last answers that nothing reached were looked at one by
+one. An action that a worker ends in can run a second time: a machine that loses its power
+may keep the action's writes and lose the log's word that it ran, and the next start sends
+it again (`../internal/decision-wal-dispatch-crash.md`, "The machine dies"). The action has
+to notice, and the shop's do: `payment_charged`, `payment_declined`, `payment_failed`,
+`order_email_sent` and `order_email_failed` answer `ignored`.
+
+`check` cuts no power, so it calls those five "a refusal nobody has seen work". An action
+that lacks the refusal is not found either. To try it, a run would send an ending again
+after it was saved, with the same data.
+
+That a row is gone cannot happen so: a request for a worker whose own save is not in the
+database is set aside at the start. So the shop's four actions that a worker names
+assert that the row is there, where they answered `not_found`: a failed one sends the
+run to its failure action. The three failure actions keep the status. Nothing runs after
+them, and one that fails is held, in one of its worker's sixteen places, so an
+application that does delete rows would in the end be refused its worker.
+
 ### The request again
 
 Built 2026-12-28. A repeat (one request in a hundred to one in ten, by
