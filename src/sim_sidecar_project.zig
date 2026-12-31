@@ -139,6 +139,13 @@ pub const uses_pack = true;
 /// And a handle of the simulated sidecar deletes them, when a test says so.
 pub const uses_pack_delete = true;
 
+/// The project of a build for `kissly dev` (`src/app.zig`), as the build
+/// writes it there: every test runs with a server that has the questions
+/// of a page that waits for a save (`dte/server_changes.zig`), answered
+/// when a test starts it as a development server. No file is asked for
+/// there: the directory is not one.
+pub const development_assets = "no-assets-in-the-simulation";
+
 /// The files the server of the simulation serves
 /// (`dte/files.zig`; `sim_sidecar_files.zig` asks for them), as a
 /// build writes them into a project file: the engine's file, at the

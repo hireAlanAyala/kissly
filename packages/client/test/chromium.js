@@ -1,10 +1,11 @@
-// A headless Chromium driven over the DevTools protocol, with node's own
-// WebSocket: no npm package. The browser tests fail where no browser is
-// found; they never skip (docs/plans/client-travel.md, step 3).
+// A headless Chromium driven over the DevTools protocol, with a WebSocket
+// of our own (socket.js): no npm package. The browser tests fail where no
+// browser is found; they never skip (docs/plans/client-travel.md, step 3).
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
+import { connect, commandsOver } from './socket.js'
 
 // Where a browser is looked for, in order: the path in CLIENT_BROWSER, then
 // Google's package, then the names Linux distributions install Chromium
@@ -145,20 +146,16 @@ export async function launch(options = {}) {
   const { chrome, profile, port, target } = started
   const pages = []
   async function pageOf(socketUrl) {
-    const socket = new WebSocket(socketUrl)
-    await new Promise((resolve, reject) => {
-      socket.addEventListener('open', resolve)
-      socket.addEventListener('error', () => reject(new Error(`${browser}: the socket of a page did not open (${socketUrl})`)))
-    })
+    const socket = await connect(socketUrl)
+    const commands = commandsOver(socket)
     pages.push(socket)
     let sequence = 0
-    const pending = new Map()
     const logs = []
     // Reasons a page was not restored from the back/forward cache.
     const notRestored = []
-    socket.addEventListener('message', (message) => {
-      const data = JSON.parse(message.data)
-      if (data.id !== undefined && pending.has(data.id)) { pending.get(data.id)(data); pending.delete(data.id) }
+    socket.on.text = (text) => {
+      const data = JSON.parse(text)
+      if (data.id !== undefined) commands.answered(data.id, data.result, data.error?.message ?? null)
       if (data.method === 'Runtime.consoleAPICalled') {
         logs.push(`console.${data.params.type}: ` + data.params.args.map((a) => a.value ?? a.description).join(' '))
       }
@@ -170,12 +167,11 @@ export async function launch(options = {}) {
       if (data.method === 'Page.backForwardCacheNotUsed') {
         notRestored.push(...data.params.notRestoredExplanations.map((x) => x.reason))
       }
-    })
-    const cdp = (method, params = {}) => new Promise((resolve, reject) => {
+    }
+    const cdp = (method, params = {}) => {
       const id = ++sequence
-      pending.set(id, (data) => (data.error ? reject(new Error(`${method}: ${data.error.message}`)) : resolve(data.result)))
-      socket.send(JSON.stringify({ id, method, params }))
-    })
+      return commands.ask(id, method, params, { id, method, params })
+    }
     const js = async (expression) => {
       const result = await cdp('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
       if (result.exceptionDetails) {

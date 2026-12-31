@@ -54,6 +54,7 @@
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import fs from 'node:fs'
 import readline from 'node:readline'
 import { Worker } from 'node:worker_threads'
 import { pageActSource } from './page_code.mjs'
@@ -93,6 +94,9 @@ const { JSDOM, VirtualConsole, requestInterceptor } = require('jsdom')
 
 // Every page is this site's.
 const origin = 'http://localhost'
+
+// `kissly check`'s copy of the build (src/build_lock.zig, `check_copy_path`).
+const placesPath = 'framework/check/build/run/page_places.json'
 
 // The most timers that run in one command before the page is said never
 // to rest: a `setTimeout(again, 0)` that asks for itself has no end, and
@@ -567,6 +571,9 @@ function pageOpen(person, url, response) {
       Object.defineProperty(window.document, 'hidden', { value: false, configurable: true })
       Object.defineProperty(window.document, 'visibilityState', { value: 'visible', configurable: true })
       window.fetch = (input, init) => pageFetch(page, input, init)
+      // Where the page's code is written (`placesAsk` in engine.js): of the
+      // copy of the build that the test plays.
+      window[Symbol.for('engine-places')] = () => fs.readFileSync(placesPath, 'utf8')
       window.Response = Response
       window.Headers = Headers
       window.ReadableStream = ReadableStream

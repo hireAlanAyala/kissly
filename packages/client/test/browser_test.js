@@ -37,13 +37,15 @@
 //   Y  files: `pack` in a call's data, and an upload that goes wrong
 //   V  an answer's pieces in the order written, and one that fails
 //   X  what each answer says was done, and a call the page does not catch
+//   AA `kissly dev`'s repaint: a page drawn again after a save, the
+//      question one tab asks for all, and what is never sent
 //   I  the policy over every page above, and the console
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { bundle } from '../bundle.js'
-import { standIn, hostile, policy } from './stand_in/server.js'
+import { devVersion, standIn, hostile, policy } from './stand_in/server.js'
 import { noticeItems } from './stand_in/wire.js'
 import * as itemsPage from './stand_in/pages/items.js'
 import { pageMake, pageSeal } from './sdk.js'
@@ -69,7 +71,7 @@ const { server, control } = standIn(engineFile)
 const ctl = control.ctl
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
 const base = `http://127.0.0.1:${server.address().port}`
-const { name, browser, js, logs, close, navigate, back, type, preload, newPage, notRestored: bfcacheNotUsed } = await launchers[browserName].launch({ pages: 2 })
+const { name, browser, js, logs, close, navigate, back, type, preload, newPage, notRestored: bfcacheNotUsed } = await launchers[browserName].launch({ pages: 8 })
 console.log(`browser: ${name}, ${browser}`)
 
 const results = []
@@ -81,20 +83,33 @@ function check(name, actual, expected) {
 }
 const note = (name, value) => console.log(`note  ${section} ${name}: ${JSON.stringify(value)}`)
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-async function until(expression, what = expression, ms = 8000) {
-  for (let t = 0; t < ms; t += 15) {
-    try { if (await js(expression)) return } catch {}
+// Every wait ends by the clock, not by how often it asked: a browser may
+// take long to answer, or never do (socket.js). The error says what was
+// waited for and why the last question failed, if it did. The slowest wait
+// is under two seconds with eight browsers on two cores.
+const untilMs = 20000
+async function until(expression, what = expression, ms = untilMs, page = { js, logs }) {
+  const start = performance.now()
+  let failed
+  do {
+    failed = ''
+    try { if (await page.js(expression)) return } catch (error) { failed = `; the last question failed: ${error.message}` }
     await sleep(15)
-  }
-  throw new Error(`timed out waiting for ${what}\n${logs.slice(-8).join('\n')}`)
+  } while (performance.now() - start < ms)
+  throw new Error(`timed out waiting for ${what}${failed}\n${page.logs.slice(-8).join('\n')}`)
 }
-async function untilServer(fn, what, ms = 8000) {
-  for (let t = 0; t < ms; t += 15) { if (fn()) return; await sleep(15) }
+async function untilServer(fn, what, ms = untilMs) {
+  const start = performance.now()
+  do { if (fn()) return; await sleep(15) } while (performance.now() - start < ms)
   throw new Error(`timed out waiting for ${what}`)
 }
 
 // Before any script of a page: the policy's violations, and pageshow.
+// A tab is shown or hidden as a test says, whichever of the browser's tabs
+// is in front (WebKit's first is not).
+const shownAs = `Object.defineProperty(Document.prototype, 'hidden', { configurable: true, get: () => window.__hidden === true });`
 await preload(`
+  ${shownAs}
   window.__violations = [];
   document.addEventListener('securitypolicyviolation', (e) => window.__violations.push({ directive: e.effectiveDirective, blocked: e.blockedURI, sample: e.sample }), true);
   window.__shows = [];
@@ -185,6 +200,17 @@ const differs = {
 // Chromium's words, then WebKitGTK's. Firefox says nothing.
 const networkError = /^log\.error: Failed to load resource: (net::ERR_(INCOMPLETE_CHUNKED_ENCODING|CONTENT_LENGTH_MISMATCH|EMPTY_RESPONSE|CONNECTION_RESET|CONNECTION_CLOSED)|Connection terminated unexpectedly)$/
 
+// The whole run, whatever it waits for: it takes a minute or two, and three
+// on a slow machine. Not `unref`: a run with nothing left to do and no end
+// is ended by it too.
+const runMs = Number(process.env.CLIENT_RUN_MS ?? 600000)
+const runTimer = setTimeout(async () => {
+  console.log(`FAIL  ${section} the run did not end within ${runMs} ms; the last check was: ${results.at(-1)?.name ?? 'none'}`)
+  // The browser is stopped if it can be.
+  await Promise.race([close(), sleep(10000)])
+  process.exit(1)
+}, runMs)
+
 try {
   if (runs('A')) await sectionA()
   if (runs('B')) await sectionB()
@@ -211,12 +237,14 @@ try {
   if (runs('X')) await sectionX()
   if (runs('Y')) await sectionY()
   if (runs('Z')) await sectionZ()
+  if (runs('AA')) await sectionAA()
   if (runs('I')) await sectionI()
 } catch (error) {
   results.push({ section, name: 'the run', pass: false })
   console.log(`FAIL  ${section} the run stopped: ${error.stack ?? error}`)
 }
 await close()
+clearTimeout(runTimer)
 server.close()
 const engine = fs.readFileSync(engineFile)
 fs.rmSync(scratch, { recursive: true, force: true })
@@ -846,7 +874,8 @@ async function openPast(url) {
   current = section + ' ' + url
   await js('window.__old = true').catch(() => {})
   await navigate(base + url)
-  for (let t = 0; t < 4000; t += 15) {
+  const start = performance.now()
+  while (performance.now() - start < 4000) {
     try { if (await js(`!window.__old && typeof window.kissly === 'object' && kissly.ready === true`)) return true } catch {}
     await sleep(15)
   }
@@ -900,12 +929,12 @@ async function sectionL() {
   // The sources: no read of such a property but through src/dom.js.
   const source = path.join(import.meta.dirname, '..', 'src')
   const found = []
-  for (const file of ['engine.js', 'vendor/morph.js', 'dom.js']) {
+  for (const file of ['engine.js', 'repaint.js', 'vendor/morph.js', 'dom.js']) {
     const text = fs.readFileSync(path.join(source, file), 'utf8')
     for (const { line, receiver, property } of shadowed(text, [...names.form, ...names.document])) found.push(`${file}:${line} ${receiver}.${property}`)
   }
   check('the engine\'s sources read no property a form or a document has, but through src/dom.js or from an object of the engine\'s own (shadow_lint.js)', found, [])
-  const others = fs.readdirSync(source).filter((file) => file.endsWith('.js') && !['engine.js', 'dom.js'].includes(file))
+  const others = fs.readdirSync(source).filter((file) => file.endsWith('.js') && !['engine.js', 'repaint.js', 'dom.js'].includes(file))
   check('... and its other modules name no part of the DOM at all', others.map((file) => [file, pure(fs.readFileSync(path.join(source, file), 'utf8'))]),
     [['arrival.js', null], ['pack.js', null], ['wire.js', null]])
   check('... and the lint finds one that is planted', shadowed('const a = 1 // x.id\nif (form.id === `${top.name}`) e.parentElement?.closest("x.id")\n', names.form).map((f) => `${f.line} ${f.receiver}.${f.property}`),
@@ -1652,6 +1681,306 @@ async function sectionZ() {
   check('back to the page, nothing written: nothing said', await said(), [])
   await commit({ back: 2 })
   check('... and an old value there is said', [await text('#back'), await names()], ['1', ['back']])
+}
+
+// `kissly dev` draws an open page again after a save (src/repaint.js). A
+// check that nothing happened waits for something later that did.
+async function sectionAA() {
+  section = 'AA'
+  const line = () => text('#engine-repaint')
+  const sent = () => ctl.log.filter((l) => l.kind !== 'question').map((l) => `${l.method ?? l.kind} ${l.url}`)
+  const words = (w) => until(`document.getElementById('title')?.textContent === '${w}'`, `the page to say ${w}`)
+  const questions = (n) => untilServer(() => ctl.dev.held.length === n, `${n} held questions`)
+  let version = 9
+  const save = (change) => { Object.assign(ctl.dev.page, change); control.devSave(devVersion(1, ++version)) }
+  // From a page of a shipped site: the page before it, still open, would
+  // take the new server's version for a save, and load itself anew.
+  const devStart = async () => {
+    control.reset()
+    await open('/note')
+    control.devStart()
+    version = 9
+  }
+  const openDev = async () => {
+    await devStart()
+    await open('/dev')
+    await js('window.__mark = 1')
+    await questions(1)
+    ctl.log.length = 0
+  }
+
+  await openDev()
+  await js(`document.getElementById('name').focus()`)
+  await type('typed')
+  // Firefox brings the caret into view a moment after a key, whatever was
+  // scrolled since: scrolled until it stays.
+  await js(`document.getElementById('text').value = 'some words'`)
+  await until(`(window.scrollTo(0, 700), new Promise((resolve) => setTimeout(() => resolve(Math.round(window.scrollY) === 700), 200)))`, 'the scroll to stay')
+  const typed0 = await js(`document.getElementById('name').value`)
+  save({ words: 'two', count: 7 })
+  await words('two')
+  check('a save: the page says what a reload would, and keeps what was typed, the focus, the scroll and what its code holds',
+    await js(`[document.title, document.getElementById('count').textContent, document.getElementById('name').value,
+      document.activeElement.id, document.getElementById('text').value, Math.round(window.scrollY), window.__mark]`),
+    ['Dev two', '7', typed0, 'name', 'some words', 700, 1])
+  check('... of a page that had something typed', typed0 !== 'first', true)
+  check('... by one GET of the page\'s own address, and nothing else', sent(), ['GET /dev'])
+  check('... and what the page runs at its load is not run again', await js('window.__invRuns'), ['one'])
+  save({ words: 'three' })
+  await words('three')
+  check('... and again for the next save', [sent(), await js('window.__mark')], [['GET /dev', 'GET /dev'], 1])
+
+  // A tab that is not shown.
+  await js('window.__hidden = true')
+  save({ words: 'four' })
+  await questions(1)
+  save({ words: 'five' })
+  await questions(1)
+  const hidden = [sent().length, await text('#title')]
+  await js(`window.__hidden = false; document.dispatchEvent(new Event('visibilitychange'))`)
+  await words('five')
+  check('a tab that is hidden is drawn again when it is shown, once for all the saves between', [hidden, sent().length], [[2, 'three'], 3])
+
+  // A part a live action drew, and a write under way.
+  await openDev()
+  await settle(await start('kissly.action.get_inventory(null, {})'))
+  const drawn = await js(`document.getElementById('inventory').outerHTML`)
+  ctl.log.length = 0
+  save({ words: 'two' })
+  await words('two')
+  check('what a live action drew stays its stream\'s', [await js(`document.getElementById('inventory').outerHTML`), drawn.includes('apple')], [drawn, true])
+  control.hold((i) => i.op === 'restock', { once: true })
+  const write = await start('kissly.action.restock(null, {})')
+  await control.waitHeld((i) => i.op === 'restock')
+  save({ words: 'three' })
+  await untilServer(() => ctl.dev.held.length === 1, 'the next question')
+  const during = sent()
+  control.release(control.held((i) => i.op === 'restock')[0])
+  await settle(write)
+  await words('three')
+  check('a save while an action is under way: the page is asked for after its answer', [during, sent()],
+    [['GET /dev', 'call /restock'], ['GET /dev', 'call /restock', 'GET /dev']])
+
+  // The head.
+  await openDev()
+  ctl.dev.sheetsHeld.add(52)
+  const sheets = () => js(`[...document.querySelectorAll('head link')].map((l) => l.getAttribute('href'))`)
+  const colour = () => js(`getComputedStyle(document.getElementById('title')).color`)
+  save({ words: 'two', sheets: [52, 53], style: 'p { margin: 2px }' })
+  await words('two')
+  await untilServer(() => ctl.dev.sheets.length === 1, 'the new stylesheet to be asked for')
+  check('a new stylesheet: the old one stays while the new one loads', [await sheets(), await colour()], [['/style-52.css', '/style-53.css', '/style-51.css'], 'rgb(248, 0, 0)'])
+  ctl.dev.sheetsHeld.clear()
+  for (const resolve of ctl.dev.sheets.splice(0)) resolve()
+  await until(`document.querySelectorAll('head link').length === 2`, 'the old stylesheet to go')
+  check('... and goes when it has; a <style> is drawn again, and the page was not loaded anew',
+    [await sheets(), await colour(), await js(`document.querySelector('head style').textContent`), await js('window.__mark')],
+    [['/style-52.css', '/style-53.css'], 'rgb(72, 0, 0)', 'p { margin: 2px }', 1])
+
+  // What cannot be drawn.
+  await openDev()
+  ctl.dev.failing = true
+  save({ words: 'two' })
+  await until(`document.getElementById('engine-repaint') !== null`, 'the line that says so')
+  check('an action that now fails: the page stays as it was, and says so in the server\'s words',
+    [await line(), await text('#title'), sent()],
+    ['kissly (development): repaint: This page could not be drawn again after the save: This could not be done.', 'one', ['GET /dev', 'failure undefined']])
+  ctl.dev.failing = false
+  save({ words: 'three' })
+  await words('three')
+  check('... and the next save draws it, and takes the line away', [await line(), await js('window.__mark')], [null, 1])
+
+  // A document that answered a form the browser sent.
+  await openDev()
+  await js('window.__old = true')
+  await js(`document.getElementById('send').click()`)
+  await until('!window.__old && window.kissly && kissly.ready', 'the form\'s answer')
+  await questions(1)
+  ctl.log.length = 0
+  for (const w of ['two', 'three']) {
+    save({ words: w })
+    await until(`document.getElementById('engine-repaint') !== null`, 'the line that says so')
+    await questions(1)
+  }
+  check('a page that answered a form is never asked for again, nor loaded anew: the form is not sent twice',
+    [sent(), await text('#title'), await line()],
+    [[], 'one', 'kissly (development): repaint: Files were saved. This page answered a form, so it is not asked for again.'])
+
+  // Scripts changed.
+  const rebuilt = (n) => { ctl.build = String(n).repeat(32) }
+  const buildFirst = ctl.build
+  for (const [what, change] of [['the page\'s own code', () => rebuilt(7)], ['a script of assets/', () => { ctl.dev.page.script = 5 }]]) {
+    await openDev()
+    change()
+    save({ words: 'two' })
+    await until(`window.__mark === undefined && document.getElementById('title')?.textContent === 'two'`, 'the page loaded anew')
+    check(`${what} changed, nothing typed: the page is loaded anew`, sent().every((l) => l === 'GET /dev'), true)
+    ctl.build = buildFirst
+    await openDev()
+    await js(`document.getElementById('text').value = 'kept'`)
+    change()
+    save({ words: 'two' })
+    await until(`document.getElementById('engine-failure')?.hasAttribute('data-framework-failure')`, 'the notice')
+    check('... and with something typed, it waits and says so',
+      [await text('#engine-failure'), await text('#title'), await js(`[document.getElementById('text').value, window.__mark]`)],
+      ['This page is out of date. Nothing was changed. Reload to continue. What you typed is still here.', 'one', ['kept', 1]])
+    ctl.build = buildFirst
+  }
+
+  // A failure page waits for the save that ends it.
+  await devStart()
+  ctl.dev.failing = true
+  ctl.dev.version = 'none'
+  await open('/dev')
+  await questions(1)
+  check('a page opened while nothing could draw it is the failure page', await text('h1'), 'This could not be done')
+  // Held as long as the server holds one, twice, with nothing to say.
+  await js('kissly.debug.options.askForMs = 0')
+  for (let i = 0; i < 2; i++) { for (const answer of ctl.dev.held.splice(0)) answer(); await questions(1) }
+  check('... which asks for as long as that lasts, and does not take it for a server gone', await line(), null)
+  ctl.dev.failing = false
+  save({ words: 'two' })
+  await words('two')
+  check('... and is loaded when something can', await js('typeof kissly.action'), 'object')
+
+  // What a person has under their hands, in fields with no id.
+  const opened = async (fields) => { await openDev(); save({ fields }); await until(`document.getElementById('fields').childNodes.length > 0`, 'the fields'); await questions(1) }
+  const field = (name) => `document.querySelector('#fields [name=${name}]')`
+  const typeIn = async (element, words) => { await js(`${element}.focus()`); await type(words) }
+  // Firefox types into an element edited in place only where a caret is.
+  const caretIn = (element) => js(`${element}.focus(); getSelection().selectAllChildren(${element})`)
+  const holds = () => js(`[...document.querySelectorAll('#fields input, #fields textarea')].map((e) => [e.name, e.type === 'checkbox' ? e.checked : e.value])`)
+  const label = (name) => `<label>${name} <input name="${name}"></label>`
+  await opened(label('name') + label('mail'))
+  await typeIn(field('name'), 'Ann')
+  await typeIn(field('mail'), 'mine')
+  save({ words: 'two', fields: label('title') + label('name') + label('mail') })
+  await words('two')
+  check('a field added before others with no id: what was typed stays in its own, and the focus',
+    [await holds(), await js(`document.activeElement.name`), await js(`document.querySelectorAll('#fields [id]').length`)],
+    [[['title', ''], ['name', 'Ann'], ['mail', 'mine']], 'mail', 0])
+  await opened('<input name="a" value="1"><input type="checkbox" name="c"><textarea name="t">old</textarea><select name="s"><option>x</option><option>y</option></select>')
+  await typeIn(field('a'), 'more')
+  await typeIn(field('t'), 'more')
+  const typedText = await js(`[${field('a')}.value, ${field('t')}.value]`)
+  await js(`${field('c')}.checked = true; ${field('s')}.value = 'y'`)
+  save({ words: 'two', fields: '<input name="a" value="2"><input type="checkbox" name="c"><textarea name="t">new</textarea><select name="s"><option>w</option><option>x</option><option selected>y</option></select>' })
+  await words('two')
+  check('... and another first value in the markup does not take its place', await js(`[${field('a')}.value, ${field('t')}.value, ${field('c')}.checked, ${field('s')}.value]`), [...typedText, true, 'y'])
+  // Rows of a list have one name for all their fields, and an id of their own.
+  const row = (id) => `<p id="row-${id}"><input name="amount"></p>`
+  await opened(row(1) + row(2))
+  await typeIn(`document.querySelector('#row-2 input')`, '7')
+  save({ words: 'two', fields: row(0) + row(1) + row(2) })
+  await words('two')
+  check('... and a row\'s field is found by its row', await holds(), [['amount', ''], ['amount', ''], ['amount', '7']])
+  const nameless = '<input><input>'
+  await opened(nameless)
+  await typeIn(`document.querySelector('#fields input')`, 'mine')
+  save({ words: 'two', fields: '<input>' + nameless })
+  await until(`document.getElementById('engine-repaint') !== null`, 'the line that says so')
+  check('... and where no one can say which field it is, nothing is drawn or lost, and the page says what to do',
+    [(await line()).includes('Give the field a name or an id that stays'), await text('#title'), await holds(), await js('window.__mark')], [true, 'one', [['', 'mine'], ['', '']], 1])
+
+  await opened('<div contenteditable>first</div><p>a</p>')
+  await caretIn(`document.querySelector('#fields div')`)
+  await type('mine')
+  const written = await text('#fields div')
+  save({ words: 'two', fields: '<div contenteditable>second</div><p>b</p>' })
+  await words('two')
+  check('what was typed into an element that is edited in place stays, and the rest is drawn', [written !== 'first', await text('#fields div') === written, await text('#fields p'), await js(`document.querySelectorAll('[data-ignore-morph], [data-engine-visited]').length`)], [true, true, 'b', 0])
+
+  await opened('<dialog id="dialog"><input id="inner"><b>a</b></dialog><details><summary>s</summary>x</details>')
+  await js(`document.getElementById('dialog').showModal(); document.querySelector('details').open = true`)
+  await typeIn(`document.getElementById('inner')`, 'mine')
+  save({ words: 'two', fields: '<dialog id="dialog"><input id="inner"><b>b</b></dialog><details><summary>s</summary>y</details>' })
+  await words('two')
+  const dialog = () => js(`(() => { const d = document.getElementById('dialog'); return [d.open, d.matches(':modal'), document.activeElement.id, document.getElementById('inner').value, document.querySelector('#dialog b').textContent, document.querySelector('details').open, document.querySelectorAll('[data-preserve-attr]').length] })()`)
+  check('an open dialog is drawn and stays open, with what was typed in it, as does a <details>', await dialog(), [true, true, 'inner', 'mine', 'b', true, 0])
+  check('... and closes as before', await js(`(() => { const d = document.getElementById('dialog'); d.close(); return [d.open, d.matches(':modal')] })()`), [false, false])
+
+  // Code changed and put back.
+  await openDev()
+  await js(`document.getElementById('text').value = 'kept'`)
+  rebuilt(7)
+  save({ words: 'two' })
+  await until(`document.getElementById('engine-failure')?.hasAttribute('data-framework-failure')`, 'the notice')
+  ctl.build = buildFirst
+  save({ words: 'three' })
+  await words('three')
+  check('code changed and put back: the page is drawn, and no longer says that it is out of date', [await js(`document.getElementById('engine-failure')?.textContent ?? ''`), await js(`document.getElementById('text').value`)], ['', 'kept'])
+  await opened('<input type="color"><input type="range">')
+  rebuilt(7)
+  save({ words: 'two' })
+  await until(`window.__mark === undefined && document.getElementById('title')?.textContent === 'two'`, 'the page loaded anew')
+  check('a colour and a range that nobody touched are not taken for typed: the page is loaded anew', true, true)
+  ctl.build = buildFirst
+
+  // The server gone, and back.
+  await openDev()
+  await js('kissly.debug.options.askForMs = 100')
+  ctl.dev.gone = true
+  for (const answer of ctl.dev.held.splice(0)) answer()
+  await until(`document.getElementById('engine-repaint') !== null`, 'the line that says so')
+  check('the server gone: the page says so', await line(), 'kissly (development): repaint: `kissly dev` is not answering.')
+  ctl.dev.gone = false
+  ctl.dev.version = devVersion(2, 1)
+  ctl.dev.page.words = 'back'
+  await js(`document.dispatchEvent(new Event('visibilitychange'))`)
+  await words('back')
+  check('... and when it is shown again it asks, and the line goes', [await line(), await js('window.__mark')], [null, 1])
+  // The page in view all the time, and nothing touched: it goes on asking.
+  const goneAgain = async (slowMs, version, w) => {
+    await openDev()
+    await js(`Object.assign(kissly.debug.options, { askForMs: 100, askSlowMs: ${slowMs} })`)
+    ctl.dev.gone = true
+    for (const answer of ctl.dev.held.splice(0)) answer()
+    await until(`document.getElementById('engine-repaint') !== null`, 'the line that says so')
+    Object.assign(ctl.dev, { gone: false, version })
+    ctl.dev.page.words = w
+  }
+  await goneAgain(50, devVersion(2, 1), 'by itself')
+  await words('by itself')
+  check('... and with nobody touching it, it is drawn and the line goes', [await line(), await js('window.__mark')], [null, 1])
+  // A tab opened then wakes the one that asks for all, however long it rests.
+  await goneAgain(1e8, devVersion(2, 1), 'opened')
+  const later = await newPage()
+  await later.preload(shownAs)
+  await later.navigate(base + '/dev')
+  await words('opened')
+  await questions(1)
+  ctl.dev.page.words = 'saved'
+  control.devSave(devVersion(2, 2)) // Of the server that was started since.
+  await until(`document.getElementById('title')?.textContent === 'saved'`, 'the tab that was opened later to say saved', untilMs, later)
+  check('... and a tab opened after that is drawn after the next save, as the first is', true, true)
+  await later.navigate('about:blank')
+
+  // One question for a whole browser.
+  await openDev()
+  const tabs = []
+  for (let i = 0; i < 6; i++) {
+    const tab = await newPage()
+    await tab.preload(shownAs)
+    await tab.navigate(base + '/dev')
+    tabs.push(tab)
+  }
+  const untilIn = (tab, expression) => until(expression, `${expression} in tab ${tabs.indexOf(tab) + 1} of 6`, untilMs, tab)
+  for (const tab of tabs) await untilIn(tab, 'window.kissly?.ready && document.readyState === "complete"')
+  save({ words: 'two' })
+  await words('two')
+  for (const tab of tabs) await untilIn(tab, `document.getElementById('title').textContent === 'two'`)
+  // Every tab has been told and drawn again; one that asked for itself
+  // would have asked before it drew.
+  await questions(1)
+  check('seven tabs hold one question, and each is drawn again', ctl.log.filter((l) => l.kind === 'question' && l.seen === devVersion(1, 10)).length, 1)
+  await open('/board')
+  await questions(1)
+  save({ words: 'three' })
+  for (const tab of tabs) await untilIn(tab, `document.getElementById('title').textContent === 'three'`)
+  await questions(1)
+  check('... and when the tab that asked is gone, one other asks', ctl.log.filter((l) => l.kind === 'question' && l.seen === devVersion(1, 11)).length, 1)
+  for (const tab of tabs) await tab.navigate('about:blank')
+  control.reset()
 }
 
 async function sectionI() {

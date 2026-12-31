@@ -483,6 +483,16 @@ pub const files: []const framework_files.File = if (@hasDecl(project, "files"))
 else
     &.{};
 
+/// The build is `kissly dev`'s: the directory its server sends the
+/// project's own files from (`dte/server_dev_files.zig`), which are then
+/// not among `files`. Null in every other build, and with it everything
+/// that a page and its server do for a developer who saves
+/// (`dte/server_changes.zig`): it is not compiled.
+pub const development_assets: ?[]const u8 = if (@hasDecl(project, "development_assets"))
+    project.development_assets
+else
+    null;
+
 /// Whether a navigation routed to `operation` is answered with the
 /// engine's document.
 pub fn engine_page(operation: Operation) bool {

@@ -25,7 +25,7 @@ import http from 'node:http'
 import fs from 'node:fs'
 import {
   sumOf, digest, itemsCheck, eventOf, documentOf, targets, noticeItems, failureDocument, policy, callHeaders, documentHeaders,
-  streamHead, streamEndChunk, chunkOf, streamRefusalOf,
+  streamHead, streamEndChunk, chunkOf, streamRefusalOf, answerScriptOf,
 } from './wire.js'
 import { pageMake, pageSeal } from '../sdk.js'
 import { engineElementSet } from './pages/head.js'
@@ -36,6 +36,7 @@ import * as misc from './pages/misc.js'
 import * as stale from './pages/stale.js'
 import * as form from './pages/form.js'
 import * as edge from './pages/edge.js'
+import * as dev from './pages/dev.js'
 
 export { policy }
 export const hostile = '</script><!--<script>  "\'`\\ ${x} </SCRIPT ' + 'x'.repeat(30 * 1024)
@@ -119,6 +120,32 @@ async function packAnswer(req, res, pathname, ctl) {
   return say({ name: `/engine-pack/name-of-${packs.stored.get(`/${body.pass}`)}` })
 }
 
+// What a development server is to a page (src/dte/server_changes.zig):
+//   version  its word for what it draws with; `none` when nothing can draw
+//   held     the questions it holds, each answered by `control.devSave`
+//   gone     every question's connection is cut
+//   sheetsHeld  the stylesheets not answered yet, `sheets` their responses
+//   page     what the page at /dev is made of (pages/dev.js)
+// Its count of changes starts at 9: the next one's digits are not decimal.
+export const devVersion = (start, changes) => [start, changes].map((n) => n.toString(16).padStart(16, '0')).join('-')
+const devNew = () => ({ version: devVersion(1, 9), held: [], gone: false, sheetsHeld: new Set(), sheets: [],
+  failing: false, page: { words: 'one', sheets: [51], style: 'p { margin: 1px }', script: null, count: 0, fields: '' } })
+
+// Where the numbered pieces of project.generated.js are written.
+const places = [
+  'pages/form.js:50:20',
+  'pages/form.js:44:23',
+  'pages/form.js:53:14',
+  'pages/stale.js:18:5',
+  'pages/stale.js:18:12',
+  'pages/stale.js:18:26',
+  'pages/stale.js:18:33',
+  'pages/stale.js:18:42',
+  'pages/stale.js:18:51',
+  'pages/stale.js:27:5',
+  'pages/stale.js:36:5',
+]
+
 function database() {
   return {
     things: [],
@@ -166,9 +193,11 @@ export function standIn(engineFile) {
     // for so many questions; `status`: every upload refused with it;
     // `refused`: the answer to every request for a pass.
     packs: packsNone(),
+    // A development server (`devNew`), or null: a shipped site's.
+    dev: null,
   }
   const db = () => ctl.db
-  const routes = routesOf(db)
+  const routes = routesOf(db, ctl)
   const gate = { rules: [], held: [], nextId: 1, waiters: [] }
   const streams = new Map() // key -> stream
   let commitsPending = []
@@ -221,8 +250,11 @@ export function standIn(engineFile) {
   // A navigation that failed: the server's failure document, today's, not
   // the engine's element (`failure_page.write`): no engine, no answer
   // script, no policy, never cached.
-  function failureDocumentSend(req, res, reference) {
-    const document = Buffer.from(failureDocument('failed', reference))
+  function failureDocumentSend(req, res, reference, word = null) {
+    // A development server's loads the engine, which waits for a save.
+    const document = Buffer.from(word === null ? failureDocument('failed', reference) :
+      failureDocument('failed', reference, `<script src=/engine-${engineBuild}.js></script>`, word) +
+        answerScriptOf(`${ctl.build} ${'0'.repeat(32)}`, false, []))
     const headers = {
       'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': document.length, Connection: 'close',
     }
@@ -431,11 +463,27 @@ export function standIn(engineFile) {
     }
     if (pathname.startsWith('/style-')) {
       const version = Number(pathname.slice('/style-'.length, -'.css'.length)) | 0
+      if (ctl.dev?.sheetsHeld.has(version)) await new Promise((resolve) => ctl.dev.sheets.push(resolve))
       res.writeHead(200, { 'content-type': 'text/css', 'cache-control': 'public, max-age=31536000, immutable' })
       return res.end(`body { --style-version: ${version}; } #title { color: rgb(${(version * 40) % 256}, 0, 0); }`)
     }
     if (pathname.startsWith('/engine-pack')) return packAnswer(req, res, pathname, ctl)
     if (pathname === '/favicon.ico') { res.writeHead(204); return res.end() }
+    if (pathname === '/engine-dev' && ctl.dev !== null) {
+      ctl.log.push({ kind: 'question', seen: url.searchParams.get('seen') })
+      if (ctl.dev.gone) return req.socket.destroy()
+      const answer = () => { res.writeHead(200, { 'content-type': 'text/plain' }); res.end(ctl.dev.version) }
+      if (ctl.dev.version !== 'none' && url.searchParams.get('seen') !== ctl.dev.version) return answer()
+      const { held } = ctl.dev
+      held.push(answer)
+      return res.on('close', () => { if (held.includes(answer)) held.splice(held.indexOf(answer), 1) })
+    }
+    // Where the pieces of the table with a number are written (`w`).
+    if (pathname === '/engine-places') {
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+      return res.end(JSON.stringify({ build: ctl.build, places }))
+    }
+    if (pathname.startsWith('/dev-script-')) { res.writeHead(200, { 'content-type': 'text/javascript' }); return res.end('') }
     const request = req.headers['engine-request']
     const visitor = cookies(req).kv ?? 'anonymous'
     let body = {}
@@ -457,18 +505,19 @@ export function standIn(engineFile) {
         res.writeHead(200, { 'content-type': 'text/plain', 'content-length': plain.length, connection: 'close' })
         return res.end(plain)
       }
-      ctl.log.push({ kind: 'navigation', url: req.url })
+      ctl.log.push({ kind: 'navigation', url: req.url, method: req.method })
+      const word = ctl.dev === null ? null : ctl.dev.version + (req.method === 'POST' ? ' posted' : '')
       const result = run(found.route, { id: found.id, query: url.searchParams, body })
       commitsFlush()
       res.sendDate = false
-      if (result.failed) return failureDocumentSend(req, res, result.reference)
+      if (result.failed) return failureDocumentSend(req, res, result.reference, word)
       // A navigation's answer is the page whole: one that places or
       // removes fails, nothing applied (`items_unplaceable`).
       if (result.items.some((item) => targets(item.kind))) {
         return failureDocumentSend(req, res, failureReference('a navigation\'s answer places or removes'))
       }
       const sum = sumOf(result.items)
-      const document = Buffer.from(documentOf(engineBuild, `${ctl.build} ${sum}`, found.route.live, result.items))
+      const document = Buffer.from(documentOf(engineBuild, `${ctl.build} ${sum}`, found.route.live, result.items, word))
       return documentSendWhole(res, document, cookies(req).kv === undefined ? visitorCookie() : null, found.route.policy)
     }
 
@@ -497,7 +546,16 @@ export function standIn(engineFile) {
 
   const control = {
     ctl,
+    // A development server from now on; a shipped site's again at `reset`.
+    devStart() { ctl.dev = devNew(); return ctl.dev },
+    // A save that has landed: another version, and every question answered.
+    devSave(version) {
+      ctl.dev.version = version
+      for (const answer of ctl.dev.held.splice(0)) answer()
+    },
     reset() {
+      if (ctl.dev !== null) for (const answer of ctl.dev.held.splice(0)) answer()
+      ctl.dev = null
       ctl.db = database()
       ctl.log.length = 0
       ctl.throwIn.clear()
@@ -548,7 +606,7 @@ export function standIn(engineFile) {
 }
 
 // The server's actions: one less than the engine's table (`gone`).
-function routesOf(db) {
+function routesOf(db, ctl) {
   const route = (op, method, path, options) => ({ op, method, path, live: false, reads: [], writes: [], ...options })
   const buy = ({ id }) => {
     const inventory = db().inventory
@@ -597,6 +655,8 @@ function routesOf(db) {
     route('get_big', 'GET', '/big', { prefetch: () => ({}), render: misc.renderBig }),
     route('refresh_grid', 'GET', '/big/grid', { prefetch: ({ query }) => ({ n: Number(query.get('n') ?? 1) }), render: misc.renderGrid }),
     route('get_live_big', 'GET', '/live-big', { live: true, reads: ['big'], prefetch: () => ({ big: db().big }), render: misc.renderLiveBig }),
+    route('get_dev', 'GET', '/dev', { prefetch: () => dev.prefetch(ctl.dev), render: dev.render }),
+    route('dev_send', 'POST', '/dev', { prefetch: () => dev.prefetch(ctl.dev), render: dev.render }),
     route('get_note', 'GET', '/note', { prefetch: () => ({ notes: db().notes }), render: form.render }),
     route('save_note', 'POST', '/note/save', { handle: noteSave, render: form.renderSave }),
     route('get_events', 'GET', '/events', { prefetch: () => ({}), render: form.renderEvents }),

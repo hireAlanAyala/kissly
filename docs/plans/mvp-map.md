@@ -27,7 +27,7 @@ Work in one row goes on side by side; a row waits for the one above.
 | 5 to 8 Jan | **The core, and TypeScript on it** (`sidecar-core.md`, steps 3 to 6). Beside it: TigerBeetle's fifteen faults that are still ours; the errors somebody new meets first (`errors.md`) | The core is the largest risk left, so it comes first and has the most days to be watched |
 | 9 to 12 Jan | **The core attacked, compared with the old one, watched**; then the checksum removed (step 7). Beside it: what we measure of Kissly itself (`measuring.md`) | The checksum goes only after days in which it caught nothing |
 | 13 to 14 Jan | **Brand-new machines** (`fresh-machines.md`) and **experiment 2**, a new application from the guide alone: the rehearsal | Both must try what the person gets |
-| 15 to 18 Jan | What the rehearsal showed is mended. **0.1.0** (`versions.md`), problem reports by hand (`problem-reports.md`) | |
+| 15 to 18 Jan | What the rehearsal showed is mended. **0.1.0** (`versions.md`), problem reports by hand (`problem-reports.md`), and a program beside `kissly` (item 6) | |
 | from 19 Jan | **The first person.** Then Zig in the sidecar, then plugins. Live pages for 1,000 people (`live-1000.md`) after them, or sooner when somebody meets the limit | Live pages work and are stable at 64 watchers (owner, 2026-12-30: later) |
 
 If it runs late, the person comes later: nothing is cut. If the core is not
@@ -70,6 +70,15 @@ What each is, and what is left of it:
 5. **Brand-new machines, again**, with nothing asked of us; **experiment 2**; the
    errors somebody new meets first; **0.1.0**, and how they get a copy; problem
    reports by hand. Their pages are named in the table.
+
+6. **A program beside `kissly`** (owner, 2026-12-30). `kissly NAME ...` starts
+   the program `kissly-NAME`, with the rest of the line as it was typed, when
+   `NAME` is no command of Kissly's own: what git does for its own. So a tool
+   for one host is its own program with its own releases, and is used as if it
+   were part of Kissly, which knows nothing about it. A few lines in `cli.zig`,
+   to settle there: only programs on the `PATH`, never one of the project's
+   folder, and a name with no program is refused as an unknown command is now.
+   The install script can fetch such a program with Kissly.
 
 Done of this list: a trial copy that sends nothing (#199), a worker's own code
 in `check` (#202), and what a page shows by CSS selector and count
