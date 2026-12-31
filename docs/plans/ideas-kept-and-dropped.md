@@ -21,6 +21,7 @@ dropped idea comes back only with a new reason; the reason it went is here.
 | "Don't touch this" | the owner's notes | Marks a part of a page that an update leaves alone | when a page shows the need |
 | Teams own tables | the owner's notes | `// writes:` for a team | after the MVP |
 | Plugins, copied into the project | the owner's notes | Pinned, and read like one's own code | after the MVP |
+| The code map, for any project | the owner, 2026-12-31 | Draws an application's actions, tables and pages, and a run moving through them | a one-off page today; a plugin once that system is done (`code-map.md`) |
 
 ## Dropped
 
@@ -35,6 +36,7 @@ dropped idea comes back only with a new reason; the reason it went is here.
 | React, Vue and Svelte as renderers | the owner's notes | They bring back what Kissly was a reaction to |
 | An action that runs because a row is ready | ours, 2026-12-29 | Tried on paper: the hard part of a cron is its query, and that stays (`when-row.md`) |
 | Tests written as code, `await play(...)` | the chat | The `.test` language stays (owner, 2026-12-28) |
+| `kissly touches`: what changes, reads and asks for a thing, on the command line | ours, 2026-12-29 | An agent with `grep` found as much (owner, 2026-12-31). `reads` lines in `audit.txt` in its place (`copies-that-must-agree.md`) |
 | `create` renamed `init-data` | the chat | The commands' names are settled |
 
 ## Built already

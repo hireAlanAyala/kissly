@@ -31,5 +31,7 @@ It is then shown to the owner before it is built, as all syntax is.
 | `ends returned`, for a worker that names no action | Waits. It saves lines, and no mistake is known that it would show |
 | What a press sent, choosing a file, checkboxes, Enter, a stale page, in page tests | Wait, with their cases in `docs/plans/page-tests.md` |
 | Steps a developer defines in code | No. A step whose meaning is code can be wrong itself, and `check` cannot send, shorten or read what it does not know |
+| What touches what, on the command line (`kissly touches`) | No (owner, 2026-12-31). `grep` alone found all eight mistakes of its trial (`docs/plans/copies-that-must-agree.md`) |
+| `reads` lines in `audit.txt` | Built, as **an exception** (owner, 2026-12-31). It passes the first: who reads a column through `SELECT *`, a view or a foreign key, no search for its name shows. It does not pass the second: nobody could name a mistake they would have stopped. Made because the code map needs them, and because they are the missing half of `writes`. No reason for the next one to skip the second |
 
 Words of the test format are held to one rule more: `decision-test-format.md`.

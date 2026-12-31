@@ -40,7 +40,7 @@ it "on its way". The build knows the values, every query's comparisons, and
 from which values each action changes a column. It can say "`show_day` names
 `cancelled`, `closed`; four other queries name `opened` too". It never
 refuses: many lists are short on purpose. Same reading of the SQL as
-`copies-that-must-agree.md`, and part of its trial.
+`copies-that-must-agree.md`.
 
 ## 2. A worker in flight when its reason goes
 
