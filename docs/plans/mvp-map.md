@@ -84,8 +84,9 @@ What each is, and what is left of it:
 7. **Our documents put in order** (owner, 2026-12-31), from 5 January, beside
    the core. An agent reads and proposes; every deletion is checked, and the
    owner sees the list first.
-   - [ ] `CLAUDE.md`: its tables of files move to a page of their own, as soon
-     as the open branches are in.
+   - [x] `CLAUDE.md`: its tables of files are a page of their own,
+     `docs/internal/files.md` (2026-12-31, sooner than planned: the file was
+     at its size limit, and each open branch had a row to add).
    - [ ] The plans: 94 files. What was decided for good moves to
      `docs/internal/`, and a plan that is built is deleted. One roadmap, not
      three.
