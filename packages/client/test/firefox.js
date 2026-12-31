@@ -84,6 +84,26 @@ const preferences = {
   'network.proxy.no_proxies_on': '127.0.0.1, localhost',
 }
 
+// A question is asked between two steps of the page's own work, never in the
+// middle of one: every check is written so. Chromium keeps to it by itself.
+// Firefox does not while a script waits for a synchronous request: it holds
+// the page's events and timers back, and answers WebDriver. The engine makes
+// one such request, in development, while it says where a piece of the
+// page's code is written (`placeSaid`, src/repaint.js): a question asked
+// then saw an answer that was applied and a report not yet made. So the page
+// tells that it waits, from before its own scripts, and the question is
+// asked again until it does not.
+const waits = '__waitsForARequest'
+const waitsTell = `
+  const send = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.send = function (...given) {
+    window.${waits} = true;
+    try { return send.apply(this, given) } finally { window.${waits} = false }
+  };`
+const waitsSaid = 'the page waits for a synchronous request'
+// As long as the longest wait of a check (`untilMs`, browser_test.js).
+const waitsMs = 20000
+
 // A value as BiDi serializes it, as the JSON a test compares.
 function valueOf(remote) {
   switch (remote.type) {
@@ -182,20 +202,28 @@ export async function launch(options = {}) {
   await bidi('session.new', { capabilities: options.insecure === true ? { alwaysMatch: { acceptInsecureCerts: true } } : {} })
   await bidi('session.subscribe', { events: ['log.entryAdded'] })
 
-  function pageOf(context) {
+  async function pageOf(context) {
     const logs = []
     logsOf.set(context, logs)
     const js = async (expression) => {
-      const result = await bidi('script.evaluate', { expression, target: { context }, awaitPromise: true, resultOwnership: 'none' })
-      if (result.type === 'exception') throw new Error(`${expression}\n${result.exceptionDetails.text}`)
-      return valueOf(result.result)
+      const asked = `if (window.${waits} === true) throw new Error('${waitsSaid}');\n${expression}`
+      const start = performance.now()
+      for (;;) {
+        const result = await bidi('script.evaluate', { expression: asked, target: { context }, awaitPromise: true, resultOwnership: 'none' })
+        if (result.type !== 'exception') return valueOf(result.result)
+        const why = result.exceptionDetails.text
+        if (why !== `Error: ${waitsSaid}` || performance.now() - start > waitsMs) throw new Error(`${expression}\n${why}`)
+        await sleep(5)
+      }
     }
+    const preload = (source) => bidi('script.addPreloadScript', { functionDeclaration: `() => {${source}}`, contexts: [context] })
+    await preload(waitsTell)
     return {
       js, logs,
       // Reasons a page was not restored from the back/forward cache, where
       // the browser says them: Firefox does not.
       notRestored: [],
-      preload: (source) => bidi('script.addPreloadScript', { functionDeclaration: `() => {${source}}`, contexts: [context] }),
+      preload,
       navigate: (url) => bidi('browsingContext.navigate', { context, url, wait: 'none' }),
       back: () => bidi('browsingContext.traverseHistory', { context, delta: -1 }),
       type: (text) => bidi('input.performActions', { context, actions: keysOf(text) }),
@@ -203,7 +231,7 @@ export async function launch(options = {}) {
     }
   }
   const tree = await bidi('browsingContext.getTree', {})
-  const first = pageOf(tree.contexts[0].context)
+  const first = await pageOf(tree.contexts[0].context)
   const newPage = async () => pageOf((await bidi('browsingContext.create', { type: 'tab' })).context)
   // Resolves when the browser has exited (SIGTERM, then SIGKILL), its
   // profile removed: a run leaves no process and no directory behind.
