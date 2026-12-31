@@ -1645,7 +1645,16 @@ async function sectionZ() {
   check('a signal an answer set with page.sig: nothing said', [await settle(await start(`kissly.action.tell(null, {})`)), await commit({ told: 'second' }).then(() => text('#told')), await said()], ['resolved', 'by an answer', []])
   await opened()
   await commit({ told: 'third' })
-  check('... and said where no answer has set it', await names(), ['told'])
+  const zNames = await names()
+  if (zNames[0] !== 'told') {
+    const dump = `JSON.stringify({ d: ${record}.decisions, r: ${record}.reports, w: ${record}.waits, e: ${record}.errors, told: document.getElementById('told')?.textContent, version: document.getElementById('version')?.textContent, s: document.querySelector('[data-k-s]')?.textContent, value: kissly.debug.value('told'), old: window.__old })`
+    console.log('PROBE at once', await js(dump))
+    await sleep(500)
+    console.log('PROBE later', await js(dump))
+    console.log('PROBE names later', JSON.stringify(await names()))
+    console.log('PROBE server', JSON.stringify(ctl.log.slice(-14)), JSON.stringify(ctl.db.stale))
+  }
+  check('... and said where no answer has set it', zNames, ['told'])
 
   // A signal of a part that one update has and another has not.
   await opened()
