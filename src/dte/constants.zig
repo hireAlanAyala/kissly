@@ -70,9 +70,13 @@ comptime {
 /// many responses with a page over a connection's own send buffer can
 /// be in flight at once.
 ///
-/// Why 8: measured 2026-12-09 (`docs/plans/limits.md`). Fast clients
-/// never hold a buffer long: no large page was refused at any count
-/// from 1 to 32. A client that reads slowly holds its buffer until its
+/// Why 8: measured 2026-12-09 (`docs/plans/limits.md`), with 4 slots
+/// and the send within the call. Fast clients never hold a buffer
+/// long: no large page was refused at any count from 1 to 32. Since
+/// 2026-12-31 a send holds its buffer until its completion is run and
+/// 8 slots may ask: an answer then waits for a fast client's buffer
+/// (`response_large_wait_ticks_max`) and is not refused. A client that
+/// reads slowly holds its buffer until its
 /// response is sent, and 8 covers about 4 of them mid-page at once;
 /// with 16 slow clients on a 20 ms link 71% of large pages were
 /// refused (43% at 16 buffers, none at 32).
@@ -97,6 +101,28 @@ comptime {
 /// 1 MiB at 8. A connection's own send buffer stays 64 KiB, so 128
 /// connections cost what they did (`decision-send-buffer-size.md`).
 pub const response_large_buffers_max: u8 = build_options.response_large_buffers;
+
+/// How long the look for the handlers' answers waits when no large
+/// response buffer is free and one is with a send that was queued and
+/// has not come back from the kernel (`ResponsePool.returns_soon`).
+///
+/// What it bounds: the time every answer of the handlers waits, read
+/// by nobody, for a buffer a fast client gives back. A send holds its
+/// buffer until its completion is run, so the answers of one look can
+/// hold all of them with every client reading at once; they are back
+/// when the IO next runs, which is before the next look and at the
+/// latest a tick later. Why 2: one tick is the longest the IO goes
+/// without running, and the second covers a send queued just before a
+/// tick's end. Why not the slow-reader bound (half a minute): what
+/// waits is every answer, and a save among them holds the mutation
+/// turn; a buffer a slow reader holds is not waited for at all, as
+/// before. What an excess gets: the look goes on, and a large page
+/// that still finds no buffer is refused, nothing of it applied
+/// (`response_large_buffers_max`). Who checks: `Server.Answers.take`,
+/// before each answer is read. Costs no memory. Measured 2026-12-31,
+/// 129 KB pages to 16, 64 and 120 clients that read at once, 8 slots:
+/// 16 of 145,215 refused without the wait (`decision-answers-together.md`).
+pub const response_large_wait_ticks_max: u32 = 2;
 
 comptime {
     assert(response_large_buffers_max >= 1);

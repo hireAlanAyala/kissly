@@ -118,7 +118,8 @@ pub fn ServerStopWaitType(comptime Server: type) type {
         }
 
         /// Once a tick while the server waits to stop, after the tick
-        /// in which it began: once their grace is over (`idle_due`),
+        /// in which it began: once their grace is over (`idle_due`, and
+        /// as long since the connection's own last answer),
         /// every connection that holds no request is
         /// let go, as one idle for its time is (the receive comes back
         /// with the end, or with a request that arrived meanwhile, which
@@ -130,7 +131,7 @@ pub fn ServerStopWaitType(comptime Server: type) type {
         pub fn tick(server: *Server, idle_due: bool) void {
             assert(server.stopping);
             assert(!server.accepting);
-            if (idle_due) server.bounds.stop_let_go(server.connections);
+            if (idle_due) server.bounds.stop_let_go(server.connections, stop_idle_grace_ticks);
             for (server.connections) |*conn| {
                 if (conn.state != .streaming) continue;
                 switch (server.live.place_of(server.connections, conn)) {

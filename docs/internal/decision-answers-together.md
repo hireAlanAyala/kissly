@@ -39,7 +39,7 @@ one early its socket is shut down, and the send comes back failed.
 | The request's deadline, a CALL's time limit | Both end before an answer is written. A send has no limit of the server's but the slow-client rule and Linux's own |
 | The idle and arrival limits | Count from the completion |
 | The client goes | The send fails, or the receive after it does; the callback closes |
-| The server stops | A stop that waits counts a connection with a send out and lets it finish. One that does not wait exits after a tick or a look, each of which has submitted: the last failure page is Linux's when the process ends |
+| The server stops | A stop that waits counts a connection with a send out and lets it finish. What becomes of the connection after it was decided when the answer's header was written (`Connection.after_decide`), and is not asked again: an answer that said keep-alive before the stop began keeps its connection, which is read for the stop's grace from that answer's end (`decision-stop.md`). One that does not wait exits after a tick or a look, each of which has submitted: the last failure page is Linux's when the process ends |
 | The handlers' process is lost | Its slots are failed and their clients answered: more queued sends. An answer already out belongs to its connection, not to the process |
 | The next request on the connection | Read in the completion's callback, never inside the dispatch that answered: `dispatch_request` asserts it is not entered twice |
 
@@ -48,7 +48,7 @@ one early its socket is shut down, and the send comes back failed.
 | Send | Ring first? | Why |
 |---|---|---|
 | A page, a save's answer, a failure page, a refusal the server writes as a page | Yes | They are what a look finds |
-| A large answer | Yes | The same call; its buffer was already held to the completion whenever the socket was full |
+| A large answer | Yes | The same call. Its buffer is held to the completion, so the answers of one look can hold every large buffer though each client reads at once: the look then leaves the next answer unread until the IO has run (below) |
 | An answer one send does not finish | The first send. After a partial completion: what the socket takes at once, then the ring | The first is the one that travels with others; the rest is the code that was there |
 | A stream's opening answer, events, heartbeats, its terminating chunk, its refusal with `retry` | Yes | Found in a look or made in a tick, up to 64 at once. A stream has one way too |
 | A file, a packed file (`connection_files.zig`) | No | Headers then body within the pass that read the request: the ring would add a trip and save no call. Not measured |
@@ -72,6 +72,42 @@ more can wait than exist. Nothing is dropped, nothing allocated.
 
 **macOS.** `submit_queued` is nothing on kqueue: its operations are
 tried in the next `run`, as they were. Nothing else changes there.
+
+## Decided at the write, not at the completion
+
+Between an answer's write and its completion other things now happen:
+the rest of the look, a tick, a stop asked. Two things were read at
+both ends, and both were found by attack (2026-12-31).
+
+- **Keep-alive or close.** It was asked when the header was written
+  and again when the send ended, and a stop begun in between closed a
+  connection whose client had just been told keep-alive: its next
+  request, already written, was read by nobody (with 64 full
+  connections, 17 stops of 20 lost one or more; before, none). It is
+  asked once now, by whoever writes the `Connection` header, files
+  included (`Connection.after_decide`), and the completion only reads
+  what was decided. Such a connection is then one of the stop's kept
+  connections, read for 100 ms from its own last answer.
+- **Whether a large buffer is free.** A send that ended in its call
+  gave its buffer back before the next answer was read. Held to the
+  completion, the buffers of one look, or of a look and the tick after
+  it, are all out when the next large page is read, and it was refused
+  though every client read at once (16 of 145,215 pages of 129 KB with
+  8 in flight; before, none). What bounds how many are held is the
+  slots that hold one (each within one dispatch) plus the sends out.
+  Three ways to have enough: a buffer for every connection (128 of
+  128 KiB, 16 MiB more on a server of 52 MB: what
+  `decision-send-buffer-size.md` chose not to pay); more buffers (no
+  count is enough, since a look follows a look); or the answer waits.
+  It waits: when no buffer is free and one is with a send the IO has
+  not run on, the look reads no further answer until the IO has run
+  (`ResponsePool.returns_soon`, `Server.Answers.take`), and the answer
+  that waited is read first. Two ticks at most
+  (`constants.response_large_wait_ticks_max`), because what waits is
+  every answer, a save's with the mutation turn among them. A buffer
+  whose send came back unfinished is a slow reader's and is not waited
+  for: with all of them so held a large page is refused, as before.
+  No memory.
 
 ## What it costs
 

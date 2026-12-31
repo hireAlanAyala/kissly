@@ -46,6 +46,31 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
         const PipelineSlot = Server.PipelineSlot;
         const Connection = @typeInfo(@FieldType(Server, "connections")).pointer.child;
 
+        /// Look for the handlers' answers, each bus slot once. Stops,
+        /// with the rest unread, when no large response buffer is free
+        /// and one is coming back from a send (`ResponsePool.returns_soon`):
+        /// the next answer may be a page that wants it, and is known
+        /// only once read, when it could but be refused. What is left
+        /// is read at the next look, after the IO has run, starting
+        /// with the slot that waited: it is the first to take what
+        /// came back, so none waits behind the others for ever. Bounded
+        /// by `constants.response_large_wait_ticks_max`.
+        pub fn take(server: *Server) void {
+            const pool = &server.response_pool;
+            const slots: u8 = constants.pipeline_slots_max;
+            assert(pool.take_from < slots);
+            const first = pool.take_from;
+            pool.take_from = 0;
+            for (0..slots) |nth| {
+                const bus_slot: u8 = @intCast((first + nth) % slots);
+                if (pool.returns_soon(server.bounds.tick)) {
+                    pool.take_from = bus_slot;
+                    return;
+                }
+                server.shm_bus.check_response(bus_slot);
+            }
+        }
+
         /// The form of the answer to the request on `conn`, routed to
         /// `operation`. A request is the engine's only on a server with
         /// an engine (`http.Client.of`).

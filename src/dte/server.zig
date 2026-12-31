@@ -1861,7 +1861,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// slot_count atomic loads. Bounded, no syscalls.
         fn poll_shm(server: *Server) void {
             if (!server.sidecar_bus_wired) return;
-            server.shm_bus.poll_responses();
+            Answers.take(server);
             if (!server.processes.supervised.enabled) Processes.slots_finished_after_gone(server);
             const storage = server.state_machine.storage;
             server.worker_dispatch.poll_completions(storage, server.tick_count);
@@ -2225,8 +2225,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             server.connection_closed(conn);
         }
 
-        /// `conn` is free: told by `on_close_fn`, or by the result of
-        /// the call that sent its last answer (`responded`).
+        /// `conn` is free: told by `on_close_fn`.
         pub fn connection_closed(server: *Server, conn: *Connection) void {
             assert(conn.state == .free);
             // Pre: close never runs for a connection we never accepted.
@@ -2727,7 +2726,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             defer {
                 // _entered is a stack-frame guard, NOT an "awaiting
                 // async completion" flag. With N concurrent pipeline
-                // slots (default pipeline_slots = 4), holding _entered
+                // slots (default pipeline_slots = 8), holding _entered
                 // across a slot's async pending interval would block
                 // every other slot's dispatch. That diverges from TB
                 // (which has serial commits) but matches our N-slot

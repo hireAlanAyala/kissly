@@ -37,6 +37,19 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     18,720 and 2,079 to 23,747 and 2,639; a server holds 52.3 MB where it held 47.5. 16 was
     measured and not taken: a save among pages then waits 15 ms, not 2
     (`docs/internal/decision-runtime-topology.md`).
+  - Keep-alive or close is decided once, when an answer's header is written
+    (`Connection.after_decide`), files included, and only read when its send ends. Asked again
+    there, a stop begun in between closed a connection just told keep-alive, and the request
+    its client had already written was read by nobody (17 stops of 20 under full load). Such a
+    connection is now read for the stop's 100 ms from its own last answer
+    (`Bounds.stop_let_go`).
+  - A large page is not refused while a buffer is on its way back. A send holds its large
+    buffer until its completion is run, so the answers of one look could hold all 8 though
+    every client read at once, and the next was refused (16 of 145,215 pages of 129 KB). The
+    look for answers now stops when none is free and one is with a send the IO has not run on,
+    and goes on after the IO, the answer that waited first: two ticks at most
+    (`response_large_wait_ticks_max`). A buffer a slow reader holds is not waited for. No
+    memory.
 
 - [#241](https://github.com/hireAlanAyala/kissly/pull/241)
 

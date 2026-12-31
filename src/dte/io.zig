@@ -823,6 +823,49 @@ test "io: submit_queued gives the kernel the sends queued, and runs no completio
     try std.testing.expectEqual(@as(?i32, 6), send.result);
 }
 
+test "io: submit_queued gives the answer over with many operations in the kernel" {
+    // A busy server: more connections with a receive out than its
+    // slots, its sidecars and any small number a rule could hide
+    // behind. The answer queued then leaves in that entry all the same.
+    if (builtin.target.os.tag != .linux) return error.SkipZigTest;
+    const connections = 128;
+    var test_case: InFlightTest = undefined;
+    try test_case.init();
+    defer test_case.io.deinit();
+    defer posix.close(test_case.client);
+    defer posix.close(test_case.server);
+
+    var pairs: [connections][2]posix.fd_t = undefined;
+    var receives: [connections]InFlightTest.Result = @splat(.{});
+    var received: [connections][8]u8 = undefined;
+    const callback = InFlightTest.Result.callback;
+    for (&pairs, &receives, &received) |*pair, *receive, *bytes| {
+        const made = std.c.socketpair(posix.AF.UNIX, posix.SOCK.STREAM, 0, pair);
+        try std.testing.expectEqual(@as(c_int, 0), made);
+        test_case.io.recv(pair[0], bytes, &receive.completion, receive, callback);
+    }
+    defer for (pairs) |pair| posix.close(pair[0]);
+
+    test_case.io.run();
+    try std.testing.expectEqual(@as(u32, connections), test_case.io.inner.ios_in_kernel);
+
+    var send: InFlightTest.Result = .{};
+    var bytes: [8]u8 = undefined;
+    test_case.io.send(test_case.server, "answer", &send.completion, &send, callback);
+    test_case.io.submit_queued();
+    try std.testing.expectEqual(@as(u32, connections + 1), test_case.io.inner.ios_in_kernel);
+    try std.testing.expectEqual(6, try posix.recv(test_case.client, &bytes, posix.MSG.DONTWAIT));
+    try std.testing.expectEqualStrings("answer", bytes[0..6]);
+
+    // The other ends close: every receive comes back, and none is left.
+    for (pairs) |pair| posix.close(pair[1]);
+    var results: [connections + 1]*const InFlightTest.Result = undefined;
+    for (results[0..connections], &receives) |*result, *receive| result.* = receive;
+    results[connections] = &send;
+    try test_case.run_until_done(&results);
+    try std.testing.expectEqual(@as(?i32, 6), send.result);
+}
+
 test "io: run_once_for_ns leaves nothing its callbacks queued unsubmitted" {
     if (builtin.target.os.tag != .linux) return error.SkipZigTest;
     var test_case: InFlightTest = undefined;

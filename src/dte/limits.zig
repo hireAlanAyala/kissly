@@ -672,6 +672,7 @@ const not_met = [_][]const u8{
     "worker_dispatches_max",
     "pipeline_slots_max",
     "response_large_buffers_max",
+    "response_large_wait_ticks_max",
     "session_issued_ahead_max_ms",
     "revocations_cache_max",
     "live_streams_per_visitor_open_max",

@@ -34,6 +34,7 @@ const stdx = @import("stdx");
 const constants = @import("constants.zig");
 const files = @import("files.zig");
 const http = @import("http.zig");
+const http_response = @import("http_response.zig");
 const marks = @import("marks.zig");
 const pack_store = @import("pack_store.zig");
 const log = marks.wrap_log(std.log.scoped(.connection));
@@ -61,14 +62,16 @@ pub fn FileSendType(comptime Connection: type) type {
         /// `header_len` bytes the server wrote at the start of
         /// `send_buf` (`files.header_write`), then `body`, static
         /// memory or a mapping, the connection's from here (empty for a
-        /// HEAD and for a redirect). The headers say what the request
-        /// asked of its connection (`http.Request.close`): the response
-        /// itself asks nothing, so the connection does what they say.
+        /// HEAD and for a redirect). `after` is what the headers say
+        /// becomes of the connection, decided by their writer
+        /// (`Connection.after_decide`): the connection does what they
+        /// say, whatever happens while the file is sent.
         pub fn respond(
             conn: *Connection,
             header_len: u32,
             body: []const u8,
             memory: Memory,
+            after: http_response.After,
         ) Connection.Responded {
             assert(conn.state == .ready);
             assert(conn.request != null);
@@ -85,7 +88,7 @@ pub fn FileSendType(comptime Connection: type) type {
             conn.send_pos = 0;
             conn.file_body = body;
             conn.file_memory = memory;
-            conn.response_after = .keep;
+            conn.response_after = after;
             return send(conn, .caller) orelse .pending;
         }
 
@@ -206,7 +209,6 @@ pub fn FileSendType(comptime Connection: type) type {
             assert(conn.identity == null);
             assert(conn.waiting == .none);
             assert(conn.request != null);
-            assert(conn.response_after == .keep);
             assert(conn.request_consumed > 0);
             assert(conn.request_consumed <= conn.recv_pos);
         }

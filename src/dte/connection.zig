@@ -241,9 +241,12 @@ pub fn ConnectionType(
         // Used to shift leftover bytes for keep-alive pipelining.
         request_consumed: u32,
 
-        /// What the response being sent asks of the connection
-        /// (`set_response`): its own wish, read with the request's
-        /// (`closes_after_response`). Of no meaning outside `.sending`.
+        /// What becomes of the connection once the response being sent
+        /// is: decided once, when its header is written
+        /// (`after_decide`), and only read when its send ends
+        /// (`send_complete`). The header said it, so nothing that
+        /// changes in between (a stop asked) may change it. Of no
+        /// meaning outside `.sending` and `.sending_file`.
         response_after: http_response.After,
 
         /// The request read, parsed once (`try_parse_request`): which
@@ -559,10 +562,10 @@ pub fn ConnectionType(
         /// (`docs/internal/decision-answers-together.md`).
         ///
         /// `after` is the response's own wish for the
-        /// connection; the request has one too (`http.Request.close`).
-        /// They are combined here and nowhere else
-        /// (`closes_after_response`): the connection is closed after the
-        /// response when either asks, and a response written to be kept
+        /// connection; the request has one too (`http.Request.close`),
+        /// and so has a server that stops. They are combined once
+        /// (`after_decide`): the connection is closed after the
+        /// response when any asks, and a response written to be kept
         /// is made to say `Connection: close` first, so that the header
         /// sent is what the server does.
         pub fn set_response(
@@ -573,16 +576,17 @@ pub fn ConnectionType(
         ) void {
             assert(conn.state == .ready);
             assert(len > 0);
-            conn.response_after = after;
             const response: http_response.Response = .{
                 .offset = offset,
                 .len = len,
                 .after = after,
             };
-            const sent = if (after == .keep and conn.closes_after_response())
+            const decided = conn.after_decide(after);
+            const sent = if (after == .keep and decided == .close)
                 http_response.close_instead(conn.send_buffer_own(), response)
             else
                 response;
+            conn.response_after = decided;
             conn.send_start = sent.offset;
             conn.send_len = sent.len;
             conn.send_pos = 0;
@@ -605,16 +609,32 @@ pub fn ConnectionType(
             assert(conn.response_pool.held(buffer));
             conn.send_buf_large = buffer;
             conn.set_response(offset, len, after);
+            // It comes back when the IO next runs, if the client reads
+            // at once: an answer that finds no buffer waits for it.
+            conn.response_pool.send_queued(buffer, conn.bounds.tick);
         }
 
-        /// Whether the connection is closed once the response being
-        /// sent is: the response asks it (an event, a failure page), or
-        /// the request did (`Connection: close`, or HTTP/1.0 without
-        /// `Connection: keep-alive`). The one place the two are
-        /// combined.
-        fn closes_after_response(conn: *const Connection) bool {
-            if (conn.bounds.stopping) return true;
-            return conn.response_after == .close or conn.request.?.close;
+        /// What becomes of the connection once the response about to
+        /// be written is sent: closed when the response asks it (an
+        /// event, a failure page), when the request did
+        /// (`Connection: close`, or HTTP/1.0 without
+        /// `Connection: keep-alive`), or when the server stops. The one
+        /// place the three are combined, and it is asked once for a
+        /// response, by whoever writes its `Connection` header: the
+        /// answer is that header and `response_after`, the same. A
+        /// client told keep-alive may write its next request the moment
+        /// it has the answer. Were this asked again when the send ends,
+        /// a stop begun in between would close on that request, which
+        /// nobody read: a proxy answers 502 for it.
+        pub fn after_decide(
+            conn: *const Connection,
+            wish: http_response.After,
+        ) http_response.After {
+            assert(conn.state == .ready);
+            if (wish == .close) return .close;
+            if (conn.request.?.close) return .close;
+            if (conn.bounds.stopping) return .close;
+            return .keep;
         }
 
         /// As `send_buffer`, to write: the response's headers, before
@@ -741,7 +761,8 @@ pub fn ConnectionType(
             // Before either branch: the next pipelined request may be
             // dispatched below, and its large page may want this one.
             conn.send_buffer_release();
-            if (conn.closes_after_response()) {
+            // Decided when the header was written, not now.
+            if (conn.response_after == .close) {
                 conn.close(told);
                 return .closed;
             }
@@ -796,6 +817,9 @@ pub fn ConnectionType(
             assert(conn.fd > 0);
             assert(conn.send_completion.operation == .none);
             defer if (constants.verify) conn.invariants();
+            // The IO has run on this send: whoever waited for its large
+            // buffer to come back has it next, or waits no more.
+            if (conn.send_buf_large) |buffer| conn.response_pool.send_returned(buffer);
 
             switch (conn.state) {
                 .sending, .streaming, .ending => {},

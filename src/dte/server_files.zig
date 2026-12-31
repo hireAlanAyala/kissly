@@ -100,9 +100,10 @@ pub fn ServerFilesType(comptime App: type, comptime Server: type) type {
             if (request.method != .get) return null;
             if (App.files.len > 0) {
                 if (files.find(App.files, request.path)) |file| {
-                    const header_len = files.header_write(&conn.send_buf, file, !request.close);
+                    const after = conn.after_decide(.keep);
+                    const header_len = files.header_write(&conn.send_buf, file, after == .keep);
                     const body: []const u8 = if (request.head) &.{} else file.bytes;
-                    return Connection.file.respond(conn, header_len, body, .binary);
+                    return Connection.file.respond(conn, header_len, body, .binary, after);
                 }
             }
             if (App.development_assets) |directory| {
@@ -128,12 +129,13 @@ pub fn ServerFilesType(comptime App: type, comptime Server: type) type {
                 return places_respond(conn);
             }
             const mapped = server_dev_files.open(directory, request.path) orelse return null;
-            const header_len = files.header_write(&conn.send_buf, &mapped.file, !request.close);
+            const after = conn.after_decide(.keep);
+            const header_len = files.header_write(&conn.send_buf, &mapped.file, after == .keep);
             if (request.head or mapped.memory.len == 0) {
                 mapped.unmap();
-                return Connection.file.respond(conn, header_len, &.{}, .binary);
+                return Connection.file.respond(conn, header_len, &.{}, .binary, after);
             }
-            return Connection.file.respond(conn, header_len, mapped.memory, .mapped);
+            return Connection.file.respond(conn, header_len, mapped.memory, .mapped, after);
         }
 
         /// Answer a page that asks where its code is written. Never kept
@@ -142,14 +144,15 @@ pub fn ServerFilesType(comptime App: type, comptime Server: type) type {
             const request = &conn.request.?;
             if (request.head) return null;
             const memory = server_dev_files.places_open() orelse return null;
+            const after = conn.after_decide(.keep);
             const header = std.fmt.bufPrint(&conn.send_buf, "HTTP/1.1 200 OK\r\n" ++
                 "Content-Type: application/json\r\n" ++
                 "Cache-Control: no-store\r\n" ++
                 "Content-Length: {d}\r\n" ++
                 "{s}\r\n", .{
-                memory.len, if (request.close) "Connection: close\r\n" else "",
+                memory.len, if (after == .close) "Connection: close\r\n" else "",
             }) catch unreachable;
-            return Connection.file.respond(conn, @intCast(header.len), memory, .mapped);
+            return Connection.file.respond(conn, @intCast(header.len), memory, .mapped, after);
         }
 
         /// The text a page reports of itself, or null for any other

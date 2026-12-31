@@ -20,6 +20,7 @@ const ConnectionType = @import("dte/connection.zig").ConnectionType;
 const connection_bounds = @import("dte/connection_bounds.zig");
 const constants = @import("dte/constants.zig");
 const http = @import("dte/http.zig");
+const http_response = @import("dte/http_response.zig");
 const ResponsePool = @import("dte/response_pool.zig").ResponsePool;
 
 const Connection = ConnectionType(SimIO, App.request_body_max, 0xb11d);
@@ -120,7 +121,7 @@ const Harness = struct {
     /// Place `answer` as the server does, in the connection's own
     /// buffer, and hold it to the rule: within the call nothing is
     /// sent and nobody is told; the send is the kernel's.
-    fn answer_place(h: *Harness, after: @import("dte/http_response.zig").After) !void {
+    fn answer_place(h: *Harness, after: http_response.After) !void {
         const conn = h.conn_of();
         const ready = h.ready;
         const received_before = h.received().len;
@@ -280,6 +281,57 @@ test "answer: a large answer holds its buffer exactly as long as its send" {
     }
 }
 
+test "answer: a large buffer comes back soon until its send's first completion, not after" {
+    // Who finds no buffer free waits for one that is with a send the
+    // IO has not run on (`ResponsePool.returns_soon`). Once the first
+    // completion has run and the send is not over, its reader is slow:
+    // nobody waits for that buffer, in the same tick or any other.
+    const h = try Harness.create();
+    defer h.destroy();
+
+    try h.request_read(request);
+    const conn = h.conn_of();
+    const tick = h.bounds.tick;
+    // Every other buffer is someone's: this one decides.
+    var others: [ResponsePool.count - 1]*ResponsePool.Buffer = undefined;
+    for (&others) |*other| other.* = h.pool.acquire().?;
+    const buffer = h.pool.acquire().?;
+    try std.testing.expect(!h.pool.returns_soon(tick));
+
+    const body_len = 100_000;
+    var head_buffer: [64]u8 = undefined;
+    const head = try std.fmt.bufPrint(
+        &head_buffer,
+        "HTTP/1.1 200 OK\r\nContent-Length: {d}\r\n\r\n",
+        .{body_len},
+    );
+    const len: u32 = @intCast(head.len + body_len);
+    stdx.copy_disjoint(.exact, u8, buffer[0..head.len], head);
+    @memset(buffer[head.len..len], 'x');
+    // The socket takes a part and no more at once: a slow reader's.
+    h.io.send_now_fault_probability = PRNG.ratio(1, 1);
+    conn.set_response_large(buffer, 0, len, .close);
+    try std.testing.expect(h.pool.returns_soon(tick));
+    // A tick later it still may; past the bound it is not waited for.
+    try std.testing.expect(h.pool.returns_soon(tick +% 1));
+    try std.testing.expect(!h.pool.returns_soon(tick +% constants.response_large_wait_ticks_max));
+
+    // The first completion: a part of the page went, the rest is out.
+    for (0..runs_max) |_| {
+        if (conn.send_pos > 0) break;
+        h.run();
+    } else return error.TestUnexpectedResult;
+    try std.testing.expectEqual(.sending, conn.state);
+    try std.testing.expect(conn.send_pos < len);
+    try std.testing.expect(h.pool.held(buffer));
+    try std.testing.expectEqual(tick, h.bounds.tick);
+    try std.testing.expect(!h.pool.returns_soon(tick));
+
+    try h.run_until(.free);
+    for (others) |other| h.pool.release(other);
+    try h.expect_free();
+}
+
 test "answer: the request written behind is read at the completion, never in the call" {
     const h = try Harness.create();
     defer h.destroy();
@@ -295,6 +347,93 @@ test "answer: the request written behind is read at the completion, never in the
     try h.run_until(.free);
     try h.expect_free();
     try std.testing.expectEqualStrings(answer ++ answer, h.received());
+}
+
+test "answer: told keep-alive before a stop, its connection is kept after it" {
+    // What the header said is what happens. The stop begins while the
+    // send is out: the next request, written the moment the client has
+    // the answer, is read and answered, and that answer says close.
+    const h = try Harness.create();
+    defer h.destroy();
+
+    try h.request_read(request);
+    const conn = h.conn_of();
+    const kept = http_response.backfill_headers(&conn.send_buf, 0, null, false);
+    try std.testing.expectEqual(http_response.After.keep, conn.after_decide(kept.after));
+    conn.set_response(kept.offset, kept.len, kept.after);
+    try std.testing.expectEqual(http_response.After.keep, conn.response_after);
+    h.bounds.stopping = true;
+    try h.run_until(.receiving);
+    try std.testing.expectEqual(@as(u32, 0), h.closed);
+    try std.testing.expect(std.mem.indexOf(u8, h.received(), "Connection: keep-alive") != null);
+
+    const first_len = h.received().len;
+    h.io.inject_bytes(client, request);
+    try h.run_until(.ready);
+    try std.testing.expectEqual(@as(u32, 2), h.ready);
+    // Written during the stop: it says close, and closes.
+    const last = http_response.backfill_headers(&conn.send_buf, 0, null, false);
+    try std.testing.expectEqual(http_response.After.close, conn.after_decide(last.after));
+    conn.set_response(last.offset, last.len, last.after);
+    try std.testing.expectEqual(http_response.After.close, conn.response_after);
+    try h.run_until(.free);
+    try h.expect_free();
+    const second = h.received()[first_len..];
+    try std.testing.expect(std.mem.indexOf(u8, second, "Connection: close") != null);
+    try std.testing.expect(std.mem.indexOf(u8, second, "keep-alive") == null);
+}
+
+test "answer: told keep-alive, read slowly past a stop's grace, and still read for its own" {
+    const grace_ticks = 10;
+    const h = try Harness.create();
+    defer h.destroy();
+
+    try h.request_read(request);
+    const conn = h.conn_of();
+    const kept = http_response.backfill_headers(&conn.send_buf, 0, null, false);
+    conn.set_response(kept.offset, kept.len, kept.after);
+    h.bounds.stopping = true;
+    h.io.stall_client(client, true);
+    // The stop's grace passes with the answer still out.
+    for (0..grace_ticks * 2) |_| {
+        h.tick();
+        h.bounds.stop_let_go(&h.conns, grace_ticks);
+        try std.testing.expectEqual(.sending, conn.state);
+    }
+    h.io.stall_client(client, false);
+    try h.run_until(.receiving);
+    // Its client has the answer now, and may write: not let go yet.
+    h.bounds.stop_let_go(&h.conns, grace_ticks);
+    try std.testing.expectEqual(connection_bounds.Bound.Ending.none, conn.bound.ending);
+    for (0..grace_ticks - 1) |_| {
+        h.tick();
+        h.bounds.stop_let_go(&h.conns, grace_ticks);
+        try std.testing.expectEqual(connection_bounds.Bound.Ending.none, conn.bound.ending);
+    }
+    // Quiet for its grace: let go, as any idle connection of the stop.
+    h.tick();
+    h.bounds.stop_let_go(&h.conns, grace_ticks);
+    try std.testing.expectEqual(connection_bounds.Bound.Ending.let_go, conn.bound.ending);
+    try h.run_until(.free);
+    try h.expect_free();
+}
+
+test "answer: told keep-alive, a stop, and the request written behind is answered" {
+    const h = try Harness.create();
+    defer h.destroy();
+
+    // Both in the receive buffer before the first is answered.
+    try h.request_read(request ++ request);
+    const conn = h.conn_of();
+    const kept = http_response.backfill_headers(&conn.send_buf, 0, null, false);
+    conn.set_response(kept.offset, kept.len, kept.after);
+    h.bounds.stopping = true;
+    try h.run_until(.ready);
+    try std.testing.expectEqual(@as(u32, 2), h.ready);
+    try std.testing.expectEqual(@as(u32, 0), h.closed);
+    try h.answer_place(.close);
+    try h.run_until(.free);
+    try h.expect_free();
 }
 
 test "answer: a server that stops ends the connection when the send comes back" {
