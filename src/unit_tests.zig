@@ -322,6 +322,8 @@ comptime {
         _ = @import("dte/worker_dispatch.zig");
         _ = @import("worker_integration_test.zig");
         _ = @import("zig_sidecar.zig");
+        // The core as a library: its header, and the one process it opens.
+        _ = @import("sidecar_core.zig");
     }
 }
 

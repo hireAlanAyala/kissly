@@ -857,6 +857,7 @@ fn tidy_process_exit(file: SourceFile, errors: *Errors) void {
         "src/benchmark_main.zig",
         "src/replay.zig",
         "src/zig_sidecar.zig",
+        "src/transfer_driver.zig",
         "src/fuzz_tests.zig",
         "src/test_runner.zig",
         "src/source_archive.zig",
@@ -948,6 +949,9 @@ const shared_path_exceptions = [_]struct { path: []const u8, literal: []const u8
         .path = "src/dte/testing/paths.zig",
         .literal = "\"" ++ shared_dev_shm ++ "/framework-3000\"",
     },
+    // Where a process opens the region its server named: Linux keeps
+    // `shm_open`'s objects there, and the core links no C library.
+    .{ .path = "src/dte/shm_process.zig", .literal = "\"" ++ shared_dev_shm ++ "/{s}\"" },
     // What an operator is told: the server's admin socket, named by
     // the port; and its test, which makes nothing.
     .{ .path = "src/dte/admin.zig", .literal = "\"" ++ shared_tmp ++ "/framework_admin_\"" },
@@ -2327,6 +2331,10 @@ const DeadFilesDetector = struct {
             // Rule H on threads under ThreadSanitizer: a test root of its own
             // (build.zig, unit-test), built with the sanitizer.
             "handoff_tsan_test.zig",
+            // The core with faults planted in it, and the transfer test's
+            // server: roots of their own (`build_core` in build.zig).
+            "sidecar_core_planted.zig",
+            "transfer_driver.zig",
             // Benchmark binaries — each is its own build.addExecutable root.
             "aegis_checksum_benchmark.zig",
             "bridge_benchmark.zig",

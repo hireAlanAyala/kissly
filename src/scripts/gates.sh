@@ -61,6 +61,11 @@
 #                         a fixed size in the production server, against
 #                         src/write_ledger.txt (src/write_ledger.zig)
 #   build test-integration
+#   build test-transfer   CI's test job: the core as a library between
+#                         separate processes, every byte compared, and
+#                         every planted fault caught
+#                         (src/transfer_driver.zig). Its five million
+#                         messages (test-transfer-full) are CI's alone
 #   example               CI's clients job's example script
 #                         (src/scripts/ci.zig): the CLI built, the
 #                         TypeScript example's production build
@@ -157,6 +162,7 @@ gates_together=(
     "build test-install"
     "build test-rust"
     "build test-integration"
+    "build test-transfer"
 )
 # What --quick runs side by side, after gates_first. A gate that CI does
 # not run has to be here: nothing else would run it before a merge.
