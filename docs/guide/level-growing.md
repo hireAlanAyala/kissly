@@ -79,17 +79,26 @@ cost money or cannot be undone.
 
 ## 4. Read what changed
 
-`git diff audit.txt`. `NOT REACHED` is a rule no test reached, and `NOT RUN`
-an `assert` no test ran; one in a worker's own code never does. "Reached by"
-means a test got there.
-Reached is not tested: the rule may be wrong, and no test notice. When
-`check` stops on a new step, say whether that change may really happen
-before you accept it.
+`git diff audit.txt`. `NOT REACHED` is a rule no test reached. Close each one
+you added:
+
+- **It can happen:** write its test, and see it fail.
+- **It cannot:** make it an `assert`, if you can name the code that
+  excludes it.
+- **It can, but no test gets there**, as after a power cut: keep it, say
+  above it when it happens, tell the person.
+
+Never merge or delete a status to clear its line.
+
+`NOT RUN` is an `assert` no test ran; one in a worker's code never does.
+"Reached by" is not tested: the rule may still be wrong. Accept a new step only
+if a row may go there.
 
 ## Done means
 
 - Every rule in `RULES.md` has a test you have seen fail.
 - `kissly check` exits with 0, and `audit.txt` is read and committed.
+- No new line says `NOT REACHED`, or the person knows why.
 - You tried the page in a browser.
 - You told the person: the rules you added, what you assumed, what is not
   tested, and which parts nobody attacked.

@@ -6,6 +6,14 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#225](https://github.com/hireAlanAyala/kissly/pull/225)
+
+  The guide has an agent close each new status that no test reached (`level-growing.md`, step 4):
+  a test, an `assert` where the code rules it out, or a word to the person why it stays.
+
+  - `kissly check` is as it was: such a status is listed in `audit.txt` and fails nothing. Why it
+    does not fail is in `docs/internal/decision-rejected-checks.md`.
+
 - [#223](https://github.com/hireAlanAyala/kissly/pull/223)
 
   `audit.txt` says who reads each column: a `reads` line for each action and worker, beside
