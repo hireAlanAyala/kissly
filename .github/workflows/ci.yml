@@ -240,8 +240,10 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       # 12 to 36 s. A slow mirror took 26 minutes once (2026-12-28): it
-      # fails instead, and a re-run is given another machine.
-      - timeout-minutes: 5
+      # fails instead, and a re-run is given another machine. 15 minutes
+      # and not 5: on 2026-12-31 the mirror gave 135 KB a second for
+      # hours, three jobs in a row passed 5, and a re-run was no help.
+      - timeout-minutes: 15
         run: sudo apt-get update && sudo apt-get install -y ocaml-dune menhir libmenhir-ocaml-dev libzarith-ocaml-dev
       - name: herd7 (herdtools7 7.59+1)
         run: |
@@ -363,7 +365,7 @@ jobs:
       - run: npm ci
       # valgrind counts the instructions of the bridge's parts, which are
       # the same on every runner. The limit: as kcov's in `coverage`.
-      - timeout-minutes: 5
+      - timeout-minutes: 15
         run: sudo apt-get update && sudo apt-get install -y valgrind
       # The sidecar bridge's parts at this commit against the commit it
       # is built on, both run in turn on this runner
@@ -432,7 +434,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       # kcov — runner default lacks it. The limit: as in `handoff`.
-      - timeout-minutes: 5
+      - timeout-minutes: 15
         run: sudo apt-get update && sudo apt-get install -y kcov
       - run: sh zig/download.sh
       - run: ./zig/zig build scripts -- coverage

@@ -57,7 +57,12 @@ Beliefs and concepts that don't fit into the docs: the ideas behind Kissly, writ
 How a new one is written: `CLAUDE.md`, "How we write an essay" (owner, 2026-12-30). Leave out a point another essay already makes. The essays from before that recipe have headings, and some have a story.
 Short: read in two minutes. Plain words.
 Signed "Alan Marks" by `site/build.py`: don't write the name in the file. A source is the last paragraph and begins "Source: "; the name goes before it.
-Pages: Does it work?, Safe database, unsafe server, Determinism (philosophy, not SDK detail), Hidden control flow, Implicit code, Explicitness is About Control, Two copies of the truth, Client state sucks, I wanted to be the best UI developer (the owner's own story), Agents should decide less, Primitives, Responsibility, Check it again.
+Grouped by subject (owner, 2026-12-31), a drop-down each in the menu: the list `ESSAYS` in `site/build.py`. A subject has three essays or more; split one that passes about seven. The page "Essays", which lists every title under its subject, is written by the build and has no file. An essay the reader has read gets a tick. Their browser keeps, and sends nowhere, how long each was open, how far they scrolled and how much of it they saw; for now a little scroll counts as read (owner, 2026-12-31), and an essay that fits the screen after three seconds. The rule is `essay_read` in `template.html`.
+- Correctness: Does it work?, Safe database, unsafe server, Determinism (philosophy, not SDK detail), Check it again.
+- Clear code: Hidden control flow, Implicit code, Explicitness is About Control.
+- The client: Two copies of the truth, Client state sucks, I wanted to be the best UI developer (the owner's own story).
+- Philosophy: The Linux way, Primitives, Responsibility, Agents should decide less.
+
 Primitives, Implicit code and Explicitness is About Control have no story and no worked example, on purpose (owner, 2026-12-28, 2026-12-29 and 2026-12-30): each states, in as few words as it can, and is not about Kissly.
 
 ## Reference

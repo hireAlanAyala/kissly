@@ -328,8 +328,8 @@ not known whether this was saved. Look before you do it again." It
 stays until another notice takes
 its place, since a later call that works says nothing of this one. A
 page that catches the error shows its own words, and gets no notice
-where no answer came. The console names the action. Nothing is sent
-again.
+where no answer came. The console names the action. Kissly sends nothing
+again, but [the browser may](rules.md#the-browser-may-send-it-again-by-itself).
 
 The error has no status and no reason in it. What the visitor may do
 about an outcome is a status of the handler, which its `render` shows.

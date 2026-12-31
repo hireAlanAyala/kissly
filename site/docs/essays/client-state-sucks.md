@@ -2,7 +2,7 @@
 
 Client state is a cache, but nobody calls it that.
 
-If the browser holds something the server already knows, and can change it, that's a cache.
+If the client keeps its own copy of something the server knows, and updates it, that's a cache.
 
 And keeping a cache correct is the hardest problem in computer science.
 
