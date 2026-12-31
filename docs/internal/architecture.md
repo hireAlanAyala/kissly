@@ -1,5 +1,8 @@
 # Architecture
 
+How the server works today, and why: [dots.md](dots.md). What follows is older, and
+partly the design before the sidecars.
+
 ## Request Pipeline
 
 A request flows through four layers. Each layer has one job, trusts the layer before it, and passes typed data to the next.

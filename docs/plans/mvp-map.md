@@ -274,8 +274,9 @@ three are ranked in stage 1 and begun):
 
 - **The name.** Done (#191, #192): the command, the package and the
   documents say Kissly, and `tidy` refuses the old name. The core has a name of
-  its own, as TigerBeetle's `vsr` has: **DTE**, the Deterministic Transaction
-  Engine: it does not run the application's code, as node does, but asks it for
+  its own, as TigerBeetle's `vsr` has: **DOTS**, the Deterministic, Ordered,
+  Transactional Server (it was DTE until 2026-12-30; the folder `src/dte` is still
+  to be renamed, in one change when no branch is open): it does not run the application's code, as node does, but asks it for
   decisions. The rest of the inside, a project's folder, the tables and the
   cookie carry plain words and never the product's name, so that another rename
   is one run (`src/scripts/rename_product.py`).
@@ -380,7 +381,8 @@ An experiment that shows one of these is needed moves it to stage 4.
 - **Inputs that broke something are kept** (owner, 2026-12-30): the input itself,
   as a test that always runs, where a fuzzer found a real fault; seeds for the rest.
   The steps are in `our-own-practice.md`, "Inputs worth keeping". Not begun.
-- **The DTE paper** (owner, 2026-12-28): the engine published under its own
+- **The DOTS paper** (owner, 2026-12-28; first draft 2026-12-30, `../internal/dots.md`):
+  the server published under its own
   name: what it is, what it guarantees, what it does not, who came before
   and what is different, with the experiments' numbers. Written after the
   experiments. First the others are read properly (Convex, SpacetimeDB,
