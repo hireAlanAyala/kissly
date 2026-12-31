@@ -653,6 +653,14 @@ pub fn build(b: *std.Build) void {
             "test-integration",
             "Run binary-spawn integration tests",
         ),
+        .test_transfer = b.step(
+            "test-transfer",
+            "Run the core's transfer test: processes in C over the library, and every fault",
+        ),
+        .test_transfer_full = b.step(
+            "test-transfer-full",
+            "Run the core's transfer test with five million messages",
+        ),
         .test_project = b.step(
             "test-project",
             "Scaffold a project with the CLI and run it end to end",
@@ -782,6 +790,16 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
         .stdx_module = stdx_module,
+    });
+    build_core(b, .{
+        .install = steps.install,
+        .test_transfer = steps.test_transfer,
+        .test_transfer_full = steps.test_transfer_full,
+    }, .{
+        .target = target,
+        .optimize = optimize,
+        .stdx_module = stdx_module,
+        .build_options = main_options,
     });
     const scripts_exe = build_scripts(b, .{
         .install = steps.install,
@@ -1592,6 +1610,101 @@ fn build_zig_sidecar(
     project_add(b, exe, options.stdx_module);
     link_sqlite(exe);
     steps.install.dependOn(&b.addInstallArtifact(exe, .{}).step);
+}
+
+/// The core as a library (`src/sidecar_core.zig`): `libsidecar_core.a` with
+/// its header, what a sidecar in any language links. And its transfer
+/// test (`src/transfer_driver.zig`): the server's code in one process,
+/// clients in C over the header in others, linked with the library and
+/// with the one that has faults planted in it
+/// (`src/sidecar_core_planted.zig`), which is linked into nothing else.
+/// Linux only, as the library is.
+fn build_core(
+    b: *std.Build,
+    steps: struct {
+        install: *std.Build.Step,
+        test_transfer: *std.Build.Step,
+        test_transfer_full: *std.Build.Step,
+    },
+    options: struct {
+        target: std.Build.ResolvedTarget,
+        optimize: std.builtin.OptimizeMode,
+        stdx_module: *std.Build.Module,
+        build_options: *std.Build.Step.Options,
+    },
+) void {
+    if (!project_is_reference(b)) return;
+    if (options.target.result.os.tag != .linux) return;
+
+    // Always with its checks, and never Debug: the core stops a process
+    // whose server broke the protocol, which a build without safety
+    // would compile away; and the test is of the library as it ships.
+    const library_optimize: std.builtin.OptimizeMode = .ReleaseSafe;
+    var libraries: [2]*std.Build.Step.Compile = undefined;
+    for (&libraries, [_][]const u8{ "sidecar_core", "sidecar_core_planted" }) |*library, name| {
+        library.* = b.addStaticLibrary(.{
+            .name = name,
+            .root_source_file = b.path(b.fmt("src/{s}.zig", .{name})),
+            .target = options.target,
+            .optimize = library_optimize,
+            // It is linked into whatever a language's runtime is: a
+            // shared object as often as a program.
+            .pic = true,
+        });
+        library.*.root_module.addImport("stdx", options.stdx_module);
+        library.*.root_module.addOptions("build_options", options.build_options);
+        // It links no C library, so what the compiler calls for (a
+        // stack probe, a wide division) comes with it.
+        library.*.bundle_compiler_rt = true;
+    }
+    libraries[0].installHeader(b.path("packages/core/sidecar_core.h"), "sidecar_core.h");
+    steps.install.dependOn(&b.addInstallArtifact(libraries[0], .{}).step);
+
+    var clients: [2]*std.Build.Step.Compile = undefined;
+    const client_names = [_][]const u8{ "transfer-client", "transfer-client-planted" };
+    const client_flags = [_][]const []const u8{
+        &.{ "-std=gnu11", "-Wall", "-Wextra", "-Werror" },
+        &.{ "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-DSIDECAR_PLANTED" },
+    };
+    for (&clients, libraries, client_names, client_flags) |*client, library, name, flags| {
+        client.* = b.addExecutable(.{
+            .name = name,
+            .target = options.target,
+            .optimize = library_optimize,
+        });
+        client.*.addCSourceFile(.{
+            .file = b.path("packages/core/test/transfer_client.c"),
+            .flags = flags,
+        });
+        client.*.addIncludePath(b.path("packages/core"));
+        client.*.linkLibrary(library);
+        client.*.linkLibC();
+    }
+
+    const driver = b.addExecutable(.{
+        .name = "transfer-driver",
+        .root_source_file = b.path("src/transfer_driver.zig"),
+        .target = options.target,
+        .optimize = library_optimize,
+    });
+    driver.root_module.addImport("stdx", options.stdx_module);
+    driver.root_module.addOptions("build_options", options.build_options);
+    driver.linkLibC();
+
+    for ([_]*std.Build.Step{ steps.test_transfer, steps.test_transfer_full }) |step| {
+        const run = b.addRunArtifact(driver);
+        run.addPrefixedFileArg("--client=", clients[0].getEmittedBin());
+        run.addPrefixedFileArg("--client-planted=", clients[1].getEmittedBin());
+        if (step == steps.test_transfer_full) {
+            run.addArg("--messages=5000000");
+        } else if (b.args) |args| {
+            // One scenario: `zig build test-transfer -- --only=torn-copy`.
+            run.addArgs(args);
+        }
+        // It runs processes and measures nothing a cache could keep.
+        run.has_side_effects = true;
+        step.dependOn(&run.step);
+    }
 }
 
 /// `scripts` binary + populates `scripts` step. Always Debug —
@@ -2672,7 +2785,8 @@ fn build_ci(
         // what they write, as for the scanner's output. The tests fail
         // on a stale file too, but only this names every file that is.
         // The Rust SDK's constants are written by the same run
-        // (`dte/rust_constants.zig`).
+        // (`dte/rust_constants.zig`), and the core's C header
+        // (`sidecar_core.zig`).
         const vectors = b.addSystemCommand(&.{ b.graph.zig_exe, "build", "vectors" });
         vectors.setName("vectors");
         vectors.has_side_effects = true;
@@ -2682,8 +2796,11 @@ fn build_ci(
             "--exit-code",
             "packages/vectors",
             "packages/rust/sdk/src/protocol_generated.rs",
+            "packages/core/sidecar_core.h",
         });
-        vectors_freshness.setName("freshness check: packages/vectors, protocol_generated.rs");
+        vectors_freshness.setName(
+            "freshness check: packages/vectors, protocol_generated.rs, sidecar_core.h",
+        );
         vectors_freshness.step.dependOn(&vectors.step);
         step_ci.dependOn(&vectors_freshness.step);
     }
@@ -2691,6 +2808,9 @@ fn build_ci(
     if (test_unit) {
         // Unit tests.
         build_ci_step(b, step_ci, &.{"unit-test"});
+        // The core as a library, between separate processes
+        // (`build_core`): the everyday count, and every planted fault.
+        build_ci_step(b, step_ci, &.{"test-transfer"});
         // Benchmark pipeline probe — runs every primitive + pipeline
         // bench end-to-end on the CI runner. NOT a regression gate
         // (assert_budget fires only in smoke mode, inside unit-test);

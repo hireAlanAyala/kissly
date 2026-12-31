@@ -326,22 +326,25 @@ OPTIONS
     disasm_count "$work/zig.dis" probe_load 1 0
     disasm_count "$work/zig.dis" probe_store 0 1
     # The core (shm_process.zig). Beside the words of the rule it loads
-    # and stores one of its own, each slot's `held` (the ticket that is
-    # good): acquired and released, which on aarch64 are `ldar` and
-    # `stlr` too, and are counted here with the rule's. (`taking` and the
-    # slots' locks are narrower than a word, and are not.)
-    # take: per slot assignment, owner, assignment; a slot of this
-    # process's is claimed out of line: cancel, and held's store.
-    disasm_count "$work/zig.dis" process_take 3 0
-    disasm_count "$work/zig.dis" 'dte\.shm_process\.Core\.slot_claim' 1 1 "" pattern
+    # and stores two of its own for each slot, `ticket` (the ticket that
+    # is good) and `held` (the assignment it is good for): acquired and
+    # released, which on aarch64 are `ldar` and `stlr` too, and are
+    # counted here with the rule's. (`taking` and the slots' locks are
+    # narrower than a word, and are not.)
+    # take: per slot assignment, owner, assignment, and held where the
+    # slot is another process's (a held slot given away stops the
+    # process); a slot of this process's is claimed out of line: cancel,
+    # and the stores of held and ticket.
+    disasm_count "$work/zig.dis" process_take 4 0
+    disasm_count "$work/zig.dis" 'dte\.shm_process\.CoreType.*\.slot_claim' 1 2 "" pattern
     # publish, the one function that stores into a slot: assignment,
-    # owner, done; then held's store and done's, or turn's.
-    disasm_count "$work/zig.dis" 'dte\.shm_process\.Core\.publish' 3 3 "" pattern
-    # finish: held, cancel (only while a QUERY of a worker's run stands
+    # owner, done; then the stores of ticket, held and done, or turn's.
+    disasm_count "$work/zig.dis" 'dte\.shm_process\.CoreType.*\.publish' 3 4 "" pattern
+    # finish: ticket, cancel (only while a QUERY of a worker's run stands
     # unanswered, which must then have been stopped), then publish.
     disasm_count "$work/zig.dis" process_finish 2 0
-    # stopped: held, cancel.
-    disasm_count "$work/zig.dis" process_stopped 2 0
+    # stopped: ticket, held, ticket again, cancel.
+    disasm_count "$work/zig.dis" process_stopped 4 0
     # publish: owner, then assignment, and no load (the server trusts
     # its own record of a free slot).
     disasm_count "$work/zig.dis" server_publish 0 2
@@ -351,9 +354,9 @@ OPTIONS
     disasm_count "$work/zig.dis" server_check 1 0
     disasm_count "$work/zig.dis" 'dte\.shm_bus\..*\.reclaim' 0 1 "" pattern
     disasm_count "$work/zig.dis" server_release 0 1
-    # The worker region. The process's query: held, cancel, then
+    # The worker region. The process's query: ticket, cancel, then
     # publish (assignment, owner, and turn's store); its look for the
-    # reply: held, cancel, reply. The
+    # reply: ticket, cancel, reply. The
     # server's publish: owner, then assignment; its stop: cancel, one
     # store; its poll of a region: done and turn, and the stores of a
     # reclaim (assignment) and of a query's reply, in a function of its

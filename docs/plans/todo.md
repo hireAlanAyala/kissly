@@ -622,6 +622,27 @@ framework, and what it does on each is compared and written up.
   written before the first run, what it cannot show, the numbers, and where
   Kissly is the worse of the two.
 
+## A whole application on an ARM machine, before we say ARM works (owner, 2026-12-31)
+
+ARM is the kind of processor in newer Macs, the Raspberry Pi and some cloud
+servers. It is looser than x86 about the order in which one process sees
+another's writes to shared memory, and the hand-off between the server and a
+sidecar rests on that order: a mistake can stay hidden on x86.
+
+Every change already runs on GitHub's ARM machine: the unit tests, the
+simulations, the hand-off's own checks and, from the core's step 4, the
+transfer test between separate processes (`ci.yml`, `test-arm64`). What has not
+been tried there:
+
+- [ ] `zig build test-project`: a project made, built, run and tested whole,
+  with TypeScript's side.
+- [ ] The example shop under load for an hour or more, with the server, the
+  request process and a worker killed and started again. Every save that was
+  answered is there once, and no page holds another visitor's data.
+- [ ] A fresh attack on the core on that machine, as each step had on x86.
+
+After core step 6, and before anything of ours says that Kissly runs on ARM.
+
 ## Two places built ahead of need (2026-12-24)
 
 Noted with the owner the day escaping was caught running ahead of what

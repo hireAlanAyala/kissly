@@ -863,7 +863,7 @@ pub const SimSidecar = struct {
         }
         while (self.call_take()) |call| {
             const index = call.ticket.slot();
-            if (self.held[index] == call.ticket.assignment()) {
+            if (self.held[index] == self.core.assignment_of(call.ticket)) {
                 self.waiting[index] = true;
             } else {
                 self.call_run(call);
@@ -2971,7 +2971,10 @@ pub const TestHarness = struct {
         const dispatch = &h.server.worker_dispatch;
         for (&dispatch.entries, 0..) |*entry, index| {
             if (entry.state != .in_flight) continue;
-            if (h.worker_taken[index].assignment() == entry.assignment) {
+            const taken = h.worker_taken[index];
+            if (taken != .none and
+                h.worker_core(@intCast(index)).assignment_of(taken) == entry.assignment)
+            {
                 h.worker_awaited_take(@intCast(index));
                 continue;
             }
@@ -3302,7 +3305,9 @@ pub const TestHarness = struct {
         const dispatch = &h.server.worker_dispatch;
         const entry = &dispatch.entries[index];
         const taken = h.worker_taken[index];
-        if (taken != .none and taken.assignment() == entry.assignment) return taken;
+        if (taken != .none and h.worker_core(index).assignment_of(taken) == entry.assignment) {
+            return taken;
+        }
         h.worker_taken[index] = .none;
         h.worker_awaits[index] = false;
         const owner = @atomicLoad(u64, &dispatch.region.?.slots[index].header.owner, .seq_cst);
@@ -3323,7 +3328,7 @@ pub const TestHarness = struct {
                 // The worker is given what the handler dispatched: id
                 // and body.
                 assert(App.Operation.from_string(call.name).?.is_worker());
-                if (entry.assignment == call.ticket.assignment()) {
+                if (entry.assignment == core.assignment_of(call.ticket)) {
                     assert(entry.request_id == call.request_id);
                     if (h.server.pending_index.find(entry.dispatch_id())) |pending| {
                         assert(std.mem.eql(u8, call.args, pending.args_slice()));

@@ -25,17 +25,19 @@ export fn probe_store(word: *u64, value: u64) void {
 }
 
 /// The process side, the core (`shm_process.zig`). Beside rule H's
-/// words it has two of its own, in its own memory, which are counted
+/// words it has three of its own, in its own memory, which are counted
 /// with them: `taking` (one thread in a take: stored released as it
-/// leaves) and each slot's `held` (the ticket that is good: loaded
-/// acquired by every call that is given one, stored released as a take
-/// hands its CALL out and as a finish begins its last store).
+/// leaves) and each slot's `ticket` and `held` (the ticket that is good
+/// and the assignment it is good for: `ticket` loaded acquired by every
+/// call that is given one, both stored released as a take hands its CALL
+/// out and as a finish begins its last store).
 ///
-/// The take: per slot `assignment`, `owner`, `assignment` again; a slot
-/// that is this process's is claimed out of line (`slot_claim`: `cancel`,
-/// and its refusals finish through `publish`). The finish: `held`,
-/// `cancel` (only while a QUERY stands), then `publish`: `assignment`,
-/// `owner`, `done`, and the stores of `held` and `done`.
+/// The take: per slot `assignment`, `owner`, `assignment` again, and
+/// `held` where the slot is another process's; a slot that is this
+/// process's is claimed out of line (`slot_claim`: `cancel`, and its
+/// refusals finish through `publish`). The finish: `ticket`, `cancel`
+/// (only while a QUERY stands), then `publish`: `assignment`, `owner`,
+/// `done`, and the stores of `ticket`, `held` and `done`.
 export fn process_take(core: *Core, frame: *Frame) u8 {
     return @intFromEnum(core.take(frame));
 }
@@ -44,7 +46,8 @@ export fn process_finish(core: *Core, ticket: u64, answer: [*]const u8, len: u32
     return @intFromEnum(core.finish(@enumFromInt(ticket), answer[0..len]));
 }
 
-/// Whether a CALL was given up: `held`, then `cancel`.
+/// Whether a CALL was given up: `ticket`, `held`, `ticket` again, then
+/// `cancel`.
 export fn process_stopped(core: *Core, ticket: u64) u8 {
     return @intFromEnum(core.stopped(@enumFromInt(ticket)));
 }

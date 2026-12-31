@@ -6,6 +6,38 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#231](https://github.com/hireAlanAyala/kissly/pull/231)
+
+  The core is now a library with a C header, which a sidecar in any language links
+  (`libsidecar_core.a`, `packages/core/sidecar_core.h`, from `src/sidecar_core.zig`). Nothing
+  uses it yet but its tests. The protocol, the memory's layout and TypeScript's side are
+  unchanged.
+
+  - `zig build test-transfer` runs the server's code against processes written in C over the
+    header alone: 500,000 messages, every byte compared on both sides, in sizes from nothing to
+    the largest. `test-transfer-full` sends five million; GitHub runs it on x86-64 and on ARM.
+  - Then one fault at a time, each caught the way its scenario names: swapped answers, a
+    ticket used twice, a torn copy, a length past the end, a skipped check, a lost wake, a
+    child made by `fork`, a changed byte in either direction, a held slot given again or given
+    away. The list is in `docs/internal/sidecar-protocol.md`, "The transfer test".
+  - A ticket now names the core that gave it: no number is a ticket twice in a process. The
+    ticket of a process's other region, or one kept across a server's restart, was accepted
+    when its slot was held under the same number; it is refused and changes nothing.
+  - A process may open a region by name and keep the server's socket itself
+    (`sidecar_open_region`), close a core, and have several: never two for one region and
+    process id.
+  - The core keeps how much of a buffer an earlier request left (`sidecar_frame_open`); the
+    adapter cannot get it wrong. A wrong argument from C is answered `INVALID`, and the
+    library is always built with its checks.
+  - A child made by `fork` that calls the core is stopped with a line. A take that finds a
+    held slot given to another process stops the process there.
+  - A request whose name's length was 65,525 or more, under a checksum that matched, stopped
+    the Zig process with an overflow. It is refused as any request that cannot be read.
+  - `sidecar_wait_arm` and `sidecar_wait_descriptor` let an adapter sleep in its own event
+    loop. The server does not yet wake a process for a request: that is a later step.
+  - The fuzzer of a sidecar's answers reaches a worker's stopped run in every run of 5,000
+    events or more, and fails when it reaches none.
+
 - [#230](https://github.com/hireAlanAyala/kissly/pull/230)
 
   The Zig code of a handlers' process is now the core that every sidecar will rest on

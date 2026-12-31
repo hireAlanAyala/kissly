@@ -1829,7 +1829,7 @@ fn socket_answer_refused(answer: SocketAnswer) !void {
     for (0..10) |_| h.tick_server();
     try std.testing.expectEqual(@as(?u8, index), held_slot(&h, killed_id));
     const call = h.sidecar.calls[index].?;
-    try std.testing.expectEqual(assignment, call.ticket.assignment());
+    try std.testing.expectEqual(assignment, h.sidecar.core.assignment_of(call.ticket));
     h.sidecar.call_finish(call.ticket, &.{});
     for (0..10) |_| h.tick_server();
     try std.testing.expectEqual(@as(?u8, index), held_slot(&h, killed_id));
@@ -1876,7 +1876,7 @@ test "sidecar: a RESULT on the socket, unsupervised, holds its slot until done" 
     try std.testing.expectEqual(@as(u8, 1), h.server.shm_bus.slots_gone_count());
     const call = h.sidecar.calls[index].?;
     const assignment = h.server.shm_bus.assignments[index];
-    try std.testing.expectEqual(assignment, call.ticket.assignment());
+    try std.testing.expectEqual(assignment, h.sidecar.core.assignment_of(call.ticket));
 
     const back = marks.check("is back: the process its CALL was out to finished it");
     h.sidecar.call_finish(call.ticket, &.{});
