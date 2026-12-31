@@ -110,7 +110,8 @@ Each waits for the one above.
 - [ ] Sign-in with a mailed code: the first official plugin.
 - [ ] Sign-in with a passkey, and with Google.
 - [ ] Checkout, as designed below.
-- [ ] A guide page for people who write plugins, made from this one.
+- [x] The guide's page, for whoever copies one in and whoever writes one
+  (`../guide/plugins.md`). It grows with the first official plugin.
 
 **When the Zig process starts.** Proposed: only when the project has an action
 written in Zig. It is light enough for everybody to have (0.7 MB of its own when
