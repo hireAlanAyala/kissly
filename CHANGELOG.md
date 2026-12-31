@@ -6,6 +6,38 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#225](https://github.com/hireAlanAyala/kissly/pull/225)
+
+  Two versions of the native code under the TypeScript SDK can be given the same calls and
+  compared to the byte: `zig build scripts -- handoff-compare --base=<commit>`. It is what a
+  change to the hand-off must pass before it is merged.
+
+  - From a seed, on one thread, `packages/ts/test/handoff_transcript.ts` plays the server on
+    both regions for two processes: requests of every kind and size, cancelled, unreadable,
+    run already and taken back; handlers that answer, throw and answer too long; a worker's
+    queries in every right and wrong order, good and broken replies, stops at every point.
+    After each step it writes what the call returned or threw, what the handler was given, and
+    every slot's words with the hash of its answer.
+  - The two files must be equal. The order in which one process runs requests that wait
+    together is held to a rule for each side, at every step, and is not compared.
+  - A run fails if a kind of step or an outcome it must see was never seen. `test-adapter`
+    runs one on the tree by itself, so what the comparison covers cannot shrink unnoticed.
+  - Shown on the code as it is: equal against itself for eight seeds of 20,000 steps, and
+    twelve planted faults each caught (a changed byte, a cancelled request run, one run twice,
+    a finish under a query, another query's reply taken, another process's slot finished).
+
+- [#224](https://github.com/hireAlanAyala/kissly/pull/224)
+
+  The native code of the TypeScript SDK is built for Linux only, on x64 and arm64. Kissly's
+  server is a Linux program, and so are its handlers' processes; the two macOS builds of the
+  file were never run with a server.
+
+  - `kissly` built for a Mac stops at its build with one sentence, which names WSL 2 and a
+    Linux virtual machine.
+  - The SDK loaded on a machine it has no native code for says the same sentence.
+  - `zig build native-addon` makes two files, not four. A project's server and the compiler
+    that `kissly` downloads still name macOS as a target: they are not this file's.
+
 - [#223](https://github.com/hireAlanAyala/kissly/pull/223)
 
   The Zig code of a handlers' process is now the core that every sidecar will rest on

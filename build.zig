@@ -11,12 +11,11 @@ const Part = @import("src/dte/stdx/part.zig").Part;
 
 /// Platforms for cross-compiling the SHM native addon.
 /// Matches TigerBeetle's Platform enum pattern (build.zig line 1328).
-/// No Windows — we target Linux and macOS only.
+/// Linux only: a handlers' process is one of a Linux server's
+/// (docs/guide/build-dev-deploy.md, "On Windows or a Mac").
 const NativePlatform = enum {
     @"aarch64-linux",
     @"x86_64-linux",
-    @"aarch64-macos",
-    @"x86_64-macos",
 
     const all: []const NativePlatform = std.enums.values(NativePlatform);
 
@@ -28,14 +27,13 @@ const NativePlatform = enum {
     /// whose dynamic libc is `libc.so`: the addon then needed `libc.so`,
     /// which glibc systems do not have as a shared object (on Arch it is
     /// a linker script, and `dlopen` refuses it). It was renamed after
-    /// the link with `patchelf` (f33a8ed), a Linux tool the build then
-    /// needed on every host, macOS too. Linked against glibc 2.27, the
-    /// addon needs `libc.so.6` and nothing renames it.
+    /// the link with `patchelf` (f33a8ed), a tool the build then needed
+    /// on every host. Linked against glibc 2.27, the addon needs
+    /// `libc.so.6` and nothing renames it.
     fn target(platform: NativePlatform) []const u8 {
         return switch (platform) {
             .@"aarch64-linux" => "aarch64-linux-gnu.2.27",
             .@"x86_64-linux" => "x86_64-linux-gnu.2.27",
-            .@"aarch64-macos", .@"x86_64-macos" => @tagName(platform),
         };
     }
 
@@ -44,8 +42,8 @@ const NativePlatform = enum {
             .arch_os_abi = platform.target(),
         }) catch unreachable;
         const resolved = b.resolveTargetQuery(query);
-        if (resolved.result.os.tag == .linux) assert(resolved.result.abi == .gnu);
-        if (resolved.result.os.tag != .linux) assert(resolved.result.os.tag == .macos);
+        assert(resolved.result.os.tag == .linux);
+        assert(resolved.result.abi == .gnu);
         return resolved;
     }
 };
@@ -2308,6 +2306,18 @@ fn build_adapter_tests(
         native.step.dependOn(steps.native_addon);
         steps.test_adapter.dependOn(&native.step);
     }
+
+    // The hand-off's transcript on this tree alone (`scripts --
+    // handoff-compare` compares two): it fails when a kind of step or an
+    // outcome it must see was never seen, so what the comparison covers
+    // cannot shrink unnoticed.
+    const transcript = b.addSystemCommand(&.{
+        "npx",                                    "--no",     "--",       "tsx",
+        "packages/ts/test/handoff_transcript.ts", "--tree=.", "--seed=0", "--steps=20000",
+    });
+    _ = transcript.addPrefixedOutputFileArg("--out=", "handoff_transcript.jsonl");
+    transcript.step.dependOn(steps.native_addon);
+    steps.test_adapter.dependOn(&transcript.step);
 
     // The sidecar itself, on a region this test makes: the limits a
     // handler can meet. It loads the same native poll.

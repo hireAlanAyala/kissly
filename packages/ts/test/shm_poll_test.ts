@@ -14,7 +14,7 @@ import { createRequire } from "node:module";
 import { unlinkSync, writeFileSync } from "node:fs";
 import { crcFrame } from "../src/shm_layout.ts";
 import { buildCallFrame, HandoffRegion } from "../src/protocol_generated.ts";
-import { answerChecked, ShmClient } from "../src/shm_client.ts";
+import { answerChecked, ShmClient, nativeUnsupported } from "../src/shm_client.ts";
 import {
   processWordsDiffer, serverApply, transportCases, transportRegion, transportRegionEnd,
 } from "./transport_vectors.ts";
@@ -373,6 +373,14 @@ function poll(client: any, answer: (requestId: bigint) => Uint8Array = resultOf)
   const missing = refused(`framework-none-${process.pid}`);
   check("a region no server made: who makes it",
     missing.includes("the server makes it when it starts") && !missing.includes("quotes"), missing);
+}
+
+// --- A machine the native code is not built for is told so, in a sentence.
+{
+  const said = nativeUnsupported("arm64", "darwin");
+  check("a Mac is told that Kissly runs on Linux, and what to use",
+    said.startsWith("Kissly runs on Linux") && said.includes("darwin on arm64") &&
+      said.includes("a Linux virtual machine") && !said.includes("\n"), said);
 }
 
 if (failed > 0) {

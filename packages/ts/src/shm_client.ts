@@ -24,16 +24,21 @@ export function shmAddon(): any {
     } catch {
       // npm distribution: platform-specific subdirectory.
       const archMap: Record<string, string> = { "arm64": "aarch64", "x64": "x86_64" };
-      const platformMap: Record<string, string> = { "linux": "linux", "darwin": "macos" };
       const arch = archMap[process.arch];
-      const platform = platformMap[process.platform];
-      if (!arch || !platform) {
-        throw new Error(`Unsupported platform: ${process.arch}-${process.platform}`);
+      if (!arch || process.platform !== "linux") {
+        throw new Error(nativeUnsupported(process.arch, process.platform));
       }
-      return require_(`../native/dist/${arch}-${platform}/shm.node`);
+      return require_(`../native/dist/${arch}-linux/shm.node`);
     }
   })();
   return shmAddonLoaded;
+}
+
+/** What is said on a machine the native code is not built for: Kissly's
+ *  server is a Linux program, and so are its handlers' processes. */
+export function nativeUnsupported(arch: string, platform: string): string {
+  return `Kissly runs on Linux on x64 or arm64, and this is ${platform} on ${arch}: on Windows ` +
+    "use WSL 2, on a Mac a Linux virtual machine";
 }
 
 /** How long without work before a poll loop backs off to a 1 ms timer.

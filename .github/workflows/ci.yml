@@ -252,19 +252,6 @@ jobs:
         include:
           - { os: 'ubuntu-latest', node: '22' }
           - { os: 'ubuntu-latest', node: '26' }
-          # macOS: test native addon loading on real hardware.
-          # Pinned to macos-15: from the macOS 26.4 SDK on, libSystem's
-          # stub lists only arm64e-macos, and Zig 0.14.1 does not match
-          # it, so the build runner fails to link (undefined symbol:
-          # _abort, __availability_version_check). Fixed in Zig by PR
-          # #31673 (master, 2026-03-27). Return to macos-latest when
-          # zig/download.sh moves past that fix.
-          #
-          # Off until Kissly makes revenue: we don't pay for macOS
-          # runners yet, and GitHub's free macOS queue often never
-          # gives the job a machine, so PRs sat waiting on it. To turn
-          # it back on, uncomment the line below.
-          # - { os: 'macos-15', node: '22' }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
