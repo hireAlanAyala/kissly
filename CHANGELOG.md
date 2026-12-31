@@ -57,9 +57,11 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     with the timers in the test's hands. A query after a run's function returned is refused,
     and a full poll leaves no wait, each by a test that fails without it. Not tested: a
     CALL that cannot be copied for want of memory is finished with nothing.
-  - The native code is for one thread of a process: a second thread that loads it is
-    refused in a sentence, and is given no call. Its table of open regions has no lock,
-    and the core's close refuses a core another thread is in.
+  - One thread of a process reaches the server's shared memory, the first that loaded the
+    native code: its table of open regions has no lock, and the core's close refuses a
+    core another thread is in. Another thread loads it all the same and renders pages
+    with it (a test runner's threads do), and is told so in a sentence by any call that
+    would open or use a region.
   - What is thrown for an answer to another request names the request id the take gave,
     not the one in the caller's `call`, which JavaScript can write over. The core goes by
     the ticket: the answer of the ticket's own CALL is stored whatever `call` says.

@@ -13,8 +13,9 @@
 // (`sidecar_open_region`), and nothing here calls JavaScript back.
 // `mmapShm` maps a region whole, for a test that plays the server.
 //
-// Every call is on one thread, the first that loaded this file, which is
-// each core's owning thread: a second thread's load is refused (`init`).
+// Every call that reaches a region is on one thread, the first that loaded
+// this file, which is each core's owning thread: another thread is given
+// those calls as a throw (`init`).
 
 #include <node_api.h>
 #include <sys/mman.h>
@@ -815,48 +816,56 @@ static napi_value control_held(napi_env env, napi_callback_info info) {
   return result;
 }
 
-// The one thread that loaded this file, 0 before any did.
+// The one thread that reaches regions, the first that loaded this file; 0
+// before any did.
 static _Atomic long loader;
 
+// What another thread's calls that reach a region are, each of them.
+static napi_value other_thread(napi_env env, napi_callback_info info) {
+  (void)info;
+  napi_throw_error(env, NULL,
+                   "the server's shared memory is one thread's in a process, the first that "
+                   "loaded Kissly's native code, and this is another: call from that thread");
+  return NULL;
+}
+
 static napi_value init(napi_env env, napi_value exports) {
-  // One thread of a process has this file's calls. The table of open
-  // regions and the list of records above are the process's, with no lock,
-  // and the core's close refuses a core another thread is in. So a second
-  // thread (a `worker_threads` Worker) is refused here, where it loads the
-  // file: it is given no function, and so `take` and `finish`, which read
-  // the table on every call, pay nothing for it. Kissly starts no such
-  // thread; its processes are processes.
+  // One thread of a process reaches regions. The table of open regions and
+  // the list of records above are the process's, with no lock, and the
+  // core's close refuses a core another thread is in. A second thread (a
+  // `worker_threads` Worker, a test runner's) loads this file all the
+  // same, and renders with it: `controlHeld` reads its argument and nothing
+  // else, and `mmapShm` maps memory of the caller's own. Under every other
+  // name it is given `other_thread`, so `take` and `finish`, which read the
+  // table on every call, are the first thread's alone and pay nothing for
+  // this. Kissly's own processes have one thread that loads the file.
   long self = syscall(SYS_gettid);
   long none = 0;
-  if (!atomic_compare_exchange_strong(&loader, &none, self) && none != self) {
-    napi_throw_error(env, NULL,
-                     "Kissly's native code is for one thread of a process, and another thread "
-                     "loaded it first: a worker thread cannot open the server's shared memory; "
-                     "call from the thread that loaded the SDK");
-    return exports;
-  }
+  bool first = atomic_compare_exchange_strong(&loader, &none, self) || none == self;
   static const struct {
     const char *name;
     napi_callback function;
+    bool region; // it reaches a region
   } functions[] = {
-    { "controlHeld", control_held },
-    { "mmapShm", mmap_shm },
-    { "openRequests", open_requests },
-    { "openWorkers", open_workers },
-    { "closeRegion", close_region },
-    { "processorYields", processor_yields_read },
-    { "take", take },
-    { "finish", finish },
-    { "stopped", stopped },
-    { "query", query },
-    { "reply", reply },
-    { "collected", collected },
-    { "waitMs", wait_ms },
+    { "controlHeld", control_held, false },
+    { "mmapShm", mmap_shm, false },
+    { "openRequests", open_requests, true },
+    { "openWorkers", open_workers, true },
+    { "closeRegion", close_region, true },
+    { "processorYields", processor_yields_read, true },
+    { "take", take, true },
+    { "finish", finish, true },
+    { "stopped", stopped, true },
+    { "query", query, true },
+    { "reply", reply, true },
+    { "collected", collected, true },
+    { "waitMs", wait_ms, true },
   };
   for (size_t index = 0; index < sizeof(functions) / sizeof(functions[0]); index++) {
+    napi_callback function =
+        first || !functions[index].region ? functions[index].function : other_thread;
     napi_value fn;
-    napi_create_function(env, functions[index].name, NAPI_AUTO_LENGTH, functions[index].function,
-                         NULL, &fn);
+    napi_create_function(env, functions[index].name, NAPI_AUTO_LENGTH, function, NULL, &fn);
     napi_set_named_property(env, exports, functions[index].name, fn);
   }
   return exports;

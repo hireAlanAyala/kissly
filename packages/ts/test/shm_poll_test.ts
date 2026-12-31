@@ -23,7 +23,7 @@ import {
 } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { callFunctions } from "../src/dispatch.ts";
@@ -774,26 +774,48 @@ if (process.argv[2] === "wrong-id") {
   regionEnd(region);
 }
 
-// --- One thread of a process has the native code: a second thread that
-// loads the same file is told so, and is given none of its calls.
+// --- One thread of a process reaches regions, the first that loaded the
+// native code. A second thread loads it all the same and renders a page
+// with it, and is told so where it would open a region.
 {
+  const root = new URL("../src/", import.meta.url).href;
+  const loader = pathToFileURL(createRequire(import.meta.url).resolve("tsx/esm/api")).href;
+  // The thread asks for the TypeScript loader itself: a Worker is not given
+  // the one of the thread that started it.
+  const thread = `
+    import { parentPort } from "node:worker_threads";
+    import { register } from ${JSON.stringify(loader)};
+    register();
+    const { pageMake, pageSeal } = await import(${JSON.stringify(root + "items.ts")});
+    const { addonChecked, nativeAbout, shmAddon } =
+      await import(${JSON.stringify(root + "shm_client.ts")});
+    const page = pageMake();
+    page.html("<p>rendered</p>", {});
+    let said = pageSeal(page)[0].text + "|";
+    try {
+      addonChecked(shmAddon()).openRequests("/none", 7n, nativeAbout);
+      said += "opened";
+    } catch (e) { said += e.message; }
+    parentPort.postMessage(said);
+  `;
+  const threadFile = `${tmpdir()}/shm-poll-test-thread-${process.pid}.mjs`;
+  writeFileSync(threadFile, thread);
   const script = `
-    const { Worker } = require("node:worker_threads");
-    const path = ${JSON.stringify(addonPath)};
-    require(path);
-    const worker = new Worker(
-      "let said = 'loaded'; try { require(" + JSON.stringify(path) + "); } " +
-      "catch (e) { said = e.message; } " +
-      "require('node:worker_threads').parentPort.postMessage(said);",
-      { eval: true });
+    import { Worker } from "node:worker_threads";
+    import { shmAddon } from ${JSON.stringify(root + "shm_client.ts")};
+    shmAddon();
+    const worker = new Worker(${JSON.stringify(threadFile)});
     worker.on("message", (said) => { process.stdout.write(said); });
   `;
-  const child = spawnSync(process.execPath, ["-e", script], { encoding: "utf8" });
-  check("a second thread that loads the native code is refused, in a sentence",
-    child.status === 0 && child.stdout === "Kissly's native code is for one thread of a " +
-      "process, and another thread loaded it first: a worker thread cannot open the server's " +
-      "shared memory; call from the thread that loaded the SDK",
-    `${child.status}: ${child.stdout}${child.stderr}`);
+  const mainFile = `${tmpdir()}/shm-poll-test-main-${process.pid}.mts`;
+  writeFileSync(mainFile, script);
+  const child = spawnSync(process.execPath, ["--import", "tsx", mainFile], { encoding: "utf8" });
+  unlinkSync(threadFile);
+  unlinkSync(mainFile);
+  check("a second thread renders a page, and is refused at openRequests, in a sentence",
+    child.status === 0 && child.stdout === "<p>rendered</p>|the server's shared memory is one " +
+      "thread's in a process, the first that loaded Kissly's native code, and this is " +
+      "another: call from that thread", `${child.status}: ${child.stdout}${child.stderr}`);
 }
 
 // --- A poll takes until no CALL is left, and at most one for each slot,
