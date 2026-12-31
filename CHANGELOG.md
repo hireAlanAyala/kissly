@@ -32,9 +32,9 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - An action is called `SLOWER` only when it is slower too with its own requests sent by
     themselves, which the command does after the rounds: an action nobody changed is
     answered slower after a slow one, and its row says `slower among the others`.
-  - `99 of 100 under` is of all of an action's requests. An action is `the same` only when
-    half of its requests, 99 of 100, and what one request took with all counted are each
-    the same; a `cannot say` row shows its times.
+  - `99 of 100 under` is of all of an action's requests. An action is not `the same` when
+    its 99 of 100, or what one request took with all counted, was slower in every round;
+    a `cannot say` row shows its times.
   - A rate with some rounds `at least` is judged by the others, and says of how many.
   - It ends with 1 when an action is slower by more than `--slower`, with 0 only when every
     action with 1,000 requests was judged and none is, and with 2 otherwise: the last line

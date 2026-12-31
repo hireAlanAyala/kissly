@@ -72,15 +72,17 @@ each round runs your program on both. Each action then gets one word:
   themselves, and named `SLOWER` only when it is slower there too: an
   action nobody changed is answered slower after a slow one. Else its
   row says `slower among the others`.
-- `the same`: half of its requests, 99 of 100, and what one request took
-  with all counted are each within what this machine varies by.
+- `the same`: the half is within what this machine varies by, and
+  neither 99 of 100 nor what one request took with all counted was
+  slower in every round. The slow end moves much between rounds of one
+  version, so read both figures on the row.
 - `cannot say`, with its reason and its times: too few requests, or too
   few alone with the server; the two versions were not sent the same
   requests, or did not answer the same (each status as often, in pages
   of the same size); requests failed; its rounds were too far apart, or
   the difference too little for the rounds there were; half of its
-  requests are no slower, and its slow end or a few requests are, or
-  cannot be said. More rounds say more: one says nothing, three say only
+  requests are no slower, and its slow end or a few requests are (with
+  four rounds or more). More rounds say more: one says nothing, three say only
   what is near twice as slow, seven say a tenth.
 
 When one action was not sent the same in both versions, no action is

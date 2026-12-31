@@ -408,7 +408,18 @@ pub const Judged = struct {
     reason: ?Reason = null,
     change: f64,
     apart: f64,
+    /// Every round of this version took longer than every round of the
+    /// earlier one.
+    above: bool = false,
 };
+
+/// The fewest rounds at which "slower in every round" is held against a
+/// time beside the half (`beside_half`). Two equal versions are in that
+/// order by chance one time in 20 with three rounds, in 70 with four,
+/// in 252 with five and in 3,432 with seven; an action has two such
+/// times, and a program a handful of actions. Three rounds say only
+/// what `separation_min` lets them.
+pub const above_rounds_min = 4;
 
 /// The rule at the top of the file, on one time of each round: its unit
 /// is not looked at. More than one round of each.
@@ -425,7 +436,12 @@ pub fn judge_times(now: []const u32, was: []const u32) Judged {
     const was_extent = extent_of(was);
     const apart = @max(now_extent.apart(), was_extent.apart());
     const rounds: u32 = @intCast(now.len);
-    var said: Judged = .{ .verdict = .cannot_say, .change = change, .apart = apart };
+    var said: Judged = .{
+        .verdict = .cannot_say,
+        .change = change,
+        .apart = apart,
+        .above = now_extent.fastest_us > was_extent.slowest_us,
+    };
     // The nearest two rounds of the two versions, the slower over the
     // faster: under nothing when they overlap.
     const gap = if (change > 0)
@@ -502,7 +518,7 @@ pub fn judge(name: []const u8, now: Rounds, was: Rounds, round_reason: ?Reason) 
         .slower => for (said[1..]) |other| {
             if (other.verdict == .slower) row.change = @max(row.change, other.change);
         },
-        .same, .faster => row.reason = beside_half(&row, said[1], said[2]),
+        .same, .faster => row.reason = beside_half(&row, said[1], said[2], now.len),
     }
     if (row.reason != null) row.verdict = .cannot_say;
     return row;
@@ -510,9 +526,18 @@ pub fn judge(name: []const u8, now: Rounds, was: Rounds, round_reason: ?Reason) 
 
 /// Why an action whose half is the same or faster is not called so:
 /// the first of its slow end slower, its mean slower, and either of
-/// them not said.
-fn beside_half(row: *const Row, most: Judged, mean: Judged) ?Reason {
+/// them slower in every round though the rule does not call it
+/// `SLOWER`. A slow end whose rounds overlap the earlier version's does
+/// not take the word away. It did at first (the ruling's letter: "a slow
+/// end that could not be judged is `cannot say`"), and on a quiet machine
+/// of production's plan two equal versions then had no row `the same`:
+/// 99 of 100 of 1,100 requests is the eleventh slowest, which moves by
+/// half between rounds of one version (1.2 to 1.8 ms where half took
+/// 0.08). What is held is evidence that it got worse, not proof that it
+/// did not; the row shows both versions' figures whatever the word.
+fn beside_half(row: *const Row, most: Judged, mean: Judged, rounds: usize) ?Reason {
     assert(row.verdict == .same or row.verdict == .faster);
+    assert(rounds > 1);
     const now = row.now;
     const was = row.was.?;
     if (most.verdict == .slower) {
@@ -522,6 +547,7 @@ fn beside_half(row: *const Row, most: Judged, mean: Judged) ?Reason {
         for ([_]Beside{ .mean, .most }, [_]Judged{ mean, most }) |which, judged_time| {
             const wanted: Verdict = if (slower) .slower else .cannot_say;
             if (judged_time.verdict != wanted) continue;
+            if (!slower and !(judged_time.above and rounds >= above_rounds_min)) continue;
             return .{ .beside_half = .{
                 .which = which,
                 .slower = slower,
@@ -802,8 +828,8 @@ pub fn reason_write(writer: anytype, reason: Reason, against: []const u8) !void 
                     what, now, was,
                 });
             } else {
-                try writer.print("half are not slower, and the rest cannot be said: {s} {} ms, " ++
-                    "was {}", .{ what, now, was });
+                try writer.print("half are not slower, and the rest were in every round: {s} {} " ++
+                    "ms, was {}", .{ what, now, was });
             }
         },
         .among => |among| try writer.print("slower among the others ({} ms, was {}), not " ++
@@ -1194,14 +1220,28 @@ test "benchmark verdict: the slow end and the mean are held beside the half (A2)
     try testing.expect(mean.reason.?.beside_half.slower);
     try testing.expectEqual(Beside.mean, mean.reason.?.beside_half.which);
 
-    // The slow end too far apart to say, as on a machine at work for
-    // others: not `the same` (A2e).
+    // A slow end that moves between the rounds of one version, as the
+    // eleventh slowest of 1,100 does on a quiet machine, and overlaps
+    // the earlier version's: the half's word stands.
     now.init(&level, 1100);
-    now.actions[3].most_us = 2900;
+    was.init(&level, 1100);
+    for (now.actions[0..level.len], [_]u32{ 1200, 1800, 1300, 1700, 1250, 1500, 1400 }) |*a, most| {
+        a.most_us = most;
+    }
+    for (was.actions[0..level.len], [_]u32{ 1700, 1250, 1800, 1300, 1500, 1200, 1450 }) |*a, most| {
+        a.most_us = most;
+    }
+    try testing.expectEqual(.same, judge("a", now.rounds(), was.rounds(), null).verdict);
+    // Slower in every round, though too far apart for the rule to say
+    // `SLOWER` of it: not `the same` (A2e).
+    for (now.actions[0..level.len], [_]u32{ 1900, 2900, 2000, 2600, 1950, 2400, 2100 }) |*a, most| {
+        a.most_us = most;
+    }
     const unsure = judge("a", now.rounds(), was.rounds(), null);
     try testing.expectEqual(.cannot_say, unsure.verdict);
     try testing.expect(!unsure.reason.?.beside_half.slower);
     try testing.expectEqual(Beside.most, unsure.reason.?.beside_half.which);
+    was.init(&level, 1100);
 
     // Worse in both ways never ends better than worse in one (A2c): the
     // half 8% slower and the slow end twenty times: over --slower=10%.
@@ -1317,8 +1357,8 @@ test "benchmark verdict: each reason's words" {
         \\one round gives no verdict: it takes --rounds=3 or more
         \\its slow end is slower: 99 of 100 under 18.4 ms, was 0.60
         \\a few of its requests are far slower: a request 0.21 ms, was 0.08
-        \\half are not slower, and the rest cannot be said: 99 of 100 under 2.9 ms, was 0.32
-        \\half are not slower, and the rest cannot be said: a request 0.14 ms, was 0.08
+        \\half are not slower, and the rest were in every round: 99 of 100 under 2.9 ms, was 0.32
+        \\half are not slower, and the rest were in every round: a request 0.14 ms, was 0.08
         \\slower among the others (0.10 ms, was 0.08), not sent by itself (0.08 ms, was 0.08)
         \\slower among the others (0.10 ms, was 0.08); not timed by itself: requests came at once,
     ++ " or reached no action\n" ++

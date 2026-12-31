@@ -398,10 +398,15 @@ of 27 ms is never alone when others come every 2 ms. `99 of 100 under`
 is now of all of an action's requests, and beside it what one request
 took with all counted (`sum_us`). Both are held to the rule beside the
 half. They hold waits, so neither makes an action `SLOWER`; an action
-is `the same` or `faster` only when both are too, and `cannot say` when
-either is slower or cannot be said (one request in 200 at 26 ms moves
-only the mean). On a machine at work for others these vary more than
-the half, so fewer rows are `the same` there. When the half is slower,
+is not `the same` or `faster` when either is `SLOWER` by the rule, or,
+with four rounds or more, was slower in every round (one request in
+200 at 26 ms moves only the mean). First built by the ruling's letter,
+"a slow end that could not be judged is `cannot say`": on a quiet
+machine of production's plan (2026-12-31) two equal versions then had
+every row `cannot say`, as 99 of 100 of 1,100 requests moves by half
+between rounds of one version. So what takes the word away is evidence
+that the slow end got worse, not the lack of proof that it did not;
+both versions' figures are on the row whatever the word. When the half is slower,
 how much slower is the most of the three, so a version worse at both
 ends is held to `--slower` by its worse one. `all together` is given
 whenever a request was not alone.
@@ -546,7 +551,7 @@ first run` (both on standard error); the reasons `slower among the
 others (...), not sent by itself (...)`, `...; not timed by itself:
 requests came at once, or reached no action`, `...: it is answered
 otherwise there`, `a few of its requests are far slower: a request X ms,
-was Y`, `half are not slower, and the rest cannot be said: ...`; `too
+was Y`, `half are not slower, and the rest were in every round: ...`; `too
 little for N rounds to say` in place of `too close for N rounds`; the
 second line of a `cannot say` row, its times; `It changed while the
 benchmark ran: the times are of what it was at the start.`; on a rate's
