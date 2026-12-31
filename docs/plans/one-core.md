@@ -1,5 +1,9 @@
 # How Kissly's two processes should wait for each other
 
+**31 December 2026: put off until after 4 January. Nothing below but the yield on one
+processor is built: on two processors no way of sleeping was found that loses nothing
+(`../internal/experiments.md`). What follows is as it was on 29 December.**
+
 **Status, 29 December 2026: being built (owner, after the comparison behind Caddy). Until then it was deferred until after the first outside users. The cause is shown; the design is prototyped and measured only roughly. Each claim below is marked SHOWN (measured here) or REASONED (not measured).**
 
 One small part does not wait: on a machine of one processor alone, each process

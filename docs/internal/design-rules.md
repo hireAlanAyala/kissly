@@ -5,6 +5,8 @@ developer will see. Each rule was ruled by the owner; the link has the
 reasoning. A rule is changed by the owner, never by a change that needed it
 to be otherwise.
 
+What was tried, and what it said: [experiments](experiments.md).
+
 ## What we take on
 
 1. **Take a decision away, or don't add it.** A setting, or a second way to
