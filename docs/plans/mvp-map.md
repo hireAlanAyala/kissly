@@ -97,6 +97,9 @@ that we want to do plugins"):
 3. **Zig in the sidecar, done correctly**: a whole adapter that passes what
    TypeScript's does (`adapter-kit.md`).
 4. **Plugins**, which are written in Zig and so rest on the three before.
+   - Once that system is done: **the code map as a plugin**, so that any project can
+     have it (owner, 2026-12-31). Until then it is a one-off page, and nothing is
+     built for it (`code-map.md`, "As a plugin").
 
 After that person: the rest of stage 3, experiment 3 with the Next.js
 comparison, and rows compared with files.
@@ -346,15 +349,6 @@ An experiment that shows one of these is needed moves it to stage 4.
 - **Kept, and waiting for an application that needs them**
   (`ideas-kept-and-dropped.md`): `pack.info`, a stored file's size and kind;
   a mark for a part of a page that an update leaves alone.
-- **What touches what, asked on the command line** (`code-map.md`; owner,
-  2026-12-30): name a column, an action, a worker or a page, and the answer is
-  data that a language model can understand: what changes it, what reads it, who
-  asks for it. Sketched as `kissly touches`; the name, the form of the output
-  and its place in the order are open (`copies-that-must-agree.md`, "As data").
-  Then the same answers drawn, beside the Next.js comparison; the drawn map may
-  run partly on the command (the owner's idea, not settled). A list like it did
-  not clearly help six readers, so it is tried on changes before anything is
-  built: the owner said to run that trial, 2026-12-30, and it is under way.
 - **A level for the agent file** (owner, 2026-12-29): built. The person says
   how much time and money to trade for correctness, and a project's `AGENTS.md`
   asks for that much. Before, every project was asked for the whole loop.
@@ -420,6 +414,7 @@ new to say.
 | What | Why | Instead |
 |---|---|---|
 | **Live updates by row**: a live page follows the rows it shows, and not their tables (owner, 2026-12-30) | A page can already follow one part alone, at once or on a timer. The gain left is small, and a mistake would show old data with nothing said | A live action for the part: [Update one part of a page](../guide/update-one-part.md). On a timer, where more than 64 pages are open at once: the same action without `// live`. The reasons in full: [`live-1000.md`](live-1000.md), "Not planned" |
+| **What touches what, on the command line**, sketched as `kissly touches` (owner, 2026-12-31) | Tried on changes to a shop of 158 files: an agent with `grep` alone found all eight mistakes, so the command had nothing to add. An action is one small file with its SQL written out in it. A much larger application was not tried | `reads` lines in `audit.txt`, beside `writes`: `grep "^reads.*orders.status" audit.txt`. The trial, and what it does not show: [`copies-that-must-agree.md`](copies-that-must-agree.md), "What the trial said" |
 
 ## Done
 
