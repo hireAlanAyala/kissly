@@ -36,6 +36,20 @@ process starts goes in the build.**
   Rust would have been a third. (2026-12-31: that C is deleted. The addon
   links the core and calls it, step 2 below.)
 
+## What an adapter is responsible for
+
+**An adapter gives a developer everything Kissly offers, in their own
+language, and adds nothing of its own** (owner, 2026-12-31).
+
+- What it does not have yet it refuses in words.
+- No new utility: beside Kissly's own names, a developer meets only what
+  is standard in their language. What they can write in a few lines is
+  theirs to write.
+- An action reads as ordinary code of its language. Someone who knows the
+  language and not Kissly finds nothing odd in it but Kissly's names.
+- One list holds every name a developer can use. A new name goes to all
+  languages or to none. Each language keeps its own way of writing it.
+
 ## Why not all of it
 
 - A crossing is not free. One text value made through N-API was measured

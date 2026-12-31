@@ -1,5 +1,8 @@
 # Plan: Sidecar Batching — Port TB's `MultiBatchEncoder`, Plus a Novel Heterogeneous Executor
 
+**31 December 2026: not to be built as things are. Node finds just one call ready in
+96% of its looks, so there is nothing to group (`../internal/experiments.md`).**
+
 **2026-12-25: Datastar was deleted from the framework; the project's own
 browser engine replaced it.** Where it is named below, read a call of
 the engine.

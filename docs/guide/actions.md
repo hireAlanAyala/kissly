@@ -1,7 +1,8 @@
 # Actions: what may each of the four functions do?
 
-An action is four plain functions. The server calls them in this order and
-does the work between them.
+An action is four plain functions. **Each says what happens next, and Kissly
+makes it happen.** Saying nothing is refused. The server calls them in this
+order and does the work between them.
 
 | Function | It is given | It returns |
 |---|---|---|

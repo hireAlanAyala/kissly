@@ -135,7 +135,7 @@ the log's end and keeps the database. Nobody has seen either on a real site.
    now (`mark_lost_charges.ts`): after an hour the order is `unknown`, and a
    person's retry sends the same key. A test can stand there, as rows kept in a
    file have no worker (`tests/charge_lost.test`).
-2. **Two charges for one order.** Not mended:
+2. **Two charges for one order.** The shop refuses it now (below):
    - A charge is declined. The order is `declined`.
    - The customer tries again: `charging`, with a new key. The card is charged.
    - Before that answer is saved, the power goes. The database has both
@@ -144,10 +144,14 @@ the log's end and keeps the database. Nobody has seen either on a real site.
      order `charging`, as it was the first time, and writes `declined`.
    - The next retry makes another key, and the card is charged again.
 
-   The guard looks at the order's state and not at which attempt is ending. An
-   action that compared the attempt's key would refuse the old ending. The
-   rows end it for every application: the retry's save and the end of the
-   first run are then in one place.
+   The guard looked at the order's state and not at which attempt was ending.
+   The worker now gives `payment_declined` the attempt's key, and the action
+   ignores a decline of another attempt than the order's. The order stays
+   `charging`, is `unknown` an hour later as in 1, and a retry sends the same
+   key (`tests/late_decline.test`). The other two endings need no such guard:
+   an order that was paid has no later attempt, and one left `unknown` keeps
+   its key. The rows end it for every application: the retry's save and the
+   end of the first run are then in one place.
 
 The shop's two other workers can be lost in the same way: an email stays
 `sending`, an image `processing`. The page then says something untrue, and

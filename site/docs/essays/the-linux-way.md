@@ -12,6 +12,8 @@ Hide nothing. If it makes a choice for you, it should say so.
 
 Make small pieces that fit together. Then add nothing until you have to.
 
+Piping data is the way. Each program does its part and hands the result to the next.
+
 Give people tools, not opinions. They know their work better than you do.
 
 Choose boring. It's what's left when everything exciting has broken.

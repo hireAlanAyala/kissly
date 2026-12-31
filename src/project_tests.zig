@@ -2849,6 +2849,8 @@ test "example shop: a visitor signs in with a code, is signed in on later reques
     }, &.{});
 }
 
+// Two tests of one command: together they passed ten minutes on GitHub's
+// machines (2026-12-31).
 test "example shop: a benchmark plays the program's requests back for the three rates" {
     if (builtin.os.tag != .linux) return error.SkipZigTest;
 
@@ -2858,10 +2860,22 @@ test "example shop: a benchmark plays the program's requests back for the three 
     const project = try project_scaffold_example(shell);
     defer std.fs.cwd().deleteTree(project) catch {};
 
-    try project_tests_benchmark_rates.check(shell, project);
+    try project_tests_benchmark_rates.check_own(shell, project);
 }
 
-test "example shop: a benchmark says SLOWER of the action that was made slower, and of a rate" {
+test "example shop: a benchmark of visitors who share a product says a rate at one connection" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    const project = try project_scaffold_example(shell);
+    defer std.fs.cwd().deleteTree(project) catch {};
+
+    try project_tests_benchmark_rates.check_shared(shell, project);
+}
+
+test "example shop: a benchmark against the last commit judges each action and the reads" {
     if (builtin.os.tag != .linux) return error.SkipZigTest;
 
     const shell = try Shell.create(std.testing.allocator);

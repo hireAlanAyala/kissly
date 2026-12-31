@@ -111,6 +111,7 @@ pub const EventTimingAggregate = @import("trace_event.zig").EventTimingAggregate
 pub const EventMetricAggregate = @import("trace_event.zig").EventMetricAggregate;
 const Operation = @import("trace_event.zig").Operation;
 const Status = @import("trace_event.zig").Status;
+const project_branches_max = @import("dte/project.zig").branches_max;
 
 // Ours: pub, so that `main.zig` holds a trace file's bound to at least
 // one event of the largest size (`trace_size_min`).
@@ -155,7 +156,7 @@ pub const Answers = struct {
 /// count from 0 and its statuses from 1, with no gap, so a value is its
 /// own place in a table. At most 1,000 of each (`protocol.zig`).
 fn values_end(comptime Enum: type) u32 {
-    @setEvalBranchQuota(@import("dte/project.zig").branches_max);
+    @setEvalBranchQuota(project_branches_max);
     var end: u32 = 0;
     for (std.meta.fields(Enum)) |field| end = @max(end, field.value + 1);
     assert(end > 0);
@@ -422,9 +423,10 @@ pub fn answers_write(
 ) !void {
     assert(tracer.answers.len == answers_operations * answers_statuses);
     // Bounded: 1,000 actions by 1,000 statuses at the most.
-    for (std.enums.values(Operation)) |operation| {
+    @setEvalBranchQuota(project_branches_max);
+    for (comptime std.enums.values(Operation)) |operation| {
         const first = @as(usize, @intFromEnum(operation)) * answers_statuses;
-        for (std.enums.values(Status)) |status| {
+        for (comptime std.enums.values(Status)) |status| {
             const answers = tracer.answers[first + @intFromEnum(status)];
             if (answers.count == 0) {
                 assert(answers.bytes == 0);
@@ -444,6 +446,7 @@ pub fn answers_write(
 /// Ours: how each action is reached, from the project's routes: the
 /// table `answers_write` takes.
 pub fn answers_methods(routes: anytype) [answers_operations]AnswersMethod {
+    @setEvalBranchQuota(project_branches_max);
     var methods: [answers_operations]AnswersMethod = @splat(.none);
     for (routes) |route| {
         const method = &methods[@intFromEnum(route.operation)];

@@ -1168,8 +1168,7 @@ In the MVP by the owner's word of 2026-12-07; each was investigated on
   line, and cache headers that keep a proxy from storing a failure
   page (check what the failure page sends today first).
 - [ ] **Sessions, what is not done** (expiry and revocation landed
-  2026-12-11, `docs/internal/decision-sessions.md`): no `Secure`
-  attribute (the server does not know whether it is behind TLS); no
+  2026-12-11, `docs/internal/decision-sessions.md`): no
   rotation of the visitor id, nor of the key (changing it makes every
   browser a new visitor); a request answered as unmapped sets no
   cookie, so a new visitor's first request to an address no route has
@@ -1386,6 +1385,12 @@ Seen on the way and left open:
 
 ## The browser engine (packages/client): left by its tenth review (2026-12-23)
 
+- [ ] **The same script twice on a page** (seen 2026-12-31). Rows added one
+  after another, each with its own `<script type="kissly">` that declares a
+  signal: the second row is refused whole. `kissly dev` says so in the
+  browser's console; a live site says nothing, and the visitor does not see
+  the row. The build should say it, or the page.
+
 - **Trusted Types.** The engine has no policy. It makes markup from
   text in three places: `DOMParser.parseFromString` (a whole
   document), `template.innerHTML` (an answer's elements), both in
@@ -1502,6 +1507,16 @@ and `docs/internal/decision-runtime-topology.md`.
   `shared_memory_count_all`), so the shared memory a killed server left
   behind, from any run, fails it. Remove stale regions before running
   it, or count only the test's own port.
+- **Test runs leave their servers' shared memory behind** (found
+  2026-12-31). A killed server leaves its regions, and the next server on
+  the same port replaces them; tests take a new port each time, so nothing
+  does. About 2,000 pairs held 24 GB of a development machine's memory
+  after a week. A test that starts a server is to remove its regions when
+  it ends.
+- **Two servers on one port in separate networks of one machine break each
+  other** (found 2026-12-31): the shared memory is named by port, and
+  `/dev/shm` is not separated with the network. Refuse the second, or name
+  the regions so that they cannot meet.
 
 ### Investigated for the owner, 2026-12-05: nothing built
 

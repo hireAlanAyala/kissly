@@ -1,0 +1,34 @@
+# Every phase says what happens next
+
+**Every phase says what happens next. Kissly makes it happen. Saying nothing
+is illegal** (owner, 2026-12-31).
+
+| Phase | How it says it |
+|---|---|
+| `route` | returns whom the request is for, or that it is not its own |
+| `prefetch` | returns what to read |
+| `handle` | returns a status, and lists its saves with `db` |
+| `render` | writes what the person sees with `page` |
+
+**So a phase never passes an error up.** It is your code, and only you know what
+the visitor should be told. When something goes wrong, the phase says what
+happens next all the same.
+
+- The build refuses a `throw` in a phase, and a catch that says nothing.
+- A function the phase calls may pass errors as its language likes. The phase
+  settles the result.
+- `assert` stays, for what can only be a bug. The request fails, nothing is
+  saved, and a record is kept.
+
+What it costs: in Rust and Zig, passing an error on is the habit.
+
+## Owed in TypeScript
+
+- [ ] The build refuses a `throw` in a phase, and a catch that says nothing.
+- [ ] Every action writes its `handle`, if only `return "ok"`.
+- [ ] `db.execute(sql, [...], { rows: 1 })` in place of `.expectRows(1)`, as in
+  every language.
+- [ ] A field of `handle`'s answer that Kissly does not know is refused.
+- [ ] A script's first value is written as it is, `sig name = ${product.name};`.
+  The build writes it for JavaScript, since it knows the place. `value(...)`
+  goes, in every language (owner).

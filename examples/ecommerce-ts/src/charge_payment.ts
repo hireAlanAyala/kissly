@@ -49,5 +49,5 @@ export async function charge_payment(
 
   const charge = await provider.charge(ctx.data.amount, { key: ctx.data.key, signal: ctx.signal });
   if (charge.status === "succeeded") action.payment_charged(ctx.id, { charge_id: charge.id });
-  else action.payment_declined(ctx.id, { reason: charge.reason });
+  else action.payment_declined(ctx.id, { key: ctx.data.key, reason: charge.reason });
 }
