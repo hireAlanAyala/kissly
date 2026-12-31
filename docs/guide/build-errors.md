@@ -2636,6 +2636,27 @@ error[query_all_limit_not_number]: a `LIMIT` is not a number written out
   = help: write the number in the SQL: `LIMIT 50`. When a page asks for more or fewer, write the most it may ask for, and leave out in the [handle] or the [render] what it did not
 ```
 
+## `query_used_as_list`
+
+one row is used as a list.
+
+```
+error[query_used_as_list]: one row is used as a list
+ --> src/orders.ts:8:34
+  |
+7 | export function render(ctx, page) {
+8 |   page.html(ctx.prefetched.lines.map(line).join(""), {});
+  |                                  ^^^ a list's method, and `lines` is one row
+ --> src/orders.ts:1:4
+  |
+1 | // [prefetch] .get_order
+  |    ^^^^^^^^^^^^^^^^^^^^^ its queries are here
+  |
+  = in: [render] .get_order
+  = why: `db.query` gives one row, or null when it finds none, and neither has this method: the call would throw each time
+  = help: read a list with `db.queryAll` in the [prefetch], its SQL ending with the most rows it may give: `lines: db.queryAll("SELECT ... LIMIT 50", [])`
+```
+
 ## `sql_column_unknown`
 
 SQL names a column that is not there.
@@ -4010,18 +4031,35 @@ error[client_action_unknown]: the server has no action of this name
 
 ## `client_function_unknown`
 
-a handler calls a function that nothing defines.
+a page calls a function that nothing defines.
 
 ```
-error[client_function_unknown]: a handler calls a function that nothing defines
+error[client_function_unknown]: a page calls a function that nothing defines
  --> src/notes.ts:2:31
   |
 1 | export function render(ctx, page) {
 2 |   page.html(`<button onclick="save_note()">x</button>`, {});
   |                               ^^^^^^^^^ nothing is named `save_note`
   |
-  = why: no signals script of this file has a function of this name, no file of `assets/` says it and no browser has it: the handler would throw, and do nothing
+  = why: no signals script of this file has a function of this name, no file of `assets/` says it and no browser has it: the call would throw, and what follows it not run
   = help: write it in a signals script of this file, `function save_note() {}`. A method of the element is `this.save_note()`; what the build cannot see is `window.save_note()`
+```
+
+## `client_signal_unknown`
+
+`page.sig` gives a signal that no page has.
+
+```
+error[client_signal_unknown]: `page.sig` gives a signal that no page has
+ --> src/notes.ts:5:14
+  |
+4 | export function render(_ctx: RenderContext, page: Page) {
+5 |   page.sig({ mesage: "Saved" });
+  |              ^^^^^^^ nothing declares `mesage`
+  |
+  = why: no signals script of the project declares a signal of this name: the browser has nothing to set, and the page would not change
+  = help: write the signal's name as in its `sig`, or declare it in the page's signals script, `sig mesage = "";`
+          did you mean `message`?
 ```
 
 ## `client_event_unknown`

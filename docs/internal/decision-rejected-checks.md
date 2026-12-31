@@ -35,7 +35,7 @@ A check is worth building when all of these hold:
 
 | The check | What is missing |
 |---|---|
-| The build refuses a name in a page's code that nothing declares | Whether it can be certain: the name may be the browser's, or a library's. To be tried on the applications we have |
+| The build refuses text put into a name that nothing declares (`nme = this.value`) | Whether it can be certain: a page may mean to make a name for all its scripts. A function that is called and that nothing defines is refused since 2026-12-30, in scripts too (`client_function_unknown`) |
 
 ## When to look again
 

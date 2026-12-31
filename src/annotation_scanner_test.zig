@@ -5443,3 +5443,28 @@ test "routes: another method, another path, or two patterns that differ are not 
     );
     try expect_errors(&result.files, &result.diagnostics, &.{});
 }
+
+test "an action's phases in two languages are refused, at the second" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+
+    var annotations = [_]Annotation{
+        test_annotation(.translate, "get_item"),
+        test_annotation(.render, "get_item"),
+    };
+    annotations[0].file = "src/get_item.ts";
+    annotations[1].file = "src/get_item.zig";
+    annotations[1].file_index = 1;
+    var diagnostics: Diagnostics = .{};
+    _ = try operations_check(arena.allocator(), &diagnostics, &annotations, &.{
+        .{ .path = "src/get_item.ts", .code = "" },
+        .{ .path = "src/get_item.zig", .code = "" },
+    });
+    // What the two lack is said too: here only that this is.
+    const said = for (diagnostics.errors_slice()) |*found| {
+        if (found.kind == .action_in_two_languages) break found;
+    } else return error.TestUnexpectedResult;
+    try std.testing.expectEqual(1, said.file);
+    try std.testing.expectEqual(0, said.related.?.file);
+    try std.testing.expectEqualStrings("Zig", said.name.slice());
+}

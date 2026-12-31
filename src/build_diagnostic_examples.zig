@@ -1110,6 +1110,17 @@ fn example_code_b(kind: Kind) ?Example {
             .at = "?1",
             .in = "[prefetch] .get_order",
         },
+        .query_used_as_list => .{
+            .path = ts,
+            .source = prefetch ++
+                "  return { lines: db.query(\"SELECT id FROM lines LIMIT 50\", []) };\n}\n\n" ++
+                "// [render] .get_order\nexport function render(ctx, page) {\n" ++
+                "  page.html(ctx.prefetched.lines.map(line).join(\"\"), {});\n",
+            .at = "map",
+            .in = "[render] .get_order",
+            .name = "lines",
+            .related = .{ .at = "[prefetch] .get_order" },
+        },
         else => null,
     };
 }

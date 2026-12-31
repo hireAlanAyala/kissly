@@ -425,6 +425,7 @@ const Project = struct {
     /// that could make it so (`client_unknown.zig`), else not said.
     fn unknowns_check(project: *Project, builds: []const FileBuild) !void {
         const assets = project.input.assets orelse return;
+        try project.signals_check(builds);
         for (builds) |*file| if (!scripts_known(file, assets)) return;
 
         const unknowns = &project.unknowns;
@@ -457,6 +458,48 @@ const Project = struct {
         }
     }
 
+    /// The signals a `page.sig` gives that no signals script of the
+    /// project declares: no page has them, so the browser passes them
+    /// over and the page does not change. A name that another page
+    /// declares is let through, as one render may answer several pages.
+    fn signals_check(project: *Project, builds: []const FileBuild) !void {
+        for (builds) |*file| for (file.calls) |call| {
+            if (call.name != .sig) continue;
+            const keys = switch (call.object) {
+                .keys => |keys| keys,
+                .none, .other => continue,
+            };
+            keys: for (keys) |key| {
+                for (builds) |*other| if (other.signals.contains(key.name)) continue :keys;
+                project.refuse(.client_signal_unknown, file.file, key.span, .{
+                    .name = key.name,
+                    .help_code = try project.signal_near(builds, key.name),
+                }) catch {};
+            }
+        };
+    }
+
+    /// The signal `name` may be a slip of, as a line under the help.
+    fn signal_near(
+        project: *const Project,
+        builds: []const FileBuild,
+        name: []const u8,
+    ) !?[]const u8 {
+        if (name.len == 0) return null;
+        var nearest: usize = std.math.maxInt(usize);
+        var found: ?[]const u8 = null;
+        for (builds) |*file| {
+            for (file.signals.keys()) |signal| {
+                const away = mistakes.name_distance(name, signal) orelse continue;
+                if (away >= nearest) continue;
+                nearest = away;
+                found = signal;
+            }
+        }
+        const near = found orelse return null;
+        return try std.fmt.allocPrint(project.arena, "did you mean `{s}`?", .{near});
+    }
+
     /// Whether every script the file's pages load is a file of `assets/`.
     fn scripts_known(file: *const FileBuild, assets: *const client_assets.Table) bool {
         for (file.literals, file.pass.pieces.tokens) |*literal, *found| {
@@ -475,12 +518,20 @@ const Project = struct {
 
     /// The function a call may mean: one of its file's scripts of nearly
     /// that name, or one of that name in another file, whose scripts are
-    /// its own pages'.
+    /// its own pages'; or an action, called with no `action.`; or a
+    /// function of the server's code beside the page.
     fn function_near(
         project: *const Project,
         builds: []const FileBuild,
         call: client_unknown.Found,
     ) !?[]const u8 {
+        if (project.operation_known(call.name)) {
+            return try std.fmt.allocPrint(
+                project.arena,
+                "`{s}` is an action: did you mean `action.{s}(id, data)`?",
+                .{ call.name, call.name },
+            );
+        }
         for (builds) |*file| {
             if (file.file == call.file or !file.functions.contains(call.name)) continue;
             return try std.fmt.allocPrint(
@@ -503,8 +554,18 @@ const Project = struct {
                 found = name.*;
             }
         }
-        const near = found orelse return null;
-        return try std.fmt.allocPrint(project.arena, "did you mean `{s}`?", .{near});
+        if (found) |near| {
+            return try std.fmt.allocPrint(project.arena, "did you mean `{s}`?", .{near});
+        }
+        for (builds) |*file| {
+            if (file.file != call.file or !file.function_of_server(call.name)) continue;
+            return try std.fmt.allocPrint(
+                project.arena,
+                "the `{s}` of this file runs on the server: a page cannot call it",
+                .{call.name},
+            );
+        }
+        return null;
     }
 
     /// A render returns no value: it writes its answer on `page`, and
@@ -672,6 +733,22 @@ const FileBuild = struct {
 
     fn refuse(file: *FileBuild, kind: Kind, span: Span, name: []const u8) Errors {
         return file.project.refuse(kind, file.file, span, .{ .name = name });
+    }
+
+    /// Whether the file's own code, outside its strings, says `function
+    /// name(`: a function of the server's.
+    fn function_of_server(file: *const FileBuild, name: []const u8) bool {
+        assert(name.len > 0);
+        var from: usize = 0;
+        while (std.mem.indexOfPos(u8, file.content, from, name)) |at| {
+            from = at + name.len;
+            if (!std.mem.endsWith(u8, file.content[0..at], "function ")) continue;
+            if (from == file.content.len or file.content[from] != '(') continue;
+            for (file.literals) |*literal| {
+                if (at >= literal.span.start and at < literal.span.end) break;
+            } else return true;
+        }
+        return false;
     }
 
     fn failure_report(file: *FileBuild) void {
@@ -1262,6 +1339,7 @@ const FileBuild = struct {
             .offsets = null,
         };
         try file.checks(&read.tree, edits.references, position, .script);
+        try file.unknowns_read(&read.tree, edits.unresolved, position, &own);
         const compiled = try js.edits_apply(arena, read.tree.source, edits.edits);
         var returned: std.ArrayListUnmanaged(u8) = .{};
         for (read.functions, 0..) |name, index| {
@@ -1411,7 +1489,7 @@ const FileBuild = struct {
         const edits = try js.signal_edits(arena, &tree, tree.root, resolve);
         try file.checks(&tree, edits.references, position, .handler);
         try file.mirror_check(handler, &tree, edits.references);
-        try file.unknowns_read(&tree, edits.unresolved, position);
+        try file.unknowns_read(&tree, edits.unresolved, position, null);
         const event_name = attribute.name["on".len..];
         if (client_unknown.event_meant(event_name) != null) {
             try file.project.unknowns.events.append(arena, .{
@@ -1597,19 +1675,22 @@ const FileBuild = struct {
         }
     }
 
-    /// The functions a handler calls that are no name of its own, of its
-    /// file's scripts or of the browser.
+    /// The functions a piece of client code calls that are no name of its
+    /// own, of its file's scripts or of the browser. `own` is a signals
+    /// script's names, which the walk leaves unresolved as they stand.
     fn unknowns_read(
         file: *FileBuild,
         tree: *const js.Tree,
         unresolved: []const u32,
         position: Position,
+        own: ?*const std.StringHashMapUnmanaged(void),
     ) !void {
         for (tree.nodes, 0..) |node, index| {
             if (node.kind != .call_expression) continue;
             const callee = client_unknown.callee_of(tree, @intCast(index)) orelse continue;
             if (std.mem.indexOfScalar(u32, unresolved, callee) == null) continue;
             const name = tree.text(callee);
+            if (own) |names| if (names.contains(name)) continue;
             if (client_unknown.function_known(name)) continue;
             if (client_unknown.in_try(tree, callee)) continue;
             const called = tree.node(callee);
@@ -1976,6 +2057,7 @@ const FileBuild = struct {
             .{applied},
         );
         try file.function_check(literal, binding.start, compiled, .client_binding_syntax, "");
+        try file.unknowns_read(&tree, edits.unresolved, position, null);
         // A `{{ }}` in text and the same one in an attribute's value
         // are two entries: the engine fills a comment marker with the
         // first kind only, and an attribute with the second.

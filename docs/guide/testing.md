@@ -35,8 +35,8 @@ no unit test ran: `node --import tsx --test --test-reporter=spec "src/**/*.test.
 ```
 
 For one test, name it: `kissly check tests/one_vote.test`. When a test
-fails, `check` shows the line, what happened instead, the page, and a
-command that runs that one call again.
+fails, `check` shows the line, what happened, what was printed, the
+page, and a command to repeat the call.
 
 ## Where a test goes
 

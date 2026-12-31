@@ -147,6 +147,8 @@ pub const Failure = struct {
     note: ?[]const u8 = null,
     /// The page the step was answered with, where it says more.
     page: ?[]const u8 = null,
+    /// What the handlers printed in the step (`check_printed.zig`).
+    printed: ?[]const u8 = null,
     /// The requests the open pages sent in the step, a line each, and
     /// what the browser's engine reported in them (`check_pages.zig`).
     sent: ?[]const u8 = null,
@@ -300,6 +302,7 @@ pub fn write(writer: anytype, context: *const Context, failure: *const Failure) 
         shown = text;
         if (text.len > 0) try lines_write(writer, gutter, operation.action, text);
     }
+    if (failure.printed) |printed| try lines_write(writer, gutter, "printed", printed);
     if (failure.page) |page| {
         try lines_write(writer, gutter, "page", if (page.len == 0) "empty" else page);
     }

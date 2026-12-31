@@ -44,6 +44,7 @@ import { ambientInstall, phaseRun } from "./ambient.js";
 import { parametersRefusal } from "./arguments.js";
 import { loadFailureText } from "./load_failure.js";
 import { actionRuns } from "./left.js";
+import { listMeant } from "./rows.js";
 import { placeSaid, thrownPlace } from "./place.js";
 import {
   failure_data_max, failureClassOf, failureDataWrite, phaseError, textCut, unreadableError,
@@ -1062,12 +1063,14 @@ function returnedRefusal(returned: unknown): string {
 
 /// A handler reads a field of a row that is not there: the engine names
 /// the field, and this the queries that found no row, one of which it
-/// was read from. Empty for anything else thrown, and when each found one.
+/// was read from. A list's method (`map`) read of it was meant for a
+/// `db.queryAll`. Empty for anything else thrown, and when each found one.
 function rowMissingNote(e: any, prefetched: Record<string, unknown>): string {
   if (!(e instanceof TypeError) || !/^Cannot read properties of null /.test(e.message)) return "";
   const missing = Object.keys(prefetched).filter((key) => prefetched[key] === null);
   if (missing.length === 0) return "";
-  return `. Found no row: ${missing.map((key) => `\`${key}\``).join(", ")}`;
+  const name = /\(reading '(\w+)'\)$/.exec(e.message)?.[1] ?? "";
+  return `. Found no row: ${missing.map((key) => `\`${key}\``).join(", ")}${listMeant(name)}`;
 }
 
 /// Run `handle` (and `render`, for a request) and build the RESULT. A

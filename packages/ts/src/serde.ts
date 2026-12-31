@@ -31,8 +31,10 @@ export interface RowSet {
  * Read a self-describing row set from a binary buffer.
  * Returns the parsed row set and the byte offset after the last row.
  * Reading a column a row does not have throws (rows.ts), and names the
- * row as `what` does: `the row of "order"`. So does the error for a
- * whole number this language cannot hold (`wholeUnsafeError`).
+ * row as `what` does: `the row of "order"`; where it is `one`, a
+ * `db.query`'s, a list's method read of it is told of `db.queryAll`. So
+ * does the error for a whole number this language cannot hold
+ * (`wholeUnsafeError`).
  *
  * Wire format:
  *   [u16 BE col_count]
@@ -41,7 +43,7 @@ export interface RowSet {
  *   [rows: row_count x { values: col_count x { u8 type_tag, value_bytes } }]
  */
 export function readRowSet(
-  buf: DataView, offset: number, what = "the row",
+  buf: DataView, offset: number, what = "the row", one = false,
 ): { result: RowSet; offset: number } {
   let pos = offset;
 
@@ -74,7 +76,7 @@ export function readRowSet(
   }
 
   // Rows.
-  const prototype = checkedPrototype({ what, noun: "column" }, columns.map((col) => col.name));
+  const prototype = checkedPrototype({ what, noun: "column", one }, columns.map((col) => col.name));
   const rows: Record<string, unknown>[] = [];
   for (let r = 0; r < rowCount; r++) {
     const row: Record<string, unknown> = {};

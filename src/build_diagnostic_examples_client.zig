@@ -523,6 +523,17 @@ pub fn example_code(kind: Kind) ?Example {
             .at = "save_note",
             .name = "save_note",
         },
+        .client_signal_unknown => .{
+            .path = ts,
+            .source = "const note = `<script type=\"kissly\">sig message = \"\";</script>" ++
+                "<p>{{message}}</p>`;\n\n" ++
+                "// [render] .save_note\n" ++
+                "export function render(_ctx: RenderContext, page: Page) {\n" ++
+                "  page.sig({ mesage: \"Saved\" });\n}\n",
+            .at = "mesage:",
+            .name = "mesage",
+            .help_code = "did you mean `message`?",
+        },
         .client_event_unknown => .{
             .path = ts,
             .source = page("<button onclik=\"action.save_note(null, {})\">x</button>"),
