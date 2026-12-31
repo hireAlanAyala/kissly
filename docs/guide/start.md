@@ -193,7 +193,7 @@ signed in, until you write it.
 | Work at Serious | `level-serious.md` 1,000 |
 | Go up a level | `level-going-up.md` 700 |
 | Write another action, or cut a feature into several | `actions.md` 1,250 |
-| Decide where a rule is kept: status, `assert`, schema | `rules.md` 1,300 |
+| Decide where a rule is kept: status, `assert`, schema | `rules.md` 1,500 |
 | Compare times, or find which came last | `time.md` 500 |
 | Show what changed, or hear that a call failed | `after-a-write.md` 2,450 |
 | Write a form | `forms.md` 1,250 |
