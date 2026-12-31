@@ -1,0 +1,328 @@
+# TEMPORARY: ci.yml's suite on this branch, to time it. Removed before the
+# branch is merged.
+name: try
+permissions: {}
+on:
+  push:
+    branches: [ci-faster]
+concurrency:
+  group: try-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Which of the jobs below run: src/scripts/ci_suite.sh says how it is
+  # decided. `actions: read` is for its question whether this commit's run
+  # on `landing` passed.
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      suite: ${{ steps.suite.outputs.suite }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with: { fetch-depth: 2 }
+      - id: suite
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+          REPOSITORY: ${{ github.repository }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          suite=$(bash src/scripts/ci_suite.sh) || suite=full
+          case "$suite" in words | short | landed) ;; *) suite=full ;; esac
+          echo "suite=$suite"
+          echo "suite=$suite" >> "$GITHUB_OUTPUT"
+
+  # Fast-fail: zig fmt + scripts compile-check. Mirrors TB's smoke job
+  # (`tigerbeetle/.github/workflows/ci.yml:18`). Lands in seconds; lets
+  # PRs see formatter errors without waiting for the full suite.
+  smoke:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.suite != 'landed' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        # Fetch full history for tidy: its "no large blobs" test reads
+        # every blob in history and refuses a shallow clone. The default
+        # depth is 1, and a developer's clone is never shallow, so the
+        # local gates cannot catch a job that loses this (found
+        # 2026-12-10). The number is TigerBeetle's.
+        with: { fetch-depth: 2147483647 }
+      - run: shellcheck ./zig/download.sh src/scripts/install.sh src/scripts/install_try.sh src/scripts/ci_proven.sh src/scripts/ci_suite.sh src/scripts/ci_suite_test.sh src/scripts/land.sh src/scripts/retry.sh
+      - run: bash src/scripts/ci_suite_test.sh
+      - run: bash src/scripts/retry.sh sh zig/download.sh
+      - run: ./zig/zig build ci -- smoke
+
+  # Sim tests, unit tests, and fuzz smoke use SimIO — platform-
+  # independent by construction. Running on macOS cost ~10× Linux
+  # per minute with no additional signal (Zig is the same toolchain,
+  # IO is simulated). macOS coverage for the native-addon path lives
+  # in the `clients` job below, which is where platform-specific
+  # breakage actually surfaces.
+  #
+  # `ci -- test` on two machines, a half of it each (build.zig, `CIMode`).
+  test:
+    needs: changes
+    if: needs.changes.outputs.suite == 'short' || needs.changes.outputs.suite == 'full'
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [test-unit, test-sim]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - run: bash src/scripts/retry.sh sh zig/download.sh
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with: { node-version: '22' }
+      # The adapter tests run on the tsx this lockfile pins; they never
+      # fetch one (build_adapter_tests in build.zig).
+      - run: bash src/scripts/retry.sh npm ci
+      # unit-test runs rule H's hand-off under ThreadSanitizer
+      # (src/handoff_tsan_test.zig); harmless where not needed (see
+      # test-arm64).
+      - run: sudo sysctl -w vm.mmap_rnd_bits=28
+      - run: ./zig/zig build ci -- ${{ matrix.half }}
+      # That the hand-off's test under ThreadSanitizer can fail: its
+      # controls must each show a race (src/scripts/handoff_checks.sh).
+      - if: matrix.half == 'test-unit'
+        run: bash src/scripts/handoff_checks.sh tsan
+      # The core as a library between separate processes
+      # (src/transfer_driver.zig): five million messages, every byte
+      # compared, then every planted fault. The everyday count is in
+      # `ci -- test-unit`.
+      - if: matrix.half == 'test-sim'
+        run: ./zig/zig build test-transfer-full
+
+  # The same suite on 64-bit ARM Linux. Shared memory between the
+  # server and its sidecar processes depends on memory ordering that
+  # x86-64 hides and aarch64 does not, so the sim, unit, adapter and
+  # fuzz tests run on an aarch64 runner too (GitHub's standard arm64
+  # runners are free on public repositories). The shared-memory
+  # hand-off (the adapter design's PR A3) waits for this job to be
+  # green before it merges.
+  test-arm64:
+    needs: changes
+    if: needs.changes.outputs.suite == 'full'
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [test-unit, test-sim]
+    runs-on: ubuntu-24.04-arm
+    # Each half takes about 14. A test that never ends stops itself
+    # sooner, with its seed (src/test_runner.zig); this is for what no
+    # test program holds.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - run: bash src/scripts/retry.sh sh zig/download.sh
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with: { node-version: '22' }
+      - run: bash src/scripts/retry.sh npm ci
+      # ThreadSanitizer (unit-test's src/handoff_tsan_test.zig, and the
+      # checks below) cannot map its shadow memory with more than 28
+      # bits of mmap randomness, which arm64 runners may have.
+      - run: sudo sysctl -w vm.mmap_rnd_bits=28
+      - run: ./zig/zig build ci -- ${{ matrix.half }}
+      # Two more, one with each half: neither needs what the other did.
+      # The server itself: that it starts, answers, and stops at a fault.
+      - if: matrix.half == 'test-sim'
+        run: ./zig/zig build test-integration
+      # The core's transfer test at its full count, on aarch64, where
+      # the order of two processes' stores is not the processor's gift.
+      - if: matrix.half == 'test-sim'
+        run: ./zig/zig build test-transfer-full
+      # Rule H on aarch64 (src/scripts/handoff_checks.sh): the rule as
+      # C11 threads, natively and under ThreadSanitizer, the controls of
+      # the core's own test under it, and every sequentially consistent
+      # load and store of the core's and the servers' words compiled to
+      # ldar and stlr, counted exactly.
+      - if: matrix.half == 'test-unit'
+        run: bash src/scripts/handoff_checks.sh ruleh tsan disasm
+
+  # The Rust SDK (packages/rust/sdk/) on the toolchain
+  # packages/rust/rust-toolchain.toml pins: rustfmt, clippy with every
+  # warning an error, and its tests against packages/vectors/
+  # (src/scripts/test_rust.sh, `zig build test-rust` in the gates). On
+  # x86-64 and arm64 Linux, both free runners on a public repository; no
+  # Zig is needed. And each SDK's calls against the one list of them
+  # (packages/vectors/surface.json, `zig build test-surface` in the
+  # gates): here, because this job has the toolchain that reads Rust's;
+  # once, because what an SDK declares is no machine's. The toolchain is
+  # installed by name from the pin, so CI runs what the pin says; the
+  # scripts then refuse any other rustc.
+  rust:
+    needs: changes
+    if: needs.changes.outputs.suite == 'full'
+    strategy:
+      matrix:
+        os: ['ubuntu-latest', 'ubuntu-24.04-arm']
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: rustup (when the runner has none)
+        run: |
+          if ! command -v rustup >/dev/null 2>&1; then
+            bash src/scripts/retry.sh curl --proto '=https' --tlsv1.2 -sSf -o "$RUNNER_TEMP/rustup.sh" https://sh.rustup.rs
+            bash src/scripts/retry.sh sh "$RUNNER_TEMP/rustup.sh" -y --profile minimal --default-toolchain none
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+      - name: the pinned toolchain
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' packages/rust/rust-toolchain.toml)
+          bash src/scripts/retry.sh rustup toolchain install "$channel" --profile minimal --component clippy,rustfmt
+      - run: bash src/scripts/test_rust.sh
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        if: matrix.os == 'ubuntu-latest'
+        with: { node-version: '22' }
+      # The TypeScript compiler this lockfile pins reads TypeScript's.
+      - name: each SDK's calls are the list's
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          bash src/scripts/retry.sh npm ci
+          npx --no -- tsx src/scripts/surface_check.ts
+          npx --no -- tsx src/scripts/surface_check_test.ts
+
+  # Rule H, the shared-memory hand-off: what is not a Zig test
+  # (src/scripts/handoff_checks.sh). The two models' output compared
+  # with the committed one, the rule's rows safe and every control
+  # failing; ruleh.c natively and under ThreadSanitizer, with its
+  # controls required to fail; and the three litmus tests under herd7's
+  # RC11 model, with their controls. herd7 is built
+  # from its source at a pinned commit: it has no Ubuntu package, and
+  # opam's repository is not needed for it (Ubuntu ships its OCaml,
+  # dune, menhir and zarith).
+  handoff:
+    needs: changes
+    if: needs.changes.outputs.suite == 'full'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      # 12 to 36 s. A slow mirror took 26 minutes once (2026-12-28): it
+      # fails instead, and a re-run is given another machine. 15 minutes
+      # and not 5: on 2026-12-31 the mirror gave 135 KB a second for
+      # hours, three jobs in a row passed 5, and a re-run was no help.
+      - timeout-minutes: 15
+        run: bash src/scripts/retry.sh sudo sh -c 'apt-get update && apt-get install -y ocaml-dune menhir libmenhir-ocaml-dev libzarith-ocaml-dev'
+      - name: herd7 (herdtools7 7.59+1)
+        run: |
+          mkdir -p "$RUNNER_TEMP/herdtools7" && cd "$RUNNER_TEMP/herdtools7"
+          git init --quiet
+          bash "$GITHUB_WORKSPACE/src/scripts/retry.sh" git fetch --quiet --depth 1 https://github.com/herd/herdtools7.git 42ebda15f16d7b63073e80cc168fd56c6271f63e
+          git checkout --quiet FETCH_HEAD
+          make Version.ml
+          dune build --root . herd/herd.exe
+          echo "HERD7=$RUNNER_TEMP/herdtools7/_build/default/herd/herd.exe" >> "$GITHUB_ENV"
+          echo "HERD7_LIBDIR=$RUNNER_TEMP/herdtools7/herd/libdir" >> "$GITHUB_ENV"
+      # Harmless where not needed (see test-arm64).
+      - run: sudo sysctl -w vm.mmap_rnd_bits=28
+      - run: bash src/scripts/handoff_checks.sh models ruleh litmus
+
+  # `ci -- clients` but for test-project, which is the next job; and
+  # test-production, which a part of test-project does not have.
+  clients:
+    needs: changes
+    if: needs.changes.outputs.suite == 'full'
+    strategy:
+      matrix:
+        include:
+          - { os: 'ubuntu-latest', node: '22' }
+          - { os: 'ubuntu-latest', node: '26' }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - run: bash src/scripts/retry.sh sh zig/download.sh
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with: { node-version: '${{ matrix.node }}' }
+      # test-client's pages test reads pages with the parse5 this
+      # lockfile pins.
+      - run: bash src/scripts/retry.sh npm ci
+      - run: ./zig/zig build ci -- examples
+      # The adapter's own tests, on the newest Node. On the oldest they
+      # are part of `ci -- test-sim` (the job `test`).
+      - if: matrix.node != '22'
+        run: ./zig/zig build test-adapter
+
+  # The tests that scaffold a project and run it end to end, on four
+  # machines. A part is every fourth test of the list compiled into the
+  # test program, so a new test is in one; the build fails a part that did
+  # not run each of its tests once, or that has none (`SharedCheck`,
+  # build.zig). Three processes, one more than the build gives four cores
+  # by itself (`project_processes_for_machine`): nothing else runs here,
+  # and about half of a test's time it waits.
+  test-project:
+    needs: changes
+    if: needs.changes.outputs.suite == 'full'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ['1/4', '2/4', '3/4', '4/4']
+        node: ['22', '26']
+    # The oldest Node's jobs are named as before there were two:
+    # `test-project (1/4)`. The newest's say so: `test-project (1/4, node 26)`.
+    name: test-project (${{ matrix.part }}${{ matrix.node != '22' && format(', node {0}', matrix.node) || '' }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - run: bash src/scripts/retry.sh sh zig/download.sh
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with: { node-version: '${{ matrix.node }}' }
+      - run: bash src/scripts/retry.sh npm ci
+      # `kissly check` runs a worker's own code in a network of its own
+      # (src/check_worker_sandbox.zig), which Ubuntu 24.04 refuses a plain
+      # user until this is set. Without it `check` says so and runs no
+      # worker, and the tests of project_tests_check_workers.zig hold only
+      # that.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: ./zig/zig build test-project -Dtest-project-processes=3 -Dtest-project-part=${{ matrix.part }}
+
+  # What `devhub` and `coverage` would refuse, found before main has the
+  # change: both run on main alone, and there it is too late. The rest of
+  # the suite does not hold it:
+  #   - each fuzzer passes with coverage's events and its fixed seed
+  #     (longer runs than `fuzz -- smoke`'s);
+  #   - a release build of the server and of the benchmarks compiles and
+  #     runs, the server answers the load benchmark, and every figure the
+  #     dashboard is sent is reported.
+  # The figures are printed and go nowhere: no secret is given here. What
+  # only reports stays with main: kcov's report, and the bridge compared
+  # with the commit before.
+  dry-run:
+    needs: changes
+    if: needs.changes.outputs.suite == 'full' && github.ref != 'refs/heads/main'
+    # As `devhub` and `coverage`.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      # Full history: as in `devhub`.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with: { fetch-depth: 0 }
+      - run: bash src/scripts/retry.sh sh zig/download.sh
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with: { node-version: '22' }
+      - run: bash src/scripts/retry.sh npm ci
+      - timeout-minutes: 15
+        run: bash src/scripts/retry.sh sudo sh -c 'apt-get update && apt-get install -y valgrind'
+      - run: ./zig/zig build scripts -- coverage --skip-kcov
+      # Last: it empties .zig-cache.
+      - run: ./zig/zig build scripts -- devhub --sha="$GITHUB_SHA" --dry-run
+
+  # Phase F of docs/plans/benchmark-tracking.md: on main, a MetricBatch
+  # entry pushed to hireAlanAyala/kissly-devhubdb via upload_run. Requires
+  # the DEVHUBDB_PAT secret registered per plan's "Blocking on human"
+  # section. `dry-run`, above, holds the rest of it before main.
+  #
+  # The benchmarks have the machine to themselves: coverage is a job of
+  # its own (`coverage`).
+  #
+  # Failure on main without DEVHUBDB_PAT is loud-but-contained: only
+  # this job fails, test/clients are unaffected. That's the expected
+  # state until the PAT lands.
