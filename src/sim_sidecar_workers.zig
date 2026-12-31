@@ -34,6 +34,7 @@ const one_slot_handle_pending = sidecar_harness.one_slot_handle_pending;
 const run_server_ticks = sidecar_harness.run_server_ticks;
 const fill_pending_index = sidecar_harness.fill_pending_index;
 const worker_query = sidecar_harness.worker_query;
+const worker_ask = sidecar_harness.worker_ask;
 
 /// What the run named, in the tests where it names one.
 const named_data = "{\"charge_id\":\"ch_1\"}";
@@ -1444,6 +1445,31 @@ test "worker: a handle that dispatches a body that is not JSON is refused, nothi
     try std.testing.expectEqual(@as(u8, 0), h.server.pending_index.len);
 }
 
+test "worker: a handle that dispatches no data at all is refused, nothing applied" {
+    // A worker's data is always there: JSON, at the least `null` or
+    // `{}`. Args that end at the id are stopped where they are
+    // dispatched, so no log entry and no worker CALL ever holds one.
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true });
+    defer h.deinit();
+
+    h.connect_sidecar();
+    h.connect_http();
+    const op_before = h.wal.?.op;
+    const refused = marks.check("with a body that is not JSON");
+    h.sidecar.dispatch_worker_name = worker_name;
+    h.sidecar.dispatch_args_override = &worker_dispatch_id_bytes;
+    defer h.sidecar.dispatch_args_override = null;
+
+    h.inject_post();
+    const resp = h.wait_response() orelse return error.TestUnexpectedResult;
+    h.sidecar.dispatch_worker_name = null;
+    try refused.expect_hit();
+    try resp.expect_failure(.failed);
+    try std.testing.expectEqual(op_before, h.wal.?.op);
+    try std.testing.expectEqual(@as(u8, 0), h.server.pending_index.len);
+}
+
 /// `worker_dispatch_id` as the 16 bytes that begin a dispatch's args.
 const worker_dispatch_id_bytes = sidecar_harness.worker_dispatch_args[0..16].*;
 
@@ -2194,6 +2220,65 @@ test "worker: one that asks one query more than it has fails, as one that threw"
         try std.testing.expectEqual(kills_before + 1, h.kills().len);
         try std.testing.expectEqual(killed_id, h.kills()[kills_before]);
         try std.testing.expectEqual(handled_before + 1, h.sidecar.submitted_handle_calls);
+        h.prepare_next_request();
+    }
+}
+
+test "worker: a QUERY with bytes left over after its last parameter is not run: the run fails" {
+    // A frame is exactly as long as its fields say. Run without them, the
+    // bytes would be an adapter's fault that nobody is told of.
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true });
+    defer h.deinit();
+
+    try h.failures_record(8, false);
+    h.connect_sidecar();
+    h.connect_http();
+
+    const asks = [_]sidecar_harness.WorkerAsk{
+        .{ .sql = "SELECT 1", .bytes_after = "\x00" },
+        .{ .sql = "SELECT ?1", .params = &.{.{ .text = "a" }}, .bytes_after = "x" },
+        // What is left over is one more parameter, whole.
+        .{
+            .sql = "SELECT ?1",
+            .params = &.{.{ .integer = 7 }},
+            .bytes_after = &.{@intFromEnum(protocol.TypeTag.null)},
+        },
+    };
+    for (&asks) |*ask| {
+        const op_dispatched = (try h.dispatch_worker()) - 1;
+        const index = h.worker_in_flight_index().?;
+        const entry = &h.server.worker_dispatch.entries[index];
+        const handled_before = h.sidecar.submitted_handle_calls;
+
+        // The same QUERY without them runs.
+        var ask_exact = ask.*;
+        ask_exact.bytes_after = "";
+        try std.testing.expect(worker_ask(&h, 0, &ask_exact).? == .rows);
+        try std.testing.expectEqual(@as(u32, 1), entry.queries);
+
+        // With them it is not answered, and the run is stopped.
+        const refused = marks.check("its turn handed over with no QUERY of its own");
+        try std.testing.expect(worker_ask(&h, 1, ask) == null);
+        try refused.expect_hit();
+        try std.testing.expectEqual(@as(u32, 1), entry.queries);
+        try std.testing.expect(entry.state == .stopping);
+        try std.testing.expect(h.worker_slot_cancelled(index));
+
+        h.run_until(submitted_settled);
+        try std.testing.expectEqual(handled_before + 1, h.sidecar.submitted_handle_calls);
+        try expect_failure_operation_committed(
+            &h,
+            worker_operation,
+            .threw,
+            "its answer is not one a worker may give",
+            op_dispatched,
+        );
+        const cause = @intFromEnum(failure_record.Cause.answer_violation);
+        try std.testing.expectEqual(cause, h.failure_newest().?.cause);
+
+        h.worker_stopped_answer(index);
+        try std.testing.expect(h.worker_lifecycle_settles());
         h.prepare_next_request();
     }
 }

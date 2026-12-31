@@ -165,7 +165,8 @@ failing with the fault put back. "Open" says what a row still lacks.
 | Zig: its test of the parameter vectors passed over 14 of 15 `sources` rows and every `lists` row | `bytes`: a case of each kind is damaged, and only rows the vectors mark may be passed over | `vectors_test.zig`, "each value, source and list a statement binds" | open: not confirmed by its author yet |
 | Zig: the build let `catch { return; }` through, a catch that says nothing | open: `phase-says` | open: its author mends it next | open |
 | Zig: a page gets no client build step | open: no rule yet ("the same markup gives the same bytes after the build in every language") | open: the build's, on its own branch | open |
-| Server: a worker's QUERY with bytes after its last parameter is run (`protocol.zig` `parse_query_payload`, `storage.zig` `bind_raw_values`) | not the kit's | open: read, not run | open |
+| Server: a worker's QUERY with bytes after its last parameter was run | not the kit's: the server reads it. `parse_query_payload` in `src/dte/protocol.zig` refuses it | "worker: a QUERY with bytes left over after its last parameter is not run: the run fails" in `src/sim_sidecar_workers.zig`; the unit test beside the reader; `fuzz_query_over` in `src/worker_dispatch_fuzz.zig` | the simulation test before the mend; the fuzzer on seed 167 with the check out |
+| Server: a dispatch whose args end at the id, so a worker with no data | not the kit's: the server refuses it where it is dispatched, as a body that is not JSON | "worker: a handle that dispatches no data at all is refused, nothing applied" in `src/sim_sidecar_workers.zig` | open: it passed when written, the refusal was there already |
 | Kit: the kept report held a count that changed with the seed | `controls.json`, `kept-stale`; the report is made again on every run | | when found |
 | Kit: the control for `after-throw` was missed 1 run in 5 | its three controls; 8 runs on new seeds | | when found |
 | Kit: TypeScript's fuzz test gave the row reader a buffer exactly as long as its input, so reading past the end could not show | `call_cut_test.ts` sends a longer CALL before each cut one | | with the guards out |
@@ -175,8 +176,26 @@ failing with the fault put back. "Open" says what a row still lacks.
 Relatives looked for, by reading every reader of a frame (TypeScript, the
 server, Rust): no other reader goes past its bytes. Rust's readers hold
 every length and refuse what is left over; what Rust lacks is a test that
-cuts at every byte in order. The server's reader of a worker's QUERY is
-the one open row above.
+cuts at every byte in order. The server's reader of a worker's QUERY was
+the one that did, and is mended. With that mend a QUERY whose parameters
+are cut short or carry an unknown type fails the run; before, it was
+answered as a query that failed. The server's other readers of a
+sidecar's frames refuse what is left over: a handle's answer, a route's
+answer and its declarations, a failure, a declined route, a worker's
+RESULT, READY. Two of those have thin tests: the answer to a submitted
+operation's prefetch is refused by the check a route's answer uses and
+has no test of its own, and a READY of the wrong length has a unit test
+only.
+
+A worker's data is always there, JSON, at the least `null` or `{}`. No
+handle can dispatch without it today: a Zig handle gives a struct, which
+is written as an object, and a sidecar's dispatch that ends at its id is
+refused. A log written before the server took JSON only (log format 5
+and older) could hold a dispatch with no data. Such a log does not stop
+a start, and no CALL is sent for it: the dispatch is ended as one that
+got no answer. What is left is that the body of the operation that
+reports its failure is then not JSON (`"data":` with nothing after it).
+Read, not run; not mended, since no such log is known to exist.
 
 ## The page to read alone
 

@@ -3848,6 +3848,8 @@ pub const WorkerAsk = struct {
     sql: []const u8 = "",
     mode: protocol.WorkerQueryMode = .query_all,
     params: []const protocol.Value = &.{},
+    /// Bytes past the QUERY's last parameter: no field says they are there.
+    bytes_after: []const u8 = "",
 };
 
 /// `worker_query` for any question: the answer, until the next one, or null
@@ -3923,6 +3925,8 @@ fn worker_query_hand(h: *TestHarness, index: u8, query_id: u16, ask: *const Work
     frame[14 + sql.len] = @intCast(ask.params.len);
     var len = 15 + sql.len;
     for (ask.params) |value| len = protocol.write_value(frame, len, value).?;
+    stdx.copy_disjoint(.exact, u8, frame[len..][0..ask.bytes_after.len], ask.bytes_after);
+    len += ask.bytes_after.len;
     const core = h.worker_core(index);
     switch (core.stopped(ticket)) {
         .ok => {

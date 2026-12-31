@@ -7,7 +7,8 @@
 //! short, another tag, nothing): each fails the run at once. They write
 //! without handing anything over (nothing is read), hand the turn over
 //! with QUERYs the server refuses up to and past the query limit, and
-//! with turns that hold no QUERY of the run (the run is cut short).
+//! with turns that hold no QUERY of the run, or one with bytes left over
+//! after its last parameter (the run is cut short, the query not run).
 //! Time passes; runs past their deadline, and runs cut short, are
 //! stopped (`cancel = g`); a stopped run's process hands over a QUERY
 //! (it is waited on still), or finishes, with its RESULT, another's, or
@@ -107,6 +108,7 @@ const Counters = struct {
     ends_malformed: u64 = 0,
     ends_queries: u64 = 0,
     ends_query_malformed: u64 = 0,
+    ends_query_over: u64 = 0,
     finished_then_closed: u64 = 0,
     ends_deadline: u64 = 0,
     ends_process: u64 = 0,
@@ -192,6 +194,8 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
             fuzz_process_closes(&fuzz);
         } else if (action < 92) {
             fuzz_process_reaped(&fuzz);
+        } else if (action < 96) {
+            fuzz_query_over(&fuzz);
         } else {
             // Nothing written since, or only by a process that is gone:
             // nothing changes.
@@ -209,20 +213,22 @@ pub fn main(allocator: std.mem.Allocator, args: FuzzArgs) !void {
     const c = &fuzz.counters;
     log.info("Worker dispatch fuzz: dispatches={d} (no process {d}) " ++
         "ends none={d} named={d} threw={d} malformed={d} queries={d} query malformed={d} " ++
-        "deadline={d} process={d} rejected={d} refused_queries={d} " ++
+        "query over={d} deadline={d} process={d} rejected={d} refused_queries={d} " ++
         "late={d} settled empty={d} result={d} ignored={d} closed={d} kills={d} " ++
         "held then reaped={d} reaped first={d} sent after the reap={d}", .{
-        c.dispatches,    c.dispatches_no_process, c.ends_none,
-        c.ends_named,    c.ends_threw,            c.ends_malformed,
-        c.ends_queries,  c.ends_query_malformed,  c.ends_deadline,
-        c.ends_process,  c.rejected,              c.refused_queries,
-        c.late_answers,  c.stops_settled_empty,   c.stops_settled_result,
-        c.stops_ignored, c.stops_closed,          c.kills,
-        c.held_reaped,   c.reaped_first,          c.sent_after_reap,
+        c.dispatches,           c.dispatches_no_process, c.ends_none,
+        c.ends_named,           c.ends_threw,            c.ends_malformed,
+        c.ends_queries,         c.ends_query_malformed,  c.ends_query_over,
+        c.ends_deadline,        c.ends_process,          c.rejected,
+        c.refused_queries,      c.late_answers,          c.stops_settled_empty,
+        c.stops_settled_result, c.stops_ignored,         c.stops_closed,
+        c.kills,                c.held_reaped,           c.reaped_first,
+        c.sent_after_reap,
     });
     assert(c.dispatches > 0);
     assert(c.ends_none + c.ends_named + c.ends_threw > 0);
     assert(c.ends_malformed > 0);
+    assert(c.ends_query_over > 0);
     assert(c.ends_deadline > 0);
     assert(c.rejected > 0);
     assert(c.held_reaped > 0);
@@ -709,21 +715,86 @@ fn fuzz_not_an_answer(fuzz: *Fuzz) void {
             end_release(fuzz, slot);
         },
         .turn => {
-            const entry = &wd.entries[slot];
-            assert(entry.state == .in_flight);
-            assert(entry.run_failure == .query_malformed);
-            assert(entry.answered_tick == fuzz.tick);
-            assert(wd.take_completed() == null);
-            assert(wd.take_cut_short().? == entry);
-            run_end(fuzz, slot);
-            wd.stop(entry, fuzz.tick, grace_ticks);
-            run.state = .stopping;
-            run.stop_tick = fuzz.tick;
-            // It handed the turn over: it waits, and finds the stop.
-            run.waiting = true;
+            turn_cuts_short(fuzz, slot);
             fuzz.counters.ends_query_malformed += 1;
         },
     }
+}
+
+/// The turn the process of the run in `slot` handed over, just polled,
+/// held no QUERY: the run is cut short, and stopped as at a deadline.
+fn turn_cuts_short(fuzz: *Fuzz, slot: u8) void {
+    const wd = fuzz.wd;
+    const run = &fuzz.models[slot];
+    const entry = &wd.entries[slot];
+    assert(entry.state == .in_flight);
+    assert(entry.run_failure == .query_malformed);
+    assert(entry.answered_tick == fuzz.tick);
+    assert(entry.queries == run.queries);
+    assert(wd.take_completed() == null);
+    assert(wd.take_cut_short().? == entry);
+    run_end(fuzz, slot);
+    wd.stop(entry, fuzz.tick, grace_ticks);
+    run.state = .stopping;
+    run.stop_tick = fuzz.tick;
+    // It handed the turn over: it waits, and finds the stop.
+    run.waiting = true;
+}
+
+/// A value of any type a parameter may be.
+fn value_random(fuzz: *Fuzz) protocol.Value {
+    return switch (fuzz.prng.enum_uniform(protocol.TypeTag)) {
+        .integer => .{ .integer = @bitCast(fuzz.prng.int(u64)) },
+        .float => .{ .float = @bitCast(fuzz.prng.int(u64)) },
+        .text => .{ .text = data_random(fuzz, len_random(fuzz, 0, 64)) },
+        .blob => .{ .blob = data_random(fuzz, len_random(fuzz, 0, 64)) },
+        .null => .null,
+    };
+}
+
+/// A QUERY the server would run, of any mode and any parameters, with
+/// bytes left over after the last: any bytes, or one more parameter
+/// whole. A frame is exactly as long as its fields say: it is not
+/// answered, the database is never asked (`DummyStorage` stops the
+/// fuzzer if it is), and the run is cut short.
+fn fuzz_query_over(fuzz: *Fuzz) void {
+    const slot = pick_writer(fuzz, .in_flight, .live) orelse return;
+    const wd = fuzz.wd;
+    const run = &fuzz.models[slot];
+    const params_max = 8;
+    var payload: [128 + (params_max + 1) * (1 + 2 + 64)]u8 = undefined;
+    const sql = "SELECT 1";
+    const params_count = fuzz.prng.range_inclusive(u8, 0, params_max);
+    std.mem.writeInt(u16, payload[0..2], fuzz.prng.int(u16), .big); // query_id.
+    std.mem.writeInt(u16, payload[2..4], sql.len, .big);
+    stdx.copy_disjoint(.exact, u8, payload[4..][0..sql.len], sql);
+    payload[4 + sql.len] = @intFromEnum(fuzz.prng.enum_uniform(protocol.WorkerQueryMode));
+    payload[5 + sql.len] = params_count;
+    var len: usize = 6 + sql.len;
+    for (0..params_count) |_| len = protocol.write_value(&payload, len, value_random(fuzz)).?;
+    // Without what is left over it is a QUERY.
+    assert(protocol.parse_query_payload(payload[0..len]) != null);
+
+    const len_exact = len;
+    if (fuzz.prng.boolean()) {
+        len = protocol.write_value(&payload, len, value_random(fuzz)).?;
+    } else {
+        const over = len_random(fuzz, 1, 64);
+        stdx.copy_disjoint(.exact, u8, payload[len..][0..over], data_random(fuzz, over));
+        len += over;
+    }
+    assert(len > len_exact);
+
+    const pair = &wd.region.?.slots[slot];
+    const reply = pair.header.reply;
+    const frame = frame_build(query_tag, run.request_id, payload[0..len]);
+    const stood = core_of(fuzz, slot).query(run.ticket, frame);
+    assert(stood == .ok);
+    wd.poll_completions(&DummyStorage{}, fuzz.tick);
+    // Not answered: neither rows, nor why there are none.
+    assert(pair.header.reply == reply);
+    turn_cuts_short(fuzz, slot);
+    fuzz.counters.ends_query_over += 1;
 }
 
 /// QUERYs that parse, whose SQL is empty or longer than
