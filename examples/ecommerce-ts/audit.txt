@@ -28,7 +28,7 @@ rule     add_collection_member ok  src/add_collection_member.ts         reached 
 rule     cancel_order not_found  src/cancel_order.ts                    reached by order_is_private.test, once
 rule     cancel_order order_not_pending  src/cancel_order.ts            reached by cancel_returns_stock.test, once
 rule     cancel_order order_paid  src/cancel_order.ts                   reached by cancel_charged.test, once
-rule     cancel_order payment_charging  src/cancel_order.ts             reached by cancel_charged.test, once
+rule     cancel_order payment_charging  src/cancel_order.ts             reached by cancel_charged.test, charge_lost.test
 rule     cancel_order payment_unknown  src/cancel_order.ts              reached by cancel_charged.test, once
 rule     cancel_order ok  src/cancel_order.ts                           reached by cancel_returns_stock.test, ended_not_charged.test, order_follows_user.test
 rule     complete_order not_found  src/complete_order.ts                reached by order_is_private.test, once
@@ -38,7 +38,7 @@ rule     complete_order not_paid  src/complete_order.ts                 reached 
 rule     complete_order order_paid  src/complete_order.ts               reached by fail_charged.test, once
 rule     complete_order payment_charging  src/complete_order.ts         reached by fail_charged.test, once
 rule     complete_order payment_unknown  src/complete_order.ts          reached by fail_charged.test, once
-rule     complete_order ok  src/complete_order.ts                       reached by confirm_paid.test, confirmation_email.test, email_sent.test and more
+rule     complete_order ok  src/complete_order.ts                       reached by charge_lost.test, confirm_paid.test, confirmation_email.test and more
 rule     create_collection invalid  src/create_collection.ts            NOT REACHED
 rule     create_collection version_conflict  src/create_collection.ts   NOT REACHED
 rule     create_collection ok  src/create_collection.ts                 reached by collection_members.test, deleted_collection.test
@@ -48,7 +48,7 @@ rule     create_order order_exists  src/create_order.ts                 reached 
 rule     create_order not_found  src/create_order.ts                    reached by deleted_product.test, once
 rule     create_order insufficient_inventory  src/create_order.ts       reached by order_within_stock.test
 rule     create_order total_too_large  src/create_order.ts              reached by order_total_limit.test, once
-rule     create_order ok  src/create_order.ts                           reached by cancel_charged.test, cancel_returns_stock.test, confirm_paid.test and more
+rule     create_order ok  src/create_order.ts                           reached by cancel_charged.test, cancel_returns_stock.test, charge_not_lost.test and more
 rule     create_product invalid  src/create_product.ts                  reached by page_home.test, product_without_price.test
 rule     create_product version_conflict  src/create_product.ts         NOT REACHED
 rule     create_product ok  src/create_product.ts                       reached by cancel_charged.test, cancel_returns_stock.test, collection_members.test and more
@@ -59,22 +59,23 @@ rule     delete_product ok  src/delete_product.ts                       reached 
 rule     get_collection not_found  src/get_collection.ts                reached by deleted_collection.test, once
 rule     get_collection ok  src/get_collection.ts                       reached by deleted_collection.test, once
 rule     get_order not_found  src/get_order.ts                          reached by order_follows_user.test, order_is_private.test
-rule     get_order ok  src/get_order.ts                                 reached by confirm_paid.test, confirmation_email.test, email_sent.test and more
+rule     get_order ok  src/get_order.ts                                 reached by charge_lost.test, confirm_paid.test, confirmation_email.test and more
 rule     get_product not_found  src/get_product.ts                      reached by deleted_product.test, once
 rule     get_product ok  src/get_product.ts                             reached by image_failed.test, image_of_another.test, image_ready.test
 rule     get_product_inventory not_found  src/get_product_inventory.ts  NOT REACHED
 rule     get_product_inventory ok  src/get_product_inventory.ts         NOT REACHED
 rule     image_failed not_found  src/image_failed.ts                    NOT REACHED
-rule     image_failed ignored  src/image_failed.ts                      NOT REACHED
+rule     image_failed ignored  src/image_failed.ts                      reached by image_superseded.test, once
 rule     image_failed ok  src/image_failed.ts                           reached by image_failed.test, once
 rule     image_processed ignored  src/image_processed.ts                reached by image_of_another.test, once
-rule     image_processed ok  src/image_processed.ts                     reached by image_failed.test, image_ready.test
+rule     image_processed ok  src/image_processed.ts                     reached by image_failed.test, image_ready.test, image_superseded.test
 rule     list_collections ok  src/list_collections.ts                   NOT REACHED
 rule     list_orders ok  src/list_orders.ts                             NOT REACHED
 rule     list_products ok  src/list_products.ts                         reached by deleted_product.test, once
 rule     logout ok  src/logout.ts                                       NOT REACHED
 rule     logout_everywhere not_signed_in  src/logout_everywhere.ts      NOT REACHED
 rule     logout_everywhere ok  src/logout_everywhere.ts                 reached by logout_everywhere.test, once
+rule     mark_lost_charges ok  src/mark_lost_charges.ts                 reached by charge_lost.test, charge_not_lost.test, code_expires.test and more
 rule     order_email_failed not_found  src/order_email_failed.ts        NOT REACHED
 rule     order_email_failed ignored  src/order_email_failed.ts          NOT REACHED
 rule     order_email_failed ok  src/order_email_failed.ts               reached by confirmation_email.test, once
@@ -83,21 +84,21 @@ rule     order_email_sent ok  src/order_email_sent.ts                   reached 
 rule     page_load_dashboard ok  src/page_load_dashboard.ts             reached by order_is_private.test, page_home.test
 rule     page_load_login ok  src/page_load_login.ts                     reached by code_once.test, logout_everywhere.test
 rule     payment_charged ignored  src/payment_charged.ts                NOT REACHED
-rule     payment_charged ok  src/payment_charged.ts                     reached by cancel_charged.test, confirm_paid.test, confirmation_email.test and more
+rule     payment_charged ok  src/payment_charged.ts                     reached by cancel_charged.test, charge_lost.test, charge_not_lost.test and more
 rule     payment_declined ignored  src/payment_declined.ts              NOT REACHED
 rule     payment_declined ok  src/payment_declined.ts                   reached by cancel_returns_stock.test, confirm_paid.test, ended_not_charged.test and more
 rule     payment_failed not_found  src/payment_failed.ts                NOT REACHED
 rule     payment_failed ignored  src/payment_failed.ts                  NOT REACHED
 rule     payment_failed ok  src/payment_failed.ts                       reached by cancel_charged.test, fail_charged.test, retry_same_charge.test
-rule     purge_login_codes ok  src/purge_login_codes.ts                 reached by code_expires.test, purge_late.test
+rule     purge_login_codes ok  src/purge_login_codes.ts                 reached by charge_lost.test, charge_not_lost.test, code_expires.test and more
 rule     remove_collection_member not_found  src/remove_collection_member.ts  reached by deleted_collection.test, once
 rule     remove_collection_member ok  src/remove_collection_member.ts   NOT REACHED
 rule     request_login_code invalid  src/request_login_code.ts          NOT REACHED
-rule     request_login_code ok  src/request_login_code.ts               reached by code_expires.test, code_guesses.test, code_once.test and more
+rule     request_login_code ok  src/request_login_code.ts               reached by sign_in.steps, code_expires.test, code_guesses.test and more
 rule     retry_payment not_found  src/retry_payment.ts                  reached by order_is_private.test, once
 rule     retry_payment order_not_pending  src/retry_payment.ts          reached by ended_not_charged.test, once
-rule     retry_payment not_retryable  src/retry_payment.ts              reached by retry_same_charge.test, once
-rule     retry_payment ok  src/retry_payment.ts                         reached by cancel_charged.test, confirm_paid.test, fail_charged.test and more
+rule     retry_payment not_retryable  src/retry_payment.ts              reached by charge_lost.test, retry_same_charge.test
+rule     retry_payment ok  src/retry_payment.ts                         reached by cancel_charged.test, charge_lost.test, charge_not_lost.test and more
 rule     transfer_inventory not_found  src/transfer_inventory.ts        NOT REACHED
 rule     transfer_inventory invalid  src/transfer_inventory.ts          NOT REACHED
 rule     transfer_inventory insufficient_inventory  src/transfer_inventory.ts  reached by transfer.test, once
@@ -110,23 +111,23 @@ rule     verify_login_code invalid  src/verify_login_code.ts            NOT REAC
 rule     verify_login_code invalid_code  src/verify_login_code.ts       reached by code_guesses.test, code_once.test, purge_late.test
 rule     verify_login_code code_expired  src/verify_login_code.ts       reached by code_expires.test, purge_late.test
 rule     verify_login_code too_many_guesses  src/verify_login_code.ts   reached by code_guesses.test, once
-rule     verify_login_code ok  src/verify_login_code.ts                 reached by code_expires.test, code_guesses.test, code_once.test and more
-rule     charge_payment given  src/charge_payment.ts                    reached by cancel_charged.test, cancel_returns_stock.test, confirm_paid.test and more
+rule     verify_login_code ok  src/verify_login_code.ts                 reached by sign_in.steps, code_expires.test, code_guesses.test and more
+rule     charge_payment given  src/charge_payment.ts                    reached by cancel_charged.test, cancel_returns_stock.test, charge_lost.test and more
 rule     charge_payment ends payment_charged ignored  src/payment_charged.ts  nothing saved, and `payment_failed` did not run
 rule     charge_payment ends payment_declined ignored  src/payment_declined.ts  nothing saved, and `payment_failed` did not run
-rule     process_image given  src/process_image.ts                      reached by image_failed.test, image_of_another.test, image_ready.test
+rule     process_image given  src/process_image.ts                      reached by image_failed.test, image_of_another.test, image_ready.test and more
 rule     process_image ends image_processed ignored  src/image_processed.ts  nothing saved, and `image_failed` did not run
 rule     send_order_email given  src/send_order_email.ts                reached by confirmation_email.test, email_sent.test, email_too_long.test
 rule     send_order_email ends order_email_sent ignored  src/order_email_sent.ts  nothing saved, and `order_email_failed` did not run
 rule     src/cancel_order.ts assert(ctx.prefetched.items.length <= order_products_max)  ran in cancel_returns_stock.test, ended_not_charged.test, order_follows_user.test
 rule     src/complete_order.ts assert(ctx.prefetched.items.length <= order_products_max)  ran in fail_returns_stock.test
-rule     src/create_order.ts assert(products.length <= items.length)    ran in cancel_charged.test, cancel_returns_stock.test, confirm_paid.test and more
-rule     src/create_order.ts assert(productById.size === products.length)  ran in cancel_charged.test, cancel_returns_stock.test, confirm_paid.test and more
-rule     src/image_processed.ts assert(product !== null)                ran in image_failed.test, image_of_another.test, image_ready.test
-rule     src/money.ts assert(Number.isSafeInteger(cents))               ran in confirm_paid.test, confirmation_email.test, email_sent.test and more
-rule     src/money.ts assert(cents >= 0)                                ran in confirm_paid.test, confirmation_email.test, email_sent.test and more
+rule     src/create_order.ts assert(products.length <= items.length)    ran in cancel_charged.test, cancel_returns_stock.test, charge_not_lost.test and more
+rule     src/create_order.ts assert(productById.size === products.length)  ran in cancel_charged.test, cancel_returns_stock.test, charge_not_lost.test and more
+rule     src/image_processed.ts assert(product !== null)                ran in image_failed.test, image_of_another.test, image_ready.test and more
+rule     src/money.ts assert(Number.isSafeInteger(cents))               ran in charge_lost.test, confirm_paid.test, confirmation_email.test and more
+rule     src/money.ts assert(cents >= 0)                                ran in charge_lost.test, confirm_paid.test, confirmation_email.test and more
 rule     src/order_email_sent.ts assert(order !== null)                 ran in email_sent.test, email_too_long.test
-rule     src/payment_charged.ts assert(order !== null)                  ran in cancel_charged.test, confirm_paid.test, confirmation_email.test and more
+rule     src/payment_charged.ts assert(order !== null)                  ran in cancel_charged.test, charge_lost.test, charge_not_lost.test and more
 rule     src/payment_declined.ts assert(order !== null)                 ran in cancel_returns_stock.test, confirm_paid.test, ended_not_charged.test and more
 rule     products id PRIMARY KEY  schema.sql                            held by the database
 rule     products product_price_not_negative CHECK (price_cents >= 0)  schema.sql  held by the database
@@ -206,6 +207,7 @@ writes   orders.status create_order  src/create_order.ts                in a new
 writes   orders.timeout_at create_order  src/create_order.ts            in a new row
 writes   orders.payment_ref create_order  src/create_order.ts           in a new row
 writes   orders.payment_status create_order  src/create_order.ts        in a new row
+writes   orders.payment_status mark_lost_charges  src/mark_lost_charges.ts  in a row there is
 writes   orders.payment_status payment_charged  src/payment_charged.ts  in a row there is
 writes   orders.payment_status payment_declined  src/payment_declined.ts  in a row there is
 writes   orders.payment_status payment_failed  src/payment_failed.ts    in a row there is
@@ -221,6 +223,8 @@ writes   orders.email_status order_email_failed  src/order_email_failed.ts  in a
 writes   orders.email_status order_email_sent  src/order_email_sent.ts  in a row there is
 writes   orders.visitor create_order  src/create_order.ts               in a new row
 writes   orders.user_id create_order  src/create_order.ts               in a new row
+writes   orders.charge_asked_at_ms create_order  src/create_order.ts    in a new row
+writes   orders.charge_asked_at_ms retry_payment  src/retry_payment.ts  in a row there is
 writes   order_items.order_id create_order  src/create_order.ts         in a new row
 writes   order_items.product_id create_order  src/create_order.ts       in a new row
 writes   order_items.name create_order  src/create_order.ts             in a new row
@@ -338,6 +342,7 @@ reads    orders.id complete_order  src/complete_order.ts                in its S
 reads    orders.id create_order  src/create_order.ts                    in its SQL
 reads    orders.id get_order  src/get_order.ts                          in its SQL
 reads    orders.id list_orders  src/list_orders.ts                      in its SQL
+reads    orders.id mark_lost_charges  src/mark_lost_charges.ts          in its SQL
 reads    orders.id order_email_failed  src/order_email_failed.ts        in its SQL
 reads    orders.id order_email_sent  src/order_email_sent.ts            in its SQL
 reads    orders.id page_load_dashboard  src/page_load_dashboard.ts      in its SQL
@@ -371,6 +376,7 @@ reads    orders.payment_ref page_load_dashboard  src/page_load_dashboard.ts  in 
 reads    orders.payment_status cancel_order  src/cancel_order.ts        in its SQL
 reads    orders.payment_status complete_order  src/complete_order.ts    in its SQL
 reads    orders.payment_status get_order  src/get_order.ts              in its SQL
+reads    orders.payment_status mark_lost_charges  src/mark_lost_charges.ts  in its SQL
 reads    orders.payment_status payment_charged  src/payment_charged.ts  in its SQL
 reads    orders.payment_status payment_declined  src/payment_declined.ts  in its SQL
 reads    orders.payment_status payment_failed  src/payment_failed.ts    in its SQL
@@ -392,6 +398,7 @@ reads    orders.user_id get_order  src/get_order.ts                     in its S
 reads    orders.user_id list_orders  src/list_orders.ts                 in its SQL
 reads    orders.user_id page_load_dashboard  src/page_load_dashboard.ts  in its SQL
 reads    orders.user_id retry_payment  src/retry_payment.ts             in its SQL
+reads    orders.charge_asked_at_ms mark_lost_charges  src/mark_lost_charges.ts  in its SQL
 reads    order_items.order_id cancel_order  src/cancel_order.ts         in its SQL
 reads    order_items.order_id complete_order  src/complete_order.ts     in its SQL
 reads    order_items.product_id cancel_order  src/cancel_order.ts       in its SQL
@@ -444,6 +451,9 @@ query    image_processed UPDATE products  src/image_processed.ts        finds by
 query    list_collections collections  src/list_collections.ts          reads all of collections
 query    list_orders orders  src/list_orders.ts                         reads all of orders
 query    list_products products  src/list_products.ts                   reads all of products
+query    mark_lost_charges lost  src/mark_lost_charges.ts               finds by a range of orders.charge_asked_at_ms where payment_status = 'charging'
+query    mark_lost_charges lost  src/mark_lost_charges.ts               sorts for the last term of ORDER BY
+query    mark_lost_charges UPDATE orders  src/mark_lost_charges.ts      finds by orders.id
 query    order_email_failed order  src/order_email_failed.ts            finds by orders.id
 query    order_email_failed UPDATE orders  src/order_email_failed.ts    finds by orders.id
 query    order_email_sent order  src/order_email_sent.ts                finds by orders.id
@@ -483,8 +493,8 @@ step     products.active (new) -> 1 create_product                      seen in 
 step     products.active 1 -> 0 delete_product                          seen in collection_members.test, deleted_product.test
 step     products.active 0                                              NEVER LEFT in a test
 step     products.image_status (new) -> "" create_product               seen in cancel_charged.test, cancel_returns_stock.test, collection_members.test and more
-step     products.image_status "" -> processing update_product          seen in image_failed.test, image_of_another.test, image_ready.test
-step     products.image_status processing -> ready image_processed      seen in image_failed.test, image_ready.test
+step     products.image_status "" -> processing update_product          seen in image_failed.test, image_of_another.test, image_ready.test and more
+step     products.image_status processing -> ready image_processed      seen in image_failed.test, image_ready.test, image_superseded.test
 step     products.image_status processing -> failed image_failed        seen in image_failed.test, once
 step     products.image_status failed -> processing update_product      seen in image_failed.test, once
 step     products.image_status ready                                    NEVER LEFT in a test
@@ -495,22 +505,23 @@ step     collection_members.removed (new) -> 0 add_collection_member    seen in 
 step     collection_members.removed remove_collection_member            NOT SEEN: it writes this column, and no test saw it change
 step     collection_members.removed 0                                   NEVER LEFT in a test
 step     collection_members.removed 1                                   NEVER ENTERED in a test
-step     orders.status (new) -> pending create_order                    seen in cancel_charged.test, cancel_returns_stock.test, confirm_paid.test and more
-step     orders.status pending -> confirmed complete_order              seen in confirm_paid.test, confirmation_email.test, email_sent.test and more
+step     orders.status (new) -> pending create_order                    seen in cancel_charged.test, cancel_returns_stock.test, charge_not_lost.test and more
+step     orders.status pending -> confirmed complete_order              seen in charge_lost.test, confirm_paid.test, confirmation_email.test and more
 step     orders.status pending -> failed complete_order                 seen in fail_returns_stock.test, once
 step     orders.status pending -> cancelled cancel_order                seen in cancel_returns_stock.test, ended_not_charged.test, order_follows_user.test
 step     orders.status confirmed                                        NEVER LEFT in a test
 step     orders.status failed                                           NEVER LEFT in a test
 step     orders.status cancelled                                        NEVER LEFT in a test
-step     orders.payment_status (new) -> charging create_order           seen in cancel_charged.test, cancel_returns_stock.test, confirm_paid.test and more
-step     orders.payment_status charging -> paid payment_charged         seen in cancel_charged.test, confirm_paid.test, confirmation_email.test and more
+step     orders.payment_status (new) -> charging create_order           seen in cancel_charged.test, cancel_returns_stock.test, charge_not_lost.test and more
+step     orders.payment_status charging -> paid payment_charged         seen in cancel_charged.test, charge_lost.test, charge_not_lost.test and more
 step     orders.payment_status charging -> declined payment_declined    seen in cancel_returns_stock.test, confirm_paid.test, ended_not_charged.test and more
+step     orders.payment_status charging -> unknown mark_lost_charges    seen in charge_lost.test, charge_not_lost.test
 step     orders.payment_status charging -> unknown payment_failed       seen in cancel_charged.test, fail_charged.test, retry_same_charge.test
 step     orders.payment_status declined -> charging retry_payment       seen in confirm_paid.test, order_keeps_price.test, page_retry.test and more
-step     orders.payment_status unknown -> charging retry_payment        seen in cancel_charged.test, fail_charged.test, retry_same_charge.test
+step     orders.payment_status unknown -> charging retry_payment        seen in cancel_charged.test, charge_lost.test, charge_not_lost.test and more
 step     orders.payment_status ""                                       NEVER ENTERED in a test
 step     orders.payment_status paid                                     NEVER LEFT in a test
-step     orders.email_status (new) -> "" create_order                   seen in cancel_charged.test, cancel_returns_stock.test, confirm_paid.test and more
+step     orders.email_status (new) -> "" create_order                   seen in cancel_charged.test, cancel_returns_stock.test, charge_not_lost.test and more
 step     orders.email_status "" -> sending complete_order               seen in confirmation_email.test, email_sent.test, email_too_long.test
 step     orders.email_status sending -> sent order_email_sent           seen in email_sent.test, email_too_long.test
 step     orders.email_status sending -> failed order_email_failed       seen in confirmation_email.test, once

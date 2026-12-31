@@ -126,8 +126,8 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   // which a retry of an attempt whose outcome is not known sends again
   // (retry_payment.ts).
   db.execute(
-    "INSERT INTO orders (id, total_cents, items_len, status, timeout_at, payment_status, charge_key, visitor, user_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?1, ?7, ?8)",
-    [ctx.id, total, items.length, "pending", 0, "charging", ctx.visitor, ctx.user],
+    "INSERT INTO orders (id, total_cents, items_len, status, timeout_at, payment_status, charge_key, visitor, user_id, charge_asked_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?1, ?7, ?8, ?9)",
+    [ctx.id, total, items.length, "pending", 0, "charging", ctx.visitor, ctx.user, ctx.now],
   );
 
   // Create order items.
@@ -146,8 +146,10 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   // neither without the other. A failure of the machine can: the
   // database and the log reach the disk separately, and the server
   // says so at its next start
-  // (docs/internal/decision-wal-dispatch-crash.md). The charge itself
-  // runs afterwards, in the charge_payment worker (charge_payment.ts).
+  // (docs/internal/decision-wal-dispatch-crash.md). An order left so
+  // is found by its `charge_asked_at_ms` (mark_lost_charges.ts). The
+  // charge itself runs afterwards, in the charge_payment worker
+  // (charge_payment.ts).
   worker.charge_payment(ctx.id, { amount: total, key: ctx.id });
 
   return "ok";
