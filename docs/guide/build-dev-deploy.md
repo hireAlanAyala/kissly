@@ -930,14 +930,14 @@ says which, and does not start: try it before you replace the site's.
 | `kissly failures [--data=/var/lib/shop] [<reference>]` | The failures the server kept, newest first, or one in full by its reference ([When something fails](failures.md)) |
 | `kissly create --data=/var/lib/shop` | Make a site's database, once ([Run the built server](#run-the-built-server)) |
 | `kissly reset` | Delete the project's development data: every row, the log and the files people added. `dev` makes a new one. It takes no folder, and it asks the database what it is: it deletes one that `dev` or `start --development` made. A site's is refused, whatever folder `.framework` names: one that `create` or `restore` made, or that a server ran on without `--development`. So is one that does not say, as those made before 2026-12-28 do not: delete such files by hand, once |
-| `kissly trace --port=3000 --seconds=60` | Trace the running server on port 3000 for a minute, then say where the time went ([When a page is slow](#when-a-page-is-slow)) |
+| `kissly trace --port=3000 --seconds=60` | Trace the running server on port 3000 for a minute, then say where the time went ([Profiling actions](#profiling-actions)) |
 | `kissly trace <file>.json` | Say it again of a trace made before |
 | `kissly start --log=debug ...` | Log more: `warn` (warnings and errors), `info` (what it does without the flag), `debug` or `trace` (how long each request took) |
 
-## When a page is slow
+## Profiling actions
 
-Trace the server while the page is asked for, and read which part of
-the work took the time. In the project directory, with the server
+When a page or a save is slow, trace the server while it is asked for, and
+read which part of the work took the time. In the project directory, with the server
 running:
 
 ```
@@ -968,7 +968,7 @@ says where to look:
 
 What a trace does not hold: the queries of a `prefetch` that the server
 runs without asking the sidecar, and the time a request waits before the
-server takes it up. So when a page is slow and no line here is, time its
+server takes it up. So when an action is slow and no line here is, time its
 queries. A request that failed is counted, with the time until the
 server gave up on it.
 
@@ -983,3 +983,31 @@ server gave up on it.
   line of time, open it in a viewer such as <https://ui.perfetto.dev>.
 - A server that `kissly dev` started is a Debug build, slower than the
   one you ship. Measure the one `kissly build` made.
+
+### Find the slow function
+
+When `handle_pending` takes the time, Node's own profiler names the
+function. On your machine, with `kissly dev` running:
+
+1. `pkill -USR1 -f framework-sidecar.ts` lets a profiler reach the process
+   that runs your handlers. Nothing restarts. It reaches every Kissly
+   project of yours that runs, so stop the others first.
+2. In Chrome open `chrome://inspect`, choose `inspect` under
+   `framework-sidecar.ts`, and record in the Performance tab.
+3. Do the slow thing many times, stop the recording, and look for your
+   files' names.
+
+For one recorded request, slow by itself:
+
+```
+NODE_OPTIONS=--cpu-prof kissly replay <reference>
+```
+
+It writes two `.cpuprofile` files in the folder; load them in the same tab.
+A request of a few milliseconds is lost in Node's own start: record many of
+those the first way. `kissly failures --calls` lists the references, and how
+long each took.
+
+- A small function's time may be shown under the function that calls it:
+  Node joins the two when it makes them fast.
+- Not on a site: it opens a debugger to every user of that machine.

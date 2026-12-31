@@ -89,6 +89,7 @@ const fuzz = @import("fuzz_lib.zig");
 const protocol = @import("dte/protocol.zig");
 const constants = @import("dte/constants.zig");
 const shm_process = @import("dte/shm_process.zig");
+const process_fault = @import("dte/testing/process_fault.zig");
 const auth = @import("dte/auth.zig");
 const time_mod = @import("dte/time.zig");
 const wal_mod = @import("dte/wal.zig");
@@ -1319,17 +1320,25 @@ pub const Env = struct {
     /// descriptor is write-only).
     wal_read_fd: std.posix.fd_t,
 
-    /// The simulated sidecar process: its id, and the last CALL it saw
-    /// in each slot.
+    /// The simulated sidecar process: its id, and its side of the request
+    /// region (rule H), made as it connects (`sidecar_connect`).
     process: u64,
-    holders: [Server.pipeline_slots_max]shm_process.Holder,
+    core: shm_process.Core,
+    /// The CALL it took in each slot and has not finished, and whether
+    /// `call_read` has given it to be answered.
+    calls: [Server.pipeline_slots_max]?struct { taken: shm_process.Call, given: bool },
     /// The process's own copies of its CALLs, one per slot: what a CALL
-    /// read in `call_read` is answered from later (`call.args`).
-    call_bufs: [Server.pipeline_slots_max][protocol.frame_max]u8,
+    /// read in `call_read` is answered from later (`call.args`); and one
+    /// to take the next CALL into.
+    frames: [Server.pipeline_slots_max + 1]shm_process.Frame,
+    call_bufs: [Server.pipeline_slots_max + 1][protocol.frame_max]u8,
+    /// Where it builds a RESULT.
+    result_buf: [protocol.frame_max]u8,
     /// The simulated worker process's id: a new one each time it starts.
     worker_process: u64,
-    /// What it keeps of each worker slot (rule H): new with each process.
-    worker_holders: [constants.worker_processes_max]shm_process.Holder,
+    /// Its side of the worker region, made with each process
+    /// (`worker_connect`).
+    worker_core: shm_process.Core,
     /// The handlers' fingerprint the sidecar process states in READY: a
     /// new one stands for a deploy, which releases the dispatches held
     /// (`deploy`).
@@ -1747,9 +1756,9 @@ fn env_init(env: *Env, allocator: std.mem.Allocator, seed: u64) !void {
     env.living_out = false;
     env.process = 0x5100;
     env.handlers_fingerprint = 0;
-    env.holders = @splat(.{});
+    env.calls = @splat(null);
+    for (&env.frames, &env.call_bufs) |*frame, *buf| frame.* = .init(buf);
     env.worker_process = 0x7100;
-    env.worker_holders = @splat(.{});
 
     env.answer = try allocator.alloc(u8, answer_max);
     errdefer allocator.free(env.answer);
@@ -1969,7 +1978,8 @@ pub fn client_close_wait(env: *Env, client: usize) void {
 fn sidecar_connect(env: *Env) void {
     assert(!env.server.sidecar_any_ready());
     env.process += 0x1_0000;
-    env.holders = @splat(.{});
+    env.core = .init(&env.server.shm_bus.region.?.slots, env.process);
+    env.calls = @splat(null);
     // The process before went: a re-render in flight on it was cut,
     // which counts as a failure of its stream, unseen here.
     for (&env.streams) |*stream| {
@@ -2034,30 +2044,23 @@ pub fn sidecar_ensure(env: *Env) void {
     sidecar_connect(env);
 }
 
-/// The request process that is gone, and not reaped, writes a RESULT
-/// into each slot held for it (or whose CALL is out to it still), as a
-/// process that runs on would: whole, its checksum right, so that only
-/// the server's word that the process is gone keeps it from being read.
-/// It is not read: the slot stays as it was, its answer not looked at.
+/// The request process that is gone, and not reaped, finishes the CALLs
+/// it took (their slots are held for it, or their CALL is out to it
+/// still) with a RESULT, as a process that runs on would: whole, for the
+/// request it was asked, so that only the server's word that the process
+/// is gone keeps it from being read. It is not read: the slot stays as
+/// it was, its answer not looked at.
 fn gone_writes(env: *Env) void {
     const bus = &env.server.shm_bus;
-    const region = bus.region.?;
-    for (bus.owners, bus.owner_states, 0..) |owner, state, index| {
-        if (owner != env.process or state != .gone) continue;
-        // A slot held after a broken answer is free in shared memory:
-        // there is no assignment of the process's to finish.
-        const assignment = bus.assignments[index];
-        if (assignment == 0) continue;
-        const slot = &region.slots[index];
-        // It finishes its assignment, as a process that runs on would.
-        if (@atomicLoad(u64, &slot.header.done, .seq_cst) == assignment) continue;
-        const answer = "\x01gone-process";
-        stdx.copy_disjoint(.exact, u8, slot.response[0..answer.len], answer);
-        shm_process.call_answer(slot, assignment, env.process, answer.len);
+    for (&env.calls, 0..) |*held, index| {
+        const call = (held.* orelse continue).taken;
+        if (bus.owners[index] != env.process or bus.owner_states[index] != .gone) continue;
+        assert(bus.assignments[index] == call.ticket.assignment());
+        call_finish(env, call.ticket, result_build(env, call.request_id, 0, "gone-process"));
         tick(env);
         assert(bus.owners[index] == env.process);
         assert(bus.owner_states[index] == .gone);
-        assert(bus.assignments[index] == assignment);
+        assert(bus.assignments[index] == call.ticket.assignment());
         env.stats.gone_writes += 1;
     }
 }
@@ -2067,7 +2070,7 @@ fn gone_writes(env: *Env) void {
 fn worker_connect(env: *Env) void {
     assert(!env.io.clients[worker_client].connected);
     env.worker_process += 0x1_0000;
-    env.worker_holders = @splat(.{});
+    env.worker_core = .init(&env.server.worker_dispatch.region.?.slots, env.worker_process);
     env.io.connect_client(worker_client, sidecar_listen_fd);
     for (0..request_ticks_max) |_| {
         tick(env);
@@ -3102,7 +3105,7 @@ const CallKind = enum { handle_render, route_prefetch, submitted_prefetch };
 
 pub const Call = struct {
     slot: u8,
-    assignment: u64,
+    ticket: shm_process.Ticket,
     request_id: u64,
     kind: CallKind,
     /// The operation's context (its time, visitor and user), which
@@ -3122,26 +3125,41 @@ fn call_next(env: *Env) ?Call {
     return null;
 }
 
-/// The CALL in slot `index` the process has not seen yet, if there is
-/// one: seen from now on.
+/// Take every CALL there is, as a process does at its poll. One given up
+/// before it is taken is finished with nothing by the take (rule H).
+fn calls_take(env: *Env) void {
+    while (true) {
+        const spare = &env.frames[Server.pipeline_slots_max];
+        const call = switch (env.core.take(spare)) {
+            .call => |call| call,
+            .none => break,
+            .busy => unreachable,
+        };
+        const index = call.ticket.slot();
+        std.mem.swap(shm_process.Frame, spare, &env.frames[index]);
+        // Pair: a slot is given again only after its last `done`.
+        assert(env.calls[index] == null);
+        env.calls[index] = .{ .taken = call, .given = false };
+    }
+    // The server writes CALLs whole, and none twice.
+    assert(env.core.refused.get(.unreadable) == 0);
+    assert(env.core.refused.get(.ran_already) == 0);
+}
+
+/// The CALL in slot `index` that the process has not been given to
+/// answer, if there is one: given from now on.
 fn call_read(env: *Env, index: u8) ?Call {
-    const region = env.server.shm_bus.region orelse return null;
-    // One given up before it ran is finished with nothing as it is
-    // taken (rule H).
-    const taken = shm_process.call_take(
-        &region.slots[index],
-        &env.holders[index],
-        env.process,
-        &env.call_bufs[index],
-    );
-    const call = switch (taken) {
-        .call => |call| call,
-        .none, .other => return null,
-        .finished => |why| {
-            assert(why == .cancelled);
-            return null;
-        },
-    };
+    calls_take(env);
+    if (env.calls[index] == null) return null;
+    const held = &env.calls[index].?;
+    if (held.given) return null;
+    const call = held.taken;
+    // Given up since it was taken: it is not run.
+    if (env.core.stopped(call.ticket) == .stopped) {
+        call_finish(env, call.ticket, &.{});
+        return null;
+    }
+    held.given = true;
     const kind = std.meta.stringToEnum(CallKind, call.name) orelse
         @panic("sidecar answer fuzz: a CALL for a function no sidecar has");
     const context = protocol.operation_context_read(call.args).?;
@@ -3150,7 +3168,7 @@ fn call_read(env: *Env, index: u8) ?Call {
     assert(context.now_us == env.server.pipeline_slots[index].now_us);
     return .{
         .slot = index,
-        .assignment = call.assignment,
+        .ticket = call.ticket,
         .request_id = call.request_id,
         .kind = kind,
         .context = context,
@@ -3158,16 +3176,26 @@ fn call_read(env: *Env, index: u8) ?Call {
     };
 }
 
-/// Write a RESULT into the CALL's slot: `[tag][request_id][flag][data]`,
-/// or, for `frame`, exactly these bytes.
+/// The process finishes a CALL it took, with these bytes or none.
+fn call_finish(env: *Env, ticket: shm_process.Ticket, answer: []const u8) void {
+    const finished = env.core.finish(ticket, answer);
+    assert(finished == .ok);
+    env.calls[ticket.slot()] = null;
+}
+
+/// `[tag][request_id][flag][data]` in the process's own memory.
+fn result_build(env: *Env, request_id: u64, flag: u8, data: []const u8) []u8 {
+    const result = env.result_buf[0 .. protocol.result_prefix_size + data.len];
+    result[0] = @intFromEnum(protocol.CallTag.result);
+    std.mem.writeInt(u64, result[1..9], request_id, .big);
+    result[9] = flag;
+    stdx.copy_disjoint(.exact, u8, result[protocol.result_prefix_size..], data);
+    return result;
+}
+
+/// Finish the CALL with a RESULT.
 pub fn result_write(env: *Env, call: Call, flag: u8, data: []const u8) void {
-    const slot = &env.server.shm_bus.region.?.slots[call.slot];
-    slot.response[0] = @intFromEnum(protocol.CallTag.result);
-    std.mem.writeInt(u64, slot.response[1..9], call.request_id, .big);
-    slot.response[9] = flag;
-    stdx.copy_disjoint(.exact, u8, slot.response[protocol.result_prefix_size..][0..data.len], data);
-    const len: u32 = @intCast(protocol.result_prefix_size + data.len);
-    shm_process.call_answer(slot, call.assignment, env.process, len);
+    call_finish(env, call.ticket, result_build(env, call.request_id, flag, data));
 }
 
 /// A RESULT as `result_write` makes it, sent as a frame on the request
@@ -3193,25 +3221,24 @@ fn result_write_socket(env: *Env, call: Call, flag: u8, data: []const u8) void {
 const socket_data_max = 1024;
 
 /// A frame the server reads and cannot use, finished with `done = g`:
-/// refused at once, a violation.
+/// refused at once, a violation. It is stored past the core, which would
+/// refuse the short one itself: the refusal here is the server's.
 fn result_write_unreadable(env: *Env, call: Call) void {
-    const slot = &env.server.shm_bus.region.?.slots[call.slot];
-    var len: u32 = protocol.result_prefix_size;
-    slot.response[0] = @intFromEnum(protocol.CallTag.result);
-    std.mem.writeInt(u64, slot.response[1..9], call.request_id, .big);
+    var result = result_build(env, call.request_id, 0, "");
     switch (env.prng.int_inclusive(u8, 2)) {
         // A flag that is none.
-        0 => slot.response[9] = env.prng.range_inclusive(u8, 4, 255),
+        0 => result[9] = env.prng.range_inclusive(u8, 4, 255),
         // A tag that is not a RESULT's.
-        1 => slot.response[0] = if (env.prng.boolean())
+        1 => result[0] = if (env.prng.boolean())
             @intFromEnum(protocol.CallTag.query)
         else
             env.prng.range_inclusive(u8, 0x14, 255),
         // Too short to be one.
-        2 => len = env.prng.range_inclusive(u32, 1, 4),
+        2 => result = result[0..env.prng.range_inclusive(u32, 1, 4)],
         else => unreachable,
     }
-    shm_process.call_answer(slot, call.assignment, env.process, len);
+    process_fault.answer(&env.core, call.ticket, result);
+    env.calls[call.slot] = null;
 }
 
 /// The worker process answers one of its runs, now and then: a run
@@ -3226,31 +3253,28 @@ pub fn worker_answer_maybe(env: *Env) void {
     if (!env.prng.chance(env.worker_answer)) return;
     if (!worker_ready(env)) return;
     const dispatch = &env.server.worker_dispatch;
-    const region = dispatch.region orelse return;
     const static = struct {
         var buf: [protocol.frame_max]u8 = undefined;
     };
     for (&dispatch.entries, 0..) |*entry, index| {
         if (entry.owner != env.worker_process) continue;
         if (entry.state != .in_flight and entry.state != .stopping) continue;
-        const slot = &region.slots[index];
         // It takes the run and finishes it in one go (rule H): a run it
         // took is never left standing here.
-        const taken = shm_process.call_take(
-            slot,
-            &env.worker_holders[index],
-            env.worker_process,
-            &static.buf,
-        );
+        var frame = shm_process.Frame.init(&static.buf);
+        const cancelled = env.worker_core.refused.get(.cancelled);
+        const taken = env.worker_core.take(&frame);
         switch (entry.state) {
             .in_flight => {
                 const call = taken.call;
-                assert(call.assignment == entry.assignment);
+                assert(call.ticket.slot() == index);
+                assert(call.ticket.assignment() == entry.assignment);
                 worker_answer_run(env, @intCast(index), call);
             },
             .stopping => {
                 // Taken after the stop: finished with nothing at the take.
-                assert(taken.finished == .cancelled);
+                assert(taken == .none);
+                assert(env.worker_core.refused.get(.cancelled) == cancelled + 1);
                 const stopped = entry.dispatch_id();
                 env.server.poll();
                 // Settled, and replaced: its kill is asked at once.
@@ -3319,7 +3343,6 @@ pub fn failure_data(env: *Env) []const u8 {
 fn worker_answer_run(env: *Env, index: u8, call: shm_process.Call) void {
     const dispatch = &env.server.worker_dispatch;
     const entry = &dispatch.entries[index];
-    const slot = &dispatch.region.?.slots[index];
     const id = entry.dispatch_id();
     const worker: App.Operation = @enumFromInt(env.server.pending_index.find(id).?.operation);
     assert(worker.is_worker());
@@ -3344,14 +3367,10 @@ fn worker_answer_run(env: *Env, index: u8, call: shm_process.Call) void {
     }
     const payload_len = protocol.build_worker_result(&payload, result);
     const tag = @intFromEnum(protocol.CallTag.result);
-    shm_process.worker_finish(
-        slot,
-        call.assignment,
-        env.worker_process,
-        tag,
-        call.request_id,
-        payload[0..payload_len],
-    );
+    var frame: [1 + 8 + protocol.worker_result_payload_max]u8 = undefined;
+    const len = shm_process.frame_write(&frame, tag, call.request_id, payload[0..payload_len]);
+    const finished = env.worker_core.finish(call.ticket, frame[0..len]);
+    assert(finished == .ok);
 
     const before = snapshot(env);
     env.server.poll();
@@ -4176,7 +4195,7 @@ fn result_check(
     // Taken: the slot's CALL is over, or the slot has the next one.
     const slot = &env.server.shm_bus.region.?.slots[call.slot];
     assert(!env.server.shm_bus.call_outstanding[call.slot] or
-        @atomicLoad(u64, &slot.header.assignment, .seq_cst) != call.assignment);
+        @atomicLoad(u64, &slot.header.assignment, .seq_cst) != call.ticket.assignment());
 
     const after = snapshot_after(env, before);
     const entry = entry_appended(env, before, after);

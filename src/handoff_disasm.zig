@@ -11,7 +11,8 @@
 
 const shm_process = @import("dte/shm_process.zig");
 const ShmBus = @import("dte/shm_bus.zig").SharedMemoryBusType(.{ .slot_count = 4 });
-const SlotPair = shm_process.RequestsMap.SlotPair;
+const Core = shm_process.Core;
+const Frame = shm_process.Frame;
 
 /// The lowering itself: a sequentially consistent load and store of a
 /// u64, alone.
@@ -23,20 +24,29 @@ export fn probe_store(word: *u64, value: u64) void {
     @atomicStore(u64, word, value, .seq_cst);
 }
 
-/// The process side. The take: `assignment`, `owner`, `assignment`
-/// again, `cancel`; its refusals finish out of line (`finished`). The
-/// finish, with nothing or with an answer: `assignment`, `owner`,
-/// `done`, then the store of `done`.
-export fn process_take(slot: *SlotPair, holder: *shm_process.Holder, process: u64, buf: [*]u8) u8 {
-    return @intFromEnum(shm_process.call_take(slot, holder, process, buf[0..slot.request.len]));
+/// The process side, the core (`shm_process.zig`). Beside rule H's
+/// words it has two of its own, in its own memory, which are counted
+/// with them: `taking` (one thread in a take: stored released as it
+/// leaves) and each slot's `held` (the ticket that is good: loaded
+/// acquired by every call that is given one, stored released as a take
+/// hands its CALL out and as a finish begins its last store).
+///
+/// The take: per slot `assignment`, `owner`, `assignment` again; a slot
+/// that is this process's is claimed out of line (`slot_claim`: `cancel`,
+/// and its refusals finish through `publish`). The finish: `held`,
+/// `cancel` (only while a QUERY stands), then `publish`: `assignment`,
+/// `owner`, `done`, and the stores of `held` and `done`.
+export fn process_take(core: *Core, frame: *Frame) u8 {
+    return @intFromEnum(core.take(frame));
 }
 
-export fn process_finish(slot: *SlotPair, assignment: u64, process: u64) void {
-    shm_process.call_finish_nothing(slot, assignment, process);
+export fn process_finish(core: *Core, ticket: u64, answer: [*]const u8, len: u32) u8 {
+    return @intFromEnum(core.finish(@enumFromInt(ticket), answer[0..len]));
 }
 
-export fn process_answer(slot: *SlotPair, assignment: u64, process: u64, len: u32) void {
-    shm_process.call_answer(slot, assignment, process, len);
+/// Whether a CALL was given up: `held`, then `cancel`.
+export fn process_stopped(core: *Core, ticket: u64) u8 {
+    return @intFromEnum(core.stopped(@enumFromInt(ticket)));
 }
 
 /// The server side: the publish (`owner`, then `assignment`), one
@@ -55,31 +65,15 @@ export fn server_release(bus: *ShmBus, index: u8) void {
 }
 
 /// The worker region's process side, beside the take and finish above
-/// (which it shares). A query: `assignment`, `owner` (still this run's),
-/// `cancel`, then the store of `turn`. A look for its reply: `cancel`,
-/// then `reply`.
-export fn process_worker_query(
-    slot: *SlotPair,
-    assignment: u64,
-    process: u64,
-    k: u64,
-    query: [*]const u8,
-    len: u32,
-) u8 {
-    return @intFromEnum(shm_process.worker_query(slot, assignment, process, k, query[0..len]));
+/// (which it shares). A query: `held`, `cancel`, then `publish`:
+/// `assignment`, `owner`, and the store of `turn`. A look for its reply:
+/// `held`, `cancel`, then `reply`.
+export fn process_worker_query(core: *Core, ticket: u64, query: [*]const u8, len: u32) u8 {
+    return @intFromEnum(core.query(@enumFromInt(ticket), query[0..len]));
 }
 
-export fn process_worker_reply(
-    slot: *SlotPair,
-    assignment: u64,
-    k: u64,
-    request_id: u64,
-    query_id: u16,
-    buf: [*]u8,
-) u8 {
-    const copy = buf[0..slot.request.len];
-    const reply = shm_process.worker_reply(slot, assignment, k, request_id, query_id, copy);
-    return @intFromEnum(reply);
+export fn process_worker_reply(core: *Core, ticket: u64, into: *Frame) u8 {
+    return @intFromEnum(core.reply(@enumFromInt(ticket), into));
 }
 
 /// The worker region's server side: the publish (`owner`, then

@@ -193,7 +193,7 @@ signed in, until you write it.
 | Work at Serious | `level-serious.md` 1,000 |
 | Go up a level | `level-going-up.md` 700 |
 | Write another action, or cut a feature into several | `actions.md` 1,250 |
-| Decide where a rule is kept: status, `assert`, schema | `rules.md` 1,300 |
+| Decide where a rule is kept: status, `assert`, schema | `rules.md` 1,500 |
 | Compare times, or find which came last | `time.md` 500 |
 | Show what changed, or hear that a call failed | `after-a-write.md` 2,450 |
 | Write a form | `forms.md` 1,250 |
@@ -205,7 +205,7 @@ signed in, until you write it.
 | Test more than this | `testing.md` 1,350; it says when to open `testing-pages.md` 1,200, `testing-workers-and-time.md` 850, `testing-check.md` 950, `testing-kept-rows.md` 850, `testing-repl.md` 1,150 |
 | Find why a request failed | `failures.md` 8,394: search |
 | Change a site in use | `changing-a-live-site.md` 1,050 |
-| Put a site online, or run it | `on-the-internet.md` 3,300, `scaling.md` 450, `build-dev-deploy.md` 9,900: search |
+| Put a site online, or run it | `on-the-internet.md` 3,300, `scaling.md` 450, `build-dev-deploy.md` 10,100: search |
 | Show a long list; take files; add a style sheet | `pagination.md` 500, `files.md` 3,500, `assets.md` 1,450 |
 | Look up a flag, a limit, an error | `reference-cli.md`, `reference-limits.md`, `build-errors.md`, `testing-errors.md`: search, never read |
 

@@ -17,7 +17,7 @@ const registry_checksum_compiled = sidecar_harness.registry_checksum_compiled;
 const Server = sidecar_harness.Server;
 const constants = @import("dte/constants.zig");
 const shm_layout = @import("dte/shm_layout.zig");
-const shm_process = @import("dte/shm_process.zig");
+const process_fault = @import("dte/testing/process_fault.zig");
 const worker_operation = sidecar_harness.worker_operation;
 const native_operation = sidecar_harness.native_operation;
 const TestHarness = sidecar_harness.TestHarness;
@@ -482,21 +482,17 @@ test "sidecar: a finished answer for another request fails its CALL at once" {
     h.inject_post();
     h.run_server_until(TestHarness.handler_pending);
 
-    const region = h.server.shm_bus.region.?;
     var slot_index: ?usize = null;
     for (h.server.pipeline_slots, 0..) |*slot, index| {
         if (slot.stage == .handle_pending) slot_index = index;
     }
-    const shm_slot = &region.slots[slot_index.?];
+    const call = h.sidecar.call_take().?;
+    try std.testing.expectEqual(slot_index.?, call.ticket.slot());
     const request_id_other = h.server.shm_bus.sent_request_ids[slot_index.?] + 1000;
-    const response_len: u32 = @intCast(protocol.build_result(
-        &shm_slot.response,
-        request_id_other,
-        .success,
-        "stale",
-    ).?);
-    const assignment = @atomicLoad(u64, &shm_slot.header.assignment, .seq_cst);
-    shm_process.call_answer(shm_slot, assignment, h.sidecar.process, response_len);
+    var answer_buf: [64]u8 = undefined;
+    const len = protocol.build_result(&answer_buf, request_id_other, .success, "stale").?;
+    // The core refuses it: it is stored past the core, for the server.
+    process_fault.answer(&h.sidecar.core, call.ticket, answer_buf[0..len]);
 
     const mark = marks.check("its answer is not one");
     const ticks_before = h.server.tick_count;
@@ -892,16 +888,16 @@ test "sidecar: a finished answer whose CRC does not match fails its request, no 
     h.sidecar.enabled = false; // disable normal tick processing
     h.run_server_until(TestHarness.handler_pending);
 
-    const region = h.server.shm_bus.region.?;
-    const shm_slot = &region.slots[0];
-    shm_slot.response[0] = @intFromEnum(protocol.CallTag.result); // tag
-    std.mem.writeInt(u32, shm_slot.response[1..5], 999, .big); // wrong request_id
-    shm_slot.response[5] = 0xFF; // invalid flag
-    @memset(shm_slot.response[6..64], 0xDE); // garbage
-    shm_slot.header.response_len = 64;
+    const call = h.sidecar.call_take().?;
+    try std.testing.expectEqual(@as(u8, 0), call.ticket.slot());
+    var answer: [64]u8 = undefined;
+    answer[0] = @intFromEnum(protocol.CallTag.result); // tag
+    std.mem.writeInt(u32, answer[1..5], 999, .big); // wrong request_id
+    answer[5] = 0xFF; // invalid flag
+    @memset(answer[6..], 0xDE); // garbage
+    process_fault.answer(&h.sidecar.core, call.ticket, &answer);
+    const shm_slot = &h.server.shm_bus.region.?.slots[0];
     shm_slot.header.response_crc = 0xDEADBEEF; // intentionally wrong
-    const assignment = @atomicLoad(u64, &shm_slot.header.assignment, .seq_cst);
-    @atomicStore(u64, &shm_slot.header.done, assignment, .seq_cst);
 
     const mark = marks.check("its answer is not one");
     for (0..10) |_| h.tick_server();
@@ -1227,9 +1223,7 @@ test "sidecar: the response timeout kills the process that does not answer, not 
     h.run_server_until(one_slot_handle_pending);
     h.io.inject_get(TestHarness.http_slot_b, "/products/bbccddee22334455bbccddee22334455");
     h.run_server_until(two_slots_handle_pending);
-    const region = h.server.shm_bus.region.?;
-    const held = @atomicLoad(u64, &region.slots[1].header.assignment, .seq_cst);
-    h.sidecar.holders[1].seen = held;
+    _ = h.sidecar.call_hold(1);
 
     // Connection 1's process becomes ready, and never answers.
     h.connect_standby();
@@ -1250,7 +1244,7 @@ test "sidecar: the response timeout kills the process that does not answer, not 
     try std.testing.expect(h.server.pipeline_slots[1].channel.? == &h.server.processes.channels[0]);
 
     // Connection 0's process answers the request it held back.
-    h.sidecar.holders[1].seen = 0;
+    h.sidecar.call_release(1);
     const resps = h.wait_both_responses() orelse return error.TestUnexpectedResult;
     try resps.a.expect_failure(.nothing_applied);
     try resps.b.expect_ok();
@@ -1318,7 +1312,7 @@ test "request: its slot names its process until the server is done with the CALL
     h.connect_http();
     try std.testing.expect(h.request_slots_unowned());
 
-    // Sent, not yet answered: the sidecar does not run this tick.
+    // Sent, taken, not yet answered: the sidecar does not tick.
     h.sidecar.enabled = false;
     h.inject_post();
     h.run_server_until(TestHarness.handler_pending);
@@ -1329,6 +1323,7 @@ test "request: its slot names its process until the server is done with the CALL
         named += 1;
     }
     try std.testing.expectEqual(@as(u32, 1), named);
+    const call = h.sidecar.call_take().?;
 
     // Its connection ends, and its process runs on: the request is
     // given up, the process's kill is asked (its close proves nothing
@@ -1347,11 +1342,13 @@ test "request: its slot names its process until the server is done with the CALL
     const failed = h.wait_response() orelse return error.TestUnexpectedResult;
     try failed.expect_failure(.nothing_applied);
     const index = held_slot(&h, process).?;
+    try std.testing.expectEqual(index, call.ticket.slot());
     const slot = &h.server.shm_bus.region.?.slots[index];
     // It finishes its assignment: an answer, then done = g. The server
     // gave up on it, and reads nothing it stores.
-    const len = protocol.build_result(&slot.response, 1, .success, "late").?;
-    shm_process.call_answer(slot, slot.header.assignment, process, @intCast(len));
+    var answer_buf: [64]u8 = undefined;
+    const len = protocol.build_result(&answer_buf, call.request_id, .success, "late").?;
+    h.sidecar.call_finish(call.ticket, answer_buf[0..len]);
     // Another request, from another process: it takes the other slot,
     // never the held one, which is idle in the pipeline.
     h.connect_standby();
@@ -1525,14 +1522,9 @@ test "request: a server that started no sidecar has a quarantined slot back once
     const index = for (h.server.shm_bus.owners, 0..) |owner, index| {
         if (owner == process) break index;
     } else unreachable;
-    const slot = &h.server.shm_bus.region.?.slots[index];
     // The process takes the CALL, and is slow.
-    var holder: shm_process.Holder = .{};
-    const buf = &h.sidecar.call_bufs[index];
-    const call = switch (shm_process.call_take(slot, &holder, process, buf)) {
-        .call => |call| call,
-        else => return error.TestUnexpectedResult,
-    };
+    const call = h.sidecar.call_take() orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(index, call.ticket.slot());
 
     const quarantined = marks.check("is quarantined");
     for (0..constants.sidecar_response_timeout_ticks + 10) |_| {
@@ -1547,7 +1539,7 @@ test "request: a server that started no sidecar has a quarantined slot back once
 
     // It finishes, with nothing: the slot comes back, and is given out.
     const back = marks.check("is back: the process its CALL was out to finished it");
-    shm_process.call_finish_nothing(slot, call.assignment, process);
+    h.sidecar.call_finish(call.ticket, &.{});
     h.tick_server();
     try back.expect_hit();
     try std.testing.expect(held_slot(&h, process) == null);
@@ -1707,11 +1699,9 @@ test "sidecar: a violation fails its request, ends the others, the next process 
 
     // The sidecar answers the read alone, with a RESULT too short to
     // hold a status, and nothing more.
-    const region = h.server.shm_bus.region.?;
     for (h.server.pipeline_slots, 0..) |*slot, index| {
         if (slot.stage != .route_prefetch_pending) continue;
-        const assignment = @atomicLoad(u64, &region.slots[index].header.assignment, .seq_cst);
-        h.sidecar.holders[index].seen = assignment;
+        _ = h.sidecar.call_hold(index);
     }
     h.sidecar.handle_result_cut_short = true;
     const mark = marks.check("sidecar: protocol violation by .");
@@ -1838,7 +1828,9 @@ fn socket_answer_refused(answer: SocketAnswer) !void {
     try std.testing.expect(slot.header.done != assignment);
     for (0..10) |_| h.tick_server();
     try std.testing.expectEqual(@as(?u8, index), held_slot(&h, killed_id));
-    shm_process.call_finish_nothing(slot, assignment, killed_id);
+    const call = h.sidecar.calls[index].?;
+    try std.testing.expectEqual(assignment, call.ticket.assignment());
+    h.sidecar.call_finish(call.ticket, &.{});
     for (0..10) |_| h.tick_server();
     try std.testing.expectEqual(@as(?u8, index), held_slot(&h, killed_id));
     h.os.kills_deliver();
@@ -1882,12 +1874,12 @@ test "sidecar: a RESULT on the socket, unsupervised, holds its slot until done" 
     for (0..10) |_| h.tick_server();
     const index = held_slot(&h, process) orelse return error.TestUnexpectedResult;
     try std.testing.expectEqual(@as(u8, 1), h.server.shm_bus.slots_gone_count());
-    const slot = &h.server.shm_bus.region.?.slots[index];
+    const call = h.sidecar.calls[index].?;
     const assignment = h.server.shm_bus.assignments[index];
-    try std.testing.expect(assignment != 0);
+    try std.testing.expectEqual(assignment, call.ticket.assignment());
 
     const back = marks.check("is back: the process its CALL was out to finished it");
-    shm_process.call_finish_nothing(slot, assignment, process);
+    h.sidecar.call_finish(call.ticket, &.{});
     h.tick_server();
     try back.expect_hit();
     try std.testing.expect(held_slot(&h, process) == null);
@@ -2081,9 +2073,9 @@ test "saved: a save given up on at its time limit is not saved by the answer tha
     const index: usize = for (h.server.pipeline_slots, 0..) |*slot, slot_index| {
         if (slot.stage == .handle_pending) break slot_index;
     } else return error.TestUnexpectedResult;
-    const shm_slot = &h.server.shm_bus.region.?.slots[index];
-    const request_id = h.server.shm_bus.sent_request_ids[index];
-    const assignment = @atomicLoad(u64, &shm_slot.header.assignment, .seq_cst);
+    const call = h.sidecar.call_take().?;
+    try std.testing.expectEqual(index, call.ticket.slot());
+    try std.testing.expectEqual(h.server.shm_bus.sent_request_ids[index], call.request_id);
     const log_before = try log_size(&h);
 
     const ticks_before = h.server.tick_count;
@@ -2097,8 +2089,9 @@ test "saved: a save given up on at its time limit is not saved by the answer tha
 
     // Its handler returns after all: the answer to that very request,
     // its checksum right, finished as any (`done = g`).
-    const len = protocol.build_result(&shm_slot.response, request_id, .success, late.data()).?;
-    shm_process.call_answer(shm_slot, assignment, process, @intCast(len));
+    var answer_buf: [1024]u8 = undefined;
+    const len = protocol.build_result(&answer_buf, call.request_id, .success, late.data()).?;
+    h.sidecar.call_finish(call.ticket, answer_buf[0..len]);
     for (0..50) |_| h.tick_server();
     try std.testing.expectEqual(@as(i64, 0), sidecar_harness.rows_count(&h));
     try std.testing.expectEqual(log_before, try log_size(&h));
