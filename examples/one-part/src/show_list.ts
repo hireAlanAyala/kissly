@@ -4,7 +4,7 @@ import { value } from "kissly";
 type Task = { id: string; name: string; done_at: number | null };
 
 // The page of one closing list. Its tasks are drawn by `task_list`, here
-// and in get_tasks.ts, which the open page asks for them again.
+// and in get_tasks.ts, which the open page follows.
 
 /** The part of the page that changes. */
 export function task_list(tasks: Task[]): string {
@@ -46,24 +46,13 @@ export function render(ctx: RenderContext, page: Page): void {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Closing list</title>
 </head>
-<body onload="watch()">
+<body onload="action.get_tasks(list, { opened_at })">
 <script type="kissly">
 sig message = "";
 sig list = ${value(ctx.id)};
 sig opened_at = ${value(ctx.now)};
-async function look() {
-  await action.get_tasks(list, { opened_at });
-}
 async function finish(button) {
   await action.finish_task(button.dataset.id, {});
-  await look();
-}
-async function watch() {
-  while (!document.getElementById("all-done")) {
-    await new Promise((wake) => setTimeout(wake, 2000));
-    if (document.hidden) continue;
-    try { await look(); } catch { /* the next look tries again */ }
-  }
 }
 </script>
 <h1>Closing list: ${size.count} tasks</h1>
