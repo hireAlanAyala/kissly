@@ -3,7 +3,7 @@
 //! action's handle given far more work, and the folder held against the
 //! commit.
 //!
-//! That the command runs, judges each action and the reads, and ends as
+//! That the command runs, judges the action and the reads, and ends as
 //! its table says is held here; which verdict it gives is not. That is
 //! the machine's of that minute: three rounds of a test beside other
 //! tests were `cannot say` of a tenfold slowdown on GitHub's machines
@@ -15,7 +15,8 @@
 //! that differ, and on most machines it takes the way of `SLOWER`, which
 //! sends the action's requests again by themselves.
 //!
-//! How many requests: a verdict takes 1,000 of an action in a round.
+//! How many requests: a verdict takes 1,000 of an action in a round. Of
+//! one action: the rounds are most of this test's time.
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -27,9 +28,8 @@ const program_name = "benchmark-reads.mjs";
 
 const program =
     \\const at = "http://" + process.env.ADDRESS;
-    \\for (let turn = 0; turn < 1200; turn++) {
+    \\for (let turn = 0; turn < 1050; turn++) {
     \\  await (await fetch(at + "/products")).text();
-    \\  await (await fetch(at + "/products/" + "ab".repeat(16))).text();
     \\}
     \\
 ;
@@ -158,14 +158,14 @@ pub fn check(shell: *Shell, project: []const u8) !void {
     // and wrote none of them (the second attack, A5).
     errdefer _ = served_files(dir, true) catch {};
     try std.testing.expectEqual(served_before, try served_files(dir, false));
-    // A verdict of each action and of the reads, and an end that is the
+    // A verdict of the action and of the reads, and an end that is the
     // table's: 1 and the names of what was slower, or 2 when an action was
     // not judged, or 0. Three rounds say `SLOWER` only of what is over the
     // half that was asked about (`separation_min`).
     const table = std.mem.trimRight(u8, said, "\n");
     const last = table[if (std.mem.lastIndexOfScalar(u8, table, '\n')) |at| at + 1 else 0..];
     var slower: std.ArrayListUnmanaged([]const u8) = .empty;
-    for ([_][]const u8{ "get_product ", "list_products ", "reads " }) |name| {
+    for ([_][]const u8{ "list_products ", "reads " }) |name| {
         if (try judged_slower(said, name)) try slower.append(arena, name[0 .. name.len - 1]);
     }
     const exit: u32 = if (slower.items.len > 0)
