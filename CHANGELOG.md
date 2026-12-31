@@ -21,8 +21,6 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     a page of the engine's, has 32 bytes less too, felt only by one near the limit with many
     line breaks: 16,323 empty lines fit, 16,327 did.
 
-- [#240](https://github.com/hireAlanAyala/kissly/pull/240)
-
   `kissly benchmark`: how long each action of your application takes under a program of
   yours, and which actions got slower since an earlier commit.
 
@@ -94,8 +92,6 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     counts its answers by action and status together.
   - The main help says `replay` in one line, to keep its 30 lines.
   - Guide: `docs/guide/benchmark.md`. Why: `docs/internal/decision-user-benchmark.md`.
-
-- [#241](https://github.com/hireAlanAyala/kissly/pull/241)
 
   What two attacks on the core and its library found, mended. The protocol and the memory's
   layout are unchanged.

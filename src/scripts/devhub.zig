@@ -111,9 +111,9 @@ const log = std.log;
 pub const CLIArgs = struct {
     sha: []const u8,
     /// Our addition, not in TB. **Principled divergence:** our
-    /// CI invokes this script on PR builds too (for end-to-end dry
-    /// verification — see `.github/workflows/ci.yml` "devhub" job,
-    /// which branches on `github.event_name`); TB's pipeline only
+    /// CI invokes this script before a change lands too (for end-to-end
+    /// dry verification — `.github/workflows/ci.yml`, the "dry-run"
+    /// job); TB's pipeline only
     /// invokes devhub on merged commits. The `--dry-run` branch
     /// prints the `MetricBatch` JSON to stdout instead of cloning
     /// devhubdb + pushing.

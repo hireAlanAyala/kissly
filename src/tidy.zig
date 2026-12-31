@@ -2468,9 +2468,10 @@ const GuaranteeFiles = struct {
 };
 
 // Our addition: CI's workflow starts every part of what it divides
-// over machines, and the merge queue waits for every job. Lost in the
-// workflow, a part's tests run nowhere and every job is green: the build
-// checks a part that runs (`SharedCheck`, build.zig), not that all do.
+// over machines, each event starts the jobs it should, a landing waits for
+// every job it starts, and no test is tried twice. Lost in the workflow, a
+// part's tests run nowhere and every job is green: the build checks a part
+// that runs (`SharedCheck`, build.zig), not that all do.
 test "tidy ci workflow" {
     const gpa = std.testing.allocator;
     const text = try fs.cwd().readFileAlloc(gpa, ".github/workflows/ci.yml", 1 * MiB);
@@ -2530,8 +2531,11 @@ fn ci_workflow_mistake(text: []const u8) ?[]const u8 {
         return "a half of `ci -- test` is not run";
     }
 
-    // Every job, but the one that publishes (after a push to main alone),
-    // is in the list the last one needs.
+    if (ci_workflow_events_mistake(text)) |mistake| return mistake;
+    if (ci_workflow_retry_mistake(text)) |mistake| return mistake;
+
+    // Every job, but main's own (`devhub`, `coverage`, `pages`), is in the
+    // list the last one needs.
     const needs_after = stdx.cut(text, "\n  core-pipeline:\n") orelse return "no core-pipeline";
     _, const needs_begin = stdx.cut(needs_after[1], "\n    needs: [") orelse
         return "core-pipeline needs nothing";
@@ -2542,11 +2546,157 @@ fn ci_workflow_mistake(text: []const u8) ?[]const u8 {
         if (line.len < 4 or !mem.startsWith(u8, line, "  ")) continue;
         if (line[2] == ' ' or line[2] == '#' or !mem.endsWith(u8, line, ":")) continue;
         const job = line[2 .. line.len - 1];
-        if (mem.eql(u8, job, "core-pipeline") or mem.eql(u8, job, "pages")) continue;
+        if (mem.eql(u8, job, "core-pipeline")) continue;
+        if (mem.eql(u8, job, "devhub")) continue;
+        if (mem.eql(u8, job, "coverage")) continue;
+        if (mem.eql(u8, job, "pages")) continue;
         var needed = mem.splitSequence(u8, needs, ", ");
         while (needed.next()) |name| {
             if (mem.eql(u8, name, job)) break;
         } else return "core-pipeline does not need a job";
+    }
+    return null;
+}
+
+/// Each job, and the line that says when it runs. What `suite` is for an
+/// event is decided in src/scripts/ci_suite.sh, and held by its test
+/// (src/scripts/ci_suite_test.sh).
+const ci_workflow_jobs = [_][2][]const u8{
+    .{ "changes", "" },
+    .{ "smoke", "${{ !cancelled() && needs.changes.outputs.suite != 'landed' }}" },
+    .{
+        "test",
+        "needs.changes.outputs.suite == 'short' || needs.changes.outputs.suite == 'full'",
+    },
+    .{ "test-arm64", "needs.changes.outputs.suite == 'full'" },
+    .{ "rust", "needs.changes.outputs.suite == 'full'" },
+    .{ "handoff", "needs.changes.outputs.suite == 'full'" },
+    .{ "clients", "needs.changes.outputs.suite == 'full'" },
+    .{ "test-project", "needs.changes.outputs.suite == 'full'" },
+    .{
+        "dry-run",
+        "needs.changes.outputs.suite == 'full' && github.ref != 'refs/heads/main'",
+    },
+    .{
+        "devhub",
+        "github.ref == 'refs/heads/main' && needs.changes.outputs.suite != 'words'",
+    },
+    .{
+        "coverage",
+        "github.ref == 'refs/heads/main' && needs.changes.outputs.suite != 'words'",
+    },
+    .{
+        "pages",
+        "github.event_name == 'push' && github.ref == 'refs/heads/main' && " ++
+            "needs.devhub.result == 'success' && needs.coverage.result == 'success'",
+    },
+    .{
+        "core-pipeline",
+        "always() && (github.event_name == 'merge_group' || " ++
+            "github.ref == 'refs/heads/landing')",
+    },
+};
+
+/// Which jobs each event starts.
+fn ci_workflow_events_mistake(text: []const u8) ?[]const u8 {
+    const events = "  merge_group:\n  pull_request:\n  push:\n    branches: [main, landing]\n\n";
+    if (mem.count(u8, text, events) != 1) return "the events are not the ones known here";
+    // A landing is replaced by a newer push to `landing`, and by nothing else.
+    const concurrency = "\nconcurrency:\n" ++
+        "  group: core-${{ github.event.pull_request.number || github.ref }}\n" ++
+        "  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}\n";
+    if (mem.count(u8, text, concurrency) != 1) return "another run could cancel a landing";
+    if (mem.count(u8, text, "suite=$(bash src/scripts/ci_suite.sh) || suite=full\n") != 1) {
+        return "ci_suite.sh does not decide what runs";
+    }
+    const failed = "contains(needs.*.result, 'failure') || " ++
+        "contains(needs.*.result, 'cancelled') }}\n        run: exit 1\n";
+    const skipped = "contains(needs.*.result, 'skipped') && " ++
+        "needs.changes.outputs.suite != 'words' }}\n        run: exit 1\n";
+    if (mem.count(u8, text, failed) != 1) return "core-pipeline passes a job that failed";
+    if (mem.count(u8, text, skipped) != 1) return "core-pipeline passes a job that was skipped";
+
+    _, const jobs = stdx.cut(text, "\njobs:\n") orelse return "no jobs";
+    var job_index: u32 = 0;
+    var condition: []const u8 = "";
+    var lines = mem.splitScalar(u8, jobs, '\n');
+    while (lines.next()) |line| {
+        if (stdx.cut_prefix(line, "    if: ")) |found| {
+            if (condition.len > 0) return "a job has two conditions";
+            condition = found;
+        }
+        if (line.len < 4 or !mem.startsWith(u8, line, "  ")) continue;
+        if (line[2] == ' ' or line[2] == '#' or !mem.endsWith(u8, line, ":")) continue;
+        if (job_index > 0 and !mem.eql(u8, condition, ci_workflow_jobs[job_index - 1][1])) {
+            return "a job runs on other events than are known here";
+        }
+        condition = "";
+        if (job_index == ci_workflow_jobs.len) return "a job that is not known here";
+        if (!mem.eql(u8, line[2 .. line.len - 1], ci_workflow_jobs[job_index][0])) {
+            return "the jobs are not the ones known here";
+        }
+        job_index += 1;
+    }
+    if (job_index != ci_workflow_jobs.len) return "a job is gone";
+    if (!mem.eql(u8, condition, ci_workflow_jobs[job_index - 1][1])) {
+        return "core-pipeline runs on other events than are known here";
+    }
+    return null;
+}
+
+/// What may be tried again when it fails (src/scripts/retry.sh): what
+/// downloads or installs, and no test.
+const ci_workflow_retried = [_][]const u8{
+    "sh zig/download.sh",
+    "npm ci",
+    "sudo sh -c 'apt-get update && apt-get install -y ",
+    "curl --proto '=https' ",
+    "sh \"$RUNNER_TEMP/rustup.sh\" ",
+    "rustup toolchain install ",
+    "git fetch --quiet --depth 1 https://github.com/herd/herdtools7.git ",
+};
+
+/// A test that is tried again, or a download that is not.
+fn ci_workflow_retry_mistake(text: []const u8) ?[]const u8 {
+    var lines = mem.splitScalar(u8, text, '\n');
+    while (lines.next()) |line_raw| {
+        const line = mem.trim(u8, line_raw, " ");
+        if (mem.startsWith(u8, line, "#")) continue;
+        // The other ways to try again: a loop, a failure passed over, an
+        // action of someone else's.
+        for ([_][]const u8{ "for ", "while ", "until " }) |loop| {
+            if (mem.startsWith(u8, line, loop)) return "a loop in a step";
+        }
+        for ([_][]const u8{ "; do", "continue-on-error", "|| true" }) |again| {
+            if (mem.indexOf(u8, line, again) != null) return "a failure that is passed over";
+        }
+        if (stdx.cut(line, "uses: ")) |uses| {
+            if (!mem.startsWith(u8, uses[1], "actions/")) return "an action not GitHub's";
+        }
+
+        // shellcheck names the script, and runs nothing.
+        if (mem.startsWith(u8, line, "- run: shellcheck ")) continue;
+        if (stdx.cut(line, "src/scripts/retry.sh")) |retry| {
+            const command = mem.trimLeft(u8, retry[1], "\" ");
+            const known = for (ci_workflow_retried) |prefix| {
+                if (mem.startsWith(u8, command, prefix)) break true;
+            } else false;
+            if (!known) return "a step that is no download is tried again";
+            // Only the one command: what follows it could be a test. (The
+            // `&&` of apt's is inside its quotes.)
+            const joined: usize = if (mem.startsWith(u8, command, "sudo sh -c '")) 1 else 0;
+            if (mem.count(u8, command, "&&") != joined) return "a test is tried with a download";
+            if (mem.indexOfAny(u8, command, ";|") != null) {
+                return "a test is tried with a download";
+            }
+        } else {
+            const downloads = [_][]const u8{
+                "download.sh", "npm ci", "apt-get", "toolchain install", "curl ",
+            };
+            for (downloads) |download| {
+                if (mem.indexOf(u8, line, download) != null) return "a download is tried once";
+            }
+        }
     }
     return null;
 }
@@ -2557,6 +2707,7 @@ test "tidy ci workflow: a lost part is seen" {
     const text = try fs.cwd().readFileAlloc(gpa, ".github/workflows/ci.yml", 1 * MiB);
     defer gpa.free(text);
 
+    const retried = "      - run: bash src/scripts/retry.sh ";
     for ([_][2][]const u8{
         .{ "['1/3', '2/3', '3/3']", "['1/3', '2/3']" },
         .{ "['1/3', '2/3', '3/3']", "['1/3', '2/3', '2/3']" },
@@ -2566,13 +2717,45 @@ test "tidy ci workflow: a lost part is seen" {
         .{ "half: [test-unit, test-sim]", "half: [test-unit]" },
         .{ "node: ['22', '26']", "node: ['22']" },
         .{
-            "node-version: '${{ matrix.node }}' }\n      - run: npm ci\n      # `kissly",
-            "node-version: '22' }\n      - run: npm ci\n      # `kissly",
+            "node-version: '${{ matrix.node }}' }\n" ++ retried ++ "npm ci\n      # `kissly",
+            "node-version: '22' }\n" ++ retried ++ "npm ci\n      # `kissly",
         },
         .{ "- { os: 'ubuntu-latest', node: '26' }\n", "" },
         .{ "run: ./zig/zig build test-adapter\n", "run: true\n" },
         .{ "clients, test-project, ", "clients, " },
         .{ "\n  smoke:\n", "\n  another:\n" },
+        // Which event starts what.
+        .{ "branches: [main, landing]", "branches: [main]" },
+        .{ "  pull_request:\n  push:", "  push:" },
+        .{
+            "  test-arm64:\n    needs: changes\n    if: needs.changes.outputs.suite == 'full'\n",
+            "  test-arm64:\n    needs: changes\n    if: needs.changes.outputs.suite != 'words'\n",
+        },
+        .{
+            "  clients:\n    needs: changes\n    if: needs.changes.outputs.suite == 'full'\n",
+            "  clients:\n    needs: changes\n",
+        },
+        .{ "suite == 'short' || needs", "suite == 'words' || needs" },
+        .{ "suite == 'full' && github.ref != 'refs/heads/main'", "suite == 'full'" },
+        .{ "always() && (github.event_name", "(github.event_name" },
+        .{ " || github.ref == 'refs/heads/landing')", ")" },
+        .{ "ci_suite.sh) || suite=full", "ci_suite.sh) || suite=landed" },
+        .{ "\n  core-pipeline:\n", "\n  another:\n    runs-on: x\n  core-pipeline:\n" },
+        // What a landing waits for, and what may stop it.
+        .{ "test-project, dry-run]", "test-project]" },
+        .{ "needs: [changes, smoke, test, test-arm64, ", "needs: [changes, smoke, test, " },
+        .{ "'failure') || contains", "'cancelled') || contains" },
+        .{ "suite != 'words' }}\n        run: exit 1", "suite != 'words' }}\n" },
+        .{ "pull_request.number || github.ref }}", "pull_request.number || 'main' }}" },
+        // No test is tried twice, and each download is.
+        .{ "      - run: ./zig/zig build test-project", retried ++ "./zig/zig build test-project" },
+        .{ "retry.sh npm ci\n", "retry.sh npm ci && ./zig/zig build test\n" },
+        .{ "retry.sh npm ci\n", "retry.sh npm ci; ./zig/zig build test\n" },
+        .{ "bash src/scripts/retry.sh npm ci\n", "npm ci\n" },
+        .{ "run: bash src/scripts/test_rust.sh", "run: bash src/scripts/test_rust.sh || true" },
+        .{ "    timeout-minutes: 30\n", "    timeout-minutes: 30\n    continue-on-error: true\n" },
+        .{ "        run: |\n", "        run: |\n          for i in 1 2; do\n" },
+        .{ "uses: actions/setup-node@", "uses: someone/retry@" },
     }) |change| {
         try std.testing.expect(mem.indexOf(u8, text, change[0]) != null);
         const changed = try mem.replaceOwned(u8, gpa, text, change[0], change[1]);

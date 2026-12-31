@@ -643,6 +643,33 @@ been tried there:
 
 After core step 6, and before anything of ours says that Kissly runs on ARM.
 
+## Move the repository to an organization, for GitHub's merge queue (owner, 2026-12-31)
+
+GitHub can line up finished changes, test them joined, and merge only what
+passed. It does so for an organization's repository and not for a personal
+account's. Both advisers say to move soon. Until then one session lands the
+changes, by hand and with a script.
+
+- [ ] Make a free organization and move the repository there. It stays public:
+  a private one needs GitHub's expensive plan for the queue, and pays for the
+  machines, at about 250 minutes a full run.
+- [ ] Before the move, list what names the old address: the site and its
+  domain, the install script, the CI's keys and environments, the changelog's
+  links. GitHub sends the old address on; keys and Pages have to be checked.
+- [ ] Turn the queue on, one run at a time, require `core-pipeline`, and refuse
+  a direct push to main.
+- [ ] Remove our own landing script.
+
+## `kissly benchmark`: 337 requests failed once, and nobody knows why (2026-12-31)
+
+One run said "the mix: 337 requests failed when played (round 4)". It did not
+happen again in 165 rounds of each version on a quiet machine. The benchmark
+refused to judge, as it should; the failures themselves are not explained.
+
+- [ ] When it happens again, keep both servers' logs and failure records and
+  find the cause. A failure of the server's under load would matter far more
+  than the benchmark.
+
 ## Two places built ahead of need (2026-12-24)
 
 Noted with the owner the day escaping was caught running ahead of what

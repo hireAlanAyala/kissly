@@ -21,11 +21,12 @@
 # when the build cache is over its bound (8 GiB) and nothing else is
 # using it, it is emptied (build_cache_trim, below).
 # --quick (owner, 2026-12-29): the gates that write into the tree, the
-# unit tests, and the one gate CI does not run (ledger). The rest run once,
-# on GitHub, on the branch's pull request, and nothing is merged before
-# they pass there: run here too, they took the machine for twenty minutes
-# a change, and a loaded machine failed them by itself. A failure is told
-# half an hour later, on the branch.
+# unit tests, and the one gate CI does not run (ledger). The rest run on
+# GitHub, some on the branch's pull request and all once when it lands
+# (src/scripts/land.sh), and main gets nothing before they pass there: run
+# here too, they took the machine for twenty minutes a change, and a loaded
+# machine failed them by itself. A failure is told half an hour later, on
+# the branch.
 # The gates (each a `./zig/zig` command). Those that write into the tree
 # run first, one at a time; most of the rest run side by side; those
 # that measure time run last, one at a time (gates_first, gates_together
