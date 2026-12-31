@@ -84,8 +84,6 @@ export function renderArrivalsBring(_ctx, page) {
 // build's own, which run: the image's handler 24 is `error` on an <img>.
 // The part (`?part=1`) is an answer whose markers the browser drops.
 export function renderMarkers(ctx, page) {
-  const bad = 'data:image/gif;base64,AAAA'
-  const ok = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=='
   if (ctx.prefetched.part === '1') {
     page.html(`<div id="part"><caption data-k-h-click="25">dropped</caption>` +
       `<template><p><!--k:20--><!--/k--></p><b data-k-a-11=1 >x</b></template>` +
@@ -97,9 +95,9 @@ export function renderMarkers(ctx, page) {
 <head>${engineElement}<meta charset="utf-8"><title>Markers</title></head>
 <body>
 <script type=application/json data-k-s=4>[]</script>
-<img id="own" alt="" src="${bad}" data-k-h-error="24">
-<img id="other-handler" alt="" src="${bad}" data-k-h-error="25" data-id="victim-42">
-<img id="other-event" alt="" src="${ok}" data-k-h-load="24">
+<img id="own" alt="" data-k-h-error="24">
+<img id="other-handler" alt="" data-k-h-error="25" data-id="victim-42">
+<img id="other-event" alt="" data-k-h-load="24">
 <button id="other-element" data-k-h-click="27">27 is an a's</button>
 <input id="other-attribute" title="as written" data-k-a-16=1 >
 <p id="own-attribute" title="as written" data-k-a-16=1 >bound</p>
