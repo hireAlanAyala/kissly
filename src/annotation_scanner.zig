@@ -98,6 +98,7 @@ const annotation_call_shape = @import("annotation_call_shape.zig");
 const annotation_database_use = @import("annotation_database_use.zig");
 const annotation_get_writes = @import("annotation_get_writes.zig");
 const annotation_query_limit = @import("annotation_query_limit.zig");
+const annotation_placement = @import("annotation_placement.zig");
 const annotation_size = @import("annotation_size.zig");
 const annotation_audit = @import("annotation_audit.zig");
 const annotation_statuses = @import("annotation_statuses.zig");
@@ -239,6 +240,9 @@ pub const Annotation = struct {
     /// The names a sidecar handler's prefetch returns its queries
     /// under, in the order it makes them. One or two round trips alike.
     prefetch_keys: []const PrefetchKey = &.{},
+    /// A Zig file's, whose project's Zig runs in a program of its own
+    /// (`annotation_placement.zig`): a sidecar's operation to the server.
+    zig_in_process: bool = false,
     param_hints: [max_annotation_param_hints]?ParamHint = .{null} ** max_annotation_param_hints,
     param_hint_count: u8 = 0,
     /// A worker's `// timeout` directive, in milliseconds. Null on every
@@ -2009,6 +2013,8 @@ pub fn operations_check(
 /// Options for the scanner — used both by main() and by in-process callers (cli.zig).
 pub const ScanOptions = struct {
     scan_dir: []const u8,
+    /// Where the project's Zig actions run (`annotation_placement.zig`).
+    zig: annotation_placement.ZigPlacement,
     /// The manifest, written with the project file (`generated_write`).
     manifest_path: ?[]const u8 = null,
     /// The project file (see `generated_write`). Needs the registry and
@@ -2058,11 +2064,13 @@ pub fn main() !u8 {
 
     const scan_dir = args.next() orelse {
         std.debug.print("Usage: annotation-scanner <directory> [--registry=<operations.json>] " ++
-            "[--project-zig=<project.generated.zig> --manifest=<manifest.json>]\n", .{});
+            "[--project-zig=<project.generated.zig> --manifest=<manifest.json>] " ++
+            "[--zig=server|process]\n", .{});
         return 1;
     };
 
-    var opts = ScanOptions{ .scan_dir = scan_dir };
+    // The repository's own scans are of Zig the server holds: the shop.
+    var opts = ScanOptions{ .scan_dir = scan_dir, .zig = .server };
     while (args.next()) |arg| {
         if (std.mem.startsWith(u8, arg, "--manifest=")) {
             opts.manifest_path = arg[11..];
@@ -2074,6 +2082,11 @@ pub fn main() !u8 {
             opts.schema_dir = arg["--schema=".len..];
         } else if (std.mem.eql(u8, arg, "--registry-check")) {
             opts.registry_check = true;
+        } else if (std.mem.startsWith(u8, arg, "--zig=")) {
+            opts.zig = annotation_placement.ZigPlacement.parse(arg["--zig=".len..]) orelse {
+                std.debug.print("--zig is `server` or `process`\n", .{});
+                return 1;
+            };
         }
     }
 
@@ -2260,6 +2273,14 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             );
         }
     }
+
+    try annotation_placement.place(
+        allocator,
+        &diagnostics,
+        opts.zig,
+        annotations.items,
+        codes.items,
+    );
 
     const targets = try operations_check(
         allocator,
@@ -5080,7 +5101,7 @@ pub fn manifest_text(
             @tagName(ann.phase),
             ann.operation,
             ann.file,
-            @tagName(adapter.runtime),
+            if (ann.zig_in_process) "sidecar" else @tagName(adapter.runtime),
             if (ann.binding == .function) "true" else "false",
         });
         try emit_manifest_function(w, ann);
@@ -5118,7 +5139,7 @@ pub fn manifest_text(
         // The names a sidecar handler's prefetch returns its queries
         // under, in the order it makes them: how the sidecar names the
         // row sets it is given, whoever ran the queries.
-        if (ann.phase == .prefetch and adapter.runtime == .sidecar) {
+        if (ann.phase == .prefetch and (adapter.runtime == .sidecar or ann.zig_in_process)) {
             try w.writeAll(", \"keys\": [");
             for (ann.prefetch_keys, 0..) |key, key_index| {
                 if (key_index > 0) try w.writeAll(", ");
@@ -5386,7 +5407,7 @@ pub fn handler_bindings_collect(
         // Every annotation came through the walk, from a file an
         // adapter claims.
         const adapter = find_adapter(first.file) orelse unreachable;
-        if (adapter.runtime != .native) continue;
+        if (adapter.runtime != .native or first.zig_in_process) continue;
 
         // A native operation is a request: a `[worker]` and a `[cron]`
         // in a Zig file are refused (`phases_check`, `cron_check`), and
@@ -6077,14 +6098,17 @@ fn emit_prefetch_section(
         }
 
         const name = maybe_name.?;
-        const native = for (annotations) |ann| {
+        const zig: ?Annotation = for (annotations) |ann| {
             if (ann.phase != .execute) continue;
             if (!std.mem.eql(u8, ann.operation, name)) continue;
-            break std.mem.endsWith(u8, ann.file, ".zig");
-        } else false;
-        if (native) {
-            // A native handler prefetches for itself, in process.
-            try w.print("        null, // .{s} — native\n", .{name});
+            break if (std.mem.endsWith(u8, ann.file, ".zig")) ann else null;
+        } else null;
+        if (zig) |ann| {
+            // A native handler prefetches for itself, in process. The
+            // build reads no SQL of Zig that runs in a program of its
+            // own, which declares its queries: two round trips.
+            const why = if (ann.zig_in_process) "2-RT, Zig in a process" else "native";
+            try w.print("        null, // .{s} — {s}\n", .{ name, why });
             continue;
         }
         const prefetch_ann: ?Annotation = for (annotations) |ann| {

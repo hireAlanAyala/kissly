@@ -697,6 +697,8 @@ pub const Kind = enum(u16) {
     return_type_in_braces,
     phase_repeated,
     action_in_two_languages,
+    zig_beside_typescript,
+    prefetch_struct_unread,
     action_name_uppercase,
     action_name_starts_with_digit,
     action_name_too_long,
@@ -1237,6 +1239,21 @@ const texts_annotation = .{
         "an action runs in one place, the server for Zig or the sidecar for " ++
             "TypeScript, from its route to its render",
         "write every phase of the action in one language",
+    ),
+    .zig_beside_typescript = related_text(
+        "a project's actions are written in Zig and in TypeScript",
+        "written in Zig",
+        "an action is written here, in TypeScript",
+        "Zig actions run in a program of their own beside the server, and a project " ++
+            "has one such program: two are not started yet",
+        "write the project's actions in one language",
+    ),
+    .prefetch_struct_unread = error_text(
+        "a Zig [prefetch] returns no struct that the build can read",
+        "its return type names no `pub const ... = struct { ... };` of this file",
+        "the fields of that struct are the names of the prefetch's reads, and the " ++
+            "build writes them down for the server, which names a CALL's rows by them",
+        "declare the struct in the action's file, public, with a field for each read",
     ),
     .action_name_uppercase = error_text(
         "an action's name has an uppercase letter",

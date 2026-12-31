@@ -887,6 +887,9 @@ fn project_generate(
     // Step 1: Run the annotation scanner (linked in-process — no subprocess).
     scanner.scan(allocator, .{
         .scan_dir = actions_dir ++ "/",
+        // Until the server starts the program of a project's Zig actions,
+        // what Zig a project holds is compiled into its server, as before.
+        .zig = .server,
         .manifest_path = generated.manifest,
         .registry_path = registry_path,
         .registry_check = options.registry_check,

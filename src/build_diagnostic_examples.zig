@@ -217,6 +217,24 @@ fn example_annotation_b(kind: Kind) ?Example {
                 .at = "[route] .get_order",
             },
         },
+        .zig_beside_typescript => .{
+            .path = zig,
+            .source = "// [route] .get_stock\n// match GET /stock/:id\n",
+            .at = "[route] .get_stock",
+            .in = "[route] .get_stock",
+            .related = .{
+                .path = ts,
+                .source = "// [route] .get_order\n// match GET /orders/:id\n",
+                .at = "[route] .get_order",
+            },
+        },
+        .prefetch_struct_unread => .{
+            .path = zig,
+            .source = "// [prefetch] .get_order\n" ++
+                "pub fn prefetch(storage: anytype, msg: *const t.Message) ?rows.Order {\n",
+            .at = "[prefetch] .get_order",
+            .in = "[prefetch] .get_order",
+        },
         .action_name_uppercase => .{
             .path = ts,
             .source = "// [route] .PlaceOrder\n// match POST /orders\n",
