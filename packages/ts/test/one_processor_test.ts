@@ -1,6 +1,6 @@
 // The native code gives the processor up after a look that found nothing
 // when the process has one processor, and never when it has more
-// (native/shm.c, look_empty; src/dte/processor.zig says why).
+// (src/sidecar_core.zig counts it; src/dte/processor.zig says why).
 //
 // The answer is read as the native code is loaded, so each case is a
 // process of its own, held to its processors by taskset(1). In it the test
@@ -14,18 +14,20 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { crcFrame } from "../src/shm_layout.ts";
-import { shmAddon } from "../src/shm_client.ts";
-import { workerSlotsOpen } from "../src/worker_slot.ts";
-import { buildCallFrame, HandoffRegion } from "../src/protocol_generated.ts";
+import { nativeAbout, shmAddon } from "../src/shm_client.ts";
+import { buildCallFrame, frame_max, HandoffRegion } from "../src/protocol_generated.ts";
 
-const frameMax = HandoffRegion.blockSize;
+const frameMax = frame_max;
 const mine = 0x1111_2222_3333_4444n;
+/** The request id of every CALL here. */
+const requestId = 7n;
 
-/** A region of one slot, as the server makes it, and its view of it. */
+/** A region of two slots, as the server makes it, and its view of it. A
+ *  process that ran the CALL in the first looks on, at the second. */
 function regionMake(name: string): Buffer {
   const slotSize = HandoffRegion.blockSize + frameMax * 2;
-  const bytes = Buffer.alloc(HandoffRegion.regionHeaderSize + slotSize);
-  bytes.writeUInt16LE(1, 0);
+  const bytes = Buffer.alloc(HandoffRegion.regionHeaderSize + 2 * slotSize);
+  bytes.writeUInt16LE(2, 0);
   bytes.writeUInt32LE(frameMax, 4);
   writeFileSync(`/dev/shm/${name}`, bytes);
   return shmAddon().mmapShm(`/${name}`, bytes.length);
@@ -35,52 +37,72 @@ function regionMake(name: string): Buffer {
 function publish(server: Buffer, name: string): void {
   const at = HandoffRegion.regionHeaderSize;
   const request = server.subarray(at + HandoffRegion.requestAreaOffset);
-  const length = buildCallFrame(request, 7n, name, new Uint8Array([1]));
+  const length = buildCallFrame(request, requestId, name, new Uint8Array([1]));
   server.writeUInt32LE(length, at + HandoffRegion.requestLen);
   server.writeUInt32LE(crcFrame(length, request), at + HandoffRegion.requestCrc);
   server.writeBigUInt64LE(mine, at + HandoffRegion.owner);
   server.writeBigUInt64LE(HandoffRegion.assignmentFirst, at + HandoffRegion.assignment);
 }
 
+/** What a process stores for its CALL: [tag][request_id: 8 BE], then
+ *  zeros: a RESULT's flag, or a QUERY's id. */
+function frameOf(tag: number): Buffer {
+  const frame = Buffer.alloc(16);
+  frame[0] = tag;
+  frame.writeBigUInt64BE(requestId, 1);
+  return frame;
+}
+
 /** Every look of the process, and whether each gave the processor up. */
 function looks(): Record<string, number> {
   const addon = shmAddon();
   const seen: Record<string, number> = {};
-  const look = (name: string, f: () => void) => {
-    const before = addon.processorYields();
+  // The native code counts for each region a process opened.
+  const look = (handle: unknown, name: string, f: () => void) => {
+    const before = addon.processorYields(handle);
     f();
-    seen[name] = addon.processorYields() - before;
+    seen[name] = addon.processorYields(handle) - before;
   };
   const name = `framework-one-processor-test-${process.pid}`;
   try {
     const requests = regionMake(name);
-    const handle = addon.openRequests(`/${name}`, mine, HandoffRegion);
+    const handle = addon.openRequests(`/${name}`, mine, nativeAbout);
     let ran = 0;
     const poll = () => addon.pollRequests(handle, () => {
       ran += 1;
-      return Buffer.alloc(10, 0x11);
+      return frameOf(0x11);
     });
-    look("requests: none", poll);
+    look(handle, "requests: none", poll);
     publish(requests, "handle_render");
-    look("requests: a CALL", poll);
+    look(handle, "requests: a CALL", poll);
     if (ran !== 1) throw new Error("the CALL was not run");
+    addon.closeRegion(handle);
     unlinkSync(`/dev/shm/${name}`);
 
     const region = regionMake(name);
-    const workers = workerSlotsOpen(name, mine);
-    look("workers: no run", () => {
-      if (workers.take() !== null) throw new Error("a run no server gave");
+    const workers = addon.openWorkers(`/${name}`, mine, nativeAbout);
+    look(workers, "workers: no run", () => {
+      if (addon.takeWorker(workers) !== null) throw new Error("a run no server gave");
     });
     publish(region, "charge");
     let call: any = null;
-    look("workers: a run", () => { call = workers.take(); });
-    look("workers: a query handed over", () => {
-      if (!workers.query(call, 1, Buffer.from([1]))) throw new Error("the run was stopped");
+    look(workers, "workers: a run", () => { call = addon.takeWorker(workers); });
+    look(workers, "workers: no other run", () => {
+      if (addon.takeWorker(workers) !== null) throw new Error("a run no server gave");
     });
-    look("workers: its answer not there yet", () => {
-      if (workers.reply(call, 1, 0).kind !== "waiting") throw new Error("an answer none gave");
+    look(workers, "workers: a query handed over", () => {
+      if (!addon.workerQuery(workers, call.slot, call.assignment, 1, frameOf(0x12))) {
+        throw new Error("the run was stopped");
+      }
     });
-    look("workers: stopped or not", () => { workers.cancelled(call); });
+    look(workers, "workers: its answer not there yet", () => {
+      const reply = addon.workerReply(workers, call.slot, call.assignment, 1, requestId, 0);
+      if (reply !== undefined) throw new Error("an answer none gave");
+    });
+    look(workers, "workers: stopped or not", () => {
+      addon.workerCancelled(workers, call.slot, call.assignment);
+    });
+    addon.closeRegion(workers);
   } finally {
     unlinkSync(`/dev/shm/${name}`);
   }
@@ -125,12 +147,13 @@ function check(name: string, seen: Record<string, number>, given_up: string[]): 
       console.error(`  ${name}: ${look}: FAILED: given up ${yields} times, not ${expected}`);
     }
   }
-  if (Object.keys(seen).length !== 7) throw new Error("a look was not made");
+  if (Object.keys(seen).length !== 8) throw new Error("a look was not made");
 }
 
 const allowed = processorsAllowed();
 check("one processor", looksOn(allowed.slice(0, 1)),
-  ["requests: none", "workers: no run", "workers: its answer not there yet"]);
+  ["requests: none", "workers: no run", "workers: no other run",
+    "workers: its answer not there yet"]);
 if (allowed.length > 1) check("two processors", looksOn(allowed.slice(0, 2)), []);
 
 if (failed > 0) {

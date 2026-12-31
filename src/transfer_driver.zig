@@ -174,6 +174,8 @@ const Act = enum(u8) {
     corrupt = 7,
     loop = 8,
     hold_blind = 9,
+    run_query = 10,
+    run_finish = 11,
 };
 
 const Expect = union(enum) {
@@ -388,6 +390,22 @@ const scenarios = [_]Scenario{
         .act = .hold_blind,
         .roles = .requests,
         .breaks = .takes_away_stops,
+        .expect = .{ .core_aborts = "a slot taken from this process before it finished\n" },
+    },
+    .{
+        .name = "run-taken-away-query",
+        .what = "the server gives a run's slot to another process; the run's next QUERY",
+        .act = .run_query,
+        .roles = .workers,
+        .breaks = .takes_away,
+        .expect = .{ .core_aborts = "a slot taken from this process before it finished\n" },
+    },
+    .{
+        .name = "run-taken-away-finish",
+        .what = "the same, to a run that asks nothing more; its finish",
+        .act = .run_finish,
+        .roles = .workers,
+        .breaks = .takes_away,
         .expect = .{ .core_aborts = "a slot taken from this process before it finished\n" },
     },
 };
@@ -918,6 +936,44 @@ const Run = struct {
         } });
     }
 
+    /// A run's process has handed its first QUERY over and waits for the
+    /// answer. The server gives the slot to another process and answers
+    /// the QUERY: the process reads the answer (a look for one compares
+    /// nothing but `cancel` and `reply`), and is stopped where it stores
+    /// into the slot next, at its second QUERY or its finish.
+    fn run_taken(run: *Run) void {
+        assert(run.scenario.breaks == .takes_away);
+        const client = run.client_of(.worker, 0);
+        run.worker_dispatch(client.process);
+        // The region is new: its first slot.
+        const assignment = run.workers.assignments[0];
+        assert(assignment != 0);
+        const header = &run.workers.region.?.slots[0].header;
+        if (!run.wait_until(struct {
+            fn done(r: *Run) bool {
+                const turn = @atomicLoad(u64, &r.workers.region.?.slots[0].header.turn, .seq_cst);
+                return turn == shm_layout.exchange(r.workers.assignments[0], 1);
+            }
+        }.done)) return;
+        const again = assignment + shm_layout.assignment_step * 1024;
+        @atomicStore(u64, &header.owner, client.process + 1000, .seq_cst);
+        @atomicStore(u64, &header.assignment, again, .seq_cst);
+        // One look: the QUERY that stands is compared and answered.
+        run.workers_poll();
+        assert(run.queries_seen == 1);
+        // Nothing of the memory is read from here: the server broke it.
+        if (!run.wait_until(struct {
+            fn done(r: *Run) bool {
+                return r.client_of(.worker, 0).exited != null;
+            }
+        }.done)) return;
+        _ = run.clients_reap();
+        run.found(.{ .client_exited = .{
+            .status = client.exited.?,
+            .stderr = client.stderr.items,
+        } });
+    }
+
     /// Look until `done`, a client's exit or the stall limit. False when
     /// it was not `done` that ended the wait; the finding says what did.
     fn wait_until(run: *Run, comptime done: fn (*Run) bool) bool {
@@ -1072,6 +1128,7 @@ fn scenario_run(
             scenario.messages;
         switch (scenario.act) {
             .hold, .hold_blind => run.hold(),
+            .run_query, .run_finish => run.run_taken(),
             else => run.transfer(messages),
         }
     }

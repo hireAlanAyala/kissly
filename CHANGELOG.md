@@ -6,6 +6,90 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#234](https://github.com/hireAlanAyala/kissly/pull/234)
+
+  The TypeScript SDK's native code keeps no hand-off of its own: it calls the core, the one
+  copy in Zig that every sidecar links (`packages/core/sidecar_core.h`). Handlers, and the
+  JavaScript above the native code, are as they were.
+
+  - `packages/ts/native/shm.c` checks JavaScript's arguments, makes one call of the core and
+    says its status as a value or a throw. `shm_handoff.h`, the hand-off in C, is gone, with
+    its four test programs and the `native` check of `handoff_checks.sh`.
+  - `zig build native-addon` compiles the core for each Linux target and links it into the
+    file Node loads, so that file is made from this tree's source wherever it is made.
+  - At open the native code is told the protocol number and frame size its JavaScript was
+    generated for, and refuses another's in one sentence that names both.
+  - Three things differ from the code before, each compared by name in `handoff-compare`
+    and held to its rule on both sides. Everything else is equal to the byte.
+    - An answer that does not begin with the request id of its CALL is not written: the
+      CALL is finished with nothing and the call throws. It used to be stored for the
+      server to refuse. The visitor gets the same failure page, and the database is the
+      same. A request's poll takes one CALL at a time, so no other CALL is held when it
+      throws. The server ends the process, as it does for any answer that is not one, and
+      starts another; the process says the cause on its standard error before the CALL
+      is finished, since the server's own line says only that it finished with no answer.
+    - Requests that wait together are run starting after the slot served last, round the
+      region. They used to be run from slot 0 each time, so a waiting request no longer
+      waits behind every lower slot. No document promised an order.
+    - `workerHeld` throws for a run that is not the newest this process took in that
+      slot. It used to answer from the slot's word for any slot and number. A worker host
+      asks only about the run it was stopped in, and takes none after it.
+  - The comparison leaves out what ends the process, and a request id of 0. On the core
+    those are held by: a slot taken from a process that holds it, or given to it again,
+    in `test-transfer` (`slot-given-again`, `slot-taken-away`, `slot-taken-away-unseen`,
+    and the worker region's) and `src/project_tests_handoff.zig`; a CALL of request id 0,
+    not run and finished with nothing, in `packages/ts/test/shm_poll_test.ts`.
+  - What the C thread tests checked is checked on the core: races and a CALL run twice
+    under ThreadSanitizer (`src/handoff_tsan_test.zig`), with two controls that must each be
+    reported as a race; request areas that cannot be written (`RegionMap` in
+    `src/dte/shm_process.zig`); the ordered loads and stores on ARM, counted per function
+    (`handoff_checks.sh disasm`).
+  - On a machine with one processor a process of requests gives the processor up after a
+    poll that found nothing, and not after one that ran a request, as before: the core
+    does not count the take that ends a round that ran something as an empty look.
+    `one_processor_test.ts` counts it, in a region of two slots.
+  - The native code takes bytes from a `Buffer` or a `Uint8Array` only (another typed
+    array's length counts elements), and a handle is of one role: a poll on a worker
+    region's, or a worker call on the request region's, throws.
+  - The file Node loads takes `memcpy` and `memset` from the C library, as it did. With the
+    core's stack probe came the compiler's support code and its own slow `memcpy`, which
+    every copy of a CALL and an answer then used: the core in the addon is built without
+    either. The file is 281 KB, not 472 KB, and exports 20 names, not 476. The core's look
+    over the slots divides nothing.
+  - An attack on this change planted 28 faults in the native code and the JavaScript
+    above it. Seven were caught by no test that runs: each has one now, in
+    `shm_poll_test.ts` and `worker_slot_test.ts` (what a handler was given and a query's
+    answer are copies; what a poll counts; the number of each function name; a close or a
+    poll from inside a poll; a collected handle gives its core back).
+
+  Two versions of the native code under the TypeScript SDK can be given the same calls and
+  compared to the byte: `zig build scripts -- handoff-compare --base=<commit>`. It is what a
+  change to the hand-off must pass before it is merged.
+
+  - From a seed, on one thread, `packages/ts/test/handoff_transcript.ts` plays the server on
+    both regions for two processes: requests of every kind and size, cancelled, unreadable,
+    run already and taken back; handlers that answer, throw and answer too long; a worker's
+    queries in every right and wrong order, good and broken replies, stops at every point.
+    After each step it writes what the call returned or threw, what the handler was given, and
+    every slot's words with the hash of its answer.
+  - The two files must be equal. The order in which one process runs requests that wait
+    together is held to a rule for each side, at every step, and is not compared.
+  - A run fails if a kind of step or an outcome it must see was never seen. `test-adapter`
+    runs one on the tree by itself, so what the comparison covers cannot shrink unnoticed.
+  - Shown on the code as it is: equal against itself for eight seeds of 20,000 steps, and
+    twelve planted faults each caught (a changed byte, a cancelled request run, one run twice,
+    a finish under a query, another query's reply taken, another process's slot finished).
+
+  The native code of the TypeScript SDK is built for Linux only, on x64 and arm64. Kissly's
+  server is a Linux program, and so are its handlers' processes; the two macOS builds of the
+  file were never run with a server.
+
+  - `kissly` built for a Mac stops at its build with one sentence, which names WSL 2 and a
+    Linux virtual machine.
+  - The SDK loaded on a machine it has no native code for says the same sentence.
+  - `zig build native-addon` makes two files, not four. A project's server and the compiler
+    that `kissly` downloads still name macOS as a target: they are not this file's.
+
 - [#231](https://github.com/hireAlanAyala/kissly/pull/231)
 
   The core is now a library with a C header, which a sidecar in any language links

@@ -9,14 +9,21 @@ const build_project = @import("build_project.zig");
 const link_sqlite = build_project.sqlite_link;
 const Part = @import("src/dte/stdx/part.zig").Part;
 
+/// How rule H's tests under ThreadSanitizer are built
+/// (`src/handoff_tsan_test.zig`): as they are, or with the one load that
+/// orders an answer (`done`) or a QUERY (`turn`) before the server's read
+/// of it made relaxed, to show that the tests can fail. The server's code
+/// takes no weaker load in any other program: it does not compile
+/// (`SharedMemoryBusType`, `WorkerDispatchOrderedType`).
+const HandoffControl = enum { none, done_relaxed, turn_relaxed };
+
 /// Platforms for cross-compiling the SHM native addon.
 /// Matches TigerBeetle's Platform enum pattern (build.zig line 1328).
-/// No Windows — we target Linux and macOS only.
+/// Linux only: a handlers' process is one of a Linux server's
+/// (docs/guide/build-dev-deploy.md, "On Windows or a Mac").
 const NativePlatform = enum {
     @"aarch64-linux",
     @"x86_64-linux",
-    @"aarch64-macos",
-    @"x86_64-macos",
 
     const all: []const NativePlatform = std.enums.values(NativePlatform);
 
@@ -28,14 +35,13 @@ const NativePlatform = enum {
     /// whose dynamic libc is `libc.so`: the addon then needed `libc.so`,
     /// which glibc systems do not have as a shared object (on Arch it is
     /// a linker script, and `dlopen` refuses it). It was renamed after
-    /// the link with `patchelf` (f33a8ed), a Linux tool the build then
-    /// needed on every host, macOS too. Linked against glibc 2.27, the
-    /// addon needs `libc.so.6` and nothing renames it.
+    /// the link with `patchelf` (f33a8ed), a tool the build then needed
+    /// on every host. Linked against glibc 2.27, the addon needs
+    /// `libc.so.6` and nothing renames it.
     fn target(platform: NativePlatform) []const u8 {
         return switch (platform) {
             .@"aarch64-linux" => "aarch64-linux-gnu.2.27",
             .@"x86_64-linux" => "x86_64-linux-gnu.2.27",
-            .@"aarch64-macos", .@"x86_64-macos" => @tagName(platform),
         };
     }
 
@@ -44,8 +50,8 @@ const NativePlatform = enum {
             .arch_os_abi = platform.target(),
         }) catch unreachable;
         const resolved = b.resolveTargetQuery(query);
-        if (resolved.result.os.tag == .linux) assert(resolved.result.abi == .gnu);
-        if (resolved.result.os.tag != .linux) assert(resolved.result.os.tag == .macos);
+        assert(resolved.result.os.tag == .linux);
+        assert(resolved.result.abi == .gnu);
         return resolved;
     }
 };
@@ -56,11 +62,41 @@ const NativePlatform = enum {
 /// - vendored node-api-headers
 /// - linker_allow_shlib_undefined = true
 /// - output to packages/ts/native/dist/{platform}/shm.node
-fn build_native_addon(b: *std.Build) *std.Build.Step {
+///
+/// The core (`src/sidecar_core.zig`) is compiled for each platform beside
+/// its addon and linked into it: the file Node loads holds the core, and
+/// is made from this tree's source wherever it is made.
+fn build_native_addon(
+    b: *std.Build,
+    options: struct {
+        stdx_module: *std.Build.Module,
+        build_options: *std.Build.Step.Options,
+    },
+) *std.Build.Step {
     const step = b.step("native-addon", "Cross-compile shm.node for all platforms");
 
     for (NativePlatform.all) |platform| {
         const resolved_target = platform.target_resolved(b);
+
+        // As `build_core` makes it: always with its checks, which stop a
+        // process whose server broke the protocol.
+        const core = b.addStaticLibrary(.{
+            .name = "sidecar_core",
+            .root_source_file = b.path("src/sidecar_core.zig"),
+            .target = resolved_target,
+            .optimize = .ReleaseSafe,
+            .pic = true,
+            // Its failures are said in its own words, which name no file.
+            .strip = true,
+        });
+        core.root_module.addImport("stdx", options.stdx_module);
+        core.root_module.addOptions("build_options", options.build_options);
+        // The addon has a C library, and takes `memcpy` from it. The
+        // compiler's support code is one object: brought in for anything
+        // (the stack probe), it would bring its own `memcpy`, a slow one,
+        // and that one would be used.
+        core.bundle_compiler_rt = false;
+        core.root_module.stack_check = false;
 
         const lib = b.addLibrary(.{
             .name = "shm",
@@ -80,10 +116,12 @@ fn build_native_addon(b: *std.Build) *std.Build.Step {
         });
         lib.root_module.addCSourceFile(.{
             .file = b.path("packages/ts/native/shm.c"),
-            .flags = &.{"-fPIC"},
+            .flags = &.{ "-fPIC", "-Wall", "-Wextra", "-Werror" },
         });
 
         lib.root_module.addSystemIncludePath(b.path("src/vendor/node-api-headers"));
+        lib.root_module.addIncludePath(b.path("packages/core"));
+        lib.linkLibrary(core);
         lib.linkLibC();
         lib.linker_allow_shlib_undefined = true;
 
@@ -648,6 +686,12 @@ pub fn build(b: *std.Build) void {
             "unit-test-build",
             "Build unit tests as ./zig-out/bin/unit-test",
         ),
+        // What `src/scripts/handoff_checks.sh tsan` runs, with a prefix
+        // of its own.
+        .handoff_controls_build = b.step(
+            "handoff-controls-build",
+            "Build rule H's tests with one load made relaxed: each must show a race",
+        ),
         .tidy = b.step("tidy", "Run tidy.zig discipline checks"),
         .test_integration = b.step(
             "test-integration",
@@ -704,7 +748,10 @@ pub fn build(b: *std.Build) void {
 
     // Cross-compile native addon for all platforms before building the CLI,
     // so @embedFile can find the platform-specific shm.node binary.
-    const native_addon_step = build_native_addon(b);
+    const native_addon_step = build_native_addon(b, .{
+        .stdx_module = stdx_module,
+        .build_options = main_options,
+    });
 
     // --- Artifacts ---
     //
@@ -841,7 +888,10 @@ pub fn build(b: *std.Build) void {
     // With a filter, the aggregated program alone (`build_unit_test_binary`):
     // it holds the tests of every file these run as programs of their own.
     if (test_filter == null) {
-        build_unit_tests(b, .{ .unit_test = steps.unit_test }, .{
+        build_unit_tests(b, .{
+            .unit_test = steps.unit_test,
+            .handoff_controls_build = steps.handoff_controls_build,
+        }, .{
             .target = target,
             .optimize = optimize,
             .stdx_module = stdx_module,
@@ -1940,7 +1990,10 @@ fn build_reference(
 /// requirements; we have both.
 fn build_unit_tests(
     b: *std.Build,
-    steps: struct { unit_test: *std.Build.Step },
+    steps: struct {
+        unit_test: *std.Build.Step,
+        handoff_controls_build: *std.Build.Step,
+    },
     options: struct {
         target: std.Build.ResolvedTarget,
         optimize: std.builtin.OptimizeMode,
@@ -2024,19 +2077,37 @@ fn build_unit_tests(
     // CI runs it on x86-64 and aarch64 (an aarch64 kernel with more than
     // 28 bits of mmap randomness must be lowered first:
     // .github/workflows/ci.yml). Its filter keeps the tests of the
-    // files it imports to their own roots.
+    // files it imports to their own roots. And its controls
+    // (`HandoffControl`), built and not run: `handoff_checks.sh tsan`
+    // runs them, and they must fail.
     if (options.target.result.os.tag == .linux) {
-        const handoff = test_add(b, .{
-            .root_source_file = b.path("src/handoff_tsan_test.zig"),
-            .target = options.target,
-            .optimize = options.optimize,
-            .filters = &.{"rule H on threads"},
-        });
-        handoff.root_module.addImport("stdx", options.stdx_module);
-        handoff.root_module.addOptions("build_options", options.build_options);
-        handoff.root_module.sanitize_thread = true;
-        handoff.linkLibC();
-        steps.unit_test.dependOn(&test_run(b, handoff, "unit-test").step);
+        for (std.enums.values(HandoffControl)) |control| {
+            const handoff = test_add(b, .{
+                .name = b.fmt("handoff-{s}", .{@tagName(control)}),
+                .root_source_file = b.path("src/handoff_tsan_test.zig"),
+                .target = options.target,
+                .optimize = options.optimize,
+                .filters = switch (control) {
+                    .none => &.{"rule H on threads"},
+                    // The one test whose load the control weakens.
+                    .done_relaxed => &.{"rule H on threads: "},
+                    .turn_relaxed => &.{"rule H on threads, worker region: "},
+                },
+            });
+            const control_options = b.addOptions();
+            control_options.addOption(HandoffControl, "control", control);
+            handoff.root_module.addOptions("handoff_control", control_options);
+            handoff.root_module.addImport("stdx", options.stdx_module);
+            handoff.root_module.addOptions("build_options", options.build_options);
+            handoff.root_module.sanitize_thread = true;
+            handoff.linkLibC();
+            if (control == .none) {
+                steps.unit_test.dependOn(&test_run(b, handoff, "unit-test").step);
+            } else {
+                const install = b.addInstallArtifact(handoff, .{});
+                steps.handoff_controls_build.dependOn(&install.step);
+            }
+        }
     }
 
     // The IO layer and TigerBeetle's tests of the per-OS implementation
@@ -2421,6 +2492,18 @@ fn build_adapter_tests(
         native.step.dependOn(steps.native_addon);
         steps.test_adapter.dependOn(&native.step);
     }
+
+    // The hand-off's transcript on this tree alone (`scripts --
+    // handoff-compare` compares two): it fails when a kind of step or an
+    // outcome it must see was never seen, so what the comparison covers
+    // cannot shrink unnoticed.
+    const transcript = b.addSystemCommand(&.{
+        "npx",                                    "--no",     "--",       "tsx",
+        "packages/ts/test/handoff_transcript.ts", "--tree=.", "--seed=0", "--steps=20000",
+    });
+    _ = transcript.addPrefixedOutputFileArg("--out=", "handoff_transcript.jsonl");
+    transcript.step.dependOn(steps.native_addon);
+    steps.test_adapter.dependOn(&transcript.step);
 
     // The sidecar itself, on a region this test makes: the limits a
     // handler can meet. It loads the same native poll.

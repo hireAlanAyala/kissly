@@ -63,6 +63,12 @@ enum act {
   // answered: what the server does to the held slot is found at the
   // finish, not at a take.
   act_hold_blind = 9,
+  // A run of two queries, whatever its request id says: the server takes
+  // the run's slot away before it answers the first, and the core finds
+  // out at the second.
+  act_run_query = 10,
+  // The same with one query: the core finds out at the run's finish.
+  act_run_finish = 11,
 };
 
 static uint64_t seed;
@@ -422,6 +428,8 @@ static void workers_run(void) {
     }
     uint32_t queries = queries_of(request_id);
     if (act == act_query_twice && queries == 0) queries = 1;
+    if (act == act_run_query) queries = 2;
+    if (act == act_run_finish) queries = 1;
     for (uint32_t query = 0; query < queries; query++) {
       uint32_t len = query_build(out, request_id, query);
       if (act == act_misuse) {

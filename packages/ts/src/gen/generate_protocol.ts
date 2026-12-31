@@ -130,9 +130,11 @@ for (const [name, field] of Object.entries(shmLayout.region_header.fields) as [s
 out += `} as const;\n\n`;
 
 // Both regions: rule H, the hand-off (shm_layout.json, handoff_region).
-// What the native code is given for the request region and the worker
-// region alike, and compares with its own (shm_handoff.h,
-// `handoff_layout_check`).
+// For the tests that play the server on a region of either kind. The
+// SDK reads and writes no word of one: the core in the native addon does
+// (src/dte/shm_process.zig), and at an open it is given the protocol's
+// number and `frame_max` to compare with its own (`nativeAbout`,
+// shm_client.ts).
 {
   const region = shmLayout.handoff_region;
   const fields = region.slot_header.fields;

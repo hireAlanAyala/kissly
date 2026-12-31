@@ -2416,8 +2416,8 @@ fn parse_body_max(settings: *const project_settings.Settings) ?struct { value: ?
 fn native_platform() []const u8 {
     return @tagName(builtin.cpu.arch) ++ "-" ++ switch (builtin.os.tag) {
         .linux => "linux",
-        .macos => "macos",
-        else => @compileError("unsupported OS for native addon"),
+        else => @compileError("Kissly runs on Linux: on Windows use WSL 2, on a Mac a Linux " ++
+            "virtual machine (docs/guide/build-dev-deploy.md, \"On Windows or a Mac\")"),
     };
 }
 

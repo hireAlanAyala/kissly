@@ -107,7 +107,8 @@ typedef struct {
 
 /* yields: the looks that found nothing and gave the processor up, on
    a machine that gives this process one (sidecar_take NONE,
-   sidecar_reply WAITING). */
+   sidecar_reply WAITING). A process of requests takes until NONE:
+   the NONE that ends a round that took a CALL is not such a look. */
 typedef struct {
   uint64_t yields;
 } sidecar_counters;

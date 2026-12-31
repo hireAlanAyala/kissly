@@ -23,12 +23,13 @@
 //! `docs/internal/sidecar-protocol.md` ("The core's calls"); every wrong
 //! order has a status of its own, and none stores anything.
 //!
-//! Every Zig program that plays a sidecar process uses this and writes no
-//! header word itself: the benchmark's sidecar (`zig_sidecar.zig`), the
-//! simulator's (`sim_sidecar_harness.zig`) and the fuzzers and tests that
-//! answer for one. So a change to the protocol is one change here, beside
-//! the TypeScript process's (`packages/ts/native/shm_handoff.h`, through
-//! `shm.c`), which takes the same steps in the same order. What a test
+//! Every sidecar process uses this and writes no header word itself: the
+//! TypeScript SDK's, as a library linked into its native addon
+//! (`sidecar_core.zig`, called by `packages/ts/native/shm.c`), the
+//! benchmark's (`zig_sidecar.zig`), the simulator's
+//! (`sim_sidecar_harness.zig`), and the fuzzers and tests that answer for
+//! one. So a change to the protocol's process side is one change, here.
+//! What a test
 //! stores that no core would (a wrong CRC, a torn answer, another
 //! request's id) is written by `testing/process_fault.zig`, named as a
 //! fault.
@@ -436,17 +437,23 @@ pub fn CoreType(comptime Plant: type) type {
 
             const count: u8 = @intCast(core.slots.len);
             assert(core.cursor < count);
-            for (0..count) |step| {
-                const index: u8 = @intCast((core.cursor + step) % count);
+            // Round the region without a division for each slot: this is
+            // every look of a process that waits.
+            var index: u8 = core.cursor;
+            for (0..count) |_| {
+                assert(index < count);
+                const next: u8 = if (index + 1 == count) 0 else index + 1;
                 switch (core.slot_take(index, frame)) {
                     .none, .other => {},
                     .refused => |why| core.refused.getPtr(why).* += 1,
                     .call => |call| {
-                        core.cursor = (index + 1) % count;
+                        core.cursor = next;
                         return .{ .call = call };
                     },
                 }
+                index = next;
             }
+            assert(index == core.cursor);
             return .none;
         }
 

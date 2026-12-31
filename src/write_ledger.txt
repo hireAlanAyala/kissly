@@ -80,7 +80,7 @@
 4384 memcpy x3 rescue.run  # failure: the server's files are gone, why its copy could not be made
 4384 memcpy x1 restore_command.put_in_place  # command: `restore`, why it failed, begun empty
 4208 memset x1 dte.server.ServerType.poll_shm  # worker: its place let go, once for a run that ended
-4208 memset x1 dte.worker_dispatch.WorkerDispatchType.free  # worker: its place let go, once for a run that ended
+4208 memset x1 dte.worker_dispatch.WorkerDispatchOrderedType.free  # worker: its place let go, once for a run that ended
 4134 memset x1 dte.server_workers.ServerWorkersType.run_ended_append  # worker: how it ended, for the log, once for a run that ended
 4111 memset x43 debug.panicExtra  # crash: the words of a panic
 4104 memcpy x1 dte.server.ServerType.commit_dispatch  # request: once for each worker its handle dispatches, into the index: its body

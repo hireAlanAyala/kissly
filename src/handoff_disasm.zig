@@ -5,8 +5,9 @@
 //! check counts them exactly, per function: a load or store of a word
 //! that is dropped, added, or made weaker (a monotonic load is `ldr`)
 //! changes a count and fails it. Not part of any binary: its exports are
-//! the process side (`shm_process.zig`) and the server side
-//! (`shm_bus.zig`) of the request region, so that each keeps a symbol of
+//! the process side of both regions (the core, `shm_process.zig`, which
+//! every sidecar's process runs) and the server side of each
+//! (`shm_bus.zig`, `worker_dispatch.zig`), so that each keeps a symbol of
 //! its own.
 
 const shm_process = @import("dte/shm_process.zig");

@@ -2,8 +2,9 @@
 // the hand-off (packages/vectors/shm_layout.json, handoff_region).
 //
 // TypeScript reads and writes no word of the region: every step below is
-// the native code's (native/shm_handoff.h, through shm.c), the same steps
-// the request loop takes, so that TypeScript has one reader, in C. The
+// the core's (src/dte/shm_process.zig, a Zig library linked into the
+// native addon, called by native/shm.c), the same steps the request loop
+// takes, so that the region has one reader, in Zig. The
 // server owns a worker's state; a worker process runs what it is given
 // (worker_host.ts):
 //
@@ -31,8 +32,7 @@
 // here as well; and a run the server gave up on (its timeout passed) is
 // told so by the one clock that decided it, the server's.
 
-import { HandoffRegion, worker_processes_max } from "./protocol_generated.js";
-import { shmAddon } from "./shm_client.js";
+import { nativeAbout, shmAddon } from "./shm_client.js";
 
 /** A CALL this process took: its slot and assignment name it in every
  *  call that follows. `name` and `args` are copies, never shared memory. */
@@ -69,9 +69,13 @@ export interface WorkerSlots {
   finish(call: WorkerCall, result: Uint8Array): void;
   finishNothing(call: WorkerCall): void;
   /** The slot still holds the call's assignment: the server has not
-   *  taken it back since this process finished (`assignment` loaded as
-   *  a take loads it, and nothing else of the slot). */
+   *  taken it back since this process took the call, the newest it took
+   *  in that slot. Throws for a call this process never took. */
   held(call: WorkerCall): boolean;
+  /** Give the region back now, and not when the slots are collected: a
+   *  process holds only so many regions at once, which a test that opens
+   *  one after another would pass. Every call after it throws. */
+  close(): void;
 }
 
 /** Open the worker region `name` (with or without its leading "/") for
@@ -82,7 +86,7 @@ export function workerSlotsOpen(name: string, processId: bigint): WorkerSlots {
   const addon = shmAddon();
   const path = name.startsWith("/") ? name : "/" + name;
   const handle: { slotCount: number; frameMax: number } =
-    addon.openWorkers(path, processId, HandoffRegion, worker_processes_max);
+    addon.openWorkers(path, processId, nativeAbout);
   return {
     slotCount: handle.slotCount,
     frameMax: handle.frameMax,
@@ -100,5 +104,6 @@ export function workerSlotsOpen(name: string, processId: bigint): WorkerSlots {
     finish: (call, result) => addon.workerFinish(handle, call.slot, call.assignment, result),
     finishNothing: (call) => addon.workerFinishNothing(handle, call.slot, call.assignment),
     held: (call) => addon.workerHeld(handle, call.slot, call.assignment),
+    close: () => addon.closeRegion(handle),
   };
 }

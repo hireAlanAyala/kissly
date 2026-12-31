@@ -106,9 +106,11 @@ fn run_tests(shell: *Shell) !void {
 
     // Native addon cross-compile — builds shm.node for all platforms.
     // Uses zig build native-addon (cross-compilation via build.zig).
-    // Catches stale binaries: a prebuilt that drifts from the C source
-    // keeps an old hand-off (shm_handoff.h), or a layout the open refuses
-    // (`handoff_layout_check`): CALLs unanswered until their time limits.
+    // Catches stale binaries: the core (sidecar_core.zig) is linked into
+    // each, so a prebuilt that drifts from the source hands slots over by
+    // another rule than the server's. One of another protocol or frame
+    // size is refused at the open (`open_region`, shm.c); any other drift
+    // shows only as CALLs unanswered until their time limits.
     {
         var section = try shell.open_section("native addon rebuild");
         defer section.close();

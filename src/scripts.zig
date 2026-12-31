@@ -23,6 +23,7 @@ const compare = @import("./scripts/compare.zig");
 const coverage = @import("./scripts/coverage.zig");
 const devhub = @import("./scripts/devhub.zig");
 const guarantees = @import("./scripts/guarantees.zig");
+const handoff_compare = @import("./scripts/handoff_compare.zig");
 const pack_bucket = @import("./scripts/pack_bucket.zig");
 const perf_script = @import("./scripts/perf.zig");
 const release = @import("./scripts/release.zig");
@@ -50,6 +51,7 @@ const CLIArgs = union(enum) {
     coverage: coverage.CLIArgs,
     devhub: devhub.CLIArgs,
     guarantees: guarantees.CLIArgs,
+    @"handoff-compare": handoff_compare.CLIArgs,
     @"pack-bucket": void,
     perf: perf_script.CLIArgs,
     release: release.CLIArgs,
@@ -77,6 +79,11 @@ const CLIArgs = union(enum) {
         \\  zig build scripts -- devhub --sha=<sha> [--dry-run]
         \\
         \\  zig build scripts -- guarantees [--only=<text>] [--page]
+        \\
+        \\  zig build scripts -- handoff-compare (--base=<commit> | --base-tree=<path>)
+        \\        [--seeds=<n>] [--steps=<n>]
+        \\        [--base-order=<rising|cursor>] [--head-order=<rising|cursor>]
+        \\        [--base-rules=<c|core>] [--head-rules=<c|core>]
         \\
         \\  zig build scripts -- pack-bucket
         \\
@@ -122,6 +129,7 @@ pub fn main() !void {
         .coverage => |args_coverage| try coverage.main(shell, gpa, args_coverage),
         .devhub => |args_devhub| try devhub.main(shell, gpa, args_devhub),
         .guarantees => |args_guarantees| try guarantees.main(shell, gpa, args_guarantees),
+        .@"handoff-compare" => |args_handoff| try handoff_compare.main(shell, gpa, args_handoff),
         .@"pack-bucket" => try pack_bucket.main(shell, gpa),
         .perf => |args_perf| try perf_script.main(shell, gpa, args_perf),
         .release => |args_release| try release.main(shell, gpa, args_release),

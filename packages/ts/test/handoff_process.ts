@@ -18,8 +18,7 @@
 // Run: npx tsx packages/ts/test/handoff_process.ts <region> <process id> <folder>
 
 import { existsSync, writeFileSync } from "node:fs";
-import { HandoffRegion } from "../src/protocol_generated.ts";
-import { shmAddon } from "../src/shm_client.ts";
+import { nativeAbout, shmAddon } from "../src/shm_client.ts";
 
 const [regionName, processText, folder] = process.argv.slice(2);
 if (!regionName || !processText || !folder) {
@@ -28,7 +27,7 @@ if (!regionName || !processText || !folder) {
 }
 
 const addon = shmAddon();
-const client = addon.openRequests(`/${regionName}`, BigInt(processText), HandoffRegion);
+const client = addon.openRequests(`/${regionName}`, BigInt(processText), nativeAbout);
 
 // What a process waits at most for its test: a test that died leaves no
 // process behind for longer.
@@ -96,3 +95,4 @@ writeFileSync(`${folder}/ready`, "");
 while (!ended) {
   if (addon.pollRequests(client, handler) === 0) sleepOneMs();
 }
+addon.closeRegion(client);

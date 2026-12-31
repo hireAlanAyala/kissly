@@ -316,9 +316,13 @@ The models and checks behind this rule (every interleaving of one
 slot, a worker's turns and stops among them, the rule as C11 threads
 under ThreadSanitizer, litmus tests under RC11, the aarch64
 instructions) are in `docs/internal/models/handoff/` and run by
-`src/scripts/handoff_checks.sh`; the server's and the process's own
-code, Zig and C, runs on threads under ThreadSanitizer in both regions
-(`src/handoff_tsan_test.zig`, `packages/ts/native/test/`).
+`src/scripts/handoff_checks.sh`; the server's own code and the
+process's (the core, below) run on threads under ThreadSanitizer in
+both regions (`src/handoff_tsan_test.zig`), and in separate processes
+in the transfer test (below). That the run on threads can fail is one of
+the script's checks (`tsan`): the server's load of `done`, and its load
+of `turn`, each made relaxed in a build of its own, must be reported as
+a race.
 
 ## The core's calls
 
@@ -519,6 +523,7 @@ shipped one has no fault to turn on.
 | a held slot published again | the server | the core stops the process |
 | a held slot given to another process | the server | the core stops the process at its next take |
 | the same, to a process that takes no more, then stopped | the server | the core stops the process at its finish |
+| a run's slot given to another process while its QUERY stands, and the QUERY answered | the server | the core stops the process at its next QUERY, or at its finish when it asks no more |
 | every wrong call (dead, invented or another slot's ticket, the assignment as a ticket, a second finish, a QUERY while one stands or in a process of requests, two threads taking, a frame too small or over another, a pointer that is no frame, calls before `open` and `ready` and after `close`, a second open) | the client | a status each, and every byte still right |
 | a child made by `fork` calls the core | the client | the core stops the child, with its line |
 | an environment the server never writes (a name missing, a role or an id that is none, no region) | the test | `open` refuses, in words |
@@ -526,7 +531,8 @@ shipped one has no fault to turn on.
 Where a fault needs two sides to meet, one waits for the other: the
 planted library holds `done` until the server has read the slot, the
 server leaves a QUERY unanswered until the second one comes, and a CALL
-is known to be held by the answer to the CALL after it. Each fault's
+is known to be held by the answer to the CALL after it, a run by its
+first QUERY. Each fault's
 scenario fails when its fault is taken out.
 
 If the server gives a slot again while the core still holds it, or
@@ -535,9 +541,9 @@ one line and stops the process, as before.
 
 What a test stores that no core would (an answer of another request, a
 QUERY of no kind) is written by `src/dte/testing/process_fault.zig`,
-named as a fault. The TypeScript process's native code
-(`packages/ts/native/shm_handoff.h`) takes the same steps and is not
-yet this core.
+named as a fault. The TypeScript process runs this core: its native
+addon (`packages/ts/native/shm.c`) is linked with the library and calls
+it, and touches no slot itself.
 
 ## Frame Types
 
@@ -1235,8 +1241,8 @@ Differences:
 a time: the k-th is handed over only as the first, or once the
 (k-1)-th's answer has been taken. A worker that starts several queries
 at once has them handed over one after another, in the order it asked
-them (the TypeScript adapter queues them; its native code refuses a
-QUERY out of turn).
+them (the TypeScript adapter queues them; the core refuses a QUERY out
+of turn).
 
 1. The process loads `cancel`. If it is `g`, the query is refused
    ("stopped"), and nothing is stored.
