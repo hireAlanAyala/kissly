@@ -74,6 +74,16 @@ Leave out examples, code, named tools, Kissly and proof.
 
 Before it goes out, read only the first line of each paragraph. It should still make the argument, and every line should be true.
 
+### The title
+
+1. **Say what's wrong, not what it's about.** A subject alone ("Determinism") is a chapter, not a title.
+2. **Make it something a person could disagree with, or wants answered.**
+3. **Five words or fewer, all of them plain.** Longer only when it's a person talking.
+4. **Name the reader's world.** Never Kissly, never a feature.
+5. **Give the point, hold back the reason.** The reason is why they read on.
+
+Write ten, and keep the one you'd say out loud. "Safe database, unsafe server" and "Agents should decide less" pass all five.
+
 ## Design Principles (from TigerBeetle)
 
 TB's design goals, in order: **Safety > Performance > Developer Experience.**
