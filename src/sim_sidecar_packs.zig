@@ -1592,6 +1592,28 @@ fn expect_sent_on(
     }
 }
 
+test "packs: the answer that sends the browser on tells it when its session was over" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.connect_sidecar();
+    h.connect_http();
+    var list_buffer: [512]u8 = undefined;
+    const file = File.init(&h, .private, minute_ms, 7);
+    h.sidecar.items = pack_list(&list_buffer, file.name(), "");
+    const valid_ms = h.sm.now_ms;
+    const over_ms = valid_ms - constants.session_lifetime_ms - std.time.ms_per_hour;
+    for ([_]i64{ valid_ms, over_ms }) |issued_ms| {
+        h.io.cookie = .{ .signed = .{ .visitor = 1, .user = 1, .issued_ms = issued_ms } };
+        h.io.inject_get(TestHarness.http_slot, login_path);
+        const response = h.wait_response() orelse return error.TestUnexpectedResult;
+        try std.testing.expectEqual(302, response.status_code);
+        try std.testing.expectEqual(issued_ms == over_ms, response.clears_cache);
+        h.prepare_next_request();
+    }
+}
+
 test "packs: a render that answers with a file sends the browser to it" {
     var h: TestHarness = undefined;
     try h.init();

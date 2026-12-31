@@ -568,6 +568,9 @@ pub const SimIO = struct {
         /// The value of the `__Host-visit_id` cookie the response sets,
         /// or null when it sets none.
         set_cookie: ?[]const u8,
+        /// Whether the browser is told to forget the pages it keeps
+        /// (`http_response.clear_site_data_header`).
+        clears_cache: bool,
 
         /// The identity the response's cookie names, verified with the
         /// key requests are signed with; null when it sets none. A
@@ -668,6 +671,7 @@ pub const SimIO = struct {
             .status_code = status_code,
             .body = body,
             .set_cookie = set_cookie_value(headers),
+            .clears_cache = cache_headers_check(headers),
         };
     }
 
@@ -692,6 +696,7 @@ pub const SimIO = struct {
             .status_code = status_code,
             .body = body,
             .set_cookie = set_cookie_value(data[0 .. header_end + 2]),
+            .clears_cache = cache_headers_check(data[0 .. header_end + 2]),
         };
     }
 
@@ -1196,6 +1201,31 @@ fn set_cookie_value(headers: []const u8) ?[]const u8 {
     const start = (std.mem.indexOf(u8, headers, marker) orelse return null) + marker.len;
     const end = std.mem.indexOfScalarPos(u8, headers, start, ';') orelse return null;
     return headers[start..end];
+}
+
+/// Hold every answer a simulation reads to what a browser may do with
+/// it on Back (docs/internal/decision-sessions.md, "Back after signing
+/// out"): a page it may keep is good only for the cookie it was made
+/// for, no other answer names one, and only an answer that sets the
+/// cookie tells the browser to forget. Returns whether this one does.
+pub fn cache_headers_check(headers: []const u8) bool {
+    assert(std.mem.endsWith(u8, headers, "\r\n"));
+    const is_page = std.mem.indexOf(u8, headers, "\r\nContent-Type: text/html") != null;
+    const is_kept = std.mem.indexOf(u8, headers, "\r\nCache-Control: no-cache\r\n") != null;
+    const varies = std.mem.count(u8, headers, "\r\nVary: ");
+    if (varies != @intFromBool(is_page and is_kept)) {
+        std.debug.panic("a page's Vary header is missing, or another answer has one:\n{s}", .{
+            headers,
+        });
+    }
+    if (varies == 1) assert(std.mem.indexOf(u8, headers, "\r\nVary: Cookie\r\n") != null);
+
+    const clears = std.mem.count(u8, headers, "\r\nClear-Site-Data: ");
+    assert(clears <= 1);
+    if (clears == 0) return false;
+    assert(std.mem.indexOf(u8, headers, "\r\nClear-Site-Data: \"cache\"\r\n") != null);
+    assert(set_cookie_value(headers) != null);
+    return true;
 }
 
 /// Format a u32 as a decimal string into buf. Returns the written slice.

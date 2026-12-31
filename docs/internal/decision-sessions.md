@@ -63,7 +63,8 @@ visitor.
   and sets the user to 0: the browser is the same browser.
 - **A handle revokes** by answering `session: { revoke: "<32 hex>" }`
   (every cookie of that user issued until now names nobody; this
-  browser's cookie is not changed by it) or `session: { signIn: "<32
+  browser's cookie is changed only when that user is the one signed in on
+  it: it names nobody from this answer on) or `session: { signIn: "<32
   hex>", revoke: true }` (the same, and this browser is signed in as
   that user with a cookie issued after the revoke, so it stays). Zig:
   `.revoke = id`, `.revoke_sign_in = id`.
@@ -97,6 +98,65 @@ visitor.
   (`.failed`, not a violation): the scanner counts a `[handle]` that
   names `revoke` as one that may write (`handle_may_write`), so it only
   happens when the project was not rebuilt.
+
+## Back after signing out
+
+Decided 2026-12-31. **After a sign-out a browser showed the private page
+again at Back, whole, and did not ask the server. Two headers stop it; a
+person who stays signed in pays nothing.** A browser keeps a page in two
+places, and each header reaches one:
+
+| Sent | On | What it reaches |
+|---|---|---|
+| `Clear-Site-Data: "cache"` | every answer that changes who is signed in on this browser | the back/forward cache, in all three browsers; the ordinary cache too, but in WebKitGTK |
+| `Vary: Cookie` | every page | the ordinary cache: a copy is good only for the cookie it was made for |
+
+- **Which answers change who is signed in** (`Identity.user_changed`): a
+  sign-in, a sign-out, a revoke and sign-in, a revoke of the user signed in
+  here, and any answer that replaces the cookie of a session that is over.
+  A revoke of the asking browser's own user writes its cookie at once. It
+  used to wait for the browser's next request, and Back needs none.
+- **One text with the cookie** (`http_response.CookieHeader`), so every
+  form of answer that carries the one carries the other: a page, a call's
+  event, a stream's opening and its refusal, a failure page, the answer
+  that sends the browser to a file.
+- **Not for a visitor who is only new**: nobody was signed in. That covers
+  a cookie that does not verify too, so after the server's key is changed a
+  browser keeps its pages for Back.
+- **`Vary` only on a page the browser may keep.** The engine asks with
+  `no-store`, and the failure page says it.
+
+**Why not `no-store`**, on every page or for signed-in people only. It
+reaches both places and leaves nothing on the disk, but in Firefox and
+WebKitGTK every Back then asks the server, and in Firefox what was typed is
+lost: everybody pays for what the two headers do as well.
+`docs/plans/client-travel.md`, section 3, had ruled it out already. A bank's
+page may want it; that would be a word on the route, and waits for somebody
+who needs it.
+
+What it costs:
+
+- At a change of who is signed in, the browser loads the engine and the
+  stylesheets once more (seen in Firefox), and Back to a page of before asks
+  the server: a form half filled in before signing in may come back empty.
+- A new visitor's first page was made for no cookie, so where the
+  back/forward cache is not used, Back to it asks once.
+- 32 bytes less for a live page (65,009), since an event stream's headers
+  keep room for the second line. No other page's limit moved.
+
+What it does not do:
+
+- A page open in another tab stays until it is loaded; a `// live` one
+  changes by itself.
+- A session ended elsewhere, or by its 30 days, is learned at the browser's
+  next request. Until then Back shows what it kept.
+- What was typed can be filled in for the next person at the same address:
+  it belongs to the tab, not to a cache.
+- Safari and phones were not tried, nor a proxy that drops the header.
+
+Held by `cache_headers_check` (`sim_io.zig`) in every simulated answer, and
+by Chromium and Firefox in `project_tests_sign_out.zig`, each cache on and
+off, each header alone.
 
 ## A session ends
 

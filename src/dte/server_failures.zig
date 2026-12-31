@@ -55,6 +55,7 @@ const declines = @import("declines.zig");
 const http = @import("http.zig");
 const route_table = @import("route_table.zig");
 const handler_random = @import("handler_random.zig");
+const reference_given = @import("reference_given.zig");
 const server_file = @import("server.zig");
 // The server's scope: these lines are the server's, wherever they are.
 const log = marks.wrap_log(std.log.scoped(.server));
@@ -123,6 +124,61 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             }
         }
 
+        /// Open the door for references given from outside
+        /// (`reference_given.zig`): from here on a request's reference
+        /// and its new visitor are the ones its `Benchmark-Reference`
+        /// header states. False, and nothing changes, on any server but
+        /// a development server whose key is the published one: the
+        /// admin socket's `references_given` (`kissly benchmark`, on
+        /// its own servers) is the one caller.
+        pub fn references_give(server: *Server) bool {
+            if (server.failure_development == null) return false;
+            if (!server.state_machine.secret_key.published()) return false;
+            server.references_given = true;
+            return true;
+        }
+
+        /// What the request `conn` holds was given, where a value is
+        /// taken from it. Asserted here, where the door is used, and
+        /// not only where it was opened: development data, and the
+        /// published key. The key's compare is 16 words, paid by a
+        /// benchmark's server alone.
+        fn reference_given_read(
+            server: *const Server,
+            conn: *const Connection,
+        ) ?reference_given.Given {
+            assert(server.references_given);
+            assert(server.failure_development != null);
+            assert(server.state_machine.secret_key.published());
+            assert(conn.request != null);
+            return reference_given.read(conn.recv_buf[0..conn.request_consumed]);
+        }
+
+        /// A request's slot takes the reference its request was given,
+        /// in place of the one just drawn. An operation the server
+        /// began itself (a completion, a cron's run, a stream's
+        /// re-render) was given none and keeps its own, as a request
+        /// without the header does.
+        fn reference_given_take(server: *Server, slot: *PipelineSlot) void {
+            assert(slot.reference != 0);
+            if (slot.kind != .request) return;
+            const given = reference_given_read(server, slot.connection.?) orelse return;
+            slot.reference = given.reference;
+        }
+
+        /// Who asks, once per request, where it is admitted
+        /// (`StateMachine.resolve_identity`). A visitor the server would
+        /// draw is the one the request was given, on a server that
+        /// takes references from outside.
+        pub fn identity_resolve(server: *Server, conn: *const Connection) App.Identity {
+            var identity = server.state_machine.resolve_identity(conn.request.?.identity_cookie);
+            assert(identity.visitor != 0);
+            if (identity.is_new_visitor and server.references_given) {
+                if (reference_given_read(server, conn)) |given| identity.visitor = given.visitor;
+            }
+            return identity;
+        }
+
         /// A slot being taken takes its reference and, with it, the
         /// seed its handlers' randomness is drawn from
         /// (`handler_random.zig`): one HMAC of the reference under the
@@ -135,6 +191,8 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
             assert(slot.reference == 0);
             assert(slot.now_us > 0);
             slot.reference = reference_take(server);
+            // The one question a site's request pays for the door.
+            if (server.references_given) reference_given_take(server, slot);
             slot.random = .{ .seed = handler_random.seed_derive(
                 server.state_machine.secret_key,
                 slot.reference,

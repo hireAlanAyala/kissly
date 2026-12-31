@@ -738,7 +738,7 @@ test "native page: a page over the limit of the engine's call says the writes we
 test "native page: a page of many lines to the engine's call arrives with every line" {
     // A Zig render's page goes through the same encoder as a sidecar's:
     // each line of it a data line of its own. A page of only line
-    // breaks is the worst case (8 bytes each once encoded): 8,135 of
+    // breaks is the worst case (8 bytes each once encoded): 8,131 of
     // them fit a connection's buffer, and one more is not sent, the
     // writes saved and the client told so.
     var h: TestHarness = undefined;
@@ -759,13 +759,13 @@ test "native page: a page of many lines to the engine's call arrives with every 
     try std.testing.expectEqual(@as(usize, 7), std.mem.count(u8, resp.body, "\ndata: ") - 1);
     h.prepare_next_request();
 
-    var breaks: [8_136]u8 = undefined;
+    var breaks: [8_132]u8 = undefined;
     @memset(&breaks, '\n');
-    native_script.render_page = breaks[0..8_135];
+    native_script.render_page = breaks[0..8_131];
     h.io.inject_post_call(TestHarness.http_slot, native_path, "", App.engine_build);
     const resp_at = h.wait_response() orelse return error.TestUnexpectedResult;
     try resp_at.expect_ok();
-    try sidecar_harness.expect_call_page(resp_at.body, breaks[0..8_135]);
+    try sidecar_harness.expect_call_page(resp_at.body, breaks[0..8_131]);
     h.prepare_next_request();
 
     native_script.render_page = &breaks;

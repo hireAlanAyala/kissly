@@ -858,6 +858,7 @@ fn tidy_process_exit(file: SourceFile, errors: *Errors) void {
         "src/replay.zig",
         "src/zig_sidecar.zig",
         "src/transfer_driver.zig",
+        "src/archive_names.zig",
         "src/fuzz_tests.zig",
         "src/test_runner.zig",
         "src/source_archive.zig",
@@ -963,6 +964,10 @@ const shared_path_exceptions = [_]struct { path: []const u8, literal: []const u8
     // of its own over (a mount in its own view of the files): nothing is
     // made in the shared one.
     .{ .path = "src/check_worker_sandbox.zig", .literal = "\"" ++ shared_tmp ++ "\"" },
+    // `kissly benchmark`: the system's temporary directory when the
+    // environment names none, in which its folder is named by the
+    // process's id.
+    .{ .path = "src/benchmark_round.zig", .literal = "\"" ++ shared_tmp ++ "\";" },
     // TB's file: the system's temporary directory when the environment
     // names none.
     .{ .path = "src/dte/multiversion.zig", .literal = "\"" ++ shared_tmp ++ "\")" },
@@ -2331,10 +2336,12 @@ const DeadFilesDetector = struct {
             // Rule H on threads under ThreadSanitizer: a test root of its own
             // (build.zig, unit-test), built with the sanitizer.
             "handoff_tsan_test.zig",
-            // The core with faults planted in it, and the transfer test's
-            // server: roots of their own (`build_core` in build.zig).
+            // The core with faults planted in it, the transfer test's
+            // server, and the count of the names the core's archive
+            // shows: roots of their own (`build_core` in build.zig).
             "sidecar_core_planted.zig",
             "transfer_driver.zig",
+            "archive_names.zig",
             // Benchmark binaries — each is its own build.addExecutable root.
             "aegis_checksum_benchmark.zig",
             "bridge_benchmark.zig",

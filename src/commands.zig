@@ -54,16 +54,18 @@ const groups = [_]Group{
             "Delete the development data, to begin again",
         } },
     } },
-    .{ .title = "When something fails", .commands = &.{
+    .{ .title = "When something fails, or is slow", .commands = &.{
         .{ .name = "failures", .form = " [<reference>]", .what = &.{
             "List what failed, or show one",
         } },
         .{ .name = "replay", .form = " <reference>", .what = &.{
-            "Run a failed request again on the code as",
-            "it is now; it changes no data",
+            "Run a failed request again; it changes no data",
         } },
         .{ .name = "trace", .form = " --port=<n> --seconds=<n>", .what = &.{
             "Say where a running server's time goes",
+        } },
+        .{ .name = "benchmark", .form = " ... -- <program>", .what = &.{
+            "Time each action; say which got slower",
         } },
     } },
     .{

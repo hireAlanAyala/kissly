@@ -185,7 +185,7 @@ as the page is open.
 | 64 streams open on a server | The page keeps what it has and asks again after 4 to 72 seconds: longer the more requests are being refused. No handler runs for a refused request |
 | 4 streams for one browser, over all its tabs | The same: a fifth tab's page is not updated until another closes, or until the server rotates its streams |
 | One send every 500 ms for a page | Changes within that time arrive together, as one update |
-| The page's size: 65,041 bytes for a page of one line; each line break costs 8 bytes more | A page too long is refused as its document is, before anything is sent. One that grows too long while open: the update is not sent; the server tries again after 1 second, then 2, 4, up to 30 |
+| The page's size: 65,009 bytes for a page of one line; each line break costs 8 bytes more | A page too long is refused as its document is, before anything is sent. One that grows too long while open: the update is not sent; the server tries again after 1 second, then 2, 4, up to 30 |
 | A first render that fails: the handler threw, the sidecar is restarting, the time limit passed | The page asks again, and becomes live by itself once it can be rendered |
 | Ten minutes for a stream | The server ends it and the page opens it again after about a second. The page it gets is the current one, usually unchanged; the user sees nothing |
 | 8 updates in a row that failed (about a minute and a half) | The server ends the stream and the page asks again: from then on it is as for a first render that fails |

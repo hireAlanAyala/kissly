@@ -700,7 +700,13 @@ const TestSource = struct {
         }
         for (0..parts_sent) |_| {
             if (source.way == .slow) std.time.sleep(part_wait_ms * std.time.ns_per_ms);
-            try client.writeAll(part);
+            client.writeAll(part) catch |err| switch (err) {
+                error.BrokenPipe, error.ConnectionResetByPeer => {
+                    source.client_left = true;
+                    return;
+                },
+                else => return err,
+            };
         }
         // Until the client leaves: what it still says is of no interest.
         var rest: [4096]u8 = undefined;
@@ -745,8 +751,19 @@ test "download: a silent source is left, one that stops half way too, a slow one
     try std.testing.expectError(error.SourceSilent, download_from(.half, file));
     try std.testing.expect(try file.getEndPos() > 0);
 
-    // Whole, with nothing left of the half before it.
-    try download_from(.slow, file);
+    // Whole, with nothing left of the half before it. Tried again when the
+    // limit ended it: kcov, which CI's coverage runs this under, holds a
+    // program for seconds while it writes its report (`held_max_ms`,
+    // dte/io/test.zig), and one held for `silence_s` got nothing. A limit
+    // on the whole download, the mistake looked for here, ends every try.
+    const tries_max = 5;
+    for (1..tries_max + 1) |try_number| {
+        download_from(.slow, file) catch |err| switch (err) {
+            error.SourceSilent => if (try_number < tries_max) continue else return err,
+            else => return err,
+        };
+        break;
+    }
     const whole = TestSource.part ** TestSource.parts_count;
     const written = try tmp.dir.readFileAlloc(std.testing.allocator, "archive", 2 * whole.len);
     defer std.testing.allocator.free(written);

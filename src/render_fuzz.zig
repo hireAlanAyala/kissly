@@ -102,10 +102,14 @@ fn generate_input(
     var secret: [auth.key_length]u8 = undefined;
     prng.fill(&secret);
     key.* = auth.Key.init(&secret);
+    const identity = random_identity(prng);
+    // The user signed in here, revoked: no uniform draw names the same
+    // user twice.
+    const revokes_own = identity.user != 0 and prng.chance(.{ .numerator = 1, .denominator = 4 });
     return .{
         .status = random_status(prng),
-        .session = random_session(prng),
-        .identity = random_identity(prng),
+        .session = if (revokes_own) .{ .revoke = identity.user } else random_session(prng),
+        .identity = identity,
         .html_len = html_len,
     };
 }
@@ -151,8 +155,17 @@ fn iteration(
     // names the visitor and the user the session change leaves.
     const cookie_prefix = "\r\nSet-Cookie: " ++ auth.cookie_name ++ "=";
     const cookie_at = std.mem.indexOf(u8, wire, cookie_prefix);
-    // A plain revoke changes no cookie of this browser.
-    const wanted_cookie = input.identity.cookie_stale() or input.session.changes_browser();
+    // A revoke changes this browser only when its user is the one
+    // signed in here.
+    const revoked_here = input.session == .revoke and input.identity.user != 0 and
+        input.session.revoke == input.identity.user;
+    const wanted_clear = input.identity.user_ended or input.session.changes_browser() or
+        revoked_here;
+    const wanted_cookie = input.identity.is_new_visitor or wanted_clear;
+    const clear_line = "\r\nClear-Site-Data: \"cache\"\r\n";
+    const headers = wire[0 .. std.mem.indexOf(u8, wire, "\r\n\r\n").? + 2];
+    assert(std.mem.count(u8, headers, clear_line) == @intFromBool(wanted_clear));
+    assert(std.mem.count(u8, headers, "\r\nVary: Cookie\r\n") == 1);
     if (wanted_cookie) {
         const value_start = cookie_at.? + cookie_prefix.len;
         const value = wire[value_start..][0..auth.cookie_value_max];
@@ -160,7 +173,7 @@ fn iteration(
         assert(cookie.visitor == input.identity.visitor);
         assert(cookie.issued_ms == input.identity.issued_ms);
         assert(cookie.user == switch (input.session) {
-            .none, .revoke => input.identity.user,
+            .none, .revoke => 0,
             .sign_in, .revoke_sign_in => |user| user,
             .sign_out => 0,
         });

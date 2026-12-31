@@ -44,7 +44,8 @@ What each is, and what is left of it:
 2. **A benchmark of one's own application** (owner, 2026-12-29: before the
    person): `kissly benchmark` runs an earlier version and this one side by
    side and says which action got slower (stage 4). Before experiment 2, so that
-   its agent tries it.
+   its agent tries it. Built, with the three rates (2026-12-30):
+   `docs/internal/decision-user-benchmark.md`.
    - Then **what we measure of Kissly itself** (owner, 2026-12-30): the sidecar
      bridge's parts, then a whole TypeScript application and the steps of a
      save, kept for every change on main (`measuring.md`).

@@ -827,6 +827,25 @@ test "start: a place where the data would be lost is refused, by create too" {
         "  = help: take a folder on a disk\n";
     const data = try std.fmt.allocPrint(memory.arena(), "--data={s}", .{memory.folder});
     try memory.expect_refused(&.{ "create", data }, memory_words);
+    // What a benchmark makes there, and deletes: its seed and its copies.
+    // The site's data is refused all the same, and so is a start on it.
+    const copy = try std.fmt.allocPrint(memory.arena(), "--data={s}/copy", .{memory.folder});
+    const seed = try std.fmt.allocPrint(memory.arena(), "--data={s}/seed", .{memory.folder});
+    const seed_backup = try memory.path("seed.backup");
+    try memory.env.put("FRAMEWORK_DATA_THROWN_AWAY", "1");
+    _ = try memory.expect_run(&.{ "create", seed }, 0);
+    _ = try memory.expect_run(&.{ "backup", seed, seed_backup }, 0);
+    _ = try memory.expect_run(&.{ "restore", "--as=trial", copy, seed_backup }, 0);
+    for ([_][]const []const u8{
+        &.{ "restore", "--as=site", copy, seed_backup },
+        &.{ "start", "--address=127.0.0.1", "--port=0", copy },
+    }) |arguments| {
+        const said = try memory.expect_run(arguments, 1);
+        try testing.expect(std.mem.indexOf(u8, said, "error[data_in_memory]: ") != null);
+    }
+    memory.env.remove("FRAMEWORK_DATA_THROWN_AWAY");
+    const refused = try memory.expect_run(&.{ "restore", "--as=trial", copy, seed_backup }, 1);
+    try testing.expect(std.mem.indexOf(u8, refused, "error[data_in_memory]: ") != null);
     try memory.expect_refused(&.{ "start", "--address=127.0.0.1", "--port=0", data }, memory_words);
 
     // With a database in it, nobody is sent to move the files by hand.
@@ -921,6 +940,8 @@ test "start: a container's own files are refused, and dev's database may be ther
         \\cd "$1" && mkdir image written work root &&
         \\mount -t overlay o -o lowerdir=image,upperdir=written,workdir=work root || exit 9
         \\timeout 20 "$0" create --data="$1/root/shop"; echo "exit $?"
+        \\export FRAMEWORK_DATA_THROWN_AWAY=1
+        \\timeout 20 "$0" create --data="$1/root/seed" >/dev/null; echo "exit $?"
         \\timeout 20 "$0" start --address=127.0.0.1 --port=0 --data="$1/root"; echo "exit $?"
         \\timeout 3 "$0" start --development --port=0 --data="$1/root" 2>&1 | grep -cF "error["
         \\ls root
@@ -943,7 +964,7 @@ test "start: a container's own files are refused, and dev's database may be ther
         try std.mem.replaceOwned(u8, site.arena(), words, "$DATA", root),
     }), result.stderr);
     // The port of the one that serves, killed by its time, and no error.
-    try testing.expect(std.mem.startsWith(u8, result.stdout, "exit 1\nexit 1\n0\n"));
+    try testing.expect(std.mem.startsWith(u8, result.stdout, "exit 1\nexit 0\nexit 1\n0\n"));
     try testing.expect(std.mem.indexOf(u8, result.stdout, "site.db\n") != null);
 }
 

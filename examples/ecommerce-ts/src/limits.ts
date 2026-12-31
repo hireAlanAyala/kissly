@@ -9,7 +9,7 @@
 import { price } from "./money.js";
 
 // The name of a product or a collection, in characters. The home page
-// shows fifty of each and is live, so it holds 65,041 bytes: a hundred
+// shows fifty of each and is live, so it holds 65,009 bytes: a hundred
 // names of a hundred characters are 30,000 bytes at most (a character is
 // at most three), and leave room for all the rest of the page.
 export const name_length_max = 100;

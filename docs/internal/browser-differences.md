@@ -96,6 +96,13 @@ Chromium and WebKitGTK at its headers. So the engine starts from the first
 byte, and its 30 seconds mean the same in all three (`engine.js`). Section
 M, "headers and no byte of a body".
 
+**Forgetting pages at a sign-out.** Told `Clear-Site-Data: "cache"`,
+Chromium and Firefox forget every page they kept; WebKitGTK forgets those
+of its back/forward cache and shows the copy on the disk. So every page also
+says `Vary: Cookie`
+([decision-sessions.md](decision-sessions.md#back-after-signing-out)).
+`sign_out_page.js`, run by hand for WebKitGTK.
+
 **A refused upload.** When a store refuses a large file before it has all
 arrived, Chromium gives the page the answer (403), Firefox and WebKitGTK
 only a network error. So the engine never trusts the upload's own answer:

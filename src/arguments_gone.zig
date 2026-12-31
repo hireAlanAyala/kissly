@@ -64,11 +64,6 @@ const gone_commands = [_]struct { command: []const u8, help: []const u8 }{
             "data, and takes no folder. A start makes the tables, from schema.sql and " ++
             "migrations/",
     },
-    .{
-        .command = "benchmark",
-        .help = "leave it out: it sent the requests of the framework's own shop, which no " ++
-            "other project has",
-    },
 };
 
 const failures_count_help = "how many failures are kept is a line of .framework: " ++
@@ -220,7 +215,8 @@ test "arguments gone: each is refused with what is typed now, and no other is" {
         const help = refusal.help.text;
         try std.testing.expect(std.mem.startsWith(u8, help, "write `kissly reset`"));
     }
-    try std.testing.expectEqual(null, find(&.{ "benchmark", "--ops=x:1" }).?.argument);
+    // A command again, of another kind: its own reader refuses what it took before.
+    try std.testing.expectEqual(null, find(&.{ "benchmark", "--ops=x:1" }));
     try std.testing.expectEqual(null, find(&.{"reset"}));
     for ([_][*:0]const u8{ "build", "dev", "check" }) |command| {
         try std.testing.expectEqualStrings(folder_help, find(&.{ command, "src/" }).?.help.text);
