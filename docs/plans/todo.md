@@ -2840,3 +2840,7 @@ on the disk. For later: after the first outside person.
 - [ ] What must hold: nothing leaves the disk before its copy was read back whole; a
   start never waits for the bucket; and what a person asked to be erased is erased there
   too.
+- [ ] **One write says where a thing now lives** (from Dropbox's Magic Pocket, 2026-12-31):
+  copy it, read the copy back, write one record that says "in the bucket", and only then
+  delete it here. Stopped before the record, it lives on the disk and the copy is waste;
+  after it, in the bucket and the file here is waste. No moment needs a person.

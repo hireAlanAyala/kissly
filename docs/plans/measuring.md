@@ -102,3 +102,16 @@ One reading says little. Over the last 40 changes, the tenth part's edges:
   yesterday only, many small losses pass one at a time.
 - **Figures to trust**: the whole application on a rented machine before each
   release, for well under a dollar.
+
+## Three places, never mixed (owner, 2026-12-31)
+
+- **A developer's machine** says whether something is correct, never how fast it is.
+  Its processors, its Linux and what else runs on it are not production's.
+- **A rented machine of production's own plan** gives every speed that is quoted or
+  decides something. A cloud's "2 cores" are often one core with two threads: say which.
+- **The live site** is the last check after a deploy.
+
+A figure carries its machine, its build and what was full. Old and new take turns on one
+machine; two days or two machines are never compared. What is expected is written down
+before the run. Code about waiting, threads or shared memory is also run on two threads
+of one core and on one processor before it is merged.
