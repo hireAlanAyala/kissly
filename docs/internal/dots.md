@@ -365,10 +365,6 @@ no network, and its writes come back as a list that the server runs. What must r
 goes through a worker, is recorded before it begins, and ends in an action of yours. There is no
 third way for the world to be touched.
 
-**Let a decision ask a question.** No query from inside `handle`, no lazy loading, no transaction
-held open while your code thinks. A decision that can fetch one more row can fetch it at another
-moment than the first.
-
 **Use two databases.** One application has one database. With two, a change can be saved in one and
 lost in the other, and no order covers both. "Whole or not at all" is a promise only one database
 can keep.
@@ -384,26 +380,8 @@ not write, takes and returns its own while a statement runs.
 happened, to the person it happened to, and there is no second signal to disagree with it. Another
 company's machine, which reads no pages, is the one exception the design allows.
 
-**Remove your duplicates.** Two calls that look the same both run. A second comment is a comment,
-and a second order is a mistake, and only the application knows which one it is looking at. It says
-so in its tables, with a key that may exist once.
-
-**Hide your SQL.** There are no objects that load and save themselves. What is read and what is
-written is there as SQL, in the action that does it, and the build checks each statement against
-your tables. A layer that writes the queries also hides which rows a decision rests on.
-
-**Say "probably saved".** When the server does not know, it stops without answering. A comforting
-page about an unknown result is the one answer that cannot be taken back.
-
-**Warn you.** The build refuses, or it says nothing. A warning that is sometimes wrong teaches
-people to pass over the ones that are right.
-
 **Migrate down.** There is no "down" for a migration. Code that undoes a change to the tables is written
 for the worst day and first run on it. A mistake is mended by the next step forward, or by a backup.
-
-**Sell you a way out.** A convention can be left, with a marker and a reason beside it. A guarantee
-has no switch. If one application could turn off "whole or not at all", the word "guarantee" would
-mean nothing in any of them.
 
 What DOTS does not do *yet* is another list, and a shorter-lived one. It is kept with the promises,
 each with what to do until then: [What Kissly promises](promises.md).
