@@ -1,8 +1,7 @@
 # Plan: one core under every sidecar
 
-2026-12-30. Designed, and challenged by the two advisers. Nothing is built. It is
-begun when `kissly benchmark` is done, and steps 1 to 7 come before the first
-outside person.
+2026-12-30. Designed, and challenged by the two advisers. Steps 1 and 2
+are in (#219); step 3 is next. Steps 1 to 7 come before the first outside person.
 
 **One small core in Zig becomes the only code that touches the memory shared with
 the server.** TypeScript uses it first and its own C goes; the Zig sidecar comes
