@@ -1,12 +1,17 @@
 //! The coverage report: the unit tests and every fuzzer under kcov, one
 //! HTML report of all of them in ./coverage (CI's `coverage` job).
 //!
-//! `--skip-kcov`: the same fuzzers, with the same events and the same
+//! `--kcov=none`: the same fuzzers, with the same events and the same
 //! seed, and nothing measured (a gate: src/scripts/gates.sh). The seed is
 //! fixed, so what fails here fails in CI's job, and a fuzzer whose model
 //! went wrong for it is found before a push: `packs` was not on
 //! 2026-12-28 (PR #179). The unit tests are left out then: they are a
 //! gate of their own.
+//!
+//! `--kcov=tests`: those fuzzers, and the unit tests under kcov, no
+//! report made (CI's `dry-run`, before a change is on main). A test that
+//! starts programs can pass alone and fail under kcov, whose library is
+//! put into them: one failed main's job for a day (2026-12-31).
 //!
 //! **Port source:** `devhub_coverage` in TigerBeetle's
 //! `src/scripts/devhub.zig` (lines 58-95): the kcov command, the seed 92,
@@ -27,7 +32,7 @@
 //!
 //! Usage:
 //!   zig build scripts -- coverage
-//!   zig build scripts -- coverage --skip-kcov --concurrency=2
+//!   zig build scripts -- coverage --kcov=none --concurrency=2
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -38,8 +43,10 @@ const fuzzers = @import("../fuzzers.zig");
 const log = std.log;
 
 pub const CLIArgs = struct {
-    /// Run the fuzzers as they are: no report, and no unit tests.
-    skip_kcov: bool = false,
+    /// What runs under kcov. `tests`: the unit tests, and the fuzzers as
+    /// they are. `none`: the fuzzers as they are, no unit tests. Only
+    /// `all` makes the report.
+    kcov: enum { all, tests, none } = .all,
     /// Commands at once: null, one for each processor.
     concurrency: ?u32 = null,
 };
@@ -141,7 +148,7 @@ const seed = 92;
 const Run = struct {
     gpa: std.mem.Allocator,
     commands: []const Command,
-    kcov: bool,
+    kcov: @FieldType(CLIArgs, "kcov"),
     next: std.atomic.Value(u32) = .init(0),
     failures: std.atomic.Value(u32) = .init(0),
 
@@ -174,8 +181,15 @@ const Run = struct {
         } else &.{};
 
         var timer = try std.time.Timer.start();
-        if (run.kcov) {
-            const report = try shell.fmt("{s}/{s}", .{ parts_path, command.name });
+        // A command with no count of events is a test program.
+        if (run.kcov == .all or command.events_max == null) {
+            assert(run.kcov != .none);
+            // Whole, not from this folder: kcov puts a library of its own
+            // that lies there in `LD_PRELOAD`, as the path is given here, and
+            // a program that a test starts in another folder would not find
+            // it, and say so on the standard error the test reads.
+            const parts = try shell.project_root.realpathAlloc(shell.arena.allocator(), parts_path);
+            const report = try shell.fmt("{s}/{s}", .{ parts, command.name });
             // The unit tests are the longest, 5 minutes on a workstation.
             const timeout_min: u64 = if (command.events_max == null) 20 else 10;
             try shell.exec_options(
@@ -194,8 +208,7 @@ const Run = struct {
 };
 
 pub fn main(shell: *Shell, gpa: std.mem.Allocator, cli_args: CLIArgs) !void {
-    const kcov = !cli_args.skip_kcov;
-    if (kcov) {
+    if (cli_args.kcov != .none) {
         const kcov_version = shell.exec_stdout("kcov --version", .{}) catch {
             return error.NoKcov;
         };
@@ -218,11 +231,11 @@ pub fn main(shell: *Shell, gpa: std.mem.Allocator, cli_args: CLIArgs) !void {
     // Of this run alone: kcov adds to a report that is there.
     try shell.project_root.deleteTree(parts_path);
     try shell.project_root.deleteTree(report_path);
-    if (kcov) try shell.project_root.makePath(parts_path);
+    if (cli_args.kcov != .none) try shell.project_root.makePath(parts_path);
 
     const commands: []const Command =
-        if (kcov) &commands_tests ++ commands_fuzz else commands_fuzz;
-    var run: Run = .{ .gpa = gpa, .commands = commands, .kcov = kcov };
+        if (cli_args.kcov != .none) &commands_tests ++ commands_fuzz else commands_fuzz;
+    var run: Run = .{ .gpa = gpa, .commands = commands, .kcov = cli_args.kcov };
     var threads: [concurrency_max]std.Thread = undefined;
     for (threads[0..concurrency]) |*thread| {
         thread.* = try std.Thread.spawn(.{}, Run.work, .{&run});
@@ -236,7 +249,7 @@ pub fn main(shell: *Shell, gpa: std.mem.Allocator, cli_args: CLIArgs) !void {
         log.err("{d} of {d} commands failed", .{ failures, commands.len });
         return error.CoverageFailed;
     }
-    if (kcov) try report_merge(shell, commands);
+    if (cli_args.kcov == .all) try report_merge(shell, commands);
 }
 
 fn report_merge(shell: *Shell, commands: []const Command) !void {

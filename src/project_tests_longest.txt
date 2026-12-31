@@ -1,62 +1,76 @@
 # The tests of test-project that take 30 seconds or more on GitHub's
-# machines, the longest first: the order they are run in, before all the
-# others, and dealt to CI's machines by (src/test_runner.zig, `--longest=`;
+# machines, over CI's two runs of each (a version of Node each), the
+# longest first: the order they are run in, before all the others, and
+# dealt to CI's machines by (src/test_runner.zig, `--longest=`;
 # `Part.holds`). A name that is out of place costs minutes and no test.
 # Each run's log says the longest it had: what to put here, and where.
-project_tests.test.example shop: a benchmark against the last commit judges each action and the reads
 project_tests_size.test.a project at every limit of its size at once builds, starts and answers
-project_tests.test.example shop: a benchmark plays the program's requests back for the three rates
-project_tests.test.example shop: a benchmark of visitors who share a product says a rate at one connection
-project_tests_files.test.scaffolded project: a file is packed by a page and a worker, and shown, in a browser
+project_tests_migrations.test.scaffolded project: a server killed in a migration leaves it to the next, whole
 project_tests_check_beside_dev.test.scaffolded project: check and dev build the same project at the same time
-project_tests_assets.test.scaffolded project: its assets/ files are served at the addresses of their digests
+project_tests_files.test.scaffolded project: a file is packed by a page and a worker, and shown, in a browser
+project_tests.test.example shop: a benchmark against the last commit judges each action and the reads
+project_tests_check.test.example shop: its rules, as its own tests state them
+project_tests.test.example shop: a benchmark plays the program's requests back for the three rates
 project_tests_one_part.test.guide: one part of a page follows the database
+project_tests.test.example shop: a benchmark of visitors who share a product says a rate at one connection
+project_tests_sign_out.test.sessions: after a sign-out, Back does not show the private page, in two browsers
+project_tests_check_has.test.scaffolded project: check looks for the elements of a page
 project_tests.test.scaffolded project: a cron runs at its interval and dispatches a worker
 project_tests_check.test.scaffolded project: check runs its handlers in the simulated server, twice the same
-project_tests_migrations.test.scaffolded project: a server killed in a migration leaves it to the next, whole
-project_tests_check_has.test.scaffolded project: check looks for the elements of a page
-project_tests.test.scaffolded project: a recorded call is replayed, compared, and applies nothing
-project_tests.test.scaffolded project: body_max in .framework sets the body limits
-project_tests_client_outcome.test.scaffolded project: a call says done, nothing changed or not known, as the table has it
-project_tests_sign_out.test.sessions: after a sign-out, Back does not show the private page, in two browsers
-project_tests_migrations.test.scaffolded project: a new version whose handlers do not load applies no migration
-project_tests_check.test.example shop: its rules, as its own tests state them
-project_tests_shape.test.scaffolded project: a fresh clone needs `kissly dev` alone
 project_tests_check_pages.test.scaffolded project: check runs a page's own code
-project_tests_check_kept.test.scaffolded project: check keeps a test's rows, and a later test begins from them
-project_tests_migrations.test.scaffolded project: a worker pending across a migration ends on the new tables
-project_tests_recipe_keep_old_promises.test.recipe: a booking made before the terms changed is refunded by the old ones
-project_tests_first_app.test.scaffolded project: the starter's page, then the guide's app, in a browser
+project_tests_migrations.test.scaffolded project: a new version whose handlers do not load applies no migration
+project_tests.test.scaffolded project: a recorded call is replayed, compared, and applies nothing
 project_tests_build_digest.test.scaffolded project: the server refuses a table of another build of the same operations
-project_tests_client.test.scaffolded project: one page of the client's end to end, by HTTP and in a browser
-project_tests_mistakes.test.scaffolded project: ordinary words that are also the SDK's, SQL's or Zig's build
-project_tests_dev_repaint.test.scaffolded project: a built site holds nothing of dev's repaint, and answers as if none
-project_tests.test.scaffolded project: the CLI passes the server's commands on to the built server
-project_tests_repl.test.scaffolded project: repl plays steps on check's player, and says what it does not play
 project_tests_check_random.test.scaffolded project: a test check made that a person changed is kept, and refused
-project_tests.test.scaffolded project: the built server runs and restarts its sidecar and its worker processes
-project_tests_places.test.scaffolded project: a worker whose service never answers takes no other worker's place
+project_tests_check_units.test.scaffolded project: check runs the tests of its functions, and gives one result
+project_tests_assets.test.scaffolded project: its assets/ files are served at the addresses of their digests
+project_tests_first_app.test.scaffolded project: the starter's page, then the guide's app, in a browser
+project_tests_client_outcome.test.scaffolded project: a call says done, nothing changed or not known, as the table has it
+project_tests.test.scaffolded project: body_max in .framework sets the body limits
+project_tests_stop.test.scaffolded project: a stop for an update answers every save, or never began it
+project_tests_check_workers.test.scaffolded project: a worker that does not stop, or sends a new key, fails check
 project_tests_first_app.test.scaffolded project: the feature of the guide's first page, in a browser
-project_tests.test.scaffolded project: a server held up pairs every process that connected meanwhile
-project_tests_check.test.scaffolded project: check refuses a wrong test, and runs the handlers as they are now
-project_tests_check_random.test.scaffolded project: check finds what only a late cron shows, and a test stands there
-project_tests.test.scaffolded project: a `node` that is a process around node's own stops the server
-project_tests_check_workers.test.scaffolded project: check runs a worker's own code against a service that fails
+project_tests_recipe_keep_old_promises.test.recipe: a booking made before the terms changed is refunded by the old ones
+project_tests_check_kept.test.scaffolded project: check keeps a test's rows, and a later test begins from them
+project_tests_repl.test.scaffolded project: repl plays steps on check's player, and says what it does not play
 project_tests.test.example shop: a visitor signs in with a code, is signed in on later requests, and out
 project_tests_recipe_ask_dont_trust.test.recipe: a bank's message is a reason to ask, and one that is lost is asked about
-project_tests_migrations.test.scaffolded project: under dev, a column is added as the guide says, and a refusal waits
-project_tests_check_workers.test.scaffolded project: a worker that does not stop, or sends a new key, fails check
-project_tests_check_random.test.scaffolded project: check says what a test it made needs, once its mistake is mended
+project_tests_shape.test.scaffolded project: a fresh clone needs `kissly dev` alone
+project_tests_check_workers.test.scaffolded project: check runs a worker's own code against a service that fails
+project_tests_mistakes.test.scaffolded project: ordinary words that are also the SDK's, SQL's or Zig's build
+project_tests_check.test.scaffolded project: check refuses a wrong test, and runs the handlers as they are now
+project_tests.test.scaffolded project: a server held up pairs every process that connected meanwhile
 project_tests_recipe_chaining_actions.test.recipe: a note, and its summary by a worker, in a browser
-project_tests_check_random.test.scaffolded project: check finds each mistake, and shows it again until it is mended
-project_tests_recipe_one_source_of_truth.test.recipe: a board the server draws, and a card the browser moves first
-project_tests_check_kept.test.kept rows: a booking of before keeps its terms, and a migration that takes them is found
-project_tests.test.scaffolded project: replay --all gives every recorded call again, each alone
-project_tests_call_text.test.scaffolded project: a recorded CALL is written as text, edited and run
-project_tests_dev_repaint.test.scaffolded project: dev draws the open page again after a save, and compiles nothing
+project_tests_check_random.test.scaffolded project: check says what a test it made needs, once its mistake is mended
+project_tests_check_random.test.scaffolded project: check finds what only a late cron shows, and a test stands there
 project_tests_first_app.test.scaffolded project: dev says it serves only when it does, and when it does not
-project_tests_stop.test.scaffolded project: a stop for an update answers every save, or never began it
+project_tests_check.test.scaffolded project: check plays lists of steps
+project_tests_dev_repaint.test.scaffolded project: a built site holds nothing of dev's repaint, and answers as if none
+project_tests_migrations.test.scaffolded project: a worker pending across a migration ends on the new tables
+project_tests_client.test.scaffolded project: one page of the client's end to end, by HTTP and in a browser
+project_tests_recipe_one_source_of_truth.test.recipe: a board the server draws, and a card the browser moves first
+project_tests.test.scaffolded project: the CLI passes the server's commands on to the built server
+project_tests_places.test.scaffolded project: a worker whose service never answers takes no other worker's place
 project_tests_check.test.scaffolded project: check plays a worker's ends, the clock and crons
+project_tests_guide.test.scaffolded project: the guide is its version's, and AGENTS.md is the developer's
+project_tests_check_random.test.scaffolded project: check finds each mistake, and shows it again until it is mended
 project_tests.test.scaffolded project: the built server kills a sidecar stuck in a handler and starts another
+project_tests.test.scaffolded project: a `node` that is a process around node's own stops the server
+project_tests_dev_repaint.test.scaffolded project: dev draws the open page again after a save, and compiles nothing
+project_tests_call_text.test.scaffolded project: a recorded CALL is written as text, edited and run
+project_tests_migrations.test.scaffolded project: under dev, a column is added as the guide says, and a refusal waits
 project_tests_write_places.test.scaffolded project: a save that breaks a rule names its line wherever it is said
-project_tests_check_units.test.scaffolded project: check runs the tests of its functions, and gives one result
+project_tests_check_workers.test.scaffolded project: a worker that asks an address or https is told so, and reaches nobody
+project_tests.test.scaffolded project: replay --all gives every recorded call again, each alone
+project_tests_query_param.test.example shop: a query parameter route passes on takes one trip, the page the same
+project_tests_check_workers.test.scaffolded project: a worker's code changes nothing of the machine, and waits no real time
+project_tests_check_kept.test.kept rows: a booking of before keeps its terms, and a migration that takes them is found
+project_tests_sql_effects.test.example shop: a request whose text is `now` does not make its SQL read the clock
+project_tests_check.test.scaffolded project: a test may end while the clock's workers run, and the list names them
+project_tests_check_workers.test.scaffolded project: where no process can be held, check says so and goes on
+project_tests.test.scaffolded project: dev's reload has its server replace every sidecar process
+project_tests_load_failure.test.scaffolded project: handlers that do not load are said once, with their file and line
+project_tests_assert.test.scaffolded project: a failed assertion names its line, caught or not, and runs are in UTC
+project_tests_fingerprint.test.scaffolded project: replay says whether the handlers are the ones that were recorded
+project_tests_shop.test.example shop: nothing a person types gives the failure page
+project_tests.test.scaffolded project: dev reloads an edited handler and rebuilds for a new operation
