@@ -33,12 +33,12 @@ rule     cancel_order payment_unknown  src/cancel_order.ts              reached 
 rule     cancel_order ok  src/cancel_order.ts                           reached by cancel_returns_stock.test, ended_not_charged.test, order_follows_user.test
 rule     complete_order not_found  src/complete_order.ts                reached by order_is_private.test, once
 rule     complete_order order_not_pending  src/complete_order.ts        NOT REACHED
-rule     complete_order invalid  src/complete_order.ts                  NOT REACHED
+rule     complete_order invalid  src/complete_order.ts                  reached by email_too_long.test, once
 rule     complete_order not_paid  src/complete_order.ts                 reached by confirm_paid.test
 rule     complete_order order_paid  src/complete_order.ts               reached by fail_charged.test, once
 rule     complete_order payment_charging  src/complete_order.ts         reached by fail_charged.test, once
 rule     complete_order payment_unknown  src/complete_order.ts          reached by fail_charged.test, once
-rule     complete_order ok  src/complete_order.ts                       reached by confirm_paid.test, confirmation_email.test, fail_returns_stock.test
+rule     complete_order ok  src/complete_order.ts                       reached by confirm_paid.test, confirmation_email.test, email_sent.test and more
 rule     create_collection invalid  src/create_collection.ts            NOT REACHED
 rule     create_collection version_conflict  src/create_collection.ts   NOT REACHED
 rule     create_collection ok  src/create_collection.ts                 reached by collection_members.test, deleted_collection.test
@@ -47,7 +47,7 @@ rule     create_order too_many_products  src/create_order.ts            NOT REAC
 rule     create_order order_exists  src/create_order.ts                 reached by order_once.test, once
 rule     create_order not_found  src/create_order.ts                    reached by deleted_product.test, once
 rule     create_order insufficient_inventory  src/create_order.ts       reached by order_within_stock.test
-rule     create_order total_too_large  src/create_order.ts              NOT REACHED
+rule     create_order total_too_large  src/create_order.ts              reached by order_total_limit.test, once
 rule     create_order ok  src/create_order.ts                           reached by cancel_charged.test, cancel_returns_stock.test, confirm_paid.test and more
 rule     create_product invalid  src/create_product.ts                  reached by page_home.test, product_without_price.test
 rule     create_product version_conflict  src/create_product.ts         NOT REACHED
@@ -59,17 +59,16 @@ rule     delete_product ok  src/delete_product.ts                       reached 
 rule     get_collection not_found  src/get_collection.ts                reached by deleted_collection.test, once
 rule     get_collection ok  src/get_collection.ts                       reached by deleted_collection.test, once
 rule     get_order not_found  src/get_order.ts                          reached by order_follows_user.test, order_is_private.test
-rule     get_order ok  src/get_order.ts                                 reached by confirm_paid.test, confirmation_email.test, ended_not_charged.test and more
+rule     get_order ok  src/get_order.ts                                 reached by confirm_paid.test, confirmation_email.test, email_sent.test and more
 rule     get_product not_found  src/get_product.ts                      reached by deleted_product.test, once
-rule     get_product ok  src/get_product.ts                             reached by image_of_another.test, once
+rule     get_product ok  src/get_product.ts                             reached by image_failed.test, image_of_another.test, image_ready.test
 rule     get_product_inventory not_found  src/get_product_inventory.ts  NOT REACHED
 rule     get_product_inventory ok  src/get_product_inventory.ts         NOT REACHED
 rule     image_failed not_found  src/image_failed.ts                    NOT REACHED
 rule     image_failed ignored  src/image_failed.ts                      NOT REACHED
-rule     image_failed ok  src/image_failed.ts                           NOT REACHED
-rule     image_processed not_found  src/image_processed.ts              NOT REACHED
+rule     image_failed ok  src/image_failed.ts                           reached by image_failed.test, once
 rule     image_processed ignored  src/image_processed.ts                reached by image_of_another.test, once
-rule     image_processed ok  src/image_processed.ts                     NOT REACHED
+rule     image_processed ok  src/image_processed.ts                     reached by image_failed.test, image_ready.test
 rule     list_collections ok  src/list_collections.ts                   NOT REACHED
 rule     list_orders ok  src/list_orders.ts                             NOT REACHED
 rule     list_products ok  src/list_products.ts                         reached by deleted_product.test, once
@@ -79,15 +78,12 @@ rule     logout_everywhere ok  src/logout_everywhere.ts                 reached 
 rule     order_email_failed not_found  src/order_email_failed.ts        NOT REACHED
 rule     order_email_failed ignored  src/order_email_failed.ts          NOT REACHED
 rule     order_email_failed ok  src/order_email_failed.ts               reached by confirmation_email.test, once
-rule     order_email_sent not_found  src/order_email_sent.ts            NOT REACHED
 rule     order_email_sent ignored  src/order_email_sent.ts              NOT REACHED
-rule     order_email_sent ok  src/order_email_sent.ts                   NOT REACHED
+rule     order_email_sent ok  src/order_email_sent.ts                   reached by email_sent.test, email_too_long.test
 rule     page_load_dashboard ok  src/page_load_dashboard.ts             reached by order_is_private.test, page_home.test
 rule     page_load_login ok  src/page_load_login.ts                     reached by code_once.test, logout_everywhere.test
-rule     payment_charged not_found  src/payment_charged.ts              NOT REACHED
 rule     payment_charged ignored  src/payment_charged.ts                NOT REACHED
 rule     payment_charged ok  src/payment_charged.ts                     reached by cancel_charged.test, confirm_paid.test, confirmation_email.test and more
-rule     payment_declined not_found  src/payment_declined.ts            NOT REACHED
 rule     payment_declined ignored  src/payment_declined.ts              NOT REACHED
 rule     payment_declined ok  src/payment_declined.ts                   reached by cancel_returns_stock.test, confirm_paid.test, ended_not_charged.test and more
 rule     payment_failed not_found  src/payment_failed.ts                NOT REACHED
@@ -109,29 +105,29 @@ rule     transfer_inventory ok  src/transfer_inventory.ts               reached 
 rule     update_product not_found  src/update_product.ts                reached by deleted_product.test, once
 rule     update_product invalid  src/update_product.ts                  NOT REACHED
 rule     update_product version_conflict  src/update_product.ts         reached by edit_of_old_page.test, once
-rule     update_product ok  src/update_product.ts                       reached by edit_of_old_page.test, image_of_another.test, order_keeps_price.test
+rule     update_product ok  src/update_product.ts                       reached by edit_of_old_page.test, image_failed.test, image_of_another.test and more
 rule     verify_login_code invalid  src/verify_login_code.ts            NOT REACHED
 rule     verify_login_code invalid_code  src/verify_login_code.ts       reached by code_guesses.test, code_once.test, purge_late.test
 rule     verify_login_code code_expired  src/verify_login_code.ts       reached by code_expires.test, purge_late.test
 rule     verify_login_code too_many_guesses  src/verify_login_code.ts   reached by code_guesses.test, once
 rule     verify_login_code ok  src/verify_login_code.ts                 reached by code_expires.test, code_guesses.test, code_once.test and more
 rule     charge_payment given  src/charge_payment.ts                    reached by cancel_charged.test, cancel_returns_stock.test, confirm_paid.test and more
-rule     charge_payment ends payment_charged not_found  src/payment_charged.ts  nothing saved, and `payment_failed` did not run
 rule     charge_payment ends payment_charged ignored  src/payment_charged.ts  nothing saved, and `payment_failed` did not run
-rule     charge_payment ends payment_declined not_found  src/payment_declined.ts  nothing saved, and `payment_failed` did not run
 rule     charge_payment ends payment_declined ignored  src/payment_declined.ts  nothing saved, and `payment_failed` did not run
-rule     process_image given  src/process_image.ts                      reached by image_of_another.test, once
-rule     process_image ends image_processed not_found  src/image_processed.ts  nothing saved, and `image_failed` did not run
+rule     process_image given  src/process_image.ts                      reached by image_failed.test, image_of_another.test, image_ready.test
 rule     process_image ends image_processed ignored  src/image_processed.ts  nothing saved, and `image_failed` did not run
-rule     send_order_email given  src/send_order_email.ts                reached by confirmation_email.test, once
-rule     send_order_email ends order_email_sent not_found  src/order_email_sent.ts  nothing saved, and `order_email_failed` did not run
+rule     send_order_email given  src/send_order_email.ts                reached by confirmation_email.test, email_sent.test, email_too_long.test
 rule     send_order_email ends order_email_sent ignored  src/order_email_sent.ts  nothing saved, and `order_email_failed` did not run
 rule     src/cancel_order.ts assert(ctx.prefetched.items.length <= order_products_max)  ran in cancel_returns_stock.test, ended_not_charged.test, order_follows_user.test
 rule     src/complete_order.ts assert(ctx.prefetched.items.length <= order_products_max)  ran in fail_returns_stock.test
 rule     src/create_order.ts assert(products.length <= items.length)    ran in cancel_charged.test, cancel_returns_stock.test, confirm_paid.test and more
 rule     src/create_order.ts assert(productById.size === products.length)  ran in cancel_charged.test, cancel_returns_stock.test, confirm_paid.test and more
-rule     src/money.ts assert(Number.isSafeInteger(cents))               ran in confirm_paid.test, confirmation_email.test, ended_not_charged.test and more
-rule     src/money.ts assert(cents >= 0)                                ran in confirm_paid.test, confirmation_email.test, ended_not_charged.test and more
+rule     src/image_processed.ts assert(product !== null)                ran in image_failed.test, image_of_another.test, image_ready.test
+rule     src/money.ts assert(Number.isSafeInteger(cents))               ran in confirm_paid.test, confirmation_email.test, email_sent.test and more
+rule     src/money.ts assert(cents >= 0)                                ran in confirm_paid.test, confirmation_email.test, email_sent.test and more
+rule     src/order_email_sent.ts assert(order !== null)                 ran in email_sent.test, email_too_long.test
+rule     src/payment_charged.ts assert(order !== null)                  ran in cancel_charged.test, confirm_paid.test, confirmation_email.test and more
+rule     src/payment_declined.ts assert(order !== null)                 ran in cancel_returns_stock.test, confirm_paid.test, ended_not_charged.test and more
 rule     products id PRIMARY KEY  schema.sql                            held by the database
 rule     products product_price_not_negative CHECK (price_cents >= 0)  schema.sql  held by the database
 rule     products product_inventory_not_negative CHECK (inventory >= 0)  schema.sql  held by the database
@@ -487,12 +483,11 @@ step     products.active (new) -> 1 create_product                      seen in 
 step     products.active 1 -> 0 delete_product                          seen in collection_members.test, deleted_product.test
 step     products.active 0                                              NEVER LEFT in a test
 step     products.image_status (new) -> "" create_product               seen in cancel_charged.test, cancel_returns_stock.test, collection_members.test and more
-step     products.image_status "" -> processing update_product          seen in image_of_another.test, once
-step     products.image_status image_failed                             NOT SEEN: it writes this column, and no test saw it change
-step     products.image_status image_processed                          NOT SEEN: it writes this column, and no test saw it change
-step     products.image_status processing                               NEVER LEFT in a test
-step     products.image_status ready                                    NEVER ENTERED in a test
-step     products.image_status failed                                   NEVER ENTERED in a test
+step     products.image_status "" -> processing update_product          seen in image_failed.test, image_of_another.test, image_ready.test
+step     products.image_status processing -> ready image_processed      seen in image_failed.test, image_ready.test
+step     products.image_status processing -> failed image_failed        seen in image_failed.test, once
+step     products.image_status failed -> processing update_product      seen in image_failed.test, once
+step     products.image_status ready                                    NEVER LEFT in a test
 step     collections.active (new) -> 1 create_collection                seen in collection_members.test, deleted_collection.test
 step     collections.active 1 -> 0 delete_collection                    seen in deleted_collection.test, once
 step     collections.active 0                                           NEVER LEFT in a test
@@ -501,7 +496,7 @@ step     collection_members.removed remove_collection_member            NOT SEEN
 step     collection_members.removed 0                                   NEVER LEFT in a test
 step     collection_members.removed 1                                   NEVER ENTERED in a test
 step     orders.status (new) -> pending create_order                    seen in cancel_charged.test, cancel_returns_stock.test, confirm_paid.test and more
-step     orders.status pending -> confirmed complete_order              seen in confirm_paid.test, confirmation_email.test
+step     orders.status pending -> confirmed complete_order              seen in confirm_paid.test, confirmation_email.test, email_sent.test and more
 step     orders.status pending -> failed complete_order                 seen in fail_returns_stock.test, once
 step     orders.status pending -> cancelled cancel_order                seen in cancel_returns_stock.test, ended_not_charged.test, order_follows_user.test
 step     orders.status confirmed                                        NEVER LEFT in a test
@@ -516,8 +511,8 @@ step     orders.payment_status unknown -> charging retry_payment        seen in 
 step     orders.payment_status ""                                       NEVER ENTERED in a test
 step     orders.payment_status paid                                     NEVER LEFT in a test
 step     orders.email_status (new) -> "" create_order                   seen in cancel_charged.test, cancel_returns_stock.test, confirm_paid.test and more
-step     orders.email_status "" -> sending complete_order               seen in confirmation_email.test, once
+step     orders.email_status "" -> sending complete_order               seen in confirmation_email.test, email_sent.test, email_too_long.test
+step     orders.email_status sending -> sent order_email_sent           seen in email_sent.test, email_too_long.test
 step     orders.email_status sending -> failed order_email_failed       seen in confirmation_email.test, once
-step     orders.email_status order_email_sent                           NOT SEEN: it writes this column, and no test saw it change
-step     orders.email_status sent                                       NEVER ENTERED in a test
+step     orders.email_status sent                                       NEVER LEFT in a test
 step     orders.email_status failed                                     NEVER LEFT in a test

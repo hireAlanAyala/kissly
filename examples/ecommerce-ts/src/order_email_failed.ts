@@ -14,6 +14,8 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 // [handle] .order_email_failed
 export function handle(ctx: HandleContext, db: WriteDb): string {
   const order = ctx.prefetched.order;
+  // Not an assert, as nothing would run after it: a failure action that
+  // fails is held, and keeps one of its worker's sixteen places.
   if (!order) return "not_found";
   if (order.email_status !== "sending") return "ignored";
   db.execute("UPDATE orders SET email_status = 'failed' WHERE id = ?1", [ctx.id]).expectRows(1);

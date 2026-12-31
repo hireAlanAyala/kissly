@@ -2,6 +2,7 @@
 // action.image_processed(product_id, { thumbnail_url, full_url }).
 
 import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "kissly";
+import { assert } from "kissly";
 
 // [prefetch] .image_processed
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
@@ -17,7 +18,8 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 // [handle] .image_processed
 export function handle(ctx: HandleContext, db: WriteDb): string {
   const product = ctx.prefetched.product;
-  if (!product) return "not_found";
+  // A product keeps its row when it is deleted (delete_product.ts).
+  assert(product !== null);
   if (product.image_status !== "processing") return "ignored";
   if (product.image_url !== ctx.data.full_url) return "ignored";
   db.execute("UPDATE products SET thumbnail_url = ?2, image_status = 'ready' WHERE id = ?1",
