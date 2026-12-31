@@ -67,7 +67,7 @@ error[annotation_without_function]: an annotation has no function under it
   |    ^^^^^^^^^^^^^^^^^^^ nothing under it to bind
   |
   = in: [render] .get_order
-  = why: the build checks and imports the function an annotation is written above; only a request's [handle] may be left out, when it has nothing to write
+  = why: the build checks and imports the function an annotation is written above
   = help: write an exported function on the first line under the annotation and its directives: `export function name(` or `export const name = (` in TypeScript, `pub fn name(` in Zig
 ```
 
@@ -893,6 +893,23 @@ error[cron_handle_without_function]: a cron's [handle] has no function under it
   = in: [handle] .purge_carts
   = why: a cron's [handle] is what the cron does, so it cannot be left out
   = help: write an exported function on the first line under the annotation and its directives: `export function name(` or `export const name = (` in TypeScript, `pub fn name(` in Zig
+```
+
+## `handle_left_out`
+
+an action's [handle] has no function under it.
+
+```
+error[handle_left_out]: an action's [handle] has no function under it
+ --> src/list_items.ts:3:4
+  |
+2 |
+3 | // [handle] .list_items
+  |    ^^^^^^^^^^^^^^^^^^^^ no function under it
+  |
+  = in: [handle] .list_items
+  = why: every action writes its handle, so what it answers is read in its file: one with nothing to write answers "ok"
+  = help: write it under the annotation: `export function handle(): string { return "ok"; }`
 ```
 
 ## `crons_too_many`
@@ -2237,12 +2254,12 @@ error[render_page_not_named]: a [render]'s second parameter is not named `page`
   = help: name it `page`: `export function render(ctx: RenderContext, page: Page) {`
 ```
 
-## `phase_throw`
+## `phase_error_escapes`
 
 a phase has a `throw`.
 
 ```
-error[phase_throw]: a phase has a `throw`
+error[phase_error_escapes]: a phase has a `throw`
  --> src/orders.ts:3:32
   |
 2 | export function handle(ctx, db) {
@@ -2254,12 +2271,12 @@ error[phase_throw]: a phase has a `throw`
   = help: refuse with a status, `return "not_found";`; for what can only be a bug, `assert(condition);`
 ```
 
-## `phase_catch_says_nothing`
+## `phase_catch_silent`
 
 a phase catches an error and says nothing.
 
 ```
-error[phase_catch_says_nothing]: a phase catches an error and says nothing
+error[phase_catch_silent]: a phase catches an error and says nothing
  --> src/orders.ts:4:40
   |
 3 |   let sent = {};

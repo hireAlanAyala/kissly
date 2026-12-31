@@ -14,6 +14,9 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 }
 
 // [handle] .new_list
+export function handle(): string {
+  return "ok";
+}
 
 // [render] .new_list
 export function render(ctx: RenderContext, page: Page): void {

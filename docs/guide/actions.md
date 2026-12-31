@@ -15,8 +15,8 @@ Each also has `visitor` and `user` ([sessions](sessions.md)), `now`
 ([time](time.md)) and `random` (below). Keep the parameters' names `ctx`, `db`
 and `page`: the build reads them.
 
-A `handle` that decides nothing may be left out: keep its annotation, and it
-answers `"ok"`.
+Every action writes all four. A `handle` that decides nothing is
+`return "ok";`.
 
 ## None of them waits, or looks outside
 

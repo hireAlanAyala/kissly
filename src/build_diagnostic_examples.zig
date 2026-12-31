@@ -439,6 +439,12 @@ fn example_phases_b(kind: Kind) ?Example {
             .in = "[handle] .purge_carts",
             .related = .{ .path = "src/purge.ts", .source = cron, .at = "[cron] .purge_carts" },
         },
+        .handle_left_out => .{
+            .path = "src/list_items.ts",
+            .source = "}\n\n// [handle] .list_items\n",
+            .at = "[handle] .list_items",
+            .in = "[handle] .list_items",
+        },
         .cron_handle_without_function,
         .submitted_handle_without_function,
         => .{
@@ -942,7 +948,7 @@ fn example_code_a(kind: Kind) ?Example {
             .at = "export function render(ctx: RenderContext, out: Page)",
             .in = "[render] .get_order",
         },
-        .phase_throw => .{
+        .phase_error_escapes => .{
             .path = ts,
             .source = "// [handle] .place_order\nexport function handle(ctx, db) {\n" ++
                 "  if (!ctx.prefetched.product) throw new Error(\"no product\");\n",
@@ -950,7 +956,7 @@ fn example_code_a(kind: Kind) ?Example {
             .in = "[handle] .place_order",
             .name = "refuse with a status, `return \"not_found\";`",
         },
-        .phase_catch_says_nothing => .{
+        .phase_catch_silent => .{
             .path = ts,
             .source = "// [route] .place_order\nexport function route(req) {\n" ++
                 "  let sent = {};\n" ++

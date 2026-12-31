@@ -112,9 +112,9 @@ function table<T>(entries: Record<string, T>): Readonly<Record<string, T>> {
 }
 
 /** A request has all four phases. The ones a case does not reach: a
- *  route that declines, a prefetch that declares nothing, a skipped
- *  handle, an empty page. */
-const requestPhases = { route: () => null, prefetch: () => ({}), handle: null,
+ *  route that declines, a prefetch that declares nothing, a handle
+ *  that answers "ok" and writes nothing, an empty page. */
+const requestPhases = { route: () => null, prefetch: () => ({}), handle: () => "ok",
   render: (_ctx: any, p: any) => p.html("", {}) };
 
 /** The worker these tests' submitted operations are named by: a worker
@@ -1668,8 +1668,8 @@ function loadRefused(registry: SidecarRegistry): string {
       `load_cron: its phases are prefetch, handle, render, ${exactly}`],
     ["a route", { prefetch, handle, route: () => null },
       `load_cron: its phases are prefetch, handle, route, ${exactly}`],
-    ["a skipped handle", { prefetch, handle: null },
-      "load_cron: its handle is skipped, and only a request's handle may be"],
+    ["a null handle", { prefetch, handle: null },
+      "load_cron: its handle is not a function"],
   ];
   for (const [name, mod, expected] of shapes) {
     const refused = loadRefused(loadRegistry({
@@ -1737,8 +1737,8 @@ const loadWorkerRegistry = (over: Partial<SidecarRegistry>) => loadRegistry({
     ["no prefetch", { handle }, `load_failed: its phases are handle, ${shaped}`],
     ["a render", { ...loadFailed, render: () => "" },
       `load_failed: its phases are prefetch, handle, render, ${shaped}`],
-    ["a skipped handle", { prefetch: () => ({}), handle: null },
-      "load_failed: its handle is skipped, and only a request's handle may be"],
+    ["a null handle", { prefetch: () => ({}), handle: null },
+      "load_failed: its handle is not a function"],
   ];
   for (const [name, mod, expected] of submittedShapes) {
     const refused = loadRefused(loadWorkerRegistry({

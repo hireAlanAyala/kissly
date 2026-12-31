@@ -317,6 +317,32 @@ const refused_twice_source =
     \\}
     \\
 ;
+/// A request's handle with no function under it.
+const refused_left_out_source =
+    \\// [route] .refused_left_out
+    \\// match GET /refused_left_out
+    \\export function route() {
+    \\  return {};
+    \\}
+    \\
+    \\// [prefetch] .refused_left_out
+    \\export function prefetch() {
+    \\  return {};
+    \\}
+    \\
+    \\// [handle] .refused_left_out
+    \\
+    \\// [render] .refused_left_out
+    \\export function render(_ctx: unknown, page: { html(text: string, options: object): void }) {
+    \\  page.html("seen", {});
+    \\}
+    \\
+;
+const refused_left_out_said: Said = .{
+    .kind = "handle_left_out",
+    .place = "src/refused_left_out.ts:12:4",
+};
+
 /// The second the build read is said: either file, by the order the
 /// directory is walked in.
 const refused_twice_said: Said = .{
@@ -334,6 +360,7 @@ const refused_files = [_]SourceFile{
     .{ .path = "src/refused_wrap.ts", .source = refused_wrap_source },
     .{ .path = "src/refused_arrow.ts", .source = refused_arrow_source },
     .{ .path = "src/refused_skip.ts", .source = refused_skip_source },
+    .{ .path = "src/refused_left_out.ts", .source = refused_left_out_source },
     .{ .path = "src/refused_twice_a.ts", .source = refused_twice_source },
     .{ .path = "src/refused_twice_b.ts", .source = refused_twice_source },
 };
@@ -352,6 +379,7 @@ const refused_said = [_]Said{
     refused_wrap_said,
     refused_arrow_said,
     refused_skip_said,
+    refused_left_out_said,
     refused_twice_said,
 };
 

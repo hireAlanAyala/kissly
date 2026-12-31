@@ -434,7 +434,7 @@ const prefetchHandlePhases = Object.freeze(["prefetch", "handle"] as const);
 
 /** The keys an action of each kind has in the generated phases
  *  table, exactly, in the order codegen.ts writes them. A request runs
- *  all four (its `handle` may be skipped: `handle: null`); a worker has
+ *  all four; a worker has
  *  none (its function is in the workers table); a cron and a submitted
  *  action are a prefetch and a handle. The one list codegen.ts
  *  writes by and dispatch.ts checks. */

@@ -2,8 +2,8 @@
 //! (`docs/internal/decision-phase-returns.md`). What the build holds a
 //! sidecar's route, prefetch, handle and render to:
 //!
-//! - A `throw` written in the phase is refused (`phase_throw`).
-//! - A `catch` that says nothing is refused (`phase_catch_says_nothing`):
+//! - A `throw` written in the phase is refused (`phase_error_escapes`).
+//! - A `catch` that says nothing is refused (`phase_catch_silent`):
 //!   one whose block is empty, or holds only a `return` of nothing
 //!   (`return;`, `return undefined;`). Any other settles the error: a
 //!   route's `catch { return null; }` is one.
@@ -61,13 +61,13 @@ pub fn check(
         defer code.deinit();
 
         for (code.throws.items) |thrown| {
-            diagnostics.add(diagnostic.make(.phase_throw, file_index, thrown, .{
+            diagnostics.add(diagnostic.make(.phase_error_escapes, file_index, thrown, .{
                 .annotation = ann.span,
                 .name = settled,
             }));
         }
         for (code.catches_silent.items) |caught| {
-            diagnostics.add(diagnostic.make(.phase_catch_says_nothing, file_index, caught, .{
+            diagnostics.add(diagnostic.make(.phase_catch_silent, file_index, caught, .{
                 .annotation = ann.span,
                 .name = settled,
             }));

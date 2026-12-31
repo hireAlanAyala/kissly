@@ -100,8 +100,8 @@ const get_writes_source = imports ++
 ;
 
 /// A render whose second test is not of a status of its handle: the one
-/// below, which returns `ok` and `gone`, or none, which answers `ok`. The
-/// `[handle]` is on line 14, its function, when it has one, a line more.
+/// below, which returns `ok` and `gone`, or one that returns `ok` alone.
+/// The `[handle]` is on line 14, its function a line more.
 fn render_source(comptime handle: []const u8, comptime status: []const u8) []const u8 {
     return imports ++
         \\// [route] .look
@@ -128,7 +128,11 @@ fn render_source(comptime handle: []const u8, comptime status: []const u8) []con
     ;
 }
 const look_missing_source = render_source(look_handle, "goen");
-const look_unreturned_source = render_source("", "gone");
+const look_unreturned_source = render_source(look_ok_handle, "gone");
+const look_ok_handle =
+    \\export const handle = () => "ok";
+    \\
+;
 const look_handle =
     \\export const handle = (ctx: HandleContext) => ctx.now > 0 ? "ok" : "gone";
     \\
@@ -215,8 +219,8 @@ test "scaffolded project: a handle that ends with no status, or a GET that write
         .kind = "get_writes",
         .place = "src/peek.ts:16:3",
     });
-    // A render held to its handle's statuses, both ways, and to the `ok`
-    // that a handle with no function answers.
+    // A render held to its handle's statuses, both ways, and to the one
+    // `ok` of a handle that decides nothing.
     try project_tests.build_refused(shell, project, "src/look.ts", look_missing_source, .{
         .kind = "render_status_missing",
         .place = "src/look.ts:17:4",
@@ -227,7 +231,7 @@ test "scaffolded project: a handle that ends with no status, or a GET that write
     });
     try project_tests.build_refused(shell, project, "src/look.ts", look_unreturned_source, .{
         .kind = "render_status_unreturned",
-        .place = "src/look.ts:19:22",
+        .place = "src/look.ts:20:22",
     });
 
     var dir = try std.fs.openDirAbsolute(project, .{});

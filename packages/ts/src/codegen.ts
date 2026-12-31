@@ -19,8 +19,7 @@
 //
 // The tables are exact: every operation of the sidecar's (a native
 // one is the server's, and is not here) has in the phases table
-// exactly the keys of its kind (`phasesRequired`), a skipped handle as
-// `handle: null`, and every table keyed by operation is an object with
+// exactly the keys of its kind (`phasesRequired`), and every table keyed by operation is an object with
 // no prototype (`table`), so a name that is no operation is undefined.
 // The sidecar checks the same when it loads them (`registryCheck`,
 // dispatch.ts). Every string the manifest gives is written as
@@ -150,7 +149,7 @@ export interface ManifestAnnotation {
    *  (Zig, compiled into the server). Only the sidecar's are generated. */
   runtime: "sidecar" | "native";
   /** Whether a function is under the annotation: false for a `[cron]`,
-   *  which annotates none, and for a `[handle]` the project skipped. */
+   *  which annotates none. */
   has_body: boolean;
   /** The name of the function under the annotation; there exactly when
    *  `has_body` is true. */
@@ -411,9 +410,7 @@ function operationShapeCheck(operation: OperationShape): void {
   }
   for (const phase of found) {
     if (operation.phases[phase]!.has_body) continue;
-    if (kind === "request" && phase === "handle") continue;
-    throw new Error(`manifest.json: ${name}: its ${phase} is skipped, and only a request's ` +
-      "handle may be");
+    throw new Error(`manifest.json: ${name}: its ${phase} has no function`);
   }
 }
 
@@ -455,16 +452,14 @@ function bindingImports(
 
 /** The phases table: every operation of the sidecar's, by name, with
  *  exactly the keys its kind has (`phasesRequired`), in that order,
- *  each the function its annotation binds; a skipped handle is
- *  `handle: null`. */
+ *  each the function its annotation binds. */
 function phasesTable(operations: OperationShape[]): string {
   let out = `
 export interface OperationPhases {
   route?: (req: any) => any | null;
   prefetch?: (ctx: any, db: any) => any;
-  /** A status, or a status and a session. null: the request's handle
-   *  is skipped. */
-  handle?: ((ctx: any, db: any) => unknown) | null;
+  /** A status, or a status and a session. */
+  handle?: (ctx: any, db: any) => unknown;
   /** The page, a string, or a list of html, js and signals. */
   render?: (ctx: any, page: any) => unknown;
 }
@@ -476,10 +471,9 @@ export const phases = table<OperationPhases>({\n`;
     for (const phase of phasesRequired(operation.kind)) {
       const ann = operation.phases[phase];
       assert(ann !== undefined, `${operation.name} has its ${phase}`);
-      assert(ann.has_body || (operation.kind === "request" && phase === "handle"),
-        `${operation.name}: only a request's handle is skipped`);
+      assert(ann.has_body, `${operation.name}: its ${phase} has a function`);
       keys.push(phase);
-      bound.push(`${phase}: ${ann.has_body ? bindingAlias(ann) : "null"}`);
+      bound.push(`${phase}: ${bindingAlias(ann)}`);
     }
     assert(keys.join() === phasesRequired(operation.kind).join(),
       `${operation.name}: its keys are its kind's`);

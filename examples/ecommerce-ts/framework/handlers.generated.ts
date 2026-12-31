@@ -134,9 +134,8 @@ function table<T>(entries: Record<string, T>): Readonly<Record<string, T>> {
 export interface OperationPhases {
   route?: (req: any) => any | null;
   prefetch?: (ctx: any, db: any) => any;
-  /** A status, or a status and a session. null: the request's handle
-   *  is skipped. */
-  handle?: ((ctx: any, db: any) => unknown) | null;
+  /** A status, or a status and a session. */
+  handle?: (ctx: any, db: any) => unknown;
   /** The page, a string, or a list of html, js and signals. */
   render?: (ctx: any, page: any) => unknown;
 }

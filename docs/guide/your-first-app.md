@@ -104,10 +104,8 @@ export function handle(_ctx: HandleContext): string {
 - `prefetch` does not run its query. It returns it, under a name, and
   the server runs it. `render` finds the rows under that name, in
   `ctx.prefetched.items` ([actions](actions.md#prefetch-the-rows)).
-- `handle` has nothing to decide here, so it says `"ok"`. A `handle` may
-  be left out: keep its line, `// [handle] .list_items`, with no function
-  under it, and it answers `"ok"`. The other three are always written; a
-  `prefetch` with nothing to read is `return {};`.
+- `handle` has nothing to decide here, so it says `"ok"`. All four are
+  always written; a `prefetch` with nothing to read is `return {};`.
 
 ## The page
 

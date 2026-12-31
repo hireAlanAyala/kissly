@@ -25,13 +25,16 @@ What it costs: in Rust and Zig, passing an error on is the habit.
 ## Owed in TypeScript
 
 - [x] The build refuses a `throw` in a phase, and a catch that says nothing
-  (`phase_throw`, `phase_catch_says_nothing`, `src/annotation_phase_errors.zig`).
+  (`phase_error_escapes`, `phase_catch_silent`, `src/annotation_phase_errors.zig`).
   It reads the phase's own statements. A function written inside the phase or
   anywhere else, and the language's own (`JSON.parse`), may throw: what the
   phase does not catch fails the request at run time. A route that reads a body
   catches the parse and returns `null`; one call for it in every language
   (`req.json()`) is not decided.
-- [ ] Every action writes its `handle`, if only `return "ok"`.
+- [x] Every action writes its `handle`, if only `return "ok"`: the build refuses
+  a sidecar's `[handle]` with no function under it (`handle_left_out`,
+  `binding_need_check`), and the SDK's tables hold no null handle. A native
+  Zig request's may still be left out.
 - [ ] `db.execute(sql, [...], { rows: 1 })` in place of `.expectRows(1)`, as in
   every language.
 - [x] A field of `handle`'s answer that Kissly does not know is refused: by the

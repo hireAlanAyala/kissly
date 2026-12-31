@@ -91,10 +91,10 @@ test "phase errors: a throw written in a route, a prefetch, a handle or a render
         \\}
         \\
     , &.{
-        .{ .kind = .phase_throw, .line = 4, .column = 18 },
-        .{ .kind = .phase_throw, .line = 10, .column = 26 },
-        .{ .kind = .phase_throw, .line = 18, .column = 14 },
-        .{ .kind = .phase_throw, .line = 25, .column = 3 },
+        .{ .kind = .phase_error_escapes, .line = 4, .column = 18 },
+        .{ .kind = .phase_error_escapes, .line = 10, .column = 26 },
+        .{ .kind = .phase_error_escapes, .line = 18, .column = 14 },
+        .{ .kind = .phase_error_escapes, .line = 25, .column = 3 },
     });
 }
 
@@ -183,9 +183,9 @@ test "phase errors: a catch that is empty or only returns nothing is refused, at
         \\}
         \\
     , &.{
-        .{ .kind = .phase_catch_says_nothing, .line = 5, .column = 40 },
-        .{ .kind = .phase_catch_says_nothing, .line = 6, .column = 40 },
-        .{ .kind = .phase_catch_says_nothing, .line = 28, .column = 5 },
-        .{ .kind = .phase_catch_says_nothing, .line = 31, .column = 40 },
+        .{ .kind = .phase_catch_silent, .line = 5, .column = 40 },
+        .{ .kind = .phase_catch_silent, .line = 6, .column = 40 },
+        .{ .kind = .phase_catch_silent, .line = 28, .column = 5 },
+        .{ .kind = .phase_catch_silent, .line = 31, .column = 40 },
     });
 }

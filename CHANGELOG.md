@@ -19,8 +19,8 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     the action fails in the handle's name. A request pays one look at the names of the
     object its handle returned, and nothing when it returns its status alone.
   - Breaking: the build refuses a `throw` written in a `route`, `prefetch`, `handle` or
-    `render` (`phase_throw`), and a `catch` there that is empty or only returns
-    (`phase_catch_says_nothing`). Each error shows the line to write for its phase: `return
+    `render` (`phase_error_escapes`), and a `catch` there that is empty or only returns
+    (`phase_catch_silent`). Each error shows the line to write for its phase: `return
     null;`, a status, or what the person sees. The build reads the four functions' own
     lines and no further: a function they call may throw, and what nobody catches fails the
     request with a record, as before. `assert` stays, and a worker still throws to fail. A
@@ -35,6 +35,11 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     application, which any visitor could cause. The build follows a body parsed this way
     as it followed `const parsed = JSON.parse(...)`, so those actions still answer in one
     trip.
+  - Breaking: every action writes its `handle`. Before, a `// [handle] .name` with no
+    function under it answered `"ok"`, which a reader had to know. The build refuses it
+    (`handle_left_out`) and shows the line: `export function handle(): string { return
+    "ok"; }`. The generated table has no `handle: null` any more, and the SDK refuses one. A
+    request whose handle was left out now runs one function that returns a word.
 
 - [#241](https://github.com/hireAlanAyala/kissly/pull/241)
 

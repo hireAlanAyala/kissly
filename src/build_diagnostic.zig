@@ -736,6 +736,7 @@ pub const Kind = enum(u16) {
     cron_phase_missing,
     cron_phase_in_other_file,
     cron_handle_without_function,
+    handle_left_out,
     crons_too_many,
     workers_too_many,
     worker_name_too_long,
@@ -823,8 +824,8 @@ pub const Kind = enum(u16) {
     handle_async,
     render_async,
     render_page_not_named,
-    phase_throw,
-    phase_catch_says_nothing,
+    phase_error_escapes,
+    phase_catch_silent,
     clock_read,
     randomness_unseeded,
     outside_reached,
@@ -1148,8 +1149,7 @@ const texts_annotation = .{
     .annotation_without_function = error_text(
         "an annotation has no function under it",
         "nothing under it to bind",
-        "the build checks and imports the function an annotation is written above; " ++
-            "only a request's [handle] may be left out, when it has nothing to write",
+        "the build checks and imports the function an annotation is written above",
         declare_function,
     ),
     .annotation_inside_function = related_text(
@@ -1478,6 +1478,13 @@ const texts_phases = .{
         "the cron is declared here",
         "a cron and its phases are written in one file, read as one",
         "move this phase into the file of its `// [cron]`",
+    ),
+    .handle_left_out = error_text(
+        "an action's [handle] has no function under it",
+        "no function under it",
+        "every action writes its handle, so what it answers is read in its file: one " ++
+            "with nothing to write answers \"ok\"",
+        "write it under the annotation: `export function handle(): string { return \"ok\"; }`",
     ),
     .cron_handle_without_function = error_text(
         "a cron's [handle] has no function under it",
@@ -2058,7 +2065,7 @@ const texts_phase_code = .{
             "that name: the code of `page.run` is compiled into the page's script",
         "name it `page`: `export function render(ctx: RenderContext, page: Page) {`",
     ),
-    .phase_throw = error_text(
+    .phase_error_escapes = error_text(
         "a phase has a `throw`",
         "it would pass the error up, and a phase passes none",
         "every phase says what happens next, and Kissly makes it happen: it is your " ++
@@ -2067,7 +2074,7 @@ const texts_phase_code = .{
             "settles that with a `try` and a `catch`",
         "{name}; for what can only be a bug, `assert(condition);`",
     ),
-    .phase_catch_says_nothing = error_text(
+    .phase_catch_silent = error_text(
         "a phase catches an error and says nothing",
         "the error ends here, and nobody is told",
         "every phase says what happens next; a catch that is empty, or only returns, " ++
