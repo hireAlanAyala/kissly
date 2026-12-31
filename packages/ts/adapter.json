@@ -19,6 +19,11 @@
     "worker": "node --import tsx framework/node/src/bin/framework-worker-run.ts",
     "benchmark": "npx --no -- tsx test/bridge_benchmark.ts --benchmark"
   },
+  "app": {
+    "folder": "kit_app",
+    "build": "node --import \"$KIT_ORIGIN/../../node_modules/tsx/dist/loader.mjs\" \"$KIT_ORIGIN/src/bin/framework-codegen.ts\" \"$KIT_BUILD/manifest.json\" \"$KIT_BUILD/handlers.generated.ts\" \"$KIT_BUILD/operations.json\" \"$KIT_BUILD/operations.ts\"",
+    "replay": "FRAMEWORK_BUILD=\"$KIT_BUILD\" FRAMEWORK_LEFT_PROMISE_FAILS=1 exec node --import \"$KIT_ORIGIN/../../node_modules/tsx/dist/loader.mjs\" \"$KIT_ORIGIN/src/bin/framework-replay.ts\""
+  },
   "absent": {},
   "vectors": {
     "frames.json": "npx --no -- tsx test/protocol_test.ts",

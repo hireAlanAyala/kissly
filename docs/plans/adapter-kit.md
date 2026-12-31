@@ -59,6 +59,37 @@ differ, this section holds.
   by the kit's app using each thing, and what an adapter lacks is refused in
   words and shown NOT MET. That it adds nothing of its own is declared, and
   read by us before an adapter is called official.
+- **The kit's app, and the questions over the pipe** (`src/kit_pipe.zig`,
+  `packages/kit/app/`). The app is four actions so far: one item read, a
+  note added, a sign-in, and one that throws in the phase its request
+  names. What every language's copy shares is in `packages/kit/app/`: the
+  tables, the registry (the operations' numbers are the kit's) and
+  `app.json`, the kit's list of the actions and of the rows it gives each
+  prefetch. An adapter's copy is a folder with a `src/`, named in
+  `adapter.json` with the command that builds it and the command that
+  answers over replay's pipe. The kit copies the folder, has the build's
+  scanner read it, holds the manifest to `app.json`, runs the build
+  command, and then plays the server: 240 requests made up by seed, both
+  CALLs of each, with rows it invents. It opens no database. Three rules
+  are judged by the answers' bytes: the same request has the same answer
+  whatever came before and in a process that answered nothing; no answer
+  holds a text only another visitor's earlier request held; a request
+  asked after one that failed, in each phase, is answered as before it
+  (the failure's class is said, not judged: what "a phase fails" is in a
+  language whose phases return no error is not ruled yet).
+  The READY is held to the protocol's number, the registry and the build.
+- **The kit's controls for those rules** are faults planted in the copy
+  of TypeScript's app (`controls.json`, `fault`): an answer that counts
+  its requests, one that shows the last visitor's text, a process that
+  ends at a throw, one that stays changed after a throw, a route that
+  declines where it must throw, and an adapter with no app. Each must be
+  NOT MET in its own words; the app with no fault must be met. A control
+  is run on the rules it names and no other.
+- **Not built yet**: the limits, malformed CALLs, memory over a long run,
+  the kept answers (each naming its rule), the failure kinds, an author's
+  three faults, the transfer test through an adapter's loop, the share
+  through a real server. The app does not yet use everything the
+  framework offers, so "everything" stays owed.
 - **Later, after a second language has been through it**: the report a user
   is shown, the command, the message rules, the build's warning, the page for
   an author. The rules are not frozen until then.

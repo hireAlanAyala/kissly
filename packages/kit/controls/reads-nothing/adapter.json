@@ -17,7 +17,14 @@
     "worker": "true",
     "benchmark": "echo 'sample_take = 100 ns'"
   },
-  "absent": {},
+  "app": {
+    "folder": "",
+    "build": "",
+    "replay": ""
+  },
+  "absent": {
+    "app": "a control of the rules that need no app"
+  },
   "vectors": {
     "frames.json": "true",
     "primitives.json": "cmp -s \"$KIT_VECTORS/primitives.json\" ../../../vectors/primitives.json",

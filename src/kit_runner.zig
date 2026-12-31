@@ -5,7 +5,8 @@
 //! forms are `kit_forms.zig`).
 //!
 //!   kit-runner --kit=packages/kit --vectors=packages/vectors \
-//!       --adapter=packages/ts --tmp=<folder> [--report=check|write|print]
+//!       --adapter=packages/ts --tmp=<folder> --scanner=<program>
+//!       [--report=check|write|print]
 //!       [--controls] [--seed=<n>] [--cases=<n>] [--skip=<rule>,...]
 //!       [--limit-s=<n>]
 //!
@@ -37,6 +38,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const assert = std.debug.assert;
 const forms = @import("kit_forms.zig");
+const pipe = @import("kit_pipe.zig");
 
 /// A command's time, unless `--limit-s` says another. An adapter's own tests
 /// are the longest thing run: TypeScript's are thirty programs.
@@ -66,6 +68,8 @@ const Options = struct {
     vectors: []const u8,
     adapter: []const u8,
     tmp: []const u8,
+    /// The build's scanner, which reads an adapter's copy of the kit's app.
+    scanner: []const u8,
     report: enum { check, write, print } = .check,
     controls: bool = false,
     limit_s: u32 = limit_s_default,
@@ -85,8 +89,26 @@ const Options = struct {
 
 const Control = struct {
     folder: []const u8,
+    /// The rules the control is judged by: the others are not run on it.
+    rules: []const []const u8,
+    /// Changes to the copy of the adapter's app: the fault it plants.
+    fault: []const forms.Replace = &.{},
     expect: enum { passes, fails, refused, skipped },
     says: []const u8,
+};
+
+/// What one run of an adapter is narrowed to: a control's.
+const Narrowed = struct {
+    rules: ?[]const []const u8 = null,
+    fault: []const forms.Replace = &.{},
+
+    fn leaves_out(narrowed: *const Narrowed, id: []const u8) bool {
+        const rules = narrowed.rules orelse return false;
+        for (rules) |one| {
+            if (std.mem.eql(u8, one, id)) return false;
+        }
+        return true;
+    }
 };
 
 /// What became of one adapter.
@@ -127,7 +149,7 @@ pub fn main() !u8 {
         }
     }
 
-    const outcome = try adapter_run(arena, &options, &rules, options.adapter, options.limit_s);
+    const outcome = try adapter_run(arena, &options, &rules, options.adapter, options.limit_s, .{});
     try stdout.print("\n{s}\n", .{outcome.text});
     switch (outcome.end) {
         .refused => return 1,
@@ -174,7 +196,8 @@ fn options_read(arena: std.mem.Allocator) ?Options {
     var vectors: ?[]const u8 = null;
     var adapter: ?[]const u8 = null;
     var tmp: ?[]const u8 = null;
-    var options: Options = .{ .kit = "", .vectors = "", .adapter = "", .tmp = "" };
+    var scanner: ?[]const u8 = null;
+    var options: Options = .{ .kit = "", .vectors = "", .adapter = "", .tmp = "", .scanner = "" };
     while (args.next()) |arg| {
         if (value_of(arg, "--kit=")) |value| {
             kit = value;
@@ -184,6 +207,8 @@ fn options_read(arena: std.mem.Allocator) ?Options {
             adapter = std.mem.trimRight(u8, value, "/");
         } else if (value_of(arg, "--tmp=")) |value| {
             tmp = value;
+        } else if (value_of(arg, "--scanner=")) |value| {
+            scanner = value;
         } else if (value_of(arg, "--seed=")) |value| {
             options.seed = std.fmt.parseInt(u64, value, 0) catch {
                 std.debug.print("--seed: a number\n", .{});
@@ -209,8 +234,11 @@ fn options_read(arena: std.mem.Allocator) ?Options {
             return null;
         }
     }
-    if (kit == null or vectors == null or adapter == null or tmp == null) {
-        std.debug.print("kit-runner: --kit, --vectors, --adapter and --tmp are all needed\n", .{});
+    if (kit == null or vectors == null or adapter == null or tmp == null or scanner == null) {
+        std.debug.print(
+            "kit-runner: --kit, --vectors, --adapter, --tmp and --scanner are all needed\n",
+            .{},
+        );
         return null;
     }
     if (options.cases == 0 or options.cases > 1000) {
@@ -231,6 +259,7 @@ fn options_read(arena: std.mem.Allocator) ?Options {
     options.vectors = absolute(arena, vectors.?);
     options.adapter = absolute(arena, adapter.?);
     options.tmp = absolute(arena, tmp.?);
+    options.scanner = absolute(arena, scanner.?);
     return options;
 }
 
@@ -279,7 +308,11 @@ fn controls_run(arena: std.mem.Allocator, options: *const Options, rules: *const
     var kinds = std.EnumArray(@TypeOf(controls[0].expect), u32).initFill(0);
     for (controls) |control| {
         const folder = try std.fs.path.join(arena, &.{ options.kit, control.folder });
-        const outcome = try adapter_run(arena, options, rules, folder, limit_s_controls);
+        for (control.rules) |id| assert(rules.find(id) != null);
+        const outcome = try adapter_run(arena, options, rules, folder, limit_s_controls, .{
+            .rules = control.rules,
+            .fault = control.fault,
+        });
         const as_expected = switch (control.expect) {
             .passes => outcome.end == .ran and outcome.not_met == 0 and outcome.kept != .differs,
             .fails => outcome.end == .ran and (outcome.not_met > 0 or outcome.kept == .differs),
@@ -289,8 +322,11 @@ fn controls_run(arena: std.mem.Allocator, options: *const Options, rules: *const
         const said = std.mem.indexOf(u8, outcome.text, control.says) != null;
         kinds.getPtr(control.expect).* += 1;
         if (as_expected and said) {
-            try stdout.print("control {s}: {s}, as it must\n", .{
-                control.folder, @tagName(control.expect),
+            try stdout.print("control {s}{s}: {s}, as it must: {s}\n", .{
+                control.folder,
+                if (control.fault.len > 0) " with a fault planted" else "",
+                @tagName(control.expect),
+                control.says,
             });
         } else {
             failed += 1;
@@ -313,6 +349,7 @@ fn adapter_run(
     rules: *const forms.Rules,
     folder: []const u8,
     limit_s: u32,
+    narrowed: Narrowed,
 ) !Outcome {
     const json_path = try std.fs.path.join(arena, &.{ folder, forms.adapter_name });
     const bytes = std.fs.cwd().readFileAlloc(arena, json_path, forms.file_size_max) catch |err| {
@@ -345,8 +382,10 @@ fn adapter_run(
         .folder = folder,
         .tmp = try tmp_make(arena, options.tmp, adapter.name),
         .limit_s = limit_s,
+        .fault = narrowed.fault,
     };
-    const protocol = try protocol_read(arena, options.vectors);
+    const protocol = try constant_read(arena, options.vectors, "protocol_version");
+    run.protocol = protocol;
 
     // The language's version is asked first: on one older than the adapter
     // names, nothing that follows would mean anything.
@@ -364,13 +403,15 @@ fn adapter_run(
         const finding: forms.Finding = if (!rule.tested.?) .{
             .verdict = .not_checked,
             .words = rule.owed.?,
-        } else if (options.skips(rule.id)) .{
+        } else if (options.skips(rule.id) or narrowed.leaves_out(rule.id)) .{
             .verdict = .not_run,
             .words = "left out of this run",
         } else if (std.mem.eql(u8, rule.id, "bytes"))
             try run.bytes()
         else if (std.mem.eql(u8, rule.id, "benchmark"))
             try run.benchmark()
+        else if (pipe_rule(rule.id)) |asked|
+            try run.pipe_finding(asked)
         else
             // The list says the kit tests a rule this runner has no test for.
             std.debug.panic("kit: rule `{s}` is marked tested and has no test", .{rule.id});
@@ -454,12 +495,19 @@ fn tmp_make(arena: std.mem.Allocator, tmp: []const u8, name: []const u8) ![]cons
     return path;
 }
 
-/// The protocol's number, from the vectors the server wrote.
-fn protocol_read(arena: std.mem.Allocator, vectors: []const u8) !u32 {
+fn pipe_rule(id: []const u8) ?pipe.Rule {
+    for (std.enums.values(pipe.Rule)) |rule| {
+        if (std.mem.eql(u8, pipe.rule_ids.get(rule), id)) return rule;
+    }
+    return null;
+}
+
+/// One of the protocol's numbers, from the vectors the server wrote.
+fn constant_read(arena: std.mem.Allocator, vectors: []const u8, comptime name: []const u8) !u32 {
     const path = try std.fs.path.join(arena, &.{ vectors, "primitives.json" });
     const bytes = try std.fs.cwd().readFileAlloc(arena, path, forms.file_size_max);
     const parsed = try std.json.parseFromSliceLeaky(std.json.Value, arena, bytes, .{});
-    const number = parsed.object.get("constants").?.object.get("protocol_version").?.integer;
+    const number = parsed.object.get("constants").?.object.get(name).?.integer;
     assert(number > 0);
     return @intCast(number);
 }
@@ -488,6 +536,28 @@ const Run = struct {
     tmp: []const u8,
     limit_s: u32,
     logs: u32 = 0,
+    protocol: u32 = 0,
+    fault: []const forms.Replace = &.{},
+    /// The rules asked over the pipe are judged in one run of the app.
+    piped: ?pipe.Findings = null,
+
+    fn pipe_finding(run: *Run, rule: pipe.Rule) !forms.Finding {
+        if (run.piped == null) {
+            run.piped = try pipe.run(&.{
+                .arena = run.arena,
+                .kit = run.options.kit,
+                .adapter = run.adapter,
+                .folder = run.folder,
+                .tmp = try tmp_make(run.arena, run.tmp, "pipe"),
+                .scanner = run.options.scanner,
+                .seed = run.options.seed,
+                .protocol = run.protocol,
+                .frame_max = try constant_read(run.arena, run.options.vectors, "frame_max"),
+                .fault = run.fault,
+            });
+        }
+        return run.piped.?.get(rule);
+    }
 
     /// The rule `bytes`. Each required file's command is run on the true
     /// vectors, where it must pass, and then several times on a folder in

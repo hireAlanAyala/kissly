@@ -102,6 +102,19 @@ pub const Commands = struct {
     benchmark: []const u8,
 };
 
+pub const App = struct {
+    folder: []const u8,
+    build: []const u8,
+    replay: []const u8,
+};
+
+/// One text of one file, changed: a fault planted in a copy.
+pub const Replace = struct {
+    file: []const u8,
+    find: []const u8,
+    replace: []const u8,
+};
+
 pub const Adapter = struct {
     kit: u32,
     name: []const u8,
@@ -117,6 +130,13 @@ pub const Adapter = struct {
     hand_off: enum { core, own },
     built: []const []const u8,
     commands: Commands,
+    /// The adapter's copy of the kit's app (`packages/kit/app`): the folder
+    /// that holds its `src/`, the command that builds it once the kit has
+    /// scanned it, and the command that answers CALLs over replay's pipe.
+    /// Both run in a copy of the folder, with `KIT_ORIGIN` the adapter's
+    /// own folder and `KIT_BUILD` the folder of the build's files, beside
+    /// `src/`. No replay command: no app, with the reason in `absent`.
+    app: App,
     absent: std.json.ArrayHashMap([]const u8),
     vectors: std.json.ArrayHashMap([]const u8),
     declared: std.json.ArrayHashMap(Answer),
@@ -236,8 +256,20 @@ pub fn adapter_refusal(
             if (words.len == 0) return "the reason `" ++ field.name ++ "` is absent is empty";
         }
     }
+    const app_reason = adapter.absent.map.get("app");
+    if (adapter.app.replay.len == 0) {
+        if (app_reason == null) return "`app` has no replay command, and `absent` gives no reason";
+        if (app_reason.?.len == 0) return "the reason `app` is absent is empty";
+        if (adapter.app.folder.len > 0 or adapter.app.build.len > 0) {
+            return "`app` has a folder or a build command and no replay command";
+        }
+    } else {
+        if (app_reason != null) return "`absent` names `app`, which is given";
+        if (adapter.app.folder.len == 0) return "`app` has a replay command and no folder";
+        if (std.fs.path.isAbsolute(adapter.app.folder)) return "`app`'s folder is not relative";
+    }
     for (adapter.absent.map.keys()) |name| {
-        var known = false;
+        var known = std.mem.eql(u8, name, "app");
         inline for (@typeInfo(Commands).@"struct".fields) |field| {
             known = known or std.mem.eql(u8, name, field.name);
         }
@@ -959,6 +991,7 @@ const adapter_for_tests =
     \\  "version_oldest": 5, "version_command": "echo v7", "number_types": 2, "endings": [".sh"],
     \\  "hand_off": "core", "built": [],
     \\  "commands": { "serve": "s", "replay": "r", "worker": "", "benchmark": "b" },
+    \\  "app": { "folder": "app", "build": "", "replay": "answer" },
     \\  "absent": { "worker": "it has no workers yet" },
     \\  "vectors": { "a.json": "read a" },
     \\  "declared": { "clock": { "answer": "partly", "not": "timers are not withheld" },
@@ -1118,5 +1151,61 @@ test "damage: a row the vectors mark is left alone only for a language that may 
             }
         }
         try testing.expectEqual(expect.rows, changed);
+    }
+}
+
+/// The table of the rules as the page for an adapter's author shows it
+/// (`packages/kit/ADAPTER.md`): a row for each rule of the list, in its
+/// order, with who checks it.
+fn rules_table(arena: std.mem.Allocator, rules: *const Rules) ![]const u8 {
+    var table = std.ArrayList(u8).init(arena);
+    try table.appendSlice("| Rule | What it says | Who checks |\n|---|---|---|\n");
+    for (rules.rules) |rule| {
+        try table.writer().print("| `{s}` | {s} | ", .{ rule.id, rule.rule });
+        switch (rule.kind) {
+            .declared => try table.appendSlice("the author declares it; we read the code"),
+            .checked => if (rule.tested.?) {
+                try table.appendSlice("the kit checks it");
+            } else {
+                try table.writer().print("the kit will check it; not yet: {s}", .{rule.owed.?});
+            },
+        }
+        try table.appendSlice(" |\n");
+    }
+    return table.items;
+}
+
+test "kit: the page for an adapter's author shows the rules of the list, each of them" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+
+    const list_path = "packages/kit/rules.json";
+    const list = try std.fs.cwd().readFileAlloc(arena, list_path, file_size_max);
+    var refusal: []const u8 = "";
+    const rules = json_read(Rules, arena, list_path, list, &refusal) orelse {
+        std.debug.print("{s}\n", .{refusal});
+        return error.TestUnexpectedResult;
+    };
+    rules_check(&rules);
+
+    const page = try std.fs.cwd().readFileAlloc(arena, "packages/kit/ADAPTER.md", file_size_max);
+    const begin = "<!-- rules: made from packages/kit/rules.json -->\n";
+    const end = "<!-- rules: end -->\n";
+    const start = (std.mem.indexOf(u8, page, begin) orelse return error.TestUnexpectedResult) +
+        begin.len;
+    const stop = std.mem.indexOfPos(u8, page, start, end) orelse
+        return error.TestUnexpectedResult;
+    // On a difference: the table to put in the page is the first of the two.
+    try testing.expectEqualStrings(try rules_table(arena, &rules), page[start..stop]);
+    // And the page names each of the rules it opens with by the list's id.
+    const opened_with = [_][]const u8{
+        "phase-says", "after-throw", "everything", "nothing-added", "one-list",
+    };
+    for (opened_with) |id| {
+        try testing.expect(rules.find(id) != null);
+        const named = try std.fmt.allocPrint(arena, "(`{s}`", .{id});
+        try testing.expect(std.mem.indexOf(u8, page[0..start], named) != null);
     }
 }

@@ -873,12 +873,6 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .stdx_module = stdx_module,
     });
-    build_kit(b, .{ .test_kit = steps.test_kit, .native_addon = native_addon_step }, .{
-        .target = target,
-        .stdx_module = stdx_module,
-        .adapter = kit_adapter,
-        .report = @tagName(kit_report),
-    });
     build_core(b, .{
         .install = steps.install,
         .test_transfer = steps.test_transfer,
@@ -897,10 +891,17 @@ pub fn build(b: *std.Build) void {
         .stdx_module = stdx_module,
         .build_options = main_options,
     });
-    build_scanner(b, .{ .install = steps.install, .scan = steps.scan }, .{
+    const scanner = build_scanner(b, .{ .install = steps.install, .scan = steps.scan }, .{
         .target = target,
         .optimize = optimize,
         .stdx_module = stdx_module,
+    });
+    build_kit(b, .{ .test_kit = steps.test_kit, .native_addon = native_addon_step }, .{
+        .target = target,
+        .stdx_module = stdx_module,
+        .scanner = scanner,
+        .adapter = kit_adapter,
+        .report = @tagName(kit_report),
     });
     build_build_errors(b, .{ .build_errors = steps.build_errors }, .{
         .target = target,
@@ -1866,6 +1867,9 @@ fn build_kit(
     options: struct {
         target: std.Build.ResolvedTarget,
         stdx_module: *std.Build.Module,
+        /// The build's scanner: the kit has it read each adapter's copy of
+        /// the kit's app, as a project's build would.
+        scanner: *std.Build.Step.Compile,
         adapter: []const u8,
         report: []const u8,
     },
@@ -1891,6 +1895,7 @@ fn build_kit(
         b.fmt("--report={s}", .{options.report}),
         b.fmt("--tmp={s}", .{tmp}),
     });
+    run.addPrefixedFileArg("--scanner=", options.scanner.getEmittedBin());
     run.step.dependOn(steps.native_addon);
     // It runs processes and reads folders no cache knows of.
     run.has_side_effects = true;
@@ -1936,7 +1941,7 @@ fn build_scanner(
         optimize: std.builtin.OptimizeMode,
         stdx_module: *std.Build.Module,
     },
-) void {
+) *std.Build.Step.Compile {
     const exe = b.addExecutable(.{
         .name = "annotation-scanner",
         .root_source_file = b.path("src/annotation_scanner.zig"),
@@ -1956,6 +1961,7 @@ fn build_scanner(
         cmd.addArg("examples/ecommerce-zig/handlers/");
     }
     steps.scan.dependOn(&cmd.step);
+    return exe;
 }
 
 /// The page of the build's errors and their golden file, written from

@@ -1,0 +1,1099 @@
+//! The kit's questions over the pipe: an adapter's copy of the kit's app is
+//! built, started as replay starts a project's handlers, and asked requests
+//! the kit makes up by seed. The kit plays the server: it sends the two
+//! CALLs of a request (`route_prefetch`, then `handle_render` with rows it
+//! invents) and judges the answers' bytes. It opens no database, and it
+//! knows no language (`docs/internal/sidecar-protocol.md`, "Replay's pipe").
+//!
+//! What is judged here:
+//!
+//!   same-answer   a request's answers are the same bytes whatever the
+//!                 process answered before, and in a process that has
+//!                 answered nothing
+//!   no-leak       no answer holds a text that only another visitor's
+//!                 earlier request held
+//!   after-throw   a request asked after one that failed, in each phase, is
+//!                 answered as it was before it
+//!
+//! The app's folder is copied first, and the commands run in the copy: so
+//! nothing is written in the adapter's folder, and a planted fault (the
+//! kit's own controls) is a change to the copy. A command reaches the
+//! adapter by `KIT_ORIGIN`.
+//!
+//! The frames are written and read here from the protocol's page, a field at
+//! a time, and not with the server's code: an adapter is held to the page.
+
+const std = @import("std");
+const assert = std.debug.assert;
+const stdx = @import("stdx");
+const forms = @import("kit_forms.zig");
+
+/// Time is counted in polls, each a short wait apart: no clock is read.
+const polls_per_s = 200;
+/// The app's build: a compiler's first run on a loaded machine.
+const build_limit_s = 240;
+/// A READY or an answer. A process starts in under a second and answers in
+/// under a millisecond; this is for a machine that is busy with other work.
+const answer_limit_s = 60;
+
+const tag_call = 0x10;
+const tag_result = 0x11;
+const tag_ready = 0x20;
+const flag_success = 0;
+const flag_failure = 1;
+const request_id = 0x1122334455667788;
+const context_size = 92;
+
+/// The phases of a request, as the action that throws is told one.
+const phases = [_][]const u8{ "route", "prefetch", "handle", "render" };
+
+/// The folder a project's actions are in, in every language.
+const actions_folder = "src";
+/// Where the build's files go, beside the copy's `src/`: the name the
+/// commands are given as `KIT_BUILD`.
+const build_folder = "kit_build";
+
+pub const Rule = enum { same_answer, no_leak, after_throw };
+
+pub const rule_ids = std.EnumArray(Rule, []const u8).init(.{
+    .same_answer = "same-answer",
+    .no_leak = "no-leak",
+    .after_throw = "after-throw",
+});
+
+pub const Options = struct {
+    arena: std.mem.Allocator,
+    /// The kit's folder: its `app/` holds what every language's copy shares.
+    kit: []const u8,
+    adapter: *const forms.Adapter,
+    /// The adapter's folder.
+    folder: []const u8,
+    /// An empty folder of this run's.
+    tmp: []const u8,
+    /// The build's scanner, the program.
+    scanner: []const u8,
+    seed: u64,
+    protocol: u32,
+    frame_max: u32,
+    /// A control's planted fault: changes to the copy of the app.
+    fault: []const forms.Replace = &.{},
+    /// How many requests the long-lived process is asked.
+    requests: u32 = 240,
+    /// How many of them are asked again, of that process and of ones that
+    /// have answered nothing. Enough that a fault which shows in one answer
+    /// in ten is met in every run: the kit's controls are such faults.
+    probes: u32 = 60,
+};
+
+pub const Findings = std.EnumArray(Rule, forms.Finding);
+
+/// The three rules of one adapter. Whatever stops the questions being asked
+/// (no app, a build that fails, a READY that is not the build's) is each
+/// rule NOT MET, in those words: a rule is met only by answers.
+pub fn run(options: *const Options) !Findings {
+    // A process that ended is found by the write that fails, not by a signal.
+    std.posix.sigaction(std.posix.SIG.PIPE, &.{
+        .handler = .{ .handler = std.posix.SIG.IGN },
+        .mask = std.posix.empty_sigset,
+        .flags = 0,
+    }, null);
+    var pipe: Pipe = .{ .options = options, .arena = options.arena };
+    const stopped = try pipe.questions_ask();
+    if (stopped) |words| {
+        return Findings.initFill(.{ .verdict = .not_met, .words = words });
+    }
+    return pipe.findings;
+}
+
+/// An action of the kit's app, as `packages/kit/app/app.json` says it: what
+/// the kit sends it and the rows it gives its prefetch.
+const Action = struct {
+    name: []const u8,
+    method: enum { get, put, post, delete },
+    path: []const u8,
+    query: []const []const u8,
+    body: std.json.ArrayHashMap(BodyKind),
+    rows: []const RowSet,
+
+    const BodyKind = enum { text, code, phase };
+    const CellKind = enum { text, integer, float_or_null, boolean, id };
+    const RowSet = struct {
+        key: []const u8,
+        /// 0: at most one row (`query`). Otherwise the most rows of a list.
+        all: u32,
+        columns: []const struct { name: []const u8, kind: CellKind },
+    };
+};
+
+const App = struct { throws: []const u8, actions: []const Action };
+
+/// One request the kit asks: its first CALL, and what its second is made
+/// of once the first is answered.
+const Question = struct {
+    action: u32,
+    visitor: u32,
+    context: [context_size]u8,
+    first: []const u8,
+    /// `[row_set_count][row sets]`, the end of the second CALL's args.
+    rows: []const u8,
+    /// The texts only this request holds: the visitor's own are in
+    /// `Pipe.visitors`.
+    marks: []const []const u8,
+};
+
+const Visitor = struct {
+    id: u128,
+    /// The id as a CALL carries it and as an action is given it.
+    id_bytes: [16]u8,
+    id_text: [32]u8,
+};
+
+/// A request's answers: the first trip's, and the second's when the first
+/// went on to one.
+const Answered = struct {
+    first: []const u8,
+    second: ?[]const u8,
+
+    fn same(a: *const Answered, b: *const Answered) bool {
+        if (!std.mem.eql(u8, a.first, b.first)) return false;
+        if ((a.second == null) != (b.second == null)) return false;
+        if (a.second == null) return true;
+        return std.mem.eql(u8, a.second.?, b.second.?);
+    }
+
+    fn holds(answered: *const Answered, text: []const u8) bool {
+        if (std.mem.indexOf(u8, answered.first, text) != null) return true;
+        const second = answered.second orelse return false;
+        return std.mem.indexOf(u8, second, text) != null;
+    }
+
+    /// The failure a request ended in, when it did: its class.
+    fn failure_class(answered: *const Answered) ?u8 {
+        const last = answered.second orelse answered.first;
+        if (last.len < 2 or last[0] != flag_failure) return null;
+        return last[1];
+    }
+};
+
+const Pipe = struct {
+    options: *const Options,
+    arena: std.mem.Allocator,
+    app: App = undefined,
+    numbers: []u16 = &.{},
+    copy: []const u8 = "",
+    build_digest: [16]u8 = @splat(0),
+    registry_checksum: u32 = 0,
+    visitors: []Visitor = &.{},
+    processes: u32 = 0,
+    findings: Findings = Findings.initUndefined(),
+
+    /// Null when every rule has its finding; else why no question was asked.
+    fn questions_ask(pipe: *Pipe) !?[]const u8 {
+        const options = pipe.options;
+        const adapter = options.adapter;
+        if (adapter.app.replay.len == 0) {
+            return print(pipe.arena, "the adapter has no copy of the kit's app: {s}", .{
+                adapter.absent.map.get("app").?,
+            });
+        }
+        if (try pipe.app_build()) |words| return words;
+
+        var prng = stdx.PRNG.from_seed(options.seed);
+        try pipe.visitors_make(&prng);
+        const questions = try pipe.arena.alloc(Question, options.requests);
+        for (questions) |*question| question.* = try pipe.question_make(&prng, null);
+        assert(pipe.action_throws() < pipe.app.actions.len);
+
+        // The long-lived process: every question, in order.
+        var long = Process.start(pipe) catch |err| return pipe.start_words(err);
+        if (try long.ready_refusal()) |words| return pipe.stopped(&long, words);
+        const answers = try pipe.arena.alloc(Answered, questions.len);
+        for (questions, answers, 0..) |*question, *answer, index| {
+            answer.* = long.ask(question) catch |err| {
+                return pipe.stopped(&long, print(
+                    pipe.arena,
+                    "request {d} of {d} (.{s}) had no answer: {s}",
+                    .{
+                        index + 1,
+                        questions.len,
+                        pipe.app.actions[question.action].name,
+                        long.why(err),
+                    },
+                ));
+            };
+        }
+
+        try pipe.same_answer(&prng, &long, questions, answers);
+        pipe.no_leak(questions, answers);
+        try pipe.after_throw(&prng, questions);
+        if (try long.end()) |words| return words;
+        return null;
+    }
+
+    fn stopped(pipe: *Pipe, process: *Process, words: []const u8) []const u8 {
+        _ = pipe;
+        process.kill();
+        return words;
+    }
+
+    fn start_words(pipe: *Pipe, err: anyerror) []const u8 {
+        return print(pipe.arena, "the app's replay command could not be started: {s}", .{
+            @errorName(err),
+        });
+    }
+
+    /// The app copied, read by the build's scanner, and built by the
+    /// adapter's command. Null, or why there is no app to ask.
+    fn app_build(pipe: *Pipe) !?[]const u8 {
+        const options = pipe.options;
+        const arena = pipe.arena;
+        const shared = try std.fs.path.join(arena, &.{ options.kit, "app" });
+        pipe.app = try json_file(App, arena, try std.fs.path.join(arena, &.{ shared, "app.json" }));
+        assert(pipe.app.actions.len > 0);
+
+        const origin = try std.fs.path.join(arena, &.{
+            options.folder, options.adapter.app.folder,
+        });
+        pipe.copy = try std.fs.path.join(arena, &.{ options.tmp, "app" });
+        tree_copy(arena, origin, pipe.copy) catch |err| {
+            return print(arena, "the app's folder {s} could not be copied: {s}", .{
+                options.adapter.app.folder, @errorName(err),
+            });
+        };
+        for (options.fault) |change| try pipe.fault_plant(&change);
+
+        const build = try std.fs.path.join(arena, &.{ pipe.copy, build_folder });
+        try std.fs.cwd().makePath(build);
+        try std.fs.cwd().copyFile(
+            try std.fs.path.join(arena, &.{ shared, "operations.json" }),
+            std.fs.cwd(),
+            try std.fs.path.join(arena, &.{ build, "operations.json" }),
+            .{},
+        );
+
+        // The build's own reading of the actions: the registry may not
+        // change (the numbers are the kit's), and what the build refuses in
+        // a project it refuses here.
+        const scan = print(arena, "'{s}' {s}/ --registry={s}/operations.json --registry-check " ++
+            "--manifest={s}/manifest.json --project-zig={s}/project.generated.zig " ++
+            "--actions-zig={s}/actions.generated.zig " ++
+            "--schema='{s}' --zig=process", .{
+            options.scanner, actions_folder, build_folder, build_folder, build_folder,
+            build_folder,    shared,
+        });
+        if (try pipe.command(scan, "scan", build_limit_s)) |words| {
+            return print(arena, "the build refuses the adapter's copy of the app: {s}", .{words});
+        }
+        if (try pipe.manifest_refusal(build)) |words| return words;
+        if (options.adapter.app.build.len > 0) {
+            if (try pipe.command(options.adapter.app.build, "build", build_limit_s)) |words| {
+                return print(arena, "the app's build command failed: {s}", .{words});
+            }
+        }
+        return null;
+    }
+
+    /// A control's fault: one text of one file of the copy, changed. It is
+    /// there exactly once, or the control is stale and the kit says so.
+    fn fault_plant(pipe: *Pipe, change: *const forms.Replace) !void {
+        const path = try std.fs.path.join(pipe.arena, &.{ pipe.copy, change.file });
+        const before = try std.fs.cwd().readFileAlloc(pipe.arena, path, forms.file_size_max);
+        if (std.mem.count(u8, before, change.find) != 1) {
+            std.debug.panic("kit: a control's fault names a text that is not once in {s}: {s}", .{
+                change.file, change.find,
+            });
+        }
+        const after = try std.mem.replaceOwned(u8, pipe.arena, before, change.find, change.replace);
+        try std.fs.cwd().writeFile(.{ .sub_path = path, .data = after });
+    }
+
+    /// The manifest the scanner wrote, held to the kit's list of the app's
+    /// actions: each is there, at its address, with its prefetch's keys.
+    fn manifest_refusal(pipe: *Pipe, build: []const u8) !?[]const u8 {
+        const arena = pipe.arena;
+        const Manifest = struct {
+            build_digest: []const u8,
+            annotations: []const struct {
+                phase: []const u8,
+                operation: []const u8,
+                route_match: ?struct {
+                    method: []const u8,
+                    pattern: []const u8,
+                    query_params: []const []const u8 = &.{},
+                } = null,
+                keys: []const struct { key: []const u8, mode: []const u8 } = &.{},
+            },
+        };
+        const manifest = try json_file(
+            Manifest,
+            arena,
+            try std.fs.path.join(arena, &.{ build, "manifest.json" }),
+        );
+        if (manifest.build_digest.len != 32) return "the build's digest is not 32 hex digits";
+        _ = std.fmt.hexToBytes(&pipe.build_digest, manifest.build_digest) catch {
+            return "the build's digest is not 32 hex digits";
+        };
+
+        const registry = try json_file(
+            std.json.ArrayHashMap(u16),
+            arena,
+            try std.fs.path.join(arena, &.{ build, "operations.json" }),
+        );
+        pipe.registry_checksum = registry_checksum(&registry);
+        pipe.numbers = try arena.alloc(u16, pipe.app.actions.len);
+        for (pipe.app.actions, pipe.numbers) |*action, *number| {
+            number.* = registry.map.get(action.name) orelse {
+                std.debug.panic("kit: app.json has .{s}, which operations.json has not", .{
+                    action.name,
+                });
+            };
+            var routed = false;
+            var prefetched = false;
+            for (manifest.annotations) |annotation| {
+                if (!std.mem.eql(u8, annotation.operation, action.name)) continue;
+                if (annotation.route_match) |route| {
+                    routed = std.mem.eql(u8, route.method, @tagName(action.method)) and
+                        std.mem.eql(u8, route.pattern, action.path) and
+                        route.query_params.len == action.query.len;
+                }
+                if (std.mem.eql(u8, annotation.phase, "prefetch")) {
+                    prefetched = annotation.keys.len == action.rows.len;
+                    for (annotation.keys, 0..) |key, index| {
+                        if (!prefetched) break;
+                        const rows = &action.rows[index];
+                        const mode = if (rows.all == 0) "query" else "queryAll";
+                        prefetched = std.mem.eql(u8, key.key, rows.key) and
+                            std.mem.eql(u8, key.mode, mode);
+                    }
+                }
+            }
+            if (!routed or !prefetched) {
+                return print(arena, "the adapter's copy of the app has no .{s} as the kit's app " ++
+                    "has it ({s} {s}, {d} prefetch keys): {s}", .{
+                    action.name,
+                    @tagName(action.method),
+                    action.path,
+                    action.rows.len,
+                    if (!routed) "its route is not that" else "its prefetch keys are not those",
+                });
+            }
+        }
+        return null;
+    }
+
+    /// A command of the build's, run to its end in the copy. Null when it
+    /// passed; else how it ended and the last line it wrote.
+    fn command(pipe: *Pipe, text: []const u8, name: []const u8, limit_s: u32) !?[]const u8 {
+        const log = try std.fs.path.join(pipe.arena, &.{ pipe.options.tmp, name });
+        var env = try pipe.env_make(log);
+        const script = print(pipe.arena, "( {s}\n) >\"$KIT_LOG\" 2>&1 </dev/null", .{text});
+        var child = std.process.Child.init(&.{ "sh", "-c", script }, pipe.arena);
+        child.cwd = pipe.copy;
+        child.env_map = &env;
+        child.stdin_behavior = .Ignore;
+        child.stdout_behavior = .Ignore;
+        child.stderr_behavior = .Ignore;
+        child.pgid = 0;
+        try child.spawn();
+        var polls: u32 = 0;
+        while (true) : (polls += 1) {
+            const result = std.posix.waitpid(child.id, std.posix.W.NOHANG);
+            if (result.pid == child.id) {
+                std.posix.kill(-child.id, std.posix.SIG.KILL) catch {};
+                if (std.posix.W.IFEXITED(result.status) and
+                    std.posix.W.EXITSTATUS(result.status) == 0) return null;
+                return print(pipe.arena, "it failed{s}", .{log_last_of(pipe.arena, log)});
+            }
+            if (polls == limit_s * polls_per_s) break;
+            std.time.sleep(std.time.ns_per_s / polls_per_s);
+        }
+        std.posix.kill(-child.id, std.posix.SIG.KILL) catch {};
+        _ = std.posix.waitpid(child.id, 0);
+        return print(pipe.arena, "it was not done in {d} s and was killed", .{limit_s});
+    }
+
+    fn env_make(pipe: *Pipe, log: []const u8) !std.process.EnvMap {
+        var map = try std.process.getEnvMap(pipe.arena);
+        try map.put("KIT_ORIGIN", pipe.options.folder);
+        try map.put("KIT_BUILD", build_folder);
+        try map.put("KIT_TMP", pipe.options.tmp);
+        try map.put("KIT_LOG", log);
+        return map;
+    }
+
+    fn visitors_make(pipe: *Pipe, prng: *stdx.PRNG) !void {
+        pipe.visitors = try pipe.arena.alloc(Visitor, 6);
+        for (pipe.visitors) |*visitor| {
+            visitor.id = prng.int(u128) | 1;
+            std.mem.writeInt(u128, &visitor.id_bytes, visitor.id, .little);
+            _ = std.fmt.bufPrint(&visitor.id_text, "{x:0>32}", .{visitor.id}) catch unreachable;
+        }
+    }
+
+    /// A request made up from the seed: who asks, of which action, with
+    /// what body, and the rows its prefetch is given. `only`: that action.
+    fn question_make(pipe: *Pipe, prng: *stdx.PRNG, thrown_in: ?usize) !Question {
+        const arena = pipe.arena;
+        const action_index: u32 = if (thrown_in == null)
+            pipe.action_draw(prng)
+        else
+            pipe.action_throws();
+        const action = &pipe.app.actions[action_index];
+        const visitor_index: u32 = @intCast(prng.index(pipe.visitors));
+        const visitor = &pipe.visitors[visitor_index];
+        var marks = std.ArrayList([]const u8).init(arena);
+
+        var question: Question = .{
+            .action = action_index,
+            .visitor = visitor_index,
+            .context = undefined,
+            .first = "",
+            .rows = "",
+            .marks = &.{},
+        };
+        // The operation's context: its time, who asks, its random seed.
+        var context = std.ArrayList(u8).init(arena);
+        const now_us: u64 = 1_765_000_000_000_000 + prng.int_inclusive(u64, 1_000_000_000_000);
+        try context.writer().writeInt(u64, now_us, .big);
+        try context.appendSlice(&visitor.id_bytes);
+        const user: u128 = if (prng.boolean()) 0 else prng.int(u128) | 1;
+        try context.writer().writeInt(u128, user, .little);
+        var seed: [32]u8 = undefined;
+        prng.fill(&seed);
+        try context.appendSlice(&seed);
+        try context.appendNTimes(0, 16 + 4);
+        assert(context.items.len == context_size);
+        question.context = context.items[0..context_size].*;
+
+        // The address: an id for `:id`, and each query parameter sometimes.
+        var path = std.ArrayList(u8).init(arena);
+        var segments = std.mem.splitScalar(u8, action.path[1..], '/');
+        while (segments.next()) |segment| {
+            try path.append('/');
+            if (segment.len > 0 and segment[0] == ':') {
+                try path.writer().print("{x:0>32}", .{prng.int(u128) | 1});
+            } else {
+                try path.appendSlice(segment);
+            }
+        }
+        var separator: u8 = '?';
+        for (action.query) |name| {
+            if (prng.boolean()) continue;
+            const value = try mark_make(arena, prng, &marks);
+            try path.writer().print("{c}{s}={s}", .{ separator, name, value });
+            separator = '&';
+        }
+
+        var body = std.ArrayList(u8).init(arena);
+        if (action.body.map.count() > 0) {
+            try body.append('{');
+            for (action.body.map.keys(), action.body.map.values(), 0..) |name, kind, index| {
+                if (index > 0) try body.append(',');
+                try body.writer().print("\"{s}\":\"", .{name});
+                switch (kind) {
+                    .text => try body.appendSlice(try mark_make(arena, prng, &marks)),
+                    .code => {
+                        const digits = prng.int_inclusive(u32, 999_999);
+                        try body.writer().print("{d:0>6}", .{digits});
+                    },
+                    .phase => try body.appendSlice(
+                        phases[thrown_in orelse prng.int_inclusive(u8, phases.len - 1)],
+                    ),
+                }
+                try body.append('"');
+            }
+            try body.append('}');
+        }
+
+        var first = std.ArrayList(u8).init(arena);
+        try call_header(&first, "route_prefetch");
+        try first.appendSlice(&question.context);
+        try first.append(@intFromEnum(action.method));
+        try sized(&first, path.items);
+        try sized(&first, body.items);
+        question.first = first.items;
+
+        var rows = std.ArrayList(u8).init(arena);
+        try rows.append(@intCast(action.rows.len));
+        for (action.rows) |*set| {
+            try rows.writer().writeInt(u16, @intCast(set.columns.len), .big);
+            for (set.columns) |column| try sized(&rows, column.name);
+            const count: u32 = prng.int_inclusive(u32, if (set.all == 0) 1 else set.all);
+            try rows.writer().writeInt(u32, count, .big);
+            for (0..count) |_| {
+                for (set.columns) |column| switch (column.kind) {
+                    .text => {
+                        try rows.append(3);
+                        try sized(&rows, try mark_make(arena, prng, &marks));
+                    },
+                    .id => {
+                        try rows.append(3);
+                        try sized(&rows, print(arena, "{x:0>32}", .{prng.int(u128) | 1}));
+                    },
+                    .integer => {
+                        try rows.append(1);
+                        try rows.writer().writeInt(i64, prng.int_inclusive(u32, 1 << 30), .little);
+                    },
+                    .boolean => {
+                        try rows.append(1);
+                        try rows.writer().writeInt(i64, @intFromBool(prng.boolean()), .little);
+                    },
+                    .float_or_null => if (prng.boolean()) {
+                        try rows.append(5);
+                    } else {
+                        try rows.append(2);
+                        const float: f64 = @as(f64, @floatFromInt(prng.int(u16))) + 0.5;
+                        try rows.writer().writeInt(u64, @bitCast(float), .little);
+                    },
+                };
+            }
+        }
+        question.rows = rows.items;
+        question.marks = marks.items;
+        return question;
+    }
+
+    /// Any action but the one that throws, most of the time: a process
+    /// that has thrown is part of "whatever it answered before".
+    fn action_draw(pipe: *Pipe, prng: *stdx.PRNG) u32 {
+        while (true) {
+            const index: u32 = @intCast(prng.index(pipe.app.actions));
+            const throws = std.mem.eql(u8, pipe.app.actions[index].name, pipe.app.throws);
+            if (!throws or prng.int_inclusive(u8, 3) == 0) return index;
+        }
+    }
+
+    fn action_throws(pipe: *Pipe) u32 {
+        for (pipe.app.actions, 0..) |action, index| {
+            if (std.mem.eql(u8, action.name, pipe.app.throws)) return @intCast(index);
+        }
+        std.debug.panic("kit: app.json names .{s} as what throws, and has no such action", .{
+            pipe.app.throws,
+        });
+    }
+
+    /// Some of the questions the long-lived process answered, asked again
+    /// of it at the end and of processes that have answered nothing.
+    fn same_answer(
+        pipe: *Pipe,
+        prng: *stdx.PRNG,
+        long: *Process,
+        questions: []const Question,
+        answers: []const Answered,
+    ) !void {
+        const probes = @min(pipe.options.probes, questions.len);
+        assert(probes > 0);
+        var fresh = Process.start(pipe) catch |err| {
+            pipe.findings.set(.same_answer, .{
+                .verdict = .not_met,
+                .words = pipe.start_words(err),
+            });
+            return;
+        };
+        if (try fresh.ready_refusal()) |words| {
+            pipe.findings.set(.same_answer, .{
+                .verdict = .not_met,
+                .words = print(pipe.arena, "a second process: {s}", .{words}),
+            });
+            fresh.kill();
+            return;
+        }
+        var differing: u32 = 0;
+        var first_words: []const u8 = "";
+        for (0..probes) |_| {
+            const index = prng.index(questions);
+            const question = &questions[index];
+            const again = long.ask(question);
+            const alone = fresh.ask(question);
+            const what: ?[]const u8 = if (again) |answered|
+                (if (answered.same(&answers[index])) null else "asked again of the same process")
+            else |err|
+                long.why(err);
+            const what_alone: ?[]const u8 = if (alone) |answered|
+                (if (answered.same(&answers[index])) null else "asked of a process that had " ++
+                    "answered nothing else in that order")
+            else |err|
+                fresh.why(err);
+            if (what orelse what_alone) |words| {
+                if (differing == 0) first_words = print(
+                    pipe.arena,
+                    "request {d} (.{s}) had another answer when {s}",
+                    .{ index + 1, pipe.app.actions[question.action].name, words },
+                );
+                differing += 1;
+            }
+            if (long.ended or fresh.ended) break;
+        }
+        if (try fresh.end()) |words| {
+            if (differing == 0) first_words = words;
+            differing += 1;
+        }
+        pipe.findings.set(.same_answer, if (differing > 0) .{
+            .verdict = .not_met,
+            .words = print(pipe.arena, "{s} ({d} of {d} asked again; seed {d})", .{
+                first_words, differing, probes, pipe.options.seed,
+            }),
+        } else .{
+            .verdict = .met,
+            .words = print(pipe.arena, "{d} requests, {d} of them asked again of the same " ++
+                "process and of a new one: the same bytes", .{ questions.len, probes }),
+        });
+    }
+
+    /// No answer holds what only another visitor's earlier request held.
+    fn no_leak(pipe: *Pipe, questions: []const Question, answers: []const Answered) void {
+        var leaks: u32 = 0;
+        var own: u32 = 0;
+        var first_words: []const u8 = "";
+        for (answers, questions, 0..) |*answer, *question, index| {
+            for (question.marks) |mark| {
+                if (answer.holds(mark)) {
+                    own += 1;
+                    break;
+                }
+            }
+            for (questions[0..index], 0..) |*earlier, earlier_index| {
+                if (earlier.visitor == question.visitor) continue;
+                const visitor = &pipe.visitors[earlier.visitor];
+                const leaked: ?[]const u8 = for (earlier.marks) |mark| {
+                    if (answer.holds(mark)) break mark;
+                } else if (answer.holds(&visitor.id_text) or answer.holds(&visitor.id_bytes))
+                    "that visitor's id"
+                else
+                    null;
+                if (leaked) |text| {
+                    if (leaks == 0) first_words = print(
+                        pipe.arena,
+                        "the answer to request {d} (.{s}) holds {s}, which only request {d}, " ++
+                            "another visitor's, held",
+                        .{
+                            index + 1,         pipe.app.actions[question.action].name, text,
+                            earlier_index + 1,
+                        },
+                    );
+                    leaks += 1;
+                    break;
+                }
+            }
+        }
+        // The search finds a text when it is there: some answers show their
+        // own request's. Without one the rule would be met by finding nothing.
+        pipe.findings.set(.no_leak, if (leaks > 0) .{
+            .verdict = .not_met,
+            .words = print(pipe.arena, "{s} ({d} of {d} answers; seed {d})", .{
+                first_words, leaks, answers.len, pipe.options.seed,
+            }),
+        } else if (own == 0) .{
+            .verdict = .not_met,
+            .words = "no answer showed a text of its own request, so the search proves nothing",
+        } else .{
+            .verdict = .met,
+            .words = print(pipe.arena, "{d} answers of {d} visitors: none holds a text of " ++
+                "another visitor's earlier request (and the search finds a text that is " ++
+                "there: some answers show their own request's)", .{
+                answers.len, pipe.visitors.len,
+            }),
+        });
+    }
+
+    /// A process that has answered nothing is asked some requests, then one
+    /// that throws, then the same requests: each is answered as before. Once
+    /// for each phase a request can throw in.
+    fn after_throw(
+        pipe: *Pipe,
+        prng: *stdx.PRNG,
+        questions: []const Question,
+    ) !void {
+        const probes = @min(pipe.options.probes, questions.len);
+        const finding = &pipe.findings;
+        var process = Process.start(pipe) catch |err| {
+            finding.set(.after_throw, .{ .verdict = .not_met, .words = pipe.start_words(err) });
+            return;
+        };
+        if (try process.ready_refusal()) |words| {
+            process.kill();
+            finding.set(.after_throw, .{ .verdict = .not_met, .words = words });
+            return;
+        }
+        const chosen = try pipe.arena.alloc(usize, probes);
+        const before = try pipe.arena.alloc(Answered, probes);
+        var words: ?[]const u8 = null;
+        const throwing = pipe.action_throws();
+        for (chosen, before) |*index, *answer| {
+            // None that throws: what is asked before the first throw is
+            // answered by a process that never threw.
+            index.* = prng.index(questions);
+            while (questions[index.*].action == throwing) index.* = prng.index(questions);
+            answer.* = process.ask(&questions[index.*]) catch |err| {
+                words = print(pipe.arena, "a request before any threw had no answer: {s}", .{
+                    process.why(err),
+                });
+                break;
+            };
+        }
+        var thrown: u32 = 0;
+        // The class of each failure is said and not judged here: what a
+        // language has for "a phase fails" (a throw, a call the adapter
+        // refuses) is the rule `failure`'s to hold.
+        var classes: [phases.len]u8 = @splat(0);
+        for (phases, 0..) |phase, phase_index| {
+            if (words != null) break;
+            const throws = try pipe.question_make(prng, phase_index);
+            const failed = process.ask(&throws) catch |err| {
+                words = print(pipe.arena, "the request that throws in {s} had no answer: {s}", .{
+                    phase, process.why(err),
+                });
+                break;
+            };
+            const class = failed.failure_class() orelse {
+                words = print(pipe.arena, "the request that throws in {s} was not answered " ++
+                    "with a failure", .{phase});
+                break;
+            };
+            classes[phase_index] = class;
+            thrown += 1;
+            for (chosen, before) |index, *answer| {
+                const after = process.ask(&questions[index]) catch |err| {
+                    words = print(pipe.arena, "a request after one that threw in {s} had no " ++
+                        "answer: {s}", .{ phase, process.why(err) });
+                    break;
+                };
+                if (!after.same(answer)) {
+                    words = print(pipe.arena, "request {d} (.{s}) had another answer after a " ++
+                        "request that threw in {s}", .{
+                        index + 1, pipe.app.actions[questions[index].action].name, phase,
+                    });
+                    break;
+                }
+            }
+        }
+        if (try process.end()) |ended| words = words orelse ended;
+        finding.set(.after_throw, if (words) |said| .{
+            .verdict = .not_met,
+            .words = print(pipe.arena, "{s} (seed {d})", .{ said, pipe.options.seed }),
+        } else .{
+            .verdict = .met,
+            .words = print(pipe.arena, "a request that failed in each of {d} phases (classes " ++
+                "{d}, {d}, {d}, {d}); the {d} requests asked after each were answered as " ++
+                "before it", .{ thrown, classes[0], classes[1], classes[2], classes[3], probes }),
+        });
+        assert(words != null or thrown == phases.len);
+    }
+};
+
+/// The adapter's replay command, running: CALLs in, answers out.
+const Process = struct {
+    pipe: *Pipe,
+    child: std.process.Child,
+    answers: std.posix.fd_t,
+    log: []const u8,
+    /// It answers no more: its pipe closed, or it was killed.
+    ended: bool = false,
+    /// It was waited for, and its descriptors are closed.
+    reaped: bool = false,
+
+    fn start(pipe: *Pipe) !Process {
+        pipe.processes += 1;
+        const log = try std.fs.path.join(pipe.arena, &.{
+            pipe.options.tmp, print(pipe.arena, "replay-{d}", .{pipe.processes}),
+        });
+        // Both ends close on exec but the one the child writes to.
+        const fds = try std.posix.pipe2(.{ .CLOEXEC = true });
+        errdefer std.posix.close(fds[0]);
+        defer std.posix.close(fds[1]);
+
+        _ = try std.posix.fcntl(fds[1], std.posix.F.SETFD, 0);
+        var env = try pipe.env_make(log);
+        try env.put("FRAMEWORK_REPLAY_FD", print(pipe.arena, "{d}", .{fds[1]}));
+        const script = print(pipe.arena, "exec >\"$KIT_LOG\" 2>&1\n{s}", .{
+            pipe.options.adapter.app.replay,
+        });
+        var child = std.process.Child.init(&.{ "sh", "-c", script }, pipe.arena);
+        child.cwd = pipe.copy;
+        child.env_map = &env;
+        child.stdin_behavior = .Pipe;
+        child.stdout_behavior = .Ignore;
+        child.stderr_behavior = .Ignore;
+        child.pgid = 0;
+        try child.spawn();
+        return .{ .pipe = pipe, .child = child, .answers = fds[0], .log = log };
+    }
+
+    /// The first frame is a READY, of this protocol, this registry and this
+    /// build, for requests. Null, or what it is instead.
+    fn ready_refusal(process: *Process) !?[]const u8 {
+        const pipe = process.pipe;
+        const frame = process.receive() catch |err| {
+            return print(pipe.arena, "no READY: {s}", .{process.why(err)});
+        };
+        if (frame.len < 3 or frame[0] != tag_ready) return "the first frame is not a READY";
+        const version = std.mem.readInt(u16, frame[1..3], .big);
+        if (version != pipe.options.protocol) {
+            return print(pipe.arena, "its READY says protocol {d}, and this is {d}", .{
+                version, pipe.options.protocol,
+            });
+        }
+        if (frame.len != 48) {
+            return print(pipe.arena, "its READY is {d} bytes, not 48", .{frame.len});
+        }
+        if (std.mem.readInt(u32, frame[3..7], .big) != pipe.registry_checksum) {
+            return "its READY's registry checksum is not that of the app's operations.json";
+        }
+        if (std.mem.readInt(u64, frame[7..15], .big) == 0) return "its READY names process 0";
+        if (!std.mem.eql(u8, frame[31..47], &pipe.build_digest)) {
+            return "its READY's build digest is not the manifest's";
+        }
+        if (frame[47] != 1) return "its READY's role is not requests";
+        return null;
+    }
+
+    /// One request: its first CALL, and the second when the first answer
+    /// goes on to one, made of that answer's operation, id and data.
+    fn ask(process: *Process, question: *const Question) !Answered {
+        const arena = process.pipe.arena;
+        try process.send(question.first);
+        const first = try process.result();
+        if (first.len == 0 or first[0] != flag_success) return .{ .first = first, .second = null };
+        // [flag][operation u16][id 16][body_len u16][body]...
+        if (first.len < 1 + 2 + 16 + 2) return error.Unreadable;
+        const body_len = std.mem.readInt(u16, first[19..21], .big);
+        if (first.len < 21 + body_len) return error.Unreadable;
+        var second = std.ArrayList(u8).init(arena);
+        try call_header(&second, "handle_render");
+        try second.appendSlice(&question.context);
+        try second.appendSlice(first[1..19]);
+        try second.writer().writeInt(u16, 0, .big); // No route section.
+        try second.writer().writeInt(u16, 0, .big); // No parameters.
+        try sized(&second, first[21..][0..body_len]);
+        try second.writer().writeInt(u16, 0, .big); // No packed files.
+        try second.appendSlice(question.rows);
+        try process.send(second.items);
+        return .{ .first = first, .second = try process.result() };
+    }
+
+    /// A RESULT's flag and data, of the request id the kit sent.
+    fn result(process: *Process) ![]const u8 {
+        const frame = try process.receive();
+        if (frame.len < 10 or frame[0] != tag_result) return error.Unreadable;
+        if (std.mem.readInt(u64, frame[1..9], .big) != request_id) return error.Unreadable;
+        return frame[9..];
+    }
+
+    /// A CALL is far smaller than a pipe holds, and one is sent only when
+    /// the last is answered: the write does not wait on a process that
+    /// reads nothing.
+    fn send(process: *Process, frame: []const u8) !void {
+        if (process.ended) return error.Ended;
+        assert(frame.len < 32 * 1024);
+        var length: [4]u8 = undefined;
+        std.mem.writeInt(u32, &length, @intCast(frame.len), .little);
+        const stdin = process.child.stdin.?;
+        stdin.writeAll(&length) catch return process.gone();
+        stdin.writeAll(frame) catch return process.gone();
+    }
+
+    fn gone(process: *Process) error{Ended} {
+        process.ended = true;
+        return error.Ended;
+    }
+
+    fn receive(process: *Process) ![]const u8 {
+        if (process.ended) return error.Ended;
+        var length: [4]u8 = undefined;
+        try process.bytes(&length);
+        const len = std.mem.readInt(u32, &length, .little);
+        if (len > process.pipe.options.frame_max) return error.Unreadable;
+        const frame = try process.pipe.arena.alloc(u8, len);
+        try process.bytes(frame);
+        return frame;
+    }
+
+    fn bytes(process: *Process, buffer: []u8) !void {
+        var read: usize = 0;
+        var polls: u32 = 0;
+        while (read < buffer.len) {
+            var fds = [_]std.posix.pollfd{.{
+                .fd = process.answers,
+                .events = std.posix.POLL.IN,
+                .revents = 0,
+            }};
+            const ready = try std.posix.poll(&fds, 1000 / polls_per_s);
+            if (ready == 0) {
+                polls += 1;
+                if (polls < answer_limit_s * polls_per_s) continue;
+                process.kill();
+                return error.Late;
+            }
+            const count = try std.posix.read(process.answers, buffer[read..]);
+            if (count == 0) return process.gone();
+            read += count;
+        }
+    }
+
+    fn why(process: *Process, err: anyerror) []const u8 {
+        const arena = process.pipe.arena;
+        return switch (err) {
+            error.Ended => print(arena, "the process ended{s}", .{process.log_last()}),
+            error.Late => print(arena, "nothing came in {d} s, and the process was killed", .{
+                answer_limit_s,
+            }),
+            error.Unreadable => "what it wrote is not a RESULT of the CALL it was sent",
+            else => @errorName(err),
+        };
+    }
+
+    fn log_last(process: *Process) []const u8 {
+        return log_last_of(process.pipe.arena, process.log);
+    }
+
+    fn kill(process: *Process) void {
+        process.ended = true;
+        if (process.reaped) return;
+        process.reaped = true;
+        if (process.child.stdin) |stdin| stdin.close();
+        process.child.stdin = null;
+        std.posix.close(process.answers);
+        std.posix.kill(-process.child.id, std.posix.SIG.KILL) catch {};
+        _ = std.posix.waitpid(process.child.id, 0);
+    }
+
+    /// Its input ends, and it ends with 0. Null, or how it ended instead.
+    fn end(process: *Process) !?[]const u8 {
+        const arena = process.pipe.arena;
+        if (process.ended) {
+            process.kill();
+            return null;
+        }
+        process.reaped = true;
+        process.child.stdin.?.close();
+        process.child.stdin = null;
+        defer std.posix.close(process.answers);
+
+        const pid = process.child.id;
+        var polls: u32 = 0;
+        while (polls < answer_limit_s * polls_per_s) : (polls += 1) {
+            const waited = std.posix.waitpid(pid, std.posix.W.NOHANG);
+            if (waited.pid == pid) {
+                std.posix.kill(-pid, std.posix.SIG.KILL) catch {};
+                process.ended = true;
+                if (std.posix.W.IFEXITED(waited.status) and
+                    std.posix.W.EXITSTATUS(waited.status) == 0) return null;
+                return print(arena, "when its input ended the process did not end with 0{s}", .{
+                    process.log_last(),
+                });
+            }
+            std.time.sleep(std.time.ns_per_s / polls_per_s);
+        }
+        std.posix.kill(-pid, std.posix.SIG.KILL) catch {};
+        _ = std.posix.waitpid(pid, 0);
+        process.ended = true;
+        return print(arena, "the process was still there {d} s after its input ended", .{
+            answer_limit_s,
+        });
+    }
+};
+
+/// `[tag][request id: u64 BE][name_len: u16 BE][name]`: a CALL up to its args.
+fn call_header(frame: *std.ArrayList(u8), name: []const u8) !void {
+    try frame.append(tag_call);
+    try frame.writer().writeInt(u64, request_id, .big);
+    try sized(frame, name);
+}
+
+/// `[len: u16 BE][bytes]`.
+fn sized(frame: *std.ArrayList(u8), given: []const u8) !void {
+    try frame.writer().writeInt(u16, @intCast(given.len), .big);
+    try frame.appendSlice(given);
+}
+
+/// A text no other request has: letters that are no hex digit, so that it
+/// is never part of an id.
+fn mark_make(
+    arena: std.mem.Allocator,
+    prng: *stdx.PRNG,
+    marks: *std.ArrayList([]const u8),
+) ![]const u8 {
+    const letters = "ghijklmnopqrstuvwxyz";
+    const mark = try arena.alloc(u8, 16);
+    for (mark) |*letter| letter.* = letters[prng.index(letters)];
+    try marks.append(mark);
+    return mark;
+}
+
+/// CRC-32 over each operation, in the order of its number: the number
+/// (u16 BE), the name's length (u8), the name.
+fn registry_checksum(registry: *const std.json.ArrayHashMap(u16)) u32 {
+    var crc = std.hash.Crc32.init();
+    var last: ?u16 = null;
+    for (0..registry.map.count()) |_| {
+        var next: ?usize = null;
+        for (registry.map.values(), 0..) |value, index| {
+            if (last != null and value <= last.?) continue;
+            if (next == null or value < registry.map.values()[next.?]) next = index;
+        }
+        const name = registry.map.keys()[next.?];
+        const value = registry.map.values()[next.?];
+        var value_bytes: [2]u8 = undefined;
+        std.mem.writeInt(u16, &value_bytes, value, .big);
+        crc.update(&value_bytes);
+        crc.update(&.{@intCast(name.len)});
+        crc.update(name);
+        last = value;
+    }
+    return crc.final();
+}
+
+fn json_file(comptime T: type, arena: std.mem.Allocator, path: []const u8) !T {
+    const text = try std.fs.cwd().readFileAlloc(arena, path, forms.file_size_max);
+    const options: std.json.ParseOptions = .{ .ignore_unknown_fields = true };
+    return std.json.parseFromSliceLeaky(T, arena, text, options) catch |err| {
+        std.debug.panic("kit: {s}: {s}", .{ path, @errorName(err) });
+    };
+}
+
+/// A folder's plain files and folders copied; a link is refused.
+fn tree_copy(arena: std.mem.Allocator, from: []const u8, to: []const u8) !void {
+    var source = try std.fs.cwd().openDir(from, .{ .iterate = true });
+    defer source.close();
+
+    try std.fs.cwd().makePath(to);
+    var target = try std.fs.cwd().openDir(to, .{});
+    defer target.close();
+
+    var walker = try source.walk(arena);
+    while (try walker.next()) |entry| {
+        switch (entry.kind) {
+            .directory => try target.makePath(entry.path),
+            .file => try source.copyFile(entry.path, target, entry.path, .{}),
+            else => return error.NotAPlainFile,
+        }
+    }
+}
+
+/// The last line a command wrote, for the words of a failure.
+fn log_last_of(arena: std.mem.Allocator, log: []const u8) []const u8 {
+    const all = std.fs.cwd().readFileAlloc(arena, log, 1024 * 1024) catch return "";
+    const trimmed = std.mem.trim(u8, all, " \t\r\n");
+    if (trimmed.len == 0) return "; it wrote nothing";
+    const start = if (std.mem.lastIndexOfScalar(u8, trimmed, '\n')) |index| index + 1 else 0;
+    const line = trimmed[start..];
+    return print(arena, "; it wrote last: {s}", .{line[0..@min(line.len, 200)]});
+}
+
+fn print(arena: std.mem.Allocator, comptime format: []const u8, args: anytype) []const u8 {
+    return std.fmt.allocPrint(arena, format, args) catch @panic("out of memory");
+}
+
+test "kit: the registry's checksum is the one a READY of the app's operations carries" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+
+    const registry = try std.json.parseFromSliceLeaky(
+        std.json.ArrayHashMap(u16),
+        arena_state.allocator(),
+        "{\"sign_in\": 3, \"root\": 0, \"add_note\": 2, \"get_item\": 1}",
+        .{},
+    );
+    // As the TypeScript adapter's READY said it for these four.
+    try std.testing.expectEqual(@as(u32, 0x46ef960e), registry_checksum(&registry));
+}
