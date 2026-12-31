@@ -43,6 +43,11 @@
 //! of string. The file carries what is the file's own: the word before
 //! a function's name (`Literals.function_word`).
 //!
+//! A file in Zig is read by a reader of its own, `client_literals_zig.zig`,
+//! into the same `Literals`. What a language that prints by a format adds
+//! is on the literal too: that a brace of it is two in the file
+//! (`Literal.format`), and what is given for each hole (`Hole.arguments`).
+//!
 //! A string in a type (`type A = "<p>"`) is a literal to this reader,
 //! and a template in one a template: neither reaches a page, and
 //! reading them costs nothing.
@@ -53,6 +58,7 @@ const assert = std.debug.assert;
 const sql = @import("annotation_sql.zig");
 const diagnostic = @import("build_diagnostic.zig");
 const ts = @import("tree_sitter.zig");
+const zig_reader = @import("client_literals_zig.zig");
 const Span = diagnostic.Span;
 
 /// The most templates open inside one another's holes: a page, a list
@@ -81,9 +87,13 @@ const function_word = "function ";
 pub const Language = enum {
     typescript,
     javascript,
+    /// Read by the language's own parser (`client_literals_zig.zig`).
+    zig,
 
-    /// By the file's extension: the sidecar adapter's (`.ts`, `.js`).
+    /// By the file's extension: the sidecar adapter's (`.ts`, `.js`,
+    /// `.zig`).
     pub fn of_path(path: []const u8) Language {
+        if (std.mem.endsWith(u8, path, ".zig")) return .zig;
         if (std.mem.endsWith(u8, path, ".js")) return .javascript;
         return .typescript;
     }
@@ -105,6 +115,11 @@ pub const Hole = struct {
     /// What the expression has to do with `value`, the encoder for a
     /// script.
     value: Value = .none,
+    /// What is given for it, in a language that prints by a format: one for
+    /// each print the literal is the format of, in the file's order of the
+    /// prints. Nothing of the compiler reads it yet: it is what a build
+    /// that encodes a signal's first value itself has to know.
+    arguments: []const Argument = &.{},
 
     pub const Value = enum {
         /// No call of `value` outside a template nested in it.
@@ -117,6 +132,33 @@ pub const Hole = struct {
 };
 
 pub const Parent = struct { literal: u32, hole: u32 };
+
+/// What a print gives for a hole of its format.
+pub const Argument = union(enum) {
+    expression: struct {
+        span: Span,
+        /// What is written there is no text, no bool and no number, as a
+        /// `null` is none. Of a name or a call the build sees no type.
+        refused: bool,
+    },
+    /// The placeholder is not one that takes the next argument and says
+    /// nothing else: in what way, for a label.
+    placeholder: []const u8,
+    /// The print's arguments are not known: why, for a label.
+    call: []const u8,
+};
+
+/// Whether the language prints text by a format, and whether this literal
+/// is one.
+pub const Format = enum {
+    /// The language has none: a hole is code in the literal.
+    none,
+    /// No print is seen that takes it: a brace in it is a brace.
+    plain,
+    /// The format of a print, or a part of it: `text` is what the print
+    /// writes, so a brace of it is two in the file.
+    print,
+};
 
 pub const Literal = struct {
     /// The literal, its delimiters included.
@@ -149,6 +191,9 @@ pub const Literal = struct {
     /// other code than is written: refused. Null: a backslash in the
     /// literal is itself, and none is refused.
     backslash_before: ?[]const u8,
+    format: Format = .none,
+    /// Of a `plain` literal, what a print would take for a placeholder.
+    placeholders: []const Placeholder = &.{},
     /// The first argument of `page.run(code, values)`.
     js_code: bool,
     /// In a call of `db.query`, `db.queryAll` or `db.execute`
@@ -175,6 +220,28 @@ pub const Literal = struct {
         if (index < literal.offsets.len) return literal.offsets[index];
         return literal.end_offset;
     }
+
+    /// Where the byte of the value that is at `offset` in the file ends:
+    /// one past it, but for a brace of a format, which is two there.
+    pub fn byte_end(literal: *const Literal, offset: u32) u32 {
+        if (literal.format != .print) return offset + 1;
+        const index = std.sort.lowerBound(u32, literal.offsets, offset, offset_order);
+        if (index == literal.offsets.len or literal.offsets[index] != offset) return offset + 1;
+        const brace = literal.text[index] == '{' or literal.text[index] == '}';
+        return if (brace) @min(offset + 2, literal.end_offset) else offset + 1;
+    }
+
+    fn offset_order(offset: u32, other: u32) std.math.Order {
+        return std.math.order(offset, other);
+    }
+};
+
+/// `start..end` of a literal's value.
+pub const Placeholder = struct {
+    start: u32,
+    end: u32,
+    /// `{}`: in code, an empty object or an empty body.
+    empty: bool,
 };
 
 pub const Failure = struct {
@@ -307,6 +374,7 @@ pub fn read(arena: std.mem.Allocator, content: []const u8, language: Language) !
     const tree = ts.parse(switch (language) {
         .typescript => ts.typescript(),
         .javascript => ts.javascript(),
+        .zig => return zig_reader.read(arena, content),
     }, content) orelse return error.OutOfMemory;
     defer tree.deinit();
 
@@ -1132,7 +1200,7 @@ fn raw_part(content: []const u8, start: usize, end: usize, buffer: []u8, offsets
 
 /// HTML's input preprocessing: CR LF and CR are LF. Only an escape
 /// (`\r`) makes a CR: a template's own line breaks are LF already.
-fn normalise_line_breaks(arena: std.mem.Allocator, literal: Literal) !Literal {
+pub fn normalise_line_breaks(arena: std.mem.Allocator, literal: Literal) !Literal {
     if (std.mem.indexOfScalar(u8, literal.text, '\r') == null) return literal;
     const text = try arena.alloc(u8, literal.text.len);
     const offsets = try arena.alloc(u32, literal.text.len);

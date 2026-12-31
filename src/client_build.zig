@@ -277,7 +277,8 @@ pub fn build_closed(
         // Read for its imports alone, and it has to have been read.
         const failure = member.read.failure orelse continue;
         const content = files.items[member.file].content;
-        const said = failure_said(content, failure);
+        const path = files.items[member.file].path;
+        const said = failure_said(content, literals_reader.Language.of_path(path), failure);
         list.add(diagnostic.make(said.kind, member.file, said.span, .{ .annotation = null }));
     }
     const output = try build(arena, list, .{
@@ -302,13 +303,19 @@ fn failure_kind(failure: literals_reader.Failure) Kind {
 
 /// The error of a file that was not read, and its place: markup outside
 /// a string and a file that ends too early have words of their own.
-fn failure_said(content: []const u8, failure: literals_reader.Failure) struct {
+fn failure_said(
+    content: []const u8,
+    language: literals_reader.Language,
+    failure: literals_reader.Failure,
+) struct {
     kind: Kind,
     span: Span,
 } {
     const end = @min(failure.offset + 1, @as(u32, @intCast(content.len)));
     const start = @min(failure.offset, end);
-    if (failure.reason == .syntax) {
+    // Zig's own parser says where the file is wrong, and the two mistakes
+    // are TypeScript's.
+    if (failure.reason == .syntax and language != .zig) {
         if (mistakes.markup_outside_string(content, start)) |at| {
             return .{ .kind = .file_holds_jsx, .span = .{ .start = at, .end = at + 1 } };
         }
@@ -767,7 +774,9 @@ const FileBuild = struct {
 
     fn failure_report(file: *FileBuild) void {
         const failure = file.failure orelse return;
-        const said = failure_said(file.content, failure);
+        const path = file.project.input.files[file.file].path;
+        const language = literals_reader.Language.of_path(path);
+        const said = failure_said(file.content, language, failure);
         file.refuse(said.kind, said.span, "") catch {};
     }
 
@@ -856,6 +865,7 @@ const FileBuild = struct {
         text: []const u8,
     ) !u32 {
         assert(rewrite_safe(text));
+        assert(format_safe(literal, text));
         assert(start <= end);
         assert(std.mem.count(u8, literal.line_break, "\n") == 1);
         const lines: u32 = @intCast(std.mem.count(u8, file.content[start..end], "\n"));
@@ -904,6 +914,7 @@ const FileBuild = struct {
         head: bool,
     ) !void {
         assert(rewrite_safe(text));
+        assert(format_safe(literal, text));
         const offset = literal.offset_of(at);
         try file.edits.append(file.project.arena, .{
             .start = offset,
@@ -1170,6 +1181,12 @@ const FileBuild = struct {
                     return file.refuse(.client_sig_encoder_required, hole_span(hole), sig.name);
                 }
                 return .server;
+            }
+        }
+        for (literal.placeholders) |placeholder| {
+            if (placeholder.start == base + value.start and placeholder.end == base + value.end) {
+                const span = span_of(literal, placeholder.start, placeholder.end);
+                return file.refuse(.client_placeholder_not_printed, span, text);
             }
         }
         for (literal.holes) |hole| {
@@ -2410,6 +2427,8 @@ const FileBuild = struct {
     /// The file with its edits, the engine's script element written
     /// after every <head>. Every line is where it was.
     fn rewrite(file: *FileBuild, tag: []const u8) ![]const u8 {
+        // It is written into a print's format too (`format_safe`).
+        assert(std.mem.indexOfAny(u8, tag, "{}") == null);
         const arena = file.project.arena;
         const edits = file.edits.items;
         std.mem.sort(Edit, edits, {}, edit_less);
@@ -2453,7 +2472,8 @@ const Position = struct {
         const first = @min(a -| position.skip, offsets.len - 1);
         const last = @max(first, @min((b -| position.skip), offsets.len) -| 1);
         const start = offsets[first];
-        return .{ .start = start, .end = @max(start + 1, offsets[last] + 1) };
+        const end = position.literal.byte_end(offsets[last]);
+        return .{ .start = start, .end = @max(start + 1, end) };
     }
 };
 
@@ -2696,6 +2716,12 @@ fn rewrite_safe(text: []const u8) bool {
         if (!plain) return false;
     }
     return true;
+}
+
+/// A brace written into the format of a print would be read by the print:
+/// it would have to be written twice. A rewrite writes none.
+fn format_safe(literal: *const Literal, text: []const u8) bool {
+    return literal.format != .print or std.mem.indexOfAny(u8, text, "{}") == null;
 }
 
 // =====================================================================

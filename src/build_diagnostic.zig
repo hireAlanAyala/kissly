@@ -38,6 +38,7 @@ const stdx = @import("stdx");
 const assert = std.debug.assert;
 const protocol = @import("dte/protocol.zig");
 const client = @import("build_diagnostic_client.zig");
+const client_zig = @import("build_diagnostic_client_zig.zig");
 const assets = @import("build_diagnostic_assets.zig");
 const schema = @import("build_diagnostic_schema.zig");
 const mistakes = @import("build_diagnostic_mistakes.zig");
@@ -425,8 +426,9 @@ fn sort(files: []const File, diagnostics: []Diagnostic) void {
 /// One diagnostic, as the module comment shows it.
 pub fn diagnostic_write(writer: anytype, files: []const File, diagnostic: *const Diagnostic) !void {
     assert(diagnostic.file < files.len);
-    const text = text_of(diagnostic.kind);
     const file = files[diagnostic.file];
+    const zig = std.mem.endsWith(u8, file.path, ".zig");
+    const text = if (zig) text_of_zig(diagnostic.kind) else text_of(diagnostic.kind);
     assert(diagnostic.span.end <= file.content.len);
 
     var gutter = line_number_width(location(file.content, diagnostic.span.start).line);
@@ -452,8 +454,16 @@ pub fn diagnostic_write(writer: anytype, files: []const File, diagnostic: *const
     try writer.print("{s}\n", .{text.why});
     try gutter_note(writer, gutter, "help");
     try filled_write(writer, text.help, diagnostic.name);
+    if (zig and help_shows_binding(text)) try writer.writeAll(client_zig.braces_in_print);
     try writer.writeAll("\n");
     if (diagnostic.help_code) |code| try help_code_write(writer, gutter, code);
+}
+
+/// Whether the help shows a `{{ }}` as the page has it, and not already
+/// as a print's text does, `{{{{`.
+fn help_shows_binding(text: Text) bool {
+    const shows = std.mem.indexOf(u8, text.help, "{{") != null;
+    return shows and std.mem.indexOf(u8, text.help, "{{{{") == null;
 }
 
 /// The lines, each under the help's first word, with what is not
@@ -890,6 +900,9 @@ pub const Kind = enum(u16) {
     client_srcdoc,
     client_script_type_not_exact,
     client_script_comment_open,
+    // A print's braces: only Zig prints by a format.
+    client_print_name_left,
+    client_placeholder_not_printed,
     client_import_leaves_project,
     client_import_alias,
     client_import_not_found,
@@ -1051,6 +1064,27 @@ pub const Kind = enum(u16) {
 pub fn text_of(kind: Kind) Text {
     return texts[@intFromEnum(kind)];
 }
+
+/// The same for a file in Zig.
+pub fn text_of_zig(kind: Kind) Text {
+    return texts_zig[@intFromEnum(kind)];
+}
+
+/// `texts`, with the words of `build_diagnostic_client_zig.zig` for the
+/// kinds it has: as many names filled in as the kind is given.
+const texts_zig: [kinds_count]Text = texts: {
+    @setEvalBranchQuota(10_000_000);
+    var all = texts;
+    for (@typeInfo(@TypeOf(client_zig.texts)).@"struct".fields) |field| {
+        const text = &all[@intFromEnum(@field(Kind, field.name))];
+        const replaced: Text = @field(client_zig.texts, field.name);
+        text_check(replaced);
+        assert(text_uses_name(replaced) == text_uses_name(text.*));
+        assert((replaced.related.len > 0) == (text.related.len > 0));
+        text.* = replaced;
+    }
+    break :texts all;
+};
 
 /// Every kind's words, gathered from the groups below by name: a group's
 /// field that names no kind does not compile, nor does a kind named
