@@ -6,6 +6,16 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#220](https://github.com/hireAlanAyala/kissly/pull/220)
+
+  The guide's page about one part of a page (`update-one-part.md`) has the part follow the
+  database, where it asked every two seconds: a small action with `// live`, called once.
+
+  - It says what to look out for, each tried first: the part's own address needs the page's check
+    of who asks, a first call that fails is not made again, and a fifth tab has no place.
+  - Its app, `examples/one-part`, has no timer. Its test uses five tabs, and stops and starts the
+    server under open pages.
+
 - [#218](https://github.com/hireAlanAyala/kissly/pull/218)
 
   `kissly dev` draws the pages that are open again after each save, and compiles nothing for a

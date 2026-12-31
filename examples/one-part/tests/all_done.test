@@ -1,4 +1,4 @@
-test: a list that is done says so, and its page stops asking
+test: a list that is done says so on every open page, and a task is done once
 
 ann opens /
     -> new_list ok
@@ -12,12 +12,13 @@ ann opens /lists/$list
     -> show_list ok
 bob opens /lists/$list
     -> show_list ok
+ann sees
+    shows #tasks button
 bob clicks "Done"
     -> finish_task ok
-    -> get_tasks ok
     shows #all-done "All done."
-ann clicks "Done"
+ann sees
+    shows #all-done "All done."
+    hides #tasks button
+ann POST /tasks/$door/done
     -> finish_task already_done
-    -> get_tasks ok
-    shows #message "Lock the door: somebody did it before you."
-    shows #all-done

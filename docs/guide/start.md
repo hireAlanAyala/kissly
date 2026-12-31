@@ -197,7 +197,7 @@ signed in, until you write it.
 | Compare times, or find which came last | `time.md` 500 |
 | Show what changed, or hear that a call failed | `after-a-write.md` 2,450 |
 | Write a form | `forms.md` 1,250 |
-| Show others' changes, pushed or asked for | `live-partial-updates.md` 2,300; `update-one-part.md` 900 |
+| Show others' changes, page or part | `live-partial-updates.md` 2,300; `update-one-part.md` 950 |
 | Refuse the older of two saves | `action-order.md` 300 |
 | Sign people in, or say who may do what | `sessions.md` 1,250, `sign-in-with-a-code.md` 1,600 |
 | Call an outside service | `workers.md` 1,400; then `outside-services.md` 1,450, for what it does wrong |

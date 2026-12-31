@@ -13,16 +13,13 @@ bob opens /lists/$list
 
 bob clicks "Done" in #task-$bins
     -> finish_task ok
-    -> get_tasks ok
     shows #message "Take out the bins: done."
     shows #task-$bins s
-ann sees
-    hides #task-$bins s
-after 2s
 ann sees
     shows #task-$bins s
     shows #task-$door button
 
+after 2s
 cat opens /lists/$list
     -> show_list ok
     shows "Closing list: 2 tasks"

@@ -1,10 +1,11 @@
 # Update one part of a page
 
-A page can ask for one of its parts again. The part is a small action that
-reads, like any other. There is no component to learn, and no new syntax.
+One part of an open page can follow the database, while the rest stays as it was
+loaded. The part is a small action that reads, with the line `// live`. The page
+calls it once. The server then sends the part again when what it shows changes.
 
 A café has a closing list. Two people tick it off, each on a phone, and each
-sees what the other did. This is from an app you can run
+sees at once what the other did. This is from an app you can run
 ([the whole of it](https://github.com/hireAlanAyala/kissly/tree/main/examples/one-part)).
 
 ## One function draws the part
@@ -20,12 +21,8 @@ export function task_list(tasks: Task[]): string {
 }
 ```
 
-The page's own `render` writes `${task_list(tasks)}` in its document. So the
-list is there at the first load, with no second request. The `id` on the
-outside is where a later answer goes.
-
-It stands in the page's file, `src/show_list.ts`, because its button calls a
-function of that page's script.
+The page's own `render` writes `${task_list(tasks)}` too, so the list is there at
+the first load.
 
 ## The part is an action
 
@@ -34,6 +31,7 @@ function of that page's script.
 ```ts
 // [route] .get_tasks
 // match GET /lists/:id/tasks
+// live
 // query opened_at
 export function route(req: RouteRequest): RouteResult | null {
   return { id: req.params.id, data: { opened_at: Number(req.params.opened_at) } };
@@ -59,98 +57,103 @@ export function render(ctx: RenderContext, page: Page): void {
 }
 ```
 
-## Each has its own query
+The page opens it when it has loaded:
 
-The page asks for less:
-
-```ts
-    tasks: db.queryAll(
-      `SELECT id, name, done_at FROM tasks
-       WHERE list_id = ?1 AND done_at IS NULL
-       ORDER BY place LIMIT 30`,
-      [ctx.id],
-    ),
-```
-
-**The first load shows what is left to do.** Nobody who opens the list at ten
-needs what was done at nine.
-
-**A later look also shows what was done since you opened the page**, crossed
-out. A row does not vanish from under your thumb, and you see that Bob took the
-bins out.
-
-One shared query could not say both. Often the two are the same, and that is
-fine: write it twice. You can then change one and leave the other.
-
-- **Each says who may read.** The part has an address of its own. Where the
-  page's query has `AND visitor = ?2`, the part's has it too.
-- **A long rule that both must share** can be a `CREATE VIEW` in `schema.sql`,
-  and both read the view.
-
-## You say when it asks
-
-```js
-async function look() {
-  await action.get_tasks(list, { opened_at });
-}
-async function finish(button) {
-  await action.finish_task(button.dataset.id, {});
-  await look();
-}
-async function watch() {
-  while (!document.getElementById("all-done")) {
-    await new Promise((wake) => setTimeout(wake, 2000));
-    if (document.hidden) continue;
-    try { await look(); } catch { /* the next look tries again */ }
-  }
-}
+```html
+<body onload="action.get_tasks(list, { opened_at })">
 ```
 
 `list` and `opened_at` are signals that the page's `render` fills in, from
-`ctx.id` and `ctx.now`. The body has `onload="watch()"`.
+`ctx.id` and `ctx.now`.
 
-- **After your own action.** `finish_task` says what happened, in a message.
-  Then the page looks again.
-- **Every two seconds**, for what others do.
-- **Not in a hidden tab.** The loop turns, and sends nothing.
-- **Not once all is done.** What the page waited for is there, and the loop
-  ends.
+## Each has its own query
 
-Only `get_tasks` draws the list on an open page. That matters: of two looks,
-an older answer never replaces a newer one. If `finish_task` drew it too, a look
-sent just before could put the button back.
+The page's query has `done_at IS NULL` alone: **the first load shows what is left
+to do.** The part's query **also shows what was done since you opened the page**,
+crossed out, so a row does not vanish from under your thumb. Where both should
+show the same, write it twice.
 
-A test lets the time pass with `after 2s`
-([pages in a test](testing-pages.md)):
+## Check who asks, in both queries
+
+**The part has an address of its own, and anybody can ask for it.** Whatever the
+page's query checks, the part's query must check too. If the page has
+`AND visitor = ?2`, so has the part.
+
+We tried it without. The page told a stranger "not found"; the part's address
+gave them the row and every later change. Nothing warned us.
+
+## Gotchas
+
+**A first call that fails is not made again.** If its handler throws, the page
+shows the failure's notice and never follows. To ask again, write this, and
+`onload="follow()"`:
+
+```js
+async function follow() {
+  try { await action.get_tasks(list, { opened_at }); }
+  catch { setTimeout(follow, 5000); }
+}
+```
+
+For a server that is away this is not needed: the page asks until it is back.
+
+**A notice can stay after the part follows again**: the one of a failed first
+call, and "No answer came. Please try again." after 30 seconds with no server or
+no place. The part is right, and a reload clears it. This is our fault, not
+mended yet.
+
+**There are 64 places on a server, and 4 for one browser.** An open page holds
+one, in a hidden tab too. A fifth tab keeps the list it was
+loaded with. After some seconds it says "This page is not receiving live
+updates." Its buttons work, but the row you finished keeps its button. Close
+another tab and it follows, within about a minute.
+
+**Another action cannot draw inside the part.** Its markup is left out, and only
+`kissly dev` says so, in the browser's console. So `finish_task` sends a message
+with `page.sig`, and the part draws the list.
+
+**An action follows one thing at a time.** Called for a second list, `get_tasks`
+stops following the first.
+
+**Every save to `tasks` renders the part for every open page**, also for
+another list. What comes out the same is not sent. Keep the query and the
+`render` light.
+
+**Do not print `ctx.now` or a random value in the part.** It is then sent at each
+save to the table.
+
+**The first answer draws the part at once.** It holds what changed while the page
+loaded. If its query finds more than the page's did, the list jumps. Here
+`opened_at` is the moment the page was made, so it does not.
+
+**The part's `id` must be on the page.** Otherwise nothing is drawn.
+
+**After a restart the part follows again by itself.** After a deploy that changed
+a page's script, an open page asks to be reloaded.
+
+## Test it
+
+After Bob presses "Done" ([pages in a test](testing-pages.md)):
 
 ```test
-after 2s
 ann sees
     shows #task-$bins s
 ```
 
 ## What it costs
 
-- **More code than elsewhere.** Kissly's live features are not as short, as
-  clean or as automatic as those of a framework like
-  [Convex](https://docs.convex.dev/realtime). There you write one query, and
-  every screen that uses it changes when its data does. You write no timer and
-  no second query.
-- **A request for each look**, whether or not something changed. A hundred
-  open pages that look every two seconds are 50 requests a second, and each
-  runs the query and the `render`.
-- **A delay.** Someone else's change shows at the next look.
-- **A second request after your own action.**
-
-Kissly does not compete on syntax. It competes on control. On this page you can
-read what is asked for, how often, when it stops, and what each query reads. To
-change one of them, you change that line.
+More code than in [Convex](https://docs.convex.dev/realtime), where one query
+updates every screen that uses it. Here you write a second query and a call, and
+any save to the table does the work again. In return you can read which part
+follows, what it shows and to whom.
 
 ## When to use it
 
 | The page | Do |
 |---|---|
-| Shows what your own action changed, and nobody else changes it | Let [the action's `render`](after-a-write.md) send the piece. This is the default |
-| Is light, and should look again | Ask for the whole page: `await action.show_list(list, {})`. No part, no second query. The page is not loaded again: what differs is changed |
-| Is heavy, or the part should show something else than the first load | A part, as here |
-| Must show a change the moment it is saved | [A live page](live-partial-updates.md) |
+| Shows what your own action changed | Let [the action's `render`](after-a-write.md) send the piece. This is the default |
+| Has one part that must follow what others do | A live part |
+| Must follow as a whole | [A live page](live-partial-updates.md) |
+
+A live page takes a place too. For more than 64 open at once, leave out `// live`
+and call the action on a timer: each call is then a request, changed or not.
