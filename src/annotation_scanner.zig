@@ -2015,6 +2015,9 @@ pub const ScanOptions = struct {
     scan_dir: []const u8,
     /// Where the project's Zig actions run (`annotation_placement.zig`).
     zig: annotation_placement.ZigPlacement,
+    /// The Zig sidecar's table of actions (`actions_write`), with the
+    /// project file and only for Zig in a process.
+    actions_zig_path: ?[]const u8 = null,
     /// The manifest, written with the project file (`generated_write`).
     manifest_path: ?[]const u8 = null,
     /// The project file (see `generated_write`). Needs the registry and
@@ -2076,6 +2079,8 @@ pub fn main() !u8 {
             opts.manifest_path = arg[11..];
         } else if (std.mem.startsWith(u8, arg, "--project-zig=")) {
             opts.project_zig_path = arg["--project-zig=".len..];
+        } else if (std.mem.startsWith(u8, arg, "--actions-zig=")) {
+            opts.actions_zig_path = arg["--actions-zig=".len..];
         } else if (std.mem.startsWith(u8, arg, "--registry=")) {
             opts.registry_path = arg[11..];
         } else if (std.mem.startsWith(u8, arg, "--schema=")) {
@@ -2117,6 +2122,14 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             "together\n" ++
             "  = why: each holds the digest of both\n" ++
             "  = help: give both, or neither\n", .{});
+        return error.BuildRefused;
+    }
+
+    if (opts.actions_zig_path != null and (project_zig_path == null or opts.zig != .process)) {
+        try command_error.write(stderr, .flags_apart, "--actions-zig needs --project-zig and " ++
+            "--zig=process\n" ++
+            "  = why: it is the table of a Zig sidecar, of one build with its server\n" ++
+            "  = help: give the three, or not this one\n", .{});
         return error.BuildRefused;
     }
 
@@ -2903,6 +2916,13 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             opts.body_max,
             run_dir,
             embedded_text,
+        );
+        if (opts.actions_zig_path) |path| try annotation_placement.actions_write(
+            allocator,
+            path,
+            scan_dir,
+            annotations.items,
+            registry.items,
         );
         if (says) try stdout.print("Project: {s}\nManifest: {s}\n", .{
             out_path, manifest_path.?,
@@ -5437,7 +5457,7 @@ pub fn handler_bindings_collect(
 
 /// The function under `phase` of a native request, as the table names
 /// it. Null: a `[handle]` with no function under it.
-fn handler_phase_bound(
+pub fn handler_phase_bound(
     arena: std.mem.Allocator,
     annotations: []const Annotation,
     operation: []const u8,
@@ -5502,7 +5522,7 @@ pub fn emit_handlers(w: anytype, bindings: []const HandlerBinding) !void {
     try w.writeAll("};\n");
 }
 
-fn emit_handler_phase(w: anytype, phase: []const u8, bound: BoundPhase) !void {
+pub fn emit_handler_phase(w: anytype, phase: []const u8, bound: BoundPhase) !void {
     try w.print(
         "        pub const {s} = @import(\"{s}\").{s};\n",
         .{ phase, bound.import_path, bound.name },

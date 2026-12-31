@@ -1,0 +1,195 @@
+//! The memory of the one CALL that is being answered: its values, what
+//! its statements bind, its page, and the first thing refused in it.
+//!
+//! All of it is static: nothing is allocated once the process has
+//! started. There is one, because an adapter's process answers one CALL
+//! at a time on one thread, and because `Message.init` is given nothing
+//! it could hold it by. What a CALL used is written over with zeros when
+//! it is answered (`clear`), so that no CALL's answer can depend on the
+//! ones before it: a value read past what was written is zero every time,
+//! and not another visitor's.
+
+const std = @import("std");
+const assert = std.debug.assert;
+const protocol = @import("protocol");
+const stdx = @import("stdx");
+
+const wire = protocol.wire;
+
+/// The bytes for a CALL's values: the request's text made UTF-8, the
+/// route's data as JSON, the strings and lists read from it, and the
+/// context a handle and a render are given, the rows in it.
+///
+/// Why 4 MiB: the request's text is at most `cell_value_max` (64 KiB)
+/// of path and as much of body, each byte of which becomes three when it
+/// is not UTF-8 (384 KiB); the data is written once and read once, a
+/// string of it copied when it holds an escape, and a list of it grown by
+/// halves (under 1 MiB for 64 KiB of the shortest elements); the context
+/// is at most `context_size_max` (1 MiB). Twice what those come to. A
+/// page of it that no CALL touches is never the machine's.
+/// What an excess gets: the CALL fails, the limit named.
+/// Who checks: `alloc`, at each value.
+pub const arena_size = 4 * 1024 * 1024;
+
+/// The most bytes of the context of one action: its data, and its rows
+/// held whole in their lists.
+///
+/// Why 1 MiB: four times the frame its rows come in. A list that could
+/// hold more has a length no CALL can fill, or rows far larger here than
+/// on the wire.
+/// What an excess gets: the action does not compile, in words.
+/// Who checks: `action_check.zig`.
+pub const context_size_max = 1024 * 1024;
+
+/// The bytes for the statements of one phase, a prefetch's reads or a
+/// handle's writes, as they are bound: a frame's, as neither can be
+/// answered with more.
+pub const statements_size = wire.frame_max;
+
+/// The bytes for the pieces of a page, encoded: a frame's.
+pub const page_size = wire.frame_max;
+
+comptime {
+    assert(arena_size >= 2 * (2 * 3 * wire.cell_value_max + context_size_max));
+    assert(wire.declarations_max < statements_size);
+    assert(protocol.page_max < page_size);
+}
+
+/// What an adapter says of a CALL it could not answer.
+pub const Class = wire.FailureClass;
+
+/// The first refusal of the CALL. What an action calls gives it no
+/// error to handle, so a refusal is kept here, what follows it does
+/// nothing, and the phase's answer is a failure when it returns.
+pub const Refusal = struct {
+    class: ?Class = null,
+    text_buffer: [wire.failure_text_max]u8 = @splat(0),
+    text_size: u32 = 0,
+
+    pub fn text(said: *const Refusal) []const u8 {
+        assert(said.class != null);
+        return said.text_buffer[0..said.text_size];
+    }
+};
+
+/// Values one after another, none given back before the CALL ends.
+const Arena = struct {
+    buffer: [arena_size]u8 align(16) = @splat(0),
+    /// Where the next value goes.
+    used: u32 = 0,
+    /// The furthest any value reached: a list that shrank left its bytes.
+    touched: u32 = 0,
+
+    fn alloc(
+        context: *anyopaque,
+        size: usize,
+        alignment: std.mem.Alignment,
+        _: usize,
+    ) ?[*]u8 {
+        const values: *Arena = @ptrCast(@alignCast(context));
+        assert(alignment.toByteUnits() <= 16);
+        const start = alignment.forward(values.used);
+        if (size > arena_size or start > arena_size - size) return null;
+        values.used = @intCast(start + size);
+        values.touched = @max(values.touched, values.used);
+        return values.buffer[start..].ptr;
+    }
+
+    /// Only the last value grows where it is.
+    fn resize(
+        context: *anyopaque,
+        memory: []u8,
+        _: std.mem.Alignment,
+        size: usize,
+        _: usize,
+    ) bool {
+        const values: *Arena = @ptrCast(@alignCast(context));
+        const start = @intFromPtr(memory.ptr) - @intFromPtr(&values.buffer);
+        assert(start + memory.len <= values.used);
+        if (start + memory.len != values.used) return size <= memory.len;
+        if (size > arena_size - start) return false;
+        values.used = @intCast(start + size);
+        values.touched = @max(values.touched, values.used);
+        return true;
+    }
+
+    fn remap(
+        context: *anyopaque,
+        memory: []u8,
+        alignment: std.mem.Alignment,
+        size: usize,
+        address: usize,
+    ) ?[*]u8 {
+        return if (resize(context, memory, alignment, size, address)) memory.ptr else null;
+    }
+
+    fn free(_: *anyopaque, _: []u8, _: std.mem.Alignment, _: usize) void {}
+};
+
+var arena: Arena = .{};
+var refusal: Refusal = .{};
+
+/// The statements of the phase that runs (`statement.zig`).
+pub var statements: [statements_size]u8 = @splat(0);
+pub var statements_used: u32 = 0;
+/// The page's pieces (`page.zig`).
+pub var page: [page_size]u8 = @splat(0);
+pub var page_used: u32 = 0;
+
+pub fn allocator() std.mem.Allocator {
+    return .{ .ptr = &arena, .vtable = &.{
+        .alloc = Arena.alloc,
+        .resize = Arena.resize,
+        .remap = Arena.remap,
+        .free = Arena.free,
+    } };
+}
+
+/// Refuse the CALL, unless it is refused already: the first reason is
+/// the one said, as what follows is often its consequence.
+pub fn refuse(class: Class, comptime format: []const u8, values: anytype) void {
+    if (refusal.class != null) return;
+    refusal.class = class;
+    var stream = std.io.fixedBufferStream(&refusal.text_buffer);
+    stream.writer().print(format, values) catch {
+        // Cut at what a failure carries, on a character.
+        const stopped = wire.text_stopped(&refusal.text_buffer);
+        refusal.text_size = @intCast(stopped.len);
+        return;
+    };
+    refusal.text_size = @intCast(stream.pos);
+    assert(refusal.text_size > 0);
+}
+
+/// Refuse the CALL: its values do not fit the arena.
+pub fn refuse_full() void {
+    refuse(.limit, "the values of one request are more than the {d} bytes there are for " ++
+        "them (arena_size)", .{arena_size});
+}
+
+pub fn refused() ?*const Refusal {
+    return if (refusal.class == null) null else &refusal;
+}
+
+/// Write zeros over what the CALL used, for the next.
+pub fn clear() void {
+    @memset(arena.buffer[0..arena.touched], 0);
+    arena.used = 0;
+    arena.touched = 0;
+    @memset(statements[0..statements_used], 0);
+    statements_used = 0;
+    @memset(page[0..page_used], 0);
+    page_used = 0;
+    refusal = .{};
+    assert(refused() == null);
+}
+
+/// Whether every byte is as it was before the first CALL. It walks all
+/// of them: for tests.
+pub fn untouched() bool {
+    return arena.used == 0 and arena.touched == 0 and
+        statements_used == 0 and page_used == 0 and refused() == null and
+        refusal.text_size == 0 and
+        stdx.zeroed(&arena.buffer) and stdx.zeroed(&statements) and stdx.zeroed(&page) and
+        stdx.zeroed(&refusal.text_buffer);
+}

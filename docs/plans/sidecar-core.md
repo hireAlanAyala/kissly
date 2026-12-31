@@ -65,6 +65,9 @@ Each step can be undone alone.
 - [ ] 8. The library compiled on the developer's machine; the ready-made Node file
   goes. Memory and socket handed to the process, with no names left to guess.
 - [ ] 9. The kit, the Zig sidecar, plugins.
+  The Zig shop moves to the apps' syntax once the Zig sidecar has run a real app and
+  stopped changing; until then it is left alone (it carries the speed tests and the
+  simulations).
 
 Before 5 is merged: old and new are given the same calls, and the answers, the
 failures and what the database holds are compared; neither processor loses speed;

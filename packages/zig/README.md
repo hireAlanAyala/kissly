@@ -1,0 +1,82 @@
+# The Zig sidecar's adapter
+
+Working, not official. It runs a project's actions written in Zig in a program of
+their own, beside the server, as `packages/ts` runs those written in TypeScript. An
+action imports one thing, `const t = @import("kissly");`, and is compiled into the
+program: a phase of another shape does not compile, and the error names the action
+and the phase.
+
+What it does today: it answers both CALLs of a request of two trips
+(`route_prefetch`, then `handle_render`) over a pipe.
+
+What is missing, each answered with a failure that says so, or not offered by the
+types:
+
+- serving a running server (shared memory, the core, the control socket), so no
+  project can be run with it, and `kissly new`, `build` and `dev` do not know it;
+- a request of one trip: `handle_render` with a route section, and `rerouted`;
+- workers, crons, and the actions a worker submits (`submitted_prefetch`);
+- packed files, `ctx.call`, a write's expected rows, `keep` beside a refusal, and
+  revoking a user;
+- the fingerprint of the actions' code in READY: it is 0, "unknown";
+- the place of a failure, the line to open: it is always empty;
+- a query with a byte that is not ASCII: the request is refused, where the
+  TypeScript adapter reads it.
+
+A route is given at most four parameters, its path's and its query's together. An id
+of zero is no id: `ctx.id` is zero when the route gave none, and a statement or an
+item that is given it is refused. `ctx.random` with an empty or too long name stops
+the process, where TypeScript fails the request.
+
+## The two commands
+
+Replay over the pipe. The program is given CALLs on standard input and writes its
+READY and its answers to the descriptor named by `FRAMEWORK_REPLAY_FD`, 3 or above:
+
+    FRAMEWORK_REPLAY_FD=3 <program> replay <calls 3>answers
+
+It ends with 0 when its input ends, 1 when the input is no CALL or a pipe is broken,
+and 2 when it was started another way. A failure's reason is on standard error too.
+No command installs the program yet: `build_zig_adapter` in `build.zig` compiles it
+from `src/main.zig`, the scanner's project file and its table of actions
+(`--zig=process --project-zig=<file> --actions-zig=<file>`).
+
+The adapter's own tests, over the project in `app/`:
+
+    ./zig/zig build test-zig-adapter
+
+## What no document said
+
+What was learned from another adapter's source, or the server's, because
+`docs/internal/sidecar-protocol.md`, the vectors in `packages/vectors/` and
+`packages/core/sidecar_core.h` do not say it.
+
+The pipe:
+
+- Each frame, both ways, is `[len: u32 LE][frame]`, with no checksum: `packages/ts/src/replay.ts`.
+- Answers go to the descriptor in `FRAMEWORK_REPLAY_FD`, and one below 3 is refused: `packages/ts/src/bin/framework-replay.ts`.
+- The first frame written is a READY, before any CALL is read: `packages/ts/src/replay.ts`.
+- That READY names the process 1, never a live one's, and the role of requests: `packages/ts/src/replay.ts`.
+- The process ends when its input does; an input that ends inside a frame is an error: `packages/ts/src/replay.ts`.
+- Standard output and standard error are the developer's terminal: `src/replay_command.zig`.
+
+Reading a CALL:
+
+- Bytes of a path or a body that are not UTF-8 become U+FFFD, and a byte order mark is kept: `packages/ts/src/dispatch.ts`.
+- `route` is given a path's parameters as they were sent, not percent-decoded: `packages/ts/src/routing.ts`.
+- A `// query` parameter with the name of a path's takes its place: `packages/ts/src/route_request.ts`.
+- A second trip whose body is empty has the data `{}`: `packages/ts/src/dispatch.ts`.
+- The row sets are in the order of the action's prefetch keys, and a set with no row still has its columns' names: `src/dte/protocol.zig`.
+
+Answering:
+
+- A failure's text begins with the phase and the action, `[handle] .add_note: `: `packages/ts/src/failure.ts`.
+- `declarations_max` is counted from the number of queries to the end of the keys: `packages/ts/src/answer.ts`.
+- An infinite float may be bound, only NaN is refused: `packages/ts/src/serde.ts`.
+- `page_max` counts the bytes of markup alone; selectors are not in it: `packages/ts/src/items.ts`.
+- A route's data over the project's `body_max` is refused by the adapter, in the route's name: `packages/ts/src/answer.ts`.
+
+Where the document is behind the code:
+
+- It writes the context as 72 bytes in the args of `route_prefetch` and `handle_render`; it is 92: `src/dte/protocol.zig`, `operation_context_size`.
+- Its table of a handle's answer has the session bytes 0 to 2; there are two more, a revoke (3) and a revoke with a sign-in (4): `src/dte/protocol.zig`, `SessionByte`.

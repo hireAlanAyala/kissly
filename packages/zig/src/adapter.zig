@@ -1,0 +1,557 @@
+//! The adapter: what answers a CALL with a project's actions. One
+//! function, `answer`, given the CALL's name, its request's id and its
+//! args, which writes the RESULT into a buffer of the caller's. The loop
+//! over the pipe (`replay_pipe.zig`) calls it, and the live loop is to
+//! call the same.
+//!
+//! Working, not official. It answers the two CALLs of a request's two
+//! trips. A CALL it has no code for is answered with a failure that says
+//! so: a request of one trip, an operation a worker submitted, a worker's
+//! run, packed files.
+//!
+//! What a CALL holds, a row, or a visitor sent is never asserted on: it
+//! is refused with a failure's answer, and the process answers the next
+//! CALL. An assertion is on this code's own state, and one that fails
+//! ends the process with nothing sent.
+
+const std = @import("std");
+const assert = std.debug.assert;
+const project = @import("project");
+const protocol = @import("protocol");
+
+const action_check = @import("action_check.zig");
+const context = @import("context.zig");
+const encode = @import("encode.zig");
+const json = @import("json.zig");
+const memory = @import("memory.zig");
+const Page = @import("page.zig").Page;
+const Rows = @import("rows.zig").Rows;
+const storage = @import("storage.zig");
+
+const wire = protocol.wire;
+const Frame = encode.Frame;
+
+const routes = project.routes(protocol.RouteType(project.Operation));
+
+/// The compile-time steps of a table walked by an operation's name: a
+/// project's most operations, each looked at a few times.
+const branches_max = 200 * wire.operations_max;
+
+/// `actions` is the table the build writes for Zig in a process
+/// (`actions.generated.zig`): for each operation, its phases.
+pub fn AdapterType(comptime actions: type) type {
+    @setEvalBranchQuota(branches_max);
+    const names = std.meta.declarations(actions);
+    return struct {
+        /// The phase that runs, for the words of what is refused in it.
+        const Running = struct { phase: []const u8, operation: []const u8 };
+
+        comptime {
+            // Every action's shape, whether or not a CALL reaches it.
+            for (names) |name| {
+                _ = action_check.ActionType(name.name, @field(actions, name.name));
+            }
+            for (routes) |route| {
+                if (!@hasDecl(actions, @tagName(route.operation))) {
+                    @compileError("." ++ @tagName(route.operation) ++ " has a route and is not " ++
+                        "in the table of actions: run `kissly build`");
+                }
+            }
+        }
+
+        /// Answer one CALL. The bytes returned are `out`'s. What the CALL
+        /// used of the adapter's memory is zeros again when it returns.
+        pub fn answer(
+            call_name: []const u8,
+            request_id: u64,
+            args: []const u8,
+            out: *[wire.frame_max]u8,
+        ) []const u8 {
+            assert(memory.refused() == null);
+            defer memory.clear();
+
+            var running: ?Running = null;
+            var frame: Frame = .{ .buffer = out };
+            call_answer(call_name, request_id, args, &frame, &running);
+            if (memory.refused()) |refusal| {
+                // What was written of an answer that is not to be sent is
+                // zeros too: it is the caller's to send, and to clear, only
+                // what is returned.
+                @memset(out[0..frame.used], 0);
+                const class = refusal.class.?;
+                return failure_answer(request_id, class, refusal.text(), running, out);
+            }
+            assert(frame.used >= wire.result_prefix_size);
+            return out[0..frame.used];
+        }
+
+        fn failure_answer(
+            request_id: u64,
+            class: memory.Class,
+            reason: []const u8,
+            running: ?Running,
+            out: *[wire.frame_max]u8,
+        ) []const u8 {
+            var words: [wire.failure_text_max + 1]u8 = undefined;
+            var stream = std.io.fixedBufferStream(&words);
+            const w = stream.writer();
+            const cut = if (running) |action|
+                w.print("[{s}] .{s}: {s}", .{ action.phase, action.operation, reason })
+            else
+                w.writeAll(reason);
+            // Over its length it is cut, on a character.
+            cut catch {};
+            const text = wire.text_cut(stream.getWritten(), wire.failure_text_max);
+
+            // The refusal is said: the frame's own writes are not refused.
+            memory.clear();
+            var frame: Frame = .{ .buffer = out };
+            encode.result_begin(&frame, request_id, .failure);
+            encode.failure(&frame, class, "", text);
+            assert(memory.refused() == null);
+            return out[0..frame.used];
+        }
+
+        fn call_answer(
+            call_name: []const u8,
+            request_id: u64,
+            args: []const u8,
+            frame: *Frame,
+            running: *?Running,
+        ) void {
+            const Call = enum { route_prefetch, handle_render, submitted_prefetch };
+            const call = std.meta.stringToEnum(Call, call_name) orelse {
+                return memory.refuse(.call_unreadable, "`{s}` is not built in the Zig sidecar, " ++
+                    "or is no CALL of this protocol", .{wire.text_cut(call_name, 64)});
+            };
+            if (call == .submitted_prefetch) {
+                return memory.refuse(.call_unreadable, "submitted_prefetch is not built in the " ++
+                    "Zig sidecar: it runs no worker, and none submits an action", .{});
+            }
+            const asked = wire.operation_context_read(args) orelse {
+                return memory.refuse(.call_unreadable, "the CALL's context is not one: its " ++
+                    "time, who asks, its seed and its order", .{});
+            };
+            if (asked.visitor == 0) {
+                return memory.refuse(.call_unreadable, "{s}: no visitor. A cron's run and an " ++
+                    "action a worker submits are not built in the Zig sidecar", .{call_name});
+            }
+            var taker: Taker = .{ .bytes = args, .pos = wire.operation_context_size };
+            switch (call) {
+                .route_prefetch => route_prefetch(request_id, &asked, &taker, frame, running),
+                .handle_render => handle_render(request_id, &asked, &taker, frame, running),
+                .submitted_prefetch => unreachable,
+            }
+        }
+
+        // -------------------------------------------------------------
+        // The first trip: the route, and what to read
+        // -------------------------------------------------------------
+
+        /// `[method: u8][path_len: u16 BE][path][body_len: u16 BE][body]`.
+        fn route_prefetch(
+            request_id: u64,
+            asked: *const wire.OperationContext,
+            taker: *Taker,
+            frame: *Frame,
+            running: *?Running,
+        ) void {
+            const method_byte = taker.take(1);
+            const target = text_utf8(taker.sized());
+            const body = text_utf8(taker.sized());
+            if (!taker.finished("route_prefetch")) return;
+            const method = std.meta.intToEnum(protocol.http.Method, method_byte[0]) catch {
+                return memory.refuse(.call_unreadable, "route_prefetch: unknown method {d}", .{
+                    method_byte[0],
+                });
+            };
+            if (memory.refused() != null) return;
+
+            const query_at = std.mem.indexOfScalar(u8, target, '?');
+            const path = target[0 .. query_at orelse target.len];
+            const query = if (query_at) |at| target[at + 1 ..] else "";
+            @setEvalBranchQuota(branches_max);
+            const found = protocol.route_table.find(routes, method, path) orelse {
+                encode.result_begin(frame, request_id, .route_declined);
+                return encode.route_declined(frame, null);
+            };
+            inline for (routes, 0..) |route, index| {
+                if (index == found.index) {
+                    const name = @tagName(route.operation);
+                    const Action = action_check.ActionType(name, @field(actions, name));
+                    var params = found.params;
+                    query_params_add(route.query_params, query, &params);
+                    if (memory.refused() != null) return;
+                    running.* = .{ .phase = "route", .operation = name };
+                    const message = Action.phases.route(params, body);
+                    if (memory.refused() != null) return;
+                    if (message) |accepted| {
+                        return prefetch_answer(
+                            Action,
+                            request_id,
+                            asked,
+                            accepted,
+                            frame,
+                            running,
+                        );
+                    }
+                    encode.result_begin(frame, request_id, .route_declined);
+                    return encode.route_declined(frame, @intFromEnum(route.operation));
+                }
+            }
+            unreachable;
+        }
+
+        /// Run the prefetch for what the route gave, and answer with both.
+        fn prefetch_answer(
+            comptime Action: type,
+            request_id: u64,
+            asked: *const wire.OperationContext,
+            message: context.Message,
+            frame: *Frame,
+            running: *?Running,
+        ) void {
+            if (message.operation != Action.operation) {
+                return memory.refuse(.threw, "it gave the action .{s}: a route's message is its " ++
+                    "own action's", .{@tagName(message.operation)});
+            }
+            // Read back as the handle will read it: what the prefetch is
+            // given is what the handle is given.
+            const data = json.read(Action.Data, message.data, "the route's data") catch return;
+            var reads: storage.Storage = .{};
+            running.*.?.phase = "prefetch";
+            const queries = Action.phases.prefetch(.{
+                .id = message.id,
+                .data = data,
+                .visitor = asked.visitor,
+                .user = if (asked.user == 0) null else asked.user,
+                .now = @divFloor(asked.now_us, std.time.us_per_ms),
+                .now_us = asked.now_us,
+                .random = .{ .seed = asked.seed },
+            }, &reads);
+            if (memory.refused() != null) return;
+            const numbers = queries_check(queries, &reads) orelse return;
+
+            encode.result_begin(frame, request_id, .success);
+            encode.route_result(
+                frame,
+                @intFromEnum(Action.operation),
+                message.id,
+                message.data,
+            );
+            const start = frame.used;
+            const fields = @typeInfo(@TypeOf(queries)).@"struct".fields;
+            frame.byte(fields.len);
+            inline for (fields, 0..) |field, index| {
+                encode.declaration(frame, field.type.mode, reads.asked[numbers[index]].bytes());
+            }
+            frame.byte(fields.len);
+            inline for (fields) |field| encode.key(frame, field.name, field.type.mode);
+            if (frame.used - start > wire.declarations_max) {
+                memory.refuse(.limit, "its reads, with their SQL and parameters, are {d} " ++
+                    "bytes; the most is {d} (declarations_max)", .{
+                    frame.used - start, wire.declarations_max,
+                });
+            }
+        }
+
+        // -------------------------------------------------------------
+        // The second trip: the handle and the render, given the rows
+        // -------------------------------------------------------------
+
+        /// `[operation: u16 BE][id: 16 LE][route_len: u16 BE][method: u8,
+        /// path][params_len: u16 BE][params][body_len: u16 BE][body]
+        /// [packs_len: u16 BE][packs][row_set_count: u8][row_sets]`.
+        fn handle_render(
+            request_id: u64,
+            asked: *const wire.OperationContext,
+            taker: *Taker,
+            frame: *Frame,
+            running: *?Running,
+        ) void {
+            const operation = std.mem.readInt(u16, taker.take(2)[0..2], .big);
+            const id = std.mem.readInt(u128, taker.take(16)[0..16], .little);
+            const route = taker.sized();
+            const params = taker.sized();
+            const body = taker.sized();
+            const packs = taker.sized();
+            if (taker.short) {
+                return memory.refuse(.call_unreadable, "handle_render: the CALL ends inside " ++
+                    "its args", .{});
+            }
+            // A request of one trip: its route is run here, its prefetch
+            // for the parameters it declares, and these held to `params`.
+            if (route.len > 0) {
+                return memory.refuse(.call_unreadable, "handle_render with a route section " ++
+                    "(a request of one trip) is not built in the Zig sidecar", .{});
+            }
+            if (params.len > 0) {
+                return memory.refuse(.call_unreadable, "handle_render: parameters and no route " ++
+                    "section", .{});
+            }
+            if (packs.len > 0) {
+                return memory.refuse(.call_unreadable, "handle_render: packed files are not " ++
+                    "built in the Zig sidecar", .{});
+            }
+            const call: SecondTrip = .{
+                .request_id = request_id,
+                .asked = asked,
+                .id = id,
+                .data = if (body.len > 0) body else "{}",
+            };
+            inline for (names) |name| {
+                const Action = action_check.ActionType(name.name, @field(actions, name.name));
+                if (operation == @intFromEnum(Action.operation)) {
+                    var rows: Rows = .{ .bytes = taker.bytes, .pos = taker.pos };
+                    return action_run(Action, &call, &rows, frame, running);
+                }
+            }
+            memory.refuse(.call_unreadable, "handle_render: the action number {d} has no " ++
+                "handlers in this sidecar", .{operation});
+        }
+
+        const SecondTrip = struct {
+            request_id: u64,
+            asked: *const wire.OperationContext,
+            id: u128,
+            data: []const u8,
+        };
+
+        fn action_run(
+            comptime Action: type,
+            call: *const SecondTrip,
+            rows: *Rows,
+            frame: *Frame,
+            running: *?Running,
+        ) void {
+            running.* = .{ .phase = "route", .operation = @tagName(Action.operation) };
+            const data = json.read(Action.Data, call.data, "the route's data") catch return;
+            // In the CALL's memory and not on the stack: its lists are
+            // held whole in it.
+            const ctx = memory.allocator().create(Action.HandlerContext) catch
+                return memory.refuse_full();
+            ctx.id = call.id;
+            ctx.data = data;
+            ctx.visitor = call.asked.visitor;
+            ctx.user = if (call.asked.user == 0) null else call.asked.user;
+            ctx.now = @divFloor(call.asked.now_us, std.time.us_per_ms);
+            ctx.now_us = call.asked.now_us;
+            ctx.random = .{ .seed = call.asked.seed };
+            ctx.status = .ok;
+            running.*.?.phase = "prefetch";
+            rows.read_all(Action.Prefetch, &ctx.prefetched);
+            if (memory.refused() != null) return;
+
+            var db: storage.Db = .{};
+            running.*.?.phase = "handle";
+            const result: context.HandleResult = if (Action.handle_skipped)
+                .{}
+            else
+                Action.phases.handle(ctx.*, &db);
+            if (memory.refused() != null) return;
+            const status = status_find(Action, result.status) orelse {
+                // Not one the build read in the handle. The status alone
+                // goes to the server, which holds it to the same list and
+                // fails the request, its record saying so.
+                encode.result_begin(frame, call.request_id, .success);
+                return encode.handle_answer(frame, .{ .status = @tagName(result.status) });
+            };
+            const session: wire.SessionByte, const user: u128 = switch (result.session) {
+                .none => .{ .none, 0 },
+                .sign_out => .{ .sign_out, 0 },
+                .sign_in => |user| .{ .sign_in, user },
+            };
+            if (session == .sign_in and user == 0) {
+                return memory.refuse(.threw, "it signs in the user zero, which is no id", .{});
+            }
+
+            ctx.status = status;
+            running.*.?.phase = "render";
+            var page: Page = .{};
+            if (Action.render_on_page) {
+                Action.phases.render(ctx.*, &page);
+            } else {
+                page.html(Action.phases.render(ctx.*), .{});
+            }
+            if (memory.refused() != null) return;
+            if (page.count == 0) {
+                return memory.refuse(.threw, "it wrote nothing on page; every branch of a " ++
+                    "render writes its answer: page.html(markup, .{{}}), page.sig(values) or " ++
+                    "page.run(code, values)", .{});
+            }
+            answer_write(frame, call.request_id, &db, &page, .{
+                .status = @tagName(result.status),
+                .session = session,
+                .user = user,
+            });
+        }
+
+        fn answer_write(
+            frame: *Frame,
+            request_id: u64,
+            db: *const storage.Db,
+            page: *const Page,
+            said: encode.Answer,
+        ) void {
+            var writes: [wire.writes_max][]const u8 = undefined;
+            for (db.writes[0..db.count], writes[0..db.count]) |write, *bytes| {
+                bytes.* = write.bytes();
+            }
+            var whole = said;
+            whole.writes = writes[0..db.count];
+            whole.pieces_count = page.count;
+            whole.pieces = memory.page[0..memory.page_used];
+            encode.result_begin(frame, request_id, .success);
+            encode.handle_answer(frame, whole);
+        }
+    };
+}
+
+/// The action's own status, of the same name; null when the build did not
+/// read it in the handle.
+fn status_find(comptime Action: type, status: project.Status) ?Action.Status {
+    const known = project.operation_statuses[@intFromEnum(Action.operation)];
+    inline for (known) |each| {
+        // `action_check.status_check` had each of them in the enum.
+        if (each == status) return @field(Action.Status, @tagName(each));
+    }
+    return null;
+}
+
+/// The number of each field's read, in the fields' order; null when it
+/// was refused. Every field holds a read of its own, and every read is in
+/// a field: the server would run one that is in none for nothing.
+fn queries_check(
+    queries: anytype,
+    reads: *const storage.Storage,
+) ?[@typeInfo(@TypeOf(queries)).@"struct".fields.len]u8 {
+    const fields = @typeInfo(@TypeOf(queries)).@"struct".fields;
+    var numbers: [fields.len]u8 = undefined;
+    // The field each read is in.
+    var held: [wire.queries_max]?[]const u8 = @splat(null);
+    inline for (fields, &numbers) |field, *number| {
+        number.* = @field(queries, field.name).number;
+        if (number.* >= reads.count) {
+            memory.refuse(.threw, "`{s}` is no read this prefetch asked for: it is what " ++
+                "storage.query or storage.query_all gives", .{field.name});
+            return null;
+        }
+        if (held[number.*]) |other| {
+            memory.refuse(.threw, "`{s}` and `{s}` are one read, returned twice: each field " ++
+                "has a read of its own", .{ other, field.name });
+            return null;
+        }
+        held[number.*] = field.name;
+    }
+    for (reads.asked[0..reads.count], held[0..reads.count]) |asked, field| {
+        if (field != null) continue;
+        memory.refuse(.threw, "it asks for a read it does not return: {s}", .{asked.sql()});
+        return null;
+    }
+    assert(reads.count == fields.len);
+    return numbers;
+}
+
+/// The route's `// query` parameters, beside the path's: decoded, the
+/// first value of each name, and one not in the query left out. A name
+/// both have is the query's.
+fn query_params_add(
+    comptime query_names: []const []const u8,
+    query: []const u8,
+    params: *protocol.parse.RouteParams,
+) void {
+    inline for (query_names) |name| {
+        // Decoded, a value is never longer than its query.
+        const buffer = memory.allocator().alloc(u8, query.len) catch
+            return memory.refuse_full();
+        switch (protocol.query_string.param_read(query, name, buffer)) {
+            .absent => {},
+            .value => |value| param_set(params, name, value),
+            .unreadable => return memory.refuse(.call_unreadable, "the request's query is not " ++
+                "ASCII, which is not read in the Zig sidecar", .{}),
+        }
+    }
+}
+
+fn param_set(params: *protocol.parse.RouteParams, name: []const u8, value: []const u8) void {
+    for (params.keys[0..params.len], params.values[0..params.len]) |key, *held| {
+        if (!std.mem.eql(u8, key, name)) continue;
+        held.* = value;
+        return;
+    }
+    // `routes_check`: a pattern's names and its query's together fit.
+    assert(params.len < protocol.parse.max_route_params);
+    params.keys[params.len] = name;
+    params.values[params.len] = value;
+    params.len += 1;
+}
+
+comptime {
+    @setEvalBranchQuota(branches_max);
+    for (routes) |route| {
+        const count = protocol.parse.count_params(route.pattern) + route.query_params.len;
+        if (count > protocol.parse.max_route_params) {
+            @compileError(std.fmt.comptimePrint("[route] .{s}: its path and its query have " ++
+                "{d} parameters; a Zig route takes at most {d} (max_route_params)", .{
+                @tagName(route.operation), count, protocol.parse.max_route_params,
+            }));
+        }
+    }
+}
+
+/// A request's text as an action reads it: UTF-8, each byte sequence that
+/// is none replaced by U+FFFD, as every adapter does.
+fn text_utf8(bytes: []const u8) []const u8 {
+    if (std.unicode.utf8ValidateSlice(bytes)) return bytes;
+    const size = std.fmt.count("{}", .{std.unicode.fmtUtf8(bytes)});
+    const text = memory.allocator().alloc(u8, size) catch {
+        memory.refuse_full();
+        return "";
+    };
+    return std.fmt.bufPrint(text, "{}", .{std.unicode.fmtUtf8(bytes)}) catch unreachable;
+}
+
+/// Takes a CALL's args apart, in order. Past their end it gives zeros and
+/// remembers it, and the caller refuses the CALL once.
+const Taker = struct {
+    bytes: []const u8,
+    pos: usize,
+    short: bool = false,
+
+    /// The longest `take` of a fixed size: an id's.
+    const zeros: [16]u8 = @splat(0);
+
+    fn take(taker: *Taker, comptime size: usize) []const u8 {
+        comptime assert(size <= zeros.len);
+        assert(taker.pos <= taker.bytes.len);
+        if (taker.short or taker.bytes.len - taker.pos < size) {
+            taker.short = true;
+            return zeros[0..size];
+        }
+        const taken = taker.bytes[taker.pos..][0..size];
+        taker.pos += size;
+        return taken;
+    }
+
+    /// `[len: u16 BE][bytes]`.
+    fn sized(taker: *Taker) []const u8 {
+        const size = std.mem.readInt(u16, taker.take(2)[0..2], .big);
+        if (taker.short or taker.bytes.len - taker.pos < size) {
+            taker.short = true;
+            return "";
+        }
+        const taken = taker.bytes[taker.pos..][0..size];
+        taker.pos += size;
+        return taken;
+    }
+
+    /// Whether the args were all there and nothing is after them; refused
+    /// when not.
+    fn finished(taker: *const Taker, call: []const u8) bool {
+        if (!taker.short and taker.pos == taker.bytes.len) return true;
+        memory.refuse(.call_unreadable, "{s}: its args of {d} bytes are not one request's", .{
+            call, taker.bytes.len,
+        });
+        return false;
+    }
+};

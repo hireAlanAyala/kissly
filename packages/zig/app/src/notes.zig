@@ -1,0 +1,72 @@
+//! The visitor's notes: a new one, refused when there are too many.
+
+const t = @import("kissly");
+
+pub const Status = enum { ok, name_missing, too_many };
+
+/// The most notes a visitor keeps.
+const notes_max = 3;
+/// The longest name, in bytes: a longer one is no request.
+const name_max = 100;
+
+const NoteRow = struct { id: u128, name: []const u8 };
+
+pub const Notes = struct {
+    /// One more than may be kept is read, to tell a full list by.
+    notes: ?t.BoundedListType(NoteRow, notes_max + 1),
+};
+
+pub const Data = struct { name: []const u8, pinned: bool, parent: ?u128 };
+
+pub const Request = t.RequestContextType(Data);
+pub const Context = t.HandlerContextType(Notes, Data, Status);
+
+// [route] .add_note
+// match POST /notes
+// query pinned
+pub fn route(params: t.RouteParams, body: []const u8) ?t.Message {
+    var name_buffer: [name_max]u8 = undefined;
+    const name = t.parse.json_string_field(body, "name", &name_buffer) orelse return null;
+    return t.Message.init(.add_note, 0, Data{
+        .name = name,
+        .pinned = params.get("pinned") != null,
+        .parent = null,
+    });
+}
+
+// [prefetch] .add_note
+pub fn prefetch(ctx: Request, storage: *t.Storage) t.Queries(Notes) {
+    return .{ .notes = storage.query_all(
+        NoteRow,
+        notes_max + 1,
+        "SELECT id, name FROM notes WHERE visitor = ?1 ORDER BY added_at LIMIT ?2",
+        .{ ctx.visitor, notes_max + 1 },
+    ) };
+}
+
+// [handle] .add_note
+pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
+    if (ctx.data.name.len == 0) return .{ .status = .name_missing };
+    if (ctx.prefetched.notes.?.slice().len >= notes_max) return .{ .status = .too_many };
+    db.execute(
+        "INSERT INTO notes (id, visitor, name, pinned, parent, added_at) " ++
+            "VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        .{
+            ctx.random.id("note"), ctx.visitor,     ctx.data.name,
+            ctx.data.pinned,       ctx.data.parent, ctx.now,
+        },
+    );
+    return .{};
+}
+
+// [render] .add_note
+pub fn render(ctx: Context, page: *t.Page) void {
+    switch (ctx.status) {
+        .ok => {
+            page.html("<li>New</li>", .{ .append = "#notes" });
+            page.sig(.{ .message = ctx.data.name, .kept = ctx.prefetched.notes.?.slice().len + 1 });
+        },
+        .name_missing => page.sig(.{ .message = "A note needs a name." }),
+        .too_many => page.sig(.{ .message = "There is no room for another note." }),
+    }
+}

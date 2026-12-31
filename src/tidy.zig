@@ -2249,6 +2249,12 @@ const DeadFilesDetector = struct {
     fn visit(detector: *DeadFilesDetector, file: SourceFile) Allocator.Error!void {
         assert(file.has_extension(".zig"));
         (try detector.file_state(file.path)).definition_count += 1;
+        // The actions of the Zig adapter's test app: the scanner writes the
+        // table that imports them, into the build's cache (`adapter_app` in
+        // build.zig). The shop's own table is committed, and read here.
+        if (std.mem.startsWith(u8, file.path, "packages/zig/app/src/")) {
+            (try detector.file_state(file.path)).import_count += 1;
+        }
 
         var rest: []const u8 = file.text;
         for (0..1024) |_| {
@@ -2342,6 +2348,14 @@ const DeadFilesDetector = struct {
             "sidecar_core_planted.zig",
             "transfer_driver.zig",
             "archive_names.zig",
+            // The Zig sidecar's adapter (`build_zig_adapter` in build.zig):
+            // what it takes from the server, the root of the module a
+            // project's actions import, its tests, and the actions that
+            // must not compile.
+            "adapter_protocol.zig",
+            "sdk.zig",
+            "adapter_test.zig",
+            "mistakes.zig",
             // Benchmark binaries — each is its own build.addExecutable root.
             "aegis_checksum_benchmark.zig",
             "bridge_benchmark.zig",

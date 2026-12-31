@@ -173,6 +173,10 @@ error[flags_apart]: --project-zig and --manifest are written together
   = why: each holds the digest of both
   = help: give both, or neither
 
+error[flags_apart]: --actions-zig needs --project-zig and --zig=process
+  = why: it is the table of a Zig sidecar, of one build with its server
+  = help: give the three, or not this one
+
 error[src_is_file]: {s} is a file, and the folder of actions is asked for
   = help: give the folder it is in
 
