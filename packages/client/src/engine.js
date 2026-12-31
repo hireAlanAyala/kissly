@@ -799,6 +799,7 @@ function sentRead(stream) {
 }
 
 function staleSay() {
+  (window.__t ??= []).push(['staleSay', performance.now(), redraws, store.get('told')?.drawn, store.get('told')?.newer])
   for (const [name, entry] of store) {
     if (!entry.newer || entry.moves || entry.own || entry.said) continue
     if (entry.drawn !== redraws || Object.is(entry.sent, entry.value)) continue
@@ -1151,6 +1152,7 @@ function received(answer, notice, via, call, stream) {
     decision = { ...decision, apply: false, reason: `refused whole: ${refusal}`, steps: [],
       report: true }
   }
+  ;(window.__t ??= []).push(['decision', performance.now()])
   remember(record.decisions, {
     via, op: call === null ? null : call.op, order: call === null ? null : call.order,
     key: stream === null ? null : stream.key, sum: answer.sum, apply: decision.apply,
@@ -1182,13 +1184,17 @@ function received(answer, notice, via, call, stream) {
   // The engine's own line in the failure notice's element is not markup an
   // answer may morph: taken out, and put back after (liveNotice).
   if (liveNoticeElement !== null) dom.remove(liveNoticeElement)
+  window.__t.push(['apply', performance.now()])
   const { stopped, partial } = piecesApply(answer, parsed, decision.steps, stream)
+  window.__t.push(['applied', performance.now()])
   if ((stopped !== null || partial) && stream !== null) state = arrival.unshown(state, stream.key)
   liveNotice()
   remember(record.applyMs, performance.now() - started)
   if (development) {
     unmarkedBraces(dom.body(document))
+    window.__t.push(['braces', performance.now()])
     if (stopped === null) sentRead(stream)
+    window.__t.push(['read', performance.now()])
   }
   keptRun()
   return decision
