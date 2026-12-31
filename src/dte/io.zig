@@ -702,25 +702,6 @@ const InFlightTest = struct {
         try posix.setsockopt(test_case.server, posix.SOL.SOCKET, posix.SO.SNDBUF, &small);
     }
 
-    /// Send until the kernel takes no more: the client reads nothing.
-    fn fill(test_case: *InFlightTest) void {
-        var bytes: [4096]u8 = undefined;
-        @memset(&bytes, 'x');
-        // Until no byte is taken over a few rounds: the acknowledgments
-        // in flight free room for a while after the first refusal.
-        var rounds_quiet: u32 = 0;
-        for (0..1_000) |_| {
-            if (rounds_quiet == 3) return;
-            if (test_case.io.send_now(test_case.server, &bytes)) |_| {
-                rounds_quiet = 0;
-            } else {
-                rounds_quiet += 1;
-                std.time.sleep(10 * std.time.ns_per_ms);
-            }
-        }
-        @panic("fill: the kernel kept taking bytes");
-    }
-
     fn run_until_done(test_case: *InFlightTest, results: []const *const Result) !void {
         for (0..200) |_| {
             for (results) |result| {
@@ -740,7 +721,6 @@ test "io: a shutdown completes a receive and a send in flight" {
     defer posix.close(test_case.client);
     defer posix.close(test_case.server);
 
-    test_case.fill();
     var receive: InFlightTest.Result = .{};
     var send: InFlightTest.Result = .{};
     var byte: [1]u8 = undefined;
@@ -748,8 +728,19 @@ test "io: a shutdown completes a receive and a send in flight" {
     @memset(&bytes, 'y');
     const callback = InFlightTest.Result.callback;
     test_case.io.recv(test_case.server, &byte, &receive.completion, &receive, callback);
-    test_case.io.send(test_case.server, &bytes, &send.completion, &send, callback);
-    for (0..5) |_| test_case.io.run_for_ns(10 * std.time.ns_per_ms);
+    // Send until one waits: the client reads nothing, and what the kernel
+    // holds for it is bounded. Not until the kernel refuses one: on a
+    // loaded machine it finds room for more a while after (kcov on CI).
+    for (0..1_000) |_| {
+        send = .{};
+        test_case.io.send(test_case.server, &bytes, &send.completion, &send, callback);
+        for (0..5) |_| {
+            if (send.result != null) break;
+            test_case.io.run_for_ns(10 * std.time.ns_per_ms);
+        }
+        if (send.result == null) break;
+        try std.testing.expect(send.result.? > 0);
+    }
     // Both wait: the client sends nothing and reads nothing.
     try std.testing.expectEqual(@as(?i32, null), receive.result);
     try std.testing.expectEqual(@as(?i32, null), send.result);
