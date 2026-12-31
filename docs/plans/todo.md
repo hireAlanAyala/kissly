@@ -603,6 +603,25 @@ signals it").
 
 ---
 
+## Case studies: Kissly beside what people use today (owner, 2026-12-31)
+
+The same kind of agent is given an application on Kissly and one on another
+framework, and what it does on each is compared and written up.
+
+- [ ] **The first: an attacker on a Next.js application and on the example shop.**
+  Is it as successful on both, and what differs in how it thinks: what it takes
+  as given, what it has to read, where it cannot see? Matched faults are planted in
+  both, the attackers are not told, and somebody else judges. Being prepared.
+- [ ] Then the same application built on both. Two applications by different
+  people differ in more than their framework, so the first study shows how an
+  attacker works on each and does not prove that one is safer. The comparison
+  that can is in `mvp-map.md`, "Experiment 3".
+- [ ] A fixed shape for all of them: the question, what counts as success
+  written before the first run, what it cannot show, the numbers, and where
+  Kissly is the worse of the two.
+- An application that belongs to somebody else's business is never named here, and
+  is only run cut off from its real systems.
+
 ## Two places built ahead of need (2026-12-24)
 
 Noted with the owner the day escaping was caught running ahead of what
