@@ -41,26 +41,10 @@ process starts goes in the build.**
 **An adapter gives a developer everything Kissly offers, in their own
 language, and adds nothing of its own** (owner, 2026-12-31).
 
-- **Everything:** what an action can do in one language it can do in every
-  language, under the same name. What an adapter does not have yet it
-  refuses in words; it is never quietly missing.
-- **Nothing of its own:** no convenience for the language. The test: could
-  the developer write it themselves, with the language's own library or a
-  few lines in their app? Then it is theirs to write.
-
-**One list holds everything a developer can name** (owner, 2026-12-31): the
-calls, the shape of each phase, what a context holds, what a route is given
-and what a phase returns. Every adapter is compared with it. A new name goes
-to all languages or to none, and an adapter is never the first place it
-appears. A language keeps its own way of saying a thing: the case of a name,
-how options and "nothing" are written, a type where one has to be named. On
-that day about 62 names were in one language only, and the list held a third
-of what a developer can use.
-
-First used on the Zig adapter. A small builder for a page's markup was
-proposed for it, because Zig has no short way to join strings, and refused:
-"I don't think that's our place to do. If anything, rely on them to build
-their own helper."
+- What it does not have yet it refuses in words.
+- What a developer can write in a few lines is theirs to write.
+- One list holds every name a developer can use. A new name goes to all
+  languages or to none. Each language keeps its own way of writing it.
 
 ## Why not all of it
 
