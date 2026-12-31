@@ -1,9 +1,11 @@
 // Shared memory sidecar client — reads CALL frames from shared memory,
-// writes RESULT frames back. All SHM I/O, CRC, frame parsing, and
-// response writing happens in C (pollRequests, rule H). JS only runs handlers.
+// writes RESULT frames back. The core (src/dte/shm_process.zig, a Zig
+// library linked into the native addon) reads and writes the shared
+// memory, checks the CRCs and keeps rule H, the hand-off; the addon's C
+// (native/shm.c, pollRequests) calls it. JS only runs handlers.
 
 import { createRequire } from "node:module";
-import { HandoffRegion } from "./protocol_generated.js";
+import { frame_max, protocol_version } from "./protocol_generated.js";
 
 // Native addon must use require — Node.js doesn't support import for .node files.
 // Platform detection follows TigerBeetle's index.ts pattern:
@@ -24,17 +26,27 @@ export function shmAddon(): any {
     } catch {
       // npm distribution: platform-specific subdirectory.
       const archMap: Record<string, string> = { "arm64": "aarch64", "x64": "x86_64" };
-      const platformMap: Record<string, string> = { "linux": "linux", "darwin": "macos" };
       const arch = archMap[process.arch];
-      const platform = platformMap[process.platform];
-      if (!arch || !platform) {
-        throw new Error(`Unsupported platform: ${process.arch}-${process.platform}`);
+      if (!arch || process.platform !== "linux") {
+        throw new Error(nativeUnsupported(process.arch, process.platform));
       }
-      return require_(`../native/dist/${arch}-${platform}/shm.node`);
+      return require_(`../native/dist/${arch}-linux/shm.node`);
     }
   })();
   return shmAddonLoaded;
 }
+
+/** What is said on a machine the native code is not built for: Kissly's
+ *  server is a Linux program, and so are its handlers' processes. */
+export function nativeUnsupported(arch: string, platform: string): string {
+  return `Kissly runs on Linux on x64 or arm64, and this is ${platform} on ${arch}: on Windows ` +
+    "use WSL 2, on a Mac a Linux virtual machine";
+}
+
+/** What this JavaScript was generated for, which every open of a region
+ *  gives the native code to compare with its own: JavaScript of one
+ *  protocol beside native code of another is refused at the open. */
+export const nativeAbout = { protocol: protocol_version, frameMax: frame_max };
 
 /** How long without work before a poll loop backs off to a 1 ms timer.
  * Shared by the request loop (here) and the worker host (worker_host.ts). */
@@ -66,9 +78,10 @@ export function debugSay(line: string): void {
 /**
  * The request region, as this process holds it under rule H, the
  * hand-off (packages/vectors/shm_layout.json, handoff_region): the
- * native addon maps it, request areas read-only from a read-only
- * descriptor, and polls it (native/shm_handoff.h). JS only runs the
- * handler; what it is given is a copy, never shared memory.
+ * core in the native addon maps it, request areas read-only from a
+ * read-only descriptor, and takes and finishes its CALLs
+ * (src/dte/shm_process.zig). JS only runs the handler; what it is given
+ * is a copy, never shared memory.
  */
 export class ShmClient {
   private readonly handle: { slotCount: number; frameMax: number; size: number };
@@ -85,7 +98,7 @@ export class ShmClient {
   private constructor(shmName: string, processId: bigint) {
     if (processId === 0n) throw new Error("ShmClient: a process id is never 0");
     const shmPath = shmName.startsWith("/") ? shmName : "/" + shmName;
-    this.handle = this.addon.openRequests(shmPath, processId, HandoffRegion);
+    this.handle = this.addon.openRequests(shmPath, processId, nativeAbout);
     this.slotCount = this.handle.slotCount;
     this.slotDataSize = this.handle.frameMax;
     debugSay(`[shm] mapped ${shmName}: ${this.handle.size} bytes, ${this.slotCount} slots`);
@@ -99,7 +112,7 @@ export class ShmClient {
       return new ShmClient(shmName, processId);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      if (!reason.startsWith("shm_open ")) throw error;
+      if (!reason.includes(region_missing)) throw error;
       throw new Error(sharedMemoryMissing(shmName, reason));
     }
   }
@@ -110,7 +123,7 @@ export class ShmClient {
       answerChecked(handler(slotIndex, funcIndex, requestId, args), slotDataSize);
   }
 
-  // Native poll+dispatch+respond — all in C. JS only runs the handler.
+  // Take, dispatch and finish, all in the native addon. JS only runs the handler.
   poll(): number {
     if (!this.onDispatch) return 0;
     return this.addon.pollRequests(this.handle, this.onDispatch);
@@ -156,6 +169,10 @@ export class ShmClient {
   }
 
 }
+
+/** The core's words for a region that is not there (`sidecar_core.zig`,
+ *  `region_open`), by which that refusal is told from the others. */
+const region_missing = "it cannot be opened";
 
 /** What is said when the shared memory a process was told of cannot be
  *  opened. The server makes it, and gives its name in SHM: a name with a

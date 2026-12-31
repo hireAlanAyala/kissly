@@ -23,12 +23,13 @@
 //! `docs/internal/sidecar-protocol.md` ("The core's calls"); every wrong
 //! order has a status of its own, and none stores anything.
 //!
-//! Every Zig program that plays a sidecar process uses this and writes no
-//! header word itself: the benchmark's sidecar (`zig_sidecar.zig`), the
-//! simulator's (`sim_sidecar_harness.zig`) and the fuzzers and tests that
-//! answer for one. So a change to the protocol is one change here, beside
-//! the TypeScript process's (`packages/ts/native/shm_handoff.h`, through
-//! `shm.c`), which takes the same steps in the same order. What a test
+//! Every sidecar process uses this and writes no header word itself: the
+//! TypeScript SDK's, as a library linked into its native addon
+//! (`sidecar_core.zig`, called by `packages/ts/native/shm.c`), the
+//! benchmark's (`zig_sidecar.zig`), the simulator's
+//! (`sim_sidecar_harness.zig`), and the fuzzers and tests that answer for
+//! one. So a change to the protocol's process side is one change, here.
+//! What a test
 //! stores that no core would (a wrong CRC, a torn answer, another
 //! request's id) is written by `testing/process_fault.zig`, named as a
 //! fault.
@@ -46,6 +47,7 @@
 //! makes visible.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
 const protocol = @import("protocol.zig");
@@ -62,40 +64,67 @@ pub const slots_max = 32;
 
 comptime {
     assert(protocol.worker_processes_max <= slots_max);
-    // A ticket is an assignment with its slot's index in the bits a
-    // multiple of the step leaves 0 (`Ticket`).
-    assert(slots_max <= shm_layout.assignment_step);
-    assert(std.math.isPowerOfTwo(shm_layout.assignment_step));
+    assert(std.math.isPowerOfTwo(slots_max));
 }
 
-/// What a process holds of one CALL: the assignment it came under and
-/// the slot it is in, as one number, so that the two cannot be given
-/// apart or mixed (`assignment + index`; an assignment is a multiple of
-/// 128 and a region has at most 32 slots). The server never uses an
-/// assignment twice in a region, so no ticket is made twice. 0 is none.
+/// What a process holds of one CALL, as one number: a number that no
+/// core of this process gives twice, with the slot's index in its low
+/// bits (`number * 32 + index`). 0 is none.
+///
+/// It names the core that made it, and not only the CALL. The server
+/// numbers each region's assignments from the same start, at every
+/// start: so the first CALL of the request region and the first run of
+/// the worker region come under one assignment, and so does the first
+/// CALL after a server's restart. A ticket made from the assignment
+/// would be good in the wrong core. This one is good in the core that
+/// gave it, until its finish, and nowhere else: every core takes its
+/// numbers from one counter of the process (`ticket_numbers`).
 pub const Ticket = enum(u64) {
     none = 0,
     _,
 
-    fn make(taken: u64, index: u8) Ticket {
-        assert(taken >= shm_layout.assignment_first);
-        assert(taken % shm_layout.assignment_step == 0);
-        assert(index < slots_max);
-        return @enumFromInt(taken + index);
-    }
+    const slot_bits = std.math.log2_int(u8, slots_max);
 
-    /// The assignment the CALL came under.
-    pub fn assignment(ticket: Ticket) u64 {
-        return @intFromEnum(ticket) & ~(shm_layout.assignment_step - 1);
+    fn make(number: u64, index: u8) Ticket {
+        assert(number > 0);
+        assert(number <= ticket_number_max);
+        assert(index < slots_max);
+        return @enumFromInt((number << slot_bits) | index);
     }
 
     /// The slot's index in its region. A ticket that no take made may
-    /// put it anywhere under the step: the core compares it with the
-    /// region before it is used (`Core.ticket_index`).
+    /// put it anywhere under 32: the core compares it with the region
+    /// before it is used (`Core.ticket_index`).
     pub fn slot(ticket: Ticket) u8 {
-        return @intCast(@intFromEnum(ticket) & (shm_layout.assignment_step - 1));
+        return @intCast(@intFromEnum(ticket) & (slots_max - 1));
     }
 };
+
+/// The largest number a ticket holds: what 64 bits leave above the slot.
+const ticket_number_max = std.math.maxInt(u64) >> Ticket.slot_bits;
+
+/// A core takes its tickets' numbers from the process's counter in
+/// blocks of this many, so that a take adds to a number of its own and
+/// no two cores share a word they write at every CALL. 2^32: a core
+/// that takes a million CALLs a second asks for a block every 71
+/// minutes, and the 2^59 numbers are 2^27 blocks, which a process that
+/// opened a core every second would spend in four years. Past them the
+/// process stops (`ticket_block_take`): a number given twice is the
+/// fault this is here against.
+const ticket_block_size = 1 << 32;
+
+/// The first number of the block the next core takes, for every core of
+/// the process. Never reset: a core made after another ended (a server
+/// that started again) gives none of the other's tickets.
+var ticket_numbers: std.atomic.Value(u64) = .init(1);
+
+fn ticket_block_take() u64 {
+    const first = ticket_numbers.fetchAdd(ticket_block_size, .monotonic);
+    if (first > ticket_number_max - ticket_block_size) {
+        @panic("shm process: this process has used every ticket number");
+    }
+    return first;
+}
 
 /// A buffer of the process's own that the core copies a frame into: a
 /// CALL (`take`) or a QUERY_RESULT (`reply`). `used` is how many of its
@@ -144,6 +173,9 @@ pub const Call = struct {
     /// The whole frame.
     frame: []const u8,
     request_id: u64,
+    /// The number the server gave this use of the slot: a name for it,
+    /// as the server's lines have it. Nothing is reached by it.
+    assignment: u64,
     name: []const u8,
     args: []const u8,
 };
@@ -191,6 +223,17 @@ pub const Stopped = enum {
     /// `cancel = g`: the process may finish with nothing, and still holds
     /// the slot until it does.
     stopped,
+    not_held,
+};
+
+/// Whether the server took a finished slot back.
+pub const Collected = enum {
+    /// Its `assignment` is another, or none: the server has what the
+    /// process finished with.
+    ok,
+    /// The assignment still stands: the server has not looked yet.
+    waiting,
+    /// Not the ticket this process finished last in that slot.
     not_held,
 };
 
@@ -253,7 +296,7 @@ const answer_header_size = 1 + 8;
 const query_header_size = 1 + 8 + 2;
 
 /// What the core keeps of each slot, in its own memory. Everything but
-/// `seen` and `held` is read and written under `lock`.
+/// `seen`, `ticket` and `held` is read and written under `lock`.
 const Holder = struct {
     /// Held by a take while it claims the slot, and by `finish`, `query`
     /// and `reply` from their check of the ticket to their last store:
@@ -264,12 +307,21 @@ const Holder = struct {
     /// The assignment the take looked at most recently. The take's own:
     /// one thread at a time is inside it (`Core.taking`).
     seen: u64 = 0,
-    /// The assignment the process holds the slot under, or 0: stored
-    /// under `lock`, as a take hands its CALL out and as a finish begins
-    /// its last store. Loaded without it by `stopped` and, first, by
-    /// every call that takes a ticket, so a dead ticket is refused by
-    /// one load of the core's own memory.
+    /// The ticket the process holds the slot under, or 0: stored under
+    /// `lock`, as a take hands its CALL out and as a finish begins its
+    /// last store. Loaded without it by `stopped` and, first, by every
+    /// call that takes a ticket, so a dead ticket is refused by one load
+    /// of the core's own memory.
+    ticket: std.atomic.Value(u64) = .init(0),
+    /// The assignment that ticket's CALL came under, or 0: stored before
+    /// `ticket` at a take and cleared after it at a finish, so whoever
+    /// loads `ticket`, this, and `ticket` again and finds its ticket
+    /// both times has that ticket's assignment (`stopped`).
     held: std.atomic.Value(u64) = .init(0),
+    /// The ticket the process finished last in the slot and the
+    /// assignment it came under, or 0 (`collected`).
+    finished_ticket: u64 = 0,
+    finished_assignment: u64 = 0,
     /// The request id of the CALL taken last in the slot: the one held,
     /// or the one that ran last (a new assignment of it is not run).
     request_id: u64 = 0,
@@ -287,369 +339,525 @@ comptime {
 }
 
 /// One process's hold on one region.
-pub const Core = struct {
-    /// The region's slots, as the process mapped them.
-    slots: []Slot,
-    /// This process, as it told the server in READY: a CALL is run only
-    /// if its slot names it.
-    process: u64,
-    holders: [slots_max]Holder = @splat(.{}),
-    /// The slot a take looks at first: the one after the slot it served
-    /// last, so that no slot waits behind a busy one before it.
-    cursor: u8 = 0,
-    /// A thread is inside `take`.
-    taking: std.atomic.Value(bool) = .init(false),
-    /// The assignments a take finished with nothing and passed over, by
-    /// why: for the process's own account, and a simulator's checks.
-    refused: std.enums.EnumArray(Refused, u64) = .initFill(0),
+pub const Core = CoreType(Unplanted);
 
-    pub fn init(slots: []Slot, process: u64) Core {
-        assert(slots.len > 0);
-        assert(slots.len <= slots_max);
-        assert(process != 0);
-        return .{ .slots = slots, .process = process };
+/// What a test build puts into the core, and the core as shipped does
+/// not have. A fault is one wrong step, for the transfer test to catch
+/// (`src/transfer_driver.zig` lists what catches each). A pause is a
+/// place where a test runs its own code inside a call, so that what two
+/// threads would have to meet for happens every time, on one thread.
+pub const Planted = enum(u8) {
+    /// `done` stored before the answer's bytes, length and CRC.
+    done_before_bytes = 1,
+    /// Half of the answer's bytes copied.
+    torn_copy = 2,
+    /// The answer copied one byte into its area.
+    wrong_offset = 3,
+    /// A length past the area stored for the answer.
+    length_past_end = 4,
+    /// An answer's request id not compared with its CALL's.
+    request_id_unchecked = 5,
+    /// A ticket not compared with what the core holds.
+    held_unchecked = 6,
+    /// A QUERY handed over while the run's last stands.
+    query_stands_unchecked = 7,
+    /// The library's wait sleeps on past what it was asked (a lost wake).
+    wait_overlong = 8,
+    /// The library does not stop a forked child at its first call, and
+    /// leaves the child its map.
+    fork_unchecked = 9,
+};
+
+pub const Pause = enum {
+    /// A ticket passed the first look at what the core holds, and the
+    /// slot's lock is not yet taken.
+    ticket_checked,
+    /// An answer's bytes are in its area; its length, CRC and `done` are
+    /// not yet stored.
+    answer_copied,
+    /// `done` was stored before the bytes (`Planted.done_before_bytes`).
+    done_early,
+    /// `stopped` found its ticket held, and has not yet read under which
+    /// assignment.
+    stopped_ticket_read,
+};
+
+/// The core as shipped: no fault, no pause, and no code for either.
+pub const Unplanted = struct {
+    pub inline fn planted(comptime fault: Planted) bool {
+        _ = fault;
+        return false;
     }
 
-    /// The first CALL that is this process's to run, copied into `frame`:
-    /// every slot is looked at once (`slot_take`), from the one after the
-    /// slot served last. An assignment it cannot read, has run, or that
-    /// was given up before it ran is finished with nothing and passed
-    /// over (`refused`).
-    pub fn take(core: *Core, frame: *Frame) Taken {
-        assert(frame.bytes.len >= protocol.frame_max);
-        assert(frame.used <= frame.bytes.len);
-        if (core.taking.swap(true, .acquire)) return .busy;
-        defer core.taking.store(false, .release);
+    pub inline fn pause(comptime point: Pause, slot: *Slot) void {
+        _ = point;
+        _ = slot;
+    }
+};
 
-        const count: u8 = @intCast(core.slots.len);
-        assert(core.cursor < count);
-        for (0..count) |step| {
-            const index: u8 = @intCast((core.cursor + step) % count);
-            switch (core.slot_take(index, frame)) {
-                .none, .other => {},
-                .refused => |why| core.refused.getPtr(why).* += 1,
-                .call => |call| {
-                    core.cursor = (index + 1) % count;
-                    return .{ .call = call };
+pub fn CoreType(comptime Plant: type) type {
+    return struct {
+        const ThisCore = @This();
+        /// The region's slots, as the process mapped them.
+        slots: []Slot,
+        /// This process, as it told the server in READY: a CALL is run only
+        /// if its slot names it.
+        process: u64,
+        holders: [slots_max]Holder = @splat(.{}),
+        /// The slot a take looks at first: the one after the slot it served
+        /// last, so that no slot waits behind a busy one before it.
+        cursor: u8 = 0,
+        /// The number of the next ticket, and the end of the block of
+        /// numbers it is from (`ticket_block_take`). The take's own.
+        ticket_next: u64 = 0,
+        ticket_block_end: u64 = 0,
+        /// A thread is inside `take`.
+        taking: std.atomic.Value(bool) = .init(false),
+        /// The assignments a take finished with nothing and passed over, by
+        /// why: for the process's own account, and a simulator's checks.
+        refused: std.enums.EnumArray(Refused, u64) = .initFill(0),
+
+        pub fn init(slots: []Slot, process: u64) ThisCore {
+            assert(slots.len > 0);
+            assert(slots.len <= slots_max);
+            assert(process != 0);
+            return .{ .slots = slots, .process = process };
+        }
+
+        /// The first CALL that is this process's to run, copied into `frame`:
+        /// every slot is looked at once (`slot_take`), from the one after the
+        /// slot served last. An assignment it cannot read, has run, or that
+        /// was given up before it ran is finished with nothing and passed
+        /// over (`refused`).
+        pub fn take(core: *ThisCore, frame: *Frame) Taken {
+            assert(frame.bytes.len >= protocol.frame_max);
+            assert(frame.used <= frame.bytes.len);
+            if (core.taking.swap(true, .acquire)) return .busy;
+            defer core.taking.store(false, .release);
+
+            const count: u8 = @intCast(core.slots.len);
+            assert(core.cursor < count);
+            // Round the region without a division for each slot: this is
+            // every look of a process that waits.
+            var index: u8 = core.cursor;
+            for (0..count) |_| {
+                assert(index < count);
+                const next: u8 = if (index + 1 == count) 0 else index + 1;
+                switch (core.slot_take(index, frame)) {
+                    .none, .other => {},
+                    .refused => |why| core.refused.getPtr(why).* += 1,
+                    .call => |call| {
+                        core.cursor = next;
+                        return .{ .call = call };
+                    },
+                }
+                index = next;
+            }
+            assert(index == core.cursor);
+            return .none;
+        }
+
+        /// What a take finds in one slot.
+        const SlotTaken = union(enum) {
+            /// No new assignment: 0, the one judged last, or one that changed
+            /// between the loads (looked at again at the next take).
+            none,
+            /// A new assignment, for another process.
+            other,
+            /// This process's, finished with nothing as it was taken: the
+            /// slot is the server's again.
+            refused: Refused,
+            call: Call,
+        };
+
+        /// Look at one slot:
+        ///   1. load `assignment`: 0, or `seen`, is nothing new;
+        ///   2. load `owner`;
+        ///   3. load `assignment` again: another number means the two loads
+        ///      straddle a reclaim and a publish, and `owner` may be the later
+        ///      one's: nothing now, and looked at again (`seen` untouched);
+        ///   4. `seen` = it; another `owner` is another process's (and the
+        ///      server's fault, when this process holds the slot);
+        ///   5. this process's: claimed (`slot_claim`).
+        fn slot_take(core: *ThisCore, index: u8, frame: *Frame) SlotTaken {
+            assert(index < core.slots.len);
+            const slot = &core.slots[index];
+            const holder = &core.holders[index];
+            const assignment = @atomicLoad(u64, &slot.header.assignment, .seq_cst);
+            if (assignment == 0 or assignment == holder.seen) return .none;
+            const owner = @atomicLoad(u64, &slot.header.owner, .seq_cst);
+            if (@atomicLoad(u64, &slot.header.assignment, .seq_cst) != assignment) return .none;
+            holder.seen = assignment;
+            if (owner != core.process) {
+                // Another process's, in a slot this one still holds: the
+                // server gave the slot away before this process's `done`.
+                // Its handler would finish into the other's CALL: stop here,
+                // at the first sight of it, not at that finish.
+                if (holder.held.load(.acquire) != 0) {
+                    @panic("shm process: a slot taken from this process before it finished: " ++
+                        "given to another process while it held it");
+                }
+                return .other;
+            }
+            return core.slot_claim(index, assignment, frame);
+        }
+
+        /// Assignment `assignment` of the slot is this process's:
+        ///   1. copy `request_len` bytes into `frame`, the process's own, and
+        ///      check the length, the CRC and the tag on the copy;
+        ///   2. a request id equal to the last run there is not run;
+        ///   3. `cancel` equal to the assignment is not run;
+        ///   4. the CALL, to run, from the copy: held from here.
+        /// At 1, 2 and 3 the process finishes with nothing (`done = g`) before
+        /// it returns. Out of line: the look at a slot that holds nothing new
+        /// is three loads and no call.
+        noinline fn slot_claim(
+            core: *ThisCore,
+            index: u8,
+            assignment: u64,
+            frame: *Frame,
+        ) SlotTaken {
+            const slot = &core.slots[index];
+            const holder = &core.holders[index];
+            holder.lock.lock();
+            defer holder.lock.unlock();
+
+            // A new assignment of this process's in a slot it still holds:
+            // the server gave the slot again before this process's `done`.
+            if (holder.held.load(.monotonic) != 0) {
+                @panic("shm process: a slot taken from this process before it finished: " ++
+                    "published again while it held it");
+            }
+            holder.handed = 0;
+            holder.replied = false;
+            holder.query_id = 0;
+
+            const request_len = slot.header.request_len;
+            const request_crc = slot.header.request_crc;
+            const why: Refused = why: {
+                if (request_len > slot.request.len) break :why .unreadable;
+                const copy = frame.bytes[0..request_len];
+                stdx.copy_disjoint(.exact, u8, copy, slot.request[0..request_len]);
+                // Not yet a frame the process is given: left over, until it is.
+                frame.spoiled(request_len);
+                if (shm_layout.crc_frame(request_len, copy) != request_crc) break :why .unreadable;
+                const call = call_parse(copy) orelse break :why .unreadable;
+                if (call.request_id == holder.request_id) break :why .ran_already;
+                holder.request_id = call.request_id;
+                if (cancelled(slot, assignment)) break :why .cancelled;
+
+                const whole = frame.filled(request_len);
+                assert(whole.ptr == copy.ptr);
+                const ticket = core.ticket_make(index);
+                holder.held.store(assignment, .release);
+                holder.ticket.store(@intFromEnum(ticket), .release);
+                return .{ .call = .{
+                    .ticket = ticket,
+                    .frame = whole,
+                    .request_id = call.request_id,
+                    .assignment = assignment,
+                    .name = call.name,
+                    .args = call.args,
+                } };
+            };
+            core.publish(index, assignment, &.{}, .done);
+            return .{ .refused = why };
+        }
+
+        /// A ticket for a CALL in slot `index`, with a number this process
+        /// has given to no CALL before, in any core.
+        fn ticket_make(core: *ThisCore, index: u8) Ticket {
+            if (core.ticket_next == core.ticket_block_end) {
+                core.ticket_next = ticket_block_take();
+                core.ticket_block_end = core.ticket_next + ticket_block_size;
+            }
+            assert(core.ticket_next < core.ticket_block_end);
+            const number = core.ticket_next;
+            core.ticket_next += 1;
+            return Ticket.make(number, index);
+        }
+
+        /// The assignment `ticket` was made for: the one its slot is held
+        /// under, or was when it was the ticket finished last there; 0 for
+        /// any other ticket. For tests' expectations and their models, on
+        /// the one thread that takes and finishes: nothing is locked.
+        pub fn assignment_of(core: *const ThisCore, ticket: Ticket) u64 {
+            const index = core.ticket_index(ticket) orelse return 0;
+            const holder = &core.holders[index];
+            const number = @intFromEnum(ticket);
+            if (holder.ticket.load(.monotonic) == number) return holder.held.load(.monotonic);
+            if (holder.finished_ticket == number) return holder.finished_assignment;
+            return 0;
+        }
+
+        /// Finish the CALL of `ticket` with `answer`, bytes of the process's
+        /// own, read during this call only; none is "finished with nothing":
+        /// what a process hands back for a CALL it gave up on. Checked, then
+        /// copied into the answer area, then `done = g`, last. Once `done` is
+        /// stored the process neither writes nor reads the slot: by then it
+        /// can be another's, and the ticket is dead.
+        pub fn finish(core: *ThisCore, ticket: Ticket, answer: []const u8) Finished {
+            const index = core.hold(ticket) orelse return .not_held;
+            const holder = &core.holders[index];
+            defer holder.lock.unlock();
+
+            const slot = &core.slots[index];
+            const assignment = holder.held.load(.monotonic);
+            // A worker's run: no QUERY of it stands unanswered, unless the run
+            // was stopped. From its `turn` to its `reply` the answer area, its
+            // length and CRC are the server's to read; after a stop the server
+            // reads only `done`.
+            if (holder.handed != 0 and !holder.replied) {
+                if (!cancelled(slot, assignment)) return .query_stands;
+            }
+            const status: Finished = status: {
+                if (answer.len == 0) break :status .ok;
+                if (answer.len > slot.response.len) break :status .too_long;
+                if (answer.len < answer_header_size) break :status .not_this_call;
+                const request_id = std.mem.readInt(u64, answer[1..answer_header_size], .big);
+                if (Plant.planted(.request_id_unchecked)) break :status .ok;
+                if (request_id != holder.request_id) break :status .not_this_call;
+                break :status .ok;
+            };
+            core.publish(index, assignment, if (status == .ok) answer else &.{}, .done);
+            return status;
+        }
+
+        /// Whether the server gave the CALL of `ticket` up. One load of the
+        /// slot, and no lock: from any thread, at any time, a dead ticket too.
+        pub fn stopped(core: *ThisCore, ticket: Ticket) Stopped {
+            const index = core.ticket_index(ticket) orelse return .not_held;
+            const holder = &core.holders[index];
+            if (holder.ticket.load(.acquire) != @intFromEnum(ticket)) return .not_held;
+            Plant.pause(.stopped_ticket_read, &core.slots[index]);
+            const assignment = holder.held.load(.acquire);
+            // Finished by another thread between the two loads, and the
+            // slot perhaps taken again: the assignment may be the next
+            // CALL's. The ticket is dead either way.
+            if (holder.ticket.load(.acquire) != @intFromEnum(ticket)) return .not_held;
+            // The slot may have been finished since: the load is then of a
+            // slot that is not this process's, which it only reads, and
+            // `cancel` never holds this assignment's number for another's.
+            return if (cancelled(&core.slots[index], assignment)) .stopped else .ok;
+        }
+
+        /// Whether the server took back the slot this process finished under
+        /// `ticket`: its `assignment` no longer stands there. For a ticket
+        /// that is dead, and only the one finished last in its slot: a worker
+        /// process whose run was stopped finishes, waits for this, and exits
+        /// (its exit before it would look to the server like a process that
+        /// died holding the slot). One load of the slot, which the process
+        /// no longer holds and only reads. Any thread.
+        pub fn collected(core: *ThisCore, ticket: Ticket) Collected {
+            const index = core.ticket_index(ticket) orelse return .not_held;
+            const holder = &core.holders[index];
+            holder.lock.lock();
+            defer holder.lock.unlock();
+
+            if (holder.finished_ticket != @intFromEnum(ticket)) return .not_held;
+            const assignment = holder.finished_assignment;
+            const stands = @atomicLoad(u64, &core.slots[index].header.assignment, .seq_cst);
+            return if (stands == assignment) .waiting else .ok;
+        }
+
+        /// Hand the turn to the server with the run's next QUERY, bytes of
+        /// the process's own, read during this call only:
+        ///   1. load `cancel`: `g` refuses the query, and nothing is stored;
+        ///   2. the QUERY's bytes in the answer area, its length and CRC,
+        ///      then `turn = g + k`, last. From that store the answer area is
+        ///      the server's to read, until its `reply`.
+        /// The core counts the run's queries (`k`); the process writes the
+        /// frame, and its query id is kept for the reply's check.
+        pub fn query(core: *ThisCore, ticket: Ticket, bytes: []const u8) Stood {
+            const index = core.hold(ticket) orelse return .not_held;
+            const holder = &core.holders[index];
+            defer holder.lock.unlock();
+
+            const slot = &core.slots[index];
+            const assignment = holder.held.load(.monotonic);
+            // A QUERY handed over while another stands would be written into
+            // the area the server may be copying.
+            if (holder.handed != 0 and !holder.replied) {
+                if (!Plant.planted(.query_stands_unchecked)) return .query_stands;
+            }
+            if (holder.handed == shm_layout.exchanges_max) return .queries_spent;
+            if (bytes.len > slot.response.len) return .too_long;
+            if (bytes.len < query_header_size) return .not_this_call;
+            const request_id = std.mem.readInt(u64, bytes[1..answer_header_size], .big);
+            if (request_id != holder.request_id) return .not_this_call;
+            if (cancelled(slot, assignment)) return .stopped;
+
+            const query_id = bytes[answer_header_size..query_header_size];
+            holder.query_id = std.mem.readInt(u16, query_id, .big);
+            core.publish(index, assignment, bytes, .turn);
+            return .ok;
+        }
+
+        /// One look of a process waiting for the answer to the QUERY that
+        /// stands:
+        ///   `cancel == g`: stopped (looked at first: the order between a stop
+        ///   and an answer that both stand is the process's to take);
+        ///   `reply == g + k`: the request area (`request_len` bytes) copied
+        ///   into `into`, the process's own, and the length, the CRC, the tag
+        ///   QUERY_RESULT, the run's request id and the query's id checked on
+        ///   the copy.
+        pub fn reply(core: *ThisCore, ticket: Ticket, into: *Frame) Reply {
+            assert(into.bytes.len >= protocol.frame_max);
+            assert(into.used <= into.bytes.len);
+            const index = core.hold(ticket) orelse return .not_held;
+            const holder = &core.holders[index];
+            defer holder.lock.unlock();
+
+            const slot = &core.slots[index];
+            const assignment = holder.held.load(.monotonic);
+            if (holder.handed == 0) return .no_query;
+            if (holder.replied) return .no_query;
+            const exchange = shm_layout.exchange(assignment, holder.handed);
+            // Pair: the QUERY that stands is the one the core handed over.
+            // `turn` is the process's own word: a relaxed load, only checked.
+            assert(@atomicLoad(u64, &slot.header.turn, .monotonic) == exchange);
+            if (cancelled(slot, assignment)) return .stopped;
+            if (@atomicLoad(u64, &slot.header.reply, .seq_cst) != exchange) return .waiting;
+            holder.replied = true;
+
+            const request_len = slot.header.request_len;
+            const request_crc = slot.header.request_crc;
+            const header_size = protocol.query_result_header_size;
+            if (request_len < header_size) return .broken;
+            if (request_len > slot.request.len) return .broken;
+            const copy = into.bytes[0..request_len];
+            stdx.copy_disjoint(.exact, u8, copy, slot.request[0..request_len]);
+            into.spoiled(request_len);
+            if (shm_layout.crc_frame(request_len, copy) != request_crc) return .broken;
+            if (copy[0] != @intFromEnum(protocol.CallTag.query_result)) return .broken;
+            if (std.mem.readInt(u64, copy[1..9], .big) != holder.request_id) return .broken;
+            if (std.mem.readInt(u16, copy[9..11], .big) != holder.query_id) return .broken;
+            return .{ .answer = into.filled(request_len) };
+        }
+
+        /// The slot a ticket names, when the region has it. Reads nothing.
+        fn ticket_index(core: *const ThisCore, ticket: Ticket) ?u8 {
+            if (ticket == .none) return null;
+            const index = ticket.slot();
+            if (index >= core.slots.len) return null;
+            return index;
+        }
+
+        /// The slot the process holds under `ticket`, its lock taken, or
+        /// null: the ticket is finished, was never made, or is another
+        /// slot's. A dead ticket is refused by the first load, of the core's
+        /// own memory, and waits for nothing; the second, under the lock, is
+        /// the one that counts: of two threads here with one ticket, the
+        /// second finds what the first left.
+        fn hold(core: *ThisCore, ticket: Ticket) ?u8 {
+            const index = core.ticket_index(ticket) orelse return null;
+            const holder = &core.holders[index];
+            const number = @intFromEnum(ticket);
+            const checked = !Plant.planted(.held_unchecked);
+            if (checked and holder.ticket.load(.acquire) != number) return null;
+            Plant.pause(.ticket_checked, &core.slots[index]);
+            holder.lock.lock();
+            if (checked and holder.ticket.load(.monotonic) != number) {
+                holder.lock.unlock();
+                return null;
+            }
+            return index;
+        }
+
+        /// The held ticket dies and becomes the one finished last in its
+        /// slot. Under the slot's lock, before `done`: a thread that reads
+        /// `ticket` afterwards finds it dead without the lock. A CALL
+        /// refused at its take was given no ticket: nothing dies.
+        fn ticket_end(holder: *Holder, assignment: u64) void {
+            const ticket = holder.ticket.load(.monotonic);
+            if (ticket == 0) {
+                assert(holder.held.load(.monotonic) == 0);
+                return;
+            }
+            assert(holder.held.load(.monotonic) == assignment);
+            holder.finished_ticket = ticket;
+            holder.finished_assignment = assignment;
+            holder.ticket.store(0, .release);
+            holder.held.store(0, .release);
+        }
+
+        /// Out of line: every store into a slot is in this one function, in
+        /// the binary as in the source (`src/scripts/handoff_checks.sh`
+        /// counts them there).
+        noinline fn publish(
+            core: *ThisCore,
+            index: u8,
+            assignment: u64,
+            bytes: []const u8,
+            word: enum { done, turn },
+        ) void {
+            const slot = &core.slots[index];
+            const holder = &core.holders[index];
+            assert(assignment != 0);
+            assert(bytes.len <= slot.response.len);
+            // While a process holds a slot the server stores only `cancel` (and
+            // in a run `reply`), so `assignment` and `owner` must still be ours.
+            // If they are not, the server is broken, and storing anything now
+            // could do harm: stop.
+            if (@atomicLoad(u64, &slot.header.assignment, .seq_cst) != assignment or
+                @atomicLoad(u64, &slot.header.owner, .seq_cst) != core.process)
+            {
+                @panic("shm process: a slot taken from this process before it finished");
+            }
+            const len: u32 = @intCast(bytes.len);
+            const crc = shm_layout.crc_frame(len, bytes);
+            switch (word) {
+                .done => {
+                    // Not finished already: a second finish would store into a
+                    // slot that may be another's.
+                    assert(@atomicLoad(u64, &slot.header.done, .seq_cst) != assignment);
+                    holder.handed = 0;
+                    holder.replied = false;
+                    if (Plant.planted(.done_before_bytes)) {
+                        ticket_end(holder, assignment);
+                        @atomicStore(u64, &slot.header.done, assignment, .seq_cst);
+                        Plant.pause(.done_early, slot);
+                    }
+                    // A fault copies half, or one byte in; the core, all of it.
+                    const copied = if (Plant.planted(.torn_copy)) len / 2 else len;
+                    const wrong = Plant.planted(.wrong_offset) and len < slot.response.len;
+                    const area = slot.response[@intFromBool(wrong)..][0..copied];
+                    if (copied > 0) stdx.copy_disjoint(.exact, u8, area, bytes[0..copied]);
+                    Plant.pause(.answer_copied, slot);
+                    const past: u32 = @intCast(slot.response.len + 1);
+                    slot.header.response_len = if (Plant.planted(.length_past_end)) past else len;
+                    slot.header.response_crc = crc;
+                    if (Plant.planted(.done_before_bytes)) return;
+                    // The ticket is dead before the slot can be another's.
+                    ticket_end(holder, assignment);
+                    @atomicStore(u64, &slot.header.done, assignment, .seq_cst);
+                },
+                .turn => {
+                    assert(len >= query_header_size);
+                    assert(holder.handed < shm_layout.exchanges_max);
+                    // Pair: none of the run handed over yet (`turn` still an
+                    // earlier run's, or 0), or the last one, answered. Both
+                    // words were loaded or stored by this process already:
+                    // relaxed loads, only checked.
+                    const turn = @atomicLoad(u64, &slot.header.turn, .monotonic);
+                    if (holder.handed == 0) {
+                        assert(turn < shm_layout.exchange(assignment, 1));
+                    } else {
+                        assert(turn == shm_layout.exchange(assignment, holder.handed));
+                        assert(@atomicLoad(u64, &slot.header.reply, .monotonic) == turn);
+                    }
+                    stdx.copy_disjoint(.exact, u8, slot.response[0..len], bytes);
+                    slot.header.response_len = len;
+                    slot.header.response_crc = crc;
+                    holder.handed += 1;
+                    holder.replied = false;
+                    const exchange = shm_layout.exchange(assignment, holder.handed);
+                    @atomicStore(u64, &slot.header.turn, exchange, .seq_cst);
                 },
             }
         }
-        return .none;
-    }
-
-    /// What a take finds in one slot.
-    const SlotTaken = union(enum) {
-        /// No new assignment: 0, the one judged last, or one that changed
-        /// between the loads (looked at again at the next take).
-        none,
-        /// A new assignment, for another process.
-        other,
-        /// This process's, finished with nothing as it was taken: the
-        /// slot is the server's again.
-        refused: Refused,
-        call: Call,
     };
-
-    /// Look at one slot:
-    ///   1. load `assignment`: 0, or `seen`, is nothing new;
-    ///   2. load `owner`;
-    ///   3. load `assignment` again: another number means the two loads
-    ///      straddle a reclaim and a publish, and `owner` may be the later
-    ///      one's: nothing now, and looked at again (`seen` untouched);
-    ///   4. `seen` = it; another `owner` is another process's;
-    ///   5. this process's: claimed (`slot_claim`).
-    fn slot_take(core: *Core, index: u8, frame: *Frame) SlotTaken {
-        assert(index < core.slots.len);
-        const slot = &core.slots[index];
-        const holder = &core.holders[index];
-        const assignment = @atomicLoad(u64, &slot.header.assignment, .seq_cst);
-        if (assignment == 0 or assignment == holder.seen) return .none;
-        const owner = @atomicLoad(u64, &slot.header.owner, .seq_cst);
-        if (@atomicLoad(u64, &slot.header.assignment, .seq_cst) != assignment) return .none;
-        holder.seen = assignment;
-        if (owner != core.process) return .other;
-        return core.slot_claim(index, assignment, frame);
-    }
-
-    /// Assignment `assignment` of the slot is this process's:
-    ///   1. copy `request_len` bytes into `frame`, the process's own, and
-    ///      check the length, the CRC and the tag on the copy;
-    ///   2. a request id equal to the last run there is not run;
-    ///   3. `cancel` equal to the assignment is not run;
-    ///   4. the CALL, to run, from the copy: held from here.
-    /// At 1, 2 and 3 the process finishes with nothing (`done = g`) before
-    /// it returns. Out of line: the look at a slot that holds nothing new
-    /// is three loads and no call.
-    noinline fn slot_claim(core: *Core, index: u8, assignment: u64, frame: *Frame) SlotTaken {
-        const slot = &core.slots[index];
-        const holder = &core.holders[index];
-        holder.lock.lock();
-        defer holder.lock.unlock();
-
-        // A new assignment of this process's in a slot it still holds:
-        // the server gave the slot again before this process's `done`.
-        if (holder.held.load(.monotonic) != 0) {
-            @panic("shm process: a slot taken from this process before it finished: " ++
-                "published again while it held it");
-        }
-        holder.handed = 0;
-        holder.replied = false;
-        holder.query_id = 0;
-
-        const request_len = slot.header.request_len;
-        const request_crc = slot.header.request_crc;
-        const why: Refused = why: {
-            if (request_len > slot.request.len) break :why .unreadable;
-            const copy = frame.bytes[0..request_len];
-            stdx.copy_disjoint(.exact, u8, copy, slot.request[0..request_len]);
-            // Not yet a frame the process is given: left over, until it is.
-            frame.spoiled(request_len);
-            if (shm_layout.crc_frame(request_len, copy) != request_crc) break :why .unreadable;
-            const call = call_parse(copy) orelse break :why .unreadable;
-            if (call.request_id == holder.request_id) break :why .ran_already;
-            holder.request_id = call.request_id;
-            if (cancelled(slot, assignment)) break :why .cancelled;
-
-            const whole = frame.filled(request_len);
-            assert(whole.ptr == copy.ptr);
-            holder.held.store(assignment, .release);
-            return .{ .call = .{
-                .ticket = Ticket.make(assignment, index),
-                .frame = whole,
-                .request_id = call.request_id,
-                .name = call.name,
-                .args = call.args,
-            } };
-        };
-        core.publish(index, assignment, &.{}, .done);
-        return .{ .refused = why };
-    }
-
-    /// Finish the CALL of `ticket` with `answer`, bytes of the process's
-    /// own, read during this call only; none is "finished with nothing":
-    /// what a process hands back for a CALL it gave up on. Checked, then
-    /// copied into the answer area, then `done = g`, last. Once `done` is
-    /// stored the process neither writes nor reads the slot: by then it
-    /// can be another's, and the ticket is dead.
-    pub fn finish(core: *Core, ticket: Ticket, answer: []const u8) Finished {
-        const index = core.hold(ticket) orelse return .not_held;
-        const holder = &core.holders[index];
-        defer holder.lock.unlock();
-
-        const slot = &core.slots[index];
-        const assignment = ticket.assignment();
-        // A worker's run: no QUERY of it stands unanswered, unless the run
-        // was stopped. From its `turn` to its `reply` the answer area, its
-        // length and CRC are the server's to read; after a stop the server
-        // reads only `done`.
-        if (holder.handed != 0 and !holder.replied) {
-            if (!cancelled(slot, assignment)) return .query_stands;
-        }
-        const status: Finished = status: {
-            if (answer.len == 0) break :status .ok;
-            if (answer.len > slot.response.len) break :status .too_long;
-            if (answer.len < answer_header_size) break :status .not_this_call;
-            const request_id = std.mem.readInt(u64, answer[1..answer_header_size], .big);
-            if (request_id != holder.request_id) break :status .not_this_call;
-            break :status .ok;
-        };
-        core.publish(index, assignment, if (status == .ok) answer else &.{}, .done);
-        return status;
-    }
-
-    /// Whether the server gave the CALL of `ticket` up. One load of the
-    /// slot, and no lock: from any thread, at any time, a dead ticket too.
-    pub fn stopped(core: *Core, ticket: Ticket) Stopped {
-        const index = core.ticket_index(ticket) orelse return .not_held;
-        const assignment = ticket.assignment();
-        if (core.holders[index].held.load(.acquire) != assignment) return .not_held;
-        // The slot may have been finished since by another thread: the
-        // load is then of a slot that is not this process's, which it only
-        // reads, and `cancel` never holds this assignment's number for
-        // another's.
-        return if (cancelled(&core.slots[index], assignment)) .stopped else .ok;
-    }
-
-    /// Hand the turn to the server with the run's next QUERY, bytes of
-    /// the process's own, read during this call only:
-    ///   1. load `cancel`: `g` refuses the query, and nothing is stored;
-    ///   2. the QUERY's bytes in the answer area, its length and CRC,
-    ///      then `turn = g + k`, last. From that store the answer area is
-    ///      the server's to read, until its `reply`.
-    /// The core counts the run's queries (`k`); the process writes the
-    /// frame, and its query id is kept for the reply's check.
-    pub fn query(core: *Core, ticket: Ticket, bytes: []const u8) Stood {
-        const index = core.hold(ticket) orelse return .not_held;
-        const holder = &core.holders[index];
-        defer holder.lock.unlock();
-
-        const slot = &core.slots[index];
-        const assignment = ticket.assignment();
-        // A QUERY handed over while another stands would be written into
-        // the area the server may be copying.
-        if (holder.handed != 0 and !holder.replied) return .query_stands;
-        if (holder.handed == shm_layout.exchanges_max) return .queries_spent;
-        if (bytes.len > slot.response.len) return .too_long;
-        if (bytes.len < query_header_size) return .not_this_call;
-        const request_id = std.mem.readInt(u64, bytes[1..answer_header_size], .big);
-        if (request_id != holder.request_id) return .not_this_call;
-        if (cancelled(slot, assignment)) return .stopped;
-
-        holder.query_id = std.mem.readInt(u16, bytes[answer_header_size..query_header_size], .big);
-        core.publish(index, assignment, bytes, .turn);
-        return .ok;
-    }
-
-    /// One look of a process waiting for the answer to the QUERY that
-    /// stands:
-    ///   `cancel == g`: stopped (looked at first: the order between a stop
-    ///   and an answer that both stand is the process's to take);
-    ///   `reply == g + k`: the request area (`request_len` bytes) copied
-    ///   into `into`, the process's own, and the length, the CRC, the tag
-    ///   QUERY_RESULT, the run's request id and the query's id checked on
-    ///   the copy.
-    pub fn reply(core: *Core, ticket: Ticket, into: *Frame) Reply {
-        assert(into.bytes.len >= protocol.frame_max);
-        assert(into.used <= into.bytes.len);
-        const index = core.hold(ticket) orelse return .not_held;
-        const holder = &core.holders[index];
-        defer holder.lock.unlock();
-
-        const slot = &core.slots[index];
-        const assignment = ticket.assignment();
-        if (holder.handed == 0) return .no_query;
-        if (holder.replied) return .no_query;
-        const exchange = shm_layout.exchange(assignment, holder.handed);
-        // Pair: the QUERY that stands is the one the core handed over.
-        // `turn` is the process's own word: a relaxed load, only checked.
-        assert(@atomicLoad(u64, &slot.header.turn, .monotonic) == exchange);
-        if (cancelled(slot, assignment)) return .stopped;
-        if (@atomicLoad(u64, &slot.header.reply, .seq_cst) != exchange) return .waiting;
-        holder.replied = true;
-
-        const request_len = slot.header.request_len;
-        const request_crc = slot.header.request_crc;
-        const header_size = protocol.query_result_header_size;
-        if (request_len < header_size) return .broken;
-        if (request_len > slot.request.len) return .broken;
-        const copy = into.bytes[0..request_len];
-        stdx.copy_disjoint(.exact, u8, copy, slot.request[0..request_len]);
-        into.spoiled(request_len);
-        if (shm_layout.crc_frame(request_len, copy) != request_crc) return .broken;
-        if (copy[0] != @intFromEnum(protocol.CallTag.query_result)) return .broken;
-        if (std.mem.readInt(u64, copy[1..9], .big) != holder.request_id) return .broken;
-        if (std.mem.readInt(u16, copy[9..11], .big) != holder.query_id) return .broken;
-        return .{ .answer = into.filled(request_len) };
-    }
-
-    /// The slot a ticket names, when the region has it and the ticket's
-    /// assignment is one a server gives. Reads nothing.
-    fn ticket_index(core: *const Core, ticket: Ticket) ?u8 {
-        if (ticket.assignment() < shm_layout.assignment_first) return null;
-        const index = ticket.slot();
-        if (index >= core.slots.len) return null;
-        return index;
-    }
-
-    /// The slot the process holds under `ticket`, its lock taken, or
-    /// null: the ticket is finished, was never made, or is another
-    /// slot's. A dead ticket is refused by the first load, of the core's
-    /// own memory, and waits for nothing; the second, under the lock, is
-    /// the one that counts: of two threads here with one ticket, the
-    /// second finds what the first left.
-    fn hold(core: *Core, ticket: Ticket) ?u8 {
-        const index = core.ticket_index(ticket) orelse return null;
-        const holder = &core.holders[index];
-        const assignment = ticket.assignment();
-        if (holder.held.load(.acquire) != assignment) return null;
-        holder.lock.lock();
-        if (holder.held.load(.monotonic) != assignment) {
-            holder.lock.unlock();
-            return null;
-        }
-        return index;
-    }
-
-    /// The one way a process's bytes reach the shared memory: `bytes`,
-    /// the process's own, copied into the slot's answer area, their length
-    /// and CRC, then the word that hands the slot over, last: `done = g`
-    /// (the slot is the server's again) or `turn = g + k` (the answer area
-    /// is the server's to read until its `reply`). The caller holds the
-    /// slot's lock and has checked the ticket; this checks the slot.
-    ///
-    /// The CRC is of the process's bytes, not of the area: what the
-    /// server sums is then what the process meant, and a stray write into
-    /// the area after the copy is refused there.
-    ///
-    /// No read-back of the length and CRC: nothing else stores into them
-    /// while the process holds the slot, and a plain load after a plain
-    /// store is folded into the value just stored, so it would check
-    /// nothing. The server checks both on its own copy.
-    ///
-    /// Out of line: every store into a slot is in this one function, in
-    /// the binary as in the source (`src/scripts/handoff_checks.sh`
-    /// counts them there).
-    noinline fn publish(
-        core: *Core,
-        index: u8,
-        assignment: u64,
-        bytes: []const u8,
-        word: enum { done, turn },
-    ) void {
-        const slot = &core.slots[index];
-        const holder = &core.holders[index];
-        assert(assignment != 0);
-        assert(bytes.len <= slot.response.len);
-        // While a process holds a slot the server stores only `cancel` (and
-        // in a run `reply`), so `assignment` and `owner` must still be ours.
-        // If they are not, the server is broken, and storing anything now
-        // could do harm: stop.
-        if (@atomicLoad(u64, &slot.header.assignment, .seq_cst) != assignment or
-            @atomicLoad(u64, &slot.header.owner, .seq_cst) != core.process)
-        {
-            @panic("shm process: a slot taken from this process before it finished");
-        }
-        const len: u32 = @intCast(bytes.len);
-        const crc = shm_layout.crc_frame(len, bytes);
-        switch (word) {
-            .done => {
-                // Not finished already: a second finish would store into a
-                // slot that may be another's.
-                assert(@atomicLoad(u64, &slot.header.done, .seq_cst) != assignment);
-                if (len > 0) stdx.copy_disjoint(.exact, u8, slot.response[0..len], bytes);
-                slot.header.response_len = len;
-                slot.header.response_crc = crc;
-                holder.handed = 0;
-                holder.replied = false;
-                // The ticket is dead before the slot can be another's.
-                holder.held.store(0, .release);
-                @atomicStore(u64, &slot.header.done, assignment, .seq_cst);
-            },
-            .turn => {
-                assert(len >= query_header_size);
-                assert(holder.handed < shm_layout.exchanges_max);
-                // Pair: none of the run handed over yet (`turn` still an
-                // earlier run's, or 0), or the last one, answered. Both
-                // words were loaded or stored by this process already:
-                // relaxed loads, only checked.
-                const turn = @atomicLoad(u64, &slot.header.turn, .monotonic);
-                if (holder.handed == 0) {
-                    assert(turn < shm_layout.exchange(assignment, 1));
-                } else {
-                    assert(turn == shm_layout.exchange(assignment, holder.handed));
-                    assert(@atomicLoad(u64, &slot.header.reply, .monotonic) == turn);
-                }
-                stdx.copy_disjoint(.exact, u8, slot.response[0..len], bytes);
-                slot.header.response_len = len;
-                slot.header.response_crc = crc;
-                holder.handed += 1;
-                holder.replied = false;
-                const exchange = shm_layout.exchange(assignment, holder.handed);
-                @atomicStore(u64, &slot.header.turn, exchange, .seq_cst);
-            },
-        }
-    }
-};
+}
 
 /// Whether the server gave up assignment `assignment` (`cancel`).
 fn cancelled(slot: *const Slot, assignment: u64) bool {
@@ -667,7 +875,9 @@ pub fn call_parse(frame: []const u8) ?struct {
     const header_size = 1 + 8 + 2;
     if (frame.len < header_size) return null;
     if (frame[0] != @intFromEnum(protocol.CallTag.call)) return null;
-    const name_len = std.mem.readInt(u16, frame[9..11], .big);
+    // Widened before it is added to: the length is the frame's word, any
+    // 16 bits, and the sum of two of them does not fit in 16.
+    const name_len: usize = std.mem.readInt(u16, frame[9..11], .big);
     if (header_size + name_len > frame.len) return null;
     return .{
         .request_id = std.mem.readInt(u64, frame[1..9], .big),
@@ -690,22 +900,38 @@ pub fn frame_write(buf: []u8, tag: u8, request_id: u64, payload: []const u8) u32
     return @intCast(1 + 8 + payload.len);
 }
 
-/// The request region as a process maps it: every byte from a
-/// read-write descriptor, then the region's header and each slot's
-/// request area mapped again over themselves (`MAP_FIXED`) from a
-/// second descriptor, opened read-only, and read-only. Any code in the
-/// process that stores into a request area faults, and no `mprotect`
-/// call can make the area writable again: the kernel refuses
-/// `PROT_WRITE` for a shared map whose descriptor lacks write access.
-/// Every piece starts on a 64 KiB boundary
+/// A region as a process maps it, the request region or the worker
+/// region (one layout: `shm_layout.zig`). Every byte from a read-write
+/// descriptor, then the region's header and each slot's request area
+/// mapped again over themselves (`MAP_FIXED`) from a second descriptor,
+/// opened read-only, and read-only: what the server writes (a CALL, a
+/// QUERY_RESULT). Any code in the process that stores there faults, and
+/// no `mprotect` call can make the area writable again: the kernel
+/// refuses `PROT_WRITE` for a shared map whose descriptor lacks write
+/// access. Every piece starts on a 64 KiB boundary
 /// (`shm_layout.handoff_block_size`), so each is a map of its own on
 /// every supported kernel. Both descriptors are closed once mapped.
-/// Correctness never depends on this map: it only makes a buggy
-/// adapter's stray store crash instead of quietly corrupting a later
-/// CALL.
-pub const RequestsMap = struct {
+///
+/// A block with no access stands before the region and after it
+/// (`guard_size`): a store that runs off the end of a neighbouring map
+/// faults there before it reaches a slot. And no child made by `fork`
+/// has any of it (`MADV_DONTFORK`, Linux): a child of the handlers'
+/// process is not a process the server gave the region to, and a touch
+/// of it there faults.
+///
+/// Correctness never depends on this map: it only makes a stray store
+/// crash instead of quietly corrupting an answer or a later CALL.
+pub const RegionMap = struct {
+    /// The guards and the region between them.
+    reserved: []align(std.heap.page_size_min) u8,
+    /// The region.
     memory: []align(std.heap.page_size_min) u8,
     slots: []Slot,
+
+    /// One block either side: a whole number of pages on every kernel
+    /// (4, 16 and 64 KiB pages), and as much as a run of stores past an
+    /// end has to cross before anything of the region is reached.
+    pub const guard_size = shm_layout.handoff_block_size;
 
     pub const Error = error{
         ShmOpenFailed,
@@ -716,22 +942,18 @@ pub const RequestsMap = struct {
         MapFailed,
     };
 
-    /// Map the request region `name` (without its leading `/`). The
-    /// region's `frame_max` must be this build's, its `slot_count` 1 to
+    /// Map the region `name` (without its leading `/`). The region's
+    /// `frame_max` must be this build's, its `slot_count` 1 to
     /// `slot_count_max`, and its file as long as both say: a shorter one
     /// would fault at the first touch, not fail here.
-    pub fn open(name: []const u8, slot_count_max: u16) Error!RequestsMap {
+    pub fn open(name: []const u8, slot_count_max: u16) Error!RegionMap {
         assert(name.len > 0);
         assert(slot_count_max > 0);
-        var path_buf: [128]u8 = undefined;
-        const path = std.fmt.bufPrintZ(&path_buf, "/{s}", .{name}) catch
-            return error.ShmOpenFailed;
-        const fd_write = std.c.shm_open(path.ptr, @bitCast(std.posix.O{ .ACCMODE = .RDWR }), 0);
-        if (fd_write < 0) return error.ShmOpenFailed;
+        assert(slot_count_max <= slots_max);
+        const fd_write = try region_open(name, .RDWR);
         defer std.posix.close(fd_write);
 
-        const fd_read = std.c.shm_open(path.ptr, @bitCast(std.posix.O{ .ACCMODE = .RDONLY }), 0);
-        if (fd_read < 0) return error.ShmOpenFailed;
+        const fd_read = try region_open(name, .RDONLY);
         defer std.posix.close(fd_read);
 
         // The two opens are one object: a name unlinked and created
@@ -762,15 +984,30 @@ pub const RequestsMap = struct {
         const total = block + @as(usize, slot_count) * @sizeOf(Slot);
         if (size < total) return error.RegionTooSmall;
 
-        const memory = std.posix.mmap(
+        // The guards and the room between them, with no access; the
+        // region then goes over the middle.
+        const reserved = std.posix.mmap(
             null,
+            guard_size + total + guard_size,
+            std.posix.PROT.NONE,
+            .{ .TYPE = .PRIVATE, .ANONYMOUS = true },
+            -1,
+            0,
+        ) catch return error.MapFailed;
+        errdefer std.posix.munmap(reserved);
+
+        const memory: []align(std.heap.page_size_min) u8 = @alignCast(
+            reserved[guard_size..][0..total],
+        );
+        const mapped = std.posix.mmap(
+            memory.ptr,
             total,
             std.posix.PROT.READ | std.posix.PROT.WRITE,
-            .{ .TYPE = .SHARED },
+            .{ .TYPE = .SHARED, .FIXED = true },
             fd_write,
             0,
         ) catch return error.MapFailed;
-        errdefer std.posix.munmap(memory);
+        if (mapped.ptr != memory.ptr) return error.MapFailed;
 
         // The region's header: the server's alone to write.
         try map_read_only(memory, 0, block, fd_read);
@@ -778,8 +1015,30 @@ pub const RequestsMap = struct {
             const offset = block + index * @sizeOf(Slot) + @offsetOf(Slot, "request");
             try map_read_only(memory, offset, protocol.frame_max, fd_read);
         }
+        if (builtin.os.tag == .linux) {
+            std.posix.madvise(reserved.ptr, reserved.len, std.posix.MADV.DONTFORK) catch
+                return error.MapFailed;
+        }
         const slots: [*]Slot = @ptrCast(@alignCast(memory.ptr + block));
-        return .{ .memory = memory, .slots = slots[0..slot_count] };
+        return .{ .reserved = reserved, .memory = memory, .slots = slots[0..slot_count] };
+    }
+
+    /// The region's object, opened. On Linux by its path in `/dev/shm`,
+    /// which is what `shm_open` opens there, so that the core needs no C
+    /// library; elsewhere by `shm_open`.
+    fn region_open(name: []const u8, access: std.posix.ACCMODE) Error!std.posix.fd_t {
+        var path_buf: [128]u8 = undefined;
+        if (builtin.os.tag == .linux) {
+            const path = std.fmt.bufPrintZ(&path_buf, "/dev/shm/{s}", .{name}) catch
+                return error.ShmOpenFailed;
+            const flags: std.posix.O = .{ .ACCMODE = access, .NOFOLLOW = true, .CLOEXEC = true };
+            return std.posix.openZ(path, flags, 0) catch return error.ShmOpenFailed;
+        }
+        const path = std.fmt.bufPrintZ(&path_buf, "/{s}", .{name}) catch
+            return error.ShmOpenFailed;
+        const fd = std.c.shm_open(path.ptr, @bitCast(std.posix.O{ .ACCMODE = access }), 0);
+        if (fd < 0) return error.ShmOpenFailed;
+        return fd;
     }
 
     fn map_read_only(
@@ -802,8 +1061,8 @@ pub const RequestsMap = struct {
         if (mapped.ptr != at) return error.MapFailed;
     }
 
-    pub fn close(map: *RequestsMap) void {
-        std.posix.munmap(map.memory);
+    pub fn close(map: *RegionMap) void {
+        std.posix.munmap(map.reserved);
         map.* = undefined;
     }
 };
@@ -827,6 +1086,18 @@ test call_parse {
     }
     buf[0] = @intFromEnum(protocol.CallTag.result);
     try std.testing.expect(call_parse(buf[0..len]) == null);
+    buf[0] = @intFromEnum(protocol.CallTag.call);
+
+    // A name's length that is any 16 bits: one byte past the frame, the
+    // most there is, and the least whose sum with the header's size is
+    // past 16 bits. A name that ends the frame is a CALL with no args.
+    const name_room: u16 = @intCast(len - (1 + 8 + 2));
+    for ([_]u16{ name_room + 1, 0xFFFF, 0xFFFF - (1 + 8 + 2) + 1 }) |name_len| {
+        std.mem.writeInt(u16, buf[9..11], name_len, .big);
+        try std.testing.expect(call_parse(buf[0..len]) == null);
+    }
+    std.mem.writeInt(u16, buf[9..11], name_room, .big);
+    try std.testing.expectEqualStrings("", call_parse(buf[0..len]).?.args);
 }
 
 /// The server's side, for the tests of the two together: the request
@@ -942,7 +1213,7 @@ test "rule H: publish, answer, publish again on one slot" {
 
     // 2. P loads 128, owner P, 128 again: its own. It copies and checks.
     const call = p.take(0).call;
-    try std.testing.expectEqual(@as(u64, 128), call.ticket.assignment());
+    try std.testing.expectEqual(@as(u64, 128), p.core.assignment_of(call.ticket));
     try std.testing.expectEqual(@as(u8, 0), call.ticket.slot());
     try std.testing.expectEqual(@as(u64, 41), call.request_id);
     try std.testing.expectEqual(@as(u64, 128), p.core.holders[0].seen);
@@ -965,7 +1236,7 @@ test "rule H: publish, answer, publish again on one slot" {
 
     // P: 256 is new; it takes it.
     const again = p.take(0).call;
-    try std.testing.expectEqual(@as(u64, 256), again.ticket.assignment());
+    try std.testing.expectEqual(@as(u64, 256), p.core.assignment_of(again.ticket));
     try std.testing.expectEqual(@as(u64, 42), again.request_id);
     try std.testing.expectEqual(Core.SlotTaken.none, p.take(0));
 }
@@ -1132,8 +1403,10 @@ test "take: each step's refusal, finished with nothing where the slot is this pr
     server.bus.poll_responses();
 
     // A CRC that does not match, a length past the area, a frame of
-    // another kind: finished with nothing, and the server's CALL fails.
-    const Fault = enum { crc, length, tag };
+    // another kind, a name longer than the frame (by any 16 bits, under
+    // a CRC that matches): finished with nothing, and the server's CALL
+    // fails.
+    const Fault = enum { crc, length, tag, name };
     for (std.enums.values(Fault), 1..) |fault, broken| {
         server.publish(0, 80 + broken, p.core.process);
         switch (fault) {
@@ -1141,6 +1414,11 @@ test "take: each step's refusal, finished with nothing where the slot is this pr
             .length => slot.header.request_len = protocol.frame_max + 1,
             .tag => {
                 slot.request[0] = @intFromEnum(protocol.CallTag.query_result);
+                slot.header.request_crc =
+                    shm_layout.crc_frame(slot.header.request_len, &slot.request);
+            },
+            .name => {
+                std.mem.writeInt(u16, slot.request[9..11], 0xFFFF, .big);
                 slot.header.request_crc =
                     shm_layout.crc_frame(slot.header.request_len, &slot.request);
             },
@@ -1422,13 +1700,13 @@ test "rule H, worker region: a run with one query, step by step" {
     try std.testing.expectEqual(Core.SlotTaken.none, w.take(index));
     // 2. db.query: QUERY, length, CRC; turn = g + 1; W waits.
     try std.testing.expectEqual(Stood.ok, w.query(call, 1));
-    try std.testing.expectEqual(call.ticket.assignment() + 1, slot.header.turn);
+    try std.testing.expectEqual(w.core.assignment_of(call.ticket) + 1, slot.header.turn);
     try std.testing.expectEqual(Reply.waiting, w.reply(call));
     // 3. The server loads turn g + 1: runs the query; reply = g + 1. W
     // copies, checks, returns its rows.
     server.poll(&storage);
     try std.testing.expectEqual(@as(u32, 1), queries);
-    try std.testing.expectEqual(call.ticket.assignment() + 1, slot.header.reply);
+    try std.testing.expectEqual(w.core.assignment_of(call.ticket) + 1, slot.header.reply);
     const answer = w.reply(call).answer;
     try std.testing.expect(answer.ptr == &w.buf);
     try std.testing.expectEqual(@as(usize, protocol.query_result_header_size + 6), answer.len);
@@ -1437,7 +1715,7 @@ test "rule H, worker region: a run with one query, step by step" {
     try std.testing.expectEqual(@as(u32, 1), queries);
     // The function returns: RESULT, length, CRC; done = g.
     try w.finish(call);
-    try std.testing.expectEqual(call.ticket.assignment(), slot.header.done);
+    try std.testing.expectEqual(w.core.assignment_of(call.ticket), slot.header.done);
     // 5. The server loads done g: copies, checks, completes; assignment = 0.
     server.poll(&storage);
     const entry = server.wd.take_completed().?;
@@ -1507,7 +1785,7 @@ test "rule H, worker region, the stop table: inside a QUERY's write, or its QUER
             try std.testing.expectEqual(Stopped.ok, w.core.stopped(call.ticket));
             server.stop(index);
             process_fault.query(&w.core, call.ticket, w.query_frame(call.request_id, 1));
-            try std.testing.expectEqual(call.ticket.assignment() + 1, slot.header.turn);
+            try std.testing.expectEqual(w.core.assignment_of(call.ticket) + 1, slot.header.turn);
         } else {
             try std.testing.expectEqual(Stood.ok, w.query(call, 1));
             server.stop(index);
@@ -1539,7 +1817,7 @@ test "rule H, worker region, the stop table: its QUERY answered, the answer not 
         const call = w.take(index).call;
         try std.testing.expectEqual(Stood.ok, w.query(call, 1));
         server.poll(&storage);
-        try std.testing.expectEqual(call.ticket.assignment() + 1, slot.header.reply);
+        try std.testing.expectEqual(w.core.assignment_of(call.ticket) + 1, slot.header.reply);
         if (reply_first) {
             // It loaded reply before the stop landed.
             _ = w.reply(call).answer;
@@ -1589,7 +1867,7 @@ test "rule H, worker region, the stop table: its function never returns" {
     server.wd.end_lost(server.wd.entry_of(w.core.process).?);
     try std.testing.expectEqual(TestWorkers.Entry.State.gone, server.wd.entries[index].state);
     // Not reaped: it still holds the slot, and may still store into it.
-    try std.testing.expectEqual(call.ticket.assignment(), slot.header.assignment);
+    try std.testing.expectEqual(w.core.assignment_of(call.ticket), slot.header.assignment);
     try std.testing.expect(server.wd.acquire_slot().? != index);
     server.wd.process_reaped(w.core.process);
     try std.testing.expectEqual(@as(u64, 0), slot.header.assignment);
@@ -1620,7 +1898,9 @@ test "rule H, worker region: the next run on a slot is not answered by the last 
     try std.testing.expectEqual(index, server.dispatch(v.core.process, 11));
     try std.testing.expectEqual(Core.SlotTaken.other, w.take(index));
     const call_v = v.take(index).call;
-    try std.testing.expect(call_v.ticket.assignment() != call_w.ticket.assignment());
+    try std.testing.expect(
+        v.core.assignment_of(call_v.ticket) != w.core.assignment_of(call_w.ticket),
+    );
     // W's turn and done stand in the slot, of its own number: nothing.
     server.poll(&TestNoStorage{});
     try std.testing.expectEqual(TestWorkers.Entry.State.in_flight, server.wd.entries[index].state);
@@ -2004,18 +2284,54 @@ test "transport vectors: rule H's sequences, both regions, as committed" {
     try @import("vectors.zig").check("packages/vectors/transport_vectors.json", .text, t.out.items);
 }
 
-test "RequestsMap: a store into a request area faults, and mprotect cannot lift it" {
+/// What a store at `offset` from a region's start does, in a child: the
+/// signal that killed it, or null. `.own`: the child maps the region for
+/// itself, as a process does. `.inherited`: it uses the map its parent
+/// made before the fork.
+fn region_store_in_child(
+    name: []const u8,
+    parent: *const RegionMap,
+    whose: enum { own, inherited },
+    offset: isize,
+) !?u32 {
+    const pid = try std.posix.fork();
+    if (pid == 0) {
+        // The child dies of the fault itself, not through the test
+        // runner's handler, which reports to the parent.
+        const default: std.posix.Sigaction = .{
+            .handler = .{ .handler = std.posix.SIG.DFL },
+            .mask = std.posix.empty_sigset,
+            .flags = 0,
+        };
+        std.posix.sigaction(std.posix.SIG.SEGV, &default, null);
+        std.posix.sigaction(std.posix.SIG.BUS, &default, null);
+        const memory = switch (whose) {
+            .own => (RegionMap.open(name, slots_max) catch std.posix.exit(2)).memory,
+            .inherited => parent.memory,
+        };
+        const base: isize = @intCast(@intFromPtr(memory.ptr));
+        const at: *volatile u8 = @ptrFromInt(@as(usize, @intCast(base + offset)));
+        at.* = 0x5a;
+        std.posix.exit(0);
+    }
+    const result = std.posix.waitpid(pid, 0);
+    if (std.posix.W.IFSIGNALED(result.status)) return std.posix.W.TERMSIG(result.status);
+    try std.testing.expectEqual(@as(u32, 0), std.posix.W.EXITSTATUS(result.status));
+    return null;
+}
+
+test "RegionMap: stores fault in what the server writes, past either end, and in a fork's child" {
     // The region as the server makes it, in /dev/shm (Linux) or the
     // system's shared memory (macOS).
     var server: TestServer = .{};
     var name_buf: [64]u8 = undefined;
-    const name = try std.fmt.bufPrint(&name_buf, "framework-requests-map-test-{d}", .{
+    const name = try std.fmt.bufPrint(&name_buf, "framework-region-map-test-{d}", .{
         std.c.getpid(),
     });
     try server.bus.create(name, TestServer.on_frame, TestServer.on_broken, &server);
     defer server.bus.deinit();
 
-    var map = try RequestsMap.open(name, 32);
+    var map = try RegionMap.open(name, slots_max);
     defer map.close();
 
     try std.testing.expectEqual(@as(usize, TestBus.slot_count), map.slots.len);
@@ -2029,37 +2345,44 @@ test "RequestsMap: a store into a request area faults, and mprotect cannot lift 
         @atomicLoad(u64, &slot.header.assignment, .seq_cst),
     );
 
-    // A store, in a child: the request area and the region's header
-    // fault; the answer area and the slot's header block do not.
     const Store = struct {
-        fn in_child(at: *u8) !?u32 {
-            const pid = try std.posix.fork();
-            if (pid == 0) {
-                // The child dies of the fault itself, not through the
-                // test runner's handler, which reports to the parent.
-                const default: std.posix.Sigaction = .{
-                    .handler = .{ .handler = std.posix.SIG.DFL },
-                    .mask = std.posix.empty_sigset,
-                    .flags = 0,
-                };
-                std.posix.sigaction(std.posix.SIG.SEGV, &default, null);
-                std.posix.sigaction(std.posix.SIG.BUS, &default, null);
-                @as(*volatile u8, at).* = 0x5a;
-                std.posix.exit(0);
-            }
-            const result = std.posix.waitpid(pid, 0);
-            if (std.posix.W.IFSIGNALED(result.status)) return std.posix.W.TERMSIG(result.status);
-            try std.testing.expectEqual(@as(u32, 0), std.posix.W.EXITSTATUS(result.status));
-            return null;
+        fn faults(signal: ?u32) bool {
+            return signal == std.posix.SIG.SEGV or signal == std.posix.SIG.BUS;
         }
     };
-    const SIG = std.posix.SIG;
-    const faulted = try Store.in_child(&slot.request[3]);
-    try std.testing.expect(faulted == SIG.SEGV or faulted == SIG.BUS);
-    const faulted_header = try Store.in_child(&map.memory[8]);
-    try std.testing.expect(faulted_header == SIG.SEGV or faulted_header == SIG.BUS);
-    try std.testing.expectEqual(@as(?u32, null), try Store.in_child(&slot.response[0]));
-    try std.testing.expectEqual(@as(?u32, null), try Store.in_child(&slot.header._block[0]));
+    const base = @intFromPtr(map.memory.ptr);
+    const request: isize = @intCast(@intFromPtr(&slot.request[3]) - base);
+    const response: isize = @intCast(@intFromPtr(&slot.response[0]) - base);
+    const words: isize = @intCast(@intFromPtr(&slot.header._block[0]) - base);
+    const end: isize = @intCast(map.memory.len);
+
+    // A process's own map: the request area and the region's header
+    // fault; the answer area and the slot's header block do not.
+    try std.testing.expect(Store.faults(try region_store_in_child(name, &map, .own, request)));
+    try std.testing.expect(Store.faults(try region_store_in_child(name, &map, .own, 8)));
+    try std.testing.expectEqual(
+        @as(?u32, null),
+        try region_store_in_child(name, &map, .own, response),
+    );
+    try std.testing.expectEqual(
+        @as(?u32, null),
+        try region_store_in_child(name, &map, .own, words),
+    );
+
+    // The guards: the byte before the region, the byte after it, and the
+    // far end of each.
+    for ([_]isize{ -1, end, -RegionMap.guard_size, end + RegionMap.guard_size - 1 }) |offset| {
+        try std.testing.expect(Store.faults(try region_store_in_child(name, &map, .own, offset)));
+    }
+
+    // A fork's child has none of its parent's map: even the answer area,
+    // which the parent may write, faults there.
+    if (builtin.os.tag == .linux) {
+        for ([_]isize{ response, words, request }) |offset| {
+            const signal = try region_store_in_child(name, &map, .inherited, offset);
+            try std.testing.expect(Store.faults(signal));
+        }
+    }
 
     // The read-only map was of a read-only descriptor: it stays so.
     const request_area: []align(std.heap.page_size_min) u8 = @alignCast(
@@ -2377,13 +2700,14 @@ test "a ticket that is none, invented, past the region or finished reaches nothi
 
     const tickets = [_]u64{
         0, // none
-        1, // slot 1, no assignment
-        shm_layout.assignment_first - 1, // below the first assignment
-        held + 1, // this assignment, another slot of the region
-        held + TestBus.slot_count, // this assignment, a slot past the region
-        held + shm_layout.assignment_step - 1, // the last index a ticket can name
-        held + shm_layout.assignment_step, // the next assignment, not taken
-        held - shm_layout.assignment_step, // an assignment before the region's first
+        1, // slot 1, no number
+        slots_max - 1, // the last index, no number
+        held + 1, // this number, another slot of the region
+        held + TestBus.slot_count, // this number, a slot past the region
+        held + slots_max - 1, // this number, the last index a ticket can name
+        held + slots_max, // the next number, not given yet
+        held - slots_max, // the number before, which no take gave
+        shm_layout.assignment_first, // the slot's assignment, which is no ticket
         std.math.maxInt(u64),
     };
     for (tickets) |number| {
@@ -2409,6 +2733,107 @@ test "a ticket that is none, invented, past the region or finished reaches nothi
     server.bus.poll_responses();
     try std.testing.expectEqual(@as(u32, 1), server.answers);
     try std.testing.expectEqual(@as(u32, 0), server.broken);
+}
+
+/// Every call that takes a ticket, given `ticket`, refuses it in `core`
+/// and leaves `slot` as it was.
+fn ticket_refused_expect(core: *Core, ticket: Ticket, slot: *Slot, frame: *Frame) !void {
+    var answer_buf: [64]u8 = undefined;
+    const header = slot.header;
+    const request_id = std.mem.readInt(u64, slot.request[1..9], .big);
+    const answer_len = protocol.build_result(&answer_buf, request_id, .success, "ok").?;
+    const answer = answer_buf[0..answer_len];
+    const area = checksum(&slot.response);
+    try std.testing.expectEqual(Finished.not_held, core.finish(ticket, answer));
+    try std.testing.expectEqual(Finished.not_held, core.finish(ticket, &.{}));
+    try std.testing.expectEqual(Stood.not_held, core.query(ticket, answer));
+    try std.testing.expectEqual(Reply.not_held, core.reply(ticket, frame));
+    try std.testing.expectEqual(Stopped.not_held, core.stopped(ticket));
+    try std.testing.expectEqual(Collected.not_held, core.collected(ticket));
+    try std.testing.expectEqual(@as(u64, 0), core.assignment_of(ticket));
+    try slot_unchanged_expect(slot, &header, area);
+}
+
+test "a ticket of the process's other region is refused, and changes nothing" {
+    // One process, two cores, as every worker process's adapter could
+    // hold them: each region's first CALL is in slot 0 under assignment
+    // 128, to this process. The two tickets are not one number, and
+    // neither is good in the other's core.
+    var server: TestServer = .{};
+    server.create();
+    defer server.bus.deinit();
+
+    var workers = TestWorkersServer.init();
+    defer workers.deinit();
+
+    const p = try TestProcess.create(server.slots(), 0x71);
+    defer p.destroy();
+
+    const w = try TestWorker.create(workers.slots(), 0x71);
+    defer w.destroy();
+
+    server.publish(0, 500, p.core.process);
+    const index = workers.dispatch(w.core.process, 40);
+    try std.testing.expectEqual(@as(u8, 0), index);
+    const call_p = p.take(0).call;
+    const call_w = w.take(0).call;
+    try std.testing.expectEqual(shm_layout.assignment_first, p.core.assignment_of(call_p.ticket));
+    try std.testing.expectEqual(shm_layout.assignment_first, w.core.assignment_of(call_w.ticket));
+    try std.testing.expectEqual(call_p.ticket.slot(), call_w.ticket.slot());
+    try std.testing.expect(call_p.ticket != call_w.ticket);
+
+    try ticket_refused_expect(&p.core, call_w.ticket, server.slot(0), &p.frame);
+    try ticket_refused_expect(&w.core, call_p.ticket, workers.slot(0), &w.frame);
+
+    // Each is still good where it was made.
+    try p.answer(call_p);
+    try w.finish(call_w);
+    server.bus.poll_responses();
+    try std.testing.expectEqual(@as(u32, 1), server.answers);
+    try std.testing.expectEqual(@as(u32, 0), server.broken);
+}
+
+test "a ticket kept across the server's restart is refused, and changes nothing" {
+    // The server starts again: a new region, its assignments from 128
+    // again, and the process's new core for it. The handler of the old
+    // server's CALL is still running, and hands its ticket to the new
+    // core, whose slot 0 is held under the same assignment.
+    var before: TestServer = .{};
+    before.create();
+    defer before.bus.deinit();
+
+    const old = try TestProcess.create(before.slots(), 0x72);
+    defer old.destroy();
+
+    before.publish(0, 600, old.core.process);
+    const call_old = old.take(0).call;
+
+    var after: TestServer = .{};
+    after.create();
+    defer after.bus.deinit();
+
+    const new = try TestProcess.create(after.slots(), 0x72);
+    defer new.destroy();
+
+    // Not yet taken in the new core, then taken: refused both times.
+    after.publish(0, 601, new.core.process);
+    try ticket_refused_expect(&new.core, call_old.ticket, after.slot(0), &new.frame);
+    const call_new = new.take(0).call;
+    try std.testing.expectEqual(
+        old.core.assignment_of(call_old.ticket),
+        new.core.assignment_of(call_new.ticket),
+    );
+    try std.testing.expect(call_old.ticket != call_new.ticket);
+    try ticket_refused_expect(&new.core, call_old.ticket, after.slot(0), &new.frame);
+
+    // The new CALL is answered by its own ticket, once; the old ticket
+    // is no better after it, though the slot's last finish was under its
+    // assignment.
+    try new.answer(call_new);
+    try ticket_refused_expect(&new.core, call_old.ticket, after.slot(0), &new.frame);
+    after.bus.poll_responses();
+    try std.testing.expectEqual(@as(u32, 1), after.answers);
+    try std.testing.expectEqual(@as(u32, 0), after.broken);
 }
 
 test "finish: an answer too long, or not this CALL's, finishes the slot with nothing" {
@@ -2443,7 +2868,7 @@ test "finish: an answer too long, or not this CALL's, finishes the slot with not
         };
         try std.testing.expectEqual(expected, p.core.finish(call.ticket, answer));
         // Finished either way, and the ticket dead.
-        try std.testing.expectEqual(call.ticket.assignment(), server.slot(0).header.done);
+        try std.testing.expectEqual(p.core.assignment_of(call.ticket), server.slot(0).header.done);
         try std.testing.expectEqual(Finished.not_held, p.core.finish(call.ticket, &.{}));
         server.bus.poll_responses();
         if (expected == .ok) {
@@ -2459,69 +2884,173 @@ test "finish: an answer too long, or not this CALL's, finishes the slot with not
     try std.testing.expectEqual(@as(u32, 3), server.broken);
 }
 
-/// A thread that stores one byte of a slot's answer area over and over,
-/// as code that is not the core's might through a stale pointer. The
-/// stores race with the core's and the server's on purpose.
-const StrayWriter = struct {
-    slot: *Slot,
-    stop: std.atomic.Value(bool) = .init(false),
+/// A core whose pauses run a test's code, once: what two threads would
+/// have to meet for, done on one thread at the very place.
+const PausedPlant = struct {
+    var at: ?Pause = null;
+    var run: *const fn (slot: *Slot) void = undefined;
 
-    const offset = 40;
-    const value = 0xEE;
+    pub inline fn planted(comptime fault: Planted) bool {
+        _ = fault;
+        return false;
+    }
 
-    fn run(stray: *StrayWriter) void {
-        const byte: *volatile u8 = &stray.slot.response[offset];
-        while (!stray.stop.load(.monotonic)) byte.* = value;
+    pub fn pause(comptime point: Pause, slot: *Slot) void {
+        if (at != point) return;
+        at = null;
+        run(slot);
+    }
+};
+const PausedCore = CoreType(PausedPlant);
+
+/// A paused core over a test server's slots, with one CALL taken.
+const PausedProcess = struct {
+    var core: PausedCore = undefined;
+    var ticket: Ticket = .none;
+    var answer_buf: [64]u8 = undefined;
+    var answer_len: usize = 0;
+
+    fn take(server: *TestServer, request_id: u64) !void {
+        core = PausedCore.init(server.slots(), 0x64);
+        const buf = try std.testing.allocator.alloc(u8, protocol.frame_max);
+        defer std.testing.allocator.free(buf);
+
+        var frame = Frame.init(buf);
+        server.publish(0, request_id, core.process);
+        ticket = core.take(&frame).call.ticket;
+        answer_len = protocol.build_result(&answer_buf, request_id, .success, "ok").?;
+    }
+
+    fn answer() []const u8 {
+        return answer_buf[0..answer_len];
     }
 };
 
-test "finish: a stray write into the answer area is refused by the server, never saved" {
-    // The answer's checksum is of the process's own bytes (`publish`), so
-    // a byte changed in the area, whenever it lands, is an answer the
-    // server refuses. Made over the area after the copy, the checksum
-    // would call a byte changed between the two good. Whether a round's
-    // stray write lands is the threads' business, and a round where none
-    // does proves nothing; no round, whatever lands, may give the server
-    // an answer that is not the process's.
+test "finish: a ticket finished between another finish's look and its lock is finished once" {
+    // Two threads finish one ticket, and the second is inside `finish`,
+    // past its first look at what the core holds, when the first
+    // finishes: the look under the lock is what tells it. The second is
+    // this thread, paused there; the first is the pause's code.
     var server: TestServer = .{};
     server.create();
     defer server.bus.deinit();
 
-    const p = try TestProcess.create(server.slots(), 0x64);
+    try PausedProcess.take(&server, 330);
+    const First = struct {
+        fn finish(_: *Slot) void {
+            const process = PausedProcess;
+            assert(process.core.finish(process.ticket, process.answer()) == .ok);
+        }
+    };
+    PausedPlant.at = .ticket_checked;
+    PausedPlant.run = First.finish;
+    const second = PausedProcess.core.finish(PausedProcess.ticket, &.{});
+    try std.testing.expectEqual(Finished.not_held, second);
+    try std.testing.expectEqual(@as(?Pause, null), PausedPlant.at);
+
+    // The server has the first's answer, whole, and nothing of the second.
+    server.bus.poll_responses();
+    try std.testing.expectEqual(@as(u32, 1), server.answers);
+    try std.testing.expectEqual(@as(u32, 0), server.broken);
+    try std.testing.expectEqualSlices(
+        u8,
+        PausedProcess.answer(),
+        server.answer_last[0..server.answer_last_len],
+    );
+}
+
+test "stopped: a ticket finished, and its slot taken again, between its two looks is dead" {
+    // `stopped` takes no lock. Between its look at the ticket and its
+    // look at the assignment another thread finishes the ticket, the
+    // server takes the slot back and gives it again, a third takes that
+    // CALL, and the server gives that one up. The assignment `stopped`
+    // then reads is the new CALL's: without its second look at the
+    // ticket it would say that the old one was stopped.
+    var server: TestServer = .{};
+    server.create();
+    defer server.bus.deinit();
+
+    try PausedProcess.take(&server, 350);
+    const Others = struct {
+        var bus: *TestServer = undefined;
+        var buf: [protocol.frame_max]u8 = undefined;
+
+        fn run(_: *Slot) void {
+            const process = PausedProcess;
+            assert(process.core.finish(process.ticket, process.answer()) == .ok);
+            bus.bus.poll_responses();
+            bus.publish(0, 351, process.core.process);
+            var frame = Frame.init(&buf);
+            const next = process.core.take(&frame).call;
+            bus.bus.release(0);
+            assert(process.core.stopped(next.ticket) == .stopped);
+        }
+    };
+    Others.bus = &server;
+    PausedPlant.at = .stopped_ticket_read;
+    PausedPlant.run = Others.run;
+    try std.testing.expectEqual(Stopped.not_held, PausedProcess.core.stopped(PausedProcess.ticket));
+    try std.testing.expectEqual(@as(?Pause, null), PausedPlant.at);
+    try std.testing.expectEqual(@as(u32, 1), server.answers);
+}
+
+test "finish: a stray write into the answer area after the copy is refused by the server" {
+    // The answer's checksum is of the process's own bytes (`publish`). A
+    // byte changed in the area after the copy, by code that is not the
+    // core's, is then an answer the server refuses; a checksum made over
+    // the area would call it good. The stray write is the pause's code,
+    // between the copy and the store of the length, the CRC and `done`.
+    var server: TestServer = .{};
+    server.create();
+    defer server.bus.deinit();
+
+    try PausedProcess.take(&server, 331);
+    const Stray = struct {
+        fn write(slot: *Slot) void {
+            // The answer's last byte.
+            slot.response[PausedProcess.answer_len - 1] ^= 0xFF;
+        }
+    };
+    PausedPlant.at = .answer_copied;
+    PausedPlant.run = Stray.write;
+    const finished = PausedProcess.core.finish(PausedProcess.ticket, PausedProcess.answer());
+    try std.testing.expectEqual(Finished.ok, finished);
+    try std.testing.expectEqual(@as(?Pause, null), PausedPlant.at);
+
+    server.bus.poll_responses();
+    try std.testing.expectEqual(@as(u32, 0), server.answers);
+    try std.testing.expectEqual(@as(u32, 1), server.broken);
+    try std.testing.expect(server.bus.slot_available(0));
+}
+
+test "collected: a finished slot, once the server has taken it back" {
+    var server: TestServer = .{};
+    server.create();
+    defer server.bus.deinit();
+
+    const p = try TestProcess.create(server.slots(), 0x66);
     defer p.destroy();
 
-    var answer: [4096]u8 = undefined;
-    assert(StrayWriter.offset < server.answer_last.len);
+    server.publish(0, 340, p.core.process);
+    const call = p.take(0).call;
+    // Held, it is not a finished ticket; nor is one that was never made.
+    try std.testing.expectEqual(Collected.not_held, p.core.collected(call.ticket));
+    try std.testing.expectEqual(Collected.not_held, p.core.collected(.none));
+    try p.answer(call);
+    try std.testing.expectEqual(Collected.waiting, p.core.collected(call.ticket));
+    try std.testing.expectEqual(Collected.waiting, p.core.collected(call.ticket));
+    server.bus.poll_responses();
+    try std.testing.expectEqual(Collected.ok, p.core.collected(call.ticket));
 
-    var stray: StrayWriter = .{ .slot = server.slot(0) };
-    const thread = try std.Thread.spawn(.{}, StrayWriter.run, .{&stray});
-    defer {
-        stray.stop.store(true, .monotonic);
-        thread.join();
-    }
-
-    const rounds = 2_000;
-    for (0..rounds) |round| {
-        const request_id: u64 = 400 + round;
-        server.publish(0, request_id, p.core.process);
-        const call = p.take(0).call;
-        @memset(&answer, 0x11);
-        _ = protocol.build_result(&answer, request_id, .success, "").?;
-        const expected = answer[StrayWriter.offset];
-        comptime assert(StrayWriter.value != 0x11);
-        try std.testing.expectEqual(Finished.ok, p.core.finish(call.ticket, &answer));
-        const answers_before = server.answers;
-        const broken_before = server.broken;
-        server.bus.poll_responses();
-        if (server.answers != answers_before) {
-            try std.testing.expectEqual(answer.len, server.answer_last_size);
-            try std.testing.expectEqual(expected, server.answer_last[StrayWriter.offset]);
-        } else {
-            try std.testing.expectEqual(broken_before + 1, server.broken);
-        }
-        try std.testing.expect(server.bus.slot_available(0));
-    }
-    try std.testing.expectEqual(@as(u32, rounds), server.answers + server.broken);
+    // The slot's next CALL: the first ticket is still collected, until
+    // the next is finished there, and then it is no ticket of the slot's.
+    server.publish(0, 341, p.core.process);
+    const next = p.take(0).call;
+    try std.testing.expectEqual(Collected.ok, p.core.collected(call.ticket));
+    try std.testing.expectEqual(Collected.not_held, p.core.collected(next.ticket));
+    try p.finish_nothing(next);
+    try std.testing.expectEqual(Collected.not_held, p.core.collected(call.ticket));
+    try std.testing.expectEqual(Collected.waiting, p.core.collected(next.ticket));
 }
 
 test "a run's queries: one at a time, each this run's, and no finish under one" {
@@ -2611,7 +3140,7 @@ test "a run's queries: the one past the most is the last a run can hand over" {
 
     for (1..shm_layout.exchanges_max + 1) |k| {
         try std.testing.expectEqual(Stood.ok, w.core.query(ticket, w.query_frame(request_id, k)));
-        try std.testing.expectEqual(ticket.assignment() + k, slot.header.turn);
+        try std.testing.expectEqual(w.core.assignment_of(ticket) + k, slot.header.turn);
         server.poll(&storage);
         // The one past the most is answered, as a query that failed.
         try std.testing.expect(w.core.reply(ticket, &w.frame) == .answer);

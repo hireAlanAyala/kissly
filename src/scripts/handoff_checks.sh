@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # The checks of rule H, the shared-memory hand-off of both regions
-# (src/dte/shm_layout.zig), that are not Zig tests (the Zig sides
-# on threads under ThreadSanitizer are one: src/handoff_tsan_test.zig,
-# in unit-test). CI's handoff job runs them, and test-arm64 runs
-# `ruleh native disasm` on aarch64.
+# (src/dte/shm_layout.zig), that have no build step of their own. Two
+# others have one: both sides' real code on threads under
+# ThreadSanitizer (src/handoff_tsan_test.zig, `zig build unit-test`), and
+# between separate processes (src/transfer_driver.zig, `zig build
+# test-transfer`). CI's handoff job runs `models ruleh litmus`, its
+# x86-64 unit tests `tsan`, and test-arm64 runs `ruleh tsan disasm` on
+# aarch64.
 #
 # Usage: bash src/scripts/handoff_checks.sh <check>...
 #   models   the two state-space models (docs/internal/models/handoff),
@@ -17,22 +20,11 @@
 #            ThreadSanitizer, 0 bad and 0 run twice and no race; its two
 #            controls (a reclaim at the cancellation, `done` stored
 #            relaxed) must each be reported as a race by ThreadSanitizer
-#   native   the native poll's own hand-off (packages/ts/native/
-#            shm_handoff.h) on threads, natively and under
-#            ThreadSanitizer: no race, 0 bad, no request id run twice;
-#            its two controls (a reclaim at the cancellation must be
-#            stopped by the finish's check; `done` loaded relaxed by the
-#            server must be reported as a race); then its map of the
-#            region, where a store into a request area must fault and
-#            mprotect must not lift it (Linux, macOS); then the worker
-#            region's (test/handoff_worker_tsan.c: the take, the run's
-#            turns, a stop, the finish) the same way, natively and under
-#            ThreadSanitizer, no race, 0 bad, no run twice, runs with
-#            queries that finish with every query answered, and none of
-#            the runs cancelled before their take run; its two
-#            controls (a reclaim at the stop must be stopped by the
-#            native code's check; `turn` loaded relaxed by the server
-#            must be reported as a race)
+#   tsan     that src/handoff_tsan_test.zig can fail: its two controls,
+#            the server's real code with one load made relaxed (`done` in
+#            the request region, `turn` in the worker region), must each
+#            be reported as a race by ThreadSanitizer. The test itself,
+#            every load in order, is in `zig build unit-test`
 #   litmus   the three litmus tests under herd7's RC11 model: each
 #            outcome forbidden and no data race; each control fails in
 #            the one way it can (control_take_once: its outcome is
@@ -41,10 +33,10 @@
 #            PATH, its library $HERD7_LIBDIR
 #   disasm   aarch64: every sequentially consistent load of the words is
 #            `ldar` and every store `stlr`, counted exactly per function,
-#            in the Zig process side, the Zig servers of both regions and
-#            the C poll and worker calls
-#            (cross-compiled with zig, read with $OBJDUMP, objdump by
-#            default): a load dropped, added or weakened changes a count
+#            in the core (src/dte/shm_process.zig) and the servers of
+#            both regions (cross-compiled with zig, read with $OBJDUMP,
+#            objdump by default): a load dropped, added or weakened
+#            changes a count
 #
 # CC is the C compiler (cc by default); TSAN needs one with
 # -fsanitize=thread (gcc or clang). On aarch64 Linux with 33 bits or
@@ -54,7 +46,6 @@ set -eu
 cd "$(git rev-parse --show-toplevel)"
 
 models=docs/internal/models/handoff
-native=packages/ts/native
 cc=${CC:-cc}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -171,76 +162,21 @@ check_ruleh() {
         fail "the relaxed-done control showed no race under ThreadSanitizer: the check cannot fail"
 }
 
-# A control whose reclaim breaks the rule, `$1` its program and `$2` its
-# error output: the native code's check must stop it, with the words
-# `$3`. Whether a run meets the check depends on how its threads fall:
-# of 120 runs of each, half on four cores and half on two (2026-12-26),
-# 14 of the request control ended without meeting it and 4 of the worker
-# control waited for good, as a hand-off without its rule may. So a run
-# that does not meet it says nothing, and another is made; a check that
-# is gone is met by none.
-control_stopped() {
-    local attempt
-    for attempt in $(seq "$control_attempts_max"); do
-        timeout "$control_seconds_max" "$1" 200000 > /dev/null 2> "$2" || true
-        if grep -q "$3" "$2"; then
-            echo "stopped, run $attempt"
-            return 0
-        fi
+# The controls are the test's own build with one load weaker
+# (`HandoffControl` in build.zig), each filtered to the test whose load
+# it is. A test that fails or meets the time limit is not a race, and
+# does not count.
+check_tsan() {
+    ./zig/zig build handoff-controls-build --prefix "$work/controls"
+    local word
+    for word in done turn; do
+        echo "--- $word loaded relaxed by the server (control): a race must be reported"
+        timeout 120 "$work/controls/bin/handoff-${word}_relaxed" \
+            > /dev/null 2> "$work/control_$word.err" || true
+        echo "races: $(races "$work/control_$word.err")"
+        [ "$(races "$work/control_$word.err")" -gt 0 ] ||
+            fail "the relaxed-$word control showed no race: the test cannot fail"
     done
-    return 1
-}
-# A run takes under a second. One in nine missed at worst: 20 in a row
-# is one in 10^19. At most 200 seconds, when the check is gone.
-control_attempts_max=20
-control_seconds_max=10
-
-check_native() {
-    local harness=$native/test/handoff_tsan.c
-    "$cc" -O2 -Wall -Wextra -Werror -pthread -I "$native" -o "$work/handoff" "$harness"
-    "$cc" -O1 -g -fsanitize=thread -pthread -I "$native" -o "$work/handoff_tsan" "$harness"
-    "$cc" -O2 -pthread -DCONTROL_REVOKE -I "$native" -o "$work/handoff_revoke" "$harness"
-    "$cc" -O1 -g -fsanitize=thread -pthread -DCONTROL_RELAXED_DONE -I "$native" \
-        -o "$work/handoff_relaxed" "$harness"
-    echo "--- shm_handoff.h on threads, native, 200,000 rounds"
-    "$work/handoff" 200000 || fail "the native poll's hand-off: a bad answer or a CALL run twice"
-    echo "--- shm_handoff.h on threads, ThreadSanitizer, 20,000 rounds"
-    "$work/handoff_tsan" 20000 2> "$work/handoff_tsan.err" ||
-        fail "the native poll's hand-off under ThreadSanitizer: $(races "$work/handoff_tsan.err") races"
-    # The controls: each must fail, and in the one way it can.
-    echo "--- a reclaim at the cancellation (control): the finish's check must stop it"
-    control_stopped "$work/handoff_revoke" "$work/handoff_revoke.err" \
-        'FATAL: shm: a slot taken from this process before it finished' ||
-        fail "the revoke control was not stopped by handoff_finish's check: the check cannot fail"
-    echo "--- done loaded relaxed by the server (control): a race must be reported"
-    timeout 120 "$work/handoff_relaxed" 20000 > /dev/null 2> "$work/handoff_relaxed.err" || true
-    echo "races: $(races "$work/handoff_relaxed.err")"
-    [ "$(races "$work/handoff_relaxed.err")" -gt 0 ] ||
-        fail "the relaxed-done control showed no race under ThreadSanitizer: the check cannot fail"
-    local worker=$native/test/handoff_worker_tsan.c
-    "$cc" -O2 -Wall -Wextra -Werror -pthread -I "$native" -o "$work/worker" "$worker"
-    "$cc" -O1 -g -fsanitize=thread -pthread -I "$native" -o "$work/worker_tsan" "$worker"
-    "$cc" -O2 -pthread -DCONTROL_REVOKE -I "$native" -o "$work/worker_revoke" "$worker"
-    "$cc" -O1 -g -fsanitize=thread -pthread -DCONTROL_RELAXED_TURN -I "$native" \
-        -o "$work/worker_relaxed" "$worker"
-    echo "--- the worker region on threads, native, 200,000 runs"
-    "$work/worker" 200000 || fail "the worker region: a bad frame or a run twice"
-    echo "--- the worker region on threads, ThreadSanitizer, 20,000 runs"
-    "$work/worker_tsan" 20000 2> "$work/worker_tsan.err" ||
-        fail "the worker region under ThreadSanitizer: $(races "$work/worker_tsan.err") races"
-    echo "--- a reclaim at the stop (control): the native code's check must stop it"
-    control_stopped "$work/worker_revoke" "$work/worker_revoke.err" \
-        'FATAL: shm: a .*slot taken from this process' ||
-        fail "the worker revoke control was not stopped by the native code's check"
-    echo "--- turn loaded relaxed by the server (control): a race must be reported"
-    timeout 120 "$work/worker_relaxed" 20000 > /dev/null 2> "$work/worker_relaxed.err" || true
-    echo "races: $(races "$work/worker_relaxed.err")"
-    [ "$(races "$work/worker_relaxed.err")" -gt 0 ] ||
-        fail "the relaxed-turn control showed no race under ThreadSanitizer: the check cannot fail"
-    echo "--- the region's map: request areas read-only"
-    "$cc" -O1 -g -Wall -Wextra -Werror -I "$native" -o "$work/readonly" \
-        "$native/test/handoff_readonly.c"
-    "$work/readonly"
 }
 
 check_litmus() {
@@ -326,22 +262,25 @@ OPTIONS
     disasm_count "$work/zig.dis" probe_load 1 0
     disasm_count "$work/zig.dis" probe_store 0 1
     # The core (shm_process.zig). Beside the words of the rule it loads
-    # and stores one of its own, each slot's `held` (the ticket that is
-    # good): acquired and released, which on aarch64 are `ldar` and
-    # `stlr` too, and are counted here with the rule's. (`taking` and the
-    # slots' locks are narrower than a word, and are not.)
-    # take: per slot assignment, owner, assignment; a slot of this
-    # process's is claimed out of line: cancel, and held's store.
-    disasm_count "$work/zig.dis" process_take 3 0
-    disasm_count "$work/zig.dis" 'dte\.shm_process\.Core\.slot_claim' 1 1 "" pattern
+    # and stores two of its own for each slot, `ticket` (the ticket that
+    # is good) and `held` (the assignment it is good for): acquired and
+    # released, which on aarch64 are `ldar` and `stlr` too, and are
+    # counted here with the rule's. (`taking` and the slots' locks are
+    # narrower than a word, and are not.)
+    # take: per slot assignment, owner, assignment, and held where the
+    # slot is another process's (a held slot given away stops the
+    # process); a slot of this process's is claimed out of line: cancel,
+    # and the stores of held and ticket.
+    disasm_count "$work/zig.dis" process_take 4 0
+    disasm_count "$work/zig.dis" 'dte\.shm_process\.CoreType.*\.slot_claim' 1 2 "" pattern
     # publish, the one function that stores into a slot: assignment,
-    # owner, done; then held's store and done's, or turn's.
-    disasm_count "$work/zig.dis" 'dte\.shm_process\.Core\.publish' 3 3 "" pattern
-    # finish: held, cancel (only while a QUERY of a worker's run stands
+    # owner, done; then the stores of ticket, held and done, or turn's.
+    disasm_count "$work/zig.dis" 'dte\.shm_process\.CoreType.*\.publish' 3 4 "" pattern
+    # finish: ticket, cancel (only while a QUERY of a worker's run stands
     # unanswered, which must then have been stopped), then publish.
     disasm_count "$work/zig.dis" process_finish 2 0
-    # stopped: held, cancel.
-    disasm_count "$work/zig.dis" process_stopped 2 0
+    # stopped: ticket, held, ticket again, cancel.
+    disasm_count "$work/zig.dis" process_stopped 4 0
     # publish: owner, then assignment, and no load (the server trusts
     # its own record of a free slot).
     disasm_count "$work/zig.dis" server_publish 0 2
@@ -351,9 +290,9 @@ OPTIONS
     disasm_count "$work/zig.dis" server_check 1 0
     disasm_count "$work/zig.dis" 'dte\.shm_bus\..*\.reclaim' 0 1 "" pattern
     disasm_count "$work/zig.dis" server_release 0 1
-    # The worker region. The process's query: held, cancel, then
+    # The worker region. The process's query: ticket, cancel, then
     # publish (assignment, owner, and turn's store); its look for the
-    # reply: held, cancel, reply. The
+    # reply: ticket, cancel, reply. The
     # server's publish: owner, then assignment; its stop: cancel, one
     # store; its poll of a region: done and turn, and the stores of a
     # reclaim (assignment) and of a query's reply, in a function of its
@@ -364,34 +303,14 @@ OPTIONS
     disasm_count "$work/zig.dis" server_worker_stop 0 1
     disasm_count "$work/zig.dis" server_worker_poll 2 2 \
         'dte\.worker_dispatch\..*\.poll_completions.*' pattern
-    echo "--- C, aarch64"
-    for optimize in -O2 -O3; do
-        ./zig/zig cc -target aarch64-linux-gnu "$optimize" -c -I "$native" \
-            -o "$work/c.o" "$native/test/handoff_disasm.c"
-        "$objdump" -d --no-show-raw-insn "$work/c.o" > "$work/c.dis"
-        disasm_count "$work/c.dis" probe_load 1 0
-        disasm_count "$work/c.dis" probe_store 0 1
-        # handoff_take: assignment, owner, assignment, cancel; its
-        # refusals call handoff_finish: cancel (only while a QUERY of a
-        # worker's run stands unanswered: refused unless stopped), then
-        # assignment, owner, done, then done's store. The refusals of a
-        # slot not held load nothing.
-        disasm_count "$work/c.dis" c_take 4 0 handoff_take
-        disasm_count "$work/c.dis" c_finish 4 1 handoff_finish
-        # The worker calls: a query (assignment, owner, cancel, then
-        # turn's store) and a look for its reply (cancel, reply). Their
-        # refusals out of turn read only the process's own memory.
-        disasm_count "$work/c.dis" c_query 3 1 handoff_query
-        disasm_count "$work/c.dis" c_reply 2 0 handoff_reply_take
-    done
 }
 
-[ $# -gt 0 ] || fail "which checks? models ruleh native litmus disasm"
+[ $# -gt 0 ] || fail "which checks? models ruleh tsan litmus disasm"
 for check in "$@"; do
     case "$check" in
         models) check_models ;;
         ruleh) check_ruleh ;;
-        native) check_native ;;
+        tsan) check_tsan ;;
         litmus) check_litmus ;;
         disasm) check_disasm ;;
         *) fail "unknown check $check" ;;

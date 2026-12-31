@@ -177,7 +177,7 @@ const Held = struct {
 const Bridge = struct {
     bus: *Bus,
     collected: *Collected,
-    map: shm_process.RequestsMap,
+    map: shm_process.RegionMap,
     core: shm_process.Core,
     held: [slot_count]Held = undefined,
     /// A process's one copy of the CALL it is taking, as the Zig
@@ -208,7 +208,7 @@ const Bridge = struct {
         const bytes = try arena.alloc(u8, 64 * 1024);
         var prng = stdx.PRNG.from_seed(seed);
         prng.fill(bytes);
-        const map = try shm_process.RequestsMap.open(name, slot_count);
+        const map = try shm_process.RegionMap.open(name, slot_count);
         bridge.* = .{
             .bus = bus,
             .collected = collected,
@@ -450,7 +450,7 @@ fn copy_measure(bridge: *Bridge, run: Run, size: Size, counter: *u64) Duration {
 /// CALL that is its own, as `zig_sidecar.zig` does, until its parent is
 /// gone or kills it.
 fn process_run(region: []const u8, parent: posix.pid_t, bytes: []const u8) noreturn {
-    const map = shm_process.RequestsMap.open(region, slot_count) catch posix.exit(1);
+    const map = shm_process.RegionMap.open(region, slot_count) catch posix.exit(1);
     var core = shm_process.Core.init(map.slots, process_id);
     const allocator = std.heap.page_allocator;
     var copy = shm_process.Frame.init(allocator.alloc(u8, protocol.frame_max) catch posix.exit(1));

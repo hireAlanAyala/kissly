@@ -107,10 +107,11 @@ hub, and a rebuild of how the unit-test binaries run.
 - **On the user's machine** (`src/toolchain.zig`): the compiler, the
   unpacked source and the compiler's caches are under the user's cache
   directory (`KISSLY_CACHE` moves it, `KISSLY_ZIG` names a compiler
-  already there). The compiler is downloaded from a mirror, else from
-  ziglang.org (the mirror was unreachable on 2026-12-10); its hash is
-  checked before unpacking, whichever source gave it. A test holds the
-  sources and the hash table to `zig/download.sh`. Directories are
+  already there). The compiler is downloaded from the first of three
+  mirrors that gives it, else from ziglang.org; one that sends nothing for
+  30 seconds is left for the next. Its hash is checked before unpacking,
+  whichever source gave it. A test holds the sources and the hash table to
+  `zig/download.sh` and `zig/download.win.ps1`. Directories are
   unpacked beside their name and renamed, so one that exists is whole.
   The build cache is per machine, so a second project does not compile
   SQLite again.

@@ -122,6 +122,16 @@ jobs:
       # test-arm64).
       - run: sudo sysctl -w vm.mmap_rnd_bits=28
       - run: ./zig/zig build ci -- ${{ matrix.half }}
+      # That the hand-off's test under ThreadSanitizer can fail: its
+      # controls must each show a race (src/scripts/handoff_checks.sh).
+      - if: matrix.half == 'test-unit'
+        run: bash src/scripts/handoff_checks.sh tsan
+      # The core as a library between separate processes
+      # (src/transfer_driver.zig): five million messages, every byte
+      # compared, then every planted fault. The everyday count is in
+      # `ci -- test-unit`.
+      - if: matrix.half == 'test-sim'
+        run: ./zig/zig build test-transfer-full
 
   # The same suite on 64-bit ARM Linux. Shared memory between the
   # server and its sidecar processes depends on memory ordering that
@@ -157,12 +167,17 @@ jobs:
       # The server itself: that it starts, answers, and stops at a fault.
       - if: matrix.half == 'test-sim'
         run: ./zig/zig build test-integration
-      # Rule H on aarch64 (src/scripts/handoff_checks.sh): the hand-off
-      # as threads, natively and under ThreadSanitizer, the native poll's
-      # own, its read-only map, and every sequentially consistent load
-      # and store of its words compiled to ldar and stlr, counted exactly.
+      # The core's transfer test at its full count, on aarch64, where
+      # the order of two processes' stores is not the processor's gift.
+      - if: matrix.half == 'test-sim'
+        run: ./zig/zig build test-transfer-full
+      # Rule H on aarch64 (src/scripts/handoff_checks.sh): the rule as
+      # C11 threads, natively and under ThreadSanitizer, the controls of
+      # the core's own test under it, and every sequentially consistent
+      # load and store of the core's and the servers' words compiled to
+      # ldar and stlr, counted exactly.
       - if: matrix.half == 'test-unit'
-        run: bash src/scripts/handoff_checks.sh ruleh native disasm
+        run: bash src/scripts/handoff_checks.sh ruleh tsan disasm
 
   # The Rust SDK (packages/rust/sdk/) on the toolchain
   # packages/rust/rust-toolchain.toml pins: rustfmt, clippy with every
@@ -212,10 +227,9 @@ jobs:
   # Rule H, the shared-memory hand-off: what is not a Zig test
   # (src/scripts/handoff_checks.sh). The two models' output compared
   # with the committed one, the rule's rows safe and every control
-  # failing; ruleh.c and the native poll's hand-off natively and under
-  # ThreadSanitizer, with their controls required to fail each in its
-  # own way; the read-only map's fault; and the three litmus tests under
-  # herd7's RC11 model, with their controls. herd7 is built
+  # failing; ruleh.c natively and under ThreadSanitizer, with its
+  # controls required to fail; and the three litmus tests under herd7's
+  # RC11 model, with their controls. herd7 is built
   # from its source at a pinned commit: it has no Ubuntu package, and
   # opam's repository is not needed for it (Ubuntu ships its OCaml,
   # dune, menhir and zarith).
@@ -226,8 +240,10 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       # 12 to 36 s. A slow mirror took 26 minutes once (2026-12-28): it
-      # fails instead, and a re-run is given another machine.
-      - timeout-minutes: 5
+      # fails instead, and a re-run is given another machine. 15 minutes
+      # and not 5: on 2026-12-31 the mirror gave 135 KB a second for
+      # hours, three jobs in a row passed 5, and a re-run was no help.
+      - timeout-minutes: 15
         run: sudo apt-get update && sudo apt-get install -y ocaml-dune menhir libmenhir-ocaml-dev libzarith-ocaml-dev
       - name: herd7 (herdtools7 7.59+1)
         run: |
@@ -241,7 +257,7 @@ jobs:
           echo "HERD7_LIBDIR=$RUNNER_TEMP/herdtools7/herd/libdir" >> "$GITHUB_ENV"
       # Harmless where not needed (see test-arm64).
       - run: sudo sysctl -w vm.mmap_rnd_bits=28
-      - run: bash src/scripts/handoff_checks.sh models ruleh native litmus
+      - run: bash src/scripts/handoff_checks.sh models ruleh litmus
 
   # `ci -- clients` but for test-project, which is the next job.
   clients:
@@ -252,19 +268,6 @@ jobs:
         include:
           - { os: 'ubuntu-latest', node: '22' }
           - { os: 'ubuntu-latest', node: '26' }
-          # macOS: test native addon loading on real hardware.
-          # Pinned to macos-15: from the macOS 26.4 SDK on, libSystem's
-          # stub lists only arm64e-macos, and Zig 0.14.1 does not match
-          # it, so the build runner fails to link (undefined symbol:
-          # _abort, __availability_version_check). Fixed in Zig by PR
-          # #31673 (master, 2026-03-27). Return to macos-latest when
-          # zig/download.sh moves past that fix.
-          #
-          # Off until Kissly makes revenue: we don't pay for macOS
-          # runners yet, and GitHub's free macOS queue often never
-          # gives the job a machine, so PRs sat waiting on it. To turn
-          # it back on, uncomment the line below.
-          # - { os: 'macos-15', node: '22' }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -362,7 +365,7 @@ jobs:
       - run: npm ci
       # valgrind counts the instructions of the bridge's parts, which are
       # the same on every runner. The limit: as kcov's in `coverage`.
-      - timeout-minutes: 5
+      - timeout-minutes: 15
         run: sudo apt-get update && sudo apt-get install -y valgrind
       # The sidecar bridge's parts at this commit against the commit it
       # is built on, both run in turn on this runner
@@ -431,7 +434,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       # kcov — runner default lacks it. The limit: as in `handoff`.
-      - timeout-minutes: 5
+      - timeout-minutes: 15
         run: sudo apt-get update && sudo apt-get install -y kcov
       - run: sh zig/download.sh
       - run: ./zig/zig build scripts -- coverage

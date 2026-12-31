@@ -29,7 +29,7 @@
 
 import { unlinkSync, writeFileSync } from "node:fs";
 import { crcFrame } from "../src/shm_layout.ts";
-import { shmAddon } from "../src/shm_client.ts";
+import { nativeAbout, shmAddon } from "../src/shm_client.ts";
 import { buildCallFrame, frame_max, HandoffRegion } from "../src/protocol_generated.ts";
 
 const benchmark = process.argv.includes("--benchmark");
@@ -183,7 +183,7 @@ if (process.platform !== "linux") {
 } else {
   const server = new Server(`framework-bridge-benchmark-node-${process.pid}`);
   try {
-    const client = shmAddon().openRequests(`/${server.name}`, mine, HandoffRegion);
+    const client = shmAddon().openRequests(`/${server.name}`, mine, nativeAbout);
     check("the handle says the region's slots and frame",
       client.slotCount === slotCount && client.frameMax === frame_max);
     for (const size of sizes) {
@@ -193,6 +193,7 @@ if (process.platform !== "linux") {
         console.error(`bridge_node_answer_${size.name} = ${parts.answer} ns`);
       }
     }
+    shmAddon().closeRegion(client);
   } finally {
     server.end();
   }

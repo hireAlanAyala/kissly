@@ -9,7 +9,7 @@
 // slot reclaimed (`assignment = 0`); each QUERY answered on the server's
 // turn (`turn = g + k`) with its QUERY_RESULT and `reply = g + k`; a stop
 // as `cancel = g`. The host reaches the region only through the native
-// code (worker_slot.ts, native/shm_handoff.h): this is the process's
+// code (worker_slot.ts, native/shm.c): this is the process's
 // half, up to the point where it is spent and its loop exits. What the
 // server makes of a RESULT is tested in the simulation.
 //
@@ -30,8 +30,8 @@ import { assert } from "../src/assert.ts";
 import { crcFrame } from "../src/shm_layout.ts";
 import { shmAddon } from "../src/shm_client.ts";
 import {
-  buildCallFrame, FailureClass, failure_text_max, HandoffRegion, ResultFlag, SqlFault, worker_queries_max,
-  worker_result_max, WorkerQueryMode,
+  buildCallFrame, FailureClass, failure_text_max, frame_max, HandoffRegion, ResultFlag, SqlFault,
+  worker_queries_max, worker_result_max, WorkerQueryMode,
 } from "../src/protocol_generated.ts";
 
 let failed = 0;
@@ -44,8 +44,8 @@ function check(name: string, ok: boolean, detail = ""): void {
   }
 }
 
-/** A slot's area: one block, room for the largest RESULT. */
-const frameMax = HandoffRegion.blockSize;
+/** A slot's area, with room for the largest RESULT. */
+const frameMax = frame_max;
 const slotCount = 2;
 const slotSize = HandoffRegion.blockSize + frameMax * 2;
 const regionSize = HandoffRegion.regionHeaderSize + slotCount * slotSize;
@@ -210,9 +210,11 @@ await new Promise<void>((resolve) => { store.listen(0, "127.0.0.1", resolve); })
 const storePort = (store.address() as AddressInfo).port;
 
 /** The server's view of a region: its bytes, and its own record of each
- *  slot's standing assignment and of the queries it answered. */
+ *  slot's standing assignment and of the queries it answered; and the
+ *  slots of the host over it, for the region's end. */
 interface Region {
   name: string;
+  slots: WorkerSlots;
   buf: Buffer;
   next: bigint;
   assignments: bigint[];
@@ -220,7 +222,6 @@ interface Region {
 }
 
 let regions = 0;
-const made: string[] = [];
 
 /** A fresh region, as the server makes it, and a host of process `mine`
  *  over it. */
@@ -231,14 +232,23 @@ function regionWithHost(): { region: Region; host: WorkerHost } {
   bytes.writeUInt16LE(slotCount, 0);
   bytes.writeUInt32LE(frameMax, 4);
   writeFileSync(`/dev/shm/${name}`, bytes);
-  made.push(name);
   const buf: Buffer = shmAddon().mmapShm(`/${name}`, regionSize);
+  const slots = workerSlotsOpen(name, mine);
   const region: Region = {
-    name, buf, next: HandoffRegion.assignmentFirst, assignments: [0n, 0n], answered: [0, 0],
+    name, slots, buf, next: HandoffRegion.assignmentFirst, assignments: [0n, 0n],
+    answered: [0, 0],
   };
-  const host = new WorkerHost(workerSlotsOpen(name, mine), { workerFunctions, OperationValues },
+  const host = new WorkerHost(slots, { workerFunctions, OperationValues },
     (line) => reported.push(line));
   return { region, host };
+}
+
+/** The test is done with the region: its slots closed by hand, since a
+ *  process holds only so many regions at once, and when Node collects one
+ *  is not for a test to count on. */
+function regionEnd(region: Region): void {
+  region.slots.close();
+  unlinkSync(`/dev/shm/${region.name}`);
 }
 
 const headerOf = (slot: number) => HandoffRegion.regionHeaderSize + slot * slotSize;
@@ -433,6 +443,7 @@ function resultOf(region: Region, slot: number, requestId: bigint): Buffer | nul
   check("done = g, and nothing more: no turn, the slot's assignment still the server's",
     word(region, 1, HandoffRegion.turn) === 0n &&
     word(region, 1, HandoffRegion.assignment) === region.assignments[1]);
+  regionEnd(region);
 }
 
 // --- What else a run can end as: nothing named, a throw, a value
@@ -495,6 +506,7 @@ function resultOf(region: Region, slot: number, requestId: bigint): Buffer | nul
     check(what, result !== null && result[0] === ResultFlag.failure &&
       result[1] === FailureClass[failureClass] && textOk(text),
       `${result?.[1]} ${text}`);
+    regionEnd(region);
   }
   {
     const { region, host } = regionWithHost();
@@ -502,9 +514,11 @@ function resultOf(region: Region, slot: number, requestId: bigint): Buffer | nul
     await pump(host, () => !host.running && answerOf(region, 0) !== null);
     check("a refused query's stack starts at the worker's line",
       String(seen.line).includes("worker_host_test.ts"), String(seen.line));
+    regionEnd(region);
   }
   check("and none is printed: the server, which has it, says it in its log",
     !reported.some((line) => line.includes("failed (")), String(reported.at(-1)));
+  regionEnd(region);
 }
 
 // --- A run that failed, of any class, costs its process nothing: the
@@ -540,6 +554,7 @@ function resultOf(region: Region, slot: number, requestId: bigint): Buffer | nul
     reclaim(region, 1);
     requestId += 2n;
   }
+  regionEnd(region);
 }
 
 // --- A process with no run looks less often the longer it has none.
@@ -561,6 +576,7 @@ for (const [idle_ms, wait] of [[0, 0], [9.9, 0], [10, 1], [999, 1], [1_000, 5], 
   await pump(host, () => !host.running && resultOf(region, 0, 45n) !== null);
   check("a run that ended is told, once, its slot finished", JSON.stringify(freed) === "[true]",
     JSON.stringify(freed));
+  regionEnd(region);
 }
 
 // --- A failure's text is cut to what a RESULT carries.
@@ -578,6 +594,7 @@ for (const [idle_ms, wait] of [[0, 0], [9.9, 0], [10, 1], [999, 1], [1_000, 5], 
     read !== null && read.text === "x".repeat(failure_text_max) &&
       /^packages\/ts\/test\/worker_host_test\.ts:\d+:\d+$/.test(read.place),
     String(cut?.length));
+  regionEnd(region);
 }
 
 // --- A run's queries go over its slot, in turns: a QUERY under
@@ -608,6 +625,7 @@ for (const [idle_ms, wait] of [[0, 0], [9.9, 0], [10, 1], [999, 1], [1_000, 5], 
   check("and, caught, it is printed once, with the line that asked", reported.at(-1)?.startsWith(
     "[worker] .reads went on after a query failed: db.query: no such column: x: " +
     "SELECT n FROM t WHERE x (at ") === true, String(reported.at(-1)));
+  regionEnd(region);
 }
 
 // --- A row's whole number a JS number does not hold exactly: the query
@@ -625,6 +643,7 @@ for (const [idle_ms, wait] of [[0, 0], [9.9, 0], [10, 1], [999, 1], [1_000, 5], 
         '"n": a JavaScript number holds a whole number exactly only up to 9007199254740991 '),
     text);
   check("and nothing was read", seen.huge === undefined, String(seen.huge));
+  regionEnd(region);
 }
 
 // --- A column the query did not return: the run fails, as it threw.
@@ -638,6 +657,7 @@ for (const [idle_ms, wait] of [[0, 0], [9.9, 0], [10, 1], [999, 1], [1_000, 5], 
   check("a column the query did not return fails the run, naming the query",
     result !== null && result[0] === ResultFlag.failure && result[1] === FailureClass.threw &&
       text.startsWith('a row of `SELECT n FROM t` has no column "nn"; it has n (at packages/'), text);
+  regionEnd(region);
 }
 
 // --- Queries asked at once (`Promise.all`) are handed over one at a
@@ -688,6 +708,7 @@ for (const [idle_ms, wait] of [[0, 0], [9.9, 0], [10, 1], [999, 1], [1_000, 5], 
     JSON.stringify(answers?.[3]) === "{\"n\":9}", JSON.stringify(answers));
   check("the one refused before it was sent took no turn", typeof answers?.[2] === "string" &&
     String(answers?.[2]).startsWith("db.query:"), String(answers?.[2]));
+  regionEnd(region);
 }
 
 // --- Queries the run did not wait for: the one handed over before its
@@ -736,6 +757,7 @@ for (const [idle_ms, wait] of [[0, 0], [9.9, 0], [10, 1], [999, 1], [1_000, 5], 
   check("the one handed over is answered", first === "answered", first);
   check("the one queued behind it is refused", second ===
     "db.queryAll: the worker .forgets has already ended", second);
+  regionEnd(region);
 }
 
 // --- A run makes at most worker_queries_max queries; the next is
@@ -752,6 +774,48 @@ for (const [idle_ms, wait] of [[0, 0], [9.9, 0], [10, 1], [999, 1], [1_000, 5], 
     `db.queryAll: a worker may make ${worker_queries_max} queries (worker_queries_max), and ` +
     "this one has",
     String(seen.past));
+  regionEnd(region);
+}
+
+// --- A process is spent by the slot of the run it finished alone,
+// whatever the server did with that slot by the time it is asked: not
+// taken back yet, taken back, or given to the next run, this process's or
+// another's. The question is always answered, and never throws. The host
+// takes no run after one the server stopped, so the run it asks about
+// stays the newest it took in the slot.
+{
+  console.log("the slot of the run that ended:");
+  for (const [what, next, expected] of [
+    ["not taken back yet", null, "false"],
+    ["taken back", null, "true"],
+    ["taken back and given to this process's next run", mine, "true"],
+    ["taken back and given to another process's run", other, "true"],
+  ] as const) {
+    const { region, host } = regionWithHost();
+    const spent = (): string => {
+      try {
+        return String(host.spent);
+      } catch (e: any) {
+        return `threw: ${e?.message}`;
+      }
+    };
+    dispatch(region, 0, mine, 65n, "waits", "{}");
+    await pump(host, () => host.running);
+    stop(region, 0);
+    host.poll();
+    release();
+    await pump(host, () => !host.running);
+    if (expected === "true") reclaim(region, 0);
+    if (next !== null) dispatch(region, 0, next, 66n, "quiet", "{}");
+    const first = spent();
+    check(`${what}: spent is ${expected}`, first === expected, first);
+    const looked = host.poll();
+    const again = spent();
+    check(`${what}: another look takes nothing, and the answer stays`, !looked &&
+      !host.running && again === expected &&
+      (next === null || word(region, 0, HandoffRegion.done) !== region.assignments[0]), again);
+    regionEnd(region);
+  }
 }
 
 // --- The stop: the server stores cancel = g. The run's signal is
@@ -782,6 +846,7 @@ for (const [idle_ms, wait] of [[0, 0], [9.9, 0], [10, 1], [999, 1], [1_000, 5], 
   check("then spent", host.spent);
   dispatch(region, 1, mine, 62n, "quiet", "{}");
   check("and runs nothing more", !host.poll() && !host.running && answerOf(region, 1) === null);
+  regionEnd(region);
 }
 
 // --- A run stopped while its QUERY waits: the wait ends on cancel, the
@@ -806,6 +871,7 @@ for (const [idle_ms, wait] of [[0, 0], [9.9, 0], [10, 1], [999, 1], [1_000, 5], 
     "the run of .asks_once has ended: its timeout passed, or it made too many queries"),
     String(seen.waited));
   check("and the run finishes with nothing", answerOf(region, 0)?.length === 0);
+  regionEnd(region);
 }
 
 // --- A run that fails after the stop: the server gets nothing of it, so
@@ -825,6 +891,7 @@ for (const [idle_ms, wait] of [[0, 0], [9.9, 0], [10, 1], [999, 1], [1_000, 5], 
   check("a failure the server is not sent is printed, with its class",
     reported.at(-2)?.startsWith("[worker] .fails_late failed (threw): db.query: ") === true,
     String(reported.at(-2)));
+  regionEnd(region);
 }
 
 // --- The native code refuses a QUERY_RESULT that is not the query's.
@@ -852,6 +919,7 @@ for (const [idle_ms, wait] of [[0, 0], [9.9, 0], [10, 1], [999, 1], [1_000, 5], 
   await pump(host, () => !host.running && answerOf(region, 0) !== null);
   check("a QUERY_RESULT of another query rejects the query",
     seen.broken === "db.query: the server's answer is not this query's", String(seen.broken));
+  regionEnd(region);
 }
 
 // --- A slot whose area cannot hold the largest RESULT is refused.
@@ -882,6 +950,7 @@ for (const [idle_ms, wait] of [[0, 0], [9.9, 0], [10, 1], [999, 1], [1_000, 5], 
   host.poll();
   check("a CALL cancelled before it is taken is finished with nothing, not run",
     !host.running && word(region, 1, HandoffRegion.done) === g && answerOf(region, 1)?.length === 0);
+  regionEnd(region);
 }
 
 // --- One run at a time: a second CALL for this process while a run is
@@ -905,6 +974,7 @@ for (const [idle_ms, wait] of [[0, 0], [9.9, 0], [10, 1], [999, 1], [1_000, 5], 
   host.poll();
   release();
   await pump(host, () => !host.running);
+  regionEnd(region);
 }
 
 // --- What a process is, the server says in FRAMEWORK_ROLE. The bin
@@ -963,6 +1033,7 @@ for (const [idle_ms, wait] of [[0, 0], [9.9, 0], [10, 1], [999, 1], [1_000, 5], 
       if (stops && storeAsked.length > 0) stop(region, 0);
       await new Promise((resolve) => setTimeout(resolve, 1));
     }
+    regionEnd(region);
     return { made: seen.made, queries, asked: [...storeAsked] };
   };
   const messageOf = (made: any): string => made instanceof Error ? made.message : String(made);
@@ -1052,8 +1123,6 @@ for (const [idle_ms, wait] of [[0, 0], [9.9, 0], [10, 1], [999, 1], [1_000, 5], 
   check("outside a worker: refused", /only a \[worker\] can call it/.test(messageOf(outside)),
     messageOf(outside));
 }
-
-for (const name of made) unlinkSync(`/dev/shm/${name}`);
 
 if (failed > 0) {
   console.error(`worker_host_test: ${failed} failed`);

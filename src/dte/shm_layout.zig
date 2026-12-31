@@ -134,8 +134,7 @@ fn crc_update(crc_before: u32, bytes: []const u8) u32 {
 /// nothing. The targets this framework builds
 /// for (x86-64 and aarch64, little-endian) have lock-free 8-byte loads
 /// and stores (`mov`; `ldar`/`stlr`); any other target is refused here,
-/// at compile time, as `shm.c` refuses it with
-/// `__atomic_always_lock_free(8, 0)`.
+/// at compile time.
 pub fn assert_atomics_lock_free() void {
     comptime {
         const arch = @import("builtin").target.cpu.arch;

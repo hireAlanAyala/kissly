@@ -426,7 +426,7 @@ fn call_take(fuzz: *Fuzz, slot: u8) void {
     var frame = shm_process.Frame.init(&process_buf);
     const call = core_of(fuzz, slot).take(&frame).call;
     assert(call.ticket.slot() == slot);
-    assert(call.ticket.assignment() == run.assignment);
+    assert(core_of(fuzz, slot).assignment_of(call.ticket) == run.assignment);
     assert(call.request_id == run.request_id);
     assert(std.mem.eql(u8, call.name, "fuzz_worker"));
     assert(std.mem.eql(u8, call.args, "fuzz_args"));

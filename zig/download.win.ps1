@@ -1,10 +1,13 @@
 $ErrorActionPreference = "Stop"
 
-$ZIG_MIRROR="https://pkg.machengine.org/zig"
+# Kissly: the sources and the limit of download.sh, which says what they are.
+# A test in src/toolchain.zig holds the two files to the same.
+$ZIG_SOURCES = "https://zig.linus.dev/zig https://zig.chainsafe.dev https://zig.mirror.mschae23.de/zig https://ziglang.org/download/0.14.1"
+$ZIG_SILENCE_SECONDS=30
 $ZIG_RELEASE = "0.14.1"
 $ZIG_CHECKSUMS = @"
-$ZIG_MIRROR/0.14.1/zig-aarch64-windows-0.14.1.zip b5aac0ccc40dd91e8311b1f257717d8e3903b5fefb8f659de6d65a840ad1d0e7
-$ZIG_MIRROR/0.14.1/zig-x86_64-windows-0.14.1.zip 554f5378228923ffd558eac35e21af020c73789d87afeabf4bfd16f2e6feed2c
+zig-aarch64-windows-0.14.1.zip b5aac0ccc40dd91e8311b1f257717d8e3903b5fefb8f659de6d65a840ad1d0e7
+zig-x86_64-windows-0.14.1.zip 554f5378228923ffd558eac35e21af020c73789d87afeabf4bfd16f2e6feed2c
 "@
 
 $ZIG_ARCH = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") {
@@ -18,16 +21,35 @@ $ZIG_ARCH = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") {
 $ZIG_OS = "windows"
 $ZIG_EXTENSION = ".zip"
 
-# Build URL:
-$ZIG_URL = "$ZIG_MIRROR/$ZIG_RELEASE/zig-$ZIG_ARCH-$ZIG_OS-$ZIG_RELEASE$ZIG_EXTENSION"
-$ZIG_ARCHIVE = [System.IO.Path]::GetFileName("$ZIG_URL")
+# Kissly: the archive's name does not come from the URL, which depends on the source.
+$ZIG_ARCHIVE = "zig-$ZIG_ARCH-$ZIG_OS-$ZIG_RELEASE$ZIG_EXTENSION"
 $ZIG_DIRECTORY = "$ZIG_ARCHIVE" -replace [regex]::Escape($ZIG_EXTENSION), ""
 
 # Find expected checksum from list:
-$ZIG_CHECKSUM_EXPECTED = ($ZIG_CHECKSUMS -split "`n" | Where-Object { $_ -like "*$ZIG_URL*" }) -split ' ' | Select-Object -Last 1
+$ZIG_CHECKSUM_EXPECTED = ($ZIG_CHECKSUMS -split "`n" | Where-Object { $_ -like "$ZIG_ARCHIVE *" }) -split ' ' | Select-Object -Last 1
 
 Write-Output "Downloading Zig $ZIG_RELEASE for Windows..."
-Invoke-WebRequest -Uri "$ZIG_URL" -OutFile "$ZIG_ARCHIVE"
+# Kissly: each source in order, until one gives the archive. With the curl that is part of Windows, not
+# Invoke-WebRequest: that one has no bound on a source that stops sending which every PowerShell knows.
+$PSNativeCommandUseErrorActionPreference = $false
+$ZIG_DOWNLOADED = $false
+foreach ($ZIG_SOURCE in $ZIG_SOURCES -split " ") {
+    $ZIG_URL = "$ZIG_SOURCE/$ZIG_ARCHIVE"
+    curl.exe --silent --show-error --fail --location --retry 3 --retry-all-errors `
+        --retry-max-time $ZIG_SILENCE_SECONDS --connect-timeout $ZIG_SILENCE_SECONDS `
+        --speed-limit 1 --speed-time $ZIG_SILENCE_SECONDS `
+        --output "$ZIG_ARCHIVE" "$ZIG_URL"
+    if ($LASTEXITCODE -eq 0) {
+        $ZIG_DOWNLOADED = $true
+        Write-Output "Downloaded $ZIG_URL"
+        break
+    }
+    Write-Output "Could not download $ZIG_URL"
+}
+if (-not $ZIG_DOWNLOADED) {
+    Write-Error "Could not download $ZIG_ARCHIVE from any source: $ZIG_SOURCES"
+    exit 1
+}
 
 # Verify the checksum.
 $ZIG_CHECKSUM_ACTUAL=(Get-FileHash "${ZIG_ARCHIVE}").Hash

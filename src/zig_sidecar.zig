@@ -51,7 +51,7 @@ pub fn main() !void {
     // Request areas read-only, from a read-only descriptor (rule H).
     // The server is built with this binary, from the same constants: its
     // slots are this binary's `Slot`, and its frame_max this one's.
-    const map = shm_process.RequestsMap.open(shm_name, 32) catch |err| {
+    const map = shm_process.RegionMap.open(shm_name, shm_process.slots_max) catch |err| {
         try stdout.print("error: mapping {s}: {s}\n", .{ shm_name, @errorName(err) });
         std.process.exit(1);
     };

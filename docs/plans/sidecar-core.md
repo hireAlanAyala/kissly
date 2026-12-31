@@ -1,7 +1,8 @@
 # Plan: one core under every sidecar
 
 2026-12-30. Designed, and challenged by the two advisers. Steps 1 and 2
-are in (#219), step 3 after them; step 4 is next. Steps 1 to 7 come before the first outside person.
+are in (#219), step 3 after them (#230), step 4 after that (#231); step 5 is next. Steps 1 to 7 come
+before the first outside person.
 
 **One small core in Zig becomes the only code that touches the memory shared with
 the server.** TypeScript uses it first and its own C goes; the Zig sidecar comes
@@ -48,8 +49,15 @@ Each step can be undone alone.
 - [x] 3. The Zig process code takes the core's shape, and the abandoned handler
   changes nothing on it. (The calls and which may follow which:
   `../internal/sidecar-protocol.md`, "The core's calls".)
-- [ ] 4. The core as a library, and the transfer test: five million messages
+- [x] 4. The core as a library, and the transfer test: five million messages
   between separate processes, on both processors, every planted fault caught.
+  (`libsidecar_core.a` and `packages/core/sidecar_core.h`, from
+  `src/sidecar_core.zig`; `zig build test-transfer`, and `test-transfer-full` for
+  the five million, which GitHub runs on x86-64 and on ARM. The faults and how
+  each is caught: `../internal/sidecar-protocol.md`, "The transfer test". The
+  header has what steps 5 and 6 need: a region opened by name with the socket
+  left to the adapter, a close, frames the core owns, and the two calls for an
+  adapter that sleeps in its own loop.)
 - [ ] 5. TypeScript on the core, still called the way it is today.
 - [ ] 6. TypeScript on the new calls: ask for a call, hand back an answer.
 - [ ] 7. The checksum removed, in a change of its own, once the tests have run on 6

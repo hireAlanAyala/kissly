@@ -445,7 +445,8 @@ pub fn metric_find(metrics: []const Metric, name: []const u8) ?Metric {
 
 /// The base's files, as a worktree of this repository, with this
 /// checkout's compiler (`compare.zig`, `base_checkout`: the same folder).
-fn base_checkout(shell: *Shell, dir: []const u8, commit: []const u8) !void {
+/// `handoff_compare.zig` checks its base out with it too.
+pub fn base_checkout(shell: *Shell, dir: []const u8, commit: []const u8) !void {
     try shell.exec("git worktree prune", .{});
     if (!try shell.dir_exists(dir)) {
         try shell.exec("git worktree add --detach {dir} {commit}", .{
