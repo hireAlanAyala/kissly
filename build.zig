@@ -958,7 +958,7 @@ pub fn build(b: *std.Build) void {
         .test_filter = test_filter,
     });
     build_project_tests(b, .{
-        .install = steps.install,
+        .cli = steps.cli,
         .test_project = steps.test_project,
         .test_production = steps.test_production,
     }, .{
@@ -1475,12 +1475,13 @@ fn project_processes_for_machine() u32 {
 /// Project tests scaffold a project with the installed `kissly` CLI and
 /// run it with the real sidecar. Same shape as
 /// `build_integration_tests`, but the binary under test is the CLI a
-/// user runs, so the step depends on `install` and uses the installed
-/// path rather than one executable's emitted bin.
+/// user runs, so the step depends on `cli`, which installs it and builds
+/// nothing else, and uses the installed path rather than one executable's
+/// emitted bin.
 fn build_project_tests(
     b: *std.Build,
     steps: struct {
-        install: *std.Build.Step,
+        cli: *std.Build.Step,
         test_project: *std.Build.Step,
         test_production: *std.Build.Step,
     },
@@ -1536,7 +1537,7 @@ fn build_project_tests(
         // Twice the runner's own: one of these builds a project more than
         // once, and gives each thing it waits for two minutes.
         run_process.addArg("--time-limit-s=600");
-        run_process.step.dependOn(steps.install);
+        run_process.step.dependOn(steps.cli);
     }
     steps.test_project.dependOn(shared.check);
 
@@ -1544,7 +1545,9 @@ fn build_project_tests(
     // (`src/sim_production.zig`): a binary of its own, because a server
     // is compiled into it, with the example's project and the options
     // the CLI builds its server with. Before the others, not beside
-    // them: it takes seconds, and needs a machine that answers.
+    // them: it needs a machine that answers. Not before one part of the
+    // tests: CI runs it in `ci -- examples`, which has compiled the
+    // example's server, most of its time.
     const production = test_add(b, .{
         .name = "test-production",
         .root_source_file = b.path("src/sim_production.zig"),
@@ -1560,8 +1563,10 @@ fn build_project_tests(
     const run_production = test_run(b, production, "test-production");
     run_production.has_side_effects = true;
     run_production.setCwd(b.path("."));
-    run_production.step.dependOn(steps.install);
-    for (shared.runs) |run_process| run_process.step.dependOn(&run_production.step);
+    run_production.step.dependOn(steps.cli);
+    if (options.project_part.count == 1) {
+        for (shared.runs) |run_process| run_process.step.dependOn(&run_production.step);
+    }
     steps.test_production.dependOn(&run_production.step);
 }
 
@@ -3021,6 +3026,12 @@ fn build_ci(
         // Ubuntu runner has, and the pages the client's build accepts,
         // read by parse5.
         build_ci_step(b, step_ci, &.{"test-client"});
+    }
+    if (mode == .examples) {
+        // The simulated server beside the production server, on the
+        // example the script above builds. `test-project` has it too,
+        // but not a part of it.
+        build_ci_step(b, step_ci, &.{"test-production"});
     }
 
     if (clients) {

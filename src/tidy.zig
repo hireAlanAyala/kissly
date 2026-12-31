@@ -2482,8 +2482,8 @@ test "tidy ci workflow" {
 
 /// What is wrong with the workflow, or null.
 fn ci_workflow_mistake(text: []const u8) ?[]const u8 {
-    // The parts, `part: ['1/3', '2/3', '3/3']`: one such list, each of its
-    // parts there once, in order.
+    // The parts, `part: ['1/4', '2/4', '3/4', '4/4']`: one such list, each
+    // of its parts there once, in order.
     const parts_begin = "\n        part: [";
     _, const parts_after = stdx.cut(text, parts_begin) orelse return "no list of parts";
     if (mem.indexOf(u8, parts_after, parts_begin) != null) return "two lists of parts";
@@ -2498,7 +2498,8 @@ fn ci_workflow_mistake(text: []const u8) ?[]const u8 {
         if (part.number != number) return "a part is missing, twice, or out of order";
     }
     if (number != parts_count) return "the parts are not divided by a comma and a space";
-    const part_run = "zig build test-project -Dtest-project-part=${{ matrix.part }}\n";
+    const part_run = "zig build test-project -Dtest-project-processes=3 " ++
+        "-Dtest-project-part=${{ matrix.part }}\n";
     if (mem.count(u8, text, part_run) != 1) return "the parts are not what test-project is given";
 
     // The rest of `ci -- clients`.
@@ -2709,11 +2710,11 @@ test "tidy ci workflow: a lost part is seen" {
 
     const retried = "      - run: bash src/scripts/retry.sh ";
     for ([_][2][]const u8{
-        .{ "['1/3', '2/3', '3/3']", "['1/3', '2/3']" },
-        .{ "['1/3', '2/3', '3/3']", "['1/3', '2/3', '2/3']" },
-        .{ "['1/3', '2/3', '3/3']", "['1/3', '2/3', '3/4']" },
-        .{ "['1/3', '2/3', '3/3']", "['1/3', '2/3', '4/3']" },
-        .{ "-Dtest-project-part=${{ matrix.part }}", "-Dtest-project-part=1/3" },
+        .{ "['1/4', '2/4', '3/4', '4/4']", "['1/4', '2/4', '3/4']" },
+        .{ "['1/4', '2/4', '3/4', '4/4']", "['1/4', '2/4', '3/4', '3/4']" },
+        .{ "['1/4', '2/4', '3/4', '4/4']", "['1/4', '2/4', '3/4', '4/5']" },
+        .{ "['1/4', '2/4', '3/4', '4/4']", "['1/4', '2/4', '3/4', '5/4']" },
+        .{ "-Dtest-project-part=${{ matrix.part }}", "-Dtest-project-part=1/4" },
         .{ "half: [test-unit, test-sim]", "half: [test-unit]" },
         .{ "node: ['22', '26']", "node: ['22']" },
         .{
