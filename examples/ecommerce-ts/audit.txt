@@ -39,7 +39,7 @@ rule     complete_order order_paid  src/complete_order.ts               reached 
 rule     complete_order payment_charging  src/complete_order.ts         reached by fail_charged.test, once
 rule     complete_order payment_unknown  src/complete_order.ts          reached by fail_charged.test, once
 rule     complete_order ok  src/complete_order.ts                       reached by charge_lost.test, confirm_paid.test, confirmation_email.test and more
-rule     create_collection invalid  src/create_collection.ts            NOT REACHED
+rule     create_collection invalid  src/create_collection.ts            reached by name_not_shown.test, once
 rule     create_collection version_conflict  src/create_collection.ts   NOT REACHED
 rule     create_collection ok  src/create_collection.ts                 reached by collection_members.test, deleted_collection.test
 rule     create_order invalid  src/create_order.ts                      NOT REACHED
@@ -49,7 +49,7 @@ rule     create_order not_found  src/create_order.ts                    reached 
 rule     create_order insufficient_inventory  src/create_order.ts       reached by order_within_stock.test
 rule     create_order total_too_large  src/create_order.ts              reached by order_total_limit.test, once
 rule     create_order ok  src/create_order.ts                           reached by cancel_charged.test, cancel_returns_stock.test, charge_not_lost.test and more
-rule     create_product invalid  src/create_product.ts                  reached by page_home.test, product_without_price.test
+rule     create_product invalid  src/create_product.ts                  reached by name_not_shown.test, page_home.test, product_without_price.test
 rule     create_product version_conflict  src/create_product.ts         NOT REACHED
 rule     create_product ok  src/create_product.ts                       reached by cancel_charged.test, cancel_returns_stock.test, collection_members.test and more
 rule     delete_collection not_found  src/delete_collection.ts          reached by deleted_collection.test, once
@@ -81,7 +81,7 @@ rule     order_email_failed ignored  src/order_email_failed.ts          NOT REAC
 rule     order_email_failed ok  src/order_email_failed.ts               reached by confirmation_email.test, once
 rule     order_email_sent ignored  src/order_email_sent.ts              NOT REACHED
 rule     order_email_sent ok  src/order_email_sent.ts                   reached by email_sent.test, email_too_long.test
-rule     page_load_dashboard ok  src/page_load_dashboard.ts             reached by order_is_private.test, page_home.test
+rule     page_load_dashboard ok  src/page_load_dashboard.ts             reached by name_not_shown.test, order_is_private.test, page_home.test
 rule     page_load_login ok  src/page_load_login.ts                     reached by code_once.test, logout_everywhere.test
 rule     payment_charged ignored  src/payment_charged.ts                NOT REACHED
 rule     payment_charged ok  src/payment_charged.ts                     reached by cancel_charged.test, charge_lost.test, charge_not_lost.test and more

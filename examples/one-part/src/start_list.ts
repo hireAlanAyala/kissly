@@ -5,7 +5,7 @@ import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleCont
 export function route(req: RouteRequest): RouteResult | null {
   const { lines } = JSON.parse(req.body);
   // Pasted text can carry a control character, which no page may hold.
-  const text = String(lines ?? "").replace(/[\x00-\x09\x0b-\x1f]/g, " ");
+  const text = String(lines ?? "").replace(/[\x00-\x09\x0b-\x1f\x7f]/g, " ");
   return { id: req.params.id, data: { lines: text } };
 }
 

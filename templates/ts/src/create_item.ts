@@ -9,7 +9,7 @@ import { item_list } from "./list_items.js";
 export function route(req: RouteRequest): RouteResult | null {
   const { name } = JSON.parse(req.body);
   // Pasted text can carry a control character, which no page may hold.
-  const text = String(name ?? "").replace(/[\x00-\x1f]/g, " ").trim();
+  const text = String(name ?? "").replace(/[\x00-\x1f\x7f]/g, " ").trim();
   return { id: req.params.id, data: { name: text } };
 }
 
