@@ -2,10 +2,11 @@
 //! regions. The request region (first): the server's real side
 //! (`shm_bus.zig`'s
 //! `SharedMemoryBus`) on the test's thread, and two processes, each a
-//! thread that takes and answers with the real process side
-//! (`shm_process.zig`'s `call_take` and `call_answer`). The Zig twin of
-//! packages/ts/native/test/handoff_tsan.c, which does the same for the
-//! C poll.
+//! thread that takes and answers with the real process side, a core of
+//! its own (`shm_process.zig`'s `Core`: `take`, `finish`). The Zig twin
+//! of packages/ts/native/test/handoff_tsan.c, which does the same for
+//! the C poll. Last, one core between two threads that finish the same
+//! ticket.
 //!
 //! The six words are atomics, the lengths, CRCs and both areas plain
 //! memory, so ThreadSanitizer reports any access to them that the words
@@ -36,6 +37,7 @@ const assert = std.debug.assert;
 const stdx = @import("stdx");
 const protocol = @import("dte/protocol.zig");
 const shm_process = @import("dte/shm_process.zig");
+const Core = shm_process.Core;
 const Bus = @import("dte/shm_bus.zig").SharedMemoryBusType(.{ .slot_count = 4 });
 
 const processes = [_]u64{ 0x11, 0x22 };
@@ -109,36 +111,34 @@ const Harness = struct {
 };
 
 fn process_run(harness: *Harness, process: u64, buf: []u8) void {
-    var holders: [Bus.slot_count]shm_process.Holder = @splat(.{});
-    const slots = &harness.bus.region.?.slots;
+    var core = Core.init(&harness.bus.region.?.slots, process);
+    var frame = shm_process.Frame.init(buf);
+    // The answer is built here, in the thread's own memory, and handed to
+    // the core: no thread but the server's and the core's own code touches
+    // the region.
+    var answer: [10 + args_max]u8 = undefined;
     while (!harness.stop.load(.seq_cst)) {
-        var taken = false;
-        for (slots, &holders) |*slot, *holder| {
-            switch (shm_process.call_take(slot, holder, process, buf)) {
-                .none, .other => {},
-                .finished => |why| {
-                    taken = true;
-                    if (why != .cancelled) _ = harness.process_bad.fetchAdd(1, .seq_cst);
-                },
-                .call => |call| {
-                    taken = true;
-                    process_answer(harness, slot, process, call);
-                },
-            }
+        switch (core.take(&frame)) {
+            .none => std.Thread.yield() catch {},
+            // One thread takes from this core.
+            .busy => unreachable,
+            .call => |call| process_answer(harness, &core, call, &answer),
         }
-        if (!taken) std.Thread.yield() catch {};
     }
+    // What it passed over, the server had given up: nothing else.
+    const refused_wrongly = core.refused.get(.unreadable) + core.refused.get(.ran_already);
+    if (refused_wrongly != 0) _ = harness.process_bad.fetchAdd(1, .seq_cst);
 }
 
 fn process_answer(
     harness: *Harness,
-    slot: *Bus.SlotPair,
-    process: u64,
+    core: *Core,
     call: shm_process.Call,
+    answer: *[10 + args_max]u8,
 ) void {
     if (call.request_id == 0 or call.request_id > calls) {
         _ = harness.process_bad.fetchAdd(1, .seq_cst);
-        shm_process.call_finish_nothing(slot, call.assignment, process);
+        assert(core.finish(call.ticket, &.{}) == .ok);
         return;
     }
     _ = harness.runs[call.request_id].fetchAdd(1, .seq_cst);
@@ -150,14 +150,16 @@ fn process_answer(
         }
     }
     if (!right) _ = harness.process_bad.fetchAdd(1, .seq_cst);
-    // The answer, written while the process holds the slot.
-    slot.response[0] = @intFromEnum(protocol.CallTag.result);
-    std.mem.writeInt(u64, slot.response[1..9], call.request_id, .big);
-    slot.response[9] = 0;
-    for (slot.response[10..][0..len], 0..) |*byte, index| {
+    answer[0] = @intFromEnum(protocol.CallTag.result);
+    std.mem.writeInt(u64, answer[1..9], call.request_id, .big);
+    answer[9] = 0;
+    for (answer[10..][0..len], 0..) |*byte, index| {
         byte.* = answer_byte(call.request_id, index);
     }
-    shm_process.call_answer(slot, call.assignment, process, @intCast(10 + len));
+    // The process held the slot, whatever the server did meanwhile.
+    if (core.finish(call.ticket, answer[0 .. 10 + len]) != .ok) {
+        _ = harness.process_bad.fetchAdd(1, .seq_cst);
+    }
 }
 
 fn server_publish(harness: *Harness, slot_index: u8, request_id: u64, owner: u64) void {
@@ -254,8 +256,8 @@ test "rule H on threads: the real server and process sides, no race, no CALL twi
 
 // =====================================================================
 // The worker region: the real `WorkerDispatch` on the test's thread, two
-// worker processes on others (`call_take`, `worker_query`,
-// `worker_reply`, `worker_finish`, `call_finish_nothing`). Each run asks
+// worker processes on others, a core each (`take`, `query`, `reply`,
+// `finish`). Each run asks
 // a few queries, each answered on the server's turn, and finishes with a
 // RESULT; the server stops runs at random (`cancel = g`, one store), and
 // a stopped run's process finishes with nothing. ThreadSanitizer checks
@@ -338,90 +340,90 @@ const WorkerStorage = struct {
 };
 
 fn worker_process_run(harness: *WorkerHarness, process: u64, buf: []u8) void {
-    var holders: [4]shm_process.Holder = @splat(.{});
-    const slots = &harness.wd.region.?.slots;
+    var core = Core.init(&harness.wd.region.?.slots, process);
+    // The CALL, and then each QUERY_RESULT over it: the run keeps its
+    // ticket and its request id by value.
+    var frame = shm_process.Frame.init(buf);
     var query_frame: [64]u8 = undefined;
     var sql_buf: [32]u8 = undefined;
+    var result_frame: [16]u8 = undefined;
     while (!harness.stop.load(.seq_cst)) {
-        var taken = false;
-        for (slots, &holders) |*slot, *holder| {
-            const call = switch (shm_process.call_take(slot, holder, process, buf)) {
-                .none, .other => continue,
-                .finished => |why| {
-                    taken = true;
-                    if (why != .cancelled) _ = harness.process_bad.fetchAdd(1, .seq_cst);
-                    continue;
-                },
-                .call => |call| call,
-            };
-            taken = true;
-            if (call.request_id == 0 or call.request_id > worker_runs) {
-                _ = harness.process_bad.fetchAdd(1, .seq_cst);
-                shm_process.call_finish_nothing(slot, call.assignment, process);
+        const call = switch (core.take(&frame)) {
+            .none => {
+                std.Thread.yield() catch {};
                 continue;
-            }
-            _ = harness.runs[call.request_id].fetchAdd(1, .seq_cst);
-            const assignment = call.assignment;
-            const request_id = call.request_id;
-            var stopped = false;
-            for (0..worker_queries(request_id)) |query| {
-                const query_id: u16 = @intCast(query);
-                const k: u64 = query + 1;
-                const sql = worker_sql(&sql_buf, request_id, query_id);
-                var payload: [48]u8 = undefined;
-                std.mem.writeInt(u16, payload[0..2], query_id, .big);
-                std.mem.writeInt(u16, payload[2..4], @intCast(sql.len), .big);
-                stdx.copy_disjoint(.exact, u8, payload[4..][0..sql.len], sql);
-                payload[4 + sql.len] = @intFromEnum(protocol.QueryMode.query_all);
-                payload[5 + sql.len] = 0;
-                const tag = @intFromEnum(protocol.CallTag.query);
-                const query_payload = payload[0 .. 6 + sql.len];
-                const len = shm_process.frame_write(&query_frame, tag, request_id, query_payload);
-                const query_sent = query_frame[0..len];
-                const stood = shm_process.worker_query(slot, assignment, process, k, query_sent);
-                if (stood == .stopped) {
+            },
+            .busy => unreachable,
+            .call => |call| call,
+        };
+        const ticket = call.ticket;
+        const request_id = call.request_id;
+        if (request_id == 0 or request_id > worker_runs) {
+            _ = harness.process_bad.fetchAdd(1, .seq_cst);
+            assert(core.finish(ticket, &.{}) == .ok);
+            continue;
+        }
+        _ = harness.runs[request_id].fetchAdd(1, .seq_cst);
+        var stopped = false;
+        for (0..worker_queries(request_id)) |query| {
+            const query_id: u16 = @intCast(query);
+            const sql = worker_sql(&sql_buf, request_id, query_id);
+            var payload: [48]u8 = undefined;
+            std.mem.writeInt(u16, payload[0..2], query_id, .big);
+            std.mem.writeInt(u16, payload[2..4], @intCast(sql.len), .big);
+            stdx.copy_disjoint(.exact, u8, payload[4..][0..sql.len], sql);
+            payload[4 + sql.len] = @intFromEnum(protocol.QueryMode.query_all);
+            payload[5 + sql.len] = 0;
+            const tag = @intFromEnum(protocol.CallTag.query);
+            const query_payload = payload[0 .. 6 + sql.len];
+            const len = shm_process.frame_write(&query_frame, tag, request_id, query_payload);
+            switch (core.query(ticket, query_frame[0..len])) {
+                .ok => {},
+                .stopped => {
                     stopped = true;
                     break;
+                },
+                else => _ = harness.process_bad.fetchAdd(1, .seq_cst),
+            }
+            const reply = while (true) {
+                switch (core.reply(ticket, &frame)) {
+                    .waiting => std.Thread.yield() catch {},
+                    else => |reply| break reply,
                 }
-                const reply = while (true) {
-                    const look =
-                        shm_process.worker_reply(slot, assignment, k, request_id, query_id, buf);
-                    switch (look) {
-                        .waiting => std.Thread.yield() catch {},
-                        else => |reply| break reply,
+            };
+            switch (reply) {
+                .waiting => unreachable,
+                .stopped => {
+                    stopped = true;
+                    break;
+                },
+                .broken, .not_held, .no_query => _ = harness.process_bad.fetchAdd(1, .seq_cst),
+                .answer => |answer| {
+                    const rows = answer[protocol.query_result_header_size..];
+                    if (rows.len != 6 or std.mem.readInt(u32, rows[2..6], .big) !=
+                        worker_rows_count(request_id, query_id))
+                    {
+                        _ = harness.process_bad.fetchAdd(1, .seq_cst);
                     }
-                };
-                switch (reply) {
-                    .waiting => unreachable,
-                    .stopped => {
-                        stopped = true;
-                        break;
-                    },
-                    .broken => _ = harness.process_bad.fetchAdd(1, .seq_cst),
-                    .answer => |frame| {
-                        const rows = frame[protocol.query_result_header_size..];
-                        if (rows.len != 6 or std.mem.readInt(u32, rows[2..6], .big) !=
-                            worker_rows_count(request_id, query_id))
-                        {
-                            _ = harness.process_bad.fetchAdd(1, .seq_cst);
-                        }
-                    },
-                }
+                },
             }
-            if (stopped or shm_process.call_cancelled(slot, assignment)) {
-                _ = harness.stopped_seen.fetchAdd(1, .seq_cst);
-                shm_process.call_finish_nothing(slot, assignment, process);
-                continue;
-            }
-            // The RESULT: named nothing.
-            var result: [3]u8 = undefined;
-            const result_len = protocol.build_worker_result(&result, .none);
-            const tag = @intFromEnum(protocol.CallTag.result);
-            const payload = result[0..result_len];
-            shm_process.worker_finish(slot, assignment, process, tag, request_id, payload);
         }
-        if (!taken) std.Thread.yield() catch {};
+        if (stopped or core.stopped(ticket) == .stopped) {
+            _ = harness.stopped_seen.fetchAdd(1, .seq_cst);
+            if (core.finish(ticket, &.{}) != .ok) _ = harness.process_bad.fetchAdd(1, .seq_cst);
+            continue;
+        }
+        // The RESULT: named nothing.
+        var result: [3]u8 = undefined;
+        const result_len = protocol.build_worker_result(&result, .none);
+        const tag = @intFromEnum(protocol.CallTag.result);
+        const len = shm_process.frame_write(&result_frame, tag, request_id, result[0..result_len]);
+        if (core.finish(ticket, result_frame[0..len]) != .ok) {
+            _ = harness.process_bad.fetchAdd(1, .seq_cst);
+        }
     }
+    const refused_wrongly = core.refused.get(.unreadable) + core.refused.get(.ran_already);
+    if (refused_wrongly != 0) _ = harness.process_bad.fetchAdd(1, .seq_cst);
 }
 
 test "rule H on threads, worker region: the real server and worker sides, no race, no run twice" {
@@ -504,4 +506,174 @@ test "rule H on threads, worker region: the real server and worker sides, no rac
     try std.testing.expect(harness.answered > 0);
     try std.testing.expect(harness.stopped_seen.load(.seq_cst) > 0);
     try std.testing.expect(ran >= harness.answered);
+}
+
+// =====================================================================
+// One core, two threads, one ticket. A process's thread takes a CALL and
+// answers it; a second thread of the same process holds the same ticket
+// and finishes it with nothing, as a handler the adapter gave up on
+// does when it returns late. The core's check of the ticket and its
+// store of `done` are one step under the slot's lock (`Core.hold`), so
+// each ticket is finished once, by whichever came first, and the other
+// is told `not_held` and stores nothing. For a CALL of an odd request id
+// the answering thread waits until the ticket is dead before it
+// finishes, so the late thread is first there every time, not by
+// chance; for an even one the two race, and ThreadSanitizer watches the
+// answer area and its length and CRC. The test counts: every CALL
+// finished exactly once, the server's count of answers the answering
+// thread's, its count of CALLs finished with nothing the late thread's.
+// Mutation it catches: the check under the lock removed from `hold`
+// (both threads store: the core's own assertion on `done`, or a race).
+// =====================================================================
+
+const pair_process: u64 = 0x41;
+const pair_calls = 4_000;
+
+const PairHarness = struct {
+    bus: Bus = .{},
+    core: Core = undefined,
+    stop: std.atomic.Value(bool) = .init(false),
+    /// The ticket of the CALL the answering thread took last.
+    ticket: std.atomic.Value(u64) = .init(0),
+    answering_finished: std.atomic.Value(u32) = .init(0),
+    answering_late: std.atomic.Value(u32) = .init(0),
+    late_finished: std.atomic.Value(u32) = .init(0),
+    bad: std.atomic.Value(u32) = .init(0),
+
+    // The server's thread only.
+    answered: u32 = 0,
+    nothing: u32 = 0,
+    broken: u32 = 0,
+
+    fn on_frame(context: *anyopaque, slot_index: u8, frame: []const u8) void {
+        const harness: *PairHarness = @ptrCast(@alignCast(context));
+        const request_id = harness.bus.sent_request_ids[slot_index];
+        const whole = frame.len == 10 and
+            frame[0] == @intFromEnum(protocol.CallTag.result) and
+            std.mem.readInt(u64, frame[1..9], .big) == request_id and
+            frame[9] == 0;
+        if (whole) harness.answered += 1 else harness.broken += 1;
+    }
+
+    fn on_broken(context: *anyopaque, _: u8, why: []const u8) void {
+        const harness: *PairHarness = @ptrCast(@alignCast(context));
+        if (std.mem.eql(u8, why, "it finished with no answer")) {
+            harness.nothing += 1;
+        } else {
+            harness.broken += 1;
+        }
+    }
+};
+
+/// How many times a thread yields for the other before the test gives
+/// up, rather than wait for ever: the other thread needs one pass.
+const pair_yields_max = 50_000_000;
+
+fn pair_answering_run(harness: *PairHarness, buf: []u8) void {
+    const core = &harness.core;
+    var frame = shm_process.Frame.init(buf);
+    var answer: [10]u8 = undefined;
+    while (!harness.stop.load(.seq_cst)) {
+        const call = switch (core.take(&frame)) {
+            .none => {
+                std.Thread.yield() catch {};
+                continue;
+            },
+            // The late thread never takes.
+            .busy => unreachable,
+            .call => |call| call,
+        };
+        harness.ticket.store(@intFromEnum(call.ticket), .seq_cst);
+        if (call.request_id % 2 == 1) {
+            // The late thread first: wait until the ticket is dead.
+            var yields: u64 = 0;
+            while (core.stopped(call.ticket) != .not_held) : (yields += 1) {
+                if (yields == pair_yields_max) {
+                    _ = harness.bad.fetchAdd(1, .seq_cst);
+                    return;
+                }
+                std.Thread.yield() catch {};
+            }
+        }
+        answer[0] = @intFromEnum(protocol.CallTag.result);
+        std.mem.writeInt(u64, answer[1..9], call.request_id, .big);
+        answer[9] = 0;
+        switch (core.finish(call.ticket, &answer)) {
+            .ok => _ = harness.answering_finished.fetchAdd(1, .seq_cst),
+            .not_held => _ = harness.answering_late.fetchAdd(1, .seq_cst),
+            else => _ = harness.bad.fetchAdd(1, .seq_cst),
+        }
+    }
+}
+
+fn pair_late_run(harness: *PairHarness) void {
+    const core = &harness.core;
+    while (!harness.stop.load(.seq_cst)) {
+        // The last ticket it knows, live or dead, at every pass: a dead
+        // one is refused each time.
+        const ticket: shm_process.Ticket = @enumFromInt(harness.ticket.load(.seq_cst));
+        switch (core.finish(ticket, &.{})) {
+            .ok => _ = harness.late_finished.fetchAdd(1, .seq_cst),
+            .not_held => {},
+            else => _ = harness.bad.fetchAdd(1, .seq_cst),
+        }
+        std.Thread.yield() catch {};
+    }
+}
+
+test "rule H on threads, one core on two: a ticket finished by both is finished once" {
+    const allocator = std.testing.allocator;
+    const harness = try allocator.create(PairHarness);
+    defer allocator.destroy(harness);
+
+    harness.* = .{};
+    harness.bus.create_test(PairHarness.on_frame, PairHarness.on_broken, harness);
+    defer harness.bus.deinit();
+
+    harness.bus.set_ready();
+    harness.core = Core.init(&harness.bus.region.?.slots, pair_process);
+
+    const buffer = try allocator.alloc(u8, protocol.frame_max);
+    defer allocator.free(buffer);
+
+    const answering = try std.Thread.spawn(.{}, pair_answering_run, .{ harness, buffer });
+    const late = try std.Thread.spawn(.{}, pair_late_run, .{harness});
+
+    // One CALL at a time, in slot 0: the late thread's ticket is then the
+    // CALL's that is out, or the one before it, which is dead.
+    var request_next: u64 = 1;
+    var passes: u64 = 0;
+    var stuck = false;
+    while (true) : (passes += 1) {
+        harness.bus.poll_responses();
+        if (harness.bus.slot_available(0)) {
+            if (request_next > pair_calls) break;
+            const request = harness.bus.get_slot_request_buf(0).?;
+            const frame_len = protocol.build_call(request, request_next, name, "").?;
+            harness.bus.finalize_slot_send(0, @intCast(frame_len), pair_process);
+            request_next += 1;
+            passes = 0;
+        }
+        if (passes > pair_yields_max) stuck = true;
+        if (stuck or harness.bad.load(.seq_cst) != 0) break;
+        if (passes % 64 == 0) std.Thread.yield() catch {};
+    }
+    harness.stop.store(true, .seq_cst);
+    answering.join();
+    late.join();
+
+    try std.testing.expect(!stuck);
+    try std.testing.expectEqual(@as(u32, 0), harness.bad.load(.seq_cst));
+    try std.testing.expectEqual(@as(u32, 0), harness.broken);
+    const answering_finished = harness.answering_finished.load(.seq_cst);
+    const answering_late = harness.answering_late.load(.seq_cst);
+    const late_finished = harness.late_finished.load(.seq_cst);
+    // Every ticket finished once, and the server saw each as its finisher
+    // left it.
+    try std.testing.expectEqual(@as(u32, pair_calls), answering_finished + late_finished);
+    try std.testing.expectEqual(@as(u32, pair_calls), answering_finished + answering_late);
+    try std.testing.expectEqual(answering_finished, harness.answered);
+    try std.testing.expectEqual(late_finished, harness.nothing);
+    // The odd CALLs are the late thread's, by the wait and not by chance.
+    try std.testing.expect(late_finished >= pair_calls / 2);
 }

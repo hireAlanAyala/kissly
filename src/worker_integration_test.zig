@@ -164,7 +164,13 @@ test "worker lifecycle: dispatch → CALL → RESULT naming an operation → WAL
     pd_mut.state = .running;
     try testing.expect(!worker_dispatch.idle(test_owner));
 
-    // --- Phase 3: The worker process answers: it names one operation ---
+    // --- Phase 3: The worker process takes the CALL, and answers: it
+    // names one operation ---
+    var process = shm_process.Core.init(&worker_dispatch.region.?.slots, test_owner);
+    const call = simulate_worker_take(&process);
+    try testing.expectEqual(slot, call.ticket.slot());
+    try testing.expectEqualStrings("charge_payment", call.name);
+    try testing.expectEqualStrings(test_args, call.args);
     const named_id: u128 = 0x0f0e0d0c0b0a09080706050403020100;
     var payload_buf: [protocol.worker_result_payload_max]u8 = undefined;
     const payload_len = protocol.build_worker_result(&payload_buf, .{ .named = .{
@@ -172,12 +178,7 @@ test "worker lifecycle: dispatch → CALL → RESULT naming an operation → WAL
         .id = named_id,
         .data = "{\"charge_id\":\"ch_1\"}",
     } });
-    simulate_worker_result(
-        &worker_dispatch,
-        slot,
-        worker_dispatch.entries[slot].request_id,
-        payload_buf[0..payload_len],
-    );
+    simulate_worker_result(&process, &call, payload_buf[0..payload_len]);
 
     worker_dispatch.poll_completions(&DummyStorage{}, 101);
     try testing.expectEqual(
@@ -279,6 +280,8 @@ test "worker lifecycle: dispatch → deadline → stopped → its failure operat
     const name = pd_mut.name[0..pd_mut.name_len];
     worker_dispatch.dispatch(slot, name, test_args, dispatch_id, test_owner, 100, timeout_ticks);
     pd_mut.state = .running;
+    var process = shm_process.Core.init(&worker_dispatch.region.?.slots, test_owner);
+    const call = simulate_worker_take(&process);
 
     // No RESULT: not before its deadline, and at it the run ends,
     // unanswered, and is stopped.
@@ -296,20 +299,22 @@ test "worker lifecycle: dispatch → deadline → stopped → its failure operat
     // The process is not idle until it has finished with the slot.
     try testing.expect(!worker_dispatch.idle(test_owner));
 
-    // A RESULT written and not finished (no `done`) is not read and
-    // frees nothing. Its finish (`done = g`, here with the RESULT it
-    // wrote before it saw the stop) says the process has finished with
-    // the slot: nothing of it is read, and the server releases the slot
-    // (`take_settled`). A finish with nothing would say the same.
+    // A RESULT its process has begun to store and not finished (no
+    // `done`) is not read and frees nothing. Its finish (`done = g`,
+    // here with the RESULT it wrote before it saw the stop) says the
+    // process has finished with the slot: nothing of it is read, and the
+    // server releases the slot (`take_settled`). A finish with nothing
+    // would say the same.
     var payload_buf: [protocol.worker_result_payload_max]u8 = undefined;
     const payload_len = protocol.build_worker_result(&payload_buf, .none);
     const payload = payload_buf[0..payload_len];
     simulate_worker_bytes(&worker_dispatch, slot, expired.request_id, payload);
+    try testing.expectEqual(shm_process.Stopped.stopped, process.stopped(call.ticket));
     worker_dispatch.poll_completions(&DummyStorage{}, 100 + timeout_ticks + 1);
     try testing.expectEqual(WorkerDispatch.Entry.State.stopping, expired.state);
     try testing.expect(!expired.settled);
     try testing.expect(worker_dispatch.take_settled() == null);
-    simulate_worker_result(&worker_dispatch, slot, expired.request_id, payload);
+    simulate_worker_result(&process, &call, payload);
     worker_dispatch.poll_completions(&DummyStorage{}, 100 + timeout_ticks + 2);
     try testing.expectEqual(WorkerDispatch.Entry.State.stopping, expired.state);
     try testing.expect(worker_dispatch.take_completed() == null);
@@ -353,28 +358,32 @@ test "worker lifecycle: dispatch → deadline → stopped → its failure operat
 // Test helpers
 // =========================================================================
 
-/// The worker process finishes its run with `payload` as its RESULT for
-/// `request_id`: `[tag][request_id u64 BE][payload]`, then `done = g`.
-/// An empty `payload` finishes with nothing, as a stopped run's process
-/// does (`response_len` 0).
-fn simulate_worker_result(
-    dispatch: *WorkerDispatch,
-    slot_idx: u8,
-    request_id: u64,
-    payload: []const u8,
-) void {
-    const slot = &dispatch.region.?.slots[slot_idx];
-    const entry = &dispatch.entries[slot_idx];
-    if (payload.len == 0) {
-        shm_process.call_finish_nothing(slot, entry.assignment, entry.owner);
-    } else {
-        const tag = @intFromEnum(protocol.CallTag.result);
-        shm_process.worker_finish(slot, entry.assignment, entry.owner, tag, request_id, payload);
-    }
+/// The worker process takes its CALL, good until the next is taken.
+fn simulate_worker_take(process: *shm_process.Core) shm_process.Call {
+    const static = struct {
+        var buf: [protocol.frame_max]u8 = undefined;
+    };
+    var frame = shm_process.Frame.init(&static.buf);
+    return process.take(&frame).call;
 }
 
-/// The worker process writes a RESULT's bytes, length and CRC, and
-/// hands nothing over: no `done`.
+/// The worker process finishes its run with `payload` as its RESULT:
+/// `[tag][request_id u64 BE][payload]`, then `done = g`.
+fn simulate_worker_result(
+    process: *shm_process.Core,
+    call: *const shm_process.Call,
+    payload: []const u8,
+) void {
+    var result: [1 + 8 + protocol.worker_result_payload_max]u8 = undefined;
+    const tag = @intFromEnum(protocol.CallTag.result);
+    const len = shm_process.frame_write(&result, tag, call.request_id, payload);
+    const finished = process.finish(call.ticket, result[0..len]);
+    assert(finished == .ok);
+}
+
+/// What a process stopped by the kernel between two stores of its finish
+/// has left in the slot: a RESULT's bytes, length and CRC, and no `done`.
+/// The core makes its stores in one call, so a test plants them.
 fn simulate_worker_bytes(
     dispatch: *WorkerDispatch,
     slot_idx: u8,

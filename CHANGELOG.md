@@ -6,6 +6,29 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#223](https://github.com/hireAlanAyala/kissly/pull/223)
+
+  The Zig code of a handlers' process is now the core that every sidecar will rest on
+  (`src/dte/shm_process.zig`, `Core`). A process is given no address in the memory it shares
+  with the server. The protocol, the memory's layout and TypeScript's side are unchanged.
+
+  - A process takes a request as a copy in its own buffer, with a ticket, and hands its answer
+    back from its own memory with the ticket. One function checks the ticket, copies the bytes
+    and finishes, as one step under a lock of the slot. A worker's queries and result go the
+    same way.
+  - A handler that was given up on and writes late changes nothing, for requests and for
+    workers: it writes its own memory, and its ticket is dead. The five tests that recorded the
+    wrong result are turned round.
+  - Every call in a wrong order has a status of its own and stores nothing: a ticket finished
+    twice, a query while one stands, a finish under a query, an answer that names another
+    request or is too long. The table is in `docs/internal/sidecar-protocol.md`, "The core's
+    calls".
+  - The checksum is made from the process's own bytes, so a stray write into the shared memory
+    after the copy is refused by the server. It was made over the shared memory.
+  - A take starts at the slot after the one it served last, lets in one thread at a time, and
+    clears what an earlier request left in the buffer past the end of this one.
+  - What a test stores that no core would is written by `src/dte/testing/process_fault.zig`.
+
 - [#222](https://github.com/hireAlanAyala/kissly/pull/222)
 
   The mistakes a new person makes first are said where they are, with the cure.

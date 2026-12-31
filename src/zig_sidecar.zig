@@ -50,17 +50,14 @@ pub fn main() !void {
     // --- Map SHM region ---
     // Request areas read-only, from a read-only descriptor (rule H).
     // The server is built with this binary, from the same constants: its
-    // slots are this binary's `SlotPair`, and its frame_max this one's.
+    // slots are this binary's `Slot`, and its frame_max this one's.
     const map = shm_process.RequestsMap.open(shm_name, 32) catch |err| {
         try stdout.print("error: mapping {s}: {s}\n", .{ shm_name, @errorName(err) });
         std.process.exit(1);
     };
-    const slots = map.slots;
-    const slot_count = slots.len;
-
     try stdout.print(
         "[zig-sidecar] mapped {s}: {d} bytes, {d} slots\n",
-        .{ shm_name, map.memory.len, slot_count },
+        .{ shm_name, map.memory.len, map.slots.len },
     );
 
     // --- Connect Unix socket + send READY ---
@@ -68,10 +65,13 @@ pub fn main() !void {
     try stdout.print("[zig-sidecar] READY sent to {s}\n", .{socket_path});
 
     // --- Poll loop ---
-    var holders: [32]shm_process.Holder = @splat(.{});
-    // The process's own copy of a CALL: handler code never reads shared
-    // memory.
-    const call_buf = try std.heap.page_allocator.alloc(u8, protocol.frame_max);
+    var core = shm_process.Core.init(map.slots, process_id);
+    // The process's own copy of a CALL, and its own answer: handler code
+    // never reads or writes shared memory.
+    var call_frame = shm_process.Frame.init(
+        try std.heap.page_allocator.alloc(u8, protocol.frame_max),
+    );
+    const answer_buf = try std.heap.page_allocator.alloc(u8, protocol.frame_max);
     var calls_processed: u64 = 0;
 
     try stdout.print("[zig-sidecar] polling...\n", .{});
@@ -83,10 +83,12 @@ pub fn main() !void {
         polls +%= 1;
         if (polls % server_gone_check_interval == 0 and server_gone(sock_fd)) return;
 
-        for (slots, holders[0..slot_count]) |*slot, *holder| {
-            const call = switch (shm_process.call_take(slot, holder, process_id, call_buf)) {
+        // Every CALL that waits, then the socket's turn again.
+        for (0..map.slots.len) |_| {
+            const call = switch (core.take(&call_frame)) {
                 .call => |call| call,
-                .none, .other, .finished => continue,
+                .none => break,
+                .busy => unreachable, // one thread
             };
 
             // Build RESULT.
@@ -95,16 +97,15 @@ pub fn main() !void {
                 build_minimal_result(call.name, call.args)
             else
                 MinimalResult{ .data = undefined, .len = 0 };
-            const response_len = protocol.build_result(
-                &slot.response,
+            const answer_len = protocol.build_result(
+                answer_buf,
                 call.request_id,
                 .success,
                 result.data[0..result.len],
-            ) orelse {
-                shm_process.call_finish_nothing(slot, call.assignment, process_id);
-                continue;
-            };
-            shm_process.call_answer(slot, call.assignment, process_id, @intCast(response_len));
+            ) orelse 0;
+            // With nothing, when the RESULT did not fit its buffer.
+            const finished = core.finish(call.ticket, answer_buf[0..answer_len]);
+            assert(finished == .ok);
 
             calls_processed += 1;
         }
