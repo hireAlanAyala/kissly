@@ -175,27 +175,16 @@ error[prefetch_struct_unread]: a Zig [prefetch] returns no struct that the build
   = why: the fields of that struct are the names of the prefetch's reads, and the build writes them down for the server, which names a CALL's rows by them
   = help: declare the struct in the action's file, public, with a field for each read
 
-error[phase_try]: a phase of a Zig action has a `try`
- --> handlers/orders.zig:3:19
+error[prefetch_field_unread]: a field of a Zig [prefetch]'s struct is no read
+ --> handlers/orders.zig:2:56
   |
-2 | pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
-3 |     const total = try order_total(ctx.prefetched);
-  |                   ^^^ it would return the error, and a phase returns none
+1 | // [prefetch] .get_order
+2 | pub const Prefetch = struct { order: ?OrderRow, total: u32 };
+  |                                                        ^^^ no read gives `total` this type
   |
-  = in: [handle] .place_order
-  = why: a phase always ends with an answer of its own; a function it calls may return an error, and the phase settles it
-  = help: settle the error in the phase: `catch return .{ .status = .not_read };`
-
-error[phase_catch_silent]: a phase of a Zig action throws an error away
- --> handlers/orders.zig:3:38
-  |
-2 | pub fn render(ctx: Context, page: *t.Page) void {
-3 |     const markup = order_markup(ctx) catch return;
-  |                                      ^^^^^^^^^^^^ `catch return` says nothing
-  |
-  = in: [render] .get_order
-  = why: nobody would learn that something went wrong, or, after `unreachable`, the program would end with every other request it holds
-  = help: settle the error where it is caught: a route returns null, a handle returns a status, a render puts something on the page
+  = in: [prefetch] .get_order
+  = why: each field of that struct is filled by a read of its own: one row, or a list of them that no phase can write on
+  = help: write `?Row` for one row, or `[]const Row` for a list, `Row` a struct with a field for each column; a value that is no row belongs in the route's data
 
 error[zig_handle_left_out]: a Zig action leaves its [handle] out
  --> handlers/orders.zig:1:4

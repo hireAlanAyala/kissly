@@ -1,19 +1,15 @@
-//! What the build holds the phases of a Zig action to when they run in a
+//! What the build holds the handle of a Zig action to when it runs in a
 //! program beside the server (`annotation_placement.zig`), before that
-//! program is compiled.
+//! program is compiled: a write that can miss says its rows, as a
+//! TypeScript one does (`annotation_handle_checks.write_rows_check`),
+//! `.{ .rows = 1 }` or `.{ .rows = .any }`, the third argument of
+//! `db.execute`. The calls read are those the handle makes on its own `db`.
+//! One a helper makes is not seen, and neither is one on another name for
+//! it.
 //!
-//! - A phase settles every error itself. A `try` in one cannot work, since
-//!   no phase returns an error, and it is refused here so that the words
-//!   say what to do, which the compiler's do not. A `catch` that throws
-//!   the error away and says nothing is refused as well: `catch return`,
-//!   `catch {}` and `catch unreachable`. Any other `catch` settles it, and
-//!   `catch return null` in a route is one. Only the four phase functions
-//!   are read: a helper may return an error, or ignore one.
-//! - A write that can miss says its rows, as a TypeScript one does
-//!   (`annotation_handle_checks.write_rows_check`): `.{ .rows = 1 }` or
-//!   `.{ .rows = .any }`, the third argument of `db.execute`. The calls
-//!   read are those the handle makes on its own `db`. One a helper makes is
-//!   not seen, and neither is one on another name for it.
+//! What an action does with an error is not looked for: what a function
+//! gives back says what happens next, and the adapter holds it to that when
+//! it runs.
 //!
 //! The file is read with the standard library's parser. One that does not
 //! parse is left to the compiler, which says where.
@@ -31,18 +27,15 @@ const Annotation = scanner.Annotation;
 const Diagnostics = diagnostic.List;
 const Span = diagnostic.Span;
 
-/// Hold one phase of a Zig action, whose file is `source`, to the above.
+/// Hold one phase of a Zig action, whose file is `source`, to the above:
+/// there is nothing to hold one that is no handle to.
 pub fn check(
     arena: std.mem.Allocator,
     diagnostics: *Diagnostics,
     phase: *const Annotation,
     source: []const u8,
 ) error{OutOfMemory}!void {
-    switch (phase.phase) {
-        .translate, .prefetch, .execute, .render => {},
-        // No Zig worker or cron is run: refused elsewhere.
-        else => return,
-    }
+    if (phase.phase != .execute) return;
     const function = switch (phase.binding) {
         .function => |function| function,
         // Refused where it is bound, or no code of the action's.
@@ -60,8 +53,7 @@ pub fn check(
         .tree = &tree,
         .declaration = declaration,
     };
-    try reader.errors_check();
-    if (phase.phase == .execute) try reader.writes_check();
+    try reader.writes_check();
 }
 
 /// The function whose body's first byte, past its `{`, is at `body_start`.
@@ -96,37 +88,6 @@ const Reader = struct {
             if (token_within(tree, token, inner)) return false;
         }
         return true;
-    }
-
-    fn errors_check(reader: *const Reader) error{OutOfMemory}!void {
-        const tree = reader.tree;
-        for (tree.nodes.items(.tag), 0..) |tag, index| {
-            if (tag != .@"try" and tag != .@"catch") continue;
-            const node: Node.Index = @intCast(index);
-            if (!reader.own(node)) continue;
-            const token = tree.nodes.items(.main_token)[node];
-            if (tag == .@"try") {
-                reader.refuse(.phase_try, tree.tokenToSpan(token), reader.settled());
-                continue;
-            }
-            const caught = tree.nodes.items(.data)[node].rhs;
-            const says_nothing = silent(tree, caught) orelse continue;
-            var span = tree.tokenToSpan(token);
-            span.end = tree.nodeToSpan(caught).end;
-            reader.refuse(.phase_catch_silent, span, says_nothing);
-        }
-    }
-
-    /// How this phase settles an error.
-    fn settled(reader: *const Reader) []const u8 {
-        return switch (reader.phase.phase) {
-            .translate => "`catch return null;`",
-            .prefetch => "do what can fail in the route, which returns null",
-            .execute => "`catch return .{ .status = .not_read };`",
-            .render => "`catch { page.html(\"<p>It could not be shown.</p>\", .{}); " ++
-                "return; };`",
-            else => unreachable,
-        };
     }
 
     fn writes_check(reader: *const Reader) error{OutOfMemory}!void {
@@ -177,20 +138,6 @@ const Reader = struct {
 
 fn token_within(tree: *const Ast, token: Ast.TokenIndex, node: Node.Index) bool {
     return token >= tree.firstToken(node) and token <= tree.lastToken(node);
-}
-
-/// The words of a `catch` whose error goes nowhere; null for any other.
-fn silent(tree: *const Ast, caught: Node.Index) ?[]const u8 {
-    const data = tree.nodes.items(.data)[caught];
-    return switch (tree.nodes.items(.tag)[caught]) {
-        .@"return" => if (data.lhs == 0) "catch return" else null,
-        .block_two, .block_two_semicolon => if (data.lhs == 0 and data.rhs == 0)
-            "catch {}"
-        else
-            null,
-        .unreachable_literal => "catch unreachable",
-        else => null,
-    };
 }
 
 /// The name of a function's second parameter: a handle's `db`.
@@ -302,7 +249,7 @@ fn text_read(
 
 const testing = std.testing;
 
-/// What one phase is refused for: each kind, and the text it points at.
+/// What a file is refused for: each kind, and the text it points at.
 const Refused = struct { diagnostic.Kind, []const u8, []const u8 };
 
 fn refusals_expect(source: []const u8, expected: []const Refused) !void {
@@ -332,86 +279,25 @@ fn refusals_expect(source: []const u8, expected: []const Refused) !void {
     }
 }
 
-/// A phase whose body is `body`, and a helper after it.
-fn phase_source(comptime phase: []const u8, comptime body: []const u8) []const u8 {
-    const declared = .{
-        .route = "// match GET /a\npub fn route(params: P, body: []const u8) ?t.Message",
-        .prefetch = "pub fn prefetch(ctx: R, storage: *t.Storage) t.Queries(Prefetch)",
-        .handle = "pub fn handle(ctx: C, db: *t.Db) t.HandleResult",
-        .render = "pub fn render(ctx: C, page: *t.Page) void",
-    };
-    return "// [" ++ phase ++ "] .get_a\n" ++ @field(declared, phase) ++ " {\n" ++ body ++
-        "\n}\n\nfn helper() !void {\n    try other();\n    other() catch {};\n" ++
-        "    other() catch return;\n    other() catch unreachable;\n}\n";
-}
-
-test "phase errors: a catch that says nothing is refused in each phase, and a helper is not" {
-    inline for (.{ "route", "prefetch", "handle", "render" }) |phase| {
-        try refusals_expect(comptime phase_source(phase, "    a() catch return;"), &.{
-            .{ .phase_catch_silent, "catch return", "catch return" },
-        });
-        try refusals_expect(comptime phase_source(phase, "    a() catch {};"), &.{
-            .{ .phase_catch_silent, "catch {}", "catch {}" },
-        });
-        try refusals_expect(
-            comptime phase_source(phase, "    const b = a() catch unreachable;"),
-            &.{.{ .phase_catch_silent, "catch unreachable", "catch unreachable" }},
-        );
-        // Naming the error and not using it says no more.
-        try refusals_expect(comptime phase_source(phase, "    a() catch |err| {};"), &.{
-            .{ .phase_catch_silent, "catch |err| {}", "catch {}" },
-        });
-    }
-}
-
-test "phase errors: a catch that settles the error is left alone" {
-    inline for (.{
-        .{ "route", "    const b = a() catch return null;" },
-        .{ "handle", "    a() catch return .{ .status = .bad };" },
-        .{ "handle", "    const b = a() catch 0;" },
-        .{ "render", "    a() catch {\n        page.html(\"\", .{});\n        return;\n    };" },
-        .{ "render", "    const b = a() catch |err| switch (err) {\n        else => 0,\n    };" },
-        // What is said to be unreachable is no error here.
-        .{ "render", "    const b = c orelse unreachable;" },
-        .{ "handle", "    // a() catch {};\n    b(\"catch {}\");" },
-    }) |case| {
-        try refusals_expect(comptime phase_source(case[0], case[1]), &.{});
-    }
-}
-
-test "phase errors: a try, which no phase can use, but a function in it can" {
-    inline for (.{
-        .{ "route", "`catch return null;`" },
-        .{ "prefetch", "do what can fail in the route, which returns null" },
-        .{ "handle", "`catch return .{ .status = .not_read };`" },
-        .{
-            "render",
-            "`catch { page.html(\"<p>It could not be shown.</p>\", .{}); return; };`",
-        },
-    }) |case| {
-        const phase, const words = case;
-        try refusals_expect(comptime phase_source(phase, "    const b = try a();"), &.{
-            .{ .phase_try, "try", words },
-        });
-        try refusals_expect(comptime phase_source(phase, "    const S = struct {\n" ++
-            "        fn b() !void {\n            try a();\n            a() catch {};\n" ++
-            "        }\n    };\n    S.b() catch |err| said(err);"), &.{});
-    }
+/// A handle whose body is `body`.
+fn handle_source(comptime body: []const u8) []const u8 {
+    return "// [handle] .get_a\npub fn handle(ctx: C, db: *t.Db) t.HandleResult {\n" ++
+        body ++ "\n}\n\n";
 }
 
 test "write rows: a write that can miss says them, in the third argument" {
     const update = "    db.execute(\"UPDATE a SET b = 1 WHERE id = ?1\", .{ctx.id}, ";
     inline for (.{ ".{ .rows = 1 });", ".{ .rows = 0 });", ".{ .rows = .any });" }) |options| {
-        try refusals_expect(comptime phase_source("handle", update ++ options), &.{});
+        try refusals_expect(comptime handle_source(update ++ options), &.{});
     }
     const unstated: Refused = .{ .write_rows_unstated, "db.execute", "an UPDATE" };
     // `other` is not said at the call.
     inline for (.{ ".{});", "other);" }) |options| {
-        try refusals_expect(comptime phase_source("handle", update ++ options), &.{unstated});
+        try refusals_expect(comptime handle_source(update ++ options), &.{unstated});
     }
     // A count that is not written out is refused where it is.
     inline for (.{ "n", ".all", "-1", "4294967296", "1.5" }) |rows| {
-        const source = comptime phase_source("handle", update ++ ".{ .rows = " ++ rows ++ " });");
+        const source = comptime handle_source(update ++ ".{ .rows = " ++ rows ++ " });");
         try refusals_expect(source, &.{.{ .write_rows_unstated, rows, "an UPDATE" }});
     }
 }
@@ -434,7 +320,7 @@ test "write rows: which statements can miss, however their text is written" {
         .{ "Other.text", "a write whose SQL is not written out here" },
     }) |case| {
         const text, const form = case;
-        const source = comptime phase_source("handle", "    db.execute(" ++ text ++
+        const source = comptime handle_source("    db.execute(" ++ text ++
             ", .{ctx.id}, .{});") ++ "const added = \"INSERT INTO a VALUES (?1)\";\n" ++
             "const deleted = \"DELETE \" ++ \"FROM a\";\n";
         try refusals_expect(source, if (form.len == 0) &.{} else &.{

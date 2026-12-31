@@ -2,5 +2,6 @@
   "root": 0,
   "get_item": 1,
   "add_note": 2,
-  "sign_in": 3
+  "sign_in": 3,
+  "list_notes": 4
 }

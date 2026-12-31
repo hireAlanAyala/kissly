@@ -734,6 +734,14 @@ pub fn build(b: *std.Build) void {
             "Compare the simulated server with the production server on the same requests",
         ),
         .test_adapter = b.step("test-adapter", "Run TypeScript cross-language tests"),
+        .test_adapter_replay = b.step(
+            "test-adapter-replay",
+            "Every CALL a TypeScript application answered, answered the same in another language",
+        ),
+        .zig_adapter_app = b.step(
+            "zig-adapter-app",
+            "Build the program of an app's Zig actions, scanned already (-Dadapter-app)",
+        ),
         .test_zig_adapter = b.step(
             "test-zig-adapter",
             "Run the Zig sidecar's adapter over its test project (working, not official)",
@@ -978,12 +986,27 @@ pub fn build(b: *std.Build) void {
         .test_adapter = steps.test_adapter,
         .native_addon = native_addon_step,
     });
-    build_zig_adapter(b, .{ .test_zig_adapter = steps.test_zig_adapter }, .{
+    build_zig_adapter(b, .{
+        .install = steps.install,
+        .test_zig_adapter = steps.test_zig_adapter,
+        .zig_adapter_app = steps.zig_adapter_app,
+        .test_adapter_replay = steps.test_adapter_replay,
+    }, .{
         .target = target,
         .optimize = optimize,
         .stdx_module = stdx_module,
         .build_options = main_options,
         .scanner = scanner_exe,
+        .app = b.option(
+            []const u8,
+            "adapter-app",
+            "For zig-adapter-app: the folder that holds the app's src/, a whole path.",
+        ),
+        .app_scan = b.option(
+            []const u8,
+            "adapter-app-scan",
+            "For zig-adapter-app: the folder the scan wrote its files in, a whole path.",
+        ),
     });
     build_rust_tests(b, .{ .test_rust = steps.test_rust });
     build_install_tests(b, .{ .test_install = steps.test_install });
@@ -2524,19 +2547,87 @@ fn integration_packs_exe(b: *std.Build, options: struct {
 /// a pipe and serves no server yet.
 fn build_zig_adapter(
     b: *std.Build,
-    steps: struct { test_zig_adapter: *std.Build.Step },
+    steps: struct {
+        install: *std.Build.Step,
+        test_zig_adapter: *std.Build.Step,
+        zig_adapter_app: *std.Build.Step,
+        test_adapter_replay: *std.Build.Step,
+    },
     options: AdapterOptions,
 ) void {
     const directory = "packages/zig";
-    const app = adapter_app(b, directory, options);
+    const app = adapter_app(b, directory, .{
+        .actions = &.{directory ++ "/app/src"},
+        .operations = directory ++ "/app/operations.json",
+    }, options);
+    // As a server is built, and as it is while an action is written: what
+    // an action has on its stack must fit in both.
+    var options_release = options;
+    options_release.optimize = .ReleaseSafe;
+    const program = adapter_program(b, directory, &app, options_release);
+    var options_debug = options;
+    options_debug.optimize = .Debug;
+    const program_debug = adapter_program(b, directory, &app, options_debug);
 
-    const program = b.addExecutable(.{
-        .name = "actions",
-        .root_source_file = b.path(directory ++ "/src/main.zig"),
+    // The program of an app that is not in this repository, as the kit
+    // builds its app's copy: `packages/zig/adapter.json`, `app`. The kit
+    // has scanned it, so what the scan wrote is what is compiled.
+    if (options.app != null and options.app_scan != null) {
+        const folder = options.app.?;
+        const scan_folder = options.app_scan.?;
+        const app_given = adapter_modules(b, directory, .{
+            .actions = copied_folder(b, .{ .cwd_relative = b.pathJoin(&.{ folder, "src" }) }),
+            .project = .{
+                .cwd_relative = b.pathJoin(&.{ scan_folder, "project.generated.zig" }),
+            },
+            .table = .{
+                .cwd_relative = b.pathJoin(&.{ scan_folder, "actions.generated.zig" }),
+            },
+        }, options);
+        const program_given = adapter_program(b, directory, &app_given, options_release);
+        steps.zig_adapter_app.dependOn(&b.addInstallArtifact(program_given, .{}).step);
+    } else {
+        steps.zig_adapter_app.dependOn(&b.addFail(
+            "zig-adapter-app: -Dadapter-app=<the app's folder> and -Dadapter-app-scan=<what " ++
+                "the scan wrote>, both whole paths",
+        ).step);
+    }
+
+    // The first app, written in Zig, and what the replay adds to it. Its
+    // folder is what the adapter's commands are run in.
+    const first_app = adapter_app(b, directory, .{
+        .actions = &.{ "examples/first-app-zig/src", directory ++ "/test/replay/src" },
+        .operations = "src/testdata/adapter_replay/operations.json",
+    }, options);
+    const first_app_folder = b.addWriteFiles();
+    _ = first_app_folder.addCopyFile(
+        adapter_program(b, directory, &first_app, options).getEmittedBin(),
+        "framework/bin/actions",
+    );
+    build_adapter_replay(b, .{
+        .install = steps.install,
+        .test_adapter_replay = steps.test_adapter_replay,
+    }, .{
         .target = options.target,
         .optimize = options.optimize,
+        .stdx_module = options.stdx_module,
+        .build_options = options.build_options,
+        .adapter_folder = directory,
+        .adapter_app = first_app_folder.getDirectory(),
     });
-    app.imports_add(program.root_module, options.stdx_module);
+    // The two are one application: what is no action is the same file.
+    for ([_][]const u8{ "schema.sql", "migrations", "tests" }) |path| {
+        const same = b.addSystemCommand(&.{
+            "diff",
+            "-r",
+            b.fmt("examples/first-app/{s}", .{path}),
+            b.fmt("examples/first-app-zig/{s}", .{path}),
+        });
+        same.setCwd(b.path("."));
+        same.has_side_effects = true;
+        same.expectExitCode(0);
+        steps.test_zig_adapter.dependOn(&same.step);
+    }
 
     const tests = test_add(b, .{
         .name = "adapter-test",
@@ -2556,9 +2647,35 @@ fn build_zig_adapter(
     // The tests start the program: where it is, compiled into them.
     const paths = b.addOptions();
     paths.addOptionPath("program", program.getEmittedBin());
+    paths.addOptionPath("program_debug", program_debug.getEmittedBin());
     tests.root_module.addOptions("paths", paths);
     tests.root_module.addImport("fingerprint", app.fingerprint);
     steps.test_zig_adapter.dependOn(&test_run(b, tests, "test-zig-adapter").step);
+
+    // The kit's app, asked what the kit asks of it. Its registry is the
+    // kit's own, copied here until `packages/kit/app` is in this branch:
+    // then this names that file, and the copy goes.
+    const kit_app = adapter_app(b, directory, .{
+        .actions = &.{directory ++ "/kit_app/src"},
+        .operations = directory ++ "/test/kit_operations.json",
+    }, options);
+    const kit_tests = test_add(b, .{
+        .name = "adapter-kit-app-test",
+        .root_source_file = b.path(directory ++ "/test/kit_app_test.zig"),
+        .target = options.target,
+        .optimize = options.optimize,
+    });
+    kit_app.imports_add(kit_tests.root_module, options.stdx_module);
+    steps.test_zig_adapter.dependOn(&test_run(b, kit_tests, "test-zig-adapter").step);
+
+    const first_app_tests = test_add(b, .{
+        .name = "adapter-first-app-test",
+        .root_source_file = b.path(directory ++ "/test/first_app_test.zig"),
+        .target = options.target,
+        .optimize = options.optimize,
+    });
+    first_app.imports_add(first_app_tests.root_module, options.stdx_module);
+    steps.test_zig_adapter.dependOn(&test_run(b, first_app_tests, "test-zig-adapter").step);
 
     const fingerprint_tests = test_add(b, .{
         .name = "adapter-fingerprint-test",
@@ -2589,6 +2706,48 @@ fn build_zig_adapter(
     }
 }
 
+/// The cross-language replay (`src/adapter_replay.zig`): the TypeScript
+/// application on a real server, and each CALL it answered given to an
+/// adapter. Which adapter is what `options` says and nothing else: its
+/// folder, and that of the same application as it was built for it.
+fn build_adapter_replay(
+    b: *std.Build,
+    steps: struct { install: *std.Build.Step, test_adapter_replay: *std.Build.Step },
+    options: struct {
+        target: std.Build.ResolvedTarget,
+        optimize: std.builtin.OptimizeMode,
+        stdx_module: *std.Build.Module,
+        build_options: *std.Build.Step.Options,
+        adapter_folder: []const u8,
+        adapter_app: std.Build.LazyPath,
+    },
+) void {
+    const test_options = b.addOptions();
+    // What `src/project_tests.zig` starts a project with.
+    test_options.addOption([]const u8, "cli_exe", b.getInstallPath(cli_install_dir, "kissly"));
+    test_options.addOption([]const u8, "zig_exe", b.graph.zig_exe);
+    test_options.addOption([]const u8, "adapter_folder", options.adapter_folder);
+    test_options.addOptionPath("adapter_app", options.adapter_app);
+    const tests = test_add(b, .{
+        .name = "test-adapter-replay",
+        .root_source_file = b.path("src/adapter_replay.zig"),
+        .target = options.target,
+        .optimize = options.optimize,
+        // Its own: `project_tests.zig` is imported for its server.
+        .filters = &.{"adapter replay"},
+    });
+    tests.root_module.addImport("stdx", options.stdx_module);
+    tests.root_module.addOptions("test_options", test_options);
+    tests.root_module.addOptions("build_options", options.build_options);
+    tests.linkLibC();
+    const run = test_run(b, tests, "test-adapter-replay");
+    run.has_side_effects = true;
+    // As `test-project`'s: it builds a project.
+    run.addArg("--time-limit-s=600");
+    run.step.dependOn(steps.install);
+    steps.test_adapter_replay.dependOn(&run.step);
+}
+
 /// Each mistake of `packages/zig/test/mistakes.zig`, and its compile
 /// error, all of it from "error:" on: the build looks for the end of a
 /// line, not for a part of one.
@@ -2607,14 +2766,14 @@ const adapter_mistakes = [_]struct { []const u8, []const u8 }{
     .{
         "prefetch_anytype",
         "error: [prefetch] .get_item: a parameter of it is `anytype`: say its type. It " ++
-            "is `pub fn prefetch(ctx: t.RequestContextType(Data), storage: *t.Storage) " ++
+            "is `pub fn prefetch(ctx: t.RequestContext(Data), storage: *t.Storage) " ++
             "t.Queries(Prefetch)`; this one is `fn (context.RequestContextType(items.Data), " ++
             "anytype) storage.QueriesType(items.Prefetch)`",
     },
     .{
         "handle_returns",
         "error: [handle] .get_item: it does not return a t.HandleResult. It is `pub fn " ++
-            "handle(ctx: t.HandlerContextType(Prefetch, Data, Status), db: *t.Db) " ++
+            "handle(ctx: t.HandlerContext(Prefetch, Data, Status), db: *t.Db) " ++
             "t.HandleResult`; this one is `fn " ++
             "(context.HandlerContextType(items.Prefetch,items.Data,items.Status), " ++
             "*storage.Db) items.Status`",
@@ -2622,7 +2781,7 @@ const adapter_mistakes = [_]struct { []const u8, []const u8 }{
     .{
         "render_page",
         "error: [render] .get_item: it returns nothing: what it answers is what it writes on " ++
-            "the page. It is `pub fn render(ctx: t.HandlerContextType(Prefetch, Data, " ++
+            "the page. It is `pub fn render(ctx: t.HandlerContext(Prefetch, Data, " ++
             "Status), page: *t.Page) void`; this one is `fn " ++
             "(context.HandlerContextType(items.Prefetch,items.Data,items.Status), " ++
             "*page.Page) []const u8`",
@@ -2631,7 +2790,7 @@ const adapter_mistakes = [_]struct { []const u8, []const u8 }{
         "render_markup",
         "error: [render] .get_item: it is not given the page, which it writes its answer on: " ++
             "`page.html(markup, .{});`. It is `pub fn render(ctx: " ++
-            "t.HandlerContextType(Prefetch, Data, Status), page: *t.Page) void`; this one is " ++
+            "t.HandlerContext(Prefetch, Data, Status), page: *t.Page) void`; this one is " ++
             "`fn (context.HandlerContextType(items.Prefetch,items.Data,items.Status)) " ++
             "[]const u8`",
     },
@@ -2647,7 +2806,7 @@ const adapter_mistakes = [_]struct { []const u8, []const u8 }{
         "prefetch_error",
         "error: [prefetch] .get_item: a phase returns no error: a helper may, and the phase " ++
             "catches it and leaves what can fail to the route, which returns null. It is " ++
-            "`pub fn prefetch(ctx: t.RequestContextType(Data), storage: *t.Storage) " ++
+            "`pub fn prefetch(ctx: t.RequestContext(Data), storage: *t.Storage) " ++
             "t.Queries(Prefetch)`; this one is `fn (context.RequestContextType(items.Data), " ++
             "*storage.Storage) error{Bad}!storage.QueriesType(items.Prefetch)`",
     },
@@ -2655,7 +2814,7 @@ const adapter_mistakes = [_]struct { []const u8, []const u8 }{
         "handle_error",
         "error: [handle] .get_item: a phase returns no error: a helper may, and the phase " ++
             "catches it and returns a status, which the render puts in words. It is `pub fn " ++
-            "handle(ctx: t.HandlerContextType(Prefetch, Data, Status), db: *t.Db) " ++
+            "handle(ctx: t.HandlerContext(Prefetch, Data, Status), db: *t.Db) " ++
             "t.HandleResult`; this one is `fn " ++
             "(context.HandlerContextType(items.Prefetch,items.Data,items.Status), " ++
             "*storage.Db) error{Bad}!context.HandleResult`",
@@ -2664,12 +2823,11 @@ const adapter_mistakes = [_]struct { []const u8, []const u8 }{
         "render_error",
         "error: [render] .get_item: a phase returns no error: a helper may, and the phase " ++
             "catches it and puts something on the page. It is `pub fn render(ctx: " ++
-            "t.HandlerContextType(Prefetch, Data, Status), page: *t.Page) void`; this one is " ++
+            "t.HandlerContext(Prefetch, Data, Status), page: *t.Page) void`; this one is " ++
             "`fn (context.HandlerContextType(items.Prefetch,items.Data,items.Status), " ++
             "*page.Page) error{Bad}!void`",
     },
-    // The compiler's own words: the build's come before them, from the
-    // scanner (`src/annotation_zig_phases.zig`).
+    // The compiler's own words.
     .{
         "handle_try",
         "error: expected type 'context.HandleResult', found " ++
@@ -2697,7 +2855,7 @@ const adapter_mistakes = [_]struct { []const u8, []const u8 }{
     .{
         "handle_context_pointer",
         "error: [handle] .get_item: its context is not the one its render is given. It is " ++
-            "`pub fn handle(ctx: t.HandlerContextType(Prefetch, Data, Status), db: *t.Db) " ++
+            "`pub fn handle(ctx: t.HandlerContext(Prefetch, Data, Status), db: *t.Db) " ++
             "t.HandleResult`; this one is `fn " ++
             "(*context.HandlerContextType(items.Prefetch,items.Data,items.Status), " ++
             "*storage.Db) context.HandleResult`",
@@ -2748,15 +2906,52 @@ const adapter_mistakes = [_]struct { []const u8, []const u8 }{
     },
     .{
         "render_plain",
-        "error: the field `item` of mistakes.mistakes.PrefetchPlain is not a read: write " ++
-            "`?Row` for one row, or `?t.BoundedListType(Row, max)` for a list. A value that " ++
-            "is no row belongs in the route's data",
+        "error: the field `item` of mistakes.mistakes.PrefetchPlain is a u32, which no read " ++
+            "gives: write `?Row` for one row, or `[]const Row` for a list. A value that is no " ++
+            "row belongs in the route's data",
     },
     .{
-        "render_size",
-        "error: [prefetch] .get_item: its rows and data take 1600160 bytes when its " ++
-            "lists are full; the most is 1048576 (context_size_max). Give a list a smaller " ++
-            "length, or read less of each row",
+        "render_list_mutable",
+        "error: the field `item` of mistakes.mistakes.render_list_type.PrefetchList is a " ++
+            "[]mistakes.mistakes.Row, which no read gives: write `?Row` for one row, or " ++
+            "`[]const Row` for a list. A value that is no row belongs in the route's data",
+    },
+    .{
+        "render_list_optional",
+        "error: the field `item` of mistakes.mistakes.render_list_type.PrefetchList is a " ++
+            "?[]const mistakes.mistakes.Row, which no read gives: write `?Row` for one row, or " ++
+            "`[]const Row` for a list. A value that is no row belongs in the route's data",
+    },
+    .{
+        "render_list_of_text",
+        "error: the field `item` of mistakes.mistakes.render_list_type.PrefetchList is a " ++
+            "[]const []const u8, which no read gives: write `?Row` for one row, or " ++
+            "`[]const Row` for a list. A value that is no row belongs in the route's data",
+    },
+    .{
+        "render_list",
+        "error: [prefetch] .get_item: it does not return the reads of the render's Prefetch. It " ++
+            "is `pub fn prefetch(ctx: t.RequestContext(Data), storage: *t.Storage) " ++
+            "t.Queries(Prefetch)`; this one is `fn (context.RequestContextType(items.Data), " ++
+            "*storage.Storage) storage.QueriesType(items.Prefetch)`",
+    },
+    .{
+        "prefetch_list_of_none",
+        "error: storage.query_all: a list of at most 0 rows holds none",
+    },
+    // The words are the compiler's, and the types it names are no names of
+    // `t`: each is shown where it is declared, with what it does have.
+    .{
+        "route_operation",
+        "error: enum 'project.generated.Operation' has no member named 'get_itme'",
+    },
+    .{
+        "handle_status_unknown",
+        "error: enum 'project.generated.Status' has no member named 'gone'",
+    },
+    .{
+        "handle_random",
+        "error: no field or member function named 'uuid' in 'random.Random'",
     },
     .{
         "render_key",
@@ -2778,6 +2973,10 @@ const AdapterOptions = struct {
     stdx_module: *std.Build.Module,
     build_options: *std.Build.Step.Options,
     scanner: *std.Build.Step.Compile,
+    /// The folder of an app to build the program of (`-Dadapter-app`), a
+    /// whole path, and the one the scan wrote in (`-Dadapter-app-scan`).
+    app: ?[]const u8,
+    app_scan: ?[]const u8,
 };
 
 /// The modules an adapter's program is compiled of.
@@ -2809,50 +3008,98 @@ const AdapterApp = struct {
     }
 };
 
-/// Scan the adapter's app and make its modules. The table of actions is
-/// put beside a copy of them, in the build's cache: a file imports its
-/// neighbours by path, so the table that imports them all is the root of
-/// one module with them.
+/// The program of an app's actions.
+fn adapter_program(
+    b: *std.Build,
+    comptime directory: []const u8,
+    app: *const AdapterApp,
+    options: AdapterOptions,
+) *std.Build.Step.Compile {
+    const program = b.addExecutable(.{
+        .name = "actions",
+        .root_source_file = b.path(directory ++ "/src/main.zig"),
+        .target = options.target,
+        .optimize = options.optimize,
+    });
+    app.imports_add(program.root_module, options.stdx_module);
+    return program;
+}
+
+/// Scan an app and make its modules. Its actions are copied into one
+/// folder of the build's cache, and the table of them beside the copies:
+/// a file imports its neighbours by path, so the table that imports them
+/// all is the root of one module with them.
 fn adapter_app(
     b: *std.Build,
     comptime directory: []const u8,
+    source: struct {
+        /// The folders of its actions, together one.
+        actions: []const []const u8,
+        operations: []const u8,
+    },
     options: AdapterOptions,
 ) AdapterApp {
-    const scan_dir = directory ++ "/app/src";
+    const copied = b.addWriteFiles();
+    for (source.actions) |path| _ = copied.addCopyDirectory(b.path(path), "", .{});
+    const actions = copied.getDirectory();
+
     const scan = b.addRunArtifact(options.scanner);
     scan.setCwd(b.path("."));
-    scan.addArgs(&.{ scan_dir, "--zig=process", "--registry-check" });
-    scan.addPrefixedFileArg("--registry=", b.path(directory ++ "/app/operations.json"));
+    scan.addDirectoryArg(actions);
+    scan.addArgs(&.{ "--zig=process", "--registry-check" });
+    scan.addPrefixedFileArg("--registry=", b.path(source.operations));
     const project_file = scan.addPrefixedOutputFileArg("--project-zig=", "project.generated.zig");
     _ = scan.addPrefixedOutputFileArg("--manifest=", "manifest.json");
     const table = scan.addPrefixedOutputFileArg("--actions-zig=", "actions.generated.zig");
-    // The scan reads the folder: it is run again when a file of it is
-    // another, or there is one more.
-    files_input_add(b, scan, scan_dir);
 
-    const source = b.addWriteFiles();
-    _ = source.addCopyDirectory(b.path(scan_dir), "", .{});
-    const actions_root = source.addCopyFile(table, "actions.generated.zig");
+    return adapter_modules(b, directory, .{
+        .actions = actions,
+        .project = project_file,
+        .table = table,
+    }, options);
+}
 
-    // Of the files in the repository, and not of their copies: it reads
-    // them, so it is run again when one of them is another.
+/// A folder's copy in the build's cache, named by what is in it, so what
+/// reads it is run again when a file of it is another, or there is one
+/// more.
+fn copied_folder(b: *std.Build, folder: std.Build.LazyPath) std.Build.LazyPath {
+    const copied = b.addWriteFiles();
+    _ = copied.addCopyDirectory(folder, "", .{});
+    return copied.getDirectory();
+}
+
+/// The modules of an app that is scanned: the folder of its actions, a
+/// copy in the build's cache, and what the scan wrote.
+fn adapter_modules(
+    b: *std.Build,
+    comptime directory: []const u8,
+    scanned: struct {
+        actions: std.Build.LazyPath,
+        project: std.Build.LazyPath,
+        table: std.Build.LazyPath,
+    },
+    options: AdapterOptions,
+) AdapterApp {
+    const module = b.addWriteFiles();
+    _ = module.addCopyDirectory(scanned.actions, "", .{});
+    const actions_root = module.addCopyFile(scanned.table, "actions.generated.zig");
+
     const fingerprint = b.addRunArtifact(b.addExecutable(.{
         .name = "actions-fingerprint",
         .root_source_file = b.path(directory ++ "/fingerprint.zig"),
         .target = b.graph.host,
     }));
     fingerprint.setCwd(b.path("."));
-    fingerprint.addFileArg(project_file);
-    fingerprint.addFileArg(table);
-    for ([_][]const u8{ scan_dir, directory ++ "/src" }) |path| {
-        fingerprint.addArg(path);
-        files_input_add(b, fingerprint, path);
-    }
+    fingerprint.addFileArg(scanned.project);
+    fingerprint.addFileArg(scanned.table);
+    fingerprint.addDirectoryArg(scanned.actions);
+    fingerprint.addArg(directory ++ "/src");
+    files_input_add(b, fingerprint, directory ++ "/src");
     const fingerprint_file = fingerprint.addOutputFileArg("fingerprint.generated.zig");
 
     const app: AdapterApp = .{
         .protocol = b.createModule(.{ .root_source_file = b.path("src/adapter_protocol.zig") }),
-        .project = b.createModule(.{ .root_source_file = project_file }),
+        .project = b.createModule(.{ .root_source_file = scanned.project }),
         .adapter = b.createModule(.{ .root_source_file = b.path(directory ++ "/src/root.zig") }),
         .sdk = b.createModule(.{ .root_source_file = b.path(directory ++ "/src/sdk.zig") }),
         .actions = b.createModule(.{ .root_source_file = actions_root }),
@@ -3373,6 +3620,8 @@ fn build_ci(
         build_ci_step(b, step_ci, &.{"test-adapter"});
         // The Zig sidecar's adapter, over a project of its own.
         build_ci_step(b, step_ci, &.{"test-zig-adapter"});
+        // The TypeScript application's CALLs, answered by that adapter.
+        build_ci_step(b, step_ci, &.{"test-adapter-replay"});
         build_ci_step(b, step_ci, &.{"test-install"});
         // Fuzz smoke — Linux-only for now (replay fuzzer has macOS file IO issues).
         // Fuzz smoke — all fuzzers use SimIO/FuzzIO, no platform-specific syscalls.

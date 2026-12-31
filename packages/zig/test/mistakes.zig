@@ -16,7 +16,7 @@ const name = @import("mistake").name;
 const Prefetch = @typeInfo(@TypeOf(items.render)).@"fn".params[0].type.?.handler_prefetch;
 const Status = @typeInfo(@TypeOf(items.render)).@"fn".params[0].type.?.handler_status;
 const Data = @typeInfo(@TypeOf(items.render)).@"fn".params[0].type.?.handler_data;
-const Request = t.RequestContextType(Data);
+const Request = t.RequestContext(Data);
 
 fn chosen(comptime phase: []const u8, comptime mistaken: []const u8) bool {
     return std.mem.eql(u8, name, phase ++ "_" ++ mistaken);
@@ -31,10 +31,14 @@ const actions = struct {
                 mistakes.route_shape
             else if (chosen("route", "error"))
                 mistakes.route_error
+            else if (chosen("route", "operation"))
+                mistakes.route_operation
             else
                 items.route;
             pub const prefetch = if (chosen("prefetch", "row"))
                 mistakes.prefetch_row
+            else if (chosen("prefetch", "list_of_none"))
+                mistakes.prefetch_list_of_none
             else if (chosen("prefetch", "anytype"))
                 mistakes.prefetch_anytype
             else if (chosen("prefetch", "error"))
@@ -47,6 +51,10 @@ const actions = struct {
                 mistakes.handle_error
             else if (chosen("handle", "status"))
                 mistakes.handle_status
+            else if (chosen("handle", "status_unknown"))
+                mistakes.handle_status_unknown
+            else if (chosen("handle", "random"))
+                mistakes.handle_random
             else if (chosen("handle", "note"))
                 mistakes.handle_note
             else if (chosen("handle", "context_data"))
@@ -79,8 +87,14 @@ const actions = struct {
                 mistakes.render_status
             else if (chosen("render", "plain"))
                 mistakes.render_plain
-            else if (chosen("render", "size"))
-                mistakes.render_size
+            else if (chosen("render", "list_mutable"))
+                mistakes.render_list_type([]mistakes.Row).render
+            else if (chosen("render", "list_optional"))
+                mistakes.render_list_type(?[]const mistakes.Row).render
+            else if (chosen("render", "list_of_text"))
+                mistakes.render_list_type([]const []const u8).render
+            else if (chosen("render", "list"))
+                mistakes.render_list_type([]const mistakes.Row).render
             else if (chosen("render", "column"))
                 mistakes.render_column
             else if (chosen("render", "row_mutable"))
@@ -92,6 +106,7 @@ const actions = struct {
         };
     pub const add_note = app.add_note;
     pub const sign_in = app.sign_in;
+    pub const list_notes = app.list_notes;
 };
 
 const mistakes = struct {
@@ -99,7 +114,6 @@ const mistakes = struct {
     const Row = struct { name: []const u8 };
     const StatusFewer = enum { ok };
     const PrefetchPlain = struct { item: u32 };
-    const PrefetchSize = struct { item: ?t.BoundedListType(Row, 100_000) };
     const RowPointer = struct { at: *u32 };
     const PrefetchColumn = struct { item: ?RowPointer };
     const RowMutable = struct { name: []u8 };
@@ -121,12 +135,12 @@ const mistakes = struct {
     /// An action whose data has text that a phase could write over.
     const data_mutable = struct {
         const DataMutable = struct { name: []u8 };
-        const Given = t.HandlerContextType(Prefetch, DataMutable, Status);
+        const Given = t.HandlerContext(Prefetch, DataMutable, Status);
 
         pub const route = items.route;
 
         pub fn prefetch(
-            ctx: t.RequestContextType(DataMutable),
+            ctx: t.RequestContext(DataMutable),
             storage: *t.Storage,
         ) t.Queries(Prefetch) {
             return .{ .item = storage.query(
@@ -159,13 +173,20 @@ const mistakes = struct {
         return error.Bad;
     }
 
+    /// An action there is not.
+    fn route_operation(params: t.RouteParams, body: []const u8) ?t.Message {
+        _ = params;
+        _ = body;
+        return t.Message.init(.get_itme, null, Data{});
+    }
+
     fn prefetch_error(ctx: Request, storage: *t.Storage) error{Bad}!t.Queries(Prefetch) {
         _ = ctx;
         _ = storage;
         return error.Bad;
     }
 
-    const Handled = t.HandlerContextType(Prefetch, Data, Status);
+    const Handled = t.HandlerContext(Prefetch, Data, Status);
 
     fn handle_error(ctx: Handled, db: *t.Db) error{Bad}!t.HandleResult {
         _ = ctx;
@@ -178,6 +199,20 @@ const mistakes = struct {
         _ = ctx;
         _ = db;
         return .{};
+    }
+
+    /// A status no action answers.
+    fn handle_status_unknown(ctx: Handled, db: *t.Db) t.HandleResult {
+        _ = ctx;
+        _ = db;
+        return .{ .status = .gone };
+    }
+
+    /// Something the operation's randomness does not have.
+    fn handle_random(ctx: Handled, db: *t.Db) t.HandleResult {
+        _ = db;
+        _ = ctx.random.uuid("item");
+        return .{ .status = .ok };
     }
 
     /// A field of its own in what the handle returns.
@@ -251,6 +286,12 @@ const mistakes = struct {
         return .{ .item = storage.query(Row, "SELECT name FROM items WHERE id = ?1", .{ctx.id}) };
     }
 
+    /// A list with room for nothing.
+    fn prefetch_list_of_none(ctx: Request, storage: *t.Storage) t.Queries(Prefetch) {
+        _ = storage.query_all(Row, 0, "SELECT name FROM items", .{});
+        return items.prefetch(ctx, storage);
+    }
+
     fn prefetch_anytype(ctx: Request, storage: anytype) t.Queries(Prefetch) {
         _ = ctx;
         _ = storage;
@@ -258,7 +299,7 @@ const mistakes = struct {
     }
 
     /// The status alone.
-    fn handle_returns(ctx: t.HandlerContextType(Prefetch, Data, Status), db: *t.Db) Status {
+    fn handle_returns(ctx: t.HandlerContext(Prefetch, Data, Status), db: *t.Db) Status {
         _ = ctx;
         _ = db;
         return .ok;
@@ -266,7 +307,7 @@ const mistakes = struct {
 
     /// Given the page, and returning markup too.
     fn render_page(
-        ctx: t.HandlerContextType(Prefetch, Data, Status),
+        ctx: t.HandlerContext(Prefetch, Data, Status),
         page: *t.Page,
     ) []const u8 {
         _ = ctx;
@@ -276,7 +317,7 @@ const mistakes = struct {
 
     /// Without a status the handle answers.
     fn render_status(
-        ctx: t.HandlerContextType(Prefetch, Data, StatusFewer),
+        ctx: t.HandlerContext(Prefetch, Data, StatusFewer),
         page: *t.Page,
     ) void {
         _ = ctx;
@@ -285,25 +326,28 @@ const mistakes = struct {
 
     /// A field of the prefetch that is no read.
     fn render_plain(
-        ctx: t.HandlerContextType(PrefetchPlain, Data, Status),
+        ctx: t.HandlerContext(PrefetchPlain, Data, Status),
         page: *t.Page,
     ) void {
         _ = ctx;
         _ = page;
     }
 
-    /// A list no CALL can fill.
-    fn render_size(
-        ctx: t.HandlerContextType(PrefetchSize, Data, Status),
-        page: *t.Page,
-    ) void {
-        _ = ctx;
-        _ = page;
+    /// A field that is `List`. As a list of rows it is a read, and not
+    /// the one the prefetch returns.
+    fn render_list_type(comptime List: type) type {
+        const PrefetchList = struct { item: List };
+        return struct {
+            fn render(ctx: t.HandlerContext(PrefetchList, Data, Status), page: *t.Page) void {
+                _ = ctx;
+                _ = page;
+            }
+        };
     }
 
     /// A read whose name does not fit.
     fn render_key(
-        ctx: t.HandlerContextType(PrefetchKey, Data, Status),
+        ctx: t.HandlerContext(PrefetchKey, Data, Status),
         page: *t.Page,
     ) void {
         _ = ctx;
@@ -312,7 +356,7 @@ const mistakes = struct {
 
     /// Text in a row that a phase could write over.
     fn render_row_mutable(
-        ctx: t.HandlerContextType(PrefetchMutable, Data, Status),
+        ctx: t.HandlerContext(PrefetchMutable, Data, Status),
         page: *t.Page,
     ) void {
         _ = ctx;
@@ -321,7 +365,7 @@ const mistakes = struct {
 
     /// A row with a field no column gives.
     fn render_column(
-        ctx: t.HandlerContextType(PrefetchColumn, Data, Status),
+        ctx: t.HandlerContext(PrefetchColumn, Data, Status),
         page: *t.Page,
     ) void {
         _ = ctx;

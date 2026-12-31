@@ -709,8 +709,7 @@ pub const Kind = enum(u16) {
     action_in_two_languages,
     zig_beside_typescript,
     prefetch_struct_unread,
-    phase_try,
-    phase_catch_silent,
+    prefetch_field_unread,
     zig_handle_left_out,
     action_name_uppercase,
     action_name_starts_with_digit,
@@ -1292,20 +1291,13 @@ const texts_annotation = .{
             "build writes them down for the server, which names a CALL's rows by them",
         "declare the struct in the action's file, public, with a field for each read",
     ),
-    .phase_try = error_text(
-        "a phase of a Zig action has a `try`",
-        "it would return the error, and a phase returns none",
-        "a phase always ends with an answer of its own; a function it calls may return " ++
-            "an error, and the phase settles it",
-        "settle the error in the phase: {name}",
-    ),
-    .phase_catch_silent = error_text(
-        "a phase of a Zig action throws an error away",
-        "`{name}` says nothing",
-        "nobody would learn that something went wrong, or, after `unreachable`, the " ++
-            "program would end with every other request it holds",
-        "settle the error where it is caught: a route returns null, a handle returns a " ++
-            "status, a render puts something on the page",
+    .prefetch_field_unread = error_text(
+        "a field of a Zig [prefetch]'s struct is no read",
+        "no read gives `{name}` this type",
+        "each field of that struct is filled by a read of its own: one row, or a list " ++
+            "of them that no phase can write on",
+        "write `?Row` for one row, or `[]const Row` for a list, `Row` a struct with a " ++
+            "field for each column; a value that is no row belongs in the route's data",
     ),
     .zig_handle_left_out = error_text(
         "a Zig action leaves its [handle] out",

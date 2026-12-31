@@ -16,8 +16,8 @@ pub const Prefetch = struct {
 
 pub const Data = struct { code: []const u8 };
 
-pub const Request = t.RequestContextType(Data);
-pub const Context = t.HandlerContextType(Prefetch, Data, Status);
+pub const Request = t.RequestContext(Data);
+pub const Context = t.HandlerContext(Prefetch, Data, Status);
 
 /// How long a code is good for, in milliseconds.
 const code_life_ms = 10 * 60 * 1000;

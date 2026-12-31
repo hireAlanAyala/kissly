@@ -43,6 +43,11 @@
 #   build test-zig-adapter  CI's test job: the Zig sidecar's adapter
 #                         (packages/zig/, working, not official) over a
 #                         project of its own, and the program over a pipe
+#   build test-adapter-replay
+#                         CI's test job: the first app in TypeScript on a
+#                         real server, each CALL it answered given to the
+#                         Zig one, every byte compared
+#                         (src/adapter_replay.zig)
 #   build scripts -- coverage --skip-kcov
 #                         what CI's coverage job runs under kcov, without
 #                         it: each fuzzer with that job's events and its
@@ -163,6 +168,7 @@ gates_together=(
     "build test-sidecar"
     "build test-adapter"
     "build test-zig-adapter"
+    "build test-adapter-replay"
     "build test-surface"
     "build test-install"
     "build test-rust"

@@ -26,55 +26,48 @@ pub fn QueryType(comptime Row: type) type {
     };
 }
 
-/// One read of a list: its number, its row, and how many it may give.
-pub fn QueryAllType(comptime Row: type, comptime max: u32) type {
+/// One read of a list: its number, in its type the row, and the most rows
+/// it may give.
+pub fn QueryAllType(comptime Row: type) type {
     return struct {
         number: u8,
+        max: u32,
 
         pub const row = Row;
-        pub const rows_max = max;
         pub const mode: wire.QueryMode = .query_all;
     };
 }
 
-/// The rows of a read of a list, at most `max` of them, held whole.
-pub fn BoundedListType(comptime Row: type, comptime max: u32) type {
-    if (max == 0) @compileError("a list of at most 0 rows holds none");
-    return struct {
-        const List = @This();
+/// What fills a field of a prefetch's struct: one row, `?Row`, or a list
+/// of them, `[]const Row`. Null for a field of any other type.
+pub const Read = struct {
+    row: type,
+    list: bool,
 
-        rows: [max]Row = undefined,
-        len: u32 = 0,
-
-        pub const list_row = Row;
-        pub const list_max = max;
-
-        pub fn slice(list: *const List) []const Row {
-            assert(list.len <= max);
-            return list.rows[0..list.len];
-        }
-    };
-}
-
-/// Whether `Some` is a `BoundedListType`.
-pub fn list_is(comptime Some: type) bool {
-    return @typeInfo(Some) == .@"struct" and @hasDecl(Some, "list_row") and
-        @hasDecl(Some, "list_max");
-}
+    pub fn of(comptime Field: type) ?Read {
+        const Child, const list = switch (@typeInfo(Field)) {
+            .optional => |info| .{ info.child, false },
+            // Not a slice that a phase could write on: what it wrote, a
+            // later one would read.
+            .pointer => |info| if (info.size == .slice and info.is_const)
+                .{ info.child, true }
+            else
+                return null,
+            else => return null,
+        };
+        return if (@typeInfo(Child) == .@"struct") .{ .row = Child, .list = list } else null;
+    }
+};
 
 /// What a prefetch returns: the fields of `Prefetch`, each the read that
-/// fills it. A field `?Row` is filled by a `query` of `Row`, one that is
-/// a list by a `query_all` of its row and its length; another row or
-/// another length does not compile.
+/// fills it. A field `?Row` is filled by a `query` of `Row`, a field
+/// `[]const Row` by a `query_all`; another row does not compile.
 pub fn QueriesType(comptime Prefetch: type) type {
     const fields = comptime prefetch_fields(Prefetch);
     var made: [fields.len]std.builtin.Type.StructField = undefined;
     for (fields, &made) |field, *out| {
-        const Child = @typeInfo(field.type).optional.child;
-        const Marker = if (list_is(Child))
-            QueryAllType(Child.list_row, Child.list_max)
-        else
-            QueryType(Child);
+        const read = Read.of(field.type).?;
+        const Marker = if (read.list) QueryAllType(read.row) else QueryType(read.row);
         out.* = .{
             .name = field.name,
             .type = Marker,
@@ -110,13 +103,11 @@ pub fn prefetch_fields(comptime Prefetch: type) []const std.builtin.Type.StructF
                 @typeName(Prefetch), field.name.len, wire.prefetch_key_max,
             }));
         }
-        const info = @typeInfo(field.type);
-        const read = info == .optional and @typeInfo(info.optional.child) == .@"struct";
-        if (!read) @compileError("the field `" ++ field.name ++ "` of " ++ @typeName(Prefetch) ++
-            " is not a read: write `?Row` for one row, or `?t.BoundedListType(Row, max)` for " ++
-            "a list. A value that is no row belongs in the route's data");
-        const Child = info.optional.child;
-        row_check(if (list_is(Child)) Child.list_row else Child);
+        const read = Read.of(field.type) orelse @compileError("the field `" ++ field.name ++
+            "` of " ++ @typeName(Prefetch) ++ " is a " ++ @typeName(field.type) ++ ", which no " ++
+            "read gives: write `?Row` for one row, or `[]const Row` for a list. A value that " ++
+            "is no row belongs in the route's data");
+        row_check(read.row);
     }
     return fields;
 }
@@ -169,16 +160,17 @@ pub const Storage = struct {
     }
 
     /// Every row, at most `max` of them: one more fails the request, so
-    /// the SQL has a LIMIT that `max` holds.
+    /// the SQL has a LIMIT of no more than `max`.
     pub fn query_all(
         storage: *Storage,
         comptime Row: type,
         comptime max: u32,
         sql: []const u8,
         parameters: anytype,
-    ) QueryAllType(Row, max) {
+    ) QueryAllType(Row) {
         comptime row_check(Row);
-        return .{ .number = storage.ask("storage.query_all", sql, parameters) };
+        if (max == 0) @compileError("storage.query_all: a list of at most 0 rows holds none");
+        return .{ .number = storage.ask("storage.query_all", sql, parameters), .max = max };
     }
 
     /// The read's number, from 0. Of one that was refused it means
