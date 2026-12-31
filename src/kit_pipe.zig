@@ -821,8 +821,9 @@ const Pipe = struct {
     fn nothing_left(pipe: *Pipe, prng: *stdx.PRNG) !void {
         const finding = &pipe.findings;
         if (pipe.leaves_absent()) |reason| {
-            // The build was held to it: the copy has no such action.
-            finding.set(.nothing_left, .{ .verdict = .met, .words = print(
+            // The build was held to it: the copy has no such action. Why it
+            // has none is the author's word, and no evidence.
+            finding.set(.nothing_left, .{ .verdict = .declared, .words = print(
                 pipe.arena,
                 "not asked: the adapter's copy of the app has no .{s}, and its author says " ++
                     "the language cannot write one: {s}",

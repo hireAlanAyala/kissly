@@ -94,10 +94,18 @@ differ, this section holds.
   process). `db` is not asked: the build already has it used for nothing
   but its calls. A language that cannot write the action names it in
   `absent` with the reason, its copy is held to having none, and the
-  report says the rule is met by that and on whose word. The control keeps
+  report shows the rule as declared, never as met: an author's word is
+  not evidence. The control keeps
   the text in a variable of the file instead. In a TypeScript project
   that is not a module the line that adds a field does nothing and says
   nothing: the field is not kept, and the developer is not told.
+- **Left open on purpose: handle and render of one request share its
+  body and rows**, so a change made in handle is seen in render. It stays
+  inside one request, and closing it would cost every request, so nothing
+  is frozen or copied. Rough figures, taken on a busy development
+  computer and not a measurement: freezing one row under a microsecond,
+  50 rows about 9, 500 rows about 70; a copy for render several times
+  that. To be measured on a rented machine if anyone wants it closed.
 - **Not built yet**: the limits, malformed CALLs, memory over a long run,
   the kept answers (each naming its rule), the failure kinds, an author's
   three faults, the transfer test through an adapter's loop, the share

@@ -540,7 +540,7 @@ const _noPackNames: readonly string[] = Object.freeze([]);
 // life of the process, their fields set again for each CALL: a field an
 // action added would still be there for the next visitor's request. They
 // are sealed, as `random` and `db` are, so the line that adds one throws
-// (`givenNote` says what to do instead). Sealing costs a CALL nothing.
+// (`givenNote` says what to do instead).
 const _handleCtx: any = Object.seal({
   action: "", id: "", now: 0, now_us: 0, visitor: null, user: null, random: _random, call: null,
   data: {}, packs: packsNone,
@@ -1078,16 +1078,19 @@ function rowMissingNote(e: any, prefetched: Record<string, unknown>): string {
   return `. Found no row: ${missing.map((key) => `\`${key}\``).join(", ")}${listMeant(name)}`;
 }
 
-/// An action puts a field of its own on something a phase is given: the
-/// engine names the field, and this why it is refused and what to write
-/// instead. Empty for anything else thrown.
+/// An action puts a field on an object that takes none: the engine names
+/// the field, and this what to write if the object is one a phase is
+/// given. It may be the developer's own frozen object, which the engine's
+/// words do not tell apart, so the note says "if". Empty for anything else
+/// thrown, and for a field that is an index: that is a list added to (the
+/// empty rows, or a list of theirs), and there is no name to pass.
 function givenNote(e: any): string {
   if (!(e instanceof TypeError)) return "";
   const name = /^Cannot add property (.+), object is not extensible$/.exec(e.message)?.[1];
-  if (name === undefined) return "";
-  return `. What a phase is given (\`ctx\`, \`random\`, \`db\`) takes no field of yours: ` +
-    `it would still be there for the next visitor's request. Pass \`${name}\` to the ` +
-    `function that needs it, or work it out again from the rows`;
+  if (name === undefined || /^\d+$/.test(name)) return "";
+  return `. If this is \`ctx\`, \`random\` or \`db\`: what a phase is given takes no field ` +
+    `of yours, because it would still be there for the next visitor's request. Pass ` +
+    `\`${name}\` to the function that needs it, or work it out again from the rows`;
 }
 
 /// Run `handle` (and `render`, for a request) and build the RESULT. A

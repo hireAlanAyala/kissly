@@ -702,8 +702,11 @@ fn path_under(folders: []const []const u8, path: []const u8) bool {
 /// - `met`, `not_met`: the kit ran its test.
 /// - `not_checked`: the kit has no test for the rule yet. The kit's fault,
 ///   never the adapter's.
+/// - `declared`: the kit did not ask, on the author's word that the language
+///   cannot write what the test needs. An author's word is not evidence, so
+///   it is never `met`.
 /// - `not_run`: the kit has the test and this run left it out.
-pub const Verdict = enum { met, not_met, not_checked, not_run };
+pub const Verdict = enum { met, not_met, not_checked, declared, not_run };
 
 /// What the kit found for one of the rules it checks.
 pub const Finding = struct {
@@ -777,6 +780,7 @@ fn report_write_to(
                     .met => "met",
                     .not_met => "NOT MET",
                     .not_checked => "NOT CHECKED",
+                    .declared => "declared",
                     .not_run => "not run",
                 },
                 finding.words,
@@ -815,12 +819,14 @@ fn report_write_to(
     for (std.enums.values(Class)) |class| {
         const of = counts.get(class);
         try writer.print(
-            "{s}: {d} met, {d} NOT MET, {d} NOT CHECKED (the kit has no test yet), {d} not run\n",
+            "{s}: {d} met, {d} NOT MET, {d} NOT CHECKED (the kit has no test yet), " ++
+                "{d} declared, {d} not run\n",
             .{
                 @tagName(class),
                 of.get(.met),
                 of.get(.not_met),
                 of.get(.not_checked),
+                of.get(.declared),
                 of.get(.not_run),
             },
         );
@@ -1101,8 +1107,8 @@ test "kit: the report counts met, not met, not checked and not run apart, by cla
         \\clock           partly: timers are not withheld
         \\one-core        enforced
         \\
-        \\correctness: 0 met, 1 NOT MET, 1 NOT CHECKED (the kit has no test yet), 1 not run
-        \\quality: 1 met, 0 NOT MET, 0 NOT CHECKED (the kit has no test yet), 0 not run
+        \\correctness: 0 met, 1 NOT MET, 1 NOT CHECKED (the kit has no test yet), 0 declared, 1 not run
+        \\quality: 1 met, 0 NOT MET, 0 NOT CHECKED (the kit has no test yet), 0 declared, 0 not run
         \\declared by the author: 1 enforced, 1 partly, 0 no
         \\
     , report);

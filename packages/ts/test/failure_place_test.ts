@@ -44,6 +44,8 @@ export const leaves = () => { later(); return "ok"; };
 async function later() { throw new Error("late"); }
 export const fine = () => "ok";
 export const adds = (ctx: any) => { ctx.total = 5; return "ok"; };
+export const own = () => { const mine: any = Object.freeze({}); mine.total = 5; return "ok"; };
+export const pushes = (ctx: any) => { ctx.rows.push(5); return "ok"; };
 `;
 const names = [...source.matchAll(/^export const (\w+)/gm)].map((match) => match[1]);
 const OperationValues = Object.fromEntries(names.map((name, index) => [name, index + 1]));
@@ -142,10 +144,17 @@ console.log("a handler that threw:");
       "row, or null: for a list, write db.queryAll, its SQL ending with LIMIT and a number " +
       "(at src/a.ts:10:57)"],
     ["adds", "a field put on the context: why not, and what to write instead",
-      "Cannot add property total, object is not extensible. What a phase is given (`ctx`, " +
-      "`random`, `db`) takes no field of yours: it would still be there for the next visitor's " +
-      "request. Pass `total` to the function that needs it, or work it out again from the rows " +
-      "(at src/a.ts:16:41)"],
+      "Cannot add property total, object is not extensible. If this is `ctx`, `random` or `db`: " +
+      "what a phase is given takes no field of yours, because it would still be there for the " +
+      "next visitor's request. Pass `total` to the function that needs it, or work it out again " +
+      "from the rows (at src/a.ts:16:41)"],
+    ["own", "a field put on the developer's own frozen object: the same words, which say if",
+      "Cannot add property total, object is not extensible. If this is `ctx`, `random` or `db`: " +
+      "what a phase is given takes no field of yours, because it would still be there for the " +
+      "next visitor's request. Pass `total` to the function that needs it, or work it out again " +
+      "from the rows (at src/a.ts:17:70)"],
+    ["pushes", "a row added to the empty rows: the engine's words alone",
+      "Cannot add property 0, object is not extensible (at src/a.ts:18:48)"],
   ];
   const { texts, stderr } = answers(
     [...throwing.map(([operation]) => operation), "long", "sdk", "returns"], {});
