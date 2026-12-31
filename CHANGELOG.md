@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#239](https://github.com/hireAlanAyala/kissly/pull/239)
+- [#240](https://github.com/hireAlanAyala/kissly/pull/240)
 
   After somebody signs out, Back no longer shows their private pages. The browser showed them
   whole and did not ask the server.
