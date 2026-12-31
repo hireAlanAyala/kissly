@@ -152,6 +152,8 @@ interface Run {
   /** Its function has settled: no query of the run is handed over
    *  after it (one queued and not yet sent is refused). */
   returned: boolean;
+  /** The first of its queries that failed, in words, or null. */
+  queryFailed: string | null;
 }
 
 const decoder = new TextDecoder();
@@ -247,7 +249,7 @@ export class WorkerHost {
       "this process's: its handlers are not the ones the server was built with");
     const run: Run = {
       call, worker, controller: new AbortController(), queries: 0, queue: Promise.resolve(),
-      standing: null, returned: false,
+      standing: null, returned: false, queryFailed: null,
     };
     this.run = run;
     actionRuns(worker);
@@ -285,8 +287,8 @@ export class WorkerHost {
       const failureClass = failureClassOf(e);
       const place = thrownPlace(e);
       const text = decoder.decode(textCut(encoder.encode(thrownWords(e)), failure_text_max));
-      this.report(`[worker] .${run.worker} failed (${failureClass}): ${text}${placeSaid(place)}`);
-      // For the server's log, the failure record and the failure action.
+      // For the server's log, the failure record and the failure action:
+      // said here too it would read as two failures (`slotFinish`).
       result = { kind: "failed", failureClass, place, text };
     }
     // A query the function did not wait for may stand: the slot's answer
@@ -309,12 +311,22 @@ export class WorkerHost {
 
   private slotFinish(run: Run, result: WorkerResult): void {
     if (!this.slots.cancelled(run.call)) {
-      // A failure, of any class, is reported already (`execute`), and
-      // the process takes its next run (the header says why).
+      // A failure, of any class, is the server's to log, and the process
+      // takes its next run (the header says why).
       this.slots.finish(run.call, this.resultEncode(run.call.requestId, result));
+      // One that caught a failed query and went on: the server has no
+      // failure to log, and SQL with a mistake in it would pass unseen.
+      if (result.kind !== "failed" && run.queryFailed !== null) {
+        this.report(`[worker] .${run.worker} went on after a query failed: ${run.queryFailed}`);
+      }
       return;
     }
     this.ended = run.call;
+    // Not sent to the server, so nothing else says it.
+    if (result.kind === "failed") {
+      this.report(`[worker] .${run.worker} failed (${result.failureClass}): ${result.text}` +
+        placeSaid(result.place));
+    }
     this.report(`[worker] .${run.worker} ended after the server stopped its run: its result ` +
       "is not sent, and this process exits; the next run starts in a fresh one");
     this.slots.finishNothing(run.call);
@@ -357,6 +369,7 @@ export class WorkerHost {
     const answer = run.queue.then(() => this.queryNow(run, text, params, mode, refused))
       .catch((error: Error) => {
         if (error !== refused) error.stack = asked.stack;
+        run.queryFailed ??= thrownWords(error) + placeSaid(thrownPlace(error));
         throw error;
       });
     run.queue = answer.then(() => {}, () => {});
@@ -513,7 +526,7 @@ export class WorkerHost {
     let rows: any[];
     try {
       const dv = new DataView(rowSet.buffer, rowSet.byteOffset, rowSet.byteLength);
-      rows = readRowSet(dv, 0, `a row of \`${sqlShown(sql)}\``).result?.rows || [];
+      rows = readRowSet(dv, 0, `a row of \`${sqlShown(sql)}\``, mode === "query").result?.rows || [];
     } catch (e: any) {
       // A whole number this language would round (serde.ts): the answer
       // was read, and the refusal is the query's.

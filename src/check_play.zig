@@ -12,6 +12,7 @@ const App = @import("app.zig");
 const check_before = @import("check_before.zig");
 const check_failure = @import("check_failure.zig");
 const check_lists = @import("check_lists.zig");
+const check_names = @import("check_names.zig");
 const check_notes = @import("check_notes.zig");
 const check_refusal = @import("check_refusal.zig");
 const check_run = @import("check_run.zig");
@@ -91,6 +92,7 @@ pub fn test_read(
     content: []const u8,
     refusals: *check_refusal.Refusals,
 ) !TestRead {
+    refusals.names = check_names.of(App);
     const written = try check_steps.parse(arena, content, refusals) orelse {
         return .{ .plays = &.{}, .written = null };
     };
@@ -221,7 +223,7 @@ pub fn lists_read(arena: std.mem.Allocator, storage: *App.Storage) ![]check_list
             .content = try file_read(arena, path),
             .written = null,
             .values = &.{},
-            .refusals = .{},
+            .refusals = .{ .names = check_names.of(App) },
         };
         list.written = try check_steps.parse_list(arena, list.content, &list.refusals);
         if (!check_steps.name_valid(list.name)) list.refusals.add(

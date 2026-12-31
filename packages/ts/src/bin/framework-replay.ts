@@ -66,7 +66,10 @@ try {
   process.exit(2);
 }
 
-const answer = sidecarDispatch(registry, replayReport);
+// `check` reads what the handlers of a failed test print
+// (src/check_printed.zig), and has said why the CALL failed already.
+const quiet = process.env.FRAMEWORK_REPLAY_QUIET === "1";
+const answer = sidecarDispatch(registry, quiet ? () => {} : replayReport);
 /** Written before the answer is: the process is killed at any time. */
 const answerSeen: typeof answer = (...call) => {
   const answered = answer(...call);

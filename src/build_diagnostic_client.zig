@@ -684,12 +684,20 @@ pub const texts_code = .{
         "write the name as in the action's annotations",
     ),
     .client_function_unknown = error_text(
-        "a handler calls a function that nothing defines",
+        "a page calls a function that nothing defines",
         "nothing is named `{name}`",
         "no signals script of this file has a function of this name, no file of `assets/` says " ++
-            "it and no browser has it: the handler would throw, and do nothing",
+            "it and no browser has it: the call would throw, and what follows it not run",
         "write it in a signals script of this file, `function {name}() {}`. A method of the " ++
             "element is `this.{name}()`; what the build cannot see is `window.{name}()`",
+    ),
+    .client_signal_unknown = error_text(
+        "`page.sig` gives a signal that no page has",
+        "nothing declares `{name}`",
+        "no signals script of the project declares a signal of this name: the browser has " ++
+            "nothing to set, and the page would not change",
+        "write the signal's name as in its `sig`, or declare it in the page's signals " ++
+            "script, `sig {name} = \"\";`",
     ),
     .client_event_unknown = error_text(
         "a handler of an event that no browser has",

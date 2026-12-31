@@ -719,7 +719,8 @@ export function prefetchedRead(
     try {
       const dv = new DataView(args.buffer, args.byteOffset + pos, args.byteLength - pos);
       const read = readRowSet(
-        dv, 0, `${info.mode === "query" ? "the row" : "a row"} of ${JSON.stringify(info.key)}`);
+        dv, 0, `${info.mode === "query" ? "the row" : "a row"} of ${JSON.stringify(info.key)}`,
+        info.mode === "query");
       rows = read.result.rows;
       pos += read.offset;
     } catch (e: any) {

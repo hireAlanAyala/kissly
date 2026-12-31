@@ -57,9 +57,10 @@ function rowSet(columns: string[], rows: Cell[][]): Buffer {
   return Buffer.concat(parts);
 }
 
-function read(columns: string[], rows: Cell[][], what?: string): any[] {
+function read(columns: string[], rows: Cell[][], what?: string, one?: boolean): any[] {
   const bytes = rowSet(columns, rows);
-  return readRowSet(new DataView(bytes.buffer, bytes.byteOffset, bytes.length), 0, what).result.rows;
+  return readRowSet(new DataView(bytes.buffer, bytes.byteOffset, bytes.length), 0, what, one)
+    .result.rows;
 }
 
 function thrown(run: () => unknown): Error | null {
@@ -89,6 +90,17 @@ const plain = { id: 7, maybe: null };
   const list = read(["id"], [[1], [2]], 'a row of "items"');
   check("every row of a list", list.every((item) =>
     thrown(() => item.total)?.message === 'a row of "items" has no column "total"; it has id'));
+  // `db.query` written for a list: the words say what a list needs.
+  const [one] = read(["id", "name"], [[1, "Milk"]], 'the row of "items"', true);
+  const list_needs = ". db.query gives one row, or null: for a list, write db.queryAll, its SQL " +
+    "ending with LIMIT and a number";
+  for (const name of ["map", "length", "forEach", "filter"]) {
+    check(`a list's \`${name}\` of the row of a db.query`, thrown(() => one[name])?.message ===
+      `the row of "items" has no column "${name}"; it has id, name${list_needs}`);
+  }
+  check("another name says nothing of lists", thrown(() => one.nme)?.message ===
+    'the row of "items" has no column "nme"; it has id, name');
+  check("nor does a row of a list", !thrown(() => list[0].map)?.message.includes("queryAll"));
   const wide = read(Array.from({ length: columns_max }, (_, i) => `a_column_of_a_long_name_${i}`),
     [Array(columns_max).fill(1)]);
   const long = thrown(() => wide[0].nope)?.message ?? "";

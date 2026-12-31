@@ -37,6 +37,7 @@ export const throws_causes = () => { throw new Error("fetch failed", { cause: ne
 export const address = () => { throw new Error("Failed to parse URL from undefined/charge"); };
 export const long = () => { throw new Error("é".repeat(5000)); };
 export const row = (ctx: any) => { ctx.prefetched.item.name; };
+export const list = (ctx: any) => { ctx.prefetched.item.map((item: any) => item.name); };
 export const sdk = (_ctx: any, db: any) => { db.execute("DELETE FROM t WHERE id = ?1", [undefined]); };
 export const returns = () => ({ stat: "ok" });
 export const leaves = () => { later(); return "ok"; };
@@ -132,6 +133,10 @@ console.log("a handler that threw:");
       "part of the address is undefined: is an environment variable not set? (at src/a.ts:7:38)"],
     ["row", "a row that is not there: the query that found none",
       "Cannot read properties of null (reading 'name'). Found no row: `item` (at src/a.ts:9:56)"],
+    ["list", "a list's method of a row that is not there: what a list needs",
+      "Cannot read properties of null (reading 'map'). Found no row: `item`. db.query gives one " +
+      "row, or null: for a list, write db.queryAll, its SQL ending with LIMIT and a number " +
+      "(at src/a.ts:10:57)"],
   ];
   const { texts, stderr } = answers(
     [...throwing.map(([operation]) => operation), "long", "sdk", "returns"], {});
@@ -145,7 +150,7 @@ console.log("a handler that threw:");
       longText > failure_text_max - 2, long.slice(-60));
   check("what the SDK refuses is at the line that called it",
     sdk.startsWith("[handle] .sdk: db.execute: ?1 is undefined") &&
-      sdk.endsWith(" (at src/a.ts:10:49)"), sdk);
+      sdk.endsWith(" (at src/a.ts:11:49)"), sdk);
   check("what is refused after the handler returned has no place, and names no line of ours",
     returns.startsWith("[handle] .returns: ") && !returns.includes(" (at "), returns);
   check("the stack printed names the project's own files",
@@ -157,13 +162,13 @@ console.log("a promise a handler left:");
   const failing = answers(["fine", "leaves", "fine"], { [left_fails_variable]: "1" });
   check("under `check` it fails the action that ran, and no other",
     failing.texts.join("|") === "|[action] .leaves: a promise failed that nobody waits for: late " +
-      "(at src/a.ts:13:32)|", failing.texts.join("|"));
+      "(at src/a.ts:14:32)|", failing.texts.join("|"));
   const live = answers(["leaves", "fine"], {});
   check("else the answer is the handler's, and the next CALL is answered",
     live.flags.length === 2 && live.flags.every((flag) => flag === ResultFlag.success),
     live.flags.join());
   check("and it is said, with its line, the action and what to do",
-    live.stderr.includes("error: a promise that a handler left failed: late (at src/a.ts:13:32)\n" +
+    live.stderr.includes("error: a promise that a handler left failed: late (at src/a.ts:14:32)\n" +
       "  = after: .leaves, the last to run\n") && live.stderr.includes("[worker]"), live.stderr);
 }
 

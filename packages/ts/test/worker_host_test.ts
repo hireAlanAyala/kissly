@@ -503,10 +503,8 @@ function resultOf(region: Region, slot: number, requestId: bigint): Buffer | nul
     check("a refused query's stack starts at the worker's line",
       String(seen.line).includes("worker_host_test.ts"), String(seen.line));
   }
-  check("and it is reported, with its class",
-    reported.some((line) =>
-      line.startsWith("[worker] .boom failed (threw): the provider is down (at ")),
-    String(reported.at(-1)));
+  check("and none is printed: the server, which has it, says it in its log",
+    !reported.some((line) => line.includes("failed (")), String(reported.at(-1)));
 }
 
 // --- A run that failed, of any class, costs its process nothing: the
@@ -607,6 +605,9 @@ for (const [idle_ms, wait] of [[0, 0], [9.9, 0], [10, 1], [999, 1], [1_000, 5], 
   check("a query the server could not run rejects, with the reason and the SQL",
     seen.refused === "db.query: no such column: x: SELECT n FROM t WHERE x",
     String(seen.refused));
+  check("and, caught, it is printed once, with the line that asked", reported.at(-1)?.startsWith(
+    "[worker] .reads went on after a query failed: db.query: no such column: x: " +
+    "SELECT n FROM t WHERE x (at ") === true, String(reported.at(-1)));
 }
 
 // --- A row's whole number a JS number does not hold exactly: the query
@@ -805,6 +806,25 @@ for (const [idle_ms, wait] of [[0, 0], [9.9, 0], [10, 1], [999, 1], [1_000, 5], 
     "the run of .asks_once has ended: its timeout passed, or it made too many queries"),
     String(seen.waited));
   check("and the run finishes with nothing", answerOf(region, 0)?.length === 0);
+}
+
+// --- A run that fails after the stop: the server gets nothing of it, so
+// the process prints it, before its last line.
+{
+  const { region, host } = regionWithHost();
+  workerFunctions.fails_late = {
+    fn: async (_ctx: any, db: any) => {
+      await db.query("SELECT n FROM t WHERE id = ?1", [1]);
+    },
+    timeout_ms: 30_000, failed: "note_failed", operations: [],
+  };
+  const g = dispatch(region, 0, mine, 64n, "fails_late", "{}");
+  await pump(host, () => word(region, 0, HandoffRegion.turn) === g + 1n);
+  stop(region, 0);
+  await pump(host, () => !host.running && answerOf(region, 0) !== null);
+  check("a failure the server is not sent is printed, with its class",
+    reported.at(-2)?.startsWith("[worker] .fails_late failed (threw): db.query: ") === true,
+    String(reported.at(-2)));
 }
 
 // --- The native code refuses a QUERY_RESULT that is not the query's.
