@@ -56,5 +56,14 @@ In Zig a crash also ends the program and not only the request.
 
 ## Where it stands
 
-Zig is built this way from the start. In TypeScript the build does not refuse
-a `throw` in a phase yet.
+Zig is built this way from the start. TypeScript owes three things:
+
+- [ ] The build refuses a `throw` written in a phase, and a catch that says
+  nothing.
+- [ ] **Every action writes its `handle`** (owner, 2026-12-31). Today one that
+  decides nothing may leave it out, and Kissly answers `"ok"` for it: a phase
+  that says nothing. The refusal shows the line to write,
+  `export function handle() { return "ok"; }`. The examples, the template and
+  `../guide/actions.md` change with it.
+- [ ] The rows a write expects become an option of `db.execute`, in every
+  language: `db.execute(sql, [...], { rows: 1 })` in place of `.expectRows(1)`.
