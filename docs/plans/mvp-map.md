@@ -23,7 +23,7 @@ Work in one row goes on side by side; a row waits for the one above.
 
 | Days | What | Why then |
 |---|---|---|
-| to 4 Jan | **Land what is open, begin nothing large.** `dev` repaints the open page (#218, in); the groundwork for the core (#219, in); `kissly benchmark` after a second attack | Open branches grow old, and the core touches the same files |
+| to 4 Jan | **Land what is open, and go on with the core** (owner, 2026-12-30: now, as so much waits on it). `dev` repaints the open page (#218, in); the groundwork for the core (#219, in); `kissly benchmark` after a second attack | Open branches grow old, and the core touches the same files |
 | 5 to 8 Jan | **The core, and TypeScript on it** (`sidecar-core.md`, steps 3 to 6). Beside it: TigerBeetle's fifteen faults that are still ours; the errors somebody new meets first (`errors.md`) | The core is the largest risk left, so it comes first and has the most days to be watched |
 | 9 to 12 Jan | **The core attacked, compared with the old one, watched**; then the checksum removed (step 7). Beside it: what we measure of Kissly itself (`measuring.md`) | The checksum goes only after days in which it caught nothing |
 | 13 to 14 Jan | **Brand-new machines** (`fresh-machines.md`) and **experiment 2**, a new application from the guide alone: the rehearsal | Both must try what the person gets |
@@ -97,9 +97,14 @@ that we want to do plugins"):
 3. **Zig in the sidecar, done correctly**: a whole adapter that passes what
    TypeScript's does (`adapter-kit.md`).
 4. **Plugins**, which are written in Zig and so rest on the three before.
+   - Once that system is done: **the code map as a plugin**, so that any project can
+     have it (owner, 2026-12-31). Until then it is a one-off page, and nothing is
+     built for it (`code-map.md`, "As a plugin").
 
 After that person: the rest of stage 3, experiment 3 with the Next.js
-comparison, and rows compared with files.
+comparison, and rows compared with files. And **less on the server's disk**
+(owner, 2026-12-30): what can be copied to a bucket and fetched when it is
+wanted (`todo.md`, "What a server keeps on its disk").
 **Before anyone puts a site online that matters**: experiment 4, the owner's own
 application on a real server.
 
@@ -346,15 +351,6 @@ An experiment that shows one of these is needed moves it to stage 4.
 - **Kept, and waiting for an application that needs them**
   (`ideas-kept-and-dropped.md`): `pack.info`, a stored file's size and kind;
   a mark for a part of a page that an update leaves alone.
-- **What touches what, asked on the command line** (`code-map.md`; owner,
-  2026-12-30): name a column, an action, a worker or a page, and the answer is
-  data that a language model can understand: what changes it, what reads it, who
-  asks for it. Sketched as `kissly touches`; the name, the form of the output
-  and its place in the order are open (`copies-that-must-agree.md`, "As data").
-  Then the same answers drawn, beside the Next.js comparison; the drawn map may
-  run partly on the command (the owner's idea, not settled). A list like it did
-  not clearly help six readers, so it is tried on changes before anything is
-  built: the owner said to run that trial, 2026-12-30, and it is under way.
 - **A level for the agent file** (owner, 2026-12-29): built. The person says
   how much time and money to trade for correctness, and a project's `AGENTS.md`
   asks for that much. Before, every project was asked for the whole loop.
@@ -420,6 +416,7 @@ new to say.
 | What | Why | Instead |
 |---|---|---|
 | **Live updates by row**: a live page follows the rows it shows, and not their tables (owner, 2026-12-30) | A page can already follow one part alone, at once or on a timer. The gain left is small, and a mistake would show old data with nothing said | A live action for the part: [Update one part of a page](../guide/update-one-part.md). On a timer, where more than 64 pages are open at once: the same action without `// live`. The reasons in full: [`live-1000.md`](live-1000.md), "Not planned" |
+| **What touches what, on the command line**, sketched as `kissly touches` (owner, 2026-12-31) | Tried on changes to a shop of 158 files: an agent with `grep` alone found all eight mistakes, so the command had nothing to add. An action is one small file with its SQL written out in it. A much larger application was not tried | `reads` lines in `audit.txt`, beside `writes`: `grep "^reads.*orders.status" audit.txt`. The trial, and what it does not show: [`copies-that-must-agree.md`](copies-that-must-agree.md), "What the trial said" |
 
 ## Done
 

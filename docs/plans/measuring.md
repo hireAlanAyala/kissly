@@ -39,6 +39,11 @@ measured by hand only: last on 2026-12-25, over 300 commits ago
   - A fault in the command would hide a slowdown from us and from users alike.
     Before a release its figures are held against another load program once.
   - `at least` figures are kept as such, and never drawn as a peak.
+  - **A page of 2, 16 and 100 KB beside them** (owner's question, 2026-12-31). What
+    is done to every byte of a page (the search for control characters, twice; the
+    checksum, twice; the copies) shows only as pages grow. The search was mended in
+    #204, a 16 KB page 47% faster, and no kept number would show it come back.
+    The search itself, 16 KB, is timed beside the bridge's parts.
 - [ ] 2. **The steps of a save**: the wait for its turn, the SQL, the write to
   disk. `kissly benchmark` sees a whole action and not these. The server's tracer
   has spans for its stages: use them before anything new is made.
@@ -97,3 +102,16 @@ One reading says little. Over the last 40 changes, the tenth part's edges:
   yesterday only, many small losses pass one at a time.
 - **Figures to trust**: the whole application on a rented machine before each
   release, for well under a dollar.
+
+## Three places, never mixed (owner, 2026-12-31)
+
+- **A developer's machine** says whether something is correct, never how fast it is.
+  Its processors, its Linux and what else runs on it are not production's.
+- **A rented machine of production's own plan** gives every speed that is quoted or
+  decides something. A cloud's "2 cores" are often one core with two threads: say which.
+- **The live site** is the last check after a deploy.
+
+A figure carries its machine, its build and what was full. Old and new take turns on one
+machine; two days or two machines are never compared. What is expected is written down
+before the run. Code about waiting, threads or shared memory is also run on two threads
+of one core and on one processor before it is merged.

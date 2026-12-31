@@ -1,9 +1,9 @@
 //! What the build tells the list an auditor reads (`audit_facts.zig`),
 //! from the code alone: the statuses each action can answer, every
 //! `assert`, what the schema holds, the columns whose `CHECK` lists their
-//! values, and the actions that write each column. Made for a project the
-//! build accepts, so nothing here refuses: what it cannot read it says
-//! (`Facts.unread`).
+//! values, and the actions that write and that read each column. Made for a
+//! project the build accepts, so nothing here refuses: what it cannot read
+//! it says (`Facts.unread`).
 //!
 //! Who writes a column is SQLite's word: each statement of a handle is
 //! prepared on the tables `schema.sql` makes, and SQLite asks its
@@ -12,6 +12,11 @@
 //! written out (`sql_not_literal`), so no writer is missed. A row made
 //! writes each of its columns: those the INSERT does not name get their
 //! defaults.
+//!
+//! Who reads a column is SQLite's word in the same way, of the statements a
+//! prefetch and a worker run too. A statement is prepared twice, without
+//! foreign keys and with them: what is read only the second time a foreign
+//! key reads. What the code then does with a value is not known here.
 //!
 //! How each query finds its rows is `annotation_plans.zig`'s.
 
@@ -55,6 +60,7 @@ const Lists = struct {
     columns: std.ArrayListUnmanaged(audit_facts.Column) = .empty,
     writes: std.ArrayListUnmanaged(audit_facts.Write) = .empty,
     deletes: std.ArrayListUnmanaged(audit_facts.Delete) = .empty,
+    reads: std.ArrayListUnmanaged(audit_facts.Read) = .empty,
     queries: []const audit_facts.Query = &.{},
     pack_deletes: std.ArrayListUnmanaged(audit_facts.PackDelete) = .empty,
     unread: std.ArrayListUnmanaged(audit_facts.Unread) = .empty,
@@ -114,6 +120,7 @@ pub fn facts_of(
         .columns = lists.columns.items,
         .writes = lists.writes.items,
         .deletes = lists.deletes.items,
+        .reads = lists.reads.items,
         .queries = lists.queries,
         .pack_deletes = lists.pack_deletes.items,
         .unread = lists.unread.items,
@@ -365,7 +372,7 @@ fn tables_read(
             } else null,
         });
     }
-    try writers_read(lists, annotations, codes, database);
+    try statements_read(lists, annotations, codes, database);
     const plans = try annotation_plans.read(arena, annotations, codes, files, database);
     lists.queries = plans.queries;
     for (plans.unread) |unread| try lists.unread_add(unread.place, unread.why);
@@ -587,14 +594,33 @@ fn values_listed(
 }
 
 // =====================================================================
-// Who writes
+// Who writes, and who reads
 // =====================================================================
 
-/// What SQLite says a statement writes, while it prepares it.
+/// What the schema makes that has SQL of its own, which a statement sets off.
+const Other = struct { name: []const u8, kind: enum { view, trigger } };
+
+fn others_read(arena: std.mem.Allocator, database: Database) ![]const Other {
+    const rows = try annotation_migrations.query(arena, database, "SELECT name, type FROM " ++
+        "sqlite_schema WHERE type IN ('view', 'trigger') ORDER BY rowid", &.{});
+    const others = try arena.alloc(Other, rows.len);
+    for (rows, others) |row, *other| other.* = .{
+        .name = row[0],
+        .kind = std.meta.stringToEnum(@FieldType(Other, "kind"), row[1]).?,
+    };
+    return others;
+}
+
+/// What SQLite says a statement writes and reads, while it prepares it.
 const Recorder = struct {
     lists: *Lists,
+    others: []const Other,
     action: []const u8,
     file: []const u8,
+    /// Which of a statement's two preparations it is (`statement_record`).
+    foreign_keys: bool = false,
+    /// What the statement reads without foreign keys: places in `Lists.reads`.
+    reads_own: std.ArrayListUnmanaged(usize) = .empty,
     failed: ?anyerror = null,
 
     fn authorize(
@@ -603,10 +629,18 @@ const Recorder = struct {
         first: [*c]const u8,
         second: [*c]const u8,
         _: [*c]const u8,
-        _: [*c]const u8,
+        inside: [*c]const u8,
     ) callconv(.c) c_int {
         const recorder: *Recorder = @ptrCast(@alignCast(context.?));
-        recorder.record(code, first, second) catch |err| {
+        const recorded = if (code == c.SQLITE_READ)
+            recorder.record_read(
+                std.mem.span(first),
+                std.mem.span(second),
+                if (inside == null) null else std.mem.span(inside),
+            )
+        else
+            recorder.record(code, first, second);
+        recorded catch |err| {
             recorder.failed = err;
         };
         return c.SQLITE_OK;
@@ -617,6 +651,8 @@ const Recorder = struct {
             c.SQLITE_INSERT, c.SQLITE_UPDATE, c.SQLITE_DELETE => {},
             else => return,
         }
+        // The preparation with foreign keys has every write, a CASCADE's too.
+        if (!recorder.foreign_keys) return;
         const table = std.mem.span(first);
         const lists = recorder.lists;
         var known = false;
@@ -635,6 +671,83 @@ const Recorder = struct {
             try lists.arena.dupe(u8, table),
             "is written, and is no plain table: who writes it is not listed",
         );
+    }
+
+    fn record_read(
+        recorder: *Recorder,
+        table: []const u8,
+        column_said: []const u8,
+        inside: ?[]const u8,
+    ) !void {
+        const lists = recorder.lists;
+        const named = for (lists.columns.items) |*column| {
+            if (std.ascii.eqlIgnoreCase(column.table, table)) break column.table;
+        } else return; // A view, whose SQL's reads are said by themselves; or `json_each`.
+        // None for a table whose rows are found or counted.
+        const column: ?[]const u8 = if (column_said.len == 0)
+            null
+        else for (lists.columns.items) |*known| {
+            if (eql(known.table, named) and
+                std.ascii.eqlIgnoreCase(known.name, column_said)) break known.name;
+        } else try std.ascii.allocLowerString(lists.arena, column_said); // `rowid`
+
+        const known = recorder.read_find(named, column);
+        if (recorder.foreign_keys) {
+            if (known) |index| {
+                const own = std.mem.indexOfScalar(usize, recorder.reads_own.items, index);
+                if (own != null) return;
+            }
+            _ = try recorder.read_add(known, named, column, "a foreign key");
+            return;
+        }
+        const through = try read_through(recorder.others, lists.arena, inside);
+        const index = try recorder.read_add(known, named, column, through);
+        try recorder.reads_own.append(lists.arena, index);
+    }
+
+    /// The place of what this action reads there already.
+    fn read_find(recorder: *const Recorder, table: []const u8, column: ?[]const u8) ?usize {
+        for (recorder.lists.reads.items, 0..) |*other, index| {
+            if (!eql(other.action, recorder.action) or !eql(other.table, table)) continue;
+            const same = if (other.column) |name|
+                column != null and eql(name, column.?)
+            else
+                column == null;
+            if (same) return index;
+        }
+        return null;
+    }
+
+    /// `through` is null for what the SQL itself reads, which is read so
+    /// whatever else reads it too.
+    fn read_add(
+        recorder: *Recorder,
+        known: ?usize,
+        table: []const u8,
+        column: ?[]const u8,
+        through: ?[]const u8,
+    ) !usize {
+        const arena = recorder.lists.arena;
+        const reads = &recorder.lists.reads;
+        const index = known orelse {
+            try reads.append(arena, .{
+                .table = table,
+                .column = column,
+                .action = recorder.action,
+                .file = recorder.file,
+                .through = if (through) |name| try arena.dupe([]const u8, &.{name}) else &.{},
+            });
+            return reads.items.len - 1;
+        };
+        const found = &reads.items[index];
+        if (found.through.len == 0) return index;
+        const name = through orelse {
+            found.through = &.{};
+            return index;
+        };
+        for (found.through) |other| if (eql(other, name)) return index;
+        found.through = try std.mem.concat(arena, []const u8, &.{ found.through, &.{name} });
+        return index;
     }
 
     fn write_add(recorder: *Recorder, column: u32, makes: bool) !void {
@@ -667,22 +780,41 @@ const Recorder = struct {
     }
 };
 
-fn writers_read(
+/// `inside` is the view or the trigger whose SQL reads it, or a name the
+/// statement itself gives a part of it (`WITH recent AS ...`); null for the
+/// rest of the statement.
+fn read_through(others: []const Other, arena: std.mem.Allocator, inside: ?[]const u8) !?[]const u8 {
+    const name = inside orelse return null;
+    for (others) |*other| {
+        if (!std.ascii.eqlIgnoreCase(other.name, name)) continue;
+        return try std.fmt.allocPrint(arena, "{s} {s}", .{ @tagName(other.kind), other.name });
+    }
+    return null;
+}
+
+fn statements_read(
     lists: *Lists,
     annotations: []const Annotation,
     codes: []const scanner.CodeRecord,
     database: Database,
 ) !void {
+    const others = try others_read(lists.arena, database);
     for (annotations) |*ann| {
-        if (ann.phase != .execute or ann.binding != .function) continue;
+        if (ann.binding != .function) continue;
+        switch (ann.phase) {
+            .prefetch, .execute, .worker => {},
+            .translate, .render, .cron => continue,
+        }
         const adapter = scanner.find_adapter(ann.file).?;
-        // A Zig handle names SQL in constants, which the build does not read.
+        // A Zig handler names SQL in constants, which the build does not read.
         if (adapter.runtime != .sidecar) {
-            try lists.unread_add(ann.file, "is not TypeScript: what it writes is not listed");
+            const why = "is not TypeScript: what it reads and writes is not listed";
+            try lists.unread_add(ann.file, why);
             continue;
         }
         var recorder: Recorder = .{
             .lists = lists,
+            .others = others,
             .action = ann.operation,
             .file = try path_plain(lists.arena, ann.file),
         };
@@ -698,7 +830,18 @@ fn writers_read(
     }
 }
 
+/// Without foreign keys, for what the statement, and the views and triggers
+/// in it, read; and with them, as the server has it.
 fn statement_record(database: Database, recorder: *Recorder, sql: []const u8) !void {
+    recorder.reads_own.clearRetainingCapacity();
+    for ([_]bool{ false, true }) |foreign_keys| {
+        migrations.foreign_keys_set(database.db, foreign_keys);
+        recorder.foreign_keys = foreign_keys;
+        try statement_prepare(database, recorder, sql);
+    }
+}
+
+fn statement_prepare(database: Database, recorder: *Recorder, sql: []const u8) !void {
     const set = c.sqlite3_set_authorizer(database.db, Recorder.authorize, recorder);
     assert(set == c.SQLITE_OK);
     defer {
@@ -906,6 +1049,87 @@ test "audit: who writes a column, through a trigger and a CASCADE too" {
         try testing.expectEqualStrings(table, found.table);
         try testing.expectEqualStrings("charge_failed", found.action);
     }
+}
+
+/// `orders.id buy`, and after it ` through ...` for what the SQL does not
+/// read itself.
+fn test_reads(arena: std.mem.Allocator, facts: *const Facts) ![]const u8 {
+    var text: std.ArrayListUnmanaged(u8) = .empty;
+    const writer = text.writer(arena);
+    for (facts.reads) |*found| {
+        try writer.print("{s}.{s} {s}", .{ found.table, found.column orelse "-", found.action });
+        for (found.through) |name| try writer.print(" through {s}", .{name});
+        try writer.writeByte('\n');
+    }
+    return text.items;
+}
+
+test "audit: who reads a column, and what reads it where the SQL does not" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const facts = try test_facts(arena,
+        \\// [route] .show
+        \\// match GET /show/:id
+        \\export function route(req) { return { id: req.params.id }; }
+        \\// [prefetch] .show
+        \\export function prefetch(ctx, db) {
+        \\  return {
+        \\    all: db.query("SELECT count(*) AS n FROM ORDERS", []),
+        \\    one: db.query("SELECT Id FROM open_orders WHERE id = ?1", [ctx.id]),
+        \\    late: db.query("WITH late AS (SELECT n FROM lines) SELECT max(n) FROM late", []),
+        \\    ids: db.query("SELECT value FROM json_each(?1)", [ctx.id]),
+        \\    last: db.query("SELECT 1 FROM changes ORDER BY rowid", []),
+        \\  };
+        \\}
+        \\// [handle] .show
+        \\export function handle() { return "ok"; }
+        \\// [render] .show
+        \\export function render(ctx, page) { page.html("", {}); }
+        \\// [worker] .send
+        \\// timeout 5s
+        \\// failed .forget
+        \\export async function send(ctx, db) {
+        \\  await db.query("SELECT * FROM lines WHERE n > ?1", [1]);
+        \\}
+        \\// [prefetch] .forget
+        \\export function prefetch_forget() { return {}; }
+        \\// [handle] .forget
+        \\export function forget(ctx, db) {
+        \\  db.execute("DELETE FROM orders WHERE state = ?1", [ctx.id]).expectRows(1);
+        \\  return "ok";
+        \\}
+        \\// [prefetch] .add
+        \\export function prefetch_add() { return {}; }
+        \\// [handle] .add
+        \\export function add(ctx, db) {
+        \\  db.execute("INSERT INTO lines (order_id, n) VALUES (?1, 1)", [ctx.id]).expectRows(1);
+        \\  db.execute("UPDATE orders SET state = 'x' WHERE rowid = ?1", [1]).expectRows(1);
+        \\  return "ok";
+        \\}
+        \\
+    , test_tables ++
+        \\CREATE VIEW open_orders AS SELECT id, state FROM orders WHERE state = 'open';
+    );
+    try testing.expectEqualStrings(
+        \\orders.- show
+        \\orders.id show through view open_orders
+        \\orders.state show through view open_orders
+        \\lines.n show
+        \\changes.rowid show
+        \\changes.- show
+        \\lines.order_id send
+        \\lines.n send
+        \\orders.state forget
+        \\lines.order_id forget through a foreign key
+        \\orders.id forget through a foreign key
+        \\orders.id add through a foreign key
+        \\orders.rowid add
+        \\changes.n add through trigger counted
+        \\
+    , try test_reads(arena, &facts));
+    try testing.expectEqual(@as(usize, 0), facts.unread.len);
 }
 
 test "audit: a status that every return of it keeps the writes of" {

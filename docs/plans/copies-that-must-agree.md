@@ -1,7 +1,8 @@
 # Copies that must agree
 
 2026-12-29. Asked for by the map's line "Copies that must agree"
-(`mvp-map.md`, stage 3). Nothing is built. The command's words are the owner's.
+(`mvp-map.md`, stage 3). **Closed on 2026-12-31**: no marker and no command. `audit.txt`
+gained `reads` lines (#223). The trial that decided it is below, "What the trial said".
 
 ## The decision
 
@@ -14,9 +15,8 @@ there.
 What lies beneath is wider than copies: **the places that do the same thing,
 set side by side with what each reads.** Kissly can work that out from the SQL
 and the actions, with no mark in the code. It is the first part of
-`code-map.md`, widened. It does not pass `decision-new-primitives.md` yet: an
-agent with grep may do as well. So the next step is a trial of the two, below,
-and not a build.
+`code-map.md`, widened. It did not pass `decision-new-primitives.md`: an agent
+with grep might do as well. The trial of the two, below, says that it does.
 
 ## What the advisers said, and what comes first
 
@@ -74,7 +74,9 @@ Nothing reaches L1.3 (the rule was nowhere), L2.5, L4.5 or the code mail.
 and 2 of eight faults, and 1, 2 and 3 without (`mvp-2.md`). The lines here are
 fewer and say what differs. Whether that is enough is the trial's question.
 
-## What it looks like
+## What it would have looked like
+
+Not built. Kept so that nobody has to think of it again.
 
 Asked about one column, action, worker or page, it answers with what changes
 it, decides by it, asks for it and shows it; then the actions that do the same
@@ -140,18 +142,9 @@ column=orders.status fact=reads action=retry_payment file=src/retry_payment.ts
   whole table are lines of `audit.txt` today: `grep "NOT REACHED"`,
   `grep "reads all of"`.
 
-Open, and the owner's:
-
-- the command's name, and the words in its lines;
-- the form: lines as here, or JSON. That page has no `--json` until something
-  real needs it, and whether a language model is that need is not ruled;
-- its place in the order, once the trial below has said whether it is built;
-- whether the drawn map (`code-map.md`, part 2) runs partly on it: the owner's
-  idea, 2026-12-30, not settled.
-
 ## What the other tools do with it
 
-- **`audit.txt`** gains `reads` lines beside `writes`. It is committed, so a
+- **`audit.txt`** has `reads` lines beside `writes`. It is committed, so a
   new reader of an old column is a changed line in review: L4.1, where a tick
   that only said "they came" began to decide about money.
 - **Page tests** stay the tool for a page that promises too much: 4 of the 11
@@ -168,9 +161,12 @@ Open, and the owner's:
 - **An agent that greps.** Free, and already there. It comes to every place
   that names the thing, and to none that does not. The trial is for this one.
 
-## The trial, before anything is built
+## The trial
 
-The owner said to run it, 2026-12-30. It is under way.
+As planned on 2026-12-29, for the booking application. The owner said to run it,
+2026-12-30. The booking application is in no repository of ours, so it was run on the
+example shop as it stood before eight of its own faults were mended, with about 120
+actions written round it: the shop alone was read whole in one call.
 
 - **Tasks.** Eight, from the application as it stood before a known fault.
   Six are the request that a mender was given and that led to the fault, in
@@ -190,7 +186,40 @@ The owner said to run it, 2026-12-30. It is under way.
   more than grep, taking two runs of three as a find; or if it does so only by
   listing twice as many places.
 
-## Smallest delivery, if it wins
+## What the trial said
 
-1. `reads` lines in `audit.txt`. No new word.
-2. The command, after the owner has ruled on its words.
+2026-12-31. **Not built, by the bar set beforehand.**
+
+| | `grep` alone | With the command too |
+|---|---|---|
+| Known mistakes found, of 8 (in two runs of three) | **8** | at most 8, so two more was out of reach |
+| Places listed for a task | 10.4 | 11.0 |
+| Uses of a tool | 8.0 | 8.6 |
+| Text read, tokens | 56,000 | 56,000 |
+
+It stopped after 31 of its 60 runs, by a rule for stopping early that was written
+before the first. No faulty place was found by the command alone, and the agents who
+had it opened the files all the same.
+
+**Why `grep` is enough**: an action is one small file with its SQL written out in it.
+To search for the table finds each place that does the same thing, also one that never
+names the rule. What was feared above, that a search comes "to none that does not"
+name it, did not happen: the table's name was there each time.
+
+**What it does not show:**
+
+- a much larger application: this one had 158 files and 7,800 lines;
+- the booking application. The shop's faults were real too, but only one request of
+  the eight is one that a mender got wrong;
+- the finished change, right or wrong: only the list of places was judged;
+- a weaker model, which may need the help more. The one that searched had also
+  written the code round the shop.
+
+**Then a working model of the command was shown to four reviewers**, with the case for
+it as a demonstration. All four said: the `reads` lines alone, and no command. They
+were simulated, each an AI told how to look (one by TigerBeetle's style, one as an
+auditor, one as an attacker), so they are advice, and no evidence of what people would do.
+
+**So** (owner, 2026-12-31): `reads` lines, built, as an exception to
+`../internal/decision-new-primitives.md` that is written down there. No command.
+Ask again when an application is too large for `grep`, with that application.

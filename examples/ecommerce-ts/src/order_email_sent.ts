@@ -2,6 +2,7 @@
 // action.order_email_sent(order_id, {}).
 
 import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "kissly";
+import { assert } from "kissly";
 
 // [prefetch] .order_email_sent
 export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
@@ -11,7 +12,8 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 // [handle] .order_email_sent
 export function handle(ctx: HandleContext, db: WriteDb): string {
   const order = ctx.prefetched.order;
-  if (!order) return "not_found";
+  // An order is never deleted.
+  assert(order !== null);
   if (order.email_status !== "sending") return "ignored";
   db.execute("UPDATE orders SET email_status = 'sent' WHERE id = ?1", [ctx.id]).expectRows(1);
   return "ok";

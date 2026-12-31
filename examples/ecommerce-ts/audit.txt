@@ -11,6 +11,8 @@ note     `left running`: the clock asked for the worker and the test ended first
 note     `ends`: a worker's end after which nothing happens, as the code says it. The work it was asked for is left as it was, in silence
 note     `held by the database`: SQLite refuses every write that breaks it. No test is asked for
 note     `writes` and `deletes`: the actions whose SQL writes a column or deletes rows, tested or not
+note     `reads`: the actions and workers whose SQL reads a column, tested or not, as SQLite says it of each statement. To fetch it, to find rows by it or to change it: what the code then does with it is not said
+note     `through`: no SQL of the action's own reads it. A view, a trigger or a foreign key that its SQL sets off does. A view reads each column it has, asked for or not
 note     `query`: how SQLite finds the rows of each query in the code, tested or not, and of the triggers and foreign keys it sets off. A fact, and no fault: a small table may well be read whole
 note     `query` is planned on the tables of schema.sql. In a database where somebody ran ANALYZE, SQLite may do otherwise. An INSERT of VALUES, and the row an ON CONFLICT finds, have no line
 note     `finds by`: an index leads to the rows with that value. `a range of`: to those from one value to another, which can be most of them
@@ -31,12 +33,12 @@ rule     cancel_order payment_unknown  src/cancel_order.ts              reached 
 rule     cancel_order ok  src/cancel_order.ts                           reached by cancel_returns_stock.test, ended_not_charged.test, order_follows_user.test
 rule     complete_order not_found  src/complete_order.ts                reached by order_is_private.test, once
 rule     complete_order order_not_pending  src/complete_order.ts        NOT REACHED
-rule     complete_order invalid  src/complete_order.ts                  NOT REACHED
+rule     complete_order invalid  src/complete_order.ts                  reached by email_too_long.test, once
 rule     complete_order not_paid  src/complete_order.ts                 reached by confirm_paid.test
 rule     complete_order order_paid  src/complete_order.ts               reached by fail_charged.test, once
 rule     complete_order payment_charging  src/complete_order.ts         reached by fail_charged.test, once
 rule     complete_order payment_unknown  src/complete_order.ts          reached by fail_charged.test, once
-rule     complete_order ok  src/complete_order.ts                       reached by confirm_paid.test, confirmation_email.test, fail_returns_stock.test
+rule     complete_order ok  src/complete_order.ts                       reached by confirm_paid.test, confirmation_email.test, email_sent.test and more
 rule     create_collection invalid  src/create_collection.ts            NOT REACHED
 rule     create_collection version_conflict  src/create_collection.ts   NOT REACHED
 rule     create_collection ok  src/create_collection.ts                 reached by collection_members.test, deleted_collection.test
@@ -45,7 +47,7 @@ rule     create_order too_many_products  src/create_order.ts            NOT REAC
 rule     create_order order_exists  src/create_order.ts                 reached by order_once.test, once
 rule     create_order not_found  src/create_order.ts                    reached by deleted_product.test, once
 rule     create_order insufficient_inventory  src/create_order.ts       reached by order_within_stock.test
-rule     create_order total_too_large  src/create_order.ts              NOT REACHED
+rule     create_order total_too_large  src/create_order.ts              reached by order_total_limit.test, once
 rule     create_order ok  src/create_order.ts                           reached by cancel_charged.test, cancel_returns_stock.test, confirm_paid.test and more
 rule     create_product invalid  src/create_product.ts                  reached by page_home.test, product_without_price.test
 rule     create_product version_conflict  src/create_product.ts         NOT REACHED
@@ -57,17 +59,16 @@ rule     delete_product ok  src/delete_product.ts                       reached 
 rule     get_collection not_found  src/get_collection.ts                reached by deleted_collection.test, once
 rule     get_collection ok  src/get_collection.ts                       reached by deleted_collection.test, once
 rule     get_order not_found  src/get_order.ts                          reached by order_follows_user.test, order_is_private.test
-rule     get_order ok  src/get_order.ts                                 reached by confirm_paid.test, confirmation_email.test, ended_not_charged.test and more
+rule     get_order ok  src/get_order.ts                                 reached by confirm_paid.test, confirmation_email.test, email_sent.test and more
 rule     get_product not_found  src/get_product.ts                      reached by deleted_product.test, once
-rule     get_product ok  src/get_product.ts                             reached by image_of_another.test, once
+rule     get_product ok  src/get_product.ts                             reached by image_failed.test, image_of_another.test, image_ready.test
 rule     get_product_inventory not_found  src/get_product_inventory.ts  NOT REACHED
 rule     get_product_inventory ok  src/get_product_inventory.ts         NOT REACHED
 rule     image_failed not_found  src/image_failed.ts                    NOT REACHED
 rule     image_failed ignored  src/image_failed.ts                      NOT REACHED
-rule     image_failed ok  src/image_failed.ts                           NOT REACHED
-rule     image_processed not_found  src/image_processed.ts              NOT REACHED
+rule     image_failed ok  src/image_failed.ts                           reached by image_failed.test, once
 rule     image_processed ignored  src/image_processed.ts                reached by image_of_another.test, once
-rule     image_processed ok  src/image_processed.ts                     NOT REACHED
+rule     image_processed ok  src/image_processed.ts                     reached by image_failed.test, image_ready.test
 rule     list_collections ok  src/list_collections.ts                   NOT REACHED
 rule     list_orders ok  src/list_orders.ts                             NOT REACHED
 rule     list_products ok  src/list_products.ts                         reached by deleted_product.test, once
@@ -77,15 +78,12 @@ rule     logout_everywhere ok  src/logout_everywhere.ts                 reached 
 rule     order_email_failed not_found  src/order_email_failed.ts        NOT REACHED
 rule     order_email_failed ignored  src/order_email_failed.ts          NOT REACHED
 rule     order_email_failed ok  src/order_email_failed.ts               reached by confirmation_email.test, once
-rule     order_email_sent not_found  src/order_email_sent.ts            NOT REACHED
 rule     order_email_sent ignored  src/order_email_sent.ts              NOT REACHED
-rule     order_email_sent ok  src/order_email_sent.ts                   NOT REACHED
+rule     order_email_sent ok  src/order_email_sent.ts                   reached by email_sent.test, email_too_long.test
 rule     page_load_dashboard ok  src/page_load_dashboard.ts             reached by order_is_private.test, page_home.test
 rule     page_load_login ok  src/page_load_login.ts                     reached by code_once.test, logout_everywhere.test
-rule     payment_charged not_found  src/payment_charged.ts              NOT REACHED
 rule     payment_charged ignored  src/payment_charged.ts                NOT REACHED
 rule     payment_charged ok  src/payment_charged.ts                     reached by cancel_charged.test, confirm_paid.test, confirmation_email.test and more
-rule     payment_declined not_found  src/payment_declined.ts            NOT REACHED
 rule     payment_declined ignored  src/payment_declined.ts              NOT REACHED
 rule     payment_declined ok  src/payment_declined.ts                   reached by cancel_returns_stock.test, confirm_paid.test, ended_not_charged.test and more
 rule     payment_failed not_found  src/payment_failed.ts                NOT REACHED
@@ -107,29 +105,29 @@ rule     transfer_inventory ok  src/transfer_inventory.ts               reached 
 rule     update_product not_found  src/update_product.ts                reached by deleted_product.test, once
 rule     update_product invalid  src/update_product.ts                  NOT REACHED
 rule     update_product version_conflict  src/update_product.ts         reached by edit_of_old_page.test, once
-rule     update_product ok  src/update_product.ts                       reached by edit_of_old_page.test, image_of_another.test, order_keeps_price.test
+rule     update_product ok  src/update_product.ts                       reached by edit_of_old_page.test, image_failed.test, image_of_another.test and more
 rule     verify_login_code invalid  src/verify_login_code.ts            NOT REACHED
 rule     verify_login_code invalid_code  src/verify_login_code.ts       reached by code_guesses.test, code_once.test, purge_late.test
 rule     verify_login_code code_expired  src/verify_login_code.ts       reached by code_expires.test, purge_late.test
 rule     verify_login_code too_many_guesses  src/verify_login_code.ts   reached by code_guesses.test, once
 rule     verify_login_code ok  src/verify_login_code.ts                 reached by code_expires.test, code_guesses.test, code_once.test and more
 rule     charge_payment given  src/charge_payment.ts                    reached by cancel_charged.test, cancel_returns_stock.test, confirm_paid.test and more
-rule     charge_payment ends payment_charged not_found  src/payment_charged.ts  nothing saved, and `payment_failed` did not run
 rule     charge_payment ends payment_charged ignored  src/payment_charged.ts  nothing saved, and `payment_failed` did not run
-rule     charge_payment ends payment_declined not_found  src/payment_declined.ts  nothing saved, and `payment_failed` did not run
 rule     charge_payment ends payment_declined ignored  src/payment_declined.ts  nothing saved, and `payment_failed` did not run
-rule     process_image given  src/process_image.ts                      reached by image_of_another.test, once
-rule     process_image ends image_processed not_found  src/image_processed.ts  nothing saved, and `image_failed` did not run
+rule     process_image given  src/process_image.ts                      reached by image_failed.test, image_of_another.test, image_ready.test
 rule     process_image ends image_processed ignored  src/image_processed.ts  nothing saved, and `image_failed` did not run
-rule     send_order_email given  src/send_order_email.ts                reached by confirmation_email.test, once
-rule     send_order_email ends order_email_sent not_found  src/order_email_sent.ts  nothing saved, and `order_email_failed` did not run
+rule     send_order_email given  src/send_order_email.ts                reached by confirmation_email.test, email_sent.test, email_too_long.test
 rule     send_order_email ends order_email_sent ignored  src/order_email_sent.ts  nothing saved, and `order_email_failed` did not run
 rule     src/cancel_order.ts assert(ctx.prefetched.items.length <= order_products_max)  ran in cancel_returns_stock.test, ended_not_charged.test, order_follows_user.test
 rule     src/complete_order.ts assert(ctx.prefetched.items.length <= order_products_max)  ran in fail_returns_stock.test
 rule     src/create_order.ts assert(products.length <= items.length)    ran in cancel_charged.test, cancel_returns_stock.test, confirm_paid.test and more
 rule     src/create_order.ts assert(productById.size === products.length)  ran in cancel_charged.test, cancel_returns_stock.test, confirm_paid.test and more
-rule     src/money.ts assert(Number.isSafeInteger(cents))               ran in confirm_paid.test, confirmation_email.test, ended_not_charged.test and more
-rule     src/money.ts assert(cents >= 0)                                ran in confirm_paid.test, confirmation_email.test, ended_not_charged.test and more
+rule     src/image_processed.ts assert(product !== null)                ran in image_failed.test, image_of_another.test, image_ready.test
+rule     src/money.ts assert(Number.isSafeInteger(cents))               ran in confirm_paid.test, confirmation_email.test, email_sent.test and more
+rule     src/money.ts assert(cents >= 0)                                ran in confirm_paid.test, confirmation_email.test, email_sent.test and more
+rule     src/order_email_sent.ts assert(order !== null)                 ran in email_sent.test, email_too_long.test
+rule     src/payment_charged.ts assert(order !== null)                  ran in cancel_charged.test, confirm_paid.test, confirmation_email.test and more
+rule     src/payment_declined.ts assert(order !== null)                 ran in cancel_returns_stock.test, confirm_paid.test, ended_not_charged.test and more
 rule     products id PRIMARY KEY  schema.sql                            held by the database
 rule     products product_price_not_negative CHECK (price_cents >= 0)  schema.sql  held by the database
 rule     products product_inventory_not_negative CHECK (inventory >= 0)  schema.sql  held by the database
@@ -238,6 +236,182 @@ writes   users.user_id verify_login_code  src/verify_login_code.ts      in a new
 writes   users.email verify_login_code  src/verify_login_code.ts        in a new row
 deletes  login_codes purge_login_codes  src/purge_login_codes.ts        its rows
 deletes  login_codes verify_login_code  src/verify_login_code.ts        its rows
+reads    products.id add_collection_member  src/add_collection_member.ts  in its SQL
+reads    products.id cancel_order  src/cancel_order.ts                  in its SQL
+reads    products.id complete_order  src/complete_order.ts              in its SQL
+reads    products.id create_order  src/create_order.ts                  in its SQL
+reads    products.id create_product  src/create_product.ts              in its SQL
+reads    products.id delete_product  src/delete_product.ts              in its SQL
+reads    products.id get_product  src/get_product.ts                    in its SQL
+reads    products.id get_product_inventory  src/get_product_inventory.ts  in its SQL
+reads    products.id image_failed  src/image_failed.ts                  in its SQL
+reads    products.id image_processed  src/image_processed.ts            in its SQL
+reads    products.id list_products  src/list_products.ts                in its SQL
+reads    products.id page_load_dashboard  src/page_load_dashboard.ts    in its SQL
+reads    products.id process_image  src/process_image.ts                in its SQL
+reads    products.id transfer_inventory  src/transfer_inventory.ts      in its SQL
+reads    products.id update_product  src/update_product.ts              in its SQL
+reads    products.name create_order  src/create_order.ts                in its SQL
+reads    products.name delete_product  src/delete_product.ts            in its SQL
+reads    products.name get_product  src/get_product.ts                  in its SQL
+reads    products.name get_product_inventory  src/get_product_inventory.ts  in its SQL
+reads    products.name list_products  src/list_products.ts              in its SQL
+reads    products.name page_load_dashboard  src/page_load_dashboard.ts  in its SQL
+reads    products.name transfer_inventory  src/transfer_inventory.ts    in its SQL
+reads    products.name update_product  src/update_product.ts            in its SQL
+reads    products.description delete_product  src/delete_product.ts     in its SQL
+reads    products.description get_product  src/get_product.ts           in its SQL
+reads    products.description get_product_inventory  src/get_product_inventory.ts  in its SQL
+reads    products.description transfer_inventory  src/transfer_inventory.ts  in its SQL
+reads    products.description update_product  src/update_product.ts     in its SQL
+reads    products.price_cents create_order  src/create_order.ts         in its SQL
+reads    products.price_cents delete_product  src/delete_product.ts     in its SQL
+reads    products.price_cents get_product  src/get_product.ts           in its SQL
+reads    products.price_cents get_product_inventory  src/get_product_inventory.ts  in its SQL
+reads    products.price_cents list_products  src/list_products.ts       in its SQL
+reads    products.price_cents page_load_dashboard  src/page_load_dashboard.ts  in its SQL
+reads    products.price_cents transfer_inventory  src/transfer_inventory.ts  in its SQL
+reads    products.price_cents update_product  src/update_product.ts     in its SQL
+reads    products.inventory cancel_order  src/cancel_order.ts           in its SQL
+reads    products.inventory complete_order  src/complete_order.ts       in its SQL
+reads    products.inventory create_order  src/create_order.ts           in its SQL
+reads    products.inventory delete_product  src/delete_product.ts       in its SQL
+reads    products.inventory get_product  src/get_product.ts             in its SQL
+reads    products.inventory get_product_inventory  src/get_product_inventory.ts  in its SQL
+reads    products.inventory list_products  src/list_products.ts         in its SQL
+reads    products.inventory page_load_dashboard  src/page_load_dashboard.ts  in its SQL
+reads    products.inventory transfer_inventory  src/transfer_inventory.ts  in its SQL
+reads    products.inventory update_product  src/update_product.ts       in its SQL
+reads    products.version cancel_order  src/cancel_order.ts             in its SQL
+reads    products.version complete_order  src/complete_order.ts         in its SQL
+reads    products.version create_order  src/create_order.ts             in its SQL
+reads    products.version delete_product  src/delete_product.ts         in its SQL
+reads    products.version get_product  src/get_product.ts               in its SQL
+reads    products.version get_product_inventory  src/get_product_inventory.ts  in its SQL
+reads    products.version list_products  src/list_products.ts           in its SQL
+reads    products.version page_load_dashboard  src/page_load_dashboard.ts  in its SQL
+reads    products.version transfer_inventory  src/transfer_inventory.ts  in its SQL
+reads    products.version update_product  src/update_product.ts         in its SQL
+reads    products.active add_collection_member  src/add_collection_member.ts  in its SQL
+reads    products.active create_order  src/create_order.ts              in its SQL
+reads    products.active delete_product  src/delete_product.ts          in its SQL
+reads    products.active get_product  src/get_product.ts                in its SQL
+reads    products.active get_product_inventory  src/get_product_inventory.ts  in its SQL
+reads    products.active list_products  src/list_products.ts            in its SQL
+reads    products.active page_load_dashboard  src/page_load_dashboard.ts  in its SQL
+reads    products.active transfer_inventory  src/transfer_inventory.ts  in its SQL
+reads    products.active update_product  src/update_product.ts          in its SQL
+reads    products.weight_grams                                          NO ACTION OR WORKER READS IT
+reads    products.image_status get_product  src/get_product.ts          in its SQL
+reads    products.image_status image_failed  src/image_failed.ts        in its SQL
+reads    products.image_status image_processed  src/image_processed.ts  in its SQL
+reads    products.thumbnail_url get_product  src/get_product.ts         in its SQL
+reads    products.image_url image_failed  src/image_failed.ts           in its SQL
+reads    products.image_url image_processed  src/image_processed.ts     in its SQL
+reads    collections.id add_collection_member  src/add_collection_member.ts  in its SQL
+reads    collections.id create_collection  src/create_collection.ts     in its SQL
+reads    collections.id delete_collection  src/delete_collection.ts     in its SQL
+reads    collections.id get_collection  src/get_collection.ts           in its SQL
+reads    collections.id list_collections  src/list_collections.ts       in its SQL
+reads    collections.id page_load_dashboard  src/page_load_dashboard.ts  in its SQL
+reads    collections.id remove_collection_member  src/remove_collection_member.ts  in its SQL
+reads    collections.name add_collection_member  src/add_collection_member.ts  in its SQL
+reads    collections.name delete_collection  src/delete_collection.ts   in its SQL
+reads    collections.name get_collection  src/get_collection.ts         in its SQL
+reads    collections.name list_collections  src/list_collections.ts     in its SQL
+reads    collections.name page_load_dashboard  src/page_load_dashboard.ts  in its SQL
+reads    collections.name remove_collection_member  src/remove_collection_member.ts  in its SQL
+reads    collections.active add_collection_member  src/add_collection_member.ts  in its SQL
+reads    collections.active delete_collection  src/delete_collection.ts  in its SQL
+reads    collections.active get_collection  src/get_collection.ts       in its SQL
+reads    collections.active list_collections  src/list_collections.ts   in its SQL
+reads    collections.active page_load_dashboard  src/page_load_dashboard.ts  in its SQL
+reads    collections.active remove_collection_member  src/remove_collection_member.ts  in its SQL
+reads    collection_members.collection_id add_collection_member  src/add_collection_member.ts  in its SQL
+reads    collection_members.collection_id remove_collection_member  src/remove_collection_member.ts  in its SQL
+reads    collection_members.product_id add_collection_member  src/add_collection_member.ts  in its SQL
+reads    collection_members.product_id remove_collection_member  src/remove_collection_member.ts  in its SQL
+reads    collection_members.removed remove_collection_member  src/remove_collection_member.ts  in its SQL
+reads    orders.id cancel_order  src/cancel_order.ts                    in its SQL
+reads    orders.id charge_payment  src/charge_payment.ts                in its SQL
+reads    orders.id complete_order  src/complete_order.ts                in its SQL
+reads    orders.id create_order  src/create_order.ts                    in its SQL
+reads    orders.id get_order  src/get_order.ts                          in its SQL
+reads    orders.id list_orders  src/list_orders.ts                      in its SQL
+reads    orders.id order_email_failed  src/order_email_failed.ts        in its SQL
+reads    orders.id order_email_sent  src/order_email_sent.ts            in its SQL
+reads    orders.id page_load_dashboard  src/page_load_dashboard.ts      in its SQL
+reads    orders.id payment_charged  src/payment_charged.ts              in its SQL
+reads    orders.id payment_declined  src/payment_declined.ts            in its SQL
+reads    orders.id payment_failed  src/payment_failed.ts                in its SQL
+reads    orders.id retry_payment  src/retry_payment.ts                  in its SQL
+reads    orders.id send_order_email  src/send_order_email.ts            in its SQL
+reads    orders.total_cents charge_payment  src/charge_payment.ts       in its SQL
+reads    orders.total_cents complete_order  src/complete_order.ts       in its SQL
+reads    orders.total_cents get_order  src/get_order.ts                 in its SQL
+reads    orders.total_cents list_orders  src/list_orders.ts             in its SQL
+reads    orders.total_cents page_load_dashboard  src/page_load_dashboard.ts  in its SQL
+reads    orders.total_cents retry_payment  src/retry_payment.ts         in its SQL
+reads    orders.total_cents send_order_email  src/send_order_email.ts   in its SQL
+reads    orders.items_len get_order  src/get_order.ts                   in its SQL
+reads    orders.items_len list_orders  src/list_orders.ts               in its SQL
+reads    orders.items_len page_load_dashboard  src/page_load_dashboard.ts  in its SQL
+reads    orders.status cancel_order  src/cancel_order.ts                in its SQL
+reads    orders.status complete_order  src/complete_order.ts            in its SQL
+reads    orders.status get_order  src/get_order.ts                      in its SQL
+reads    orders.status list_orders  src/list_orders.ts                  in its SQL
+reads    orders.status page_load_dashboard  src/page_load_dashboard.ts  in its SQL
+reads    orders.status retry_payment  src/retry_payment.ts              in its SQL
+reads    orders.timeout_at get_order  src/get_order.ts                  in its SQL
+reads    orders.timeout_at list_orders  src/list_orders.ts              in its SQL
+reads    orders.timeout_at page_load_dashboard  src/page_load_dashboard.ts  in its SQL
+reads    orders.payment_ref get_order  src/get_order.ts                 in its SQL
+reads    orders.payment_ref list_orders  src/list_orders.ts             in its SQL
+reads    orders.payment_ref page_load_dashboard  src/page_load_dashboard.ts  in its SQL
+reads    orders.payment_status cancel_order  src/cancel_order.ts        in its SQL
+reads    orders.payment_status complete_order  src/complete_order.ts    in its SQL
+reads    orders.payment_status get_order  src/get_order.ts              in its SQL
+reads    orders.payment_status payment_charged  src/payment_charged.ts  in its SQL
+reads    orders.payment_status payment_declined  src/payment_declined.ts  in its SQL
+reads    orders.payment_status payment_failed  src/payment_failed.ts    in its SQL
+reads    orders.payment_status retry_payment  src/retry_payment.ts      in its SQL
+reads    orders.charge_key retry_payment  src/retry_payment.ts          in its SQL
+reads    orders.charge_id get_order  src/get_order.ts                   in its SQL
+reads    orders.email_status get_order  src/get_order.ts                in its SQL
+reads    orders.email_status order_email_failed  src/order_email_failed.ts  in its SQL
+reads    orders.email_status order_email_sent  src/order_email_sent.ts  in its SQL
+reads    orders.visitor cancel_order  src/cancel_order.ts               in its SQL
+reads    orders.visitor complete_order  src/complete_order.ts           in its SQL
+reads    orders.visitor get_order  src/get_order.ts                     in its SQL
+reads    orders.visitor list_orders  src/list_orders.ts                 in its SQL
+reads    orders.visitor page_load_dashboard  src/page_load_dashboard.ts  in its SQL
+reads    orders.visitor retry_payment  src/retry_payment.ts             in its SQL
+reads    orders.user_id cancel_order  src/cancel_order.ts               in its SQL
+reads    orders.user_id complete_order  src/complete_order.ts           in its SQL
+reads    orders.user_id get_order  src/get_order.ts                     in its SQL
+reads    orders.user_id list_orders  src/list_orders.ts                 in its SQL
+reads    orders.user_id page_load_dashboard  src/page_load_dashboard.ts  in its SQL
+reads    orders.user_id retry_payment  src/retry_payment.ts             in its SQL
+reads    order_items.order_id cancel_order  src/cancel_order.ts         in its SQL
+reads    order_items.order_id complete_order  src/complete_order.ts     in its SQL
+reads    order_items.product_id cancel_order  src/cancel_order.ts       in its SQL
+reads    order_items.product_id complete_order  src/complete_order.ts   in its SQL
+reads    order_items.name                                               NO ACTION OR WORKER READS IT
+reads    order_items.quantity cancel_order  src/cancel_order.ts         in its SQL
+reads    order_items.quantity complete_order  src/complete_order.ts     in its SQL
+reads    order_items.price_cents                                        NO ACTION OR WORKER READS IT
+reads    order_items.line_total_cents                                   NO ACTION OR WORKER READS IT
+reads    login_codes.email purge_login_codes  src/purge_login_codes.ts  in its SQL
+reads    login_codes.email request_login_code  src/request_login_code.ts  in its SQL
+reads    login_codes.email verify_login_code  src/verify_login_code.ts  in its SQL
+reads    login_codes.code verify_login_code  src/verify_login_code.ts   in its SQL
+reads    login_codes.expires_at purge_login_codes  src/purge_login_codes.ts  in its SQL
+reads    login_codes.expires_at verify_login_code  src/verify_login_code.ts  in its SQL
+reads    login_codes.wrong_guesses verify_login_code  src/verify_login_code.ts  in its SQL
+reads    users.user_id page_load_login  src/page_load_login.ts          in its SQL
+reads    users.user_id verify_login_code  src/verify_login_code.ts      in its SQL
+reads    users.email page_load_login  src/page_load_login.ts            in its SQL
+reads    users.email verify_login_code  src/verify_login_code.ts        in its SQL
 query    add_collection_member collection  src/add_collection_member.ts  finds by collections.id
 query    add_collection_member product  src/add_collection_member.ts    finds by products.id
 query    cancel_order order  src/cancel_order.ts                        finds by orders.id
@@ -309,12 +483,11 @@ step     products.active (new) -> 1 create_product                      seen in 
 step     products.active 1 -> 0 delete_product                          seen in collection_members.test, deleted_product.test
 step     products.active 0                                              NEVER LEFT in a test
 step     products.image_status (new) -> "" create_product               seen in cancel_charged.test, cancel_returns_stock.test, collection_members.test and more
-step     products.image_status "" -> processing update_product          seen in image_of_another.test, once
-step     products.image_status image_failed                             NOT SEEN: it writes this column, and no test saw it change
-step     products.image_status image_processed                          NOT SEEN: it writes this column, and no test saw it change
-step     products.image_status processing                               NEVER LEFT in a test
-step     products.image_status ready                                    NEVER ENTERED in a test
-step     products.image_status failed                                   NEVER ENTERED in a test
+step     products.image_status "" -> processing update_product          seen in image_failed.test, image_of_another.test, image_ready.test
+step     products.image_status processing -> ready image_processed      seen in image_failed.test, image_ready.test
+step     products.image_status processing -> failed image_failed        seen in image_failed.test, once
+step     products.image_status failed -> processing update_product      seen in image_failed.test, once
+step     products.image_status ready                                    NEVER LEFT in a test
 step     collections.active (new) -> 1 create_collection                seen in collection_members.test, deleted_collection.test
 step     collections.active 1 -> 0 delete_collection                    seen in deleted_collection.test, once
 step     collections.active 0                                           NEVER LEFT in a test
@@ -323,7 +496,7 @@ step     collection_members.removed remove_collection_member            NOT SEEN
 step     collection_members.removed 0                                   NEVER LEFT in a test
 step     collection_members.removed 1                                   NEVER ENTERED in a test
 step     orders.status (new) -> pending create_order                    seen in cancel_charged.test, cancel_returns_stock.test, confirm_paid.test and more
-step     orders.status pending -> confirmed complete_order              seen in confirm_paid.test, confirmation_email.test
+step     orders.status pending -> confirmed complete_order              seen in confirm_paid.test, confirmation_email.test, email_sent.test and more
 step     orders.status pending -> failed complete_order                 seen in fail_returns_stock.test, once
 step     orders.status pending -> cancelled cancel_order                seen in cancel_returns_stock.test, ended_not_charged.test, order_follows_user.test
 step     orders.status confirmed                                        NEVER LEFT in a test
@@ -338,8 +511,8 @@ step     orders.payment_status unknown -> charging retry_payment        seen in 
 step     orders.payment_status ""                                       NEVER ENTERED in a test
 step     orders.payment_status paid                                     NEVER LEFT in a test
 step     orders.email_status (new) -> "" create_order                   seen in cancel_charged.test, cancel_returns_stock.test, confirm_paid.test and more
-step     orders.email_status "" -> sending complete_order               seen in confirmation_email.test, once
+step     orders.email_status "" -> sending complete_order               seen in confirmation_email.test, email_sent.test, email_too_long.test
+step     orders.email_status sending -> sent order_email_sent           seen in email_sent.test, email_too_long.test
 step     orders.email_status sending -> failed order_email_failed       seen in confirmation_email.test, once
-step     orders.email_status order_email_sent                           NOT SEEN: it writes this column, and no test saw it change
-step     orders.email_status sent                                       NEVER ENTERED in a test
+step     orders.email_status sent                                       NEVER LEFT in a test
 step     orders.email_status failed                                     NEVER LEFT in a test

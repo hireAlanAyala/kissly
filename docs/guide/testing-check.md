@@ -1,17 +1,15 @@
 # What `check` finds on its own
 
-When all your tests pass, `kissly check` goes on. It sends requests
-of its own, keeps each mistake they find as a test, and writes
-`audit.txt`.
+When your tests pass, `kissly check` sends requests of its own, keeps
+each mistake they find as a test, and writes `audit.txt`.
 
 ## Requests you did not write
 
-`check` sends 6,400 requests. It learns from your
-tests what a page sends. It sends that in other orders, twice, as
+`check` sends 6,400 requests, in up to a minute. It learns from your
+tests what a page sends, and sends that in other orders, twice, as
 someone else, with other amounts, and with ids of rows that are gone. It
-ends each worker in every way it can end, with the data your tests gave:
-it does not make up what a bank answers. In half the runs, crons are
-late.
+ends each worker in every way it can end, with the data your tests gave.
+In half the runs, crons are late.
 
 [The shop](https://github.com/hireAlanAyala/kissly/tree/main/examples/ecommerce-ts), with one rule forgotten:
 
@@ -48,8 +46,6 @@ request that saves twice. Nothing in the code says these are wrong. An
 Lines that begin `never sent`, `never reached`, `never ended` or `note:`
 fail nothing.
 
-They take up to a minute.
-
 ## Keep a test it found
 
 `check` takes out every step the mistake does not need. It writes the
@@ -64,12 +60,14 @@ A found test you edit is yours. One left as it was goes with its action.
 ## `audit.txt`
 
 `audit.txt` lists the rules in your code, what the tests reached of
-each, and how each query finds its rows. Commit it. Its first lines
-explain its words. Each line is one fact:
+each, who writes and reads each column, and how each query finds its
+rows. Commit it. Its first lines explain its words. Each line is one
+fact:
 
 ```audit
 rule  cancel_order order_paid  src/cancel_order.ts  reached by cancel_charged.test, once
-rule  complete_order invalid  src/complete_order.ts  NOT REACHED
+rule  create_order invalid  src/create_order.ts  NOT REACHED
+reads  orders.status retry_payment  src/retry_payment.ts  in its SQL
 query  list_orders orders  src/list_orders.ts  reads all of orders
 step  orders.status pending -> failed complete_order  seen in fail_returns_stock.test, once
 ```
@@ -81,24 +79,24 @@ step  orders.status pending -> failed complete_order  seen in fail_returns_stock
 | Where would a wrong amount, told to a worker, pass? | `grep "NOT TOLD APART" audit.txt` |
 | Where does a worker end in silence? | `grep " ends " audit.txt` |
 | Which actions change an order's status? | `grep "^writes.*orders.status" audit.txt` |
+| Who reads it? | `grep "^reads.*orders.status" audit.txt` |
 | Which queries read whole tables? | `grep "reads all of" audit.txt` |
-| What did my change do to the rules? | `git diff audit.txt` |
+| What did my change do? | `git diff audit.txt` |
 
 - **"Reached" is not "tested".** `reached by` says that a test got
-  there, not that it would fail if the rule were wrong. In an
-  application with 22 mistakes that no test found, the action of 21 had
-  every status reached. Only breaking the rule shows that its test
-  notices.
+  there, not that it would fail if the rule were wrong. Only breaking
+  the rule shows it.
 - **An `ends` line:** decide who notices: a cron that looks for rows left
   waiting, or [`keep: true`](workers.md#how-a-run-ends).
-- **A `writes` line:** after you fix a rule in one action, the others
-  that write the column may need it too.
+- **A `writes` line:** after you fix a rule in one action, others that
+  write the column may need it too.
+- **A `reads` line:** before a column means something else, open each
+  action and worker that reads it. What they do with it is not said.
 - **A `query` line** is no fault: a small table may be read whole. Drop
-  an index, and `finds by` becomes `reads all of` in the diff.
+  an index, and the diff says `reads all of`.
 
-The list does not know the rules you never wrote, or what migrations and
-other programs do. Of a worker's own code it has the queries only: the
-rest is in `workers.txt`.
+It does not know rules you never wrote, or what migrations do. Of a
+worker's own code it has the queries: the rest is in `workers.txt`.
 
 ## `workers.txt`
 
