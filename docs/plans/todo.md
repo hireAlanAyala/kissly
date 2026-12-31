@@ -2789,15 +2789,6 @@ name of every action with every annotation's, also for actions that lack
 nothing. Returning early there, five lines, takes 902 actions from 5.9 s to
 1.2 s, and the generated file stays the same. To land with the next change.
 
-## A large page is searched twenty times slower than it need be (2026-12-29)
-
-With nothing in front Kissly serves a 16 KB page at half of Fastify's rate. A fifth
-of the time of the process that makes pages goes to one check: the finished page
-is searched for control characters in JavaScript, 25 microseconds a page. A plain
-loop in C takes 1. Without the check the rate rose by 23%. Keep the check, and do
-it in the native part that copies the page anyway. The checksum of what passes
-between the two processes is the next cost, 8% on each side.
-
 ## A notice stays after a live part follows again (2026-12-30)
 
 Found while the gotchas of `guide/update-one-part.md` were tried. Looks only: the
@@ -2808,3 +2799,25 @@ part itself is right in both.
 - [ ] After 30 seconds with no place or no server, "No answer came. Please try
   again." appears, and stays after the page follows again by itself.
 - [ ] When both are mended, their gotcha goes from the guide's page.
+
+## What a server keeps on its disk, and what could live in a bucket (owner, 2026-12-30)
+
+The owner: Kissly makes a lot of data on a server's disk. Take an inventory of what
+can be copied to a bucket and fetched when it is wanted, so that it need not always be
+on the disk. For later: after the first outside person.
+
+- [ ] **The inventory first**: for each file, its size on a new site and on a busy one,
+  how it grows, who reads it and how soon, and what is lost if it is gone.
+
+| What | Size today | Could it leave the disk? |
+|---|---|---|
+| The database | The application's own | No: every request reads it |
+| The server's log (`<db>.wal`) | **Grows with every save, for ever; a start reads all of it** | The most to gain. A design is there in which it goes altogether (`one-durable-thing.md`); before that, its old part |
+| The failure record (`<db>.failures`) | 130 MB from the first start, never more | The older failures, fetched by their reference |
+| Each deployed version | About 70 MB for a small application | All but the running one and the one before it |
+| Backups | A whole copy each | Yes |
+| Uploaded files | The application's own | A real site's are in a bucket already |
+
+- [ ] What must hold: nothing leaves the disk before its copy was read back whole; a
+  start never waits for the bucket; and what a person asked to be erased is erased there
+  too.

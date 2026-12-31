@@ -47,6 +47,7 @@ const pack_store = @import("dte/pack_store.zig");
 const parse_bytes = @import("dte/parse.zig");
 const protocol = @import("dte/protocol.zig");
 const check_has = @import("check_has.zig");
+const check_data = @import("check_data.zig");
 const check_refusal = @import("check_refusal.zig");
 
 const Refusals = check_refusal.Refusals;
@@ -793,7 +794,7 @@ const help_packs_access = "end the line with `private`, for a file that only an 
 
 /// What to write in place of a line that is no step: what is missing,
 /// when it is seen, and else what the steps are.
-fn step_help(line: Word) []const u8 {
+fn step_help(parser: *Parser, line: Word) error{OutOfMemory}![]const u8 {
     var words: Words = .{ .line = line };
     const first = words.next().?;
     const second: []const u8 = if (words.next()) |word| word.text else "";
@@ -811,8 +812,8 @@ fn step_help(line: Word) []const u8 {
         }
     }
     if (std.mem.eql(u8, second, "ends")) {
-        return "which run of the worker? The id it was asked with: `charge_payment $order " ++
-            "ends payment_charged {...}`";
+        const which = "which run of the worker? The id it was asked with. ";
+        return std.mem.concat(parser.arena, u8, &.{ which, try parser.ending_help(first, "id") });
     }
     for ([_][]const u8{ "open", "click", "type", "see", "press", "fill" }) |word| {
         if (!std.mem.eql(u8, second, word)) continue;
@@ -1049,7 +1050,7 @@ const Parser = struct {
         if (std.mem.eql(u8, first.text, "after")) return parser.after_read(line, words.rest());
 
         const second = words.next() orelse {
-            return parser.refuse(.step_unknown, line, "not a step", step_help(line));
+            return parser.refuse(.step_unknown, line, "not a step", try step_help(parser, line));
         };
         if (std.mem.startsWith(u8, second.text, "$")) {
             return parser.worker_end_read(first, second, &words);
@@ -1297,8 +1298,6 @@ const Parser = struct {
     }
 
     fn worker_end_read(parser: *Parser, worker: Word, id: Word, words: *Words) Error!Begun {
-        const help = "write `charge_payment $order ends payment_charged {...}`, or `ends " ++
-            "threw`, `ends timed out`, `ends no answer`";
         if (!name_valid(worker.text)) {
             return parser.refuse(.name_form, worker, "not a worker's name", help_name_form);
         }
@@ -1307,10 +1306,16 @@ const Parser = struct {
         }
         const ends = words.next();
         if (ends == null or !std.mem.eql(u8, ends.?.text, "ends")) {
-            return parser.refuse(.ending_form, ends orelse id, "no `ends`", help);
+            return parser.refuse(.ending_form, ends orelse id, "no `ends`", try parser.ending_help(
+                worker,
+                id.text[1..],
+            ));
         }
         const ending = words.rest() orelse {
-            return parser.refuse(.ending_form, ends.?, "ends how?", help);
+            return parser.refuse(.ending_form, ends.?, "ends how?", try parser.ending_help(
+                worker,
+                id.text[1..],
+            ));
         };
         var how: Words = .{ .line = ending };
         const action = how.next().?;
@@ -1328,6 +1333,7 @@ const Parser = struct {
             return .{ .worker_end = .{ .worker = end.worker, .id = end.id, .how = .no_answer } };
         }
         if (!name_valid(action.text)) {
+            const help = try parser.ending_help(worker, id.text[1..]);
             return parser.refuse(.ending_form, action, "not an action's name", help);
         }
         return .{ .worker_end = .{ .worker = end.worker, .id = end.id, .how = .{ .named = .{
@@ -1453,7 +1459,8 @@ const Parser = struct {
             ));
         }
         if (data.text[0] != '{' or !json_check.valid(data.text)) {
-            return parser.refuse(.plays_form, data, "not one JSON object", help);
+            const wrong = try check_data.wrong(parser.arena, data);
+            return parser.refuse(.plays_form, wrong.word, wrong.label, help);
         }
         const values = try parser.plays_values_read(data);
         return .{ .who = who, .list = list, .data = data, .values = values };
@@ -1523,7 +1530,8 @@ const Parser = struct {
             const upper = std.ascii.isUpper(method_word.text[0]);
             if (!upper) {
                 const line = words.line;
-                return parser.refuse(.step_unknown, line, "not a step", step_help(line));
+                const help = try step_help(parser, line);
+                return parser.refuse(.step_unknown, line, "not a step", help);
             }
             return parser.refuse(.method_unknown, method_word, "not a method", "a request is " ++
                 "GET, POST, PUT or DELETE");
@@ -1554,7 +1562,8 @@ const Parser = struct {
     fn object_read(parser: *Parser, word: Word, what: []const u8) Error!Word {
         assert(word.text.len > 0);
         if (word.text[0] == '{' and json_check.valid(word.text)) return word;
-        return parser.refuse(.body_form, word, "not a JSON object", try std.fmt.allocPrint(
+        const wrong = try check_data.wrong(parser.arena, word);
+        return parser.refuse(.body_form, wrong.word, wrong.label, try std.fmt.allocPrint(
             parser.arena,
             "{s} is one JSON object on the step's own line, its names in double quotes: " ++
                 "{{\"id\": \"$order\", \"quantity\": 2}}. A `\"$name\"` that a `let` " ++
@@ -1601,9 +1610,8 @@ const Parser = struct {
                     "its own"),
             }
             const expected = rest orelse {
-                return parser.refuse(.answer_form, first, "nothing follows", answer_help(
-                    step.begun,
-                ));
+                const help = try parser.answer_help(step.begun);
+                return parser.refuse(.answer_form, first, "nothing follows", help);
             };
             try parser.answer_read(step, expected);
         } else if (is_given) {
@@ -1641,7 +1649,8 @@ const Parser = struct {
             ));
         }
         if (data.text[0] != '{' or !json_check.valid(data.text)) {
-            return parser.refuse(.given_form, data, "not one JSON object", help);
+            const wrong = try check_data.wrong(parser.arena, data);
+            return parser.refuse(.given_form, wrong.word, wrong.label, help);
         }
         // Read here as it is read to be compared, so that what is let
         // through can be equal to something.
@@ -1801,9 +1810,8 @@ const Parser = struct {
             .plays => |plays| return .{ .plays = plays },
             .page => |page| return parser.page_step_action(step, page.who, page.act, page.in),
             .request, .worker_end, .expect => if (expected.len == 0) {
-                return parser.refuse(.answer_missing, step.line, "no `->` under it", answer_help(
-                    step.begun,
-                ));
+                const help = try parser.answer_help(step.begun);
+                return parser.refuse(.answer_missing, step.line, "no `->` under it", help);
             },
         }
         switch (step.begun) {
@@ -1902,9 +1910,8 @@ const Parser = struct {
                 "says that the step sends no request: it stands alone");
         }
         if (act == .clicks and expected.len == 0) {
-            return parser.refuse(.answer_missing, step.line, "no `->` under it", answer_help(
-                step.begun,
-            ));
+            const help = try parser.answer_help(step.begun);
+            return parser.refuse(.answer_missing, step.line, "no `->` under it", help);
         }
         return .{ .page = .{
             .who = who,
@@ -1926,9 +1933,8 @@ const Parser = struct {
         const ending: Ending, const status = switch (end.how) {
             .named => |named| named: {
                 if (!name_valid(expected.text)) {
-                    return parser.refuse(.answer_form, expected, "not one status", answer_help(
-                        begun,
-                    ));
+                    const help = try parser.answer_help(begun);
+                    return parser.refuse(.answer_form, expected, "not one status", help);
                 }
                 break :named .{
                     .{ .named = .{ .action = named.action, .data = named.data } },
@@ -1957,11 +1963,11 @@ const Parser = struct {
         var words: Words = .{ .line = expected };
         const action = words.next().?;
         const status = words.rest() orelse {
-            return parser.refuse(.answer_form, expected, "one word", answer_help(begun));
+            return parser.refuse(.answer_form, expected, "one word", try parser.answer_help(begun));
         };
         if (!name_valid(action.text) or !name_valid(status.text)) {
             const label = "not an action and its status";
-            return parser.refuse(.answer_form, expected, label, answer_help(begun));
+            return parser.refuse(.answer_form, expected, label, try parser.answer_help(begun));
         }
         return .{ .action = action, .status = status };
     }
@@ -1997,23 +2003,74 @@ const Parser = struct {
         return .{ .source = source, .values = values.items };
     }
 
-    fn answer_help(begun: Begun) []const u8 {
-        return switch (begun) {
-            .request => "write the action the path reaches and the status it answers: " ++
-                "`-> create_order ok`",
-            .worker_end => |end| switch (end.how) {
-                .named => "write the status of the action it ended with: `-> ok`. The word " ++
-                    "after `ends` is that action, or how the worker failed: `threw`, " ++
-                    "`timed out` or `no answer`",
-                .threw, .timed_out, .no_answer => "write the worker's failure action and the " ++
-                    "status it answers: `-> payment_failed ok`",
+    /// What to write for a step's missing or unreadable `->`: the
+    /// project's own action and status, when the project is known.
+    fn answer_help(parser: *Parser, begun: Begun) error{OutOfMemory}![]const u8 {
+        const names = parser.refusals.names;
+        switch (begun) {
+            .request => |request| {
+                const help = "write the action the path reaches and the status it answers: ";
+                const known = names orelse return help ++ "`-> create_order ok`";
+                if (try known.reached(parser.arena, request.method, request.path.text)) |answer| {
+                    return std.fmt.allocPrint(parser.arena, help ++ "`-> {s} {s}`; its " ++
+                        "statuses: {s}", .{ answer.action, answer.status, answer.statuses });
+                }
+                const answer = try known.any(parser.arena) orelse return help ++ "`-> action ok`";
+                return std.fmt.allocPrint(parser.arena, help ++ "`-> {s} {s}`", .{
+                    answer.action, answer.status,
+                });
             },
-            .expect => "write the row it returns, its values with commas between: `-> paid, " ++
-                "ch_1`; for no row, count them: `SELECT count(*) ...` and `-> 0`",
-            .page => "write the request the press sends, its action and the status it " ++
-                "answers: `-> retry_payment ok`; when it sends none, `-> nothing`",
+            .worker_end => |end| switch (end.how) {
+                .named => return "write the status of the action it ended with: `-> ok`. The " ++
+                    "word after `ends` is that action, or how the worker failed: `threw`, " ++
+                    "`timed out` or `no answer`",
+                .threw, .timed_out, .no_answer => {
+                    const help = "write the worker's failure action and the status it answers: ";
+                    const known = names orelse return help ++ "`-> payment_failed ok`";
+                    const worker = try known.worker(parser.arena, end.worker.text) orelse {
+                        return parser.ending_help(end.worker, end.id.text);
+                    };
+                    return std.fmt.allocPrint(parser.arena, help ++ "`-> {s} {s}`; its " ++
+                        "statuses: {s}", .{
+                        worker.failure.action, worker.failure.status, worker.failure.statuses,
+                    });
+                },
+            },
+            .expect => return "write the row it returns, its values with commas between: " ++
+                "`-> paid, ch_1`; for no row, count them: `SELECT count(*) ...` and `-> 0`",
+            .page => {
+                const help = "write the request the press sends, its action and the status it " ++
+                    "answers: `-> {s} {s}`; when it sends none, `-> nothing`";
+                const answer = if (names) |known| try known.any(parser.arena) else null;
+                return std.fmt.allocPrint(parser.arena, help, .{
+                    if (answer) |any| any.action else "retry_payment",
+                    if (answer) |any| any.status else "ok",
+                });
+            },
             .let, .at, .after, .packs, .runs_late, .plays => unreachable,
+        }
+    }
+
+    /// How a worker's end is written, by the project's worker. `id` is
+    /// the `$name` written, without its `$`.
+    fn ending_help(parser: *Parser, worker: Word, id: []const u8) error{OutOfMemory}![]const u8 {
+        const others = "{s} ends {s} {{...}}`, or `ends threw`, `ends timed out`, `ends no answer`";
+        const known = parser.refusals.names orelse return "write `charge_payment $" ++
+            std.fmt.comptimePrint(others, .{ "order", "payment_charged" });
+        const names = try known.workers(parser.arena);
+        if (names.len == 0) {
+            return "the project has no worker, a function under `// [worker]`: only a worker's " ++
+                "run ends";
+        }
+        const found = try known.worker(parser.arena, worker.text) orelse {
+            return std.fmt.allocPrint(parser.arena, "the project's workers: {s}; write one, " ++
+                "the id it was asked with and how it ended: `$" ++ others, .{
+                names, id, "action",
+            });
         };
+        return std.fmt.allocPrint(parser.arena, "write `{s} $" ++ others, .{
+            found.name, id, found.action orelse found.failure.action,
+        });
     }
 };
 
@@ -2956,6 +3013,15 @@ test "parse: a step on a page that is not the format is refused, at its place" {
 }
 
 test "parse: a line that is no step is told what is missing" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    var refusals: Refusals = .{};
+    var parser: Parser = .{
+        .arena = arena_state.allocator(),
+        .refusals = &refusals,
+        .kind = .written,
+    };
     for ([_][2][]const u8{
         .{ "// a note", "a test has no comments" },
         .{ "# a note", "a test has no comments" },
@@ -2967,7 +3033,7 @@ test "parse: a line that is no step is told what is missing" {
         .{ "retry", help_steps },
         .{ "tidy up", help_steps },
     }) |case| {
-        const help = step_help(.{ .text = case[0] });
+        const help = try step_help(&parser, .{ .text = case[0] });
         try testing.expect(std.mem.startsWith(u8, help, case[1]) or
             std.mem.indexOf(u8, help, case[1]) != null);
     }
@@ -3017,7 +3083,7 @@ test "parse: what is not the format is refused, at its place" {
         .{ .path_form, "\"", "test: a\nann GET /a\"b\n    -> root ok" },
         .{ .path_form, "%", "test: a\nann GET /100%\n    -> root ok" },
         .{ .path_form, "$", "test: a\nann GET /$/1\n    -> root ok" },
-        .{ .body_form, "{\"a\": 1", "test: a\nann POST / {\"a\": 1\n    -> root ok" },
+        .{ .body_form, "1", "test: a\nann POST / {\"a\": 1\n    -> root ok" },
         .{ .body_form, "[1]", "test: a\nann POST / [1]\n    -> root ok" },
         .{ .body_form, "{}", "test: a\nann GET / {}\n    -> root ok" },
         .{ .ending_form, "end", "test: a\npay $o end threw\n    -> root ok" },
@@ -3060,8 +3126,8 @@ test "parse: what is not the format is refused, at its place" {
         .{ .given_form, "given", "test: a\npay $o ends paid\n  given {}\n  given {}\n  -> ok" },
         .{ .given_form, "given", "test: a\npay $o ends threw\n  given\n  -> failed ok" },
         .{ .given_form, "[1]", "test: a\npay $o ends paid\n  given [1]\n  -> ok" },
-        .{ .given_form, "{} {}", "test: a\npay $o ends paid\n  given {} {}\n  -> ok" },
-        .{ .given_form, "{a: 1}", "test: a\npay $o ends paid\n  given {a: 1}\n  -> ok" },
+        .{ .given_form, "{}", "test: a\npay $o ends paid\n  given {} {}\n  -> ok" },
+        .{ .given_form, "a", "test: a\npay $o ends paid\n  given {a: 1}\n  -> ok" },
         .{
             .given_form,
             "{\"a\": {\"b\": 1, \"\\u0062\": 2}}",

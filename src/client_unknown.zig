@@ -1,7 +1,7 @@
-//! The two mistakes of a handler that a browser passes over: an event no
+//! The mistakes of a page's code that a browser passes over: an event no
 //! browser has (`onclik="..."`), whose handler never runs, and a call of
-//! a function nothing defines (`onclick="svae()"`), whose handler throws
-//! in the console and does nothing on the page.
+//! a function nothing defines (`onclick="svae()"`, or in a signals
+//! script), which throws in the console and does nothing on the page.
 //!
 //! A refusal here stops a build, so it is made only where the build has
 //! read all that could make it wrong, and otherwise nothing is said. A
@@ -32,12 +32,12 @@ const mistakes = @import("annotation_mistakes.zig");
 
 const Span = diagnostic.Span;
 
-/// A handler's event, or a function it calls, that may be none.
+/// A handler's event, or a function client code calls, that may be none.
 pub const Found = struct { name: []const u8, file: u16, span: Span };
 
 /// What the project's client code says, gathered piece by piece.
 pub const Unknowns = struct {
-    /// Each bare call in a handler of a name nothing in its file is.
+    /// Each bare call in client code of a name nothing in its file is.
     calls: std.ArrayListUnmanaged(Found) = .{},
     /// Each handler's event that no browser has.
     events: std.ArrayListUnmanaged(Found) = .{},
@@ -218,12 +218,13 @@ const events = set_of(
 );
 
 /// The functions of a browser's window that begin with a small letter,
-/// one browser's too, what is there from before, and the engine's `pack`.
+/// one browser's too, what is there from before, and the engine's `genId`
+/// and `pack`.
 const functions = set_of(
     \\addEventListener alert atob back blur btoa cancelAnimationFrame cancelIdleCallback
     \\captureEvents clearImmediate clearInterval clearTimeout close confirm createImageBitmap
     \\createWindow decodeURI decodeURIComponent dispatchEvent dump encodeURI encodeURIComponent
-    \\escape eval fetch fetchLater find focus forward getComputedStyle getDefaultComputedStyle
+    \\escape eval fetch fetchLater find focus forward genId getComputedStyle getDefaultComputedStyle
     \\getDigitalGoodsService getMatchedCSSRules getScreenDetails getSelection hasOwnProperty
     \\home importScripts isFinite isNaN isPrototypeOf matchMedia moveBy moveTo navigate open
     \\openDatabase openDialog pack parseFloat parseInt postMessage print prompt

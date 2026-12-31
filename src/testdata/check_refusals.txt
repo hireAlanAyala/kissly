@@ -110,7 +110,7 @@ error[given_form]: a step does not say what a worker was given
   |
 5 | charge_payment $order ends payment_charged
 6 |     given [3998]
-  |           ^^^^^^ not one JSON object
+  |           ^^^^^^ not a JSON object
   |
   = why: a worker is given one JSON object, and it is compared whole: anything else could only fail
   = help: write the whole of the data its action passed, as one JSON object: `given {"amount": 3998, "key": "$order"}`

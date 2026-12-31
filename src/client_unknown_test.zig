@@ -9,6 +9,8 @@ const testing = std.testing;
 
 const client_assets = @import("client_assets.zig");
 const client_build = @import("client_build.zig");
+const client_engine = @import("client_engine.zig");
+const client_unknown = @import("client_unknown.zig");
 const diagnostic = @import("build_diagnostic.zig");
 
 const Kind = diagnostic.Kind;
@@ -20,6 +22,8 @@ const Case = struct {
     other: []const u8 = "",
     /// `assets/app.js`, which no page need name.
     script: []const u8 = "",
+    /// What the page's render gives `page.sig`.
+    sent: []const u8 = "{}",
 };
 
 fn case_build(arena: std.mem.Allocator, case: *const Case) !diagnostic.List {
@@ -30,11 +34,13 @@ fn case_build(arena: std.mem.Allocator, case: *const Case) !diagnostic.List {
     try testing.expectEqual(0, refusals.items.len);
     const sources = [_][]const u8{ case.markup, case.other };
     var files: [2]diagnostic.File = undefined;
-    for (sources, [_][]const u8{ "src/page.ts", "src/other.ts" }, &files) |markup, path, *file| {
+    const paths = [_][]const u8{ "src/page.ts", "src/other.ts" };
+    for (sources, paths, [_][]const u8{ case.sent, "{}" }, &files) |markup, path, sent, *file| {
         file.* = .{ .path = path, .content = try std.fmt.allocPrint(
             arena,
-            "export function render(ctx, page) {{\n  page.html(`<div>{s}</div>`, {{}});\n}}\n",
-            .{markup},
+            "export function render(ctx, page) {{\n  page.html(`<div>{s}</div>`, {{}});\n" ++
+                "  page.sig({s});\n}}\n",
+            .{ markup, sent },
         ) };
     }
     var list: diagnostic.List = .{};
@@ -91,6 +97,30 @@ test "client unknown: a button that calls a function nothing has is refused, at 
             .name = "save",
             .help = "src/other.ts has a `save`, for the pages written in that file alone",
         },
+        // In a signals script: as it stands, in a function, in a `{{ }}`.
+        .{
+            .case = .{ .markup = script ++ "function clearMessage() {} " ++
+                "function sent() { clearMesage(); }</script><p onclick=\"sent()\">x</p>" },
+            .name = "clearMesage",
+            .help = "did you mean `clearMessage`?",
+        },
+        .{ .case = .{ .markup = script ++ "start();</script>" }, .name = "start" },
+        .{
+            .case = .{ .markup = script ++ "sig n = 1;</script><p>{{shown(n)}}</p>" },
+            .name = "shown",
+        },
+        // An action, as the server's code would name it.
+        .{
+            .case = .{ .markup = "<button onclick=\"save_note(null, {})\">x</button>" },
+            .name = "save_note",
+            .help = "`save_note` is an action: did you mean `action.save_note(id, data)`?",
+        },
+        // The server's own function, beside the page.
+        .{
+            .case = .{ .markup = "<button onclick=\"render()\">x</button>" },
+            .name = "render",
+            .help = "the `render` of this file runs on the server: a page cannot call it",
+        },
         // Nor is a name that only begins as one of a file.
         .{ .case = .{
             .markup = "<button onclick=\"save()\">x</button>",
@@ -112,6 +142,74 @@ test "client unknown: a button that calls a function nothing has is refused, at 
         try testing.expectEqual(expected.help == null, errors[0].help_code == null);
         if (expected.help) |help| try testing.expectEqualStrings(help, errors[0].help_code.?);
     }
+}
+
+test "client unknown: a signal that no page has is refused, at its name" {
+    const declared = script ++ "sig message = \"\";</script><p>{{message}}</p>";
+    const cases = [_]struct { case: Case, name: []const u8, help: ?[]const u8 = null }{
+        // The mistake: `page.sig({ mesage: ... })` was built, and the
+        // page never changed.
+        .{
+            .case = .{ .markup = declared, .sent = "{ mesage: 1 }" },
+            .name = "mesage",
+            .help = "did you mean `message`?",
+        },
+        .{
+            .case = .{ .markup = declared, .sent = "{ message: 1, \"total\": 2 }" },
+            .name = "total",
+        },
+        .{ .case = .{ .markup = "<p>x</p>", .sent = "{ total }" }, .name = "total" },
+    };
+    for (&cases) |*expected| {
+        errdefer std.debug.print("{s}\n", .{expected.case.sent});
+        var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+        defer arena_state.deinit();
+
+        const list = try case_build(arena_state.allocator(), &expected.case);
+        const errors = list.errors_slice();
+        try testing.expectEqual(1, errors.len);
+        try testing.expectEqual(Kind.client_signal_unknown, errors[0].kind);
+        try testing.expectEqualStrings(expected.name, errors[0].name.slice());
+        try testing.expectEqual(expected.help == null, errors[0].help_code == null);
+        if (expected.help) |help| try testing.expectEqualStrings(help, errors[0].help_code.?);
+    }
+    // One of the page's own, one of another page's, and names that the
+    // build cannot read.
+    for ([_]Case{
+        .{ .markup = declared, .sent = "{ message: 1 }" },
+        .{ .markup = "<p>x</p>", .other = declared, .sent = "{ message: 1 }" },
+        .{ .markup = declared, .sent = "{ [name]: 1 }" },
+        .{ .markup = declared, .sent = "{ ...more }" },
+        .{ .markup = declared, .sent = "values" },
+    }) |case| {
+        errdefer std.debug.print("{s}\n", .{case.sent});
+        var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+        defer arena_state.deinit();
+
+        const list = try case_build(arena_state.allocator(), &case);
+        try testing.expectEqual(0, list.errors_slice().len);
+    }
+}
+
+test "client unknown: every function the engine gives a page is known" {
+    const set = "globalThis.";
+    var found: u32 = 0;
+    for (client_engine.modules) |module| {
+        const text = module.text orelse continue;
+        var lines = std.mem.splitScalar(u8, text, '\n');
+        while (lines.next()) |line| {
+            const written = std.mem.trim(u8, line, " ");
+            if (!std.mem.startsWith(u8, written, set)) continue;
+            const end = std.mem.indexOf(u8, written, " = ") orelse continue;
+            const name = written[set.len..end];
+            // The engine's own words for its tests and the dev page.
+            if (std.mem.eql(u8, name, "kissly")) continue;
+            errdefer std.debug.print("{s}\n", .{name});
+            try testing.expect(client_unknown.function_known(name));
+            found += 1;
+        }
+    }
+    try testing.expect(found >= 2);
 }
 
 test "client unknown: a misspelt event is refused, at its name" {
@@ -155,6 +253,13 @@ test "client unknown: what the build cannot be sure of is let through" {
         .{ .markup = "<button onclick=\"structuredClone({}); event.preventDefault()\">x</button>" },
         .{ .markup = "<input type=\"file\" onchange=\"action.save_note(null, " ++
             "{ f: pack(this.files[0], { public: false }) })\">" },
+        .{ .markup = "<button onclick=\"action.save_note(genId(), {})\">x</button>" },
+        // A signals script's own names, and what it may call.
+        .{ .markup = script ++ "sig n = 0; const add = (by) => { n += by; }; let last = null; " ++
+            "function go(f) { f(); add(1); last?.(); import('/a.js'); queueMicrotask(go); } " ++
+            "class A { run() { super.run(); } }</script><p onclick=\"go(go)\">{{String(n)}}</p>" },
+        .{ .markup = script ++ "save = () => 1; function go() { save(); }</script>" },
+        .{ .markup = script ++ "function go() { save(); }</script>", .script = "var save = 1;" },
         // A method, and the way out that the help names.
         .{ .markup = "<button onclick=\"this.save(); window.save()\">x</button>" },
         .{ .markup = "<button onclick=\"window.save()\">x</button>" },

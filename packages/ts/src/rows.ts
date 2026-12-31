@@ -45,6 +45,21 @@ export interface Checked {
   what: string;
   /// What its names are: "column".
   noun: string;
+  /// It is the one row of a `db.query`: a list's method asked of it was
+  /// meant for the rows of a `db.queryAll`.
+  one?: boolean;
+}
+
+/// What a list has and a row does not: `map`, `length`.
+const list_names: ReadonlySet<string> = new Set(
+  Object.getOwnPropertyNames(Array.prototype).filter((name) => !(name in Object.prototype)));
+
+/// What an error says beside, where `name`, a list's, was read of the one
+/// row of a `db.query` or of the null it gives. Empty for any other name.
+export function listMeant(name: string): string {
+  if (!list_names.has(name)) return "";
+  return ". db.query gives one row, or null: for a list, write db.queryAll, its SQL ending " +
+    "with LIMIT and a number";
 }
 
 /// Give `object`, an ordinary object whose own properties are `names`,
@@ -78,14 +93,15 @@ export function checkedIs(value: object): boolean {
 }
 
 function prototypeMake(checked: Checked, names: readonly string[]): object {
-  const { what, noun } = checked;
+  const { what, noun, one } = checked;
   // Its target is Object's prototype, for what it has.
   const handler: ProxyHandler<object> = {
     get(target, name, receiver) {
       if (typeof name === "symbol" || name in target) return Reflect.get(target, name, receiver);
       if (name === "then" || name === "toJSON") return undefined;
       const error = new Error(
-        `${what} has no ${noun} ${JSON.stringify(name)}; it has ${namesShown(names)}`);
+        `${what} has no ${noun} ${JSON.stringify(name)}; it has ${namesShown(names)}` +
+        (one ? listMeant(name) : ""));
       // The stack starts at the line that read it.
       Error.captureStackTrace?.(error, handler.get);
       throw error;

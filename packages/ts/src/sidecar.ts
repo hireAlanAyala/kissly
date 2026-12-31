@@ -29,7 +29,7 @@ import { randomBytes } from "node:crypto";
 import { debugSay, ShmClient } from "./shm_client.js";
 import { crcFrame } from "./shm_layout.js";
 import {
-  buildReadyFrame, ready_frame_size, registryChecksum, frame_max, ProcessRole,
+  buildReadyFrame, failure_text_max, ready_frame_size, registryChecksum, frame_max, ProcessRole,
 } from "./protocol_generated.js";
 import { sidecarDispatch, type SidecarRegistry } from "./dispatch.js";
 
@@ -114,11 +114,10 @@ export function controlConnect(socketPath: string, payload: Uint8Array): void {
     debugSay(`[shm] READY sent to ${socketPath}`);
   });
   sock.on("close", () => {
-    console.error(
-      "[shm] control connection closed by the server: exiting. If this followed " +
-      "READY, the server refused to pair (protocol version, operation registry or " +
-      "build mismatch): see the server log, then rebuild the project against that binary.",
-    );
+    // For `--log=debug` only: every rebuild under `kissly dev` ends its
+    // processes here, and why a READY is refused the server says itself
+    // (server_processes.zig).
+    debugSay("[shm] control connection closed by the server: exiting");
     process.exit(1);
   });
   sock.on("error", (e: any) => {
@@ -141,8 +140,11 @@ if (processId <= 0n || processId > 0xffff_ffff_ffff_ffffn) {
 
 // The checks a sidecar makes at load, before it opens anything, and
 // what answers each CALL (dispatch.ts). Why a CALL failed goes to the
-// server with its failure, and here to this process's output.
-const answerCall = sidecarDispatch(registry, (reason) => console.error(`[shm] ${reason}`));
+// server, which logs it with its reference: said here too it would read
+// as two failures. Here is only the text too long to travel whole.
+const answerCall = sidecarDispatch(registry, (reason) => {
+  if (Buffer.byteLength(reason) > failure_text_max) console.error(`[shm] ${reason}`);
+});
 
 // Every answer is built in a buffer of this size: the slot's, as the
 // server set up the region (checked below, when it is opened).

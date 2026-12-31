@@ -850,6 +850,7 @@ comptime {
     _ = @import("project_tests_whole_numbers.zig");
     _ = @import("project_tests_reasons.zig");
     _ = @import("project_tests_places.zig");
+    _ = @import("project_tests_said_once.zig");
     _ = @import("project_tests_handoff.zig");
     _ = @import("project_tests_write_places.zig");
     _ = @import("project_tests_guide.zig");

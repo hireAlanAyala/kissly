@@ -157,7 +157,8 @@ step   orders.payment_status charging -> paid   payment_charged   order_paid.tes
    step too. It is the application's state machine, drawn from what the
    code did.
 3. **Who changes what**: the handlers that write a column, from the SQL
-   the build reads, so also those no test ran.
+   the build reads, so also those no test ran. Since 2026-12-31 also who
+   reads it (below, "Who reads a column").
 
 Three is known from the code and is whole; one and two say what was seen,
 and are as good as the tests and the random requests. Neither knows that
@@ -204,6 +205,21 @@ rulings left open:
   that no test reaches any more fails.
 - **Workers**: "tested" of what a test says one was `given`. The asserts
   in their own code say that it does not run in a test.
+
+**Who reads a column** (owner, 2026-12-31). `writes` lines said who changes
+a column, and no line said who then goes by it: `reads` lines do.
+
+- **SQLite's own word on each statement**, as `writes` is
+  (`src/annotation_audit.zig`). So `SELECT *`, a view, a trigger and a foreign
+  key are in it, none of which a search for the column's name finds.
+- **Each statement is asked about twice**, without foreign keys and with them.
+  What only the second reads is said to be read `through a foreign key`.
+- **A query that reads no column**, `SELECT count(*)`, has a line for its table.
+- **A column that nothing reads** has a line that says so.
+- **Not in it**: what the code does with the value, the actions written in Zig
+  (each has a `note` line), and what `migrate` and other programs read.
+- **The first run of a newer Kissly adds these lines, and nothing waits.** Only a
+  step nobody accepted and a rule no test reaches any more do.
 
 **What a line may say** (2026-12-28, after two applications were built
 with it). The list is read for the rules no test would notice, and four
