@@ -83,15 +83,24 @@ function check(name, actual, expected) {
 }
 const note = (name, value) => console.log(`note  ${section} ${name}: ${JSON.stringify(value)}`)
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-async function until(expression, what = expression, ms = 8000) {
-  for (let t = 0; t < ms; t += 15) {
-    try { if (await js(expression)) return } catch {}
+// Every wait ends by the clock, not by how often it asked: a browser may
+// take long to answer, or never do (socket.js). The error says what was
+// waited for and why the last question failed, if it did. The slowest wait
+// is under two seconds with eight browsers on two cores.
+const untilMs = 20000
+async function until(expression, what = expression, ms = untilMs, page = { js, logs }) {
+  const start = performance.now()
+  let failed
+  do {
+    failed = ''
+    try { if (await page.js(expression)) return } catch (error) { failed = `; the last question failed: ${error.message}` }
     await sleep(15)
-  }
-  throw new Error(`timed out waiting for ${what}\n${logs.slice(-8).join('\n')}`)
+  } while (performance.now() - start < ms)
+  throw new Error(`timed out waiting for ${what}${failed}\n${page.logs.slice(-8).join('\n')}`)
 }
-async function untilServer(fn, what, ms = 8000) {
-  for (let t = 0; t < ms; t += 15) { if (fn()) return; await sleep(15) }
+async function untilServer(fn, what, ms = untilMs) {
+  const start = performance.now()
+  do { if (fn()) return; await sleep(15) } while (performance.now() - start < ms)
   throw new Error(`timed out waiting for ${what}`)
 }
 
@@ -191,6 +200,17 @@ const differs = {
 // Chromium's words, then WebKitGTK's. Firefox says nothing.
 const networkError = /^log\.error: Failed to load resource: (net::ERR_(INCOMPLETE_CHUNKED_ENCODING|CONTENT_LENGTH_MISMATCH|EMPTY_RESPONSE|CONNECTION_RESET|CONNECTION_CLOSED)|Connection terminated unexpectedly)$/
 
+// The whole run, whatever it waits for: it takes a minute or two, and three
+// on a slow machine. Not `unref`: a run with nothing left to do and no end
+// is ended by it too.
+const runMs = Number(process.env.CLIENT_RUN_MS ?? 600000)
+const runTimer = setTimeout(async () => {
+  console.log(`FAIL  ${section} the run did not end within ${runMs} ms; the last check was: ${results.at(-1)?.name ?? 'none'}`)
+  // The browser is stopped if it can be.
+  await Promise.race([close(), sleep(10000)])
+  process.exit(1)
+}, runMs)
+
 try {
   if (runs('A')) await sectionA()
   if (runs('B')) await sectionB()
@@ -224,6 +244,7 @@ try {
   console.log(`FAIL  ${section} the run stopped: ${error.stack ?? error}`)
 }
 await close()
+clearTimeout(runTimer)
 server.close()
 const engine = fs.readFileSync(engineFile)
 fs.rmSync(scratch, { recursive: true, force: true })
@@ -853,7 +874,8 @@ async function openPast(url) {
   current = section + ' ' + url
   await js('window.__old = true').catch(() => {})
   await navigate(base + url)
-  for (let t = 0; t < 4000; t += 15) {
+  const start = performance.now()
+  while (performance.now() - start < 4000) {
     try { if (await js(`!window.__old && typeof window.kissly === 'object' && kissly.ready === true`)) return true } catch {}
     await sleep(15)
   }
@@ -1929,10 +1951,7 @@ async function sectionAA() {
   await questions(1)
   ctl.dev.page.words = 'saved'
   control.devSave(devVersion(2, 2)) // Of the server that was started since.
-  for (let t = 0; !(await later.js(`document.getElementById('title')?.textContent === 'saved'`).catch(() => false)); t += 15) {
-    if (t > 8000) throw new Error('timed out waiting for the tab that was opened later')
-    await sleep(15)
-  }
+  await until(`document.getElementById('title')?.textContent === 'saved'`, 'the tab that was opened later to say saved', untilMs, later)
   check('... and a tab opened after that is drawn after the next save, as the first is', true, true)
   await later.navigate('about:blank')
 
@@ -1945,10 +1964,7 @@ async function sectionAA() {
     await tab.navigate(base + '/dev')
     tabs.push(tab)
   }
-  const untilIn = async (tab, expression) => {
-    for (let t = 0; t < 8000; t += 15) { if (await tab.js(expression).catch(() => false)) return; await sleep(15) }
-    throw new Error(`timed out in a tab waiting for ${expression}`)
-  }
+  const untilIn = (tab, expression) => until(expression, `${expression} in tab ${tabs.indexOf(tab) + 1} of 6`, untilMs, tab)
   for (const tab of tabs) await untilIn(tab, 'window.kissly?.ready && document.readyState === "complete"')
   save({ words: 'two' })
   await words('two')
