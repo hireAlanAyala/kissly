@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { connect, commandsOver } from './socket.js'
-import { profileMake, groupStop, startMs, attempts } from './chromium.js'
+import { profileMake, groupStop, startMs, attempts, openedMs } from './chromium.js'
 
 // Where Firefox is looked for, in order: the path in CLIENT_FIREFOX, then
 // the names Linux distributions install it under (GitHub's Ubuntu runner
@@ -236,8 +236,18 @@ export async function launch(options = {}) {
   const tree = await bidi('browsingContext.getTree', {})
   const first = await pageOf(tree.contexts[0].context)
   const newPage = async () => pageOf((await bidi('browsingContext.create', { type: 'tab' })).context)
+  // The tab a page opened (`window.open`): the one nobody here drives yet.
+  const openedPage = async () => {
+    for (let waited = 0; waited < openedMs; waited += 50) {
+      const found = (await bidi('browsingContext.getTree', {})).contexts.filter((c) => !logsOf.has(c.context))
+      if (found.length > 1) throw new Error(`${found.length} tabs were opened, not one`)
+      if (found.length === 1) return pageOf(found[0].context)
+      await sleep(50)
+    }
+    throw new Error(`no tab was opened within ${openedMs} ms`)
+  }
   // Resolves when the browser has exited (SIGTERM, then SIGKILL), its
   // profile removed: a run leaves no process and no directory behind.
   const close = () => { socket.close(); return stop() }
-  return { name: 'firefox', browser, profile, bidi, newPage, close, ...first }
+  return { name: 'firefox', browser, profile, bidi, newPage, openedPage, close, ...first }
 }
