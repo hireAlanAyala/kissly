@@ -170,6 +170,7 @@ pub fn build(arena: std.mem.Allocator, list: *diagnostic.List, input: Input) !Ou
             .calls = read.calls,
             .returns = read.returns,
             .selectors = read.selectors,
+            .function_word = read.function_word,
             .failure = read.failure,
             .pass = try markup.pass_run(arena, content, read.items),
         };
@@ -728,6 +729,7 @@ const FileBuild = struct {
     calls: []const literals_reader.Call,
     returns: []const literals_reader.Return,
     selectors: []const literals_reader.Selector,
+    function_word: ?[]const u8,
     failure: ?literals_reader.Failure,
     pass: markup.Pass,
     /// The signals the file's scripts declare, and where first.
@@ -745,14 +747,16 @@ const FileBuild = struct {
         return file.project.refuse(kind, file.file, span, .{ .name = name });
     }
 
-    /// Whether the file's own code, outside its strings, says `function
-    /// name(`: a function of the server's.
+    /// Whether the file's own code, outside its strings, declares a
+    /// function `name` (in TypeScript `function name(`): the server's.
     fn function_of_server(file: *const FileBuild, name: []const u8) bool {
         assert(name.len > 0);
+        const function_word = file.function_word orelse return false;
+        assert(function_word.len > 0);
         var from: usize = 0;
         while (std.mem.indexOfPos(u8, file.content, from, name)) |at| {
             from = at + name.len;
-            if (!std.mem.endsWith(u8, file.content[0..at], "function ")) continue;
+            if (!std.mem.endsWith(u8, file.content[0..at], function_word)) continue;
             if (from == file.content.len or file.content[from] != '(') continue;
             for (file.literals) |*literal| {
                 if (at >= literal.span.start and at < literal.span.end) break;
@@ -775,10 +779,9 @@ const FileBuild = struct {
 
     /// `text` in place of the literal's value from `a` to `b`, the
     /// span's line breaks kept after it so that every line stays where
-    /// it was. Nothing pads a `String.raw` literal, where a backslash
-    /// and a line break are both part of the value: its line breaks are
-    /// returned, for the caller to write where markup ignores them
-    /// (`lines_keep`).
+    /// it was. Nothing pads a raw literal, where a line break is part of
+    /// the value however it is written: its line breaks are returned, for
+    /// the caller to write where markup ignores them (`lines_keep`).
     /// The paths of the file's literals that name the project's files
     /// (`client_assets.zig`): each is an edit of the copy, or a
     /// refusal. Read from the markup this file's one pass found
@@ -812,11 +815,11 @@ const FileBuild = struct {
                 );
             }
             for (refusals.items) |refusal| {
-                // Said as it is written: a hole as its `${...}`.
+                // Said as it is written: a hole with its delimiters.
                 var span = span_of(literal, refusal.start, refusal.end);
                 for (literal.holes) |hole| {
-                    // A hole that ends it, to its `}`.
-                    if (hole.end == refusal.end) span.end = hole.expression.end + 1;
+                    // A hole that ends it, to its closing delimiter.
+                    if (hole.end == refusal.end) span.end = hole_span(hole).end;
                 }
                 file.refuse(refusal.kind, span, file.content[span.start..span.end]) catch {};
             }
@@ -854,12 +857,13 @@ const FileBuild = struct {
     ) !u32 {
         assert(rewrite_safe(text));
         assert(start <= end);
+        assert(std.mem.count(u8, literal.line_break, "\n") == 1);
         const lines: u32 = @intCast(std.mem.count(u8, file.content[start..end], "\n"));
         var padded: std.ArrayListUnmanaged(u8) = .{};
         try padded.appendSlice(file.project.arena, text);
         if (!literal.raw) {
             for (0..lines) |_| {
-                try padded.appendSlice(file.project.arena, literals_reader.line_break);
+                try padded.appendSlice(file.project.arena, literal.line_break);
             }
         }
         try file.edits.append(
@@ -882,7 +886,7 @@ const FileBuild = struct {
         assert(literal.raw);
         var text: std.ArrayListUnmanaged(u8) = .{};
         if (where == .text) try text.appendSlice(file.project.arena, "<!--");
-        try text.appendNTimes(file.project.arena, '\n', lines);
+        for (0..lines) |_| try text.appendSlice(file.project.arena, literal.line_break);
         if (where == .text) try text.appendSlice(file.project.arena, "-->");
         const offset = literal.offset_of(at);
         try file.edits.append(file.project.arena, .{
@@ -1267,16 +1271,18 @@ const FileBuild = struct {
 
     /// Rule 5: a backslash in client code inside a string, which the
     /// server's language would read as an escape (`\S` is `S`), but
-    /// before a backtick or `$`, which is how client code writes its own
-    /// (rule 3).
+    /// before a character the literal lets it stand before: in
+    /// TypeScript a backtick or `$`, which is how client code writes its
+    /// own (rule 3).
     fn backslash_check(file: *FileBuild, literal: *const Literal, a: usize, b: usize) Errors!void {
+        const before = literal.backslash_before orelse return;
         const start = literal.offset_of(a);
         const end = literal.offset_of(b);
         var at = start;
         while (at < end) : (at += 1) {
             if (file.content[at] != '\\') continue;
             const next = if (at + 1 < file.content.len) file.content[at + 1] else 0;
-            if (next == '`' or next == '$') {
+            if (std.mem.indexOfScalar(u8, before, next) != null) {
                 at += 1;
                 continue;
             }
@@ -3452,4 +3458,104 @@ fn pack_build(code: []const u8) !*TestBuild {
         .live = false,
         .read = false,
     }});
+}
+
+// The compiler writes and reads a file as each literal says it is
+// written: here Zig's string of several lines, put together by hand, as
+// the build has no reader of Zig yet. In it every line begins with two
+// backslashes, a line break is part of the value, nothing is an escape
+// and a hole is `{s}`.
+test "client_build: a literal of another language is compiled as it says it is written" {
+    var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_instance.deinit();
+
+    const arena = arena_instance.allocator();
+    const content = "const a =\n" ++
+        "    \\\\<script type=\"kissly\">sig n = 1;\n" ++
+        "    \\\\function digits() { return /\\d/.test(\"1\"); }</script>\n" ++
+        "    \\\\<p title=\"{s}\">{{n}}</p><button onclick=\"n++;\n" ++
+        "    \\\\n++\">x</button>\n" ++
+        ";\n";
+    var list: diagnostic.List = .{};
+    const output = try test_lines_build(arena, &list, content);
+    try testing.expectEqual(0, list.errors_total);
+    try testing.expectEqualStrings("const a =\n" ++
+        "    \\\\<!--\n" ++
+        "\\\\--><script type=application/json data-k-s=0>[]</script>\n" ++
+        "    \\\\<p title=\"{s}\"><!--k:0-->1<!--/k--></p><button data-k-h-click=\"0\"\n" ++
+        "\\\\>x</button>\n" ++
+        ";\n", output.copies[0]);
+    try testing.expect(std.mem.indexOf(u8, output.table, "/\\d/.test(\"1\")") != null);
+
+    // A refused hole is shown whole, from its `{` to past its `}`.
+    const unquoted = "const a =\n    \\\\<p title={s}>x</p>\n;\n";
+    var refusals: diagnostic.List = .{};
+    _ = try test_lines_build(arena, &refusals, unquoted);
+    try testing.expectEqual(1, refusals.errors_total);
+    const found = refusals.errors_slice()[0];
+    try testing.expectEqual(Kind.client_hole_unquoted, found.kind);
+    try testing.expectEqualStrings("{s}", unquoted[found.span.start..found.span.end]);
+}
+
+/// The build of a file whose one literal is all its lines that begin
+/// with two backslashes, with at most one hole, `{s}`.
+fn test_lines_build(
+    arena: std.mem.Allocator,
+    list: *diagnostic.List,
+    content: []const u8,
+) !Output {
+    const margin = "    \\\\";
+    const first = std.mem.indexOf(u8, content, margin).? + 4;
+    const last = std.mem.lastIndexOf(u8, content, "\n;").?;
+    var text: std.ArrayListUnmanaged(u8) = .{};
+    var offsets: std.ArrayListUnmanaged(u32) = .{};
+    var holes: std.ArrayListUnmanaged(literals_reader.Hole) = .{};
+    var at: u32 = @intCast(first + 2);
+    while (at < last) {
+        if (std.mem.startsWith(u8, content[at..], "{s}")) {
+            const name = "__kh0__";
+            const start: u32 = @intCast(text.items.len);
+            try holes.append(arena, .{
+                .start = start,
+                .end = start + @as(u32, name.len),
+                .span = .{ .start = at, .end = at + 3 },
+                .expression = .{ .start = at + 1, .end = at + 2 },
+                .name = name,
+            });
+            try text.appendSlice(arena, name);
+            try offsets.appendNTimes(arena, at, name.len);
+            at += 3;
+            continue;
+        }
+        try text.append(arena, content[at]);
+        try offsets.append(arena, at);
+        at += if (content[at] == '\n') @as(u32, 1 + margin.len) else 1;
+    }
+    assert(holes.items.len <= 1);
+    return build(arena, list, .{
+        .files = &.{.{ .path = "src/page.zig", .content = content }},
+        .sources = &.{0},
+        .operations = &.{},
+        .renders = &.{},
+        .development = false,
+        .reads = &.{.{
+            .items = &.{.{
+                .span = .{ .start = @intCast(first), .end = @intCast(last) },
+                .template = true,
+                .text = text.items,
+                .offsets = offsets.items,
+                .end_offset = @intCast(last),
+                .holes = holes.items,
+                .tagged = false,
+                .raw = true,
+                .line_break = "\n\\\\",
+                .backslash_before = null,
+                .js_code = false,
+                .parent = null,
+            }},
+            .calls = &.{},
+            .function_word = "fn ",
+            .failure = null,
+        }},
+    });
 }

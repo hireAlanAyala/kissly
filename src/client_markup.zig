@@ -179,10 +179,12 @@ pub fn span_of(literal: *const Literal, a: usize, b: usize) Span {
     return .{ .start = start, .end = end };
 }
 
-/// A hole's span in the file: `${...}`.
+/// A hole's span in the file, its delimiters included.
 pub fn hole_span(hole: literals_reader.Hole) Span {
-    assert(hole.expression.start >= 2);
-    return .{ .start = hole.expression.start - 2, .end = hole.expression.end + 1 };
+    assert(hole.span.start < hole.expression.start);
+    assert(hole.expression.start <= hole.expression.end);
+    assert(hole.expression.end < hole.span.end);
+    return hole.span;
 }
 
 /// The first pass over a file's literals, which are in the order they
