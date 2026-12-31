@@ -96,7 +96,11 @@ async function until(expression, what = expression, ms = untilMs, page = { js, l
     try { if (await page.js(expression)) return } catch (error) { failed = `; the last question failed: ${error.message}` }
     await sleep(15)
   } while (performance.now() - start < ms)
-  throw new Error(`timed out waiting for ${what}${failed}\n${page.logs.slice(-8).join('\n')}`)
+  // What a page that waits for its images looks like: an event that never
+  // came is told from one that came and was not seen.
+  const state = await page.js(`JSON.stringify({ address: location.pathname, readyState: document.readyState, started: window.kissly?.ready === true, dispatched: window.__marked,
+    images: [...document.querySelectorAll('img')].slice(0, 8).map((image) => ({ id: image.id, complete: image.complete, width: image.naturalWidth })) })`).catch((error) => error.message)
+  throw new Error(`timed out waiting for ${what}${failed}\nthe page: ${state}\n${page.logs.slice(-8).join('\n')}`)
 }
 async function untilServer(fn, what, ms = untilMs) {
   const start = performance.now()
@@ -791,14 +795,21 @@ async function sectionK() {
 async function sectionR() {
   section = 'R'
   control.reset()
-  await open('/events')
+  // The document's end is held back until the browser has dispatched both
+  // images' events: the engine fills the page at the document's end, so
+  // they come before it. Sent whole, Firefox dispatches them after it.
+  ctl.documentUntil = '<button id="plain"'
+  const opening = open('/events')
+  opening.catch(() => {})
+  await until(`location.pathname === '/events' && window.__marked.includes('load:ok') && window.__marked.includes('error:bad')`, 'the browser\'s dispatch of the images\' load and error')
+  check('the images\' events are dispatched, and the page is not filled yet', await js(`[document.readyState, window.kissly.ready]`), ['loading', false])
+  ctl.documentRest()
+  await opening
   const seen = async () => (await text('#seen')).trim().split(' ').filter((x) => x !== '').sort()
-  // Waited for: the browser's dispatch of the images' load and error (the
-  // page's preload counts them, before the engine) and the window's load.
-  // Once an image's event is dispatched its handler has run, at once or
-  // kept until the first fill, so a missing mark below is the engine's and
-  // a wait that times out is the browser's.
-  await until(`window.__marked.includes('load:ok') && window.__marked.includes('error:bad') && document.getElementById('seen').textContent.includes('load:')`, 'the browser\'s dispatch of the images\' load and error, and the window\'s load')
+  // The page's preload counts what the browser dispatches, before the
+  // engine: a wait that times out is the browser's, and a mark missing
+  // below is the engine's.
+  await until(`document.getElementById('seen').textContent.split(' ').some((mark) => mark.startsWith('load:'))`, 'the window\'s load')
   check('an image\'s load and another\'s error from before the first fill ran their handlers after it, and <body>\'s load ran for the window\'s, `this` the window',
     await seen(), ['img-error:bad', 'img-load:ok', 'load:true'])
   await js(`window.dispatchEvent(new Event('resize'))`)
@@ -845,8 +856,10 @@ async function sectionT() {
   section = 'T'
   control.reset()
   await open('/markers')
-  await until(`document.getElementById('seen').textContent.includes('img-error:own')`, 'the image\'s own handler')
-  await sleep(200)
+  // All three images' events, not the first alone: a handler that ran for
+  // the others would run with them.
+  await until(`['error:own', 'error:other-handler', 'load:other-event'].every((mark) => window.__marked.includes(mark))`, 'the browser\'s dispatch of the three images\' events')
+  await until(`kissly.ready && document.getElementById('seen').textContent.includes('img-error:own')`, 'the image\'s own handler')
   await js(`document.getElementById('other-element').click()`)
   const seen = (await text('#seen')).trim().split(' ').filter((x) => x !== '').sort()
   check('a handler runs for a marker on the element and event the build wrote it for, and for no other: not another handler\'s marker on an image that fails, not the image\'s handler for another event, not a link\'s handler on a button',
@@ -1617,6 +1630,19 @@ async function sectionZ() {
   check('... in the box on the page and at the server, for its terminal, in the same words', [await js(`document.getElementById('engine-development').textContent.includes(${JSON.stringify(words)})`), terminal()], [true, [words]])
   await commit({ back: 1300 })
   check('... once a page', [await names(), terminal().length], [['back'], 1])
+  // To say it, the engine asks the server where the page's code is written,
+  // and waits there: the update is applied, and nothing is said yet. No
+  // check may read the page then (firefox.js, `waits`); every `nothing
+  // said` here would hold by luck. The answer is held, so a question that
+  // is answered in the middle is, every time.
+  await opened()
+  ctl.placesHeld = []
+  control.commit(['stale'], (db) => { db.stale.back = 1400; db.stale.version++ })
+  await untilServer(() => ctl.placesHeld.length === 1, 'the question where the code is written')
+  const asked = names()
+  const amid = await Promise.race([asked.then(() => 'answered'), sleep(300).then(() => 'waits')])
+  control.placesRelease()
+  check('a question asked in the middle of the engine\'s step is answered after it', [amid, await asked], ['waits', ['back']])
 
   await opened()
   await commit({ back: 5 }); await commit({ back: 1300 })
