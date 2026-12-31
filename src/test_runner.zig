@@ -333,7 +333,6 @@ fn mainTerminal() void {
     @disableInstrumentation();
     // The build's to ask for, and to check afterwards (ours).
     if (shared_dir != null) @panic("--shared: only with --listen=-");
-    if (part.count > 1) @panic("--part: only with --listen=-");
     const test_fn_list = builtin.test_functions;
     var ok_count: usize = 0;
     var skip_count: usize = 0;
@@ -346,6 +345,8 @@ fn mainTerminal() void {
 
     var leaks: usize = 0;
     for (test_fn_list, 0..) |test_fn, i| {
+        // Another process's (ours): `scripts/coverage.zig` starts them all.
+        if (!part.holds(i)) continue;
         testing.allocator_instance = .{};
         defer {
             if (testing.allocator_instance.deinit() == .leak) {
