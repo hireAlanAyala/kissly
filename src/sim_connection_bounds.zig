@@ -416,6 +416,24 @@ fn ask_many(h: *Harness, client: usize, count: u32) void {
     for (0..count) |_| h.io.inject_bytes(client, request_whole);
 }
 
+/// As many more as make `count` that the server has not taken yet: what
+/// it holds of them is not counted, so the client is owed at least
+/// `count - 1` answers from here on, however large one is.
+fn ask_up_to(h: *Harness, client: usize, count: u32) void {
+    const sim = &h.io.clients[client];
+    const left = sim.send_len - sim.send_pos;
+    if (sim.send_pos > 0) {
+        const untaken = sim.send_buf[sim.send_pos..sim.send_len];
+        stdx.copy_left(.exact, u8, sim.send_buf[0..left], untaken);
+        sim.send_pos = 0;
+        sim.send_len = left;
+    }
+    // The part of one the server took the beginning of counts for none.
+    const whole: u32 = @intCast(left / request_whole.len);
+    assert(whole <= count);
+    ask_many(h, client, count - whole);
+}
+
 fn sending(h: *Harness, client: usize) bool {
     const conn = h.connection_of(client) orelse return false;
     return conn.state == .sending;
@@ -461,14 +479,22 @@ test "bounds: a client on the slowest line that takes its answers is never cut" 
         constants.send_progress_window_ticks + 20;
     const sim = &h.io.clients[hostile_first];
     for (0..5 * constants.send_progress_window_ticks / second) |_| {
-        // Owed more than it reads, throughout, or this says nothing.
-        if (sim.send_pos == sim.send_len) ask_many(h, hostile_first, 100);
+        // Owed more than it reads, throughout, or this says nothing. Not
+        // asked only once the last request is taken: the answers to it
+        // and to the one before may be less than a second's reading.
+        ask_up_to(h, hostile_first, 100);
+        const delivered = sim.delivered;
         h.read(hostile_first, a_second);
         h.ticks(second);
+        try std.testing.expectEqual(delivered + a_second, sim.delivered);
         try std.testing.expect(sending(h, hostile_first));
+        try std.testing.expectEqual(.none, h.connection_of(hostile_first).?.bound.ending);
     }
 
     // What it took before does not count for later: it stops, still owed.
+    const mark = marks.check("bound: cut: its answer is read too slowly");
+    errdefer mark.clear();
     h.ticks(2 * constants.send_progress_window_ticks + 2 * second);
     try std.testing.expect(h.connection_of(hostile_first) == null);
+    try mark.expect_hit();
 }

@@ -188,6 +188,50 @@ saved. In memory only: a server that is stopped before there is room ends
 the run `no_answer` at the next start, as for any run it did not hear of
 (`workers-places-and-lost-work.md` has the rest).
 
+**A write of the server's own that is refused leaves the server running
+and the write owed.** Another program's lock and a full disk are not
+faults of the server: stopping for one loses the site for something that
+ends by itself, and dropping the write loses the work. The server has
+seven such writes that say a refusal the same way
+(`Storage.own_write_failed`). Six are in the transaction of a save, and
+a refusal there is the save's: rolled back, said with its reference,
+tried again by whoever sent it, and saves end until the lock or the
+disk is over.
+
+| The write | In a save's transaction | A lock, a full disk |
+|---|---|---|
+| The save's COMMIT (`commit_or_full`) | It is its end | No lock is met there: the first write took it. Full: the save is refused whole |
+| The log's place (`log_marker_advance`) | Yes | The save is refused whole. A row changed where it is needs no page, so a database that cannot grow does not refuse it |
+| A user's sign-out everywhere, and the end of old ones (`revoke_write`) | Yes | The save is refused whole |
+| A file's name (`pack_claim`) | Yes | The same |
+| A file deleted (`storage_packs.delete`), a file given to a worker (`hold`) | Yes | The same |
+| The end of a worker's holds (`storage_packs.holds_end`) | Yes, when the worker's action saves | The same |
+| The same end, for a worker that named no action | **No** | Below |
+
+The last has no save round it and nobody to tell. Until 2026-12-31 its
+refusal was taken for a transaction that SQLite had ended, the word of
+that stayed, and the next save stopped the server: a site that packs
+files, a worker that names no action, and another program holding the
+lock for over a second (`sqlite3` with a transaction open, a long
+import). Now `own_write_failed` is told whether its caller had a
+transaction open, and only such a one is marked as ended. The server
+says one line, ends saves as after a save that met the same, and looks
+at the holds again as a start does (`server_packs.zig`, `holds_sweep`):
+no sooner than a second later (`holds_again_ticks`, with its reasoning)
+and not while saves are refused, so a lock that is kept is asked for
+once a tick and waited for once. Its two statements can each be made
+again, and a file is erased only when no hold names it, so they need no
+transaction. Nothing waits for them: the files are erased days later.
+
+The other writes of the server's own outside a transaction (the hours of
+uploads, a file's erasure, the packs' checkpoint) say a refusal as false
+and are tried again by their own rounds. None marks a transaction.
+
+Tested at each write, for the lock and for a database that cannot grow
+(`src/dte/storage_own_writes_test.zig`), and through the server for the
+last (`sim_sidecar_packs.zig`, "at a worker's end"). With the old rule
+put back, those fail at that one write and at no other.
+
 **The wait for another program's lock stays one second.** The plan said
 two ticks, since the whole site stands behind it. Measured (2026-12-27, an
 SSD, the sqlite3 tool writing beside a server that saves without pause):
@@ -292,8 +336,9 @@ people with keys that were given to it by mistake.
 - **A cron not run** is off in the schedule (`cron.zig`, `off`): never
   due, never failed, no backoff, no record.
 - **A worker not run** is dropped, not kept. Its dispatch is saved with
-  its action, as on a site. Once a tick (`not_run_end`) each such
-  dispatch is ended with `no_answer` and a reason that says why, through
+  its action, as on a site. At each poll (`not_run_end`; once a tick
+  held its place for up to 10 ms, and a benchmark's orders were refused
+  for room) each such dispatch is ended with `no_answer` and a reason that says why, through
   the log's own entry for a run that ended, and its failure action
   starts. Nothing waits for a later start: a worker named later runs
   only what is asked from then on. No failure record is written, since

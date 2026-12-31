@@ -24,7 +24,7 @@ Work in one row goes on side by side; a row waits for the one above.
 | Days | What | Why then |
 |---|---|---|
 | to 4 Jan | **Land what is open, and go on with the core** (owner, 2026-12-30: now, as so much waits on it). `dev` repaints the open page (#218, in); the groundwork for the core (#219, in); `kissly benchmark` after a second attack | Open branches grow old, and the core touches the same files |
-| 5 to 8 Jan | **The core, and TypeScript on it** (`sidecar-core.md`, steps 3 to 6). Beside it: TigerBeetle's fifteen faults that are still ours; the errors somebody new meets first (`errors.md`) | The core is the largest risk left, so it comes first and has the most days to be watched |
+| 5 to 8 Jan | **The core, and TypeScript on it** (`sidecar-core.md`, steps 3 to 6). Beside it: our documents put in order (item 7); TigerBeetle's fifteen faults that are still ours; the errors somebody new meets first (`errors.md`) | The core is the largest risk left, so it comes first and has the most days to be watched |
 | 9 to 12 Jan | **The core attacked, compared with the old one, watched**; then the checksum removed (step 7). Beside it: what we measure of Kissly itself (`measuring.md`) | The checksum goes only after days in which it caught nothing |
 | 13 to 14 Jan | **Brand-new machines** (`fresh-machines.md`) and **experiment 2**, a new application from the guide alone: the rehearsal | Both must try what the person gets |
 | 15 to 18 Jan | What the rehearsal showed is mended. **0.1.0** (`versions.md`), problem reports by hand (`problem-reports.md`), and a program beside `kissly` (item 6) | |
@@ -44,7 +44,8 @@ What each is, and what is left of it:
 2. **A benchmark of one's own application** (owner, 2026-12-29: before the
    person): `kissly benchmark` runs an earlier version and this one side by
    side and says which action got slower (stage 4). Before experiment 2, so that
-   its agent tries it.
+   its agent tries it. Built, with the three rates (2026-12-30):
+   `docs/internal/decision-user-benchmark.md`.
    - Then **what we measure of Kissly itself** (owner, 2026-12-30): the sidecar
      bridge's parts, then a whole TypeScript application and the steps of a
      save, kept for every change on main (`measuring.md`).
@@ -79,6 +80,21 @@ What each is, and what is left of it:
    to settle there: only programs on the `PATH`, never one of the project's
    folder, and a name with no program is refused as an unknown command is now.
    The install script can fetch such a program with Kissly.
+
+7. **Our documents put in order** (owner, 2026-12-31), from 5 January, beside
+   the core. An agent reads and proposes; every deletion is checked, and the
+   owner sees the list first.
+   - [ ] `CLAUDE.md`: its tables of files move to a page of their own, as soon
+     as the open branches are in.
+   - [ ] The plans: 94 files. What was decided for good moves to
+     `docs/internal/`, and a plan that is built is deleted. One roadmap, not
+     three.
+   - [ ] `todo.md`: one line for each item, under now, later and parked. The
+     reasoning goes to the page the item belongs to.
+   - [ ] The decisions: each of the 80 begins with what was decided, why, what
+     was refused and what would open it again. An index names them all.
+   - [ ] The old pages: what is still true of `architecture.md` and
+     `framework-design.md` moves to `dots.md` or a decision, and they go.
 
 Done of this list: a trial copy that sends nothing (#199), a worker's own code
 in `check` (#202), and what a page shows by CSS selector and count

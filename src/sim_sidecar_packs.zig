@@ -22,6 +22,7 @@ const Uploads = @import("dte/connection_upload.zig").Uploads;
 const storage_packs = @import("dte/storage_packs.zig");
 const storage_file = @import("dte/storage.zig");
 const c = @import("dte/sqlite.zig").c;
+const server_packs = @import("dte/server_packs.zig");
 const server_packs_erase = @import("dte/server_packs_erase.zig");
 const sidecar_harness = @import("sim_sidecar_harness.zig");
 const sim_io = @import("sim_io.zig");
@@ -1591,6 +1592,28 @@ fn expect_sent_on(
     }
 }
 
+test "packs: the answer that sends the browser on tells it when its session was over" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.connect_sidecar();
+    h.connect_http();
+    var list_buffer: [512]u8 = undefined;
+    const file = File.init(&h, .private, minute_ms, 7);
+    h.sidecar.items = pack_list(&list_buffer, file.name(), "");
+    const valid_ms = h.sm.now_ms;
+    const over_ms = valid_ms - constants.session_lifetime_ms - std.time.ms_per_hour;
+    for ([_]i64{ valid_ms, over_ms }) |issued_ms| {
+        h.io.cookie = .{ .signed = .{ .visitor = 1, .user = 1, .issued_ms = issued_ms } };
+        h.io.inject_get(TestHarness.http_slot, login_path);
+        const response = h.wait_response() orelse return error.TestUnexpectedResult;
+        try std.testing.expectEqual(302, response.status_code);
+        try std.testing.expectEqual(issued_ms == over_ms, response.clears_cache);
+        h.prepare_next_request();
+    }
+}
+
 test "packs: a render that answers with a file sends the browser to it" {
     var h: TestHarness = undefined;
     try h.init();
@@ -2140,6 +2163,135 @@ test "packs: a file that only a worker was given ends with the worker" {
     try std.testing.expect(deleted_state(&h, &kept) == null);
     try erase_run(&h);
     try std.testing.expect(h.packs_store.has(&kept.object));
+}
+
+/// A worker that was given `file` and named no action has ended, and the
+/// database refused the write that lets its file go: the server is told
+/// so, and runs on with the file held.
+fn holds_end_refused(h: *TestHarness, file: *const File) !void {
+    const owed = marks.check("are still held");
+    h.worker_answer(.none);
+    h.run_until(TestHarness.worker_lifecycle_settled);
+    try owed.expect_hit();
+    try std.testing.expect(held(h, file));
+    try std.testing.expect(deleted_state(h, file) == null);
+    try std.testing.expect(!h.packs.holds_swept);
+    // Pair: `Storage.begin` asserts it of the next save.
+    try std.testing.expect(!h.storage.raw_rolled_back);
+}
+
+/// The write is made later, by the server that ran on: within `ticks`.
+fn holds_end_made(h: *TestHarness, file: *const File, ticks: usize) !void {
+    for (0..ticks) |_| {
+        h.tick_all();
+        if (!held(h, file)) break;
+    } else return error.TestUnexpectedResult;
+    try std.testing.expectEqual(.unheld, deleted_state(h, file).?);
+    for (0..8) |_| h.tick_all();
+    try std.testing.expect(h.packs.holds_swept);
+    try std.testing.expectEqual(null, h.server.saves.refusal());
+}
+
+test "packs: another program's lock at a worker's end: the server runs on, and lets go later" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    var folder_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const folder = try tmp.dir.realpath(".", &folder_buffer);
+    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const path = try std.fmt.bufPrintZ(&path_buffer, "{s}/site.db", .{folder});
+
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true, .database = path });
+    defer h.deinit();
+
+    var outside: ?*c.sqlite3 = null;
+    assert(c.sqlite3_open(path.ptr, &outside) == c.SQLITE_OK);
+    defer assert(c.sqlite3_close(outside.?) == c.SQLITE_OK);
+
+    h.packs_store.faults_stop();
+    h.connect_sidecar();
+    h.connect_http();
+    var args_buffer: [256]u8 = undefined;
+    var sql_buffer: [sql_size_max]u8 = undefined;
+
+    const gone = File.init_stored(&h, .private, 7);
+    h.sidecar.dispatch_args_override = args_with(&args_buffer, &gone);
+    _ = try h.dispatch_worker();
+    h.sidecar.dispatch_args_override = null;
+    try std.testing.expect(held(&h, &gone));
+
+    assert(c.sqlite3_exec(outside.?, "BEGIN IMMEDIATE;", null, null, null) == c.SQLITE_OK);
+    try holds_end_refused(&h, &gone);
+    try std.testing.expectEqual(saves.Reason.lock, h.server.saves.refusal().?);
+    // The lock is kept: it is asked for and never waited for again, and
+    // the write is not tried.
+    var timer = try std.time.Timer.start();
+    for (0..3 * server_packs.holds_again_ticks) |_| h.tick_all();
+    try std.testing.expect(timer.read() < @TypeOf(h.storage).busy_timeout_ms * std.time.ns_per_ms);
+    try std.testing.expect(held(&h, &gone));
+    try std.testing.expectEqual(saves.Reason.lock, h.server.saves.refusal().?);
+
+    assert(c.sqlite3_exec(outside.?, "ROLLBACK;", null, null, null) == c.SQLITE_OK);
+    try holds_end_made(&h, &gone, 8);
+    // A save after it: its `begin` is where the server stopped.
+    h.prepare_next_request();
+    const file = File.init(&h, .private, minute_ms, 9);
+    h.sidecar.write_sql = row_with(&sql_buffer, "a", file.name());
+    try (try post(&h)).expect_ok();
+    try std.testing.expect(row_saved(&h, "a"));
+    try erase_run(&h);
+    try std.testing.expect(!h.packs_store.has(&gone.object));
+}
+
+test "packs: no room at a worker's end: the server runs on, and lets go when there is room" {
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true });
+    defer h.deinit();
+
+    h.packs_store.faults_stop();
+    h.connect_sidecar();
+    h.connect_http();
+    var args_buffer: [256]u8 = undefined;
+    var sql_buffer: [sql_size_max]u8 = undefined;
+
+    const gone = File.init_stored(&h, .private, 7);
+    h.sidecar.dispatch_args_override = args_with(&args_buffer, &gone);
+    _ = try h.dispatch_worker();
+    h.sidecar.dispatch_args_override = null;
+    try std.testing.expect(held(&h, &gone));
+
+    // The database grows no further, and the page of the files that
+    // left has no room: rows as small as they come, until one is refused.
+    h.storage.script_execute_framework("PRAGMA max_page_count = 1;");
+    {
+        storage_file.framework_statement_begin();
+        defer storage_file.framework_statement_end();
+
+        for (1..100_000) |number| {
+            var buffer: [128]u8 = undefined;
+            const sql = try std.fmt.bufPrintZ(&buffer, "INSERT INTO framework_packs_deleted " ++
+                "(file, at_ms, state) VALUES ('a{d:0>7}', 1, 2);", .{number});
+            if (c.sqlite3_exec(h.storage.db, sql, null, null, null) != c.SQLITE_OK) break;
+        } else return error.TestUnexpectedResult;
+    }
+
+    try holds_end_refused(&h, &gone);
+    try std.testing.expectEqual(saves.Reason.disk_failed, h.server.saves.refusal().?);
+    // Tried again, and refused again: at most once a second.
+    const tries = marks.check("are still held");
+    for (0..4 * saves.look_ticks) |_| h.tick_all();
+    try tries.expect_hit();
+    try std.testing.expect(held(&h, &gone));
+    try std.testing.expect(!h.storage.raw_rolled_back);
+
+    h.storage.script_execute_framework("PRAGMA max_page_count = 1000000;");
+    try holds_end_made(&h, &gone, 16 * saves.look_ticks);
+    h.prepare_next_request();
+    const file = File.init(&h, .private, minute_ms, 9);
+    h.sidecar.write_sql = row_with(&sql_buffer, "a", file.name());
+    try (try post(&h)).expect_ok();
+    try std.testing.expect(row_saved(&h, "a"));
 }
 
 test "packs: what a worker holds neither expires nor is erased, until it is let go" {

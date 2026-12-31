@@ -436,14 +436,37 @@ second core for the same region and the same process id is
 `OUT_OF_ORDER`: it would take the first one's CALLs. A closed core's
 pointer answers `OUT_OF_ORDER` until a later open is given its place;
 from then on it is that core's pointer, where a ticket of the closed
-core is `NOT_HELD` (no number is a ticket twice in a process) and a
-frame of it `INVALID`.
+core is `NOT_HELD` (no number is a ticket twice in a process). A frame
+of the closed core is not safe so: its pointer is `INVALID` only until
+the new core has made as many frames, and then names one of them. An
+adapter keeps no frame past the close of its core. Nothing checks that
+no call is inside a core when it is closed: a count of the calls would
+put two locked instructions on every call, `sidecar_stopped` too, which
+has none; the header states the promise.
+
+**Once in a process.** Which cores are open is the library's own
+memory, so the library is linked once in a process. Two copies of it
+(two shared objects that each hold the archive) both open the same
+region as the same process, and both take the same CALL. No mark that
+both could see is kept: one left by a process that died would refuse
+the rightful open after it.
+
+**What the archive shows.** The `sidecar_*` functions and no other
+name, and it takes four from the program's C library (`environ`,
+`getauxval`, `memcpy`, `memset`). The compiler's support code is not in
+it: bundled, it gave the host program the archive's `memcpy` and `sin`
+in place of its C library's, and on ARM a stack guard that is a
+constant. `src/archive_names.zig` reads the archive's symbol tables in
+`zig build test-transfer` and fails on any other name, defined or
+needed.
 
 **States.** Closed, opened (`open`), ready (`ready`), ended (a wait
 found the socket closed). `take` and the waits are refused before ready
 (`OUT_OF_ORDER`) and say `ENDED` after the end. A core opened by
 `open_region` is ready at once and never ended; `ready` and
 `wait_descriptor` are `OUT_OF_ORDER` for it, and `wait` only sleeps.
+`open` waits at most five seconds for a server that does not take its
+connection (`connect_wait_ms_max`), and is then refused in words.
 
 **Frames.** A frame is the core's: the adapter gives a buffer of at
 least `frame_max` bytes once (`sidecar_frame_open`) and gets a pointer
@@ -451,7 +474,11 @@ it cannot read. The core keeps how many of the buffer's bytes an
 earlier frame may have left, so the adapter cannot get that count
 wrong; a CALL comes back as offsets and lengths into the buffer. A core
 has 64 frames (`frames_max`: two for each CALL it can hold), freed
-together by `close`. A frame in two calls at once is `BUSY`.
+together by `close`. A frame in two calls at once is `BUSY`. A take
+copies over whatever the frame held, a CALL that is not finished too:
+the core cannot know whether the adapter copied that CALL out (the
+TypeScript adapter does) or still reads it there, so an adapter whose
+handlers read a CALL in its frame gives each CALL a frame of its own.
 
 **Arguments.** The caller is another language, so an argument that
 cannot be right is `INVALID` and never an assertion: a null pointer, a
@@ -459,9 +486,12 @@ pointer that is no core of the library or no frame of the core, a
 buffer too small or already a frame's, a wait over a minute, a role
 that is none. A QUERY in a process of requests is `OUT_OF_ORDER`.
 
-**The checks are in the library as shipped.** It is always built
-ReleaseSafe, and does not compile in a mode without checks: what the
-core asserts of the shared words holds in every sidecar.
+**The checks are in the library as shipped.** Every check the core
+makes of a word another process can write is an `if` that ends in
+`@panic`, with a line of its own, and none is an assertion: they stand
+in a build without safety too. The library is built ReleaseSafe all the
+same, and does not compile in another mode, for the assertions of its
+own memory.
 
 **Signals and fork.** No function may be called from a signal handler:
 the thread the signal interrupted may hold a slot's lock. A child made
@@ -469,9 +499,13 @@ by `fork` never uses a core: it has its parent's memory and not its
 place with the server, and a lock in it may be held by a thread it does
 not have. The core stops such a child at its first call with a line (a
 page the kernel empties in a child, `MADV_WIPEONFORK`), and the region
-is not in the child's map at all (`RegionMap`). The region is mapped
-between two pages with no access, so that a store past either end
-faults.
+is not in the child's map at all (`RegionMap`). That holds for a child
+that would open a core of its own as well: a program that wants
+children with cores forks before its first open, or starts each child
+as a program of its own. The region is mapped between two pages with no
+access, so that a store past either end faults. A signal that arrives
+during `sidecar_wait` ends the sleep, with `OK`: a process whose timer
+signal is shorter than its wait still returns from it.
 
 **Idle.** The rule is in the core, so that every language has the same
 one (`idle_ms`): a request process looks again at once for 10 ms after
@@ -485,9 +519,13 @@ sleeps in its own loop on the descriptor. Today the descriptor is the
 server's socket and becomes readable only when the server ends: the
 server does not yet wake a process for a CALL.
 
-When the server breaks rule H (a slot published again, or given to
-another process, while this one holds it) the core writes one line to
-standard error and aborts the process.
+When the server breaks rule H the core writes one line to standard
+error and aborts the process. The lines: a slot published again, or
+given to another process, while this one holds it; a slot whose `done`
+says finished before this process finished it; an assignment that is no
+multiple of 128; a run's `turn` that is not what this process stored; a
+QUERY handed over while the run's last stands unanswered. The same for
+the descriptor of `sidecar_wait_descriptor` closed by the adapter.
 
 ## The transfer test
 
@@ -499,8 +537,12 @@ and every byte that arrives is compared: requests with their answers,
 workers' runs with their queries, rows and results, in sizes from
 nothing to the largest a frame holds. One scenario idles as an adapter
 with its own event loop does (`sidecar_wait_arm` and a poll of the
-descriptor). 500,000 messages every day,
-5,000,000 with `zig build test-transfer-full`.
+descriptor), and one keeps the server's socket itself: it connects,
+says READY and opens the core by the region's name
+(`sidecar_open_region`). 500,000 messages every day,
+5,000,000 with `zig build test-transfer-full`. The same step counts the
+names the archive shows (`src/archive_names.zig`) and runs the
+library's own Zig tests built as the library ships, ReleaseSafe.
 
 Then one fault at a time. A fault planted in the library is in a second
 library, `src/sidecar_core_planted.zig`, which only the test links: the
@@ -514,19 +556,21 @@ shipped one has no fault to turn on.
 | half of the answer copied (torn) | planted | the server: its CRC does not match |
 | the answer copied one byte in | planted | the server: its CRC does not match |
 | a length past the end of the area | planted | the server: "a length past the area" |
-| a ticket finished twice (stale), the core's check of it skipped | planted | the core stops the process |
-| a QUERY handed over while one stands, the check skipped | planted | the core's check of its turn stops the process |
+| a ticket finished twice (stale), the core's check of it skipped | planted | the core stops the process: "a store into a slot this process does not hold" |
+| a QUERY handed over while one stands, the check skipped | planted | the core stops the process: "a QUERY handed over while the run's last stands unanswered" |
+| the descriptor the core gave to poll, closed | the client | the core stops the process at its next wait, or at its close, with its line |
 | a wake lost: the core sleeps past what was asked | planted | a CALL stands untaken while its process sleeps |
 | a `fork`'s child let into the core, the region left in its map | planted | the client: the child is not stopped |
-| one byte of an answer, or of a run's result, changed | the client | the test's comparison |
+| one byte of an answer, of a run's result, or of a QUERY's SQL, changed | the client | the test's comparison |
+| a READY with another fingerprint than the handlers' | the client | the test's check of READY |
 | one byte of a CALL, or of a query's rows, changed | the server | the client's comparison |
 | a held slot published again | the server | the core stops the process |
 | a held slot given to another process | the server | the core stops the process at its next take |
 | the same, to a process that takes no more, then stopped | the server | the core stops the process at its finish |
 | a run's slot given to another process while its QUERY stands, and the QUERY answered | the server | the core stops the process at its next QUERY, or at its finish when it asks no more |
-| every wrong call (dead, invented or another slot's ticket, the assignment as a ticket, a second finish, a QUERY while one stands or in a process of requests, two threads taking, a frame too small or over another, a pointer that is no frame, calls before `open` and `ready` and after `close`, a second open) | the client | a status each, and every byte still right |
-| a child made by `fork` calls the core | the client | the core stops the child, with its line |
-| an environment the server never writes (a name missing, a role or an id that is none, no region) | the test | `open` refuses, in words |
+| every wrong call (dead, invented or another slot's ticket, the assignment as a ticket, a second finish, a QUERY while one stands or in a process of requests, two threads taking, a frame too small or over another, a pointer that is no frame, calls before `open` and `ready` and after `close`, a second open, a second core by the region's name under this process's id, a wait of thirty seconds under a signal every millisecond) | the client | a status each, and every byte still right |
+| a child made by `fork` calls the core, each of its 16 functions in a child of its own | the client | the core stops the child, with its line |
+| an environment the server never writes (a name missing, empty or a path, a role or an id that is none, no region) | the test | `open` answers `REFUSED`, in words |
 
 Where a fault needs two sides to meet, one waits for the other: the
 planted library holds `done` until the server has read the slot, the
@@ -1067,8 +1111,9 @@ an answer that refuses with writes or dispatches and a keep byte of 0
 fails, none of them applied (the failure page, "nothing was changed",
 cause `refusal_unkept` in the failure record). The handle said its
 refusal keeps them with `keep: true` beside its status; the keep byte
-is then 1. A keep byte other than 0 or 1, or 1 beside `ok`, breaks the
-protocol. The adapter sends what the handle returned, and the build
+is then 1. A keep byte other than 0 or 1, or 1 beside an `ok` that is one of the
+operation's statuses, breaks the protocol; beside a status the operation
+does not have, the keep byte says nothing. The adapter sends what the handle returned, and the build
 refuses the handle that can answer this (`write_before_refusal`).
 
 The status is one the build read in the operation's handle: its
@@ -1455,7 +1500,7 @@ A column has no type of its own: read each value by its own tag.
 | `json_depth_max` | 16 | Max nesting of a js or signals item, its own object counted |
 | `selector_max` | 256 | Max selector of a placement or a remove item, in bytes |
 | `pack_download_max` | 100 | Max name a packed file is saved under, in bytes |
-| `page_max` | 130320 | Max page of a response: the page of one line every form of answer carries from a large buffer (a full page 130,560, the engine's event 130,618, its live document 130,320); over a connection's own buffer it borrows a large one, refused when none is free. A page of many lines, or a live page's over a stream's event, can still be refused as the render's failure |
+| `page_max` | 130320 | Max page of a response: the page of one line every form of answer carries from a large buffer (a full page 130,560, the engine's event 130,586, its live document 130,320); over a connection's own buffer it borrows a large one, refused when none is free. A page of many lines, or a live page's over a stream's event, can still be refused as the render's failure |
 
 These limits come from `packages/vectors` (the TypeScript SDK reads
 them from its generated `protocol_generated.ts`): take them from there,

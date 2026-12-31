@@ -89,6 +89,10 @@ CREATE TABLE orders (
     -- signed in there, if any (create_order.ts). Only they see it.
     visitor TEXT NOT NULL DEFAULT '',
     user_id TEXT,
+    -- When the charge was asked for, in milliseconds since the epoch:
+    -- written with `charging` (create_order, retry_payment), so that one
+    -- whose worker was lost is found (mark_lost_charges.ts).
+    charge_asked_at_ms INTEGER NOT NULL DEFAULT 0,
     -- A paid order names its charge.
     CONSTRAINT order_paid_has_charge CHECK (payment_status != 'paid' OR charge_id != '')
 );
@@ -96,6 +100,10 @@ CREATE TABLE orders (
 -- One charge is recorded on one order at most: a charge recorded on a
 -- second order is refused.
 CREATE UNIQUE INDEX order_charge_once ON orders (charge_id) WHERE charge_id != '';
+
+-- The orders that wait for a charge, oldest first: few, whatever the
+-- table holds, and read every minute (mark_lost_charges.ts).
+CREATE INDEX order_charging ON orders (charge_asked_at_ms) WHERE payment_status = 'charging';
 
 CREATE TABLE order_items (
     order_id BLOB(16) NOT NULL REFERENCES orders (id),

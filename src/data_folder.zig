@@ -116,7 +116,7 @@ pub fn folder_name(data: []const u8) []const u8 {
 pub fn start_refused(arena: std.mem.Allocator, w: anytype, data: []const u8) !bool {
     const folder = folder_name(data);
     if (try folder_refused(w, folder)) return true;
-    if (try place_refused(arena, w, folder)) return true;
+    if (try place_refused(arena, w, folder, .kept)) return true;
     if (try unsettled_refused(arena, w, data)) return true;
     const db = try database_path(arena, data);
     if (try database_missing(arena, w, folder, db)) return true;
@@ -136,7 +136,8 @@ pub fn start_refused_development(arena: std.mem.Allocator, w: anytype, data: []c
 /// Why `create` makes no database in `data`. False: it may, in a folder
 /// that is there, or that `create` makes in one that is.
 pub fn create_refused(arena: std.mem.Allocator, w: anytype, data: []const u8) !bool {
-    if (try folder_new_refused(arena, w, data, "create")) return true;
+    const place: Place = if (thrown_away()) .thrown_away else .kept;
+    if (try folder_new_refused(arena, w, data, "create", place)) return true;
     const folder = folder_name(data);
     if (try unsettled_refused(arena, w, data)) return true;
     const db = try database_path(arena, data);
@@ -156,8 +157,15 @@ pub fn create_refused(arena: std.mem.Allocator, w: anytype, data: []const u8) !b
 /// Why nothing is put back in `data`: false when a restore may move what is
 /// there aside, whatever it is, and make the folder when it is not there.
 /// The room is the restore's own question: it knows the file's size.
-pub fn restore_refused(arena: std.mem.Allocator, w: anytype, data: []const u8) !bool {
-    if (try folder_new_refused(arena, w, data, "restore")) return true;
+pub fn restore_refused(
+    arena: std.mem.Allocator,
+    w: anytype,
+    data: []const u8,
+    as: RestoredAs,
+) !bool {
+    // The site's own data is kept, whoever asks.
+    const place: Place = if (as == .trial and thrown_away()) .thrown_away else .kept;
+    if (try folder_new_refused(arena, w, data, "restore", place)) return true;
     const db = try database_path(arena, data);
     if (try files_foreign_refused(arena, w, db)) return true;
     return unwritable_refused(w, folder_there(folder_name(data)), db);
@@ -210,6 +218,7 @@ fn folder_new_refused(
     w: anytype,
     data: []const u8,
     comptime command: []const u8,
+    place: Place,
 ) !bool {
     const folder = folder_name(data);
     const parent = std.fs.path.dirname(folder) orelse ".";
@@ -230,7 +239,7 @@ fn folder_new_refused(
         return true;
     }
     // What the folder will be on is what its parent is on.
-    return place_refused(arena, w, folder);
+    return place_refused(arena, w, folder, place);
 }
 
 /// `create` was given a folder that has a database, or that another
@@ -550,7 +559,28 @@ const Files = struct {
 // The place
 // ---------------------------------------------------------------------
 
-fn place_refused(arena: std.mem.Allocator, w: anytype, folder: []const u8) !bool {
+/// Whether the data is a site's, or is deleted by the command that has it
+/// made: then it may be where a stop of the machine or of the container
+/// takes it, in memory or in the container's own files.
+const Place = enum { kept, thrown_away };
+
+/// `kissly benchmark` sets it for the `create` and the `restore
+/// --as=trial` it runs (`server_command`, `benchmark_round.zig`): many
+/// machines have their temporary folder in memory. Not a flag: a person
+/// has no use for it, as `start` refuses the place all the same.
+const thrown_away_variable = "FRAMEWORK_DATA_THROWN_AWAY";
+
+fn thrown_away() bool {
+    const value = std.posix.getenv(thrown_away_variable) orelse return false;
+    return std.mem.eql(u8, value, "1");
+}
+
+fn place_refused(
+    arena: std.mem.Allocator,
+    w: anytype,
+    folder: []const u8,
+    place: Place,
+) !bool {
     // The folder, or the one it will be made in.
     const there = if (kind_of(folder)) |_| folder else |_| std.fs.path.dirname(folder) orelse ".";
     const real = std.fs.cwd().realpathAlloc(arena, there) catch there;
@@ -565,8 +595,11 @@ fn place_refused(arena: std.mem.Allocator, w: anytype, folder: []const u8) !bool
         return true;
     }
     if (file_system_of(there)) |system| {
-        try file_system_write(w, folder, system);
-        return true;
+        // A network's: SQLite's locks do not hold there for anybody.
+        if (place == .kept or system.kind == .network) {
+            try file_system_write(w, folder, system);
+            return true;
+        }
     }
     return folder_owner_refused(w, folder);
 }
@@ -1108,7 +1141,12 @@ test "data folder: what is not settled is refused by all three, and the first th
             try testing.expect(std.mem.indexOf(u8, env.said.items, words) != null);
         }
         // Whatever it is, a restore is the way out.
-        try env.accepts(restore_refused, "shop");
+        const restore_site_refused = struct {
+            fn refused(arena: std.mem.Allocator, w: anytype, data: []const u8) !bool {
+                return restore_refused(arena, w, data, .site);
+            }
+        }.refused;
+        try env.accepts(restore_site_refused, "shop");
     }
 }
 

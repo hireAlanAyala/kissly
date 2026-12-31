@@ -64,6 +64,164 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     not the one in the caller's `call`, which JavaScript can write over. The core goes by
     the ticket: the answer of the ticket's own CALL is stored whatever `call` says.
 
+- [#239](https://github.com/hireAlanAyala/kissly/pull/239)
+
+  After somebody signs out, Back no longer shows their private pages. The browser showed them
+  whole and did not ask the server.
+
+  - An answer that changes who is signed in tells the browser to forget the pages it kept
+    (`Clear-Site-Data: "cache"`), and every page says it was made for one cookie
+    (`Vary: Cookie`). There is nothing to write in a project.
+  - While somebody stays signed in, Back works as before and asks nobody.
+  - A handle that revokes the user signed in on the browser that asked (`{ revoke: ctx.user }`)
+    signs that browser out in the same answer. It was signed out at its next request.
+  - A live page holds at most 65,009 bytes. It was 65,041. A page an action answers with, on
+    a page of the engine's, has 32 bytes less too, felt only by one near the limit with many
+    line breaks: 16,323 empty lines fit, 16,327 did.
+
+  `kissly benchmark`: how long each action of your application takes under a program of
+  yours, and which actions got slower since an earlier commit.
+
+  - **Breaking:** `kissly benchmark` was refused as a command that is gone. It is a command
+    again, with other flags: `--against=<commit | none> --rows=<backup | none> --rounds=<n>
+    [--slower=<percent>] -- <program>`. All but `--slower` are always given.
+  - The program is a program that sends HTTP. It is given `ADDRESS` and `DATABASE` in its
+    environment, runs once a round, and each action it asks for gets a line: the time half
+    of its requests stayed under, the time 99 of 100 did, and the queries' part. The time is
+    the server's own, from taking the request up to writing its answer.
+  - With `--against=<commit>` the application as it was then is built beside, once, and
+    every round runs both. An action is `SLOWER`, `faster`, `the same` or `cannot say`, with
+    the reason. A machine that is busy makes the answer `cannot say`.
+  - An action is judged by its requests that were alone with the server: a request's time
+    holds its wait behind others sent beside it. A program that sends one request after
+    the other has each action judged; one that sends several at once gets one line, `all
+    together`, and no action named.
+  - No action is judged when the two versions were not sent the same requests, when
+    requests failed, when its answers are not the same by status and size, or with one
+    round. An action whose slow end (99 of 100) is slower is never `faster` or `the same`.
+    Requests that reached no action are counted in a line.
+  - An action is called `SLOWER` only when it is slower too with its own requests sent by
+    themselves, which the command does after the rounds: an action nobody changed is
+    answered slower after a slow one, and its row says `slower among the others`.
+  - `99 of 100 under` is of all of an action's requests. An action is not `the same` when
+    its 99 of 100, or what one request took with all counted, was slower in every round;
+    a `cannot say` row shows its times.
+  - A rate with some rounds `at least` is judged by the others, and says of how many.
+  - It ends with 1 when an action is slower by more than `--slower`, with 0 only when every
+    action with 1,000 requests was judged and none is, and with 2 otherwise: the last line
+    names what was not judged. After the first run it says about how long the rest takes.
+  - The server runs on a copy of the rows, as a trial: no cron and no worker runs, your data
+    is not written, and the copy is deleted after, also at Ctrl-C. After `kill -9` the copy
+    stays in the temporary folder until the next `kissly benchmark`, which deletes it: only
+    a folder that holds the file the command wrote in it, never one by its name alone.
+  - The copies may be in memory or in a container (`/tmp` on most machines): the rule that
+    data is on a disk is for a site's. The writes' line then says where the data was.
+  - Ctrl-C says `stopped` at any moment. A program that does not end in 5 seconds is killed,
+    with what it started.
+  - An earlier commit is taken whole, from a project in a subfolder of its repository too,
+    and with files marked `export-ignore`. A build of one that another `kissly benchmark`
+    is using is neither rewritten nor deleted.
+  - Requests the server gave up on are counted in a line `failed:` and are in no time.
+  - A trial gives the place of a worker it does not run back at once, and no longer up to
+    10 ms later: actions that ask for a worker were refused for room (`no_room`) on a trial
+    under a load a site takes.
+  - It warns before the first round when the computer is not quiet: how many processors
+    other programs use and which programs (by name, at most three), a battery, processors
+    held at a lower speed, a virtual machine whose host takes its time. A line `disturbed:`
+    at the end names the rounds others disturbed. It is a warning: no exit code changes.
+  - The built servers of earlier commits are kept in the cache, four at the most; the ones
+    used longest ago are deleted.
+  - After the table, the most requests a second this machine served, in three lines: `reads`
+    (the program's GETs, played over and over for a second), `writes` (its other requests,
+    once, on a fresh copy of the rows) and `the mix` (all of them, once). The program's
+    requests are kept on their way to the server and played back as fast as it answers, each
+    visitor's in their order, with the sign-in codes and ids the server drew the first time.
+    A figure is given only when the answers were the program's, by action, status and size;
+    it is `at least` when the server was not the limit, with the reason; `--slower` and the
+    exits hold the three too. With `--against=<commit>` the program runs once more for each
+    version, before the first round and not counted.
+  - `ADDRESS` names a forwarder of the benchmark's, not the server. The times of the table
+    are still the server's own.
+  - A development server with the published key takes two more commands on its admin
+    socket, for the benchmark: `answers_counted <file>` and `references_given`. A site's
+    server, and any server with a key of its own, refuses the second and never reads the
+    header `Benchmark-Reference`.
+  - The metric lines `requests_by_operation` and `requests_by_status` are gone: the server
+    counts its answers by action and status together.
+  - The main help says `replay` in one line, to keep its 30 lines.
+  - Guide: `docs/guide/benchmark.md`. Why: `docs/internal/decision-user-benchmark.md`.
+
+  What two attacks on the core and its library found, mended. The protocol and the memory's
+  layout are unchanged.
+
+  - `sidecar_wait` never returned in a process with a timer signal shorter than its wait: it
+    began again with the whole time at each signal. A signal now ends the wait, with `OK`.
+  - The archive gave the program it was linked into its own `memcpy`, `sin` and 470 more
+    names in place of the C library's, and on ARM a stack guard that is a constant. It now
+    shows the `sidecar_*` functions and no other name; `zig build test-transfer` counts them.
+  - `SHM` set and empty stopped the process on an assertion, and a path in `SHM` was opened.
+    Both are refused in words. `sidecar_open` waited without an end for a server that did
+    not accept; it is refused after five seconds.
+  - Every check the core makes of a word another process can write stops the process with a
+    line of its own, in every build mode; four were assertions, gone from a fast build. An
+    assignment that is no multiple of 128 is stopped at its take.
+  - The descriptor the core gives to poll, closed by the adapter, stopped the process with
+    "reached unreachable code". It has a line that says what happened.
+  - The header says what it did not: link the library once in a process, keep no frame past
+    its core's close, a take replaces what its frame held, and what a program that forks
+    does instead.
+  - Tests that were missing: every reason `sidecar_reply` answers `BROKEN`, the statuses
+    `QUERIES_SPENT` and `REFUSED`, `sidecar_open_region` and `sidecar_counters_read` from C,
+    a ticket kept across a server's restart through the library, the finish's check of the
+    slot's owner, and the server's check of an answer on its own copy. The library's Zig
+    tests also run built as it ships.
+
+- [#237](https://github.com/hireAlanAyala/kissly/pull/237)
+
+  A first build downloads the Zig compiler again, and no longer waits for ever for a source that
+  is silent. The one mirror it asked first is gone.
+
+  - Three mirrors of Zig's own list are asked, then ziglang.org. The archive's SHA-256 is checked
+    whichever gave it, as before.
+  - A source that sends nothing for 30 seconds is left for the next, and a warning says so. A slow
+    network that keeps sending is let finish.
+  - `zig/download.sh` and `zig/download.win.ps1`, for Kissly's own source, do the same.
+
+- [#236](https://github.com/hireAlanAyala/kissly/pull/236)
+
+  A site that packs files no longer stops when another program holds the database's lock for over
+  a second, or the disk is full, as a worker that named no action ends.
+
+  - The write that lets that worker's files go has no save round it. Its refusal was taken for a
+    transaction that SQLite had ended, and the next save stopped the server with an assertion.
+  - Now the server runs on and the write is owed: it says one line, ends saves as after a save that
+    met the same, and makes the write later, no sooner than a second on and not while saves are
+    refused. A lock that is kept is waited for once.
+  - The server's six other writes of this kind are in a save's transaction and were right: each is
+    now tested under another program's lock and in a database that cannot grow.
+  - `docs/internal/decision-database.md`, "A server that takes no saves", has each write.
+
+- [#235](https://github.com/hireAlanAyala/kissly/pull/235)
+
+  The reads of one tick are of one state of the database, and take SQLite's lock on its files
+  once: a query by itself took and let go that lock, two `fcntl` and an `fstat`, which under load
+  was about two fifths of the server's time for a page.
+
+  - The storage keeps one statement of its own stopped at its row, from the first query outside a
+    transaction (`Storage.reads_hold`). It lets go before every transaction and every write, when a
+    mutation takes its turn, at the tick, and before the server waits: at most one tick.
+  - Every save of the server is in the state held. Another program's save is seen at the next tick,
+    as a live page saw it before. All the queries of one handler now see one state (promise 8).
+  - The -wal is moved into the database and begun again as before for the server's own saves, with
+    nothing held. Another program's checkpoint waits for at most a tick, and one that does not
+    wait mostly fails on a busy server: give it a timeout (`.timeout 5000` in the `sqlite3` tool).
+    Beside another program that writes without pause the -wal grows further than it did.
+  - A hold that SQLite refuses leaves each query to read by itself. No statement that writes starts
+    while held: checked at each statement in the simulations and fuzzers, which run with a read
+    held from each tick on. It found one write of the framework's own that had to let go first
+    (the end of a worker's holds on packed files).
+  - `docs/internal/decision-reads-hold.md` has the rule, its ends and what was not done.
+
 - [#234](https://github.com/hireAlanAyala/kissly/pull/234)
 
   The TypeScript SDK's native code keeps no hand-off of its own: it calls the core, the one
@@ -206,6 +364,17 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 - [#227](https://github.com/hireAlanAyala/kissly/pull/227)
 
   The guide says how to find which function of yours makes an action slow, with Node's profiler.
+
+- [#228](https://github.com/hireAlanAyala/kissly/pull/228)
+
+  The example shop finds an order whose charge was lost. A machine that loses its power can keep the
+  order and lose the server's record of its worker. The order stayed `charging`, and could not be
+  cancelled, completed or retried.
+
+  - A cron, `mark_lost_charges`, marks it `unknown` an hour after the charge was asked for. It asks
+    for no charge: a person's retry sends the same key.
+  - Its test begins from kept rows, which have no worker: so a test can stand where a worker was
+    lost (`tests/charge_lost.test`).
 
 - [#225](https://github.com/hireAlanAyala/kissly/pull/225)
 

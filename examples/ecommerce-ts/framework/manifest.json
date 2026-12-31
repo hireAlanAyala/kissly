@@ -1,5 +1,5 @@
 {
-  "build_digest": "e8193cd12a4819fa8ef0c7b0b365e6bd",
+  "build_digest": "35a2a04b1eecd99c3493ae4622663494",
   "run": "framework/run",
   "body_max": 8192,
   "annotations": [
@@ -76,6 +76,9 @@
     { "phase": "prefetch", "operation": "logout_everywhere", "file": "src/logout_everywhere.ts", "runtime": "sidecar", "has_body": true, "function": "prefetch", "queries": [], "keys": [] },
     { "phase": "execute", "operation": "logout_everywhere", "file": "src/logout_everywhere.ts", "runtime": "sidecar", "has_body": true, "function": "handle", "statuses": ["not_signed_in", "ok"] },
     { "phase": "render", "operation": "logout_everywhere", "file": "src/logout_everywhere.ts", "runtime": "sidecar", "has_body": true, "function": "render" },
+    { "phase": "cron", "operation": "mark_lost_charges", "file": "src/mark_lost_charges.ts", "runtime": "sidecar", "has_body": false, "every_ms": 60000 },
+    { "phase": "prefetch", "operation": "mark_lost_charges", "file": "src/mark_lost_charges.ts", "runtime": "sidecar", "has_body": true, "function": "prefetch", "keys": [{ "key": "lost", "mode": "queryAll" }] },
+    { "phase": "execute", "operation": "mark_lost_charges", "file": "src/mark_lost_charges.ts", "runtime": "sidecar", "has_body": true, "function": "handle", "statuses": ["ok"] },
     { "phase": "prefetch", "operation": "order_email_failed", "file": "src/order_email_failed.ts", "runtime": "sidecar", "has_body": true, "function": "prefetch", "keys": [{ "key": "order", "mode": "query" }] },
     { "phase": "execute", "operation": "order_email_failed", "file": "src/order_email_failed.ts", "runtime": "sidecar", "has_body": true, "function": "handle", "statuses": ["not_found", "ignored", "ok"] },
     { "phase": "prefetch", "operation": "order_email_sent", "file": "src/order_email_sent.ts", "runtime": "sidecar", "has_body": true, "function": "prefetch", "keys": [{ "key": "order", "mode": "query" }] },

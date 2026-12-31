@@ -236,7 +236,7 @@ fn file_pattern(comptime size: usize, comptime salt: u8) []const u8 {
     }
 }
 
-/// The crons: the example's (`purge_login_codes`, every minute), and a
+/// The crons: one of the example's (`purge_login_codes`, every minute), and a
 /// second for the tests of two crons (`sim_sidecar_cron.zig`):
 /// `list_items`, an operation the registry keeps with no handler and no
 /// route, so no request reaches it. The server has no queries of its own
@@ -252,6 +252,10 @@ pub const cron_second_interval_ms = 120_000;
 pub const cron_second_sql = "SELECT id FROM collections WHERE id <> ?1";
 pub const cron_intervals_ms = intervals: {
     var intervals = generated.cron_intervals_ms;
+    // The example's other cron is not run here: the tests of two crons
+    // count every run.
+    assert(intervals[@intFromEnum(Operation.mark_lost_charges)] != null);
+    intervals[@intFromEnum(Operation.mark_lost_charges)] = null;
     assert(intervals[@intFromEnum(cron_second)] == null);
     intervals[@intFromEnum(cron_second)] = cron_second_interval_ms;
     break :intervals intervals;

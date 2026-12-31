@@ -343,6 +343,15 @@ pub fn ServerStreamRendersType(comptime App: type, comptime Server: type) type {
         /// Before the statements run for one slot: what was read before
         /// is not this slot's.
         pub fn slot_reads_begin(server: *Server, slot: *PipelineSlot) void {
+            // Pair: `Mutations.turn_take` let the reads go each time it
+            // gave the turn, and nothing has read since. The rows of a
+            // slot with the turn are of a state no older than its turn.
+            if (server.mutation_turn) |holder| {
+                if (holder == server.slot_index(slot)) {
+                    assert(!server.state_machine.storage.reads_held);
+                }
+            }
+            server.tracer.request_queries_start(server.slot_index(slot));
             _ = server.state_machine.storage.tables_read_take();
             if (slot.reads_counter == null) {
                 slot.reads_counter = server.state_machine.storage.commits.counter;
@@ -355,6 +364,7 @@ pub fn ServerStreamRendersType(comptime App: type, comptime Server: type) type {
             assert(slot.kind != .none);
             assert(slot.reads_counter != null);
             slot.reads |= server.state_machine.storage.tables_read_take();
+            server.tracer.request_queries_stop(server.slot_index(slot));
         }
 
         /// What a stream's render that ended with a page tells the

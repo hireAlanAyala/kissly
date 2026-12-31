@@ -622,6 +622,54 @@ framework, and what it does on each is compared and written up.
   written before the first run, what it cannot show, the numbers, and where
   Kissly is the worse of the two.
 
+## A whole application on an ARM machine, before we say ARM works (owner, 2026-12-31)
+
+ARM is the kind of processor in newer Macs, the Raspberry Pi and some cloud
+servers. It is looser than x86 about the order in which one process sees
+another's writes to shared memory, and the hand-off between the server and a
+sidecar rests on that order: a mistake can stay hidden on x86.
+
+Every change already runs on GitHub's ARM machine: the unit tests, the
+simulations, the hand-off's own checks and, from the core's step 4, the
+transfer test between separate processes (`ci.yml`, `test-arm64`). What has not
+been tried there:
+
+- [ ] `zig build test-project`: a project made, built, run and tested whole,
+  with TypeScript's side.
+- [ ] The example shop under load for an hour or more, with the server, the
+  request process and a worker killed and started again. Every save that was
+  answered is there once, and no page holds another visitor's data.
+- [ ] A fresh attack on the core on that machine, as each step had on x86.
+
+After core step 6, and before anything of ours says that Kissly runs on ARM.
+
+## Move the repository to an organization, for GitHub's merge queue (owner, 2026-12-31)
+
+GitHub can line up finished changes, test them joined, and merge only what
+passed. It does so for an organization's repository and not for a personal
+account's. Both advisers say to move soon. Until then one session lands the
+changes, by hand and with a script.
+
+- [ ] Make a free organization and move the repository there. It stays public:
+  a private one needs GitHub's expensive plan for the queue, and pays for the
+  machines, at about 250 minutes a full run.
+- [ ] Before the move, list what names the old address: the site and its
+  domain, the install script, the CI's keys and environments, the changelog's
+  links. GitHub sends the old address on; keys and Pages have to be checked.
+- [ ] Turn the queue on, one run at a time, require `core-pipeline`, and refuse
+  a direct push to main.
+- [ ] Remove our own landing script.
+
+## `kissly benchmark`: 337 requests failed once, and nobody knows why (2026-12-31)
+
+One run said "the mix: 337 requests failed when played (round 4)". It did not
+happen again in 165 rounds of each version on a quiet machine. The benchmark
+refused to judge, as it should; the failures themselves are not explained.
+
+- [ ] When it happens again, keep both servers' logs and failure records and
+  find the cause. A failure of the server's under load would matter far more
+  than the benchmark.
+
 ## Two places built ahead of need (2026-12-24)
 
 Noted with the owner the day escaping was caught running ahead of what
@@ -1984,9 +2032,9 @@ Found 2026-12-10, with the failure page (da17a4c,
   server's bound: the worker names and which operations write in the
   generated registry, the request's kind in the CALL, `body_max` in
   the READY checksum.
-- [ ] **`zig/download.win.ps1` still names only the mirror that was
-  unreachable on 2026-12-10** (`zig/download.sh` and `src/toolchain.zig`
-  fall back to ziglang.org).
+- [x] **`zig/download.win.ps1` still names only the mirror that was
+  unreachable on 2026-12-10.** Done 2026-12-31: it has the sources and the
+  limit of `zig/download.sh`, held by a test. It was not run on Windows.
 - [x] **CI on the 2026-12-10 push failed in every job at the compiler
   download.** `zig/download.sh` fetched Zig only from the mirror, which
   now redirects to a host that resets the connection; the CLI

@@ -129,6 +129,14 @@ pub fn ServerSavingType(comptime Server: type) type {
             if (server.saves.refusal() == null) stopped_by(server, .disk_full);
         }
 
+        /// A write of the server's own outside any save was refused just
+        /// now (`Storage.own_write_failed`): a lock or a full disk ends
+        /// saves until it is over, as one that a save met does.
+        pub fn own_write_refused(server: *Server) void {
+            if (server.saves.refusal() != null) return;
+            stopped_by(server, Server.own_write_cause(server.state_machine.storage));
+        }
+
         fn stopped_by(server: *Server, cause: Cause) void {
             assert(server.saves.refusal() == null);
             const storage = server.state_machine.storage;

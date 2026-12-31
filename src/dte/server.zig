@@ -572,6 +572,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         failures: ?*FailureWriter = null,
         /// Failure pages show their record (`--development`).
         failure_development: ?*failure_page.Development = null,
+        /// A benchmark's server (`Failures.references_give`).
+        references_given: bool = false,
         /// The list of where each write of the handlers is written, read
         /// after one failed (`write_places.zig`): null, and none is said.
         write_places_path: ?[]const u8 = null,
@@ -883,10 +885,16 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// Polling only while a request is in flight is the mechanism
         /// of 98c0b88 (362 to 45k req/s). Keeping the decision here
         /// keeps `main.zig` from reasoning about pipeline state.
-        pub fn wait_next(server: *const Server, tick_ns: u64, elapsed_ns: u64) Wait {
+        ///
+        /// Before it says to wait for the kernel (`Wait.block_ns`) it
+        /// lets the reads go, so that a server with nothing to do keeps
+        /// no program's checkpoint back (`Storage.reads_hold`). Here and
+        /// not in the loop: the loop cannot wait without asking.
+        pub fn wait_next(server: *Server, tick_ns: u64, elapsed_ns: u64) Wait {
             assert(tick_ns > 0);
             if (elapsed_ns >= tick_ns) return .tick;
             if (server.any_slot_active()) return .poll;
+            server.state_machine.storage.reads_release();
             return .{ .block_ns = tick_ns - elapsed_ns };
         }
 
@@ -1135,7 +1143,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             // again after a wait (for a slot, a sidecar, the mutation
             // turn) keeps the visitor it was given, which is the one
             // its cookie will name.
-            conn.identity = server.state_machine.resolve_identity(request.identity_cookie);
+            conn.identity = Failures.identity_resolve(server, conn);
             conn.dispatched_tick = server.tick_count;
             // A call of a page of another build, or of none: told so
             // before any route runs, so that an old page's call is
@@ -1371,6 +1379,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             assert(slot.now_us == 0);
             slot.now_us = server.state_machine.now_us;
             Failures.slot_reference_take(server, slot);
+            server.tracer.request_start(server.slot_index(slot));
             switch (kind) {
                 .read => {},
                 .two_trips => Mutations.join(server, slot),
@@ -2441,7 +2450,6 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             }
             if (server.sidecar_bus_wired) {
                 server.timeout_sidecar_response();
-                Workers.not_run_end(server);
             }
             server.request_deadline_check();
             server.poll_sidecar();
@@ -2479,6 +2487,10 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         fn poll_sidecar(server: *Server) void {
             server.poll_shm();
             if (server.sidecar_bus_wired) {
+                // Before the operations of ended runs are submitted: a
+                // dispatch a trial does not run is ended and its failure
+                // action submitted in the same poll.
+                Workers.not_run_end(server);
                 Workers.dispatch_pending_workers(server);
                 Workers.submitted_start(server);
                 Workers.cron_try_start(server);
@@ -2944,6 +2956,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
 
             // Pair: `dispatch_native` gave the slot its connection's.
             assert(slot.identity != null);
+            // Pair: `Mutations.turn_take`, as in `slot_reads_begin`.
+            if (Mutations.turn_held(server, slot)) assert(!sm.storage.reads_held);
 
             slot.cache = handler.handler_prefetch(sm.storage, msg);
             // Prefetch result is null when the row doesn't exist (404)
@@ -3116,8 +3130,6 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     .op = @intFromEnum(msg.operation),
                 } },
             );
-            server.tracer.count(.{ .requests_by_operation = .{ .operation = msg.operation } }, 1);
-            server.tracer.count(.{ .requests_by_status = .{ .status = handle_result.status } }, 1);
 
             slot.stage = .render;
             server.tracer.start(
@@ -3576,6 +3588,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                         .slot = server.slot_index(slot),
                         .op = @intFromEnum(msg.operation),
                     } });
+                    server.tracer.answer_count(msg.operation, pipeline_resp.status, response.len);
                     server.dispatch_complete(slot);
                     server.respond(conn, response.offset, response.len, response.after);
                     return;
@@ -3604,8 +3617,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             // is whole in the connection's buffer, and a send that ends
             // at once (the connection closed, or its next request
             // found) finds no slot that names the connection.
-            server.dispatch_complete(slot);
             const response = commit_result.response;
+            server.tracer.answer_count(msg.operation, pipeline_resp.status, response.len);
+            server.dispatch_complete(slot);
             server.respond(conn, response.offset, response.len, response.after);
         }
 
@@ -3825,7 +3839,10 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             );
             const wal_op_before = if (server.wal) |wal| wal.op else 0;
             if (slot.sidecar.is_mutation) {
-                if (server.sidecar_transaction(slot)) |cause| {
+                server.tracer.request_queries_start(idx);
+                const refused = server.sidecar_transaction(slot);
+                server.tracer.request_queries_stop(idx);
+                if (refused) |cause| {
                     // Nothing of the request may remain, and the page the
                     // handler rendered describes writes that did not
                     // happen. A submitted operation's slot is cancelled
@@ -4377,6 +4394,13 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 .slot = trace_idx,
                 .op = @intFromEnum(msg.operation),
             } });
+            server.tracer.request_stop(
+                trace_idx,
+                msg.operation,
+                slot.sidecar.handle_status,
+                @truncate(slot.identity.?.visitor),
+                response.len,
+            );
 
             // The hand-over of a large buffer: the slot lets go, the
             // connection holds it until its send ends.

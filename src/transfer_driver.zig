@@ -176,6 +176,10 @@ const Act = enum(u8) {
     hold_blind = 9,
     run_query = 10,
     run_finish = 11,
+    region = 12,
+    descriptor = 13,
+    corrupt_query = 14,
+    ready_wrong = 15,
 };
 
 const Expect = union(enum) {
@@ -193,6 +197,8 @@ const Expect = union(enum) {
     client_says: []const u8,
     /// A CALL stands untaken while its process sleeps.
     stalls,
+    /// The server did not take a client's READY, for this reason.
+    ready_refused: []const u8,
 };
 
 const Scenario = struct {
@@ -242,10 +248,19 @@ const scenarios = [_]Scenario{
         .expect = .passes,
     },
     .{
+        .name = "own-socket",
+        .what = "nothing: the processes keep the server's socket themselves, connect and say " ++
+            "READY, and open the core by the region's name",
+        .act = .region,
+        .pause_every = 25,
+        .expect = .passes,
+    },
+    .{
         .name = "misuse",
         .what = "the client makes every wrong call (a dead, invented or other slot's ticket, " ++
-            "a second finish, a QUERY while one stands, two threads taking, a fork's child): " ++
-            "each is told by its status, and nothing reaches the server",
+            "a second finish, a QUERY while one stands, two threads taking, a fork's child, a " ++
+            "second core by the region's name, waits under a timer signal): each is told by " ++
+            "its status, and nothing reaches the server",
         .act = .misuse,
         .expect = .passes,
     },
@@ -312,7 +327,7 @@ const scenarios = [_]Scenario{
         .planted = .held_unchecked,
         .act = .twice,
         .roles = .requests,
-        .expect = .{ .core_aborts = "kissly core: " },
+        .expect = .{ .core_aborts = "a store into a slot this process does not hold\n" },
     },
     .{
         .name = "query-over-query",
@@ -322,7 +337,22 @@ const scenarios = [_]Scenario{
         .act = .query_twice,
         .roles = .workers,
         .workers_poll = false,
-        .expect = .{ .core_aborts = "kissly core: " },
+        .expect = .{ .core_aborts = "a QUERY handed over while the run's last stands " ++
+            "unanswered\n" },
+    },
+    .{
+        .name = "descriptor-closed",
+        .what = "the client closes the descriptor the core gave it to poll, and waits",
+        .act = .descriptor,
+        .roles = .requests,
+        .expect = .{ .core_aborts = "the server's socket was closed in this process" },
+    },
+    .{
+        .name = "descriptor-closed-close",
+        .what = "the same, and the client closes its core",
+        .act = .descriptor,
+        .roles = .workers,
+        .expect = .{ .core_aborts = "the server's socket was closed in this process" },
     },
     .{
         .name = "lost-wake",
@@ -353,6 +383,20 @@ const scenarios = [_]Scenario{
         .act = .corrupt,
         .roles = .workers,
         .expect = .{ .server_finds = "the run's RESULT: byte " },
+    },
+    .{
+        .name = "wrong-byte-query",
+        .what = "the client changes one byte of a QUERY's SQL before it hands it over",
+        .act = .corrupt_query,
+        .roles = .workers,
+        .expect = .{ .server_finds = "the QUERY: byte " },
+    },
+    .{
+        .name = "wrong-ready",
+        .what = "a client that says READY itself says another fingerprint than its handlers'",
+        .act = .ready_wrong,
+        .roles = .requests,
+        .expect = .{ .ready_refused = "ReadyFingerprint" },
     },
     .{
         .name = "wrong-byte-call",
@@ -422,6 +466,8 @@ const Finding = union(enum) {
     wrong: []const u8,
     client_exited: struct { status: u32, stderr: []const u8 },
     stalled,
+    /// A READY that is not what a client of this test says (`client_ready`).
+    ready_wrong: []const u8,
 };
 
 const Client = struct {
@@ -1115,6 +1161,20 @@ fn scenario_run(
                     .stderr = client.stderr.items,
                 } });
             }
+            switch (err) {
+                error.ReadyLength,
+                error.ReadyChecksum,
+                error.ReadyUnreadable,
+                error.ReadyVersion,
+                error.ReadyRegistry,
+                error.ReadyFingerprint,
+                error.ReadyDigest,
+                error.ReadyRole,
+                error.ReadyTwice,
+                error.ReadyProcessUnknown,
+                => run.found(.{ .ready_wrong = @errorName(err) }),
+                else => {},
+            }
             if (run.finding == .none) return err;
             break;
         };
@@ -1195,6 +1255,13 @@ fn verdict(run: *Run, elapsed_ms: u64) !bool {
                 said[0..@min(said.len, 300)],
             });
         },
+        .ready_wrong => |why| how: {
+            as_expected = switch (scenario.expect) {
+                .ready_refused => |expected| std.mem.eql(u8, why, expected),
+                else => false,
+            };
+            break :how try std.fmt.bufPrint(&how_buf, "a READY was not taken: {s}", .{why});
+        },
         .stalled => how: {
             as_expected = scenario.expect == .stalls;
             break :how if (as_expected)
@@ -1216,6 +1283,7 @@ fn verdict(run: *Run, elapsed_ms: u64) !bool {
                 .core_aborts => |text| text,
                 .client_says => |text| text,
                 .stalls => "a stall",
+                .ready_refused => |why| why,
             },
             scenario.what,
         });
@@ -1250,6 +1318,9 @@ const refusals = [_]Refusal{
     .{ .what = "a role the server never writes", .role = "cron", .says = "is \"cron\"" },
     .{ .what = "process 0", .process = "0", .says = "FRAMEWORK_PROCESS is \"0\"" },
     .{ .what = "a name too long", .shm = "n" ** 65, .says = "SHM is longer" },
+    .{ .what = "an empty name", .shm = "", .says = "SHM is empty" },
+    .{ .what = "an empty name, a worker", .shm = "", .role = "worker", .says = "SHM is empty" },
+    .{ .what = "a path for a name", .shm = "../shm/x", .says = "with no / in it" },
     .{ .what = "no region of that name", .says = "it cannot be opened" },
 };
 

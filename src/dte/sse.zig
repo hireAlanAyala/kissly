@@ -30,7 +30,7 @@ pub fn retry_event(buf: *[retry_event_max]u8, retry_ms: u32) []const u8 {
 /// asked for a stream and cannot be given one (`http.Request.polls`),
 /// so that its client asks again after that wait, a slow poll, and not
 /// at once. Every caller says which; the retry is within `headers_max`
-/// (the room for a cookie is wider than the longest cookie by more than
+/// (`cookie_room` is wider than the longest cookie by more than
 /// it: asserted in `http_response.zig`), so no answer's budget knows it.
 pub fn encode_headers(buf: []u8, set_cookie_header: ?[]const u8, retry_ms: ?u32) usize {
     var pos: usize = 0;
@@ -90,7 +90,14 @@ pub const Lines = struct {
     }
 };
 
-pub const headers_max = (status_and_headers ++ "\r\n").len + 256; // room for Set-Cookie
+/// The room every event stream's headers keep for the cookie's lines:
+/// Set-Cookie (235) and, when who is signed in changes, Clear-Site-Data
+/// (26), then in an answer that ends the `retry` event (19): 280, rounded
+/// up. Every budget of an event is less by it. Checked where the lines are
+/// written (`http_response.zig`): more would not compile.
+pub const cookie_room = 288;
+
+pub const headers_max = (status_and_headers ++ "\r\n").len + cookie_room;
 
 // =====================================================================
 // Streams (live updates, `docs/internal/decision-live-updates.md`)
@@ -119,7 +126,7 @@ pub const stream_status_and_headers = "HTTP/1.1 200 OK\r\n" ++
     "Transfer-Encoding: chunked\r\n";
 
 /// A stream's headers with room for the longest cookie, as `headers_max`.
-pub const stream_headers_max = (stream_status_and_headers ++ "\r\n").len + 256;
+pub const stream_headers_max = (stream_status_and_headers ++ "\r\n").len + cookie_room;
 
 /// The size line before a chunk's bytes: at most five hex digits, for a
 /// chunk under 1 MiB (every chunk is within a connection's send buffer:

@@ -2607,6 +2607,8 @@ const RunState = struct {
     fn trace_close(self: *RunState) void {
         assert((self.trace_file == null) == (self.trace_writer == null));
         self.tracer.options.writer = null;
+        self.tracer.options.requests_only = false;
+        self.tracer.requests_forget();
         self.trace_writer = null;
         self.trace_client = null;
         if (self.trace_file) |*f| {
@@ -2653,9 +2655,83 @@ fn trace_start(
         });
     };
     state.trace_client = client;
+    assert(!state.tracer.options.requests_only);
+    state.tracer.requests_forget();
     state.tracer.options.writer = writer;
     log.info("tracing started: {s}, at most {d} bytes", .{ @as([]const u8, &path), max_bytes });
     return path;
+}
+
+/// The admin socket's `requests_trace`: the requests alone, a line each
+/// (`Tracer.request_stop`), into a new file at the path named, which
+/// `kissly benchmark` reads when its program has ended. Only a server
+/// on data to be thrown away takes it: the path is another program's
+/// word, and a site's server writes a file only where it was started
+/// (`trace_start`). Ended by `stop_trace`, or by the bound.
+fn requests_trace_start(
+    state: *RunState,
+    client: admin.Client,
+    max_bytes: u64,
+    path: []const u8,
+) void {
+    assert(max_bytes > 0);
+    assert(path.len > 0);
+    assert(path[0] == '/');
+    if (!state.development) {
+        return state.admin.respond(client, "error: not a development server\n");
+    }
+    if (state.tracer.options.writer != null) {
+        return state.admin.respond(client, "error: a trace is being written\n");
+    }
+    assert(state.trace_file == null);
+    assert(state.trace_writer == null);
+    state.trace_file = std.fs.createFileAbsolute(path, .{ .exclusive = true }) catch |err| {
+        var answer_buffer: [128]u8 = undefined;
+        const answer = std.fmt.bufPrint(&answer_buffer, "error: the file was not made: {s}\n", .{
+            @errorName(err),
+        }) catch unreachable;
+        return state.admin.respond(client, answer);
+    };
+    state.trace_writer = TraceWriter.init(state.trace_file.?, max_bytes);
+    state.trace_client = client;
+    state.tracer.requests_forget();
+    state.tracer.options.requests_only = true;
+    state.tracer.options.writer = state.trace_writer.?.any();
+    log.info("the requests' times are written: {s}, at most {d} bytes", .{ path, max_bytes });
+    state.admin.respond(client, "started\n");
+}
+
+/// The admin socket's `answers_counted`: the answers since the server
+/// started or was last asked, by action and status, into a new file at
+/// the path named, and the counts begin again. Only a server on data to
+/// be thrown away takes it, as `requests_trace`: the path is another
+/// program's word.
+fn answers_counted_write(state: *RunState, client: admin.Client, path: []const u8) void {
+    assert(path.len > 0);
+    assert(path[0] == '/');
+    if (!state.development) {
+        return state.admin.respond(client, "error: not a development server\n");
+    }
+    const methods = comptime Trace.Tracer.answers_methods(App.routes);
+    const written = written: {
+        const file = std.fs.createFileAbsolute(path, .{ .exclusive = true }) catch |err|
+            break :written err;
+        defer file.close();
+
+        var buffered = std.io.bufferedWriter(file.writer());
+        state.tracer.answers_write(buffered.writer(), &methods) catch |err| break :written err;
+        buffered.flush() catch |err| break :written err;
+        break :written {};
+    };
+    written catch |err| {
+        var answer_buffer: [128]u8 = undefined;
+        const answer = std.fmt.bufPrint(&answer_buffer, "error: the file was not written: {s}\n", .{
+            @errorName(err),
+        }) catch unreachable;
+        return state.admin.respond(client, answer);
+    };
+    state.tracer.answers_clear();
+    state.admin.respond(client, admin.answers_counted_answer ++ "\n");
 }
 
 fn trace_refused(words: std.io.AnyWriter, errno: std.posix.E) error{Refused} {
@@ -2710,6 +2786,7 @@ fn run_loop(state: *RunState) void {
                     state.server.poll();
                     if (state.processor_one) looked_on_one_processor(state);
                 },
+                // The server has let its reads go (`wait_next`).
                 .block_ns => |wait_ns| state.io.run_once_for_ns(wait_ns),
             }
             // The IO's callbacks reach the server too (a frame read
@@ -2793,6 +2870,9 @@ fn admin_command_run(state: *RunState, received: admin.Received) void {
     const client = received.client;
     switch (received.command) {
         .start_trace => |max_bytes| runtime_trace_start(state, client, max_bytes),
+        .requests_trace => |asked| {
+            requests_trace_start(state, client, asked.max_bytes, asked.path.slice());
+        },
         .stop_trace => {
             if (state.trace_writer) |*tw| {
                 log.info("tracing stopped ({d} bytes)", .{tw.bytes_written});
@@ -2806,6 +2886,18 @@ fn admin_command_run(state: *RunState, received: admin.Received) void {
                 state.trace_close();
             } else {
                 state.admin.respond(client, "error: tracing not active\n");
+            }
+        },
+        .answers_counted => |path| answers_counted_write(state, client, path.slice()),
+        .references_given => {
+            // The server says whether it is one that may: a development
+            // server whose key is the published one, and no other.
+            if (Server.Failures.references_give(state.server)) {
+                log.info("references are taken from the requests (kissly benchmark)", .{});
+                state.admin.respond(client, admin.references_given_answer ++ "\n");
+            } else {
+                state.admin.respond(client, "error: not a development server with the " ++
+                    "published key\n");
             }
         },
         .sidecars_restart => sidecars_restart(state, client),
@@ -2956,6 +3048,9 @@ fn files_lost(state: *RunState) noreturn {
     const database_copy = @import("dte/database_copy.zig");
     const workers = database_copy.Workers.of_pending(arena, server.pending_index) catch
         database_copy.Workers{ .kinds = &.{} };
+    // What is written out is the newest the open files hold, not the
+    // state the reads were held at.
+    server.state_machine.storage.reads_release();
     rescue.run(arena, std.io.getStdErr().writer().any(), &.{
         .connection = server.state_machine.storage.db,
         .data = state.data,

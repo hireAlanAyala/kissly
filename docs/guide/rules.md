@@ -130,6 +130,29 @@ A request can be written by hand, so the id may be anybody's:
 Where two alike make no sense whoever sends them, add a `UNIQUE`, or a query and
 a status.
 
+### The browser may send it again by itself
+
+When the server, or a proxy in front of it, dies before it answers a save, the
+browser may send the same save again. Nobody pressed anything, and the page is
+not told. We saw Firefox send one save 10 times, and Chromium 7. Each can be
+one more order. A disabled button does not stop it.
+
+The page's id does: it is the same every time. Look for the order before
+anything else, and answer with the one there is:
+
+```ts
+// [handle] .place_order
+export function handle(ctx: HandleContext, db: WriteDb): string {
+  const { order, product } = ctx.prefetched;   // order: by ctx.id
+  if (order) return order.visitor === ctx.visitor ? "ok" : "not_yours";
+```
+
+The stock and the `INSERT` come after. `"ok"` shows "Your order is placed." each
+time, and there is one order. `id` is the table's `PRIMARY KEY`: a second row is
+refused even if the handler forgets.
+
+"One more" with no row of its own is counted again. Give it a row, too.
+
 ## Two saves that cross
 
 Two quick clicks may arrive in either order, and a page may be an hour old. Pick

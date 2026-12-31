@@ -128,6 +128,22 @@ export function handle(_ctx: HandleContext) {
   streams. The pages open them again by themselves, and come back
   rendered for the new user.
 
+### Back, after signing out
+
+**Back does not show that person's pages.** Whenever who is signed in on a
+browser changes, the server tells the browser to forget the pages it kept.
+There is nothing for you to write. While somebody stays signed in, Back
+works as ever.
+
+What stays yours:
+
+- A page that is open in another tab stays there until it is loaded again.
+  Mark a private page `// live` and it changes by itself.
+- What one person typed can be filled in for the next, where two share a
+  browser. Put `autocomplete="off"` on a field where that matters.
+- A browser signed out from somewhere else learns it at its next request.
+  Until then, Back shows what it kept.
+
 ## How long a sign-in lasts
 
 A sign-in lasts 30 days from the moment it was made. Using the site
@@ -177,7 +193,8 @@ case "signed_out":
   revoked, live pages included.
 - The cookie is `__Host-visit_id`, `Secure`, `HttpOnly` and
   `SameSite=Lax`. A browser keeps a `Secure` cookie only over HTTPS or
-  on `http://localhost`: a site served over plain HTTP to any other
+  on `http://localhost` (Chromium and Firefox do there, WebKitGTK does
+  not, Safari was not tried): a site served over plain HTTP to any other
   host (a phone on the local network, say) gets no cookie back, so
   every request is a new visitor and nobody can stay signed in.
 - A write from another site is refused before any handler runs

@@ -200,10 +200,13 @@ test "trial: one worker named and one not: the first runs to its end, the second
     try response.expect_ok();
     h.sidecar.dispatch_worker_name = null;
     h.sidecar.dispatch_worker_name_second = null;
-    const op_dispatched = h.wal.?.op - 1;
 
     h.run_until(TestHarness.worker_in_flight);
     const index = h.worker_in_flight_index().?;
+    // Read from the run and not from the log's last entry: the worker
+    // not named is ended at the next poll, which may be before the
+    // response is seen, and its end is an entry too.
+    const op_dispatched = h.server.worker_dispatch.entries[index].dispatch_id().op;
     try std.testing.expectEqual(
         @intFromEnum(worker_operation_second),
         h.server.worker_dispatch.entries[index].worker,

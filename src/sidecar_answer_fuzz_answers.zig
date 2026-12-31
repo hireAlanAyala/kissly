@@ -418,7 +418,12 @@ pub fn handle_verdict(context: HandleContext, shape: HandleShape, list: List) Ve
         .unknown_byte, .sign_in_zero, .revoke_zero => return .refuse,
     }
     if (shape.keep > 1) return .refuse;
-    if (shape.keep == 1 and shape.status == .ok) return .refuse;
+    // An operation no handler serves any more, which a route may name,
+    // has no status, `ok` neither. Of a status that is not the
+    // operation's the keep byte says nothing.
+    const statuses = App.operation_statuses[@intFromEnum(context.operation)];
+    const status_known = shape.status != .unknown and statuses.len > 0;
+    if (shape.keep == 1 and shape.status == .ok and status_known) return .refuse;
     if (shape.writes > protocol.writes_max) return .refuse;
     if (shape.rows_kind != 0) return .refuse;
     if (shape.sql_len_index != null) {
@@ -446,10 +451,7 @@ pub fn handle_verdict(context: HandleContext, shape: HandleShape, list: List) Ve
     // The page, its html items together, over the SDK's `page_max`,
     // whatever form the request is answered in: read with the list.
     if (list.page_len > sdk_page_max()) return .refuse;
-    // An operation no handler serves any more, which a route may name,
-    // has no status, `ok` neither.
-    const statuses = App.operation_statuses[@intFromEnum(context.operation)];
-    if (shape.status == .unknown or statuses.len == 0) return .refuse_kept;
+    if (!status_known) return .refuse_kept;
     // A GET only reads (`get_writes`), its session with it.
     const changes = shape.writes > 0 or shape.dispatches > 0 or shape.deletes > 0;
     const reads = !changes and shape.session == .none;

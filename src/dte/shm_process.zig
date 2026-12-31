@@ -39,6 +39,13 @@
 //! stores, reads only its own copy of the CALL (and of a QUERY_RESULT),
 //! and stores nothing and reads nothing of the slot after `done`.
 //!
+//! **What it checks of the shared words stops the process in every
+//! build.** A word of a slot can be written by another process. Each
+//! check of one is an `if` that ends in `@panic` with its own line, never
+//! an `assert`: an assertion is gone from a build without safety, and
+//! these are what keeps one process's answer out of another's CALL. The
+//! assertions left here are of the core's own memory and its callers.
+//!
 //! **Why a file of its own, not `shm_layout.zig`.** shm_layout is the
 //! substrate both sides read (the offsets, the CRC, the numbers),
 //! and the server is built from it. This is one side's half, which the
@@ -488,6 +495,14 @@ pub fn CoreType(comptime Plant: type) type {
             const owner = @atomicLoad(u64, &slot.header.owner, .seq_cst);
             if (@atomicLoad(u64, &slot.header.assignment, .seq_cst) != assignment) return .none;
             holder.seen = assignment;
+            // A number the server never gives. Every later word of the
+            // slot is told from it (`cancel`, `done`, a run's `turn` and
+            // `reply`), so nothing is run under one that is not one.
+            if (assignment < shm_layout.assignment_first or
+                assignment % shm_layout.assignment_step != 0)
+            {
+                @panic("shm process: an assignment the server never gives");
+            }
             if (owner != core.process) {
                 // Another process's, in a slot this one still holds: the
                 // server gave the slot away before this process's `done`.
@@ -715,7 +730,9 @@ pub fn CoreType(comptime Plant: type) type {
             const exchange = shm_layout.exchange(assignment, holder.handed);
             // Pair: the QUERY that stands is the one the core handed over.
             // `turn` is the process's own word: a relaxed load, only checked.
-            assert(@atomicLoad(u64, &slot.header.turn, .monotonic) == exchange);
+            if (@atomicLoad(u64, &slot.header.turn, .monotonic) != exchange) {
+                @panic(panic_turn);
+            }
             if (cancelled(slot, assignment)) return .stopped;
             if (@atomicLoad(u64, &slot.header.reply, .seq_cst) != exchange) return .waiting;
             holder.replied = true;
@@ -793,7 +810,12 @@ pub fn CoreType(comptime Plant: type) type {
         ) void {
             const slot = &core.slots[index];
             const holder = &core.holders[index];
-            assert(assignment != 0);
+            // The last check before a store: a ticket that reached here
+            // for a slot the process does not hold would store into
+            // another's.
+            if (assignment == 0) {
+                @panic("shm process: a store into a slot this process does not hold");
+            }
             assert(bytes.len <= slot.response.len);
             // While a process holds a slot the server stores only `cancel` (and
             // in a run `reply`), so `assignment` and `owner` must still be ours.
@@ -810,7 +832,9 @@ pub fn CoreType(comptime Plant: type) type {
                 .done => {
                     // Not finished already: a second finish would store into a
                     // slot that may be another's.
-                    assert(@atomicLoad(u64, &slot.header.done, .seq_cst) != assignment);
+                    if (@atomicLoad(u64, &slot.header.done, .seq_cst) == assignment) {
+                        @panic("shm process: a slot finished before this process finished it");
+                    }
                     holder.handed = 0;
                     holder.replied = false;
                     if (Plant.planted(.done_before_bytes)) {
@@ -841,10 +865,15 @@ pub fn CoreType(comptime Plant: type) type {
                     // relaxed loads, only checked.
                     const turn = @atomicLoad(u64, &slot.header.turn, .monotonic);
                     if (holder.handed == 0) {
-                        assert(turn < shm_layout.exchange(assignment, 1));
+                        if (turn >= shm_layout.exchange(assignment, 1)) @panic(panic_turn);
                     } else {
-                        assert(turn == shm_layout.exchange(assignment, holder.handed));
-                        assert(@atomicLoad(u64, &slot.header.reply, .monotonic) == turn);
+                        if (turn != shm_layout.exchange(assignment, holder.handed)) {
+                            @panic(panic_turn);
+                        }
+                        if (@atomicLoad(u64, &slot.header.reply, .monotonic) != turn) {
+                            @panic("shm process: a QUERY handed over while the run's last " ++
+                                "stands unanswered");
+                        }
                     }
                     stdx.copy_disjoint(.exact, u8, slot.response[0..len], bytes);
                     slot.header.response_len = len;
@@ -858,6 +887,10 @@ pub fn CoreType(comptime Plant: type) type {
         }
     };
 }
+
+/// `turn` is the process's alone to store. Another value there than the
+/// one the core stored is another writer in the slot.
+const panic_turn = "shm process: a run's turn is not what this process stored";
 
 /// Whether the server gave up assignment `assignment` (`cancel`).
 fn cancelled(slot: *const Slot, assignment: u64) bool {
@@ -3279,4 +3312,199 @@ test "reply: a short answer after a long CALL is the answer's bytes, and zeros" 
     try std.testing.expect(answer.ptr == &w.buf);
     try std.testing.expect(std.mem.allEqual(u8, w.buf[answer.len..], 0));
     try std.testing.expectEqual(Finished.ok, w.core.finish(ticket, &.{}));
+}
+
+test "reply: an answer that is not this query's is broken, and none of it is left behind" {
+    var server = TestWorkersServer.init();
+    defer server.deinit();
+
+    const w = try TestWorker.create(server.slots(), 0x67);
+    defer w.destroy();
+
+    var queries: u32 = 0;
+    const storage = TestEmptyStorage{ .queries = &queries };
+    const index = server.dispatch(w.core.process, 33);
+    const slot = server.slot(index);
+    const call = w.take(index).call;
+    const ticket = call.ticket;
+    const header_size = protocol.query_result_header_size;
+
+    // What the server answered, and one thing of it wrong: each of the
+    // reply's checks, alone. The checksum is right for the bytes in all
+    // but the first, so that no other check refuses it.
+    const Wrong = enum { checksum, tag, request_id, query_id, too_short, too_long };
+    for (std.enums.values(Wrong), 1..) |wrong, k| {
+        try std.testing.expectEqual(Stood.ok, w.query(call, k));
+        server.poll(&storage);
+        const whole_len = slot.header.request_len;
+        try std.testing.expect(whole_len >= header_size);
+        // A long answer: what a refused copy leaves in the buffer.
+        const long_len = 2000;
+        @memset(slot.request[whole_len..long_len], 0xbb);
+        const len: u32 = switch (wrong) {
+            .too_short => header_size - 1,
+            .too_long => @intCast(slot.request.len + 1),
+            else => long_len,
+        };
+        switch (wrong) {
+            .checksum, .too_short, .too_long => {},
+            .tag => slot.request[0] = @intFromEnum(protocol.CallTag.result),
+            .request_id => slot.request[8] ^= 1,
+            .query_id => slot.request[10] ^= 1,
+        }
+        slot.header.request_len = len;
+        if (len <= slot.request.len) {
+            const crc = shm_layout.crc_frame(len, slot.request[0..len]);
+            slot.header.request_crc = if (wrong == .checksum) crc ^ 1 else crc;
+        }
+        try std.testing.expectEqual(Reply.broken, w.core.reply(ticket, &w.frame));
+        // The QUERY was answered, however: there is no second look.
+        try std.testing.expectEqual(Reply.no_query, w.core.reply(ticket, &w.frame));
+
+        // The next answer is right and short: after it the buffer is
+        // zeros, with nothing of the answer that was refused.
+        try std.testing.expectEqual(Stood.ok, w.query(call, k + 100));
+        server.poll(&storage);
+        const answer = w.core.reply(ticket, &w.frame).answer;
+        try std.testing.expect(answer.len < long_len);
+        try std.testing.expect(std.mem.allEqual(u8, w.buf[answer.len..], 0));
+    }
+    try std.testing.expectEqual(Finished.ok, w.core.finish(ticket, &.{}));
+}
+
+/// Run `body` in a child made by fork, which the core must stop: the
+/// first of what the child said on standard error, where the line of the
+/// stop is. An error when the child ended any other way than by abort.
+fn test_stopped_child(
+    context: anytype,
+    comptime body: fn (@TypeOf(context)) void,
+    said: *[512]u8,
+) ![]const u8 {
+    const words = try std.posix.pipe();
+    const pid = try std.posix.fork();
+    if (pid == 0) {
+        std.posix.close(words[0]);
+        std.posix.dup2(words[1], std.posix.STDERR_FILENO) catch std.posix.exit(3);
+        body(context);
+        std.posix.exit(0);
+    }
+    std.posix.close(words[1]);
+    var len: usize = 0;
+    var rest: [4096]u8 = undefined;
+    while (true) {
+        // The line first; the stack the test's own panic writes after it
+        // is read and dropped.
+        const into = if (len < said.len) said[len..] else &rest;
+        const read = try std.posix.read(words[0], into);
+        if (read == 0) break;
+        if (len < said.len) len += read;
+    }
+    std.posix.close(words[0]);
+    const result = std.posix.waitpid(pid, 0);
+    try std.testing.expect(std.posix.W.IFSIGNALED(result.status));
+    try std.testing.expectEqual(std.posix.SIG.ABRT, std.posix.W.TERMSIG(result.status));
+    return said[0..len];
+}
+
+test "a word of a held slot that the server may not store stops the process, by name" {
+    // Each is the server breaking rule H under a process that holds the
+    // slot. The checks are not assertions: they stand in every build.
+    const Broken = enum { owner, done, assignment_never };
+    const Context = struct { broken: Broken, server: *TestServer, p: *TestProcess };
+    for (std.enums.values(Broken)) |broken| {
+        var server: TestServer = .{};
+        server.create();
+        defer server.bus.deinit();
+
+        const p = try TestProcess.create(server.slots(), 7);
+        defer p.destroy();
+
+        var said_buf: [512]u8 = undefined;
+        const context: Context = .{ .broken = broken, .server = &server, .p = p };
+        const said = try test_stopped_child(context, struct {
+            fn body(c: Context) void {
+                const header = &c.server.slot(0).header;
+                c.server.publish(0, 41, c.p.core.process);
+                if (c.broken == .assignment_never) {
+                    const never = shm_layout.assignment_first + 1;
+                    @atomicStore(u64, &header.assignment, never, .seq_cst);
+                }
+                const call = c.p.take(0).call;
+                switch (c.broken) {
+                    // Only `owner`: the assignment beside it still stands.
+                    .owner => @atomicStore(u64, &header.owner, c.p.core.process + 1, .seq_cst),
+                    .done => @atomicStore(u64, &header.done, call.assignment, .seq_cst),
+                    .assignment_never => unreachable,
+                }
+                _ = c.p.core.finish(call.ticket, &.{});
+            }
+        }.body, &said_buf);
+        const line = switch (broken) {
+            .owner => "shm process: a slot taken from this process before it finished\n",
+            .done => "shm process: a slot finished before this process finished it\n",
+            .assignment_never => "shm process: an assignment the server never gives\n",
+        };
+        try std.testing.expect(std.mem.indexOf(u8, said, line) != null);
+    }
+}
+
+test "a run's turn or reply that is not what the run left stops the process, by name" {
+    const Broken = enum {
+        turn_before_first,
+        turn_before_next,
+        turn_before_reply,
+        reply_taken_back,
+    };
+    const Context = struct { broken: Broken, server: *TestWorkersServer, w: *TestWorker };
+    for (std.enums.values(Broken)) |broken| {
+        var server = TestWorkersServer.init();
+        defer server.deinit();
+
+        const w = try TestWorker.create(server.slots(), 0x68);
+        defer w.destroy();
+
+        var said_buf: [512]u8 = undefined;
+        const context: Context = .{ .broken = broken, .server = &server, .w = w };
+        const said = try test_stopped_child(context, struct {
+            fn body(c: Context) void {
+                var queries: u32 = 0;
+                const storage = TestEmptyStorage{ .queries = &queries };
+                const index = c.server.dispatch(c.w.core.process, 34);
+                const header = &c.server.slot(index).header;
+                const call = c.w.take(index).call;
+                const first = shm_layout.exchange(call.assignment, 1);
+                switch (c.broken) {
+                    .turn_before_first => {
+                        @atomicStore(u64, &header.turn, first, .seq_cst);
+                        _ = c.w.query(call, 1);
+                    },
+                    .turn_before_next => {
+                        assert(c.w.query(call, 1) == .ok);
+                        c.server.poll(&storage);
+                        assert(c.w.reply(call) == .answer);
+                        @atomicStore(u64, &header.turn, first + 1, .seq_cst);
+                        _ = c.w.query(call, 2);
+                    },
+                    .turn_before_reply => {
+                        assert(c.w.query(call, 1) == .ok);
+                        @atomicStore(u64, &header.turn, first + 1, .seq_cst);
+                        _ = c.w.reply(call);
+                    },
+                    .reply_taken_back => {
+                        assert(c.w.query(call, 1) == .ok);
+                        c.server.poll(&storage);
+                        assert(c.w.reply(call) == .answer);
+                        @atomicStore(u64, &header.reply, 0, .seq_cst);
+                        _ = c.w.query(call, 2);
+                    },
+                }
+            }
+        }.body, &said_buf);
+        const line = switch (broken) {
+            .turn_before_first, .turn_before_next, .turn_before_reply => panic_turn ++ "\n",
+            .reply_taken_back => "shm process: a QUERY handed over while the run's last " ++
+                "stands unanswered\n",
+        };
+        try std.testing.expect(std.mem.indexOf(u8, said, line) != null);
+    }
 }

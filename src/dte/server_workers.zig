@@ -103,7 +103,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         /// trial whose start did not name it): each `no_answer` with the
         /// truth as its reason (`runs.reason_not_run`), its end in the
         /// log (entry 5) as any run's, and a warning. Its failure action
-        /// is submitted in this tick's poll (`submitted_start`) and
+        /// is submitted in the same poll (`submitted_start`) and
         /// resolves it, so a place is held for one action's time and
         /// nothing is kept to be sent later: a start that names the
         /// worker finds nothing waiting.
@@ -112,12 +112,19 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         /// for a day would push the real failures out of the ring. The
         /// line has the reference.
         ///
-        /// Once a tick and not at every poll, which bounds it: one pass
-        /// over the index, at most `PendingIndex` entries ended a tick,
-        /// each one write to the log. An application whose failure action
-        /// asks for a worker again without end goes round once a tick for
-        /// each place it holds, never faster, with the requests taking
-        /// their turns between (`submitted_held`).
+        /// At every poll, and not once a tick as it was first: a place
+        /// of the pending index was then held for up to a tick (10 ms)
+        /// before its dispatch was ended, so a trial took at most 16
+        /// actions that ask for a worker in 10 ms, and `kissly
+        /// benchmark` saw `no_room` for 31 of 1,200 orders from four
+        /// visitors and none after (2026-12-29). Bounded as before: one
+        /// pass over the index, at most `PendingIndex` entries ended,
+        /// each one write to the log, and an entry is ended once. A
+        /// site pays one question at each poll (`runs.trial`). An
+        /// application whose failure action asks for a worker again
+        /// without end goes round once for each failure action that
+        /// commits, with the requests taking their turns between
+        /// (`submitted_held`).
         ///
         /// Nothing while the server waits to stop, its log is off or it
         /// takes no saves: the dispatch stays `pending`, is still never

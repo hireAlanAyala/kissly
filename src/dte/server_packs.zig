@@ -151,6 +151,24 @@ const visitor_calls_max = @divExact(pack_store.calls_max, 4);
 /// How often a line is written of what a visitor can cause at will.
 const line_ticks_min = @divExact(60 * std.time.ms_per_s, constants.tick_ms);
 
+/// The ticks before the end of a worker's holds is tried again, after the
+/// database refused it: one second.
+///
+/// What it bounds: how often that write is tried. A lock or a full disk
+/// that is known ends the tries by itself, as it ends saves
+/// (`server_saves.zig`): a long lock is asked for once a tick without a
+/// wait, and costs no tick the second that a write waits for it
+/// (`Storage.busy_timeout_ms`). This is for what that does not know: a
+/// lock taken again between the tick's look and the write, and a refusal
+/// that is neither (a fault of the disk). Why a second: a try that meets a
+/// lock stands the server still for up to a second, so tries a second
+/// apart keep it answering at least half of any time; a refusal of
+/// another kind costs one write and one line a second. Nothing waits for
+/// the write: the files it lets go are erased days later, or hours
+/// (`server_packs_erase.zig`), and a restart looks at every hold anyway.
+/// What an excess gets: a later try. Who checks: `sim_sidecar_packs.zig`.
+pub const holds_again_ticks: u32 = @divExact(std.time.ms_per_s, constants.tick_ms);
+
 pub const Packs = struct {
     /// What names are signed with, from the server's own table
     /// (`Storage.packs_begin`).
@@ -177,10 +195,13 @@ pub const Packs = struct {
     expiry: Expiry = .{},
     /// What erases the bytes of the files that were deleted.
     erase: server_packs_erase.Erase = .{},
-    /// The start's look at the files that workers hold (`holds_sweep`):
-    /// the dispatch it looked at last, and whether it is over.
+    /// The look at the files that workers hold (`holds_sweep`), at a
+    /// start and again after an end that the database refused: the
+    /// dispatch it looked at last, and whether it is over.
     holds_after: ?storage_packs.Dispatch = null,
     holds_swept: bool = false,
+    /// The ticks until it goes on, after a refusal (`holds_again_ticks`).
+    holds_wait_ticks: u32 = 0,
     /// Whether any file ever left (`framework_packs_deleted` has a row).
     /// Null until it is first asked, after a start: read from the table
     /// then. From then on it only becomes true, set by whatever is about
@@ -481,9 +502,22 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
         /// (`server_packs_erase.zig`, `waits`): the database it replaced
         /// may have a row that names them. A site whose workers are
         /// given no files reads once.
+        ///
+        /// It is also how an end that the database refused is made later
+        /// on a running server (`holds_end`): the look begins again, and
+        /// finds that dispatch as it finds one of a log set aside. It
+        /// waits while saves are refused, since its write would be too.
         fn holds_sweep(server: *Server) void {
             const packs = server.packs.?;
-            if (packs.holds_swept) return;
+            if (packs.holds_swept) {
+                assert(packs.holds_wait_ticks == 0);
+                return;
+            }
+            if (packs.holds_wait_ticks > 0) {
+                packs.holds_wait_ticks -= 1;
+                return;
+            }
+            if (server.saves.refusal() != null) return;
             const storage = server.state_machine.storage;
             const next = storage_packs.holds_next(storage, packs.holds_after) orelse {
                 packs.holds_swept = true;
@@ -498,16 +532,46 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
         }
 
         /// The dispatch ended with no transaction of an operation's: what
-        /// it held is let go. Not written (a full disk): the next start
-        /// finds it (`holds_sweep`).
+        /// it held is let go.
+        ///
+        /// Not written (another program's lock, a full disk): the server
+        /// runs on and the write is owed. Saves end for a lock or a full
+        /// disk as after a save that met one, and the look at the holds
+        /// begins again, no sooner than in `holds_again_ticks`: it ends
+        /// this dispatch's when the database takes the write, and so does
+        /// the next start. The two statements are not one transaction,
+        /// and need not be: each can be made again (`holds_unheld_sql`,
+        /// `holds_end_sql`), and a file is erased only when no hold names
+        /// it (`erase_next_sql`).
         pub fn holds_end(server: *Server, id: DispatchId) void {
             if (comptime !App.uses_pack) return;
+            const packs = server.packs.?;
             const storage = server.state_machine.storage;
             assert(!storage.in_transaction());
             assert(server.state_machine.now_ms > 0);
             // Before it is written (`Packs.deleted_some`).
-            server.packs.?.deleted_some = true;
-            _ = storage_packs.holds_end(storage, id.op, id.index, server.state_machine.now_ms);
+            packs.deleted_some = true;
+            const now_ms = server.state_machine.now_ms;
+            switch (storage_packs.holds_end(storage, id.op, id.index, now_ms)) {
+                .let_go, .kept => {},
+                .refused => {
+                    // Pair: `Storage.begin` asserts it of every save after.
+                    assert(!storage.raw_rolled_back);
+                    assert(!storage.in_transaction());
+                    log.mark.warn("pack: the files given to the worker of entry {d}, dispatch " ++
+                        "{d}, are still held: {s}. Tried again in {d} s or more, and when " ++
+                        "saves are taken", .{
+                        id.op,
+                        id.index,
+                        storage.write_failure(),
+                        @divExact(holds_again_ticks * constants.tick_ms, std.time.ms_per_s),
+                    });
+                    Server.Saving.own_write_refused(server);
+                    packs.holds_swept = false;
+                    packs.holds_after = null;
+                    packs.holds_wait_ticks = holds_again_ticks;
+                },
+            }
         }
 
         fn done_end(
@@ -597,7 +661,7 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
             );
             var text_buffer: [pack_pass.Answer.size_max]u8 = undefined;
             const text = said.write(&text_buffer);
-            comptime assert(256 + auth.set_cookie_header_max + pack_pass.Answer.size_max <=
+            comptime assert(256 + http_response.cookie_header_max + pack_pass.Answer.size_max <=
                 http.send_buf_max);
             const response = std.fmt.bufPrint(&conn.send_buf, "HTTP/1.1 200 OK\r\n" ++
                 "Content-Type: application/json\r\n" ++
@@ -677,7 +741,7 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
                 slot.sidecar.handle_session,
                 server.state_machine.secret_key,
             );
-            comptime assert(256 + auth.set_cookie_header_max + pack_store.link_size_max <=
+            comptime assert(256 + http_response.cookie_header_max + pack_store.link_size_max <=
                 http.send_buf_max);
             const written = std.fmt.bufPrint(&conn.send_buf, "HTTP/1.1 302 Found\r\n" ++
                 "Location: {s}\r\n" ++

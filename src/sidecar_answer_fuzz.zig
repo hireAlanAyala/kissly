@@ -313,13 +313,13 @@ pub fn answer_form_engine(form: AnswerForm) bool {
 
 /// The engine's limits, worked out here as `page_max` works out a
 /// page's, and checked against the server's in `engine_budgets_check`:
-/// an event stream's headers with room for a cookie (352); a document's
+/// an event stream's headers with room for a cookie (384); a document's
 /// header reserve (512); a stream's event, what a connection's buffer
-/// leaves after a stream's headers, its chunk's size line (391) and its
+/// leaves after a stream's headers, its chunk's size line (423) and its
 /// CR LF (2).
-const engine_event_headers = 352;
+const engine_event_headers = 384;
 const engine_document_headers = 512;
-pub const engine_stream_event_max = 65_536 - 391 - 2;
+pub const engine_stream_event_max = 65_536 - 423 - 2;
 
 /// The bytes the engine's forms add to one html item of letters, at
 /// least one: an event's name, stamp and end (90) and the item's one
@@ -1816,6 +1816,10 @@ fn env_init(env: *Env, allocator: std.mem.Allocator, seed: u64) !void {
     const wal_path = try std.fmt.bufPrintZ(&env.wal_path_buf, "{s}/app.db.wal", .{dir});
 
     env.storage = try Storage.init(":memory:");
+    // A page read just after each tick's check: the work that follows
+    // meets the reads held, and one that did not let them go is found
+    // (`Storage.reads_held_check`, `slot_reads_begin`).
+    env.storage.test_reads_held_after_check = true;
     const taken = "INSERT INTO login_codes (email, code, expires_at) VALUES ('taken', 'x', 1);";
     assert(env.storage.execute(taken, .{}));
 
@@ -4840,13 +4844,19 @@ pub fn cookie_check(env: *Env, response: SimIO.HttpResponse, session: App.Sessio
     else if (request.user_ambiguous) null else request.user_expected;
     const cookie_user: u128 = if (request.cookie) |cookie| cookie.user else 0;
     const ended: ?bool = if (user_resolved) |user| cookie_user != 0 and user == 0 else null;
+    // The user signed in on this browser, revoked: signed out here too.
+    const revoked_here = session == .revoke and cookie_user != 0 and
+        session.revoke == cookie_user;
     const value = response.set_cookie orelse {
         assert(!session.changes_browser());
+        assert(!revoked_here);
         assert(!new_visitor);
         assert(ended != true);
         return;
     };
-    assert(session.changes_browser() or new_visitor or ended != false);
+    assert(session.changes_browser() or revoked_here or new_visitor or ended != false);
+    // Told to forget the pages it keeps, but when it is only new.
+    assert(response.clears_cache == (session.changes_browser() or !new_visitor));
     const identity = auth.verify_cookie(value, test_key).?;
     if (request.cookie) |cookie| assert(identity.visitor == cookie.visitor);
     if (request.context) |context| assert(identity.visitor == context.visitor);

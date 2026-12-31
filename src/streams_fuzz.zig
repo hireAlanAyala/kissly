@@ -816,6 +816,10 @@ fn server_init(env: *Env, seed: u64) !void {
     const wal_path = try std.fmt.bufPrintZ(&env.wal_path_buf, "{s}/app.db.wal", .{dir});
 
     env.storage = try Storage.init(db_path);
+    // A page read just after each tick's check: the work that follows
+    // meets the reads held, and one that did not let them go is found
+    // (`Storage.reads_held_check`, `slot_reads_begin`).
+    env.storage.test_reads_held_after_check = true;
     for (0..2) |index| {
         var id_hex: [32]u8 = undefined;
         stdx.write_uuid_to_buf(&id_hex, account_id(@intCast(index)));
@@ -1433,6 +1437,10 @@ fn version_read(env: *Env) i64 {
     const Row = struct { version: i64 };
     var id_hex: [32]u8 = undefined;
     stdx.write_uuid_to_buf(&id_hex, account_id(0));
+    // The fuzzer's own look, through the server's connection: at the
+    // database as it is now, not at the state the server's reads are
+    // held at, which is older than the other connection's last write.
+    env.storage.reads_release();
     const rows = env.storage.query_all(
         Row,
         1,
@@ -1596,7 +1604,12 @@ fn response_check(env: *Env, request: *Request, response: SimIO.HttpResponse) vo
     var page_buffer: [page_max]u8 = undefined;
     assert(std.mem.eql(u8, response.body, request_page(&page_buffer, request.tag)));
     const user: u128 = switch (request.session) {
-        .none, .revoke => return response_cookie_ended_check(env, request, cookie),
+        .none => return response_cookie_ended_check(env, request, cookie),
+        .revoke => |user| {
+            // The user signed in on this browser, revoked: the answer says so.
+            if (user == request.cookie_user) assert(cookie != null);
+            return response_cookie_ended_check(env, request, cookie);
+        },
         .sign_in, .revoke_sign_in => |user| user,
         .sign_out => 0,
     };
@@ -1604,6 +1617,7 @@ fn response_check(env: *Env, request: *Request, response: SimIO.HttpResponse) vo
         "streams fuzz: request {d} changed its session, and its answer set no cookie",
         .{request.tag},
     );
+    assert(response.clears_cache);
     assert(identity.visitor == visitor_id(request.visitor));
     assert(identity.user == user);
     // A sign-in is stamped after every cutoff committed before it.

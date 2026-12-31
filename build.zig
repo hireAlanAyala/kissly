@@ -125,6 +125,16 @@ fn build_native_addon(
         lib.linkLibC();
         lib.linker_allow_shlib_undefined = true;
 
+        // The file shows the core's functions and its own three names,
+        // and has no copy routine of its own (`src/archive_names.zig`).
+        const names_run = b.addRunArtifact(archive_names_add(b, .{
+            .stdx_module = options.stdx_module,
+            .build_options = options.build_options,
+        }));
+        names_run.addArg("--addon");
+        names_run.addFileArg(lib.getEmittedBin());
+        step.dependOn(&names_run.step);
+
         // Install to packages/ts/native/dist/{platform}/shm.node in the source tree.
         const usf = b.addUpdateSourceFiles();
         usf.addCopyFileToSource(
@@ -830,7 +840,7 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
         .stdx_module = stdx_module,
-        .git_commit = git_commit,
+        .build_options = main_options,
         .native_addon_step = native_addon_step,
     });
     build_zig_sidecar(b, .{ .install = steps.install }, .{
@@ -1572,7 +1582,9 @@ fn build_cli(
         target: std.Build.ResolvedTarget,
         optimize: std.builtin.OptimizeMode,
         stdx_module: *std.Build.Module,
-        git_commit: [40]u8,
+        /// The server's own: `kissly benchmark` sends and forwards with
+        /// the server's IO (`src/dte/io.zig`), which reads its constants.
+        build_options: *std.Build.Step.Options,
         native_addon_step: *std.Build.Step,
     },
 ) void {
@@ -1592,9 +1604,6 @@ fn build_cli(
     // when one of them changes and not otherwise.
     _ = source_archive_run.addDepFileOutputArg("framework_source.d");
 
-    const cli_options = b.addOptions();
-    cli_options.addOption([40]u8, "git_commit", options.git_commit);
-
     const cli_exe = b.addExecutable(.{
         .name = "kissly",
         .root_source_file = b.path("cli.zig"),
@@ -1602,7 +1611,7 @@ fn build_cli(
         .optimize = options.optimize,
     });
     cli_exe.root_module.addImport("stdx", options.stdx_module);
-    cli_exe.root_module.addOptions("build_options", cli_options);
+    cli_exe.root_module.addOptions("build_options", options.build_options);
     cli_exe.root_module.addAnonymousImport("framework_source", .{
         .root_source_file = archive,
     });
@@ -1662,13 +1671,35 @@ fn build_zig_sidecar(
     steps.install.dependOn(&b.addInstallArtifact(exe, .{}).step);
 }
 
+/// The program that counts the names the core's archive, or the addon
+/// that holds the core, shows and needs (`src/archive_names.zig`).
+fn archive_names_add(
+    b: *std.Build,
+    options: struct {
+        stdx_module: *std.Build.Module,
+        build_options: *std.Build.Step.Options,
+    },
+) *std.Build.Step.Compile {
+    const names = b.addExecutable(.{
+        .name = "archive-names",
+        .root_source_file = b.path("src/archive_names.zig"),
+        .target = b.graph.host,
+        .optimize = .Debug,
+    });
+    names.root_module.addImport("stdx", options.stdx_module);
+    names.root_module.addOptions("build_options", options.build_options);
+    return names;
+}
+
 /// The core as a library (`src/sidecar_core.zig`): `libsidecar_core.a` with
 /// its header, what a sidecar in any language links. And its transfer
 /// test (`src/transfer_driver.zig`): the server's code in one process,
 /// clients in C over the header in others, linked with the library and
 /// with the one that has faults planted in it
 /// (`src/sidecar_core_planted.zig`), which is linked into nothing else.
-/// Linux only, as the library is.
+/// The test also counts the names the archive shows
+/// (`src/archive_names.zig`) and runs the library's own tests as it is
+/// shipped. Linux only, as the library is.
 fn build_core(
     b: *std.Build,
     steps: struct {
@@ -1703,9 +1734,16 @@ fn build_core(
         });
         library.*.root_module.addImport("stdx", options.stdx_module);
         library.*.root_module.addOptions("build_options", options.build_options);
-        // It links no C library, so what the compiler calls for (a
-        // stack probe, a wide division) comes with it.
-        library.*.bundle_compiler_rt = true;
+        // The archive shows the program it is linked into the
+        // `sidecar_*` functions and no other name
+        // (`src/archive_names.zig` counts them). The compiler's support
+        // code is therefore not in it: bundled, it gave every host
+        // program a `memcpy`, a `sin` and a stack guard of the
+        // archive's in place of its C library's. The core needs none of
+        // it but the stack probe, and makes no frame a probe is for (it
+        // holds no buffer on the stack), so that is off.
+        library.*.bundle_compiler_rt = false;
+        library.*.root_module.stack_check = false;
     }
     libraries[0].installHeader(b.path("packages/core/sidecar_core.h"), "sidecar_core.h");
     steps.install.dependOn(&b.addInstallArtifact(libraries[0], .{}).step);
@@ -1741,7 +1779,30 @@ fn build_core(
     driver.root_module.addOptions("build_options", options.build_options);
     driver.linkLibC();
 
+    const names_run = b.addRunArtifact(archive_names_add(b, .{
+        .stdx_module = options.stdx_module,
+        .build_options = options.build_options,
+    }));
+    names_run.addFileArg(libraries[0].getEmittedBin());
+
+    // The library's own tests, in the mode it ships in: beside the
+    // unit tests' Debug build of the same file.
+    const library_tests = b.addTest(.{
+        .name = "sidecar-core-test",
+        .root_source_file = b.path("src/sidecar_core.zig"),
+        .target = options.target,
+        .optimize = library_optimize,
+        .filters = &.{"library:"},
+    });
+    library_tests.root_module.addImport("stdx", options.stdx_module);
+    library_tests.root_module.addOptions("build_options", options.build_options);
+    library_tests.linkLibC();
+    const library_tests_run = b.addRunArtifact(library_tests);
+    library_tests_run.has_side_effects = true;
+
     for ([_]*std.Build.Step{ steps.test_transfer, steps.test_transfer_full }) |step| {
+        step.dependOn(&names_run.step);
+        step.dependOn(&library_tests_run.step);
         const run = b.addRunArtifact(driver);
         run.addPrefixedFileArg("--client=", clients[0].getEmittedBin());
         run.addPrefixedFileArg("--client-planted=", clients[1].getEmittedBin());

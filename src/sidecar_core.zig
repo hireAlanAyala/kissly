@@ -34,12 +34,23 @@
 //! ReleaseSafe (`build.zig`, and `exports` refuses another mode): what
 //! the core asserts of the shared words holds in every sidecar.
 //!
-//! **What it links.** No C library: Linux system calls, so one build
-//! serves glibc and musl. From the process it is linked into it takes
-//! four names that every C library has (`environ`, `memcpy`, `memset`,
-//! `getauxval`). Nothing is allocated but the one page that tells a
-//! forked child from its parent: the cores are this file's static
-//! memory, and the region is the server's.
+//! **What it links, and what it shows.** No C library: Linux system
+//! calls, so one build serves glibc and musl. From the process it is
+//! linked into it takes four names that every C library has (`environ`,
+//! `memcpy`, `memset`, `getauxval`), and it gives that process the
+//! `sidecar_*` functions and no other name: the compiler's support code
+//! is not in the archive (`build.zig`, `archive_names.zig`), since its
+//! `memcpy` and `sin` would be the host program's from then on. Nothing
+//! is allocated but the one page that tells a forked child from its
+//! parent: the cores are this file's static memory, and the region is
+//! the server's.
+//!
+//! **Once in a process.** Which cores are open is this library's own
+//! memory. Two copies of it in one process (two shared objects that each
+//! hold the archive) know nothing of each other: both would open the
+//! same region as the same process, and both take the same CALL. The
+//! header says so; nothing both copies could see is kept, because a mark
+//! left by a process that died would refuse the rightful open after it.
 //!
 //! **Which call may follow which** for a ticket is the table in
 //! `docs/internal/sidecar-protocol.md` ("The core's calls"). For a core:
@@ -234,6 +245,15 @@ pub const idle_long_wait_ms = 5;
 /// A worker process with a run on looks for its stop: a millisecond is
 /// the most a stop waits, and looking without a pause took a core a run.
 pub const run_wait_ms = 1;
+
+/// The longest an open waits for the server to take its connection. The
+/// server accepts once a tick (10 ms), so a connection waits only while
+/// the listener's queue is full, and that empties in a few ticks of a
+/// server that runs. Five seconds is what the server gives a CALL
+/// (`protocol.sidecar_response_timeout_ms`): a start that has waited
+/// that long has a server that is stopped, and is refused in words
+/// rather than left inside the open.
+pub const connect_wait_ms_max = 5_000;
 
 /// The names the server writes in a process's environment
 /// (`dte/supervisor.zig`): the request region's name, the socket's path,
@@ -431,7 +451,8 @@ pub fn LibraryType(comptime Plant: type) type {
             if (Plant.planted(.fork_unchecked)) return;
             if (mark.* != 1) {
                 @panic("used in a child made by fork: a child has none of its parent's " ++
-                    "cores; let the server start the process");
+                    "cores and can open none; fork before the first open, or start the " ++
+                    "child as a program of its own (exec)");
             }
         }
 
@@ -484,6 +505,9 @@ pub fn LibraryType(comptime Plant: type) type {
             process: u64,
             role: protocol.ProcessRole,
             sock: ?[]const u8,
+            /// How long the connect may wait (`connect_wait_ms_max`; a
+            /// test's is shorter).
+            sock_wait_ms: u32 = connect_wait_ms_max,
         };
 
         /// Find the region and the socket the server gave this process
@@ -535,6 +559,20 @@ pub fn LibraryType(comptime Plant: type) type {
                     "the id the server started this process with, a decimal number from 1 " ++
                     "to 2^64 - 1", .{environment.process.slice()});
 
+            // Set, and nothing in it: what a wrapper that clears the
+            // variables it does not know leaves.
+            if (environment.shm.len == 0) {
+                return refuse(message, "kissly core: " ++ env_shm ++ " is empty: the server " ++
+                    "writes the name of its shared memory there, and a wrapper around the " ++
+                    "process must pass the environment on", .{});
+            }
+            // One name under /dev/shm, and no path out of it.
+            if (std.mem.indexOfScalar(u8, environment.shm.slice(), '/') != null) {
+                return refuse(message, "kissly core: " ++ env_shm ++ " is \"{s}\"; the server " ++
+                    "writes a name under /dev/shm there, with no / in it", .{
+                    environment.shm.slice(),
+                });
+            }
             var name_buf: [region_name_max]u8 = undefined;
             const name = std.fmt.bufPrint(&name_buf, "{s}{s}", .{
                 environment.shm.slice(),
@@ -645,11 +683,20 @@ pub fn LibraryType(comptime Plant: type) type {
                 posix.madvise(map.reserved.ptr, map.reserved.len, posix.MADV.DOFORK) catch
                     unreachable;
             }
-            const socket: posix.fd_t = if (opening.sock) |path| socket_connect(path) catch {
-                map.close();
-                return refuse(message, "kissly core: the server's socket {s} cannot be " ++
-                    "connected to: the server has ended, or is not the one that started " ++
-                    "this process", .{path});
+            const socket: posix.fd_t = if (opening.sock) |path| socket: {
+                break :socket socket_connect(path, opening.sock_wait_ms) catch |err| {
+                    map.close();
+                    switch (err) {
+                        error.NotAccepted => return refuse(message, "kissly core: the " ++
+                            "server did not take a connection to its socket {s} in {d} ms: " ++
+                            "it is stopped, or is not the one that started this process", .{
+                            path, opening.sock_wait_ms,
+                        }),
+                        else => return refuse(message, "kissly core: the server's socket " ++
+                            "{s} cannot be connected to: the server has ended, or is not " ++
+                            "the one that started this process", .{path}),
+                    }
+                };
             } else -1;
 
             const cpus = posix.sched_getaffinity(0) catch null;
@@ -683,7 +730,13 @@ pub fn LibraryType(comptime Plant: type) type {
             if (instance.state.load(.monotonic) == .closed) return .out_of_order;
             instance.state.store(.closed, .release);
             instance.map.close();
-            if (instance.socket != -1) posix.close(instance.socket);
+            if (instance.socket != -1) {
+                // Closed already is the adapter's doing, and by now the
+                // number may be another descriptor of the process's.
+                if (std.os.linux.E.init(std.os.linux.close(instance.socket)) == .BADF) {
+                    @panic(panic_socket);
+                }
+            }
             instance.socket = -1;
             return .ok;
         }
@@ -979,7 +1032,9 @@ pub fn LibraryType(comptime Plant: type) type {
         /// Sleep at most `ms` milliseconds, or until the server's socket
         /// has something to say; the only thing it says today is that it
         /// closed. With 0 it looks at the socket and does not sleep. A
-        /// core with no socket only sleeps.
+        /// core with no socket only sleeps. A signal ends the sleep: the
+        /// caller looks again and waits again, and a process whose timer
+        /// is shorter than its wait still returns.
         pub fn wait(given: ?*Instance, ms: u32) callconv(.c) Status {
             alive();
             const instance = instance_of(given) orelse return .invalid;
@@ -993,8 +1048,13 @@ pub fn LibraryType(comptime Plant: type) type {
             const overlong = Plant.planted(.wait_overlong) and ms != 0;
             const timeout_ms: u32 = if (overlong) 3_600_000 else ms;
             if (instance.socket == -1) {
-                if (timeout_ms != 0) posix.nanosleep(timeout_ms / 1000, (timeout_ms % 1000) *
-                    std.time.ns_per_ms);
+                // One sleep, which a signal ends early, as it ends a
+                // wait on the socket.
+                const time: std.os.linux.timespec = .{
+                    .sec = timeout_ms / 1000,
+                    .nsec = (timeout_ms % 1000) * std.time.ns_per_ms,
+                };
+                if (timeout_ms != 0) _ = std.os.linux.nanosleep(&time, null);
                 return .ok;
             }
             return socket_look(instance, timeout_ms);
@@ -1059,30 +1119,39 @@ pub fn LibraryType(comptime Plant: type) type {
         /// `ok`, or `ended` when it closed.
         fn socket_look(instance: *Instance, timeout_ms: u32) Status {
             assert(instance.socket != -1);
+            const linux = std.os.linux;
             var fds = [_]posix.pollfd{
                 .{ .fd = instance.socket, .events = posix.POLL.IN, .revents = 0 },
             };
-            const count = posix.poll(&fds, @intCast(timeout_ms)) catch return .ok;
-            if (count == 0) return .ok;
-            var discard: [64]u8 = undefined;
-            const len = posix.recv(instance.socket, &discard, posix.MSG.DONTWAIT) catch |err| {
-                switch (err) {
-                    // Nothing to read after all is not an end.
-                    error.WouldBlock => return .ok,
-                    else => {
-                        instance.state.store(.ended, .release);
-                        return .ended;
-                    },
-                }
-            };
-            if (len == 0) {
-                instance.state.store(.ended, .release);
-                return .ended;
+            // The system call, once. `std.posix.poll` calls it again with
+            // the whole time when a signal interrupts it: under a timer
+            // signal shorter than the wait it never returns.
+            // The call's own answer is read, not the C library's `errno`,
+            // which `std.posix.errno` reads in a program that links one.
+            const polled = linux.poll(&fds, fds.len, @intCast(timeout_ms));
+            switch (linux.E.init(polled)) {
+                .SUCCESS => {},
+                // A signal, or no memory for the kernel's table: nothing
+                // was learned of the socket, and the caller looks again.
+                else => return .ok,
             }
-            // The server sends a process nothing on this socket today;
-            // what it sent is read and dropped, so that the next wait
-            // does not return at once for it.
-            return .ok;
+            if (polled == 0) return .ok;
+            if (fds[0].revents & posix.POLL.NVAL != 0) @panic(panic_socket);
+            var discard: [64]u8 = undefined;
+            const flags = posix.MSG.DONTWAIT;
+            const received = linux.recvfrom(fds[0].fd, &discard, discard.len, flags, null, null);
+            switch (linux.E.init(received)) {
+                // The server sends a process nothing on this socket
+                // today; what it sent is read and dropped, so that the
+                // next wait does not return at once for it.
+                .SUCCESS => if (received != 0) return .ok,
+                // Nothing to read after all is not an end.
+                .AGAIN, .INTR => return .ok,
+                .BADF, .NOTSOCK => @panic(panic_socket),
+                else => {},
+            }
+            instance.state.store(.ended, .release);
+            return .ended;
         }
 
         fn opened(instance: *const Instance) bool {
@@ -1131,16 +1200,40 @@ const region_name_max = 64 + workers_suffix.len;
 /// (`dte/message_bus.zig`).
 const message_header_size = 8;
 
-fn socket_connect(path: []const u8) !posix.fd_t {
+/// Connect to the server's socket, waiting at most `wait_ms` for a place
+/// in the listener's queue. A connect that blocks has no end when the
+/// queue is full and the server does not accept, so the socket does not
+/// block: a full queue is told at once, and tried again a millisecond
+/// later until the time is over. It stays so afterwards, which nothing
+/// sees: READY is one send into an empty buffer, and every receive is a
+/// look (`socket_look`).
+fn socket_connect(path: []const u8, wait_ms: u32) !posix.fd_t {
     var address: posix.sockaddr.un = .{ .family = posix.AF.UNIX, .path = undefined };
     if (path.len == 0 or path.len >= address.path.len) return error.PathInvalid;
     @memset(&address.path, 0);
     stdx.copy_disjoint(.exact, u8, address.path[0..path.len], path);
-    const fd = try posix.socket(posix.AF.UNIX, posix.SOCK.STREAM | posix.SOCK.CLOEXEC, 0);
+    const flags = posix.SOCK.STREAM | posix.SOCK.CLOEXEC | posix.SOCK.NONBLOCK;
+    const fd = try posix.socket(posix.AF.UNIX, flags, 0);
     errdefer posix.close(fd);
-    try posix.connect(fd, @ptrCast(&address), @sizeOf(posix.sockaddr.un));
-    return fd;
+
+    const start_ns = monotonic_ns();
+    const wait_ns = @as(u64, wait_ms) * std.time.ns_per_ms;
+    while (true) {
+        if (posix.connect(fd, @ptrCast(&address), @sizeOf(posix.sockaddr.un))) |_| {
+            return fd;
+        } else |err| switch (err) {
+            error.WouldBlock => {},
+            else => return err,
+        }
+        if (monotonic_ns() -| start_ns >= wait_ns) return error.NotAccepted;
+        posix.nanosleep(0, std.time.ns_per_ms);
+    }
 }
+
+/// The core found its socket closed under it, or no socket any more: the
+/// adapter closed the descriptor it was given to poll.
+const panic_socket = "the server's socket was closed in this process: the descriptor of " ++
+    "sidecar_wait_descriptor is the core's, to poll and never to close";
 
 fn monotonic_ns() u64 {
     const now = posix.clock_gettime(.MONOTONIC) catch unreachable;
@@ -1179,7 +1272,8 @@ const header_functions =
     \\/* A sidecar's start: find the region and the socket the server gave
     \\   this process (its environment: SHM, SOCK, FRAMEWORK_ROLE,
     \\   FRAMEWORK_PROCESS), map the region, connect. Before the handlers and
-    \\   their libraries load. Then sidecar_ready.
+    \\   their libraries load. Then sidecar_ready. The connect waits at most
+    \\   five seconds for a server that does not accept, and is then REFUSED.
     \\   OK; REFUSED, the words in options->message; OUT_OF_ORDER: this process
     \\   has a core for that region and process id; BUSY; INVALID. */
     \\sidecar_status sidecar_open(const sidecar_options *options, sidecar_core **out);
@@ -1198,12 +1292,16 @@ const header_functions =
     \\
     \\/* Give a core's place back: its region out of the map, its socket
     \\   closed, its frames gone. The caller promises that no call is running
-    \\   on the core on any thread, and that none starts. CALLs it holds are
-    \\   not finished: the server gives them up as it does those of a process
-    \\   that ended. The pointer is dead: a call with it answers OUT_OF_ORDER
-    \\   until a later open is given the same place, and from then on it is
-    \\   that core's pointer, where a ticket or a frame of the closed core is
-    \\   NOT_HELD or INVALID.
+    \\   on the core on any thread, and that none starts: nothing checks it,
+    \\   and a call that is inside the core while it is closed reads memory
+    \\   the close gave back. CALLs it holds are not finished: the server
+    \\   gives them up as it does those of a process that ended. The pointer
+    \\   is dead: a call with it answers OUT_OF_ORDER until a later open is
+    \\   given the same place, and from then on it is that core's pointer. A
+    \\   ticket of the closed core is NOT_HELD there. A frame of the closed
+    \\   core is not: its pointer is INVALID until the new core has made as
+    \\   many frames, and from then on names one of the new core's. Keep no
+    \\   frame past the close of its core.
     \\   OK; OUT_OF_ORDER: closed already; BUSY; INVALID. */
     \\sidecar_status sidecar_close(sidecar_core *core);
     \\
@@ -1226,6 +1324,10 @@ const header_functions =
     \\                                sidecar_frame **out);
     \\
     \\/* The next CALL of this process's, copied into frame. The owning thread.
+    \\   The copy replaces what the frame held, a CALL that is not finished
+    \\   too, and the core does not know who still reads it: an adapter whose
+    \\   handlers read a CALL in its frame after the next take gives each CALL
+    \\   that can be held at once a frame of its own.
     \\   OK, with a ticket: the slot is held until sidecar_finish.
     \\   NONE: out->idle_ms is 0, take again at once (the core bounds that
     \\   itself), or over 0: sleep at most that long, by sidecar_wait or by
@@ -1272,7 +1374,8 @@ const header_functions =
     \\sidecar_status sidecar_collected(sidecar_core *core, uint64_t ticket);
     \\
     \\/* Sleep at most ms milliseconds (SIDECAR_WAIT_MS_MAX at most), less when
-    \\   the server's socket closes. It may return at once. With ms 0 it looks
+    \\   the server's socket closes or a signal arrives: a signal ends the
+    \\   sleep, with OK. It may return at once. With ms 0 it looks
     \\   at the socket and never blocks. Allowed after sidecar_take answered
     \\   NONE and after sidecar_reply answered WAITING. The owning thread.
     \\   OK: look again; ENDED: the server closed the socket, exit;
@@ -1292,8 +1395,9 @@ const header_functions =
     \\
     \\/* The descriptor a sleep after sidecar_wait_arm ends on: one for the life
     \\   of the core, readable when the sleep should end. The adapter only
-    \\   polls it for reading, and never reads, writes or closes it. Another
-    \\   thread may poll it while the owning thread is in any call.
+    \\   polls it for reading, and never reads, writes or closes it: the core
+    \\   aborts the process, with a line, when it finds the descriptor closed.
+    \\   Another thread may poll it while the owning thread is in any call.
     \\   OK; OUT_OF_ORDER: before sidecar_ready, or the core has no socket;
     \\   INVALID. */
     \\sidecar_status sidecar_wait_descriptor(sidecar_core *core, int *descriptor);
@@ -1360,9 +1464,19 @@ pub fn header_write(writer: anytype) !void {
         \\   sidecar_wait_arm. The functions that take a ticket are for any
         \\   thread. No function may be called from a signal handler: the thread
         \\   the signal interrupted may hold a slot's lock. A child made by fork
-        \\   never uses a core: it has its parent's memory and not its place with
-        \\   the server, and the core aborts such a child at its first call, with
-        \\   a line on standard error.
+        \\   never uses a core, its parent's or one it would open: it has its
+        \\   parent's memory and not its place with the server, and the core
+        \\   aborts such a child at its first call, with a line on standard
+        \\   error. A program that wants children with cores forks before its
+        \\   first open, or starts each child as a program of its own (exec).
+        \\
+        \\   Link the library once in a process. Two copies of it (two shared
+        \\   objects that each hold the archive) know nothing of each other's
+        \\   cores: both open the same region as the same process, and both take
+        \\   the same CALL. The archive shows the sidecar_ functions and no
+        \\   other name, and takes four from the program's C library: environ,
+        \\   getauxval, memcpy and memset. A program with no C library gives
+        \\   them itself.
         \\
         \\   A ticket names one CALL of one core, from the sidecar_take that gave
         \\   it to the sidecar_finish that ends it. No number is a ticket twice
@@ -1863,7 +1977,8 @@ test "library: a region opened by name has no socket, and is ready at once" {
     try std.testing.expectEqual(Status.out_of_order, Library.close(instance));
     try std.testing.expectEqual(Status.out_of_order, Library.stopped(instance, ticket));
     try std.testing.expectEqual(Status.out_of_order, Library.take(instance, frame, &call));
-    try std.testing.expectEqual(Status.out_of_order, Library.info_read(instance, undefined));
+    var info: Info = undefined;
+    try std.testing.expectEqual(Status.out_of_order, Library.info_read(instance, &info));
     options.process = 11;
     var again: ?*Library.Instance = null;
     try std.testing.expectEqual(Status.ok, Library.open_region(&options, &again));
@@ -2007,6 +2122,364 @@ test "library: every place for a core, one more refused, and a place given back"
     try std.testing.expectEqual(Status.ok, Library.close(cores[5]));
     try std.testing.expectEqual(Status.ok, Library.open_region(&options, &more));
     try std.testing.expectEqual(cores[5], more);
+}
+
+test "library: SHM empty, or a path, is refused in words" {
+    var server: TestServer = .{};
+    try server.create("names");
+    defer server.destroy();
+
+    var message: [256]u8 = undefined;
+    const words: Library.Message = .{ .bytes = &message, .size = message.len };
+    var opened: ?*Library.Instance = null;
+    const Case = struct { shm: [:0]const u8, role: [:0]const u8, says: []const u8 };
+    for ([_]Case{
+        .{ .shm = "", .role = "requests", .says = "SHM is empty" },
+        .{ .shm = "", .role = "worker", .says = "SHM is empty" },
+        .{ .shm = "../shm/framework-3000", .role = "requests", .says = "with no / in it" },
+        .{ .shm = "/", .role = "worker", .says = "with no / in it" },
+    }) |case| {
+        var environment = server.environment("41");
+        environment.shm = .{};
+        environment.shm.put(case.shm);
+        environment.role = .{};
+        environment.role.put(case.role);
+        message[0] = 0;
+        try std.testing.expectEqual(
+            Status.refused,
+            Library.open_environment(words, &environment, &opened),
+        );
+        try std.testing.expect(std.mem.startsWith(u8, &message, "kissly core: "));
+        try std.testing.expect(std.mem.indexOf(u8, &message, case.says) != null);
+        try std.testing.expectEqual(@as(?*Library.Instance, null), opened);
+    }
+}
+
+test "library: an open ends, refused in words, when the server takes no connection" {
+    var server: TestServer = .{};
+    try server.create("connect");
+    defer server.destroy();
+
+    // The listener's queue, filled: the next connection has no place.
+    var address: posix.sockaddr.un = .{ .family = posix.AF.UNIX, .path = undefined };
+    @memset(&address.path, 0);
+    const sock = server.sock_buf[0..server.sock_len];
+    stdx.copy_disjoint(.exact, u8, address.path[0..sock.len], sock);
+    var queued: [16]posix.fd_t = undefined;
+    var queued_count: usize = 0;
+    defer for (queued[0..queued_count]) |fd| posix.close(fd);
+
+    const full = while (queued_count < queued.len) {
+        const fd = try posix.socket(posix.AF.UNIX, posix.SOCK.STREAM | posix.SOCK.NONBLOCK, 0);
+        queued[queued_count] = fd;
+        queued_count += 1;
+        posix.connect(fd, @ptrCast(&address), @sizeOf(posix.sockaddr.un)) catch |err| {
+            switch (err) {
+                error.WouldBlock => break true,
+                else => return err,
+            }
+        };
+    } else false;
+    try std.testing.expect(full);
+
+    var message: [256]u8 = undefined;
+    const words: Library.Message = .{ .bytes = &message, .size = message.len };
+    var opened: ?*Library.Instance = null;
+    const opening: Library.Opening = .{
+        .name = server.region(),
+        .process = 31,
+        .role = .worker,
+        .sock = sock,
+        .sock_wait_ms = 20,
+    };
+    try std.testing.expectEqual(Status.refused, Library.open_place(words, &opening, &opened));
+    try std.testing.expect(std.mem.indexOf(u8, &message, "did not take a connection") != null);
+    try std.testing.expect(std.mem.indexOf(u8, &message, "in 20 ms") != null);
+    try std.testing.expectEqual(@as(?*Library.Instance, null), opened);
+
+    // The server takes one: there is a place, and the same open is good.
+    posix.close(try posix.accept(server.listener, null, null, 0));
+    try std.testing.expectEqual(Status.ok, Library.open_place(words, &opening, &opened));
+    try std.testing.expectEqual(Status.ok, Library.close(opened));
+}
+
+/// Answers each query with no columns and no rows.
+const TestEmptyStorage = struct {
+    pub const QueryMode = enum { query, query_all };
+    raw_fault: protocol.SqlFault = .sql,
+
+    pub fn raw_error(_: anytype) []const u8 {
+        return "the test storage refused it";
+    }
+
+    pub fn query_raw_worker(
+        _: *const TestEmptyStorage,
+        _: []const u8,
+        _: []const u8,
+        _: u8,
+        _: QueryMode,
+        out: []u8,
+    ) ?[]const u8 {
+        @memset(out[0..6], 0);
+        return out[0..6];
+    }
+};
+
+test "library: an answer the server did not write whole is BROKEN; a run's queries are spent" {
+    const allocator = std.testing.allocator;
+    var server: TestServer = .{};
+    try server.create("queries");
+    defer server.destroy();
+
+    var options: RegionOptions = .{
+        .region = server.region().ptr,
+        .process = 51,
+        .role = @intFromEnum(protocol.ProcessRole.worker),
+        .message_size = 0,
+        .message = null,
+    };
+    var opened: ?*Library.Instance = null;
+    try std.testing.expectEqual(Status.ok, Library.open_region(&options, &opened));
+    const instance = opened.?;
+    defer _ = Library.close(instance);
+
+    const size = protocol.frame_max;
+    const bytes = try allocator.alloc(u8, 2 * size);
+    defer allocator.free(bytes);
+
+    var frame: ?*Library.FrameSlot = null;
+    var reply_frame: ?*Library.FrameSlot = null;
+    try std.testing.expectEqual(Status.ok, Library.frame_open(instance, bytes.ptr, size, &frame));
+    try std.testing.expectEqual(
+        Status.ok,
+        Library.frame_open(instance, bytes.ptr + size, size, &reply_frame),
+    );
+    var call: Call = undefined;
+    server.dispatch(0, 51);
+    try std.testing.expectEqual(Status.ok, Library.take(instance, frame, &call));
+    const ticket = call.ticket;
+
+    // The server says one line of the run that asked too much.
+    const log_level = std.testing.log_level;
+    std.testing.log_level = .err;
+    defer std.testing.log_level = log_level;
+
+    const storage: TestEmptyStorage = .{};
+    const header = &server.workers.region.?.slots[0].header;
+    var query_buf: [32]u8 = undefined;
+    var reply_len: u32 = 77;
+    const exchanges_max = shm_layout.exchanges_max;
+    for (0..exchanges_max) |index| {
+        const id: u16 = @intCast(index);
+        const query_len = shm_process.frame_write(
+            &query_buf,
+            @intFromEnum(protocol.CallTag.query),
+            call.request_id,
+            &.{ @intCast(id >> 8), @truncate(id), 0, 1, 'x', 1, 0 },
+        );
+        try std.testing.expectEqual(
+            Status.ok,
+            Library.query(instance, ticket, &query_buf, query_len),
+        );
+        server.workers.poll_completions(&storage, 1);
+        if (index == 0) {
+            // The first answer, with a checksum that is not its bytes':
+            // refused, nothing said of its length, and no second look.
+            header.request_crc ^= 1;
+            try std.testing.expectEqual(
+                Status.broken,
+                Library.reply(instance, ticket, reply_frame, &reply_len),
+            );
+            try std.testing.expectEqual(@as(u32, 77), reply_len);
+            try std.testing.expectEqual(
+                Status.no_query,
+                Library.reply(instance, ticket, reply_frame, &reply_len),
+            );
+            continue;
+        }
+        try std.testing.expectEqual(
+            Status.ok,
+            Library.reply(instance, ticket, reply_frame, &reply_len),
+        );
+        try std.testing.expect(reply_len >= protocol.query_result_header_size);
+    }
+    // Every QUERY a run has was handed over: one more is refused, and
+    // the run can still finish.
+    try std.testing.expectEqual(
+        Status.queries_spent,
+        Library.query(instance, ticket, &query_buf, 16),
+    );
+    try std.testing.expectEqual(Status.ok, Library.finish(instance, ticket, null, 0));
+}
+
+test "library: a ticket kept across the server's restart reaches nothing of the new server's" {
+    const allocator = std.testing.allocator;
+    var server: TestServer = .{};
+    try server.create("restart");
+    var options: RegionOptions = .{
+        .region = server.region().ptr,
+        .process = 61,
+        .role = @intFromEnum(protocol.ProcessRole.worker),
+        .message_size = 0,
+        .message = null,
+    };
+    const size = protocol.frame_max;
+    const bytes = try allocator.alloc(u8, 2 * size);
+    defer allocator.free(bytes);
+
+    var opened: ?*Library.Instance = null;
+    var frame: ?*Library.FrameSlot = null;
+    var call: Call = undefined;
+    try std.testing.expectEqual(Status.ok, Library.open_region(&options, &opened));
+    const instance = opened.?;
+    try std.testing.expectEqual(Status.ok, Library.frame_open(instance, bytes.ptr, size, &frame));
+    server.dispatch(0, 61);
+    try std.testing.expectEqual(Status.ok, Library.take(instance, frame, &call));
+    const old = call;
+
+    // The server ends and another starts on the same name: a new region,
+    // whose first run has the same slot, assignment and request id.
+    server.destroy();
+    server = .{};
+    try server.create("restart");
+    defer server.destroy();
+
+    // The process stays: its core of the old region is still open, and
+    // must be closed before the region's name can be opened again.
+    var again: ?*Library.Instance = null;
+    try std.testing.expectEqual(Status.out_of_order, Library.open_region(&options, &again));
+    try std.testing.expectEqual(Status.ok, Library.close(instance));
+    try std.testing.expectEqual(Status.ok, Library.open_region(&options, &again));
+    try std.testing.expectEqual(instance, again.?);
+    defer _ = Library.close(instance);
+
+    try std.testing.expectEqual(Status.ok, Library.frame_open(instance, bytes.ptr, size, &frame));
+    server.dispatch(0, 61);
+    try std.testing.expectEqual(Status.ok, Library.take(instance, frame, &call));
+    try std.testing.expectEqual(old.slot, call.slot);
+    try std.testing.expectEqual(old.assignment, call.assignment);
+    try std.testing.expectEqual(old.request_id, call.request_id);
+    try std.testing.expect(old.ticket != call.ticket);
+
+    // The handler of the old server's run, late, with an answer that
+    // names the right request id: every call it can make reaches nothing.
+    var result: [16]u8 = undefined;
+    const result_len = server.result(0, &result);
+    var reply_len: u32 = 0;
+    const slot = &server.workers.region.?.slots[0];
+    const words = slot.header;
+    try std.testing.expectEqual(
+        Status.not_held,
+        Library.finish(instance, old.ticket, &result, result_len),
+    );
+    try std.testing.expectEqual(Status.not_held, Library.finish(instance, old.ticket, null, 0));
+    try std.testing.expectEqual(Status.not_held, Library.stopped(instance, old.ticket));
+    try std.testing.expectEqual(Status.not_held, Library.collected(instance, old.ticket));
+    try std.testing.expectEqual(
+        Status.not_held,
+        Library.query(instance, old.ticket, &result, result_len),
+    );
+    try std.testing.expectEqual(
+        Status.not_held,
+        Library.reply(instance, old.ticket, frame, &reply_len),
+    );
+    try std.testing.expectEqual(words, slot.header);
+
+    // The new run's own finish is the one the server reads.
+    try std.testing.expectEqual(
+        Status.ok,
+        Library.finish(instance, call.ticket, &result, result_len),
+    );
+    const storage: TestEmptyStorage = .{};
+    server.workers.poll_completions(&storage, 1);
+    try std.testing.expect(server.workers.take_completed() != null);
+}
+
+test "library: a close gives the region and the socket back" {
+    const linux = std.os.linux;
+    var server: TestServer = .{};
+    try server.create("close");
+    defer server.destroy();
+
+    var opened: ?*Library.Instance = null;
+    const environment = server.environment("81");
+    try std.testing.expectEqual(
+        Status.ok,
+        Library.open_environment(test_message, &environment, &opened),
+    );
+    const instance = opened.?;
+    const accepted = try posix.accept(server.listener, null, null, 0);
+    defer posix.close(accepted);
+
+    const region = instance.map.memory;
+    const socket = instance.socket;
+    // A sync that writes nothing asks only whether the pages are mapped.
+    const page = std.heap.pageSize();
+    try std.testing.expectEqual(
+        linux.E.SUCCESS,
+        linux.E.init(linux.msync(region.ptr, page, linux.MSF.ASYNC)),
+    );
+    const flags = linux.fcntl(socket, posix.F.GETFD, 0);
+    try std.testing.expectEqual(linux.E.SUCCESS, linux.E.init(flags));
+
+    try std.testing.expectEqual(Status.ok, Library.close(instance));
+    // Nothing is mapped where the region was, the descriptor's number is
+    // free, and the server reads the end of the connection: no copy of
+    // the socket is left open in the process.
+    try std.testing.expectEqual(
+        linux.E.NOMEM,
+        linux.E.init(linux.msync(region.ptr, page, linux.MSF.ASYNC)),
+    );
+    const flags_closed = linux.fcntl(socket, posix.F.GETFD, 0);
+    try std.testing.expectEqual(linux.E.BADF, linux.E.init(flags_closed));
+    var byte: [1]u8 = undefined;
+    try std.testing.expectEqual(@as(usize, 0), try posix.read(accepted, &byte));
+}
+
+test "library: one process id on two regions is two cores, each with its own tickets" {
+    const allocator = std.testing.allocator;
+    var servers: [2]TestServer = .{ .{}, .{} };
+    try servers[0].create("two-a");
+    defer servers[0].destroy();
+
+    try servers[1].create("two-b");
+    defer servers[1].destroy();
+
+    const size = protocol.frame_max;
+    const bytes = try allocator.alloc(u8, 2 * size);
+    defer allocator.free(bytes);
+
+    var cores: [2]?*Library.Instance = .{ null, null };
+    var calls: [2]Call = undefined;
+    for (&servers, &cores, &calls, 0..) |*server, *core, *call, index| {
+        const options: RegionOptions = .{
+            .region = server.region().ptr,
+            .process = 71,
+            .role = @intFromEnum(protocol.ProcessRole.worker),
+            .message_size = 0,
+            .message = null,
+        };
+        try std.testing.expectEqual(Status.ok, Library.open_region(&options, core));
+        var frame: ?*Library.FrameSlot = null;
+        const at = bytes.ptr + index * size;
+        try std.testing.expectEqual(Status.ok, Library.frame_open(core.*, at, size, &frame));
+        server.dispatch(0, 71);
+        try std.testing.expectEqual(Status.ok, Library.take(core.*, frame, call));
+    }
+    defer for (cores) |core| {
+        _ = Library.close(core);
+    };
+
+    // Both first in their regions: the same slot, assignment and request
+    // id, and two tickets, each good in its own core only.
+    try std.testing.expect(cores[0] != cores[1]);
+    try std.testing.expectEqual(calls[0].assignment, calls[1].assignment);
+    try std.testing.expectEqual(calls[0].request_id, calls[1].request_id);
+    try std.testing.expect(calls[0].ticket != calls[1].ticket);
+    for (cores, calls, [_]Call{ calls[1], calls[0] }) |core, own, other| {
+        try std.testing.expectEqual(Status.not_held, Library.finish(core, other.ticket, null, 0));
+        try std.testing.expectEqual(Status.ok, Library.finish(core, own.ticket, null, 0));
+    }
 }
 
 test process_id_parse {
