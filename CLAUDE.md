@@ -226,7 +226,7 @@ python3 site/build.py        # the whole of site/out (kissly.dev) from its sourc
 # side by side; test-project's tests are shared over several processes
 # (-Dtest-project-processes=1: one; -Dtest-project-filter="...": only the
 # tests whose names hold it, which a failed one says for itself;
-# -Dtest-project-part=2/3: one part, as each of CI's three machines).
+# -Dtest-project-part=2/3: one part, as each of CI's four machines).
 # The gates: ci -- smoke (fmt,
 # check of both projects, tidy with docs-check, scripts --help), ci -- scan (canonical
 # scan + freshness of generated/, of the build errors' page, of the reference pages and
