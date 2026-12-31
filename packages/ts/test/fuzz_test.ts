@@ -152,4 +152,43 @@ for (let tag = 0; tag < 256; tag++) {
 }
 
 console.log(`[fuzz] Type tag sweep: 256 tags tested, ${tagErrors} rejected safely`);
+// --- A row set cut at every byte, in a buffer that goes on ---
+// The view ends at the cut and the buffer under it holds the rest, which
+// reads as valid: a reader that went by the buffer's bounds would give
+// rows made of bytes it was not given. Every cut is refused; the whole
+// is read. Two columns, so a cut falls in a name too; a text, a blob, a
+// float and a null, so one falls in each kind of value.
+{
+  const name = (text: string): number[] => [0, text.length, ...Buffer.from(text)];
+  const sized = (tag: number, bytes: number[]): number[] => [tag, 0, bytes.length, ...bytes];
+  const whole = new Uint8Array([
+    0, 2, ...name("first"), ...name("second"),
+    0, 0, 0, 3,
+    ...sized(TypeTag.text, [...Buffer.from("hello")]), ...sized(TypeTag.blob, [1, 2, 3, 4]),
+    TypeTag.float, 0, 0, 0, 0, 0, 0, 0xf0, 0x3f, TypeTag.null,
+    ...sized(TypeTag.blob, [9, 9]), ...sized(TypeTag.text, [...Buffer.from("the last value")]),
+  ]);
+  const read = readRowSet(new DataView(whole.buffer, 0, whole.length), 0);
+  if (read.offset !== whole.length || read.result.rows.length !== 3 ||
+      read.result.rows[2].second !== "the last value") {
+    console.error("[fuzz] the whole row set was not read as it is");
+    process.exit(1);
+  }
+  let cutsRefused = 0;
+  for (let cut = 0; cut < whole.length; cut++) {
+    let rows: unknown = null;
+    try { rows = readRowSet(new DataView(whole.buffer, 0, cut), 0); }
+    catch (e) { if (e instanceof Error) cutsRefused++; }
+    if (rows !== null) {
+      console.error(`[fuzz] a row set cut to ${cut} of ${whole.length} bytes was read`);
+      process.exit(1);
+    }
+  }
+  if (cutsRefused !== whole.length) {
+    console.error(`[fuzz] ${cutsRefused} of ${whole.length} cuts were refused with an error`);
+    process.exit(1);
+  }
+  console.log(`[fuzz] Row set cut at each of ${whole.length} bytes: every cut refused`);
+}
+
 console.log("[fuzz] ALL PASSED — no crashes, no buffer overreads");

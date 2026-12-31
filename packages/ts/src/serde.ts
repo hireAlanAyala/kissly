@@ -59,7 +59,6 @@ export function readRowSet(
     const nameLen = buf.getUint16(pos, false);
     pos += 2;
     if (nameLen > column_name_max) throw new Error("column name exceeds max: " + nameLen);
-    valueHeld(buf, pos, nameLen);
     const name = _decoder.decode(new Uint8Array(buf.buffer, buf.byteOffset + pos, nameLen));
     pos += nameLen;
     columns.push({ name });
@@ -104,6 +103,15 @@ export function readRowSet(
     rows.push(row);
   }
 
+  // The names and values follow one another and `pos` only grows, so one
+  // that ran past what was given is seen here, once, before any row is
+  // given to anyone. The buffer under `buf` is often longer than `buf` (a
+  // frame's, with what an earlier frame left past its end): bytes read by
+  // the buffer's own bounds would be another CALL's. No check per value:
+  // the loop above runs for every value of every page.
+  if (pos > buf.byteLength) {
+    throw new RangeError(`rows end at ${pos}, past the ${buf.byteLength} bytes given`);
+  }
   return { result: { columns, rows }, offset: pos };
 }
 
@@ -121,18 +129,6 @@ function readWhole(buf: DataView, pos: number, what: string, column: string): nu
     throw wholeUnsafeError(what, column, buf.getBigInt64(pos, true));
   }
   return value;
-}
-
-/**
- * The `len` bytes at `pos` are within what was given. The buffer under
- * `buf` is often longer than `buf` (a frame's, with what an earlier frame
- * left past its end), so bytes read by the buffer's own bounds would be
- * another CALL's: rows cut short are refused, never read on.
- */
-function valueHeld(buf: DataView, pos: number, len: number): void {
-  if (pos + len > buf.byteLength) {
-    throw new RangeError(`${len} bytes at ${pos} end past the ${buf.byteLength} given`);
-  }
 }
 
 /**
@@ -155,7 +151,6 @@ function readTypedValue(buf: DataView, pos: number): [unknown, number] {
       if (len > cell_value_max) {
         throw new Error(`a text value of ${len} bytes; the most is ${cell_value_max}`);
       }
-      valueHeld(buf, pos, len);
       const val = _decoder.decode(new Uint8Array(buf.buffer, buf.byteOffset + pos, len));
       pos += len;
       return [val, pos];
@@ -166,7 +161,6 @@ function readTypedValue(buf: DataView, pos: number): [unknown, number] {
       if (len > cell_value_max) {
         throw new Error(`a blob value of ${len} bytes; the most is ${cell_value_max}`);
       }
-      valueHeld(buf, pos, len);
       const val = new Uint8Array(buf.buffer, buf.byteOffset + pos, len).slice();
       pos += len;
       return [val, pos];

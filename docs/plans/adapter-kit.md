@@ -184,7 +184,7 @@ failing with the fault put back. "Open" says what a row still lacks.
 | TypeScript: `db` given to a function that could add to it | the build refuses it (`db_not_called`); the kit does not ask | the build's own | when the kit's action was first written |
 | TypeScript: a first CALL cut short read as a shorter path or body | `malformed` | `call_cut_test.ts`, cut at each byte | both |
 | TypeScript: a second CALL's fields cut short, refused as a throw | `malformed` | `call_cut_test.ts` | both |
-| TypeScript: rows cut inside their last value read on into an earlier frame's bytes | `malformed` | `call_cut_test.ts`, last value a text and a blob | the test, with both of its guards out (each alone holds it); the kit by chance of where it cuts |
+| TypeScript: rows cut inside their last value read on into an earlier frame's bytes | `malformed` | `fuzz_test.ts`, a row set cut at every byte in a buffer that goes on; `call_cut_test.ts`, last value a text and a blob | `fuzz_test.ts` with the reader's check out; `call_cut_test.ts` with both guards out (the reader's check at its end, and each caller's refusal of bytes left over: each alone holds it); the kit by chance of where it cuts |
 | TypeScript: bytes left over after a CALL accepted | `malformed` | `call_cut_test.ts`, 1 byte and 64 | both |
 | TypeScript: a worker's CALL that ends at its id run with no data | open: the kit has no worker | `worker_host_test.ts` | the test |
 | TypeScript: bytes after a query answer's rows accepted, in a worker and under `check` | open: the kit has no worker | `worker_host_test.ts`, `worker_run_test.ts` | both tests |
