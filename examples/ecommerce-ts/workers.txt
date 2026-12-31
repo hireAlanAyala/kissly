@@ -17,10 +17,10 @@ charge_payment  ran  as tests/cancel_charged.test gave it  {"amount": 3998, "key
 charge_payment  read  SELECT total_cents FROM orders WHERE id = ?1
 charge_payment  sent  nothing
 charge_payment  asked nothing  -> payment_charged {"charge_id": "ch_<id>"}
-process_image  ran  as tests/image_of_another.test gave it  {"url": "https://example.com/new.jpg"}
+process_image  ran  as tests/image_failed.test gave it  {"url": "https://example.com/broken.jpg"}
 process_image  read  SELECT id FROM products WHERE id = ?1
 process_image  sent  nothing
-process_image  asked nothing  -> image_processed {"thumbnail_url": "https://cdn.example.com/<id>/thumb.jpg", "full_url": "https://example.com/new.jpg"}
+process_image  asked nothing  -> image_processed {"thumbnail_url": "https://cdn.example.com/<id>/thumb.jpg", "full_url": "https://example.com/broken.jpg"}
 send_order_email  ran  as tests/confirmation_email.test gave it  {"email": "ann@example.com"}
 send_order_email  read  SELECT total_cents FROM orders WHERE id = ?1
 send_order_email  sent  nothing

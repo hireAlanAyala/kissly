@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#232](https://github.com/hireAlanAyala/kissly/pull/232)
+- [#234](https://github.com/hireAlanAyala/kissly/pull/234)
 
   The TypeScript SDK's native code keeps no hand-off of its own: it calls the core, the one
   copy in Zig that every sidecar links (`packages/core/sidecar_core.h`). Handlers, and the
@@ -44,8 +44,6 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     `src/dte/shm_process.zig`); the ordered loads and stores on ARM, counted per function
     (`handoff_checks.sh disasm`).
 
-- [#225](https://github.com/hireAlanAyala/kissly/pull/225)
-
   Two versions of the native code under the TypeScript SDK can be given the same calls and
   compared to the byte: `zig build scripts -- handoff-compare --base=<commit>`. It is what a
   change to the hand-off must pass before it is merged.
@@ -63,8 +61,6 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - Shown on the code as it is: equal against itself for eight seeds of 20,000 steps, and
     twelve planted faults each caught (a changed byte, a cancelled request run, one run twice,
     a finish under a query, another query's reply taken, another process's slot finished).
-
-- [#224](https://github.com/hireAlanAyala/kissly/pull/224)
 
   The native code of the TypeScript SDK is built for Linux only, on x64 and arm64. Kissly's
   server is a Linux program, and so are its handlers' processes; the two macOS builds of the
@@ -108,7 +104,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - The fuzzer of a sidecar's answers reaches a worker's stopped run in every run of 5,000
     events or more, and fails when it reaches none.
 
-- [#223](https://github.com/hireAlanAyala/kissly/pull/223)
+- [#230](https://github.com/hireAlanAyala/kissly/pull/230)
 
   The Zig code of a handlers' process is now the core that every sidecar will rest on
   (`src/dte/shm_process.zig`, `Core`). A process is given no address in the memory it shares
@@ -130,6 +126,31 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - A take starts at the slot after the one it served last, lets in one thread at a time, and
     clears what an earlier request left in the buffer past the end of this one.
   - What a test stores that no core would is written by `src/dte/testing/process_fault.zig`.
+
+- [#227](https://github.com/hireAlanAyala/kissly/pull/227)
+
+  The guide says how to find which function of yours makes an action slow, with Node's profiler.
+
+- [#225](https://github.com/hireAlanAyala/kissly/pull/225)
+
+  The guide has an agent close each new status that no test reached (`level-growing.md`, step 4):
+  a test, an `assert` where the code rules it out, or a word to the person why it stays.
+
+  - `kissly check` is as it was: such a status is listed in `audit.txt` and fails nothing. Why it
+    does not fail is in `docs/internal/decision-rejected-checks.md`.
+
+- [#223](https://github.com/hireAlanAyala/kissly/pull/223)
+
+  `audit.txt` says who reads each column: a `reads` line for each action and worker, beside
+  `writes`.
+
+  - It is SQLite's own word on each statement, so what a search for the column's name does not find
+    is there too: `SELECT *`, a view, a trigger, a foreign key. The last three are named, as in
+    `through view open_orders`.
+  - A column that nothing reads has a line that says so. A query that only counts rows has a line
+    for its table. An action written in Zig has a note that what it reads and writes is not listed.
+  - The first `kissly check` after an update adds these lines to a project's list. None of them
+    waits for a person, and `check` passes as before: read them in `git diff audit.txt`.
 
 - [#222](https://github.com/hireAlanAyala/kissly/pull/222)
 

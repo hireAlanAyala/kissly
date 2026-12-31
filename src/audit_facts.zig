@@ -64,6 +64,20 @@ pub const Write = struct {
 /// An action that deletes rows of a table.
 pub const Delete = struct { table: []const u8, action: []const u8, file: []const u8 };
 
+/// An action or a worker whose SQL reads a column.
+pub const Read = struct {
+    table: []const u8,
+    /// Null: rows of the table are found or counted, and no column of them
+    /// is read (`SELECT count(*)`).
+    column: ?[]const u8,
+    /// The action, or the worker.
+    action: []const u8,
+    file: []const u8,
+    /// What reads it, where the SQL itself does not: `view cheap`,
+    /// `trigger counted`, `a foreign key`. Empty when the SQL does.
+    through: []const []const u8,
+};
+
 /// How a query finds its rows: one fact of its plan
 /// (`annotation_plans.zig`), so a query has a line of these for each.
 pub const Query = struct {
@@ -91,6 +105,7 @@ pub const Facts = struct {
     columns: []const Column = &.{},
     writes: []const Write = &.{},
     deletes: []const Delete = &.{},
+    reads: []const Read = &.{},
     queries: []const Query = &.{},
     pack_deletes: []const PackDelete = &.{},
     unread: []const Unread = &.{},
@@ -148,6 +163,22 @@ test "audit_facts: what is written is read" {
             .makes = true,
             .changes = false,
         }},
+        .reads = &.{
+            .{
+                .table = "orders",
+                .column = "state",
+                .action = "buy",
+                .file = "src/buy.ts",
+                .through = &.{ "view open", "a foreign key" },
+            },
+            .{
+                .table = "orders",
+                .column = null,
+                .action = "buy",
+                .file = "src/buy.ts",
+                .through = &.{},
+            },
+        },
     };
     const text = try std.json.stringifyAlloc(arena, facts, .{});
     try std.testing.expectEqualDeep(facts, try parse(arena, text));

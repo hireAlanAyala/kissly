@@ -189,7 +189,7 @@ as it starts:
 | `--workers` | 6 processes, of about 55 MB each, in a project that has [workers](workers.md) | Keep it. Fewer on a machine with 1 GB. More, up to 16, when the log says that a worker's runs have to wait |
 | `--pack`, in a project with [files](files.md) | Refused: where people's files go is yours to say. In a project without files, nothing | Give a bucket, private and of this site alone: [Where files are kept](files.md#where-files-are-kept). With `--development` files go in a folder beside the database, which no backup has |
 | `--pack-hour-site`, `--pack-hour-person`, `--pack-hour-strangers`, in a project with files | Refused: how much may be added in an hour bounds your bill, and is yours to say | Begin with the recommended `1GiB`, `256MiB` and `512MiB`, which `create` prints: [How much may be added in an hour](files.md#how-much-may-be-added-in-an-hour) |
-| `--trace` | Nothing is traced | Keep it. When a page is slow, [trace the running server](build-dev-deploy.md#when-a-page-is-slow) |
+| `--trace` | Nothing is traced | Keep it. When an action is slow, [trace the running server](build-dev-deploy.md#profiling-actions) |
 | The two sockets | `site.db.sock`, beside the database, for your handlers' processes; `/tmp/framework_admin_3000.sock` for `kissly trace` | Nothing to do. Only the user who runs the site can use them. The first is in the folder `--data` names, whose path may have at most 94 bytes: a path counted from where the server is started is as good as a whole one. The second is named by the port; with `PrivateTmp=yes` in the unit, `trace` does not find it |
 
 **Never on a server that people reach:** `--development` shows them what
@@ -447,7 +447,7 @@ systemd starts it again.
 **When you watch it from outside**, look for a word of your own page, not
 for the code 200. A failure page is answered with 200 too.
 
-**`./framework/bin/server trace`** ([When a page is slow](build-dev-deploy.md#when-a-page-is-slow))
+**`./framework/bin/server trace`** ([Profiling actions](build-dev-deploy.md#profiling-actions))
 writes its file into the version's folder, which `shop` may not do here,
 and says so. For the time of the trace: `sudo chown shop /srv/shop/releases/1`.
 

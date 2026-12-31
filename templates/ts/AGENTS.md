@@ -74,7 +74,7 @@ part, and no other.
 | Tables that change, on a site in use | `schema.sql`, `migrations/` | `changing-a-live-site.md` |
 | From Growing: business rules in plain words, numbered | `RULES.md` | `level-growing.md` |
 | From Growing: tests, one for each rule | `tests/*.test` | `testing.md` |
-| From Growing: what the rules do and which of them a test reached (generated) | `audit.txt` | `testing.md` |
+| From Growing: what the rules do, which of them a test reached, and who writes and reads each column (generated) | `audit.txt` | `testing.md` |
 
 Who may do what: `sessions.md`. Showing what changed: `after-a-write.md`. A
 build error says what to write. If that is not enough, search

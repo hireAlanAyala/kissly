@@ -1,7 +1,7 @@
 # Plan: one core under every sidecar
 
 2026-12-30. Designed, and challenged by the two advisers. Steps 1 and 2
-are in (#219), step 3 after them (#223), step 4 after that; step 5 is next. Steps 1 to 7 come
+are in (#219), step 3 after them (#230), step 4 after that (#231); step 5 is next. Steps 1 to 7 come
 before the first outside person.
 
 **One small core in Zig becomes the only code that touches the memory shared with
