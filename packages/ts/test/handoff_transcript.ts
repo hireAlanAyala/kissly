@@ -6,13 +6,13 @@
 //
 //   node --import tsx packages/ts/test/handoff_transcript.ts \
 //     --tree=<root of a checkout> --seed=<n> --steps=<n> --out=<file> \
-//     [--section=main|wrong_id]
+//     [--section=main|differences]
 //
 // Everything is one thread, and strictly in turn: a server's step (odd),
 // then a process's (even), on one of the two regions. No clock and no
 // Math.random: the file is a function of the seed and of the tree. The
 // server is played here, on regions in /dev/shm, by the words of rule H
-// (native/shm_handoff.h); it reads what it decides by from the region, as
+// (src/dte/shm_layout.zig); it reads what it decides by from the region, as
 // the real one does. Two processes (A and B) hold each region, both here.
 //
 // A line holds the step, what the process's call returned or threw, what
@@ -30,13 +30,21 @@
 // The run says how many of each step and outcome it saw, and fails when
 // one of `required` was never seen: a run that did nothing must not pass.
 //
-// The section `wrong_id` adds answers, RESULTs and QUERYs that name
-// another request, or are too short to name one. There the C code stores
-// what it is given and the server refuses it later, and the Zig core
-// refuses it at once, so its files are not required to be equal.
+// The section `differences` holds the calls where the C code and the Zig
+// core are known to differ, each named by its `class` (`Class`): an answer
+// that names another request, which the C code stores and the server
+// refuses later, and the core refuses at once; and `held`, asked of what
+// is not the newest run the process took in the slot. Each is a case that
+// stands alone: the slot is brought to a drawn state, the one call is
+// made, and a fixed ending brings the slot back to one state, so that
+// every line after it can be compared. No draw depends on what the
+// process's side did. What a class's line may differ in stands in
+// `judged`, last, and nowhere else in the line; the comparison holds each
+// side's to that side's rule.
 //
-// Left out, because the process ends itself (shm_handoff.h aborts), and
-// tested elsewhere (src/project_tests_handoff.zig, handoff_worker_tsan.c):
+// Left out, because the process ends itself (the core stops it), and
+// tested elsewhere (src/project_tests_handoff.zig, and the slot scenarios
+// of `zig build test-transfer`, src/transfer_driver.zig):
 //   - the server takes a slot back, or gives it another owner, while the
 //     process holds it: `assignment` or `owner` changed before `done`,
 //     found by the process's finish or its next QUERY;
@@ -45,7 +53,8 @@
 //   - `done` already stored for the CALL the process is on: no server
 //     writes that word.
 // Also left out: a CALL of request id 0. The server gives none, and the
-// process's record of the last id starts at 0, so it would not be run.
+// process's record of the last id starts at 0, so it is not run
+// (shm_poll_test.ts).
 
 import { createHash } from "node:crypto";
 import { closeSync, existsSync, openSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
@@ -79,10 +88,9 @@ const seed = whole("seed", 0, 0xffff_ffff);
 // More than the comparison runs, and the bound of the loop below.
 const steps = whole("steps", 2, 10_000_000);
 const section = argument("section", "main");
-if (section !== "main" && section !== "wrong_id") {
+if (section !== "main" && section !== "differences") {
   throw new Error(`handoff_transcript: no section '${section}'`);
 }
-const wrongId = section === "wrong_id";
 const out = openSync(argument("out"), "w");
 
 // `shmAddon` looks at this path before the one the build writes: a file
@@ -91,7 +99,8 @@ if (existsSync(join(tree, "packages/ts/native/shm.node"))) {
   throw new Error("handoff_transcript: packages/ts/native/shm.node hides the built addon");
 }
 
-const treeImport = (path: string) => import(pathToFileURL(join(tree, "packages/ts/src", path)).href);
+const treeImport = (path: string) =>
+  import(pathToFileURL(join(tree, "packages/ts/src", path)).href);
 const { ShmClient, shmAddon }: typeof import("../src/shm_client.ts") =
   await treeImport("shm_client.ts");
 const { workerSlotsOpen }: typeof import("../src/worker_slot.ts") =
@@ -230,7 +239,7 @@ function thrown(error: unknown): string {
   return `${error.name}: ${error.message}`;
 }
 
-const required = [
+const requiredMain = [
   // The server's steps.
   "requests server publish", "requests server cancel_waiting", "requests server cancel_finished",
   "requests server reclaim", "requests server leave",
@@ -262,10 +271,40 @@ const required = [
   "finish stored", "finish stored most", "finish stored, stopped and a QUERY standing",
   "finishNothing done", "finishNothing done, stopped and a QUERY standing",
   ...["finished", "invented", "another's"].flatMap((whose) =>
-    ["cancelled", "query", "reply", "finish", "finishNothing", "held"]
+    ["cancelled", "query", "reply", "finish", "finishNothing"]
       .map((call) => `${call} on ${whose} call`)),
+  "held on finished call",
   ...refusals.map(([, name]) => `threw ${name}`),
-  ...(wrongId ? ["handler other_id", "handler too_short", "query other id", "finish other id"] : []),
+];
+
+/** The named differences, and the ways each is met. */
+const classes = {
+  /** A poll whose handler answers with another request's id, or with too
+   *  few bytes to hold one. */
+  request_wrong_id: ["other_id", "short"],
+  /** The same of a worker's RESULT. */
+  worker_finish_wrong_id: ["other_id", "short"],
+  /** The same of its QUERY, which holds its own id after the request's. */
+  worker_query_wrong_id: ["other_id", "short", "short_query_id"],
+  /** `held` of a slot and an assignment that is not the newest run this
+   *  process took there: another process's CALL (waiting, running,
+   *  finished, the slot taken back), a run of its own with a newer one
+   *  taken since (running or finished), its own not taken yet, a number not
+   *  given yet, and the slot beside its own with the number that packs to
+   *  the same ticket. */
+  held_not_newest: [
+    "another_waiting", "another_running", "another_finished", "another_reclaimed",
+    "own_older_running", "own_older_finished", "own_waiting", "later", "packed",
+  ],
+} as const;
+type Class = keyof typeof classes;
+
+/** Each of a class's ways at least this often: enough lengths, states and
+ *  slots of each that one of them is not all that was tried. */
+const differencesMin = 20;
+const requiredDifferences = [
+  ...Object.entries(classes).flatMap(([name, ways]) => ways.map((way) => `${name} ${way}`)),
+  "held of assignment 0", "held of a slot past the region",
 ];
 
 // ---------------------------------------------------------------------
@@ -278,6 +317,13 @@ const tag = { result: 0x11, query: 0x12, queryResult: 0x13 };
 const sha = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 const json = (value: unknown): string =>
   JSON.stringify(value, (_, v) => typeof v === "bigint" ? v.toString() : v);
+
+/** A frame's checksum: of its length, u32 LE, and then its bytes. */
+function frameCrc(frame: Uint8Array): number {
+  const length = Buffer.alloc(4);
+  length.writeUInt32LE(frame.length);
+  return crc32(frame, crc32(length));
+}
 
 type Spoil = "none" | "crc" | "length" | "length_most" | "tag" | "header_cut" | "name_past_end";
 
@@ -330,9 +376,17 @@ class Region {
       new Process("A", 0x1111_2222_3333_4444n, slotCount),
       new Process("B", 0xd555_6666_7777_8888n, slotCount),
     ];
-    // A server's first number, or one no double holds, or one with the
-    // top bit: a number that passed through either would be another.
-    this.assignmentNext = H.assignmentFirst + [0n, 1n << 55n, 1n << 63n][random.below(3)];
+    // By the seed: a server's first number; one no double holds; one with
+    // its highest bit; and one just under the most a server gives (it stops
+    // below 2^63: `assignment_limit`, src/dte/shm_layout.zig). A number
+    // that passed through a double or lost its high bits would be another.
+    // The room under the limit: at most 4 publishes a step (the slots), and
+    // the 1,024 numbers past the last that `invented` asks about, each 128
+    // apart. 20,000 steps leave 81,025 numbers, 10,371,200 below 2^63.
+    const room = BigInt(4 * steps + 1024 + 1) * H.assignmentStep;
+    this.assignmentNext =
+      [0n, 1n << 55n, 1n << 62n, (1n << 63n) - room - H.assignmentFirst][seed % 4] +
+      H.assignmentFirst;
     for (let slot = 0; slot < slotCount; slot++) {
       this.areas.push({ bytes: Buffer.alloc(frame_max), hash: sha(Buffer.alloc(frame_max)) });
     }
@@ -357,10 +411,14 @@ class Region {
   requestWrite(slot: number, frame: Uint8Array): void {
     const at = this.header(slot);
     this.buf.set(frame, at + H.requestAreaOffset);
-    const length = Buffer.alloc(4);
-    length.writeUInt32LE(frame.length);
     this.buf.writeUInt32LE(frame.length, at + H.requestLen);
-    this.buf.writeUInt32LE(crc32(frame, crc32(length)), at + H.requestCrc);
+    this.buf.writeUInt32LE(frameCrc(frame), at + H.requestCrc);
+  }
+
+  /** The slot's answer area, as it stands. */
+  area(slot: number): Buffer {
+    const at = this.header(slot) + H.requestAreaOffset + frame_max;
+    return this.buf.subarray(at, at + frame_max);
   }
 
   /** The CALL of the slot's assignment is finished, or there is none. */
@@ -372,8 +430,7 @@ class Region {
    *  again only when the bytes, all compared, are no longer the same. */
   slots(): unknown[] {
     return this.areas.map((area, slot) => {
-      const at = this.header(slot) + H.requestAreaOffset + frame_max;
-      const now = this.buf.subarray(at, at + frame_max);
+      const now = this.area(slot);
       if (!now.equals(area.bytes)) {
         area.bytes.set(now);
         area.hash = sha(area.bytes);
@@ -420,24 +477,26 @@ class Region {
   }
 
   /** A new CALL in a free slot, for A or B: the frame, its length and
-   *  CRC, `owner`, then `assignment`, last. */
-  publish(slot: number): unknown {
+   *  CRC, `owner`, then `assignment`, last. With `plain`, for that
+   *  process, readable and of an id not used before. */
+  publish(slot: number, plain?: Process): unknown {
     this.publishes += 1;
     // A run of every query a run has, and one more: 65 exchanges that a
     // random walk never strings together.
-    const deep = this.name === "workers" && this.publishes % 90 === 0;
+    const deep = plain === undefined && this.name === "workers" && this.publishes % 90 === 0;
     // Often the process another CALL waits for already, so that a poll or a
     // take finds several.
     const waiting = this.processes.find((p) => this.published.some((_, other) =>
       this.word(other, H.assignment) !== 0n && this.word(other, H.owner) === p.id &&
       this.word(other, H.assignment) !== p.seen[other]));
-    const of = waiting !== undefined && random.chance(this.name === "workers" ? 80 : 40) ?
+    const of = plain ?? (waiting !== undefined && random.chance(this.name === "workers" ? 80 : 40) ?
       waiting :
-      this.processes[random.below(2)];
+      this.processes[random.below(2)]);
     const before = this.published[slot];
-    const again = !deep && before !== null && random.chance(8);
+    const again = plain === undefined && !deep && before !== null && random.chance(8);
     const requestId = again ? before.requestId : random.id();
-    const spoil: Spoil = deep || random.chance(82) ? "none" : random.weighted({
+    const well = plain !== undefined || deep || random.chance(82);
+    const spoil: Spoil = well ? "none" : random.weighted({
       crc: 2, length: 2, length_most: 1, tag: 1, header_cut: 1, name_past_end: 1,
     });
     const name = callName(this.name);
@@ -536,8 +595,8 @@ class Region {
 
   /** The QUERY_RESULT of the QUERY that stands, or a frame that is not
    *  its: written in the request area, then `reply = turn`. */
-  answer(slot: number, turn: bigint, deep: boolean): unknown {
-    const kind = deep ? "well" : random.weighted({
+  answer(slot: number, turn: bigint, deep: boolean, well = deep): unknown {
+    const kind = well ? "well" : random.weighted({
       well: 64, query_id: 7, request_id: 7, crc: 7, length: 5, short: 5, tag: 5,
     });
     const queryId = Number(turn - this.word(slot, H.assignment)) - 1;
@@ -560,6 +619,19 @@ class Region {
     this.store(slot, H.reply, turn);
     return { do: "answer", slot, kind, k: queryId + 1, rows };
   }
+}
+
+/** The end of a case of the section `differences`: the slot as it was
+ *  before its first CALL, but for the words that only grow. The
+ *  transcript's own, so that the lines after a difference can be compared:
+ *  no server writes `turn` or the answer area, its length or its CRC. */
+function scrub(region: Region, slot: number): void {
+  const at = region.header(slot);
+  region.store(slot, H.assignment, 0n);
+  region.store(slot, H.turn, 0n);
+  region.buf.writeUInt32LE(0, at + H.responseLen);
+  region.buf.writeUInt32LE(0, at + H.responseCrc);
+  region.area(slot).fill(0);
 }
 
 const functions = [
@@ -587,12 +659,14 @@ function behind(view: Uint8Array): number {
 // The request region's process: a poll, and handlers that do anything.
 // ---------------------------------------------------------------------
 
-type Handled = "well" | "throw" | "undefined" | "not_bytes" | "too_long" | "too_long_unsaid" |
-  "other_id" | "too_short";
+type Handled = "well" | "throw" | "undefined" | "not_bytes" | "too_long" | "too_long_unsaid";
 
-interface Ran { slot: number; [field: string]: unknown }
+interface Ran { slot: number; threw?: string; [field: string]: unknown }
 
-function poll(region: Region, of: Process, client: RequestClient): object {
+interface Polled { ran: Ran[]; waited: number[]; order: number[]; [field: string]: unknown }
+
+/** A poll. With `given`, every handler answers with those bytes. */
+function poll(region: Region, of: Process, client: RequestClient, given?: Uint8Array): Polled {
   const waited = region.waited(of);
   const kept = of.kept;
   of.kept = new Map();
@@ -604,18 +678,22 @@ function poll(region: Region, of: Process, client: RequestClient): object {
     const draw = new Random(seed, Number(assignment >> 32n), Number(assignment & 0xffff_ffffn));
     const does = draw.weighted<Handled>({
       well: 70, throw: 6, undefined: 4, not_bytes: 6, too_long: 4, too_long_unsaid: 3,
-      ...(wrongId ? { other_id: 40, too_short: 20 } : {}),
     });
     const run: Ran = {
       slot, func, request_id: requestId, args_len: args.length, args: sha(args),
-      behind: behind(args), done_already: region.finished(slot), does,
+      behind: behind(args), done_already: region.finished(slot),
+      does: given === undefined ? does : "given",
     };
     ran.push(run);
     saw(`ran ${functions[func] ?? "unknown"}`);
-    saw(`handler ${does}`);
     // The args are the handler's own: written over, they change nothing.
     if (draw.chance(50)) args.fill(0xee);
     of.keep(slot, args);
+    if (given !== undefined) {
+      bytesReturned += 1;
+      return given;
+    }
+    saw(`handler ${does}`);
     if (draw.chance(6)) {
       region.cancel(slot, "running");
       run.cancelled = true;
@@ -624,15 +702,11 @@ function poll(region: Region, of: Process, client: RequestClient): object {
     if (does === "throw") throw new Error(`the handler threw for ${requestId}`);
     if (does === "undefined") return undefined as unknown as Uint8Array;
     if (does === "not_bytes") return [{}, "text", 7, true][draw.below(4)] as unknown as Uint8Array;
-    if (does === "too_short") {
-      bytesReturned += 1;
-      return draw.bytes(draw.below(9));
-    }
     const length = does.startsWith("too_long") ? frame_max + 1 - 10 : draw.length(10);
     const answer = draw.bytes(10 + length);
     answer[0] = tag.result;
     new DataView(answer.buffer, answer.byteOffset)
-      .setBigUint64(1, does === "other_id" ? requestId ^ 1n : requestId);
+      .setBigUint64(1, requestId);
     run.answer_len = answer.length;
     if (does === "too_long_unsaid") {
       // A length that is not its own passes the SDK's check
@@ -663,9 +737,12 @@ function poll(region: Region, of: Process, client: RequestClient): object {
     }
   }
   if (ran.length === 0) saw("poll ran nothing");
-  for (const { slot } of ran) saw(`answer ${region.half(slot, H.responseLen) > 0 ? "stored" : "none"}`);
+  for (const { slot } of ran) {
+    saw(`answer ${region.half(slot, H.responseLen) > 0 ? "stored" : "none"}`);
+  }
   return {
-    do: "poll", returned, count_off: countOff, threw: threwUnrun, kept_changed: of.keptChanged(kept),
+    do: "poll", returned, count_off: countOff, threw: threwUnrun,
+    kept_changed: of.keptChanged(kept),
     ran: [...ran].sort((a, b) => a.slot - b.slot), waited, order: ran.map((r) => r.slot),
   };
 }
@@ -678,10 +755,15 @@ function poll(region: Region, of: Process, client: RequestClient): object {
 /** A run this process is on, as its host would know it. */
 interface Run { call: WorkerCall; handed: number; replied: boolean; deep: boolean }
 
+/** A worker's call and what came of it. */
+interface Did { returned?: unknown; threw?: string; [field: string]: unknown }
+
 class WorkerProcess {
   readonly runs = new Map<number, Run>();
   /** Calls whose run has finished: what a function that goes on holds. */
   readonly over: WorkerCall[] = [];
+  /** By slot, the assignment of the run it took there last. */
+  readonly newest = new Map<number, bigint>();
 
   constructor(readonly region: Region, readonly of: Process, readonly slots: WorkerSlots) {}
 
@@ -690,7 +772,7 @@ class WorkerProcess {
     return [...this.runs.values()].sort((a, b) => a.call.slot - b.call.slot);
   }
 
-  take(): object {
+  take(): { calls: Array<{ slot: number }>; [field: string]: unknown } {
     const waited = this.region.waited(this.of);
     const calls: Array<{ slot: number }> = [];
     let ended = false;
@@ -708,6 +790,7 @@ class WorkerProcess {
         done_already: this.region.finished(call.slot),
       } as { slot: number });
       this.of.keep(call.slot, call.args);
+      this.newest.set(call.slot, call.assignment);
       this.runs.set(call.slot, {
         call, handed: 0, replied: false, deep: this.region.published[call.slot]!.deep,
       });
@@ -795,8 +878,12 @@ class WorkerProcess {
       whose === "another's" ? others[random.below(Math.max(others.length, 1))]?.call :
       this.invented();
     if (call === undefined) return this.take();
+    // `held` of any run but the newest it took in the slot is a named
+    // difference (`held_not_newest`).
+    const newest = whose === "finished" && this.newest.get(call.slot) === call.assignment;
     const does = random.weighted({
-      cancelled: 1, query: 2, reply: 2, finish: 2, finishNothing: 1, held: 2,
+      cancelled: 1, query: 2, reply: 2, finish: 2, finishNothing: 1,
+      held: newest ? 5 : 0,
     });
     saw(`${does} on ${whose} call`);
     const k = 1 + random.below(2);
@@ -812,8 +899,8 @@ class WorkerProcess {
 
   /** A slot and an assignment no take gave this process: 0, a number the
    *  server has not come to, a slot past the region, the assignment that
-   *  stands but was not taken here, and a held run's number and one, given
-   *  with the slot before its: a number that packs the two would mix them. */
+   *  stands but was not taken here, and the slot beside a held run's with
+   *  the number that packs, with that slot, to the run's own ticket. */
   private invented(): WorkerCall {
     const slot = random.below(this.region.slotCount);
     const run = this.running()[0];
@@ -828,9 +915,15 @@ class WorkerProcess {
       case "past": return call([this.region.slotCount, 32, 128][random.below(3)], stands || 128n);
       case "stands": return call(slot, stands === 0n || mine ? 128n * 3n + 5n : stands);
       case "mixed": return run === undefined ? call(slot, 5n) :
-        call((run.call.slot + 1) % this.region.slotCount, run.call.assignment +
-          BigInt(run.call.slot === 0 ? 127 : run.call.slot));
+        this.packed(run.call);
     }
+  }
+
+  /** The other slot, and a number, whose sum is this call's: what a ticket
+   *  of `assignment + slot` cannot tell from it. */
+  packed(of: WorkerCall): WorkerCall {
+    const slot = (of.slot + 1) % this.region.slotCount;
+    return { ...of, slot, assignment: of.assignment + BigInt(of.slot - slot) };
   }
 
   private cancelled(call: WorkerCall): object {
@@ -841,7 +934,7 @@ class WorkerProcess {
     });
   }
 
-  private held(call: WorkerCall): object {
+  held(call: WorkerCall): Did {
     return this.did("held", call, {}, () => {
       const is = this.slots.held(call);
       saw(`held ${is ? "yes" : "no"}`);
@@ -852,13 +945,13 @@ class WorkerProcess {
   /** [tag][request id][query id][SQL length][SQL][mode][parameter count]
    *  [parameters], as worker_host.ts writes one (`queryEncode`): the bytes
    *  past what one text holds are parameters of up to 65,535 bytes. */
-  private queryFrame(call: WorkerCall, k: number, small: boolean, other: boolean): Uint8Array {
+  queryFrame(call: WorkerCall, k: number, small: boolean): Uint8Array {
     const overhead = 1 + 8 + 2 + 2 + 1 + 1;
     const body = random.length(overhead, small);
     const frame = random.bytes(overhead + body);
     const view = new DataView(frame.buffer, frame.byteOffset, frame.length);
     frame[0] = tag.query;
-    view.setBigUint64(1, other ? call.requestId ^ 1n : call.requestId);
+    view.setBigUint64(1, call.requestId);
     view.setUint16(9, Math.max(k - 1, 0));
     // A parameter is [type: text][length: u16 BE][bytes]. As few as hold
     // the rest, of about one size, so that each has room for its header.
@@ -881,13 +974,11 @@ class WorkerProcess {
     return frame;
   }
 
-  private query(call: WorkerCall, k: number, run?: Run, length?: number): object {
-    const other = wrongId && run !== undefined && !run.deep && random.chance(30);
-    const frame = length === undefined ? this.queryFrame(call, k, run?.deep ?? false, other) :
+  query(call: WorkerCall, k: number, run?: Run, length?: number): object {
+    const frame = length === undefined ? this.queryFrame(call, k, run?.deep ?? false) :
       random.bytes(length);
-    if (other) saw("query other id");
     if (k === 66 && run?.handed === 65) saw("query 66 after 65");
-    return this.did("query", call, { k, len: frame.length, other_id: other }, () => {
+    return this.did("query", call, { k, len: frame.length }, () => {
       const stood = this.slots.query(call, k, frame);
       saw(`query ${stood ? "stood" : "stopped"}`);
       if (stood && k === 65) saw("query 65 stood");
@@ -900,7 +991,7 @@ class WorkerProcess {
     });
   }
 
-  private reply(call: WorkerCall, k: number, run?: Run): object {
+  reply(call: WorkerCall, k: number, run?: Run): object {
     return this.did("reply", call, { k }, () => {
       const found = this.slots.reply(call, k, Math.max(k - 1, 0));
       saw(`reply ${found.kind}`);
@@ -914,18 +1005,16 @@ class WorkerProcess {
     });
   }
 
-  private finish(call: WorkerCall, how: "well" | "long" | "empty", run?: Run): object {
-    const other = wrongId && how === "well" && run !== undefined && random.chance(40);
+  finish(call: WorkerCall, how: "well" | "long" | "empty", run?: Run): object {
     const length = how === "well" ? 10 + random.length(10, run?.deep) :
       how === "long" ? frame_max + 1 + random.below(2) * (H.blockSize - 1) : 0;
     const result = random.bytes(length);
     if (how !== "empty") {
       result[0] = tag.result;
       new DataView(result.buffer, result.byteOffset)
-        .setBigUint64(1, other ? call.requestId ^ 1n : call.requestId);
+        .setBigUint64(1, call.requestId);
     }
-    if (other) saw("finish other id");
-    return this.did("finish", call, { len: length, other_id: other }, () => {
+    return this.did("finish", call, { len: length }, () => {
       this.slots.finish(call, result);
       const stored = this.region.half(call.slot, H.responseLen) === length;
       saw(`finish ${stored ? "stored" : "not stored"}`);
@@ -937,7 +1026,7 @@ class WorkerProcess {
     });
   }
 
-  private finishNothing(call: WorkerCall, run?: Run): object {
+  finishNothing(call: WorkerCall, run?: Run): Did {
     return this.did("finishNothing", call, {}, () => {
       this.slots.finishNothing(call);
       saw("finishNothing done");
@@ -948,8 +1037,8 @@ class WorkerProcess {
     });
   }
 
-  private did(name: string, call: WorkerCall, given: object, f: () => unknown): object {
-    const line: Record<string, unknown> = {
+  did(name: string, call: WorkerCall, given: object, f: () => unknown): Did {
+    const line: Did = {
       do: name, slot: call.slot, assignment: call.assignment, ...given,
     };
     try {
@@ -987,41 +1076,291 @@ try {
   for (const region of [requests, workers]) unlinkSync(`/dev/shm/${region.path}`);
 }
 
-let region = requests;
-for (let step = 1; step <= steps; step++) {
-  let line: object;
-  let by = "server";
-  if (step % 2 === 1) {
-    const deep = workerProcesses.some((p) => p.running().some((run) => run.deep));
-    region = random.chance(deep ? 75 : 55) ? workers : requests;
-    line = { do: "serve", actions: region.serverStep() };
-  } else {
+/** One line: the step, and every slot of the region after it. */
+function write(step: number, region: Region, by: string, line: object): void {
+  const { slots, waited, order, judged, ...rest } = line as {
+    slots?: unknown[]; waited?: number[]; order?: number[]; judged?: object;
+  };
+  writeSync(out, json({
+    step, region: region.name, by, ...rest, slots: slots ?? region.slots(),
+    ...(order === undefined ? {} : { slot_count: region.slotCount, waited, order }),
+    ...(judged === undefined ? {} : { judged }),
+  }) + "\n");
+}
+
+/** A worker process's step, and whether what it was given before is still
+ *  as it was. */
+function workerStep<Line extends object>(of: Process, step: () => Line): Line {
+  const kept = of.kept;
+  of.kept = new Map();
+  const line = step();
+  return { kept_changed: of.keptChanged(kept), ...line };
+}
+
+function mainRun(): void {
+  let region = requests;
+  for (let step = 1; step <= steps; step++) {
+    if (step % 2 === 1) {
+      const deep = workerProcesses.some((p) => p.running().some((run) => run.deep));
+      region = random.chance(deep ? 75 : 55) ? workers : requests;
+      write(step, region, "server", { do: "serve", actions: region.serverStep() });
+      continue;
+    }
     // A run of many queries is one process's: it is looked at more often.
     const deep = workerProcesses.findIndex((p) => p.running().some((run) => run.deep));
     const index = region === workers && deep >= 0 && random.chance(70) ? deep : random.below(2);
     const of = region.processes[index];
-    by = of.name;
-    if (region === requests) line = poll(region, of, clients[index]);
-    else {
-      const kept = of.kept;
-      of.kept = new Map();
-      line = {
-        kept_changed: [] as number[], ...workerProcesses[index].step(workerProcesses[1 - index]),
-      };
-      (line as { kept_changed: number[] }).kept_changed = of.keptChanged(kept);
+    write(step, region, of.name, region === requests ? poll(region, of, clients[index]) :
+      workerStep(of, () => workerProcesses[index].step(workerProcesses[1 - index])));
+  }
+}
+
+// ---------------------------------------------------------------------
+// The section `differences`.
+// ---------------------------------------------------------------------
+
+/** What `Region.slots` gives of a slot, by place. */
+const at = { assignment: 0, done: 4, turn: 5, response_len: 8, response_crc: 9, area: 10 };
+type Row = Array<bigint | number | string>;
+
+/** The words a class's rule speaks of: they stand in `judged` alone. */
+const judgedWords: Record<Class, Array<keyof typeof at>> = {
+  request_wrong_id: ["response_len", "response_crc", "area"],
+  worker_finish_wrong_id: ["response_len", "response_crc", "area"],
+  worker_query_wrong_id: ["turn", "response_len", "response_crc", "area"],
+  held_not_newest: [],
+};
+
+/** Bytes that do not begin as an answer to `requestId` does: another id,
+ *  or cut before the id's end (or a QUERY's, before its query id's). */
+function wrongId(bytes: Uint8Array, requestId: bigint, way: string): Uint8Array {
+  if (way === "short") return bytes.subarray(0, 1 + random.below(8));
+  if (way === "short_query_id") return bytes.subarray(0, 9 + random.below(2));
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+  // One bit off at either end, or its bytes the other way round.
+  const how = random.below(3);
+  view.setBigUint64(1, how === 0 ? requestId ^ 1n : requestId ^ (1n << 63n));
+  if (how === 2) view.setBigUint64(1, requestId, true);
+  if (view.getBigUint64(1) === requestId) view.setBigUint64(1, requestId ^ 1n);
+  return bytes;
+}
+
+let differencesStep = 0;
+function writeNext(region: Region, by: string, line: object): void {
+  differencesStep += 1;
+  write(differencesStep, region, by, line);
+}
+
+/** The one call of a case, and its line. `bytes`, what the process hands
+ *  over, is given as the answer area would hold it over what it holds. */
+function named(
+  region: Region, slot: number, by: string, name: Class, way: string,
+  bytes: Uint8Array | null, call: () => { line: object; returned?: unknown; threw?: string },
+): void {
+  saw(`${name} ${way}`);
+  const row = (rows: unknown[]): Row => rows[slot] as Row;
+  const words = (of: Row) => ({
+    turn: of[at.turn], response_len: of[at.response_len], response_crc: of[at.response_crc],
+    area: of[at.area],
+  });
+  const before = words(row(region.slots()));
+  let stored: object | undefined;
+  if (bytes !== null) {
+    const area = Buffer.from(region.area(slot));
+    area.set(bytes);
+    stored = { len: bytes.length, crc: frameCrc(bytes), area: sha(area) };
+  }
+  const { line, returned, threw } = call();
+  const slots = region.slots();
+  const after = [...row(slots)];
+  for (const word of judgedWords[name]) row(slots)[at[word]] = "judged";
+  writeNext(region, by, {
+    class: name, way, ...line, ...(stored === undefined ? {} : { given: stored }), before, slots,
+    judged: {
+      returned: returned === undefined ? null : String(returned), threw: threw ?? null,
+      assignment: after[at.assignment], done: after[at.done], ...words(after),
+    },
+  });
+}
+
+/** The CALL a case publishes, as its process is given it. Made from what
+ *  was published, not from what a take returned. */
+function published(region: Region, slot: number, of: Process): WorkerCall {
+  writeNext(region, "server", { do: "serve", actions: [region.publish(slot, of)] });
+  return {
+    slot, assignment: region.word(slot, H.assignment),
+    requestId: region.published[slot]!.requestId, name: new Uint8Array(), args: new Uint8Array(),
+  };
+}
+
+/** Said, not gone on from: the next CALL in this slot would end the
+ *  process, or not run. */
+function finishedOrStop(region: Region, call: WorkerCall, finished: boolean): void {
+  if (finished) return;
+  throw new Error(`handoff_transcript: step ${differencesStep}: slot ${call.slot} of the region ` +
+    `${region.name} is still held under ${call.assignment} at the end of its case`);
+}
+
+function requestCase(): void {
+  const slot = random.below(requests.slotCount);
+  const index = random.below(2);
+  const of = requests.processes[index];
+  const call = published(requests, slot, of);
+  const way = classes.request_wrong_id[random.below(2)];
+  const bytes = random.bytes(10 + random.length(10));
+  bytes[0] = tag.result;
+  const answer = wrongId(bytes, call.requestId, way);
+  named(requests, slot, of.name, "request_wrong_id", way, answer, () => {
+    // One CALL waited, so no order is to be told.
+    const { ran, waited, order, ...line } = poll(requests, of, clients[index], answer);
+    const threw = ran.find((run) => run.threw !== undefined)?.threw;
+    return {
+      line: { ...line, request_id: call.requestId, ran: ran.map(({ threw: _, ...run }) => run) },
+      returned: threw === undefined ? "nothing" : undefined, threw,
+    };
+  });
+  // The ending: nothing is left to run, and the server takes the slot back.
+  const { ran } = poll(requests, of, clients[index]);
+  const finished = requests.finished(slot);
+  scrub(requests, slot);
+  writeNext(requests, "ending", { do: "ending", slot, ran: ran.length, finished });
+  finishedOrStop(requests, call, finished);
+}
+
+/** A worker's case ends as it would for a run the server gave up: stopped,
+ *  its process finishes with nothing what it still holds (or is refused,
+ *  having finished), and the slot is taken back. */
+function workerEnding(of: WorkerProcess, call: WorkerCall): void {
+  workers.store(call.slot, H.cancel, call.assignment);
+  const line = workerStep(of.of, () => {
+    const taken = of.take().calls.length;
+    return { do: "ending", slot: call.slot, taken, finish_nothing: of.finishNothing(call) };
+  });
+  const finished = workers.word(call.slot, H.done) === call.assignment;
+  scrub(workers, call.slot);
+  writeNext(workers, "ending", { ...line, finished });
+  finishedOrStop(workers, call, finished);
+}
+
+function workerWrongIdCase(name: "worker_finish_wrong_id" | "worker_query_wrong_id"): void {
+  const slot = random.below(workers.slotCount);
+  const process = workerProcesses[random.below(2)];
+  const of = process.of;
+  const step = (f: () => object) => writeNext(workers, of.name, workerStep(of, f));
+  const call = published(workers, slot, of);
+  step(() => process.take());
+  const run = () => process.runs.get(slot);
+
+  // Up to three queries, each answered; and for a RESULT, a run stopped,
+  // perhaps with one more that stands, which a stop lets it finish under.
+  const queries = random.below(4);
+  for (let k = 1; k <= queries; k++) {
+    step(() => process.query(call, k, run()));
+    const turn = call.assignment + BigInt(k);
+    writeNext(workers, "server", {
+      do: "serve", actions: [workers.answer(slot, turn, false, true)],
+    });
+    step(() => process.reply(call, k, run()));
+  }
+  const way = classes[name][random.below(classes[name].length)];
+  if (name === "worker_query_wrong_id") {
+    const k = queries + 1;
+    const frame = wrongId(process.queryFrame(call, k, false), call.requestId, way);
+    named(workers, slot, of.name, name, way, frame, () => {
+      const { returned, threw, ...line } = workerStep(of, () =>
+        process.did("query", call, { k }, () => process.slots.query(call, k, frame)));
+      return { line, returned, threw };
+    });
+  } else {
+    const state = random.weighted({ running: 60, stopped: 20, stopped_standing: 20 });
+    if (state === "stopped_standing") step(() => process.query(call, queries + 1, run()));
+    if (state !== "running") {
+      writeNext(workers, "server", { do: "serve", actions: [workers.cancel(slot, state)] });
+    }
+    const bytes = random.bytes(10 + random.length(10));
+    bytes[0] = tag.result;
+    const result = wrongId(bytes, call.requestId, way);
+    named(workers, slot, of.name, name, way, result, () => {
+      const { returned, threw, ...line } = workerStep(of, () =>
+        process.did("finish", call, { state }, () => {
+          process.slots.finish(call, result);
+          return "nothing";
+        }));
+      return { line, returned, threw };
+    });
+  }
+  workerEnding(process, call);
+}
+
+function heldCase(): void {
+  const slot = random.below(workers.slotCount);
+  const index = random.below(2);
+  const process = workerProcesses[index];
+  const way = classes.held_not_newest[random.below(classes.held_not_newest.length)];
+  const owner = way.startsWith("another") ? workerProcesses[1 - index] : process;
+  const step = (f: () => object) => writeNext(workers, owner.of.name, workerStep(owner.of, f));
+  let call = published(workers, slot, owner.of);
+  const older = call;
+  if (!way.endsWith("waiting")) step(() => owner.take());
+  const finish = () => step(() => owner.finish(call, "well", owner.runs.get(slot)));
+  const reclaim = () => {
+    workers.store(slot, H.assignment, 0n);
+    writeNext(workers, "server", { do: "serve", actions: [{ do: "reclaim", slot }] });
+  };
+  if (way === "another_finished") finish();
+  if (way === "another_reclaimed" || way.startsWith("own_older")) {
+    finish();
+    reclaim();
+  }
+  if (way.startsWith("own_older")) {
+    call = published(workers, slot, owner.of);
+    step(() => owner.take());
+    if (way === "own_older_finished") finish();
+  }
+  const later = () => call.assignment + BigInt(1 + random.below(4)) * H.assignmentStep;
+  const asked = way === "packed" ? process.packed(call) :
+    way === "later" ? { ...call, assignment: later() } :
+    way.startsWith("own_older") ? older : call;
+  named(workers, asked.slot, process.of.name, "held_not_newest", way, null, () => {
+    const { returned, threw, ...line } = workerStep(process.of, () => process.held(asked));
+    return { line, returned, threw };
+  });
+  // What is no slot or no assignment is refused alike: no difference.
+  if (random.chance(20)) {
+    const zero = random.chance(50);
+    saw(zero ? "held of assignment 0" : "held of a slot past the region");
+    const no = zero ? { ...call, assignment: 0n } : { ...call, slot: workers.slotCount };
+    writeNext(workers, process.of.name, workerStep(process.of, () => process.held(no)));
+  }
+  workerEnding(owner, call);
+}
+
+/** Whole cases, until there are `steps` lines. */
+function differencesRun(): void {
+  while (differencesStep < steps) {
+    const name = random.weighted<Class>({
+      request_wrong_id: 25, worker_finish_wrong_id: 20, worker_query_wrong_id: 25,
+      held_not_newest: 30,
+    });
+    switch (name) {
+      case "request_wrong_id": requestCase(); break;
+      case "worker_finish_wrong_id":
+      case "worker_query_wrong_id": workerWrongIdCase(name); break;
+      case "held_not_newest": heldCase(); break;
     }
   }
-  const { waited, order, ...rest } = line as { waited?: number[]; order?: number[] };
-  writeSync(out, json({
-    step, region: region.name, by, ...rest, slots: region.slots(),
-    ...(order === undefined ? {} : { slot_count: region.slotCount, waited, order }),
-  }) + "\n");
 }
+
+if (section === "main") mainRun();
+else differencesRun();
 closeSync(out);
 
 for (const key of [...counts.keys()].sort()) console.log(`count ${counts.get(key)} ${key}`);
-const missing = required.filter((key) => !counts.has(key));
+const required = section === "main" ? requiredMain : requiredDifferences;
+const least = section === "main" ? 1 : differencesMin;
+const missing = required.filter((key) => (counts.get(key) ?? 0) < least);
 if (missing.length > 0) {
-  console.error(`handoff_transcript: seed ${seed}, ${steps} steps, never seen: ${missing.join("; ")}`);
+  console.error(`handoff_transcript: seed ${seed}, ${steps} steps of the section ${section}, ` +
+    `seen less than ${least} times: ${missing.join("; ")}`);
   process.exit(1);
 }

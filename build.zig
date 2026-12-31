@@ -9,6 +9,14 @@ const build_project = @import("build_project.zig");
 const link_sqlite = build_project.sqlite_link;
 const Part = @import("src/dte/stdx/part.zig").Part;
 
+/// How rule H's tests under ThreadSanitizer are built
+/// (`src/handoff_tsan_test.zig`): as they are, or with the one load that
+/// orders an answer (`done`) or a QUERY (`turn`) before the server's read
+/// of it made relaxed, to show that the tests can fail. The server's code
+/// takes no weaker load in any other program: it does not compile
+/// (`SharedMemoryBusType`, `WorkerDispatchOrderedType`).
+const HandoffControl = enum { none, done_relaxed, turn_relaxed };
+
 /// Platforms for cross-compiling the SHM native addon.
 /// Matches TigerBeetle's Platform enum pattern (build.zig line 1328).
 /// Linux only: a handlers' process is one of a Linux server's
@@ -54,11 +62,36 @@ const NativePlatform = enum {
 /// - vendored node-api-headers
 /// - linker_allow_shlib_undefined = true
 /// - output to packages/ts/native/dist/{platform}/shm.node
-fn build_native_addon(b: *std.Build) *std.Build.Step {
+///
+/// The core (`src/sidecar_core.zig`) is compiled for each platform beside
+/// its addon and linked into it: the file Node loads holds the core, and
+/// is made from this tree's source wherever it is made.
+fn build_native_addon(
+    b: *std.Build,
+    options: struct {
+        stdx_module: *std.Build.Module,
+        build_options: *std.Build.Step.Options,
+    },
+) *std.Build.Step {
     const step = b.step("native-addon", "Cross-compile shm.node for all platforms");
 
     for (NativePlatform.all) |platform| {
         const resolved_target = platform.target_resolved(b);
+
+        // As `build_core` makes it: always with its checks, which stop a
+        // process whose server broke the protocol.
+        const core = b.addStaticLibrary(.{
+            .name = "sidecar_core",
+            .root_source_file = b.path("src/sidecar_core.zig"),
+            .target = resolved_target,
+            .optimize = .ReleaseSafe,
+            .pic = true,
+            // Its failures are said in its own words, which name no file.
+            .strip = true,
+        });
+        core.root_module.addImport("stdx", options.stdx_module);
+        core.root_module.addOptions("build_options", options.build_options);
+        core.bundle_compiler_rt = true;
 
         const lib = b.addLibrary(.{
             .name = "shm",
@@ -78,10 +111,12 @@ fn build_native_addon(b: *std.Build) *std.Build.Step {
         });
         lib.root_module.addCSourceFile(.{
             .file = b.path("packages/ts/native/shm.c"),
-            .flags = &.{"-fPIC"},
+            .flags = &.{ "-fPIC", "-Wall", "-Wextra", "-Werror" },
         });
 
         lib.root_module.addSystemIncludePath(b.path("src/vendor/node-api-headers"));
+        lib.root_module.addIncludePath(b.path("packages/core"));
+        lib.linkLibrary(core);
         lib.linkLibC();
         lib.linker_allow_shlib_undefined = true;
 
@@ -646,10 +681,24 @@ pub fn build(b: *std.Build) void {
             "unit-test-build",
             "Build unit tests as ./zig-out/bin/unit-test",
         ),
+        // What `src/scripts/handoff_checks.sh tsan` runs, with a prefix
+        // of its own.
+        .handoff_controls_build = b.step(
+            "handoff-controls-build",
+            "Build rule H's tests with one load made relaxed: each must show a race",
+        ),
         .tidy = b.step("tidy", "Run tidy.zig discipline checks"),
         .test_integration = b.step(
             "test-integration",
             "Run binary-spawn integration tests",
+        ),
+        .test_transfer = b.step(
+            "test-transfer",
+            "Run the core's transfer test: processes in C over the library, and every fault",
+        ),
+        .test_transfer_full = b.step(
+            "test-transfer-full",
+            "Run the core's transfer test with five million messages",
         ),
         .test_project = b.step(
             "test-project",
@@ -694,7 +743,10 @@ pub fn build(b: *std.Build) void {
 
     // Cross-compile native addon for all platforms before building the CLI,
     // so @embedFile can find the platform-specific shm.node binary.
-    const native_addon_step = build_native_addon(b);
+    const native_addon_step = build_native_addon(b, .{
+        .stdx_module = stdx_module,
+        .build_options = main_options,
+    });
 
     // --- Artifacts ---
     //
@@ -781,6 +833,16 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .stdx_module = stdx_module,
     });
+    build_core(b, .{
+        .install = steps.install,
+        .test_transfer = steps.test_transfer,
+        .test_transfer_full = steps.test_transfer_full,
+    }, .{
+        .target = target,
+        .optimize = optimize,
+        .stdx_module = stdx_module,
+        .build_options = main_options,
+    });
     const scripts_exe = build_scripts(b, .{
         .install = steps.install,
         .scripts = steps.scripts,
@@ -821,7 +883,10 @@ pub fn build(b: *std.Build) void {
     // With a filter, the aggregated program alone (`build_unit_test_binary`):
     // it holds the tests of every file these run as programs of their own.
     if (test_filter == null) {
-        build_unit_tests(b, .{ .unit_test = steps.unit_test }, .{
+        build_unit_tests(b, .{
+            .unit_test = steps.unit_test,
+            .handoff_controls_build = steps.handoff_controls_build,
+        }, .{
             .target = target,
             .optimize = optimize,
             .stdx_module = stdx_module,
@@ -1592,6 +1657,101 @@ fn build_zig_sidecar(
     steps.install.dependOn(&b.addInstallArtifact(exe, .{}).step);
 }
 
+/// The core as a library (`src/sidecar_core.zig`): `libsidecar_core.a` with
+/// its header, what a sidecar in any language links. And its transfer
+/// test (`src/transfer_driver.zig`): the server's code in one process,
+/// clients in C over the header in others, linked with the library and
+/// with the one that has faults planted in it
+/// (`src/sidecar_core_planted.zig`), which is linked into nothing else.
+/// Linux only, as the library is.
+fn build_core(
+    b: *std.Build,
+    steps: struct {
+        install: *std.Build.Step,
+        test_transfer: *std.Build.Step,
+        test_transfer_full: *std.Build.Step,
+    },
+    options: struct {
+        target: std.Build.ResolvedTarget,
+        optimize: std.builtin.OptimizeMode,
+        stdx_module: *std.Build.Module,
+        build_options: *std.Build.Step.Options,
+    },
+) void {
+    if (!project_is_reference(b)) return;
+    if (options.target.result.os.tag != .linux) return;
+
+    // Always with its checks, and never Debug: the core stops a process
+    // whose server broke the protocol, which a build without safety
+    // would compile away; and the test is of the library as it ships.
+    const library_optimize: std.builtin.OptimizeMode = .ReleaseSafe;
+    var libraries: [2]*std.Build.Step.Compile = undefined;
+    for (&libraries, [_][]const u8{ "sidecar_core", "sidecar_core_planted" }) |*library, name| {
+        library.* = b.addStaticLibrary(.{
+            .name = name,
+            .root_source_file = b.path(b.fmt("src/{s}.zig", .{name})),
+            .target = options.target,
+            .optimize = library_optimize,
+            // It is linked into whatever a language's runtime is: a
+            // shared object as often as a program.
+            .pic = true,
+        });
+        library.*.root_module.addImport("stdx", options.stdx_module);
+        library.*.root_module.addOptions("build_options", options.build_options);
+        // It links no C library, so what the compiler calls for (a
+        // stack probe, a wide division) comes with it.
+        library.*.bundle_compiler_rt = true;
+    }
+    libraries[0].installHeader(b.path("packages/core/sidecar_core.h"), "sidecar_core.h");
+    steps.install.dependOn(&b.addInstallArtifact(libraries[0], .{}).step);
+
+    var clients: [2]*std.Build.Step.Compile = undefined;
+    const client_names = [_][]const u8{ "transfer-client", "transfer-client-planted" };
+    const client_flags = [_][]const []const u8{
+        &.{ "-std=gnu11", "-Wall", "-Wextra", "-Werror" },
+        &.{ "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-DSIDECAR_PLANTED" },
+    };
+    for (&clients, libraries, client_names, client_flags) |*client, library, name, flags| {
+        client.* = b.addExecutable(.{
+            .name = name,
+            .target = options.target,
+            .optimize = library_optimize,
+        });
+        client.*.addCSourceFile(.{
+            .file = b.path("packages/core/test/transfer_client.c"),
+            .flags = flags,
+        });
+        client.*.addIncludePath(b.path("packages/core"));
+        client.*.linkLibrary(library);
+        client.*.linkLibC();
+    }
+
+    const driver = b.addExecutable(.{
+        .name = "transfer-driver",
+        .root_source_file = b.path("src/transfer_driver.zig"),
+        .target = options.target,
+        .optimize = library_optimize,
+    });
+    driver.root_module.addImport("stdx", options.stdx_module);
+    driver.root_module.addOptions("build_options", options.build_options);
+    driver.linkLibC();
+
+    for ([_]*std.Build.Step{ steps.test_transfer, steps.test_transfer_full }) |step| {
+        const run = b.addRunArtifact(driver);
+        run.addPrefixedFileArg("--client=", clients[0].getEmittedBin());
+        run.addPrefixedFileArg("--client-planted=", clients[1].getEmittedBin());
+        if (step == steps.test_transfer_full) {
+            run.addArg("--messages=5000000");
+        } else if (b.args) |args| {
+            // One scenario: `zig build test-transfer -- --only=torn-copy`.
+            run.addArgs(args);
+        }
+        // It runs processes and measures nothing a cache could keep.
+        run.has_side_effects = true;
+        step.dependOn(&run.step);
+    }
+}
+
 /// `scripts` binary + populates `scripts` step. Always Debug —
 /// CI orchestration; perf irrelevant. Returned for use by build_ci().
 fn build_scripts(
@@ -1825,7 +1985,10 @@ fn build_reference(
 /// requirements; we have both.
 fn build_unit_tests(
     b: *std.Build,
-    steps: struct { unit_test: *std.Build.Step },
+    steps: struct {
+        unit_test: *std.Build.Step,
+        handoff_controls_build: *std.Build.Step,
+    },
     options: struct {
         target: std.Build.ResolvedTarget,
         optimize: std.builtin.OptimizeMode,
@@ -1909,19 +2072,37 @@ fn build_unit_tests(
     // CI runs it on x86-64 and aarch64 (an aarch64 kernel with more than
     // 28 bits of mmap randomness must be lowered first:
     // .github/workflows/ci.yml). Its filter keeps the tests of the
-    // files it imports to their own roots.
+    // files it imports to their own roots. And its controls
+    // (`HandoffControl`), built and not run: `handoff_checks.sh tsan`
+    // runs them, and they must fail.
     if (options.target.result.os.tag == .linux) {
-        const handoff = test_add(b, .{
-            .root_source_file = b.path("src/handoff_tsan_test.zig"),
-            .target = options.target,
-            .optimize = options.optimize,
-            .filters = &.{"rule H on threads"},
-        });
-        handoff.root_module.addImport("stdx", options.stdx_module);
-        handoff.root_module.addOptions("build_options", options.build_options);
-        handoff.root_module.sanitize_thread = true;
-        handoff.linkLibC();
-        steps.unit_test.dependOn(&test_run(b, handoff, "unit-test").step);
+        for (std.enums.values(HandoffControl)) |control| {
+            const handoff = test_add(b, .{
+                .name = b.fmt("handoff-{s}", .{@tagName(control)}),
+                .root_source_file = b.path("src/handoff_tsan_test.zig"),
+                .target = options.target,
+                .optimize = options.optimize,
+                .filters = switch (control) {
+                    .none => &.{"rule H on threads"},
+                    // The one test whose load the control weakens.
+                    .done_relaxed => &.{"rule H on threads: "},
+                    .turn_relaxed => &.{"rule H on threads, worker region: "},
+                },
+            });
+            const control_options = b.addOptions();
+            control_options.addOption(HandoffControl, "control", control);
+            handoff.root_module.addOptions("handoff_control", control_options);
+            handoff.root_module.addImport("stdx", options.stdx_module);
+            handoff.root_module.addOptions("build_options", options.build_options);
+            handoff.root_module.sanitize_thread = true;
+            handoff.linkLibC();
+            if (control == .none) {
+                steps.unit_test.dependOn(&test_run(b, handoff, "unit-test").step);
+            } else {
+                const install = b.addInstallArtifact(handoff, .{});
+                steps.handoff_controls_build.dependOn(&install.step);
+            }
+        }
     }
 
     // The IO layer and TigerBeetle's tests of the per-OS implementation
@@ -2682,7 +2863,8 @@ fn build_ci(
         // what they write, as for the scanner's output. The tests fail
         // on a stale file too, but only this names every file that is.
         // The Rust SDK's constants are written by the same run
-        // (`dte/rust_constants.zig`).
+        // (`dte/rust_constants.zig`), and the core's C header
+        // (`sidecar_core.zig`).
         const vectors = b.addSystemCommand(&.{ b.graph.zig_exe, "build", "vectors" });
         vectors.setName("vectors");
         vectors.has_side_effects = true;
@@ -2692,8 +2874,11 @@ fn build_ci(
             "--exit-code",
             "packages/vectors",
             "packages/rust/sdk/src/protocol_generated.rs",
+            "packages/core/sidecar_core.h",
         });
-        vectors_freshness.setName("freshness check: packages/vectors, protocol_generated.rs");
+        vectors_freshness.setName(
+            "freshness check: packages/vectors, protocol_generated.rs, sidecar_core.h",
+        );
         vectors_freshness.step.dependOn(&vectors.step);
         step_ci.dependOn(&vectors_freshness.step);
     }
@@ -2701,6 +2886,9 @@ fn build_ci(
     if (test_unit) {
         // Unit tests.
         build_ci_step(b, step_ci, &.{"unit-test"});
+        // The core as a library, between separate processes
+        // (`build_core`): the everyday count, and every planted fault.
+        build_ci_step(b, step_ci, &.{"test-transfer"});
         // Benchmark pipeline probe — runs every primitive + pipeline
         // bench end-to-end on the CI runner. NOT a regression gate
         // (assert_budget fires only in smoke mode, inside unit-test);

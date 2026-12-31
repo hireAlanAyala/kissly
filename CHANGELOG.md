@@ -6,6 +6,44 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#232](https://github.com/hireAlanAyala/kissly/pull/232)
+
+  The TypeScript SDK's native code keeps no hand-off of its own: it calls the core, the one
+  copy in Zig that every sidecar links (`packages/core/sidecar_core.h`). Handlers, and the
+  JavaScript above the native code, are as they were.
+
+  - `packages/ts/native/shm.c` checks JavaScript's arguments, makes one call of the core and
+    says its status as a value or a throw. `shm_handoff.h`, the hand-off in C, is gone, with
+    its four test programs and the `native` check of `handoff_checks.sh`.
+  - `zig build native-addon` compiles the core for each Linux target and links it into the
+    file Node loads, so that file is made from this tree's source wherever it is made.
+  - At open the native code is told the protocol number and frame size its JavaScript was
+    generated for, and refuses another's in one sentence that names both.
+  - Three things differ from the code before, each compared by name in `handoff-compare`
+    and held to its rule on both sides. Everything else is equal to the byte.
+    - An answer that does not begin with the request id of its CALL is not written: the
+      CALL is finished with nothing and the call throws. It used to be stored for the
+      server to refuse. The visitor gets the same failure page, and the database is the
+      same. A request's poll takes one CALL at a time, so no other CALL is held when it
+      throws; the process ends by the throw and the server starts another, as it did for
+      an answer too long for a slot.
+    - Requests that wait together are run starting after the slot served last, round the
+      region. They used to be run from slot 0 each time, so a waiting request no longer
+      waits behind every lower slot. No document promised an order.
+    - `workerHeld` throws for a run that is not the newest this process took in that
+      slot. It used to answer from the slot's word for any slot and number. A worker host
+      asks only about the run it was stopped in, and takes none after it.
+  - The comparison leaves out what ends the process, and a request id of 0. On the core
+    those are held by: a slot taken from a process that holds it, or given to it again,
+    in `test-transfer` (`slot-given-again`, `slot-taken-away`, `slot-taken-away-unseen`,
+    and the worker region's) and `src/project_tests_handoff.zig`; a CALL of request id 0,
+    not run and finished with nothing, in `packages/ts/test/shm_poll_test.ts`.
+  - What the C thread tests checked is checked on the core: races and a CALL run twice
+    under ThreadSanitizer (`src/handoff_tsan_test.zig`), with two controls that must each be
+    reported as a race; request areas that cannot be written (`RegionMap` in
+    `src/dte/shm_process.zig`); the ordered loads and stores on ARM, counted per function
+    (`handoff_checks.sh disasm`).
+
 - [#225](https://github.com/hireAlanAyala/kissly/pull/225)
 
   Two versions of the native code under the TypeScript SDK can be given the same calls and
@@ -37,6 +75,38 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - The SDK loaded on a machine it has no native code for says the same sentence.
   - `zig build native-addon` makes two files, not four. A project's server and the compiler
     that `kissly` downloads still name macOS as a target: they are not this file's.
+
+- [#231](https://github.com/hireAlanAyala/kissly/pull/231)
+
+  The core is now a library with a C header, which a sidecar in any language links
+  (`libsidecar_core.a`, `packages/core/sidecar_core.h`, from `src/sidecar_core.zig`). Nothing
+  uses it yet but its tests. The protocol, the memory's layout and TypeScript's side are
+  unchanged.
+
+  - `zig build test-transfer` runs the server's code against processes written in C over the
+    header alone: 500,000 messages, every byte compared on both sides, in sizes from nothing to
+    the largest. `test-transfer-full` sends five million; GitHub runs it on x86-64 and on ARM.
+  - Then one fault at a time, each caught the way its scenario names: swapped answers, a
+    ticket used twice, a torn copy, a length past the end, a skipped check, a lost wake, a
+    child made by `fork`, a changed byte in either direction, a held slot given again or given
+    away. The list is in `docs/internal/sidecar-protocol.md`, "The transfer test".
+  - A ticket now names the core that gave it: no number is a ticket twice in a process. The
+    ticket of a process's other region, or one kept across a server's restart, was accepted
+    when its slot was held under the same number; it is refused and changes nothing.
+  - A process may open a region by name and keep the server's socket itself
+    (`sidecar_open_region`), close a core, and have several: never two for one region and
+    process id.
+  - The core keeps how much of a buffer an earlier request left (`sidecar_frame_open`); the
+    adapter cannot get it wrong. A wrong argument from C is answered `INVALID`, and the
+    library is always built with its checks.
+  - A child made by `fork` that calls the core is stopped with a line. A take that finds a
+    held slot given to another process stops the process there.
+  - A request whose name's length was 65,525 or more, under a checksum that matched, stopped
+    the Zig process with an overflow. It is refused as any request that cannot be read.
+  - `sidecar_wait_arm` and `sidecar_wait_descriptor` let an adapter sleep in its own event
+    loop. The server does not yet wake a process for a request: that is a later step.
+  - The fuzzer of a sidecar's answers reaches a worker's stopped run in every run of 5,000
+    events or more, and fails when it reaches none.
 
 - [#223](https://github.com/hireAlanAyala/kissly/pull/223)
 

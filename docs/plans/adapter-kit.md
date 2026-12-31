@@ -23,8 +23,9 @@ mode in the product.
 
 **There is a known hole** ("A known hole", below): an answer can be changed on its
 way to the server, and the wrong value saved. Its first way is closed in the Zig
-process code, which is the core (2026-12-31); the transfer test that plants every
-fault is not built yet. Until the list there is done the checksum stays on every
+process code, which is the core (2026-12-31), and the transfer test plants every
+fault against it as a library (`zig build test-transfer`). TypeScript runs on the
+core. Until the list there is done the checksum stays on every
 message. What depends on it is marked **[hole]**.
 
 1. **One repository, each adapter in its own folder that owns its checks.** The
@@ -33,8 +34,8 @@ message. What depends on it is marked **[hole]**.
 2. **A small app made for the kit**, about twelve actions, one for each part of
    an adapter. Not the shop: it is 37 operations, has no files, and grows.
 3. **Seven levels of tests.** Much exists, tied to TypeScript by name.
-   Missing: the transfer test, the random driver, and a way to give any of it
-   another adapter.
+   Missing: the transfer test through an adapter's own loop, the random driver,
+   and a way to give any of it another adapter.
 4. **Each adapter brings its own planted faults**, a fixed list of names; the
    kit applies each and must fail.
 5. **An adapter hands over a folder with fixed names** and one file of data.
@@ -104,7 +105,8 @@ server's log, so one there would have gone by unseen.
   through that one function (`Core.publish`);
 - [x] a handler that goes on writing, planted on purpose, changes no answer, in
   both regions (`shm_process.zig`, the tests named "an abandoned ...");
-- [ ] every planted fault fails the transfer test;
+- [x] every planted fault fails the transfer test (`src/transfer_driver.zig`,
+  `scenarios`; the list is in `docs/internal/sidecar-protocol.md`);
 - [x] an end-to-end test fails when the server's log says an answer was not whole
   and no test planted it (`src/dte/testing/bridge_log.zig`);
 - [ ] what is left of the second way is written in what Kissly promises.
@@ -206,7 +208,7 @@ example and its larger test.
 | Level | Exists, usable | Missing |
 |---|---|---|
 | **1 Bytes** | `packages/vectors/`, written by the server, checked fresh (`zig build vectors`, then `git diff`) | A writer for `crc`, `method`, `route_match`, `worker_result`; one list of the files an adapter must read: each reads its own choice today |
-| **2 Hand-off** | `src/scripts/handoff_checks.sh`: models, ThreadSanitizer, herd7, ARM instructions, each with its control | **The transfer test:** separate processes, millions of messages of random sizes both ways, each byte held against what a seed says it must be, worked out apart by the checker. On the core, then through each adapter's loop |
+| **2 Hand-off** | On the core, for every adapter: `src/scripts/handoff_checks.sh` (models, the rule as C threads, herd7, ARM instructions), both sides under ThreadSanitizer (`src/handoff_tsan_test.zig`, its controls run by the script's `tsan`), and **the transfer test** (`src/transfer_driver.zig`): separate processes, millions of messages of random sizes both ways, each byte held against what a seed says it must be, worked out apart by the checker | The transfer test through each adapter's loop |
 | **3 Behaviour** | `kissly check` plays `.test` files with the real handlers over pipes; `test-project` uses the real server | `test-project` names TypeScript (`new --ts`; `cli.zig:691`). A short list of real-server tests that take the adapter as data |
 | **4 Random calls** | Seeded random requests for one adapter (`project_tests_check_random.zig`) | The driver: the same CALLs to every adapter over replay's pipe, answers compared. With one adapter: against answers kept in the repository |
 | **5 Failure** | With real node in `project_tests.zig`: killed, stuck, endless loop, restart | The five rules of `multi-language-adapters.md` as one program given a command; an abandoned handler that still writes **[hole]** |

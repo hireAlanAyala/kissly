@@ -3,10 +3,9 @@
 //! (`shm_bus.zig`'s
 //! `SharedMemoryBus`) on the test's thread, and two processes, each a
 //! thread that takes and answers with the real process side, a core of
-//! its own (`shm_process.zig`'s `Core`: `take`, `finish`). The Zig twin
-//! of packages/ts/native/test/handoff_tsan.c, which does the same for
-//! the C poll. Last, one core between two threads that finish the same
-//! ticket.
+//! its own (`shm_process.zig`'s `Core`: `take`, `finish`), the code every
+//! sidecar's process runs. Last, one core between two threads that
+//! finish the same ticket.
 //!
 //! The six words are atomics, the lengths, CRCs and both areas plain
 //! memory, so ThreadSanitizer reports any access to them that the words
@@ -31,6 +30,15 @@
 //! two loads of `assignment`, a load made weaker than sequentially
 //! consistent on x86-64) is counted instead in the aarch64 disassembly
 //! (`src/scripts/handoff_checks.sh disasm`).
+//!
+//! That these tests can fail is checked too (`src/scripts/
+//! handoff_checks.sh tsan`): two controls are built from this file, each
+//! with one load of the server's real code made relaxed (the
+//! `handoff_control` module, `Control` in build.zig), and
+//! ThreadSanitizer must report a race in each. `done_relaxed` is the
+//! request region's load of `done`: nothing then orders the process's
+//! answer before the server's read of it. `turn_relaxed` is the worker
+//! region's load of `turn`: the same for a run's QUERY.
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -38,7 +46,11 @@ const stdx = @import("stdx");
 const protocol = @import("dte/protocol.zig");
 const shm_process = @import("dte/shm_process.zig");
 const Core = shm_process.Core;
-const Bus = @import("dte/shm_bus.zig").SharedMemoryBusType(.{ .slot_count = 4 });
+const control = @import("handoff_control").control;
+const Bus = @import("dte/shm_bus.zig").SharedMemoryBusType(.{
+    .slot_count = 4,
+    .done_load = if (control == .done_relaxed) .monotonic else .seq_cst,
+});
 
 const processes = [_]u64{ 0x11, 0x22 };
 /// How many CALLs the server publishes. Under ThreadSanitizer a round is
@@ -266,13 +278,20 @@ test "rule H on threads: the real server and process sides, no race, no CALL twi
 // `reply`, `done`); the test checks that no run runs twice, every QUERY
 // the server reads is the run's next, every QUERY_RESULT a process
 // reads is its query's, every RESULT read is whole and the run's, and
-// every run ends once, answered or stopped. Mutations it catches: in
+// every run ends once, answered or stopped. A run whose queries are
+// never answered ends only by a stop, and would look clean: so a run
+// that is answered must have had every query its request id calls for
+// answered, and some answered runs must have had queries. Mutations it
+// catches: in
 // the server's query, `reply` stored before the QUERY_RESULT's length and
 // CRC (races on them); in the process's query, `turn` stored before the
 // QUERY's length (races, and QUERYs the server cannot read).
 // =====================================================================
 
-const WorkerDispatch = @import("dte/worker_dispatch.zig").WorkerDispatchType(4);
+const WorkerDispatch = @import("dte/worker_dispatch.zig").WorkerDispatchOrderedType(
+    4,
+    if (control == .turn_relaxed) .monotonic else .seq_cst,
+);
 const DispatchId = @import("dte/pending_dispatch.zig").DispatchId;
 const worker_processes = [_]u64{ 0x31, 0x32 };
 const worker_runs = 4_000;
@@ -305,6 +324,8 @@ const WorkerHarness = struct {
     queries_bad: u32 = 0,
     results_bad: u32 = 0,
     answered: u32 = 0,
+    /// Of those, the runs that asked queries.
+    answered_queries: u32 = 0,
     stopped: u32 = 0,
 };
 
@@ -465,6 +486,10 @@ test "rule H on threads, worker region: the real server and worker sides, no rac
         wd.poll_completions(&storage, tick);
         while (wd.take_completed()) |entry| {
             if (entry.run_failure != .none or entry.result_kind != .none) harness.results_bad += 1;
+            // Every query of the run was answered before its RESULT.
+            const queries = worker_queries(entry.request_id);
+            if (entry.queries != queries) harness.queries_bad += 1;
+            if (queries > 0) harness.answered_queries += 1;
             harness.answered += 1;
             wd.release(entry);
         }
@@ -504,6 +529,7 @@ test "rule H on threads, worker region: the real server and worker sides, no rac
     try std.testing.expectEqual(@as(u32, worker_runs), harness.answered + harness.stopped);
     try std.testing.expect(harness.stopped > 0);
     try std.testing.expect(harness.answered > 0);
+    try std.testing.expect(harness.answered_queries > 0);
     try std.testing.expect(harness.stopped_seen.load(.seq_cst) > 0);
     try std.testing.expect(ran >= harness.answered);
 }

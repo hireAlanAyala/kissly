@@ -83,6 +83,7 @@ const CLIArgs = union(enum) {
         \\  zig build scripts -- handoff-compare (--base=<commit> | --base-tree=<path>)
         \\        [--seeds=<n>] [--steps=<n>]
         \\        [--base-order=<rising|cursor>] [--head-order=<rising|cursor>]
+        \\        [--base-rules=<c|core>] [--head-rules=<c|core>]
         \\
         \\  zig build scripts -- pack-bucket
         \\

@@ -31,6 +31,7 @@
 //! length produces CRC mismatch, not garbage read). See
 //! dte/shm_layout.zig:crc_frame for the shared helper.
 
+const builtin = @import("builtin");
 const std = @import("std");
 const stdx = @import("stdx");
 const assert = std.debug.assert;
@@ -41,6 +42,12 @@ const marks = @import("marks.zig");
 const log = marks.wrap_log(std.log.scoped(.shm_bus));
 
 pub fn SharedMemoryBusType(comptime options: Options) type {
+    if (options.done_load != .seq_cst) {
+        // A control, never a server: a program that is not a test under
+        // ThreadSanitizer does not compile with it.
+        assert(builtin.is_test);
+        assert(builtin.sanitize_thread);
+    }
     return struct {
         const SharedMemoryBus = @This();
         pub const slot_count = options.slot_count;
@@ -448,7 +455,7 @@ pub fn SharedMemoryBusType(comptime options: Options) type {
             // Ended: given back at the release.
             if (self.owner_states[slot_index] != .live) return;
             const slot = &region.slots[slot_index];
-            const done = @atomicLoad(u64, &slot.header.done, .seq_cst);
+            const done = @atomicLoad(u64, &slot.header.done, options.done_load);
             if (done != assignment) return;
 
             if (!self.call_outstanding[slot_index]) {
@@ -791,6 +798,10 @@ pub fn SharedMemoryBusType(comptime options: Options) type {
 
 pub const Options = struct {
     slot_count: u8 = 8,
+    /// The order of `check_response`'s load of `done`, the one that lets
+    /// the server read an answer. Weaker only in the control of
+    /// `handoff_tsan_test.zig`, which must then report a race.
+    done_load: std.builtin.AtomicOrder = .seq_cst,
 };
 
 // =====================================================================

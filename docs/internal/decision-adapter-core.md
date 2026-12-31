@@ -31,9 +31,10 @@ process starts goes in the build.**
   crossings a request, whatever its size. So no exception or panic ever
   unwinds through Zig.
 - It is `src/dte/shm_process.zig`, which the simulators and the
-  fuzzers already answer with, built as a C library. The same steps exist
-  a second time in C (`packages/ts/native/shm_handoff.h`); Rust would
-  have been a third.
+  fuzzers already answer with, built as a C library. The same steps
+  existed a second time in C, in the TypeScript adapter's native addon;
+  Rust would have been a third. (2026-12-31: that C is deleted. The addon
+  links the core and calls it, step 2 below.)
 
 ## Why not all of it
 

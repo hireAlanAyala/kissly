@@ -45,6 +45,7 @@
 //! Both sides busy-poll the words. No futex dependency.
 //! (See shm_bus.zig header for why busy-poll, not io_uring FUTEX_WAIT.)
 
+const builtin = @import("builtin");
 const std = @import("std");
 const stdx = @import("stdx");
 const assert = std.debug.assert;
@@ -71,6 +72,23 @@ comptime {
 }
 
 pub fn WorkerDispatchType(comptime max_entries: u8) type {
+    return WorkerDispatchOrderedType(max_entries, .seq_cst);
+}
+
+/// `turn_load` is the order of `poll_completions`' load of `turn`, the one
+/// that lets the server read a QUERY. Weaker than sequentially consistent
+/// only in the control of `handoff_tsan_test.zig`, which must then report
+/// a race.
+pub fn WorkerDispatchOrderedType(
+    comptime max_entries: u8,
+    comptime turn_load: std.builtin.AtomicOrder,
+) type {
+    if (turn_load != .seq_cst) {
+        // A control, never a server: a program that is not a test under
+        // ThreadSanitizer does not compile with it.
+        assert(builtin.is_test);
+        assert(builtin.sanitize_thread);
+    }
     return struct {
         const WorkerDispatch = @This();
 
@@ -593,7 +611,7 @@ pub fn WorkerDispatchType(comptime max_entries: u8) type {
 
                 // Equality only: a stale `turn` matches nothing.
                 const expected = shm_layout.exchange(assignment, @as(u64, entry.queries) + 1);
-                if (@atomicLoad(u64, &slot.header.turn, .seq_cst) != expected) continue;
+                if (@atomicLoad(u64, &slot.header.turn, turn_load) != expected) continue;
                 self.query_take(entry, slot, slot_index, storage);
                 if (entry.run_failure != .none) {
                     assert(entry.state == .in_flight);
@@ -2131,8 +2149,8 @@ test "WorkerDispatch: a stale word of an earlier run matches nothing" {
 }
 
 test "CRC32 cross-language test vector" {
-    // This test vector MUST match the TS worker SHM client and the
-    // C SHM addon (shm.c). Calling shm_layout.crc_frame here turns any
+    // This test vector MUST match the TS side's (shm_layout.ts,
+    // `CROSS_LANGUAGE_VECTOR`). Calling shm_layout.crc_frame here turns any
     // silent divergence in the helper into an immediate test failure —
     // pair-assertion across the cross-language boundary.
     //
@@ -2141,7 +2159,7 @@ test "CRC32 cross-language test vector" {
     const payload = "hello";
     const result = shm_layout.crc_frame(payload.len, payload);
 
-    // Verified: matches Node zlib.crc32 and shm.c (zlib).
+    // Verified: matches Node zlib.crc32.
     // Regenerate in Node:
     //   const {crc32} = require("zlib");
     //   const buf = Buffer.from([0x05,0x00,0x00,0x00,0x68,0x65,0x6c,0x6c,0x6f]);

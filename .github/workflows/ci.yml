@@ -122,6 +122,16 @@ jobs:
       # test-arm64).
       - run: sudo sysctl -w vm.mmap_rnd_bits=28
       - run: ./zig/zig build ci -- ${{ matrix.half }}
+      # That the hand-off's test under ThreadSanitizer can fail: its
+      # controls must each show a race (src/scripts/handoff_checks.sh).
+      - if: matrix.half == 'test-unit'
+        run: bash src/scripts/handoff_checks.sh tsan
+      # The core as a library between separate processes
+      # (src/transfer_driver.zig): five million messages, every byte
+      # compared, then every planted fault. The everyday count is in
+      # `ci -- test-unit`.
+      - if: matrix.half == 'test-sim'
+        run: ./zig/zig build test-transfer-full
 
   # The same suite on 64-bit ARM Linux. Shared memory between the
   # server and its sidecar processes depends on memory ordering that
@@ -157,12 +167,17 @@ jobs:
       # The server itself: that it starts, answers, and stops at a fault.
       - if: matrix.half == 'test-sim'
         run: ./zig/zig build test-integration
-      # Rule H on aarch64 (src/scripts/handoff_checks.sh): the hand-off
-      # as threads, natively and under ThreadSanitizer, the native poll's
-      # own, its read-only map, and every sequentially consistent load
-      # and store of its words compiled to ldar and stlr, counted exactly.
+      # The core's transfer test at its full count, on aarch64, where
+      # the order of two processes' stores is not the processor's gift.
+      - if: matrix.half == 'test-sim'
+        run: ./zig/zig build test-transfer-full
+      # Rule H on aarch64 (src/scripts/handoff_checks.sh): the rule as
+      # C11 threads, natively and under ThreadSanitizer, the controls of
+      # the core's own test under it, and every sequentially consistent
+      # load and store of the core's and the servers' words compiled to
+      # ldar and stlr, counted exactly.
       - if: matrix.half == 'test-unit'
-        run: bash src/scripts/handoff_checks.sh ruleh native disasm
+        run: bash src/scripts/handoff_checks.sh ruleh tsan disasm
 
   # The Rust SDK (packages/rust/sdk/) on the toolchain
   # packages/rust/rust-toolchain.toml pins: rustfmt, clippy with every
@@ -212,10 +227,9 @@ jobs:
   # Rule H, the shared-memory hand-off: what is not a Zig test
   # (src/scripts/handoff_checks.sh). The two models' output compared
   # with the committed one, the rule's rows safe and every control
-  # failing; ruleh.c and the native poll's hand-off natively and under
-  # ThreadSanitizer, with their controls required to fail each in its
-  # own way; the read-only map's fault; and the three litmus tests under
-  # herd7's RC11 model, with their controls. herd7 is built
+  # failing; ruleh.c natively and under ThreadSanitizer, with its
+  # controls required to fail; and the three litmus tests under herd7's
+  # RC11 model, with their controls. herd7 is built
   # from its source at a pinned commit: it has no Ubuntu package, and
   # opam's repository is not needed for it (Ubuntu ships its OCaml,
   # dune, menhir and zarith).
@@ -241,7 +255,7 @@ jobs:
           echo "HERD7_LIBDIR=$RUNNER_TEMP/herdtools7/herd/libdir" >> "$GITHUB_ENV"
       # Harmless where not needed (see test-arm64).
       - run: sudo sysctl -w vm.mmap_rnd_bits=28
-      - run: bash src/scripts/handoff_checks.sh models ruleh native litmus
+      - run: bash src/scripts/handoff_checks.sh models ruleh litmus
 
   # `ci -- clients` but for test-project, which is the next job.
   clients:

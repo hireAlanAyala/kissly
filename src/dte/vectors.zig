@@ -29,9 +29,11 @@ pub const Form = enum { text, binary };
 
 /// The files outside `packages/vectors/` written the same way: an SDK's
 /// source generated from the server's declarations, which its tests then
-/// compare with the vector files (`rust_constants.zig`).
+/// compare with the vector files (`rust_constants.zig`), and the core's C
+/// header, generated from the library's own types (`sidecar_core.zig`).
 const generated_sources = [_][]const u8{
     "packages/rust/sdk/src/protocol_generated.rs",
+    "packages/core/sidecar_core.h",
 };
 
 /// `generated` is the committed file at `path` (from the repository's

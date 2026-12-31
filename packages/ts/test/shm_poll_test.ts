@@ -1,20 +1,25 @@
 // What the native poll does with the request region, under rule H, the
-// hand-off (native/shm_handoff.h; shm_layout.json, handoff_region).
+// hand-off (shm_layout.json, handoff_region). The core keeps the rule
+// (src/dte/shm_process.zig), and native/shm.c is JavaScript's way to it.
 //
 // The test plays the server: it makes a region in /dev/shm as the server
 // leaves it, writes CALLs, owners and assignment numbers into it, and
-// looks at what the poll (native/shm.c, pollRequests) ran and stored:
+// looks at what the poll (pollRequests) ran and stored:
 // a CALL is run by the process its slot names, once; every assignment
 // it takes is finished, last, with `done`; one given up, or unreadable,
 // is finished with nothing and not run.
+//
+// A process holds only so many regions at once, so each handle is closed
+// by hand as its test ends (`regionEnd`): when Node collects one is not
+// for a test to count on.
 //
 // Run: npx tsx packages/ts/test/shm_poll_test.ts (Linux: /dev/shm)
 
 import { createRequire } from "node:module";
 import { unlinkSync, writeFileSync } from "node:fs";
 import { crcFrame } from "../src/shm_layout.ts";
-import { buildCallFrame, HandoffRegion } from "../src/protocol_generated.ts";
-import { answerChecked, ShmClient, nativeUnsupported } from "../src/shm_client.ts";
+import { buildCallFrame, frame_max, HandoffRegion } from "../src/protocol_generated.ts";
+import { answerChecked, nativeAbout, nativeUnsupported, ShmClient } from "../src/shm_client.ts";
 import {
   processWordsDiffer, serverApply, transportCases, transportRegion, transportRegionEnd,
 } from "./transport_vectors.ts";
@@ -34,8 +39,8 @@ function check(name: string, ok: boolean, detail = ""): void {
   }
 }
 
-// The smallest frame a region can have: one block.
-const frameMax = HandoffRegion.blockSize;
+// The one frame size a region can have: the native code refuses another.
+const frameMax = frame_max;
 const slotCount = 4;
 const slotSize = HandoffRegion.blockSize + frameMax * 2;
 const regionSize = HandoffRegion.regionHeaderSize + slotCount * slotSize;
@@ -43,7 +48,8 @@ const regionSize = HandoffRegion.regionHeaderSize + slotCount * slotSize;
 const mine = 0x1111_2222_3333_4444n;
 const other = 0x5555_6666_7777_8888n;
 
-interface Region { name: string; server: Buffer; next: bigint }
+/** `handles`: the processes' of the region that the test opened. */
+interface Region { name: string; server: Buffer; next: bigint; handles: any[] }
 
 let regions = 0;
 /** A fresh region, as the server makes it, and the server's view of it. */
@@ -55,10 +61,12 @@ function regionMake(): Region {
   bytes.writeUInt32LE(frameMax, 4);
   writeFileSync(`/dev/shm/${name}`, bytes);
   const server: Buffer = addon.mmapShm(`/${name}`, regionSize);
-  return { name, server, next: HandoffRegion.assignmentFirst };
+  return { name, server, next: HandoffRegion.assignmentFirst, handles: [] };
 }
 
+/** The test is done with the region: every handle on it closed. */
 function regionEnd(region: Region): void {
+  for (const handle of region.handles) addon.closeRegion(handle);
   unlinkSync(`/dev/shm/${region.name}`);
 }
 
@@ -95,18 +103,23 @@ function reclaim(region: Region, slot: number): void {
 }
 
 function open(region: Region, processId: bigint): any {
-  return addon.openRequests(`/${region.name}`, processId, HandoffRegion);
+  const handle = addon.openRequests(`/${region.name}`, processId, nativeAbout);
+  region.handles.push(handle);
+  return handle;
 }
 
-function resultOf(requestId: bigint): Uint8Array {
-  const result = Buffer.alloc(10);
+/** A RESULT of `length` bytes: [tag][request_id: 8 BE], then zeros. */
+function resultOf(requestId: bigint, length = 10): Uint8Array {
+  const result = Buffer.alloc(length);
   result[0] = 0x11;
   result.writeBigUInt64BE(requestId, 1);
   return result;
 }
 
 /** One poll; the request ids it was called back for. */
-function poll(client: any, answer: (requestId: bigint) => Uint8Array = resultOf): bigint[] {
+function poll(
+  client: any, answer: (requestId: bigint) => Uint8Array = (id) => resultOf(id),
+): bigint[] {
   const ran: bigint[] = [];
   addon.pollRequests(client, (_slot: number, _func: number, requestId: bigint, _args: Buffer) => {
     ran.push(requestId);
@@ -150,6 +163,22 @@ function poll(client: any, answer: (requestId: bigint) => Uint8Array = resultOf)
   regionEnd(region);
 }
 
+// --- The order of a poll: from the slot after the one served last, round
+// the region, so that no slot waits behind a busy one before it.
+{
+  const region = regionMake();
+  const client = open(region, mine);
+  publish(region, 1, mine, 14n);
+  check("slot 1 is served", poll(client).join() === "14");
+  publish(region, 0, mine, 15n);
+  publish(region, 2, mine, 16n);
+  publish(region, 3, mine, 17n);
+  const ran = poll(client);
+  check("the next poll starts at slot 2, and comes to slot 0 last", ran.join() === "16,17,15",
+    ran.join());
+  regionEnd(region);
+}
+
 // --- A process always has an id.
 {
   const region = regionMake();
@@ -163,16 +192,79 @@ function poll(client: any, answer: (requestId: bigint) => Uint8Array = resultOf)
   regionEnd(region);
 }
 
-// --- A layout that is not the addon's is refused.
+// --- JavaScript generated for one protocol, or one frame size, beside an
+// addon built for another: refused at the open, with both numbers.
+{
+  const { protocol } = nativeAbout;
+  for (const role of ["openRequests", "openWorkers"]) {
+    for (const [what, about] of [
+      ["protocol", { protocol: protocol + 1, frameMax }],
+      ["frame size", { protocol, frameMax: frameMax / 4 }],
+    ] as const) {
+      const region = regionMake();
+      let thrown = "";
+      try {
+        region.handles.push(addon[role](`/${region.name}`, mine, about));
+      } catch (e) {
+        thrown = String((e as Error).message);
+      }
+      check(`an addon of another build beside this JavaScript is refused: ${role}, ${what}`,
+        thrown.includes(
+          `generated for protocol ${about.protocol} and frames of ${about.frameMax} bytes`) &&
+          thrown.includes(`of protocol ${protocol} and frames of ${frameMax}:`) &&
+          thrown.includes("rebuild the native addon"), thrown || "opened");
+      regionEnd(region);
+    }
+  }
+}
+
+// --- A region is opened once by a process, and again once it is closed;
+// two processes' ids on one region are two. A closed handle reaches
+// nothing: every call on it throws.
 {
   const region = regionMake();
-  let thrown = "";
-  try {
-    addon.openRequests(`/${region.name}`, mine, { ...HandoffRegion, done: 40 });
-  } catch (e) {
-    thrown = String((e as Error).message);
+  const thrownBy = (f: () => unknown): string => {
+    try {
+      f();
+    } catch (e) {
+      return String((e as Error).message);
+    }
+    return "";
+  };
+  const first = open(region, mine);
+  const twice = thrownBy(() => open(region, mine));
+  check("opened twice as one process: refused", twice === `openRequests: this process has ` +
+    `/${region.name} open as process ${mine} already`, twice);
+  const second = open(region, other);
+  check("two ids on one region: both open",
+    poll(first).length === 0 && poll(second).length === 0);
+
+  addon.closeRegion(first);
+  region.handles.splice(region.handles.indexOf(first), 1);
+  publish(region, 0, mine, 18n);
+  for (const [name, f] of [
+    ["pollRequests", () => poll(first)],
+    ["processorYields", () => addon.processorYields(first)],
+    ["closeRegion", () => addon.closeRegion(first)],
+  ] as const) {
+    const thrown = thrownBy(f);
+    check(`${name} on a closed handle throws`, thrown === `${name}: the region is closed`,
+      thrown || "nothing thrown");
   }
-  check("a generated layout other than the addon's is refused", thrown.includes("layout"), thrown);
+  let ran: bigint[] = [];
+  const refused = thrownBy(() => { ran = poll(open(region, mine)); });
+  check("closed, it opens again, and runs its CALL", ran.join() === "18", refused);
+  regionEnd(region);
+}
+
+// --- A CALL of request id 0, which no server gives: not run.
+{
+  const region = regionMake();
+  const client = open(region, mine);
+  const assignment = publish(region, 0, mine, 0n);
+  check("a CALL of request id 0 is not run", poll(client).length === 0);
+  check("it is finished with nothing",
+    word(region, 0, HandoffRegion.done) === assignment && responseLen(region, 0) === 0);
   regionEnd(region);
 }
 
@@ -237,9 +329,39 @@ function poll(client: any, answer: (requestId: bigint) => Uint8Array = resultOf)
 
   // A result that fills the slot exactly is written.
   const full = publish(region, 1, mine, 41n);
-  poll(client, () => new Uint8Array(frameMax).fill(0x11));
+  poll(client, (requestId) => resultOf(requestId, frameMax));
   check("a result of the slot's size is written",
     responseLen(region, 1) === frameMax && word(region, 1, HandoffRegion.done) === full);
+  regionEnd(region);
+}
+
+// --- An answer to another request: nothing of it written, its CALL
+// finished with nothing, and a CALL that waits in another slot is not lost.
+{
+  const region = regionMake();
+  const client = open(region, mine);
+  const answered = publish(region, 0, mine, 45n);
+  const waiting = publish(region, 1, mine, 46n);
+  const ran: bigint[] = [];
+  let thrown = "";
+  try {
+    poll(client, (requestId) => {
+      ran.push(requestId);
+      return resultOf(requestId + 1n);
+    });
+  } catch (e) {
+    thrown = String((e as Error).message);
+  }
+  check("an answer with another request's id: the poll throws, naming its CALL",
+    thrown === "pollRequests: a result that does not begin with the request id of its CALL " +
+      "(45): not written, and the CALL is finished with nothing", thrown);
+  check("an answer with another request's id: its slot is finished with nothing",
+    word(region, 0, HandoffRegion.done) === answered && responseLen(region, 0) === 0);
+  check("the CALL in the next slot is not run by that poll, nor finished",
+    ran.join() === "45" && word(region, 1, HandoffRegion.done) === 0n, ran.join());
+  const next = poll(client);
+  check("the next poll runs it, and finishes it with its answer", next.join() === "46" &&
+    word(region, 1, HandoffRegion.done) === waiting && responseLen(region, 1) === 10, next.join());
   regionEnd(region);
 }
 
@@ -307,7 +429,9 @@ function poll(client: any, answer: (requestId: bigint) => Uint8Array = resultOf)
     const region = transportRegion(`framework-shm-poll-vectors-${process.pid}-${n}`, addon.mmapShm);
     const clients = new Map<string, any>();
     const client = (id: string) => {
-      if (!clients.has(id)) clients.set(id, addon.openRequests(`/${region.name}`, BigInt(id), HandoffRegion));
+      if (!clients.has(id)) {
+        clients.set(id, addon.openRequests(`/${region.name}`, BigInt(id), nativeAbout));
+      }
       return clients.get(id);
     };
     let ok = true;
@@ -351,6 +475,7 @@ function poll(client: any, answer: (requestId: bigint) => Uint8Array = resultOf)
       i = end;
     }
     if (ok) check(c.name, true);
+    for (const opened of clients.values()) addon.closeRegion(opened);
     transportRegionEnd(region);
   });
   check("every request case of the vectors", cases.length >= 9, String(cases.length));
@@ -368,7 +493,8 @@ function poll(client: any, answer: (requestId: bigint) => Uint8Array = resultOf)
   };
   const quoted = refused("$SHM");
   check("a variable no shell filled in is said to be that",
-    quoted.startsWith("the server's shared memory `$SHM` cannot be opened (shm_open ") &&
+    quoted.startsWith("the server's shared memory `$SHM` cannot be opened (openRequests: ") &&
+      quoted.includes("/dev/shm/$SHM: it cannot be opened: no server made it") &&
       quoted.includes(`write "$SHM" "$SOCK" in double quotes`), quoted);
   const missing = refused(`framework-none-${process.pid}`);
   check("a region no server made: who makes it",

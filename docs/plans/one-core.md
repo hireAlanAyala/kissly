@@ -85,14 +85,14 @@ Where each process's `waiting` word lives when there are several processes (the 
 
 - The busy decision: unit tests and a fuzzer against a model. Breaks: never leaves busy; retry does not double.
 - Simulation: the simulated sidecar sleeps at random; wakes dropped, late, doubled, false; a process dies while the server waits. Every request ends within a bound of ticks; same seed, same trace. Breaks: drop the look after storing `waiting`; send the wake before the publish; wake the wrong process.
-- C, two threads under ThreadSanitizer (beside `handoff_tsan.c`): the store-then-look order, either side swapped must fail.
+- Two threads under ThreadSanitizer (in `src/handoff_tsan_test.zig`): the store-then-look order, either side swapped must fail.
 - TypeScript, with a test that plays the server: woken, it answers; not woken, it answers by the bound and counts it; `waiting` set, one WAKE a poll; socket closed, it exits.
 - `test-project` held to one processor: a floor on requests a second, and an idle server under 1% of a core.
 
 ## First step, and the order
 
 1. On a rented machine, before any building: apply the patch, run `KISSLY_WAIT=auto` against unchanged code as REPORT.md did (two cores, 5 rounds, the three workloads, 99.9th percentiles), one core, a rate sweep 500 to 24,000 a second with even and random arrivals, 1 to 4 connections, plain cpuset, `--cpus=1`. Build only if two cores hold within 3%.
-2. Layout and protocol version: the words, the WAKE frame, vectors, the C header and its Zig twin, the ThreadSanitizer test (additive).
+2. Layout and protocol version: the words, the WAKE frame, vectors, the core, the ThreadSanitizer test (additive).
 3. The busy decision as its own file, with its tests (additive).
 4. Server and TypeScript adapter together (the one flip), simulation tests.
 5. Worker region. Then correct the header of `shm_bus.zig` and decision-shm-1rt-protocol.md.
