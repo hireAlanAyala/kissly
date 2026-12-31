@@ -553,6 +553,16 @@ const Run = struct {
                 .seed = run.options.seed,
                 .protocol = run.protocol,
                 .frame_max = try constant_read(run.arena, run.options.vectors, "frame_max"),
+                .limits = .{
+                    .writes_max = try constant_read(run.arena, run.options.vectors, "writes_max"),
+                    .cell_value_max = try constant_read(
+                        run.arena,
+                        run.options.vectors,
+                        "cell_value_max",
+                    ),
+                    .page_max = try constant_read(run.arena, run.options.vectors, "page_max"),
+                    .items_max = try constant_read(run.arena, run.options.vectors, "items_max"),
+                },
                 .fault = run.fault,
             });
         }

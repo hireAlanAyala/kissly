@@ -106,7 +106,29 @@ differ, this section holds.
   computer and not a measurement: freezing one row under a microsecond,
   50 rows about 9, 500 rows about 70; a copy for render several times
   that. To be measured on a rented machine if anyone wants it closed.
-- **Not built yet**: the limits, malformed CALLs, memory over a long run,
+- **Limits** (`limits`). A sixth action, `at_limit`, makes as much of one
+  thing as its request says. The kit asks for each exactly at its limit,
+  where the answer must carry all of it, and one past it, where the
+  request must be refused as over a limit: writes, a value's bytes, a
+  page's bytes, items. The numbers are the vectors' constants. Not asked
+  yet: the limits an action meets nowhere in this app (SQL's length, a
+  selector, a worker's, a packed file's) and a whole number past what a
+  language of one number type holds. Controls: a copy that makes one
+  less than asked, and one that never makes more than the limit.
+- **Unreadable CALLs** (`malformed`). Requests the long process answered
+  are asked of a new one with a CALL damaged in a way the protocol's
+  page says cannot be read: bytes missing from the first CALL or the
+  second, or a value whose type tag is none of the five. Each must be
+  refused as a CALL that cannot be read (class 4), and the same request,
+  whole, is then answered as before. This found two faults in
+  TypeScript, both mended: a first CALL cut short was read as a shorter
+  path or body, and rows cut short were read on into bytes an earlier
+  frame had left in the same buffer. Controls: TypeScript's adapter with
+  that answer changed on its way out, to another class and to a success.
+  Not asked yet: a damaged frame header, and bytes left over after a
+  CALL (TypeScript now refuses them after the row sets; the protocol's
+  page does not say so for a CALL, which is a question for the page).
+- **Not built yet**: memory over a long run,
   the kept answers (each naming its rule), the failure kinds, an author's
   three faults, the transfer test through an adapter's loop, the share
   through a real server. The app does not yet use everything the

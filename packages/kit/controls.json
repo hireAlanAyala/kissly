@@ -334,5 +334,67 @@
     ],
     "expect": "fails",
     "says": "was answered with a text request"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "limits"
+    ],
+    "expect": "passes",
+    "says": "limits          met"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "limits"
+    ],
+    "fault": [
+      {
+        "file": "src/at_limit.ts",
+        "find": "\"v\".repeat(ctx.data.n)",
+        "replace": "\"v\".repeat(ctx.data.n - 1)"
+      }
+    ],
+    "expect": "fails",
+    "says": "exactly the limit: the answer carries"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "limits"
+    ],
+    "fault": [
+      {
+        "file": "src/at_limit.ts",
+        "find": "for (let index = 0; index < ctx.data.n; index += 1)",
+        "replace": "for (let index = 0; index < Math.min(ctx.data.n, 16); index += 1)"
+      }
+    ],
+    "expect": "fails",
+    "says": "one past the limit, were not refused"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "malformed"
+    ],
+    "expect": "passes",
+    "says": "malformed       met"
+  },
+  {
+    "folder": "controls/unreadable",
+    "rules": [
+      "malformed"
+    ],
+    "expect": "fails",
+    "says": "refused, and not as a CALL that cannot be read"
+  },
+  {
+    "folder": "controls/unreadable-good",
+    "rules": [
+      "malformed"
+    ],
+    "expect": "fails",
+    "says": "answered as if it were good"
   }
 ]

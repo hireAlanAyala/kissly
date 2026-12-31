@@ -58,13 +58,15 @@ const actions_folder = "src";
 /// commands are given as `KIT_BUILD`.
 const build_folder = "kit_build";
 
-pub const Rule = enum { same_answer, no_leak, after_throw, nothing_left };
+pub const Rule = enum { same_answer, no_leak, after_throw, nothing_left, limits, malformed };
 
 pub const rule_ids = std.EnumArray(Rule, []const u8).init(.{
     .same_answer = "same-answer",
     .no_leak = "no-leak",
     .after_throw = "after-throw",
     .nothing_left = "nothing-left",
+    .limits = "limits",
+    .malformed = "malformed",
 });
 
 pub const Options = struct {
@@ -81,6 +83,7 @@ pub const Options = struct {
     seed: u64,
     protocol: u32,
     frame_max: u32,
+    limits: Limits,
     /// A control's planted fault: changes to the copy of the app.
     fault: []const forms.Replace = &.{},
     /// How many requests the long-lived process is asked.
@@ -121,7 +124,7 @@ const Action = struct {
     body: std.json.ArrayHashMap(BodyKind),
     rows: []const RowSet,
 
-    const BodyKind = enum { text, code, phase, place };
+    const BodyKind = enum { text, code, phase, place, limit, count };
     const CellKind = enum { text, integer, float_or_null, boolean, id };
     const RowSet = struct {
         key: []const u8,
@@ -131,12 +134,50 @@ const Action = struct {
     };
 };
 
-const App = struct { throws: []const u8, leaves: []const u8, actions: []const Action };
+const App = struct {
+    throws: []const u8,
+    leaves: []const u8,
+    limits: []const u8,
+    actions: []const Action,
+};
 
 /// Which request `question_make` makes: of any action asked of every
 /// process, of the one that throws (in that phase), of the one that leaves
 /// its text behind.
-const Ask = union(enum) { any, throws: usize, leaves };
+const Ask = union(enum) { any, throws: usize, leaves, limit: struct { what: usize, n: u32 } };
+
+/// What the action at the limits makes, as its request names it, and how
+/// the kit finds it in the answer: the request's text once for each, or
+/// one run of one letter.
+const limit_whats = [_][]const u8{ "writes", "value", "page", "items" };
+const LimitFound = union(enum) { texts, run: u8 };
+const limit_found = [limit_whats.len]LimitFound{ .texts, .{ .run = 'v' }, .{ .run = 'p' }, .texts };
+
+/// The limits an action can meet at a call, from the vectors' constants
+/// (`primitives.json`), in the order of `limit_whats`.
+pub const Limits = struct {
+    writes_max: u32,
+    cell_value_max: u32,
+    page_max: u32,
+    items_max: u32,
+
+    fn of(limits: *const Limits, what: usize) u32 {
+        return switch (what) {
+            0 => limits.writes_max,
+            1 => limits.cell_value_max,
+            2 => limits.page_max,
+            3 => limits.items_max,
+            else => unreachable,
+        };
+    }
+};
+const failure_class_limit = 3;
+const failure_class_unreadable = 4;
+
+/// A CALL made unreadable, in a way the protocol's page says it is: bytes
+/// missing from the first CALL or from the second, or a value of the rows
+/// whose type tag is none of the five.
+const Damage = enum { first_cut, second_cut, tag };
 
 /// One request the kit asks: its first CALL, and what its second is made
 /// of once the first is answered.
@@ -150,6 +191,8 @@ const Question = struct {
     /// The texts only this request holds: the visitor's own are in
     /// `Pipe.visitors`.
     marks: []const []const u8,
+    /// Where in `rows` the first value's type tag is, when there is a value.
+    tag_offset: ?usize = null,
 };
 
 const Visitor = struct {
@@ -238,6 +281,8 @@ const Pipe = struct {
         pipe.no_leak(questions, answers);
         try pipe.after_throw(&prng, questions);
         try pipe.nothing_left(&prng);
+        try pipe.limits(&prng);
+        try pipe.malformed(&prng, questions, answers);
         if (try long.end()) |words| return words;
         return null;
     }
@@ -457,6 +502,7 @@ const Pipe = struct {
             .any => pipe.action_draw(prng),
             .throws => pipe.action_throws(),
             .leaves => pipe.action_named(pipe.app.leaves),
+            .limit => pipe.action_named(pipe.app.limits),
         };
         const action = &pipe.app.actions[action_index];
         const visitor_index: u32 = @intCast(prng.index(pipe.visitors));
@@ -523,6 +569,8 @@ const Pipe = struct {
                         }
                     ]),
                     .place => try body.appendSlice(places[prng.index(&places)]),
+                    .limit => try body.appendSlice(limit_whats[ask.limit.what]),
+                    .count => try body.writer().print("{d}", .{ask.limit.n}),
                 }
                 try body.append('"');
             }
@@ -545,6 +593,7 @@ const Pipe = struct {
             const count: u32 = prng.int_inclusive(u32, if (set.all == 0) 1 else set.all);
             try rows.writer().writeInt(u32, count, .big);
             for (0..count) |_| {
+                if (question.tag_offset == null) question.tag_offset = rows.items.len;
                 for (set.columns) |column| switch (column.kind) {
                     .text => {
                         try rows.append(3);
@@ -584,6 +633,8 @@ const Pipe = struct {
             const index: u32 = @intCast(prng.index(pipe.app.actions));
             // Asked by its own rule only: a copy of the app may not have it.
             if (std.mem.eql(u8, pipe.app.actions[index].name, pipe.app.leaves)) continue;
+            // Asked by its own rule only: what it makes is its request's.
+            if (std.mem.eql(u8, pipe.app.actions[index].name, pipe.app.limits)) continue;
             const throws = std.mem.eql(u8, pipe.app.actions[index].name, pipe.app.throws);
             if (!throws or prng.int_inclusive(u8, 3) == 0) return index;
         }
@@ -891,6 +942,166 @@ const Pipe = struct {
         });
         assert(words != null or refused + answered == asked.len);
     }
+
+    /// Each thing an action can make too much of, asked for exactly at its
+    /// limit, where the answer carries all of it, and one past it, where
+    /// the adapter refuses the request as over a limit. The process goes
+    /// on answering between them.
+    fn limits(pipe: *Pipe, prng: *stdx.PRNG) !void {
+        const finding = &pipe.findings;
+        var process = Process.start(pipe) catch |err| {
+            finding.set(.limits, .{ .verdict = .not_met, .words = pipe.start_words(err) });
+            return;
+        };
+        if (try process.ready_refusal()) |words| {
+            process.kill();
+            finding.set(.limits, .{ .verdict = .not_met, .words = words });
+            return;
+        }
+        var words: ?[]const u8 = null;
+        var asked: u32 = 0;
+        for (limit_whats, limit_found, 0..) |what, found, index| {
+            if (words != null) break;
+            const max = pipe.options.limits.of(index);
+            assert(max > 0);
+            for ([_]u32{ max, max + 1 }) |n| {
+                const question = try pipe.question_make(prng, .{ .limit = .{
+                    .what = index,
+                    .n = n,
+                } });
+                const answer = process.ask(&question) catch |err| {
+                    words = print(pipe.arena, "{d} {s} had no answer: {s}", .{
+                        n, what, process.why(err),
+                    });
+                    break;
+                };
+                const last = answer.second orelse {
+                    words = print(pipe.arena, "the request for {d} {s} did not reach its " ++
+                        "handle", .{ n, what });
+                    break;
+                };
+                asked += 1;
+                if (n > max) {
+                    const class = answer.failure_class();
+                    if (class != null and class.? == failure_class_limit) continue;
+                    words = print(pipe.arena, "{d} {s}, one past the limit, {s}", .{
+                        n, what, if (class == null)
+                            "were not refused"
+                        else
+                            "were refused, and not as over a limit",
+                    });
+                    break;
+                }
+                const carried: usize = if (last[0] != flag_success) 0 else switch (found) {
+                    .texts => std.mem.count(u8, last, question.marks[0]),
+                    .run => |letter| run_longest(last, letter),
+                };
+                if (carried != max) {
+                    words = print(pipe.arena, "{d} {s}, exactly the limit: {s}", .{
+                        max, what, if (last[0] != flag_success)
+                            "refused"
+                        else
+                            print(pipe.arena, "the answer carries {d}", .{carried}),
+                    });
+                    break;
+                }
+            }
+        }
+        if (try process.end()) |ended| words = words orelse ended;
+        const of = &pipe.options.limits;
+        finding.set(.limits, if (words) |said| .{
+            .verdict = .not_met,
+            .words = print(pipe.arena, "{s} (seed {d})", .{ said, pipe.options.seed }),
+        } else .{
+            .verdict = .met,
+            .words = print(pipe.arena, "{d} writes, a value of {d} bytes, a page of {d} bytes " ++
+                "and {d} items are carried whole, and one more of each is refused as over a " ++
+                "limit; not asked yet: the other limits", .{
+                of.writes_max, of.cell_value_max, of.page_max, of.items_max,
+            }),
+        });
+        assert(words != null or asked == 2 * limit_whats.len);
+    }
+
+    /// Requests the long-lived process answered, asked of a new one with a
+    /// CALL made unreadable: each is answered with a failure that says the
+    /// CALL could not be read, and the request asked after it is answered
+    /// as it was.
+    fn malformed(
+        pipe: *Pipe,
+        prng: *stdx.PRNG,
+        questions: []const Question,
+        answers: []const Answered,
+    ) !void {
+        const finding = &pipe.findings;
+        var process = Process.start(pipe) catch |err| {
+            finding.set(.malformed, .{ .verdict = .not_met, .words = pipe.start_words(err) });
+            return;
+        };
+        if (try process.ready_refusal()) |words| {
+            process.kill();
+            finding.set(.malformed, .{ .verdict = .not_met, .words = words });
+            return;
+        }
+        const throwing = pipe.action_throws();
+        var words: ?[]const u8 = null;
+        var damaged = std.EnumArray(Damage, u32).initFill(0);
+        var tries: u32 = 0;
+        const wanted = pipe.options.probes;
+        var asked: u32 = 0;
+        while (asked < wanted and words == null) : (tries += 1) {
+            // Enough of the long run's requests can take each damage, or the
+            // app has changed under this test.
+            assert(tries < wanted * 100);
+            const index = prng.index(questions);
+            const question = &questions[index];
+            const kind = prng.enum_uniform(Damage);
+            if (question.action == throwing) continue;
+            if (kind != .first_cut and answers[index].second == null) continue;
+            if (kind == .tag and question.tag_offset == null) continue;
+            const name = pipe.app.actions[question.action].name;
+            const answer = process.ask_damaged(question, kind, prng) catch |err| {
+                words = print(pipe.arena, "a CALL of .{s} made unreadable ({s}) had no " ++
+                    "answer: {s}", .{ name, @tagName(kind), process.why(err) });
+                break;
+            };
+            asked += 1;
+            damaged.getPtr(kind).* += 1;
+            const class = answer.failure_class();
+            if (class == null or class.? != failure_class_unreadable) {
+                words = print(pipe.arena, "a CALL of .{s} made unreadable ({s}) was {s}", .{
+                    name, @tagName(kind), if (class == null)
+                        "answered as if it were good"
+                    else
+                        "refused, and not as a CALL that cannot be read",
+                });
+                break;
+            }
+            // The same request, whole: as the long-lived process answered it.
+            const after = process.ask(question) catch |err| {
+                words = print(pipe.arena, "the request after a CALL made unreadable had no " ++
+                    "answer: {s}", .{process.why(err)});
+                break;
+            };
+            if (!after.same(&answers[index])) {
+                words = print(pipe.arena, "request {d} (.{s}) had another answer after a CALL " ++
+                    "made unreadable ({s})", .{ index + 1, name, @tagName(kind) });
+            }
+        }
+        if (try process.end()) |ended| words = words orelse ended;
+        finding.set(.malformed, if (words) |said| .{
+            .verdict = .not_met,
+            .words = print(pipe.arena, "{s} (seed {d})", .{ said, pipe.options.seed }),
+        } else .{
+            .verdict = .met,
+            .words = print(pipe.arena, "{d} CALLs made unreadable (bytes missing from a first " ++
+                "CALL or a second, a value with no type's tag): each was refused as a CALL " ++
+                "that cannot be read, and the request asked after it was answered as before; " ++
+                "not asked yet: a damaged frame, and bytes left over", .{asked}),
+        });
+        assert(words != null or asked == wanted);
+        if (words == null) for (damaged.values) |count| assert(count > 0);
+    }
 };
 
 /// The adapter's replay command, running: CALLs in, answers out.
@@ -962,7 +1173,23 @@ const Process = struct {
     /// One request: its first CALL, and the second when the first answer
     /// goes on to one, made of that answer's operation, id and data.
     fn ask(process: *Process, question: *const Question) !Answered {
+        return process.ask_damaged(question, null, null);
+    }
+
+    /// As `ask`, with one of the request's CALLs made unreadable.
+    fn ask_damaged(
+        process: *Process,
+        question: *const Question,
+        damage: ?Damage,
+        prng: ?*stdx.PRNG,
+    ) !Answered {
         const arena = process.pipe.arena;
+        if (damage != null and damage.? == .first_cut) {
+            const cut = call_header_size("route_prefetch") +
+                prng.?.index(question.first[call_header_size("route_prefetch")..]);
+            try process.send(question.first[0..cut]);
+            return .{ .first = try process.result(), .second = null };
+        }
         try process.send(question.first);
         const first = try process.result();
         if (first.len == 0 or first[0] != flag_success) return .{ .first = first, .second = null };
@@ -979,7 +1206,20 @@ const Process = struct {
         try sized(&second, first[21..][0..body_len]);
         try second.writer().writeInt(u16, 0, .big); // No packed files.
         try second.appendSlice(question.rows);
-        try process.send(second.items);
+        var sent: []u8 = second.items;
+        if (damage) |kind| switch (kind) {
+            .first_cut => unreachable,
+            .second_cut => {
+                const header = call_header_size("handle_render");
+                sent = sent[0 .. header + prng.?.index(sent[header..])];
+            },
+            .tag => {
+                // Any byte that is not a tag: 0, or above the five.
+                const tag = &sent[sent.len - question.rows.len + question.tag_offset.?];
+                tag.* = if (prng.?.boolean()) 0 else prng.?.int_inclusive(u8, 255 - 6) + 6;
+            },
+        };
+        try process.send(sent);
         return .{ .first = first, .second = try process.result() };
     }
 
@@ -1106,6 +1346,11 @@ const Process = struct {
 };
 
 /// `[tag][request id: u64 BE][name_len: u16 BE][name]`: a CALL up to its args.
+/// `[tag][request id: 8][name's length: 2][name]`.
+fn call_header_size(name: []const u8) usize {
+    return 1 + 8 + 2 + name.len;
+}
+
 fn call_header(frame: *std.ArrayList(u8), name: []const u8) !void {
     try frame.append(tag_call);
     try frame.writer().writeInt(u64, request_id, .big);
@@ -1120,6 +1365,17 @@ fn sized(frame: *std.ArrayList(u8), given: []const u8) !void {
 
 /// A text no other request has: letters that are no hex digit, so that it
 /// is never part of an id.
+/// The longest run of `letter` in `bytes`.
+fn run_longest(bytes: []const u8, letter: u8) usize {
+    var longest: usize = 0;
+    var length: usize = 0;
+    for (bytes) |byte| {
+        length = if (byte == letter) length + 1 else 0;
+        longest = @max(longest, length);
+    }
+    return longest;
+}
+
 fn mark_make(
     arena: std.mem.Allocator,
     prng: *stdx.PRNG,

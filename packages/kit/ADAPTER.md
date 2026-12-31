@@ -83,8 +83,8 @@ when the two differ.
 | `nothing-left` | nothing a phase leaves behind reaches another request by way of what the framework gives it | the kit checks it |
 | `phase-says` | every phase says what happens next, by its return or through db and page; a phase that says nothing, or passes an error up, fails its request and nothing is saved | the kit will check it; not yet: the kit's app has no action whose helper fails and whose phase settles it yet |
 | `after-bug` | where a bug ends the process, only the request it was answering fails: no half answer is written, and the process that takes its place answers the next as before | the kit will check it; not yet: it is built with the share through a real server |
-| `limits` | a value exactly at each limit is carried, and one past it is refused | the kit will check it; not yet: the requests at each limit, and one past it, are not written yet |
-| `malformed` | malformed input is refused, and never answered as if it were good | the kit will check it; not yet: the damaged CALLs are not sent over the pipe yet |
+| `limits` | what an action makes exactly at a limit is carried whole, and one past it is refused as over a limit | the kit checks it |
+| `malformed` | a CALL that cannot be read is refused as one, never answered as if it were good, and the request after it is answered as before | the kit checks it |
 | `memory` | its memory stays flat over a long run of CALLs | the kit will check it; not yet: the long run that measures memory is not written yet |
 | `behaviour` | the kit's app, written in it, passes the shared tests | the kit will check it; not yet: the shared tests of the kit's app are not written yet |
 | `failure` | READY only when it can answer; it ends when its socket closes; it leaves nothing behind; killed, the next one starts | the kit will check it; not yet: the failure kinds are not built yet |

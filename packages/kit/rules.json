@@ -168,19 +168,17 @@
       "id": "limits",
       "kind": "checked",
       "class": "correctness",
-      "rule": "a value exactly at each limit is carried, and one past it is refused",
-      "planted": "by the kit's controls",
-      "tested": false,
-      "owed": "the requests at each limit, and one past it, are not written yet"
+      "rule": "what an action makes exactly at a limit is carried whole, and one past it is refused as over a limit",
+      "planted": "by the kit: copies of the app that make one less than asked, or never more than the limit",
+      "tested": true
     },
     {
       "id": "malformed",
       "kind": "checked",
       "class": "correctness",
-      "rule": "malformed input is refused, and never answered as if it were good",
-      "planted": "by the kit's controls",
-      "tested": false,
-      "owed": "the damaged CALLs are not sent over the pipe yet"
+      "rule": "a CALL that cannot be read is refused as one, never answered as if it were good, and the request after it is answered as before",
+      "planted": "by the kit: adapters whose answer to an unreadable CALL is changed on its way out",
+      "tested": true
     },
     {
       "id": "memory",

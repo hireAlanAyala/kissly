@@ -687,18 +687,30 @@ function buildResult(requestId: bigint, flag: number, data: Uint8Array): Uint8Ar
 // all SQL declarations. The server executes the SQL and sends
 // rows back in the handle_render CALL (second half).
 
+/// A route_prefetch CALL whose bytes after the context are not exactly
+/// what its lengths say: `part` is what they do not hold.
+function routePrefetchUnreadable(length: number, part: string): Error {
+  return unreadableError(new Error(
+    `a route_prefetch CALL of ${length} bytes after its context does not hold exactly ${part}`));
+}
+
 function dispatchRoutePrefetch(
   requestId: bigint, context: RequestContext, args: Uint8Array,
 ): Uint8Array {
   // A request: it has a visitor (answer.ts, operationContextRead).
   if (context.visitor === null) return failureResult(requestId, "route_prefetch: no visitor");
   // After the context: [method:1][path_len:2 BE][path][body_len:2 BE][body]
+  // Every byte is accounted for. A CALL cut short would otherwise be read
+  // as a shorter path or body, and answered as if it were the request.
   const dv = new DataView(args.buffer, args.byteOffset, args.byteLength);
   let pos = 0;
+  if (args.length < 1 + 2) throw routePrefetchUnreadable(args.length, "its method and path");
   const method = args[pos]; pos += 1;
   const pathLen = dv.getUint16(pos, false); pos += 2;
+  if (args.length < pos + pathLen + 2) throw routePrefetchUnreadable(args.length, "its path");
   const path = _decoder.decode(args.subarray(pos, pos + pathLen)); pos += pathLen;
   const bodyLen = dv.getUint16(pos, false); pos += 2;
+  if (args.length !== pos + bodyLen) throw routePrefetchUnreadable(args.length, "its body");
   const body = _decoder.decode(args.subarray(pos, pos + bodyLen));
 
   const methodStr = methodNames[method];
@@ -826,6 +838,15 @@ function _budgetReport() {
   );
 }
 
+/// A handle_render CALL holds `bytes` more at `pos`, or it cannot be read:
+/// `part` is what would be missing. A CALL cut short is not read as a
+/// shorter one.
+function handleRenderHolds(args: Uint8Array, pos: number, bytes: number, part: string): void {
+  if (pos + bytes <= args.length) return;
+  throw unreadableError(new Error(
+    `a handle_render CALL of ${args.length} bytes after its context ends before ${part}`));
+}
+
 function dispatchHandleRender(
   requestId: bigint, context: RequestContext, args: Uint8Array,
 ): Uint8Array {
@@ -837,6 +858,7 @@ function dispatchHandleRender(
   // Parse, after the context: [operation:2 BE][id:16 LE][route_len:2 BE]
   //   [method:1][path][params_len:2 BE][params][body_len:2 BE][body]
   //   [packs_len:2 BE][packs][row_set_count:1][row_sets...]
+  handleRenderHolds(args, pos, 2 + 16 + 2, "its action, id and route");
   const opValue = dv.getUint16(pos, false); pos += 2;
   const opName = reverseOpMap[opValue];
   if (!opName) {
@@ -865,6 +887,7 @@ function dispatchHandleRender(
   // it would have been given on 2-RT. Absent (route_len 0) when `route`
   // already ran: id and data are final.
   const routeLen = dv.getUint16(pos, false); pos += 2;
+  handleRenderHolds(args, pos, routeLen + 2, "its route and parameters");
   // A request has a visitor. A cron's run and an operation a worker
   // submitted have no browser, and no request: no route section.
   const browser = context.visitor !== null;
@@ -879,16 +902,19 @@ function dispatchHandleRender(
   // before `route` could say what the id and data are. Empty when
   // there is no route section.
   const paramsLen = dv.getUint16(pos, false); pos += 2;
+  handleRenderHolds(args, pos, paramsLen + 2, "its parameters and body");
   const serverParams = args.subarray(pos, pos + paramsLen);
   pos += paramsLen;
 
   const bodyLen = dv.getUint16(pos, false); pos += 2;
+  handleRenderHolds(args, pos, bodyLen + 2, "its body and packed files");
   const bodyStr = bodyLen > 0 ? _decoder.decode(args.subarray(pos, pos + bodyLen)) : "";
   pos += bodyLen;
 
   // The fields of the body that are packed files of this server: said by
   // the server, which alone can tell (packs.ts).
   const packsLen = dv.getUint16(pos, false); pos += 2;
+  handleRenderHolds(args, pos, packsLen, "its packed files");
   const packNames = packsLen > 0 ? packNamesRead(args, pos, packsLen) : _noPackNames;
   pos += packsLen;
 

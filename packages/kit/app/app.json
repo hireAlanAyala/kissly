@@ -1,6 +1,7 @@
 {
   "throws": "throw_at",
   "leaves": "leave_behind",
+  "limits": "at_limit",
   "actions": [
     {
       "name": "get_item",
@@ -72,6 +73,16 @@
       "path": "/leave",
       "query": [],
       "body": { "on": "place", "text": "text" },
+      "rows": [
+        { "key": "first", "all": 0, "columns": [{ "name": "name", "kind": "text" }] }
+      ]
+    },
+    {
+      "name": "at_limit",
+      "method": "post",
+      "path": "/limit",
+      "query": [],
+      "body": { "what": "limit", "n": "count", "text": "text" },
       "rows": [
         { "key": "first", "all": 0, "columns": [{ "name": "name", "kind": "text" }] }
       ]

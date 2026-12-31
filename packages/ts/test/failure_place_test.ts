@@ -53,7 +53,7 @@ const OperationValues = Object.fromEntries(names.map((name, index) => [name, ind
 /** A handle_render CALL frame, its route already run, with one row set of
  *  no rows: the prefetch's `item`. */
 function callFrame(requestId: bigint, operation: string): Buffer {
-  const args = Buffer.alloc(operation_context_size + 2 + 16 + 2 + 2 + 2 + 2 + 1 + 2 + 2 + 4 + 1 + 4);
+  const args = Buffer.alloc(operation_context_size + 2 + 16 + 2 + 2 + 2 + 2 + 1 + 2 + 2 + 4 + 4);
   args.writeBigUInt64BE(1_765_000_000_123_456n, 0);
   args[8] = 0xab; // a visitor
   args.fill(0x5e, 40, 72); // the seed

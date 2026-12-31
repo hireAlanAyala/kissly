@@ -738,6 +738,11 @@ export function prefetchedRead(
     prefetched[info.key] = info.mode === "query" ? (rows.length > 0 ? rows[0] : null) : rows;
     names.push(info.key);
   }
+  // The row sets end the CALL: bytes after them are not ours to pass over.
+  if (pos !== args.length) {
+    throw unreadableError(new Error(
+      `.${operation}: ${args.length - pos} bytes are left after the CALL's row sets`));
+  }
   checkedMake(prefetched, checkedPrototype({ what: "ctx.prefetched", noun: "query" }, names));
   return prefetched;
 }
