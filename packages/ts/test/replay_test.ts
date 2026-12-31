@@ -2,7 +2,7 @@
 // given to the handlers again, through the function the live sidecar
 // answers with (src/dispatch.ts).
 //
-// In this process: a CALL frame is read as the native poll reads one;
+// In this process: a CALL frame is read as the native take reads one;
 // the same CALL gives the same bytes, from one dispatch or another; a
 // handler that reads state kept at the top of its module gives another
 // answer the second time, which is what replay's comparison catches; a
@@ -120,12 +120,12 @@ function callFrame(requestId: bigint, operation: string, body: string): Uint8Arr
 const reports: Array<{ reason: string; error: unknown }> = [];
 const report = (reason: string, error: unknown) => { reports.push({ reason, error }); };
 
-// --- A CALL frame is read as the native poll reads it.
+// --- A CALL frame is read as the native take reads it.
 {
   const frame = callFrame(42n, "echo", "{\"name\":\"pear\"}");
   const call = callFrameRead(frame);
   check("a CALL's request id", call.requestId === 42n, String(call.requestId));
-  check("a CALL's function, by the native poll's index", call.funcIndex === 4 &&
+  check("a CALL's function, by the native take's number", call.funcIndex === 4 &&
     call.name === "handle_render", `${call.funcIndex} ${call.name}`);
   check("a CALL's args follow its name", call.args.length === frame.length - 11 - 13);
   let refused = "";

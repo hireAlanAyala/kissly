@@ -1,6 +1,6 @@
 // worker_slot.ts: a worker process holds its slots under rule H, the
 // hand-off, through the native code (native/shm.c, over the core that keeps
-// the rule, src/dte/shm_process.zig):
+// the rule, src/sidecar_core.zig):
 // it takes a CALL assigned to it and no other, hands the turn over with
 // each QUERY and takes it back with the server's reply, sees a stop,
 // and finishes with `done`, last.
@@ -17,15 +17,17 @@
 //
 // Run: npx tsx packages/ts/test/worker_slot_test.ts (Linux: /dev/shm)
 
+import { spawnSync } from "node:child_process";
 import { unlinkSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { workerSlotsOpen, type WorkerCall, type WorkerSlots } from "../src/worker_slot.ts";
 import {
   processWordsDiffer, serverApply, transportCases, transportRegion, transportRegionEnd,
 } from "./transport_vectors.ts";
 import { crcFrame } from "../src/shm_layout.ts";
-import { shmAddon } from "../src/shm_client.ts";
+import { nativeAbout, shmAddon } from "../src/shm_client.ts";
 import {
-  buildCallFrame, frame_max, HandoffRegion, worker_processes_max,
+  buildCallFrame, frame_max, HandoffRegion, worker_processes_max, worker_queries_max,
 } from "../src/protocol_generated.ts";
 
 let failed = 0;
@@ -109,6 +111,14 @@ function thrownBy(f: () => unknown): string {
   return "";
 }
 
+/** What a QUERY is refused with while one stands. */
+const stands = "query: a QUERY is not this run's to hand over: the last handed over has its " +
+  "reply not taken; one stands at a time, each after the reply to the one before is taken";
+/** What `call` is refused with for a run that finished, or was never this
+ *  process's. */
+const notHeld = (call: string) => `${call}: the CALL of this ticket is not held: it was ` +
+  "finished, or was never this process's";
+
 // The query ran (outcome 0), and `rows` stand for its row set: the
 // slots look at no more than the header.
 function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer {
@@ -127,16 +137,16 @@ function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer
   const slots = slotsOpen(region, mine);
   check("the region's slots and area", slots.slotCount === 2 && slots.frameMax === frameMax);
   check("an empty slot gives nothing", slots.take() === null);
-  const g = publish(region, 1, mine, 77n, "charge_payment");
+  publish(region, 1, mine, 77n, "charge_payment");
   const call = slots.take();
   check("a slot assigned to this process gives its CALL", call !== null && call.slot === 1 &&
-    call.assignment === g && call.requestId === 77n);
+    call.requestId === 77n && call.ticket.length === 2 && call.ticket[1] === 77n);
   check("its name and args, copies", call !== null &&
     decoder.decode(call.name) === "charge_payment" &&
     Buffer.from(call.args).equals(Buffer.from([1, 2, 3, 4])));
   check("taken once", slots.take() === null);
   check("nothing stored by the take", word(region, 1, HandoffRegion.done) === 0n);
-  check("the slot held", call !== null && slots.held(call));
+  check("the slot held: not collected", call !== null && !slots.collected(call));
   // The copy is the process's: the server's bytes may change under it
   // (they do not, under the rule; a test may).
   region.buf.fill(0xAA, headerOf(1) + HandoffRegion.requestAreaOffset,
@@ -198,45 +208,47 @@ function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer
   const g = publish(region, 0, mine, 20n, "w");
   const call = slots.take() as WorkerCall;
   const query = Buffer.from([0x12, 0, 0, 0, 0, 0, 0, 0, 20, 0, 0, 0, 1, 0x41, 0, 0]);
+  const unanswered = "reply: no QUERY of this run stands unanswered";
   check("no reply looked for before a QUERY stands",
-    thrownBy(() => slots.reply(call, 1, 0)).includes("stands unanswered"));
-  check("the first QUERY stands", slots.query(call, 1, query));
+    thrownBy(() => slots.reply(call)) === unanswered);
+  check("the first QUERY stands", slots.query(call, query));
   check("turn = g + 1", word(region, 0, HandoffRegion.turn) === g + 1n);
   const at = headerOf(0) + HandoffRegion.requestAreaOffset + frameMax;
   check("in the answer area, with its length and CRC", responseLen(region, 0) === query.length &&
     region.buf.subarray(at, at + query.length).equals(query) &&
     region.buf.readUInt32LE(headerOf(0) + HandoffRegion.responseCrc) ===
       crcFrame(query.length, query));
-  check("still waiting", slots.reply(call, 1, 0).kind === "waiting");
+  check("still waiting", slots.reply(call).kind === "waiting");
   // The server's turn: its QUERY_RESULT, then reply = g + 1.
   requestWrite(region, 0, queryResult(20n, 0, [9, 8]));
   wordSet(region, 0, HandoffRegion.reply, g + 1n);
-  const reply = slots.reply(call, 1, 0);
+  const reply = slots.reply(call);
   check("the answer: a copy of the QUERY_RESULT", reply.kind === "answer" &&
     Buffer.from(reply.frame).equals(queryResult(20n, 0, [9, 8])));
   check("an answer is taken once",
-    thrownBy(() => slots.reply(call, 1, 0)).includes("stands unanswered"));
-  // The second: its own exchange, g + 2.
-  check("the second QUERY stands at g + 2", slots.query(call, 2, query) &&
+    thrownBy(() => slots.reply(call)) === unanswered);
+  // The second, of query id 1: its own exchange, g + 2.
+  query.writeUInt16BE(1, 9);
+  check("the second QUERY stands at g + 2", slots.query(call, query) &&
     word(region, 0, HandoffRegion.turn) === g + 2n);
-  check("a reply of the first is not the second's", slots.reply(call, 2, 1).kind === "waiting");
+  check("a reply of the first is not the second's", slots.reply(call).kind === "waiting");
   // The stop, with an answer standing: cancel is looked at first.
   requestWrite(region, 0, queryResult(20n, 1, []));
   wordSet(region, 0, HandoffRegion.reply, g + 2n);
   check("not cancelled", !slots.cancelled(call));
   wordSet(region, 0, HandoffRegion.cancel, g);
   check("cancelled", slots.cancelled(call));
-  check("a stop and an answer both standing: stopped", slots.reply(call, 2, 1).kind === "stopped");
+  check("a stop and an answer both standing: stopped", slots.reply(call).kind === "stopped");
   const turn = word(region, 0, HandoffRegion.turn);
   check("no QUERY after one whose answer was not taken, nothing stored",
-    thrownBy(() => slots.query(call, 3, query)).includes("not this run's to hand over") &&
+    thrownBy(() => slots.query(call, query)) === stands &&
     word(region, 0, HandoffRegion.turn) === turn);
   slots.finishNothing(call);
   check("finished with nothing: done = g, no bytes", word(region, 0, HandoffRegion.done) === g &&
     responseLen(region, 0) === 0);
-  check("held until the server takes it back", slots.held(call));
+  check("not collected until the server takes it back", !slots.collected(call));
   wordSet(region, 0, HandoffRegion.assignment, 0n);
-  check("then not", !slots.held(call));
+  check("then it is", slots.collected(call));
   regionEnd(region);
 }
 
@@ -250,10 +262,10 @@ function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer
   const query = Buffer.from([0x12, 0, 0, 0, 0, 0, 0, 0, 22, 0, 0, 0, 1, 0x41, 0, 0]);
   const answerTo = (k: number, frame: Buffer): Uint8Array => {
     query.writeUInt16BE(k - 1, 9);
-    slots.query(call, k, query);
+    slots.query(call, query);
     requestWrite(region, 0, frame);
     wordSet(region, 0, HandoffRegion.reply, g + BigInt(k));
-    const reply = slots.reply(call, k, k - 1);
+    const reply = slots.reply(call);
     return reply.kind === "answer" ? reply.frame : new Uint8Array(0);
   };
   const frame1 = queryResult(22n, 0, [1, 1, 1, 1, 1, 1, 1, 1]);
@@ -283,7 +295,7 @@ function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer
   const query = Buffer.from([0x12, 0, 0, 0, 0, 0, 0, 0, 25, 0, 0, 0, 1, 0x41, 0, 0]);
   check("a stop, and no QUERY stands: the first refused, nothing stored", (() => {
     wordSet(region, 0, HandoffRegion.cancel, g);
-    return !slots.query(call, 1, query) && word(region, 0, HandoffRegion.turn) === 0n;
+    return !slots.query(call, query) && word(region, 0, HandoffRegion.turn) === 0n;
   })());
   slots.finishNothing(call);
   regionEnd(region);
@@ -309,14 +321,14 @@ function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer
     const g = publish(region, 0, mine, requestId, "w");
     const call = slots.take() as WorkerCall;
     query.writeBigUInt64BE(call.requestId, 1);
-    slots.query(call, 1, query);
+    slots.query(call, query);
     frame.writeBigUInt64BE(what === "another request's id" ? call.requestId + 1n : call.requestId,
       1);
     requestWrite(region, 0, frame);
     spoil();
     wordSet(region, 0, HandoffRegion.reply, g + 1n);
-    check(`${what}: broken`, slots.reply(call, 1, 0).kind === "broken");
-    check(`${what}: the turn the process's again`, slots.query(call, 2, query) &&
+    check(`${what}: broken`, slots.reply(call).kind === "broken");
+    check(`${what}: the turn the process's again`, slots.query(call, query) &&
       word(region, 0, HandoffRegion.turn) === g + 2n);
     wordSet(region, 0, HandoffRegion.cancel, g);
     slots.finishNothing(call);
@@ -324,9 +336,9 @@ function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer
   regionEnd(region);
 }
 
-// --- One QUERY stands at a time, each the next: k out of order is
-// refused, and nothing is stored (rule H: the answer area is the
-// server's from `turn = g + k` to `reply = g + k`).
+// --- One QUERY stands at a time: another is refused, and nothing is
+// stored (rule H: the answer area is the server's from `turn = g + k` to
+// `reply = g + k`).
 {
   console.log("a QUERY out of turn:");
   const region = regionMake();
@@ -338,38 +350,39 @@ function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer
   const at = headerOf(0) + HandoffRegion.requestAreaOffset + frameMax;
   const unchanged = (turn: bigint, bytes: Buffer) => word(region, 0, HandoffRegion.turn) === turn &&
     region.buf.subarray(at, at + bytes.length).equals(bytes);
-  check("the second before the first: refused",
-    thrownBy(() => slots.query(call, 2, other)).includes("not this run's to hand over") &&
-    word(region, 0, HandoffRegion.turn) === 0n && responseLen(region, 0) === 0);
-  check("the first stands", slots.query(call, 1, query));
-  check("the first again, while it stands: refused, nothing stored",
-    thrownBy(() => slots.query(call, 1, other)).includes("not this run's") &&
-    unchanged(g + 1n, query));
+  check("the first stands", slots.query(call, query));
   check("the second while the first stands: refused, nothing stored",
-    thrownBy(() => slots.query(call, 2, other)).includes("its reply not taken") &&
-    unchanged(g + 1n, query));
+    thrownBy(() => slots.query(call, other)) === stands && unchanged(g + 1n, query));
   // Answered by the server, and the answer not yet taken: still the
   // first's turn.
   requestWrite(region, 0, queryResult(40n, 0, []));
   wordSet(region, 0, HandoffRegion.reply, g + 1n);
   check("the second, the first answered and its answer not taken: refused",
-    thrownBy(() => slots.query(call, 2, other)).includes("its reply not taken") &&
-    unchanged(g + 1n, query));
-  check("a look for the second's answer while the first stands: refused",
-    thrownBy(() => slots.reply(call, 2, 1)).includes("stands unanswered"));
-  check("the first's answer taken", slots.reply(call, 1, 0).kind === "answer");
-  check("one skipped: refused", thrownBy(() => slots.query(call, 3, other)).includes("not this run's") &&
-    unchanged(g + 1n, query));
-  check("the second, next: stands", slots.query(call, 2, other) && unchanged(g + 2n, other));
+    thrownBy(() => slots.query(call, other)) === stands && unchanged(g + 1n, query));
+  check("the first's answer taken", slots.reply(call).kind === "answer");
+  check("the second, next: stands", slots.query(call, other) && unchanged(g + 2n, other));
   // The answer area is the server's until the reply: no RESULT, and no
   // finish with nothing, while a QUERY stands and the run goes on.
   const result = Buffer.from([0x11, 0, 0, 0, 0, 0, 0, 0, 40, 0, 0, 0]);
-  check("a finish while a QUERY stands: refused, nothing stored",
-    thrownBy(() => slots.finish(call, result)).includes("stands unanswered") &&
-    unchanged(g + 2n, other) && word(region, 0, HandoffRegion.done) === 0n);
-  check("a finish with nothing while a QUERY stands: refused, nothing stored",
-    thrownBy(() => slots.finishNothing(call)).includes("stands unanswered") &&
-    unchanged(g + 2n, other) && word(region, 0, HandoffRegion.done) === 0n);
+  const another = Buffer.from([0x11, 0, 0, 0, 0, 0, 0, 0, 41, 0, 0, 0]);
+  const finishes: Array<[string, () => void]> = [
+    ["a finish", () => slots.finish(call, result)],
+    ["a finish with nothing", () => slots.finishNothing(call)],
+    ["a finish with another request's RESULT", () => slots.finish(call, another)],
+    ["a finish with too long a RESULT", () => slots.finish(call, new Uint8Array(frameMax + 1))],
+  ];
+  for (const [what, finish] of finishes) {
+    const thrown = thrownBy(finish);
+    check(`${what} while a QUERY stands: refused, nothing stored`, thrown === "finish: a QUERY " +
+      "of this run stands unanswered: the answer area is the server's until its reply, and " +
+      "nothing was stored" && unchanged(g + 2n, other) &&
+      word(region, 0, HandoffRegion.done) === 0n, thrown);
+  }
+  requestWrite(region, 0, queryResult(40n, 1, [3]));
+  wordSet(region, 0, HandoffRegion.reply, g + 2n);
+  check("and the run goes on: it takes its answer", slots.reply(call).kind === "answer");
+  other.writeUInt16BE(2, 9);
+  check("and hands over the third", slots.query(call, other) && unchanged(g + 3n, other));
   // Once stopped, the server reads only `done`: the finish goes.
   wordSet(region, 0, HandoffRegion.cancel, g);
   slots.finishNothing(call);
@@ -378,8 +391,46 @@ function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer
   regionEnd(region);
 }
 
+// --- The most QUERYs of a run (`exchanges_max`, shm_layout.zig): one more
+// than the server answers, so that it sees the run that asks too many. The
+// next is refused, and nothing is stored. Nor is one that is no QUERY.
+{
+  const region = regionMake();
+  const slots = slotsOpen(region, mine);
+  const g = publish(region, 0, mine, 41n, "w");
+  const call = slots.take() as WorkerCall;
+  const query = Buffer.from([0x12, 0, 0, 0, 0, 0, 0, 0, 41, 0, 0, 0, 1, 0x41, 0, 0]);
+  for (const [what, bytes, words] of [
+    ["one past the area", new Uint8Array(frameMax + 1),
+      "query: a QUERY of 1 byte to the slot's area"],
+    ["no bytes", new Uint8Array(0), "query: a QUERY of 1 byte to the slot's area"],
+    ["text", "SELECT 1", "query: the QUERY is a Uint8Array"],
+  ] as Array<[string, any, string]>) {
+    const thrown = thrownBy(() => slots.query(call, bytes));
+    check(`a QUERY of ${what}: refused, nothing stored`, thrown === words &&
+      word(region, 0, HandoffRegion.turn) === 0n && responseLen(region, 0) === 0, thrown);
+  }
+  let answered = 0;
+  for (let k = 1; k <= worker_queries_max + 1; k++) {
+    query.writeUInt16BE(k - 1, 9);
+    if (!slots.query(call, query)) break;
+    requestWrite(region, 0, queryResult(41n, k - 1, []));
+    wordSet(region, 0, HandoffRegion.reply, g + BigInt(k));
+    if (slots.reply(call).kind === "answer") answered += 1;
+  }
+  const last = BigInt(worker_queries_max + 1);
+  check("the most a run may ask: each stood, and was answered", BigInt(answered) === last &&
+    word(region, 0, HandoffRegion.turn) === g + last, String(answered));
+  const thrown = thrownBy(() => slots.query(call, query));
+  check("the next: refused, nothing stored", thrown === "query: a QUERY is not this run's to " +
+    "hand over: it has handed over the most a run may" &&
+    word(region, 0, HandoffRegion.turn) === g + last, thrown);
+  slots.finishNothing(call);
+  regionEnd(region);
+}
+
 // --- After `done`, the run reaches nothing of its slot: each call
-// throws, and nothing is stored or loaded but by `held`.
+// throws, and nothing is stored or loaded but by `collected`.
 {
   console.log("after the finish:");
   const region = regionMake();
@@ -387,10 +438,10 @@ function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer
   const g = publish(region, 0, mine, 50n, "w");
   const call = slots.take() as WorkerCall;
   const query = Buffer.from([0x12, 0, 0, 0, 0, 0, 0, 0, 50, 0, 0, 0, 1, 0x41, 0, 0]);
-  check("a QUERY stands", slots.query(call, 1, query));
+  check("a QUERY stands", slots.query(call, query));
   requestWrite(region, 0, queryResult(50n, 0, [7]));
   wordSet(region, 0, HandoffRegion.reply, g + 1n);
-  check("its answer taken", slots.reply(call, 1, 0).kind === "answer");
+  check("its answer taken", slots.reply(call).kind === "answer");
   const result = Buffer.from([0x11, 0, 0, 0, 0, 0, 0, 0, 50, 0, 0, 0]);
   slots.finish(call, result);
   check("done = g", word(region, 0, HandoffRegion.done) === g);
@@ -398,26 +449,26 @@ function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer
     word(region, 0, HandoffRegion.turn), word(region, 0, HandoffRegion.done), responseLen(region, 0),
   ].join(",");
   const before = after();
-  const refused = (what: string, f: () => unknown) =>
+  const refused = (what: string, name: string, f: () => unknown) =>
     check(`${what} after done: refused, nothing stored`,
-      thrownBy(f).includes("is not held under assignment") && after() === before);
-  refused("a reply", () => slots.reply(call, 1, 0));
-  refused("the next QUERY", () => slots.query(call, 2, query));
-  refused("a look at cancel", () => slots.cancelled(call));
-  refused("a second finish", () => slots.finish(call, Buffer.from([0x11, 0xff])));
-  refused("a finish with nothing", () => slots.finishNothing(call));
+      thrownBy(f) === notHeld(name) && after() === before);
+  refused("a reply", "reply", () => slots.reply(call));
+  refused("the next QUERY", "query", () => slots.query(call, query));
+  refused("a look at cancel", "stopped", () => slots.cancelled(call));
+  refused("a second finish", "finish", () => slots.finish(call, Buffer.from([0x11, 0xff])));
+  refused("a finish with nothing", "finish", () => slots.finishNothing(call));
   check("the RESULT stays as finished", region.buf.subarray(
     headerOf(0) + HandoffRegion.requestAreaOffset + frameMax,
     headerOf(0) + HandoffRegion.requestAreaOffset + frameMax + result.length).equals(result));
-  check("held, as the server has not taken it back", slots.held(call));
+  check("not collected, as the server has not taken it back", !slots.collected(call));
   // Reclaimed, and given to another process: the old call still reaches
   // nothing, though the request area holds a frame.
   wordSet(region, 0, HandoffRegion.assignment, 0n);
   const g2 = publish(region, 0, other, 51n, "w");
   requestWrite(region, 0, queryResult(50n, 0, [7]));
   wordSet(region, 0, HandoffRegion.reply, g + 1n);
-  refused("a reply, the slot another's", () => slots.reply(call, 1, 0));
-  check("the slot another's: not held", !slots.held(call) &&
+  refused("a reply, the slot another's", "reply", () => slots.reply(call));
+  check("the slot another's: collected", slots.collected(call) &&
     word(region, 0, HandoffRegion.assignment) === g2);
   regionEnd(region);
 }
@@ -441,10 +492,10 @@ function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer
     responseLen(region, 0) === 0);
   wordSet(region, 0, HandoffRegion.assignment, 0n);
   const gB = publish(region, 0, mine, 71n, "w");
-  check("given to the next run, and that not taken yet: the old run's slot is not held",
-    !slots.held(callA));
+  check("given to the next run, and that not taken yet: the old run's slot is collected",
+    slots.collected(callA));
   const callB = slots.take() as WorkerCall;
-  check("the slot is the same process's next run", callB.slot === 0 && callB.assignment === gB &&
+  check("the slot is the same process's next run", callB.slot === 0 &&
     callB.requestId === 71n);
 
   // Everything of the slot the server reads, or a process stores.
@@ -459,30 +510,31 @@ function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer
   const resultA = Buffer.from([0x11, 0, 0, 0, 0, 0, 0, 0, 70, 0, 0x11, 0x11]);
   // What the old run's function can still do: each call, and a write
   // over all it was given.
-  const oldRunGoesOn = (when: string): void => {
+  const oldRunGoesOn = (when: string, newest = true): void => {
     const before = stored();
-    const refused = (what: string, f: () => unknown) =>
+    const refused = (what: string, name: string, f: () => unknown) =>
       check(`${when}: the old run's ${what}: refused, nothing stored`,
-        thrownBy(f).includes("is not held under assignment") && stored() === before);
-    refused("first QUERY", () => slots.query(callA, 1, queryA));
-    refused("next QUERY", () => slots.query(callA, 2, queryA));
-    refused("look for a reply", () => slots.reply(callA, 1, 0));
-    refused("look at cancel", () => slots.cancelled(callA));
-    refused("RESULT", () => slots.finish(callA, resultA));
-    refused("finish with nothing", () => slots.finishNothing(callA));
+        thrownBy(f) === notHeld(name) && stored() === before);
+    refused("QUERY", "query", () => slots.query(callA, queryA));
+    refused("look for a reply", "reply", () => slots.reply(callA));
+    refused("look at cancel", "stopped", () => slots.cancelled(callA));
+    refused("RESULT", "finish", () => slots.finish(callA, resultA));
+    refused("finish with nothing", "finish", () => slots.finishNothing(callA));
     callA.name.fill(0xee);
     callA.args.fill(0xee);
     check(`${when}: the old run's writes over its name and args: nothing stored, and the next ` +
       "run's are its own", stored() === before && decoder.decode(callB.name) === "w" &&
       Buffer.from(callB.args).equals(Buffer.from([1, 2, 3, 4])));
-    // The process keeps the newest run of each slot. A worker host asks
-    // this of the run it finished last, and takes none after it.
-    refused("look at whether its slot is held", () => slots.held(callA));
+    // The process keeps the run it finished last in each slot: of an
+    // earlier one it cannot say. A worker host asks this of the run it
+    // finished last, and takes none after it.
+    check(`${when}: the old run's slot is ${newest ? "collected" : "one it cannot tell of"}`,
+      slots.collected(callA) === newest && stored() === before);
   };
 
   oldRunGoesOn("before the next run stored anything");
   const queryB = Buffer.from([0x12, 0, 0, 0, 0, 0, 0, 0, 71, 0, 0, 0, 1, 0x42, 0, 0]);
-  check("the next run's QUERY stands", slots.query(callB, 1, queryB));
+  check("the next run's QUERY stands", slots.query(callB, queryB));
   const queryRead = (): boolean => word(region, 0, HandoffRegion.turn) === gB + 1n &&
     responseLen(region, 0) === queryB.length &&
     region.buf.subarray(answerAt, answerAt + queryB.length).equals(queryB) &&
@@ -495,7 +547,7 @@ function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer
   requestWrite(region, 0, queryResult(71n, 0, [9]));
   wordSet(region, 0, HandoffRegion.reply, gB + 1n);
   oldRunGoesOn("while the next run's answer waits");
-  const reply = slots.reply(callB, 1, 0);
+  const reply = slots.reply(callB);
   check("the next run takes its answer", reply.kind === "answer" &&
     Buffer.from(reply.frame).equals(queryResult(71n, 0, [9])));
 
@@ -507,7 +559,7 @@ function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer
     region.buf.readUInt32LE(headerOf(0) + HandoffRegion.responseCrc) ===
       crcFrame(resultB.length, resultB);
   check("the next run's RESULT, as the server reads it: its own", resultRead());
-  oldRunGoesOn("after the next run finished");
+  oldRunGoesOn("after the next run finished", false);
   check("still its own", resultRead());
   regionEnd(region);
 }
@@ -545,7 +597,7 @@ function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer
     const g = publish(region, slot, mine, 81n + BigInt(slot), "w");
     const call = slots.take() as WorkerCall;
     check(`slot ${slot}: the short CALL's args and name are its own, to the byte`,
-      call !== null && call.assignment === g &&
+      call !== null && call.slot === slot &&
       Buffer.from(call.args).equals(Buffer.from([1, 2, 3, 4])) && decoder.decode(call.name) === "w");
     check(`slot ${slot}: and the memory behind them holds no byte of the long one`,
       marked(call.args) === 0 && marked(call.name) === 0,
@@ -553,18 +605,18 @@ function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer
 
     // A reply that fills the area, then a short one.
     const query = Buffer.from([0x12, 0, 0, 0, 0, 0, 0, 0, 81 + slot, 0, 0, 0, 1, 0x41, 0, 0]);
-    check(`slot ${slot}: a QUERY stands`, slots.query(call, 1, query));
+    check(`slot ${slot}: a QUERY stands`, slots.query(call, query));
     const longReply = queryResult(call.requestId, 0, new Array(frameMax - 12).fill(0xaa));
     requestWrite(region, slot, longReply);
     wordSet(region, slot, HandoffRegion.reply, g + 1n);
-    const first = slots.reply(call, 1, 0);
+    const first = slots.reply(call);
     check(`slot ${slot}: the long reply, whole`, first.kind === "answer" &&
       Buffer.from(first.frame).equals(longReply));
     query.writeUInt16BE(1, 9);
-    check(`slot ${slot}: the second QUERY stands`, slots.query(call, 2, query));
+    check(`slot ${slot}: the second QUERY stands`, slots.query(call, query));
     requestWrite(region, slot, queryResult(call.requestId, 1, [7]));
     wordSet(region, slot, HandoffRegion.reply, g + 2n);
-    const second = slots.reply(call, 2, 1);
+    const second = slots.reply(call);
     check(`slot ${slot}: the short reply is its own, to the byte`, second.kind === "answer" &&
       Buffer.from(second.frame).equals(queryResult(call.requestId, 1, [7])));
     check(`slot ${slot}: and the memory behind it holds no byte of the long one`,
@@ -594,15 +646,30 @@ function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer
   wordSet(region, 1, HandoffRegion.assignment, 0n);
   const g2 = publish(region, 1, mine, 31n, "w");
   const call2 = slots.take() as WorkerCall;
-  let thrown = "";
-  try {
-    slots.finish(call2, new Uint8Array(frameMax + 1));
-  } catch (e: any) {
-    thrown = String(e?.message);
-  }
+  const thrown = thrownBy(() => slots.finish(call2, new Uint8Array(frameMax + 1)));
   check("a RESULT past the area: finished with nothing, and thrown",
-    thrown.includes("finished with nothing") && word(region, 1, HandoffRegion.done) === g2 &&
+    thrown === `finish: a result of ${frameMax + 1} bytes for a slot of ${frameMax}: not ` +
+      "written" && word(region, 1, HandoffRegion.done) === g2 &&
     responseLen(region, 1) === 0, thrown);
+  regionEnd(region);
+}
+
+// --- A RESULT of no bytes is none: its run is finished with nothing, and
+// the call throws.
+{
+  const region = regionMake();
+  const slots = slotsOpen(region, mine);
+  const g = publish(region, 0, mine, 37n, "w");
+  const call = slots.take() as WorkerCall;
+  let thrown: unknown = null;
+  try {
+    slots.finish(call, new Uint8Array(0));
+  } catch (e) {
+    thrown = e;
+  }
+  check("an empty RESULT: finished with nothing, and thrown", String(thrown) === "RangeError: " +
+    "finish: a RESULT of 1 byte to the slot's area: finished with nothing" &&
+    word(region, 0, HandoffRegion.done) === g && responseLen(region, 0) === 0, String(thrown));
   regionEnd(region);
 }
 
@@ -617,19 +684,41 @@ function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer
   const g2 = publish(region, 1, mine, 33n, "w");
   const result = Buffer.from([0x11, 0, 0, 0, 0, 0, 0, 0, 33, 0, 0, 0]);
   const thrown = thrownBy(() => slots.finish(call, result));
-  check("a RESULT with another request's id: thrown", thrown === "workerFinish: a RESULT that " +
-    "does not begin with the request id of its run: not written, and the run is finished with " +
-    "nothing", thrown);
+  check("a RESULT with another request's id: thrown", thrown === "finish: a result that " +
+    "does not begin with the request id of its CALL (32): not written, and the CALL is finished " +
+    "with nothing", thrown);
   const at = headerOf(0) + HandoffRegion.requestAreaOffset + frameMax;
   check("a RESULT with another request's id: finished with nothing, and none of it written",
     word(region, 0, HandoffRegion.done) === g && responseLen(region, 0) === 0 &&
     region.buf.subarray(at, at + result.length).every((byte) => byte === 0));
   const next = slots.take();
   check("the next run, in the other slot, is taken", next !== null && next.slot === 1 &&
-    next.assignment === g2 && next.requestId === 33n);
+    next.requestId === 33n);
   if (next !== null) slots.finish(next, result);
   check("and finished with its RESULT", word(region, 1, HandoffRegion.done) === g2 &&
     responseLen(region, 1) === result.length);
+  regionEnd(region);
+}
+
+// --- The throw alone says it: the server does not end a worker's process
+// for such a RESULT, as it does a request's, and nothing is printed.
+{
+  const region = regionMake();
+  const g = publish(region, 0, mine, 38n, "w");
+  const arch = process.arch === "arm64" ? "aarch64" : "x86_64";
+  const path = fileURLToPath(new URL(`../native/dist/${arch}-linux/shm.node`, import.meta.url));
+  const child = spawnSync(process.execPath, ["-e", `
+    const addon = require(${JSON.stringify(path)});
+    const about = ${JSON.stringify(nativeAbout)};
+    const { region: handle } = addon.openWorkers("/${region.name}", ${mine}n, about);
+    const call = new BigUint64Array(6);
+    addon.take(handle, call);
+    try { addon.finish(handle, call, Buffer.alloc(10)); } catch (e) { console.log(e.message); }
+  `], { encoding: "utf8" });
+  check("a RESULT with another request's id: thrown, and nothing on standard error",
+    child.stdout.startsWith("finish: a result that does not begin with the request id of its " +
+      "CALL (38)") && child.stderr === "" && word(region, 0, HandoffRegion.done) === g &&
+      responseLen(region, 0) === 0, `${child.stdout} | ${child.stderr}`);
   regionEnd(region);
 }
 
@@ -642,8 +731,8 @@ function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer
   const call = slots.take() as WorkerCall;
   const query = Buffer.from([0x12, 0, 0, 0, 0, 0, 0, 0, 35, 0, 0, 0, 1, 0x41, 0, 0]);
   const at = headerOf(0) + HandoffRegion.requestAreaOffset + frameMax;
-  const thrown = thrownBy(() => slots.query(call, 1, query));
-  check("a QUERY with another request's id: thrown", thrown === "workerQuery: a QUERY that does " +
+  const thrown = thrownBy(() => slots.query(call, query));
+  check("a QUERY with another request's id: thrown", thrown === "query: a QUERY that does " +
     "not begin with the request id of its run: nothing was stored", thrown);
   check("a QUERY with another request's id: nothing stored",
     word(region, 0, HandoffRegion.turn) === 0n && word(region, 0, HandoffRegion.reply) === 0n &&
@@ -651,13 +740,13 @@ function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer
     region.buf.subarray(at, at + query.length).every((byte) => byte === 0));
   query.writeBigUInt64BE(34n, 1);
   let stood = false;
-  const refused = thrownBy(() => { stood = slots.query(call, 1, query); });
+  const refused = thrownBy(() => { stood = slots.query(call, query); });
   check("the same run then hands over its first QUERY", stood &&
     word(region, 0, HandoffRegion.turn) === g + 1n, refused);
   requestWrite(region, 0, queryResult(34n, 0, [5]));
   wordSet(region, 0, HandoffRegion.reply, g + 1n);
   let answer = "";
-  const unanswered = thrownBy(() => { answer = slots.reply(call, 1, 0).kind; });
+  const unanswered = thrownBy(() => { answer = slots.reply(call).kind; });
   check("and is answered", answer === "answer", unanswered || answer);
   regionEnd(region);
 }
@@ -683,25 +772,76 @@ function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer
   regionEnd(region);
 }
 
-// --- Whether a slot is held is asked of a run this process took, and of
-// no other: a slot the server gave to another process, and one it gave to
-// nobody.
+// --- A ticket is one the core gave: one made up, or another process's,
+// reaches nothing, whatever slot and request the call beside it names. Of
+// neither is a slot collected.
 {
-  console.log("held, of a run this process never took:");
+  console.log("a ticket this process never had:");
   const region = regionMake();
   const slots = slotsOpen(region, mine);
-  const g = publish(region, 0, other, 90n, "w");
+  const others = slotsOpen(region, other);
+  publish(region, 0, other, 90n, "w");
   check("another process's CALL is not taken", slots.take() === null);
-  const neverTook = (slot: number, assignment: bigint): WorkerCall =>
-    ({ slot, assignment, requestId: 90n, name: new Uint8Array(0), args: new Uint8Array(0) });
-  for (const [what, slot, assignment] of [
-    ["a slot of another process's", 0, g],
-    ["a slot never assigned", 1, region.next],
+  const callOther = others.take() as WorkerCall;
+  const query = Buffer.from([0x12, 0, 0, 0, 0, 0, 0, 0, 90, 0, 0, 0, 1, 0x41, 0, 0]);
+  const result = Buffer.from([0x11, 0, 0, 0, 0, 0, 0, 0, 90, 0, 0, 0]);
+  for (const [what, ticket] of [
+    ["another process's", callOther.ticket], ["none", BigUint64Array.of(0n, 90n)],
+    ["one made up", BigUint64Array.of(0xffff_ffff_ffff_ff00n, 90n)],
   ] as const) {
-    const thrown = thrownBy(() => slots.held(neverTook(slot, assignment)));
-    check(`held throws for ${what}`, thrown === `workerHeld: slot ${slot} is not held under ` +
-      `assignment ${assignment}: its run has finished, or was never this process's`, thrown);
+    const call: WorkerCall = { ...callOther, ticket };
+    for (const [name, f] of [
+      ["stopped", () => slots.cancelled(call)], ["query", () => slots.query(call, query)],
+      ["reply", () => slots.reply(call)], ["finish", () => slots.finish(call, result)],
+      ["finish", () => slots.finishNothing(call)],
+    ] as Array<[string, () => unknown]>) {
+      const thrown = thrownBy(f);
+      check(`the ticket ${what}: ${name} throws`, thrown === notHeld(name), thrown);
+    }
+    check(`the ticket ${what}: not collected`, slots.collected(call) === false);
   }
+  check("and nothing of the slot was stored", word(region, 0, HandoffRegion.turn) === 0n &&
+    word(region, 0, HandoffRegion.done) === 0n && responseLen(region, 0) === 0);
+  others.finish(callOther, result);
+  check("its own process finishes it", responseLen(region, 0) === result.length);
+  regionEnd(region);
+}
+
+// --- How long to wait between looks is the core's to say: with no run,
+// longer the longer it has had none; with one, a millisecond, for the
+// server's stop is all there is to see.
+{
+  console.log("the wait between looks:");
+  const region = regionMake();
+  const slots = slotsOpen(region, mine);
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  let requestId = 100n;
+  const runEnd = () => {
+    wordSet(region, 0, HandoffRegion.assignment, 0n);
+    publish(region, 0, mine, requestId++, "w");
+    const call = slots.take() as WorkerCall;
+    const running = slots.waitMs();
+    slots.finishNothing(call);
+    return running;
+  };
+  // A machine that is busy may take longer over a step than the step's
+  // own bound: one of a few tries does not.
+  const tried = async (name: string, wait: number, f: () => Promise<number>) => {
+    let seen = -1;
+    for (let i = 0; i < 20 && seen !== wait; i++) seen = await f();
+    check(name, seen === wait, String(seen));
+  };
+  await tried("a run on: 1 ms", 1, async () => runEnd());
+  await tried("just after a run: none", 0, async () => { runEnd(); return slots.waitMs(); });
+  await tried("ten milliseconds after: 1 ms", 1, async () => {
+    runEnd();
+    await sleep(12);
+    return slots.waitMs();
+  });
+  await tried("a second after: 5 ms", 5, async () => {
+    await sleep(1_001);
+    return slots.waitMs();
+  });
   regionEnd(region);
 }
 
@@ -771,10 +911,10 @@ function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer
           break;
         }
         case "query":
-          outcome = worker.query(call!, step.k!, Buffer.from(step.query!, "hex")) ? "stood" : "stopped";
+          outcome = worker.query(call!, Buffer.from(step.query!, "hex")) ? "stood" : "stopped";
           break;
         case "reply": {
-          const reply = worker.reply(call!, step.k!, step.query_id!);
+          const reply = worker.reply(call!);
           outcome = reply.kind === "answer" && Buffer.from(reply.frame).toString("hex") !== step.answer ?
             "another answer" : reply.kind;
           break;

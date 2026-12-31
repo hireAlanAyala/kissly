@@ -1,13 +1,14 @@
 // Node's half of the sidecar bridge, measured by itself: a CALL taken and
-// answered through the real addon (native/shm.c, pollRequests), with a
-// fixed page and no handler. What it costs beyond this is the handler's
+// answered by the request loop's client over the real addon (ShmClient.poll,
+// shm_client.ts; `take` and `finish`, native/shm.c), with a fixed page and
+// no handler. What it costs beyond this is the handler's
 // and the SDK's, not the bridge's.
 //
 // The Zig half and the server's are src/bridge_benchmark.zig, which says
 // what the parts are; the sizes and the names are the same there:
 //
-//   bridge_node_take_<size>     from the poll's start to the callback
-//   bridge_node_answer_<size>   from the callback's return to the poll's end
+//   bridge_node_take_<size>     from the poll's start to the handler
+//   bridge_node_answer_<size>   from the handler's return to the poll's end
 //
 // The test plays the server, as shm_poll_test.ts does: it makes a region
 // in /dev/shm, publishes a CALL in each of its slots, and times one poll,
@@ -18,7 +19,7 @@
 // is several polls; of 35 samples the third fastest is reported, as
 // src/dte/bench.zig does, which passes over the samples another process
 // interrupted. The two parts cannot be told apart without reading the
-// clock inside the callback, and a reading costs as much as a small take.
+// clock inside the handler, and a reading costs as much as a small take.
 // So the whole is measured with no reading inside it, and divided by what
 // a second run, one CALL a poll with readings inside, says each part's
 // share is.
@@ -29,7 +30,7 @@
 
 import { unlinkSync, writeFileSync } from "node:fs";
 import { crcFrame } from "../src/shm_layout.ts";
-import { nativeAbout, shmAddon } from "../src/shm_client.ts";
+import { ShmClient, shmAddon } from "../src/shm_client.ts";
 import { buildCallFrame, frame_max, HandoffRegion } from "../src/protocol_generated.ts";
 
 const benchmark = process.argv.includes("--benchmark");
@@ -114,8 +115,7 @@ function estimate(durations: bigint[]): bigint {
   return sorted[2]!;
 }
 
-function measure(server: Server, client: unknown, size: Size): { take: bigint; answer: bigint } {
-  const addon = shmAddon();
+function measure(server: Server, client: ShmClient, size: Size): { take: bigint; answer: bigint } {
   const args = new Uint8Array(size.call).fill(0x61);
   // The fixed page, in a RESULT that succeeded: [tag][request id][flag][page].
   const result = Buffer.alloc(resultPrefixSize + size.answer, 0x62);
@@ -136,10 +136,11 @@ function measure(server: Server, client: unknown, size: Size): { take: bigint; a
   };
 
   /** One poll that takes and answers `count` CALLs; how long it took. */
-  const poll = (count: number, callback: typeof plain): [bigint, bigint] => {
+  const poll = (count: number, handler: typeof plain): [bigint, bigint] => {
+    client.setDispatchHandler(handler);
     for (let slot = 0; slot < count; slot++) server.publish(slot, args);
     const start = process.hrtime.bigint();
-    const ran: number = addon.pollRequests(client, callback);
+    const ran = client.poll();
     const end = process.hrtime.bigint();
     check(`${size.name}: every CALL was run`, ran === count, `${ran} of ${count}`);
     for (let slot = 0; slot < count; slot++) {
@@ -183,9 +184,9 @@ if (process.platform !== "linux") {
 } else {
   const server = new Server(`framework-bridge-benchmark-node-${process.pid}`);
   try {
-    const client = shmAddon().openRequests(`/${server.name}`, mine, nativeAbout);
-    check("the handle says the region's slots and frame",
-      client.slotCount === slotCount && client.frameMax === frame_max);
+    const client = ShmClient.open(server.name, mine);
+    check("the client says the region's slots and frame",
+      client.slotCount === slotCount && client.slotDataSize === frame_max);
     for (const size of sizes) {
       const parts = measure(server, client, size);
       if (benchmark && failed === 0) {
@@ -193,7 +194,7 @@ if (process.platform !== "linux") {
         console.error(`bridge_node_answer_${size.name} = ${parts.answer} ns`);
       }
     }
-    shmAddon().closeRegion(client);
+    client.close();
   } finally {
     server.end();
   }

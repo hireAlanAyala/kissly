@@ -4,8 +4,8 @@
 //! proved on today's code first.
 //!
 //! The test is the server: `dte/shm_bus.zig`, unchanged, as `main.zig`
-//! makes it. The other side is a Node process that loads the SDK's native
-//! poll and answers as its CALLs tell it
+//! makes it. The other side is a Node process that runs the SDK's request
+//! loop over its native code and answers as its CALLs tell it
 //! (`packages/ts/test/handoff_process.ts`). Nothing here is decided by
 //! how fast either runs: the test waits for a word of the region or for a
 //! file the process writes, each with a bound, and what it plants it

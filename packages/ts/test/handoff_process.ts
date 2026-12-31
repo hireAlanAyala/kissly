@@ -1,7 +1,8 @@
 // A process of the handlers, for the tests in which the real server's
-// bus is on the other side (src/project_tests_handoff.zig): the native
-// poll (native/shm.c, pollRequests), as the sidecar loads it, on the
-// region a test made, answering its CALLs. No test of its own.
+// bus is on the other side (src/project_tests_handoff.zig): the request
+// loop's client (ShmClient, shm_client.ts) over the native code, as the
+// sidecar has them, on the region a test made, answering its CALLs. No
+// test of its own.
 //
 // What a CALL's handler does is the first byte of its args:
 //   e  answers with the rest of its args (an echo)
@@ -18,7 +19,7 @@
 // Run: npx tsx packages/ts/test/handoff_process.ts <region> <process id> <folder>
 
 import { existsSync, writeFileSync } from "node:fs";
-import { nativeAbout, shmAddon } from "../src/shm_client.ts";
+import { ShmClient } from "../src/shm_client.ts";
 
 const [regionName, processText, folder] = process.argv.slice(2);
 if (!regionName || !processText || !folder) {
@@ -26,8 +27,7 @@ if (!regionName || !processText || !folder) {
   process.exit(2);
 }
 
-const addon = shmAddon();
-const client = addon.openRequests(`/${regionName}`, BigInt(processText), nativeAbout);
+const client = ShmClient.open(regionName, BigInt(processText));
 
 // What a process waits at most for its test: a test that died leaves no
 // process behind for longer.
@@ -91,8 +91,9 @@ function handler(_slot: number, _func: number, requestId: bigint, args: Buffer):
   }
 }
 
+client.setDispatchHandler(handler);
 writeFileSync(`${folder}/ready`, "");
 while (!ended) {
-  if (addon.pollRequests(client, handler) === 0) sleepOneMs();
+  if (client.poll() === 0) sleepOneMs();
 }
-addon.closeRegion(client);
+client.close();

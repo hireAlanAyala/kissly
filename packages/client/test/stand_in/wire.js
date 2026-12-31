@@ -134,7 +134,7 @@ export const policy = "script-src 'self'; object-src 'none'; base-uri 'none'"
 export function documentHeaders(length) {
   return {
     'Content-Type': 'text/html; charset=utf-8', 'Content-Length': length, Connection: 'keep-alive',
-    'Cache-Control': 'no-cache', 'Content-Security-Policy': policy,
+    'Cache-Control': 'no-cache', Vary: 'Cookie', 'Content-Security-Policy': policy,
   }
 }
 
