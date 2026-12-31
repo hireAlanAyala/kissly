@@ -614,8 +614,10 @@ const TestSource = struct {
     const silence_s = 3;
     /// How long a source waits for its client to leave. Past it the client
     /// had no bound: the source ends the connection, so that the test fails
-    /// and does not hang.
-    const patience_s = 4 * silence_s;
+    /// and does not hang. Far over `silence_s`: kcov held a client that its
+    /// alarm had ended for more than 12 s (2026-12-31). The bound of the
+    /// other tests it holds (`held_max_ms`, dte/io/test.zig).
+    const patience_s = 60;
 
     const part = "a part of the archive\n" ** 40;
     const part_wait_ms = 100;
