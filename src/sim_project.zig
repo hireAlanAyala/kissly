@@ -145,12 +145,8 @@ pub const Clock = struct {
 /// A process of the simulation: what its supervisor told the server.
 const Process = struct { id: u64 = 0, group: std.posix.pid_t = 0 };
 
-/// A worker process, and the slots of the workers' region as it has
-/// them.
-const Worker = struct {
-    process: Process = .{},
-    holders: [constants.worker_processes_max]shm_process.Holder = @splat(.{}),
-};
+/// A worker process, and its side of the workers' region (rule H).
+const Worker = struct { process: Process, core: shm_process.Core };
 
 pub const Options = struct {
     /// The lineage a new log is given.
@@ -228,10 +224,16 @@ pub fn SimulationType(comptime Driver: type) type {
         requests: Process,
         workers: [constants.worker_processes_max]Worker,
         processes_started: u32,
-        call_holders: [constants.pipeline_slots_max]shm_process.Holder,
+        /// The request process's side of the requests' region (rule H).
+        requests_core: shm_process.Core,
         /// The runs the worker processes have, by the entry of each.
         worker_runs: [constants.worker_processes_max]?Run,
+        /// Where a CALL is taken: one at a time, and given to the
+        /// handlers, or to the driver, before the next is.
         call_buf: [protocol.frame_max]u8,
+        call_frame: shm_process.Frame,
+        /// The handlers' answer, for the driver to change.
+        answer_buf: [protocol.frame_max]u8,
         /// The action of the CALL the handlers have, when it says one: what
         /// ran when they gave no answer (`error.HandlersNeverAnswered`,
         /// `error.HandlersEnded`).
@@ -239,7 +241,7 @@ pub fn SimulationType(comptime Driver: type) type {
 
         const Packed = struct { store: PacksMemory, packs: Packs };
 
-        const Run = struct { assignment: u64, request_id: u64 };
+        const Run = struct { ticket: shm_process.Ticket, request_id: u64 };
 
         /// A handlers' process that has loaded the project and said READY.
         pub const HandlersKept = struct {
@@ -431,21 +433,23 @@ pub fn SimulationType(comptime Driver: type) type {
 
         fn processes_start(sim: *Simulation) void {
             sim.server.processes.supervised_enable();
-            sim.call_holders = @splat(.{});
+            sim.call_frame = .init(&sim.call_buf);
             sim.process_start(&sim.requests, .requests, place_requests, client_requests);
+            sim.requests_core = .init(&sim.server.shm_bus.region.?.slots, sim.requests.id);
             sim.worker_runs = @splat(null);
             for (0..sim.options.workers) |index| sim.worker_start(index);
         }
 
         fn worker_start(sim: *Simulation, index: usize) void {
             assert(index < sim.options.workers);
-            sim.workers[index] = .{};
+            const worker = &sim.workers[index];
             sim.process_start(
-                &sim.workers[index].process,
+                &worker.process,
                 .worker,
                 @intCast(place_worker_first + index),
                 client_worker_first + index,
             );
+            worker.core = .init(&sim.server.worker_dispatch.region.?.slots, worker.process.id);
         }
 
         /// Which worker process has this id; null when none has it now.
@@ -782,30 +786,30 @@ pub fn SimulationType(comptime Driver: type) type {
         }
 
         /// The request process: each CALL the server published to it, given
-        /// to the handlers, and their answer written in its slot.
+        /// to the handlers, and finished with their answer.
         fn calls_answer(sim: *Simulation) !void {
-            const region = sim.server.shm_bus.region orelse return;
-            for (&region.slots, &sim.call_holders) |*slot, *holder| {
-                const taken = shm_process.call_take(slot, holder, sim.requests.id, &sim.call_buf);
-                const call = switch (taken) {
+            while (true) {
+                const call = switch (sim.requests_core.take(&sim.call_frame)) {
                     .call => |call| call,
-                    .none, .other, .finished => continue,
+                    .none => return,
+                    .busy => unreachable,
                 };
                 sim.call_operation = operation_of(call.frame);
                 sim.handlers_asked = true;
                 var deadline = try replay.Deadline.start(call_timeout_ms);
                 const sent = try sim.handlers.call_send(call.frame, &deadline);
                 if (sent == .late) return error.HandlersNeverAnswered;
-                const answer = switch (try sim.handlers.frame_receive(&deadline)) {
+                const received = switch (try sim.handlers.frame_receive(&deadline)) {
                     .frame => |frame| frame,
                     .ended => return error.HandlersEnded,
                     .late => return error.HandlersNeverAnswered,
                 };
                 sim.handlers_asked = false;
-                stdx.copy_disjoint(.exact, u8, slot.response[0..answer.len], answer);
-                try sim.driver.answer_given(call.frame, slot.response[0..answer.len]);
-                const process = sim.requests.id;
-                shm_process.call_answer(slot, call.assignment, process, @intCast(answer.len));
+                const answer = sim.answer_buf[0..received.len];
+                stdx.copy_disjoint(.exact, u8, answer, received);
+                try sim.driver.answer_given(call.frame, answer);
+                const finished = sim.requests_core.finish(call.ticket, answer);
+                assert(finished == .ok);
             }
         }
 
@@ -835,9 +839,10 @@ pub fn SimulationType(comptime Driver: type) type {
                     // heeds that, and finishes with nothing.
                     const run = sim.worker_runs[index] orelse continue;
                     sim.worker_runs[index] = null;
-                    const stopped = &dispatch.region.?.slots[index];
-                    assert(shm_process.call_cancelled(stopped, run.assignment));
-                    shm_process.call_finish_nothing(stopped, run.assignment, entry.owner);
+                    const core = &sim.workers[sim.worker_of(entry.owner).?].core;
+                    assert(core.stopped(run.ticket) == .stopped);
+                    const finished = core.finish(run.ticket, &.{});
+                    assert(finished == .ok);
                     continue;
                 }
                 const owner = if (entry.state == .in_flight) sim.worker_of(entry.owner) else null;
@@ -848,16 +853,17 @@ pub fn SimulationType(comptime Driver: type) type {
                 const worker = &sim.workers[place];
                 const client = client_worker_first + place;
                 if (!sim.io.clients[client].connected) continue;
-                const slot = &dispatch.region.?.slots[index];
-                const holder = &worker.holders[index];
-                const id = worker.process.id;
-                const taken = shm_process.call_take(slot, holder, id, &sim.call_buf);
-                switch (taken) {
-                    .call => |call| sim.worker_runs[index] = .{
-                        .assignment = call.assignment,
-                        .request_id = call.request_id,
+                switch (worker.core.take(&sim.call_frame)) {
+                    .call => |call| {
+                        // A worker process has one run at a time: this one.
+                        assert(call.ticket.slot() == index);
+                        sim.worker_runs[index] = .{
+                            .ticket = call.ticket,
+                            .request_id = call.request_id,
+                        };
                     },
-                    .none, .other, .finished => {},
+                    .none => {},
+                    .busy => unreachable,
                 }
                 const run = sim.worker_runs[index] orelse continue;
                 const end = try sim.driver.run_end(sim, index) orelse continue;
@@ -873,16 +879,13 @@ pub fn SimulationType(comptime Driver: type) type {
                     },
                 };
                 var payload: [protocol.worker_result_payload_max]u8 = undefined;
-                const len = protocol.build_worker_result(&payload, result);
+                const payload_len = protocol.build_worker_result(&payload, result);
+                var frame: [1 + 8 + protocol.worker_result_payload_max]u8 = undefined;
                 const tag = @intFromEnum(protocol.CallTag.result);
-                shm_process.worker_finish(
-                    slot,
-                    run.assignment,
-                    id,
-                    tag,
-                    run.request_id,
-                    payload[0..len],
-                );
+                const len =
+                    shm_process.frame_write(&frame, tag, run.request_id, payload[0..payload_len]);
+                const finished = worker.core.finish(run.ticket, frame[0..len]);
+                assert(finished == .ok);
             }
         }
 

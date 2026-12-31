@@ -160,21 +160,18 @@ fn refusal_retry(h: *TestHarness, client: usize) !u32 {
     return std.fmt.parseInt(u32, data["retry: ".len .. data.len - 2], 10);
 }
 
-/// The simulated sidecar takes the CALL in flight on `slot` for one it
-/// has judged, and does not take it until `call_release`: a process
-/// that holds a slot and has not finished it (rule H).
+/// The simulated sidecar is slow to answer the CALL in flight on `slot`:
+/// it holds the slot (rule H) until `call_release`.
 fn call_hold(h: *TestHarness, slot: usize) u64 {
-    const shm_slot = &h.server.shm_bus.region.?.slots[slot];
-    const assignment = @atomicLoad(u64, &shm_slot.header.assignment, .seq_cst);
-    assert(assignment != 0);
-    assert(h.sidecar.holders[slot].seen != assignment);
-    h.sidecar.holders[slot].seen = assignment;
+    const held_before = h.sidecar.held[slot];
+    const assignment = h.sidecar.call_hold(slot);
+    assert(assignment != held_before);
     return assignment;
 }
 
 fn call_release(h: *TestHarness, slot: usize, assignment: u64) void {
-    assert(h.sidecar.holders[slot].seen == assignment);
-    h.sidecar.holders[slot].seen = 0;
+    assert(h.sidecar.held[slot] == assignment);
+    h.sidecar.call_release(slot);
 }
 
 /// The slot that runs a stream's first render.
@@ -1779,7 +1776,7 @@ test "rule H: a client that goes away mid-CALL leaves its slot to the process un
     try std.testing.expect(h.server.shm_bus.slot_abandoned(@intCast(held.slot)));
     const calls = h.sidecar.calls_processed;
 
-    // The process takes it at last: given up, it is not run, and is
+    // The process comes to it at last: given up, it is not run, and is
     // finished with nothing. The server reclaims the slot, reads nothing
     // of it, and kills no one.
     call_release(&h, held.slot, held.assignment);

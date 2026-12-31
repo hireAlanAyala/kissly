@@ -103,6 +103,10 @@ from it.
    on the day it names, with its tests.
 6. **A health page** asks the server about itself, which no action can today
    (`repl-and-status.md`): not everything wanted is a plugin.
+7. **A tool for the developer.** The code map is to be a plugin that any project can
+   use, once this system is done (owner, 2026-12-31). It reads the project's files and
+   serves no visitor, so it may be a program beside `kissly` and not a folder of
+   actions: a proposal, in `code-map.md`, "As a plugin".
 
 ## How to begin
 

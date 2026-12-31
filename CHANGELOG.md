@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#000](https://github.com/hireAlanAyala/kissly/pull/000)
+- [#236](https://github.com/hireAlanAyala/kissly/pull/236)
 
   `kissly benchmark`: how long each action of your application takes under a program of
   yours, and which actions got slower since an earlier commit.
@@ -79,6 +79,54 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     counts its answers by action and status together.
   - The main help says `replay` in one line, to keep its 30 lines.
   - Guide: `docs/guide/benchmark.md`. Why: `docs/internal/decision-user-benchmark.md`.
+
+- [#230](https://github.com/hireAlanAyala/kissly/pull/230)
+
+  The Zig code of a handlers' process is now the core that every sidecar will rest on
+  (`src/dte/shm_process.zig`, `Core`). A process is given no address in the memory it shares
+  with the server. The protocol, the memory's layout and TypeScript's side are unchanged.
+
+  - A process takes a request as a copy in its own buffer, with a ticket, and hands its answer
+    back from its own memory with the ticket. One function checks the ticket, copies the bytes
+    and finishes, as one step under a lock of the slot. A worker's queries and result go the
+    same way.
+  - A handler that was given up on and writes late changes nothing, for requests and for
+    workers: it writes its own memory, and its ticket is dead. The five tests that recorded the
+    wrong result are turned round.
+  - Every call in a wrong order has a status of its own and stores nothing: a ticket finished
+    twice, a query while one stands, a finish under a query, an answer that names another
+    request or is too long. The table is in `docs/internal/sidecar-protocol.md`, "The core's
+    calls".
+  - The checksum is made from the process's own bytes, so a stray write into the shared memory
+    after the copy is refused by the server. It was made over the shared memory.
+  - A take starts at the slot after the one it served last, lets in one thread at a time, and
+    clears what an earlier request left in the buffer past the end of this one.
+  - What a test stores that no core would is written by `src/dte/testing/process_fault.zig`.
+
+- [#227](https://github.com/hireAlanAyala/kissly/pull/227)
+
+  The guide says how to find which function of yours makes an action slow, with Node's profiler.
+
+- [#225](https://github.com/hireAlanAyala/kissly/pull/225)
+
+  The guide has an agent close each new status that no test reached (`level-growing.md`, step 4):
+  a test, an `assert` where the code rules it out, or a word to the person why it stays.
+
+  - `kissly check` is as it was: such a status is listed in `audit.txt` and fails nothing. Why it
+    does not fail is in `docs/internal/decision-rejected-checks.md`.
+
+- [#223](https://github.com/hireAlanAyala/kissly/pull/223)
+
+  `audit.txt` says who reads each column: a `reads` line for each action and worker, beside
+  `writes`.
+
+  - It is SQLite's own word on each statement, so what a search for the column's name does not find
+    is there too: `SELECT *`, a view, a trigger, a foreign key. The last three are named, as in
+    `through view open_orders`.
+  - A column that nothing reads has a line that says so. A query that only counts rows has a line
+    for its table. An action written in Zig has a note that what it reads and writes is not listed.
+  - The first `kissly check` after an update adds these lines to a project's list. None of them
+    waits for a person, and `check` passes as before: read them in `git diff audit.txt`.
 
 - [#222](https://github.com/hireAlanAyala/kissly/pull/222)
 

@@ -1,0 +1,20 @@
+test: a product says that its image failed, and another image gets its own try
+
+ann POST /products {"id": "$lamp", "name": "Lamp", "price_cents": 1999, "inventory": 5}
+    -> create_product ok
+ann PUT /products/$lamp {"name": "Lamp", "price_cents": 1999, "inventory": 5, "version": 1, "image_url": "https://example.com/broken.jpg"}
+    -> update_product ok
+process_image $lamp ends threw
+    given {"url": "https://example.com/broken.jpg"}
+    -> image_failed ok
+ann GET /products/$lamp
+    -> get_product ok
+    shows "image: failed"
+ann PUT /products/$lamp {"name": "Lamp", "price_cents": 1999, "inventory": 5, "version": 2, "image_url": "https://example.com/lamp.jpg"}
+    -> update_product ok
+ann GET /products/$lamp
+    -> get_product ok
+    shows "image: processing"
+process_image $lamp ends image_processed {"thumbnail_url": "https://cdn.example.com/lamp.jpg", "full_url": "https://example.com/lamp.jpg"}
+    given {"url": "https://example.com/lamp.jpg"}
+    -> ok

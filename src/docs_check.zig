@@ -180,6 +180,7 @@ const flags_foreign = [_]struct { flag: []const u8, whose: []const u8 }{
     .{ .flag = "--security-opt", .whose = "docker run" },
     .{ .flag = "--rm", .whose = "docker run" },
     .{ .flag = "--inspect-brk", .whose = "node" },
+    .{ .flag = "--cpu-prof", .whose = "node" },
     .{ .flag = "--import", .whose = "node" },
     .{ .flag = "--test", .whose = "node" },
     .{ .flag = "--test-reporter", .whose = "node" },

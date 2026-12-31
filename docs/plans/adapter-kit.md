@@ -21,9 +21,15 @@ that bytes arrive whole is the job of the adapter's tests, which compare every
 byte, and a running site does not pay for it on each message. No flag and no
 mode in the product.
 
-**There is a known hole, not fixed** ("A known hole", below): an answer can be
-changed on its way to the server, and the wrong value saved. It is fixed in the
-core, before a Zig adapter is built on it. Until then the checksum stays on every
+**The owner, 2026-12-31:** "We need this tree on all adapters". The tree is the map
+of an application's code (`code-map.md`, "2. The map drawn"). So an adapter is not
+official until `kissly check` runs an application in it and the tree draws that
+application. The kit's small application is the one to draw.
+
+**There is a known hole** ("A known hole", below): an answer can be changed on its
+way to the server, and the wrong value saved. Its first way is closed in the Zig
+process code, which is the core (2026-12-31); the transfer test that plants every
+fault is not built yet. Until the list there is done the checksum stays on every
 message. What depends on it is marked **[hole]**.
 
 1. **One repository, each adapter in its own folder that owns its checks.** The
@@ -72,15 +78,16 @@ Both ways below were made to happen on purpose, with real separate processes
 |---|---|---|
 | How | An adapter with threads lets handlers write straight into shared memory. A slow one is given up on, its place goes to another request, and it writes into that answer | Code that is not ours, in the application's process, hits an answer by accident, between its copy and the server taking it |
 | TypeScript's adapter today | Not possible: the answer is built in private memory and copied once | Possible, judged very rare |
-| The Zig process code today | **Possible with threads** | Possible, judged very rare |
+| The Zig process code before the core (2026-12-31) | **Possible with threads** | Possible, judged very rare |
+| The core (`src/dte/shm_process.zig`) | Not possible: the handler is given no address in shared memory, and a ticket that is finished reaches nothing | Possible, judged very rare |
 | Does the checksum stop it? | **Not always.** On, one request's value was still saved in another's answer in 10 of 5,000 planted rounds | Yes: 1,000 of 1,000 refused. Off, a stray byte in a create was saved wrong in about 3 of 10 |
 | What closes it | Private memory and one copy: 0 of 5,000, with the checksum on or off | Only a check of the bytes |
 
-**Why the checksum misses the first.** The Zig process code makes it over the
-shared memory, after the handler wrote there (`call_answer`, and the same in
-`worker_finish` and `worker_query`, `src/dte/shm_process.zig`). Damage done before
-that is stamped as good. This is the code every adapter's core is to be made from,
-so it is mended before anything is built on it.
+**Why the checksum missed the first.** The Zig process code made it over the
+shared memory, after the handler wrote there. Damage done before that was stamped
+as good. This is the code every adapter's core is made from, so it was mended
+before anything was built on it: the core makes the checksum from the process's
+own bytes (`Core.publish`, `src/dte/shm_process.zig`).
 
 **The fix:** a handler writes its answer in private memory; one function of the
 core checks that the place is still held, copies the answer and finishes; no
@@ -98,10 +105,10 @@ server's log, so one there would have gone by unseen.
 
 **Fixed when:**
 
-- [ ] every answer, worker's result and worker's query goes from private memory
-  through that one function;
-- [ ] a handler that goes on writing, planted on purpose, changes no answer, in
-  both regions;
+- [x] every answer, worker's result and worker's query goes from private memory
+  through that one function (`Core.publish`);
+- [x] a handler that goes on writing, planted on purpose, changes no answer, in
+  both regions (`shm_process.zig`, the tests named "an abandoned ...");
 - [ ] every planted fault fails the transfer test;
 - [x] an end-to-end test fails when the server's log says an answer was not whole
   and no test planted it (`src/dte/testing/bridge_log.zig`);
@@ -272,7 +279,10 @@ typescript, protocol 31, node 22.11: passed
 ```
 
 **Official:** in our repository, this passing on both processors and both ends
-of its language's versions, on every change, on the shared core. **Unofficial:**
+of its language's versions, on every change, on the shared core, and the tree
+drawn of `app/`: every action a branch, every status a leaf, the kit's tests moving
+through it. The build and `check` write what the tree draws from, the same for every
+language (`code-map.md`, "The same for every language"). **Unofficial:**
 the same program from the release, run by its author, printing the same lines
 and "run by you". An adapter with its own hand-off is outside what we proved,
 and the page says so **[hole]**.
@@ -347,7 +357,8 @@ differs there.
 | 7 | `adapter.json`, and `test-kit` taking it | The kit runs with TypeScript named nowhere in it |
 | 8 | Failure and messages as kit levels | The lines of section 5 print |
 | 9 | The core as a library (`decision-adapter-core.md`) | Level 2 passes on it |
-| 10 | A second language, when the owner says | The kit passes on it |
+| 10 | The tree of the kit's app, once the build and `check` write what it draws from | It is drawn with no line of the app's source understood |
+| 11 | A second language, when the owner says | The kit passes on it, and its tree is drawn |
 
 Steps 3 to 6 are worth doing if no second language ever comes.
 

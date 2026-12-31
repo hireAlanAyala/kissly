@@ -25,6 +25,7 @@ pub const Supervision = @import("dte/supervision.zig").SupervisionType(Server, S
 pub const FailureOutcome = @import("dte/failure_page.zig").Outcome;
 const build_wire_frame = @import("sim_io.zig").build_wire_frame;
 const shm_process = @import("dte/shm_process.zig");
+const process_fault = @import("dte/testing/process_fault.zig");
 const shm_layout = @import("dte/shm_layout.zig");
 const marks = @import("dte/marks.zig");
 const http = @import("dte/http.zig");
@@ -238,12 +239,19 @@ pub const CronAnswer = enum {
     silent,
 };
 
-/// Each simulated request process's own copies of its CALLs, one per
-/// slot, so that what a test keeps of a CALL's arguments (`rows_seen`,
-/// `route_seen`) lasts until that slot's next CALL, as the request
-/// area did. Test-only, and the simulator runs one harness at a time:
-/// one per place (`SimSidecar.init`'s `place`).
-var sim_call_bufs: [2][ShmBus.slot_count][protocol.frame_max]u8 = undefined;
+/// Each simulated request process's own memory: a buffer for the CALL of
+/// each slot and one to take the next into (`SimSidecar.frames`), and one
+/// to build an answer in. Test-only, and the simulator runs one harness
+/// at a time: one of each per place (`SimSidecar.init`'s `place`).
+var sim_call_bufs: [2][ShmBus.slot_count + 1][protocol.frame_max]u8 = undefined;
+var sim_answer_bufs: [2][protocol.frame_max]u8 = undefined;
+
+/// The worker processes' own memory, as the tests play them one at a
+/// time: the CALL taken last, the QUERY_RESULT a test reads
+/// (`worker_ask`), and the RESULT being built.
+var sim_worker_call_buf: [protocol.frame_max]u8 = undefined;
+var sim_worker_reply_buf: [protocol.frame_max]u8 = undefined;
+var sim_worker_result_buf: [protocol.frame_max]u8 = undefined;
 
 pub const SimSidecar = struct {
     io: *SimIO,
@@ -253,14 +261,29 @@ pub const SimSidecar = struct {
     slot: usize,
     listen_fd: SimIO.fd_t,
 
-    /// What the process keeps of each SHM slot (rule H): the last
-    /// assignment it judged, and the last request it ran.
-    holders: [ShmBus.slot_count]shm_process.Holder,
-    /// The assignment of the CALL being answered (`tick`), and the
-    /// process's own copy of its frame: handler code reads no shared
-    /// memory.
-    answering: u64 = 0,
-    call_bufs: *[ShmBus.slot_count][protocol.frame_max]u8,
+    /// The process's side of the request region (rule H), made with the
+    /// process (`process_new`).
+    core: shm_process.Core,
+    /// The process's own copies of its CALLs, one per slot, so that what
+    /// a test keeps of a CALL's arguments (`rows_seen`, `route_seen`)
+    /// lasts until that slot's next CALL; the last is the one the next
+    /// CALL is taken into, whichever slot it is in (`call_take`).
+    frames: [ShmBus.slot_count + 1]shm_process.Frame,
+    /// The CALL it took in each slot and has not finished: being
+    /// answered, held (`call_hold`), or left unanswered.
+    calls: [ShmBus.slot_count]?shm_process.Call,
+    /// The assignment of each slot that a test makes the process hold
+    /// (`call_hold`), or 0.
+    held: [ShmBus.slot_count]u64,
+    /// The slots whose CALL was taken while held, and has not been run.
+    waiting: [ShmBus.slot_count]bool,
+    /// The CALL being answered (`call_run`), and where its answer is
+    /// built.
+    answering: shm_process.Ticket,
+    answer_buf: *[protocol.frame_max]u8,
+    /// What the CALL run last was finished with: none of it while it is
+    /// not finished.
+    answered: []const u8,
 
     /// Enabled — cleared on disconnect, set on connect.
     /// When disabled, tick is a no-op (simulates dead sidecar).
@@ -345,8 +368,8 @@ pub const SimSidecar = struct {
     route_operation: ?App.Operation,
 
     /// The body of the last handle_render CALL for a request: a slice
-    /// of the CALL in its SHM slot, good until the slot carries another
-    /// CALL.
+    /// of the process's copy of the CALL, good until its slot carries
+    /// another.
     body_seen: ?[]const u8,
 
     /// The packed files that CALL vouched for among the body's fields:
@@ -359,7 +382,7 @@ pub const SimSidecar = struct {
     row_sets_seen: ?u8,
 
     /// The row sets of that CALL, after their count: a slice of the
-    /// CALL in its SHM slot, good until the slot carries another CALL.
+    /// CALL, as `body_seen` is.
     rows_seen: ?[]const u8,
 
     /// When set, a handle_render RESULT is one byte long: too short to
@@ -652,14 +675,22 @@ pub const SimSidecar = struct {
         listen_fd: SimIO.fd_t,
         place: u8,
     ) SimSidecar {
+        var frames: [ShmBus.slot_count + 1]shm_process.Frame = undefined;
+        for (&frames, &sim_call_bufs[place]) |*frame, *buf| frame.* = .init(buf);
         return .{
             .io = io,
             .os = os,
             .shm_bus = shm_bus,
             .slot = slot,
             .listen_fd = listen_fd,
-            .holders = @splat(.{}),
-            .call_bufs = &sim_call_bufs[place],
+            .core = undefined, // `process_new`.
+            .frames = frames,
+            .calls = @splat(null),
+            .held = @splat(0),
+            .waiting = @splat(false),
+            .answering = .none,
+            .answer_buf = &sim_answer_bufs[place],
+            .answered = &.{},
             .enabled = false,
             .calls_processed = 0,
             .dispatch_worker_name = null,
@@ -806,53 +837,104 @@ pub const SimSidecar = struct {
         assert(!self.io.clients[self.slot].connected);
         assert(process != 0);
         assert(process != self.process);
-        self.holders = @splat(.{});
+        self.core = .init(&self.shm_bus.region.?.slots, process);
+        self.calls = @splat(null);
+        self.held = @splat(0);
+        self.waiting = @splat(false);
         self.process = process;
         self.os_serial = os_serial;
     }
 
-    /// Process one tick. Scans SHM slots for new CALLs (assignment
-    /// changed), parses them, builds RESULTs, writes back to SHM.
-    /// Same model as the real TS sidecar: poll SHM, not Unix socket.
+    /// Process one tick: run the CALLs it held and holds no longer, then
+    /// take every CALL there is and run it, or hold it. Same model as the
+    /// real TS sidecar: it polls SHM, not the Unix socket.
     pub fn tick(self: *SimSidecar) void {
         if (!self.enabled) return;
-        const region = self.shm_bus.region orelse return;
-
-        for (&region.slots, &self.holders, 0..) |*shm_slot, *holder, slot_idx| {
-            // A CALL is run by the process its slot names, as the real
-            // sidecar does (shm.c, pollDispatch); one given up before it
-            // ran is finished with nothing as it is taken. The server
-            // writes CALLs whole.
-            const call_buf = &self.call_bufs[slot_idx];
-            const taken = shm_process.call_take(shm_slot, holder, self.process, call_buf);
-            const call = switch (taken) {
-                .call => |call| call,
-                .none, .other => continue,
-                .finished => |why| {
-                    assert(why == .cancelled);
-                    continue;
-                },
-            };
-            const request_len: u32 = @intCast(call.frame.len);
-
-            // Parse and respond.
-            self.call_last_checksum = checksum(call.frame);
-            self.call_last_len = request_len;
-            self.answering = call.assignment;
-            self.process_call(call, shm_slot, @intCast(slot_idx));
-            const answered = @atomicLoad(u64, &shm_slot.header.done, .seq_cst) == call.assignment;
-            self.answering = 0;
-            const answer_len: u32 = if (answered) shm_slot.header.response_len else 0;
-            if (self.frames_seen_count < frames_seen_max) {
-                self.frames_seen[self.frames_seen_count] = .{
-                    .call_checksum = self.call_last_checksum,
-                    .call_len = request_len,
-                    .answer_checksum = checksum(shm_slot.response[0..answer_len]),
-                    .answer_len = answer_len,
-                };
+        for (&self.waiting, self.held, self.calls) |*waiting, held, kept| {
+            if (!waiting.* or held != 0) continue;
+            waiting.* = false;
+            const call = kept.?;
+            // Given up while it was held: it is not run.
+            switch (self.core.stopped(call.ticket)) {
+                .ok => self.call_run(call),
+                .stopped => self.call_finish(call.ticket, &.{}),
+                .not_held => unreachable,
             }
-            self.frames_seen_count += 1;
         }
+        while (self.call_take()) |call| {
+            const index = call.ticket.slot();
+            if (self.held[index] == call.ticket.assignment()) {
+                self.waiting[index] = true;
+            } else {
+                self.call_run(call);
+            }
+        }
+    }
+
+    /// The next CALL that is this process's, from any slot, or null: a
+    /// test that takes one plays a process that is slow to answer it. One
+    /// given up before the take is finished with nothing by it.
+    pub fn call_take(self: *SimSidecar) ?shm_process.Call {
+        const spare = &self.frames[ShmBus.slot_count];
+        const call = switch (self.core.take(spare)) {
+            .call => |call| call,
+            .none => return null,
+            .busy => unreachable,
+        };
+        // The server writes CALLs whole, and none twice.
+        assert(self.core.refused.get(.unreadable) == 0);
+        assert(self.core.refused.get(.ran_already) == 0);
+        const index = call.ticket.slot();
+        std.mem.swap(shm_process.Frame, spare, &self.frames[index]);
+        self.calls[index] = call;
+        return call;
+    }
+
+    /// The process is slow to answer the CALL the server has out in slot
+    /// `index`: it takes it at its next tick and does not run it until
+    /// `call_release`. Returns the CALL's assignment.
+    pub fn call_hold(self: *SimSidecar, index: usize) u64 {
+        const header = &self.shm_bus.region.?.slots[index].header;
+        const assignment = @atomicLoad(u64, &header.assignment, .seq_cst);
+        assert(assignment != 0);
+        // Not one it runs, or ran and left unanswered.
+        if (self.calls[index] != null) assert(self.waiting[index]);
+        self.held[index] = assignment;
+        return assignment;
+    }
+
+    /// The process runs what it held in slot `index`, at its next tick.
+    pub fn call_release(self: *SimSidecar, index: usize) void {
+        assert(self.held[index] != 0);
+        self.held[index] = 0;
+    }
+
+    /// Run a CALL: parse it and answer it, or not (`hang_visitor`).
+    fn call_run(self: *SimSidecar, call: shm_process.Call) void {
+        const call_len: u32 = @intCast(call.frame.len);
+        self.call_last_checksum = checksum(call.frame);
+        self.call_last_len = call_len;
+        self.answering = call.ticket;
+        self.answered = &.{};
+        self.process_call(call);
+        self.answering = .none;
+        if (self.frames_seen_count < frames_seen_max) {
+            self.frames_seen[self.frames_seen_count] = .{
+                .call_checksum = self.call_last_checksum,
+                .call_len = call_len,
+                .answer_checksum = checksum(self.answered),
+                .answer_len = @intCast(self.answered.len),
+            };
+        }
+        self.frames_seen_count += 1;
+    }
+
+    /// Finish the CALL of `ticket` with `answer`, or with nothing.
+    pub fn call_finish(self: *SimSidecar, ticket: shm_process.Ticket, answer: []const u8) void {
+        const finished = self.core.finish(ticket, answer);
+        assert(finished == .ok);
+        self.calls[ticket.slot()] = null;
+        self.answered = answer;
     }
 
     pub const frames_seen_max = 32;
@@ -864,12 +946,7 @@ pub const SimSidecar = struct {
         answer_len: u32,
     };
 
-    fn process_call(
-        self: *SimSidecar,
-        call: shm_process.Call,
-        shm_slot: *ShmBus.SlotPair,
-        slot_idx: u8,
-    ) void {
+    fn process_call(self: *SimSidecar, call: shm_process.Call) void {
         const request_id = call.request_id;
         const function = std.meta.stringToEnum(Function, call.name) orelse
             @panic("sim sidecar: a CALL for a function no sidecar has");
@@ -914,16 +991,16 @@ pub const SimSidecar = struct {
         }
         if (cron) {
             if (function == .submitted_prefetch) {
-                self.process_cron_prefetch(request_id, call_args, shm_slot);
+                self.process_cron_prefetch(request_id, call_args);
             } else {
-                self.process_cron_call(request_id, call_args, &context, shm_slot, slot_idx);
+                self.process_cron_call(request_id, call_args, &context);
             }
             return;
         }
         if (self.call_times_count < call_times_max) {
             self.call_times[self.call_times_count] = .{
                 .function = function,
-                .slot = slot_idx,
+                .slot = call.ticket.slot(),
                 .now_us = now_us,
                 .visitor = context.visitor,
                 .user = context.user,
@@ -939,7 +1016,7 @@ pub const SimSidecar = struct {
             }
         }
         if (submitted) {
-            self.process_submitted_call(function, request_id, call_args, shm_slot);
+            self.process_submitted_call(function, request_id, call_args);
             return;
         }
         const args = call_args;
@@ -1100,7 +1177,7 @@ pub const SimSidecar = struct {
             }
         }
 
-        // Build RESULT frame using protocol helper, write to SHM.
+        // Build the RESULT frame in the process's own memory.
         var failure_buf: [failure_data_max]u8 = undefined;
         const data: []const u8 = if (flag == .route_declined)
             self.declined_data(&failure_buf, function, args, data_buf[0..data_pos])
@@ -1108,24 +1185,17 @@ pub const SimSidecar = struct {
             self.failure_data(&failure_buf, self.fail_text orelse data_buf[0..data_pos])
         else
             data_buf[0..data_pos];
-        const pos = protocol.build_result(
-            &shm_slot.response,
-            request_id,
-            flag,
-            data,
-        ) orelse return;
-
-        const response_len: u32 = @intCast(pos);
-        self.answer_last_checksum = checksum(shm_slot.response[0..response_len]);
-        self.answer_last_len = response_len;
+        const answer_len = protocol.build_result(self.answer_buf, request_id, flag, data) orelse
+            return;
+        const answer = self.answer_buf[0..answer_len];
+        self.answer_last_checksum = checksum(answer);
+        self.answer_last_len = @intCast(answer_len);
         if (self.answer_on_socket) {
-            // Its slot's answer area holds the bytes, unannounced: the
-            // server reads the area only once the process stores `done`
-            // for the CALL (rule H), which it does not do here. The
-            // slot stays the process's.
-            self.socket_frame_send(shm_slot.response[0..response_len]);
+            // The process does not finish its CALL (rule H): the slot
+            // stays its own.
+            self.socket_frame_send(answer);
         } else {
-            shm_process.call_answer(shm_slot, self.answering, self.process, response_len);
+            self.call_finish(self.answering, answer);
         }
 
         self.calls_processed += 1;
@@ -1147,7 +1217,6 @@ pub const SimSidecar = struct {
         self: *SimSidecar,
         request_id: u64,
         args: []const u8,
-        shm_slot: *ShmBus.SlotPair,
     ) void {
         const seen = submitted_prefetch_parse(args);
         assert(seen.operation == project.cron_second);
@@ -1160,15 +1229,15 @@ pub const SimSidecar = struct {
         assert(std.mem.eql(u8, seen.body(), "{}"));
         self.cron_prefetches_processed += 1;
         switch (self.cron_prefetch_answer) {
-            .ok => self.result_write(shm_slot, request_id, .success, &cron_declarations),
+            .ok => self.result_write(request_id, .success, &cron_declarations),
             .fails => {
                 var failure_buf: [failure_data_max]u8 = undefined;
                 const text = "[prefetch] .list_items: threw";
                 const data = self.failure_data(&failure_buf, text);
-                self.result_write(shm_slot, request_id, .failure, data);
+                self.result_write(request_id, .failure, data);
             },
             // One query promised, and nothing after it.
-            .violation => self.result_write(shm_slot, request_id, .success, "\x01"),
+            .violation => self.result_write(request_id, .success, "\x01"),
             .silent => {},
         }
     }
@@ -1191,8 +1260,6 @@ pub const SimSidecar = struct {
         request_id: u64,
         args: []const u8,
         context: *const protocol.OperationContext,
-        shm_slot: *ShmBus.SlotPair,
-        slot_idx: u8,
     ) void {
         const rows = handle_render_rows(args);
         const called: App.Operation =
@@ -1206,7 +1273,7 @@ pub const SimSidecar = struct {
             .operation = called,
             .now_us = context.now_us,
             .seed = context.seed,
-            .slot = slot_idx,
+            .slot = self.answering.slot(),
             .id = std.mem.readInt(u128, args[2..18], .little),
             .routed = route_len_read(args) > 0,
             .body_len = @intCast(handle_render_body(args).len),
@@ -1255,7 +1322,7 @@ pub const SimSidecar = struct {
             self.failure_data(&failure_buf, data_buf[0..data_pos])
         else
             data_buf[0..data_pos];
-        self.result_write(shm_slot, request_id, flag, data);
+        self.result_write(request_id, flag, data);
     }
 
     const failure_data_max = protocol.failure_data_max;
@@ -1304,16 +1371,15 @@ pub const SimSidecar = struct {
         })];
     }
 
-    /// Write a RESULT into the slot and tell the server.
+    /// Finish the CALL being answered with a RESULT.
     fn result_write(
-        self: *const SimSidecar,
-        shm_slot: *ShmBus.SlotPair,
+        self: *SimSidecar,
         request_id: u64,
         flag: protocol.ResultFlag,
         data: []const u8,
     ) void {
-        const pos = protocol.build_result(&shm_slot.response, request_id, flag, data).?;
-        shm_process.call_answer(shm_slot, self.answering, self.process, @intCast(pos));
+        const len = protocol.build_result(self.answer_buf, request_id, flag, data).?;
+        self.call_finish(self.answering, self.answer_buf[0..len]);
     }
 
     /// The CALLs of an operation a worker's end submitted: its first
@@ -1326,7 +1392,6 @@ pub const SimSidecar = struct {
         function: Function,
         request_id: u64,
         args: []const u8,
-        shm_slot: *ShmBus.SlotPair,
     ) void {
         var data_buf: [protocol.frame_max]u8 = undefined;
         var data_pos: usize = 0;
@@ -1391,10 +1456,9 @@ pub const SimSidecar = struct {
             self.failure_data(&failure_buf, self.fail_text orelse data_buf[0..data_pos])
         else
             data_buf[0..data_pos];
-        self.result_write(shm_slot, request_id, flag, data);
-        const response_len = shm_slot.header.response_len;
-        self.answer_last_checksum = checksum(shm_slot.response[0..response_len]);
-        self.answer_last_len = response_len;
+        self.result_write(request_id, flag, data);
+        self.answer_last_checksum = checksum(self.answered);
+        self.answer_last_len = @intCast(self.answered.len);
         self.calls_processed += 1;
     }
 
@@ -1822,6 +1886,9 @@ const SimWorkerProcess = struct {
     connected_pid: std.posix.pid_t,
     /// Its place among the supervisor's processes.
     place: u8,
+    /// The process's side of the worker region (rule H), made with the
+    /// process (`process_new`).
+    core: shm_process.Core,
 
     const handlers_fingerprint: u128 = 0xf1f2_0000_0000_0000_0000_0000_0000_7700;
 
@@ -1837,6 +1904,7 @@ const SimWorkerProcess = struct {
             .os_serial = 0,
             .connected_pid = 0,
             .place = @intCast(App.sidecar_count + index),
+            .core = undefined, // `process_new`.
         };
     }
 
@@ -1869,11 +1937,17 @@ const SimWorkerProcess = struct {
     }
 
     /// Its supervisor started another in its place, with id `process`
-    /// (`TestHarness.actors_follow`).
-    fn process_new(self: *SimWorkerProcess, process: u64, os_serial: u64) void {
+    /// (`TestHarness.actors_follow`). `slots` are the worker region's.
+    fn process_new(
+        self: *SimWorkerProcess,
+        process: u64,
+        os_serial: u64,
+        slots: []shm_process.Slot,
+    ) void {
         assert(!self.connected());
         assert(process != 0);
         assert(process != self.process);
+        self.core = .init(slots, process);
         self.process = process;
         self.os_serial = os_serial;
     }
@@ -1974,13 +2048,16 @@ pub const TestHarness = struct {
     killed: [killed_max]u64,
     killed_count: u8,
     /// What the test, playing the worker processes, keeps of each worker
-    /// slot (rule H): a holder (`shm_process.Holder`: one per slot does
-    /// for every process, as no assignment is used twice in a region),
-    /// and the assignment the run there was taken under and not yet
-    /// finished, 0 for none. Each server's region is fresh, and so are
-    /// these (`server_start`).
-    worker_holders: [worker_slots]shm_process.Holder,
-    worker_taken: [worker_slots]u64,
+    /// slot (rule H): the ticket the run there was taken under and not
+    /// yet finished, none for none, and whether the process waits for the
+    /// answer to a QUERY that no test reads (`worker_query_write`). Each
+    /// server's region is fresh, and so are these (`server_start`).
+    worker_taken: [worker_slots]shm_process.Ticket,
+    worker_awaits: [worker_slots]bool,
+    /// The processes' own buffers, for a CALL or an answer no test keeps,
+    /// and for the QUERY_RESULT a test reads (`worker_ask`).
+    worker_call_frame: shm_process.Frame,
+    worker_reply_frame: shm_process.Frame,
     /// Why the last query of a worker did not run, as its QUERY_RESULT
     /// said (`worker_query`): its text in `query_failed_buf`.
     query_failed: protocol.SqlFault = undefined,
@@ -2168,8 +2245,10 @@ pub const TestHarness = struct {
         for (h.workers, 0..) |*worker, index| {
             worker.* = SimWorkerProcess.init(&h.io, &h.os, index, sidecar_listen_fd);
         }
-        h.worker_holders = @splat(.{});
-        h.worker_taken = @splat(0);
+        h.worker_taken = @splat(.none);
+        h.worker_awaits = @splat(false);
+        h.worker_call_frame = .init(&sim_worker_call_buf);
+        h.worker_reply_frame = .init(&sim_worker_reply_buf);
         // The kernel's answer for a connection's peer: the group, now,
         // of the pid that connected it.
         h.io.peer_groups = .{
@@ -2185,8 +2264,11 @@ pub const TestHarness = struct {
             }
             for (h.workers) |*worker| {
                 const pid = h.os.stranger_start();
-                worker.process = h.os.id_draw() | 1;
-                worker.os_serial = h.os.process_of_pid(pid).?.serial;
+                worker.process_new(
+                    h.os.id_draw() | 1,
+                    h.os.process_of_pid(pid).?.serial,
+                    &h.server.worker_dispatch.region.?.slots,
+                );
             }
             h.server_generation += 1;
             h.standby_connection = null;
@@ -2854,13 +2936,12 @@ pub const TestHarness = struct {
         }
         for (h.server.pipeline_slots, handle_ticks, 0..) |*slot, *ticks, index| {
             ticks.* = if (slot.stage == .handle_pending) ticks.* + 1 else 0;
-            // Passed over by the sidecar, or no longer.
-            const held = slot.stage == .handle_pending and (ticks.* < 3 or first_out);
-            const header = &h.server.shm_bus.region.?.slots[index].header;
-            h.sidecar.holders[index].seen = if (held)
-                @atomicLoad(u64, &header.assignment, .seq_cst)
-            else
-                0;
+            // Held by the sidecar, or no longer.
+            if (slot.stage == .handle_pending and (ticks.* < 3 or first_out)) {
+                _ = h.sidecar.call_hold(index);
+            } else if (h.sidecar.held[index] != 0) {
+                h.sidecar.call_release(index);
+            }
         }
         h.sidecar.tick();
     }
@@ -2884,12 +2965,16 @@ pub const TestHarness = struct {
     /// does at its next poll (`worker_take`): a run the test then stops
     /// was taken, and its process holds the slot until the test finishes
     /// it. A run out to a process that is gone is taken all the same:
-    /// a take stores nothing.
+    /// a take stores nothing. They take the answers they wait for too
+    /// (`worker_awaited_take`).
     pub fn workers_take(h: *TestHarness) void {
         const dispatch = &h.server.worker_dispatch;
         for (&dispatch.entries, 0..) |*entry, index| {
             if (entry.state != .in_flight) continue;
-            if (h.worker_taken[index] == entry.assignment) continue;
+            if (h.worker_taken[index].assignment() == entry.assignment) {
+                h.worker_awaited_take(@intCast(index));
+                continue;
+            }
             const header = &dispatch.region.?.slots[index].header;
             if (@atomicLoad(u64, &header.assignment, .seq_cst) != entry.assignment) continue;
             _ = h.worker_take(@intCast(index));
@@ -3042,7 +3127,11 @@ pub const TestHarness = struct {
             }
             if (process.state != .running or process.id == worker.process) continue;
             if (worker.connected()) continue;
-            worker.process_new(process.id, h.os.process_of_pid(process.child.?).?.serial);
+            worker.process_new(
+                process.id,
+                h.os.process_of_pid(process.child.?).?.serial,
+                &h.server.worker_dispatch.region.?.slots,
+            );
         }
     }
 
@@ -3206,48 +3295,74 @@ pub const TestHarness = struct {
     }
 
     /// The test plays the process that the worker slot `index` names:
-    /// it takes the slot's assignment (`shm_process.call_take`), once,
-    /// and holds it until it finishes. The assignment, or null when the
-    /// take finished it with nothing (it was stopped before it ran).
-    pub fn worker_take(h: *TestHarness, index: u8) ?u64 {
+    /// it takes the slot's CALL (`Core.take`), once, and holds the slot
+    /// until it finishes. The ticket, or null when the take finished it
+    /// with nothing (it was stopped before it ran).
+    pub fn worker_take(h: *TestHarness, index: u8) ?shm_process.Ticket {
         const dispatch = &h.server.worker_dispatch;
+        const entry = &dispatch.entries[index];
         const taken = h.worker_taken[index];
-        if (taken != 0 and taken == dispatch.entries[index].assignment) return taken;
-        h.worker_taken[index] = 0;
-        const slot = &dispatch.region.?.slots[index];
-        const owner = @atomicLoad(u64, &slot.header.owner, .seq_cst);
+        if (taken != .none and taken.assignment() == entry.assignment) return taken;
+        h.worker_taken[index] = .none;
+        h.worker_awaits[index] = false;
+        const owner = @atomicLoad(u64, &dispatch.region.?.slots[index].header.owner, .seq_cst);
         // The slot names the process the server's entry gave the run to,
         // and that is a ready worker process: taken as that process, the
         // test plays it, so a server that published to another (or to a
         // request process, or to none ready) fails here, not by luck.
-        const entry_owner = dispatch.entries[index].owner;
-        assert(dispatch.entries[index].state != .free);
-        assert(owner == entry_owner);
+        assert(entry.state != .free);
+        assert(owner == entry.owner);
         assert(h.worker_process_ready(owner));
-        h.call_allowed(dispatch.entries[index].worker);
-        const static = struct {
-            var buf: [protocol.frame_max]u8 = undefined;
-        };
-        switch (shm_process.call_take(slot, &h.worker_holders[index], owner, &static.buf)) {
+        h.call_allowed(entry.worker);
+        const core = h.worker_core(index);
+        const refused = core.refused;
+        switch (core.take(&h.worker_call_frame)) {
             .call => |call| {
+                // A worker process has one run at a time: this one.
+                assert(call.ticket.slot() == index);
                 // The worker is given what the handler dispatched: id
                 // and body.
                 assert(App.Operation.from_string(call.name).?.is_worker());
-                const entry = &dispatch.entries[index];
-                if (entry.state != .free and entry.assignment == call.assignment) {
+                if (entry.assignment == call.ticket.assignment()) {
                     assert(entry.request_id == call.request_id);
                     if (h.server.pending_index.find(entry.dispatch_id())) |pending| {
                         assert(std.mem.eql(u8, call.args, pending.args_slice()));
                     }
                 }
-                h.worker_taken[index] = call.assignment;
-                return call.assignment;
+                h.worker_taken[index] = call.ticket;
+                return call.ticket;
             },
-            .finished => |why| {
-                assert(why == .cancelled);
+            .none => {
+                // Finished with nothing, and only as given up.
+                assert(core.refused.get(.cancelled) == refused.get(.cancelled) + 1);
+                assert(core.refused.get(.unreadable) == refused.get(.unreadable));
+                assert(core.refused.get(.ran_already) == refused.get(.ran_already));
                 return null;
             },
-            .none, .other => unreachable,
+            .busy => unreachable,
+        }
+    }
+
+    /// The core of the process that the worker slot `index` names.
+    fn worker_core(h: *TestHarness, index: u8) *shm_process.Core {
+        const header = &h.server.worker_dispatch.region.?.slots[index].header;
+        const owner = @atomicLoad(u64, &header.owner, .seq_cst);
+        assert(owner != 0);
+        for (h.workers) |*worker| {
+            if (worker.process == owner) return &worker.core;
+        }
+        @panic("worker_core: the slot names no worker process of the harness");
+    }
+
+    /// The process of the run in worker slot `index` looks for the answer
+    /// to the QUERY it waits on, when no test reads it, and drops it.
+    fn worker_awaited_take(h: *TestHarness, index: u8) void {
+        if (!h.worker_awaits[index]) return;
+        switch (h.worker_core(index).reply(h.worker_taken[index], &h.worker_call_frame)) {
+            .waiting => {},
+            .answer, .stopped => h.worker_awaits[index] = false,
+            .broken => @panic("worker_query_write: the server's answer is not this query's"),
+            .not_held, .no_query => unreachable,
         }
     }
 
@@ -3281,10 +3396,9 @@ pub const TestHarness = struct {
         request_id: u64,
         answer: WorkerAnswer,
     ) void {
-        const dispatch = &h.server.worker_dispatch;
-        const shm_slot = &dispatch.region.?.slots[index];
-        const assignment = h.worker_take(index) orelse return;
-        const owner = @atomicLoad(u64, &shm_slot.header.owner, .seq_cst);
+        const ticket = h.worker_take(index) orelse return;
+        // A run ends after its last QUERY's answer.
+        h.worker_awaited_take(index);
 
         var payload_buf: [protocol.worker_result_payload_max]u8 = undefined;
         const payload: []const u8 = switch (answer) {
@@ -3307,22 +3421,23 @@ pub const TestHarness = struct {
             .raw => |bytes| bytes,
         };
         // RESULT: [tag][request_id: u64 BE][payload: flag and after].
-        const result = @intFromEnum(protocol.CallTag.result);
-        shm_process.worker_finish(shm_slot, assignment, owner, result, request_id, payload);
-        h.worker_taken[index] = 0;
+        const tag = @intFromEnum(protocol.CallTag.result);
+        const len = shm_process.frame_write(&sim_worker_result_buf, tag, request_id, payload);
+        const finished = h.worker_core(index).finish(ticket, sim_worker_result_buf[0..len]);
+        assert(finished == .ok);
+        h.worker_taken[index] = .none;
     }
 
     /// Play a worker process whose run was stopped (`cancel = g`): its
-    /// function has returned, and it finishes with nothing
-    /// (`shm_process.call_finish_nothing`), or at its take if it had not
-    /// taken the CALL.
+    /// function has returned, and it finishes with nothing, or at its take
+    /// if it had not taken the CALL.
     pub fn worker_stopped_answer(h: *TestHarness, index: u8) void {
-        const shm_slot = &h.server.worker_dispatch.region.?.slots[index];
-        const assignment = h.worker_take(index) orelse return;
-        assert(shm_process.call_cancelled(shm_slot, assignment));
-        const owner = @atomicLoad(u64, &shm_slot.header.owner, .seq_cst);
-        shm_process.call_finish_nothing(shm_slot, assignment, owner);
-        h.worker_taken[index] = 0;
+        const ticket = h.worker_take(index) orelse return;
+        const core = h.worker_core(index);
+        assert(core.stopped(ticket) == .stopped);
+        const finished = core.finish(ticket, &.{});
+        assert(finished == .ok);
+        h.worker_taken[index] = .none;
     }
 
     /// The dispatch is resolved and nothing of it is left behind: no
@@ -3700,26 +3815,14 @@ pub const WorkerAsk = struct {
 /// when the run was stopped instead.
 pub fn worker_ask(h: *TestHarness, query_id: u16, ask: *const WorkerAsk) ?protocol.QueryAnswer {
     const index = h.worker_unanswered_index().?;
-    const shm_slot = &h.server.worker_dispatch.region.?.slots[index];
-    const exchange = worker_query_frame(h, index, query_id, ask);
-    const assignment = h.worker_taken[index];
-    const request_id = h.server.worker_dispatch.entries[index].request_id;
+    worker_query_hand(h, index, query_id, ask);
+    const core = h.worker_core(index);
 
     // QUERY_RESULT: [tag][request_id][query_id], then the rows, if it
     // ran, or why it did not (`protocol.QueryAnswer`).
-    const static = struct {
-        var buf: [protocol.frame_max]u8 = undefined;
-    };
     const answer = for (0..TestHarness.max_wait_ticks) |_| {
         h.tick_all();
-        switch (shm_process.worker_reply(
-            shm_slot,
-            assignment,
-            exchange,
-            request_id,
-            query_id,
-            &static.buf,
-        )) {
+        switch (core.reply(h.worker_taken[index], &h.worker_reply_frame)) {
             .waiting => {},
             .answer => |answer| break answer,
             // The server answered and stopped the run in one poll (its
@@ -3727,6 +3830,7 @@ pub fn worker_ask(h: *TestHarness, query_id: u16, ask: *const WorkerAsk) ?protoc
             // and its query is refused.
             .stopped => return null,
             .broken => @panic("worker_query: the server's answer is not this query's"),
+            .not_held, .no_query => unreachable,
         }
     } else @panic("worker_query: the server did not answer");
     assert(answer[0] == @intFromEnum(protocol.CallTag.query_result));
@@ -3746,26 +3850,20 @@ pub fn worker_ask(h: *TestHarness, query_id: u16, ask: *const WorkerAsk) ?protoc
 
 /// Play the process of the run in worker slot `index` handing the turn
 /// over with a QUERY of `sql`, with no parameters, and nothing more:
-/// whether and when the server answers is the test's to look at. A
-/// stopped run's process may hand one over that it began before the
-/// stop: the steps of `shm_process.worker_query` but its look at
-/// `cancel`.
+/// whether and when the server answers is the test's to look at, and the
+/// process takes the answer at a poll of its own
+/// (`TestHarness.workers_take`).
 pub fn worker_query_write(h: *TestHarness, index: u8, query_id: u16, sql: []const u8) void {
-    _ = worker_query_frame(h, index, query_id, &.{ .sql = sql });
+    worker_query_hand(h, index, query_id, &.{ .sql = sql });
+    h.worker_awaits[index] = true;
 }
 
-/// The k of the QUERY handed over: the next exchange of the run, by the
-/// turns the slot has seen (`turn`, which only the process stores).
-fn worker_query_frame(h: *TestHarness, index: u8, query_id: u16, ask: *const WorkerAsk) u64 {
+/// The run in worker slot `index` hands over its next QUERY.
+fn worker_query_hand(h: *TestHarness, index: u8, query_id: u16, ask: *const WorkerAsk) void {
     const dispatch = &h.server.worker_dispatch;
     assert(dispatch.entries[index].state != .free);
-    const shm_slot = &dispatch.region.?.slots[index];
-    const assignment = h.worker_take(index).?;
-    const turn = @atomicLoad(u64, &shm_slot.header.turn, .seq_cst);
-    const k: u64 = if (turn > assignment and turn < assignment + shm_layout.assignment_step)
-        turn - assignment + 1
-    else
-        1;
+    const ticket = h.worker_take(index).?;
+    h.worker_awaited_take(index);
 
     // QUERY: [tag][request_id: u64 BE][query_id: u16 BE][sql_len: u16 BE]
     //   [sql][mode][param_count][params]
@@ -3786,13 +3884,19 @@ fn worker_query_frame(h: *TestHarness, index: u8, query_id: u16, ask: *const Wor
     frame[14 + sql.len] = @intCast(ask.params.len);
     var len = 15 + sql.len;
     for (ask.params) |value| len = protocol.write_value(frame, len, value).?;
-    // The steps of `worker_query` after its look at `cancel`: a process
-    // that looked before the stop hands the turn over all the same.
-    stdx.copy_disjoint(.exact, u8, shm_slot.response[0..len], frame[0..len]);
-    shm_slot.header.response_len = @intCast(len);
-    shm_slot.header.response_crc = shm_layout.crc_frame(@intCast(len), &shm_slot.response);
-    @atomicStore(u64, &shm_slot.header.turn, shm_layout.exchange(assignment, k), .seq_cst);
-    return k;
+    const core = h.worker_core(index);
+    switch (core.stopped(ticket)) {
+        .ok => {
+            const stood = core.query(ticket, frame[0..len]);
+            assert(stood == .ok);
+        },
+        // A stopped run's process may hand over a QUERY it began before
+        // the stop: the core looked at `cancel`, and stores after it.
+        // Here the two are one step, so the QUERY is stored past the
+        // core's look.
+        .stopped => process_fault.query(core, ticket, frame[0..len]),
+        .not_held => unreachable,
+    }
 }
 
 /// Tick the server alone: the sidecar answers nothing meanwhile.

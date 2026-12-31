@@ -199,15 +199,6 @@ test "mutation turn: the sidecar closing answers the mutation in flight and the 
     try std.testing.expectEqual(@as(u32, 2), slots_in_stage(&h, .idle));
 }
 
-/// The CALL in slot `index` is passed over by the sidecar, or no longer.
-fn call_passed_over(h: *TestHarness, index: u8, pass: bool) void {
-    const header = &h.server.shm_bus.region.?.slots[index].header;
-    h.sidecar.holders[index].seen = if (pass)
-        @atomicLoad(u64, &header.assignment, .seq_cst)
-    else
-        0;
-}
-
 /// Two mutations on two round trips, both routed by the sidecar: the
 /// one in `first_slot`, given its time first, has the turn and waits for
 /// its handle RESULT, the other waits in its slot for the turn. The
@@ -226,23 +217,23 @@ fn two_trip_mutation_waits_in_its_slot(h: *TestHarness, first_slot: u8) !void {
         // A slot is taken first fit: the request in the lower one is
         // answered, and the next to take it has a later time than the
         // one in the higher.
-        call_passed_over(h, 1, true);
+        _ = h.sidecar.call_hold(1);
         const answered = h.wait_response() orelse return error.TestUnexpectedResult;
         try answered.expect_ok();
         h.prepare_next_request();
         h.io.inject_post(TestHarness.http_slot, two_trips_path, "{\"name\":\"C\"}");
         h.run_server_until(two_slots_route_prefetch_pending);
-        call_passed_over(h, 1, false);
+        h.sidecar.call_release(1);
     }
 
     // The sidecar answers the first's route CALL, then the other's.
-    call_passed_over(h, other_slot, true);
+    _ = h.sidecar.call_hold(other_slot);
     h.sidecar.tick();
     h.run_server_until(one_slot_handle_pending);
     try std.testing.expectEqual(@as(?u8, first_slot), h.server.mutation_turn);
 
-    call_passed_over(h, first_slot, true);
-    call_passed_over(h, other_slot, false);
+    _ = h.sidecar.call_hold(first_slot);
+    h.sidecar.call_release(other_slot);
     h.sidecar.tick();
     h.sidecar.enabled = false;
     h.run_server_until(one_slot_waits_for_the_turn);
@@ -260,7 +251,7 @@ test "mutation turn: one whose write fails gives the turn on in the same poll" {
 
     try two_trip_mutation_waits_in_its_slot(&h, 0);
     h.sidecar.write_sql = "UPDATE no_such_table SET a = 1";
-    call_passed_over(&h, 0, false);
+    h.sidecar.call_release(0);
     h.sidecar.enabled = true;
     h.sidecar.tick();
     try std.testing.expectEqual(@as(?u8, 0), h.server.mutation_turn);
@@ -304,7 +295,7 @@ test "mutation turn: first trips that return in reverse: the turn goes in the or
 
     // The second's comes back alone. Nobody has the turn, and it is not
     // given it: the first is still to read its rows.
-    call_passed_over(&h, first, true);
+    _ = h.sidecar.call_hold(first);
     h.sidecar.tick();
     run_server_ticks(&h, 20);
     try std.testing.expectEqual(@as(?u8, null), h.server.mutation_turn);
@@ -313,7 +304,7 @@ test "mutation turn: first trips that return in reverse: the turn goes in the or
         h.server.pipeline_slots[second].stage,
     );
 
-    call_passed_over(&h, first, false);
+    h.sidecar.call_release(first);
     h.sidecar.tick();
     h.run_server_until(one_slot_waits_for_the_turn);
     try std.testing.expectEqual(@as(?u8, first), h.server.mutation_turn);

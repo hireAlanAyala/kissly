@@ -128,14 +128,13 @@ test "mutation slot: one trip's waits in a slot, and the first trip behind it ru
 
         // C's first trip comes back first, and is not given the turn.
         const slot_a = h.server.mutation_turn.?;
-        const header = &h.server.shm_bus.region.?.slots[slot_a].header;
-        h.sidecar.holders[slot_a].seen = @atomicLoad(u64, &header.assignment, .seq_cst);
+        _ = h.sidecar.call_hold(slot_a);
         h.sidecar.tick();
         run_server_ticks(&h, 5);
         try std.testing.expectEqual(@as(?u8, slot_a), h.server.mutation_turn);
         const stage_c = h.server.pipeline_slots[slot_c].stage;
         try std.testing.expectEqual(CommitStage.execute_route_prefetch, stage_c);
-        h.sidecar.holders[slot_a].seen = 0;
+        h.sidecar.call_release(slot_a);
 
         for ([_]usize{ client_a, client_b, client_c }) |client| {
             try (try answer_wait(&h, client)).expect_ok();
