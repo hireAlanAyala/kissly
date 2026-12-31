@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+- [#246](https://github.com/hireAlanAyala/kissly/pull/246)
 
   The adapter kit: one set of rules, one small app and planted faults that every language's
   adapter is run against, and a report that says what an adapter meets and what it does not
