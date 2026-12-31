@@ -402,7 +402,7 @@ new to say.
 
 | What | Why | Instead |
 |---|---|---|
-| **Live updates by row**: a live page follows the rows it shows, and not their tables (owner, 2026-12-30) | A page can already ask again for the one part that changes, and says itself what is read and how often. The gain left is small, and a mistake would show old data with nothing said | [Update one part of a page](../guide/update-one-part.md). The reasons in full: [`live-1000.md`](live-1000.md), "Not planned" |
+| **Live updates by row**: a live page follows the rows it shows, and not their tables (owner, 2026-12-30) | A page can already follow one part alone, at once or on a timer. The gain left is small, and a mistake would show old data with nothing said | At once: a live action for the part ([Part of a page](../guide/live-partial-updates.md#part-of-a-page)). On a timer: [Update one part of a page](../guide/update-one-part.md). The reasons in full: [`live-1000.md`](live-1000.md), "Not planned" |
 
 ## Done
 
