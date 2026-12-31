@@ -48,6 +48,15 @@ language, and adds nothing of its own** (owner, 2026-12-31).
   the developer write it themselves, with the language's own library or a
   few lines in their app? Then it is theirs to write.
 
+**One list holds everything a developer can name** (owner, 2026-12-31): the
+calls, the shape of each phase, what a context holds, what a route is given
+and what a phase returns. Every adapter is compared with it. A new name goes
+to all languages or to none, and an adapter is never the first place it
+appears. A language keeps its own way of saying a thing: the case of a name,
+how options and "nothing" are written, a type where one has to be named. On
+that day about 62 names were in one language only, and the list held a third
+of what a developer can use.
+
 First used on the Zig adapter. A small builder for a page's markup was
 proposed for it, because Zig has no short way to join strings, and refused:
 "I don't think that's our place to do. If anything, rely on them to build
