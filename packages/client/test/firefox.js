@@ -209,10 +209,13 @@ export async function launch(options = {}) {
       const asked = `if (window.${waits} === true) throw new Error('${waitsSaid}');\n${expression}`
       const start = performance.now()
       for (;;) {
+        // What is thrown in the middle of the wait can have no stack, and
+        // then the answer is an error of the protocol's that quotes it.
         const result = await bidi('script.evaluate', { expression: asked, target: { context }, awaitPromise: true, resultOwnership: 'none' })
+          .catch((error) => ({ type: 'exception', exceptionDetails: { text: error.message } }))
         if (result.type !== 'exception') return valueOf(result.result)
         const why = result.exceptionDetails.text
-        if (why !== `Error: ${waitsSaid}` || performance.now() - start > waitsMs) throw new Error(`${expression}\n${why}`)
+        if (!why.endsWith(`Error: ${waitsSaid}`) || performance.now() - start > waitsMs) throw new Error(`${expression}\n${why}`)
         await sleep(5)
       }
     }
