@@ -586,6 +586,7 @@ test "example shop: its rules, as its own tests state them" {
     try dir.makeDir("tests/kept");
     var kept = try tests.openDir("kept", .{ .iterate = true });
     defer kept.close();
+
     var kept_entries = kept.iterate();
     while (try kept_entries.next()) |entry| {
         const target = try shell.fmt("tests/kept/{s}", .{entry.name});
