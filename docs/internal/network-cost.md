@@ -17,6 +17,22 @@ sends the same number of fixed bytes. Held to the shop's rate, it took the
 same 2.5 interrupts a page, and 17 to 24 µs of Linux. So neither our loop
 nor its design causes the cost.
 
+Other servers pay the same. Measured the same day on the same kind of
+machine, one Node process, 64 connections kept open, the load from another
+machine, three rounds each:
+
+| Server | Page | Own code, µs a page | Linux, µs a page | Linux's share | Interrupts a page |
+|---|---|---|---|---|---|
+| Plain Node | fixed, 3.6 KB | 12 to 16 | 28 to 31 | 66 to 71% | 2.5 to 2.6 |
+| Fastify 5 | one query, 3.2 KB | 38 to 39 | 34 to 37 | 46 to 48% | 2.8 to 2.9 |
+| Express 5 | one query, 3.2 KB | 100 to 101 | 42 to 45 | 30 to 31% | 2.8 to 2.9 |
+| Kissly's server | one query, 3.6 KB | 17 | 27 | 58% | 2.5 |
+
+Linux's share is smaller only where the server's own code costs more. The
+table compares Linux's cost and nothing else: Kissly's handlers run on the
+second processor and are not in its line, and its line is from another
+machine of the same plan.
+
 Two things make it larger than it must be:
 
 - **A rented machine is a virtual one.** An interrupt there costs several
@@ -72,5 +88,5 @@ After these the limit moves towards Node.
 - Compare with a bare program at the **same rate**. At its own limit it is
   sent requests in bunches, and looks far cheaper than it is.
 
-Not measured: other web servers' share on the same machine, real hardware,
-and new visitors, each of whom needs a new https connection.
+Not measured: real hardware, and new visitors, each of whom needs a new
+https connection.
