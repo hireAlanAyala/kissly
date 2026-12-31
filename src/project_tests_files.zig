@@ -27,6 +27,10 @@ test "scaffolded project: a file is packed by a page and a worker, and shown, in
 
     const shell = try Shell.create(std.testing.allocator);
     defer shell.destroy();
+    // The repository's compiler: one that is downloaded says so, and what
+    // `check` says is compared whole.
+    try shell.env.put("KISSLY_ZIG", project_tests.zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
 
     const project = try project_tests.project_new(shell);
     defer std.fs.cwd().deleteTree(project) catch {};
