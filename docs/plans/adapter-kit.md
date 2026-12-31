@@ -21,6 +21,11 @@ that bytes arrive whole is the job of the adapter's tests, which compare every
 byte, and a running site does not pay for it on each message. No flag and no
 mode in the product.
 
+**The owner, 2026-12-31:** "We need this tree on all adapters". The tree is the map
+of an application's code (`code-map.md`, "2. The map drawn"). So an adapter is not
+official until `kissly check` runs an application in it and the tree draws that
+application. The kit's small application is the one to draw.
+
 **There is a known hole, not fixed** ("A known hole", below): an answer can be
 changed on its way to the server, and the wrong value saved. It is fixed in the
 core, before a Zig adapter is built on it. Until then the checksum stays on every
@@ -272,7 +277,10 @@ typescript, protocol 31, node 22.11: passed
 ```
 
 **Official:** in our repository, this passing on both processors and both ends
-of its language's versions, on every change, on the shared core. **Unofficial:**
+of its language's versions, on every change, on the shared core, and the tree
+drawn of `app/`: every action a branch, every status a leaf, the kit's tests moving
+through it. The build and `check` write what the tree draws from, the same for every
+language (`code-map.md`, "The same for every language"). **Unofficial:**
 the same program from the release, run by its author, printing the same lines
 and "run by you". An adapter with its own hand-off is outside what we proved,
 and the page says so **[hole]**.
@@ -347,7 +355,8 @@ differs there.
 | 7 | `adapter.json`, and `test-kit` taking it | The kit runs with TypeScript named nowhere in it |
 | 8 | Failure and messages as kit levels | The lines of section 5 print |
 | 9 | The core as a library (`decision-adapter-core.md`) | Level 2 passes on it |
-| 10 | A second language, when the owner says | The kit passes on it |
+| 10 | The tree of the kit's app, once the build and `check` write what it draws from | It is drawn with no line of the app's source understood |
+| 11 | A second language, when the owner says | The kit passes on it, and its tree is drawn |
 
 Steps 3 to 6 are worth doing if no second language ever comes.
 
