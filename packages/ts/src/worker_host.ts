@@ -52,7 +52,7 @@ import {
 } from "./protocol_generated.js";
 import { readRowSet, writeParams } from "./serde.js";
 import { sqlShown, statementRefusal, statementRefused, thrownAt } from "./answer.js";
-import { debugSay, idle_after_ms } from "./shm_client.js";
+import { debugSay } from "./shm_client.js";
 import { workerSlotsOpen, type WorkerCall, type WorkerSlots } from "./worker_slot.js";
 import { actionRuns } from "./left.js";
 import { placeSaid, thrownPlace, thrownWords } from "./place.js";
@@ -136,8 +136,8 @@ interface Run {
   call: WorkerCall;
   worker: string;
   controller: AbortController;
-  /** QUERYs handed over: the next one is the run's k-th, k = this + 1,
-   *  with the id k - 1. */
+  /** QUERYs handed over: the next one's id, and what the limit is
+   *  counted by. */
   queries: number;
   /** The run's queries, one after another: the next is handed over only
    *  once the one before has its answer (or failed), as rule H's turns
@@ -202,13 +202,13 @@ export class WorkerHost {
    * True once a run the server stopped has ended and the server has its
    * answer: the process is to exit (the header says why). It
    * finished with its slot (`done = g`), and the server has taken the
-   * slot back since: the run's assignment no longer stands there.
+   * slot back since (`collected`), whatever it did with it then.
    */
   get spent(): boolean {
     const ended = this.ended;
     if (ended === null) return false;
     assert(this.run === null, "no run starts after one the server stopped");
-    return !this.slots.held(ended);
+    return this.slots.collected(ended);
   }
 
   /**
@@ -402,12 +402,11 @@ export class WorkerHost {
     if (refused !== null) return Promise.reject(refused);
     try {
       // The number is taken only once the QUERY is built: one refused
-      // here is not handed over, and the next is still the k the server
-      // expects.
+      // here is not handed over, and takes none.
       const queryId = run.queries;
       const length = this.queryEncode(run.call.requestId, queryId, sql, params, mode);
       run.queries += 1;
-      return this.querySend(run, queryId, length, mode, sql);
+      return this.querySend(run, length, mode, sql);
     } catch (e) {
       return Promise.reject(e);
     }
@@ -444,16 +443,13 @@ export class WorkerHost {
   }
 
   /** Hand the turn to the server with the QUERY built in `queryBuf`, the
-   *  run's k-th (`k = queryId + 1`), and wait for its QUERY_RESULT.
+   *  run's next, and wait for its QUERY_RESULT.
    *  Resolves with the row or null (query), or every row (queryAll).
    *  Rejects when the server could not run it, and when the run is
    *  stopped before or while it waits: the server answers no query of a
    *  run it stopped. */
-  private querySend(
-    run: Run, queryId: number, length: number, mode: Asked, sql: string,
-  ): Promise<any> {
-    const k = queryId + 1;
-    if (!this.slots.query(run.call, k, this.queryBuf.subarray(0, length))) {
+  private querySend(run: Run, length: number, mode: Asked, sql: string): Promise<any> {
+    if (!this.slots.query(run.call, this.queryBuf.subarray(0, length))) {
       return Promise.reject(new Error(`${asked_words[mode]}: ${runEnded(run.worker)}`));
     }
     assert(run.standing === null, "a run has one QUERY standing at a time");
@@ -478,7 +474,7 @@ export class WorkerHost {
           reject(new Error(`${asked_words[mode]}: the worker .${run.worker} has already ended`));
           return;
         }
-        const reply = this.slots.reply(run.call, k, queryId);
+        const reply = this.slots.reply(run.call);
         switch (reply.kind) {
           case "waiting":
             setImmediate(look);
@@ -574,38 +570,6 @@ function workerContext(
   return { id, data: data as Record<string, unknown>, signal };
 }
 
-/** How long a worker process waits before it looks at its slots again:
- * a look is what it costs a machine to keep the process.
- *
- * With no run: at once for `idle_after_ms`, so that a busy worker's next
- * run waits for nothing; then every 1 ms; and after a second every 5 ms.
- * Why 5: a server starts six such processes (`worker_processes_default`),
- * and six that look every millisecond took 7% of the reads and the writes
- * of a machine with four cores (2026-12-28), where 5 ms took none. What it
- * costs: a run given to a process that had none for a second starts 2.8 ms
- * after its asking, at most 5.6, where it was 0.6 and 1.7. Why a second: a worker asked for every now and then keeps
- * the quick look, and only a site that asks for none pays.
- *
- * With a run: every 1 ms. The process takes no other until it ends, and
- * the end does not wait for a look (`WorkerHost.freed`): only the
- * server's stop does. It looked without a pause, a core for each run, and
- * four runs that waited for a silent service took four fifths of that
- * machine's reads. What it costs: a `setTimeout` of the worker's own fires
- * up to a millisecond later; a service's answer wakes the process itself.
- * The figures: docs/internal/concurrency-findings.md, 2026-12-28. */
-export const idle_long_after_ms = 1_000;
-export const idle_wait_ms = 1;
-export const idle_long_wait_ms = 5;
-export const run_wait_ms = 1;
-
-/** The wait before the next look, 0 for at once: `idle_ms` after the last
- * run, or while one is on. */
-export function lookWait(running: boolean, idle_ms: number): number {
-  if (running) return run_wait_ms;
-  if (idle_ms < idle_after_ms) return 0;
-  return idle_ms < idle_long_after_ms ? idle_wait_ms : idle_long_wait_ms;
-}
-
 /** Start a worker process: open the worker region, send READY with the
  *  role `worker` and the id the server started it with (`processId`,
  *  from `FRAMEWORK_PROCESS`: a server pairs a worker process only if it
@@ -624,8 +588,10 @@ export function createWorkerHost(
     controlConnect(socketPath, readyPayload(registry, processId, handlersFingerprint,
       ProcessRole.worker));
   }
-  // Adaptive, as the request loop is (shm_client.ts).
-  let lastWork = performance.now();
+  // How long to wait between looks is the core's to say (`waitMs`): a
+  // look is what it costs a machine to keep the process. With a run on, a
+  // look finds only the server's stop; the run's end does not wait for
+  // one (`freed`).
   let timer: ReturnType<typeof setTimeout> | null = null;
   const loop = () => {
     timer = null;
@@ -634,15 +600,14 @@ export function createWorkerHost(
       console.error("[worker] exiting after a run the server stopped");
       process.exit(0);
     }
-    if (host.poll()) lastWork = performance.now();
-    const wait = lookWait(host.running, performance.now() - lastWork);
+    host.poll();
+    const wait = slots.waitMs();
     if (wait > 0) timer = setTimeout(loop, wait);
     else setImmediate(loop);
   };
   // A run ended: the next is looked for at once. With no timer the loop
   // is on its way already.
   host.freed = () => {
-    lastWork = performance.now();
     if (timer === null) return;
     clearTimeout(timer);
     timer = null;

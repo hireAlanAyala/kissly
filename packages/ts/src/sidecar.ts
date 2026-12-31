@@ -5,9 +5,10 @@
 // 2-RT: server sends route_prefetch CALL, sidecar declares
 // SQL, server executes, then sends handle_render CALL.
 //
-// Polls on setImmediate. The native addon (pollRequests) calls the core,
-// which reads and writes the shared memory, checks each CALL's CRC and
-// reads its header. JS only runs handler logic.
+// Polls on setImmediate (shm_client.ts). The core, linked into the native
+// addon, reads and writes the shared memory, checks each CALL's CRC and
+// reads its header; JavaScript takes a CALL, runs its handler, and gives
+// the answer back.
 //
 // Library function — called by bin/framework-sidecar.ts with injected registry.
 // What a CALL is answered with is dispatch.ts's, which replay runs too;
@@ -170,13 +171,13 @@ if (socketPath) {
 }
 
 // --- Frame dispatch ---
-// The native addon gives each CALL read: request_id, function name → funcIndex.
-// JS only runs handler logic (dispatch.ts). The addon hands the RESULT to the core.
+// The client gives each CALL read: request_id, function name → funcIndex.
+// The handler logic is dispatch.ts's. The client finishes the CALL with the RESULT.
 client.setDispatchHandler(
   (_slotIndex: number, funcIndex: number, requestId: bigint, args: Buffer): Uint8Array =>
     answerCall(funcIndex, requestId, args));
 
-// Adaptive polling: setImmediate when active, 1ms setTimeout when idle.
+// At once while there is work, after a wait when there is none.
 client.startPolling();
 debugSay("[shm] polling started");
 

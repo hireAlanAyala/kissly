@@ -54,8 +54,8 @@ const replay_process_id = 1n;
 export interface CallRead {
   requestId: bigint;
   /** The function by its index (`callFunctions`); -1 for one no
-   *  sidecar answers, which the dispatch refuses as the native poll's
-   *  index would be. */
+   *  sidecar answers, which the dispatch refuses as it does the one
+   *  a poll gives. */
   funcIndex: number;
   name: string;
   args: Uint8Array;
@@ -64,7 +64,7 @@ export interface CallRead {
 const call_tag = 0x10;
 const call_header_size = 1 + 8 + 2;
 
-/** Read a CALL frame, as the native poll reads one from a slot. Throws
+/** Read a CALL frame, as the core reads one from a slot. Throws
  *  on bytes that are not one. */
 export function callFrameRead(frame: Uint8Array): CallRead {
   if (frame.length < call_header_size || frame[0] !== call_tag) {

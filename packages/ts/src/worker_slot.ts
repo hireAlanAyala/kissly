@@ -2,15 +2,14 @@
 // the hand-off (packages/vectors/shm_layout.json, handoff_region).
 //
 // TypeScript reads and writes no word of the region: every step below is
-// the core's (src/dte/shm_process.zig, a Zig library linked into the
-// native addon, called by native/shm.c), the same steps the request loop
-// takes, so that the region has one reader, in Zig. The
-// server owns a worker's state; a worker process runs what it is given
-// (worker_host.ts):
+// the core's (src/sidecar_core.zig, a Zig library linked into the native
+// addon, called by native/shm.c), the same steps the request loop takes,
+// so that the region has one reader, in Zig. The server owns a worker's
+// state; a worker process runs what it is given (worker_host.ts):
 //
 //   take       a CALL is this process's to run when its slot holds a new
-//              assignment and names this process (`takeWorker`); the
-//              process holds the slot from then until it finishes;
+//              assignment and names this process; the process holds the
+//              slot from then until it finishes, by the CALL's ticket;
 //   cancelled  the server stopped the run (`cancel = g`): it asks, and
 //              takes nothing away, so the run's function is told and the
 //              process finishes when it returns;
@@ -18,13 +17,16 @@
 //              (`turn = g + k`); the answer comes back with
 //              `reply = g + k` (`reply`);
 //   finish     the RESULT, or nothing, then `done = g`, the process's
-//              last store for the run.
+//              last store for the run;
+//   collected  the server took the slot back.
 //
-// The native code keeps what the process holds, per slot: the
-// assignment, from the take to the finish, and whose turn it is in the
-// run. A call on a run that has finished (or was never this process's),
-// a QUERY handed over while another stands, or a look for an answer to
-// a QUERY that does not stand, throws, and reaches nothing of the slot.
+// A ticket is a number that names one CALL of one core, from its take to
+// its finish, and is never given twice in a process. The core keeps what
+// the process holds under it: the slot and its assignment, how many
+// QUERYs the run handed over, and whose turn it is. A call by the ticket
+// of a run that has finished (or was never this process's), a QUERY
+// handed over while another stands, or a look for an answer when no QUERY
+// stands, throws, and reaches nothing of the slot, whoever has it by then.
 //
 // What follows from it, without this process knowing anything else: a
 // worker that finished is not run again by a process that starts later
@@ -32,13 +34,15 @@
 // here as well; and a run the server gave up on (its timeout passed) is
 // told so by the one clock that decided it, the server's.
 
-import { nativeAbout, shmAddon } from "./shm_client.js";
+import { callNumbers, CallWord, nativeAbout, shmAddon } from "./shm_client.js";
 
-/** A CALL this process took: its slot and assignment name it in every
- *  call that follows. `name` and `args` are copies, never shared memory. */
+/** A CALL this process took. `name` and `args` are copies, never shared
+ *  memory. */
 export interface WorkerCall {
+  /** What the core knows the CALL by, given with every call that follows:
+   *  its ticket, and its request id. */
+  ticket: BigUint64Array;
   slot: number;
-  assignment: bigint;
   requestId: bigint;
   name: Uint8Array;
   args: Uint8Array;
@@ -59,19 +63,24 @@ export interface WorkerSlots {
   /** The first CALL that is this process's to run, or null. */
   take(): WorkerCall | null;
   cancelled(call: WorkerCall): boolean;
-  /** Its k-th QUERY (k from 1) handed over: false when the run was
-   *  stopped, and nothing was stored. Throws unless k is 1 with none
-   *  handed over yet, or the last one's + 1 with its answer taken. */
-  query(call: WorkerCall, k: number, query: Uint8Array): boolean;
-  /** One look for the answer to the k-th QUERY, which stands. Throws
-   *  when it does not (never handed over, or answered already). */
-  reply(call: WorkerCall, k: number, queryId: number): WorkerReply;
+  /** Its next QUERY handed over: false when the run was stopped, and
+   *  nothing was stored. Throws, and stores nothing, while one stands, and
+   *  past the most a run may ask. */
+  query(call: WorkerCall, query: Uint8Array): boolean;
+  /** One look for the answer to the QUERY that stands. Throws when none
+   *  does (never handed over, or answered already). */
+  reply(call: WorkerCall): WorkerReply;
+  /** Finished with its RESULT. One that does not fit, or is not this
+   *  CALL's, finishes it with nothing, and throws. */
   finish(call: WorkerCall, result: Uint8Array): void;
   finishNothing(call: WorkerCall): void;
-  /** The slot still holds the call's assignment: the server has not
-   *  taken it back since this process took the call, the newest it took
-   *  in that slot. Throws for a call this process never took. */
-  held(call: WorkerCall): boolean;
+  /** The server took back the slot of `call`, the run this process
+   *  finished last in that slot. False until it does, and for a run that
+   *  is not finished. */
+  collected(call: WorkerCall): boolean;
+  /** How many milliseconds to wait before the next look, 0 for none: the
+   *  core's idle rule (`idle_ms`, src/sidecar_core.zig), as of now. */
+  waitMs(): number;
   /** Give the region back now, and not when the slots are collected: a
    *  process holds only so many regions at once, which a test that opens
    *  one after another would pass. Every call after it throws. */
@@ -85,25 +94,40 @@ export function workerSlotsOpen(name: string, processId: bigint): WorkerSlots {
   if (processId === 0n) throw new Error("workerSlotsOpen: a process id is never 0");
   const addon = shmAddon();
   const path = name.startsWith("/") ? name : "/" + name;
-  const handle: { slotCount: number; frameMax: number } =
+  const { region, slotCount, frameMax }: { region: unknown; slotCount: number; frameMax: number } =
     addon.openWorkers(path, processId, nativeAbout);
+  // What `take` writes; each CALL is given its own copy of its ticket,
+  // since a run goes on while the process looks for the server's stop.
+  const taken = new BigUint64Array(CallWord.count);
+  const number = callNumbers(taken);
   return {
-    slotCount: handle.slotCount,
-    frameMax: handle.frameMax,
-    take: () => addon.takeWorker(handle),
-    cancelled: (call) => addon.workerCancelled(handle, call.slot, call.assignment),
-    query: (call, k, query) => addon.workerQuery(handle, call.slot, call.assignment, k, query),
-    reply: (call, k, queryId) => {
-      const found = addon.workerReply(handle, call.slot, call.assignment, k, call.requestId,
-        queryId);
+    slotCount,
+    frameMax,
+    take: () => {
+      const frame: Buffer | null = addon.take(region, taken);
+      if (frame === null) return null;
+      const nameLength = number[2 * CallWord.nameLength]!;
+      return {
+        ticket: taken.slice(CallWord.ticket, CallWord.requestId + 1),
+        slot: number[2 * CallWord.slot]!,
+        requestId: taken[CallWord.requestId]!,
+        name: frame.subarray(0, nameLength),
+        args: frame.subarray(nameLength),
+      };
+    },
+    cancelled: (call) => addon.stopped(region, call.ticket),
+    query: (call, query) => addon.query(region, call.ticket, query),
+    reply: (call) => {
+      const found = addon.reply(region, call.ticket);
       if (found === undefined) return { kind: "waiting" };
       if (found === null) return { kind: "stopped" };
       if (found === false) return { kind: "broken" };
       return { kind: "answer", frame: found };
     },
-    finish: (call, result) => addon.workerFinish(handle, call.slot, call.assignment, result),
-    finishNothing: (call) => addon.workerFinishNothing(handle, call.slot, call.assignment),
-    held: (call) => addon.workerHeld(handle, call.slot, call.assignment),
-    close: () => addon.closeRegion(handle),
+    finish: (call, result) => addon.finish(region, call.ticket, result),
+    finishNothing: (call) => addon.finish(region, call.ticket, null),
+    collected: (call) => addon.collected(region, call.ticket),
+    waitMs: () => addon.waitMs(region),
+    close: () => addon.closeRegion(region),
   };
 }

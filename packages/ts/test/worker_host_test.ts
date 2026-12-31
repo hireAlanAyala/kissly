@@ -20,9 +20,9 @@ import { AsyncResource } from "node:async_hooks";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { spawnSync } from "node:child_process";
-import { unlinkSync, writeFileSync } from "node:fs";
+import { linkSync, unlinkSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { lookWait, WorkerHost } from "../src/worker_host.ts";
+import { createWorkerHost, WorkerHost } from "../src/worker_host.ts";
 import { workerSlotsOpen, type WorkerSlots } from "../src/worker_slot.ts";
 import { action } from "../src/action.ts";
 import { pack, unpack } from "../src/pack.ts";
@@ -557,15 +557,6 @@ function resultOf(region: Region, slot: number, requestId: bigint): Buffer | nul
   regionEnd(region);
 }
 
-// --- A process with no run looks less often the longer it has none.
-// With a run it looks for the server's stop alone.
-for (const [idle_ms, wait] of [[0, 0], [9.9, 0], [10, 1], [999, 1], [1_000, 5], [1e9, 5]]) {
-  check(`no run for ${idle_ms} ms: the next look after ${wait} ms`,
-    lookWait(false, idle_ms) === wait, String(lookWait(false, idle_ms)));
-  check(`a run, ${idle_ms} ms after the last: the next look after 1 ms`,
-    lookWait(true, idle_ms) === 1, String(lookWait(true, idle_ms)));
-}
-
 // --- The end of a run is told, once its slot is finished: the process
 // looks for its next at once.
 {
@@ -732,9 +723,9 @@ for (const [idle_ms, wait] of [[0, 0], [9.9, 0], [10, 1], [999, 1], [1_000, 5], 
   // Count every look at the slot made after `done`.
   const slots = (host as any).slots;
   const reply = slots.reply;
-  slots.reply = (call: any, k: number, queryId: number) => {
-    if (word(region, 1, HandoffRegion.done) === call.assignment) after += 1;
-    return reply(call, k, queryId);
+  slots.reply = (call: any) => {
+    if (word(region, 1, HandoffRegion.done) === g) after += 1;
+    return reply(call);
   };
   await pump(host, () => word(region, 1, HandoffRegion.turn) === g + 1n);
   for (let i = 0; i < 50; i++) {
@@ -743,6 +734,13 @@ for (const [idle_ms, wait] of [[0, 0], [9.9, 0], [10, 1], [999, 1], [1_000, 5], 
   }
   check("its function returned, its QUERY standing: not finished", host.running &&
     word(region, 1, HandoffRegion.done) === 0n);
+  // The run is still the host's, and yet it may send nothing more. Asked
+  // of the host itself: a worker's query waits in the run's queue until
+  // the run is finished, and is refused by that as well.
+  const late = await (host as any).queryNow((host as any).run, "SELECT 3", [], "query", null)
+    .then(() => "answered", (e: any) => e.message);
+  check("nor may it send another query", late ===
+    "db.query: the worker .forgets has already ended", late);
   const ended = await pump(host, () => !host.running && answerOf(region, 1) !== null,
     { region, slot: 1, queries });
   const finished = resultOf(region, 1, 53n);
@@ -1122,6 +1120,106 @@ for (const [idle_ms, wait] of [[0, 0], [9.9, 0], [10, 1], [999, 1], [1_000, 5], 
   const outside = await pack(bytes, jpeg).catch((e) => e);
   check("outside a worker: refused", /only a \[worker\] can call it/.test(messageOf(outside)),
     messageOf(outside));
+}
+
+// --- The process's loop waits exactly as long as the core says: each look
+// schedules the next at once when the core's wait is 0, and after the
+// core's number of milliseconds when it is not. A run's end does not wait
+// for the next look: it makes it. The timers are recorders here, and the
+// test makes each look by hand: what is compared is what the loop asked
+// for, not how long it took.
+{
+  const { region } = regionWithHost();
+  // The loop opens the worker region by the server's name for it, and is
+  // the process `other` there: `mine` is the host above's.
+  const path = `/dev/shm/${region.name}`;
+  linkSync(path, `${path}-workers`);
+  const holds = { fn: held, timeout_ms: 30_000, failed: "note_failed", operations: [] };
+  const registry = { workerFunctions: { holds }, OperationValues } as any;
+
+  // What the core said, as the loop asked it; `says` stands in for it.
+  const addon = shmAddon();
+  const coreWaitMs = addon.waitMs;
+  let says: number | null = null;
+  let said: number[] = [];
+  let opened: unknown = null;
+  const { setImmediate, setTimeout, clearTimeout } = globalThis;
+  let scheduled: Array<{ look: () => void; how: string }> = [];
+  const how = () => scheduled.map((one) => one.how).join(" and ") || "nothing";
+  const wrong: string[] = [];
+  /** The next look, and the wait the core said in it (-1: not asked once). */
+  const step = (): number => {
+    said = [];
+    scheduled.shift()?.look();
+    const wait = said.length === 1 ? said[0] : -1;
+    const told = wait === 0 ? "setImmediate" : `setTimeout ${wait}`;
+    if (how() !== told) wrong.push(`the core said ${wait}, the loop scheduled ${how()}`);
+    return wait;
+  };
+  /** Let what was promised settle: a real turn of the event loop. */
+  const settle = () => new Promise<void>((resolve) => { setImmediate(resolve); });
+  const isDone = () => word(region, 0, HandoffRegion.done) === region.assignments[0];
+  try {
+    addon.waitMs = (handle: unknown) => {
+      opened = handle;
+      said.push(says ?? coreWaitMs(handle));
+      return said.at(-1);
+    };
+    Object.assign(globalThis, {
+      setImmediate: (look: () => void) => { scheduled.push({ look, how: "setImmediate" }); },
+      setTimeout: (look: () => void, ms: number) => {
+        const timer = { look, how: `setTimeout ${ms}` };
+        scheduled.push(timer);
+        return timer;
+      },
+      clearTimeout: (timer: unknown) => {
+        scheduled = scheduled.filter((one) => one !== timer);
+      },
+    });
+    createWorkerHost(region.name, "", registry, 0n, other);
+    check("the loop's first look is scheduled at once", how() === "setImmediate", how());
+
+    // On a busy machine the look may come ten milliseconds after the run's
+    // end: one of a few tries does not.
+    let after = -1;
+    for (let i = 0; i < 20 && after !== 0; i++) {
+      dispatch(region, 0, other, 60n + BigInt(i), "holds", "{}");
+      const on = [step(), step()];
+      if (i === 0) check("a run on: the core says 1 ms", on.join() === "1,1", on.join());
+      release();
+      await settle();
+      if (i === 0) {
+        check("a run's end: the look that waited is made at once, and no other",
+          isDone() && how() === "setImmediate", how());
+      }
+      after = step();
+    }
+    check("just after a run: the core says no wait", after === 0, String(after));
+    // Past the ten milliseconds, with no turn of the event loop.
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 12);
+    const idle = [step(), step()];
+    check("idle, the core says to wait", idle.every((wait) => wait > 0), idle.join());
+
+    // The core's 5 ms comes after a second without a run: said for it here.
+    says = 5;
+    check("idle for long: the core's 5 ms", step() === 5, how());
+    // No wait with a run on, which the core never says: no timer to end.
+    says = 0;
+    dispatch(region, 0, other, 90n, "holds", "{}");
+    step();
+    release();
+    await settle();
+    check("a run's end with a look on its way: no second one",
+      isDone() && how() === "setImmediate", how());
+  } finally {
+    Object.assign(globalThis, { setImmediate, setTimeout, clearTimeout });
+    addon.waitMs = coreWaitMs;
+  }
+  check("after every look the loop scheduled one more, as the core said",
+    wrong.length === 0, wrong.join("; "));
+  if (opened !== null) addon.closeRegion(opened);
+  unlinkSync(`${path}-workers`);
+  regionEnd(region);
 }
 
 if (failed > 0) {

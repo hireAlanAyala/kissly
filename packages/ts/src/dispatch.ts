@@ -437,8 +437,8 @@ export async function generatedLoad(genPath: string): Promise<SidecarRegistry> {
   }
 }
 
-/** The functions a CALL names, by the index the native poll gives
- *  them (`func_name_index`, native/shm.c): the three a sidecar answers. */
+/** The functions a CALL names, by the index the native addon
+ *  gives them (`func_name_index`, native/shm.c): the three a sidecar answers. */
 export const callFunctions: Record<string, number> = {
   handle_render: 4,
   route_prefetch: 5,

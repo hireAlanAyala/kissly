@@ -66,12 +66,16 @@ function looks(): Record<string, number> {
   const name = `framework-one-processor-test-${process.pid}`;
   try {
     const requests = regionMake(name);
-    const handle = addon.openRequests(`/${name}`, mine, nativeAbout);
+    const { region: handle } = addon.openRequests(`/${name}`, mine, nativeAbout);
     let ran = 0;
-    const poll = () => addon.pollRequests(handle, () => {
-      ran += 1;
-      return frameOf(0x11);
-    });
+    // A poll, as the client's is (shm_client.ts): until none is left.
+    const taken = new BigUint64Array(6);
+    const poll = () => {
+      while (addon.take(handle, taken) !== null) {
+        ran += 1;
+        addon.finish(handle, taken, frameOf(0x11));
+      }
+    };
     look(handle, "requests: none", poll);
     publish(requests, "handle_render");
     look(handle, "requests: a CALL", poll);
@@ -80,27 +84,30 @@ function looks(): Record<string, number> {
     unlinkSync(`/dev/shm/${name}`);
 
     const region = regionMake(name);
-    const workers = addon.openWorkers(`/${name}`, mine, nativeAbout);
+    const { region: workers } = addon.openWorkers(`/${name}`, mine, nativeAbout);
+    const call = new BigUint64Array(6);
     look(workers, "workers: no run", () => {
-      if (addon.takeWorker(workers) !== null) throw new Error("a run no server gave");
+      if (addon.take(workers, call) !== null) throw new Error("a run no server gave");
     });
     publish(region, "charge");
-    let call: any = null;
-    look(workers, "workers: a run", () => { call = addon.takeWorker(workers); });
+    look(workers, "workers: a run", () => {
+      if (addon.take(workers, call) === null) throw new Error("the run was not taken");
+    });
     look(workers, "workers: no other run", () => {
-      if (addon.takeWorker(workers) !== null) throw new Error("a run no server gave");
+      if (addon.take(workers, new BigUint64Array(6)) !== null) {
+        throw new Error("a run no server gave");
+      }
     });
     look(workers, "workers: a query handed over", () => {
-      if (!addon.workerQuery(workers, call.slot, call.assignment, 1, frameOf(0x12))) {
+      if (!addon.query(workers, call, frameOf(0x12))) {
         throw new Error("the run was stopped");
       }
     });
     look(workers, "workers: its answer not there yet", () => {
-      const reply = addon.workerReply(workers, call.slot, call.assignment, 1, requestId, 0);
-      if (reply !== undefined) throw new Error("an answer none gave");
+      if (addon.reply(workers, call) !== undefined) throw new Error("an answer none gave");
     });
     look(workers, "workers: stopped or not", () => {
-      addon.workerCancelled(workers, call.slot, call.assignment);
+      addon.stopped(workers, call);
     });
     addon.closeRegion(workers);
   } finally {
