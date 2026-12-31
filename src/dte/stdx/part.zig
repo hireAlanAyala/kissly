@@ -1,10 +1,10 @@
 //! One part of a list that is divided over several machines: `2/3` is
 //! the second of three. An item is in a part by its place in the list,
-//! every third one here, so the list itself is what is divided: nobody
+//! so the list itself is what is divided: nobody
 //! writes down which item is where, and a new item is in a part without
 //! anybody giving it one.
 //!
-//! CI's three machines for test-project are the use of it: the runner
+//! CI's machines for test-project are the use of it: the runner
 //! (`src/test_runner.zig`) takes the tests of its part, the build
 //! (`SharedCheck` in `build.zig`) checks that all of them ran, and
 //! `src/tidy.zig` that the workflow starts every part.
@@ -33,11 +33,15 @@ pub const Part = struct {
         return .{ .number = number, .count = count };
     }
 
-    /// Whether the item at `index` of the list, from 0, is in this part.
+    /// Whether the item at `index` of the list, from 0, is in this part. The
+    /// items are dealt back and forth, 1 2 3 3 2 1 1 2 3: of a list with the
+    /// largest first, no part has the larger of every deal.
     pub fn holds(part: Part, index: usize) bool {
         assert(part.number >= 1);
         assert(part.number <= part.count);
-        return index % part.count == part.number - 1;
+        const place = index % part.count;
+        const back = (index / part.count) % 2 == 1;
+        return part.number - 1 == if (back) part.count - 1 - place else place;
     }
 
     pub fn format(
