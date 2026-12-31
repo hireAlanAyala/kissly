@@ -6,6 +6,10 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#227](https://github.com/hireAlanAyala/kissly/pull/227)
+
+  The guide says how to find which function of yours makes an action slow, with Node's profiler.
+
 - [#225](https://github.com/hireAlanAyala/kissly/pull/225)
 
   The guide has an agent close each new status that no test reached (`level-growing.md`, step 4):
