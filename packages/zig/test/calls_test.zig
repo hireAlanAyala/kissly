@@ -5,6 +5,7 @@ const std = @import("std");
 const testing = std.testing;
 const project = @import("project");
 const protocol = @import("protocol");
+const adapter = @import("adapter");
 const t = @import("kissly");
 
 const bytes = @import("bytes.zig");
@@ -226,6 +227,58 @@ test "handle_render: a write, its random id of the CALL's seed, and a page of tw
     });
 }
 
+test "a write says its rows: none said, a count, or any" {
+    defer adapter.memory.clear();
+
+    var db: t.Db = .{};
+    db.execute("INSERT INTO a VALUES (1)", .{}, .{});
+    db.execute("DELETE FROM a", .{}, .{ .rows = 0 });
+    db.execute("DELETE FROM a", .{}, .{ .rows = 4_294_967_295 });
+    const counted: u8 = 7;
+    db.execute("DELETE FROM a", .{}, .{ .rows = counted });
+    db.execute("DELETE FROM a", .{}, .{ .rows = .any });
+    try testing.expectEqual(null, adapter.memory.refused());
+
+    var writes: [5]adapter.encode.Write = undefined;
+    for (db.writes[0..db.count], &writes) |write, *each| {
+        each.* = .{ .statement = write.statement.bytes(), .rows = write.rows };
+    }
+    var buffer: [wire.frame_max]u8 = undefined;
+    var frame: adapter.encode.Frame = .{ .buffer = &buffer };
+    adapter.encode.handle_answer(&frame, .{ .status = "ok", .writes = &writes });
+    var reader: Reader = .{ .bytes = buffer[0..frame.used] };
+    try testing.expectEqualStrings("ok", reader.sized());
+    // The session, `keep`, and the number of writes; then each one's rows.
+    try testing.expectEqualSlices(u8, &.{ 0, 0, 5 }, reader.take(3));
+    for ([_]struct { wire.RowsKind, u32 }{
+        .{ .unstated, 0 }, .{ .exactly, 0 }, .{ .exactly, 4_294_967_295 }, .{ .exactly, 7 },
+        .{ .any, 0 },
+    }) |rows| {
+        const kind, const count = rows;
+        try testing.expectEqual(@intFromEnum(kind), reader.int(u8, .big));
+        try testing.expectEqual(count, reader.int(u32, .big));
+    }
+    try reader.statement_expect("INSERT INTO a VALUES (1)", &.{});
+}
+
+test "no id is null, and is bound as NULL" {
+    var call: Bytes = .{};
+    call.handle_render(0, @intFromEnum(project.Operation.get_item), 0, "{}");
+    call.raw(&.{1});
+    call.rows(&item_columns, 0);
+    const result = try bytes.answer("handle_render", call.slice());
+    try testing.expectEqual(wire.ResultFlag.success, result.flag);
+
+    defer adapter.memory.clear();
+
+    var db: t.Db = .{};
+    const none: ?u128 = null;
+    db.execute("X", .{ none, @as(?u128, bytes.id) }, .{});
+    var reader: Reader = .{ .bytes = db.writes[0].statement.bytes() };
+    try reader.statement_expect("X", &.{ .null, .{ .text = bytes.id_text } });
+    try reader.end_expect();
+}
+
 test "handle_render: a refusal writes nothing" {
     const cases = [_]struct { []const u8, u32, []const u8, []const u8 }{
         .{ "", 0, "name_missing", "{\"message\":\"A note needs a name.\"}" },
@@ -273,8 +326,9 @@ test "handle_render: a sign-in is the session's, its time in microseconds" {
         .user = bytes.id,
         .writes = 1,
     });
-    try reader.statement_expect("INSERT INTO sign_ins (user_id, at_us) VALUES (?1, ?2)", &.{
-        .{ .text = bytes.id_text }, .{ .integer = bytes.now_us },
+    const sql = "INSERT INTO sign_ins (user_id, at_us, item_id) VALUES (?1, ?2, ?3)";
+    try reader.statement_expect(sql, &.{
+        .{ .text = bytes.id_text }, .{ .integer = bytes.now_us }, .null,
     });
     try bytes.pieces_expect(&reader, &.{
         .{ .js, "{\"code\":\"location.assign(to)\",\"values\":{\"to\":\"/\"}}" },
@@ -382,23 +436,23 @@ test "the same CALL gives the same bytes after any other CALL" {
 test "the memory of a CALL is found used while it runs" {
     // The check every test makes when a CALL is answered
     // (`memory.untouched`) sees what is left: a value, a statement.
-    try testing.expect(t.memory.untouched());
-    const values = try t.memory.allocator().alloc(u8, 3);
-    try testing.expect(!t.memory.untouched());
+    try testing.expect(adapter.memory.untouched());
+    const values = try adapter.memory.allocator().alloc(u8, 3);
+    try testing.expect(!adapter.memory.untouched());
     // Given back, its bytes are still written over.
     values[1] = 7;
-    try testing.expect(t.memory.allocator().resize(values, 0));
-    t.memory.clear();
-    try testing.expect(t.memory.untouched());
+    try testing.expect(adapter.memory.allocator().resize(values, 0));
+    adapter.memory.clear();
+    try testing.expect(adapter.memory.untouched());
 
     var db: t.Db = .{};
-    db.execute("DELETE FROM notes", .{});
-    try testing.expect(!t.memory.untouched());
-    t.memory.clear();
+    db.execute("DELETE FROM notes", .{}, .{ .rows = .any });
+    try testing.expect(!adapter.memory.untouched());
+    adapter.memory.clear();
 
     var page: t.Page = .{};
     page.html("<p>", .{});
-    try testing.expect(!t.memory.untouched());
-    t.memory.clear();
-    try testing.expect(t.memory.untouched());
+    try testing.expect(!adapter.memory.untouched());
+    adapter.memory.clear();
+    try testing.expect(adapter.memory.untouched());
 }

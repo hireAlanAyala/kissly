@@ -7,11 +7,11 @@ const assert = std.debug.assert;
 const testing = std.testing;
 const protocol = @import("protocol");
 const stdx = @import("stdx");
-const t = @import("kissly");
+const adapter = @import("adapter");
 
 const wire = protocol.wire;
 
-pub const Adapter = t.AdapterType(@import("actions").actions);
+pub const Adapter = adapter.AdapterType(@import("actions").actions);
 
 pub const visitor = 0x212223242526272829_2a2b2c2d2e2f30;
 pub const user = 0xbeef;
@@ -130,7 +130,7 @@ pub const request_id = 0x1122334455667788;
 pub fn answer(call: []const u8, args: []const u8) !wire.ResultPayload {
     const bytes = Adapter.answer(call, request_id, args, &out);
     // Nothing of a CALL stays when it is answered.
-    try testing.expect(t.memory.untouched());
+    try testing.expect(adapter.memory.untouched());
     const frame = wire.parse_sidecar_frame(bytes) orelse return error.TestNoFrame;
     try testing.expectEqual(wire.CallTag.result, frame.tag);
     try testing.expectEqual(@as(u64, request_id), frame.request_id);

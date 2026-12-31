@@ -16,19 +16,51 @@ types:
   project can be run with it, and `kissly new`, `build` and `dev` do not know it;
 - a request of one trip: `handle_render` with a route section, and `rerouted`;
 - workers, crons, and the actions a worker submits (`submitted_prefetch`);
-- packed files, `ctx.call`, a write's expected rows, `keep` beside a refusal, and
-  revoking a user;
+- packed files, `ctx.call`, `ctx.action`, `keep` beside a refusal, and revoking a user;
+- the visitor of a cron's run, which has none: `ctx.visitor` will be `?u128` there, and
+  stays `u128` for a request;
 - the place of a failure, the line to open: it is always empty.
 
 A route is given at most four parameters, its path's and its query's together. That is
 the framework's limit and not this adapter's (`max_route_params` in
-`src/dte/parse.zig`): a route with more is a build error in every project. An id of
-zero is no id: `ctx.id` is zero when the route gave none, and a statement or an item
-that is given it is refused.
+`src/dte/parse.zig`): a route with more is a build error in every project.
 
 What a CALL holds, or an action gives a function of `kissly`, fails that request by
 name and the process answers the next. Only a panic in an action's own code ends it:
 an index past its end, an `unreachable`, an `assert` of its own.
+
+## How an action is written
+
+The four functions of an action, in the order they run, are in `app/src/notes.zig`. What
+an action may write after `t.` is a closed list (`src/sdk.zig`, held by
+`test/names_test.zig`), the same things every language has. What is not on it is the
+language's own: `std.json` for a body, a buffer on the stack for text that is put
+together, `std.debug.assert`.
+
+- **No id is null.** `ctx.id` is `?u128`, and a route gives `null` or an id. Zero is no
+  id: a route that gives it fails that request, by name. Bound to a statement, null is
+  NULL.
+- **An action writes all four phases.** A handle that decides nothing says so, and the
+  build refuses an action without one: `pub fn handle(_: Context, _: *t.Db)
+  t.HandleResult { return .{ .status = .ok }; }`.
+- **A handle always writes its status**, `return .{ .status = .ok };` too: `.{}` does not
+  compile.
+- **A write says the rows it changes** in its third argument: `.{ .rows = 1 }`, or
+  `.{ .rows = .any }` for a write that may rightly change any number. The server saves
+  nothing when another number changed. It is `.{}` for an INSERT of one row, which makes
+  it or fails; for any other write the handle makes on its own `db`, the build asks for
+  the rows. It does not see a write that a helper function makes.
+- **A render writes on its page** and returns nothing. The page's most bytes of markup
+  are `t.page_max`.
+- **A phase leaves nothing for a later one.** The context is the request, the rows and the
+  handle's status; a phase cannot write on it, nor on text in it, and what the handle
+  returns has a status and a session and no field of the action's own. What the types do
+  not stop: a `var` outside the functions, and `@constCast`. The build does not refuse
+  either yet.
+- **A phase returns no error.** A function it calls may, and the phase settles it: a
+  route returns null, a handle a status, a render puts something on the page. The build
+  refuses a `try` in a phase, and a `catch` that says nothing: `catch return`,
+  `catch {}`, `catch unreachable`.
 
 ## The two commands
 

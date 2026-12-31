@@ -1,6 +1,7 @@
 //! Signing in with a code that was sent: read by who is asking and by
 //! the time.
 
+const std = @import("std");
 const t = @import("kissly");
 
 pub const Status = enum { ok, code_unknown, signed_in_already };
@@ -22,14 +23,21 @@ pub const Context = t.HandlerContextType(Prefetch, Data, Status);
 const code_life_ms = 10 * 60 * 1000;
 /// The digits of a code: a longer one is no request.
 const code_max = 6;
+/// Room to read a body in: text with an escape in it is copied here.
+const body_memory = 4096;
 
 // [route] .sign_in
 // match POST /sign-in
 pub fn route(params: t.RouteParams, body: []const u8) ?t.Message {
     _ = params;
-    var code_buffer: [code_max]u8 = undefined;
-    const code = t.parse.json_string_field(body, "code", &code_buffer) orelse return null;
-    return t.Message.init(.sign_in, 0, Data{ .code = code });
+    var buffer: [body_memory]u8 = undefined;
+    var memory = std.heap.FixedBufferAllocator.init(&buffer);
+    const read = std.json.parseFromSliceLeaky(Data, memory.allocator(), body, .{
+        .ignore_unknown_fields = true,
+        .duplicate_field_behavior = .use_last,
+    }) catch return null;
+    if (read.code.len > code_max) return null;
+    return t.Message.init(.sign_in, null, read);
 }
 
 // [prefetch] .sign_in
@@ -53,10 +61,12 @@ pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
     if (ctx.prefetched.account != null) return .{ .status = .signed_in_already };
     const code = ctx.prefetched.code orelse return .{ .status = .code_unknown };
     db.execute(
-        "INSERT INTO sign_ins (user_id, at_us) VALUES (?1, ?2)",
-        .{ code.user_id, ctx.now_us },
+        // About no item: it has no id, which is NULL.
+        "INSERT INTO sign_ins (user_id, at_us, item_id) VALUES (?1, ?2, ?3)",
+        .{ code.user_id, ctx.now_us, ctx.id },
+        .{},
     );
-    return .{ .session = .{ .sign_in = code.user_id } };
+    return .{ .status = .ok, .session = .{ .sign_in = code.user_id } };
 }
 
 // [render] .sign_in

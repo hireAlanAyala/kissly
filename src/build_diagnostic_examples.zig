@@ -235,6 +235,30 @@ fn example_annotation_b(kind: Kind) ?Example {
             .at = "[prefetch] .get_order",
             .in = "[prefetch] .get_order",
         },
+        .phase_try => .{
+            .path = zig,
+            .source = "// [handle] .place_order\n" ++
+                "pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {\n" ++
+                "    const total = try order_total(ctx.prefetched);\n",
+            .at = "try",
+            .in = "[handle] .place_order",
+            .name = "`catch return .{ .status = .not_read };`",
+        },
+        .phase_catch_silent => .{
+            .path = zig,
+            .source = "// [render] .get_order\n" ++
+                "pub fn render(ctx: Context, page: *t.Page) void {\n" ++
+                "    const markup = order_markup(ctx) catch return;\n",
+            .at = "catch return",
+            .in = "[render] .get_order",
+            .name = "catch return",
+        },
+        .zig_handle_left_out => .{
+            .path = zig,
+            .source = "// [handle] .get_order\n\n// [render] .get_order\n",
+            .at = "[handle] .get_order",
+            .in = "[handle] .get_order",
+        },
         .action_name_uppercase => .{
             .path = ts,
             .source = "// [route] .PlaceOrder\n// match POST /orders\n",

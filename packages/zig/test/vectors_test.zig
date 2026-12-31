@@ -7,15 +7,14 @@ const std = @import("std");
 const assert = std.debug.assert;
 const testing = std.testing;
 const protocol = @import("protocol");
+const adapter = @import("adapter");
 const t = @import("kissly");
 
 const Adapter = @import("bytes.zig").Adapter;
 
 const wire = protocol.wire;
-const Frame = t.encode.Frame;
+const Frame = adapter.encode.Frame;
 const JsonObject = std.json.ObjectMap;
-/// What an action has as `ctx.random`.
-const Random = @FieldType(t.RequestContextType(struct {}), "random");
 
 /// The vectors as this build was given them.
 const vectors_built = .{
@@ -102,7 +101,7 @@ fn vector_find(arena: std.mem.Allocator, name: []const u8) !Vector {
 var frame_buffer: [wire.frame_max]u8 = undefined;
 
 fn frame_expect(vector: *const Vector, frame: *const Frame) !void {
-    try testing.expectEqual(null, t.memory.refused());
+    try testing.expectEqual(null, adapter.memory.refused());
     try testing.expectEqualSlices(u8, vector.bytes, frame.buffer[0..frame.used]);
 }
 
@@ -113,13 +112,13 @@ test "frames.json: a route's result, its declarations and its reads' names" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
 
-    defer t.memory.clear();
+    defer adapter.memory.clear();
 
     const arena = arena_state.allocator();
     const vector = try vector_find(arena, "route_prefetch's answer");
     var frame: Frame = .{ .buffer = &frame_buffer };
-    t.encode.result_begin(&frame, vector.int(u64, "request_id"), .success);
-    t.encode.route_result(
+    adapter.encode.result_begin(&frame, vector.int(u64, "request_id"), .success);
+    adapter.encode.route_result(
         &frame,
         vector.int(u16, "route_result.operation"),
         vector.id("route_result.id"),
@@ -145,12 +144,12 @@ test "frames.json: a route's result, its declarations and its reads' names" {
             try testing.expectEqual(1, read.number);
         }
         const mode = try declared_mode(&vector, "queries", index);
-        t.encode.declaration(&frame, mode, storage.asked[index].bytes());
+        adapter.encode.declaration(&frame, mode, storage.asked[index].bytes());
     }
     frame.byte(2);
     for (0..2) |index| {
         const key = try declared(arena, &vector, "keys", index, "key");
-        t.encode.key(&frame, key, try declared_mode(&vector, "keys", index));
+        adapter.encode.key(&frame, key, try declared_mode(&vector, "keys", index));
     }
     try frame_expect(&vector, &frame);
 }
@@ -184,9 +183,9 @@ test "frames.json: a route that declines, by its action and by none" {
     }) |name| {
         const vector = try vector_find(arena, name);
         var frame: Frame = .{ .buffer = &frame_buffer };
-        t.encode.result_begin(&frame, vector.int(u64, "request_id"), .route_declined);
+        adapter.encode.result_begin(&frame, vector.int(u64, "request_id"), .route_declined);
         const operation = vector.int(u16, "route_declined.operation");
-        t.encode.route_declined(&frame, if (operation == 0) null else operation);
+        adapter.encode.route_declined(&frame, if (operation == 0) null else operation);
         try frame_expect(&vector, &frame);
     }
 }
@@ -195,7 +194,7 @@ test "frames.json: a handle's answer, a page of two pieces" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
 
-    defer t.memory.clear();
+    defer adapter.memory.clear();
 
     const arena = arena_state.allocator();
     const vector = try vector_find(arena, "handle_render's answer: a read, no change");
@@ -203,11 +202,11 @@ test "frames.json: a handle's answer, a page of two pieces" {
     page.html(vector.field_bytes(arena, "handle.items[0].bytes"), .{});
     page.html(vector.field_bytes(arena, "handle.items[1].bytes"), .{});
     var frame: Frame = .{ .buffer = &frame_buffer };
-    t.encode.result_begin(&frame, vector.int(u64, "request_id"), .success);
-    t.encode.handle_answer(&frame, .{
+    adapter.encode.result_begin(&frame, vector.int(u64, "request_id"), .success);
+    adapter.encode.handle_answer(&frame, .{
         .status = vector.field_bytes(arena, "handle.status"),
         .pieces_count = page.count,
-        .pieces = t.memory.page[0..t.memory.page_used],
+        .pieces = adapter.memory.page[0..adapter.memory.page_used],
     });
     try frame_expect(&vector, &frame);
 }
@@ -226,8 +225,8 @@ test "frames.json: a failure of each class" {
         const name, const class = case;
         const vector = try vector_find(arena, name);
         var frame: Frame = .{ .buffer = &frame_buffer };
-        t.encode.result_begin(&frame, vector.int(u64, "request_id"), .failure);
-        t.encode.failure(
+        adapter.encode.result_begin(&frame, vector.int(u64, "request_id"), .failure);
+        adapter.encode.failure(
             &frame,
             class,
             vector.field_bytes(arena, "failure.place"),
@@ -243,7 +242,7 @@ test "frames.json: the READY of a request process" {
 
     const vector = try vector_find(arena_state.allocator(), "READY: a request process");
     var bytes: [wire.ready_frame_size]u8 = undefined;
-    t.encode.ready(&bytes, .{
+    adapter.encode.ready(&bytes, .{
         .registry_checksum = vector.int(u32, "ready.registry_checksum"),
         .process = vector.int(u64, "ready.process"),
         .handlers_fingerprint = vector.id("ready.handlers_fingerprint"),
@@ -272,11 +271,11 @@ test "frames.json: a second trip's rows, a cell of every type" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
 
-    defer t.memory.clear();
+    defer adapter.memory.clear();
 
     const arena = arena_state.allocator();
     const vector = try vector_find(arena, "handle_render: a request's second trip");
-    const call = t.replay_pipe.call_read(vector.bytes) orelse return error.TestNoCall;
+    const call = adapter.replay_pipe.call_read(vector.bytes) orelse return error.TestNoCall;
     try testing.expectEqualStrings("handle_render", call.name);
     try testing.expectEqual(vector.int(u64, "request_id"), call.request_id);
 
@@ -285,10 +284,10 @@ test "frames.json: a second trip's rows, a cell of every type" {
     try testing.expectEqual(vector.id("handle_render.context.visitor"), context.visitor);
     const body = vector.field_bytes(arena, "handle_render.body");
     const before_rows = wire.operation_context_size + 2 + 16 + 2 + 2 + 2 + body.len + 2;
-    var rows: t.Rows = .{ .bytes = call.args, .pos = before_rows };
+    var rows: adapter.Rows = .{ .bytes = call.args, .pos = before_rows };
     var read: VectorRows = undefined;
     rows.read_all(VectorRows, &read);
-    try testing.expectEqual(null, t.memory.refused());
+    try testing.expectEqual(null, adapter.memory.refused());
 
     const items = read.items.?.slice();
     try testing.expectEqual(2, items.len);
@@ -368,10 +367,10 @@ fn skipped(row: JsonObject) !bool {
 }
 
 fn expect_bound(arena: std.mem.Allocator, row: JsonObject, bound: []const u8) !void {
-    defer t.memory.clear();
+    defer adapter.memory.clear();
 
     errdefer std.debug.print("the vector: {s}\n", .{row.get("name").?.string});
-    try testing.expectEqual(null, t.memory.refused());
+    try testing.expectEqual(null, adapter.memory.refused());
     try testing.expectEqualSlices(u8, hex_bytes(arena, row.get("hex").?.string), bound);
 }
 
@@ -395,9 +394,9 @@ fn parameter_bytes(arena: std.mem.Allocator, value: std.json.Value) []const u8 {
 /// The bytes of a statement's one parameter.
 fn statement_bytes(parameters: anytype) []const u8 {
     var db: t.Db = .{};
-    db.execute("X", parameters);
+    db.execute("X", parameters, .{});
     if (db.count == 0) return "";
-    const bytes = db.writes[0].bytes();
+    const bytes = db.writes[0].statement.bytes();
     // [sql_len: 2]["X"][param_count: 1]
     assert(std.mem.eql(u8, bytes[0..4], &.{ 0, 1, 'X', 1 }));
     return bytes[4..];
@@ -417,9 +416,13 @@ test "json_vectors.json: text as a page writes it for the browser" {
     }
 }
 
-fn json_expect(audience: t.json.Audience, expected: []const u8, value: anytype) !void {
+fn json_expect(audience: adapter.json.Audience, expected: []const u8, value: anytype) !void {
     var buffer: [512]u8 = undefined;
-    var writer: t.json.Writer = .{ .audience = audience, .buffer = &buffer, .what = "a test's" };
+    var writer: adapter.json.Writer = .{
+        .audience = audience,
+        .buffer = &buffer,
+        .what = "a test's",
+    };
     try writer.value(value, "value", 0);
     try testing.expectEqualStrings(expected, buffer[0..writer.used]);
 }
@@ -470,8 +473,8 @@ test "json: a float is written as JavaScript writes it" {
         .{ -0.0000012345678901234567, "-0.0000012345678901234567" },
     }) |case| {
         const value, const expected = case;
-        var buffer: [t.json.float_size_max]u8 = undefined;
-        try testing.expectEqualStrings(expected, t.json.float_text(&buffer, value));
+        var buffer: [adapter.json.float_size_max]u8 = undefined;
+        try testing.expectEqualStrings(expected, adapter.json.float_text(&buffer, value));
     }
 }
 
@@ -480,8 +483,8 @@ test "json: any float reads back as itself" {
     for (0..20_000) |_| {
         const value: f64 = @bitCast(prng.random().int(u64));
         if (!std.math.isFinite(value) or value == 0) continue;
-        var buffer: [t.json.float_size_max]u8 = undefined;
-        const text = t.json.float_text(&buffer, value);
+        var buffer: [adapter.json.float_size_max]u8 = undefined;
+        const text = adapter.json.float_text(&buffer, value);
         try testing.expectEqual(value, try std.fmt.parseFloat(f64, text));
         try testing.expect(try std.json.validate(testing.allocator, text));
     }
@@ -494,7 +497,7 @@ test "answer_vectors.json: each piece of a page, in the order they were written"
     const all = try document(arena_state.allocator(), "answer_vectors.json");
     var kinds_seen = std.EnumSet(wire.ItemKind).initEmpty();
     for (all.get("answers").?.array.items) |answer| {
-        defer t.memory.clear();
+        defer adapter.memory.clear();
 
         var page: t.Page = .{};
         const items = answer.object.get("items").?.array.items;
@@ -510,7 +513,7 @@ test "answer_vectors.json: each piece of a page, in the order they were written"
             kinds_seen.insert(kind);
             count += 1;
         }
-        try testing.expectEqual(null, t.memory.refused());
+        try testing.expectEqual(null, adapter.memory.refused());
         try testing.expectEqual(count, page.count);
         var pos: usize = 0;
         for (items) |item| {
@@ -521,7 +524,7 @@ test "answer_vectors.json: each piece of a page, in the order they were written"
             if (kind == .js or kind == .signals) continue;
             pos = try piece_expect(pos, kind, item.object.get("text").?.string);
         }
-        try testing.expectEqual(t.memory.page_used, pos);
+        try testing.expectEqual(adapter.memory.page_used, pos);
     }
     for ([_]wire.ItemKind{ .html, .append, .prepend, .before, .after, .remove }) |kind| {
         try testing.expect(kinds_seen.contains(kind));
@@ -544,7 +547,7 @@ fn page_write(page: *t.Page, kind: wire.ItemKind, text: []const u8) void {
 
 /// The piece at `pos` of the page's bytes; where the next begins.
 fn piece_expect(pos: usize, kind: wire.ItemKind, text: []const u8) !usize {
-    const bytes = t.memory.page[pos..];
+    const bytes = adapter.memory.page[pos..];
     try testing.expectEqual(@intFromEnum(kind), bytes[0]);
     const size = std.mem.readInt(u32, bytes[1..5], .big);
     try testing.expectEqualStrings(text, bytes[wire.item_header_size..][0..size]);
@@ -555,14 +558,14 @@ test "answer_vectors.json: signals and code with its values" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
 
-    defer t.memory.clear();
+    defer adapter.memory.clear();
 
     const all = try document(arena_state.allocator(), "answer_vectors.json");
     var page: t.Page = .{};
     page.sig(.{ .d = "after1", .n = 2.5, .ok = true });
     page.sig(.{ .message = "Saved" });
     page.sig(.{ .count = 3 });
-    try testing.expectEqual(null, t.memory.refused());
+    try testing.expectEqual(null, adapter.memory.refused());
     var pos: usize = 0;
     var found: u32 = 0;
     for (all.get("answers").?.array.items) |answer| {
@@ -576,7 +579,7 @@ test "answer_vectors.json: signals and code with its values" {
         }
     }
     try testing.expectEqual(3, found);
-    try testing.expectEqual(t.memory.page_used, pos);
+    try testing.expectEqual(adapter.memory.page_used, pos);
 }
 
 fn random_name(vector: std.json.Value) []const u8 {
@@ -600,7 +603,7 @@ test "random_vectors.json: every value a name gives, and the limits" {
     }
 
     // The seed's own derivation is the server's: an adapter is given it.
-    const random: Random = .{ .seed = hex_bytes(arena, all.get("seed").?.string)[0..32].* };
+    const random: t.Random = .{ .seed = hex_bytes(arena, all.get("seed").?.string)[0..32].* };
     for (all.get("id").?.array.items) |vector| {
         const id = t.parse_uuid(vector.object.get("id").?.string).?;
         try testing.expectEqual(id, random.id(random_name(vector)));
@@ -616,14 +619,14 @@ test "random_vectors.json: every value a name gives, and the limits" {
         random.bytes(random_name(vector), target);
         try testing.expectEqualSlices(u8, expected, target);
     }
-    try testing.expectEqual(null, t.memory.refused());
+    try testing.expectEqual(null, adapter.memory.refused());
 }
 
 test "query_param_vectors.json: every parameter of every query, whatever its bytes" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
 
-    defer t.memory.clear();
+    defer adapter.memory.clear();
 
     const arena = arena_state.allocator();
     const all = try document(arena, "query_param_vectors.json");
@@ -633,7 +636,7 @@ test "query_param_vectors.json: every parameter of every query, whatever its byt
         errdefer std.debug.print("vector {d}: {s}\n", .{ index, query });
 
         const read = Adapter.param_read(query, vector.object.get("name").?.string);
-        try testing.expectEqual(null, t.memory.refused());
+        try testing.expectEqual(null, adapter.memory.refused());
         switch (vector.object.get("value").?) {
             .null => try testing.expectEqual(null, read),
             .string => |hex| {
@@ -642,7 +645,7 @@ test "query_param_vectors.json: every parameter of every query, whatever its byt
             },
             else => return error.TestVectorMalformed,
         }
-        t.memory.clear();
+        adapter.memory.clear();
         const ascii = for (query) |byte| {
             if (byte >= 0x80) break false;
         } else true;
@@ -655,17 +658,17 @@ test "query_param_vectors.json: every parameter of every query, whatever its byt
 }
 
 test "a query's value that does not fit the CALL's memory is refused" {
-    defer t.memory.clear();
+    defer adapter.memory.clear();
 
     for ([_][]const u8{ "q=abc", "q=ab\xc3\xa9" }) |query| {
         // Room for the first copy, or for none.
         for ([_]usize{ query.len, 0 }) |room| {
-            _ = try t.memory.allocator().alloc(u8, t.memory.arena_size - room);
+            _ = try adapter.memory.allocator().alloc(u8, adapter.memory.arena_size - room);
             const read = Adapter.param_read(query, "q");
             const ascii = std.mem.eql(u8, query, "q=abc");
             try testing.expectEqual(ascii and room > 0, read != null);
-            try testing.expectEqual(read == null, t.memory.refused() != null);
-            t.memory.clear();
+            try testing.expectEqual(read == null, adapter.memory.refused() != null);
+            adapter.memory.clear();
         }
     }
 }

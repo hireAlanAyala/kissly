@@ -150,14 +150,9 @@ const Encoder = struct {
         encoder.sized(.text, bytes);
     }
 
-    /// An id is its 32 lowercase hex digits. Zero is how no id is written
-    /// (`ctx.id` when the route gave none), and never an id: bound, it
-    /// would find no row and say nothing.
+    /// An id is its 32 lowercase hex digits. No id is null, as `ctx.id` is
+    /// when the route gave none, and is bound as NULL.
     fn id(encoder: *Encoder, given: u128) void {
-        if (given == 0) {
-            return encoder.refuse(.threw, "an id of zero, which is no id: `ctx.id` is zero when " ++
-                "the route gave none", .{});
-        }
         var digits: [32]u8 = undefined;
         stdx.write_uuid_to_buf(&digits, given);
         encoder.sized(.text, &digits);

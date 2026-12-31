@@ -103,13 +103,20 @@ pub fn key(frame: *Frame, name: []const u8, mode: wire.QueryMode) void {
     frame.byte(@intFromEnum(mode));
 }
 
+/// The rows a write says it changes: the server compares them with those
+/// SQLite changed, and saves nothing when they differ.
+pub const RowsExpected = struct { kind: wire.RowsKind = .unstated, count: u32 = 0 };
+
+/// One write: its statement as it was encoded, and its rows.
+pub const Write = struct { statement: []const u8, rows: RowsExpected = .{} };
+
 /// What a handle answered. The writes and the pieces are encoded.
 pub const Answer = struct {
     status: []const u8,
     session: wire.SessionByte = .none,
     /// The user signed in; zero when the session byte names none.
     user: u128 = 0,
-    writes: []const []const u8 = &.{},
+    writes: []const Write = &.{},
     pieces_count: u8 = 0,
     pieces: []const u8 = "",
 };
@@ -132,11 +139,12 @@ pub fn handle_answer(frame: *Frame, answer: Answer) void {
     // can: the types do not offer it.
     frame.byte(0);
     frame.byte(@intCast(answer.writes.len));
-    for (answer.writes) |_| {
-        frame.byte(@intFromEnum(wire.RowsKind.unstated));
-        frame.int(u32, 0);
+    for (answer.writes) |write| {
+        if (write.rows.kind != .exactly) assert(write.rows.count == 0);
+        frame.byte(@intFromEnum(write.rows.kind));
+        frame.int(u32, write.rows.count);
     }
-    for (answer.writes) |write| frame.raw(write);
+    for (answer.writes) |write| frame.raw(write.statement);
     // No worker is dispatched and no file deleted: not built.
     frame.byte(0);
     frame.byte(0);

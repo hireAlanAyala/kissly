@@ -26,9 +26,6 @@ pub fn ActionType(comptime name: []const u8, comptime Phases: type) type {
         pub const Data = Context.handler_data;
         pub const Status = Context.handler_status;
         pub const RequestContext = context.RequestContextType(Data);
-        /// The render writes on a page; else it returns its markup.
-        pub const render_on_page = @typeInfo(@TypeOf(Phases.render)).@"fn".params.len == 2;
-        pub const handle_skipped = @TypeOf(Phases.handle) == @TypeOf(null);
 
         comptime {
             // What the render says of the action, before the other phases
@@ -38,7 +35,7 @@ pub fn ActionType(comptime name: []const u8, comptime Phases: type) type {
             size_check(name, Context);
             route_check(name, @TypeOf(Phases.route));
             prefetch_check(name, @TypeOf(Phases.prefetch), RequestContext, Prefetch);
-            if (!handle_skipped) handle_check(name, @TypeOf(Phases.handle), Context);
+            handle_check(name, @TypeOf(Phases.handle), Context);
         }
     };
 }
@@ -57,7 +54,17 @@ const Shape = enum {
             .handle => "`pub fn handle(ctx: t.HandlerContextType(Prefetch, Data, Status), " ++
                 "db: *t.Db) t.HandleResult`",
             .render => "`pub fn render(ctx: t.HandlerContextType(Prefetch, Data, Status), " ++
-                "page: *t.Page) void`, or without the page and returning `[]const u8`",
+                "page: *t.Page) void`",
+        };
+    }
+
+    /// Where an error of the phase goes.
+    fn settled(shape: Shape) []const u8 {
+        return switch (shape) {
+            .route => "returns null for a request that is not to be answered",
+            .prefetch => "leaves what can fail to the route, which returns null",
+            .handle => "returns a status, which the render puts in words",
+            .render => "puts something on the page",
         };
     }
 };
@@ -89,8 +96,15 @@ fn parameter(
 }
 
 fn returned(comptime shape: Shape, comptime name: []const u8, comptime Function: type) type {
-    return @typeInfo(Function).@"fn".return_type orelse
+    // Said first: the compiler infers what `!` returns only when it is
+    // called, and then it is no one type.
+    const Returned = @typeInfo(Function).@"fn".return_type orelse
         refuse(shape, name, Function, "what it returns is not one type");
+    if (@typeInfo(Returned) == .error_union) {
+        refuse(shape, name, Function, "a phase returns no error: a helper may, and the phase " ++
+            "catches it and " ++ shape.settled());
+    }
+    return Returned;
 }
 
 fn render_context(comptime name: []const u8, comptime Phases: type) type {
@@ -100,21 +114,23 @@ fn render_context(comptime name: []const u8, comptime Phases: type) type {
         refuse(.render, name, Function, "its first parameter is not the handler's context");
     }
     const Returned = returned(.render, name, Function);
-    const params_count = @typeInfo(Function).@"fn".params.len;
-    if (params_count == 1) {
-        if (Returned != []const u8) refuse(.render, name, Function, "given no page, it " ++
-            "returns its markup");
-        return Context;
+    if (@typeInfo(Function).@"fn".params.len == 1) {
+        refuse(.render, name, Function, "it is not given the page, which it writes its answer " ++
+            "on: `page.html(markup, .{});`");
     }
-    if (params_count > 2) refuse(.render, name, Function, "it takes too many parameters");
+    if (@typeInfo(Function).@"fn".params.len > 2) {
+        refuse(.render, name, Function, "it takes too many parameters");
+    }
     if (parameter(.render, name, Function, 1) != *Page) {
         refuse(.render, name, Function, "its second parameter is not the page");
     }
-    if (Returned != void) refuse(.render, name, Function, "given a page, it returns nothing");
+    if (Returned != void) refuse(.render, name, Function, "it returns nothing: what it answers " ++
+        "is what it writes on the page");
     return Context;
 }
 
 fn route_check(comptime name: []const u8, comptime Function: type) void {
+    if (@typeInfo(Function) == .@"fn") _ = returned(.route, name, Function);
     if (Function != fn (protocol.parse.RouteParams, []const u8) ?context.Message) {
         refuse(.route, name, Function, "it is not a route's shape");
     }

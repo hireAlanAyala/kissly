@@ -39,13 +39,14 @@ pub fn prefetch(ctx: Request, storage: *t.Storage) t.Queries(Prefetch) {
 pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
     _ = db;
     if (ctx.prefetched.item == null) return .{ .status = .not_found };
-    return .{};
+    return .{ .status = .ok };
 }
 
 // [render] .get_item
-pub fn render(ctx: Context) []const u8 {
-    return switch (ctx.status) {
+pub fn render(ctx: Context, page: *t.Page) void {
+    const markup = switch (ctx.status) {
         .ok => if (ctx.prefetched.item.?.sold_out) "<p>Sold out</p>" else "<p>For sale</p>",
         .not_found => "<p>That item is not there.</p>",
     };
+    page.html(markup, .{});
 }

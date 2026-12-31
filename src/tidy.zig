@@ -2349,10 +2349,11 @@ const DeadFilesDetector = struct {
             "transfer_driver.zig",
             "archive_names.zig",
             // The Zig sidecar's adapter (`build_zig_adapter` in build.zig):
-            // what it takes from the server, the root of the module a
-            // project's actions import, its tests, the actions that must
+            // what it takes from the server, the root of its own parts and
+            // that of the module a project's actions import, its tests, the actions that must
             // not compile, and the tool that hashes its source.
             "adapter_protocol.zig",
+            "root.zig",
             "sdk.zig",
             "adapter_test.zig",
             "mistakes.zig",

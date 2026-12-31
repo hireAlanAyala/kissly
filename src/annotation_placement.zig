@@ -25,6 +25,7 @@ const assert = std.debug.assert;
 const body_checks = @import("annotation_body_checks.zig");
 const diagnostic = @import("build_diagnostic.zig");
 const scanner = @import("annotation_scanner.zig");
+const zig_phases = @import("annotation_zig_phases.zig");
 
 const Annotation = scanner.Annotation;
 const PrefetchKey = body_checks.PrefetchKey;
@@ -43,8 +44,9 @@ pub const ZigPlacement = enum {
 const list_type = "BoundedListType";
 
 /// Mark every annotation of a Zig file as its placement says, and for
-/// `process` give each Zig prefetch its keys. Before any check that
-/// reads `zig_in_process` or the keys.
+/// `process` hold each Zig phase to its rules (`annotation_zig_phases.zig`)
+/// and give each prefetch its keys. Before any check that reads
+/// `zig_in_process` or the keys.
 pub fn place(
     arena: std.mem.Allocator,
     diagnostics: *diagnostic.List,
@@ -64,6 +66,7 @@ pub fn place(
         }
         if (zig_first == null) zig_first = ann.*;
         ann.zig_in_process = true;
+        try zig_phases.check(arena, diagnostics, ann, files[ann.file_index].code);
         if (ann.phase != .prefetch) continue;
         assert(ann.prefetch_keys.len == 0);
         // A prefetch with no function is refused where it is bound.
@@ -160,9 +163,8 @@ fn actions_text(
             )) |bound| {
                 try scanner.emit_handler_phase(w, name, bound);
             } else {
-                // Skipped: the adapter answers `ok` and writes nothing.
-                assert(kind == .execute);
-                try w.print("        pub const {s} = null;\n", .{name});
+                // Refused (`annotation_binding.zig`): each has its function.
+                unreachable;
             }
         }
         try w.writeAll("    };\n");
@@ -523,6 +525,45 @@ test "placement: a Zig prefetch in a process whose struct is another file's is r
     }
 }
 
+test "placement: a Zig action in a process that leaves its handle out is refused" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+
+    const annotation_at = std.mem.indexOf(u8, action_zig, "// [handle]").?;
+    const handle_at = std.mem.indexOf(u8, action_zig, "pub fn handle").?;
+    const render_at = std.mem.indexOf(u8, action_zig, "// [render]").?;
+    // The annotation with no function under it, and neither.
+    for ([_]struct { usize, []const u8 }{
+        .{ handle_at, "[handle] .get_order" }, .{ annotation_at, "[route] .get_order" },
+    }) |case| {
+        const end, const at = case;
+        const left_out = try std.mem.concat(arena, u8, &.{
+            action_zig[0..end], action_zig[render_at..],
+        });
+        for ([_]ZigPlacement{ .server, .process }) |placement| {
+            var scanned: Scanned = .{ .annotations = std.ArrayList(Annotation).init(arena) };
+            try scanned.add(arena, "src/get_order.zig", left_out);
+            const files = scanned.files[0..1];
+            const annotations = scanned.annotations.items;
+            try place(arena, &scanned.diagnostics, placement, annotations, files);
+            _ = try scanner.operations_check(arena, &scanned.diagnostics, annotations, files);
+            const errors = scanned.diagnostics.errors[0..scanned.diagnostics.errors_total];
+            if (placement == .server) {
+                // One in the server may, as one in TypeScript may today.
+                for (errors) |found| try testing.expect(found.kind == .request_phase_missing);
+                try testing.expectEqual(@intFromBool(end == annotation_at), errors.len);
+                continue;
+            }
+            try testing.expectEqual(1, errors.len);
+            try testing.expect(errors[0].kind == .zig_handle_left_out);
+            const span = errors[0].span;
+            try testing.expectEqualStrings(at, left_out[span.start..span.end]);
+        }
+    }
+}
+
 test "placement: the table of actions, its paths from the folder that was scanned" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
@@ -530,13 +571,7 @@ test "placement: the table of actions, its paths from the folder that was scanne
     const arena = arena_state.allocator();
 
     var scanned: Scanned = .{ .annotations = std.ArrayList(Annotation).init(arena) };
-    // Its handle has no function under it: skipped.
-    const handle_at = std.mem.indexOf(u8, action_zig, "pub fn handle").?;
-    const render_at = std.mem.indexOf(u8, action_zig, "// [render]").?;
-    const skipped = try std.mem.concat(arena, u8, &.{
-        action_zig[0..handle_at], action_zig[render_at..],
-    });
-    try scanned.add(arena, "app/src/orders/get_order.zig", skipped);
+    try scanned.add(arena, "app/src/orders/get_order.zig", action_zig);
     const annotations = scanned.annotations.items;
     try place(arena, &scanned.diagnostics, .process, annotations, scanned.files[0..1]);
     try testing.expectEqual(@as(u32, 0), scanned.diagnostics.errors_total);
@@ -547,7 +582,7 @@ test "placement: the table of actions, its paths from the folder that was scanne
         "    pub const get_order = struct {\n" ++
         "        pub const route = @" ++ "import(\"orders/get_order.zig\").route;\n" ++
         "        pub const prefetch = @" ++ "import(\"orders/get_order.zig\").prefetch;\n" ++
-        "        pub const handle = null;\n" ++
+        "        pub const handle = @" ++ "import(\"orders/get_order.zig\").handle;\n" ++
         "        pub const render = @" ++ "import(\"orders/get_order.zig\").render;\n" ++
         "    };\n" ++
         "};\n", text);

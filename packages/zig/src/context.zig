@@ -23,16 +23,16 @@ comptime {
     assert(body_max <= protocol.http.body_max_ceiling);
 }
 
-/// What a route gives: the action, the id it is about (zero for none),
+/// What a route gives: the action, the id it is about (null for none),
 /// and its data, a struct of the action's own.
 pub const Message = struct {
     operation: project.Operation,
-    id: u128,
+    id: ?u128,
     /// The data as JSON: in the CALL's memory, so that text in it may
     /// have been in the route's own buffer.
     data: []const u8,
 
-    pub fn init(comptime operation: project.Operation, id: u128, data: anytype) Message {
+    pub fn init(comptime operation: project.Operation, id: ?u128, data: anytype) Message {
         comptime {
             const info = @typeInfo(@TypeOf(data));
             if (info != .@"struct" or
@@ -41,6 +41,12 @@ pub const Message = struct {
                 @compileError("the data of ." ++ @tagName(operation) ++ " is a struct, " ++
                     "`Data{ .name = name }`; this is " ++ @typeName(@TypeOf(data)));
             }
+        }
+        // On the wire a zero is how no id is written: given as one, it
+        // would arrive as none.
+        if (id != null and id.? == 0) {
+            memory.refuse(.threw, "it gives the id zero, which is no id: an action about " ++
+                "nothing in particular is given null", .{});
         }
         return .{ .operation = operation, .id = id, .data = data_write(data) };
     }
@@ -77,7 +83,8 @@ pub const Session = union(enum) {
 };
 
 pub const HandleResult = struct {
-    status: project.Status = .ok,
+    /// Always written, `ok` too.
+    status: project.Status,
     session: Session = .none,
 };
 
@@ -85,8 +92,8 @@ pub const HandleResult = struct {
 pub fn RequestContextType(comptime Data: type) type {
     data_check(Data);
     return struct {
-        /// The route's id, zero for none.
-        id: u128,
+        /// The route's id. Null for none, never zero.
+        id: ?u128,
         data: Data,
         visitor: u128,
         /// Null for nobody, never zero.
@@ -110,7 +117,7 @@ pub fn HandlerContextType(
 ) type {
     data_check(Data);
     return struct {
-        id: u128,
+        id: ?u128,
         data: Data,
         visitor: u128,
         user: ?u128,

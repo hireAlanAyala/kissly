@@ -3,10 +3,10 @@
 //! `check` use, and does not serve a server yet.
 
 const std = @import("std");
-const sdk = @import("kissly");
+const adapter = @import("adapter");
 const stdx = @import("stdx");
 
-const Adapter = sdk.AdapterType(@import("actions").actions);
+const Adapter = adapter.AdapterType(@import("actions").actions);
 
 /// A panic is plain death: its words and its stack on standard error, no
 /// answer sent, and the server fails the CALL the process held.
@@ -23,7 +23,7 @@ pub fn main() u8 {
             "sidecar.\n", .{});
         return 2;
     }
-    const name = sdk.replay_pipe.answers_variable;
+    const name = adapter.replay_pipe.answers_variable;
     const number = std.posix.getenv(name) orelse "";
     // Below 3 are the input and the two the developer reads.
     const answers = std.fmt.parseInt(u31, number, 10) catch 0;
@@ -33,7 +33,7 @@ pub fn main() u8 {
         });
         return 2;
     }
-    sdk.replay_pipe.serve(Adapter, std.io.getStdIn(), .{ .handle = answers }) catch |err|
+    adapter.replay_pipe.serve(Adapter, std.io.getStdIn(), .{ .handle = answers }) catch |err|
         switch (err) {
             // Said where it was found.
             error.InputMalformed, error.PipeBroken => return 1,

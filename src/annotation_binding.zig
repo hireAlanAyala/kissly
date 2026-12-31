@@ -1005,7 +1005,10 @@ fn missing_diagnostic(
     } else unreachable;
     const name = user_phase_name(phase);
     return switch (kind) {
-        .request => scanner.annotation_diagnostic(.request_phase_missing, first, name),
+        .request => if (first.zig_in_process and phase == .execute)
+            scanner.annotation_diagnostic(.zig_handle_left_out, first, "")
+        else
+            scanner.annotation_diagnostic(.request_phase_missing, first, name),
         // What it needs is its [worker], which made it one.
         .worker => unreachable,
         .cron => cron: {
@@ -1020,7 +1023,8 @@ fn missing_diagnostic(
 }
 
 /// An annotation a phase needs, against what it binds: only a
-/// request's `[handle]` may bind none.
+/// request's `[handle]` may bind none, and not one of a Zig action in a
+/// process, which writes all its phases.
 fn binding_need_check(
     diagnostics: *Diagnostics,
     kind: OperationKind,
@@ -1036,6 +1040,9 @@ fn binding_need_check(
         .function_or_skipped => {
             assert(ann.phase == .execute);
             assert(ann.binding != .none);
+            if (ann.zig_in_process and ann.binding == .skipped) {
+                diagnostics.add(scanner.annotation_diagnostic(.zig_handle_left_out, ann, ""));
+            }
         },
         .function => switch (ann.binding) {
             // A refused one was said when it was read.

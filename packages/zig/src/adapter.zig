@@ -240,7 +240,7 @@ pub fn AdapterType(comptime actions: type) type {
             encode.route_result(
                 frame,
                 @intFromEnum(Action.operation),
-                message.id,
+                message.id orelse 0,
                 message.data,
             );
             const start = frame.used;
@@ -317,6 +317,7 @@ pub fn AdapterType(comptime actions: type) type {
         const SecondTrip = struct {
             request_id: u64,
             asked: *const wire.OperationContext,
+            /// Zero for none, as the CALL has it.
             id: u128,
             data: []const u8,
         };
@@ -334,7 +335,7 @@ pub fn AdapterType(comptime actions: type) type {
             // held whole in it.
             const ctx = memory.allocator().create(Action.HandlerContext) catch
                 return memory.refuse_full();
-            ctx.id = call.id;
+            ctx.id = if (call.id == 0) null else call.id;
             ctx.data = data;
             ctx.visitor = call.asked.visitor;
             ctx.user = if (call.asked.user == 0) null else call.asked.user;
@@ -348,10 +349,7 @@ pub fn AdapterType(comptime actions: type) type {
 
             var db: storage.Db = .{};
             running.*.?.phase = "handle";
-            const result: context.HandleResult = if (Action.handle_skipped)
-                .{}
-            else
-                Action.phases.handle(ctx.*, &db);
+            const result: context.HandleResult = Action.phases.handle(ctx.*, &db);
             if (memory.refused() != null) return;
             const status = status_find(Action, result.status) orelse {
                 // Not one the build read in the handle. The status alone
@@ -372,11 +370,7 @@ pub fn AdapterType(comptime actions: type) type {
             ctx.status = status;
             running.*.?.phase = "render";
             var page: Page = .{};
-            if (Action.render_on_page) {
-                Action.phases.render(ctx.*, &page);
-            } else {
-                page.html(Action.phases.render(ctx.*), .{});
-            }
+            Action.phases.render(ctx.*, &page);
             if (memory.refused() != null) return;
             if (page.count == 0) {
                 return memory.refuse(.threw, "it wrote nothing on page; every branch of a " ++
@@ -397,9 +391,9 @@ pub fn AdapterType(comptime actions: type) type {
             page: *const Page,
             said: encode.Answer,
         ) void {
-            var writes: [wire.writes_max][]const u8 = undefined;
-            for (db.writes[0..db.count], writes[0..db.count]) |write, *bytes| {
-                bytes.* = write.bytes();
+            var writes: [wire.writes_max]encode.Write = undefined;
+            for (db.writes[0..db.count], writes[0..db.count]) |write, *each| {
+                each.* = .{ .statement = write.statement.bytes(), .rows = write.rows };
             }
             var whole = said;
             whole.writes = writes[0..db.count];

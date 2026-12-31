@@ -2114,6 +2114,7 @@ fn build_unit_tests(
         "src/annotation_render_checks_test.zig",
         "src/annotation_get_writes.zig",
         "src/annotation_placement.zig",
+        "src/annotation_zig_phases.zig",
         "src/annotation_query_limit.zig",
         "src/annotation_sql.zig",
         "src/annotation_binding.zig",
@@ -2620,11 +2621,125 @@ const adapter_mistakes = [_]struct { []const u8, []const u8 }{
     },
     .{
         "render_page",
-        "error: [render] .get_item: given a page, it returns nothing. It is `pub fn " ++
-            "render(ctx: t.HandlerContextType(Prefetch, Data, Status), page: *t.Page) void`, " ++
-            "or without the page and returning `[]const u8`; this one is `fn " ++
+        "error: [render] .get_item: it returns nothing: what it answers is what it writes on " ++
+            "the page. It is `pub fn render(ctx: t.HandlerContextType(Prefetch, Data, " ++
+            "Status), page: *t.Page) void`; this one is `fn " ++
             "(context.HandlerContextType(items.Prefetch,items.Data,items.Status), " ++
             "*page.Page) []const u8`",
+    },
+    .{
+        "render_markup",
+        "error: [render] .get_item: it is not given the page, which it writes its answer on: " ++
+            "`page.html(markup, .{});`. It is `pub fn render(ctx: " ++
+            "t.HandlerContextType(Prefetch, Data, Status), page: *t.Page) void`; this one is " ++
+            "`fn (context.HandlerContextType(items.Prefetch,items.Data,items.Status)) " ++
+            "[]const u8`",
+    },
+    // A phase returns no error; which of the four, and where its error goes.
+    .{
+        "route_error",
+        "error: [route] .get_item: a phase returns no error: a helper may, and the phase " ++
+            "catches it and returns null for a request that is not to be answered. It is " ++
+            "`pub fn route(params: t.RouteParams, body: []const u8) ?t.Message`; this one is " ++
+            "`fn (dte.parse.RouteParams, []const u8) error{Bad}!?context.Message`",
+    },
+    .{
+        "prefetch_error",
+        "error: [prefetch] .get_item: a phase returns no error: a helper may, and the phase " ++
+            "catches it and leaves what can fail to the route, which returns null. It is " ++
+            "`pub fn prefetch(ctx: t.RequestContextType(Data), storage: *t.Storage) " ++
+            "t.Queries(Prefetch)`; this one is `fn (context.RequestContextType(items.Data), " ++
+            "*storage.Storage) error{Bad}!storage.QueriesType(items.Prefetch)`",
+    },
+    .{
+        "handle_error",
+        "error: [handle] .get_item: a phase returns no error: a helper may, and the phase " ++
+            "catches it and returns a status, which the render puts in words. It is `pub fn " ++
+            "handle(ctx: t.HandlerContextType(Prefetch, Data, Status), db: *t.Db) " ++
+            "t.HandleResult`; this one is `fn " ++
+            "(context.HandlerContextType(items.Prefetch,items.Data,items.Status), " ++
+            "*storage.Db) error{Bad}!context.HandleResult`",
+    },
+    .{
+        "render_error",
+        "error: [render] .get_item: a phase returns no error: a helper may, and the phase " ++
+            "catches it and puts something on the page. It is `pub fn render(ctx: " ++
+            "t.HandlerContextType(Prefetch, Data, Status), page: *t.Page) void`; this one is " ++
+            "`fn (context.HandlerContextType(items.Prefetch,items.Data,items.Status), " ++
+            "*page.Page) error{Bad}!void`",
+    },
+    // The compiler's own words: the build's come before them, from the
+    // scanner (`src/annotation_zig_phases.zig`).
+    .{
+        "handle_try",
+        "error: expected type 'context.HandleResult', found " ++
+            "'error{Overflow,InvalidCharacter}'",
+    },
+    // A field of the action's own in what the handle returns, or on the
+    // context of the phases after it.
+    .{
+        "handle_note",
+        "error: no field named 'note' in struct 'context.HandleResult'",
+    },
+    .{
+        "handle_context_data",
+        "error: cannot assign to constant",
+    },
+    .{
+        "handle_context_row",
+        "error: cannot assign to constant",
+    },
+    .{
+        "handle_context_field",
+        "error: no field named 'note' in struct " ++
+            "'context.HandlerContextType(items.Prefetch,items.Data,items.Status)'",
+    },
+    .{
+        "handle_context_pointer",
+        "error: [handle] .get_item: its context is not the one its render is given. It is " ++
+            "`pub fn handle(ctx: t.HandlerContextType(Prefetch, Data, Status), db: *t.Db) " ++
+            "t.HandleResult`; this one is `fn " ++
+            "(*context.HandlerContextType(items.Prefetch,items.Data,items.Status), " ++
+            "*storage.Db) context.HandleResult`",
+    },
+    .{
+        "render_row_mutable",
+        "error: the field `name` of the row mistakes.mistakes.RowMutable is a []u8, which no " ++
+            "column gives. It is a bool, a whole number of at most 64 bits, a float, text " ++
+            "([]const u8), an id (u128), t.Blob, or one of them optional, for a column that " ++
+            "may be NULL",
+    },
+    .{
+        "data_mutable",
+        "error: a value of type []u8 has no JSON here. It is a bool, a whole number of at most " ++
+            "64 bits, an id (u128), a float, text ([]const u8), a list or a struct of these, " ++
+            "or one of them optional",
+    },
+    // No status is written for the action.
+    .{ "handle_status", "error: missing struct field: status" },
+    .{
+        "handle_rows_negative",
+        "error: a write's third argument says the rows it changes: `.{ .rows = 1 }`, a whole " ++
+            "number of at most 32 bits, `.{ .rows = .any }`, or `.{}` for an INSERT of one " ++
+            "row. This is -1",
+    },
+    .{
+        "handle_rows_large",
+        "error: a write's third argument says the rows it changes: `.{ .rows = 1 }`, a whole " ++
+            "number of at most 32 bits, `.{ .rows = .any }`, or `.{}` for an INSERT of one " ++
+            "row. This is 4294967296",
+    },
+    .{
+        "handle_rows_part",
+        "error: a write's third argument says the rows it changes: `.{ .rows = 1 }`, a whole " ++
+            "number of at most 32 bits, `.{ .rows = .any }`, or `.{}` for an INSERT of one " ++
+            "row. This is comptime_float",
+    },
+    .{
+        "handle_rows_word",
+        "error: a write's third argument says the rows it changes: `.{ .rows = 1 }`, a whole " ++
+            "number of at most 32 bits, `.{ .rows = .any }`, or `.{}` for an INSERT of one " ++
+            "row. This is `.all`",
     },
     .{
         "render_status",
@@ -2639,7 +2754,7 @@ const adapter_mistakes = [_]struct { []const u8, []const u8 }{
     },
     .{
         "render_size",
-        "error: [prefetch] .get_item: its rows and data take 1600144 bytes when its " ++
+        "error: [prefetch] .get_item: its rows and data take 1600160 bytes when its " ++
             "lists are full; the most is 1048576 (context_size_max). Give a list a smaller " ++
             "length, or read less of each row",
     },
@@ -2671,7 +2786,9 @@ const AdapterApp = struct {
     protocol: *std.Build.Module,
     /// The project file the scan wrote, as the server has it.
     project: *std.Build.Module,
-    /// What an action imports, and the adapter in it.
+    /// The adapter's own parts, which an action is not given.
+    adapter: *std.Build.Module,
+    /// What an action imports.
     sdk: *std.Build.Module,
     /// The project's actions, and the table of them.
     actions: *std.Build.Module,
@@ -2686,6 +2803,7 @@ const AdapterApp = struct {
         module.addImport("stdx", stdx_module);
         module.addImport("protocol", app.protocol);
         module.addImport("project", app.project);
+        module.addImport("adapter", app.adapter);
         module.addImport("kissly", app.sdk);
         module.addImport("actions", app.actions);
     }
@@ -2735,16 +2853,21 @@ fn adapter_app(
     const app: AdapterApp = .{
         .protocol = b.createModule(.{ .root_source_file = b.path("src/adapter_protocol.zig") }),
         .project = b.createModule(.{ .root_source_file = project_file }),
+        .adapter = b.createModule(.{ .root_source_file = b.path(directory ++ "/src/root.zig") }),
         .sdk = b.createModule(.{ .root_source_file = b.path(directory ++ "/src/sdk.zig") }),
         .actions = b.createModule(.{ .root_source_file = actions_root }),
         .fingerprint = b.createModule(.{ .root_source_file = fingerprint_file }),
     };
     app.protocol.addImport("stdx", options.stdx_module);
     app.protocol.addOptions("build_options", options.build_options);
+    app.adapter.addImport("stdx", options.stdx_module);
+    app.adapter.addImport("protocol", app.protocol);
+    app.adapter.addImport("project", app.project);
+    app.adapter.addImport("fingerprint", app.fingerprint);
     app.sdk.addImport("stdx", options.stdx_module);
     app.sdk.addImport("protocol", app.protocol);
     app.sdk.addImport("project", app.project);
-    app.sdk.addImport("fingerprint", app.fingerprint);
+    app.sdk.addImport("adapter", app.adapter);
     app.actions.addImport("kissly", app.sdk);
     return app;
 }

@@ -1,5 +1,6 @@
 //! The visitor's notes: a new one, refused when there are too many.
 
+const std = @import("std");
 const t = @import("kissly");
 
 pub const Status = enum { ok, name_missing, too_many };
@@ -8,6 +9,8 @@ pub const Status = enum { ok, name_missing, too_many };
 const notes_max = 3;
 /// The longest name, in bytes: a longer one is no request.
 const name_max = 100;
+/// Room to read a body in: text with an escape in it is copied here.
+const body_memory = 4096;
 
 const NoteRow = struct { id: u128, name: []const u8 };
 
@@ -25,10 +28,16 @@ pub const Context = t.HandlerContextType(Notes, Data, Status);
 // match POST /notes
 // query pinned
 pub fn route(params: t.RouteParams, body: []const u8) ?t.Message {
-    var name_buffer: [name_max]u8 = undefined;
-    const name = t.parse.json_string_field(body, "name", &name_buffer) orelse return null;
-    return t.Message.init(.add_note, 0, Data{
-        .name = name,
+    var buffer: [body_memory]u8 = undefined;
+    var memory = std.heap.FixedBufferAllocator.init(&buffer);
+    const Body = struct { name: []const u8 };
+    const read = std.json.parseFromSliceLeaky(Body, memory.allocator(), body, .{
+        .ignore_unknown_fields = true,
+        .duplicate_field_behavior = .use_last,
+    }) catch return null;
+    if (read.name.len > name_max) return null;
+    return t.Message.init(.add_note, null, Data{
+        .name = read.name,
         .pinned = params.get("pinned") != null,
         .parent = null,
     });
@@ -55,8 +64,9 @@ pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
             ctx.random.id("note"), ctx.visitor,     ctx.data.name,
             ctx.data.pinned,       ctx.data.parent, ctx.now,
         },
+        .{},
     );
-    return .{};
+    return .{ .status = .ok };
 }
 
 // [render] .add_note

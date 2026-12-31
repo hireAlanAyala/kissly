@@ -7,6 +7,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 const protocol = @import("protocol");
 
+const encode = @import("encode.zig");
 const memory = @import("memory.zig");
 const statement = @import("statement.zig");
 
@@ -200,16 +201,70 @@ pub const Storage = struct {
 
 /// The writes of one handle, in the order it made them.
 pub const Db = struct {
-    writes: [wire.writes_max]Statement = undefined,
+    writes: [wire.writes_max]Write = undefined,
     count: u8 = 0,
 
-    pub fn execute(db: *Db, sql: []const u8, parameters: anytype) void {
+    const Write = struct { statement: Statement, rows: encode.RowsExpected };
+
+    /// Write when the answer is saved. `options` says the rows the
+    /// statement changes: `.{ .rows = 1 }`, or `.{ .rows = .any }` for a
+    /// write that may rightly change any number. It is `.{}` for an
+    /// INSERT of one row, which makes that row or fails; for any other the
+    /// build asks for the rows.
+    pub fn execute(
+        db: *Db,
+        sql: []const u8,
+        parameters: anytype,
+        options: anytype,
+    ) void {
         assert(db.count <= wire.writes_max);
         if (db.count == wire.writes_max) {
             return memory.refuse(.limit, "db.execute: a handle makes at most {d} writes " ++
                 "(writes_max)", .{wire.writes_max});
         }
-        db.writes[db.count] = statement.encode("db.execute", sql, parameters) orelse return;
+        const rows = rows_expected(options) orelse return;
+        const encoded = statement.encode("db.execute", sql, parameters) orelse return;
+        db.writes[db.count] = .{ .statement = encoded, .rows = rows };
         db.count += 1;
     }
 };
+
+/// The rows a write's options say. Null when they were refused.
+fn rows_expected(options: anytype) ?encode.RowsExpected {
+    const Options = @TypeOf(options);
+    const info = @typeInfo(Options);
+    if (info != .@"struct") @compileError(rows_words ++ ". This is " ++ @typeName(Options));
+    const fields = info.@"struct".fields;
+    if (fields.len == 0) return .{};
+    if (fields.len > 1 or comptime !std.mem.eql(u8, fields[0].name, "rows")) {
+        @compileError(rows_words ++ ". This has `" ++ fields[0].name ++ "`");
+    }
+    const Rows = @TypeOf(options.rows);
+    switch (@typeInfo(Rows)) {
+        .enum_literal => {
+            if (options.rows != .any) @compileError(rows_words ++ ". This is `." ++
+                @tagName(options.rows) ++ "`");
+            return .{ .kind = .any };
+        },
+        .comptime_int => {
+            if (options.rows < 0 or options.rows > std.math.maxInt(u32)) {
+                @compileError(std.fmt.comptimePrint("{s}. This is {d}", .{
+                    rows_words, options.rows,
+                }));
+            }
+            return .{ .kind = .exactly, .count = options.rows };
+        },
+        .int => {
+            const count = std.math.cast(u32, options.rows) orelse {
+                memory.refuse(.limit, "db.execute: it says it changes {d} rows; a write " ++
+                    "says 0 to {d}, or .any", .{ options.rows, std.math.maxInt(u32) });
+                return null;
+            };
+            return .{ .kind = .exactly, .count = count };
+        },
+        else => @compileError(rows_words ++ ". This is " ++ @typeName(Rows)),
+    }
+}
+
+const rows_words = "a write's third argument says the rows it changes: `.{ .rows = 1 }`, a " ++
+    "whole number of at most 32 bits, `.{ .rows = .any }`, or `.{}` for an INSERT of one row";

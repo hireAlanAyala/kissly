@@ -699,6 +699,9 @@ pub const Kind = enum(u16) {
     action_in_two_languages,
     zig_beside_typescript,
     prefetch_struct_unread,
+    phase_try,
+    phase_catch_silent,
+    zig_handle_left_out,
     action_name_uppercase,
     action_name_starts_with_digit,
     action_name_too_long,
@@ -1255,6 +1258,29 @@ const texts_annotation = .{
             "build writes them down for the server, which names a CALL's rows by them",
         "declare the struct in the action's file, public, with a field for each read",
     ),
+    .phase_try = error_text(
+        "a phase of a Zig action has a `try`",
+        "it would return the error, and a phase returns none",
+        "a phase always ends with an answer of its own; a function it calls may return " ++
+            "an error, and the phase settles it",
+        "settle the error in the phase: {name}",
+    ),
+    .phase_catch_silent = error_text(
+        "a phase of a Zig action throws an error away",
+        "`{name}` says nothing",
+        "nobody would learn that something went wrong, or, after `unreachable`, the " ++
+            "program would end with every other request it holds",
+        "settle the error where it is caught: a route returns null, a handle returns a " ++
+            "status, a render puts something on the page",
+    ),
+    .zig_handle_left_out = error_text(
+        "a Zig action leaves its [handle] out",
+        "no function says what this action answers",
+        "every phase says what happens next, and Kissly makes it happen; saying nothing " ++
+            "is illegal",
+        "a [handle] that decides nothing says so: `pub fn handle(_: Context, _: *t.Db) " ++
+            "t.HandleResult { return .{ .status = .ok }; }`",
+    ),
     .action_name_uppercase = error_text(
         "an action's name has an uppercase letter",
         "`{name}` has an uppercase letter",
@@ -1739,7 +1765,8 @@ const texts_status = .{
             "or \"any\"",
         "{name} says its rows after the call: `db.execute(\"UPDATE orders SET paid = 1 " ++
             "WHERE id = ?1\", [ctx.id]).expectRows(1);`, or `.expectRows(\"any\")` for a " ++
-            "write that may rightly change any number",
+            "write that may rightly change any number; in Zig they are its last " ++
+            "argument, `.{ .rows = 1 }` or `.{ .rows = .any }`",
     ),
     .status_name_invalid = error_text(
         "a [handle] returns a status whose name is not snake_case",

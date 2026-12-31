@@ -4,6 +4,7 @@
 test {
     _ = @import("vectors_test.zig");
     _ = @import("calls_test.zig");
+    _ = @import("names_test.zig");
     _ = @import("refusals_test.zig");
     _ = @import("pipe_test.zig");
 }

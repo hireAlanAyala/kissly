@@ -9,6 +9,7 @@ const testing = std.testing;
 const project = @import("project");
 const protocol = @import("protocol");
 const stdx = @import("stdx");
+const adapter = @import("adapter");
 const t = @import("kissly");
 const app = @import("actions").actions;
 
@@ -16,8 +17,6 @@ const bytes = @import("bytes.zig");
 const Bytes = bytes.Bytes;
 
 const wire = protocol.wire;
-/// What an action has as `ctx.random`.
-const Random = @FieldType(t.RequestContextType(struct {}), "random");
 
 const get_item = @intFromEnum(project.Operation.get_item);
 const add_note = @intFromEnum(project.Operation.add_note);
@@ -298,6 +297,7 @@ test "refused: data that is not of the action's type" {
 const Mistake = enum {
     none,
     message_of_another,
+    id_of_zero,
     read_not_returned,
     read_returned_twice,
     read_made_by_hand,
@@ -306,7 +306,6 @@ const Mistake = enum {
     signs_in_no_one,
     writes_and_page_too_large,
     page_empty,
-    body_field_unnamed,
     random_id_unnamed,
     random_id_name_long,
     random_int_unnamed,
@@ -326,26 +325,23 @@ const NoData = struct {};
 const long_text = "a" ** wire.cell_value_max;
 
 /// The app's own actions but for two, which do as `mistake` says.
-const Mistaken = t.AdapterType(struct {
+const Mistaken = adapter.AdapterType(struct {
     pub const get_item = struct {
         pub fn route(_: t.RouteParams, _: []const u8) ?t.Message {
-            if (mistake == .message_of_another) return t.Message.init(.add_note, 0, NoData{});
-            return t.Message.init(.get_item, 0, NoData{});
+            if (mistake == .message_of_another) return t.Message.init(.add_note, null, NoData{});
+            return t.Message.init(.get_item, null, NoData{});
         }
         pub const prefetch = app.get_item.prefetch;
-        /// As the build writes a handle the action skips.
-        pub const handle = null;
+        pub const handle = app.get_item.handle;
         pub const render = app.get_item.render;
     };
     pub const add_note = app.add_note;
     pub const sign_in = struct {
         const Context = t.HandlerContextType(Pair, NoData, PairStatus);
 
-        pub fn route(_: t.RouteParams, body: []const u8) ?t.Message {
-            if (mistake == .body_field_unnamed) {
-                if (t.parse.json_bool_field(body, "") != null) return null;
-            }
-            return t.Message.init(.sign_in, 0, NoData{});
+        pub fn route(_: t.RouteParams, _: []const u8) ?t.Message {
+            const id: ?u128 = if (mistake == .id_of_zero) 0 else null;
+            return t.Message.init(.sign_in, id, NoData{});
         }
 
         pub fn prefetch(_: t.RequestContextType(NoData), storage: *t.Storage) t.Queries(Pair) {
@@ -361,12 +357,12 @@ const Mistaken = t.AdapterType(struct {
         pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
             draw(&ctx.random);
             if (mistake == .writes_and_page_too_large) {
-                for (0..3) |_| db.execute("INSERT INTO a VALUES (?1)", .{long_text});
+                for (0..3) |_| db.execute("INSERT INTO a VALUES (?1)", .{long_text}, .{});
             }
             return switch (mistake) {
                 .status_not_read => .{ .status = .not_found },
-                .signs_in_no_one => .{ .session = .{ .sign_in = 0 } },
-                else => .{},
+                .signs_in_no_one => .{ .status = .ok, .session = .{ .sign_in = 0 } },
+                else => .{ .status = .ok },
             };
         }
 
@@ -378,7 +374,7 @@ const Mistaken = t.AdapterType(struct {
 });
 
 /// Draw from an operation's randomness what it does not have.
-fn draw(random: *const Random) void {
+fn draw(random: *const t.Random) void {
     var token: [protocol.handler_random.bytes_max + 1]u8 = undefined;
     const name_long = "n" ** (protocol.handler_random.name_max + 1);
     switch (mistake) {
@@ -436,7 +432,7 @@ fn mistaken_answer(call: []const u8, flag: wire.ResultFlag) ![]const u8 {
         args.rows(&.{"value"}, 0);
     }
     const answer = Mistaken.answer(call, 1, args.slice(), &mistaken_out);
-    try testing.expect(t.memory.untouched());
+    try testing.expect(adapter.memory.untouched());
     const frame = wire.parse_sidecar_frame(answer) orelse return error.TestNoFrame;
     const result = wire.parse_result_payload(frame.payload) orelse return error.TestNoPayload;
     try testing.expectEqual(flag, result.flag);
@@ -450,6 +446,8 @@ test "refused: what a phase returns" {
 
     try mistaken_expect(.message_of_another, "route_prefetch", .threw, "[route] .get_item: it " ++
         "gave the action .add_note: a route's message is its own action's");
+    try mistaken_expect(.id_of_zero, "route_prefetch", .threw, "[route] .sign_in: it gives the " ++
+        "id zero, which is no id: an action about nothing in particular is given null");
     try mistaken_expect(.read_not_returned, "route_prefetch", .threw, "[prefetch] .sign_in: it " ++
         "asks for a read it does not return: SELECT 3");
     try mistaken_expect(.read_returned_twice, "route_prefetch", .threw, "[prefetch] .sign_in: " ++
@@ -470,7 +468,7 @@ test "refused: what a phase returns" {
         "262144 bytes a frame holds (frame_max)");
 }
 
-test "refused: what an action asks of its randomness and of a body, past what there is" {
+test "refused: what an action asks of its randomness, past what there is" {
     const name = "ctx.random.{s}: the name is {d} bytes; it is 1 to 64 (name_max)";
     const large = "ctx.random.bytes: {d} bytes are asked for; one name gives 1 to 256 (bytes_max)";
     const bound = "ctx.random.int: its bound is {d}; it is 1 to 4294967296 (int_bound_max)";
@@ -488,15 +486,6 @@ test "refused: what an action asks of its randomness and of a body, past what th
         const words = std.fmt.comptimePrint("[handle] .sign_in: " ++ format, values);
         try mistaken_expect(chosen, "handle_render", .limit, words);
     }
-    try mistaken_expect(.body_field_unnamed, "route_prefetch", .threw, "[route] .sign_in: " ++
-        "t.parse.json_bool_field: the field's name is empty");
-
-    // The other readers of a body.
-    try testing.expectEqual(null, t.parse.json_u32_field("{\"\":1}", ""));
-    try refused_expect(.threw, "t.parse.json_u32_field: the field's name is empty");
-    var out: [4]u8 = undefined;
-    try testing.expectEqual(null, t.parse.json_string_field("{\"\":\"a\"}", "", &out));
-    try refused_expect(.threw, "t.parse.json_string_field: the field's name is empty");
 }
 
 test "refused: any CALL with some of its bytes others, and the next is answered" {
@@ -568,19 +557,6 @@ fn call_any(call: *Bytes, kind: u8) []const u8 {
     return if (kind < 2) "route_prefetch" else "handle_render";
 }
 
-test "a handle the action skips answers ok and writes nothing" {
-    var call: Bytes = .{};
-    item_call(&call, "{}");
-    item_row(&call);
-    const answer = Mistaken.answer("handle_render", 1, call.slice(), &mistaken_out);
-    const frame = wire.parse_sidecar_frame(answer) orelse return error.TestNoFrame;
-    const result = wire.parse_result_payload(frame.payload) orelse return error.TestNoPayload;
-    try testing.expectEqual(wire.ResultFlag.success, result.flag);
-    var reader: bytes.Reader = .{ .bytes = result.data };
-    try bytes.said_expect(&reader, .{ .status = "ok" });
-    try bytes.pieces_expect(&reader, &.{.{ .html, "<p>Sold out</p>" }});
-}
-
 test "a status the build did not read is sent alone, for the server to refuse" {
     mistake = .status_not_read;
     defer mistake = .none;
@@ -592,15 +568,15 @@ test "a status the build did not read is sent alone, for the server to refuse" {
 
 /// Hold what was just refused to its words, and forget it.
 fn refused_expect(class: wire.FailureClass, words: []const u8) !void {
-    const refusal = t.memory.refused() orelse return error.TestNotRefused;
+    const refusal = adapter.memory.refused() orelse return error.TestNotRefused;
     try testing.expectEqualStrings(words, refusal.text());
     try testing.expectEqual(class, refusal.class.?);
-    t.memory.clear();
+    adapter.memory.clear();
 }
 
 fn parameter_expect(value: anytype, class: wire.FailureClass, words: []const u8) !void {
     var db: t.Db = .{};
-    db.execute("DELETE FROM a WHERE b = ?2", .{ 1, value });
+    db.execute("DELETE FROM a WHERE b = ?2", .{ 1, value }, .{ .rows = .any });
     try testing.expectEqual(0, db.count);
     var said: [300]u8 = undefined;
     try refused_expect(class, try std.fmt.bufPrint(&said, "db.execute: parameter 2 is {s}. The " ++
@@ -612,8 +588,6 @@ test "refused: a parameter that cannot be bound" {
         "whole number SQLite holds");
     try parameter_expect(std.math.nan(f64), .threw, "NaN, which SQLite would store as NULL: " ++
         "give null if that is meant");
-    try parameter_expect(@as(u128, 0), .threw, "an id of zero, which is no id: `ctx.id` is zero " ++
-        "when the route gave none");
     try parameter_expect("\xff", .threw, "text that is not UTF-8: bytes are given as " ++
         "`t.Blob{ .bytes = ... }`");
     try parameter_expect(long_text ++ "a", .limit, "65536 bytes; the most is 65535 " ++
@@ -623,26 +597,26 @@ test "refused: a parameter that cannot be bound" {
     var db: t.Db = .{};
     db.execute("X", .{ long_text, @as(u64, (1 << 63) - 1), std.math.inf(f64), t.Blob{
         .bytes = "\xff",
-    } });
-    try testing.expectEqual(null, t.memory.refused());
+    } }, .{});
+    try testing.expectEqual(null, adapter.memory.refused());
     try testing.expectEqual(1, db.count);
-    t.memory.clear();
+    adapter.memory.clear();
 }
 
 test "refused: SQL that is empty or too long, and one statement too many" {
     const longest = "X" ** wire.sql_max;
     var db: t.Db = .{};
-    db.execute(longest, .{});
+    db.execute(longest, .{}, .{});
     try testing.expectEqual(1, db.count);
-    db.execute("", .{});
+    db.execute("", .{}, .{});
     try refused_expect(.limit, "db.execute: the SQL is 0 bytes; it is 1 to 4096 (sql_max)");
-    db.execute(longest ++ "X", .{});
+    db.execute(longest ++ "X", .{}, .{});
     try refused_expect(.limit, "db.execute: the SQL is 4097 bytes; it is 1 to 4096 (sql_max)");
 
     var writes: t.Db = .{};
-    for (0..wire.writes_max) |_| writes.execute("X", .{});
-    try testing.expectEqual(null, t.memory.refused());
-    writes.execute("X", .{});
+    for (0..wire.writes_max) |_| writes.execute("X", .{}, .{});
+    try testing.expectEqual(null, adapter.memory.refused());
+    writes.execute("X", .{}, .{});
     try refused_expect(.limit, "db.execute: a handle makes at most 21 writes (writes_max)");
 
     var reads: t.Storage = .{};
@@ -654,16 +628,30 @@ test "refused: SQL that is empty or too long, and one statement too many" {
         "(queries_max)");
 
     var large: t.Db = .{};
-    for (0..4) |_| large.execute("X", .{long_text});
+    for (0..4) |_| large.execute("X", .{long_text}, .{});
     try testing.expectEqual(3, large.count);
     try refused_expect(.limit, "db.execute: the statements of one request, with their " ++
         "parameters, are more than the 262144 bytes an answer holds (frame_max)");
 }
 
+test "refused: more rows than a write can say it changes" {
+    var db: t.Db = .{};
+    const most: u64 = std.math.maxInt(u32);
+    db.execute("X", .{}, .{ .rows = most });
+    try testing.expectEqual(1, db.count);
+    for ([_]i64{ -1, 1 << 32 }) |rows| {
+        db.execute("X", .{}, .{ .rows = rows });
+        try testing.expectEqual(1, db.count);
+        var said: [120]u8 = undefined;
+        try refused_expect(.limit, try std.fmt.bufPrint(&said, "db.execute: it says it changes " ++
+            "{d} rows; a write says 0 to 4294967295, or .any", .{rows}));
+    }
+}
+
 test "refused: the first reason is the one said" {
     var db: t.Db = .{};
-    db.execute("", .{});
-    db.execute("X", .{std.math.nan(f64)});
+    db.execute("", .{}, .{});
+    db.execute("X", .{std.math.nan(f64)}, .{});
     var page: t.Page = .{};
     page.html("\xff", .{});
     try refused_expect(.limit, "db.execute: the SQL is 0 bytes; it is 1 to 4096 (sql_max)");
@@ -707,7 +695,7 @@ test "refused: a page that is too long, or of too many pieces" {
     var page: t.Page = .{};
     page.html(half, .{});
     page.html(half, .{ .append = "#a" });
-    try testing.expectEqual(null, t.memory.refused());
+    try testing.expectEqual(null, adapter.memory.refused());
     page.html("a", .{});
     try refused_expect(.limit, std.fmt.comptimePrint("page.html: the page's markup would be " ++
         "{d} bytes; the most a response carries is {d} (page_max)", .{
@@ -716,7 +704,7 @@ test "refused: a page that is too long, or of too many pieces" {
 
     var pieces: t.Page = .{};
     for (0..wire.items_max) |_| pieces.sig(.{ .count = 1 });
-    try testing.expectEqual(null, t.memory.refused());
+    try testing.expectEqual(null, adapter.memory.refused());
     pieces.run("f()", .{});
     try refused_expect(.limit, "page.run: a render writes at most 16 pieces (items_max)");
 }
@@ -745,50 +733,50 @@ fn NestedType(comptime count: u8) type {
 }
 
 test "refused: data past its depth and its length" {
-    const depth_max = t.json.depth_max;
+    const depth_max = adapter.json.depth_max;
     // As deep as it may be: written, and read back.
-    const deepest = t.Message.init(.get_item, 0, NestedType(depth_max){});
-    try testing.expectEqual(null, t.memory.refused());
-    _ = try t.json.read(NestedType(depth_max), deepest.data, "it");
-    t.memory.clear();
+    const deepest = t.Message.init(.get_item, null, NestedType(depth_max){});
+    try testing.expectEqual(null, adapter.memory.refused());
+    _ = try adapter.json.read(NestedType(depth_max), deepest.data, "it");
+    adapter.memory.clear();
 
-    _ = t.Message.init(.get_item, 0, NestedType(depth_max + 1){});
+    _ = t.Message.init(.get_item, null, NestedType(depth_max + 1){});
     try refused_expect(.threw, "the route's data (body_max): `a` nests deeper than 16 levels");
     const deeper = "{\"a\":" ** depth_max ++ "{}" ++ "}" ** depth_max;
-    const read = t.json.read(NestedType(depth_max + 1), deeper, "it");
+    const read = adapter.json.read(NestedType(depth_max + 1), deeper, "it");
     try testing.expectError(error.Refused, read);
     try refused_expect(.threw, "it: `a` nests deeper than 16 levels");
 
     // Its quotes and its name are 8 bytes of it.
     const text = "a" ** 4096;
-    const longest = t.Message.init(.get_item, 0, .{ .a = text[0 .. text.len - 8] });
-    try testing.expectEqual(null, t.memory.refused());
+    const longest = t.Message.init(.get_item, null, .{ .a = text[0 .. text.len - 8] });
+    try testing.expectEqual(null, adapter.memory.refused());
     try testing.expectEqual(4096, longest.data.len);
-    t.memory.clear();
-    _ = t.Message.init(.get_item, 0, .{ .a = text[0 .. text.len - 7] });
+    adapter.memory.clear();
+    _ = t.Message.init(.get_item, null, .{ .a = text[0 .. text.len - 7] });
     try refused_expect(.limit, "the route's data (body_max): it is more than 4096 bytes of JSON");
 }
 
 test "refused: a CALL whose values do not fit the memory there is" {
     const words = std.fmt.comptimePrint("the values of one request are more than the {d} bytes " ++
-        "there are for them (arena_size)", .{t.memory.arena_size});
-    const values = t.memory.allocator();
+        "there are for them (arena_size)", .{adapter.memory.arena_size});
+    const values = adapter.memory.allocator();
     // Aligned as it is asked for, past the arena's own alignment too.
     _ = try values.alloc(u8, 1);
     const aligned = try values.alignedAlloc(u8, 4096, 8);
     try testing.expect(std.mem.isAligned(@intFromPtr(aligned.ptr), 4096));
-    t.memory.clear();
-    try testing.expectError(error.OutOfMemory, values.alloc(u8, t.memory.arena_size + 1));
-    _ = try values.alloc(u8, t.memory.arena_size);
+    adapter.memory.clear();
+    try testing.expectError(error.OutOfMemory, values.alloc(u8, adapter.memory.arena_size + 1));
+    _ = try values.alloc(u8, adapter.memory.arena_size);
     try testing.expectError(error.OutOfMemory, values.alloc(u8, 1));
-    _ = t.Message.init(.get_item, 0, NoData{});
+    _ = t.Message.init(.get_item, null, NoData{});
     try refused_expect(.limit, words);
 }
 
 test "refused: words over their length are cut on a character" {
-    t.memory.refuse(.threw, "{s}", .{"é" ** wire.failure_text_max});
-    const text = t.memory.refused().?.text();
+    adapter.memory.refuse(.threw, "{s}", .{"é" ** wire.failure_text_max});
+    const text = adapter.memory.refused().?.text();
     try testing.expectEqual(wire.failure_text_max / 2 * 2, text.len);
     try testing.expect(std.unicode.utf8ValidateSlice(text));
-    t.memory.clear();
+    adapter.memory.clear();
 }
