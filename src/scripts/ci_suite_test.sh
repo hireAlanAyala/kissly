@@ -208,6 +208,19 @@ refused "for another branch" "#4 is not open" land prepare 1 4
 pull_edit 4 '.base.ref = "main" | .head.sha = "b"'
 refused "a head just pushed" "#4 was just pushed to" land prepare 1 4
 
+# Five is built on two, and changes the line two wrote.
+git checkout --quiet two && sed -i 's/^two$/two, then five/' code
+git commit --quiet -am five && pull 5
+git checkout --quiet --detach "$first"
+land prepare 1 2 5 >/dev/null
+git fetch --quiet github landing
+equal "built on another: its own part alone" "code" \
+    "$(git diff --name-only FETCH_HEAD~ FETCH_HEAD)"
+equal "built on another: both parts" "two, then five" "$(git show FETCH_HEAD:code | tail -1)"
+equal "built on another: a commit each" "Change 5 (#5) Change 2 (#2) Change 1 (#1) first" \
+    "$(git log --format=%s FETCH_HEAD | paste -sd ' ')"
+git push --quiet github ":$landing"
+
 land prepare 1 2 >/dev/null
 tip=$(remote_ref $landing)
 git fetch --quiet github landing

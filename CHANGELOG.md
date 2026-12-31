@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#240](https://github.com/hireAlanAyala/kissly/pull/240)
+- [#241](https://github.com/hireAlanAyala/kissly/pull/241)
 
   The TypeScript SDK's loops are JavaScript's own, and the native code under them is one call
   of the core each: take a CALL, finish it. Handlers are as they were.
@@ -66,7 +66,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     not the one in the caller's `call`, which JavaScript can write over. The core goes by
     the ticket: the answer of the ticket's own CALL is stored whatever `call` says.
 
-- [#239](https://github.com/hireAlanAyala/kissly/pull/239)
+- [#240](https://github.com/hireAlanAyala/kissly/pull/240)
 
   After somebody signs out, Back no longer shows their private pages. The browser showed them
   whole and did not ask the server.
