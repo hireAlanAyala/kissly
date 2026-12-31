@@ -235,6 +235,24 @@ pub fn list_call(call: *Bytes, names: []const []const u8) void {
     for (names) |name| call.cell(.{ .text = name });
 }
 
+test "a name with a character no page may hold is cleaned, and the list still opens" {
+    var route: Bytes = .{};
+    route.route_prefetch(0, 2, "/notes", "{\"name\":\"a\\u007fb\\u0007c\"}");
+    const routed = try bytes.answer("route_prefetch", route.slice());
+    var reader: Reader = .{ .bytes = routed.data };
+    _ = reader.take(2 + 16);
+    const name = "a b c";
+    try testing.expectEqualStrings(
+        "{\"name\":\"" ++ name ++ "\",\"pinned\":false,\"parent\":null}",
+        reader.sized(),
+    );
+    var list: Bytes = .{};
+    list_call(&list, &.{name});
+    const listed = try bytes.answer("handle_render", list.slice());
+    try testing.expectEqual(wire.ResultFlag.success, listed.flag);
+    try testing.expect(std.mem.indexOf(u8, listed.data, "<li>a b c</li>") != null);
+}
+
 test "handle_render: a page of the most markup there may be, from two buffers of that size" {
     const before = "<!DOCTYPE html><title>Notes</title><ul>";
     const around = before.len + "</ul>".len + 2 * "<li></li>".len;

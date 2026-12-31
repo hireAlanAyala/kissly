@@ -738,6 +738,10 @@ pub fn build(b: *std.Build) void {
             "test-adapter-replay",
             "Every CALL a TypeScript application answered, answered the same in another language",
         ),
+        .zig_adapter_app = b.step(
+            "zig-adapter-app",
+            "Build the program of an app's Zig actions, scanned already (-Dadapter-app)",
+        ),
         .test_zig_adapter = b.step(
             "test-zig-adapter",
             "Run the Zig sidecar's adapter over its test project (working, not official)",
@@ -985,6 +989,7 @@ pub fn build(b: *std.Build) void {
     build_zig_adapter(b, .{
         .install = steps.install,
         .test_zig_adapter = steps.test_zig_adapter,
+        .zig_adapter_app = steps.zig_adapter_app,
         .test_adapter_replay = steps.test_adapter_replay,
     }, .{
         .target = target,
@@ -992,6 +997,16 @@ pub fn build(b: *std.Build) void {
         .stdx_module = stdx_module,
         .build_options = main_options,
         .scanner = scanner_exe,
+        .app = b.option(
+            []const u8,
+            "adapter-app",
+            "For zig-adapter-app: the folder that holds the app's src/, a whole path.",
+        ),
+        .app_scan = b.option(
+            []const u8,
+            "adapter-app-scan",
+            "For zig-adapter-app: the folder the scan wrote its files in, a whole path.",
+        ),
     });
     build_rust_tests(b, .{ .test_rust = steps.test_rust });
     build_install_tests(b, .{ .test_install = steps.test_install });
@@ -2535,6 +2550,7 @@ fn build_zig_adapter(
     steps: struct {
         install: *std.Build.Step,
         test_zig_adapter: *std.Build.Step,
+        zig_adapter_app: *std.Build.Step,
         test_adapter_replay: *std.Build.Step,
     },
     options: AdapterOptions,
@@ -2552,6 +2568,30 @@ fn build_zig_adapter(
     var options_debug = options;
     options_debug.optimize = .Debug;
     const program_debug = adapter_program(b, directory, &app, options_debug);
+
+    // The program of an app that is not in this repository, as the kit
+    // builds its app's copy: `packages/zig/adapter.json`, `app`. The kit
+    // has scanned it, so what the scan wrote is what is compiled.
+    if (options.app != null and options.app_scan != null) {
+        const folder = options.app.?;
+        const scan_folder = options.app_scan.?;
+        const app_given = adapter_modules(b, directory, .{
+            .actions = copied_folder(b, .{ .cwd_relative = b.pathJoin(&.{ folder, "src" }) }),
+            .project = .{
+                .cwd_relative = b.pathJoin(&.{ scan_folder, "project.generated.zig" }),
+            },
+            .table = .{
+                .cwd_relative = b.pathJoin(&.{ scan_folder, "actions.generated.zig" }),
+            },
+        }, options);
+        const program_given = adapter_program(b, directory, &app_given, options_release);
+        steps.zig_adapter_app.dependOn(&b.addInstallArtifact(program_given, .{}).step);
+    } else {
+        steps.zig_adapter_app.dependOn(&b.addFail(
+            "zig-adapter-app: -Dadapter-app=<the app's folder> and -Dadapter-app-scan=<what " ++
+                "the scan wrote>, both whole paths",
+        ).step);
+    }
 
     // The first app, written in Zig, and what the replay adds to it. Its
     // folder is what the adapter's commands are run in.
@@ -2611,6 +2651,31 @@ fn build_zig_adapter(
     tests.root_module.addOptions("paths", paths);
     tests.root_module.addImport("fingerprint", app.fingerprint);
     steps.test_zig_adapter.dependOn(&test_run(b, tests, "test-zig-adapter").step);
+
+    // The kit's app, asked what the kit asks of it. Its registry is the
+    // kit's own, copied here until `packages/kit/app` is in this branch:
+    // then this names that file, and the copy goes.
+    const kit_app = adapter_app(b, directory, .{
+        .actions = &.{directory ++ "/kit_app/src"},
+        .operations = directory ++ "/test/kit_operations.json",
+    }, options);
+    const kit_tests = test_add(b, .{
+        .name = "adapter-kit-app-test",
+        .root_source_file = b.path(directory ++ "/test/kit_app_test.zig"),
+        .target = options.target,
+        .optimize = options.optimize,
+    });
+    kit_app.imports_add(kit_tests.root_module, options.stdx_module);
+    steps.test_zig_adapter.dependOn(&test_run(b, kit_tests, "test-zig-adapter").step);
+
+    const first_app_tests = test_add(b, .{
+        .name = "adapter-first-app-test",
+        .root_source_file = b.path(directory ++ "/test/first_app_test.zig"),
+        .target = options.target,
+        .optimize = options.optimize,
+    });
+    first_app.imports_add(first_app_tests.root_module, options.stdx_module);
+    steps.test_zig_adapter.dependOn(&test_run(b, first_app_tests, "test-zig-adapter").step);
 
     const fingerprint_tests = test_add(b, .{
         .name = "adapter-fingerprint-test",
@@ -2762,8 +2827,7 @@ const adapter_mistakes = [_]struct { []const u8, []const u8 }{
             "`fn (context.HandlerContextType(items.Prefetch,items.Data,items.Status), " ++
             "*page.Page) error{Bad}!void`",
     },
-    // The compiler's own words: the build's come before them, from the
-    // scanner (`src/annotation_zig_phases.zig`).
+    // The compiler's own words.
     .{
         "handle_try",
         "error: expected type 'context.HandleResult', found " ++
@@ -2909,6 +2973,10 @@ const AdapterOptions = struct {
     stdx_module: *std.Build.Module,
     build_options: *std.Build.Step.Options,
     scanner: *std.Build.Step.Compile,
+    /// The folder of an app to build the program of (`-Dadapter-app`), a
+    /// whole path, and the one the scan wrote in (`-Dadapter-app-scan`).
+    app: ?[]const u8,
+    app_scan: ?[]const u8,
 };
 
 /// The modules an adapter's program is compiled of.
@@ -2973,8 +3041,6 @@ fn adapter_app(
 ) AdapterApp {
     const copied = b.addWriteFiles();
     for (source.actions) |path| _ = copied.addCopyDirectory(b.path(path), "", .{});
-    // Named by what is in it, so what reads it is run again when a file
-    // of it is another, or there is one more.
     const actions = copied.getDirectory();
 
     const scan = b.addRunArtifact(options.scanner);
@@ -2986,9 +3052,37 @@ fn adapter_app(
     _ = scan.addPrefixedOutputFileArg("--manifest=", "manifest.json");
     const table = scan.addPrefixedOutputFileArg("--actions-zig=", "actions.generated.zig");
 
+    return adapter_modules(b, directory, .{
+        .actions = actions,
+        .project = project_file,
+        .table = table,
+    }, options);
+}
+
+/// A folder's copy in the build's cache, named by what is in it, so what
+/// reads it is run again when a file of it is another, or there is one
+/// more.
+fn copied_folder(b: *std.Build, folder: std.Build.LazyPath) std.Build.LazyPath {
+    const copied = b.addWriteFiles();
+    _ = copied.addCopyDirectory(folder, "", .{});
+    return copied.getDirectory();
+}
+
+/// The modules of an app that is scanned: the folder of its actions, a
+/// copy in the build's cache, and what the scan wrote.
+fn adapter_modules(
+    b: *std.Build,
+    comptime directory: []const u8,
+    scanned: struct {
+        actions: std.Build.LazyPath,
+        project: std.Build.LazyPath,
+        table: std.Build.LazyPath,
+    },
+    options: AdapterOptions,
+) AdapterApp {
     const module = b.addWriteFiles();
-    _ = module.addCopyDirectory(actions, "", .{});
-    const actions_root = module.addCopyFile(table, "actions.generated.zig");
+    _ = module.addCopyDirectory(scanned.actions, "", .{});
+    const actions_root = module.addCopyFile(scanned.table, "actions.generated.zig");
 
     const fingerprint = b.addRunArtifact(b.addExecutable(.{
         .name = "actions-fingerprint",
@@ -2996,16 +3090,16 @@ fn adapter_app(
         .target = b.graph.host,
     }));
     fingerprint.setCwd(b.path("."));
-    fingerprint.addFileArg(project_file);
-    fingerprint.addFileArg(table);
-    fingerprint.addDirectoryArg(actions);
+    fingerprint.addFileArg(scanned.project);
+    fingerprint.addFileArg(scanned.table);
+    fingerprint.addDirectoryArg(scanned.actions);
     fingerprint.addArg(directory ++ "/src");
     files_input_add(b, fingerprint, directory ++ "/src");
     const fingerprint_file = fingerprint.addOutputFileArg("fingerprint.generated.zig");
 
     const app: AdapterApp = .{
         .protocol = b.createModule(.{ .root_source_file = b.path("src/adapter_protocol.zig") }),
-        .project = b.createModule(.{ .root_source_file = project_file }),
+        .project = b.createModule(.{ .root_source_file = scanned.project }),
         .adapter = b.createModule(.{ .root_source_file = b.path(directory ++ "/src/root.zig") }),
         .sdk = b.createModule(.{ .root_source_file = b.path(directory ++ "/src/sdk.zig") }),
         .actions = b.createModule(.{ .root_source_file = actions_root }),

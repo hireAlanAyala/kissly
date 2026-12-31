@@ -499,9 +499,9 @@ test "refused: what a phase returns" {
         "(declarations_max)");
     try mistaken_expect(.signs_in_no_one, "handle_render", .threw, "[handle] .sign_in: it signs " ++
         "in the user zero, which is no id");
-    try mistaken_expect(.page_empty, "handle_render", .threw, "[render] .sign_in: it wrote " ++
-        "nothing on page; every branch of a render writes its answer: page.html(markup, .{}), " ++
-        "page.sig(values) or page.run(code, values)");
+    try mistaken_expect(.page_empty, "handle_render", .threw, "[render] .sign_in: the render " ++
+        "wrote nothing on page; every branch of a render writes its answer: " ++
+        "page.html(markup, .{}), page.sig(values) or page.run(code, values)");
     try mistaken_expect(.writes_and_page_too_large, "handle_render", .limit, "[render] " ++
         ".sign_in: the answer, its writes and its page together, is more than the " ++
         "262144 bytes a frame holds (frame_max)");

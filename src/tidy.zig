@@ -2254,6 +2254,7 @@ const DeadFilesDetector = struct {
         // build.zig). The shop's own table is committed, and read here.
         for ([_][]const u8{
             "packages/zig/app/src/",
+            "packages/zig/kit_app/src/",
             "packages/zig/test/replay/src/",
             "examples/first-app-zig/src/",
         }) |folder| {
@@ -2361,6 +2362,8 @@ const DeadFilesDetector = struct {
             "root.zig",
             "sdk.zig",
             "adapter_test.zig",
+            "first_app_test.zig",
+            "kit_app_test.zig",
             "mistakes.zig",
             "fingerprint.zig",
             // The cross-language replay: a test root (`build_adapter_replay`).

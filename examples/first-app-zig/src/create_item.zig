@@ -34,7 +34,7 @@ pub fn route(params: t.RouteParams, body: []const u8) ?t.Message {
     const name: []u8 = read.name orelse &.{};
     // Pasted text can carry a control character, which no page may hold.
     for (name) |*char| {
-        if (char.* < ' ') char.* = ' ';
+        if (std.ascii.isControl(char.*)) char.* = ' ';
     }
     return t.Message.init(.create_item, params.get("id"), Data{
         .name = std.mem.trim(u8, name, " "),

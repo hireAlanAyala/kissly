@@ -489,9 +489,9 @@ pub fn AdapterType(comptime actions: type) type {
             Action.phases.render(ctx, &page);
             if (memory.refused() != null) return;
             if (page.count == 0) {
-                return memory.refuse(.threw, "it wrote nothing on page; every branch of a " ++
-                    "render writes its answer: page.html(markup, .{{}}), page.sig(values) or " ++
-                    "page.run(code, values)", .{});
+                return memory.refuse(.threw, "the render wrote nothing on page; every " ++
+                    "branch of a render writes its answer: page.html(markup, .{{}}), " ++
+                    "page.sig(values) or page.run(code, values)", .{});
             }
             answer_write(frame, call.request_id, &db, &page, .{
                 .status = @tagName(result.status),

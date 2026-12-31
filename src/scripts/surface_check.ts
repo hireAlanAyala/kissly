@@ -86,6 +86,8 @@ const not_sdks: Record<string, string> = {
   core: "the hand-over of calls that adapters are built on, with a C header; no handler calls it",
   pages: "the pages of `kissly check`, which run a page's own code in node; no handler calls it",
   vectors: "the values every language is checked against",
+  zig: "an SDK that is working and not official: its reader is owed before it is, and until " +
+    "then its names are a list of their own (packages/zig/test/names_test.zig)",
 };
 
 const name_pattern = /^[a-z][a-z0-9_]*$/;

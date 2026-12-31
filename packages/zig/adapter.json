@@ -17,10 +17,16 @@
     "worker": "",
     "benchmark": ""
   },
+  "app": {
+    "folder": "kit_app",
+    "build": "app=\"$PWD\" && cd \"$KIT_ORIGIN/../..\" && ./zig/zig build zig-adapter-app -Dadapter-app=\"$app\" -Dadapter-app-scan=\"$app/$KIT_BUILD\" --prefix \"$app/$KIT_BUILD\"",
+    "replay": "exec \"$KIT_BUILD/bin/actions\" replay"
+  },
   "absent": {
     "serve": "not built yet: it answers over a pipe and serves no server",
     "worker": "not built yet: it runs no worker",
-    "benchmark": "not written yet"
+    "benchmark": "not written yet",
+    "leave_behind": "a Zig struct takes no field at run time, and nothing a lifecycle is given can be written through: the text could only go in the file's own variable (test/leave_test.zig)"
   },
   "vectors": {
     "param_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-adapter",
@@ -45,8 +51,12 @@
       "not": "the adapter does not link the core yet"
     },
     "nothing-added": {
-      "answer": "no",
-      "not": "its calls are not held to the one list yet"
+      "answer": "partly",
+      "not": "the names an action is given are a closed list of its own test (test/names_test.zig), not compared with packages/vectors/surface.json yet"
+    },
+    "idiomatic": {
+      "answer": "partly",
+      "not": "nothing checks it: the kit's app as written in Zig (packages/zig/kit_app) is what to read to judge it"
     }
   }
 }

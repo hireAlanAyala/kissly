@@ -27,8 +27,10 @@ the framework's limit and not this adapter's (`max_route_params` in
 `src/dte/parse.zig`): a route with more is a build error in every project.
 
 What a CALL holds, or an action gives a function of `kissly`, fails that request by
-name and the process answers the next. Only a panic in an action's own code ends it:
-an index past its end, an `unreachable`, an `assert` of its own.
+name and the process answers the next. A CALL is exactly as long as its fields say: one
+that is shorter, has bytes left over, or holds a value of no type is refused as one that
+cannot be read (`test/cut_test.zig` cuts each kind at every byte). Only a panic in an
+action's own code ends it: an index past its end, an `unreachable`, an `assert` of its own.
 
 ## How an action is written
 
@@ -67,15 +69,18 @@ together, `std.debug.assert`.
 - **A render writes on its page** and returns nothing. The page's most bytes of markup
   are `t.page_max`, so that is the size of a buffer it is put together in:
   `var buffer: [t.page_max]u8 = undefined;`. The stack holds several at once.
-- **A phase leaves nothing for a later one.** The context is the request, the rows and the
+- **A lifecycle leaves nothing for a later one**, nor for another request
+  (`test/leave_test.zig`). The context is the request, the rows and the
   handle's status; a phase cannot write on it, nor on text in it, and what the handle
   returns has a status and a session and no field of the action's own. What the types do
   not stop: a `var` outside the functions, and `@constCast`. The build does not refuse
   either yet.
-- **A phase returns no error.** A function it calls may, and the phase settles it: a
-  route returns null, a handle a status, a render puts something on the page. The build
-  refuses a `try` in a phase, and a `catch` that says nothing: `catch return`,
-  `catch { return; }`, `catch {}`, `catch unreachable`.
+- **Each lifecycle says what happens next, by what it gives back**: a route returns a
+  message or null, a handle a status, a render puts something on the page. None returns an
+  error. A function it calls may, and the lifecycle settles it; a `try` in one does not
+  compile. What says nothing is found when it runs, as in every language: a route that
+  returns null has declined, and a render that writes nothing fails its request. A handle
+  with no status does not compile. No build check looks for an error caught in silence.
 
 ## The two commands
 
@@ -93,6 +98,30 @@ from `src/main.zig`, the scanner's project file and its table of actions
 The adapter's own tests, over the project in `app/`:
 
     ./zig/zig build test-zig-adapter
+
+## The kit's app
+
+`kit_app/` is the kit's app written in Zig, answered as the TypeScript copy of it is. The
+kit copies the folder, scans it, and runs the two commands of `app` in `adapter.json`: a
+build step of this repository that compiles what the scan wrote (`zig-adapter-app`), and the
+program over the pipe. `test/kit_app_test.zig` asks it what the kit asks.
+
+- **`throw_at`** fails in the lifecycle its request names. A lifecycle in Zig returns no
+  error, so there is none to throw, and a panic is the end of the process. What fails a
+  request and leaves the process alive is a call that is given what it cannot take, one in
+  each lifecycle:
+
+  | Lifecycle | The call | The failure's class |
+  |---|---|---|
+  | route | `t.Message.init` with an id of no text | threw (1) |
+  | prefetch | `ctx.random.id("")` | over a limit (3) |
+  | handle | `ctx.random.id("")` | over a limit (3) |
+  | render | `page.html` with a control character | threw (1) |
+
+- **`leave_behind` is not written.** It would put its request's text on what a lifecycle is
+  given, for the next request to find. A Zig struct takes no field at run time, every
+  pointer in what a lifecycle is given is const, and `storage`, `db` and `page` are made for
+  each CALL. What is left is the file's own `var`, which is not something it was given.
 
 ## The same answers as TypeScript
 

@@ -15,7 +15,7 @@ const wire = protocol.wire;
 
 /// The program `build.zig` compiled from the app, as a project's is when
 /// it is built for a server, and as it is built while it is written.
-const program = @import("paths").program;
+pub const program = @import("paths").program;
 const program_debug = @import("paths").program_debug;
 
 /// How long an answer may take before the test fails instead of waiting
@@ -27,12 +27,22 @@ const answer_wait_ms = 60 * std.time.ms_per_s;
 const printed_max = 64 * 1024;
 
 /// The program, running.
-const Running = struct {
+pub const Running = struct {
     child: std.process.Child,
     /// Where its answers are read.
     answers: std.fs.File,
 
-    fn start(which: []const u8) !Running {
+    pub fn start(which: []const u8) !Running {
+        return start_with(which, .Pipe);
+    }
+
+    /// One whose refusals are not read: they would fill the pipe they are
+    /// printed to, and the program would wait for ever.
+    pub fn start_quiet(which: []const u8) !Running {
+        return start_with(which, .Ignore);
+    }
+
+    fn start_with(which: []const u8, printed: std.process.Child.StdIo) !Running {
         // Not closed when the program is executed: it writes to it.
         const pipe = try std.posix.pipe();
         defer std.posix.close(pipe[1]);
@@ -45,15 +55,26 @@ const Running = struct {
         const child = try child_start(&.{ which, "replay" }, .{
             "FRAMEWORK_REPLAY_FD",
             try std.fmt.bufPrint(&number, "{d}", .{pipe[1]}),
-        });
+        }, printed);
         return .{ .child = child, .answers = .{ .handle = pipe[0] } };
     }
 
-    fn write(running: *Running, frame: []const u8) !void {
+    pub fn write(running: *Running, frame: []const u8) !void {
         var size: [4]u8 = undefined;
         std.mem.writeInt(u32, &size, @intCast(frame.len), .little);
         try running.child.stdin.?.writeAll(&size);
         try running.child.stdin.?.writeAll(frame);
+    }
+
+    /// The answer to one CALL's frame, until the next is asked.
+    pub fn ask(running: *Running, frame: []const u8) ![]const u8 {
+        try running.write(frame);
+        return (try running.read(&answer_buffer)) orelse error.TestNoAnswer;
+    }
+
+    pub fn ready_read(running: *Running) !void {
+        const hello = (try running.read(&answer_buffer)) orelse return error.TestNoReady;
+        try testing.expect(wire.parse_ready_frame(hello) != null);
     }
 
     /// The next frame, or null when the program closed its end.
@@ -87,22 +108,41 @@ const Running = struct {
 
     /// Close its input; hold it to the code it ends with, to nothing more
     /// answered, and to what it printed.
-    fn end(running: *Running, code: u8, printed: []const u8) !void {
+    pub fn end(running: *Running, code: u8, printed: []const u8) !void {
+        try running.input_end();
+        try child_end(&running.child, code, printed);
+    }
+
+    /// The end of one that was started quiet.
+    pub fn end_quiet(running: *Running, code: u8) !void {
+        try running.input_end();
+        const out = try running.child.stdout.?.readToEndAlloc(testing.allocator, printed_max);
+        defer testing.allocator.free(out);
+
+        try testing.expectEqualStrings("", out);
+        const term = try running.child.wait();
+        try testing.expectEqual(std.process.Child.Term{ .Exited = code }, term);
+    }
+
+    fn input_end(running: *Running) !void {
         defer running.answers.close();
 
         running.child.stdin.?.close();
         running.child.stdin = null;
         var buffer: [wire.frame_max]u8 = undefined;
         try testing.expectEqual(null, try running.read(&buffer));
-        try child_end(&running.child, code, printed);
     }
 };
 
-fn child_start(arguments: []const []const u8, variable: ?[2][]const u8) !std.process.Child {
+fn child_start(
+    arguments: []const []const u8,
+    variable: ?[2][]const u8,
+    printed: std.process.Child.StdIo,
+) !std.process.Child {
     var child = std.process.Child.init(arguments, testing.allocator);
     child.stdin_behavior = .Pipe;
     child.stdout_behavior = .Pipe;
-    child.stderr_behavior = .Pipe;
+    child.stderr_behavior = printed;
     var environment = std.process.EnvMap.init(testing.allocator);
     defer environment.deinit();
 
@@ -128,7 +168,7 @@ fn child_end(child: *std.process.Child, code: u8, printed: []const u8) !void {
 }
 
 /// A CALL's frame.
-fn call_frame(frame: *Bytes, request_id: u64, name: []const u8, args: []const u8) void {
+pub fn call_frame(frame: *Bytes, request_id: u64, name: []const u8, args: []const u8) void {
     frame.used = 0;
     frame.raw(&.{0x10});
     frame.int(u64, request_id, .big);
@@ -243,13 +283,13 @@ test "the program started without its command or its descriptor" {
             "`1`: it names the file descriptor answers go to\n" },
     }) |case| {
         const arguments, const variable, const printed = case;
-        var child = try child_start(arguments, variable);
+        var child = try child_start(arguments, variable, .Pipe);
         // One that did start would wait for its input, and the test for it.
         child.stdin.?.close();
         child.stdin = null;
         try child_end(&child, 2, printed);
     }
     // A descriptor that is not open: there is nowhere to answer.
-    var child = try child_start(&.{ program, "replay" }, .{ descriptor, "999" });
+    var child = try child_start(&.{ program, "replay" }, .{ descriptor, "999" }, .Pipe);
     try child_end(&child, 1, "replay: cannot write the pipe: NotOpenForWriting\n");
 }

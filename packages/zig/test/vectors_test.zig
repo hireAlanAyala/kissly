@@ -321,7 +321,11 @@ test "frames.json: a second trip's rows, a cell of every type" {
     try testing.expectEqual(null, read.none);
 }
 
+/// The rows of param_vectors.json compared so far.
+var rows_compared: u32 = 0;
+
 test "param_vectors.json: each value, source and list a statement binds" {
+    rows_compared = 0;
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
 
@@ -360,6 +364,13 @@ test "param_vectors.json: each value, source and list a statement binds" {
         }
     }
     try testing.expectEqual(3, ids);
+    // Counted apart from the loops above: none passes over a row but one
+    // the vectors mark.
+    var rows: u32 = ids;
+    for ([_][]const std.json.Value{ values, lists, sources }) |some| {
+        for (some) |each| rows += @intFromBool(!try skipped(each.object));
+    }
+    try testing.expectEqual(rows, rows_compared);
 }
 
 /// Whether a row may be passed over: when the value in it is as another
@@ -375,6 +386,7 @@ fn skipped(row: JsonObject) !bool {
 fn expect_bound(arena: std.mem.Allocator, row: JsonObject, bound: []const u8) !void {
     defer adapter.memory.clear();
 
+    rows_compared += 1;
     errdefer std.debug.print("the vector: {s}\n", .{row.get("name").?.string});
     try testing.expectEqual(null, adapter.memory.refused());
     try testing.expectEqualSlices(u8, hex_bytes(arena, row.get("hex").?.string), bound);

@@ -303,8 +303,8 @@ fn app_test_play(people: *const People) !void {
 
 /// Names of items: with what a string of JSON escapes and what it does
 /// not, characters of each length, and the two ends of the length rule.
-/// None has a DEL, which makes the list page fail: a failure is said in
-/// each language's own words, so one that is recorded is refused here.
+/// None has a DEL: the Zig action cleans it as any control character, and
+/// the TypeScript one here does not yet, so its list page would fail.
 const item_names = [_][]const u8{
     "Milk",
     "a \"quoted\" name \\ and a slash /",
