@@ -1,5 +1,5 @@
 // WebKitGTK's MiniBrowser driven over WebKit's own inspector protocol, with
-// node's own WebSocket: no npm package and no WebKitWebDriver (a
+// a WebSocket of our own (socket.js): no npm package and no WebKitWebDriver (a
 // distribution may ship the library without it). The same small interface
 // as chromium.js.
 //
@@ -12,6 +12,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
+import { connect, commandsOver } from './socket.js'
 
 export const browserPaths = [
   '/usr/lib/webkit2gtk-4.1/MiniBrowser', '/usr/lib/webkitgtk-6.0/MiniBrowser',
@@ -116,32 +117,27 @@ export async function launch(options = {}) {
   // A page's commands go to its target, wrapped; a navigation to another
   // process brings a new target, which is set up before it runs.
   async function pageOf(socketPath) {
-    const socket = new WebSocket(`ws://${inspector}${socketPath}`)
-    await new Promise((resolve, reject) => {
-      socket.addEventListener('open', resolve)
-      socket.addEventListener('error', () => reject(new Error(`${browser}: its inspector socket did not open`)))
-    })
+    const socket = await connect(`ws://${inspector}${socketPath}`)
+    const commands = commandsOver(socket)
     open.push(socket)
     let sequence = 0
     let target = null
     let bootstrap = null
-    const pending = new Map()
     const logs = []
     const targetWaiters = []
-    const send = (method, params = {}, to = target) => new Promise((resolve, reject) => {
+    const send = (method, params = {}, to = target) => {
       const id = ++sequence
-      pending.set(id, (data) => (data.error ? reject(new Error(`${method}: ${data.error.message}`)) : resolve(data.result)))
-      socket.send(JSON.stringify({ id: ++sequence, method: 'Target.sendMessageToTarget',
-        params: { targetId: to, message: JSON.stringify({ id, method, params }) } }))
-    })
+      return commands.ask(id, method, params, { id: ++sequence, method: 'Target.sendMessageToTarget',
+        params: { targetId: to, message: JSON.stringify({ id, method, params }) } })
+    }
     const setup = async (to) => {
       await send('Runtime.enable', {}, to)
       await send('Page.enable', {}, to)
       await send('Console.enable', {}, to)
       if (bootstrap !== null) await send('Page.setBootstrapScript', { source: bootstrap }, to)
     }
-    socket.addEventListener('message', (message) => {
-      const outer = JSON.parse(message.data)
+    socket.on.text = (text) => {
+      const outer = JSON.parse(text)
       if (outer.method === 'Target.targetCreated') {
         const info = outer.params.targetInfo
         if (info.type !== 'page') return
@@ -155,13 +151,13 @@ export async function launch(options = {}) {
       if (outer.method === 'Target.didCommitProvisionalTarget') target = outer.params.newTargetId
       if (outer.method !== 'Target.dispatchMessageFromTarget') return
       const data = JSON.parse(outer.params.message)
-      if (data.id !== undefined && pending.has(data.id)) { pending.get(data.id)(data); pending.delete(data.id) }
+      if (data.id !== undefined) commands.answered(data.id, data.result, data.error?.message ?? null)
       if (data.method === 'Console.messageAdded') {
         const entry = data.params.message
         logs.push(entry.source === 'console-api' ? `console.${entry.level === 'warning' ? 'warn' : entry.level}: ${entry.text}`
           : `log.${entry.level}: ${entry.text}`)
       }
-    })
+    }
     if (target === null) await new Promise((resolve) => targetWaiters.push(resolve))
     await setup(target)
     // The inspector's evaluate does not wait for a promise: its value is

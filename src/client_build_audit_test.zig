@@ -382,7 +382,7 @@ test "review 4: the table names each marker's element, event and kind" {
         "n: \"href\", t: \"a\", b: false, p: [\"/x/\",",
         "n: \"_content\", t: \"textarea\", b: false, p: [",
         // In development, where each piece is written.
-        "w: \"handlers/page.ts:",
+        "{ w: 1, ",
     };
     for (wanted) |text| {
         if (std.mem.indexOf(u8, table, text) == null) {

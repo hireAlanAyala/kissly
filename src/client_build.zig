@@ -115,9 +115,15 @@ pub const Output = struct {
     /// a place a JavaScript parser names in the client file is a place
     /// in a handler file (`module_check`). In the table's order.
     pieces: []const TablePiece = &.{},
+    /// In development, what `page_places.json` holds (`places_text`):
+    /// where each piece is written. Null in every other build.
+    places: ?[]const u8 = null,
     /// A page's code packs files (`pack(file, options)`).
     packs: bool = false,
 };
+
+/// The file of `Output.places` in the copy of the handlers that runs.
+pub const places_file_name = @import("dte/server_dev_files.zig").places_file_name;
 
 /// A compiled piece in the client file: `table[start..end]`, its
 /// `// path:line:column` line included, and where its text begins in
@@ -213,6 +219,7 @@ pub fn build(arena: std.mem.Allocator, list: *diagnostic.List, input: Input) !Ou
         .digest = digest,
         .copies = copies,
         .pieces = project.pieces.items,
+        .places = if (joined != null) try places_text(&project, digest) else null,
         .packs = project.packs,
     };
 }
@@ -371,6 +378,9 @@ const Project = struct {
     assigned: std.StringHashMapUnmanaged(void) = .{},
     /// The compiled pieces as the table holds them (`table_write_of`).
     pieces: std.ArrayListUnmanaged(TablePiece) = .{},
+    /// Where each piece is written, in development, in the table's order: the
+    /// table names one by its number here (`where_write`).
+    places: std.ArrayListUnmanaged([]const u8) = .{},
     /// A piece calls the engine's `pack`.
     packs: bool = false,
     /// The names its handlers use that may be nothing's.
@@ -2651,7 +2661,7 @@ fn table_write_of(project: *Project) ![]const u8 {
     for (project.attributes.values()) |entry| {
         try place_write(project, writer, entry.file, entry.offset);
         try writer.print("  {d}: {{ ", .{entry.id});
-        try where_write(project, writer, entry.file, entry.offset);
+        try where_write(project, writer);
         try writer.print(
             "n: {s}, t: {s}, b: {}, p: {s} }},\n",
             .{ entry.name_json, entry.tag, entry.boolean, entry.parts_json },
@@ -2681,7 +2691,7 @@ fn entries_write(
         const start: u32 = @intCast(out.items.len);
         try place_write(project, writer, entry.file, entry.offset);
         try writer.print("  {d}: {{ ", .{entry.id});
-        try where_write(project, writer, entry.file, entry.offset);
+        try where_write(project, writer);
         try sent_write(project, writer, &entry);
         try writer.print("{s} }},\n", .{entry.code});
         try project.pieces.append(project.arena, .{
@@ -2693,27 +2703,53 @@ fn entries_write(
     }
 }
 
-/// `  // path:line:column`, where a piece's text is in its file.
+/// `  // path:line:column`, where a piece's text is in its file. In
+/// development, `  // place N`: `where_write` says why.
 fn place_write(project: *Project, writer: anytype, file: u16, offset: u32) !void {
+    if (project.input.development) {
+        return writer.print("  // place {d}\n", .{try place_add(project, file, offset)});
+    }
     const source = project.input.files[file];
     const at = diagnostic.location(source.content, offset);
     try writer.print("  // {s}:{d}:{d}\n", .{ source.path, at.line, at.column });
 }
 
-/// In development, where an entry's piece is in its file (`w`): what the
-/// engine names when a marker of the entry is refused or went missing.
-fn where_write(project: *Project, writer: anytype, file: u16, offset: u32) !void {
+/// In development, where an entry's piece is in its file (`w`, the place
+/// `place_write` just added): what the engine names when a marker of the
+/// entry is refused or went missing.
+///
+/// By its number in a list beside the table, not in it: the table is in
+/// the engine's file, whose digest is the build. With the places in it a
+/// line added above a piece would be another build: the server compiled
+/// again, and every open page out of date, for code that did not change.
+fn where_write(project: *Project, writer: anytype) !void {
     if (!project.input.development) return;
+    assert(project.places.items.len > 0);
+    try writer.print("w: {d}, ", .{project.places.items.len - 1});
+}
+
+fn place_add(project: *Project, file: u16, offset: u32) !usize {
+    assert(project.input.development);
     const source = project.input.files[file];
     const at = diagnostic.location(source.content, offset);
-    const place = try std.fmt.allocPrint(
+    try project.places.append(project.arena, try std.fmt.allocPrint(
         project.arena,
         "{s}:{d}:{d}",
         .{ source.path, at.line, at.column },
-    );
-    try writer.writeAll("w: ");
-    try std.json.stringify(place, .{}, writer);
-    try writer.writeAll(", ");
+    ));
+    return project.places.items.len - 1;
+}
+
+/// `page_places.json`, in development: the build whose places they are, and
+/// the places. The engine asks for it when it has one to say.
+fn places_text(project: *Project, digest: [32]u8) !?[]const u8 {
+    if (!project.input.development) return null;
+    var out: std.ArrayListUnmanaged(u8) = .{};
+    try std.json.stringify(.{
+        .build = @as([]const u8, &digest),
+        .places = project.places.items,
+    }, .{}, out.writer(project.arena));
+    return out.items;
 }
 
 /// In development, the signals of a script that show an old value when an
@@ -2722,22 +2758,14 @@ fn where_write(project: *Project, writer: anytype, file: u16, offset: u32) !void
 fn sent_write(project: *Project, writer: anytype, entry: *const Entry) !void {
     if (!project.input.development) return;
     if (entry.sent.len == 0) return;
-    const source = project.input.files[entry.file];
     try writer.writeAll("s: {");
     var written: u32 = 0;
     for (entry.sent) |sent| {
         if (project.assigned.contains(sent.name)) continue;
         if (written > 0) try writer.writeAll(", ");
         written += 1;
-        const at = diagnostic.location(source.content, sent.offset);
         try std.json.stringify(sent.name, .{}, writer);
-        const place = try std.fmt.allocPrint(
-            project.arena,
-            "{s}:{d}:{d}",
-            .{ source.path, at.line, at.column },
-        );
-        try writer.writeAll(": ");
-        try std.json.stringify(place, .{}, writer);
+        try writer.print(": {d}", .{try place_add(project, entry.file, sent.offset)});
     }
     try writer.writeAll("}, ");
 }
@@ -3034,8 +3062,45 @@ test "client_build: development names the server's signals no code assigns, with
     try testing.expectEqual(@as(u32, 0), result.list.errors_total);
     // Not `name`, a field's, nor `count`, a function's, nor `open`, whose
     // first value is the page's own.
-    try testing.expect(std.mem.indexOf(u8, result.output.table, "w: \"src/page.ts:4:23\", " ++
-        "s: {\"back\": \"src/page.ts:5:5\", \"paid\": \"src/page.ts:9:5\"}, names: [") != null);
+    const Places = struct { build: []const u8, places: []const []const u8 };
+    const text = result.output.places.?;
+    const said = try std.json.parseFromSlice(Places, testing.allocator, text, .{});
+    defer said.deinit();
+
+    try testing.expectEqualStrings(&result.output.digest, said.value.build);
+    const places = said.value.places;
+    try testing.expect(places.len > 3);
+    try testing.expectEqualStrings("src/page.ts:4:23", places[places.len - 3]);
+    try testing.expectEqualStrings("src/page.ts:5:5", places[places.len - 2]);
+    try testing.expectEqualStrings("src/page.ts:9:5", places[places.len - 1]);
+    var buffer: [128]u8 = undefined;
+    const entry = try std.fmt.bufPrint(&buffer, "w: {d}, s: {{\"back\": {d}, " ++
+        "\"paid\": {d}}}, names: [", .{ places.len - 3, places.len - 2, places.len - 1 });
+    try testing.expect(std.mem.indexOf(u8, result.output.table, entry) != null);
+}
+
+test "client_build: in development a piece that moved is the same build, with another place" {
+    const page = "`<html><head></head><body><button onclick=\"go(1)\">x</button></body></html>`; }";
+    const before = "export function render() { return " ++ page;
+    const after = "// A line more.\nexport function render() { return  " ++ page;
+    const changed = "export function render() { return " ++
+        "`<html><head></head><body><button onclick=\"go(2)\">x</button></body></html>`; }";
+    var digests: [3][32]u8 = undefined;
+    for ([_][]const u8{ before, after, changed }, &digests, 0..) |source, *digest, index| {
+        const result = try test_build(&.{.{ .path = "src/page.ts", .content = source }}, &.{});
+        defer {
+            result.deinit();
+            testing.allocator.destroy(result);
+        }
+
+        try testing.expectEqual(@as(u32, 0), result.list.errors_total);
+        digest.* = result.output.digest;
+        const line = if (index == 1) "\"src/page.ts:2:" else "\"src/page.ts:1:";
+        try testing.expect(std.mem.indexOf(u8, result.output.places.?, line) != null);
+        try testing.expect(std.mem.indexOf(u8, result.output.table, "src/page.ts") == null);
+    }
+    try testing.expectEqualStrings(&digests[0], &digests[1]);
+    try testing.expect(!std.mem.eql(u8, &digests[0], &digests[2]));
 }
 
 test "client_build: a page's pieces compiled and its literal rewritten on its lines" {

@@ -183,21 +183,24 @@ export function noticeItems(notice, reference) {
 }
 
 // A navigation that failed: the failure document (`navigation_body`).
-export function failureDocument(outcome, reference) {
+export function failureDocument(outcome, reference, engine = '', dev = null) {
   const words = noticeWording[outcome]
   const referenceText = reference === null ? '' : `<p>Reference: ${reference}</p>\n`
   return '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">\n' +
     `<title>${words.heading}</title>\n` +
-    '<style>body{font-family:system-ui,sans-serif;line-height:1.5;max-width:32rem;margin:4rem auto;padding:0 1rem;color:#222}</style>\n' +
+    '<style>body{font-family:system-ui,sans-serif;line-height:1.5;max-width:32rem;margin:4rem auto;padding:0 1rem;color:#222}</style>\n' + engine +
     `</head>\n<body data-framework-failure="${words.marker}">\n<h1>${words.heading}</h1>\n<p>${words.paragraph}</p>\n` +
-    referenceText + '</body>\n</html>\n'
+    referenceText + devScriptOf(dev) + '</body>\n</html>\n'
 }
 
 // A navigation's document: the html items as they are, inside a document
 // that loads the engine when they are not one, then its answer script.
-export function documentOf(build, stamp, live, items) {
+// `dev`: a development server's word, before the answer script (the
+// document's last node); null for a shipped site's (src/dte/server_changes.zig).
+export const devScriptOf = (dev) => (dev === null ? '' : `<script type="engine-dev">${dev}</script>`)
+export function documentOf(build, stamp, live, items, dev = null) {
   const markup = items.filter((item) => item.kind === 'html').map((item) => item.text).join('')
   const wrap = documentIs(markup) ? '' : `<!DOCTYPE html><html><head><meta charset="utf-8"><script src=/engine-${build}.js></script></head><body>`
-  return wrap + markup + answerScriptOf(stamp, live, items)
+  return wrap + markup + devScriptOf(dev) + answerScriptOf(stamp, live, items)
 }

@@ -38,6 +38,9 @@ pub const Module = struct {
     name: []const u8,
     /// Null: the project's table.
     text: ?[]const u8,
+    /// Joined only with a table that says development: a shipped site's
+    /// file does not hold it.
+    development: bool = false,
 };
 
 /// Every module, after the ones it imports: bundle.js's list.
@@ -49,6 +52,8 @@ pub const modules = [_]Module{
     .{ .name = "./pack.js", .text = sources.pack },
     .{ .name = "./project.generated.js", .text = null },
     .{ .name = "./engine.js", .text = sources.engine },
+    // The repaint of `kissly dev`.
+    .{ .name = "./repaint.js", .text = sources.repaint, .development = true },
 };
 
 comptime {
@@ -57,6 +62,24 @@ comptime {
         if (module.text == null) tables += 1;
     }
     assert(tables == 1);
+    // The last, so that a file without it holds the others as they are.
+    for (modules[0 .. modules.len - 1]) |module| assert(!module.development);
+    assert(modules[modules.len - 1].development);
+}
+
+/// The table's word for whether it is of development, on a line of its
+/// own above anything of a project's code (`client_build.table_write_of`).
+fn table_development(table: []const u8) bool {
+    const prefix = "const development = ";
+    var lines = std.mem.splitScalar(u8, table, '\n');
+    while (lines.next()) |line| {
+        if (!std.mem.startsWith(u8, line, prefix)) continue;
+        if (std.mem.eql(u8, line[prefix.len..], "true")) return true;
+        assert(std.mem.eql(u8, line[prefix.len..], "false"));
+        return false;
+    }
+    // The build writes the line in every table: bundle.js throws.
+    unreachable;
 }
 
 /// What the table gives the engine, in the table's order. The table
@@ -91,7 +114,9 @@ pub fn join(arena: std.mem.Allocator, table: []const u8) !Joined {
     var out = std.ArrayList(u8).init(arena);
     var table_start: ?u32 = null;
     try out.appendSlice("\"use strict\";\n(() => {\n");
+    const development = table_development(table);
     for (modules, 0..) |module, index| {
+        if (module.development and !development) continue;
         try out.writer().print("// {s}\nconst module{d} = (() => {{\n", .{ module.name, index });
         if (module.text) |text| {
             try linked(arena, &out, text, index);
@@ -397,11 +422,17 @@ test "client_engine: the file is the modules in order, each a scope, around the 
     try testing.expect(std.mem.indexOf(u8, file, "\nconst arrival = module3;\n") != null);
     try testing.expect(std.mem.indexOf(u8, file, "\nconst { development, routes, handlers, " ++
         "texts, attrs, scripts, codes } = module5;\n") != null);
-    try testing.expect(std.mem.indexOf(u8, file, "\nreturn { action };\n})();\n") != null);
+    try testing.expect(std.mem.indexOf(u8, file, "\nreturn { action, inside };\n})();\n") != null);
 
     // The file follows the table.
     const other = (try join(arena.allocator(), "const development = true\n" ++ table_exports)).file;
     try testing.expect(!std.mem.eql(u8, file, other));
+    // The repaint is in development's file and in no other, by its module
+    // and by the address it asks.
+    for ([_][]const u8{ "// ./repaint.js\n", "engine-dev?" }) |held| {
+        try testing.expect(std.mem.indexOf(u8, other, held) != null);
+        try testing.expect(std.mem.indexOf(u8, file, held) == null);
+    }
     try testing.expectEqualStrings(
         file,
         (try join(arena.allocator(), region ++ table_exports)).file,
@@ -417,6 +448,7 @@ test "client_engine: the table is one opaque region, whatever it holds" {
     // template literal, in a string continued over a line, after white
     // space, and as real syntax (a dynamic import).
     const region =
+        \\const development = false
         \\const handlers = {
         \\  1: function () { /*
         \\export const evil = 1 */ alert(1) },
@@ -449,11 +481,12 @@ test "client_engine: the table is one opaque region, whatever it holds" {
     try testing.expect(std.mem.indexOf(u8, file, "evil,") == null);
     try testing.expect(std.mem.indexOf(u8, file, ", evil") == null);
     // The same file but for the region: nothing of it moved anything.
-    const plain = (try join(arena.allocator(), "const handlers = {}\n" ++ table_exports)).file;
+    const plain_region = "const development = false\nconst handlers = {}\n";
+    const plain = (try join(arena.allocator(), plain_region ++ table_exports)).file;
     const before = std.mem.indexOf(u8, file, region).?;
     try testing.expectEqualStrings(plain[0..before], file[0..before]);
     try testing.expectEqualStrings(
-        plain[before + "const handlers = {}\n".len ..],
+        plain[before + plain_region.len ..],
         file[before + region.len ..],
     );
 }

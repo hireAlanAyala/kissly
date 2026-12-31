@@ -257,6 +257,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// The engine's answers (`server_answers.zig`).
         pub const Answers = ServerAnswersType(App, Server);
         const Files = ServerFilesType(App, Server);
+        pub const Changes = @import("server_changes.zig").ServerChangesType(App, Server);
         /// The packed files that a save names (`server_packs.zig`).
         const Packing = ServerPacksType(App, Server);
         const PackFiles = ServerPacksFilesType(App, Server);
@@ -588,6 +589,8 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         clocks: ?@import("server_saves.zig").Clocks = null,
         /// Cross-site writes refused: their warnings (`cross_site.zig`).
         cross_site_refusals: cross_site.Refusals = .{},
+        /// Pages that wait for a save, under `kissly dev`.
+        changes: Changes.State = .{},
         /// Requests a route turned away: their lines (`declines.zig`).
         declines: @import("declines.zig").DeclinesType(App.Operation) = .{},
         /// The connections' bounds in time, and refusals in progress.
@@ -2449,6 +2452,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             if (send_overdue > 0) server.tracer.count(.streams_ended_send_overdue, send_overdue);
             if (constants.verify) Mutations.turn_check(server);
             Failures.tick(server);
+            Changes.tick(server);
             server.log_metrics();
         }
 
@@ -4350,7 +4354,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 );
                 const cookie = if (cookie_header.len > 0) cookie_header.slice() else null;
                 const retry_ms = StreamRenders.poll_retry(server, conn);
-                break :response Answers.write(slot, conn, send_buf, cookie, retry_ms);
+                break :response Answers.write(server, slot, conn, send_buf, cookie, retry_ms);
             } else response: {
                 const html = slot.sidecar.html();
                 const buffer_kind: App.ResponseBuffer =
@@ -4883,6 +4887,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 if (cookie_header.len > 0) cookie_header.slice() else null,
                 StreamRenders.poll_retry(server, conn),
                 reference,
+                conn.request.?.method,
             );
             assert(len > 0);
             server.respond(conn, 0, len, .close);
