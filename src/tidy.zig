@@ -2498,8 +2498,7 @@ fn ci_workflow_mistake(text: []const u8) ?[]const u8 {
         if (part.number != number) return "a part is missing, twice, or out of order";
     }
     if (number != parts_count) return "the parts are not divided by a comma and a space";
-    const part_run = "zig build test-project -Dtest-project-processes=3 " ++
-        "-Dtest-project-part=${{ matrix.part }}\n";
+    const part_run = "zig build test-project -Dtest-project-part=${{ matrix.part }}\n";
     if (mem.count(u8, text, part_run) != 1) return "the parts are not what test-project is given";
 
     // The rest of `ci -- clients`.

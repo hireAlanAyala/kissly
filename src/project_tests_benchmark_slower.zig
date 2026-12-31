@@ -37,11 +37,11 @@ const program =
 const handler_path = "src/list_products.ts";
 const handle_before = "export function handle(_ctx: HandleContext): string {\n  return \"ok\";\n}";
 
-/// The same answer, after a millisecond or two of work: ten times what
-/// the action takes.
+/// The same answer, after a third of a millisecond or so of work: a few
+/// times what the action takes. More only makes each of the rounds longer.
 const handle_planted = "export function handle(_ctx: HandleContext): string {\n" ++
     "  let sum = 0;\n" ++
-    "  for (let index = 0; index < 1200000; index++) sum += Math.sqrt(index);\n" ++
+    "  for (let index = 0; index < 300000; index++) sum += Math.sqrt(index);\n" ++
     "  return sum > 0 ? \"ok\" : \"ok\";\n" ++
     "}";
 
