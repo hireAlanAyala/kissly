@@ -395,6 +395,15 @@ An experiment that shows one of these is needed moves it to stage 4.
 - A promise for speed: each merge that touches the server is measured.
 - `check` that goes on until it is stopped: open, how to ask for it.
 
+## Denied
+
+Asked for, looked at, and not to be built. Not proposed again without something
+new to say.
+
+| What | Why | Instead |
+|---|---|---|
+| **Live updates by row**: a live page follows the rows it shows, and not their tables (owner, 2026-12-30) | A page can already ask again for the one part that changes, and says itself what is read and how often. The gain left is small, and a mistake would show old data with nothing said | [Update one part of a page](../guide/update-one-part.md). The reasons in full: [`live-1000.md`](live-1000.md), "Not planned" |
+
 ## Done
 
 | Name | What it gave |
