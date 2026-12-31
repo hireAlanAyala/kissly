@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#000](https://github.com/hireAlanAyala/kissly/pull/000)
+- [#220](https://github.com/hireAlanAyala/kissly/pull/220)
 
   The guide's page about one part of a page (`update-one-part.md`) has the part follow the
   database, where it asked every two seconds: a small action with `// live`, called once.

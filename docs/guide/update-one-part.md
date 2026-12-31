@@ -79,9 +79,8 @@ show the same, write it twice.
 page's query checks, the part's query must check too. If the page has
 `AND visitor = ?2`, so has the part.
 
-We left it out of a part to see. The page told a stranger "not found". The part's
-address gave the stranger the row, and every later change to it. Nothing warned
-us.
+We tried it without. The page told a stranger "not found"; the part's address
+gave them the row and every later change. Nothing warned us.
 
 ## Gotchas
 
@@ -96,15 +95,18 @@ async function follow() {
 }
 ```
 
-The notice stays when the part follows again. For a server that is away this is
-not needed: the page asks until it is back.
+For a server that is away this is not needed: the page asks until it is back.
+
+**A notice can stay after the part follows again**: the one of a failed first
+call, and "No answer came. Please try again." after 30 seconds with no server or
+no place. The part is right, and a reload clears it. This is our fault, not
+mended yet.
 
 **There are 64 places on a server, and 4 for one browser.** An open page holds
-one, in a hidden tab and after "All done." too. A fifth tab keeps the list it was
+one, in a hidden tab too. A fifth tab keeps the list it was
 loaded with. After some seconds it says "This page is not receiving live
-updates." Its buttons work, but the row you finished keeps its button. When
-another tab is closed it follows by itself, in little over a minute at
-most.
+updates." Its buttons work, but the row you finished keeps its button. Close
+another tab and it follows, within about a minute.
 
 **Another action cannot draw inside the part.** Its markup is left out, and only
 `kissly dev` says so, in the browser's console. So `finish_task` sends a message
@@ -124,8 +126,7 @@ save to the table.
 loaded. If its query finds more than the page's did, the list jumps. Here
 `opened_at` is the moment the page was made, so it does not.
 
-**The part's `id` must be on the page.** Otherwise nothing is drawn, and only
-`kissly dev` says so.
+**The part's `id` must be on the page.** Otherwise nothing is drawn.
 
 **After a restart the part follows again by itself.** After a deploy that changed
 a page's script, an open page asks to be reloaded.
@@ -141,11 +142,10 @@ ann sees
 
 ## What it costs
 
-This is still more code than in [Convex](https://docs.convex.dev/realtime). There
-you write one query, and every screen that uses it changes when its data does.
-Here you write a second query and a call, and any save to the table does the work
-again. What you get is control: you can read which part follows, what it
-shows and to whom.
+More code than in [Convex](https://docs.convex.dev/realtime), where one query
+updates every screen that uses it. Here you write a second query and a call, and
+any save to the table does the work again. In return you can read which part
+follows, what it shows and to whom.
 
 ## When to use it
 
@@ -155,6 +155,5 @@ shows and to whom.
 | Has one part that must follow what others do | A live part |
 | Must follow as a whole | [A live page](live-partial-updates.md) |
 
-A live page takes a place too. If more than 64 are open at once, leave out
-`// live` and call the action every few seconds with `setTimeout`. Each call is
-then a request, changed or not.
+A live page takes a place too. For more than 64 open at once, leave out `// live`
+and call the action on a timer: each call is then a request, changed or not.
