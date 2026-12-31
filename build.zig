@@ -116,7 +116,17 @@ fn build_native_addon(
         });
         lib.root_module.addCSourceFile(.{
             .file = b.path("packages/ts/native/shm.c"),
-            .flags = &.{ "-fPIC", "-Wall", "-Wextra", "-Werror" },
+            // On ARM, clang calls out of line for an atomic operation when
+            // the machine that builds has a GCC of 9.3 or later, and not
+            // when it has none: the file would depend on that machine, and
+            // the call brings the compiler's support code in (`memcpy`
+            // above). So it is said here.
+            .flags = switch (platform) {
+                .@"aarch64-linux" => &.{
+                    "-fPIC", "-Wall", "-Wextra", "-Werror", "-mno-outline-atomics",
+                },
+                .@"x86_64-linux" => &.{ "-fPIC", "-Wall", "-Wextra", "-Werror" },
+            },
         });
 
         lib.root_module.addSystemIncludePath(b.path("src/vendor/node-api-headers"));
