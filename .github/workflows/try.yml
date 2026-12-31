@@ -266,9 +266,10 @@ jobs:
   # machines. A part is every fourth test of the list compiled into the
   # test program, so a new test is in one; the build fails a part that did
   # not run each of its tests once, or that has none (`SharedCheck`,
-  # build.zig). Three processes, one more than the build gives four cores
-  # by itself (`project_processes_for_machine`): nothing else runs here,
-  # and about half of a test's time it waits.
+  # build.zig). Two processes, which the build gives four cores by itself
+  # (`project_processes_for_machine`). With three, on the slower half of
+  # GitHub's machines, the longest tests ran past the ten minutes a test
+  # may have (2026-12-31).
   test-project:
     needs: changes
     if: needs.changes.outputs.suite == 'full'
@@ -294,7 +295,7 @@ jobs:
       # worker, and the tests of project_tests_check_workers.zig hold only
       # that.
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: ./zig/zig build test-project -Dtest-project-processes=3 -Dtest-project-part=${{ matrix.part }}
+      - run: ./zig/zig build test-project -Dtest-project-part=${{ matrix.part }}
 
   # What `devhub` and `coverage` would refuse, found before main has the
   # change: both run on main alone, and there it is too late. The rest of
