@@ -77,7 +77,7 @@ const Command = struct {
 /// spent starting programs, one after the other. As one command they took
 /// 4 to 12 minutes on CI's machines, of 4 processors, and the fuzzers 2.
 const commands_tests = commands: {
-    const count = 3;
+    const count = 4;
     var commands: [count + 1]Command = undefined;
     for (commands[0..count], 1..) |*command, number| command.* = .{
         .name = std.fmt.comptimePrint("unit-test-{d}", .{number}),
