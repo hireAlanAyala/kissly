@@ -56,7 +56,7 @@ In Zig a crash also ends the program and not only the request.
 
 ## Where it stands
 
-Zig is built this way from the start. TypeScript owes three things:
+Zig is built this way from the start. TypeScript owes four things:
 
 - [ ] The build refuses a `throw` written in a phase, and a catch that says
   nothing.
@@ -67,3 +67,5 @@ Zig is built this way from the start. TypeScript owes three things:
   `../guide/actions.md` change with it.
 - [ ] The rows a write expects become an option of `db.execute`, in every
   language: `db.execute(sql, [...], { rows: 1 })` in place of `.expectRows(1)`.
+- [ ] A field of `handle`'s answer that Kissly does not know is refused
+  ([escape hatches](decision-escape-hatches.md)).
