@@ -190,6 +190,14 @@
       "owed": "the long run that measures memory is not written yet"
     },
     {
+      "id": "route-id",
+      "kind": "checked",
+      "class": "correctness",
+      "rule": "a route that returns an id that is not one (32 lowercase hex digits once its dashes are removed, not all zeros) has declined the request, and the answer names the action and what it returned; an empty text as an id fails the request; an id is carried as it is",
+      "planted": "by the kit: a copy of the app that cuts a long id to 32 digits, one that lowers its case, and one that reads an empty text as no id",
+      "tested": true
+    },
+    {
       "id": "behaviour",
       "kind": "checked",
       "class": "correctness",

@@ -128,6 +128,19 @@ differ, this section holds.
   Not asked yet: a damaged frame header, and bytes left over after a
   CALL (TypeScript now refuses them after the row sets; the protocol's
   page does not say so for a CALL, which is a question for the page).
+- **A route's id** (`route-id`). A seventh action, `by_id`, returns as
+  its id whatever text its request holds. Eight texts that are no id (31
+  digits, 33, 100, upper case, a letter that is no hex digit, an
+  underscore, a sign, 32 zeros) must each be declined as an id that is
+  not one, with the action's number and what was returned, cut to 64
+  bytes; an id, with a UUID's dashes and without, must be carried.
+  An empty text as an id must fail the request, as the protocol's page
+  says of an id written with a value that is nothing. Controls: a copy
+  that cuts a long id to 32 digits, one that lowers its case, and one
+  that reads an empty text as no id. A question for the protocol after
+  Zig: a client's empty id gives a failure record, where any other bad
+  id gives a decline; should it be declined as they are? That changes
+  the wire (a declined route's id text may then be empty).
 - **Not built yet**: memory over a long run,
   the kept answers (each naming its rule), the failure kinds, an author's
   three faults, the transfer test through an adapter's loop, the share
@@ -182,10 +195,11 @@ are cut short or carry an unknown type fails the run; before, it was
 answered as a query that failed. The server's other readers of a
 sidecar's frames refuse what is left over: a handle's answer, a route's
 answer and its declarations, a failure, a declined route, a worker's
-RESULT, READY. Two of those have thin tests: the answer to a submitted
-operation's prefetch is refused by the check a route's answer uses and
-has no test of its own, and a READY of the wrong length has a unit test
-only.
+RESULT, READY. The answer to a submitted operation's prefetch is refused
+by the check a route's answer uses; its own test is a case of "worker:
+the operation a run named is refused" in `src/sim_sidecar_workers.zig`,
+seen failing with that check out. A READY of the wrong length has a unit
+test only.
 
 A worker's data is always there, JSON, at the least `null` or `{}`. No
 handle can dispatch without it today: a Zig handle gives a struct, which

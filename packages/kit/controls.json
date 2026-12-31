@@ -396,5 +396,58 @@
     ],
     "expect": "fails",
     "says": "answered as if it were good"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "route-id"
+    ],
+    "expect": "passes",
+    "says": "route-id        met"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "route-id"
+    ],
+    "fault": [
+      {
+        "file": "src/by_id.ts",
+        "find": "return { id };",
+        "replace": "return { id: id.slice(0, 32) };"
+      }
+    ],
+    "expect": "fails",
+    "says": "an id of 33 digits was taken as an id"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "route-id"
+    ],
+    "fault": [
+      {
+        "file": "src/by_id.ts",
+        "find": "return { id };",
+        "replace": "return { id: id.toLowerCase() };"
+      }
+    ],
+    "expect": "fails",
+    "says": "an id of upper case was taken as an id"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "route-id"
+    ],
+    "fault": [
+      {
+        "file": "src/by_id.ts",
+        "find": "return { id };",
+        "replace": "return id === \"\" ? {} : { id };"
+      }
+    ],
+    "expect": "fails",
+    "says": "an empty text as an id did not fail the request: the action ran with no id"
   }
 ]

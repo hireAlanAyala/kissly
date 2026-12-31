@@ -58,7 +58,15 @@ const actions_folder = "src";
 /// commands are given as `KIT_BUILD`.
 const build_folder = "kit_build";
 
-pub const Rule = enum { same_answer, no_leak, after_throw, nothing_left, limits, malformed };
+pub const Rule = enum {
+    same_answer,
+    no_leak,
+    after_throw,
+    nothing_left,
+    limits,
+    malformed,
+    route_id,
+};
 
 pub const rule_ids = std.EnumArray(Rule, []const u8).init(.{
     .same_answer = "same-answer",
@@ -67,6 +75,7 @@ pub const rule_ids = std.EnumArray(Rule, []const u8).init(.{
     .nothing_left = "nothing-left",
     .limits = "limits",
     .malformed = "malformed",
+    .route_id = "route-id",
 });
 
 pub const Options = struct {
@@ -124,7 +133,7 @@ const Action = struct {
     body: std.json.ArrayHashMap(BodyKind),
     rows: []const RowSet,
 
-    const BodyKind = enum { text, code, phase, place, limit, count };
+    const BodyKind = enum { text, code, phase, place, limit, count, id };
     const CellKind = enum { text, integer, float_or_null, boolean, id };
     const RowSet = struct {
         key: []const u8,
@@ -138,13 +147,45 @@ const App = struct {
     throws: []const u8,
     leaves: []const u8,
     limits: []const u8,
+    ids: []const u8,
     actions: []const Action,
 };
 
 /// Which request `question_make` makes: of any action asked of every
 /// process, of the one that throws (in that phase), of the one that leaves
 /// its text behind.
-const Ask = union(enum) { any, throws: usize, leaves, limit: struct { what: usize, n: u32 } };
+const Ask = union(enum) {
+    any,
+    throws: usize,
+    leaves,
+    limit: struct { what: usize, n: u32 },
+    /// The text the route returns as its id.
+    id: []const u8,
+};
+const flag_route_declined = 2;
+const decline_id_malformed = 3;
+const declined_id_max = 64;
+
+/// Texts a route may return as its id that are not one, each with what is
+/// wrong with it. An id is 32 lowercase hex digits once its dashes are
+/// removed, and not all zeros (docs/internal/sidecar-protocol.md). A text
+/// of no characters is not among them: an id written with a value that is
+/// nothing fails the CALL (the same page), and is asked apart.
+const ids_bad = [_]struct { what: []const u8, text: []const u8 }{
+    .{ .what = "31 digits", .text = "0123456789abcdef0123456789abcde" },
+    .{ .what = "33 digits", .text = "0123456789abcdef0123456789abcdef0" },
+    .{ .what = "upper case", .text = "0123456789ABCDEF0123456789ABCDEF" },
+    .{ .what = "a letter that is no hex digit", .text = "0123456789abcdeg0123456789abcdef" },
+    .{ .what = "an underscore", .text = "0123456789abcde_0123456789abcdef" },
+    .{ .what = "a sign", .text = "+123456789abcdef0123456789abcdef" },
+    .{ .what = "32 zeros", .text = "00000000000000000000000000000000" },
+    .{ .what = "100 digits", .text = "0123456789abcdef" ** 6 ++ "0123" },
+};
+/// One that is, and the same with a UUID's dashes.
+const ids_good = [_][]const u8{
+    "0123456789abcdef0123456789abcdef",
+    "01234567-89ab-cdef-0123-456789abcdef",
+};
 
 /// What the action at the limits makes, as its request names it, and how
 /// the kit finds it in the answer: the request's text once for each, or
@@ -283,6 +324,7 @@ const Pipe = struct {
         try pipe.nothing_left(&prng);
         try pipe.limits(&prng);
         try pipe.malformed(&prng, questions, answers);
+        try pipe.route_id(&prng);
         if (try long.end()) |words| return words;
         return null;
     }
@@ -503,6 +545,7 @@ const Pipe = struct {
             .throws => pipe.action_throws(),
             .leaves => pipe.action_named(pipe.app.leaves),
             .limit => pipe.action_named(pipe.app.limits),
+            .id => pipe.action_named(pipe.app.ids),
         };
         const action = &pipe.app.actions[action_index];
         const visitor_index: u32 = @intCast(prng.index(pipe.visitors));
@@ -571,6 +614,7 @@ const Pipe = struct {
                     .place => try body.appendSlice(places[prng.index(&places)]),
                     .limit => try body.appendSlice(limit_whats[ask.limit.what]),
                     .count => try body.writer().print("{d}", .{ask.limit.n}),
+                    .id => try body.appendSlice(ask.id),
                 }
                 try body.append('"');
             }
@@ -635,6 +679,7 @@ const Pipe = struct {
             if (std.mem.eql(u8, pipe.app.actions[index].name, pipe.app.leaves)) continue;
             // Asked by its own rule only: what it makes is its request's.
             if (std.mem.eql(u8, pipe.app.actions[index].name, pipe.app.limits)) continue;
+            if (std.mem.eql(u8, pipe.app.actions[index].name, pipe.app.ids)) continue;
             const throws = std.mem.eql(u8, pipe.app.actions[index].name, pipe.app.throws);
             if (!throws or prng.int_inclusive(u8, 3) == 0) return index;
         }
@@ -1102,6 +1147,112 @@ const Pipe = struct {
         });
         assert(words != null or asked == wanted);
         if (words == null) for (damaged.values) |count| assert(count > 0);
+    }
+
+    /// A route that returns an id that is not one has declined the request,
+    /// and the answer says so with what it returned; one that returns an
+    /// id, with a UUID's dashes or without, is answered with that id.
+    fn route_id(pipe: *Pipe, prng: *stdx.PRNG) !void {
+        const finding = &pipe.findings;
+        var process = Process.start(pipe) catch |err| {
+            finding.set(.route_id, .{ .verdict = .not_met, .words = pipe.start_words(err) });
+            return;
+        };
+        if (try process.ready_refusal()) |words| {
+            process.kill();
+            finding.set(.route_id, .{ .verdict = .not_met, .words = words });
+            return;
+        }
+        const number = pipe.numbers[pipe.action_named(pipe.app.ids)];
+        var words: ?[]const u8 = null;
+        for (ids_bad) |bad| {
+            if (words != null) break;
+            const question = try pipe.question_make(prng, .{ .id = bad.text });
+            const answer = process.ask(&question) catch |err| {
+                words = print(pipe.arena, "an id of {s} had no answer: {s}", .{
+                    bad.what, process.why(err),
+                });
+                break;
+            };
+            // [flag][decline][operation: u16 BE][id_len: u16 BE][id]
+            const first = answer.first;
+            const shown = bad.text[0..@min(bad.text.len, declined_id_max)];
+            const declined = first.len == 6 + shown.len and
+                first[0] == flag_route_declined and
+                first[1] == decline_id_malformed and
+                std.mem.readInt(u16, first[2..4], .big) == number and
+                std.mem.readInt(u16, first[4..6], .big) == shown.len and
+                std.mem.eql(u8, first[6..], shown);
+            if (!declined) {
+                words = print(pipe.arena, "an id of {s} {s}", .{
+                    bad.what, if (first.len > 0 and first[0] == flag_success)
+                        "was taken as an id"
+                    else if (first.len > 0 and first[0] == flag_route_declined)
+                        "was declined, and not as an id that is not one, with the action " ++
+                            "and what was returned"
+                    else
+                        "was not declined",
+                });
+            }
+        }
+        // An id that is written and is nothing: read as no id, the action
+        // would run on none and say nothing. Not a decline: a failure.
+        if (words == null) empty: {
+            const question = try pipe.question_make(prng, .{ .id = "" });
+            const answer = process.ask(&question) catch |err| {
+                words = print(pipe.arena, "an empty text as an id had no answer: {s}", .{
+                    process.why(err),
+                });
+                break :empty;
+            };
+            const first = answer.first;
+            if (first.len == 0 or first[0] != flag_failure) {
+                words = print(pipe.arena, "an empty text as an id {s}", .{
+                    if (first.len > 0 and first[0] == flag_success)
+                        "did not fail the request: the action ran with no id"
+                    else
+                        "did not fail the request: it was declined",
+                });
+            }
+        }
+        for (ids_good) |good| {
+            if (words != null) break;
+            const question = try pipe.question_make(prng, .{ .id = good });
+            const answer = process.ask(&question) catch |err| {
+                words = print(pipe.arena, "an id had no answer: {s}", .{process.why(err)});
+                break;
+            };
+            // [flag][operation: u16 BE][id: 16, the last byte first]...
+            var wanted: [16]u8 = undefined;
+            var digits: usize = 0;
+            for (good) |digit| {
+                if (digit == '-') continue;
+                const value = std.fmt.charToDigit(digit, 16) catch unreachable;
+                const at = 15 - digits / 2;
+                wanted[at] = if (digits % 2 == 0) value << 4 else wanted[at] | value;
+                digits += 1;
+            }
+            assert(digits == 32);
+            const first = answer.first;
+            const carried = first.len >= 19 and first[0] == flag_success and
+                std.mem.eql(u8, first[3..19], &wanted) and answer.failure_class() == null;
+            if (!carried) {
+                words = print(pipe.arena, "the id {s} was not taken as that id", .{good});
+            }
+        }
+        if (try process.end()) |ended| words = words orelse ended;
+        finding.set(.route_id, if (words) |said| .{
+            .verdict = .not_met,
+            .words = said,
+        } else .{
+            .verdict = .met,
+            .words = print(pipe.arena, "{d} texts that are no id (too short, too long, upper " ++
+                "case, not hex, all zeros) were each declined as one, with the action and " ++
+                "what was returned; an empty text as an id failed the request; an id, with " ++
+                "dashes and without, was carried", .{
+                ids_bad.len,
+            }),
+        });
     }
 };
 

@@ -1023,6 +1023,8 @@ const NamedFailure = enum {
     throws,
     answer_refused,
     query_fails,
+    /// Its prefetch's answer has a byte after its keys.
+    prefetch_left_over,
     write_fails,
     sidecar_closes,
     time_limit,
@@ -1045,6 +1047,14 @@ fn named_fail(h: *TestHarness, failure: NamedFailure) !void {
             declarations.keys(1);
             h.sidecar.submitted_declarations = declarations.data();
         },
+        .prefetch_left_over => {
+            // A query the database can run, its key, and one byte no
+            // field says is there.
+            declarations.query(Declarations.sql, "a");
+            declarations.keys(1);
+            declarations.int(u8, 0);
+            h.sidecar.submitted_declarations = declarations.data();
+        },
         .write_fails => {
             try std.testing.expect(h.storage.execute(row_taken, .{}));
             h.sidecar.write_sql = row_taken;
@@ -1059,7 +1069,7 @@ fn named_fail(h: *TestHarness, failure: NamedFailure) !void {
     h.worker_answer(answer_named);
     for (0..TestHarness.max_wait_ticks) |_| {
         h.tick_all();
-        const reached = if (failure == .query_fails)
+        const reached = if (failure == .query_fails or failure == .prefetch_left_over)
             h.sidecar.submitted_prefetch_calls == prefetched
         else
             h.sidecar.submitted_handle_calls == handled;
@@ -1075,7 +1085,7 @@ fn named_fail(h: *TestHarness, failure: NamedFailure) !void {
         .throws, .query_fails, .write_fails => {},
         // Its process is given up on: for an answer that breaks the
         // protocol, or one that does not come in time.
-        .answer_refused, .time_limit => {
+        .answer_refused, .prefetch_left_over, .time_limit => {
             const ticks = constants.sidecar_response_timeout_ticks + TestHarness.max_wait_ticks;
             for (0..ticks) |_| {
                 if (!h.server.processes.channels[0].ready) break;
@@ -1104,7 +1114,13 @@ test "worker: the operation a run named is refused; its failure operation commit
     h.connect_sidecar();
     h.connect_http();
 
-    const refusals = [_]NamedFailure{ .throws, .answer_refused, .query_fails, .write_fails };
+    const refusals = [_]NamedFailure{
+        .throws,
+        .answer_refused,
+        .query_fails,
+        .prefetch_left_over,
+        .write_fails,
+    };
     for (refusals) |failure| {
         const op_dispatched = (try h.dispatch_worker()) - 1;
         const prefetched_before = h.sidecar.submitted_prefetch_calls;

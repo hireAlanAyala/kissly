@@ -2,6 +2,7 @@
   "throws": "throw_at",
   "leaves": "leave_behind",
   "limits": "at_limit",
+  "ids": "by_id",
   "actions": [
     {
       "name": "get_item",
@@ -85,6 +86,16 @@
       "body": { "what": "limit", "n": "count", "text": "text" },
       "rows": [
         { "key": "first", "all": 0, "columns": [{ "name": "name", "kind": "text" }] }
+      ]
+    },
+    {
+      "name": "by_id",
+      "method": "post",
+      "path": "/by-id",
+      "query": [],
+      "body": { "id": "id" },
+      "rows": [
+        { "key": "item", "all": 0, "columns": [{ "name": "name", "kind": "text" }] }
       ]
     }
   ]
