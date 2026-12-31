@@ -29,3 +29,6 @@ What it costs: in Rust and Zig, passing an error on is the habit.
 - [ ] `db.execute(sql, [...], { rows: 1 })` in place of `.expectRows(1)`, as in
   every language.
 - [ ] A field of `handle`'s answer that Kissly does not know is refused.
+- [ ] A script's first value is written as it is, `sig name = ${product.name};`.
+  The build writes it for JavaScript, since it knows the place. `value(...)`
+  goes, in every language (owner).
