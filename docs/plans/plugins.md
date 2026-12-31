@@ -19,12 +19,12 @@ for the author do the rest:
    bring, so that the build refuses until it is written.
 3. A choice that matters has no value until the person writes one.
 4. Its tests come with it.
-5. The first line of each file says its origin and version, and the author keeps
-   a list of faults by version.
+5. The first line of each file says its origin and version, and the database it
+   is written for, which is SQLite. The author keeps a list of faults by version.
 
 Approved with it: the files `PLUGIN.md`, `FAULTS.md`, `tables.sql`, `src/`,
 `tests/`, `yours/`, and the first line `// from: activity-log 1, for Kissly
-0.1.0, 2026-12-29`. Sign-in with a mailed code is the first official one, once
+0.1.0, SQLite, 2026-12-29`. Sign-in with a mailed code is the first official one, once
 the shop's is mended.
 
 **Asked by the owner: a phase that sets a plugin up?** Recommended against, not
@@ -70,6 +70,28 @@ from it.
   expects them to look like the rest of the application.
 - **What TigerBeetle does better is copied from it, the file as it is, and then
   changed in small edits** (said of the processes; it holds for all of the core).
+
+## Written for SQLite (owner, 2026-12-31)
+
+**A plugin is written for SQLite. Whoever uses another database changes their own
+copy.** SQLite is what a Kissly project has unless it chooses another, and the
+copy is the project's code: an AI rewrites its SQL.
+
+- **For the author:** write the SQL that is best in SQLite. Do not hold back for
+  a database you do not use, and bring no second version of `tables.sql` or of a
+  query. The word `SQLite` in each file's first line tells whoever changes the copy
+  what it is changed from.
+- **For whoever changes a copy:** the plugin's tests come with it, and say what
+  still has to be true. Those that read a table hold SQL too, and change with it.
+- **For us, once there is a second database:** a plugin rests on what Kissly
+  promises, not on its SQL alone: saves go one at a time, and an action that
+  fails saves nothing. "At most ten codes an hour" is a count and then an insert:
+  if two saves ran at once, both would pass the count, and the tests might not
+  show it. So every database adapter has to keep those promises, and prove it
+  (`../internal/decision-database-adapter.md`).
+
+Turned down: a layer that hides which database it is, and a rule that authors
+write only SQL that other databases take too. Nothing could check such a rule.
 
 ## What follows
 
