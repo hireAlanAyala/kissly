@@ -1,10 +1,11 @@
-// What the native poll does with the request region, under rule H, the
-// hand-off (shm_layout.json, handoff_region). The core keeps the rule
-// (src/dte/shm_process.zig), and native/shm.c is JavaScript's way to it.
+// What the request loop does with its region (ShmClient, shm_client.ts),
+// under rule H, the hand-off (shm_layout.json, handoff_region): it takes a
+// CALL, runs its handler and finishes it. The core keeps the rule
+// (src/sidecar_core.zig), and native/shm.c is JavaScript's way to it.
 //
 // The test plays the server: it makes a region in /dev/shm as the server
 // leaves it, writes CALLs, owners and assignment numbers into it, and
-// looks at what the poll (pollRequests) ran and stored:
+// looks at what the poll (ShmClient.poll) ran and stored:
 // a CALL is run by the process its slot names, once; every assignment
 // it takes is finished, last, with `done`; one given up, or unreadable,
 // is finished with nothing and not run.
@@ -16,24 +17,30 @@
 //
 // Run: npx tsx packages/ts/test/shm_poll_test.ts (Linux: /dev/shm)
 
+import { spawn, spawnSync } from "node:child_process";
+import {
+  closeSync, constants, copyFileSync, openSync, readSync, unlinkSync, writeFileSync, writeSync,
+} from "node:fs";
 import { createRequire } from "node:module";
-import { spawnSync } from "node:child_process";
-import { unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { callFunctions } from "../src/dispatch.ts";
 import { crcFrame } from "../src/shm_layout.ts";
 import { buildCallFrame, frame_max, HandoffRegion } from "../src/protocol_generated.ts";
-import { answerChecked, nativeAbout, nativeUnsupported, ShmClient } from "../src/shm_client.ts";
+import {
+  addonChecked, answerChecked, nativeAbout, nativeUnsupported, ShmClient, shmAddon,
+} from "../src/shm_client.ts";
 import {
   processWordsDiffer, serverApply, transportCases, transportRegion, transportRegionEnd,
 } from "./transport_vectors.ts";
 
-const require_ = createRequire(import.meta.url);
-const arch = ({ arm64: "aarch64", x64: "x86_64" } as Record<string, string>)[process.arch];
-const platform = ({ linux: "linux", darwin: "macos" } as Record<string, string>)[process.platform];
-const addon = require_(`../native/dist/${arch}-${platform}/shm.node`);
+const addon = shmAddon();
+/** The same file, for a process that is not this one. */
+const addonPath = fileURLToPath(new URL(
+  `../native/dist/${process.arch === "arm64" ? "aarch64" : "x86_64"}-linux/shm.node`,
+  import.meta.url));
 
 let failed = 0;
 function check(name: string, ok: boolean, detail = ""): void {
@@ -54,8 +61,10 @@ const regionSize = HandoffRegion.regionHeaderSize + slotCount * slotSize;
 const mine = 0x1111_2222_3333_4444n;
 const other = 0x5555_6666_7777_8888n;
 
-/** `handles`: the processes' of the region that the test opened. */
-interface Region { name: string; server: Buffer; next: bigint; handles: any[] }
+/** `opened`: what the test opened on the region, one for each process. */
+interface Region {
+  name: string; server: Buffer; next: bigint; opened: Array<{ close(): void }>;
+}
 
 let regions = 0;
 /** A fresh region, as the server makes it, and the server's view of it. */
@@ -67,12 +76,12 @@ function regionMake(): Region {
   bytes.writeUInt32LE(frameMax, 4);
   writeFileSync(`/dev/shm/${name}`, bytes);
   const server: Buffer = addon.mmapShm(`/${name}`, regionSize);
-  return { name, server, next: HandoffRegion.assignmentFirst, handles: [] };
+  return { name, server, next: HandoffRegion.assignmentFirst, opened: [] };
 }
 
-/** The test is done with the region: every handle on it closed. */
+/** The test is done with the region: every process's place in it given back. */
 function regionEnd(region: Region): void {
-  for (const handle of region.handles) addon.closeRegion(handle);
+  for (const opened of region.opened) opened.close();
   unlinkSync(`/dev/shm/${region.name}`);
 }
 
@@ -111,11 +120,24 @@ function reclaim(region: Region, slot: number): void {
   region.server.writeBigUInt64LE(0n, header(slot) + HandoffRegion.assignment);
 }
 
-function open(region: Region, processId: bigint): any {
-  const handle = addon.openRequests(`/${region.name}`, processId, nativeAbout);
-  region.handles.push(handle);
+function open(region: Region, processId: bigint): ShmClient {
+  const client = ShmClient.open(region.name, processId);
+  region.opened.push(client);
+  return client;
+}
+
+/** A region of the native code's, as its calls take it, for a test of them
+ *  alone. */
+function handleOpen(
+  region: Region, processId: bigint, role: "openRequests" | "openWorkers" = "openRequests",
+): any {
+  const { region: handle } = addon[role](`/${region.name}`, processId, nativeAbout);
+  region.opened.push({ close: () => addon.closeRegion(handle) });
   return handle;
 }
+
+/** What `take` writes a CALL in. */
+const callMake = () => new BigUint64Array(6);
 
 /** A RESULT of `length` bytes: [tag][request_id: 8 BE], then zeros. */
 function resultOf(requestId: bigint, length = 10): Uint8Array {
@@ -135,16 +157,41 @@ function thrownBy(f: () => unknown): string {
   return "";
 }
 
-/** One poll; the request ids it was called back for. */
+type Handler = (slot: number, func: number, requestId: bigint, args: Buffer) => unknown;
+
+/** One poll with `handler`, which may return what no handler should; how
+ *  many CALLs it says were answered. */
+function pollWith(client: ShmClient, handler: Handler): number {
+  client.setDispatchHandler(handler as Parameters<ShmClient["setDispatchHandler"]>[0]);
+  return client.poll();
+}
+
+/** One poll; the request ids its handler ran for. */
 function poll(
-  client: any, answer: (requestId: bigint) => Uint8Array = (id) => resultOf(id),
+  client: ShmClient, answer: (requestId: bigint) => Uint8Array = (id) => resultOf(id),
 ): bigint[] {
   const ran: bigint[] = [];
-  addon.pollRequests(client, (_slot: number, _func: number, requestId: bigint, _args: Buffer) => {
+  pollWith(client, (_slot, _func, requestId) => {
     ran.push(requestId);
     return answer(requestId);
   });
   return ran;
+}
+
+// --- What this file is as a child of itself (below): a process that gives
+// an answer with another request's id, and is killed as the poll returns,
+// before Node prints anything.
+if (process.argv[2] === "wrong-id") {
+  const region = regionMake();
+  const client = open(region, mine);
+  publish(region, 0, mine, 47n);
+  try {
+    poll(client, () => resultOf(99n));
+  } catch {
+    // Said already.
+  }
+  unlinkSync(`/dev/shm/${region.name}`);
+  process.kill(process.pid, "SIGKILL");
 }
 
 // --- A CALL is run by the process its slot names, and finished with done.
@@ -155,8 +202,8 @@ function poll(
   const a2 = publish(region, 2, mine, 12n);
   const clientMine = open(region, mine);
   const clientOther = open(region, other);
-  check("the handle says the region's slots and frame",
-    clientMine.slotCount === slotCount && clientMine.frameMax === frameMax);
+  check("the client says the region's slots and frame",
+    clientMine.slotCount === slotCount && clientMine.slotDataSize === frameMax);
 
   const ranMine = poll(clientMine);
   check("this process runs the CALLs that name it", ranMine.join() === "10,12", ranMine.join());
@@ -211,30 +258,48 @@ function poll(
   regionEnd(region);
 }
 
-// --- JavaScript generated for one protocol, or one frame size, beside an
-// addon built for another: refused at the open, with both numbers.
+// --- JavaScript generated for one protocol or one frame size, or that
+// makes other calls, beside an addon built for another: refused at the
+// open, with both sides' numbers.
 {
-  const { protocol } = nativeAbout;
-  for (const role of ["openRequests", "openWorkers"]) {
-    for (const [what, about] of [
-      ["protocol", { protocol: protocol + 1, frameMax }],
-      ["frame size", { protocol, frameMax: frameMax / 4 }],
+  const { protocol, calls } = nativeAbout;
+  for (const role of ["openRequests", "openWorkers"] as const) {
+    for (const [what, about, version] of [
+      ["protocol", { protocol: protocol + 1, frameMax, calls }, calls],
+      ["frame size", { protocol, frameMax: frameMax / 4, calls }, calls],
+      ["other calls", { protocol, frameMax, calls: calls + 1 }, calls + 1],
+      ["JavaScript that names no calls", { protocol, frameMax }, -1],
     ] as const) {
       const region = regionMake();
-      let thrown = "";
-      try {
-        region.handles.push(addon[role](`/${region.name}`, mine, about));
-      } catch (e) {
-        thrown = String((e as Error).message);
-      }
+      const thrown = thrownBy(() => {
+        const { region: handle } = addon[role](`/${region.name}`, mine, about);
+        region.opened.push({ close: () => addon.closeRegion(handle) });
+      });
       check(`an addon of another build beside this JavaScript is refused: ${role}, ${what}`,
-        thrown.includes(
-          `generated for protocol ${about.protocol} and frames of ${about.frameMax} bytes`) &&
-          thrown.includes(`of protocol ${protocol} and frames of ${frameMax}:`) &&
-          thrown.includes("run `kissly build`, which puts both in place"), thrown || "opened");
+        thrown === `this JavaScript was generated for protocol ${about.protocol} and frames of ` +
+          `${about.frameMax} bytes, and makes version ${version} of the addon's calls; the ` +
+          `native addon beside it is of protocol ${protocol} and frames of ${frameMax}, and has ` +
+          `version ${calls} of them: run \`kissly build\`, which puts both in place`,
+        thrown || "opened");
       regionEnd(region);
     }
   }
+}
+
+// --- An addon that has none of this JavaScript's calls, whose own open
+// would compare no number of them: refused as it is loaded, in the same
+// words.
+{
+  let opens = 0;
+  const open = () => { opens += 1; };
+  const old = { openRequests: open, openWorkers: open, pollRequests: () => 0 };
+  const thrown = thrownBy(() => addonChecked(old));
+  check("an addon without this JavaScript's calls is refused before any open", opens === 0 &&
+    thrown === `this JavaScript was generated for protocol ${nativeAbout.protocol} and frames ` +
+      `of ${frameMax} bytes, and makes version ${nativeAbout.calls} of the addon's calls; the ` +
+      "native addon beside it has another version of them: run `kissly build`, which puts both " +
+      "in place", thrown || "not refused");
+  check("this build's own is not", addonChecked(addon) === addon);
 }
 
 // --- A region is opened once by a process, and again once it is closed;
@@ -250,18 +315,49 @@ function poll(
   check("two ids on one region: both open",
     poll(first).length === 0 && poll(second).length === 0);
 
-  addon.closeRegion(first);
-  region.handles.splice(region.handles.indexOf(first), 1);
+  first.close();
+  region.opened.splice(region.opened.indexOf(first), 1);
   publish(region, 0, mine, 18n);
-  for (const [name, f] of [
-    ["pollRequests", () => poll(first)],
-    ["processorYields", () => addon.processorYields(first)],
-    ["closeRegion", () => addon.closeRegion(first)],
-  ] as const) {
-    const thrown = thrownBy(f);
-    check(`${name} on a closed handle throws`, thrown === `${name}: the region is closed`,
+  const polled = thrownBy(() => poll(first));
+  check("a poll of a closed client throws", polled === "take: the region is closed", polled);
+  const third = 0x7777n;
+  const handle = addon.openRequests(`/${region.name}`, third, nativeAbout);
+  addon.closeRegion(handle.region);
+  const call = callMake();
+  const calls: Array<[string, unknown[]]> = [
+    ["take", [call]], ["finish", [call, null]], ["stopped", [call]],
+    ["query", [call, resultOf(1n)]], ["reply", [call]], ["collected", [call]], ["waitMs", []],
+    ["processorYields", []], ["closeRegion", []],
+  ];
+  for (const [name, args] of calls) {
+    const thrown = thrownBy(() => addon[name](handle.region, ...args));
+    check(`${name} on a closed region throws`, thrown === `${name}: the region is closed`,
       thrown || "nothing thrown");
   }
+
+  // What is not a region of this addon's reaches nothing, and is not read:
+  // the last is a region of another addon, a second copy of this one's file.
+  const copy = `${tmpdir()}/shm-poll-test-${process.pid}.node`;
+  copyFileSync(addonPath, copy);
+  const elsewhere = createRequire(import.meta.url)(copy);
+  unlinkSync(copy);
+  const foreign = elsewhere.openRequests(`/${region.name}`, 0x8888n, nativeAbout).region;
+  for (const [name, args] of calls) {
+    for (const [what, forged] of [
+      ["an object", {}], ["a number", 7], ["nothing", undefined],
+      ["a handle, not its region", handle],
+      ["another addon's region", foreign],
+    ] as Array<[string, unknown]>) {
+      const thrown = thrownBy(() => addon[name](forged, ...args));
+      check(`${name} given ${what} throws`,
+        thrown === `${name}: not a handle of openRequests or openWorkers`,
+        thrown || "nothing thrown");
+    }
+  }
+  elsewhere.closeRegion(foreign);
+  check("and that is every call on a handle", Object.keys(addon).filter((name) =>
+    !["controlHeld", "mmapShm", "openRequests", "openWorkers"].includes(name)).sort().join() ===
+    calls.map(([name]) => name).sort().join(), Object.keys(addon).join());
   let ran: bigint[] = [];
   const refused = thrownBy(() => { ran = poll(open(region, mine)); });
   check("closed, it opens again, and runs its CALL", ran.join() === "18", refused);
@@ -319,24 +415,39 @@ function poll(
   regionEnd(region);
 }
 
-// --- A result longer than the slot: nothing of it written, finished with nothing.
+// --- A result longer than the slot: nothing of it written, finished with
+// nothing. The client refuses it before it is given to the native code,
+// which refuses it too.
 {
   const region = regionMake();
   const client = open(region, mine);
-  const assignment = publish(region, 0, mine, 40n);
-  let thrown = "";
-  try {
-    poll(client, () => new Uint8Array(frameMax + 1).fill(0x11));
-  } catch (e) {
-    thrown = String((e as Error).message);
-  }
-  check("the poll throws",
-    thrown.includes(`a result of ${frameMax + 1} bytes for a slot of ${frameMax}`), thrown);
-  check("the slot is finished with nothing",
-    word(region, 0, HandoffRegion.done) === assignment && responseLen(region, 0) === 0);
+  const long = new Uint8Array(frameMax + 1).fill(0x11);
   const answerArea = header(0) + HandoffRegion.requestAreaOffset + frameMax;
-  check("the slot's answer area is untouched",
-    region.server.subarray(answerArea, answerArea + frameMax).every((byte) => byte === 0));
+  const nothingWritten = (assignment: bigint) =>
+    word(region, 0, HandoffRegion.done) === assignment && responseLen(region, 0) === 0 &&
+    region.server.subarray(answerArea, answerArea + frameMax).every((byte) => byte === 0);
+
+  const assignment = publish(region, 0, mine, 40n);
+  const thrown = thrownBy(() => poll(client, () => long));
+  check("the poll throws", thrown ===
+    `[shm] an answer of ${frameMax + 1} bytes for a slot of ${frameMax}: not written`, thrown);
+  check("the slot is finished with nothing, its answer area untouched",
+    nothingWritten(assignment));
+
+  const handle = handleOpen(region, other);
+  reclaim(region, 0);
+  const given = publish(region, 0, other, 42n);
+  const call = callMake();
+  addon.take(handle, call);
+  let refused: unknown = null;
+  try {
+    addon.finish(handle, call, long);
+  } catch (e) {
+    refused = e;
+  }
+  check("the native finish throws a RangeError", String(refused) === "RangeError: finish: a " +
+    `result of ${frameMax + 1} bytes for a slot of ${frameMax}: not written`, String(refused));
+  check("and finished the slot with nothing, its answer area untouched", nothingWritten(given));
 
   // A result that fills the slot exactly is written.
   const full = publish(region, 1, mine, 41n);
@@ -364,7 +475,7 @@ function poll(
     thrown = String((e as Error).message);
   }
   check("an answer with another request's id: the poll throws, naming its CALL",
-    thrown === "pollRequests: a result that does not begin with the request id of its CALL " +
+    thrown === "finish: a result that does not begin with the request id of its CALL " +
       "(45): not written, and the CALL is finished with nothing", thrown);
   check("an answer with another request's id: its slot is finished with nothing",
     word(region, 0, HandoffRegion.done) === answered && responseLen(region, 0) === 0);
@@ -378,44 +489,84 @@ function poll(
 
 // --- The cause of such an answer is on standard error before its CALL is
 // finished: the server ends the process when it sees the finish, and the
-// throw's words would not be printed. The process here is killed as the
-// poll returns, before Node prints anything.
-if (process.argv[2] === "wrong-id") {
-  const region = regionMake();
-  const client = open(region, mine);
-  publish(region, 0, mine, 47n);
-  try {
-    poll(client, () => resultOf(99n));
-  } catch {
-    // Said already.
-  }
-  unlinkSync(`/dev/shm/${region.name}`);
-  process.kill(process.pid, "SIGKILL");
-}
+// throw's words would not be printed.
 {
   const child = spawnSync(process.execPath,
     ["--import", "tsx", fileURLToPath(import.meta.url), "wrong-id"], { encoding: "utf8" });
   check("an answer with another request's id: the cause is on standard error at the finish",
     child.signal === "SIGKILL" && child.stderr.includes(
-      "pollRequests: a result that does not begin with the request id of its CALL (47)"),
+      "finish: a result that does not begin with the request id of its CALL (47)"),
     `${child.signal} ${child.stderr}`);
 }
 
-// --- A callback that throws: the slot is finished with nothing, the throw goes on.
+// --- And before it, not only by the poll's return: a process whose
+// standard error takes nothing more (a pipe, filled here) waits there to
+// say the cause, and its CALL is not finished until it has. The process is
+// the native code and no more: what loads TypeScript asks for a standard
+// error that never waits.
+{
+  const region = regionMake();
+  const assignment = publish(region, 0, mine, 48n);
+  const pipe = `${tmpdir()}/shm-poll-test-${process.pid}`;
+  spawnSync("mkfifo", [pipe]);
+  const drain = openSync(pipe, constants.O_RDWR | constants.O_NONBLOCK);
+  const stderr = openSync(pipe, constants.O_RDWR);
+  unlinkSync(pipe);
+  for (const size of [4096, 1]) {
+    while (thrownBy(() => writeSync(drain, Buffer.alloc(size, 0x2e))) === "");
+  }
+  const child = spawn(process.execPath, ["-e", `
+    const addon = require(${JSON.stringify(addonPath)});
+    const about = ${JSON.stringify(nativeAbout)};
+    const { region: handle } = addon.openRequests("/${region.name}", ${mine}n, about);
+    const call = new BigUint64Array(6);
+    addon.take(handle, call);
+    require("node:fs").writeSync(1, "answering");
+    addon.finish(handle, call, Buffer.alloc(10));
+  `], { stdio: ["ignore", "pipe", stderr] });
+  closeSync(stderr);
+  const ended = new Promise((resolve) => { child.on("exit", resolve); });
+  await Promise.race([new Promise((resolve) => { child.stdout!.once("data", resolve); }), ended]);
+  // Time for a finish that does not wait to show itself.
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  check("an answer with another request's id: its CALL is not finished before the cause is said",
+    child.exitCode === null && child.signalCode === null &&
+      word(region, 0, HandoffRegion.done) === 0n);
+  // The pipe is read, and the process goes on.
+  let said = "";
+  const bytes = Buffer.alloc(65536);
+  const drained = setInterval(() => {
+    while (thrownBy(() => {
+      said += bytes.toString("latin1", 0, readSync(drain, bytes));
+    }) === "");
+  }, 1);
+  await ended;
+  clearInterval(drained);
+  closeSync(drain);
+  check("and once it is, finished with nothing",
+    said.includes("finish: a result that does not begin with the request id of its CALL (48)") &&
+      word(region, 0, HandoffRegion.done) === assignment && responseLen(region, 0) === 0,
+    said.replace(/^\.+/, ""));
+  regionEnd(region);
+}
+
+// --- A handler that throws: the slot is finished with nothing before the
+// throw leaves the poll, and a CALL that waits in another slot is the next
+// poll's.
 {
   const region = regionMake();
   const client = open(region, mine);
   const assignment = publish(region, 0, mine, 50n);
-  let thrown = "";
-  try {
-    poll(client, () => {
-      throw new Error("handler threw");
-    });
-  } catch (e) {
-    thrown = String((e as Error).message);
-  }
+  const waiting = publish(region, 1, mine, 51n);
+  const thrown = thrownBy(() => poll(client, () => {
+    throw new Error("handler threw");
+  }));
   check("the throw reaches the poll's caller", thrown === "handler threw", thrown);
-  check("the slot is finished with nothing", word(region, 0, HandoffRegion.done) === assignment);
+  check("the slot is finished with nothing",
+    word(region, 0, HandoffRegion.done) === assignment && responseLen(region, 0) === 0);
+  check("the CALL in the next slot is not finished", word(region, 1, HandoffRegion.done) === 0n);
+  check("and is the next poll's", poll(client).join() === "51" &&
+    word(region, 1, HandoffRegion.done) === waiting && responseLen(region, 1) === 10);
   regionEnd(region);
 }
 
@@ -425,7 +576,7 @@ if (process.argv[2] === "wrong-id") {
   const client = open(region, mine);
   publish(region, 0, mine, 60n);
   let kept: Buffer | null = null;
-  addon.pollRequests(client, (_s: number, _f: number, requestId: bigint, args: Buffer) => {
+  pollWith(client, (_slot, _func, requestId, args) => {
     kept = args;
     return resultOf(requestId);
   });
@@ -446,11 +597,10 @@ if (process.argv[2] === "wrong-id") {
   const argsOf = (fill: number) => new Uint8Array(16).fill(fill);
   const holds = (args: Buffer, fill: number) => args.equals(argsOf(fill));
   const kept: Buffer[] = [];
-  const keep = () => addon.pollRequests(client,
-    (_slot: number, _func: number, requestId: bigint, args: Buffer) => {
-      kept.push(args);
-      return resultOf(requestId);
-    });
+  const keep = () => pollWith(client, (_slot, _func, requestId, args) => {
+    kept.push(args);
+    return resultOf(requestId);
+  });
   publish(region, 0, mine, 61n, "handle_render", argsOf(0xa1));
   publish(region, 1, mine, 62n, "handle_render", argsOf(0xb2));
   check("two CALLs in one poll: both run", keep() === 2 && kept.length === 2);
@@ -475,8 +625,6 @@ if (process.argv[2] === "wrong-id") {
   for (const [what, returned] of [
     ["a string", "seven bytes"],
     ["a number", 7],
-    ["undefined", undefined],
-    ["null", null],
     ["an object", { length: 10 }],
     ["a promise of bytes", Promise.resolve(resultOf(1n))],
     ["an empty Buffer", Buffer.alloc(0)],
@@ -491,17 +639,215 @@ if (process.argv[2] === "wrong-id") {
     const unanswered = publish(region, 0, mine, bad);
     const answered = publish(region, 1, mine, bad + 1n);
     let ran = 0;
-    const count = addon.pollRequests(client, (_slot: number, _func: number, id: bigint) => {
-      ran += 1;
-      return id === bad ? returned : resultOf(id);
+    let count = 0;
+    const thrown = thrownBy(() => {
+      count = pollWith(client, (_slot, _func, id) => {
+        ran += 1;
+        return id === bad ? returned : resultOf(id);
+      });
     });
-    check(`${what} returned: not counted as answered`, ran === 2 && count === 1,
-      `${ran} run, ${count} counted`);
+    check(`${what} returned: not counted as answered, and nothing thrown`,
+      ran === 2 && count === 1 && thrown === "", `${ran} run, ${count} counted; ${thrown}`);
     check(`${what} returned: its CALL is finished with nothing, and the next with its answer`,
       word(region, 0, HandoffRegion.done) === unanswered && responseLen(region, 0) === 0 &&
         word(region, 1, HandoffRegion.done) === answered && responseLen(region, 1) === 10);
+    if (thrown !== "") poll(client);
   }
-  check("a poll that finds no CALL counts none", addon.pollRequests(client, () => null) === 0);
+
+  // Nothing at all has no length to check (`answerChecked`): thrown.
+  for (const returned of [undefined, null]) {
+    reclaim(region, 0);
+    reclaim(region, 1);
+    const unanswered = publish(region, 0, mine, requestId);
+    requestId += 1n;
+    const thrown = thrownBy(() => pollWith(client, () => returned));
+    check(`${returned} returned: the poll throws`,
+      thrown === `Cannot read properties of ${returned} (reading 'length')`, thrown);
+    check(`${returned} returned: its CALL is finished with nothing`,
+      word(region, 0, HandoffRegion.done) === unanswered && responseLen(region, 0) === 0);
+  }
+  check("a poll that finds no CALL counts none", pollWith(client, () => null) === 0);
+
+  // The native code's own refusal, which a poll never meets.
+  const handle = handleOpen(region, other);
+  reclaim(region, 0);
+  const given = publish(region, 0, other, requestId);
+  const call = callMake();
+  addon.take(handle, call);
+  const thrown = thrownBy(() => addon.finish(handle, call, "seven bytes"));
+  check("the native finish given what is not bytes: finished with nothing, and thrown",
+    thrown === "finish: the answer is a Uint8Array" &&
+      word(region, 0, HandoffRegion.done) === given && responseLen(region, 0) === 0, thrown);
+  regionEnd(region);
+}
+
+// --- The native calls themselves: what `take` writes, the ways to finish
+// with nothing, and a CALL that is not held.
+{
+  const region = regionMake();
+  const handle = handleOpen(region, mine);
+  const call = callMake().fill(9n);
+  check("no CALL: null, the ticket 0, and the wait is a few milliseconds at most",
+    addon.take(handle, call) === null && call[0] === 0n && call[5]! <= 1n, call.join());
+  publish(region, 2, mine, 80n, "route_prefetch", new Uint8Array([5, 6]));
+  const frame = addon.take(handle, call) as Buffer;
+  check("a request's CALL: its args, from their first byte, and no name",
+    frame.equals(Buffer.from([5, 6])), frame.toString("hex"));
+  check("its ticket, request id, function, slot, no name's length, 0", call[0] !== 0n &&
+    call.subarray(1).join() === "80,5,2,0,0", call.join());
+  check("held, and not given up", addon.stopped(handle, call) === false);
+  region.server.writeBigUInt64LE(word(region, 2, HandoffRegion.assignment),
+    header(2) + HandoffRegion.cancel);
+  check("given up by the server: stopped", addon.stopped(handle, call) === true);
+
+  for (const [what, nothing] of [["null", null], ["undefined", undefined]] as const) {
+    reclaim(region, 0);
+    const assignment = publish(region, 0, mine, what === "null" ? 81n : 82n);
+    const own = callMake();
+    addon.take(handle, own);
+    check(`finished with ${what}: with nothing, and nothing thrown`,
+      addon.finish(handle, own, nothing) === undefined &&
+        word(region, 0, HandoffRegion.done) === assignment && responseLen(region, 0) === 0);
+    const before = word(region, 0, HandoffRegion.done);
+    for (const [again, answer] of [
+      ["nothing", null], ["an answer", resultOf(own[1]!)], ["another's answer", resultOf(99n)],
+      ["too long an answer", new Uint8Array(frameMax + 1)], ["no bytes at all", "text"],
+    ] as const) {
+      const thrown = thrownBy(() => addon.finish(handle, own, answer));
+      check(`finished again, with ${again}: throws, and stores nothing`, thrown ===
+        "finish: the CALL of this ticket is not held: it was finished, or was never this " +
+        "process's" && word(region, 0, HandoffRegion.done) === before &&
+        responseLen(region, 0) === 0, thrown || "nothing thrown");
+    }
+    const asked = thrownBy(() => addon.stopped(handle, own));
+    check("stopped, of a finished CALL: throws", asked === "stopped: the CALL of this ticket is " +
+      "not held: it was finished, or was never this process's", asked);
+  }
+
+  // `call` is asked for as bytes: any view with room for the words, at an
+  // address a word can have. The SDK gives a BigUint64Array.
+  const held = word(region, 2, HandoffRegion.done);
+  for (const [name, args] of [
+    ["take", []], ["finish", [null]], ["stopped", []],
+  ] as Array<[string, unknown[]]>) {
+    const words = name === "take" ? 6 : 2;
+    for (const [what, wrong] of [
+      ["a BigUint64Array too short", new BigUint64Array(words - 1)],
+      ["48 bytes at an odd offset", new Uint8Array(new ArrayBuffer(64), 1, 48)],
+      ["a plain array", new Array(words).fill(1n)], ["an object", {}],
+      ["an ArrayBuffer", new ArrayBuffer(48)], ["a number", 7], ["null", null],
+    ] as Array<[string, unknown]>) {
+      const thrown = thrownBy(() => addon[name](handle, wrong, ...args));
+      check(`${name} with ${what} for \`call\` throws, and finishes nothing`,
+        thrown === `${name}: \`call\` is a BigUint64Array of at least ${words} words` &&
+          word(region, 2, HandoffRegion.done) === held, thrown || "nothing thrown");
+    }
+  }
+  addon.finish(handle, call, null);
+  regionEnd(region);
+}
+
+// --- A `call` whose request id was written over: the core goes by the
+// ticket, and what is thrown names the request id the take gave, never the
+// one that was written.
+{
+  const region = regionMake();
+  const handle = handleOpen(region, mine);
+  const call = callMake();
+  const first = publish(region, 0, mine, 11n);
+  addon.take(handle, call);
+  call[1] = 99n;
+  const stored = thrownBy(() => addon.finish(handle, call, resultOf(11n)));
+  check("the ticket's own answer under another request id: stored, nothing thrown",
+    stored === "" && word(region, 0, HandoffRegion.done) === first &&
+      responseLen(region, 0) === 10, stored || `${responseLen(region, 0)} bytes`);
+
+  const second = publish(region, 1, mine, 12n);
+  addon.take(handle, call);
+  call[1] = 99n;
+  const refused = thrownBy(() => addon.finish(handle, call, resultOf(99n)));
+  check("an answer to the request id that was written: refused by the CALL's own id",
+    refused === "finish: a result that does not begin with the request id of its CALL (12): " +
+      "not written, and the CALL is finished with nothing" &&
+      word(region, 1, HandoffRegion.done) === second && responseLen(region, 1) === 0,
+    refused || "nothing thrown");
+  regionEnd(region);
+}
+
+// --- One thread of a process has the native code: a second thread that
+// loads the same file is told so, and is given none of its calls.
+{
+  const script = `
+    const { Worker } = require("node:worker_threads");
+    const path = ${JSON.stringify(addonPath)};
+    require(path);
+    const worker = new Worker(
+      "let said = 'loaded'; try { require(" + JSON.stringify(path) + "); } " +
+      "catch (e) { said = e.message; } " +
+      "require('node:worker_threads').parentPort.postMessage(said);",
+      { eval: true });
+    worker.on("message", (said) => { process.stdout.write(said); });
+  `;
+  const child = spawnSync(process.execPath, ["-e", script], { encoding: "utf8" });
+  check("a second thread that loads the native code is refused, in a sentence",
+    child.status === 0 && child.stdout === "Kissly's native code is for one thread of a " +
+      "process, and another thread loaded it first: a worker thread cannot open the server's " +
+      "shared memory; call from the thread that loaded the SDK",
+    `${child.status}: ${child.stdout}${child.stderr}`);
+}
+
+// --- A poll takes until no CALL is left, and at most one for each slot,
+// though the server gives the next as each is finished: the process's loop
+// is never held for longer.
+{
+  const region = regionMake();
+  const client = open(region, mine);
+  let requestId = 130n;
+  const give = (slot: number) => {
+    reclaim(region, slot);
+    publish(region, slot, mine, requestId);
+    requestId += 1n;
+  };
+  const slots: number[] = [];
+  // The slot finished before this one is given its next CALL; at most ten
+  // in all, so that a poll with no end ends.
+  const answer: Handler = (slot, _func, id) => {
+    if (slots.length > 0 && slots.length < 10) give(slots.at(-1)!);
+    slots.push(slot);
+    return resultOf(id);
+  };
+  // Idle first, so that the wait of the poll before is not 0 already.
+  await new Promise((resolve) => setTimeout(resolve, 12));
+  poll(client);
+  check("idle before a full poll: 1 ms", client.waitMs === 1, String(client.waitMs));
+  for (let slot = 0; slot < slotCount; slot++) give(slot);
+  const first = pollWith(client, answer);
+  check(`a poll runs ${slotCount} CALLs at most, one for each slot`, first === slotCount &&
+    slots.join() === "0,1,2,3", `${first}: ${slots.join()}`);
+  check("and the next poll is not waited for", client.waitMs === 0, String(client.waitMs));
+  check("it goes on where the first stopped", pollWith(client, answer) === slotCount &&
+    slots.join() === "0,1,2,3,0,1,2,3", slots.join());
+  regionEnd(region);
+}
+
+// --- How long to wait for the next poll is the core's to say: not at all
+// after a CALL, a millisecond once none came for ten.
+{
+  const region = regionMake();
+  const client = open(region, mine);
+  // Under ten milliseconds since the CALL, on a machine that may be busy:
+  // one of a few tries is.
+  let waited = -1;
+  for (let i = 0; i < 20 && waited !== 0; i++) {
+    reclaim(region, 0);
+    publish(region, 0, mine, 140n + BigInt(i));
+    poll(client);
+    waited = client.waitMs;
+  }
+  check("after a CALL: no wait", waited === 0, String(waited));
+  await new Promise((resolve) => setTimeout(resolve, 12));
+  poll(client);
+  check("after ten milliseconds without one: 1 ms", client.waitMs === 1, String(client.waitMs));
   regionEnd(region);
 }
 
@@ -525,7 +871,7 @@ if (process.argv[2] === "wrong-id") {
     requestId += 1n;
     publish(region, 0, mine, requestId, name);
     const given: number[] = [];
-    addon.pollRequests(client, (_slot: number, func: number, id: bigint) => {
+    pollWith(client, (_slot, func, id) => {
       given.push(func);
       return resultOf(id);
     });
@@ -535,23 +881,23 @@ if (process.argv[2] === "wrong-id") {
   regionEnd(region);
 }
 
-// --- From inside its own poll, a region is not closed: the CALL that is
+// --- From inside its own poll, a client is not closed: the CALL that is
 // running is finished on it. Each refusal is checked in the handler, for
 // what follows a close there would be on a region that is gone.
 {
   const region = regionMake();
   const client = open(region, mine);
   const assignment = publish(region, 0, mine, 110n);
-  const count = addon.pollRequests(client, (_slot: number, _func: number, id: bigint) => {
-    const thrown = thrownBy(() => addon.closeRegion(client));
-    check("closeRegion from inside the region's own poll throws",
-      thrown === "closeRegion: from inside the region's own poll", thrown || "nothing thrown");
+  const count = pollWith(client, (_slot, _func, id) => {
+    const thrown = thrownBy(() => client.close());
+    check("close from inside the client's own poll throws",
+      thrown === "ShmClient.close: from inside its own poll", thrown || "nothing thrown");
     return resultOf(id);
   });
   check("the CALL is finished with what its handler returned", count === 1 &&
     word(region, 0, HandoffRegion.done) === assignment && responseLen(region, 0) === 10);
   publish(region, 1, mine, 111n);
-  check("the handle runs the next CALL", poll(client).join() === "111");
+  check("the client runs the next CALL", poll(client).join() === "111");
   regionEnd(region);
 }
 
@@ -569,8 +915,8 @@ if (process.argv[2] === "wrong-id") {
     if (requestId !== 120n) return resultOf(requestId);
     let inner: bigint[] = [];
     const thrown = thrownBy(() => { inner = poll(client); });
-    check("pollRequests from inside the region's own poll throws, and runs nothing",
-      thrown === "pollRequests: from inside the region's own poll" && inner.length === 0 &&
+    check("a poll from inside the client's own poll throws, and runs nothing",
+      thrown === "ShmClient.poll: from inside its own poll" && inner.length === 0 &&
         word(region, 1, HandoffRegion.done) === 0n, thrown || `nothing thrown, ran ${inner}`);
     let ranBeside: bigint[] = [];
     const refused = thrownBy(() => { ranBeside = poll(clientBeside); });
@@ -605,7 +951,7 @@ if (process.argv[2] === "wrong-id") {
 // --- The hand-off's vectors (transport_vectors.json): each request case's
 // server steps played into a region, and this poll held to the words and
 // outcomes of the reference process (src/dte/shm_process.zig). A
-// run's answer is given from inside the poll's callback, with what the
+// run's answer is given from inside its handler, with what the
 // server did while it ran played first; a run whose process never
 // finishes leaves the rest of its case to the server.
 {
@@ -613,12 +959,10 @@ if (process.argv[2] === "wrong-id") {
   const cases = transportCases("requests");
   cases.forEach((c, n) => {
     const region = transportRegion(`framework-shm-poll-vectors-${process.pid}-${n}`, addon.mmapShm);
-    const clients = new Map<string, any>();
+    const clients = new Map<string, ShmClient>();
     const client = (id: string) => {
-      if (!clients.has(id)) {
-        clients.set(id, addon.openRequests(`/${region.name}`, BigInt(id), nativeAbout));
-      }
-      return clients.get(id);
+      if (!clients.has(id)) clients.set(id, ShmClient.open(region.name, BigInt(id)));
+      return clients.get(id)!;
     };
     let ok = true;
     const expect = (condition: boolean, what: string) => {
@@ -661,7 +1005,7 @@ if (process.argv[2] === "wrong-id") {
       i = end;
     }
     if (ok) check(c.name, true);
-    for (const opened of clients.values()) addon.closeRegion(opened);
+    for (const opened of clients.values()) opened.close();
     transportRegionEnd(region);
   });
   check("every request case of the vectors", cases.length >= 9, String(cases.length));
@@ -704,11 +1048,27 @@ if (process.argv[2] === "wrong-id") {
   const held_max = 48;
   for (let n = 1; n <= held_max; n++) open(region, BigInt(n));
   const refused = thrownBy(() => open(region, BigInt(held_max + 1)));
-  check("48 regions are held, and the 49th is refused", region.handles.length === held_max &&
+  check("48 regions are held, and the 49th is refused", region.opened.length === held_max &&
     refused.startsWith("openRequests: ") &&
     refused.includes(`has ${held_max} cores open, the most`),
-    `${region.handles.length} held; ${refused || "nothing thrown"}`);
+    `${region.opened.length} held; ${refused || "nothing thrown"}`);
   regionEnd(region);
+
+  // Closed ones have given their places back, though Node has collected
+  // none of them.
+  const closed = regionMake();
+  let last: any = null;
+  const reopened = thrownBy(() => {
+    for (let n = 1; n <= 2 * held_max; n++) {
+      last = addon.openRequests(`/${closed.name}`, mine, nativeAbout).region;
+      addon.closeRegion(last);
+    }
+  });
+  check("96 regions opened, each closed before the next: every open succeeds", reopened === "",
+    reopened);
+  const told = thrownBy(() => addon.take(last, callMake()));
+  check("and a closed one is still told as closed", told === "take: the region is closed", told);
+  regionEnd(closed);
 
   setFlagsFromString("--expose-gc");
   const collect = runInNewContext("gc") as () => void;
@@ -730,28 +1090,109 @@ if (process.argv[2] === "wrong-id") {
   regionEnd(dropped);
 }
 
-// --- A handle is of one role: a poll takes requests, and the worker
-// calls a worker's runs.
+// --- A handle is of one role: a request's CALL has no QUERY, no reply,
+// and nobody waits for its slot to be collected.
+{
+  const region = regionMake();
+  const handle = handleOpen(region, mine);
+  const assignment = publish(region, 0, mine, 90n);
+  const call = callMake();
+  addon.take(handle, call);
+  for (const [name, args] of [
+    ["query", [resultOf(90n, 16)]], ["reply", []], ["collected", []],
+  ] as Array<[string, unknown[]]>) {
+    const thrown = thrownBy(() => addon[name](handle, call, ...args));
+    check(`${name} on a handle of openRequests throws`,
+      thrown === `${name}: a handle of openRequests`, thrown || "nothing thrown");
+  }
+  check("and stored nothing: the CALL is finished with its answer",
+    word(region, 0, HandoffRegion.turn) === 0n && word(region, 0, HandoffRegion.done) === 0n &&
+      addon.finish(handle, call, resultOf(90n)) === undefined &&
+      word(region, 0, HandoffRegion.done) === assignment && responseLen(region, 0) === 10);
+  regionEnd(region);
+}
+
+// --- The loop waits exactly as long as the core says: each look schedules
+// the next at once when the core's wait is 0, and after the core's number
+// of milliseconds when it is not. The timers are recorders here, and the
+// test makes each look by hand: what is compared is what the loop asked
+// for, not how long it took.
 {
   const region = regionMake();
   const client = open(region, mine);
-  publish(region, 0, mine, 90n);
-  const taken = thrownBy(() => addon.takeWorker(client));
-  check("takeWorker on a handle of openRequests throws",
-    taken === "takeWorker: a handle of openRequests", taken);
-  const held = thrownBy(() => addon.workerHeld(client, 0, 128n));
-  check("a worker call on a handle of openRequests throws",
-    held === "workerHeld: a handle of openRequests", held);
-  check("and the CALL that waited is the poll's to run", poll(client).join() === "90");
+  client.setDispatchHandler((_slot, _func, requestId) => resultOf(requestId));
+  const real = { setImmediate: globalThis.setImmediate, setTimeout: globalThis.setTimeout };
+  const scheduled: Array<{ look: () => void; how: string }> = [];
+  const wrong: string[] = [];
+  /** The next look, and the wait the core said after it (-1: no look). */
+  const step = (): number => {
+    const next = scheduled.shift();
+    if (next === undefined) return -1;
+    next.look();
+    const wait = client.waitMs;
+    const told = wait === 0 ? "setImmediate" : `setTimeout ${wait}`;
+    const how = scheduled.map((one) => one.how).join(" and ") || "nothing";
+    if (how !== told) wrong.push(`the core said ${wait}, the loop scheduled ${how}`);
+    return wait;
+  };
+  /** A CALL, and the look that finds it. */
+  const answer = (requestId: bigint): { wait: number; done: boolean } => {
+    reclaim(region, 0);
+    const assignment = publish(region, 0, mine, requestId);
+    const wait = step();
+    return { wait, done: word(region, 0, HandoffRegion.done) === assignment };
+  };
+  try {
+    Object.assign(globalThis, {
+      setImmediate: (look: () => void) => { scheduled.push({ look, how: "setImmediate" }); },
+      setTimeout: (look: () => void, ms: number) => {
+        scheduled.push({ look, how: `setTimeout ${ms}` });
+      },
+    });
+    client.startPolling();
+    check("the loop's first look is scheduled at once",
+      scheduled.map((one) => one.how).join() === "setImmediate");
+    // On a busy machine the look may end ten milliseconds after its CALL:
+    // one of a few tries does not.
+    let busy = { wait: -1, done: false };
+    for (let i = 0; i < 20 && busy.wait !== 0; i++) busy = answer(160n + BigInt(i));
+    check("a look of the loop answers a CALL, and the core says no wait",
+      busy.done && busy.wait === 0, String(busy.wait));
+    // Past the ten milliseconds, with no turn of the event loop.
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 12);
+    const idle = [step(), step()];
+    check("idle, the core says to wait", idle.join() === "1,1", idle.join());
+    check("the look after a wait answers a CALL", answer(190n).done);
+  } finally {
+    Object.assign(globalThis, real);
+  }
+  check("after every look the loop scheduled one more, as the core said",
+    wrong.length === 0, wrong.join("; "));
   regionEnd(region);
+}
 
-  const workers = regionMake();
-  const handle = addon.openWorkers(`/${workers.name}`, mine, nativeAbout);
-  const polled = thrownBy(() => addon.pollRequests(handle, () => resultOf(1n)));
-  check("pollRequests on a handle of openWorkers throws",
-    polled === "pollRequests: a handle of openWorkers", polled);
-  addon.closeRegion(handle);
-  unlinkSync(`/dev/shm/${workers.name}`);
+// --- The loop a sidecar runs: it answers what waits, sleeps when nothing
+// does, and answers again. It ends with its process, so it is the last
+// test here.
+{
+  const region = regionMake();
+  const client = open(region, mine);
+  client.setDispatchHandler((_slot, _func, requestId) => resultOf(requestId));
+  client.startPolling();
+  const answered = async (assignment: bigint): Promise<boolean> => {
+    for (let i = 0; i < 5_000; i++) {
+      if (word(region, 0, HandoffRegion.done) === assignment) return true;
+      await new Promise((resolve) => setTimeout(resolve, 1));
+    }
+    return false;
+  };
+  check("the loop answers a CALL", await answered(publish(region, 0, mine, 150n)));
+  reclaim(region, 0);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  check("with none for a while, it waits between looks", client.waitMs === 1,
+    String(client.waitMs));
+  check("and answers the next", await answered(publish(region, 0, mine, 151n)));
+  unlinkSync(`/dev/shm/${region.name}`);
 }
 
 if (failed > 0) {
@@ -759,3 +1200,4 @@ if (failed > 0) {
   process.exit(1);
 }
 console.log("\nAll request poll tests passed.");
+process.exit(0);

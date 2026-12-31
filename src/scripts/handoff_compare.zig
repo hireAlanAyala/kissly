@@ -12,6 +12,13 @@
 //! are run in. Each side is held to its own (`Order`), at every step that
 //! ran a poll or a take, and the rest of the line is compared.
 //!
+//! The two trees' JavaScript may name its calls in two shapes (the
+//! transcript's header): one file drives both. A call that is refused is
+//! compared by the name of its refusal, one name for both shapes, from the
+//! transcript's one table of each shape's words (`refusals`); words that
+//! are in no row of it fail the run. What was thrown, word for word, is a
+//! line's last field, `said`, and is not compared: read it there.
+//!
 //! The transcript's section `differences` holds the calls where the C code
 //! and the Zig core are known to differ, each a line that names its class
 //! (`Class`). Such a line is held, on each side, to what that side must do
@@ -79,8 +86,6 @@ const Class = enum {
     worker_finish_wrong_id,
     /// A worker's QUERY that does not, or that ends in its own id.
     worker_query_wrong_id,
-    /// `held`, of any run but the newest the process took in the slot.
-    held_not_newest,
 };
 
 const Section = enum { main, differences };
@@ -327,12 +332,14 @@ fn seed_compare(
 
 const order_field = ",\"order\":[";
 const judged_field = ",\"judged\":{";
+const said_field = ",\"said\":[";
 
 const Difference = struct { number: usize, base: ?[]const u8, head: ?[]const u8 };
 
-/// The first line where the two differ in anything but `order` and
-/// `judged`, each the last field of a line that has it: `order_check` and
-/// `class_check` hold a side to what may stand there.
+/// The first line where the two differ in anything but `order`, `judged`
+/// and `said`. A line ends in `said`, and has one of the others at most,
+/// just before it: `order_check` and `class_check` hold a side to what may
+/// stand there.
 fn first_difference(base: []const u8, head: []const u8) ?Difference {
     var base_lines = std.mem.splitScalar(u8, base, '\n');
     var head_lines = std.mem.splitScalar(u8, head, '\n');
@@ -351,6 +358,7 @@ fn first_difference(base: []const u8, head: []const u8) ?Difference {
 fn compared(line: []const u8) []const u8 {
     if (stdx.cut(line, order_field)) |parts| return parts[0];
     if (stdx.cut(line, judged_field)) |parts| return parts[0];
+    if (stdx.cut(line, said_field)) |parts| return parts[0];
     return line;
 }
 
@@ -483,10 +491,10 @@ const ClassLine = struct {
         area: []const u8,
     },
     /// What the process handed over, and the answer area with it stored.
-    given: ?struct { len: u32, crc: u32, area: []const u8 } = null,
+    given: struct { len: u32, crc: u32, area: []const u8 },
+    /// Of a poll's CALL.
     request_id: ?[]const u8 = null,
-    /// What a worker's call was made with.
-    assignment: ?[]const u8 = null,
+    /// Which of its run's QUERYs a worker's is.
     k: ?u64 = null,
 
     const Words = struct {
@@ -525,7 +533,7 @@ fn class_check(
 }
 
 /// The C code takes what it is given: it stores it, and the server refuses
-/// it. `held` tells what the slot's word says, of any slot.
+/// it.
 fn class_wrong_c(line: *const ClassLine) !?[]const u8 {
     const after = &line.judged;
     if (after.threw != null) return "it threw";
@@ -543,19 +551,11 @@ fn class_wrong_c(line: *const ClassLine) !?[]const u8 {
             if (turn != assignment + k) return "`turn` is not the query's";
             return stored_wrong(line);
         },
-        .held_not_newest => {
-            const asked = line.assignment orelse return error.TranscriptUnreadable;
-            const stands = std.mem.eql(u8, asked, after.assignment);
-            if (!std.mem.eql(u8, returned, if (stands) "true" else "false")) {
-                return "it did not return whether the slot's assignment is the one asked about";
-            }
-            return null;
-        },
     }
 }
 
 fn stored_wrong(line: *const ClassLine) !?[]const u8 {
-    const given = line.given orelse return error.TranscriptUnreadable;
+    const given = &line.given;
     const after = &line.judged;
     if (after.response_len != given.len) return "`response_len` is not the length given";
     if (after.response_crc != given.crc) return "`response_crc` is not of the bytes given";
@@ -563,46 +563,31 @@ fn stored_wrong(line: *const ClassLine) !?[]const u8 {
     return null;
 }
 
-/// The core refuses each at the call, by name, and stores nothing of it.
+/// The core refuses each at the call, by its name in the transcript's table
+/// of refusals, and stores nothing of it.
 fn class_wrong_core(line: *const ClassLine) !?[]const u8 {
     const after = &line.judged;
     const threw = after.threw orelse return "it did not throw";
-    var message_buf: [256]u8 = undefined;
+    var message_buf: [64]u8 = undefined;
     switch (line.class) {
         .request_wrong_id => {
-            const message = try std.fmt.bufPrint(&message_buf, "Error: pollRequests: a result " ++
-                "that does not begin with the request id of its CALL ({s}): not written, and " ++
-                "the CALL is finished with nothing", .{
+            const message = try std.fmt.bufPrint(&message_buf, "answer_wrong_id {s}", .{
                 line.request_id orelse return error.TranscriptUnreadable,
             });
             if (!std.mem.eql(u8, threw, message)) return "it threw something else";
             return finished_with_nothing_wrong(line);
         },
         .worker_finish_wrong_id => {
-            if (!std.mem.eql(u8, threw, "Error: workerFinish: a RESULT that does not begin with " ++
-                "the request id of its run: not written, and the run is finished with nothing"))
-            {
-                return "it threw something else";
-            }
+            if (!std.mem.eql(u8, threw, "result_wrong_id")) return "it threw something else";
             return finished_with_nothing_wrong(line);
         },
         .worker_query_wrong_id => {
-            if (!std.mem.eql(u8, threw, "Error: workerQuery: a QUERY that does not begin with " ++
-                "the request id of its run: nothing was stored"))
-            {
-                return "it threw something else";
-            }
+            if (!std.mem.eql(u8, threw, "query_wrong_id")) return "it threw something else";
             const before = &line.before;
             if (!std.mem.eql(u8, after.turn, before.turn)) return "`turn` changed";
             if (after.response_len != before.response_len) return "`response_len` changed";
             if (after.response_crc != before.response_crc) return "`response_crc` changed";
             if (!std.mem.eql(u8, after.area, before.area)) return "the area changed";
-            return null;
-        },
-        .held_not_newest => {
-            if (std.mem.indexOf(u8, threw, "is not held under assignment") == null) {
-                return "it threw something else";
-            }
             return null;
         },
     }

@@ -2506,7 +2506,7 @@ fn build_adapter_tests(
     steps.test_adapter.dependOn(&transcript.step);
 
     // The sidecar itself, on a region this test makes: the limits a
-    // handler can meet. It loads the same native poll.
+    // handler can meet. It loads the same native code.
     const limits = b.addSystemCommand(&.{
         "npx", "--no", "--", "tsx", "packages/ts/test/sidecar_limits_test.ts",
     });

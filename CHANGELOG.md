@@ -6,6 +6,64 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#240](https://github.com/hireAlanAyala/kissly/pull/240)
+
+  The TypeScript SDK's loops are JavaScript's own, and the native code under them is one call
+  of the core each: take a CALL, finish it. Handlers are as they were.
+
+  - A process of requests takes a CALL, runs its handler and finishes it (`ShmClient.poll`,
+    `packages/ts/src/shm_client.ts`), where the native code used to walk the slots and call
+    JavaScript back. A handler that throws finishes its CALL with nothing at once, in a
+    `finally`. The native code calls no JavaScript any more.
+  - A CALL is known by its ticket, the number the core gave at the take, for requests and
+    for a worker's runs alike: `take`, `finish`, `stopped`, `query`, `reply`, `collected`,
+    `waitMs`. The native code keeps no table of runs. A ticket that is finished, or that the
+    process never had, throws and reaches nothing of the shared memory.
+  - How long an idle process waits between looks is the core's to say (`idle_ms`,
+    `src/sidecar_core.zig`), for both roles. The two copies of that rule in JavaScript are
+    gone; the numbers are the same.
+  - At open the native code is also told the version of its calls that the JavaScript makes
+    (`nativeAbout.calls`), and refuses another's in the sentence that names the protocol.
+    JavaScript refuses native code that has no such calls in like words.
+  - A region's handle is an address the native code looks up among the regions it has open
+    before it reads it: one that is closed, or that another addon made, is refused unread.
+  - Two things a worker's process could say are gone, and one answer changed. Everything
+    else is equal to the byte with the code before, by `handoff-compare`.
+    - A QUERY has no number and a call names no slot or assignment, so a wrong number, and
+      a run nobody was given, can no longer be said. The core counts a run's QUERYs itself,
+      which `src/dte/shm_process.zig` tests ("a run's queries: one at a time ...", "... the
+      one past the most ..."); the comparison leaves those steps out for both sides.
+    - `collected` asks whether the server took back the slot of the run the process
+      finished last in it: true once it has, false until then, and false for any other run
+      the process took. `workerHeld`, which it replaces, threw for a run that was not the
+      newest taken in its slot. A worker host asks only about its last run.
+    - A run that asks more QUERYs than it may throws an `Error`, not a `RangeError`. The
+      words say the same.
+  - An answer that does not begin with its CALL's request id is said on standard error by
+    a process of requests only, which the server ends for it. A worker's process is not
+    ended, and its throw says it. With a real server the sentence stood in the log on the
+    line before the server's own, in 42 of 42 starts with the log in a file. It is lost
+    when standard error is a pipe that is full or closed, as the server's own lines are.
+  - A request costs as many instructions as before (9,317 against 9,287 for a small one in
+    a poll of eight, 31,923 against 31,913 for a medium one; a poll that finds nothing
+    1,013 against 1,744), and a worker's run fewer (19,240 against 35,382, small). The
+    handle and the CALL's words are read in the cheapest way Node-API has, and a request's
+    `take` copies the args alone.
+  - Each rule of the new calls has a test that was seen to fail with the rule broken, in
+    `packages/ts/test/shm_poll_test.ts` and `worker_slot_test.ts`.
+  - An attack on this change planted 27 faults; eight were caught by no test, and each has
+    one now or is named here. The two loops a process runs all day are held, look by look,
+    to the wait the core said (`startPolling`, and the worker host's `loop` and `freed`),
+    with the timers in the test's hands. A query after a run's function returned is refused,
+    and a full poll leaves no wait, each by a test that fails without it. Not tested: a
+    CALL that cannot be copied for want of memory is finished with nothing.
+  - The native code is for one thread of a process: a second thread that loads it is
+    refused in a sentence, and is given no call. Its table of open regions has no lock,
+    and the core's close refuses a core another thread is in.
+  - What is thrown for an answer to another request names the request id the take gave,
+    not the one in the caller's `call`, which JavaScript can write over. The core goes by
+    the ticket: the answer of the ticket's own CALL is stored whatever `call` says.
+
 - [#234](https://github.com/hireAlanAyala/kissly/pull/234)
 
   The TypeScript SDK's native code keeps no hand-off of its own: it calls the core, the one

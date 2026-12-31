@@ -217,11 +217,11 @@ pub const frames_max = 2 * shm_process.slots_max;
 /// and is told rather than left asleep while its CALLs time out.
 pub const wait_ms_max = 60_000;
 
-/// The idle rule (`Call.idle_ms`), as the TypeScript process has it
-/// (`packages/ts/src/shm_client.ts`, `worker_host.ts`; the measurements
-/// are in `docs/internal/concurrency-findings.md`, 2026-12-28). For this
-/// long after its last CALL a process looks again at once: a busy
-/// process's next CALL waits for no timer.
+/// The idle rule (`Call.idle_ms`), kept here alone: a process waits as it
+/// is told (`packages/ts/src/shm_client.ts`, `worker_host.ts`; the
+/// measurements are in `docs/internal/concurrency-findings.md`,
+/// 2026-12-28). For this long after its last CALL a process looks again
+/// at once: a busy process's next CALL waits for no timer.
 pub const idle_after_ms = 10;
 /// Then a millisecond between looks, which is what a request waits at
 /// most for a process that was idle.

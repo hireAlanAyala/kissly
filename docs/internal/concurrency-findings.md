@@ -267,7 +267,7 @@ with the least and the most in brackets.
 every millisecond: page reads fell by 7.6% and transfers by 7.2% against 4
 processes (12 pairs). After a second with no run a process now looks every
 5 ms (`idle_long_after_ms`, `idle_long_wait_ms` in
-`packages/ts/src/worker_host.ts`): reads +2.3%, transfers +3.5% (8 pairs),
+`src/sidecar_core.zig`): reads +2.3%, transfers +3.5% (8 pairs),
 so nothing is lost. The price is the start of a run on a site that asks
 for one now and then, from the answer to the person until the worker's
 first line:
