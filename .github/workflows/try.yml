@@ -1,0 +1,37 @@
+# TEMPORARY: one job of ci.yml, a few times over. Not merged.
+name: try
+permissions: {}
+on:
+  push:
+    branches: [ci-faster-2-try]
+
+jobs:
+  dry-run:
+    strategy:
+      fail-fast: false
+      matrix:
+        of: [coverage]
+        again: [1, 2, 3, 4, 5, 6, 7, 8]
+    # As `devhub` and `coverage`.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      # Full history: as in `devhub`.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with: { fetch-depth: 0 }
+      - run: bash src/scripts/retry.sh sh zig/download.sh
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with: { node-version: '22' }
+      - run: bash src/scripts/retry.sh npm ci
+      # The limit: as in `coverage`.
+      - if: matrix.of == 'coverage'
+        timeout-minutes: 15
+        run: bash src/scripts/retry.sh sudo sh -c 'apt-get update && apt-get install -y kcov'
+      - if: matrix.of == 'coverage'
+        run: ./zig/zig build scripts -- coverage --kcov=tests
+      - if: matrix.of == 'devhub'
+        timeout-minutes: 15
+        run: bash src/scripts/retry.sh sudo sh -c 'apt-get update && apt-get install -y valgrind'
+      - if: matrix.of == 'devhub'
+        run: ./zig/zig build scripts -- devhub --sha="$GITHUB_SHA" --dry-run
+
