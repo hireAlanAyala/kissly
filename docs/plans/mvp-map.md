@@ -95,6 +95,10 @@ What each is, and what is left of it:
    - [ ] The old pages: what is still true of `architecture.md` and
      `framework-design.md` moves to `dots.md` or a decision, and they go.
 
+8. **One processor: one experiment** (owner, 2026-12-31), after 4 January:
+   check once, then sleep only when another program wants the processor. What
+   each result leads to is settled in `one-core.md`.
+
 Done of this list: a trial copy that sends nothing (#199), a worker's own code
 in `check` (#202), and what a page shows by CSS selector and count
 (`page-content-tests.md`).

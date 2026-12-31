@@ -20,6 +20,38 @@ loses 14 to 41%. The prototype's own rule for choosing loses about 5% there and
 closes only a third of the gap behind Caddy: its signs cannot tell the two cases
 apart. No variant is right in both yet.
 
+## The next experiment: check once, then sleep only when somebody wants the processor (owner, 2026-12-31)
+
+**On one processor, today's code is 6 to 9% faster than sleeping when it is
+alone, and 1.7 to 3.9 times slower beside a busy program. One small experiment
+looks for both gains. Nothing is built before it.** After 4 January, beside the
+question for two processors.
+
+Measured 2026-12-31 on a rented machine with one processor, the example shop,
+load from another machine, 5 rounds, requests a second:
+
+| | Today | Sleep at once |
+|---|---|---|
+| Alone, pages | 12,066 | 11,056 |
+| Alone, saves | 6,553 | 6,142 |
+| Beside a backup, pages | 3,790 | 6,398 |
+| Beside a backup, saves | 1,043 | 3,187 |
+| Beside a backup at `nice 19`, pages | 11,715 | 11,058 |
+
+At 100 requests a second Node takes 0.90 of the processor today, and 0.03 when
+it sleeps.
+
+- **The question:** give the processor up once after an empty look, and sleep
+  only when it did not come straight back. Does that keep both?
+- **Compared:** today, sleeping at once, and this, in the same situations.
+- **What follows, settled before it runs.** Alone at most 2% slower than today,
+  and beside a busy program nearly as fast as sleeping: build it. Anything else:
+  sleep on one processor, take the 6 to 9% alone, and stop there.
+- One round.
+
+Until then a site on one processor runs its backups at `nice 19`: it keeps 97%
+of its pages.
+
 ## The cause
 
 **On one core neither process ever gives the processor up, so a request moves from one to the other only when Linux takes the processor away, every 1 to 3 ms.** Both look at shared memory in a loop while a request is in flight; neither sleeps.
