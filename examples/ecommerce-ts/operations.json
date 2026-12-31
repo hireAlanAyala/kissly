@@ -38,5 +38,6 @@
   "payment_charged": 36,
   "payment_declined": 37,
   "payment_failed": 38,
-  "retry_payment": 39
+  "retry_payment": 39,
+  "mark_lost_charges": 40
 }

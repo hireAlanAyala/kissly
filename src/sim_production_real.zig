@@ -30,8 +30,9 @@ const poll_ms = 2;
 const polls_max = 60_000;
 /// How long a server runs before it is started again between two
 /// steps, however slow the machine: half its shortest cron's interval,
-/// which it waits after the run it makes at its start. A cron's run is
-/// then never beside a request, where its place would be the clock's.
+/// which it waits after the run it makes at its start (`crons_wait`). A
+/// cron's run is then never beside a request, where its place would be
+/// the clock's.
 const server_life_ms: u64 = life: {
     var life: u64 = std.math.maxInt(u32);
     for (App.cron_intervals_ticks) |ticks| life = @min(life, ticks * constants.tick_ms / 2);
@@ -157,8 +158,8 @@ pub const Production = struct {
                 try sim_production.database_change(arena, production.db, start_input.sql);
                 second_end_wait();
                 try production.start();
-                // Its cron, due at a start, runs once a sidecar is ready.
-                try production.records_wait();
+                // Its crons, due at a start, run once a sidecar is ready.
+                try production.crons_wait();
             },
             .request => |bytes| {
                 if (line.kill_worker or line.hold == .worker) {
@@ -409,19 +410,35 @@ pub const Production = struct {
         }
     }
 
-    fn records_wait(production: *Production) !void {
+    /// Wait until every cron has run once since the start: one at a time,
+    /// each begun after the one before it ended. A step that ended between
+    /// two would leave the second's run to the request after it.
+    fn crons_wait(production: *Production) !void {
         for (0..polls_max) |_| {
             // A copy: the step reads them again, as its own.
             var records = production.records;
-            _ = records.read(production.arena) catch |err| switch (err) {
+            if (records.read(production.arena)) |read| {
+                if (crons_ended(read) == App.crons.len) return;
+                assert(crons_ended(read) < App.crons.len);
+            } else |err| switch (err) {
                 // The server is writing it.
                 error.RecordTorn => {},
                 else => return err,
-            };
-            if (records.next > production.records.next) return;
+            }
             std.time.sleep(poll_ms * std.time.ns_per_ms);
         }
         return error.CronNeverRan;
+    }
+
+    /// How many runs of crons have their last CALL on record: the handle's,
+    /// or one that failed.
+    fn crons_ended(records: []const sim_records.Record) usize {
+        var count: usize = 0;
+        for (records) |*record| {
+            if (record.kind() != .cron) continue;
+            if (record.handle_answer() != null or record.flag() == .failure) count += 1;
+        }
+        return count;
     }
 
     fn process_stop(production: *Production, role: protocol.ProcessRole) !std.posix.pid_t {

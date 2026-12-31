@@ -58,6 +58,7 @@ pub const Operation = enum(u16) {
     payment_declined = 37,
     payment_failed = 38,
     retry_payment = 39,
+    mark_lost_charges = 40,
 
     /// Derived by the scanner from each [handle]: an operation is a
     /// read only when its handler cannot write or dispatch. An
@@ -105,6 +106,7 @@ pub const Operation = enum(u16) {
             .payment_declined,
             .payment_failed,
             .retry_payment,
+            .mark_lost_charges,
             => true,
         };
     }
@@ -155,6 +157,7 @@ pub const Operation = enum(u16) {
             .payment_declined,
             .payment_failed,
             .retry_payment,
+            .mark_lost_charges,
             => false,
         };
     }
@@ -199,7 +202,7 @@ pub const Status = enum(u16) {
 /// operations.json. A sidecar reports the checksum of its registry
 /// in READY and the server refuses a different one. protocol.zig
 /// asserts at comptime that this equals the enum's own checksum.
-pub const registry_checksum: u32 = 0x761a777e;
+pub const registry_checksum: u32 = 0x3a1a94a7;
 
 /// The routes, from the handlers' `// match` directives, most specific
 /// pattern first. `Route` is the framework's route type for this
@@ -239,7 +242,7 @@ pub fn routes(comptime Route: type) []const Route {
 /// [prefetch], and where each parameter is found in the request.
 /// Indexed by operation value. Null: two round trips, or a native
 /// handler. `PrefetchSpec` is the framework's type.
-pub fn prefetch_specs(comptime PrefetchSpec: type) [40]?PrefetchSpec {
+pub fn prefetch_specs(comptime PrefetchSpec: type) [41]?PrefetchSpec {
     return .{
         null, // .root
         .{ .queries = &.{
@@ -477,13 +480,14 @@ pub fn prefetch_specs(comptime PrefetchSpec: type) [40]?PrefetchSpec {
                 .key = "order",
             },
         } }, // .retry_payment
+        null, // .mark_lost_charges — 2-RT
     };
 }
 
 /// Each worker's timeout in milliseconds: how long the server waits
 /// for a run of it to answer. Its `// timeout` directive's. Indexed
 /// by operation value. Null: not a worker.
-pub const worker_timeouts_ms = [40]?u32{
+pub const worker_timeouts_ms = [41]?u32{
     null, // not a worker: .root
     null, // not a worker: .create_product
     null, // not a worker: .get_product
@@ -524,12 +528,13 @@ pub const worker_timeouts_ms = [40]?u32{
     null, // not a worker: .payment_declined
     null, // not a worker: .payment_failed
     null, // not a worker: .retry_payment
+    null, // not a worker: .mark_lost_charges
 };
 
 /// Each worker's failure operation: its `// failed` directive's, the
 /// operation the framework submits when a run of it fails. Indexed
 /// by operation value. Null: not a worker.
-pub const worker_failures = [40]?Operation{
+pub const worker_failures = [41]?Operation{
     null, // not a worker: .root
     null, // not a worker: .create_product
     null, // not a worker: .get_product
@@ -570,12 +575,13 @@ pub const worker_failures = [40]?Operation{
     null, // not a worker: .payment_declined
     null, // not a worker: .payment_failed
     null, // not a worker: .retry_payment
+    null, // not a worker: .mark_lost_charges
 };
 
 /// The operations each worker's body names, `action.<name>(`, in
 /// operation value order: the ones a run of it may submit. Indexed
 /// by operation value. Empty: not a worker, or one that names none.
-pub const worker_operations = [40][]const Operation{
+pub const worker_operations = [41][]const Operation{
     &.{}, // not a worker: .root
     &.{}, // not a worker: .create_product
     &.{}, // not a worker: .get_product
@@ -616,12 +622,13 @@ pub const worker_operations = [40][]const Operation{
     &.{}, // not a worker: .payment_declined
     &.{}, // not a worker: .payment_failed
     &.{}, // not a worker: .retry_payment
+    &.{}, // not a worker: .mark_lost_charges
 };
 
 /// Each cron's interval in milliseconds: its `// every` directive's,
 /// from the end of one run to the start of the next. Indexed by
 /// operation value. Null: not a cron.
-pub const cron_intervals_ms = [40]?u32{
+pub const cron_intervals_ms = [41]?u32{
     null, // not a cron: .root
     null, // not a cron: .create_product
     null, // not a cron: .get_product
@@ -662,12 +669,13 @@ pub const cron_intervals_ms = [40]?u32{
     null, // not a cron: .payment_declined
     null, // not a cron: .payment_failed
     null, // not a cron: .retry_payment
+    60000, // .mark_lost_charges
 };
 
 /// Whether each operation is live: its `[route]` has `// live`, and a
 /// page of it that a browser holds open is sent again when a table
 /// it read is written. Indexed by operation value.
-pub const live_operations = [40]bool{
+pub const live_operations = [41]bool{
     false, // .root
     false, // .create_product
     false, // .get_product
@@ -708,12 +716,13 @@ pub const live_operations = [40]bool{
     false, // .payment_declined
     false, // .payment_failed
     false, // .retry_payment
+    false, // .mark_lost_charges
 };
 
 /// The names each operation's prefetch returns its queries under, in
 /// the order it makes them: the names its handlers give the row sets
 /// of a CALL. Indexed by operation value.
-pub const prefetch_keys = [40][]const []const u8{
+pub const prefetch_keys = [41][]const []const u8{
     &.{}, // .root
     &.{"existing"}, // .create_product
     &.{"product"}, // .get_product
@@ -754,6 +763,7 @@ pub const prefetch_keys = [40][]const []const u8{
     &.{"order"}, // .payment_declined
     &.{"order"}, // .payment_failed
     &.{"order"}, // .retry_payment
+    &.{"lost"}, // .mark_lost_charges
 };
 
 /// The project's native (Zig) handlers, by operation: each phase is the
@@ -763,7 +773,7 @@ pub const handlers = struct {};
 
 /// The statuses each operation's handle may return: those the build
 /// read in it, and `ok`. Indexed by operation value.
-pub const operation_statuses = [40][]const Status{
+pub const operation_statuses = [41][]const Status{
     &.{}, // .root
     &.{ .invalid, .version_conflict, .ok }, // .create_product
     &.{ .not_found, .ok }, // .get_product
@@ -804,6 +814,7 @@ pub const operation_statuses = [40][]const Status{
     &.{ .ignored, .ok }, // .payment_declined
     &.{ .not_found, .ignored, .ok }, // .payment_failed
     &.{ .not_found, .order_not_pending, .not_retryable, .ok }, // .retry_payment
+    &.{.ok}, // .mark_lost_charges
 };
 
 /// The browser engine's build: the first 16 bytes of the SHA-256 of
@@ -815,7 +826,7 @@ pub const engine_build: u128 = 0xa09c5f592e854ce74e1090ea31274ca2;
 /// Whether a navigation to each operation is answered with the engine's
 /// document: every operation with a GET route that a sidecar renders.
 /// Indexed by operation value.
-pub const engine_pages = [40]bool{
+pub const engine_pages = [41]bool{
     false, // .root
     false, // .create_product
     true, // .get_product
@@ -856,6 +867,7 @@ pub const engine_pages = [40]bool{
     false, // .payment_declined
     false, // .payment_failed
     false, // .retry_payment
+    false, // .mark_lost_charges
 };
 
 /// The files the server serves from its own binary, each at an address
@@ -895,10 +907,16 @@ pub fn schema(comptime Schema: type, comptime Migration: type) Schema {
             .sql = @embedFile("schema/0003_login_code_guesses.sql"),
             .digest = 0xd8901e0264570a43f3ae0687141fd5143fe6eb865461c6ca8aee02e1f9fa82d6,
         },
+        .{
+            .number = 4,
+            .name = "0004_charge_asked_at.sql",
+            .sql = @embedFile("schema/0004_charge_asked_at.sql"),
+            .digest = 0x5b380d7edb899a2261f069d1f62f830a4f620c18b2718fcf2f7e28b4462d6969,
+        },
     };
     return .{
         .sql = @embedFile("schema/schema.sql"),
-        .digest = 0xc0fb453b3ddf792bf52082f1195c948fb64f7cda4d74d640f0b2b3b5cc354bb3,
+        .digest = 0x489d9825375d32e7116c1e11e60d746496bbfc7140b2dab062801e96f78b5e76,
         .migrations = migrations,
     };
 }
@@ -907,4 +925,4 @@ pub fn schema(comptime Schema: type, comptime Migration: type) Schema {
 /// and of the manifest written with it, as the scanner computed it.
 /// A sidecar states in READY the digest of the build its table was
 /// generated in, and the server refuses a sidecar of another build.
-pub const build_digest: u128 = 0xe8193cd12a4819fa8ef0c7b0b365e6bd;
+pub const build_digest: u128 = 0x35a2a04b1eecd99c3493ae4622663494;

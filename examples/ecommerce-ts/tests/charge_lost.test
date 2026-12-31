@@ -1,0 +1,22 @@
+test: an order whose charge was lost is told so after an hour, and tried again as the same charge
+
+from kept/0004_lost_charge.sql
+at 2026-01-01 00:58
+ann plays sign_in {"email": "ann@example.com"}
+after 1m
+ann POST /orders/$order/cancel
+    -> cancel_order payment_charging
+ann POST /orders/$order/retry_payment
+    -> retry_payment not_retryable
+after 1m
+ann GET /orders/$order
+    -> get_order ok
+    shows "payment: unknown"
+    shows "Try the payment again"
+ann POST /orders/$order/retry_payment
+    -> retry_payment ok
+charge_payment $order ends payment_charged {"charge_id": "ch_1"}
+    given {"amount": 3998, "key": "$order"}
+    -> ok
+ann POST /orders/$order/complete {"result": "confirmed"}
+    -> complete_order ok

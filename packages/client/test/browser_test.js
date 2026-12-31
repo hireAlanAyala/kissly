@@ -169,7 +169,14 @@ async function settle(n, ms) { await until(`window.__promises[${n}] !== 'pending
 const text = (selector) => js(`document.querySelector(${JSON.stringify(selector)})?.textContent ?? null`)
 const record = 'kissly.debug.record'
 const decisions = () => js(`${record}.decisions.length`)
-async function nextDecision(before) { await until(`${record}.decisions.length > ${before}`, 'a decision'); return js(`${record}.decisions[${before}]`) }
+// The answer decided on, and all of it done: the page's own timer runs after
+// the task that applies it. Firefox answers a question inside that task, where
+// the page reads its places with a request it waits for (`placesAsk` in
+// src/repaint.js), and what the answer makes the page say is not said yet.
+async function nextDecision(before) {
+  await until(`${record}.decisions.length > ${before}`, 'a decision')
+  return js(`new Promise((resolve) => setTimeout(() => resolve(${record}.decisions[${before}])))`)
+}
 const reports = () => js(`${record}.reports.map((r) => r.kind + ': ' + (typeof r.detail === 'string' ? r.detail : JSON.stringify(r.detail)))`)
 const streamOpens = (op) => ctl.log.filter((l) => l.kind === 'stream-open' && (op === undefined || l.op === op)).length
 const runs = (s) => sections === null || sections.has(s)
