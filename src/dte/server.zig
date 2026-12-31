@@ -890,6 +890,14 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             return .{ .block_ns = tick_ns - elapsed_ns };
         }
 
+        /// The loop is about to wait for the kernel (`Wait.block_ns`):
+        /// the reads are let go, so that a server with nothing to do
+        /// keeps no program's checkpoint back (`Storage.reads_hold`).
+        pub fn wait_begin(server: *Server) void {
+            assert(!server.any_slot_active());
+            server.state_machine.storage.reads_release();
+        }
+
         /// Initialize the server. Allocates the connection pool on the heap.
         /// `pending_index_recovered`, what the log left unresolved, is
         /// the server's from here, `allocator`'s memory

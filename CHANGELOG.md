@@ -6,6 +6,24 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#000](https://github.com/hireAlanAyala/kissly/pull/000)
+
+  The reads of one tick are of one state of the database, and take SQLite's lock on its files
+  once: a query by itself took and let go that lock, two `fcntl` and an `fstat`, which under load
+  was about two fifths of the server's time for a page.
+
+  - The storage keeps one statement of its own stopped at its row, from the first query outside a
+    transaction (`Storage.reads_hold`). It lets go before every transaction and every write, when a
+    mutation takes its turn, at the tick, and before the server waits: at most one tick.
+  - Every save of the server is in the state held. Another program's save is seen at the next tick,
+    as a live page saw it before. All the queries of one handler now see one state (promise 8).
+  - The -wal is moved into the database and begun again as before, with nothing held. Another
+    program's checkpoint waits for at most a tick.
+  - A hold that SQLite refuses leaves each query to read by itself. No statement that writes starts
+    while held: checked at each statement in the simulations and fuzzers, which found one write of
+    the framework's own that had to let go first (the end of a worker's holds on packed files).
+  - `docs/internal/decision-reads-hold.md` has the rule, its ends and what was not done.
+
 - [#220](https://github.com/hireAlanAyala/kissly/pull/220)
 
   The guide's page about one part of a page (`update-one-part.md`) has the part follow the

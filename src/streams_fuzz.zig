@@ -1427,6 +1427,10 @@ fn version_read(env: *Env) i64 {
     const Row = struct { version: i64 };
     var id_hex: [32]u8 = undefined;
     stdx.write_uuid_to_buf(&id_hex, account_id(0));
+    // The fuzzer's own look, through the server's connection: at the
+    // database as it is now, not at the state the server's reads are
+    // held at, which is older than the other connection's last write.
+    env.storage.reads_release();
     const rows = env.storage.query_all(
         Row,
         1,

@@ -576,6 +576,10 @@ test "saves: a damaged database, one that is none and a disk that fails are told
         // Nobody is signed in: whose session is over is in the database
         // too, and a server that cannot read that stops.
         h.io.cookie = .none;
+        // The reads this test made itself (`expect_saved`) are held,
+        // and would keep the other program's checkpoint back: the
+        // server lets go before it waits.
+        h.server.wait_begin();
         try harm(&beside, told[0]);
         const op = h.wal.?.op;
         const given_up = marks.check("error[{s}]: {s} .{s} (");

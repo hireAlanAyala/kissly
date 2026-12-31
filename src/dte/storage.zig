@@ -789,6 +789,10 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         /// own statement, and its value at the last `changes_check`.
         data_version_stmt: *c.sqlite3_stmt = undefined,
         data_version: i64 = 0,
+        /// `reads_hold_sql`, prepared at `ready`, and whether it is
+        /// stopped at its row: the reads are held (`reads_hold`).
+        reads_hold_stmt: *c.sqlite3_stmt = undefined,
+        reads_held: bool = false,
         /// The `changes_check` calls in a row that could not read
         /// `data_version`, saturating: its warning is logged when they
         /// start and when they end, not at every tick.
@@ -958,6 +962,9 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         /// writing now. Waits for nothing. Once a tick, while saves are
         /// refused for that lock.
         pub fn write_lock_free(self: *Storage) bool {
+            // Held at an older state, BEGIN IMMEDIATE is refused for the
+            // state and not for a lock.
+            self.reads_release();
             assert(!self.in_transaction());
             const none_code = c.sqlite3_busy_timeout(self.db, 0);
             assert(none_code == c.SQLITE_OK);
@@ -1064,6 +1071,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
 
             self.data_version_stmt = data_version_stmt.?;
             self.revoked_prepare();
+            self.reads_hold_prepare();
             self.data_version = self.data_version_read() orelse
                 @panic("storage: cannot read data_version");
             self.is_ready = true;
@@ -1077,6 +1085,9 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         /// committed (`PRAGMA data_version`: the `sqlite3` tool),
         /// which this connection's own commits do not change.
         pub fn changes_check(self: *Storage) void {
+            // Held, `data_version` is the one of the state held, and what
+            // another program committed since is never seen.
+            self.reads_release();
             assert(!self.in_transaction());
             self.writes_outside_transaction_mark();
             const version = self.data_version_read() orelse {
@@ -1143,9 +1154,119 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             return self.commits_others != self.commits_others_looked;
         }
 
+        /// One row whatever the database holds, read from the first page
+        /// that every read transaction reads anyway.
+        const reads_hold_sql = "PRAGMA user_version;";
+
+        fn reads_hold_prepare(self: *Storage) void {
+            assert(!self.is_ready);
+            assert(!self.reads_held);
+            framework_statement_begin();
+            defer framework_statement_end();
+
+            var stmt: ?*c.sqlite3_stmt = null;
+            const rc = prepare_persistent(self.db, reads_hold_sql, &stmt);
+            if (rc != c.SQLITE_OK) @panic("storage: cannot prepare the reads' hold");
+            self.reads_hold_stmt = stmt.?;
+            if (constants.verify) {
+                const mask = c.SQLITE_TRACE_STMT;
+                const code = c.sqlite3_trace_v2(self.db, mask, reads_held_check, stmt.?);
+                assert(code == c.SQLITE_OK);
+            }
+        }
+
+        /// Under `constants.verify`, as each statement of the connection
+        /// starts, whoever runs it: none that writes starts while the
+        /// reads are held. Pair: the `reads_release` of each function
+        /// that writes outside a transaction.
+        fn reads_held_check(
+            event: c_uint,
+            hold: ?*anyopaque,
+            starting: ?*anyopaque,
+            sql: ?*anyopaque,
+        ) callconv(.c) c_int {
+            assert(event == c.SQLITE_TRACE_STMT);
+            _ = sql;
+            const stmt: *c.sqlite3_stmt = @ptrCast(starting.?);
+            if (c.sqlite3_stmt_readonly(stmt) != 0) return 0;
+            assert(c.sqlite3_stmt_busy(@ptrCast(hold.?)) == 0);
+            return 0;
+        }
+
+        /// The reads from here to `reads_release` are of one state of the
+        /// database, and take SQLite's lock on its files once and not
+        /// once each. A query alone begins and ends a read transaction:
+        /// two `fcntl` and an `fstat`, two fifths of the server's time for
+        /// a page (2026-12-30). One statement of the framework's, stopped
+        /// at its row, keeps that transaction open for the queries after
+        /// it.
+        ///
+        /// What it bounds: how old the state is that a read sees, and how
+        /// long another program's checkpoint is kept from passing it. That
+        /// state has every commit of this connection, since each begins
+        /// after a release; it lacks what another program committed
+        /// since. The bound is the caller's: a tick (`changes_check`), and
+        /// no wait of the server's (`docs/internal/decision-reads-hold.md`).
+        ///
+        /// Not taken (a lock, a fault of the disk): the queries run as
+        /// they did, each by itself, and the one that follows meets the
+        /// fault and says it. It waits for a lock as that query does
+        /// (`busy_timeout_ms`): a read waits for no writer, only for a
+        /// program that has locked the whole database, and a wait of its
+        /// own would be one more thing to keep right.
+        fn reads_hold(self: *Storage) void {
+            assert(self.is_ready);
+            assert(!self.reads_held);
+            assert(!self.in_transaction());
+            framework_statement_begin();
+            defer framework_statement_end();
+
+            const stmt = self.reads_hold_stmt;
+            assert(c.sqlite3_stmt_busy(stmt) == 0);
+            const rc = c.sqlite3_step(stmt);
+            // The statement has a row whatever the database holds.
+            assert(rc != c.SQLITE_DONE);
+            if (rc == c.SQLITE_ROW) {
+                self.reads_held = true;
+            } else {
+                _ = c.sqlite3_reset(stmt);
+            }
+            assert(self.reads_held == (c.sqlite3_stmt_busy(stmt) != 0));
+        }
+
+        /// A query of a handler's or a worker's is about to run: it
+        /// begins the hold when none is. Never in a transaction, whose
+        /// reads are its own.
+        inline fn reads_hold_begin(self: *Storage) void {
+            if (self.reads_held) return;
+            if (self.in_transaction()) return;
+            self.reads_hold();
+        }
+
+        /// Let the reads go: the next one sees the database as it is
+        /// then. For whoever writes, begins or checkpoints outside a
+        /// transaction, reads what another program did, or waits. After
+        /// it, outside a transaction, the connection has no read
+        /// transaction: a statement left at a row would keep one, which
+        /// is a fault of whoever ran it (`query_raw_by`).
+        pub fn reads_release(self: *Storage) void {
+            if (self.reads_held) {
+                // Pair: `reads_hold_begin` takes none in a transaction,
+                // and `begin` is one of the callers.
+                assert(!self.in_transaction());
+                assert(c.sqlite3_stmt_busy(self.reads_hold_stmt) != 0);
+                _ = c.sqlite3_reset(self.reads_hold_stmt);
+                self.reads_held = false;
+            }
+            if (self.is_ready) assert(c.sqlite3_stmt_busy(self.reads_hold_stmt) == 0);
+            if (self.in_transaction()) return;
+            assert(c.sqlite3_txn_state(self.db, null) == c.SQLITE_TXN_NONE);
+        }
+
         /// The database's `data_version`, or null when SQLite could not
         /// read it (busy). A framework statement: it reads no table.
         fn data_version_read(self: *Storage) ?i64 {
+            assert(!self.reads_held);
             framework_statement_begin();
             defer framework_statement_end();
 
@@ -1238,6 +1359,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         /// A server changes its tables in migrations only.
         pub fn script_execute(self: *Storage, script: [*:0]const u8) void {
             assert(self.is_ready);
+            self.reads_release();
             authorizer.statement_begin(.script);
             defer authorizer.statement_end();
 
@@ -1257,6 +1379,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         /// hand), which the tests give the server to meet.
         pub fn script_execute_framework(self: *Storage, script: [*:0]const u8) void {
             comptime assert(test_hooks);
+            self.reads_release();
             framework_statement_begin();
             defer framework_statement_end();
 
@@ -1264,6 +1387,11 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         }
 
         pub fn begin(self: *Storage) void {
+            // A transaction begins from the database as it is now: one
+            // begun at the state held would be refused its first write
+            // when another program had committed since.
+            self.reads_release();
+            assert(!self.in_transaction());
             // Pair: `rollback` clears it, and only a write in a
             // transaction sets it.
             assert(!self.raw_rolled_back);
@@ -1416,6 +1544,8 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             assert(!self.in_transaction());
             assert(!self.log_table_exists());
             assert(self.log_marker_stmt == null);
+            // A test's storage is ready by now, and may have read.
+            self.reads_release();
 
             framework_statement_begin();
             defer framework_statement_end();
@@ -1773,6 +1903,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             assert(!self.in_transaction());
             assert(self.pack_claim_stmt == null);
             assert(!stdx.zeroed(random));
+            self.reads_release();
             framework_statement_begin();
             defer framework_statement_end();
 
@@ -1898,6 +2029,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
 
         fn pack_hour_write(self: *Storage, stmt: *c.sqlite3_stmt, hour: u32, tag: u64) bool {
             assert(!self.in_transaction());
+            self.reads_release();
             framework_statement_begin();
             defer framework_statement_end();
             defer _ = c.sqlite3_reset(stmt);
@@ -1947,6 +2079,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         /// went on. False when SQLite refused the write.
         pub fn pack_hours_forget(self: *Storage) bool {
             assert(!self.in_transaction());
+            self.reads_release();
             framework_statement_begin();
             defer framework_statement_end();
 
@@ -2022,6 +2155,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         /// Finalize every statement of both caches, and forget their
         /// sets: each is prepared again at its next use.
         fn statements_finalize(self: *Storage) void {
+            self.reads_release();
             for (&self.stmt_cache, &self.stmt_sets) |*slot, *sets| {
                 if (slot.*) |cached| {
                     _ = c.sqlite3_finalize(cached);
@@ -2037,6 +2171,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             self.files = null;
             self.statements_finalize();
             if (self.is_ready) _ = c.sqlite3_finalize(self.data_version_stmt);
+            if (self.is_ready) _ = c.sqlite3_finalize(self.reads_hold_stmt);
             if (self.log_marker_stmt) |stmt| {
                 _ = c.sqlite3_finalize(stmt);
                 self.log_marker_stmt = null;
@@ -2090,6 +2225,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             comptime sql_str: [*:0]const u8,
             args: anytype,
         ) ?T {
+            self.reads_hold_begin();
             const stmt = self.prepare_and_bind(sql_str, args);
             defer self.run_end();
             // Stopped at its row: reset as the call ends, or its read
@@ -2130,6 +2266,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
                     );
                 }
             }
+            self.reads_hold_begin();
             const stmt = self.prepare_and_bind(sql_str, args);
             defer self.run_end();
 
@@ -2159,6 +2296,8 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         /// Execute a SQL statement (INSERT, UPDATE, DELETE). Returns false on
         /// step error (busy/constraint). Prepare failure is an assert.
         pub fn execute(self: *Storage, comptime sql_str: [*:0]const u8, args: anytype) bool {
+            // Outside a transaction it is one by itself (`begin`).
+            self.reads_release();
             const stmt = self.prepare_and_bind(sql_str, args);
             defer self.run_end();
 
@@ -2237,6 +2376,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         ) ?[]const u8 {
             assert(by != .script);
             self.raw_refused = null;
+            self.reads_hold_begin();
             const statement = self.raw_begin(sql, by) orelse {
                 self.raw_refused = authorizer.refused();
                 return null;
@@ -2244,9 +2384,11 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             // Whatever it returns: a statement stopped at a row (`.query`
             // takes one, a failure stops anywhere) holds its read
             // transaction open until reset, and with it the connection's
-            // snapshot: `PRAGMA data_version` then never changes, so a
-            // commit from outside is never seen (`changes_check`), and no
-            // checkpoint passes it. The rows are copied out by then.
+            // snapshot, past every `reads_release`: `PRAGMA data_version`
+            // then never changes, so a commit from outside is never seen
+            // (`changes_check`), and no checkpoint passes it. The rows are
+            // copied out by then. Pair: `reads_release` asserts that no
+            // read transaction is left.
             defer self.statements.end(statement);
 
             const real_stmt = statement.stmt;
@@ -2453,6 +2595,8 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         ) bool {
             assert(!self.raw_rolled_back);
             const in_transaction_before = self.in_transaction();
+            // Outside a transaction it is one by itself (`begin`).
+            self.reads_release();
             const statement = self.raw_begin(sql, .handler) orelse return false;
             // However it ends: a write stopped by a constraint, or at a
             // row, would hold the transaction open.
@@ -4374,10 +4518,10 @@ test "authorizer: a handler's SQL runs no PRAGMA, one that reads or one read as 
     }
     try std.testing.expectEqual(@as(i64, 0), test_count(&s, "SELECT count(*) FROM things"));
     // Nothing was set, and the framework's own still run.
+    s.changes_check();
     framework_statement_begin();
     migrations.settings_assert(s.db);
     framework_statement_end();
-    s.changes_check();
     try std.testing.expectEqual(@as(u32, 0), s.data_version_unread);
 }
 
@@ -5171,10 +5315,13 @@ test "commits: data_version sees another connection's commit after a query of on
             },
             else => unreachable,
         }
-        // No statement of the connection is left mid-run.
+        // No statement of the connection is left mid-run, but the one
+        // that holds the reads, which the tick lets go.
+        try std.testing.expect(s.reads_held);
         var stmt = c.sqlite3_next_stmt(s.db, null);
         while (stmt) |running| : (stmt = c.sqlite3_next_stmt(s.db, running)) {
-            try std.testing.expectEqual(@as(c_int, 0), c.sqlite3_stmt_busy(running));
+            const held = running == s.reads_hold_stmt;
+            try std.testing.expectEqual(held, c.sqlite3_stmt_busy(running) != 0);
         }
 
         const counter = s.commits.counter;

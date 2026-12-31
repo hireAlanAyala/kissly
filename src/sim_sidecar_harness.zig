@@ -2833,6 +2833,11 @@ pub const TestHarness = struct {
         h.io.run_for_ns(10 * std.time.ns_per_ms);
         h.kills_take();
         if (h.tick_observer) |observe| observe(h);
+        // Pair with main.zig's `run_loop`: with nothing in flight the
+        // loop waits for the kernel, and the server is told first.
+        if (h.server.stop == null and h.server.wait_next(1, 0) == .block_ns) {
+            h.server.wait_begin();
+        }
     }
 
     /// One tick of everything.

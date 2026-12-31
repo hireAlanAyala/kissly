@@ -231,7 +231,7 @@ test "guarantees: a damaged file is the database's fault, in a query and in a wr
 // 8. One moment
 // =====================================================================
 
-test "guarantees: another program's save falls between two queries of one handler" {
+test "guarantees: another program's save does not fall between two queries of one handler" {
     var file: File = undefined;
     try file.init();
     defer file.deinit();
@@ -247,9 +247,15 @@ test "guarantees: another program's save falls between two queries of one handle
 
     const add = "INSERT INTO entry VALUES (2, 'b');";
     try testing.expectEqual(c.SQLITE_OK, c.sqlite3_exec(other, add, null, null, null));
-    // The total said one, and the list has two.
+    // The total said one, and the list has one: the two are of one
+    // state of the database, held from the first to the tick
+    // (`Storage.reads_hold`).
     const list = "SELECT id FROM entry ORDER BY id LIMIT 10";
+    try expect_read(&storage, list, &.{}, &integers(&.{1}));
+    // Beside it: the save is not kept from the handlers after the tick.
+    storage.changes_check();
     try expect_read(&storage, list, &.{}, &integers(&.{ 1, 2 }));
+    try expect_read(&storage, count, &.{}, &integers(&.{2}));
 }
 
 // =====================================================================

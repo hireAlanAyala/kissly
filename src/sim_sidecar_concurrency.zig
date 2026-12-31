@@ -17,6 +17,9 @@ const slots_in_stage = sidecar_harness.slots_in_stage;
 const one_slot_handle_pending = sidecar_harness.one_slot_handle_pending;
 const run_server_ticks = sidecar_harness.run_server_ticks;
 const one_slot_waits_for_the_turn = sidecar_harness.one_slot_waits_for_the_turn;
+const sqlite = @import("dte/sqlite.zig").c;
+const lamp_read = sidecar_harness.lamp_read;
+const Server = sidecar_harness.Server;
 
 test "mutation turn: a second mutation's rows are not read while the first is in flight" {
     // A handler computes its writes from the rows prefetched for it.
@@ -85,6 +88,101 @@ test "mutation turn: a read does not wait for a mutation in flight" {
     try resps.a.expect_ok();
     try resps.b.expect_ok();
     try std.testing.expect(h.server.mutation_turn == null);
+}
+
+test "mutation turn: its rows are read as the database is when it takes the turn" {
+    // The reads of one tick are of one state of the database, held from
+    // the first (`Storage.reads_hold`). What a mutation saves rests on
+    // its rows: they are read at a state taken with the turn, which has
+    // what another program saved since the tick, and never at the one
+    // an earlier page of the tick left held.
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    var folder_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const folder = try tmp.dir.realpath(".", &folder_buffer);
+    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const path = try std.fmt.bufPrintZ(&path_buffer, "{s}/app.db", .{folder});
+
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = false, .database = path });
+    defer h.deinit();
+
+    var outside: ?*sqlite.sqlite3 = null;
+    assert(sqlite.sqlite3_open(path.ptr, &outside) == sqlite.SQLITE_OK);
+    defer assert(sqlite.sqlite3_close(outside.?) == sqlite.SQLITE_OK);
+
+    h.connect_sidecar();
+    h.connect_http();
+    try std.testing.expect(h.storage.execute(sidecar_harness.lamp_insert, .{}));
+    h.tick_server();
+    try std.testing.expect(!h.storage.reads_held);
+
+    // A page's read, earlier in the tick; then the other program saves.
+    const before = lamp_read(&h);
+    try std.testing.expect(h.storage.reads_held);
+    const bump = sidecar_harness.lamp_version_bump;
+    assert(sqlite.sqlite3_exec(outside.?, bump, null, null, null) == sqlite.SQLITE_OK);
+    try std.testing.expectEqual(before.version, lamp_read(&h).version);
+
+    // The mutation arrives in the same tick: no tick runs from here on.
+    h.io.inject_put(
+        TestHarness.http_slot,
+        "/products/aabbccdd11223344aabbccdd11223344",
+        "{\"name\":\"A\"}",
+    );
+    try io_run_until_handle_pending(&h);
+    try std.testing.expect(h.server.mutation_turn != null);
+    // The state its rows were read at, held still, has the save.
+    try std.testing.expect(h.storage.reads_held);
+    try std.testing.expectEqual(before.version + 1, lamp_read(&h).version);
+
+    const response = h.wait_response() orelse return error.TestUnexpectedResult;
+    try response.expect_ok();
+}
+
+test "reads hold: a page's read holds them, and the tick and the loop's wait let go" {
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.connect_sidecar();
+    h.connect_http();
+    h.tick_server();
+    try std.testing.expect(!h.storage.reads_held);
+
+    h.io.inject_get(TestHarness.http_slot, "/products/bbccddee22334455bbccddee22334455");
+    try io_run_until_handle_pending(&h);
+    try std.testing.expect(h.storage.reads_held);
+    // With the sidecar: the loop looks again without waiting.
+    try std.testing.expectEqual(Server.Wait.poll, h.server.wait_next(10, 0));
+    h.tick_server();
+    try std.testing.expect(!h.storage.reads_held);
+
+    const response = h.wait_response() orelse return error.TestUnexpectedResult;
+    try response.expect_ok();
+    // Nothing in flight: the loop waits, and holds nothing while it does.
+    _ = lamp_count(&h);
+    try std.testing.expect(h.storage.reads_held);
+    try std.testing.expect(h.server.wait_next(10, 0) == .block_ns);
+    h.server.wait_begin();
+    try std.testing.expect(!h.storage.reads_held);
+}
+
+/// The IO alone, with no tick of the server between: a request that is
+/// in is dispatched by the IO's callbacks.
+fn io_run_until_handle_pending(h: *TestHarness) !void {
+    for (0..64) |_| {
+        h.io.run_for_ns(10 * std.time.ns_per_ms);
+        if (one_slot_handle_pending(h)) return;
+    }
+    return error.TestUnexpectedResult;
+}
+
+fn lamp_count(h: *TestHarness) i64 {
+    const Count = struct { n: i64 };
+    const sql = "SELECT count(*) AS n FROM products;";
+    return (h.storage.query(Count, sql, .{}) orelse unreachable).n;
 }
 
 fn two_slots_route_prefetch_pending(h: *TestHarness) bool {
