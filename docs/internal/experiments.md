@@ -109,6 +109,8 @@ First what the first outside person needs, then speed, then the rest.
 11. **The agent for tests, again**: two or three runs each way. It wins if fewer planted faults go unnoticed for fewer tokens of the main agent ([specialist-agents](../plans/specialist-agents.md)).
 12. **Live pages for 1,000**: after the first person. The last watcher within 0.2 s, and other saves as fast as with none ([live-1000](../plans/live-1000.md)).
 
+13. **A passkey sign-in, built as a plugin with nothing changed in Kissly** (owner, 2026-12-31), after 4 January. Kissly only remembers who somebody is; how they prove it is the application's, and that is the part that changes with the years. Passkeys are the hard case, never tried here: a question from the server, the browser's own answer, a signature to check. It passes if it is ordinary actions, a table and `signIn`, and `check` can test it. If it needs a hook, or data passed unseen with every action, the interface is wrong, and we know before outsiders use it ([cookie-findings](cookie-findings.md)).
+
 ## Refused without trying
 
 - SQLite locked for the server alone: no backup beside a running server ([decision-reads-hold](decision-reads-hold.md)).

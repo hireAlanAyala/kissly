@@ -99,6 +99,11 @@ What each is, and what is left of it:
    check once, then sleep only when another program wants the processor. What
    each result leads to is settled in `one-core.md`.
 
+9. **A passkey sign-in as a plugin, with nothing changed in Kissly**
+   (owner, 2026-12-31), after 4 January: the proof that `signIn` is enough
+   for ways of signing in that did not exist when it was made. What passes and
+   what fails is in `../internal/experiments.md`, "What to try next", 13.
+
 Done of this list: a trial copy that sends nothing (#199), a worker's own code
 in `check` (#202), and what a page shows by CSS selector and count
 (`page-content-tests.md`).
