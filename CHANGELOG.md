@@ -29,6 +29,10 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     clears what an earlier request left in the buffer past the end of this one.
   - What a test stores that no core would is written by `src/dte/testing/process_fault.zig`.
 
+- [#227](https://github.com/hireAlanAyala/kissly/pull/227)
+
+  The guide says how to find which function of yours makes an action slow, with Node's profiler.
+
 - [#225](https://github.com/hireAlanAyala/kissly/pull/225)
 
   The guide has an agent close each new status that no test reached (`level-growing.md`, step 4):

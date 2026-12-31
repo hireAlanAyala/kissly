@@ -603,6 +603,25 @@ signals it").
 
 ---
 
+## Case studies: Kissly beside what people use today (owner, 2026-12-31)
+
+The same kind of agent is given an application on Kissly and one on another
+framework, and what it does on each is compared and written up.
+
+- [ ] **One sample application, built on Kissly and on Next.js, and kept for every
+  study** (owner, 2026-12-31). Two applications by different people differ in more
+  than their framework. It is the studio's booking site, built new on both from
+  one brief and one list of rules, with one set of tests that knows neither
+  framework. Being designed.
+- [ ] **The first study: an attacker on each.** Is it as successful on both, and
+  what differs in how it thinks: what it takes as given, what it has to read,
+  where it cannot see? Somebody else judges.
+- [ ] Later on the same pair: a change asked of both, and what the
+  repair application is for in `mvp-map.md`, "Experiment 3".
+- [ ] A fixed shape for all of them: the question, what counts as success
+  written before the first run, what it cannot show, the numbers, and where
+  Kissly is the worse of the two.
+
 ## Two places built ahead of need (2026-12-24)
 
 Noted with the owner the day escaping was caught running ahead of what
@@ -2821,3 +2840,7 @@ on the disk. For later: after the first outside person.
 - [ ] What must hold: nothing leaves the disk before its copy was read back whole; a
   start never waits for the bucket; and what a person asked to be erased is erased there
   too.
+- [ ] **One write says where a thing now lives** (from Dropbox's Magic Pocket, 2026-12-31):
+  copy it, read the copy back, write one record that says "in the bucket", and only then
+  delete it here. Stopped before the record, it lives on the disk and the copy is waste;
+  after it, in the bucket and the file here is waste. No moment needs a person.

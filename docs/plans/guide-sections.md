@@ -159,7 +159,7 @@ reads one section and no other. Hand-written pages: 24 (25 today), about
 |---|---|---|---|---|
 | `changing-a-live-site.md` | What happens to rows, open pages and the start when I change it? | 1,200 | `where-a-rule-goes` "Changing the tables", `on-the-internet` "7. Update it", the "out of date" lines of `live`, `build-dev-deploy` "Move to a newer Kissly", a pointer to `testing-kept-rows` | |
 | `on-the-internet.md` | How do I put it online the first time? | 1,500 | its steps 1 to 6; `build-dev-deploy` "Deploy", "Build", "Node.js" | |
-| `operating.md` | The site is slow, full or wrong: what now? | 1,500 | `on-the-internet` "When something is wrong", "When the disk fills up", "What one server can do"; `scaling` whole; `failures` "The server's log"; `live` "For the operator"; `build-dev-deploy` "When a page is slow" | the 55,000 a second of `scaling`, until measured again |
+| `operating.md` | The site is slow, full or wrong: what now? | 1,500 | `on-the-internet` "When something is wrong", "When the disk fills up", "What one server can do"; `scaling` whole; `failures` "The server's log"; `live` "For the operator"; `build-dev-deploy` "Profiling actions" | the 55,000 a second of `scaling`, until measured again |
 
 **When the feature needs it** (opened by name, from `start.md`): `pagination`
 (510), `sign-in-with-a-code` (1,500), `files` (1,500, from 1,853), `assets`

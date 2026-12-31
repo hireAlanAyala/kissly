@@ -359,7 +359,7 @@ each stage of each action, with its count, total, median, p99 and longest, then
 the slowest single ones.
 
 Exit 0: said. 1: refused, or the file is no trace.
-Guide: framework/guide/build-dev-deploy.md, "When a page is slow"
+Guide: framework/guide/build-dev-deploy.md, "Profiling actions"
 ```
 
 | Flag | Takes | When not given |
