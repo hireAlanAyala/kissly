@@ -26,7 +26,7 @@ at the five mistakes where a place did not think of one of a state's values:
 1. **A state's values, place by place**: looked into, and nothing is built. The build
    would have named 38 places for one mistake, or guessed. One rule in the guide in its
    place (`state-values.md`).
-2. **The trial of the command is changed**, and has no date: tasks from another application too, since these mistakes
+2. **The trial of the command is changed**: tasks from another application too, since these mistakes
    shaped the command; an agent with its usual search and the build's list of
    queries, not grep alone; and what counts is the finished change, right or
    wrong under sealed tests, not the list. A lead must hold in most runs of a task.
@@ -109,6 +109,46 @@ The three answers are L2.1, L3.5 and L2.8.
   graph, and says "alone" only where three or more do the same thing.
 - **Cost.** Nothing to write or keep: one command.
 
+### As data
+
+The owner, 2026-12-30: the output is to be more data-driven, so that a language
+model can understand it. The answers above are laid out for the eye: a line
+needs its heading, and "alone: not closures" is a remark. As data, each line is
+one fact, whole by itself, and each value has its name. A sketch, with the facts
+of `examples/ecommerce-ts`, and not a ruled form:
+
+```
+$ kissly touches orders.status
+column=orders.status fact=changes action=create_order from=(new) to=pending file=src/create_order.ts
+column=orders.status fact=changes action=complete_order from=pending to=confirmed file=src/complete_order.ts
+column=orders.status fact=changes action=complete_order from=pending to=failed file=src/complete_order.ts
+column=orders.status fact=changes action=cancel_order from=pending to=cancelled file=src/cancel_order.ts
+column=orders.status fact=reads action=cancel_order file=src/cancel_order.ts
+column=orders.status fact=reads action=complete_order file=src/complete_order.ts
+column=orders.status fact=reads action=get_order file=src/get_order.ts
+column=orders.status fact=reads action=list_orders file=src/list_orders.ts
+column=orders.status fact=reads action=page_load_dashboard file=src/page_load_dashboard.ts
+column=orders.status fact=reads action=retry_payment file=src/retry_payment.ts
+```
+
+- **One form for a person, an agent and `grep`**, as
+  `../internal/decision-plain-text.md` asks: one fact, one line, in a fixed
+  order.
+- **It says no more than is known.** `from` and `to` are what the tests saw, as
+  the `step` lines of `audit.txt` are, and not all that can be.
+- **Some questions need no command.** What no test reached and what reads a
+  whole table are lines of `audit.txt` today: `grep "NOT REACHED"`,
+  `grep "reads all of"`.
+
+Open, and the owner's:
+
+- the command's name, and the words in its lines;
+- the form: lines as here, or JSON. That page has no `--json` until something
+  real needs it, and whether a language model is that need is not ruled;
+- its place in the order, once the trial below has said whether it is built;
+- whether the drawn map (`code-map.md`, part 2) runs partly on it: the owner's
+  idea, 2026-12-30, not settled.
+
 ## What the other tools do with it
 
 - **`audit.txt`** gains `reads` lines beside `writes`. It is committed, so a
@@ -129,6 +169,8 @@ The three answers are L2.1, L3.5 and L2.8.
   that names the thing, and to none that does not. The trial is for this one.
 
 ## The trial, before anything is built
+
+The owner said to run it, 2026-12-30. It is under way.
 
 - **Tasks.** Eight, from the application as it stood before a known fault.
   Six are the request that a mender was given and that led to the fault, in
