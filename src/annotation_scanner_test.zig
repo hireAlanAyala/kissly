@@ -1550,8 +1550,8 @@ test "status: TypeScript pattern" {
         \\// [handle] .get_product
         \\export function handle(ctx) {
         \\    if (!ctx.prefetched.product)
-        \\        return { status: "not_found", writes: [] };
-        \\    return { status: "ok", writes: [] };
+        \\        return { status: "not_found" };
+        \\    return { status: "ok" };
         \\}
     ;
     const ss = try test_ts_statuses(content);

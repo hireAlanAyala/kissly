@@ -110,6 +110,10 @@ db.query("SELECT CAST(balance AS TEXT) AS balance FROM accounts WHERE id = ?1", 
 - **For "insert or change", write `ON CONFLICT (id) DO UPDATE`.** `REPLACE` is
   refused.
 - `"ok"` after `worker.<name>(...)` means asked for, not done.
+- **Its answer is a status, and beside it only `keep` and
+  [`session`](sessions.md).** Any other field is refused, by the build where it
+  is written out and by the server otherwise. What the page shows, the render
+  reads from `ctx.data` and `ctx.prefetched`.
 
 ## A status, and the render that shows it
 

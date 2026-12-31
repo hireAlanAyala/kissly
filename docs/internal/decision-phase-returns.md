@@ -28,7 +28,10 @@ What it costs: in Rust and Zig, passing an error on is the habit.
 - [ ] Every action writes its `handle`, if only `return "ok"`.
 - [ ] `db.execute(sql, [...], { rows: 1 })` in place of `.expectRows(1)`, as in
   every language.
-- [ ] A field of `handle`'s answer that Kissly does not know is refused.
+- [x] A field of `handle`'s answer that Kissly does not know is refused: by the
+  build where the handle writes it out (`handle_answer_field_unknown`), by the
+  SDK when the handle returns for a spread or a key in quotes
+  (`answerFieldsCheck`, `packages/ts/src/answer.ts`).
 - [ ] A script's first value is written as it is, `sig name = ${product.name};`.
   The build writes it for JavaScript, since it knows the place. `value(...)`
   goes, in every language (owner).

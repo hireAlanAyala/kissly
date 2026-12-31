@@ -896,6 +896,9 @@ pub const Branch = union(enum) {
         keep: ?Span = null,
         /// The object's own `session`, when it has one (`get_writes`).
         session: ?Span = null,
+        /// The first of the object's own fields that is none of
+        /// `status`, `keep` and `session` (`handle_statuses` refuses it).
+        unknown: ?Span = null,
     },
     refused: struct { kind: Kind, at: Span },
 };
@@ -1072,13 +1075,17 @@ fn string_status(content: []const u8, part: Span) Branch {
 
 /// An object literal that is all of `part`: its own `status:`, which is
 /// a string literal, and its own `keep: true` and `session`, if it has
-/// them.
+/// them, and the first field it names that is none of the three. A
+/// field it does not name where the build reads (a spread, a key in
+/// quotes or in brackets) is the SDK's to refuse, when the handle
+/// returns (`answerFieldsCheck`, answer.ts).
 fn object_status(content: []const u8, part: Span) Branch {
     assert(content[part.start] == '{');
     assert(content[part.end - 1] == '}');
     var status: ?Span = null;
     var keep: ?Span = null;
     var session: ?Span = null;
+    var unknown: ?Span = null;
     var entries = EntryIterator{ .content = content, .pos = part.start + 1, .end = part.end - 1 };
     while (entries.next()) |entry| {
         const key = entry.key orelse continue;
@@ -1090,6 +1097,8 @@ fn object_status(content: []const u8, part: Span) Branch {
             if (std.mem.eql(u8, value.text(content), "true")) keep = key;
         } else if (std.mem.eql(u8, key_text, "session")) {
             session = key;
+        } else if (unknown == null) {
+            unknown = key;
         }
     }
     const value = expression_trim(content, status orelse
@@ -1100,6 +1109,7 @@ fn object_status(content: []const u8, part: Span) Branch {
         if (branch == .status) {
             branch.status.keep = keep;
             branch.status.session = session;
+            branch.status.unknown = unknown;
         }
         return branch;
     }
@@ -1161,7 +1171,9 @@ const EntryIterator = struct {
 /// The statuses a sidecar handle returns, read from its own returns,
 /// with `ok`, which every handle may return (an annotation with no
 /// function answers it). Each return that is not a literal status, or
-/// is one spelled wrong, is refused in `diagnostics`, under `handle`.
+/// is one spelled wrong, is refused in `diagnostics`, under `handle`;
+/// and so is a field of a returned object that is not the answer's
+/// (`handle_answer_field_unknown`), whose status counts all the same.
 pub fn handle_statuses(
     diagnostics: *Diagnostics,
     handle: Annotation,
@@ -1173,7 +1185,15 @@ pub fn handle_statuses(
     for (code.returns.items) |returned| {
         var branches = BranchIterator.init(content, returned);
         while (branches.next()) |branch| switch (branch) {
-            .status => |status| statuses.add(status.name.text(content)),
+            .status => |status| {
+                statuses.add(status.name.text(content));
+                if (status.unknown) |unknown| diagnostics.add(diagnostic.make(
+                    .handle_answer_field_unknown,
+                    handle.file_index,
+                    unknown,
+                    .{ .annotation = handle.span, .name = unknown.text(content) },
+                ));
+            },
             .refused => |refused| diagnostics.add(diagnostic.make(
                 refused.kind,
                 handle.file_index,

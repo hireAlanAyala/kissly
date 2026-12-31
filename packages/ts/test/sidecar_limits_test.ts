@@ -1525,6 +1525,24 @@ function writeCount(answer: { flag: number; data: Uint8Array }): number {
       alone(unknownLong.data, "x".repeat(status_unknown_max)), failure(unknownLong));
   const old = failure(await answerFor({ status: "ok", sessionAction: "set_authenticated" }));
   check("the old sessionAction is refused by name", old.includes("`sessionAction` is gone"), old);
+  // A field Kissly does not read: refused in the handle's name, whatever
+  // the status, and a known field misspelt among them.
+  const fieldRefusals: Array<[string, unknown, string]> = [
+    ["a field of the developer's", { status: "ok", order: 7 }, "a field `order`"],
+    ["session misspelt", { status: "ok", sesion: "signOut" }, "a field `sesion`"],
+    ["keep misspelt", { status: "held", kept: true }, "a field `kept`"],
+    ["one beside a status the build did not read", { status: "lost", note: "x" }, "a field `note`"],
+    ["one whose value is undefined", { status: "ok", extra: undefined }, "a field `extra`"],
+  ];
+  for (const [what, returned, text] of fieldRefusals) {
+    const refused = failure(await answerFor(returned));
+    check(`an answer's field refused: ${what}`,
+      refused.startsWith("[handle] .session_answer: ") && refused.includes(text) &&
+      refused.includes("which Kissly does not read"), refused);
+  }
+  const fieldsKnown = await answerFor({ status: "held", keep: true, session: { revoke: user } });
+  check("status, keep and session together are an answer",
+    fieldsKnown.flag === ResultFlag.success, failure(fieldsKnown));
   sessionReturned = "ok";
   const submittedSession = failure(await submittedRun("session_submitted"));
   check("a submitted operation that signs out fails",

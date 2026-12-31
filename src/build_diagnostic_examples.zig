@@ -665,6 +665,14 @@ fn example_names_a(kind: Kind) ?Example {
             .at = "keep",
             .in = "[handle] .place_order",
         },
+        .handle_answer_field_unknown => .{
+            .path = ts,
+            .source = "// [handle] .place_order\nexport function handle(ctx, db) {\n" ++
+                "  return { status: \"ok\", order_id: ctx.id };\n",
+            .at = "order_id",
+            .in = "[handle] .place_order",
+            .name = "order_id",
+        },
         .write_rows_unstated => .{
             .path = ts,
             .source = "// [handle] .pay_order\nexport function handle(ctx, db) {\n" ++

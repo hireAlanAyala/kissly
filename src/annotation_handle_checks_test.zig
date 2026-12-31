@@ -400,6 +400,27 @@ test "refusal after a write: keep: true keeps the writes, and is refused where i
     ), &.{.{ .kind = .write_before_refusal, .line = 4, .column = 20 }});
 }
 
+test "answer: a field that is not status, keep or session is refused, and its status read" {
+    try test_statuses(test_wrap(
+        \\  db.execute("INSERT INTO carts (id) VALUES (?1)", [ctx.id]);
+        \\  if (ctx.data.a) return { status: "held", keep: true, session: "signOut" };
+        \\  return { status: "ok" };
+        \\
+    ), &.{"held"});
+    // The first of each object, at its name; a nested object's fields are
+    // not the answer's.
+    try test_refused(test_wrap(
+        \\  if (ctx.data.a) return { status: "sold_out", left: 0, more: 1 };
+        \\  if (ctx.data.b) return { sesion: { signIn: ctx.id }, status: "ok" };
+        \\  return ctx.data.c ? { status: "ok", session: { signIn: ctx.id } } : { status: "ok", id };
+        \\
+    ), &.{
+        .{ .kind = .handle_answer_field_unknown, .line = 3, .column = 48 },
+        .{ .kind = .handle_answer_field_unknown, .line = 4, .column = 28 },
+        .{ .kind = .handle_answer_field_unknown, .line = 5, .column = 87 },
+    });
+}
+
 /// The handle whose body is `body` ends by returning, or, with a
 /// `line`, is refused at the `}` there (its own, on the last line).
 fn test_ends(comptime body: []const u8, line_refused: ?u32) !void {

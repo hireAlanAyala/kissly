@@ -6,6 +6,19 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- (no number yet)
+
+  A TypeScript action says everything it means, in the words every language has
+  (`docs/internal/decision-phase-returns.md`).
+
+  - Breaking: a field of a handle's answer that Kissly does not read is refused. An answer
+    is its status and, beside it, `keep` and `session`. Before, `return { status: "ok",
+    order: id }` dropped `order` without a word, and a `session` spelled wrong signed nobody
+    in. The build refuses a field written out in the handle
+    (`handle_answer_field_unknown`); the SDK refuses any other when the handle returns, and
+    the action fails in the handle's name. A request pays one look at the names of the
+    object its handle returned, and nothing when it returns its status alone.
+
 - [#241](https://github.com/hireAlanAyala/kissly/pull/241)
 
   The TypeScript SDK's loops are JavaScript's own, and the native code under them is one call

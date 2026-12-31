@@ -771,6 +771,7 @@ pub const Kind = enum(u16) {
     get_writes,
     write_before_refusal,
     keep_without_write,
+    handle_answer_field_unknown,
     write_rows_unstated,
     status_name_invalid,
     statuses_too_many,
@@ -1710,6 +1711,15 @@ const texts_status = .{
         "`keep: true` says that a refusal's writes stay, so it is written only on a " ++
             "status that is not `ok` and that a write comes before",
         "remove it: `return { status: \"invalid_password\" };`, or `return \"ok\";`",
+    ),
+    .handle_answer_field_unknown = error_text(
+        "a [handle] returns a field that is not part of its answer",
+        "`{name}` is not read",
+        "a handle's answer is its status and, beside it, `keep` and `session`; any " ++
+            "other field would be dropped without a word, and a `session` or `keep` " ++
+            "spelled wrong would sign nobody in and keep nothing",
+        "remove it: `return { status: \"ok\" };`, or `return \"ok\";`; what the page " ++
+            "shows, its render reads from `ctx.data` and `ctx.prefetched`",
     ),
     .write_rows_unstated = error_text(
         "a write that can miss does not say how many rows it changes",

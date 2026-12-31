@@ -27,9 +27,9 @@ import {
   isAsyncFunction, notAsync, settleIgnored, synchronousPhases, thenable,
 } from "./synchronous.js";
 import {
-  declarationsEncode, handleAnswerEncode, idRead, keepRead, operationContextRead, prefetchedRead,
-  routeAnswerEncode, routeBodyCheck, route_body_max, sessionRead, statusRead, status_unknown_max,
-  thrownAt, writeRecord,
+  answerFieldsCheck, declarationsEncode, handleAnswerEncode, idRead, keepRead,
+  operationContextRead, prefetchedRead, routeAnswerEncode, routeBodyCheck, route_body_max,
+  sessionRead, statusRead, status_unknown_max, thrownAt, writeRecord,
   type SessionAnswer, Write,
 } from "./answer.js";
 import { HandlerRandom } from "./random.js";
@@ -1125,6 +1125,8 @@ function handleRender(
     } catch (e: any) {
       throw phaseError("handle", opName, e);
     }
+    // Its fields are the ones Kissly reads, whatever its status is.
+    if (r !== null && typeof r === "object") answerFieldsCheck(opName, r);
     known = registry.statuses[opName].includes(status);
     if (known && r !== null && typeof r === "object") {
       // Only a request has a browser to sign in or out: `render` is

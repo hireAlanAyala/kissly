@@ -271,6 +271,38 @@ export function statusRead(returned: unknown): string {
     `{ status: "ok", ... }`);
 }
 
+/// The fields of an object a handle returns: its status, and beside it
+/// what Kissly reads. Any other is refused (`answerFieldsCheck`).
+const answer_fields: readonly string[] = ["status", "keep", "session"];
+
+/// An object a handle returned names only the fields Kissly reads.
+/// Throws, failing the operation, at the first that is none of them: a
+/// field nobody reads would be dropped without a word, and a `session`
+/// or a `keep` misspelt would sign nobody in and keep nothing. The
+/// build refuses one it can read in the handle
+/// (`handle_answer_field_unknown`); this is for what gets past it (a
+/// spread, a key in quotes). `sessionAction`, the name before sessions,
+/// is said by name. What it adds to a request: one pass over the two or
+/// three names of an object, and nothing for a handle that returns its
+/// status alone.
+export function answerFieldsCheck(operation: string, answer: object): void {
+  for (const field in answer) {
+    if (answer_fields.includes(field)) continue;
+    if (field === "sessionAction") {
+      throw new Error(
+        `[handle] .${operation}: \`sessionAction\` is gone; return ` +
+        `\`session: { signIn: id }\` or \`session: "signOut"\``);
+    }
+    throw new Error(
+      `[handle] .${operation}: its answer has a field ` +
+      `\`${field.slice(0, answer_field_shown_max)}\`, which Kissly does not read; an answer is its status, and beside it \`keep\` and ` +
+      `\`session\`: return { status: "ok" }, or "ok"`);
+  }
+}
+
+/// The most characters of an unknown field's name a failure shows.
+const answer_field_shown_max = 64;
+
 /// The most characters of a status the build did not read that are sent
 /// to the server, which refuses it and records its beginning
 /// (`status_shown_max`, sidecar_answer.zig): one longer than an answer
@@ -284,17 +316,12 @@ export const status_unknown_max = 256;
 /// an operation a worker submits and a cron's run, which have none: a change of
 /// a browser's session from them is refused, a plain revoke is not.
 /// Throws, failing the request, for anything else, as the server would
-/// refuse the answer whole. `sessionAction`, the name before sessions,
-/// is refused by name: a handle that still returns it would otherwise
-/// sign nobody in.
+/// refuse the answer whole. A field of another name, `sessionAction`
+/// of before sessions among them, was refused before this is called
+/// (`answerFieldsCheck`).
 export function sessionRead(
   operation: string, answer: Record<string, unknown>, browser: boolean,
 ): SessionAnswer {
-  if (Object.hasOwn(answer, "sessionAction")) {
-    throw new Error(
-      `[handle] .${operation}: \`sessionAction\` is gone; return ` +
-      `\`session: { signIn: id }\` or \`session: "signOut"\``);
-  }
   if (!Object.hasOwn(answer, "session")) return sessionNone;
   const session = answer.session;
   // Written, and undefined: a name misspelt, most likely. Read as no

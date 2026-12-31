@@ -1450,6 +1450,23 @@ error[keep_without_write]: a [handle] returns `keep: true` that keeps nothing
   = help: remove it: `return { status: "invalid_password" };`, or `return "ok";`
 ```
 
+## `handle_answer_field_unknown`
+
+a [handle] returns a field that is not part of its answer.
+
+```
+error[handle_answer_field_unknown]: a [handle] returns a field that is not part of its answer
+ --> src/orders.ts:3:26
+  |
+2 | export function handle(ctx, db) {
+3 |   return { status: "ok", order_id: ctx.id };
+  |                          ^^^^^^^^ `order_id` is not read
+  |
+  = in: [handle] .place_order
+  = why: a handle's answer is its status and, beside it, `keep` and `session`; any other field would be dropped without a word, and a `session` or `keep` spelled wrong would sign nobody in and keep nothing
+  = help: remove it: `return { status: "ok" };`, or `return "ok";`; what the page shows, its render reads from `ctx.data` and `ctx.prefetched`
+```
+
 ## `write_rows_unstated`
 
 a write that can miss does not say how many rows it changes.
