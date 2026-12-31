@@ -603,6 +603,21 @@ signals it").
 
 ---
 
+## Lifecycle, not phase (owner, 2026-12-31)
+
+- [ ] **One change renames it everywhere**: documents, build errors, code. It is
+  about a thousand places, so it waits until the open branches have landed. What
+  older pages call lifecycles (a request, a worker, a cron) become kinds of
+  action. The site's words are the owner's and are asked about first.
+
+## Two small ones (2026-12-31)
+
+- [ ] **"File not found" says which file.** The command's error does not name the
+  path, so a failure seen once under load could not be explained.
+- [ ] **`kissly check` tries the DEL character** in the text it makes up
+  (`check_random_steps.zig`, `specials`). It was let through to a page until
+  #244, and `check` could not have found it.
+
 ## Case studies: Kissly beside what people use today (owner, 2026-12-31)
 
 The same kind of agent is given an application on Kissly and one on another

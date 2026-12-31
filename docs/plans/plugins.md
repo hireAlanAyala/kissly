@@ -93,6 +93,103 @@ copy is the project's code: an AI rewrites its SQL.
 Turned down: a layer that hides which database it is, and a rule that authors
 write only SQL that other databases take too. Nothing could check such a rule.
 
+## The order it is built in
+
+Each waits for the one above.
+
+- [ ] Actions written in Zig make pages and save (being built).
+- [ ] They run in a live server, and the process that runs them **sleeps when it
+  has nothing to do**. Today's trial process uses a whole core while idle.
+  Nobody is given it before that is mended and measured.
+- [ ] Workers and crons in Zig.
+- [ ] The adapter kit passes on Zig. Every adapter is held to the same rule about
+  sleeping: with no work it uses next to no processor, and still answers the
+  next call.
+- [ ] **A Zig plugin inside a TypeScript application**, tried from end to end. It
+  should work, as said below, and nobody has done it.
+- [ ] Sign-in with a mailed code: the first official plugin.
+- [ ] Sign-in with a passkey, and with Google.
+- [ ] Checkout, as designed below.
+- [ ] A guide page for people who write plugins, made from this one.
+
+**When the Zig process starts.** Proposed: only when the project has an action
+written in Zig. It is light enough for everybody to have (0.7 MB of its own when
+idle, where Node has 34 MB), but a process that is not there cannot fail.
+
+## How a plugin meets the application
+
+**Through its addresses, its actions and its tables; never through a function
+that both call.** The build finds a copied action as it finds any other: the
+person registers nothing. A page of the application shows a plugin's part by
+asking for it:
+
+```html
+<body onload="action.comments_show(${post.id}, {})">
+  <div id="comments"></div>
+```
+
+This is what should let a plugin in Zig serve an application in TypeScript.
+
+A plugin that has to touch every action, such as an activity log or teams,
+cannot do so from outside. It brings a test that lists the actions it does not
+cover yet.
+
+**Every plugin's guide has one shape**, on one page: what it needs; copy it in;
+make the choices; connect it to your pages; see it work; what it does not do.
+
+**What is copied and what is not** (proposed). A feature is copied, as people
+want to change it. A hard and stable part, such as encryption or reading an
+image, is not: nobody should edit their own copy of that. The weak side of
+copying is a security fault that nobody hears of. Later, once people do share
+plugins, `kissly check` could hold each file's first line against the author's
+list of faults, and warn.
+
+## Checkout: the design of the first version
+
+One payment for one order, on Stripe's own page. Written down 2026-12-31, not
+built. Lines marked **[open]** are the owner's to decide.
+
+**What the person fills in:** the site's address, the currency, and the query that
+reads what an order costs from their own tables. The key is `STRIPE_KEY` in the
+environment. Stripe's check of a business takes the longest; a test key works
+before it.
+
+**What happens:**
+
+1. An action saves the payment as `opening`, with its price fixed. An order has
+   one open payment at most.
+2. A worker asks Stripe for a payment page, with a key that makes asking twice
+   the same as asking once.
+3. The buyer pays there and comes back.
+4. A worker asks Stripe. **Only Stripe's answer makes a payment `paid`**, never
+   the buyer's return.
+5. A cron asks about every payment still open, for buyers who never come back.
+
+**What it must get right:**
+
+- [ ] No answer from Stripe is shown as "we do not know yet", not as a failure.
+- [ ] A bank payment that takes days stays `waiting`: a finished page is not
+  a paid one.
+- [ ] Paid after the order was cancelled: shown to the staff as money owed back.
+- [ ] A live key together with a `localhost` address stops the start.
+- [ ] With a test key, every page of it says TEST in large letters.
+
+**Not in it:** subscriptions, which are a plugin of their own, and refunds, which
+the staff make at Stripe.
+
+**[open] Is a webhook optional?** Recommended: yes. The cron finds every payment
+without one, only later. A webhook would be a reason to go and ask, and since
+nothing in it is believed, it needs no signature (`webhooks.md`; the recipe
+"Ask, don't trust"). Against it: Stripe's own guide says that webhooks are
+required, and Kissly answers 200 even when an action failed, so Stripe would not
+send again. The cron covers that.
+
+**A gap it shows:** an action cannot know its own site's address, so the person
+types it in.
+
+**Others imagined, to try the shape on:** comments, team invites, an activity
+log.
+
 ## What follows
 
 - **The core stays small and stable, and plugins may churn**: a changed plugin
