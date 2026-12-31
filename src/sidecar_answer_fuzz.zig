@@ -102,6 +102,7 @@ const PacksMemory = @import("dte/pack_memory.zig").Memory;
 const failure_page = @import("dte/failure_page.zig");
 const FailureOutcome = failure_page.Outcome;
 const checksum = @import("dte/checksum.zig").checksum;
+const DispatchId = @import("dte/pending_dispatch.zig").DispatchId;
 const http_response = @import("dte/http_response.zig");
 const client_wire = @import("dte/client_wire.zig");
 const SimIO = sim_io.SimIO;
@@ -1301,11 +1302,16 @@ pub const Env = struct {
     allocator: std.mem.Allocator,
     prng: PRNG,
     weights: Weights,
-    /// How often, each tick, a worker CALL is answered: rarely enough,
-    /// for some seeds, that runs miss their deadline (and are stopped,
-    /// and their process killed past its grace) and dispatches fill the
-    /// pending index.
+    /// How often, each tick, a worker CALL that is not kept
+    /// (`worker_keep`) is answered: rarely enough, for some seeds, that
+    /// runs miss their deadline (and their process is killed past its
+    /// grace) and dispatches fill the pending index.
     worker_answer: PRNG.Ratio,
+    /// The run the worker process was last seen given, and, when it is
+    /// kept past its deadline, how long after its stop the process
+    /// finishes with it (`worker_keep_draw`).
+    worker_run: ?DispatchId,
+    worker_keep: ?u32,
 
     io: SimIO,
     time_sim: time_mod.TimeSim,
@@ -1370,6 +1376,9 @@ pub const Env = struct {
     /// The run's end keeps a stream to live it out (`live_out`): no
     /// other tab signs its visitor out.
     living_out: bool,
+    /// The run is ending (`drain`): every run not kept is answered at
+    /// once, and no more are kept.
+    draining: bool,
 
     dir_buf: [paths.path_max]u8,
     dir_len: usize,
@@ -1627,7 +1636,23 @@ fn coverage_check(env: *const Env, events_max: usize) void {
         coverage_streams_check(env);
         coverage_requests_check(env);
     }
+    if (events_max >= stops_events_min and env.stats.runs_stopped == 0) {
+        std.debug.panic("sidecar answer fuzz: no worker's run was stopped and then finished " ++
+            "by its process, in {d} results (runs_none={d} runs_named={d} runs_threw={d} " ++
+            "worker_kills={d}): see worker_keep_draw", .{
+            env.stats.results,
+            env.stats.runs_none,
+            env.stats.runs_named,
+            env.stats.runs_threw,
+            env.stats.worker_kills,
+        });
+    }
 }
+
+/// The events from which a run must have had a worker's run stopped:
+/// the smoke's (`smoke_events_max` in `fuzz_tests.zig`).
+/// MEASURED, seeds 1000 to 1299: every one that ran to its end had one.
+const stops_events_min = 5_000;
 
 /// The events from which a run is held to the paths it reaches: the
 /// default. No seed was measured below it.
@@ -1747,6 +1772,8 @@ fn env_init(env: *Env, allocator: std.mem.Allocator, seed: u64) !void {
         3 => PRNG.ratio(1, 2_000),
         else => unreachable,
     };
+    env.worker_run = null;
+    env.worker_keep = null;
     env.request = .{};
     env.revoked_ms = @splat(0);
     env.cutoff_newest_ms = 0;
@@ -1754,6 +1781,7 @@ fn env_init(env: *Env, allocator: std.mem.Allocator, seed: u64) !void {
     env.post_next = 0;
     env.stats = .{};
     env.living_out = false;
+    env.draining = false;
     env.process = 0x5100;
     env.handlers_fingerprint = 0;
     env.calls = @splat(null);
@@ -2051,12 +2079,12 @@ fn gone_writes(env: *Env) void {
     for (&env.calls, 0..) |*held, index| {
         const call = (held.* orelse continue).taken;
         if (bus.owners[index] != env.process or bus.owner_states[index] != .gone) continue;
-        assert(bus.assignments[index] == call.ticket.assignment());
+        assert(bus.assignments[index] == env.core.assignment_of(call.ticket));
         call_finish(env, call.ticket, result_build(env, call.request_id, 0, "gone-process"));
         tick(env);
         assert(bus.owners[index] == env.process);
         assert(bus.owner_states[index] == .gone);
-        assert(bus.assignments[index] == call.ticket.assignment());
+        assert(bus.assignments[index] == env.core.assignment_of(call.ticket));
         env.stats.gone_writes += 1;
     }
 }
@@ -3001,6 +3029,8 @@ fn drain(env: *Env) void {
     assert(parks_large(env) == 0);
     for (&env.streams) |*stream| assert(stream.state == .idle);
     env.worker_answer = PRNG.ratio(1, 1);
+    assert(!env.draining);
+    env.draining = true;
     const ticks_max = 8 * constants.worker_timeout_max_ticks;
     for (0..ticks_max) |_| {
         if (drained(env)) break;
@@ -3237,7 +3267,8 @@ fn result_write_unreadable(env: *Env, call: Call) void {
     env.calls[call.slot] = null;
 }
 
-/// The worker process answers one of its runs, now and then: a run
+/// The worker process answers its run, now and then, or keeps it until
+/// it is stopped (`worker_keep_draw`): a run
 /// out to it with what the run came to (protocol 16: it named nothing,
 /// it named one operation its worker may name, or it threw); a run the
 /// server stopped finished with nothing (`done = g`, rule H). The
@@ -3246,9 +3277,18 @@ fn result_write_unreadable(env: *Env, call: Call) void {
 /// resolved by an entry of its own, and the others submit an operation,
 /// whose CALLs come to the request process.
 pub fn worker_answer_maybe(env: *Env) void {
-    if (!env.prng.chance(env.worker_answer)) return;
     if (!worker_ready(env)) return;
     const dispatch = &env.server.worker_dispatch;
+    const running = dispatch.entry_of(env.worker_process) orelse return;
+    worker_keep_draw(env, running.dispatch_id());
+    if (env.worker_keep) |ticks| {
+        // Kept: nothing until the server stops it, then once its time
+        // after the stop has passed.
+        if (running.state != .stopping) return;
+        if (env.server.tick_count -% running.stop_tick < ticks) return;
+    } else {
+        if (!env.prng.chance(env.worker_answer)) return;
+    }
     const static = struct {
         var buf: [protocol.frame_max]u8 = undefined;
     };
@@ -3264,7 +3304,7 @@ pub fn worker_answer_maybe(env: *Env) void {
             .in_flight => {
                 const call = taken.call;
                 assert(call.ticket.slot() == index);
-                assert(call.ticket.assignment() == entry.assignment);
+                assert(env.worker_core.assignment_of(call.ticket) == entry.assignment);
                 worker_answer_run(env, @intCast(index), call);
             },
             .stopping => {
@@ -3283,6 +3323,32 @@ pub fn worker_answer_maybe(env: *Env) void {
         return;
     }
 }
+
+/// Whether the run `id`, when the worker process is first seen with it,
+/// is kept until the server stops it at its deadline, and for how much
+/// of the grace after that. Left to `worker_answer`, a stop the process
+/// answers was rare: a run must miss a deadline of 3,000 ticks or more
+/// and then be answered in the 500 of its grace, which only seeds that
+/// answer 1 tick in 2,000 can (MEASURED: 3 seeds of 1 to 20 at 5,000
+/// events had one). A kept run holds the one worker process for its
+/// whole deadline, so few are kept once one was stopped. In the drain
+/// no more are; one kept before is seen to its stop.
+fn worker_keep_draw(env: *Env, id: DispatchId) void {
+    if (env.worker_run) |seen| {
+        if (seen.eql(id)) return;
+    }
+    env.worker_run = id;
+    env.worker_keep = null;
+    if (env.draining) return;
+    const ratio = if (env.stats.runs_stopped == 0) keep_first_ratio else keep_ratio;
+    if (!env.prng.chance(ratio)) return;
+    env.worker_keep = env.prng.int_inclusive(u32, constants.worker_stop_grace_ticks - 1);
+}
+
+/// How often a run is kept past its deadline: until one was stopped,
+/// and after.
+const keep_first_ratio = PRNG.ratio(1, 2);
+const keep_ratio = PRNG.ratio(1, 32);
 
 /// A failure of a class drawn (protocol 28), in a buffer of its own: its
 /// text and its place any bytes, `drawn`'s, each up to its limit.
@@ -3408,7 +3474,7 @@ fn worker_answer_run(env: *Env, index: u8, call: shm_process.Call) void {
 /// runs after the answers are taken), never by the run that answered.
 fn entry_released(
     entry: anytype,
-    answered: @import("dte/pending_dispatch.zig").DispatchId,
+    answered: DispatchId,
 ) void {
     switch (entry.state) {
         .free => {},
@@ -4191,7 +4257,7 @@ fn result_check(
     // Taken: the slot's CALL is over, or the slot has the next one.
     const slot = &env.server.shm_bus.region.?.slots[call.slot];
     assert(!env.server.shm_bus.call_outstanding[call.slot] or
-        @atomicLoad(u64, &slot.header.assignment, .seq_cst) != call.ticket.assignment());
+        @atomicLoad(u64, &slot.header.assignment, .seq_cst) != env.core.assignment_of(call.ticket));
 
     const after = snapshot_after(env, before);
     const entry = entry_appended(env, before, after);

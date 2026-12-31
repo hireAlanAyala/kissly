@@ -122,6 +122,12 @@ jobs:
       # test-arm64).
       - run: sudo sysctl -w vm.mmap_rnd_bits=28
       - run: ./zig/zig build ci -- ${{ matrix.half }}
+      # The core as a library between separate processes
+      # (src/transfer_driver.zig): five million messages, every byte
+      # compared, then every planted fault. The everyday count is in
+      # `ci -- test-unit`.
+      - if: matrix.half == 'test-sim'
+        run: ./zig/zig build test-transfer-full
 
   # The same suite on 64-bit ARM Linux. Shared memory between the
   # server and its sidecar processes depends on memory ordering that
@@ -157,6 +163,10 @@ jobs:
       # The server itself: that it starts, answers, and stops at a fault.
       - if: matrix.half == 'test-sim'
         run: ./zig/zig build test-integration
+      # The core's transfer test at its full count, on aarch64, where
+      # the order of two processes' stores is not the processor's gift.
+      - if: matrix.half == 'test-sim'
+        run: ./zig/zig build test-transfer-full
       # Rule H on aarch64 (src/scripts/handoff_checks.sh): the hand-off
       # as threads, natively and under ThreadSanitizer, the native poll's
       # own, its read-only map, and every sequentially consistent load

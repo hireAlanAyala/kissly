@@ -23,8 +23,9 @@ mode in the product.
 
 **There is a known hole** ("A known hole", below): an answer can be changed on its
 way to the server, and the wrong value saved. Its first way is closed in the Zig
-process code, which is the core (2026-12-31); the transfer test that plants every
-fault is not built yet. Until the list there is done the checksum stays on every
+process code, which is the core (2026-12-31), and the transfer test plants every
+fault against it as a library (`zig build test-transfer`). TypeScript is not on
+the core yet. Until the list there is done the checksum stays on every
 message. What depends on it is marked **[hole]**.
 
 1. **One repository, each adapter in its own folder that owns its checks.** The
@@ -104,7 +105,8 @@ server's log, so one there would have gone by unseen.
   through that one function (`Core.publish`);
 - [x] a handler that goes on writing, planted on purpose, changes no answer, in
   both regions (`shm_process.zig`, the tests named "an abandoned ...");
-- [ ] every planted fault fails the transfer test;
+- [x] every planted fault fails the transfer test (`src/transfer_driver.zig`,
+  `scenarios`; the list is in `docs/internal/sidecar-protocol.md`);
 - [x] an end-to-end test fails when the server's log says an answer was not whole
   and no test planted it (`src/dte/testing/bridge_log.zig`);
 - [ ] what is left of the second way is written in what Kissly promises.

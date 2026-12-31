@@ -332,9 +332,17 @@ bytes into the answer area and stores the word that hands the slot
 over. So a handler that was given up on and writes late writes its own
 memory, and the ticket it still holds is dead: it reaches no slot.
 
-A ticket is one number: the assignment (a multiple of 128) plus the
-slot's index (under 32). The server never uses an assignment twice in
-a region, so no ticket is made twice.
+A ticket is one number that names the core that gave it as well as the
+CALL: a number that no core of the process gives twice, with the slot's
+index (under 32) in its low bits. It is not made from the assignment.
+The server numbers each region's assignments from the same start, and
+again at every start, so the first CALL of the request region, the
+first run of the worker region and the first CALL after a restart all
+come under one assignment; a ticket made of it would be good in the
+wrong core. Each core takes its numbers from one counter of the
+process, and every call that takes a ticket compares it with the one
+the core holds for the slot: another region's ticket, or one kept
+across a restart, is `not_held` and changes nothing.
 
 | Call | Given | Statuses |
 |---|---|---|
@@ -343,6 +351,7 @@ a region, so no ticket is made twice.
 | `stopped` | ticket | ok, stopped, not_held |
 | `query` | ticket, the QUERY's bytes | ok, stopped, not_held, query_stands, queries_spent, too_long, not_this_call |
 | `reply` | ticket, a buffer of the process's | the QUERY_RESULT, waiting, stopped, broken, not_held, no_query |
+| `collected` | the ticket finished last in its slot | ok (the server took the slot back), waiting, not_held |
 
 What the core keeps of each slot is in its own memory, under a lock of
 that slot. Every call but `take` compares the ticket with it first, and
@@ -380,6 +389,145 @@ copy. A QUERY's id is the process's to choose, and the core keeps it
 for the reply's check. The core clears what an earlier frame left in
 the process's buffer past the end of each frame it copies in, so a
 handler never sees another request's bytes there.
+
+`collected` is a worker process's last look. One whose run was stopped
+finishes, waits until `collected` says ok, and exits: an exit before
+that would look to the server like a process that died holding the
+slot. It loads the slot's assignment and nothing else of the region.
+
+A take that finds a slot it still holds given to another process stops
+the process there, as a finish into such a slot does.
+
+## The core as a library
+
+`src/sidecar_core.zig` puts the core behind a C boundary:
+`libsidecar_core.a`, and the header `packages/core/sidecar_core.h`,
+which is written from the library's own types and checked against the
+committed file (`zig build vectors`). It is what a sidecar in any
+language links. It links no C library itself (Linux system calls), and
+takes four names from the process it is in: `environ`, `memcpy`,
+`memset`, `getauxval`. It starts no thread and never calls back. Its
+cores are its own static memory; the one thing it allocates is a page
+that tells a forked child from its parent.
+
+| Function | Thread | What it does |
+|---|---|---|
+| `sidecar_about_read` | any | the protocol's number, `frame_max`, and how many cores and frames there are, for an adapter to compare with its own |
+| `sidecar_open` | owning | a sidecar's start: reads `SHM`, `SOCK`, `FRAMEWORK_ROLE` and `FRAMEWORK_PROCESS`, maps the region, connects; a refusal is in words |
+| `sidecar_open_region` | owning | for an adapter that keeps the socket itself: a region by name, a process id and a role. No socket, no READY: `take` at once, and the adapter learns of the server's end |
+| `sidecar_close` | owning | gives the core's place back; the caller promises that no call is running on it |
+| `sidecar_ready` | owning | sends READY: the adapter gives the registry's checksum, the handlers' fingerprint and the build's digest; the rest is the core's |
+| `sidecar_frame_open` | any | makes a frame of a buffer of the adapter's, which `take` and `reply` copy into |
+| `sidecar_take` | owning | `take`; with nothing found, `idle_ms` says how long to wait, 0 for not at all |
+| `sidecar_finish`, `sidecar_stopped`, `sidecar_query`, `sidecar_reply`, `sidecar_collected` | any | the calls above |
+| `sidecar_wait` | owning | sleeps up to the milliseconds given, never with 0; says `ENDED` when the server closed the socket |
+| `sidecar_wait_arm`, `sidecar_wait_descriptor` | owning; the descriptor is polled from any | for an adapter with an event loop of its own: whether to sleep and how long, and the descriptor the sleep ends on |
+| `sidecar_info_read`, `sidecar_counters_read` | any | the region's size, its slots, the process and its role; the looks that gave the processor up |
+
+**Cores.** A process has one core for each region it is a process of.
+At most 48 are open at once (`cores_max`): a sidecar has one, and a
+test that plays every process of one server has 32 processes of
+requests and 16 worker processes. One more is refused in words. A
+second core for the same region and the same process id is
+`OUT_OF_ORDER`: it would take the first one's CALLs. A closed core's
+pointer answers `OUT_OF_ORDER` until a later open is given its place;
+from then on it is that core's pointer, where a ticket of the closed
+core is `NOT_HELD` (no number is a ticket twice in a process) and a
+frame of it `INVALID`.
+
+**States.** Closed, opened (`open`), ready (`ready`), ended (a wait
+found the socket closed). `take` and the waits are refused before ready
+(`OUT_OF_ORDER`) and say `ENDED` after the end. A core opened by
+`open_region` is ready at once and never ended; `ready` and
+`wait_descriptor` are `OUT_OF_ORDER` for it, and `wait` only sleeps.
+
+**Frames.** A frame is the core's: the adapter gives a buffer of at
+least `frame_max` bytes once (`sidecar_frame_open`) and gets a pointer
+it cannot read. The core keeps how many of the buffer's bytes an
+earlier frame may have left, so the adapter cannot get that count
+wrong; a CALL comes back as offsets and lengths into the buffer. A core
+has 64 frames (`frames_max`: two for each CALL it can hold), freed
+together by `close`. A frame in two calls at once is `BUSY`.
+
+**Arguments.** The caller is another language, so an argument that
+cannot be right is `INVALID` and never an assertion: a null pointer, a
+pointer that is no core of the library or no frame of the core, a
+buffer too small or already a frame's, a wait over a minute, a role
+that is none. A QUERY in a process of requests is `OUT_OF_ORDER`.
+
+**The checks are in the library as shipped.** It is always built
+ReleaseSafe, and does not compile in a mode without checks: what the
+core asserts of the shared words holds in every sidecar.
+
+**Signals and fork.** No function may be called from a signal handler:
+the thread the signal interrupted may hold a slot's lock. A child made
+by `fork` never uses a core: it has its parent's memory and not its
+place with the server, and a lock in it may be held by a thread it does
+not have. The core stops such a child at its first call with a line (a
+page the kernel empties in a child, `MADV_WIPEONFORK`), and the region
+is not in the child's map at all (`RegionMap`). The region is mapped
+between two pages with no access, so that a store past either end
+faults.
+
+**Idle.** The rule is in the core, so that every language has the same
+one (`idle_ms`): a request process looks again at once for 10 ms after
+its last CALL, then every millisecond; a worker process the same, but
+every millisecond while a run is on (the most a stop waits) and every
+5 ms once it has had none for a second. A process that may run on one
+processor only gives it up after each look that finds nothing, a
+`take`'s and a `reply`'s (`counters.yields`). `sidecar_wait` sleeps in
+the core; `sidecar_wait_arm` gives the same time to an adapter that
+sleeps in its own loop on the descriptor. Today the descriptor is the
+server's socket and becomes readable only when the server ends: the
+server does not yet wake a process for a CALL.
+
+When the server breaks rule H (a slot published again, or given to
+another process, while this one holds it) the core writes one line to
+standard error and aborts the process.
+
+## The transfer test
+
+`zig build test-transfer` runs the server's real code
+(`src/transfer_driver.zig`) against processes written in C over the
+header alone (`packages/core/test/transfer_client.c`). Every byte both
+sides send is computed from the CALL's request id, in both languages,
+and every byte that arrives is compared: requests with their answers,
+workers' runs with their queries, rows and results, in sizes from
+nothing to the largest a frame holds. One scenario idles as an adapter
+with its own event loop does (`sidecar_wait_arm` and a poll of the
+descriptor). 500,000 messages every day,
+5,000,000 with `zig build test-transfer-full`.
+
+Then one fault at a time. A fault planted in the library is in a second
+library, `src/sidecar_core_planted.zig`, which only the test links: the
+shipped one has no fault to turn on.
+
+| Fault | Where | Caught by |
+|---|---|---|
+| answers swapped between two CALLs | the client | the core: `NOT_THIS_CALL`, both finished with nothing |
+| the same, the core's check of the request id skipped | planted | the server: "another request's" |
+| `done` stored before the answer's bytes | planted | the server: "it finished with no answer" |
+| half of the answer copied (torn) | planted | the server: its CRC does not match |
+| the answer copied one byte in | planted | the server: its CRC does not match |
+| a length past the end of the area | planted | the server: "a length past the area" |
+| a ticket finished twice (stale), the core's check of it skipped | planted | the core stops the process |
+| a QUERY handed over while one stands, the check skipped | planted | the core's check of its turn stops the process |
+| a wake lost: the core sleeps past what was asked | planted | a CALL stands untaken while its process sleeps |
+| a `fork`'s child let into the core, the region left in its map | planted | the client: the child is not stopped |
+| one byte of an answer, or of a run's result, changed | the client | the test's comparison |
+| one byte of a CALL, or of a query's rows, changed | the server | the client's comparison |
+| a held slot published again | the server | the core stops the process |
+| a held slot given to another process | the server | the core stops the process at its next take |
+| the same, to a process that takes no more, then stopped | the server | the core stops the process at its finish |
+| every wrong call (dead, invented or another slot's ticket, the assignment as a ticket, a second finish, a QUERY while one stands or in a process of requests, two threads taking, a frame too small or over another, a pointer that is no frame, calls before `open` and `ready` and after `close`, a second open) | the client | a status each, and every byte still right |
+| a child made by `fork` calls the core | the client | the core stops the child, with its line |
+| an environment the server never writes (a name missing, a role or an id that is none, no region) | the test | `open` refuses, in words |
+
+Where a fault needs two sides to meet, one waits for the other: the
+planted library holds `done` until the server has read the slot, the
+server leaves a QUERY unanswered until the second one comes, and a CALL
+is known to be held by the answer to the CALL after it. Each fault's
+scenario fails when its fault is taken out.
 
 If the server gives a slot again while the core still holds it, or
 takes it back before `done`, the server is broken: the core says so in

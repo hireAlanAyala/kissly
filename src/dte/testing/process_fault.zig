@@ -31,20 +31,23 @@ const Ticket = shm_process.Ticket;
 /// they are: an answer of another request's id, of no kind, cut short.
 pub fn answer(core: *Core, ticket: Ticket, bytes: []const u8) void {
     const index = ticket.slot();
-    const assignment = ticket.assignment();
     const slot = &core.slots[index];
     const holder = &core.holders[index];
     assert(bytes.len <= slot.response.len);
     holder.lock.lock();
     defer holder.lock.unlock();
 
-    assert(holder.held.load(.monotonic) == assignment);
+    assert(holder.ticket.load(.monotonic) == @intFromEnum(ticket));
+    const assignment = holder.held.load(.monotonic);
     const len: u32 = @intCast(bytes.len);
     if (len > 0) stdx.copy_disjoint(.exact, u8, slot.response[0..len], bytes);
     slot.header.response_len = len;
     slot.header.response_crc = shm_layout.crc_frame(len, bytes);
     holder.handed = 0;
     holder.replied = false;
+    holder.finished_ticket = @intFromEnum(ticket);
+    holder.finished_assignment = assignment;
+    holder.ticket.store(0, .release);
     holder.held.store(0, .release);
     @atomicStore(u64, &slot.header.done, assignment, .seq_cst);
 }
@@ -54,14 +57,14 @@ pub fn answer(core: *Core, ticket: Ticket, bytes: []const u8) void {
 /// The run's last QUERY, if it had one, was answered.
 pub fn query(core: *Core, ticket: Ticket, bytes: []const u8) void {
     const index = ticket.slot();
-    const assignment = ticket.assignment();
     const slot = &core.slots[index];
     const holder = &core.holders[index];
     assert(bytes.len <= slot.response.len);
     holder.lock.lock();
     defer holder.lock.unlock();
 
-    assert(holder.held.load(.monotonic) == assignment);
+    assert(holder.ticket.load(.monotonic) == @intFromEnum(ticket));
+    const assignment = holder.held.load(.monotonic);
     if (holder.handed != 0) assert(holder.replied);
     assert(holder.handed < shm_layout.exchanges_max);
     const len: u32 = @intCast(bytes.len);
