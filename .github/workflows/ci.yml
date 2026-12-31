@@ -9,18 +9,33 @@ on:
   merge_group:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, landing]
 
+# A run on `landing` shares its group with no other branch: only a newer
+# push to `landing`, which src/scripts/land.sh alone makes, replaces it.
 concurrency:
   group: core-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
-# At most 18 machines at once, of the 20 GitHub gives a public
+# What each event starts (the job `changes` decides, src/scripts/ci_suite.sh):
+#   a pull request     the short set: smoke, and `test` on x86-64
+#   a push to landing  everything but `devhub`, `coverage` and `pages`, once
+#                      for all the changes that land together
+#                      (src/scripts/land.sh). `core-pipeline` gathers it
+#   a push to main     when this very commit passed there: `devhub`,
+#                      `coverage` and `pages` alone, which only main has.
+#                      Otherwise, and in any doubt, everything
+#   words only         smoke alone, on any of them
+#
+# At most 17 machines at once on `landing`, of the 20 GitHub gives a public
 # repository. Two long suites are divided: `test` in two by build.zig's
 # modes, test-project in three by its list of tests. src/tidy.zig ("tidy
 # ci workflow", in smoke) fails when a part is not started, when
 # `core-pipeline` does not wait for a job, or when a version of Node is
-# not tested.
+# not tested, when an event starts other jobs than these, and when a step
+# that tests is tried twice. Only a step that downloads or installs is
+# (src/scripts/retry.sh): a test that passes the second time has shown a
+# fault.
 #
 # Node: the oldest version the adapter runs on and the newest that is
 # out, both (docs/internal/decision-adapter-versions.md, rule 2). The
@@ -31,55 +46,40 @@ concurrency:
 # test-project, on four machines more. The jobs of the oldest keep the
 # names they had, which a merge is held to.
 jobs:
-  # Decides whether the heavy jobs below need to run. They are skipped for
-  # a change that touches only files none of them reads:
-  #   - site/: the kissly.dev home page and docs, served as static files
-  #     by site.yml;
-  #   - the Markdown of docs/plans/ and docs/internal/, but for
-  #     docs/internal/database-guarantees.md, which a unit test compares
-  #     with the code.
-  # (docs/guide/ is read: the CLI carries it.) smoke still runs, because
-  # tidy checks these files too. Anything this job can't work out counts
-  # as a code change, so the full suite runs.
+  # Which of the jobs below run: src/scripts/ci_suite.sh says how it is
+  # decided. `actions: read` is for its question whether this commit's run
+  # on `landing` passed.
   changes:
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
     outputs:
-      words_only: ${{ steps.diff.outputs.words_only }}
+      suite: ${{ steps.suite.outputs.suite }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with: { fetch-depth: 2 }
-      - id: diff
+      - id: suite
         env:
           EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+          REPOSITORY: ${{ github.repository }}
           PUSH_BEFORE: ${{ github.event.before }}
           QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          case "$EVENT" in
-            pull_request) base=$(git rev-parse HEAD^1) ;;
-            push) base="$PUSH_BEFORE" ;;
-            merge_group) base="$QUEUE_BASE" ;;
-            *) base="" ;;
-          esac
-          # --no-renames: a file moved here from elsewhere is a change there.
-          words='^(site/.*|docs/(plans|internal)/.*\.md)$'
-          read_by_tests='^docs/internal/database-guarantees\.md$'
-          words_only=false
-          if [ -n "$base" ] && [ "$base" != "0000000000000000000000000000000000000000" ] &&
-             git fetch --quiet --depth=1 origin "$base" &&
-             files=$(git diff --name-only --no-renames "$base" HEAD) && [ -n "$files" ]; then
-            echo "$files"
-            if ! echo "$files" | grep -qvE "$words" &&
-               ! echo "$files" | grep -qE "$read_by_tests"; then
-              words_only=true
-            fi
-          fi
-          echo "words_only=$words_only"
-          echo "words_only=$words_only" >> "$GITHUB_OUTPUT"
+          suite=$(bash src/scripts/ci_suite.sh) || suite=full
+          case "$suite" in words | short | landed) ;; *) suite=full ;; esac
+          echo "suite=$suite"
+          echo "suite=$suite" >> "$GITHUB_OUTPUT"
 
   # Fast-fail: zig fmt + scripts compile-check. Mirrors TB's smoke job
   # (`tigerbeetle/.github/workflows/ci.yml:18`). Lands in seconds; lets
   # PRs see formatter errors without waiting for the full suite.
   smoke:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.suite != 'landed' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -89,8 +89,9 @@ jobs:
         # local gates cannot catch a job that loses this (found
         # 2026-12-10). The number is TigerBeetle's.
         with: { fetch-depth: 2147483647 }
-      - run: shellcheck ./zig/download.sh src/scripts/install.sh src/scripts/install_try.sh
-      - run: sh zig/download.sh
+      - run: shellcheck ./zig/download.sh src/scripts/install.sh src/scripts/install_try.sh src/scripts/ci_proven.sh src/scripts/ci_suite.sh src/scripts/ci_suite_test.sh src/scripts/land.sh src/scripts/retry.sh
+      - run: bash src/scripts/ci_suite_test.sh
+      - run: bash src/scripts/retry.sh sh zig/download.sh
       - run: ./zig/zig build ci -- smoke
 
   # Sim tests, unit tests, and fuzz smoke use SimIO — platform-
@@ -103,7 +104,7 @@ jobs:
   # `ci -- test` on two machines, a half of it each (build.zig, `CIMode`).
   test:
     needs: changes
-    if: needs.changes.outputs.words_only != 'true'
+    if: needs.changes.outputs.suite == 'short' || needs.changes.outputs.suite == 'full'
     strategy:
       fail-fast: false
       matrix:
@@ -111,12 +112,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - run: sh zig/download.sh
+      - run: bash src/scripts/retry.sh sh zig/download.sh
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with: { node-version: '22' }
       # The adapter tests run on the tsx this lockfile pins; they never
       # fetch one (build_adapter_tests in build.zig).
-      - run: npm ci
+      - run: bash src/scripts/retry.sh npm ci
       # unit-test runs rule H's hand-off under ThreadSanitizer
       # (src/handoff_tsan_test.zig); harmless where not needed (see
       # test-arm64).
@@ -142,7 +143,7 @@ jobs:
   # green before it merges.
   test-arm64:
     needs: changes
-    if: needs.changes.outputs.words_only != 'true'
+    if: needs.changes.outputs.suite == 'full'
     strategy:
       fail-fast: false
       matrix:
@@ -154,10 +155,10 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - run: sh zig/download.sh
+      - run: bash src/scripts/retry.sh sh zig/download.sh
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with: { node-version: '22' }
-      - run: npm ci
+      - run: bash src/scripts/retry.sh npm ci
       # ThreadSanitizer (unit-test's src/handoff_tsan_test.zig, and the
       # checks below) cannot map its shadow memory with more than 28
       # bits of mmap randomness, which arm64 runners may have.
@@ -192,7 +193,7 @@ jobs:
   # scripts then refuse any other rustc.
   rust:
     needs: changes
-    if: needs.changes.outputs.words_only != 'true'
+    if: needs.changes.outputs.suite == 'full'
     strategy:
       matrix:
         os: ['ubuntu-latest', 'ubuntu-24.04-arm']
@@ -202,15 +203,15 @@ jobs:
       - name: rustup (when the runner has none)
         run: |
           if ! command -v rustup >/dev/null 2>&1; then
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs |
-              sh -s -- -y --profile minimal --default-toolchain none
+            bash src/scripts/retry.sh curl --proto '=https' --tlsv1.2 -sSf -o "$RUNNER_TEMP/rustup.sh" https://sh.rustup.rs
+            bash src/scripts/retry.sh sh "$RUNNER_TEMP/rustup.sh" -y --profile minimal --default-toolchain none
             echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           fi
       - name: the pinned toolchain
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
           channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' packages/rust/rust-toolchain.toml)
-          rustup toolchain install "$channel" --profile minimal --component clippy,rustfmt
+          bash src/scripts/retry.sh rustup toolchain install "$channel" --profile minimal --component clippy,rustfmt
       - run: bash src/scripts/test_rust.sh
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         if: matrix.os == 'ubuntu-latest'
@@ -220,7 +221,7 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
-          npm ci
+          bash src/scripts/retry.sh npm ci
           npx --no -- tsx src/scripts/surface_check.ts
           npx --no -- tsx src/scripts/surface_check_test.ts
 
@@ -235,7 +236,7 @@ jobs:
   # dune, menhir and zarith).
   handoff:
     needs: changes
-    if: needs.changes.outputs.words_only != 'true'
+    if: needs.changes.outputs.suite == 'full'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -244,12 +245,12 @@ jobs:
       # and not 5: on 2026-12-31 the mirror gave 135 KB a second for
       # hours, three jobs in a row passed 5, and a re-run was no help.
       - timeout-minutes: 15
-        run: sudo apt-get update && sudo apt-get install -y ocaml-dune menhir libmenhir-ocaml-dev libzarith-ocaml-dev
+        run: bash src/scripts/retry.sh sudo sh -c 'apt-get update && apt-get install -y ocaml-dune menhir libmenhir-ocaml-dev libzarith-ocaml-dev'
       - name: herd7 (herdtools7 7.59+1)
         run: |
           mkdir -p "$RUNNER_TEMP/herdtools7" && cd "$RUNNER_TEMP/herdtools7"
           git init --quiet
-          git fetch --quiet --depth 1 https://github.com/herd/herdtools7.git 42ebda15f16d7b63073e80cc168fd56c6271f63e
+          bash "$GITHUB_WORKSPACE/src/scripts/retry.sh" git fetch --quiet --depth 1 https://github.com/herd/herdtools7.git 42ebda15f16d7b63073e80cc168fd56c6271f63e
           git checkout --quiet FETCH_HEAD
           make Version.ml
           dune build --root . herd/herd.exe
@@ -262,7 +263,7 @@ jobs:
   # `ci -- clients` but for test-project, which is the next job.
   clients:
     needs: changes
-    if: needs.changes.outputs.words_only != 'true'
+    if: needs.changes.outputs.suite == 'full'
     strategy:
       matrix:
         include:
@@ -272,12 +273,12 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - run: sh zig/download.sh
+      - run: bash src/scripts/retry.sh sh zig/download.sh
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with: { node-version: '${{ matrix.node }}' }
       # test-client's pages test reads pages with the parse5 this
       # lockfile pins.
-      - run: npm ci
+      - run: bash src/scripts/retry.sh npm ci
       - run: ./zig/zig build ci -- examples
       # The adapter's own tests, on the newest Node. On the oldest they
       # are part of `ci -- test-sim` (the job `test`).
@@ -291,7 +292,7 @@ jobs:
   # build.zig).
   test-project:
     needs: changes
-    if: needs.changes.outputs.words_only != 'true'
+    if: needs.changes.outputs.suite == 'full'
     strategy:
       fail-fast: false
       matrix:
@@ -304,10 +305,10 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - run: sh zig/download.sh
+      - run: bash src/scripts/retry.sh sh zig/download.sh
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with: { node-version: '${{ matrix.node }}' }
-      - run: npm ci
+      - run: bash src/scripts/retry.sh npm ci
       # `kissly check` runs a worker's own code in a network of its own
       # (src/check_worker_sandbox.zig), which Ubuntu 24.04 refuses a plain
       # user until this is set. Without it `check` says so and runs no
@@ -316,14 +317,41 @@ jobs:
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: ./zig/zig build test-project -Dtest-project-part=${{ matrix.part }}
 
-  # Phase F of docs/plans/benchmark-tracking.md.
-  #
-  # On PRs: exercises the pipeline in --dry-run (no upload). Catches
-  #   parser regressions, missing metrics, compile breaks before they
-  #   hit main. No PAT required.
-  # On main: pushes a MetricBatch entry to hireAlanAyala/kissly-devhubdb
-  #   via upload_run. Requires DEVHUBDB_PAT secret registered per
-  #   plan's "Blocking on human" section.
+  # What `devhub` and `coverage` would refuse, found before main has the
+  # change: both run on main alone, and there it is too late. The rest of
+  # the suite does not hold it:
+  #   - each fuzzer passes with coverage's events and its fixed seed
+  #     (longer runs than `fuzz -- smoke`'s);
+  #   - a release build of the server and of the benchmarks compiles and
+  #     runs, the server answers the load benchmark, and every figure the
+  #     dashboard is sent is reported.
+  # The figures are printed and go nowhere: no secret is given here. What
+  # only reports stays with main: kcov's report, and the bridge compared
+  # with the commit before.
+  dry-run:
+    needs: changes
+    if: needs.changes.outputs.suite == 'full' && github.ref != 'refs/heads/main'
+    # As `devhub` and `coverage`.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      # Full history: as in `devhub`.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with: { fetch-depth: 0 }
+      - run: bash src/scripts/retry.sh sh zig/download.sh
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with: { node-version: '22' }
+      - run: bash src/scripts/retry.sh npm ci
+      - timeout-minutes: 15
+        run: bash src/scripts/retry.sh sudo sh -c 'apt-get update && apt-get install -y valgrind'
+      - run: ./zig/zig build scripts -- coverage --skip-kcov
+      # Last: it empties .zig-cache.
+      - run: ./zig/zig build scripts -- devhub --sha="$GITHUB_SHA" --dry-run
+
+  # Phase F of docs/plans/benchmark-tracking.md: on main, a MetricBatch
+  # entry pushed to hireAlanAyala/kissly-devhubdb via upload_run. Requires
+  # the DEVHUBDB_PAT secret registered per plan's "Blocking on human"
+  # section. `dry-run`, above, holds the rest of it before main.
   #
   # The benchmarks have the machine to themselves: coverage is a job of
   # its own (`coverage`).
@@ -333,20 +361,17 @@ jobs:
   # state until the PAT lands.
   devhub:
     needs: changes
-    if: needs.changes.outputs.words_only != 'true'
+    if: github.ref == 'refs/heads/main' && needs.changes.outputs.suite != 'words'
     # Pinned to 22.04 to match `docs/internal/benchmark-budgets.md`
     # calibration. TB's devhub job pins the same way (their
     # `.github/workflows/ci.yml:133`); `ubuntu-latest` drifts runner
     # versions from under our budgets silently.
     runs-on: ubuntu-22.04
-    # The Pages deploy is its own job below (`pages`), which runs only on
-    # main: the github-pages environment refuses PR branches, so a
-    # deploy step in this job made it fail on every PR. Pushes to main
-    # still take turns here, since each one uploads to devhubdb.
+    # Pushes to main take turns here, since each one uploads to devhubdb.
     permissions:
       contents: read
     concurrency:
-      group: ${{ github.ref == 'refs/heads/main' && 'devhub-main' || format('devhub-{0}', github.run_id) }}
+      group: devhub-main
       cancel-in-progress: false
     # Fetch full history so `git show -s --format=%ct <sha>` resolves.
     steps:
@@ -356,32 +381,32 @@ jobs:
       # Verbatim from TB `.github/workflows/ci.yml:143`. Free up disk
       # space for benchmarking.
       - run: sudo rm -rf /usr/local/lib/android # Free up disk space for benchmarking.
-      - run: sh zig/download.sh
+      - run: bash src/scripts/retry.sh sh zig/download.sh
       # Node's half of the bridge is one of the benchmarks (`zig build
       # bench` runs packages/ts/test/bridge_benchmark.ts on the
       # repository's tsx).
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with: { node-version: '22' }
-      - run: npm ci
+      - run: bash src/scripts/retry.sh npm ci
       # valgrind counts the instructions of the bridge's parts, which are
       # the same on every runner. The limit: as kcov's in `coverage`.
       - timeout-minutes: 15
-        run: sudo apt-get update && sudo apt-get install -y valgrind
+        run: bash src/scripts/retry.sh sudo sh -c 'apt-get update && apt-get install -y valgrind'
       # The sidecar bridge's parts at this commit against the commit it
       # is built on, both run in turn on this runner
       # (src/scripts/bridge_compare.zig). It reports and never refuses
       # here: a slower part is said in the step's output, and the job
       # stays green. A build or a run that fails, or numbers that are
       # missing, fail it. What may refuse (`--refuse`) is run on a
-      # machine with nothing else on it. The base is the pull request's,
-      # the merge group's, or on main the commit before the push. Exit 2
+      # machine with nothing else on it. The base is the commit main was at
+      # before the push. Exit 2
       # is no verdict, which is said and passes: a base from before the
       # benchmark, or a runner too busy to judge on. Before the devhub
       # step, which empties .zig-cache and leaves it root's.
       - name: bridge-compare (the bridge's parts, base against head; reports only)
         timeout-minutes: 15
         run: |
-          BASE="${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}"
+          BASE="${{ github.event.before }}"
           ./zig/zig build scripts -- --help > /dev/null
           code=0
           zig-out/bin/scripts bridge-compare --base="$BASE" || code=$?
@@ -390,12 +415,12 @@ jobs:
             exit 0
           fi
           exit "$code"
-      - name: devhub (dry-run on PRs, real upload on main)
+      - name: devhub (upload)
         env:
           DEVHUBDB_PAT: ${{ secrets.DEVHUBDB_PAT }}
           NYRKIO_TOKEN: ${{ secrets.NYRKIO_TOKEN }}
         run: |
-          SHA="${{ github.event.pull_request.head.sha || github.sha }}"
+          SHA="${{ github.sha }}"
           # `sudo -E` matches TigerBeetle's devhub CI pattern: preserves
           # env (DEVHUBDB_PAT, NYRKIO_TOKEN) while bypassing the runner
           # user's git credential helpers. Belt-and-suspenders against
@@ -411,37 +436,33 @@ jobs:
           # `env "PATH=$PATH"`: sudo puts its own PATH in place of the
           # job's, and the benchmarks run Node (the bridge's half of it)
           # with the node and npx that setup-node put first on it.
-          if [ "${{ github.ref }}" = "refs/heads/main" ]; then
-            if [ -z "$DEVHUBDB_PAT" ]; then
-              # Secret not yet registered (see plan's Blocking-on-human).
-              # Skip cleanly rather than fail — a red devhub job on every
-              # main push trains reviewers to ignore CI red. When the
-              # secret lands this branch disappears automatically.
-              echo "::warning::DEVHUBDB_PAT not registered; skipping upload until the secret is in place."
-              exit 0
-            fi
-            sudo -E env "PATH=$PATH" ./zig/zig build scripts -- devhub --sha="$SHA"
-          else
-            sudo -E env "PATH=$PATH" ./zig/zig build scripts -- devhub --sha="$SHA" --dry-run
+          if [ -z "$DEVHUBDB_PAT" ]; then
+            # Secret not yet registered (see plan's Blocking-on-human).
+            # Skip cleanly rather than fail — a red devhub job on every
+            # main push trains reviewers to ignore CI red. When the
+            # secret lands this branch disappears automatically.
+            echo "::warning::DEVHUBDB_PAT not registered; skipping upload until the secret is in place."
+            exit 0
           fi
+          sudo -E env "PATH=$PATH" ./zig/zig build scripts -- devhub --sha="$SHA"
 
   # The unit tests and the fuzzers under kcov, several at once, merged into
-  # one report (src/scripts/coverage.zig). 22.04 for its kcov package.
+  # one report (src/scripts/coverage.zig). 22.04 for its kcov package. On
+  # main alone, for `pages`: `dry-run` runs the same fuzzers without kcov
+  # before it, and the unit tests are in `test`.
   coverage:
     needs: changes
-    if: needs.changes.outputs.words_only != 'true'
+    if: github.ref == 'refs/heads/main' && needs.changes.outputs.suite != 'words'
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       # kcov — runner default lacks it. The limit: as in `handoff`.
       - timeout-minutes: 15
-        run: sudo apt-get update && sudo apt-get install -y kcov
-      - run: sh zig/download.sh
+        run: bash src/scripts/retry.sh sudo sh -c 'apt-get update && apt-get install -y kcov'
+      - run: bash src/scripts/retry.sh sh zig/download.sh
       - run: ./zig/zig build scripts -- coverage
       # Archive the coverage/ artifact produced by coverage.zig as
-      # a per-run build artifact (downloadable on every PR + main run).
-      # Independent of Pages; useful for reviewers comparing coverage
-      # on a PR before merge.
+      # a per-run build artifact. Independent of Pages.
       - name: Archive coverage report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -457,13 +478,11 @@ jobs:
       # (their main repo serves dashboard + coverage together;
       # devhubdb is data-only).
       - name: Stage Pages publish directory
-        if: github.ref == 'refs/heads/main'
         run: |
           mkdir -p _site
           cp -r devhub/* _site/
           cp -r coverage _site/coverage
       - name: Upload Pages artifact
-        if: github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: _site/
@@ -490,19 +509,22 @@ jobs:
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
+  # What a landing is held to: land.sh and a push to main ask whether this
+  # job passed on the commit (src/scripts/ci_proven.sh).
+  #
   # Work around GitHub considering Skipped jobs success for "Require
   # status checks before merging". Without this aggregator, branch
-  # protection on a job that conditionally skips (e.g. devhub on PRs
-  # vs. main) silently passes the merge queue. Verbatim from TB
-  # (`tigerbeetle/.github/workflows/ci.yml:176`). See:
+  # protection on a job that conditionally skips silently passes the
+  # merge queue. Verbatim from TB (`tigerbeetle/.github/workflows/ci.yml:176`). See:
   #   https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#require-status-checks-before-merging
   #   https://stackoverflow.com/a/75250293
   core-pipeline:
-    if: always() && github.event_name == 'merge_group'
+    if: always() && (github.event_name == 'merge_group' || github.ref == 'refs/heads/landing')
     runs-on: ubuntu-latest
-    needs: [changes, smoke, test, test-arm64, rust, handoff, clients, test-project, devhub, coverage]
+    needs: [changes, smoke, test, test-arm64, rust, handoff, clients, test-project, dry-run]
     steps:
-      - if: ${{ !(contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
-        run: exit 0
-      - if: ${{  (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+      - if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: exit 1
+      # Skipped is passed only for a change of words.
+      - if: ${{ contains(needs.*.result, 'skipped') && needs.changes.outputs.suite != 'words' }}
         run: exit 1
