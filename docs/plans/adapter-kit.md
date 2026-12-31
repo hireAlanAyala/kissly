@@ -169,6 +169,23 @@ differ, this section holds.
   prefetch, handle and render is "lifecycle", in new text; what exists is
   renamed later in one change.
 
+- **Next: an adapter with nothing to do sleeps** (the owner; ruled
+  2026-12-31). Asked by a run, not declared. The adapter is started,
+  given a few CALLs, then left alone: the processor time of its own
+  processes (user and system, read from `/proc`) over a few seconds is
+  under a loose limit, a twentieth of one processor, so that a loaded
+  machine cannot fail it. Its pair: after that rest the next CALL is
+  answered, and rightly, so nobody passes by sleeping through one. A
+  control for each: one that never rests, one that never wakes. How long
+  an adapter looks before it rests is its own matter and is not asked:
+  that is what speed is made of. An adapter built on the core gets both
+  from the core's wait, and is asked all the same. The replay pipe cannot
+  show it: a process that waits on a pipe sleeps by itself, so an adapter
+  whose real loop never rests would pass there. It belongs with the rules
+  served over shared memory, and prints NOT CHECKED until the kit runs an
+  adapter's own loop. The rule and its reason go in
+  `packages/kit/ADAPTER.md` when it is built.
+
 Built: the rule `bytes` and the rule `benchmark`. Everything else on the list
 prints NOT CHECKED.
 
