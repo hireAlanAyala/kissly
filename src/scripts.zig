@@ -74,7 +74,7 @@ const CLIArgs = union(enum) {
         \\
         \\  zig build scripts -- compare [--base=<commit>]
         \\
-        \\  zig build scripts -- coverage [--kcov=all|tests|none] [--concurrency=<n>]
+        \\  zig build scripts -- coverage [--skip-kcov] [--concurrency=<n>]
         \\
         \\  zig build scripts -- devhub --sha=<sha> [--dry-run]
         \\

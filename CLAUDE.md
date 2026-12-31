@@ -234,7 +234,7 @@ python3 site/build.py        # the whole of site/out (kissly.dev) from its sourc
 # example (the TypeScript example's production build and the freshness of
 # its framework/, as CI's clients job; needs `npm ci` in examples/ecommerce-ts
 # and says so), unit-test, bench, ledger, test, test-sidecar, fuzz -- smoke,
-# scripts -- coverage --kcov=none (CI's coverage run, its events and seed),
+# scripts -- coverage --skip-kcov (CI's coverage run, its events and seed),
 # test-adapter, test-rust, test-integration, test-transfer, test-project, test-client. What CI runs
 # beyond them (npm ci, the native addon, the seeded fuzz run): the top of
 # gates.sh.

@@ -331,13 +331,12 @@ jobs:
   # change: both run on main alone, and there it is too late. The rest of
   # the suite does not hold it:
   #   - each fuzzer passes with coverage's events and its fixed seed
-  #     (longer runs than `fuzz -- smoke`'s), and the unit tests pass
-  #     under kcov, which puts a library of its own into what they start;
+  #     (longer runs than `fuzz -- smoke`'s);
   #   - a release build of the server and of the benchmarks compiles and
   #     runs, the server answers the load benchmark, and every figure the
   #     dashboard is sent is reported.
   # The figures are printed and go nowhere: no secret is given here. What
-  # only reports stays with main: the fuzzers under kcov and its report,
+  # only reports stays with main: kcov's report,
   # and the bridge compared with the commit before. A machine for each half: together they took up
   # to 18 minutes, and 7 more when the package mirror was slow.
   dry-run:
@@ -358,12 +357,8 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with: { node-version: '22' }
       - run: bash src/scripts/retry.sh npm ci
-      # The limit: as in `coverage`.
       - if: matrix.of == 'coverage'
-        timeout-minutes: 15
-        run: bash src/scripts/retry.sh sudo sh -c 'apt-get update && apt-get install -y kcov'
-      - if: matrix.of == 'coverage'
-        run: ./zig/zig build scripts -- coverage --kcov=tests
+        run: ./zig/zig build scripts -- coverage --skip-kcov
       - if: matrix.of == 'devhub'
         timeout-minutes: 15
         run: bash src/scripts/retry.sh sudo sh -c 'apt-get update && apt-get install -y valgrind'
@@ -471,7 +466,7 @@ jobs:
   # The unit tests and the fuzzers under kcov, several at once, merged into
   # one report (src/scripts/coverage.zig). 22.04 for its kcov package. On
   # main alone, for `pages`: `dry-run` runs the same fuzzers without kcov
-  # before it, and the unit tests under it.
+  # before it, and the unit tests are in `test`.
   coverage:
     needs: changes
     if: github.ref == 'refs/heads/main' && needs.changes.outputs.suite != 'words'

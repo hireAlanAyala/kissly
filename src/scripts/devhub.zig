@@ -83,7 +83,7 @@
 //!     parses per-bench metrics via `get_measurement`, builds
 //!     `MetricBatch`.
 //!   - `CLIArgs` — `sha: []const u8` + `dry_run: bool = false`.
-//!     Their `skip_kcov` is `coverage.zig`'s `kcov`.
+//!     `skip_kcov` is `coverage.zig`'s.
 //!
 //! **Execution order note (plan 2026-04-22 revision):** at this
 //! file's ship time, `MetricBatch.metrics` carries only primitive +

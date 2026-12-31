@@ -41,7 +41,7 @@
 #                         of the Rust SDK's generated constants
 #   build unit-test, build bench, build test, build test-sidecar,
 #   build fuzz -- smoke, build test-adapter: the rest of CI's test job
-#   build scripts -- coverage --kcov=none
+#   build scripts -- coverage --skip-kcov
 #                         what CI's coverage job runs under kcov, without
 #                         it: each fuzzer with that job's events and its
 #                         fixed seed, from the one list of them
@@ -156,7 +156,7 @@ gates_together=(
     "build unit-test"
     "build test"
     "build ledger"
-    "build scripts -- coverage --kcov=none --concurrency=2"
+    "build scripts -- coverage --skip-kcov --concurrency=2"
     "build fuzz -- smoke"
     "build test-sidecar"
     "build test-adapter"
