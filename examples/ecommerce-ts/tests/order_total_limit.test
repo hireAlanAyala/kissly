@@ -1,0 +1,19 @@
+test: an order whose total could not be held to the cent is refused, and takes no stock
+
+ann POST /products {"id": "$ship", "name": "Ship", "price_cents": 100000000, "inventory": 1000000000}
+    -> create_product ok
+ann POST /orders {"id": "$order", "items": [{"product_id": "$ship", "quantity": 90071993}]}
+    -> create_order total_too_large
+    shows "The order's total is too large"
+expect SELECT inventory FROM products WHERE id = $ship
+    -> 1000000000
+expect SELECT count(*) FROM orders
+    -> 0
+ann POST /orders {"id": "$order", "items": [{"product_id": "$ship", "quantity": 90071992}]}
+    -> create_order ok
+charge_payment $order ends payment_declined {"reason": "card refused"}
+    given {"amount": 9007199200000000, "key": "$order"}
+    -> ok
+ann GET /orders/$order
+    -> get_order ok
+    shows "$90071992000000.00"

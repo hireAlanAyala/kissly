@@ -66,7 +66,7 @@ fact:
 
 ```audit
 rule  cancel_order order_paid  src/cancel_order.ts  reached by cancel_charged.test, once
-rule  complete_order invalid  src/complete_order.ts  NOT REACHED
+rule  create_order invalid  src/create_order.ts  NOT REACHED
 reads  orders.status retry_payment  src/retry_payment.ts  in its SQL
 query  list_orders orders  src/list_orders.ts  reads all of orders
 step  orders.status pending -> failed complete_order  seen in fail_returns_stock.test, once
