@@ -9,6 +9,7 @@
 import { readFileSync } from "node:fs";
 import { writeParams, writeText16, readRowSet, cell_value_max } from "../src/serde.ts";
 import { statementRefusal } from "../src/answer.ts";
+import { vectorPath } from "./vectors_folder.ts";
 
 let failed = 0;
 function check(name: string, ok: boolean, detail = ""): void {
@@ -271,7 +272,7 @@ check("parameters follow one another",
     return { value: value.boolean };
   }
   const vectors = JSON.parse(readFileSync(
-    new URL("../../vectors/param_vectors.json", import.meta.url), "utf-8"));
+    vectorPath("param_vectors.json"), "utf-8"));
   let rows = 0;
   for (const row of [...vectors.values, ...vectors.sources]) {
     const value = given(row.value);

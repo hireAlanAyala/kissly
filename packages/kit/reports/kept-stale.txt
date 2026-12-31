@@ -1,0 +1,2 @@
+adapter kit 1, protocol 1
+an older report, which the kit must say is not this one

@@ -114,6 +114,7 @@ comptime {
     _ = @import("start_runs.zig");
     _ = @import("trace_file.zig");
     _ = @import("write_ledger.zig");
+    _ = @import("kit_forms.zig");
     _ = @import("css_tokenizer.zig");
     _ = @import("build_diagnostic.zig");
     _ = @import("database_guarantees.zig");

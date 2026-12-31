@@ -631,6 +631,17 @@ pub fn build(b: *std.Build) void {
         .{Part.count_max},
     ) else Part.whole;
 
+    const kit_adapter = b.option(
+        []const u8,
+        "adapter",
+        "The folder of the adapter test-kit judges (default: packages/ts)",
+    ) orelse "packages/ts";
+    const kit_report = b.option(
+        enum { check, write, print },
+        "kit-report",
+        "test-kit: check the report kept beside the adapter (default), write it, or only print",
+    ) orelse .check;
+
     const test_filter = b.option(
         []const u8,
         "test-filter",
@@ -724,6 +735,10 @@ pub fn build(b: *std.Build) void {
         .test_transfer_full = b.step(
             "test-transfer-full",
             "Run the core's transfer test with five million messages",
+        ),
+        .test_kit = b.step(
+            "test-kit",
+            "Run the adapter kit on its controls, then on -Dadapter (packages/ts)",
         ),
         .test_project = b.step(
             "test-project",
@@ -857,6 +872,12 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
         .stdx_module = stdx_module,
+    });
+    build_kit(b, .{ .test_kit = steps.test_kit, .native_addon = native_addon_step }, .{
+        .target = target,
+        .stdx_module = stdx_module,
+        .adapter = kit_adapter,
+        .report = @tagName(kit_report),
     });
     build_core(b, .{
         .install = steps.install,
@@ -1831,6 +1852,49 @@ fn build_core(
         run.has_side_effects = true;
         step.dependOn(&run.step);
     }
+}
+
+/// The adapter kit (`src/kit_runner.zig`; `docs/plans/adapter-kit.md`): one
+/// adapter's folder judged from outside against `packages/kit/rules.json`,
+/// after the kit has failed its own broken adapters
+/// (`packages/kit/controls/`). The runner imports nothing of the server. It
+/// waits for the native addon because TypeScript's commands load it; an
+/// adapter that needs none loses a few seconds.
+fn build_kit(
+    b: *std.Build,
+    steps: struct { test_kit: *std.Build.Step, native_addon: *std.Build.Step },
+    options: struct {
+        target: std.Build.ResolvedTarget,
+        stdx_module: *std.Build.Module,
+        adapter: []const u8,
+        report: []const u8,
+    },
+) void {
+    if (!project_is_reference(b)) return;
+    const runner = b.addExecutable(.{
+        .name = "kit-runner",
+        .root_source_file = b.path("src/kit_runner.zig"),
+        .target = options.target,
+        // Always with its checks: it starts processes and reads files, and
+        // its speed is theirs.
+        .optimize = .Debug,
+    });
+    runner.root_module.addImport("stdx", options.stdx_module);
+    const tmp = b.cache_root.join(b.allocator, &.{ "tmp", "kit" }) catch @panic("OOM");
+    const run = b.addRunArtifact(runner);
+    run.setCwd(b.path("."));
+    run.addArgs(&.{
+        "--kit=packages/kit",
+        "--vectors=packages/vectors",
+        "--controls",
+        b.fmt("--adapter={s}", .{options.adapter}),
+        b.fmt("--report={s}", .{options.report}),
+        b.fmt("--tmp={s}", .{tmp}),
+    });
+    run.step.dependOn(steps.native_addon);
+    // It runs processes and reads folders no cache knows of.
+    run.has_side_effects = true;
+    steps.test_kit.dependOn(&run.step);
 }
 
 /// `scripts` binary + populates `scripts` step. Always Debug —

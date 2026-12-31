@@ -58,6 +58,10 @@
 #   build test-install    CI's test job: the script a person installs
 #                         `kissly` with, against a server of files here
 #                         (src/scripts/install_test.ts). No network
+#   build test-kit        not in CI yet: the adapter kit on its own broken
+#                         adapters (packages/kit/controls/), then on
+#                         TypeScript's, whose report must be the one kept in
+#                         packages/kit/reports/ (src/kit_runner.zig)
 #   build ledger          not in CI: the large writes of
 #                         a fixed size in the production server, against
 #                         src/write_ledger.txt (src/write_ledger.zig)
@@ -153,6 +157,7 @@ gates_first=(
 gates_together=(
     "build test-project"
     "build unit-test"
+    "build test-kit"
     "build test"
     "build ledger"
     "build scripts -- coverage --skip-kcov --concurrency=2"
@@ -170,6 +175,7 @@ gates_together=(
 gates_quick=(
     "build unit-test"
     "build ledger"
+    "build test-kit"
 )
 # One at a time again: these measure time. The benchmarks do nothing
 # else, and the browser tests wait fixed times, of 100 ms and up, for a

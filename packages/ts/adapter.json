@@ -1,0 +1,58 @@
+{
+  "kit": 1,
+  "name": "typescript",
+  "state": "active",
+  "language": "node",
+  "version_oldest": 22,
+  "version_command": "node --version",
+  "endings": [
+    ".ts"
+  ],
+  "hand_off": "core",
+  "built": [
+    "native/dist"
+  ],
+  "commands": {
+    "serve": "node --import tsx framework/node/src/bin/framework-sidecar.ts",
+    "replay": "node --import tsx framework/node/src/bin/framework-replay.ts",
+    "worker": "node --import tsx framework/node/src/bin/framework-worker-run.ts",
+    "benchmark": "npx --no -- tsx test/bridge_benchmark.ts --benchmark"
+  },
+  "absent": {},
+  "vectors": {
+    "frames.json": "npx --no -- tsx test/protocol_test.ts",
+    "primitives.json": "npx --no -- tsx test/protocol_test.ts",
+    "row_sets.bin": "npx --no -- tsx test/protocol_test.ts",
+    "param_vectors.json": "npx --no -- tsx test/serde_params_test.ts",
+    "json_vectors.json": "npx --no -- tsx test/items_test.ts",
+    "random_vectors.json": "npx --no -- tsx test/random_test.ts",
+    "registry_checksum.json": "npx --no -- tsx test/round_trip_test.ts",
+    "route_match_vectors.json": "npx --no -- tsx test/routing_test.ts",
+    "route_table_vectors.json": "npx --no -- tsx test/routing_test.ts",
+    "method_vectors.json": "npx --no -- tsx test/routing_test.ts",
+    "query_param_vectors.json": "npx --no -- tsx test/query_param_vectors_test.ts",
+    "pack_name_vectors.json": "npx --no -- tsx test/packs_test.ts",
+    "worker_result_vectors.json": "npx --no -- tsx test/worker_result_vectors_test.ts"
+  },
+  "declared": {
+    "clock": {
+      "answer": "partly",
+      "not": "Date, performance.now and process.hrtime are withheld in a phase; process.uptime and a file's times are not"
+    },
+    "randomness": {
+      "answer": "partly",
+      "not": "Math.random and the random calls of crypto are withheld in a phase; crypto.generateKeySync and the other synchronous key generation are not"
+    },
+    "outside": {
+      "answer": "partly",
+      "not": "fetch and the timers are withheld in a phase; node:fs, node:net and child processes are not"
+    },
+    "state": {
+      "answer": "no"
+    },
+    "one-core": {
+      "answer": "partly",
+      "not": "the adapter links the core once; a native package an application installs could link a second copy, and nothing checks"
+    }
+  }
+}

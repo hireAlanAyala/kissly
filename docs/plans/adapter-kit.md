@@ -5,6 +5,50 @@ TigerBeetle `5d934474e`. No duration here was measured. What an adapter is made
 of is decided in `../internal/decision-adapter-core.md`; this is how each is
 developed and tested.
 
+## As built, and what was ruled after this page (2026-12-31)
+
+The first piece is built: `zig build test-kit` (`src/kit_runner.zig`,
+`src/kit_forms.zig`, `packages/kit/`). Where this section and the page below
+differ, this section holds.
+
+- **The adapter supplies code; the kit supplies the questions and judges the
+  answers.** Nothing an adapter says of itself counts as evidence.
+- **One list**, `packages/kit/rules.json`: the rules the kit checks, in two
+  classes shown apart (correctness; quality: the benchmark, the messages), and
+  the rules an author only declares (the clock, randomness, the outside, state
+  kept between CALLs, one core). The server's own rules are not on it: they
+  are on the protocol page (`../internal/sidecar-protocol.md`, "What the
+  server refuses, whatever an adapter does").
+- **Words.** "Checked", never "proved". The report counts apart: met, NOT MET
+  (the adapter's fault), NOT CHECKED (the kit has no test yet: ours), not run
+  (this run left it out), and declared by the author.
+- **Vectors are damaged one case at a time, by seed**: one value of one case
+  is changed and the adapter's command for that file must fail. The list
+  names, for each file, the values that are a case's.
+- **New rules, to be tested over the pipe**: the same CALL gets the same
+  answer whatever came before it and in a fresh process; no byte of an earlier
+  visitor's CALL in a later answer; a CALL after one that threw is answered as
+  if nothing happened; a value at each limit is carried and one past it
+  refused; malformed input is refused; memory stays flat. And a share of the
+  same CALLs goes through a real server.
+- **An author plants only what a pipe cannot show**: READY too early, staying
+  after the socket closed, a promise not awaited. A fault file is a text found
+  exactly once and its replacement, not a patch.
+- **Reports.** The kit keeps the reports it made in its own folder
+  (`packages/kit/reports/<name>.txt`), with no digest, so that one changes
+  only when what an adapter meets changes. One that arrives with an adapter
+  never counts. The digest of the folder, the platform, the language's version
+  and the seed are printed after a report and stamped on one that leaves us.
+- **The kit is held to its own controls** (`packages/kit/controls/`): broken
+  adapters it must refuse or fail in fixed words, and an honest one it must
+  pass, before it judges anything.
+- **Later, after a second language has been through it**: the report a user
+  is shown, the command, the message rules, the build's warning, the page for
+  an author. The rules are not frozen until then.
+
+Built: the rule `bytes` and the rule `benchmark`. Everything else on the list
+prints NOT CHECKED.
+
 ## The page to read alone
 
 **The owner:** "the adapter have a standardized development and testing

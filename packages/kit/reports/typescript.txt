@@ -1,0 +1,32 @@
+adapter kit 1, protocol 31
+adapter         typescript, hand-off: the shared core
+oldest version  node 22, declared by the author; checked only by a run on it
+
+correctness, checked by the kit
+bytes           met          13 vector files: a case of each changed by seed, each change noticed
+same-answer     NOT CHECKED  the kit's app and the random CALLs over the pipe are not built yet
+no-leak         NOT CHECKED  the random CALLs over the pipe are not built yet
+after-throw     NOT CHECKED  the random CALLs over the pipe are not built yet
+limits          NOT CHECKED  the random CALLs over the pipe are not built yet
+malformed       NOT CHECKED  the random CALLs over the pipe are not built yet
+memory          NOT CHECKED  the random CALLs over the pipe are not built yet
+behaviour       NOT CHECKED  the kit's app is not written yet
+failure         NOT CHECKED  the failure kinds are not built yet
+hand-off        NOT CHECKED  the transfer test does not take an adapter's loop yet
+served          NOT CHECKED  the share through a real server is not built yet
+tree            NOT CHECKED  the kit's app is not written yet
+
+quality, checked by the kit
+benchmark       met          it ran and printed its figures; no speed is judged
+messages        NOT CHECKED  the message rules wait until a second language has been through the kit
+
+declared by the author, checked by nobody
+clock           partly: Date, performance.now and process.hrtime are withheld in a phase; process.uptime and a file's times are not
+randomness      partly: Math.random and the random calls of crypto are withheld in a phase; crypto.generateKeySync and the other synchronous key generation are not
+outside         partly: fetch and the timers are withheld in a phase; node:fs, node:net and child processes are not
+state           NO
+one-core        partly: the adapter links the core once; a native package an application installs could link a second copy, and nothing checks
+
+correctness: 1 met, 0 NOT MET, 11 NOT CHECKED (the kit has no test yet), 0 not run
+quality: 1 met, 0 NOT MET, 1 NOT CHECKED (the kit has no test yet), 0 not run
+declared by the author: 0 enforced, 4 partly, 1 no

@@ -1506,6 +1506,24 @@ These limits come from `packages/vectors` (the TypeScript SDK reads
 them from its generated `protocol_generated.ts`): take them from there,
 not from this table.
 
+## What the server refuses, whatever an adapter does
+
+These are the server's own rules. No adapter can get round them, so
+they are not an adapter's to meet, and the adapter kit
+(`packages/kit/rules.json`) does not list them: the server's tests hold
+them. Each names the code that refuses.
+
+| Rule | Refused by |
+|---|---|
+| READY states the protocol's number; a process that states another is refused | `src/dte/server_processes.zig`, `sidecar_on_ready_frame` |
+| READY states the registry's checksum and the build's digest; a process of another build is refused | `src/dte/server_processes.zig`, `sidecar_ready_refused` |
+| An answer that does not parse is refused whole, and nothing of it is applied | `src/dte/sidecar_answer.zig`, `parse_handle_answer`, `parse_route_result`, `parse_submitted_prefetch` |
+| An answer over a limit (writes, SQL, items, a page) is refused whole | `src/dte/sidecar_answer.zig`, `parse_writes_section_into_slot`, `items_read` |
+| A status the build does not know fails the operation, nothing applied | `src/dte/sidecar_answer.zig`, `parse_handle_answer` (cause `status_unknown`) |
+| A CALL not answered in its time is given up, and the process the server started is ended | `src/dte/server.zig`, `timeout_sidecar_response` |
+| A read that answers with writes, dispatches or a session change is refused, nothing applied | `src/dte/sidecar_answer.zig`, `get_refusal` |
+| SQL that names the framework's own tables is denied | `src/dte/authorizer.zig`, `denied` |
+
 ## Implementing an Adapter
 
 An adapter must:

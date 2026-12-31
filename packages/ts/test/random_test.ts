@@ -12,10 +12,11 @@ import { fileURLToPath } from "node:url";
 import {
   HandlerRandom, random_bytes_max, random_int_bound_max, random_name_max, random_seed_size,
 } from "../src/random.ts";
+import { vectorPath } from "./vectors_folder.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const vectors = JSON.parse(
-  readFileSync(resolve(__dirname, "../../vectors/random_vectors.json"), "utf-8"));
+  readFileSync(vectorPath("random_vectors.json"), "utf-8"));
 
 let passed = 0;
 function assert(condition: boolean, message: string): void {

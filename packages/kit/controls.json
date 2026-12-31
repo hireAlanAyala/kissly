@@ -1,0 +1,102 @@
+[
+  {
+    "folder": "controls/honest",
+    "expect": "passes",
+    "says": "bytes           met"
+  },
+  {
+    "folder": "controls/reads-nothing",
+    "expect": "fails",
+    "says": "frames.json: a case changed and not noticed: frames/[]/hex"
+  },
+  {
+    "folder": "controls/reads-the-size",
+    "expect": "fails",
+    "says": "param_vectors.json: a case changed and not noticed"
+  },
+  {
+    "folder": "controls/reads-another",
+    "expect": "fails",
+    "says": "row_sets.bin: a case changed and not noticed: byte"
+  },
+  {
+    "folder": "controls/fails-clean",
+    "expect": "fails",
+    "says": "primitives.json: its command failed on the true file"
+  },
+  {
+    "folder": "controls/names-no-reader",
+    "expect": "fails",
+    "says": "no command reads json_vectors.json, method_vectors.json"
+  },
+  {
+    "folder": "controls/benchmark-silent",
+    "expect": "fails",
+    "says": "benchmark       NOT MET      its command passed and printed no figure"
+  },
+  {
+    "folder": "controls/benchmark-fails",
+    "expect": "fails",
+    "says": "benchmark       NOT MET      its command failed"
+  },
+  {
+    "folder": "controls/benchmark-absent",
+    "expect": "fails",
+    "says": "benchmark       NOT MET      it has none: not written yet"
+  },
+  {
+    "folder": "controls/never-ends",
+    "expect": "fails",
+    "says": "was not done in its time and was killed"
+  },
+  {
+    "folder": "controls/kept-stale",
+    "expect": "fails",
+    "says": "bytes           met"
+  },
+  {
+    "folder": "controls/version-older",
+    "expect": "refused",
+    "says": "this run's sh is 7, older than the oldest it names, 9"
+  },
+  {
+    "folder": "controls/version-silent",
+    "expect": "refused",
+    "says": "its version command printed no number"
+  },
+  {
+    "folder": "controls/no-answer",
+    "expect": "refused",
+    "says": "the declared rule `clock` has no answer"
+  },
+  {
+    "folder": "controls/partly-silent",
+    "expect": "refused",
+    "says": "`outside` is answered `partly` with no line on what is not"
+  },
+  {
+    "folder": "controls/own-hand-off-lie",
+    "expect": "refused",
+    "says": "its hand-off is its own"
+  },
+  {
+    "folder": "controls/unknown-field",
+    "expect": "refused",
+    "says": "a field the form does not have"
+  },
+  {
+    "folder": "controls/no-command",
+    "expect": "refused",
+    "says": "a field of the form is missing"
+  },
+  {
+    "folder": "controls/absent-silent",
+    "expect": "refused",
+    "says": "the command `worker` is empty"
+  },
+  {
+    "folder": "controls/stopped",
+    "expect": "skipped",
+    "says": "stopped: skipped"
+  }
+]
