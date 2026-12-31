@@ -373,6 +373,23 @@ An experiment that shows one of these is needed moves it to stage 4.
 
 ## Without a place in the order
 
+- **Trial: Kissly as a small part of a much larger application** (owner,
+  2026-12-31). Not begun. The large application is already there, in another
+  language with its own database and its own sign-in, and stays in charge.
+  **The rule: Kissly is a small integration beside it and never engulfs it.**
+  No screen, table or sign-in of the large application moves into Kissly, and
+  taking Kissly out again leaves the large application working.
+  - **The trial**: an item arrives from the large application; a worker asks an
+    AI for a draft answer; a person approves or rejects it on a live page; the
+    result is written back.
+  - **What it must answer**: how an item gets in, and what happens when it comes
+    twice; whose copy is right when both hold the same data; how a person
+    already signed in there is known here; how little the large application has
+    to change; and what each side shows when the write back fails or its answer
+    is lost. Our all-or-nothing save ends at our own database.
+  - **It fails if** the large application has to be rewritten, or its database
+    handed over, for the small part to work. What is missing is written down as
+    a gap, and nothing is built for it before the trial shows the need.
 - **Kept, and waiting for an application that needs them**
   (`ideas-kept-and-dropped.md`): `pack.info`, a stored file's size and kind;
   a mark for a part of a page that an update leaves alone.
