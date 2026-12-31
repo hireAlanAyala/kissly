@@ -6,19 +6,20 @@ action imports one thing, `const t = @import("kissly");`, and is compiled into t
 program: a phase of another shape does not compile, and the error names the action
 and the phase.
 
-What it does today: it answers both CALLs of a request of two trips
-(`route_prefetch`, then `handle_render`) over a pipe.
+What it does today: over a pipe, it answers both CALLs of a request of two trips
+(`route_prefetch`, then `handle_render`), and the one CALL of a request of one trip,
+with `rerouted` when the rows it was sent were read for other parameters.
 
 What is missing, each answered with a failure that says so, or not offered by the
 types:
 
 - serving a running server (shared memory, the core, the control socket), so no
   project can be run with it, and `kissly new`, `build` and `dev` do not know it;
-- a request of one trip: `handle_render` with a route section, and `rerouted`;
 - workers, crons, and the actions a worker submits (`submitted_prefetch`);
 - packed files, `ctx.call`, `ctx.action`, `keep` beside a refusal, and revoking a user;
 - the visitor of a cron's run, which has none: `ctx.visitor` will be `?u128` there, and
   stays `u128` for a request;
+- the build's page step: client code in a page is not compiled (below);
 - the place of a failure, the line to open: it is always empty.
 
 A route is given at most four parameters, its path's and its query's together. That is
@@ -78,6 +79,34 @@ from `src/main.zig`, the scanner's project file and its table of actions
 The adapter's own tests, over the project in `app/`:
 
     ./zig/zig build test-zig-adapter
+
+## The same answers as TypeScript
+
+`examples/first-app-zig` is `examples/first-app` with its actions written in Zig: the
+same names, routes, SQL, statuses, markup, schema and tests.
+
+    ./zig/zig build test-adapter-replay
+
+runs the TypeScript application on a real server, sends it its own test and random
+requests, and gives each CALL it answered to both adapters. This one's answers have to
+be the TypeScript adapter's, the same bytes, with the actions as they are written; and
+those have to be the recorded ones, but for the pages the build rewrote. Two actions more
+are in both (`src/testdata/adapter_replay/src` and `test/replay/src`): one reads by the
+visitor, one by the user and the time. The tool, `src/adapter_replay.zig`, is given an
+adapter's folder with its `adapter.json`, and the application's folder as it was built
+for that adapter; it knows no language.
+
+**A page in Zig does not work in a browser yet when it has client code.** Kissly's build
+compiles the client code in a TypeScript page (`<script type="kissly">`, `{{name}}`) and
+adds the engine to it. It has no such step for a page in Zig, which is sent as it is
+written: in `examples/first-app-zig` the list is shown, and its form and its buttons do
+nothing. The adapter's answers are held; the build's page step for Zig is owed.
+
+Where the two are not one application: a body `create_item` cannot read makes the
+TypeScript route throw, and the Zig route answer null; a name that is no text is made
+text there and is no request here; and the spaces trimmed off a name are here a space
+alone. The replay sends none of these, nor a request that fails: why one failed is said
+in each language's own words.
 
 ## What no document said
 

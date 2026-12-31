@@ -90,6 +90,27 @@ pub const Bytes = struct {
         bytes.sized(""); // No packed files.
     }
 
+    /// The args of a request of one trip before its row sets.
+    pub fn one_trip(
+        bytes: *Bytes,
+        given_user: u128,
+        operation: u16,
+        method: u8,
+        path: []const u8,
+        params: []const u8,
+        body: []const u8,
+    ) void {
+        bytes.context(given_user);
+        bytes.int(u16, operation, .big);
+        bytes.int(u128, 0, .little);
+        bytes.int(u16, @intCast(1 + path.len), .big);
+        bytes.raw(&.{method});
+        bytes.raw(path);
+        bytes.sized(params);
+        bytes.sized(body);
+        bytes.sized(""); // No packed files.
+    }
+
     /// A row set's columns and the number of its rows.
     pub fn rows(bytes: *Bytes, columns: []const []const u8, count: u32) void {
         bytes.int(u16, @intCast(columns.len), .big);

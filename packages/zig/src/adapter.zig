@@ -4,9 +4,10 @@
 //! over the pipe (`replay_pipe.zig`) calls it, and the live loop is to
 //! call the same.
 //!
-//! Working, not official. It answers the two CALLs of a request's two
-//! trips. A CALL it has no code for is answered with a failure that says
-//! so: a request of one trip, an operation a worker submitted, a worker's
+//! Working, not official. It answers a request's CALLs: the two of one
+//! that takes two trips, and the one of one trip, whose rows the server
+//! read before the route ran. A CALL it has no code for is answered with
+//! a failure that says so: an operation a worker submitted, a worker's
 //! run, packed files.
 //!
 //! What a CALL holds, a row, or a visitor sent is never asserted on: it
@@ -152,6 +153,15 @@ pub fn AdapterType(comptime actions: type) type {
         // The first trip: the route, and what to read
         // -------------------------------------------------------------
 
+        /// A request as it was sent: its method's number, its target, the
+        /// query included, and its body.
+        const Request = struct { method: u8, target: []const u8, body: []const u8 };
+
+        /// What the server read before the route ran, of a request of one
+        /// trip: the action it found, the parameters it gave the action's
+        /// reads, and their rows.
+        const Whole = struct { operation: u16, params: []const u8, rows: Rows };
+
         /// `[method: u8][path_len: u16 BE][path][body_len: u16 BE][body]`.
         fn route_prefetch(
             request_id: u64,
@@ -160,15 +170,33 @@ pub fn AdapterType(comptime actions: type) type {
             frame: *Frame,
             running: *?Running,
         ) void {
-            const method_byte = taker.take(1);
-            const target = query_reader.text_utf8(taker.sized());
-            const body = query_reader.text_utf8(taker.sized());
+            const method = taker.take(1)[0];
+            const target = taker.sized();
+            const body = taker.sized();
             if (!taker.finished("route_prefetch")) return;
-            const method = std.meta.intToEnum(protocol.http.Method, method_byte[0]) catch {
-                return memory.refuse(.call_unreadable, "route_prefetch: unknown method {d}", .{
-                    method_byte[0],
+            const request: Request = .{ .method = method, .target = target, .body = body };
+            route_run("route_prefetch", request_id, asked, &request, null, frame, running);
+        }
+
+        /// Run the one route the request's address is for and, when it
+        /// accepts, answer what the CALL asks: what to read, or, given
+        /// rows already, the whole request.
+        fn route_run(
+            call: []const u8,
+            request_id: u64,
+            asked: *const wire.OperationContext,
+            request: *const Request,
+            whole: ?*Whole,
+            frame: *Frame,
+            running: *?Running,
+        ) void {
+            const method = std.meta.intToEnum(protocol.http.Method, request.method) catch {
+                return memory.refuse(.call_unreadable, "{s}: unknown method {d}", .{
+                    call, request.method,
                 });
             };
+            const target = query_reader.text_utf8(request.target);
+            const body = query_reader.text_utf8(request.body);
             if (memory.refused() != null) return;
 
             const query_at = std.mem.indexOfScalar(u8, target, '?');
@@ -176,6 +204,12 @@ pub fn AdapterType(comptime actions: type) type {
             const query = if (query_at) |at| target[at + 1 ..] else "";
             @setEvalBranchQuota(branches_max);
             const found = protocol.route_table.find(routes, method, path) orelse {
+                // The server found the action by the address: a table that
+                // gives none, or another, is not the server's.
+                if (whole != null) return memory.refuse(.call_unreadable, "{s}: the server " ++
+                    "sent action {d} a request that is no action's", .{
+                    call, whole.?.operation,
+                });
                 encode.result_begin(frame, request_id, .route_declined);
                 return encode.route_declined(frame, null);
             };
@@ -183,22 +217,25 @@ pub fn AdapterType(comptime actions: type) type {
                 if (index == found.index) {
                     const name = @tagName(route.operation);
                     const Action = action_check.ActionType(name, @field(actions, name));
+                    if (whole != null and whole.?.operation != @intFromEnum(Action.operation)) {
+                        return memory.refuse(.call_unreadable, "{s}: the server sent action " ++
+                            "{d} a request that is .{s}'s", .{ call, whole.?.operation, name });
+                    }
                     var params = found.params;
                     query_params_add(route.query_params, query, &params);
                     if (memory.refused() != null) return;
                     running.* = .{ .phase = "route", .operation = name };
                     const message = Action.phases.route(params, body);
                     if (memory.refused() != null) return;
-                    if (message) |accepted| {
-                        return prefetch_answer(
-                            Action,
-                            request_id,
-                            asked,
-                            accepted,
-                            frame,
-                            running,
-                        );
-                    }
+                    if (message) |accepted| return prefetch_answer(
+                        Action,
+                        request_id,
+                        asked,
+                        accepted,
+                        whole,
+                        frame,
+                        running,
+                    );
                     encode.result_begin(frame, request_id, .route_declined);
                     return encode.route_declined(frame, @intFromEnum(route.operation));
                 }
@@ -206,12 +243,15 @@ pub fn AdapterType(comptime actions: type) type {
             unreachable;
         }
 
-        /// Run the prefetch for what the route gave, and answer with both.
+        /// Run the prefetch for what the route gave, and answer with both;
+        /// or, when the server has read what it asks for, with the whole
+        /// request.
         fn prefetch_answer(
             comptime Action: type,
             request_id: u64,
             asked: *const wire.OperationContext,
             message: context.Message,
+            whole: ?*Whole,
             frame: *Frame,
             running: *?Running,
         ) void {
@@ -236,7 +276,20 @@ pub fn AdapterType(comptime actions: type) type {
             if (memory.refused() != null) return;
             const numbers = queries_check(queries, &reads) orelse return;
 
-            encode.result_begin(frame, request_id, .success);
+            if (whole) |read| {
+                // The rows are for the parameters the server took from the
+                // request. The route decides them, and the handle is never
+                // given rows read for others.
+                if (params_match(&numbers, &reads, read.params)) {
+                    memory.statements_clear();
+                    return action_run(Action, &.{
+                        .request_id = request_id,
+                        .asked = asked,
+                        .id = message.id orelse 0,
+                    }, data, &read.rows, frame, running);
+                }
+            }
+            encode.result_begin(frame, request_id, if (whole == null) .success else .rerouted);
             encode.route_result(
                 frame,
                 @intFromEnum(Action.operation),
@@ -260,7 +313,7 @@ pub fn AdapterType(comptime actions: type) type {
         }
 
         // -------------------------------------------------------------
-        // The second trip: the handle and the render, given the rows
+        // The handle and the render, given the rows
         // -------------------------------------------------------------
 
         /// `[operation: u16 BE][id: 16 LE][route_len: u16 BE][method: u8,
@@ -283,13 +336,11 @@ pub fn AdapterType(comptime actions: type) type {
                 return memory.refuse(.call_unreadable, "handle_render: the CALL ends inside " ++
                     "its args", .{});
             }
-            // A request of one trip: its route is run here, its prefetch
-            // for the parameters it declares, and these held to `params`.
-            if (route.len > 0) {
-                return memory.refuse(.call_unreadable, "handle_render with a route section " ++
-                    "(a request of one trip) is not built in the Zig sidecar", .{});
+            if (!action_has(operation)) {
+                return memory.refuse(.call_unreadable, "handle_render: the action number {d} " ++
+                    "has no handlers in this sidecar", .{operation});
             }
-            if (params.len > 0) {
+            if (route.len == 0 and params.len > 0) {
                 return memory.refuse(.call_unreadable, "handle_render: parameters and no route " ++
                     "section", .{});
             }
@@ -297,40 +348,62 @@ pub fn AdapterType(comptime actions: type) type {
                 return memory.refuse(.call_unreadable, "handle_render: packed files are not " ++
                     "built in the Zig sidecar", .{});
             }
-            const call: SecondTrip = .{
+            if (route.len > 0) {
+                const request: Request = .{
+                    .method = route[0],
+                    .target = route[1..],
+                    .body = body,
+                };
+                var whole: Whole = .{
+                    .operation = operation,
+                    .params = params,
+                    .rows = .{ .bytes = taker.bytes, .pos = taker.pos },
+                };
+                const call = "handle_render";
+                return route_run(call, request_id, asked, &request, &whole, frame, running);
+            }
+            const call: Routed = .{
                 .request_id = request_id,
                 .asked = asked,
                 .id = id,
-                .data = if (body.len > 0) body else "{}",
             };
             inline for (names) |name| {
                 const Action = action_check.ActionType(name.name, @field(actions, name.name));
                 if (operation == @intFromEnum(Action.operation)) {
+                    running.* = .{ .phase = "route", .operation = name.name };
+                    const given = if (body.len > 0) body else "{}";
+                    const data = json.read(Action.Data, given, "the route's data") catch return;
                     var rows: Rows = .{ .bytes = taker.bytes, .pos = taker.pos };
-                    return action_run(Action, &call, &rows, frame, running);
+                    return action_run(Action, &call, data, &rows, frame, running);
                 }
             }
-            memory.refuse(.call_unreadable, "handle_render: the action number {d} has no " ++
-                "handlers in this sidecar", .{operation});
+            unreachable;
         }
 
-        const SecondTrip = struct {
+        fn action_has(operation: u16) bool {
+            inline for (names) |name| {
+                if (operation == @intFromEnum(@field(project.Operation, name.name))) return true;
+            }
+            return false;
+        }
+
+        /// What the route gave, on this trip or the one before.
+        const Routed = struct {
             request_id: u64,
             asked: *const wire.OperationContext,
             /// Zero for none, as the CALL has it.
             id: u128,
-            data: []const u8,
         };
 
         fn action_run(
             comptime Action: type,
-            call: *const SecondTrip,
+            call: *const Routed,
+            data: Action.Data,
             rows: *Rows,
             frame: *Frame,
             running: *?Running,
         ) void {
-            running.* = .{ .phase = "route", .operation = @tagName(Action.operation) };
-            const data = json.read(Action.Data, call.data, "the route's data") catch return;
+            assert(memory.refused() == null);
             // In the CALL's memory and not on the stack: its lists are
             // held whole in it.
             const ctx = memory.allocator().create(Action.HandlerContext) catch
@@ -347,6 +420,9 @@ pub fn AdapterType(comptime actions: type) type {
             rows.read_all(Action.Prefetch, &ctx.prefetched);
             if (memory.refused() != null) return;
 
+            // All of their memory is the handle's: a prefetch that ran in
+            // this CALL has given its own back.
+            assert(memory.statements_used == 0);
             var db: storage.Db = .{};
             running.*.?.phase = "handle";
             const result: context.HandleResult = Action.phases.handle(ctx.*, &db);
@@ -448,6 +524,21 @@ fn queries_check(
     }
     assert(reads.count == fields.len);
     return numbers;
+}
+
+/// Whether the parameters the server gave its reads are the ones the
+/// prefetch declares, byte for byte:
+///
+///     [query_count: u8] then per read [param_count: u8][params]
+fn params_match(numbers: []const u8, reads: *const storage.Storage, params: []const u8) bool {
+    if (params.len == 0 or params[0] != numbers.len) return false;
+    var pos: usize = 1;
+    for (numbers) |number| {
+        const declared = reads.asked[number].parameters();
+        if (!std.mem.startsWith(u8, params[pos..], declared)) return false;
+        pos += declared.len;
+    }
+    return pos == params.len;
 }
 
 /// The route's `// query` parameters, beside the path's: decoded, the

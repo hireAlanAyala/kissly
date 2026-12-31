@@ -734,6 +734,10 @@ pub fn build(b: *std.Build) void {
             "Compare the simulated server with the production server on the same requests",
         ),
         .test_adapter = b.step("test-adapter", "Run TypeScript cross-language tests"),
+        .test_adapter_replay = b.step(
+            "test-adapter-replay",
+            "Every CALL a TypeScript application answered, answered the same in another language",
+        ),
         .test_zig_adapter = b.step(
             "test-zig-adapter",
             "Run the Zig sidecar's adapter over its test project (working, not official)",
@@ -978,7 +982,11 @@ pub fn build(b: *std.Build) void {
         .test_adapter = steps.test_adapter,
         .native_addon = native_addon_step,
     });
-    build_zig_adapter(b, .{ .test_zig_adapter = steps.test_zig_adapter }, .{
+    build_zig_adapter(b, .{
+        .install = steps.install,
+        .test_zig_adapter = steps.test_zig_adapter,
+        .test_adapter_replay = steps.test_adapter_replay,
+    }, .{
         .target = target,
         .optimize = optimize,
         .stdx_module = stdx_module,
@@ -2524,19 +2532,55 @@ fn integration_packs_exe(b: *std.Build, options: struct {
 /// a pipe and serves no server yet.
 fn build_zig_adapter(
     b: *std.Build,
-    steps: struct { test_zig_adapter: *std.Build.Step },
+    steps: struct {
+        install: *std.Build.Step,
+        test_zig_adapter: *std.Build.Step,
+        test_adapter_replay: *std.Build.Step,
+    },
     options: AdapterOptions,
 ) void {
     const directory = "packages/zig";
-    const app = adapter_app(b, directory, options);
+    const app = adapter_app(b, directory, .{
+        .actions = &.{directory ++ "/app/src"},
+        .operations = directory ++ "/app/operations.json",
+    }, options);
+    const program = adapter_program(b, directory, &app, options);
 
-    const program = b.addExecutable(.{
-        .name = "actions",
-        .root_source_file = b.path(directory ++ "/src/main.zig"),
+    // The first app, written in Zig, and what the replay adds to it. Its
+    // folder is what the adapter's commands are run in.
+    const first_app = adapter_app(b, directory, .{
+        .actions = &.{ "examples/first-app-zig/src", directory ++ "/test/replay/src" },
+        .operations = "src/testdata/adapter_replay/operations.json",
+    }, options);
+    const first_app_folder = b.addWriteFiles();
+    _ = first_app_folder.addCopyFile(
+        adapter_program(b, directory, &first_app, options).getEmittedBin(),
+        "framework/bin/actions",
+    );
+    build_adapter_replay(b, .{
+        .install = steps.install,
+        .test_adapter_replay = steps.test_adapter_replay,
+    }, .{
         .target = options.target,
         .optimize = options.optimize,
+        .stdx_module = options.stdx_module,
+        .build_options = options.build_options,
+        .adapter_folder = directory,
+        .adapter_app = first_app_folder.getDirectory(),
     });
-    app.imports_add(program.root_module, options.stdx_module);
+    // The two are one application: what is no action is the same file.
+    for ([_][]const u8{ "schema.sql", "migrations", "tests" }) |path| {
+        const same = b.addSystemCommand(&.{
+            "diff",
+            "-r",
+            b.fmt("examples/first-app/{s}", .{path}),
+            b.fmt("examples/first-app-zig/{s}", .{path}),
+        });
+        same.setCwd(b.path("."));
+        same.has_side_effects = true;
+        same.expectExitCode(0);
+        steps.test_zig_adapter.dependOn(&same.step);
+    }
 
     const tests = test_add(b, .{
         .name = "adapter-test",
@@ -2587,6 +2631,48 @@ fn build_zig_adapter(
         refused.expect_errors = .{ .contains = words };
         steps.test_zig_adapter.dependOn(&refused.step);
     }
+}
+
+/// The cross-language replay (`src/adapter_replay.zig`): the TypeScript
+/// application on a real server, and each CALL it answered given to an
+/// adapter. Which adapter is what `options` says and nothing else: its
+/// folder, and that of the same application as it was built for it.
+fn build_adapter_replay(
+    b: *std.Build,
+    steps: struct { install: *std.Build.Step, test_adapter_replay: *std.Build.Step },
+    options: struct {
+        target: std.Build.ResolvedTarget,
+        optimize: std.builtin.OptimizeMode,
+        stdx_module: *std.Build.Module,
+        build_options: *std.Build.Step.Options,
+        adapter_folder: []const u8,
+        adapter_app: std.Build.LazyPath,
+    },
+) void {
+    const test_options = b.addOptions();
+    // What `src/project_tests.zig` starts a project with.
+    test_options.addOption([]const u8, "cli_exe", b.getInstallPath(cli_install_dir, "kissly"));
+    test_options.addOption([]const u8, "zig_exe", b.graph.zig_exe);
+    test_options.addOption([]const u8, "adapter_folder", options.adapter_folder);
+    test_options.addOptionPath("adapter_app", options.adapter_app);
+    const tests = test_add(b, .{
+        .name = "test-adapter-replay",
+        .root_source_file = b.path("src/adapter_replay.zig"),
+        .target = options.target,
+        .optimize = options.optimize,
+        // Its own: `project_tests.zig` is imported for its server.
+        .filters = &.{"adapter replay"},
+    });
+    tests.root_module.addImport("stdx", options.stdx_module);
+    tests.root_module.addOptions("test_options", test_options);
+    tests.root_module.addOptions("build_options", options.build_options);
+    tests.linkLibC();
+    const run = test_run(b, tests, "test-adapter-replay");
+    run.has_side_effects = true;
+    // As `test-project`'s: it builds a project.
+    run.addArg("--time-limit-s=600");
+    run.step.dependOn(steps.install);
+    steps.test_adapter_replay.dependOn(&run.step);
 }
 
 /// Each mistake of `packages/zig/test/mistakes.zig`, and its compile
@@ -2809,33 +2895,56 @@ const AdapterApp = struct {
     }
 };
 
-/// Scan the adapter's app and make its modules. The table of actions is
-/// put beside a copy of them, in the build's cache: a file imports its
-/// neighbours by path, so the table that imports them all is the root of
-/// one module with them.
+/// The program of an app's actions.
+fn adapter_program(
+    b: *std.Build,
+    comptime directory: []const u8,
+    app: *const AdapterApp,
+    options: AdapterOptions,
+) *std.Build.Step.Compile {
+    const program = b.addExecutable(.{
+        .name = "actions",
+        .root_source_file = b.path(directory ++ "/src/main.zig"),
+        .target = options.target,
+        .optimize = options.optimize,
+    });
+    app.imports_add(program.root_module, options.stdx_module);
+    return program;
+}
+
+/// Scan an app and make its modules. Its actions are copied into one
+/// folder of the build's cache, and the table of them beside the copies:
+/// a file imports its neighbours by path, so the table that imports them
+/// all is the root of one module with them.
 fn adapter_app(
     b: *std.Build,
     comptime directory: []const u8,
+    source: struct {
+        /// The folders of its actions, together one.
+        actions: []const []const u8,
+        operations: []const u8,
+    },
     options: AdapterOptions,
 ) AdapterApp {
-    const scan_dir = directory ++ "/app/src";
+    const copied = b.addWriteFiles();
+    for (source.actions) |path| _ = copied.addCopyDirectory(b.path(path), "", .{});
+    // Named by what is in it, so what reads it is run again when a file
+    // of it is another, or there is one more.
+    const actions = copied.getDirectory();
+
     const scan = b.addRunArtifact(options.scanner);
     scan.setCwd(b.path("."));
-    scan.addArgs(&.{ scan_dir, "--zig=process", "--registry-check" });
-    scan.addPrefixedFileArg("--registry=", b.path(directory ++ "/app/operations.json"));
+    scan.addDirectoryArg(actions);
+    scan.addArgs(&.{ "--zig=process", "--registry-check" });
+    scan.addPrefixedFileArg("--registry=", b.path(source.operations));
     const project_file = scan.addPrefixedOutputFileArg("--project-zig=", "project.generated.zig");
     _ = scan.addPrefixedOutputFileArg("--manifest=", "manifest.json");
     const table = scan.addPrefixedOutputFileArg("--actions-zig=", "actions.generated.zig");
-    // The scan reads the folder: it is run again when a file of it is
-    // another, or there is one more.
-    files_input_add(b, scan, scan_dir);
 
-    const source = b.addWriteFiles();
-    _ = source.addCopyDirectory(b.path(scan_dir), "", .{});
-    const actions_root = source.addCopyFile(table, "actions.generated.zig");
+    const module = b.addWriteFiles();
+    _ = module.addCopyDirectory(actions, "", .{});
+    const actions_root = module.addCopyFile(table, "actions.generated.zig");
 
-    // Of the files in the repository, and not of their copies: it reads
-    // them, so it is run again when one of them is another.
     const fingerprint = b.addRunArtifact(b.addExecutable(.{
         .name = "actions-fingerprint",
         .root_source_file = b.path(directory ++ "/fingerprint.zig"),
@@ -2844,10 +2953,9 @@ fn adapter_app(
     fingerprint.setCwd(b.path("."));
     fingerprint.addFileArg(project_file);
     fingerprint.addFileArg(table);
-    for ([_][]const u8{ scan_dir, directory ++ "/src" }) |path| {
-        fingerprint.addArg(path);
-        files_input_add(b, fingerprint, path);
-    }
+    fingerprint.addDirectoryArg(actions);
+    fingerprint.addArg(directory ++ "/src");
+    files_input_add(b, fingerprint, directory ++ "/src");
     const fingerprint_file = fingerprint.addOutputFileArg("fingerprint.generated.zig");
 
     const app: AdapterApp = .{
@@ -3373,6 +3481,8 @@ fn build_ci(
         build_ci_step(b, step_ci, &.{"test-adapter"});
         // The Zig sidecar's adapter, over a project of its own.
         build_ci_step(b, step_ci, &.{"test-zig-adapter"});
+        // The TypeScript application's CALLs, answered by that adapter.
+        build_ci_step(b, step_ci, &.{"test-adapter-replay"});
         build_ci_step(b, step_ci, &.{"test-install"});
         // Fuzz smoke — Linux-only for now (replay fuzzer has macOS file IO issues).
         // Fuzz smoke — all fuzzers use SimIO/FuzzIO, no platform-specific syscalls.

@@ -64,8 +64,10 @@ test "refused: args that end early, or go on" {
     var handle: Bytes = .{};
     item_call(&handle, "{}");
     item_row(&handle);
+    var one: Bytes = .{};
+    one_trip_call(&one);
     for ([_]struct { []const u8, *Bytes }{
-        .{ "route_prefetch", &route }, .{ "handle_render", &handle },
+        .{ "route_prefetch", &route }, .{ "handle_render", &handle }, .{ "handle_render", &one },
     }) |case| {
         const name, const call = case;
         const whole = try bytes.answer(name, call.slice());
@@ -100,10 +102,8 @@ test "refused: a method that is none" {
 }
 
 test "refused: a second trip with a section that is not built" {
-    const Section = enum { route, params, packs };
+    const Section = enum { params, packs };
     for ([_]struct { Section, []const u8 }{
-        .{ .route, "handle_render with a route section (a request of one trip) is not built " ++
-            "in the Zig sidecar" },
         .{ .params, "handle_render: parameters and no route section" },
         .{ .packs, "handle_render: packed files are not built in the Zig sidecar" },
     }) |case| {
@@ -112,7 +112,7 @@ test "refused: a second trip with a section that is not built" {
         call.context(0);
         call.int(u16, get_item, .big);
         call.int(u128, bytes.id, .little);
-        call.sized(if (section == .route) "\x00/items" else "");
+        call.sized(""); // No route section.
         call.sized(if (section == .params) "\x00" else "");
         call.sized("{}");
         call.sized(if (section == .packs) "\x00" else "");
@@ -494,7 +494,7 @@ test "refused: any CALL with some of its bytes others, and the next is answered"
     const rounds = 20_000;
     for (0..rounds) |_| {
         var call: Bytes = .{};
-        const name = call_any(&call, prng.int_inclusive(u8, 4));
+        const name = call_any(&call, prng.int_inclusive(u8, 5));
         for (0..prng.range_inclusive(u8, 1, 6)) |_| {
             // After the context half the time, where most is read.
             const least: usize = if (prng.boolean()) wire.operation_context_size else 0;
@@ -516,7 +516,7 @@ test "refused: any CALL with some of its bytes others, and the next is answered"
     // Both happened, often: the changes reach past the first check.
     try testing.expect(refusals > rounds / 4);
     try testing.expect(refusals < rounds * 9 / 10);
-    for (0..5) |kind| {
+    for (0..6) |kind| {
         var call: Bytes = .{};
         const name = call_any(&call, @intCast(kind));
         const result = try bytes.answer(name, call.slice());
@@ -552,9 +552,18 @@ fn call_any(call: *Bytes, kind: u8) []const u8 {
             call.cell(.{ .text = bytes.id_text });
             call.cell(.{ .integer = -5 });
         },
+        5 => one_trip_call(call),
         else => unreachable,
     }
     return if (kind < 2) "route_prefetch" else "handle_render";
+}
+
+/// A request of one trip for `get_item`, its parameters what its read
+/// binds.
+fn one_trip_call(call: *Bytes) void {
+    const params = [_]u8{ 1, 1, 3, 0, 32 } ++ bytes.id_text;
+    call.one_trip(0, get_item, 0, "/items/" ++ bytes.id_text, params, "");
+    item_row(call);
 }
 
 test "a status the build did not read is sent alone, for the server to refuse" {

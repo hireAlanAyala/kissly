@@ -463,6 +463,9 @@ const excluded_files = [_][]const u8{
     "src/integration_tests_address.zig",
     "src/integration_tests_saves.zig",
     "src/project_tests.zig",
+    // The cross-language replay: a binary of its own, run by
+    // `zig build test-adapter-replay`.
+    "src/adapter_replay.zig",
     // Imported by project_tests.zig, in its binary.
     "src/project_tests_fingerprint.zig",
     "src/project_tests_call_text.zig",

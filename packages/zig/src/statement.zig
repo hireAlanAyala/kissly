@@ -30,6 +30,12 @@ pub const Statement = struct {
         return memory.statements[statement.start..][0..statement.size];
     }
 
+    /// What is bound to it: their number, then each.
+    pub fn parameters(statement: Statement) []const u8 {
+        const all = statement.bytes();
+        return all[2 + std.mem.readInt(u16, all[0..2], .big) ..];
+    }
+
     /// Its SQL, for words about it.
     pub fn sql(statement: Statement) []const u8 {
         const all = statement.bytes();

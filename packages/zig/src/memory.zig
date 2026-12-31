@@ -22,13 +22,14 @@ const wire = protocol.wire;
 ///
 /// Why 4 MiB: the request's text is at most `cell_value_max` (64 KiB)
 /// of path and as much of body, each byte of which becomes three when it
-/// is not UTF-8 (384 KiB), and a query's parameters are decoded each in a
-/// copy of their own, on the first trip alone, which has no context; the
-/// data is written once and read once, a string of it copied when it holds
+/// is not UTF-8 (384 KiB); a query's parameters are decoded each in copies
+/// of their own, at most ten times its bytes (320 KiB: four parameters of
+/// a target the server's `max_header_size` holds to 8 KiB); the data is
+/// written once and read once, a string of it copied when it holds
 /// an escape, and a list of it grown by halves (under 1 MiB for 64 KiB of
 /// the shortest elements); the context
-/// is at most `context_size_max` (1 MiB). Twice what those come to. A
-/// page of it that no CALL touches is never the machine's.
+/// is at most `context_size_max` (1 MiB). A request of one trip has all
+/// of them, under 3 MiB. A page of it that no CALL touches is never the machine's.
 /// What an excess gets: the CALL fails, the limit named.
 /// Who checks: `alloc`, at each value.
 pub const arena_size = 4 * 1024 * 1024;
@@ -171,6 +172,14 @@ pub fn refuse_full() void {
 
 pub fn refused() ?*const Refusal {
     return if (refusal.class == null) null else &refusal;
+}
+
+/// Write zeros over the statements of a phase that is done with them: a
+/// request of one trip has a prefetch's and then a handle's.
+pub fn statements_clear() void {
+    assert(refused() == null);
+    @memset(statements[0..statements_used], 0);
+    statements_used = 0;
 }
 
 /// Write zeros over what the CALL used, for the next.

@@ -1,0 +1,52 @@
+{
+  "kit": 1,
+  "name": "zig",
+  "state": "active",
+  "language": "zig",
+  "version_oldest": 14,
+  "version_command": "\"${KIT_ORIGIN:-.}\"/../../zig/zig version",
+  "number_types": 2,
+  "endings": [
+    ".zig"
+  ],
+  "hand_off": "core",
+  "built": [],
+  "commands": {
+    "serve": "",
+    "replay": "framework/bin/actions replay",
+    "worker": "",
+    "benchmark": ""
+  },
+  "absent": {
+    "serve": "not built yet: it answers over a pipe and serves no server",
+    "worker": "not built yet: it runs no worker",
+    "benchmark": "not written yet"
+  },
+  "vectors": {
+    "param_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-adapter",
+    "random_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-adapter",
+    "query_param_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-adapter"
+  },
+  "declared": {
+    "clock": {
+      "answer": "no"
+    },
+    "randomness": {
+      "answer": "no"
+    },
+    "outside": {
+      "answer": "no"
+    },
+    "state": {
+      "answer": "no"
+    },
+    "one-core": {
+      "answer": "no",
+      "not": "the adapter does not link the core yet"
+    },
+    "nothing-added": {
+      "answer": "no",
+      "not": "its calls are not held to the one list yet"
+    }
+  }
+}
