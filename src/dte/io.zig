@@ -823,6 +823,40 @@ test "io: submit_queued gives the kernel the sends queued, and runs no completio
     try std.testing.expectEqual(@as(?i32, 6), send.result);
 }
 
+test "io: a submission Linux refuses for now is tried again, with nothing in the kernel" {
+    // Nothing is with the kernel: no receive, no timeout. A wait for a
+    // completion would have no end, and the answer would never leave.
+    if (builtin.target.os.tag != .linux) return error.SkipZigTest;
+    var test_case: InFlightTest = undefined;
+    try test_case.init();
+    defer test_case.io.deinit();
+    defer posix.close(test_case.client);
+    defer posix.close(test_case.server);
+
+    var send: InFlightTest.Result = .{};
+    var bytes: [8]u8 = undefined;
+    const callback = InFlightTest.Result.callback;
+    test_case.io.send(test_case.server, "answer", &send.completion, &send, callback);
+    try std.testing.expectEqual(@as(u32, 0), test_case.io.inner.ios_in_kernel);
+    test_case.io.inner.submit_faults_test = 3;
+    test_case.io.submit_queued();
+    try std.testing.expectEqual(@as(u32, 0), test_case.io.inner.submit_faults_test);
+    try std.testing.expectEqual(6, try posix.recv(test_case.client, &bytes, 0));
+    try std.testing.expectEqualStrings("answer", bytes[0..6]);
+
+    // And in a run that waits: its timeout is in the refused submission.
+    var second: InFlightTest.Result = .{};
+    test_case.io.send(test_case.server, "second", &second.completion, &second, callback);
+    test_case.io.inner.submit_faults_test = 3;
+    test_case.io.run_for_ns(1 * std.time.ns_per_ms);
+    try std.testing.expectEqual(@as(u32, 0), test_case.io.inner.submit_faults_test);
+    try test_case.run_until_done(&.{ &send, &second });
+    try std.testing.expectEqual(@as(?i32, 6), send.result);
+    try std.testing.expectEqual(@as(?i32, 6), second.result);
+    try std.testing.expectEqual(6, try posix.recv(test_case.client, &bytes, 0));
+    try std.testing.expectEqualStrings("second", bytes[0..6]);
+}
+
 test "io: submit_queued gives the answer over with many operations in the kernel" {
     // A busy server: more connections with a receive out than its
     // slots, its sidecars and any small number a rule could hide

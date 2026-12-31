@@ -8,6 +8,17 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 - [#242](https://github.com/hireAlanAyala/kissly/pull/242)
 
+  A submission Linux refuses for now no longer stops the server for good. When
+  `io_uring_enter` answers EAGAIN (no memory for the request) or EBUSY (completions it could
+  not post), TigerBeetle's IO, which is ours, waits for one completion and tries again. With
+  every client waiting for an answer whose send is in the refused submission, none comes: the
+  server answered nobody and read no signal until it was killed (seen with the errors
+  injected, before and after "answers leave together"). It now takes the completions that are
+  there and tries again, after 1 ms when there were none, and panics after 5 s of that, so
+  that it is started again (`flush_submissions`, `src/dte/io/linux.zig`).
+
+- [#242](https://github.com/hireAlanAyala/kissly/pull/242)
+
   Answers that are ready together leave together. An answer is no longer sent by a call of its
   own: its send is queued on the ring, and the server gives Linux what it queued when a look or
   a tick ends, in one entry (`IO.submit_queued`). On a rented machine with two processors and

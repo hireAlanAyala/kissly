@@ -109,6 +109,15 @@ both ends, and both were found by attack (2026-12-31).
   for: with all of them so held a large page is refused, as before.
   No memory.
 
+A third thing the attack found is older than this change and weighs
+more with it, since an answer now waits behind a submission where it
+used to leave by a call of its own: Linux refusing a submission for now
+(EAGAIN, EBUSY). TigerBeetle's answer, ours by copy, is to wait for one
+completion, and none comes when every client waits for an answer that
+is in the refused submission. The server now takes what completions
+there are and tries again, after 1 ms when there were none, for 5 s at
+most (`flush_submissions` in `io/linux.zig`).
+
 ## What it costs
 
 - A request written behind another on one connection is read when the

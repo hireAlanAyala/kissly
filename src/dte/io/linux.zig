@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const assert = std.debug.assert;
 const os = std.os;
 const posix = std.posix;
@@ -31,6 +32,11 @@ pub const IO = struct {
 
     /// Completions that are ready to have their callbacks run.
     completed: QueueType(Completion) = QueueType(Completion).init(.{ .name = "io_completed" }),
+
+    /// Ours, not TigerBeetle's, and for tests alone: how many of the next submissions are
+    /// answered as Linux answers one when it is short of memory (EAGAIN), without entering the
+    /// kernel. No other way makes Linux say it. Always zero outside a test.
+    submit_faults_test: u32 = 0,
 
     // TODO Track these as metrics:
     ios_queued: u32 = 0,
@@ -329,16 +335,45 @@ pub const IO = struct {
         }
     }
 
+    /// How long a submission Linux refuses for now (EAGAIN: no memory for it; EBUSY: completions
+    /// it could not post) is tried again before the server stops: `submit_retries_max` pauses of
+    /// `submit_retry_pause_ns`, 5 s. What it bounds: the time a server that can give Linux
+    /// nothing, so answers nobody and reads no signal, goes on. Why 5 s: what the guide's proxy
+    /// holds a visitor for while a server starts (`stop_wait.stop_wait_max_ms`); a shortage that
+    /// lasts longer is not one a retry gets through. What an excess gets: a panic, so that
+    /// whoever started the server starts another. Why 1 ms: a tenth of a tick, and a thousandth
+    /// of a processor while it lasts.
+    const submit_retry_pause_ns = 1 * std.time.ns_per_ms;
+    const submit_retries_max = 5_000;
+
     fn flush_submissions(self: *IO, wait_nr: u32, timeouts: *usize, etime: *bool) !void {
+        var retries: u32 = 0;
         while (true) {
-            const submitted = self.ring.submit_and_wait(wait_nr) catch |err| switch (err) {
+            const submitted = self.submit_and_wait(wait_nr) catch |err| switch (err) {
                 error.SignalInterrupt => continue,
-                // Wait for some completions and then try again:
                 // See https://github.com/axboe/liburing/issues/281 re: error.SystemResources.
                 // Be careful also that copy_cqes() will flush before entering to wait (it does):
                 // https://github.com/axboe/liburing/commit/35c199c48dfd54ad46b96e386882e7ac341314c5
+                //
+                // Ours, not TigerBeetle's, which waits here for one completion
+                // (`flush_completions(1, ...)`) and then tries again. That wait has no end when
+                // no completion can come without what is still to be submitted: every client
+                // waits for an answer whose send is in the queue, and the timeout that ends a
+                // `run_for_ns()` is in the queue too. The server then answered nobody and read
+                // no signal, for good (seen with EAGAIN and EBUSY injected, 2026-12-31). So:
+                // take the completions that are there, which is what frees Linux's memory and
+                // its completion queue, and try again; when there were none, after a pause.
                 error.CompletionQueueOvercommitted, error.SystemResources => {
-                    try self.flush_completions(1, timeouts, etime);
+                    const in_kernel = self.ios_in_kernel;
+                    try self.flush_completions(0, timeouts, etime);
+                    assert(self.ios_in_kernel <= in_kernel);
+                    if (self.ios_in_kernel == in_kernel) {
+                        retries += 1;
+                        if (retries > submit_retries_max) {
+                            @panic("io_uring: Linux took no submission for 5 s");
+                        }
+                        posix.nanosleep(0, submit_retry_pause_ns);
+                    }
                     continue;
                 },
                 else => return err,
@@ -349,6 +384,19 @@ pub const IO = struct {
 
             break;
         }
+    }
+
+    /// Ours: `ring.submit_and_wait()`, or the refusal a test asked for (`submit_faults_test`).
+    fn submit_and_wait(self: *IO, wait_nr: u32) !u32 {
+        if (builtin.is_test) {
+            if (self.submit_faults_test > 0) {
+                self.submit_faults_test -= 1;
+                return error.SystemResources;
+            }
+        } else {
+            assert(self.submit_faults_test == 0);
+        }
+        return self.ring.submit_and_wait(wait_nr);
     }
 
     fn enqueue(self: *IO, completion: *Completion) void {
