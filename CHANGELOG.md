@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#225](https://github.com/hireAlanAyala/kissly/pull/225)
+- [#227](https://github.com/hireAlanAyala/kissly/pull/227)
 
   The guide says how to find which function of yours makes an action slow, with Node's profiler.
 
