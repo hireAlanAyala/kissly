@@ -76,14 +76,6 @@ pub fn shared_memory(buf: *[path_max]u8, port: u16, region: SharedMemory) [:0]co
     }) catch unreachable;
 }
 
-/// The socket the processes a server starts for its handlers connect to,
-/// with no `--sidecar` (`sidecar_path_default` in main.zig): named by the
-/// server's port, so a test names it for its own server only.
-pub fn sidecar_socket(buf: *[path_max]u8, port: u16) [:0]const u8 {
-    assert(port > 0);
-    return std.fmt.bufPrintZ(buf, "/tmp/framework_sidecar_{d}.sock", .{port}) catch unreachable;
-}
-
 /// How many of the two regions of the server on `port` are there.
 pub fn shared_memory_count(port: u16) !u32 {
     var count: u32 = 0;

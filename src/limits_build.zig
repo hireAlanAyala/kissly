@@ -13,6 +13,7 @@ const check_kept = @import("check_kept.zig");
 const check_steps = @import("check_steps.zig");
 const check_units = @import("check_units.zig");
 const client_closure = @import("client_closure.zig");
+const data_folder = @import("data_folder.zig");
 const framework = @import("dte/limits.zig");
 
 pub const Group = framework.Group;
@@ -40,6 +41,17 @@ const met = [_]Limit{
         .what = "The files of handlers and what they import from the project, together",
         .why = "A project that reaches it imports code someone else wrote, which belongs in a " ++
             "package.",
+    },
+    .{
+        .group = .database,
+        .name = "data_folder.socket_folder_max",
+        .value = data_folder.socket_folder_max,
+        .unit = .bytes,
+        .what = "The path of the folder `--data` names, as it is given, when the server " ++
+            "starts the handlers' processes",
+        .why = "Their socket is a file in that folder, and the system gives a socket's whole " ++
+            "path 107 bytes. A longer one is refused at the start; a path counted from " ++
+            "where the server is started is as good as a whole one.",
     },
     framework.of(.tests, check_steps, "tests_max", .count, .{
         .what = "Tests of a project, the files of `tests/`",

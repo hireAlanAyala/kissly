@@ -41,11 +41,12 @@ does the work under every adapter (`decision-adapter-core.md`).
 | Rule | State |
 |---|---|
 | 1 | Holds: Node 22 or later (`node_major_min` in `src/project_tools.zig`), checked at the start |
-| 2 | **Does not hold: only Node 22 is tested.** Node 24 ran the speed comparison of 2026-12-28 and nothing else |
+| 2 | Holds from the first run of the workflow that has it: Node 22 and Node 26, the newest (long-term since 2026-10-28), run the adapter's tests, the example's build and all of `test-project` (`.github/workflows/ci.yml`; tidy fails a workflow that drops one). When 27 is out (2027-04-22), the 26 there becomes 27 |
 | 3 | Holds: the one compiled piece, `packages/ts/native/shm.c`, uses Node-API |
 | 4 | Partly: a misreading was mended in #180 (regular expressions). Nothing tries new syntax when a version comes out |
 | 5 | Three packages: `typescript` (23 MB), `tsx` with `esbuild` (12 MB), `@types/node` (3 MB). Newer versions of Node run much TypeScript without `tsx`: to be tried |
 | 7 | Being measured |
 
-- [ ] Node 24 beside 22 in the tests (`test-project`, the adapter's own).
+- [x] Node's newest beside 22 in the tests (`test-project`, the adapter's own):
+  26, not 24, which is no longer the newest.
 - [ ] Try whether `tsx` can go.

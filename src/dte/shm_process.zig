@@ -1796,3 +1796,302 @@ test "RequestsMap: a store into a request area faults, and mprotect cannot lift 
         std.posix.mprotect(request_area, std.posix.PROT.READ | std.posix.PROT.WRITE),
     );
 }
+
+// ---------------------------------------------------------------------
+// TODAY, AND WRONG: a known fault, on record
+// (`docs/plans/sidecar-core.md`, step 3; `docs/plans/adapter-kit.md`,
+// "A known hole"). Each test below asserts what this code does today
+// with a handler that was given up on and goes on writing. It should not
+// be so: whoever mends it breaks these tests, and turns each to what it
+// says must hold then.
+//
+// The fault: a handler writes its answer straight into the answer area,
+// whose address it is given, and the checksum is made from that area
+// afterwards (`call_answer`; `worker_finish`, which is `frame_write` into
+// the area, then `call_answer`; `worker_query`, which copies and then
+// sums the area). A handler that was given up on still has the address
+// when its slot is another CALL's. What it writes before that CALL's
+// checksum is stamped as good and taken; what it writes after is
+// refused, and the CALL that did nothing wrong fails.
+//
+// What must hold after step 3: a handler has no address of the area;
+// one function checks that the slot is still held, copies the answer
+// from the process's own memory and finishes; a handler given up on is
+// told it holds nothing, and changes nobody's answer. In both regions.
+//
+// Nothing here is decided by timing: one thread takes every step in
+// order. (Node's native code is held to the same in
+// `src/project_tests_handoff.zig` and `packages/ts/test/worker_slot_test.ts`,
+// and passes.)
+// ---------------------------------------------------------------------
+
+/// The request region: CALL A, taken and given up, finished with
+/// nothing; then CALL B on the same slot, taken. A's handler still has
+/// the answer area.
+const TestAbandoned = struct {
+    server: TestServer = .{},
+    process: *TestProcess,
+    slot: *TestBus.SlotPair,
+    area: []u8,
+    call_b: Call,
+
+    const value_a = "amount=1111";
+    const value_b = "amount=2222";
+
+    fn init(abandoned: *TestAbandoned) !void {
+        abandoned.server = .{};
+        abandoned.server.create();
+        const server = &abandoned.server;
+        const p = try std.testing.allocator.create(TestProcess);
+        p.* = .{ .id = 0x51 };
+        abandoned.process = p;
+        const slot = server.slot(0);
+        abandoned.slot = slot;
+
+        server.publish(0, 100, p.id);
+        const call_a = p.take(slot).call;
+        // What A's handler is given to write its answer in.
+        abandoned.area = &slot.response;
+        server.bus.release(0);
+        assert(call_cancelled(slot, call_a.assignment));
+        call_finish_nothing(slot, call_a.assignment, p.id);
+        server.bus.poll_responses();
+        assert(server.bus.slot_available(0));
+        assert(server.answers == 0);
+        assert(server.broken == 0);
+
+        server.publish(0, 101, p.id);
+        abandoned.call_b = p.take(slot).call;
+        assert(abandoned.call_b.assignment != call_a.assignment);
+    }
+
+    fn deinit(abandoned: *TestAbandoned) void {
+        abandoned.server.bus.deinit();
+        std.testing.allocator.destroy(abandoned.process);
+    }
+
+    /// A's handler runs on: its value, where an answer's value is.
+    fn handler_a_writes(abandoned: *TestAbandoned) void {
+        const value = abandoned.area[protocol.result_prefix_size..][0..value_a.len];
+        stdx.copy_disjoint(.exact, u8, value, value_a);
+    }
+};
+
+test "today, a known fault: an abandoned handler's bytes go out as another CALL's answer" {
+    var abandoned: TestAbandoned = undefined;
+    try abandoned.init();
+    defer abandoned.deinit();
+
+    const slot = abandoned.slot;
+    const call_b = abandoned.call_b;
+    const value = TestAbandoned.value_b;
+    // B's handler writes its answer; A's writes after it; B finishes.
+    const len = protocol.build_result(&slot.response, call_b.request_id, .success, value).?;
+    abandoned.handler_a_writes();
+    call_answer(slot, call_b.assignment, abandoned.process.id, @intCast(len));
+
+    // TODAY: taken, as B's answer, with a good checksum. After step 3:
+    // `amount=2222`.
+    const server = &abandoned.server;
+    server.bus.poll_responses();
+    try std.testing.expectEqual(@as(u32, 1), server.answers);
+    try std.testing.expectEqual(@as(u32, 0), server.broken);
+    const answer = server.answer_last[0..server.answer_last_len];
+    try std.testing.expectEqual(call_b.request_id, std.mem.readInt(u64, answer[1..9], .big));
+    try std.testing.expectEqualStrings(
+        TestAbandoned.value_a,
+        answer[protocol.result_prefix_size..],
+    );
+}
+
+test "today, a known fault: an abandoned handler's write after a finish fails that CALL" {
+    var abandoned: TestAbandoned = undefined;
+    try abandoned.init();
+    defer abandoned.deinit();
+
+    const slot = abandoned.slot;
+    const call_b = abandoned.call_b;
+    const value = TestAbandoned.value_b;
+    const len = protocol.build_result(&slot.response, call_b.request_id, .success, value).?;
+    call_answer(slot, call_b.assignment, abandoned.process.id, @intCast(len));
+    abandoned.handler_a_writes();
+
+    // TODAY: the checksum catches it, and B, which answered right, has no
+    // answer. After step 3: B's answer, `amount=2222`.
+    const server = &abandoned.server;
+    server.bus.poll_responses();
+    try std.testing.expectEqual(@as(u32, 0), server.answers);
+    try std.testing.expectEqual(@as(u32, 1), server.broken);
+}
+
+/// The worker region: run A, taken and stopped, finished with nothing and
+/// settled; then run B on the same slot, taken by the same process. A's
+/// function still has the answer area.
+const TestAbandonedRun = struct {
+    server: TestWorkersServer,
+    worker: *TestWorker,
+    index: u8,
+    slot: *TestWorkers.SlotPair,
+    area: []u8,
+    call_b: Call,
+
+    const id_a: u128 = 0x1111;
+    const id_b: u128 = 0x2222;
+
+    fn init(abandoned: *TestAbandonedRun) !void {
+        abandoned.server = TestWorkersServer.init();
+        const server = &abandoned.server;
+        const w = try std.testing.allocator.create(TestWorker);
+        w.* = .{ .id = 0x52 };
+        abandoned.worker = w;
+
+        const index = server.dispatch(w.id, 20);
+        const slot = server.slot(index);
+        const call_a = w.take(slot).call;
+        abandoned.area = &slot.response;
+        server.stop(index);
+        assert(call_cancelled(slot, call_a.assignment));
+        call_finish_nothing(slot, call_a.assignment, w.id);
+        try server.settled_expect(index, w.id);
+
+        const index_b = server.dispatch(w.id, 21);
+        assert(index_b == index);
+        abandoned.index = index;
+        abandoned.slot = slot;
+        abandoned.call_b = w.take(slot).call;
+        assert(abandoned.call_b.assignment != call_a.assignment);
+    }
+
+    fn deinit(abandoned: *TestAbandonedRun) void {
+        abandoned.server.deinit();
+        std.testing.allocator.destroy(abandoned.worker);
+    }
+
+    /// B's RESULT: the operation it names, and the id it names it for.
+    fn result_b(buf: []u8) []const u8 {
+        const len = protocol.build_worker_result(buf, .{ .named = .{
+            .operation = 5,
+            .id = id_b,
+            .data = "{}",
+        } });
+        return buf[0..len];
+    }
+
+    /// A's function runs on: its id, where a RESULT's id is
+    /// (`[tag][request id][flag][operation][id]`).
+    fn function_a_writes(abandoned: *TestAbandonedRun) void {
+        std.mem.writeInt(u128, abandoned.area[1 + 8 + 1 + 2 ..][0..16], id_a, .little);
+    }
+};
+
+test "today, a known fault: an abandoned run's bytes go out in another run's RESULT" {
+    var abandoned: TestAbandonedRun = undefined;
+    try abandoned.init();
+    defer abandoned.deinit();
+
+    const slot = abandoned.slot;
+    const call_b = abandoned.call_b;
+    var payload: [64]u8 = undefined;
+    const result = TestAbandonedRun.result_b(&payload);
+    // `worker_finish`, as its two steps: the RESULT written into the
+    // area, then `call_answer`. A's function writes between them, as a
+    // thread of it would.
+    const tag = @intFromEnum(protocol.CallTag.result);
+    const len = frame_write(&slot.response, tag, call_b.request_id, result);
+    abandoned.function_a_writes();
+    call_answer(slot, call_b.assignment, abandoned.worker.id, len);
+
+    // TODAY: B's run completes, for A's id. After step 3: for 0x2222.
+    var queries: u32 = 0;
+    const server = &abandoned.server;
+    server.poll(&TestEmptyStorage{ .queries = &queries });
+    const entry = server.wd.take_completed().?;
+    try std.testing.expectEqual(TestWorkers.Entry.ResultKind.named, entry.result_kind);
+    try std.testing.expectEqual(TestAbandonedRun.id_a, entry.result_id);
+    server.wd.release(entry);
+}
+
+test "today, a known fault: an abandoned run's write after a finish fails that run" {
+    var abandoned: TestAbandonedRun = undefined;
+    try abandoned.init();
+    defer abandoned.deinit();
+
+    const slot = abandoned.slot;
+    const call_b = abandoned.call_b;
+    var payload: [64]u8 = undefined;
+    const result = TestAbandonedRun.result_b(&payload);
+    const tag = @intFromEnum(protocol.CallTag.result);
+    worker_finish(slot, call_b.assignment, abandoned.worker.id, tag, call_b.request_id, result);
+    abandoned.function_a_writes();
+
+    // TODAY: the checksum catches it, and B's run, which answered right,
+    // is taken as a failure. After step 3: completed, for 0x2222.
+    var queries: u32 = 0;
+    const server = &abandoned.server;
+    server.poll(&TestEmptyStorage{ .queries = &queries });
+    const entry = server.wd.take_completed().?;
+    try std.testing.expectEqual(TestWorkers.Entry.RunFailure.answer_malformed, entry.run_failure);
+    server.wd.release(entry);
+}
+
+test "today, a known fault: an abandoned run's write after a QUERY fails that run's query" {
+    var abandoned: TestAbandonedRun = undefined;
+    try abandoned.init();
+    defer abandoned.deinit();
+
+    const slot = abandoned.slot;
+    const call_b = abandoned.call_b;
+    const w = abandoned.worker;
+    try std.testing.expectEqual(Stood.stood, w.query(slot, call_b, 1));
+    // A's function writes into B's QUERY, which stands: where its SQL is.
+    abandoned.area[1 + 8 + 2 + 2] ^= 0x01;
+
+    // TODAY: the checksum catches it; the query is not run, and B's run
+    // is taken as a failure. After step 3: the query is run.
+    var queries: u32 = 0;
+    const server = &abandoned.server;
+    server.poll(&TestEmptyStorage{ .queries = &queries });
+    try std.testing.expectEqual(@as(u32, 0), queries);
+    const entry = server.wd.take_cut_short().?;
+    try std.testing.expectEqual(TestWorkers.Entry.RunFailure.query_malformed, entry.run_failure);
+}
+
+test "call_take: a short CALL after a long one is the short one's bytes, and no more" {
+    var server: TestServer = .{};
+    server.create();
+    defer server.bus.deinit();
+
+    const p = try std.testing.allocator.create(TestProcess);
+    defer std.testing.allocator.destroy(p);
+
+    p.* = .{ .id = 0x53 };
+    // The process's buffer starts as another CALL's would leave it.
+    @memset(&p.buf, 0);
+
+    const slot = server.slot(0);
+    const long_args = try std.testing.allocator.alloc(u8, 4096);
+    defer std.testing.allocator.free(long_args);
+
+    @memset(long_args, 0xaa);
+    for ([_][]const u8{ long_args, "short" }, [_]u64{ 200, 201 }) |args, request_id| {
+        const request = server.bus.get_slot_request_buf(0).?;
+        const len = protocol.build_call(request, request_id, "handle_render", args).?;
+        server.bus.finalize_slot_send(0, @intCast(len), p.id);
+        const call = p.take(slot).call;
+        // Its frame is the process's own copy, from its first byte to the
+        // CALL's last; its args end where the CALL ends.
+        try std.testing.expect(call.frame.ptr == &p.buf);
+        try std.testing.expectEqual(len, call.frame.len);
+        try std.testing.expectEqualSlices(u8, args, call.args);
+        try std.testing.expect(call.args.ptr + call.args.len == call.frame.ptr + call.frame.len);
+        p.answer(slot, call);
+        server.bus.poll_responses();
+    }
+    try std.testing.expectEqual(@as(u32, 2), server.answers);
+    // TODAY: past the short CALL the buffer still holds the long one's
+    // bytes, and only the slice's length keeps a handler from them. The
+    // core's take clears them (`docs/plans/sidecar-core.md`; the rulings'
+    // 5): then this is 0.
+    const short_len = 1 + 8 + 2 + "handle_render".len + "short".len;
+    try std.testing.expectEqual(@as(u8, 0xaa), p.buf[short_len]);
+}

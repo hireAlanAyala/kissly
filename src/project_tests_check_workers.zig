@@ -500,13 +500,19 @@ test "scaffolded project: where no process can be held, check says so and goes o
 /// line of its request: it waits 20 seconds, removes a file of the project,
 /// writes one where temporary files go, reads the project's `.env`, and
 /// leaves a process behind.
+///
+/// `unlinkSync`, not `rmSync`: on a file system that is read only, Node
+/// 26's `rmSync` throws an error whose `code` is empty ("Unknown error:
+/// Read-only file system"; 26.15.1, seen with no framework), where Node
+/// 22's says `EROFS`. The file stays on both; `unlinkSync` says `EROFS`
+/// on both.
 const pay_reaches =
     \\  const fs = await import("node:fs");
     \\  const { spawn } = await import("node:child_process");
     \\  const began = Date.now();
     \\  await new Promise((done) => setTimeout(done, 20_000));
     \\  const seen: Record<string, unknown> = { waited: Date.now() - began };
-    \\  try { fs.rmSync("schema.sql"); seen.removed = "yes"; }
+    \\  try { fs.unlinkSync("schema.sql"); seen.removed = "yes"; }
     \\  catch (e: any) { seen.removed = e.code; }
     \\  fs.writeFileSync(`${process.env.TMPDIR}/note`, "x");
     \\  seen.note = fs.readFileSync(`${process.env.TMPDIR}/note`, "utf8");

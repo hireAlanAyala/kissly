@@ -25,6 +25,7 @@
 
 const std = @import("std");
 const paths = @import("dte/testing/paths.zig");
+const bridge_log = @import("dte/testing/bridge_log.zig");
 const PortHeld = @import("dte/testing/port_held.zig").PortHeld;
 const builtin = @import("builtin");
 const assert = std.debug.assert;
@@ -848,6 +849,7 @@ comptime {
     _ = @import("project_tests_whole_numbers.zig");
     _ = @import("project_tests_reasons.zig");
     _ = @import("project_tests_places.zig");
+    _ = @import("project_tests_handoff.zig");
     _ = @import("project_tests_write_places.zig");
     _ = @import("project_tests_guide.zig");
     _ = @import("project_tests_one_processor.zig");
@@ -4236,8 +4238,8 @@ test "scaffolded project: a `node` that is a process around node's own stops the
             _ = std.posix.waitpid(child.id, 0);
             return error.ServerNeverStopped;
         };
-        // What a server that exits leaves: its shared memory (and its
-        // socket, removed above).
+        // What a server that exits leaves: its shared memory (its
+        // socket is in the data's folder, and goes with it).
         // The port is the first line; what the processes it started
         // wrote to stdout follows it.
         const stdout_text = try std.fs.cwd().readFileAlloc(
@@ -4248,7 +4250,6 @@ test "scaffolded project: a `node` that is a process around node's own stops the
         const port_line = stdx.cut(stdout_text, "\n").?[0];
         const port = try std.fmt.parseInt(u16, port_line, 10);
         paths.shared_memory_remove(port);
-        socket_remove(port);
 
         const log_text = try std.fs.cwd().readFileAlloc(arena, log_path, 1 << 20);
         errdefer std.debug.print("{s}\n", .{log_text});
@@ -4631,12 +4632,6 @@ pub const Response = struct {
     }
 };
 
-/// The socket of the server on `port` (`sidecar_path_default`, main.zig).
-fn socket_remove(port: u16) void {
-    var buffer: [paths.path_max]u8 = undefined;
-    std.fs.deleteFileAbsolute(paths.sidecar_socket(&buffer, port)) catch {};
-}
-
 /// The project being served, by a process started in its directory:
 /// `kissly dev`, or the built server as a deployment starts it.
 /// What the process logs is in `dev.log`.
@@ -4645,6 +4640,9 @@ pub const ProjectServer = struct {
     project: []const u8,
     child: ?std.process.Child,
     port: u16,
+    /// Where this server's words begin in `dev.log`: a built server adds
+    /// to the file, after those of the ones before it.
+    log_from: u64 = 0,
 
     pub fn start(shell: *Shell, project: []const u8) !ProjectServer {
         return start_in(shell, project, ".");
@@ -4723,6 +4721,9 @@ pub const ProjectServer = struct {
         const arena = shell.arena.allocator();
         // A second start in the same project: not the first one's port.
         std.fs.cwd().deleteFile(try shell.fmt("{s}/port.txt", .{project})) catch {};
+        const log_from: u64 = if (std.fs.cwd().statFile(
+            try shell.fmt("{s}/dev.log", .{project}),
+        )) |stat| stat.size else |_| 0;
         // The port goes to a file of its own: it is the first line of
         // stdout, and the log is written to stderr at the same time.
         // Which processes paired is said in the log of `debug` alone
@@ -4744,7 +4745,13 @@ pub const ProjectServer = struct {
         child.stderr_behavior = .Ignore;
         try child.spawn();
 
-        var server = ProjectServer{ .shell = shell, .project = project, .child = child, .port = 0 };
+        var server = ProjectServer{
+            .shell = shell,
+            .project = project,
+            .child = child,
+            .port = 0,
+            .log_from = log_from,
+        };
         errdefer server.stop();
 
         const port_path = try shell.fmt("{s}/port.txt", .{project});
@@ -4918,8 +4925,15 @@ pub const ProjectServer = struct {
             std.posix.kill(child.id, std.posix.SIG.TERM) catch {};
             _ = child.wait() catch {};
             dev.child = null;
-            // What a killed server leaves, beside its shared memory.
-            socket_remove(dev.port);
+            // What a killed server leaves beside its shared memory, its
+            // socket, is in its data's folder: the next start on it takes
+            // its place.
+
+            // No test here plants an answer that is not its process's: a
+            // line of the bridge that says one fails the test, when it
+            // has ended (`dte/testing/bridge_log.zig`).
+            const log_path = dev.shell.fmt("{s}/dev.log", .{dev.project}) catch return;
+            bridge_log.check_file(std.testing.allocator, log_path, dev.log_from);
         }
     }
 

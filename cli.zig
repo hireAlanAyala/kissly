@@ -1973,6 +1973,8 @@ fn manifest_counts(gpa: std.mem.Allocator) !Counts {
 const ServerChild = struct {
     child: std.process.Child,
     port: u16,
+    /// The data's folder, as the server was given it: the caller's.
+    data: []const u8,
     shm_name_buf: [32]u8,
     shm_name_len: u8,
 
@@ -1997,6 +1999,7 @@ const ServerChild = struct {
         var server = ServerChild{
             .child = undefined,
             .port = 0,
+            .data = options.data,
             .shm_name_buf = undefined,
             .shm_name_len = 0,
         };
@@ -2137,12 +2140,11 @@ const ServerChild = struct {
         const workers = std.fmt.bufPrintZ(&name_buf, "/{s}-workers", .{server.shm_name()}) catch
             unreachable;
         _ = std.c.shm_unlink(workers.ptr);
-        // Named by the port as well (`sidecar_path_default` in main.zig).
-        var path_buf: [64]u8 = undefined;
-        const socket = std.fmt.bufPrint(&path_buf, "/tmp/framework_sidecar_{d}.sock", .{
-            server.port,
-        }) catch unreachable;
-        std.fs.deleteFileAbsolute(socket) catch {};
+        // In the data's folder (`sidecar_path_default` in main.zig); none
+        // was made in a folder whose name is too long for one.
+        var path_buf: data_folder.SocketPathBuffer = undefined;
+        const socket = data_folder.sidecar_socket_path(&path_buf, server.data) orelse return;
+        std.fs.cwd().deleteFile(socket) catch {};
     }
 };
 

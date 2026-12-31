@@ -37,6 +37,18 @@ fn wait_out(h: *TestHarness, wait: StopWait) !u32 {
     return error.TestUnexpectedResult;
 }
 
+/// The write every save of these tests makes: one row, which counts the
+/// saves that were committed. What a stop did is read from it, and not
+/// only from what the client was told.
+const save_sql = "INSERT INTO login_codes (email, code, expires_at) VALUES ('s', 's', 1) " ++
+    "ON CONFLICT DO UPDATE SET expires_at = expires_at + 1;";
+
+fn saves(h: *TestHarness) i64 {
+    const Count = struct { n: i64 };
+    const sql = "SELECT coalesce(sum(expires_at), 0) AS n FROM login_codes;";
+    return (h.storage.query(Count, sql, .{}) orelse unreachable).n;
+}
+
 fn answer(h: *TestHarness) ?sidecar_harness.SimIO.HttpResponse {
     if (h.io.read_response(http_slot)) |resp| return resp;
     return h.io.read_close_response(http_slot);
@@ -52,6 +64,7 @@ test "stop: asked at every tick of a save, the save is answered, and nothing is 
 
         h.connect_sidecar();
         h.connect_http();
+        h.sidecar.write_sql = save_sql;
         h.inject_post();
         for (0..ticks_before) |_| h.tick_all();
 
@@ -67,15 +80,24 @@ test "stop: asked at every tick of a save, the save is answered, and nothing is 
         const resp = answer(&h) orelse return error.TestUnexpectedResult;
         try resp.expect_ok();
         try std.testing.expect(h.io.clients[http_slot].server_closed);
+        // Saved, once, and its entry the log's last.
+        try std.testing.expectEqual(@as(i64, 1), saves(&h));
+        const op_saved = (try h.wal_entry_last()).op;
 
         // The stop itself, as a kill: the log is whole, and the next
         // server serves.
         try h.restart();
+        try std.testing.expectEqual(@as(i64, 1), saves(&h));
+        try std.testing.expectEqual(op_saved, (try h.wal_entry_last()).op);
         h.connect_sidecar();
         h.connect_http();
+        // The sidecar is a new one too, as after any restart.
+        h.sidecar.write_sql = save_sql;
         h.inject_post();
         const next = h.wait_response() orelse return error.TestUnexpectedResult;
         try next.expect_ok();
+        try std.testing.expectEqual(@as(i64, 2), saves(&h));
+        try std.testing.expectEqual(op_saved + 1, (try h.wal_entry_last()).op);
     }
 }
 
@@ -87,19 +109,32 @@ test "stop: killed at every tick of the wait, it is a crash like any other" {
 
         h.connect_sidecar();
         h.connect_http();
+        h.sidecar.write_sql = save_sql;
         h.inject_post();
         h.tick_all();
         const wait = ServerStopWait.begin(&h.server);
         for (0..ticks_waited) |_| _ = stop_tick(&h, wait, .answers);
+        // Killed with the save anywhere in its life. A save the client
+        // was told of is in the database; one it was not told of is
+        // there whole or not at all.
+        const told = if (answer(&h)) |resp| resp.is_ok() else false;
+        const saved = saves(&h);
+        try std.testing.expect(saved == 0 or saved == 1);
+        if (told) try std.testing.expectEqual(@as(i64, 1), saved);
 
         try h.restart();
         try std.testing.expect(!h.server.stopping);
         try std.testing.expect(h.server.accepting);
+        // The restart neither loses it nor makes it again.
+        try std.testing.expectEqual(saved, saves(&h));
         h.connect_sidecar();
         h.connect_http();
+        // The sidecar is a new one too, as after any restart.
+        h.sidecar.write_sql = save_sql;
         h.inject_post();
         const next = h.wait_response() orelse return error.TestUnexpectedResult;
         try next.expect_ok();
+        try std.testing.expectEqual(saved + 1, saves(&h));
     }
 }
 
@@ -110,6 +145,7 @@ test "stop: a handler that never answers ends the wait at its limit, and no soon
 
     h.connect_sidecar();
     h.connect_http();
+    h.sidecar.write_sql = save_sql;
     h.inject_post();
     h.tick_server();
     h.tick_server();
@@ -122,13 +158,19 @@ test "stop: a handler that never answers ends the wait at its limit, and no soon
         if (waited > stop_wait.stop_wait_max_ticks) return error.TestUnexpectedResult;
     }
     try std.testing.expect(waited + 1 >= stop_wait.stop_wait_max_ticks - 2);
+    // Never answered: never saved, before the restart or after it.
+    try std.testing.expectEqual(@as(i64, 0), saves(&h));
 
     try h.restart();
+    try std.testing.expectEqual(@as(i64, 0), saves(&h));
     h.connect_sidecar();
     h.connect_http();
+    // The sidecar is a new one too, as after any restart.
+    h.sidecar.write_sql = save_sql;
     h.inject_post();
     const next = h.wait_response() orelse return error.TestUnexpectedResult;
     try next.expect_ok();
+    try std.testing.expectEqual(@as(i64, 1), saves(&h));
 }
 
 test "stop: a connection that holds no request is let go, and no caller is taken" {

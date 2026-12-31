@@ -1959,3 +1959,165 @@ test "request deadline: a request waiting for a sidecar's handshake is answered 
 fn request_suspended(h: *TestHarness) bool {
     return h.server.suspended_head != null;
 }
+
+// ---------------------------------------------------------------------
+// A sidecar's start, its death and a request given up on, judged by what
+// the database and the log hold afterwards, and not only by what the
+// client was told. (A stop: `sim_sidecar_stop.zig`. Workers:
+// `sim_sidecar_workers.zig`.)
+// ---------------------------------------------------------------------
+
+/// The write a save of these tests makes: one row, which counts the
+/// saves that were committed.
+const save_sql = "INSERT INTO login_codes (email, code, expires_at) VALUES ('s', 's', 1) " ++
+    "ON CONFLICT DO UPDATE SET expires_at = expires_at + 1;";
+
+fn saves(h: *TestHarness) i64 {
+    const Count = struct { n: i64 };
+    const sql = "SELECT coalesce(sum(expires_at), 0) AS n FROM login_codes " ++
+        "WHERE email = 's';";
+    return (h.storage.query(Count, sql, .{}) orelse unreachable).n;
+}
+
+fn log_size(h: *TestHarness) !u64 {
+    return (try std.fs.cwd().statFile(h.wal_path)).size;
+}
+
+test "saved: a save sent before its process said READY is saved once, when it has" {
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true });
+    defer h.deinit();
+
+    // Connected, and no READY yet.
+    h.sidecar.connect();
+    h.run_until(TestHarness.sidecar_accepted);
+    h.sidecar.write_sql = save_sql;
+    h.connect_http();
+    const log_before = try log_size(&h);
+    h.inject_post();
+    for (0..10) |_| h.tick_all();
+    // Held: not answered, not run, not saved.
+    try std.testing.expect(h.io.read_response(TestHarness.http_slot) == null);
+    try std.testing.expect(h.io.read_close_response(TestHarness.http_slot) == null);
+    try std.testing.expectEqual(@as(u32, 0), h.sidecar.calls_processed);
+    try std.testing.expectEqual(@as(i64, 0), saves(&h));
+    try std.testing.expectEqual(log_before, try log_size(&h));
+
+    h.sidecar.inject_ready();
+    const resp = h.wait_response() orelse return error.TestUnexpectedResult;
+    try resp.expect_ok();
+    try std.testing.expectEqual(@as(i64, 1), saves(&h));
+    try std.testing.expect(log_before < try log_size(&h));
+    // Once: the start gives it to its process one time.
+    const log_saved = try log_size(&h);
+    for (0..50) |_| h.tick_all();
+    try std.testing.expectEqual(@as(u32, 1), h.sidecar.calls_processed);
+    try std.testing.expectEqual(@as(i64, 1), saves(&h));
+    try std.testing.expectEqual(log_saved, try log_size(&h));
+}
+
+test "saved: a save whose process died with it is saved by nobody; sent again, once" {
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true });
+    defer h.deinit();
+
+    h.connect_sidecar();
+    h.connect_http();
+    h.sidecar.write_sql = save_sql;
+    // The process has the CALL, and dies before it answers.
+    h.sidecar.enabled = false;
+    h.inject_post();
+    h.run_server_until(TestHarness.handler_pending);
+    const log_before = try log_size(&h);
+    h.sidecar.disconnect();
+    h.run_server_until(TestHarness.sidecar_disconnected);
+    const resp = h.wait_response() orelse return error.TestUnexpectedResult;
+    try resp.expect_failure(.nothing_applied);
+    try std.testing.expectEqual(@as(i64, 0), saves(&h));
+    try std.testing.expectEqual(log_before, try log_size(&h));
+
+    // The process started in its place answers what it is given, and is
+    // given nothing of the one that died.
+    h.sidecar_restart_as_new_process(&h.sidecar);
+    h.connect_sidecar();
+    h.sidecar.write_sql = save_sql;
+    for (0..50) |_| h.tick_all();
+    try std.testing.expectEqual(@as(u32, 0), h.sidecar.calls_processed);
+    try std.testing.expectEqual(@as(i64, 0), saves(&h));
+    try std.testing.expectEqual(log_before, try log_size(&h));
+
+    // The person sends it again: saved, once.
+    h.prepare_next_request();
+    h.inject_post();
+    const again = h.wait_response() orelse return error.TestUnexpectedResult;
+    try again.expect_ok();
+    try std.testing.expectEqual(@as(i64, 1), saves(&h));
+    try std.testing.expect(log_before < try log_size(&h));
+}
+
+test "saved: a save given up on at its time limit is not saved by the answer that comes late" {
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true });
+    defer h.deinit();
+
+    // The answer that comes late: a whole one, with a write, which a
+    // request that is waited for is saved by (the end of this test).
+    var late = try sidecar_harness.Answer.init(1);
+    defer late.deinit();
+
+    late.write(sidecar_harness.Answer.insert_sql, &.{ "late", "late" });
+    late.dispatches_deletes_none();
+    late.page(16);
+
+    h.connect_sidecar();
+    h.connect_http();
+    // The process is stuck in the handler, and its kill, when it is
+    // asked, has not landed: it runs on, as a process does for a while.
+    h.os.kills_held = true;
+    h.sidecar.enabled = false;
+    h.inject_post();
+    h.run_server_until(TestHarness.handler_pending);
+    const process = h.sidecar.process;
+    const index: usize = for (h.server.pipeline_slots, 0..) |*slot, slot_index| {
+        if (slot.stage == .handle_pending) break slot_index;
+    } else return error.TestUnexpectedResult;
+    const shm_slot = &h.server.shm_bus.region.?.slots[index];
+    const request_id = h.server.shm_bus.sent_request_ids[index];
+    const assignment = @atomicLoad(u64, &shm_slot.header.assignment, .seq_cst);
+    const log_before = try log_size(&h);
+
+    const ticks_before = h.server.tick_count;
+    const resp = h.wait_response() orelse return error.TestUnexpectedResult;
+    try resp.expect_failure(.nothing_applied);
+    try std.testing.expect(h.server.tick_count -% ticks_before >=
+        constants.sidecar_response_timeout_ticks);
+    try std.testing.expectEqualSlices(u64, &.{process}, h.kills());
+    try std.testing.expect(h.os.running(h.sidecar.os_serial) != null);
+    try std.testing.expectEqual(@as(i64, 0), sidecar_harness.rows_count(&h));
+
+    // Its handler returns after all: the answer to that very request,
+    // its checksum right, finished as any (`done = g`).
+    const len = protocol.build_result(&shm_slot.response, request_id, .success, late.data()).?;
+    shm_process.call_answer(shm_slot, assignment, process, @intCast(len));
+    for (0..50) |_| h.tick_server();
+    try std.testing.expectEqual(@as(i64, 0), sidecar_harness.rows_count(&h));
+    try std.testing.expectEqual(log_before, try log_size(&h));
+
+    // The kill lands, the slot is free, and still nothing of it is read.
+    h.os.kills_deliver();
+    for (0..50) |_| h.tick_server();
+    try std.testing.expectEqual(@as(i64, 0), sidecar_harness.rows_count(&h));
+    try std.testing.expectEqual(log_before, try log_size(&h));
+
+    // The same answer to a request that is waited for is saved: what
+    // refused it above was the give-up, and nothing in the answer.
+    h.connect_standby();
+    h.sidecar_b.handle_result_data = late.data();
+    h.prepare_next_request();
+    h.inject_post();
+    const waited = h.wait_response() orelse return error.TestUnexpectedResult;
+    try waited.expect_ok();
+    try std.testing.expectEqual(@as(i64, 1), sidecar_harness.rows_holding(&h, "late", "late"));
+    try std.testing.expectEqual(@as(i64, 1), sidecar_harness.rows_count(&h));
+    try std.testing.expect(log_before < try log_size(&h));
+}
