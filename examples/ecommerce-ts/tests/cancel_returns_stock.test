@@ -6,7 +6,7 @@ ann POST /products {"id": "$chair", "name": "Chair", "price_cents": 4500, "inven
     -> create_product ok
 ann POST /orders {"id": "$order", "items": [{"product_id": "$lamp", "quantity": 2}, {"product_id": "$chair", "quantity": 3}]}
     -> create_order ok
-charge_payment $order ends payment_declined {"reason": "card refused"}
+charge_payment $order ends payment_declined {"key": "$order", "reason": "card refused"}
     given {"amount": 17498, "key": "$order"}
     -> ok
 expect SELECT name, inventory FROM products ORDER BY name

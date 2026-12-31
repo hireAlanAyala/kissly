@@ -195,6 +195,18 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
   The guide says how to find which function of yours makes an action slow, with Node's profiler.
 
+- [#239](https://github.com/hireAlanAyala/kissly/pull/239)
+
+  The example shop charges a card once where a power cut could make it charge twice. A machine that
+  loses its power can keep a retry of a payment and lose the server's record of it. The next start
+  then ends the attempt before it again, and the shop took that old decline for the new attempt's.
+
+  - The worker gives `payment_declined` the key of its attempt, and the action ignores a decline of
+    another attempt than the order's. The order is `unknown` an hour later, and a person's retry
+    sends the key that was charged.
+  - The rule for a project of yours: an action that ends one of several attempts is told which, and
+    compares it. The state of the row is not enough.
+
 - [#228](https://github.com/hireAlanAyala/kissly/pull/228)
 
   The example shop finds an order whose charge was lost. A machine that loses its power can keep the

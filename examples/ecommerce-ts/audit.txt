@@ -85,7 +85,7 @@ rule     page_load_dashboard ok  src/page_load_dashboard.ts             reached 
 rule     page_load_login ok  src/page_load_login.ts                     reached by code_once.test, logout_everywhere.test
 rule     payment_charged ignored  src/payment_charged.ts                NOT REACHED
 rule     payment_charged ok  src/payment_charged.ts                     reached by cancel_charged.test, charge_lost.test, charge_not_lost.test and more
-rule     payment_declined ignored  src/payment_declined.ts              NOT REACHED
+rule     payment_declined ignored  src/payment_declined.ts              reached by late_decline.test, once
 rule     payment_declined ok  src/payment_declined.ts                   reached by cancel_returns_stock.test, confirm_paid.test, ended_not_charged.test and more
 rule     payment_failed not_found  src/payment_failed.ts                NOT REACHED
 rule     payment_failed ignored  src/payment_failed.ts                  NOT REACHED
@@ -381,6 +381,7 @@ reads    orders.payment_status payment_charged  src/payment_charged.ts  in its S
 reads    orders.payment_status payment_declined  src/payment_declined.ts  in its SQL
 reads    orders.payment_status payment_failed  src/payment_failed.ts    in its SQL
 reads    orders.payment_status retry_payment  src/retry_payment.ts      in its SQL
+reads    orders.charge_key payment_declined  src/payment_declined.ts    in its SQL
 reads    orders.charge_key retry_payment  src/retry_payment.ts          in its SQL
 reads    orders.charge_id get_order  src/get_order.ts                   in its SQL
 reads    orders.email_status get_order  src/get_order.ts                in its SQL
@@ -515,9 +516,9 @@ step     orders.status cancelled                                        NEVER LE
 step     orders.payment_status (new) -> charging create_order           seen in cancel_charged.test, cancel_returns_stock.test, charge_not_lost.test and more
 step     orders.payment_status charging -> paid payment_charged         seen in cancel_charged.test, charge_lost.test, charge_not_lost.test and more
 step     orders.payment_status charging -> declined payment_declined    seen in cancel_returns_stock.test, confirm_paid.test, ended_not_charged.test and more
-step     orders.payment_status charging -> unknown mark_lost_charges    seen in charge_lost.test, charge_not_lost.test
+step     orders.payment_status charging -> unknown mark_lost_charges    seen in charge_lost.test, charge_not_lost.test, late_decline.test
 step     orders.payment_status charging -> unknown payment_failed       seen in cancel_charged.test, fail_charged.test, retry_same_charge.test
-step     orders.payment_status declined -> charging retry_payment       seen in confirm_paid.test, order_keeps_price.test, page_retry.test and more
+step     orders.payment_status declined -> charging retry_payment       seen in confirm_paid.test, late_decline.test, order_keeps_price.test and more
 step     orders.payment_status unknown -> charging retry_payment        seen in cancel_charged.test, charge_lost.test, charge_not_lost.test and more
 step     orders.payment_status ""                                       NEVER ENTERED in a test
 step     orders.payment_status paid                                     NEVER LEFT in a test
