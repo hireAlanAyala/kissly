@@ -2532,6 +2532,11 @@ fn ci_workflow_mistake(text: []const u8) ?[]const u8 {
         return "a half of `ci -- test` is not run";
     }
 
+    // The halves of `dry-run`, each a step's.
+    if (mem.count(u8, text, "\n        of: [coverage, devhub]\n") != 1) {
+        return "a half of `dry-run` is not run";
+    }
+
     if (ci_workflow_events_mistake(text)) |mistake| return mistake;
     if (ci_workflow_retry_mistake(text)) |mistake| return mistake;
 
@@ -2570,6 +2575,7 @@ const ci_workflow_jobs = [_][2][]const u8{
         "needs.changes.outputs.suite == 'short' || needs.changes.outputs.suite == 'full'",
     },
     .{ "test-arm64", "needs.changes.outputs.suite == 'full'" },
+    .{ "test-arm64-core", "needs.changes.outputs.suite == 'full'" },
     .{ "rust", "needs.changes.outputs.suite == 'full'" },
     .{ "handoff", "needs.changes.outputs.suite == 'full'" },
     .{ "clients", "needs.changes.outputs.suite == 'full'" },
@@ -2745,6 +2751,8 @@ test "tidy ci workflow: a lost part is seen" {
         // What a landing waits for, and what may stop it.
         .{ "test-project, dry-run]", "test-project]" },
         .{ "needs: [changes, smoke, test, test-arm64, ", "needs: [changes, smoke, test, " },
+        .{ "test-arm64, test-arm64-core, ", "test-arm64, " },
+        .{ "of: [coverage, devhub]", "of: [devhub]" },
         .{ "'failure') || contains", "'cancelled') || contains" },
         .{ "suite != 'words' }}\n        run: exit 1", "suite != 'words' }}\n" },
         .{ "pull_request.number || github.ref }}", "pull_request.number || 'main' }}" },
