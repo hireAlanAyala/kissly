@@ -114,53 +114,57 @@ fn benchmark_run(shell: *Shell, project: []const u8, shared: bool) ![]const u8 {
     return result.stdout;
 }
 
-pub fn check(shell: *Shell, project: []const u8) !void {
+/// Every visitor with a product of its own: all three rates.
+pub fn check_own(shell: *Shell, project: []const u8) !void {
     assert(std.fs.path.isAbsolute(project));
     const program_path = try shell.fmt("{s}/{s}", .{ project, program_name });
     try std.fs.cwd().writeFile(.{ .sub_path = program_path, .data = program });
     defer std.fs.cwd().deleteFile(program_path) catch {};
 
-    // Every visitor with a product of its own: all three rates.
-    {
-        const said = try benchmark_run(shell, project, false);
-        errdefer std.debug.print("\nbenchmark said:\n{s}\n", .{said});
-        try std.testing.expect(std.mem.indexOf(u8, said, "\nthe program: 16,060 requests a " ++
-            "round from 20 visitors, ") != null);
-        for ([_][]const u8{ "reads     ", "writes    ", "the mix   " }) |kind| {
-            const line = try line_of(said, kind);
-            errdefer std.debug.print("\nthe line: {s}\n", .{line});
-            try std.testing.expect(std.mem.indexOf(u8, line, " a second") != null);
-            // A rate, or one that is at least: a number of requests.
-            const number = line[
-                kind.len + @as(usize, if (std.mem.startsWith(
-                    u8,
-                    line[kind.len..],
-                    "at least ",
-                )) "at least ".len else 0)
-            ];
-            try std.testing.expect(std.ascii.isDigit(number));
-        }
-        // Workers were asked for by every order, and none ran.
-        try std.testing.expect(std.mem.indexOf(u8, said, "\n              workers were not " ++
-            "run, and their failure actions were\n") != null);
+    const said = try benchmark_run(shell, project, false);
+    errdefer std.debug.print("\nbenchmark said:\n{s}\n", .{said});
+    try std.testing.expect(std.mem.indexOf(u8, said, "\nthe program: 16,060 requests a " ++
+        "round from 20 visitors, ") != null);
+    for ([_][]const u8{ "reads     ", "writes    ", "the mix   " }) |kind| {
+        const line = try line_of(said, kind);
+        errdefer std.debug.print("\nthe line: {s}\n", .{line});
+        try std.testing.expect(std.mem.indexOf(u8, line, " a second") != null);
+        // A rate, or one that is at least: a number of requests.
+        const number = line[
+            kind.len + @as(usize, if (std.mem.startsWith(
+                u8,
+                line[kind.len..],
+                "at least ",
+            )) "at least ".len else 0)
+        ];
+        try std.testing.expect(std.ascii.isDigit(number));
     }
-    // Visitors who share a product the first made: the answers are the
-    // program's at one connection alone.
-    {
-        const said = try benchmark_run(shell, project, true);
-        errdefer std.debug.print("\nbenchmark said:\n{s}\n", .{said});
-        for ([_][]const u8{ "writes    at least ", "the mix   at least " }) |start| {
-            const line = try line_of(said, start);
-            errdefer std.debug.print("\nthe line: {s}\n", .{line});
-            try std.testing.expect(std.mem.endsWith(u8, line, " a second      at 1 connection: " ++
-                "with 2, the answers were not the program's"));
-        }
-        try std.testing.expect(std.mem.indexOf(u8, said, "\n              create_order `ok` ") !=
-            null);
-        try std.testing.expect(std.mem.indexOf(u8, said, ". One visitor needs what another " ++
-            "made: put it in --rows\n") != null);
-        // Reads change nothing, whoever made what.
-        const reads = try line_of(said, "reads     ");
-        try std.testing.expect(std.mem.indexOf(u8, reads, " a second") != null);
+    // Workers were asked for by every order, and none ran.
+    try std.testing.expect(std.mem.indexOf(u8, said, "\n              workers were not " ++
+        "run, and their failure actions were\n") != null);
+}
+
+/// Visitors who share a product the first made: the answers are the
+/// program's at one connection alone.
+pub fn check_shared(shell: *Shell, project: []const u8) !void {
+    assert(std.fs.path.isAbsolute(project));
+    const program_path = try shell.fmt("{s}/{s}", .{ project, program_name });
+    try std.fs.cwd().writeFile(.{ .sub_path = program_path, .data = program });
+    defer std.fs.cwd().deleteFile(program_path) catch {};
+
+    const said = try benchmark_run(shell, project, true);
+    errdefer std.debug.print("\nbenchmark said:\n{s}\n", .{said});
+    for ([_][]const u8{ "writes    at least ", "the mix   at least " }) |start| {
+        const line = try line_of(said, start);
+        errdefer std.debug.print("\nthe line: {s}\n", .{line});
+        try std.testing.expect(std.mem.endsWith(u8, line, " a second      at 1 connection: " ++
+            "with 2, the answers were not the program's"));
     }
+    try std.testing.expect(std.mem.indexOf(u8, said, "\n              create_order `ok` ") !=
+        null);
+    try std.testing.expect(std.mem.indexOf(u8, said, ". One visitor needs what another " ++
+        "made: put it in --rows\n") != null);
+    // Reads change nothing, whoever made what.
+    const reads = try line_of(said, "reads     ");
+    try std.testing.expect(std.mem.indexOf(u8, reads, " a second") != null);
 }

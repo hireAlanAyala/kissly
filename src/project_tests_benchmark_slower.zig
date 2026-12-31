@@ -5,9 +5,9 @@
 //!
 //! The plant is large, so that the test does not need a quiet machine:
 //! `list_products` answers in about a tenth of a millisecond, and the
-//! loop planted in it takes milliseconds. Three rounds say `SLOWER` of
-//! what is near twice as slow at the least (`benchmark_verdict.zig`,
-//! `separation_min`); this is tens of times.
+//! loop planted in it takes a millisecond or two. Three rounds say
+//! `SLOWER` of what is near twice as slow at the least
+//! (`benchmark_verdict.zig`, `separation_min`); this is many times.
 //!
 //! The program sends one request after the other, so each request's
 //! time is its action's own. `get_product`, which is not touched, is
@@ -43,10 +43,13 @@ const program =
 const handler_path = "src/list_products.ts";
 const handle_before = "export function handle(_ctx: HandleContext): string {\n  return \"ok\";\n}";
 
-/// The same answer, after work that takes milliseconds.
+/// The same answer, after a millisecond or two of work, which every
+/// request of every round pays. Of two sizes tried (2026-12-31): over
+/// three times this passed the test's ten minutes on GitHub's machines;
+/// a third of it was `cannot say` on a machine with a load of 47.
 const handle_planted = "export function handle(_ctx: HandleContext): string {\n" ++
     "  let sum = 0;\n" ++
-    "  for (let index = 0; index < 4000000; index++) sum += Math.sqrt(index);\n" ++
+    "  for (let index = 0; index < 1200000; index++) sum += Math.sqrt(index);\n" ++
     "  return sum > 0 ? \"ok\" : \"ok\";\n" ++
     "}";
 
