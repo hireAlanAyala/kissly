@@ -6,6 +6,10 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#225](https://github.com/hireAlanAyala/kissly/pull/225)
+
+  The guide says how to find which function of yours makes an action slow, with Node's profiler.
+
 - [#222](https://github.com/hireAlanAyala/kissly/pull/222)
 
   The mistakes a new person makes first are said where they are, with the cure.
