@@ -14,8 +14,8 @@ parameters.
 What is missing, each answered with a failure that says so, or not offered by the
 types:
 
-- `kissly new` and `benchmark` for a project of Zig (the other commands work:
-  `examples/first-app-zig` with a `.framework` beside its `src/`);
+- `kissly new` for a project of Zig (the other commands work: `examples/first-app-zig` with a
+  `.framework` beside its `src/`);
 - in `audit.txt`, the list `kissly check` writes: the asserts of an action, and whether a test
   ran them. They are the language's own, and nobody is told when one runs. SQL that is in a
   helper, or made of more than texts of the file, is not in it either, which it says;

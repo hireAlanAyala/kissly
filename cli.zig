@@ -165,7 +165,6 @@ pub fn main() !u8 {
     }
     try command_check(gpa);
     project_enter();
-    if (command_zig_unready(gpa)) return 1;
     try server_forward(gpa);
     if (try check_arguments(gpa)) |check| {
         defer gpa.free(check.tests);
@@ -244,34 +243,6 @@ fn project_enter() void {
     assert(argv.len >= 2); // `command_check`.
     if (std.mem.eql(u8, std.mem.span(argv[1]), "new")) return;
     _ = project_root.enter();
-}
-
-/// The commands that run a project's actions in a way its Zig program does
-/// not do yet.
-const commands_zig_unready = [_][]const u8{"benchmark"};
-
-/// Whether the command is one of those, in a project of Zig: then that is
-/// said. Its help is printed as for any project.
-fn command_zig_unready(gpa: std.mem.Allocator) bool {
-    const argv = std.os.argv;
-    const name = std.mem.span(argv[1]);
-    for (commands_zig_unready) |command| {
-        if (std.mem.eql(u8, name, command)) break;
-    } else return false;
-    for (argv[2..]) |argument| {
-        if (std.mem.eql(u8, std.mem.span(argument), "--help")) return false;
-        if (std.mem.eql(u8, std.mem.span(argument), "-h")) return false;
-    }
-    if (!path_exists(project_root.settings_name)) return false;
-    if (!actions_zig(gpa)) return false;
-    command_error.write(stderr, .language_unready, "`kissly {s}` does not work for actions " ++
-        "written in Zig yet\n" ++
-        "  = why: Zig is new here, and not official: `kissly dev`, `build` and `start` are " ++
-        "what it has\n" ++
-        "  = help: a project in TypeScript has every command: `kissly new --ts my-app`\n", .{
-        name,
-    }) catch {};
-    return true;
 }
 
 /// Whether the project's actions are Zig: a `.zig` file is in src/. With
@@ -1576,7 +1547,7 @@ fn benchmark_build(gpa: std.mem.Allocator, into: []const u8) !void {
     lock.release();
     const generated = try Generated.init(arena_state.allocator(), into, .{
         .development = false,
-        .zig = false,
+        .zig = actions_zig(gpa),
     });
     const kind: toolchain.Kind = .{
         .program = .server,

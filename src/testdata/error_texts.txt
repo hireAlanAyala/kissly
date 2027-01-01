@@ -1,9 +1,5 @@
 # cli.zig
 
-error[language_unready]: `kissly {s}` does not work for actions written in Zig yet
-  = why: Zig is new here, and not official: `kissly dev`, `build` and `start` are what it has
-  = help: a project in TypeScript has every command: `kissly new --ts my-app`
-
 error[command_unknown]: `{s}` is not a command
   = help: write `kissly {s}`
 

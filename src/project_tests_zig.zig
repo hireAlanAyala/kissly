@@ -249,3 +249,28 @@ fn repl_played(shell: *Shell, project: []const u8) !void {
         "{ message : You voted for Milk. }\n2 steps played\n",
     }, &.{});
 }
+
+const benchmark_program =
+    \\const at = "http://" + process.env.ADDRESS;
+    \\for (let turn = 0; turn < 1050; turn++) await (await fetch(at + "/")).text();
+    \\
+;
+
+// The build it makes is timed with the program of the actions beside it.
+// How long a request took is not looked at, only that it was answered.
+test "zig project: benchmark times its requests" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const project = try project_make(shell, &tmp);
+    try tmp.dir.writeFile(.{ .sub_path = "load.mjs", .data = benchmark_program });
+    const timed = try run(shell, project, &.{
+        "benchmark", "--against=none", "--rows=none", "--rounds=1", "--", "node", "load.mjs",
+    });
+    try project_tests.replay_expect(timed, 0, &.{"list_items "}, &.{});
+}
