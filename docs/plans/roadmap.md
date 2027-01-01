@@ -259,6 +259,7 @@ Wanted, and after everything above.
 | What a user gets | Asked | Now | Page |
 |---|---|---|---|
 | Every request kept in a bucket and not on the server, with copies of the database: any past moment is brought back, and one request run again in it. First settled: a person who asks to be deleted, and data that must be private | owner, 2027-01-01 | an idea, saved | requests-in-a-bucket.md |
+| One person is deleted from the past, in the copies and the kept requests too, while the site runs, and the rest can still be replayed. After the line above | owner, 2027-01-01 | an idea, saved | delete-from-history.md |
 
 ## Small things
 

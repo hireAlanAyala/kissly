@@ -91,21 +91,4 @@ log of writes**, which keeps every value for ever and cannot be cut. It is ruled
 - A tool that would use the live site's data (a test from real requests, a migration tried
   on a copy) works without it too, and says what it did not look at.
 
-**Rewriting history** (the owner's question, the same day: "if we delete by rewriting
-history can we replay? And can this be done while writing more history?"). Thought, not
-designed:
-
-- It can be done while the site runs. Files of the past are finished: a new one is written
-  beside the old one and takes its place. The person is deleted from the live database
-  first, so that no later file holds them again.
-- Each copy of the database is given the same deletion the live one was. That is ordinary
-  SQL.
-- In the saves and the requests the person's values are replaced and not taken out. Taken
-  out, later saves no longer fit: an order without its customer, a stock that is wrong.
-- What was rewritten is another history. Saves still apply. A request that looked at a
-  replaced value may answer something else, so each rewritten record says that it is one,
-  and replay says it too.
-- The server cannot know whose data a record holds. The developer's code would say what to
-  replace, and a name in somebody's notes is missed, as with a key for each person.
-- **Simpler, and it needs nothing rewritten**: make a new copy after the deletion, and end
-  every older file. It costs the past before that day. Recommended first.
+**Taking one person out of the past**: [its own plan](delete-from-history.md), far ahead too.

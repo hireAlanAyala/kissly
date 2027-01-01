@@ -3589,3 +3589,11 @@ on the disk. For later: after the first outside person.
   copy it, read the copy back, write one record that says "in the bucket", and only then
   delete it here. Stopped before the record, it lives on the disk and the copy is waste;
   after it, in the bucket and the file here is waste. No moment needs a person.
+
+## Far ahead (owner, 2027-01-01)
+
+Nothing waits for these, and they wait for everything above.
+
+- [ ] Every request in a bucket, with copies of the database: `requests-in-a-bucket.md`.
+- [ ] One person deleted from the past, and the rest still replayed: `delete-from-history.md`.
+  The simple way first: delete, make a new copy, end the older files.
