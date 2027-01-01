@@ -241,13 +241,13 @@ sentence is about the action, the worker or the cron it names.
 | `no_room` | there was no room for what it asked for | wait until the work before it is done: a worker that takes long holds its place |
 | `no_log` | it dispatches a worker, and the server keeps no log now | look in the server's log for why it stopped, then start the server again |
 | `send_failed` | it could not be given to its handlers | wait until they run again: the server's log says what stopped them |
-| `sidecar_closed` | the process that runs its handlers ended before it answered | the server's log has what the process said last: a callback that threw, `process.exit`, or no memory left |
+| `sidecar_closed` | the process that runs its handlers ended before it answered | the server's log has what the process said last: a callback that threw, `process.exit`, a panic in Zig, or no memory left |
 | `time_limit` | it gave no answer in 5 s | look for a loop that does not end, or work for a worker. One process runs one action at a time, so it may have been another's |
 | `worker_failed` | it threw | correct your code there. The run is not made again |
 | `worker_result_too_large` | its result was larger than a worker's may be | name less in it, and save the rest |
 | `worker_queries_too_many` | it asked more queries than a worker may | ask for several rows in one query, with `queryAll` |
 | `worker_deadline` | it was not done in the time it has | give what it calls a time limit of its own, or the worker longer, with `// timeout` |
-| `worker_process_ended` | the process that runs it ended before it was done | the server's log has what the process said last: a callback that threw, `process.exit`, or no memory left |
+| `worker_process_ended` | the process that runs it ended before it was done | the server's log has what the process said last: a callback that threw, `process.exit`, a panic in Zig, or no memory left |
 | `worker_server_restarted` | the server was started again before it was done | look at what it does outside, as a payment, before it is asked for again: it may have been done |
 | `refusal_unkept` | it wrote, and then refused without `keep: true` | refuse before the first write, or give `keep: true` to save what it wrote |
 | `items_undeliverable` | its answer is for the page's script, and no script asked | answer with the whole page, `page.html(markup, {})`, when `ctx.call` is null: no call of the page's script asked |

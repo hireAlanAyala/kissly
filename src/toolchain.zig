@@ -28,6 +28,8 @@ const assert = std.debug.assert;
 
 const XzStreamType = @import("xz_stream.zig").XzStreamType;
 
+const stdx = @import("stdx");
+
 const log = std.log.scoped(.toolchain);
 
 pub const zig_version = "0.14.1";
@@ -539,12 +541,14 @@ pub fn server_build(arena: std.mem.Allocator, options: struct {
     if (options.actions) |folder| {
         assert(std.fs.path.isAbsolute(folder));
         try argv.append(arena, try std.fmt.allocPrint(arena, "-Dactions={s}", .{folder}));
+        // What it says goes through this process, so it sees no terminal.
+        if (std.io.getStdErr().isTty()) try argv.appendSlice(arena, &.{ "--color", "on" });
     }
     var child = std.process.Child.init(argv.items, arena);
     child.stdin_behavior = .Ignore;
     child.stdout_behavior = .Inherit;
-    child.stderr_behavior = .Inherit;
-    const term = child.spawnAndWait() catch |err| {
+    child.stderr_behavior = if (options.actions == null) .Inherit else .Pipe;
+    const term = compiler_wait(arena, &child) catch |err| {
         log.err("could not run the compiler {s}: {s}", .{ options.zig_exe, @errorName(err) });
         return error.CompilerDidNotRun;
     };
@@ -552,6 +556,32 @@ pub fn server_build(arena: std.mem.Allocator, options: struct {
         .Exited => |code| if (code != 0) return error.ServerBuildFailed,
         else => return error.ServerBuildFailed,
     }
+}
+
+/// Run it to its end. What it says of an action names the developer's own
+/// file, and not the copy that was compiled.
+fn compiler_wait(arena: std.mem.Allocator, child: *std.process.Child) !std.process.Child.Term {
+    try child.spawn();
+    if (child.stderr) |said| {
+        const stderr = std.io.getStdErr().writer();
+        var line: std.ArrayListUnmanaged(u8) = .empty;
+        var buffer: [16 * 1024]u8 = undefined;
+        while (true) {
+            const size = said.read(&buffer) catch break;
+            try line.appendSlice(arena, buffer[0..size]);
+            // Whole lines, as they come, and at the end what is left.
+            const end = if (size == 0)
+                line.items.len
+            else if (std.mem.lastIndexOfScalar(u8, line.items, '\n')) |last|
+                last + 1
+            else
+                continue;
+            stdx.copied_path.write(stderr, line.items[0..end]) catch {};
+            line.replaceRangeAssumeCapacity(0, end, "");
+            if (size == 0) break;
+        }
+    }
+    return child.wait();
 }
 
 // =====================================================================

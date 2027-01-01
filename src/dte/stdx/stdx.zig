@@ -30,6 +30,7 @@ pub const flags = @import("flags.zig").parse;
 pub const FlagsError = @import("flags.zig").Name;
 pub const near = @import("near.zig").find;
 pub const panic_bounded = @import("panic.zig");
+pub const copied_path = @import("copied_path.zig");
 pub const Part = @import("part.zig").Part;
 pub const parse_flag_value_fuzz = @import("flags.zig").parse_flag_value_fuzz;
 pub const memory_lock_allocated = @import("mlock.zig").memory_lock_allocated;

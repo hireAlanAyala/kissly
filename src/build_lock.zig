@@ -181,6 +181,25 @@ pub fn copy(gpa: std.mem.Allocator, to: []const u8) !bool {
     return true;
 }
 
+/// The program of a project's Zig actions, in a build's `bin/` and in a
+/// copy.
+pub const actions_name = "actions";
+
+/// `copy`, of a project of Zig: what runs its actions is one program,
+/// built into `bin`. The compiler puts another in its place by renaming,
+/// so the copy is whole.
+pub fn copy_actions(bin: []const u8, to: []const u8) !void {
+    const cwd = std.fs.cwd();
+    try cwd.deleteTree(to);
+    var to_dir = try cwd.makeOpenPath(to, .{});
+    defer to_dir.close();
+
+    var from_dir = try cwd.openDir(bin, .{});
+    defer from_dir.close();
+
+    try from_dir.copyFile(actions_name, to_dir, actions_name, .{});
+}
+
 /// A folder one command has for as long as it runs.
 pub const Folder = struct {
     lock: BuildLock,

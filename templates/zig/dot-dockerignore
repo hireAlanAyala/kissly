@@ -1,0 +1,7 @@
+.git
+# Databases and logs of the machine that builds the image.
+**/site.db*
+# The server `kissly dev` runs: every check on, not what ships.
+framework/dev
+# The guide, for whoever builds the project.
+framework/guide
