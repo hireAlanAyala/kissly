@@ -924,7 +924,19 @@ commit". In the order of what they can cost a user:
     computer and in a test.
   - [ ] The build refuses a query that reads a whole table, unless the query says it is
     meant. That is the usual cause, and `audit.txt` only lists it today (`reads all of`).
-  Being designed; built after the Rust adapter has landed.
+  Designed the same day. The limit: 1,000,000 steps for the reads of one prefetch, for the
+  writes of one handle, and for one read of a worker; about 60,000 reads by a key. What goes
+  over it fails alone, with nothing saved. Looking costs about 10 ns a statement, measured
+  on SQLite by itself: 0.3% of the smallest read, nothing to be seen on a page of 50 rows.
+  The whole server is measured before it lands. Two single steps that nothing can stop are
+  closed beside it: emptying a table, and counting one.
+  The mark: `{ whole: "staff" }`, naming the table. Of about 440 of our own statements the
+  rule refuses 47: about 37 are better with an index, about 10 need the mark.
+  - [ ] `OWNER:` every read takes options, `{}` when it says nothing, as every write does now?
+    337 calls in our own code change. Recommended now, before anybody else has code.
+- [ ] **SQLite is brought to one version.** The code we compile is 3.49.2 and the header
+  beside it says 3.53.0, both since they were put there. Before the limit is built: its
+  tests hold exact counts of steps, which a new version may change.
 - [ ] **No other program writes while the server runs.** Needs a design.
 - [ ] **Damage in the database file is found.** Not designed. First question: what a
   checksum for each page costs, and when to look.
