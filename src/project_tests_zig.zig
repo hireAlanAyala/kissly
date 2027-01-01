@@ -260,7 +260,15 @@ fn rule_broken(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
     const again = try run(shell, project, &.{ words.next().?, words.next().?, words.next().? });
     try project_tests.replay_expect(again, 2, &.{
         "panic: a second vote",
-        vote_path ++ ":",
+        "\n" ++ vote_path ++ ":",
+    }, &.{});
+    try dir.writeFile(.{ .sub_path = vote_path, .data = source });
+
+    // The compiler, too, names the file that is edited and not its copy.
+    try project_tests.handler_edit(shell, dir, vote_path, "fetched.vote !=", "fetched.votes !=");
+    const refused = try run(shell, project, &one_vote);
+    try project_tests.replay_expect(refused, 1, &.{
+        "\n" ++ vote_path ++ ":36:24: error: no field named 'votes' in struct",
     }, &.{});
     try dir.writeFile(.{ .sub_path = vote_path, .data = source });
 }

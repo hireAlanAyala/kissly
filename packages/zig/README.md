@@ -182,10 +182,19 @@ for that adapter; it knows no language.
 The pages are in that. Kissly's build compiles the client code in a page
 (`<script type="kissly">`, `{{name}}`) and adds the engine to it, in a copy of the actions,
 `framework/run/`, each line where it was; the program is compiled from the copy, and its
-fingerprint is the copy's. The files you edit are never written. So the Zig compiler and a
-panic name a file under `framework/run/`: yours has the path without it, and the same line.
-In this repository only `examples/first-app-zig` is built with that step
-(`src/adapter_scan.zig`); a server that serves its pages is still missing.
+fingerprint is the copy's. The files you edit are never written. The compiler and a panic's
+stack name your file, and the same line: `kissly` and the program write its path in place
+of the copy's (`src/dte/stdx/copied_path.zig`).
+
+Three things of Zig's own are not in that copy, or not read:
+
+- an `@import` of a `.zon` file, which the build refuses. A text in it could reach a page
+  unchecked; the build would have to read it as it reads a `.zig` file's strings;
+- an `@embedFile` of a file outside `src/`, which the compiler says is not there. The build
+  would have to follow it as it follows an import. One inside `src/` is there;
+- a page's first value, `sig title = {s};`, in a print whose text is a `const` of another
+  file. The build refuses it. It would have to follow the name there, and two prints of one
+  text may give it values of two kinds.
 
 Where the two are not one application: a body `create_item` cannot read makes the
 TypeScript route throw, and the Zig route answer null; a name that is no text is made
