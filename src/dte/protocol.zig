@@ -43,7 +43,7 @@ const http = @import("http.zig");
 /// to raise per project (the value is in the cross-language vectors).
 /// It sizes no buffer: the writes share the handle answer's one budget
 /// (`handle_answer_max` in `sidecar_answer.zig`). Why 21: the protocol's
-/// number, kept by the limits decision (`docs/plans/limits.md`).
+/// number, kept by the limits decision (`docs/internal/decision-bounded-work.md`).
 /// An answer with more is refused whole, nothing of it applied: the
 /// server checks it when it reads the RESULT
 /// (`parse_writes_section_into_slot`); the SDK is to refuse the 22nd
@@ -53,7 +53,7 @@ pub const writes_max = 21;
 /// Maximum SQL string length in a single query/write. What it bounds:
 /// the SQL of one statement, on the wire (a u16 length) and in the log.
 /// Why 4 KiB: the longest statement a handler writes by hand is far
-/// shorter, and the limits decision (`docs/plans/limits.md`) keeps it.
+/// shorter, and the limits decision (`docs/internal/decision-bounded-work.md`) keeps it.
 /// SQL over it, or empty, never reaches the database. Who checks, on
 /// each path:
 /// - a sidecar's write: the server refuses the handle answer whole when
@@ -80,7 +80,7 @@ pub const table_name_reserved_prefix = "framework_";
 /// its SQL may name (SQLite counts `?300` as 300), and the most values
 /// sent with it. What it bounds: the parameter count, one byte on the
 /// wire and in the log. Why 255: that byte, the limits decision's
-/// number (`docs/plans/limits.md`). What SQL over it gets: from a
+/// number (`docs/internal/decision-bounded-work.md`). What SQL over it gets: from a
 /// sidecar or a worker, the statement fails as a query or write the
 /// database refused (a failed prefetch, a failed write that rolls the
 /// request back, a failed worker query), never a number cut to a byte;
@@ -489,7 +489,7 @@ comptime {
 /// set count. Why 16: a page reads a few things; a prefetch that needs
 /// more is a design problem for the handler (a query per item belongs
 /// in one `IN (...)`), not a cap to raise. The limits decision
-/// (`docs/plans/limits.md`) lowered the protocol's 20 to the 16 the
+/// (`docs/internal/decision-bounded-work.md`) lowered the protocol's 20 to the 16 the
 /// build and the SDK already held, so that every side agrees. What a
 /// prefetch with more gets, and who checks:
 /// - one the build can read (every prefetch of a native handler, and a
@@ -749,7 +749,7 @@ pub const CallTag = enum(u8) {
 /// Version 8 gave each value in a row set its own type tag, and took
 /// the type out of a column's descriptor: a NULL, or a value of another
 /// type than the first row's, was misread.
-/// Version 9 is the limits (`docs/plans/limits.md`): a prefetch
+/// Version 9 is the limits (`docs/internal/decision-bounded-work.md`): a prefetch
 /// declares at most 16 queries (`queries_max`, 20 before), its
 /// declarations are at most `declarations_max` bytes, and the server
 /// refuses a RESULT past a limit whole. The later steps of that series
@@ -1092,7 +1092,7 @@ pub const SqlFault = enum(u8) {
 /// the SDK's `assert` was given false; on a server started with
 /// `--development` it stops the server once its record is written
 /// (`Server.assertion_stop`). `limit`: the SDK refused something at a
-/// call, a limit of the wire's (`docs/guide/limits.md`); its text names
+/// call, a limit of the wire's (`docs/guide/reference-limits.md`); its text names
 /// the limit. `call_unreadable`: the SDK could not read the CALL, and ran
 /// no handler code. Each is its own cause in the failure record
 /// (`failure_record.Cause.of_class`). None of them costs the process

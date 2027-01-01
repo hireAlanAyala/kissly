@@ -9,7 +9,7 @@
 //!
 //! **Any call can be slow, and can end in `cannot_tell`.** It means what
 //! it says: not "no". What was tried on a real provider
-//! (`docs/plans/pack-r2.md`):
+//! (`docs/internal/decision-pack.md`):
 //!
 //! - A put that failed, was cut, or was answered with an error may have
 //!   saved the file. Eight puts at once on one name: nobody was told

@@ -5,7 +5,7 @@
 //! The person names the place, and the framework names the files. Which
 //! disk the data is on, and what is backed up, is a question a business
 //! has; which files a database is made of is not one
-//! (`docs/plans/keep-the-data.md`).
+//! (`docs/internal/decision-database.md`).
 //!
 //! Each refusal is a way saved rows were lost, or could be: a folder that
 //! a deployment replaces, a disk that was not mounted, a file system that

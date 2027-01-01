@@ -1,5 +1,5 @@
 //! Rows kept from before a rule changed, which a test begins from
-//! (`docs/plans/tests-from-kept-rows.md`):
+//! (`docs/internal/decision-test-format.md`):
 //!
 //!     test: a booking made in January keeps January's terms
 //!

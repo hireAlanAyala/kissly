@@ -1,7 +1,7 @@
 //! The store of packed files that a real site uses: a bucket of a cloud
 //! provider with S3's interface (Cloudflare R2, AWS). It holds nothing;
 //! the bucket does. What the provider was seen to do is in
-//! `docs/plans/pack-r2.md`, and each rule here is a line of it.
+//! `docs/internal/decision-pack.md`, and each rule here is a line of it.
 //!
 //! The contract's calls never wait, and a call to a provider does, so
 //! each is made by one of a few threads. They share with the server only

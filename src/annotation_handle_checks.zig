@@ -6,9 +6,10 @@
 //! reach (`refusal_after_write_check`), and that each write that can
 //! miss says its rows (`write_rows_check`), and that the handle ends by
 //! returning (`return_missing_check`): the rules of
-//! `docs/plans/audit-build-1.md`, section 2, that need the handle's control flow and not only its
-//! words. In a file of its own because the scanner and its body checks
-//! are near the 256 KiB a file may have (tidy, "tidy no large blobs").
+//! `docs/internal/decision-build-rules.md`, "Rules on a handler", that
+//! need the handle's control flow and not only its words. In a file of
+//! its own because the scanner and its body checks are near the 256 KiB
+//! a file may have (tidy, "tidy no large blobs").
 //!
 //! A sidecar's `[render]` is read by the same walk (`render_read`), for
 //! which statuses it tests; what is made of them is

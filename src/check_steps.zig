@@ -1,5 +1,5 @@
 //! A written test (`tests/*.test`): its steps as data, the text's parser
-//! and its printer. The format is the owner's (`docs/plans/action-tests.md`):
+//! and its printer. The format is the owner's (`docs/internal/decision-test-format.md`):
 //!
 //!     test: the stock is back after a cancel
 //!

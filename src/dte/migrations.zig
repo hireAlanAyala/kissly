@@ -512,7 +512,7 @@ pub const room_help = "make room on that disk (`df -h` shows what is free), then
 
 /// The way out of a database that cannot be used. No text says to delete,
 /// move or copy a file of one: rows were lost by doing what one of ours
-/// said (`docs/plans/keep-the-data.md`). The command moves what is there
+/// said (`docs/internal/decision-database.md`). The command moves what is there
 /// aside, all of it together.
 pub const Restore = struct {
     folder: []const u8,

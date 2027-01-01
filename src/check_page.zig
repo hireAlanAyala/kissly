@@ -1,6 +1,6 @@
 //! The text a person reads on a page, from the bytes the server sent:
 //! what `shows` and `hides` of a written test look at
-//! (`docs/plans/action-tests.md`).
+//! (`docs/internal/decision-test-format.md`).
 //!
 //! Not the bytes themselves. `shows "Tom & Jerry"` would not find
 //! `Tom &amp; Jerry` in them, and a `hides` of it would pass on the page
