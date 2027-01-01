@@ -122,7 +122,21 @@ READY from the socket, and gives CALLs through the shared memory. Then:
 - `wakes`: the request after that rest is answered within ten seconds,
   with the same bytes as before. Nobody passes by sleeping through it.
 
-An adapter built on the shared core gets both from the core's wait, and is
+Two things about a served process that an author should know before the
+first run:
+
+- **Every CALL has a request id of its own.** A server never gives two
+  CALLs in a row the same id, and the shared core does not run a CALL that
+  has the id of the one it ran last: it finishes it with no answer. The
+  kit gives a new id with each CALL when it serves. Over the replay pipe
+  every CALL has the one id, so a replay command must not refuse a
+  repeated id.
+- **When the socket closes, the process exits by itself.** The protocol
+  asks that it exits and names no code: TypeScript's ends with 1, a C
+  client of the core with 0, and both are right. What is NOT MET is a
+  process still there ten seconds later, or one that a signal ended.
+
+An adapter built on the shared core sleeps and wakes by the core's wait, and is
 asked all the same. The app block of `adapter.json` names the command
 beside `build` and `replay`; without it the three rules are NOT MET.
 
