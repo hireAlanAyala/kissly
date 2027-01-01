@@ -120,8 +120,10 @@ const actions_header =
     \\
 ;
 
-/// The statuses a Zig handle in a process chooses by an expression, added
-/// to those it writes out (`annotation_zig_phases.statuses_chosen`).
+/// The statuses of a Zig handle in a process: those of the answers it
+/// returns, and `ok` (`annotation_zig_phases.statuses_chosen`). They take
+/// the place of what was read of its text, in which any `.status = .x`
+/// counted, an answer's or not.
 pub fn statuses_chosen(
     arena: std.mem.Allocator,
     source: []const u8,
@@ -129,7 +131,10 @@ pub fn statuses_chosen(
     statuses: *scanner.StatusSet,
 ) error{OutOfMemory}!void {
     if (!handle.zig_in_process) return;
-    for (try zig_phases.statuses_chosen(arena, source, handle)) |name| statuses.add(name);
+    const names = try zig_phases.statuses_chosen(arena, source, handle) orelse return;
+    statuses.* = .{};
+    statuses.add("ok");
+    for (names) |name| statuses.add(name);
 }
 
 /// Write the table of actions the Zig adapter is compiled with
