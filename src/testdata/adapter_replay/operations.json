@@ -10,5 +10,8 @@
   "count_votes": 8,
   "votes_counted": 9,
   "count_failed": 10,
-  "sweep_votes": 11
+  "sweep_votes": 11,
+  "keep_photo": 12,
+  "show_photo": 13,
+  "drop_photo": 14
 }

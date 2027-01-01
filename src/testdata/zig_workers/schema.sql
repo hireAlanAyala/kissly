@@ -7,3 +7,11 @@ CREATE TABLE jobs (
   reason TEXT NOT NULL DEFAULT '',
   swept INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE TABLE files (
+  id TEXT PRIMARY KEY,
+  visitor TEXT NOT NULL,
+  file TEXT NOT NULL,
+  small TEXT NOT NULL DEFAULT '',
+  failed TEXT NOT NULL DEFAULT ''
+);
