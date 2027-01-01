@@ -22,7 +22,6 @@
 //        {"aborted": true}                           its `// timeout` passed
 //        {"waits": ms}                               after that, it began a wait
 //        {"end": {"kind": "named", "action", "data"}}
-//        {"end": {"kind": "none"}}
 //        {"end": {"kind": "threw", "text"}}
 //
 // A run is what the worker host makes of a CALL (worker_host.ts): the
@@ -80,7 +79,7 @@ export type Said =
   | { aborted: true }
   | { waits: number }
   | { settled: true }
-  | { end: { kind: "named"; action: string; data: string } | { kind: "none" } |
+  | { end: { kind: "named"; action: string; data: string } |
       { kind: "threw"; text: string } };
 
 export type QueryAnswer = { ok: true; rows: string } | { ok: false; text: string };
@@ -159,9 +158,9 @@ export class WorkerRun {
     let end: Extract<Said, { end: unknown }>["end"];
     try {
       const ctx = { id, data: JSON.parse(data), signal: this.controller.signal };
-      await runWorker(scope, entry.fn as (ctx: unknown, db: unknown) => unknown, ctx, db);
-      const call = scope.call;
-      end = call === null ? { kind: "none" } : {
+      const call = await runWorker(
+        scope, entry.fn as (ctx: unknown, db: unknown) => unknown, ctx, db);
+      end = {
         kind: "named", action: actionName(registry.OperationValues, call.operation),
         data: decoder.decode(call.data),
       };

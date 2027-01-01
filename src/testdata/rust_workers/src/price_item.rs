@@ -28,8 +28,8 @@ pub fn price_item(ctx: &WorkerCtx<Price>, db: &mut WorkerDb) -> Named {
             let gone = Priced { cents: 0, name: String::new() };
             return Named::action(action::priced, ctx.id, gone);
         }
-        // The server stopped the run: nothing it names is taken.
-        Err(QueryError::Stopped) => return Named::none(),
+        // The server stopped the run: nothing it ends with is sent.
+        Err(QueryError::Stopped) => panic!("stopped"),
         Err(QueryError::Failed(why)) => panic!("{why}"),
     };
     assert!(item.name.len() as i64 == ctx.data.length);

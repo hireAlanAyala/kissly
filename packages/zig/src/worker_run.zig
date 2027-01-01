@@ -17,7 +17,6 @@
 //!        {"query": {"mode", "sql", "count", "params": hex}}
 //!        {"file": "pack"}                          it asked for a file
 //!        {"end": {"kind": "named", "action", "data"}}
-//!        {"end": {"kind": "none"}}
 //!        {"end": {"kind": "threw", "text"}}
 //!        {"settled": true}
 //!
@@ -278,7 +277,8 @@ fn end_write(writer: anytype, result: ?[]const u8) !void {
     const frame = wire.parse_sidecar_frame(bytes).?;
     assert(frame.tag == .result);
     switch (wire.parse_worker_result(frame.payload).?) {
-        .none => try writer.writeAll("{\"end\":{\"kind\":\"none\""),
+        // The adapter never writes it (`worker.Runner.run_call`).
+        .none => unreachable,
         .named => |named| {
             const name = @tagName(@as(project.Operation, @enumFromInt(named.operation)));
             try writer.print("{{\"end\":{{\"kind\":\"named\",\"action\":\"{s}\",", .{name});

@@ -147,7 +147,7 @@ fn every_frame_is_checked() {
         checked += 1;
     }
     assert!(checked == frames.len());
-    assert!(checked == 34);
+    assert!(checked == 33);
 }
 
 fn context_check(frame: &Fields, prefix: &str, context: &call::Context) {
@@ -393,10 +393,6 @@ fn result_frame(frame: &Fields) {
 
 fn worker_result(frame: &Fields, out: &mut Vec<u8>, request_id: u64) {
     let operation = u16::try_from(frame.int("worker_result.operation")).unwrap();
-    if operation == 0 {
-        answer::worker_none(out, request_id);
-        return;
-    }
     let data = frame.text("worker_result.data");
     let id = frame.id("worker_result.id");
     answer::worker_named(out, request_id, operation, id, &data).unwrap();
@@ -773,8 +769,10 @@ fn worker_end_check(name: &str, result: Json, read: &WorkerResultRead, end: &[u8
     let mut out = Vec::new();
     match read {
         WorkerResultRead::None => {
+            // Read by the server, as a failed run; no run of this SDK
+            // can end so (`Named`), and nothing here writes it.
             assert!(text("kind") == "none", "{name}");
-            answer::worker_none(&mut out, 1);
+            return;
         }
         WorkerResultRead::Named { operation, .. } => {
             let id = u128::from_str_radix(text("id"), 16).expect("hex");

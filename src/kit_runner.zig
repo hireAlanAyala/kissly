@@ -738,6 +738,7 @@ const Run = struct {
                 .serve = run.asks("served") or run.asks("sleeps") or run.asks("wakes") or
                     run.asks("hand-off") or run.asks("after-bug") or
                     run.asks("failure"),
+                .worker = run.asks("says-worker"),
                 .memory = run.options.long and run.asks("memory"),
                 // The run of the adapter itself keeps; a control's never does.
                 .keep_write = run.options.report == .write and run.narrowed.rules == null and

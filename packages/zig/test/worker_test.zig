@@ -208,12 +208,26 @@ test "worker: a run asks its queries in turn and names its action" {
     try testing.expectEqualStrings("{\"words\":3,\"beside\":2}", named.data);
 }
 
-test "worker: a run that names no action has ended, and names none" {
+test "worker: a run that returned and named no action has failed, and says so" {
     var job: Bytes = .{};
     job_rows(&job, "kept", 0);
-    var server: Server = .{ .answers = &.{.{ .rows = job.slice() }} };
-    const result = try run(&server, "{\"text\":\"\"}");
-    try testing.expectEqual(wire.WorkerResult.none, result.?);
+    var others: Bytes = .{};
+    others.rows(&.{"id"}, 0);
+    var server: Server = .{
+        .answers = &.{ .{ .rows = job.slice() }, .{ .rows = others.slice() } },
+    };
+    try failed_expect(
+        try run(&server, "{\"text\":\"1 2 3 4 5\"}"),
+        .threw,
+        "returned without naming an action",
+    );
+    try testing.expectEqual(forked.How.returned, how);
+
+    // Nothing to count is an answer, which it names.
+    server = .{ .answers = &.{.{ .rows = job.slice() }} };
+    const named = (try run(&server, "{\"text\":\"\"}")).?.named;
+    try testing.expectEqual(operation("job_counted"), named.operation);
+    try testing.expectEqualStrings("{\"words\":0,\"beside\":0}", named.data);
 }
 
 test "worker: an error it returns is a failed run, by the error's name" {

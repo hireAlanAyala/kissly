@@ -86,6 +86,8 @@ pub fn count_words(ctx: t.WorkerContext(Work), db: *t.ReadDb) !void {
 // timeout 2s
 // failed .job_failed
 pub fn sum_nothing(ctx: t.WorkerContext(Work), db: *t.ReadDb) !void {
+    // A run that returns and names no action has failed.
+    if (std.mem.eql(u8, ctx.data.text, "/say nothing")) return;
     // Its read gives no row that is there: the database cannot answer
     // it, or the run's time is up before it is asked. What this worker
     // does for "no row" is to leave a file, and it never does: a read
@@ -96,6 +98,7 @@ pub fn sum_nothing(ctx: t.WorkerContext(Work), db: *t.ReadDb) !void {
         if (std.fs.createFileAbsolute(ctx.data.text, .{})) |file| file.close() else |_| {}
         return error.NothingSummed;
     };
+    t.action.job_counted(ctx.id, .{ .words = 0 });
 }
 
 pub const Counted = struct { words: u32 };

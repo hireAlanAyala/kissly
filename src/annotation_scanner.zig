@@ -2023,6 +2023,7 @@ pub fn operations_check(
     // cron's phases are written, and how many crons, is `cron_check`'s;
     // what a worker may name, `worker_targets_check`'s.
     annotation_binding.phases_check(diagnostics, annotations, targets);
+    annotation_binding.worker_names_check(diagnostics, annotations, targets);
     annotation_binding.worker_targets_check(diagnostics, annotations, targets);
     cron_check(diagnostics, annotations);
     annotation_size.workers_check(diagnostics, annotations, targets);
@@ -5786,7 +5787,7 @@ pub fn emit_worker_operations_section(
     try w.writeAll(
         \\/// The operations each worker's body names, `action.<name>(`, in
         \\/// operation value order: the ones a run of it may submit. Indexed
-        \\/// by operation value. Empty: not a worker, or one that names none.
+        \\/// by operation value. Empty: not a worker.
         \\
     );
     try w.print("pub const worker_operations = [{d}][]const Operation{{\n", .{value_count});

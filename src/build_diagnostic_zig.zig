@@ -182,6 +182,13 @@ pub const texts = .{
         .help = "to fail, return an error: the framework then submits the action this " ++
             "worker's `// failed` names",
     },
+    .worker_names_no_action = error_text(
+        "a worker names no action",
+        "a run of `.{name}` can only end without one",
+        diagnostic.worker_ends_why,
+        "name one where the work is done, `t.action.{name}_done(ctx.id, .{});`, and one for " ++
+            diagnostic.worker_ends_help,
+    ),
     .worker_names_worker = error_text(
         "a worker names another worker as the action that records its run",
         "`.{name}` is a worker",

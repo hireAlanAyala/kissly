@@ -429,6 +429,7 @@ const stamp_item_source =
     \\  }
     \\  const item = await db.query("SELECT name FROM items WHERE id = ?1", [ctx.id]);
     \\  if (ctx.data.mode === "slow") await new Promise((resolve) => setTimeout(resolve, 10000));
+    \\  if (ctx.data.mode === "unsaid") return;
     \\  action.item_stamped(ctx.id, { name: item.name + ctx.data.suffix });
     \\}
     \\
@@ -530,8 +531,9 @@ const stamp_late_source =
     \\// [worker] .stamp_stuck
     \\// timeout 1s
     \\// failed .late_failed
-    \\export async function stamp_stuck(_ctx: WorkerContext) {
+    \\export async function stamp_stuck(ctx: WorkerContext) {
     \\  await new Promise(() => {});
+    \\  action.item_stamped(ctx.id, { name: "never" });
     \\}
     \\
     \\// [prefetch] .late_failed
@@ -976,6 +978,12 @@ test "scaffolded project: its own operations are executed and recorded" {
         "stamp refused; help: correct your code there. The run is not made again. Its " ++
         "failure action .stamp_failed is submitted", 1);
 
+    // A worker that returns and names no action has failed the same way.
+    const stamp_unsaid = "{\"id\":\"" ++ item_id ++ "\",\"mode\":\"unsaid\"}";
+    try (try dev.request(.POST, "/stamp", stamp_unsaid)).expect_ok();
+    try dev.wait_until_body(.GET, "/", "failed:threw:unsaid");
+    try dev.wait_until_log_count("cause: returned without naming an action; help: ", 1);
+
     // A worker past its own timeout (2 s; its function takes 60): its
     // failure operation is told no answer came when the 2 seconds are
     // up, not 60. Told apart by half a minute, since a busy machine is
@@ -1097,10 +1105,11 @@ test "scaffolded project: its own operations are executed and recorded" {
     try std.testing.expectEqual(@as(u32, 1), created_count);
     try std.testing.expectEqual(@as(u32, 1), archived_count);
 
-    // Three requests dispatched and were answered; each has its entry,
+    // Four requests dispatched and were answered; each has its entry,
     // and its worker's run the entry of the operation it ended in: two
-    // named `.item_stamped`, one threw and `.stamp_failed` ran. The
-    // fourth and the fifth threw (the fifth refused the clock): nothing.
+    // named `.item_stamped`, one threw and one named none, and
+    // `.stamp_failed` ran for both. The fifth and the sixth threw (the
+    // sixth refused the clock): nothing.
     // (A request's entry holds its dispatch and no write; each submitted
     // operation's holds its handle's one write.)
     const request_stamp = try registry_value(shell, project, "request_stamp");
@@ -1109,9 +1118,9 @@ test "scaffolded project: its own operations are executed and recorded" {
     const requests = try wal_entries_count(shell, project, request_stamp, 0);
     const named = try wal_entries_count(shell, project, item_stamped, 1);
     const failed = try wal_entries_count(shell, project, stamp_failed, 1);
-    try std.testing.expectEqual(@as(u32, 3), requests);
+    try std.testing.expectEqual(@as(u32, 4), requests);
     try std.testing.expectEqual(@as(u32, 2), named);
-    try std.testing.expectEqual(@as(u32, 1), failed);
+    try std.testing.expectEqual(@as(u32, 2), failed);
 
     // Of the two pages, the one sent: its request's write.
     const big_page = try registry_value(shell, project, "big_page");

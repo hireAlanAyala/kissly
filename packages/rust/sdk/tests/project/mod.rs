@@ -560,9 +560,9 @@ pub mod action {
 pub const STOCK_SQL: &str = "SELECT id, inventory FROM products WHERE id = ?1 AND price_cents > ?2";
 pub const PRODUCT: u128 = 0x8f2c_1b0a_99e1_4d3f_8a7b_6c5d_4e3f_2a1b;
 
-/// By its amount: 4999 the vectors' run; 1 a run that queries once and
-/// names nothing; 64 and 65 that many queries; -1 a panic; -2 an
-/// action the registry has not; -3 a hook replaced and a panic caught;
+/// By its amount: 4999 the vectors' run; 1 a run that queries once; 64
+/// and 65 that many queries; -1 a panic; -2 an action the registry has
+/// not; -3 a hook replaced and a panic caught;
 /// -4 a hook replaced; -5 an assertion; -6 a panic of a long message.
 /// A query the server stops ends the run.
 fn charge(ctx: &WorkerCtx<Charge>, db: &mut WorkerDb) -> Named {
@@ -577,7 +577,8 @@ fn charge(ctx: &WorkerCtx<Charge>, db: &mut WorkerDb) -> Named {
         match db.query::<Stock>(STOCK_SQL, params![product, 12.5]) {
             Ok(Some(stock)) => assert!(stock.id == product && stock.inventory == 7),
             Ok(None) => {}
-            Err(QueryError::Stopped) => return Named::none(),
+            // Nothing a stopped run ends with is sent.
+            Err(QueryError::Stopped) => panic!("stopped"),
             Err(QueryError::Failed(why)) => panic!("{why}"),
         }
         asked += 1;
@@ -597,16 +598,15 @@ fn charge(ctx: &WorkerCtx<Charge>, db: &mut WorkerDb) -> Named {
         }
         -4 => {
             std::panic::set_hook(Box::new(|_| {}));
-            Named::none()
+            Named::action(action::charged, ctx.id, charged)
         }
         -5 => {
             positive(case::ASSERTION);
-            Named::none()
+            Named::action(action::charged, ctx.id, charged)
         }
         -6 => panic!("{}", "x".repeat(LONG_MESSAGE)),
         -2 => Named::action(action::unknown, ctx.id, charged),
-        4999 => Named::action(action::charged, ctx.id, charged),
-        _ => Named::none(),
+        _ => Named::action(action::charged, ctx.id, charged),
     }
 }
 

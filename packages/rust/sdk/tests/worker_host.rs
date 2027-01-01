@@ -116,9 +116,6 @@ fn the_vectors_run_answered_as_the_vectors() {
     assert!(ended == Ended::Answered);
     assert!(server.asked == [query]);
     assert!(answer == vector_frame("a worker's RESULT: it named an action"));
-    let mut server = Server::new(Box::new(stock));
-    let (_, none) = run(&charge(6, 1), &mut server);
-    assert!(none == vector_frame("a worker's RESULT: it named no action"));
 }
 
 #[test]

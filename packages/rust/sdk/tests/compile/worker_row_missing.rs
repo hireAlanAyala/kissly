@@ -9,5 +9,5 @@ pub struct Customer {
 pub fn refund(_: &WorkerCtx<NoData>, db: &mut WorkerDb) -> Named {
     let found = db.query::<Customer>("SELECT email FROM customers", params![]);
     drop(found);
-    Named::none()
+    unreachable!()
 }

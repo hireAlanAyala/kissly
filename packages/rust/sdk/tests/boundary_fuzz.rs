@@ -744,10 +744,6 @@ fn handle_answers_read_back() {
 fn worker_results_and_failures_read_back() {
     each_seed(|prng| {
         let mut out = Vec::new();
-        answer::worker_none(&mut out, 6);
-        let (_, flag, data) = wire::result_read(&out).unwrap();
-        assert!(wire::worker_result_read(flag, data) == Some(wire::WorkerResultRead::None));
-
         let data_written = data_made(prng);
         let operation = u16::try_from(prng.below(65_535) + 1).unwrap();
         let named = id(prng);

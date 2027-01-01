@@ -51,8 +51,8 @@
     },
     {
       "kind": "extra",
-      "calls": ["named.none()", "named.action(action, id, data)"],
-      "reason": "Owed (docs/plans/multi-language-adapters.md): `action.<name>(id, data)`: a worker returns the action it names, or that it names none."
+      "calls": ["named.action(action, id, data)"],
+      "reason": "Owed (docs/plans/multi-language-adapters.md): `action.<name>(id, data)`: a worker returns the action it names."
     },
     {
       "kind": "missing",

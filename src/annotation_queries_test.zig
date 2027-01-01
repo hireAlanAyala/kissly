@@ -486,7 +486,8 @@ test "queries: a Rust worker's read is held to the tables, its row named in the 
         "    db.query::<Order>(\"SELECT id FROM ordrs WHERE id = ?1\", params![ctx.id]);\n",
         "    db.query_all::<Order>(\"SELECT id FROM ordrs\", params![]);\n",
     }) |read| {
-        const source = try std.mem.concat(arena, u8, &.{ before, read, "    Named::none()\n}\n" });
+        const names = "    Named::action(action::sent, ctx.id, NoData)\n}\n";
+        const source = try std.mem.concat(arena, u8, &.{ before, read, names });
         var built = try build(arena, .{ .path = "src/send.rs", .source = source });
         const text = try built.text(arena);
         errdefer std.debug.print("{s}", .{text});

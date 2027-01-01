@@ -127,6 +127,9 @@ does not guess:
 - **A handle gives back nothing, or a status of no characters.** Fail the
   request. Nothing it asked to save is saved.
 - **A render writes nothing.** Fail the request, in the render's name.
+- **A worker's run returns and named no action.** It has failed. Answer with
+  a failure of the class `threw`, with the words "returned without naming an
+  action", and name the worker. Its failure action then runs.
 
 All of this is held when the action runs, the same in every language. No
 build check of your own is asked for.
@@ -147,7 +150,8 @@ nothing is how a route declines, the rule is for `refused`, below). A handle tha
 (`says-handle`) or a status of no characters (`says-status`), and a
 render that writes nothing (`says-render`), fail the request, and nothing
 is saved. An error that escapes a lifecycle fails its request as thrown
-(`says-error`).
+(`says-error`). A worker's run that named no action has failed in the words
+above, and one that names an action is carried (`says-worker`).
 
 Where the build or your compiler refuses one of these, so that no such
 action can be written, say so under `refused` in `adapter.json`: the
@@ -287,6 +291,21 @@ tables are in `packages/kit/app/schema.sql`.
   names them, and `tree` compares what it wrote byte for byte: the same
   statuses in another order are NOT MET.
 
+## The worker of the kit's app
+
+`says-worker` is asked of a second, small app: the folder `worker` in your
+copy of the kit's app, with one file, `src/end_run`. Its worker `.end_run` is
+given `at` and `text`. With `at` of `unsaid` it returns and names nothing;
+otherwise it names `.run_ended` with the `text`. Its failure action is
+`.run_failed`. Write both with an empty prefetch and a handle that returns
+`ok`. The kit builds it with your `build` command and runs it with `worker` of
+the app block, the command `kissly check` runs a worker with.
+
+Where your compiler takes no worker that ends without naming an action, give
+the proof under `refused`, as for the other rules, with a file of that folder
+(`worker/src/end_run.rs`). An adapter with no worker command is not asked, and
+the report gives its author's reason.
+
 ## What the kit keeps of its app
 
 Three rules hold your copy of the app to something kept in the repository,
@@ -345,6 +364,7 @@ when the two differ.
 | `says-status` | a handle that gives back a status of no characters fails its request, and nothing it asked to save is saved; asked of every language | the kit checks it |
 | `says-render` | a render that writes nothing on its page fails its request, and nothing its handle asked to save is saved | the kit checks it |
 | `says-error` | an error that escapes a lifecycle fails its request as thrown, and nothing is saved | the kit checks it |
+| `says-worker` | a worker's run that returned and named no action has failed, as one that threw, and its reason says so; a run that names an action is carried | the kit checks it |
 | `after-bug` | where a bug ends the process, only the request it was answering fails: no half answer is written, the process is gone, and the one that takes its place answers the next as before | the kit checks it |
 | `limits` | what an action makes exactly at a limit is carried whole, and one past it is refused as over a limit | the kit checks it |
 | `malformed` | a CALL that cannot be read is refused as one, never answered as if it were good, and the request after it is answered as before | the kit checks it |
@@ -357,7 +377,7 @@ when the two differ.
 | `sleeps` | with nothing to do it sleeps: a second after its last answer, its processes use under a fifth of one processor, by their own processor time; it catches a loop that never rests, and does not judge what a look every millisecond costs | the kit checks it |
 | `wakes` | the request that comes after it has rested is answered, with the same bytes as before | the kit checks it |
 | `tree` | the build's output for the kit's app equals every other adapter's: what the build reads out of its copy (operations, statuses, routes, the server's queries) is what the kit keeps (app/project.txt), or, of a copy whose language cannot write leave_behind, the same without that action (app/project_without_leave_behind.txt) | the kit checks it |
-| `everything` | it gives a developer everything the framework offers, in their own language: the kit's app uses each thing, and what an adapter lacks is refused in words | the kit will check it; not yet: the kit's app has requests, reads, saves, random and a sign-in; no worker, cron, live page or packed file yet |
+| `everything` | it gives a developer everything the framework offers, in their own language: the kit's app uses each thing, and what an adapter lacks is refused in words | the kit will check it; not yet: the kit's app has requests, reads, saves, random and a sign-in, and a worker that only ends; no cron, live page or packed file yet |
 | `one-list` | every name a developer can use is on the one list of all languages (packages/vectors/surface.json), read by its language's compiler; a name on no row is not met, a kept exception too | the kit checks it |
 | `benchmark` | it has its benchmark, which runs and prints its figures | the kit checks it |
 | `messages` | its message for each situation names the developer's file and line | the kit will check it; not yet: the message rules wait until a second language has been through the kit |

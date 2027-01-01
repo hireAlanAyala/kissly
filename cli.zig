@@ -1910,7 +1910,7 @@ fn cmd_repl(gpa: std.mem.Allocator, start: [:0]const u8) !void {
     try repl_input_take();
     // The program and its folder are `check`'s: one of the two at a time.
     const check_lock = try build_lock_take(build_lock.check_path, null);
-    const zig = actions_program(gpa);
+    const program = actions_program(gpa);
     {
         const development = client_development(gpa);
         const lock = project_generate_quiet(gpa, check_facts_path, development, null) catch |err| {
@@ -1926,12 +1926,12 @@ fn cmd_repl(gpa: std.mem.Allocator, start: [:0]const u8) !void {
             error.ServerBuildFailed => error.ReplRefused,
             else => err,
         };
-        try check_build_copy(gpa, zig);
+        try check_build_copy(gpa, program);
     }
     const argv = [_][]const u8{
         check_program_path,
         "repl",
-        check_handlers_flag(zig),
+        check_handlers_flag(program),
         "--data=" ++ repl_data_path,
         "--",
         start,

@@ -1526,12 +1526,19 @@ After the RESULT's tag and request id:
 
 ```
 success  [flag: 0x00][operation: u16 BE]
-         operation == 0: nothing follows. The run named no operation.
+         operation == 0: nothing follows. The run named no operation, and has failed.
          operation != 0: [id: 16 bytes LE][data: JSON, 2 to worker_result_max bytes]
 failure  [flag: 0x01][class: u8]
          [place_len: u16 BE][place: 0 to failure_place_max bytes]
          [text_len: u16 BE][text: 0 to failure_text_max bytes]
 ```
+
+A run that returned and named no operation has failed: the server takes
+operation 0 as a failure of class `threw` with the text "returned without
+naming an action", and the failure operation runs. An adapter says it
+itself, as a failure with those words and the worker's place; the server
+takes operation 0 for one that did not. Before 2027-01-01 it was a run
+that was done, and the bytes are the same.
 
 `operation` is the value of the operation the worker named with
 `action.x(id, data)`, as a CALL carries one. The server checks that

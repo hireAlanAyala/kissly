@@ -566,6 +566,44 @@
     "says": "a handle that gives back a status of no characters did not fail the request"
   },
   {
+    "folder": "controls/app",
+    "rules": [
+      "says-worker"
+    ],
+    "expect": "passes",
+    "says": "says-worker     met"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "says-worker"
+    ],
+    "fault": [
+      {
+        "file": "worker/src/end_run.ts",
+        "find": "if (ctx.data.at === \"unsaid\") return;",
+        "replace": ""
+      }
+    ],
+    "expect": "fails",
+    "says": "a run that returned and named no action ended as `named`, and not as one that failed"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "says-worker"
+    ],
+    "fault": [
+      {
+        "file": "worker/src/end_run.ts",
+        "find": "  action.run_ended(ctx.id, { text: ctx.data.text });\n",
+        "replace": ""
+      }
+    ],
+    "expect": "fails",
+    "says": "a worker names no action"
+  },
+  {
     "folder": "controls/refused-taken",
     "rules": [
       "says-handle"

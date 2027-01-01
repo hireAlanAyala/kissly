@@ -220,12 +220,21 @@ pub fn remove(path: [:0]const u8) void {
     }
 }
 
-/// An entry of kind 2 (`dead_dispatch`), which no server of this
-/// version writes (`wal.DispatchEnd`): a log a server of version 4
-/// left, to be read. Appended as `append_dispatch_end` would, outside
-/// any transaction, in the chain of `wal`.
-pub fn append_dead_dispatch(
+/// The kinds that end a dispatch outside any transaction, and that no
+/// server of this version writes (`wal.EntryFlags`): a log an older
+/// server left, to be read. `dead_dispatch` was written by servers of
+/// version 4, `run_named_none` by those before a worker had to name an
+/// action.
+pub const DispatchEnd = enum(u8) {
+    dead_dispatch = @intFromEnum(wal_mod.EntryFlags.dead_dispatch),
+    run_named_none = @intFromEnum(wal_mod.EntryFlags.run_named_none),
+};
+
+/// An entry of one of those kinds, as the older server appended it:
+/// header and no body, in the chain of `wal`.
+pub fn append_dispatch_end(
     wal: anytype,
+    end: DispatchEnd,
     operation: @TypeOf(wal.*).EntryOperation,
     timestamp: i64,
     completes: pd.DispatchId,
@@ -244,8 +253,9 @@ pub fn append_dead_dispatch(
         .operation = @intFromEnum(operation),
         .write_count = 0,
         .dispatch_count = 0,
-        .entry_flags = .dead_dispatch,
+        .entry_flags = @enumFromInt(@intFromEnum(end)),
     };
+    assert(!hdr.entry_flags.in_transaction());
     const bytes = std.mem.asBytes(&hdr);
     const checksum_offset = @offsetOf(wal_mod.EntryHeader, "checksum") + @sizeOf(u128);
     hdr.checksum = checksum(bytes[checksum_offset..]);

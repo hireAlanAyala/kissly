@@ -424,9 +424,9 @@ const word_budgets = [_]struct { path: []const u8, words: u32 }{
     .{ .path = "docs/guide/testing.md", .words = 1360 },
     // Each end of a worker in its examples says what it was told.
     .{ .path = "docs/guide/testing-workers-and-time.md", .words = 850 },
-    // 170 of them are `workers.txt`: what `check` does with a worker's own
+    // 220 of them are `workers.txt`: what `check` does with a worker's own
     // code, which no other page says, and the file's lines as they are.
-    .{ .path = "docs/guide/testing-check.md", .words = 950 },
+    .{ .path = "docs/guide/testing-check.md", .words = 1010 },
     // Read on top of `AGENTS.md`, before each feature: a level's page is
     // what the level costs in reading.
     .{ .path = "docs/guide/level-choosing.md", .words = 450 },
@@ -1534,14 +1534,14 @@ test "docs_check: a page about `check` is counted as `wc -w` counts" {
 
     const before = errors_count;
     const word = "word ";
-    words_check("docs/guide/testing-check.md", word ** 950);
+    words_check("docs/guide/testing-check.md", word ** 1010);
     words_check("docs/guide/testing-pages.md", word ** words_max);
     words_check("docs/guide/testing-new.md", word ** words_max);
     words_check(start_page, word ** 1200);
     // Another page has no budget yet.
     words_check("docs/guide/assets.md", word ** (words_max + 1));
     try std.testing.expectEqual(before, errors_count);
-    words_check("docs/guide/testing-check.md", word ** 951);
+    words_check("docs/guide/testing-check.md", word ** 1011);
     words_check("docs/guide/testing-pages.md", word ** (words_max + 1));
     words_check("docs/guide/testing-new.md", word ** (words_max + 1));
     words_check(start_page, word ** 1201);

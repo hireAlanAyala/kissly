@@ -220,7 +220,7 @@ pub fn count_words(ctx: t.WorkerContext(Work), db: *t.ReadDb) !void {
 |---|---|
 | `t.worker.<name>(ctx.id, data)` in a handle | Starts the worker when the handle's writes are saved |
 | `db.query(Row, sql, .{})`, `db.query_all(Row, 50, sql, .{})` in a worker | A read, as a prefetch's. A worker writes nothing |
-| `t.action.<name>(ctx.id, data)` in a worker | The one action its run ends in. None is fine: nothing more runs |
+| `t.action.<name>(ctx.id, data)` in a worker | The one action its run ends in, on every path. A run that returns without one has failed, and its `// failed` action runs |
 | `return error.JobMissing` | A failed run: its `// failed` action runs, and is told why |
 | `// [cron] .<name>` and `// every 5m`, over a prefetch and a handle | Work that is owed, on a clock |
 

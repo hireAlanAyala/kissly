@@ -1321,6 +1321,18 @@ error[worker_calls_failure_action]: a worker calls an action that runs when a wo
 In a Zig file the help is: to fail, return an error: the framework then submits the action this worker's `// failed` names
 In a Rust file the help is: to fail, panic: the framework then submits the action this worker's `// failed` names
 
+error[worker_names_no_action]: a worker names no action
+ --> src/orders.ts:1:4
+  |
+1 | // [worker] .send_mail
+  |    ^^^^^^^^^^^^^^^^^^^ a run of `.send_mail` can only end without one
+  |
+  = in: [worker] .send_mail
+  = why: every run of a worker ends by naming one action, on every path: the action tells the person how it went and writes down that it finished; a run that returns without naming one has failed
+  = help: name one where the work is done, `action.send_mail_done(ctx.id, {});`, and one for each other way it can end, such as nothing to do; each is an action of yours, with a `// [prefetch]` and a `// [handle]`
+In a Zig file the help is: name one where the work is done, `t.action.send_mail_done(ctx.id, .{});`, and one for each other way it can end, such as nothing to do; each is an action of yours, with a `// [prefetch]` and a `// [handle]`
+In a Rust file the help is: name one where the work is done, `Named::action(action::payment_done, ctx.id, data)`, and one for each other way it can end, such as nothing to do; each is an action of yours, with a `// [prefetch]` and a `// [handle]`
+
 error[sdk_imported_as_namespace]: the SDK is imported as a namespace
  --> src/orders.ts:1:22
   |

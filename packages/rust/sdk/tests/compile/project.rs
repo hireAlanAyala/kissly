@@ -535,16 +535,15 @@ pub mod pay {
     // [worker] .refund_payment
     // timeout 30s
     pub fn refund(ctx: &WorkerCtx<Refund>, db: &mut WorkerDb) -> Named {
-        if ctx.signal.stopped() || ctx.timeout_ms < 1_000 {
-            return Named::none();
-        }
+        assert!(!ctx.signal.stopped() && ctx.timeout_ms >= 1_000);
         let customer = db.query::<Customer>(
             "SELECT email, refunds FROM customers WHERE order_id = ?1",
             params![ctx.id],
         );
         let customer = match customer {
             Ok(customer) => customer,
-            Err(QueryError::Stopped) => return Named::none(),
+            // Nothing a stopped run ends with is sent.
+            Err(QueryError::Stopped) => panic!("stopped"),
             // The server refused the SQL: the run fails, and is recorded.
             Err(QueryError::Failed(why)) => panic!("{why}"),
         };

@@ -269,10 +269,7 @@ impl WorkerProcess {
     }
 
     fn result(&mut self, request_id: u64, named: &Named) -> Result<(), Refusal> {
-        let Some(action) = &named.action else {
-            answer::worker_none(&mut self.out, request_id);
-            return Ok(());
-        };
+        let action = &named.action;
         let table: &'static WorkerTable = self.table;
         let found = table.registry.iter().find(|(name, _)| *name == action.name);
         let Some(&(_, value)) = found else {

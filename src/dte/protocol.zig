@@ -2151,7 +2151,8 @@ pub fn parse_result_payload(payload: []const u8) ?ResultPayload {
 /// run's result is the operation it names, not a value:
 ///
 ///   success  [flag: 0x00][operation: u16 BE]
-///            operation == 0 (root): nothing follows; the run named none.
+///            operation == 0 (root): nothing follows; the run named none,
+///            and has failed (`worker_named_none_text`).
 ///            operation != 0: [id: u128 LE][data: JSON, 2 to worker_result_max bytes]
 ///   failure  [flag: 0x01], then as a request's (`Failure`)
 ///
@@ -2163,7 +2164,10 @@ pub fn parse_result_payload(payload: []const u8) ?ResultPayload {
 /// are not a worker's flags. The worker process writes it
 /// (`worker_host.ts`); the simulated one with `build_worker_result`.
 pub const WorkerResult = union(enum) {
-    /// The run returned having named no operation.
+    /// The run returned having named no operation: the server takes it
+    /// as one that threw (`worker_dispatch.zig`, `handle_result`). Still
+    /// read, and no SDK's to send: an SDK that lets it through is told
+    /// of by its run failing, not by its process being replaced.
     none,
     /// The run named one operation, with the id and data it gave it.
     named: struct { operation: OperationValue, id: u128, data: []const u8 },
@@ -2171,6 +2175,17 @@ pub const WorkerResult = union(enum) {
     /// worker's failure operation.
     failed: Failure,
 };
+
+/// Why a run that returned and named no action has failed, as its
+/// failure action is given it (`reason`). Every SDK says the same words
+/// (the kit's rule `says-worker`), with the worker's line after them
+/// where it knows one. They say a rule was broken and nothing of the
+/// work outside: the run may have done all of it.
+pub const worker_named_none_text = "returned without naming an action";
+
+comptime {
+    assert(worker_named_none_text.len <= failure_text_max);
+}
 
 /// A named result's bytes before its data: flag, operation, id.
 const worker_result_named_prefix_size = 1 + 2 + 16;

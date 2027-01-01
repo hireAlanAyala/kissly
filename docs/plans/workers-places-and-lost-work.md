@@ -106,7 +106,8 @@ test, and a fault planted in the recovery fuzzer:
 2. After a power cut a named action runs again and asks again: closed by
    the sync. After an older backup it can still happen; the guide says so.
 3. Up to four asks share a token: match token and index, everywhere.
-4. A run that named nothing has its row deleted at once.
+4. A run that named nothing has its row deleted at once. (Since 2027-01-01
+   it has failed: its row is its failure action's to end.)
 5. An answer is matched against every row, not only those with a place.
 6. A full disk is not the application's fault: the ending action is tried
    again when there is room. Built 2026-12-27, in memory

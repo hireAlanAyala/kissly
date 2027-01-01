@@ -371,7 +371,11 @@ test "calls: without --failures=calls no call is recorded" {
     try two.expect_ok();
     h.prepare_next_request();
     _ = try h.dispatch_worker();
-    h.worker_answer(.none);
+    h.worker_answer(.{ .named = .{
+        .operation = sidecar_harness.worker_named,
+        .id = 1,
+        .data = "{}",
+    } });
     try std.testing.expect(h.worker_lifecycle_settles());
     try std.testing.expectEqual(@as(u32, 0), h.failures_count());
     try std.testing.expectEqual(@as(u64, 0), h.failures.?.written);

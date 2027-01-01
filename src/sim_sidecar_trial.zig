@@ -185,6 +185,11 @@ test "trial: the minutes of every cron pass: no run, no slot, no failure, no bac
     try response.expect_ok();
 }
 
+/// One of two dispatches is resolved.
+fn one_dispatch_left(h: *TestHarness) bool {
+    return h.server.pending_index.len == 1 and h.pipeline_idle();
+}
+
 test "trial: one worker named and one not: the first runs to its end, the second is told" {
     var h: TestHarness = undefined;
     try h.init_options(.{ .wal = true, .runs = trial(&.{worker_operation_second}) });
@@ -213,6 +218,12 @@ test "trial: one worker named and one not: the first runs to its end, the second
     );
     // The one not named was ended meanwhile, and its failure action ran
     // or runs; the one named runs on.
+    h.run_until(one_dispatch_left);
+    var buf: [protocol.worker_failure_body_max]u8 = undefined;
+    try std.testing.expectEqualStrings(
+        body_not_run(&buf, worker_operation),
+        h.sidecar.submitted_handle_last.?.body(),
+    );
     h.worker_answer(.none);
     h.run_until(settled);
     try std.testing.expect(h.worker_lifecycle_settles());
@@ -222,12 +233,8 @@ test "trial: one worker named and one not: the first runs to its end, the second
     const not_named: pd.DispatchId = .{ .op = op_dispatched, .index = 0 };
     try std.testing.expectEqual(@as(u8, 1), h.worker_calls_of(named));
     try std.testing.expectEqual(@as(u8, 0), h.worker_calls_of(not_named));
-    try std.testing.expectEqual(@as(u32, 1), h.sidecar.submitted_handle_calls);
-    var buf: [protocol.worker_failure_body_max]u8 = undefined;
-    try std.testing.expectEqualStrings(
-        body_not_run(&buf, worker_operation),
-        h.sidecar.submitted_handle_last.?.body(),
-    );
+    // One for each: what the named one came to.
+    try std.testing.expectEqual(@as(u32, 2), h.sidecar.submitted_handle_calls);
     try std.testing.expectEqual(@as(u64, 1), h.server.runs.not_run_total);
 }
 

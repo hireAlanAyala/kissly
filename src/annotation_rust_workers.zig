@@ -23,6 +23,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 
+const binding = @import("annotation_binding.zig");
 const body_checks = @import("annotation_body_checks.zig");
 const diagnostic = @import("build_diagnostic.zig");
 const mistakes = @import("annotation_mistakes.zig");
@@ -381,7 +382,7 @@ test "a worker in Rust: what is refused, and where" {
     defer arena_state.deinit();
 
     const arena = arena_state.allocator();
-    const names = "    Named::none()\n";
+    const names = "    Named::action(action::charged, ctx.id, NoData)\n";
     const ok = "    Status::Ok\n}\n";
     const cases = [_]struct { []const u8, []const u8, ?diagnostic.Kind }{
         .{ names, ok, null },
@@ -418,6 +419,27 @@ test "a worker in Rust: what is refused, and where" {
             try testing.expectEqualSlices(diagnostic.Kind, &.{kind}, found.kinds);
         } else try testing.expectEqual(0, found.kinds.len);
     }
+}
+
+test "a worker in Rust whose body names no action is refused, in Rust's words" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    // A helper cannot name one for it: the build reads the worker's body.
+    const source = test_worker ++ "    helped(ctx)\n" ++ test_handle ++ "    Status::Ok\n}\n";
+    const found = try checked(arena, source);
+    try testing.expectEqual(0, found.kinds.len);
+    const files = [_]scanner.CodeRecord{.{ .path = "src/a.rs", .code = source }};
+    const targets = try body_checks.worker_targets(arena, found.annotations, &files);
+    try testing.expectEqual(1, targets.len);
+    try testing.expect(targets[0].failure);
+    var diagnostics: diagnostic.List = .{};
+    binding.worker_names_check(&diagnostics, found.annotations, targets);
+    try testing.expectEqual(1, diagnostics.errors_count);
+    try testing.expectEqual(.worker_names_no_action, diagnostics.errors[0].kind);
+    const help = diagnostic.text_in(.rust, .worker_names_no_action).help;
+    try testing.expect(std.mem.indexOf(u8, help, "`Named::action(action::payment_done,") != null);
 }
 
 test "a cron and a submitted action in Rust: placed, and their reads the server's" {
