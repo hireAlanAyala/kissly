@@ -1,12 +1,103 @@
 # Writing an adapter: the rules
 
 An adapter runs a developer's actions, written in one language, beside the
-Kissly server. These are the rules it is held to. How to build one is not
-written yet.
+Kissly server. These are the rules it is held to, and before them where to
+begin.
 
 `zig build test-kit -Dadapter=<folder>` runs an adapter against them and
 prints, for each rule: met, NOT MET, not checked yet, or declared by the
-author. It runs the adapter's code, with your rights.
+author. It runs the adapter's code, with your rights. Without
+`-Dkit-report=print` it also compares the report with the one kept in
+`packages/kit/reports/`, and a new adapter has none yet.
+
+## Where to begin
+
+| What | Where |
+|---|---|
+| Every byte of a CALL and of its answer, and what each answer means | `docs/internal/sidecar-protocol.md` |
+| The library that does the hand-off with the server, which you link | `packages/core/sidecar_core.h` |
+| A whole loop over it, for requests and for a worker, which a test runs | `packages/core/serve.c` |
+| The bytes to test your reader and writer with | `packages/vectors/` |
+| Every name you give a developer | `packages/vectors/surface.json` |
+| The app to write in your language | `packages/ts/kit_app/src/`, which every other copy follows |
+| Two whole adapters | `packages/zig/`, `packages/rust/` |
+| What an author had to read out of another adapter's source | `packages/zig/README.md`, "What no document said" |
+
+An order that gives you something to run at each step:
+
+1. **The form.** `adapter.json` in your adapter's folder, with the commands
+   you do not have yet empty and why under `absent`. The kit runs, and says
+   what is missing.
+2. **The vectors.** Read the rows and the CALL, write the RESULT, with no
+   server and no process: `bytes` is met file by file.
+3. **The pipe.** A command that answers CALLs from standard input
+   (the protocol page, "Replay's pipe"). Most rules are asked this way, and
+   it needs neither the library nor shared memory.
+4. **The loop.** The same code behind `serve.c`'s loop, in your language.
+   The rest of the rules are asked this way.
+
+One part is not yours alone: the build has to read your language's files,
+to know each action, its statuses and its queries. That reader is in
+Kissly's scanner (`src/annotation_scanner.zig`, the table `adapters`), and
+adding one is a change to this repository. Until it is there your copy of
+the app cannot be built, and step 2 is the one to do.
+
+## adapter.json
+
+The form is strict: a field it does not know, or one missing, is refused
+with its line. Copy one of the three there are. What each field is for is
+said in `src/kit_forms.zig` (`Adapter`, `App`); these are the ones that are
+not plain from their names:
+
+- **`version_oldest`, `version_command`**: the one number your language's
+  releases are told apart by. The kit takes the first number the command
+  prints, or the second where the first is 0. A language that has stayed at
+  1, as Rust has, would be `1` for every release: cut the second number out
+  in the command (`packages/rust/adapter.json` does, with `sed`).
+- **`number_types`**: 1 where a whole number and a float are one type, as
+  in JavaScript, and 2 otherwise. Only a language of 1 may pass over the
+  rows of the vectors marked so.
+- **`built`**: files your adapter's folder holds that are built and not
+  written, which are left out of the report's digest of your source.
+- **`vectors`**: for each file the kit requires, the command that reads it
+  and fails when a case is not as it should be. A file left out is said to
+  be unread; the rule `bytes` is then not met.
+- **`app.scan`**: the flags the scanner needs to write what your language's
+  build reads beside an action, as `--actions-zig=$KIT_BUILD/...`. The kit
+  names no language: what is not said here is not written.
+- **`app.build`, `app.replay`, `app.serve`**: your copy of the kit's app
+  built, then answering CALLs over the pipe, then as a server starts it.
+
+Every command runs under `sh -c`, and the kit gives it:
+
+| Name | What it is | `vectors`, `version_command`, `benchmark` | `app` |
+|---|---|---|---|
+| | the folder it runs in | your adapter's | a copy of `app.folder`, new for each fault planted |
+| `KIT_ORIGIN` | your adapter's own folder | yes | yes: the only way back to it |
+| `KIT_TMP` | a folder for what the command writes | yes | yes |
+| `KIT_VECTORS` | the vectors to read | yes | no |
+| `KIT_BUILD` | the build's files, counted from the folder it runs in | no | yes |
+
+**Read the vectors from `KIT_VECTORS`, when the test runs.** To see that
+your tests look at every case, the kit changes one in a copy of the folder
+and runs your command again, which must then fail. Tests that compiled the
+vectors in, or that read `packages/vectors` whatever they are given, pass
+with the change in front of them, and `bytes` is NOT MET. Without the name,
+when you run your tests by hand, read `packages/vectors`.
+
+## Values
+
+A statement's parameter and a row's value are one of five: an integer, a
+float, a text, bytes, or null (the protocol page, "Type Tags").
+
+**A boolean is not a sixth, and every language has it all the same**, if it
+has one at all. Given as a parameter, `true` is the integer 1 and `false`
+the integer 0. Read from a row, where your language says what a column is,
+0 is false and 1 is true, and anything else is refused like any cell of the
+wrong type: 2 is a mistake of the row's, not a `true`. A language that
+reads a row with no types gives the integer as it is. The kit's app has
+both (`items.sold_out`, `notes.pinned`), and `param_vectors.json` has the
+cases: `values`, and `booleans` for a cell.
 
 ## 1. Every phase says what happens next
 
@@ -45,7 +136,9 @@ export function render(ctx, page) {
 Checked by the kit, of every language: a request that fails is answered
 with a failure, and the requests after it are answered as before
 (`after-throw`). A route that gives back nothing is declined as one that
-returned nothing (`says-route`). A handle that gives back nothing
+returned nothing (`says-route`; only a language with two nothings, as
+JavaScript's `undefined` beside `null`, can write one: where the one
+nothing is how a route declines, the rule is for `refused`, below). A handle that gives back nothing
 (`says-handle`) or a status of no characters (`says-status`), and a
 render that writes nothing (`says-render`), fail the request, and nothing
 is saved. An error that escapes a lifecycle fails its request as thrown
@@ -140,7 +233,9 @@ READY from the socket, and gives CALLs through the shared memory. Then:
   an answer for another CALL, or gives one CALL the bytes of another,
   shows here and nowhere else.
 - `after-bug`: the app's action `end_process` has a bug in its handle
-  that ends the process (in a language with a panic, a panic). It is
+  that ends the process, by whatever ends one in your language: a panic
+  where nothing catches it, and an exit where a panic is caught and only
+  fails its request (as TypeScript's and Rust's copies do). It is
   given its CALL while a CALL is out in every other slot. Its request has
   no answer; the others have their whole answer or none; the process is
   gone within ten seconds; and the process started after it answers 120
@@ -167,8 +262,25 @@ first run:
   process still there ten seconds later, or one that a signal ended.
 
 An adapter built on the shared core sleeps and wakes by the core's wait, and is
-asked all the same. The app block of `adapter.json` names the command
-beside `build` and `replay`; without it the three rules are NOT MET.
+asked all the same. The app block of `adapter.json` names the command,
+`serve`, beside `build` and `replay`; without it every rule of this section
+is NOT MET.
+
+## Your copy of the kit's app
+
+Write each file of `packages/ts/kit_app/src/` in your language, with the
+same action, address, SQL, statuses and markup. What the kit sends each
+action and which rows it gives is in `packages/kit/app/app.json`; the
+tables are in `packages/kit/app/schema.sql`.
+
+- **Every field of a body comes as a JSON string**, whatever it holds.
+  `.at_limit`'s count arrives as `"n":"21"`, and the action reads the
+  number out of the text. A typed reader that expects a JSON number there
+  turns every request of `limits` away.
+- **Name the statuses in the order the TypeScript copy's handle does.** The
+  build writes an action's statuses in the order the handle's text first
+  names them, and `tree` compares what it wrote byte for byte: the same
+  statuses in another order are NOT MET.
 
 ## What the kit keeps of its app
 
@@ -182,10 +294,11 @@ the same for every language, which a person can read.
   failed only the class is kept, since the rest is your language's own
   words. Of the action that throws (`.throw_at`) only that it failed is
   kept: what a lifecycle that fails is differs by language, and
-  `says-error` judges the class of an error that escapes. So what a page says and what an action saves are the app's, not
-  your copy's to choose: a copy that writes `<p>On sale</p>` where the
-  app writes `<p>For sale</p>` is not met. The order of a JSON object's
-  names is part of the bytes: write them in the order the app does.
+  `says-error` judges the class of an error that escapes. So what a page
+  says and what an action saves are the app's, not your copy's to choose: a
+  copy that writes `<p>On sale</p>` where the app writes `<p>For sale</p>`
+  is not met. The order of a JSON object's names is part of the bytes:
+  write them in the order the app does.
 - `tree`: the build's scanner reads your copy and writes what it read
   (`project.generated.zig`: the operations, their statuses and routes,
   the queries the server runs itself). It names no file and no language,
@@ -222,7 +335,7 @@ when the two differ.
 | `no-leak` | no byte of an earlier visitor's CALL shows up in a later answer | the kit checks it |
 | `after-throw` | a request asked after one that failed, in any phase, is answered as it was before, in whatever way the language has for a phase to fail | the kit checks it |
 | `nothing-left` | nothing a phase leaves behind reaches another request by way of what the framework gives it | the kit checks it |
-| `says-route` | a route that gives back nothing has declined the request as one that returned nothing, and is never taken as one that matched | the kit checks it |
+| `says-route` | a route that gives back nothing has declined the request as one that returned nothing, and is never taken as one that matched; asked of a language with a nothing beside the one that declines: one with a single nothing shows under `refused` that its route cannot end without either | the kit checks it |
 | `says-handle` | a handle that gives back nothing fails its request, and nothing it asked to save is saved | the kit checks it |
 | `says-status` | a handle that gives back a status of no characters fails its request, and nothing it asked to save is saved; asked of every language | the kit checks it |
 | `says-render` | a render that writes nothing on its page fails its request, and nothing its handle asked to save is saved | the kit checks it |

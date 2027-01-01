@@ -1,4 +1,5 @@
 {
+  "about": "What the kit sends each action and the rows it gives its prefetch. Every field of a body is sent as a JSON string, whatever it holds: a count comes as \"21\", and the action reads the number out of the text.",
   "throws": "throw_at",
   "leaves": "leave_behind",
   "limits": "at_limit",
@@ -85,7 +86,7 @@
       "method": "post",
       "path": "/limit",
       "query": [],
-      "body": { "what": "limit", "n": "count", "text": "text" },
+      "body": { "what": "limit", "n": "count_text", "text": "text" },
       "rows": [
         { "key": "first", "all": 0, "columns": [{ "name": "name", "kind": "text" }] }
       ]

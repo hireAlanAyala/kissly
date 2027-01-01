@@ -6,6 +6,21 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+
+  What writing the Rust adapter found missing, for whoever writes the next one.
+
+  - `packages/kit/ADAPTER.md` says where to begin, what each field of `adapter.json` is for and
+    what the kit gives a command.
+  - `packages/core/serve.c` is an adapter's whole loop in C, for requests and for a worker. The
+    transfer test runs it as it is.
+  - The kit names no language any more: an adapter lists the flags its language's build needs of
+    the scanner (`app.scan`).
+  - A `bool` is a value in Rust too: a parameter is 1 or 0, and a column read as a `bool` takes 0
+    or 1 and refuses the rest. Shared vectors hold every language to it.
+  - What to do about a failed request is said in words for any language. It showed every project
+    TypeScript's spelling.
+
 - [#263](https://github.com/hireAlanAyala/kissly/pull/263)
 
   A project whose actions are all in Rust builds and is served: `kissly build`, `create`,

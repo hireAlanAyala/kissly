@@ -297,6 +297,9 @@ survive `pkill` (a sidecar is started as `node --import tsx` itself). Use: `ps a
 and kill by PID if non-zero. Orphaned processes inflate throughput
 measurements by up to 8×. The supervisor uses process groups
 (`pgid=0`) to kill entire trees on shutdown.
+A project's server is in that list as `kissly start`, not by its file's path, and the
+actions of a Zig or Rust project as `framework/bin/actions`, which the command above does
+not count: look for both, and kill the server first, or it starts its actions again.
 
 ## Documentation Structure
 

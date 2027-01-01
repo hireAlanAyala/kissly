@@ -151,7 +151,7 @@
       "id": "says-route",
       "kind": "checked",
       "class": "correctness",
-      "rule": "a route that gives back nothing has declined the request as one that returned nothing, and is never taken as one that matched",
+      "rule": "a route that gives back nothing has declined the request as one that returned nothing, and is never taken as one that matched; asked of a language with a nothing beside the one that declines: one with a single nothing shows under `refused` that its route cannot end without either",
       "planted": "by the kit: a copy of the app whose route gives back null there instead",
       "tested": true
     },

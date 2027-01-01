@@ -24,19 +24,65 @@ pub const CLIArgs = union(enum) {
 };
 
 pub const NewArgs = struct {
+    /// The languages a project can be made in, the recommended one first.
+    /// The help below, the guide's page of the command line and the error
+    /// for a language not given are made from this list: a new language is
+    /// a row here, its flag below, and its files in cli.zig (`templates`).
+    pub const languages = [_]Language{
+        .{ .flag = "ts", .about = "The language of its actions: TypeScript" },
+        .{
+            .flag = "zig",
+            .about = "Or Zig: working, not official (framework/guide/zig.md)",
+            .guide = "zig.md",
+        },
+    };
+
+    pub const Language = struct {
+        /// Its flag, which is the name of a field below and of its files.
+        flag: []const u8,
+        about: []const u8,
+        /// The page of the guide to read after start.md.
+        guide: ?[]const u8 = null,
+    };
+
+    /// "`--ts`, `--zig`".
+    pub const languages_named = blk: {
+        var text: []const u8 = "";
+        for (languages, 0..) |language, index| {
+            text = text ++ (if (index > 0) ", " else "") ++ "`--" ++ language.flag ++ "`";
+        }
+        break :blk text;
+    };
+
+    const help_usage = blk: {
+        var text: []const u8 = "";
+        for (languages) |language| text = text ++ "  kissly new --" ++ language.flag ++ " <name>\n";
+        break :blk text;
+    };
+
+    const help_languages = blk: {
+        var text: []const u8 = "";
+        for (languages) |language| {
+            // Its flag in the twenty bytes every help gives one.
+            const gap = " " ** (20 - "--".len - language.flag.len);
+            text = text ++ "  --" ++ language.flag ++ gap ++ language.about ++ "\n";
+        }
+        break :blk text;
+    };
+
     pub const help =
         \\kissly new: make a project
         \\
         \\Usage:
-        \\  kissly new --ts <name>
-        \\  kissly new --zig <name>
+        \\
+    ++ help_usage ++
         \\
         \\Example:
         \\  kissly new --ts my-app
         \\
         \\Always given:
-        \\  --ts                The language of its actions: TypeScript
-        \\  --zig               Or Zig: working, not official (framework/guide/zig.md)
+        \\
+    ++ help_languages ++
         \\  <name>              The folder to make, and the project's name
         \\
         \\The files are the project's own from then on: nothing writes them again.
@@ -48,8 +94,6 @@ pub const NewArgs = struct {
 
     ts: bool = false,
     zig: bool = false,
-    // go: bool = false,  // future
-    // py: bool = false,  // future
     /// Positional: project name
     @"--": void,
     name: []const u8,

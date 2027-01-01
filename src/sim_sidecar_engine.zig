@@ -194,7 +194,7 @@ test "engine: the same list to a navigation of a write: nothing saved, and its p
         "<h1>This page needs its script</h1>",
         "error[items_undeliverable]: .",
         "Only the page&#39;s script, the engine, applies one",
-        "when <code>ctx.call</code> is null",
+        "when <code>ctx.call</code> holds nothing",
     }) |part| {
         if (std.mem.indexOf(u8, shown.body, part) == null) {
             std.debug.print("not found: {s}\nin: {s}\n", .{ part, shown.body });

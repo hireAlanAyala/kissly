@@ -601,7 +601,9 @@ nothing to the largest a frame holds. One scenario idles as an adapter
 with its own event loop does (`sidecar_wait_arm` and a poll of the
 descriptor), and one keeps the server's socket itself: it connects,
 says READY and opens the core by the region's name
-(`sidecar_open_region`). 500,000 messages every day,
+(`sidecar_open_region`). Two scenarios (`loop-shown`, `loop-stopped`) run
+the loop an author is shown, `packages/core/serve.c`, as it is written.
+500,000 messages every day,
 5,000,000 with `zig build test-transfer-full`. The same step counts the
 names the archive shows (`src/archive_names.zig`) and runs the
 library's own Zig tests built as the library ships, ReleaseSafe.
@@ -912,6 +914,13 @@ column and the value. JavaScript's number is exact from -(2^53 - 1) to
 integer outside it in a row, and in a parameter a number from 2^53 to
 2^63, either side of zero, which may be one it rounded. A language whose
 integers are 64 bits, as Rust's `i64`, has nothing to refuse.
+
+A boolean has no tag. A handler's `true` is written as the integer 1 and
+`false` as the integer 0. A cell that a typed language reads as a boolean is
+false for the integer 0 and true for the integer 1; any other integer and
+any other tag are refused, as a cell of another type than was asked for.
+JavaScript gives the handler the integer. The cases are `values` and
+`booleans` of `param_vectors.json`.
 
 A column's name the row does not have is a mistake too, never "no
 value": where a language would read it as one (`undefined`), refuse it
@@ -1613,11 +1622,13 @@ pipe each way, and an adapter has a second way to start, for them:
 - **READY first.** The first frame the process writes is the READY
   payload of [READY handshake](#ready-handshake), all `ready_frame_size`
   (48) bytes, before it reads a CALL. `role` is 1, `requests`; `process`
-  is any id but 0 (the TypeScript SDK sends 1). The version and the
+  is 1: no server is there to give one. The version and the
   `registry_checksum` must be the server's. Replay does not compare
   `build_digest`; `check` holds it to the build it plays.
   `handlers_fingerprint` is made as the live process makes it: replay
-  compares it with the record's.
+  compares it with the record's. It is never 0 here or on the control
+  socket, because 0 in a record says that it is not known: one whose hash
+  comes to 0 is said as 1.
 - **Then one answer for each CALL**, in order: the frame that came is a
   CALL whole, tag, request id, name and args, and the frame that goes
   back is its RESULT whole, with the same request id. The next CALL is
@@ -1767,6 +1778,10 @@ sends READY, and does the process side of rule H. The adapter reads
 frames, runs the handlers and builds answers, all in its own memory. The
 library is for Linux.
 
+`packages/core/serve.c` is the steps below as one program, for requests and
+for a worker, which the transfer test compiles and runs. What an adapter
+has to show is in `packages/kit/ADAPTER.md`.
+
 With the core, an adapter:
 
 1. **Compares the numbers** it was generated for with
@@ -1801,7 +1816,8 @@ With the core, an adapter:
    run at a time. A CALL names the worker function. Each query is a
    `sidecar_query`, then `sidecar_reply` until it is no longer `WAITING`.
    The RESULT names the operation. The adapter asks `sidecar_stopped`
-   while the run is on; a stopped run finishes with no bytes, waits until
+   while the run is on; a stopped run finishes with no bytes (taken
+   whether or not a QUERY of it stands), waits until
    `sidecar_collected` says `OK`, and the process exits. A process that
    exits after a run that failed calls `sidecar_leave` first, then
    `sidecar_finish` with the failure, and does not wait.
@@ -1852,6 +1868,18 @@ committed one is stale), each read by the server's own code:
 |---|---|
 | `frames.json` | Every CALL kind and answer kind, READY too, as hex and field by field (place, size, encoding, value), and the byte order of every field (`byte_order`) |
 | `transport_vectors.json` | Rule H step by step, both regions: the server's words to store, the words and outcome a process must end each of its steps with |
-| `param_vectors.json` | How each kind of value becomes a parameter; what the server binds from each source of a one-trip prefetch; a list as one parameter and what `json_each` reads of it |
+| `param_vectors.json` | How each kind of value becomes a parameter; which cells are a boolean; what the server binds from each source of a one-trip prefetch; a list as one parameter and what `json_each` reads of it |
 | `json_vectors.json` | JSON documents taken or refused in each field (a js or signals item, a dispatch's body, a worker's named data), and how a string is written in an item; and 512 documents the server's seeded PRNG made near its readers' edges, with its verdict on each in each field |
 | `shm_layout.json`, `primitives.json` | The regions' layout and the rule's numbers; tags, flags and limits |
+| `row_sets.bin` | Row sets as a CALL carries them, with every tag, empty sets and the names of columns |
+| `random_vectors.json` | What `random` gives for a seed and a name, by each call |
+| `registry_checksum.json` | A registry and the checksum READY carries of it |
+| `method_vectors.json` | The methods and the byte of each |
+| `route_match_vectors.json`, `route_table_vectors.json` | Which addresses a pattern takes and the parameters it finds; which action of a table a request is for |
+| `query_param_vectors.json` | What a name of the address's query holds, percent signs decoded |
+| `pack_name_vectors.json` | The name of a packed file: its size, its ending, whether anybody may fetch it |
+| `worker_result_vectors.json` | What a worker's run becomes for its completion: its kind, data, class and place |
+
+The adapter kit requires all of these but the two of the hand-off
+(`transport_vectors.json`, `shm_layout.json`), which the core is tested
+against.

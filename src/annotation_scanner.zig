@@ -2116,6 +2116,9 @@ pub fn main() !u8 {
                 std.debug.print("--zig is `server` or `process`\n", .{});
                 return 1;
             };
+        } else {
+            std.debug.print("the scanner has no flag {s}\n", .{arg});
+            return 1;
         }
     }
 
