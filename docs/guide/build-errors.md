@@ -2059,7 +2059,7 @@ error[worker_calls_failure_action]: a worker calls an action that runs when a wo
   = why: the framework submits a worker's failure action itself, when a run of that worker fails
   = help: to fail, throw: the framework then submits the action this worker's `// failed` names
 In a Zig file the help is: to fail, return an error: the framework then submits the action this worker's `// failed` names
-In a Rust file the help is: to fail, panic: the framework then submits the action this worker's `// failed` names
+In a Rust file the help is: to fail, return an error or panic: the framework then submits the action this worker's `// failed` names
 ```
 
 ## `worker_names_no_action`

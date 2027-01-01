@@ -7,6 +7,9 @@
 //! and is given no `now` and no `random` of an action's. Its queries
 //! really read, each one a trip to the server.
 
+use std::panic::Location;
+
+use crate::boundary::place_text;
 use crate::data::{Out, ReadError, data_json, data_read};
 use crate::db::refuse;
 use crate::failure::Refusal;
@@ -68,7 +71,7 @@ impl<D> WorkerCtx<D> {
 pub enum QueryError {
     /// The run was stopped (`ctx.signal`); every query after is refused.
     /// The run is over for the server, which reads nothing it ends with:
-    /// `panic!` leaves it.
+    /// `?` leaves it.
     Stopped,
     /// The query did not run (a name no table has, a write, a locked
     /// database): why, in the database's own words.
@@ -132,22 +135,17 @@ impl<'q> WorkerDb<'q> {
     /// #         Ok(Customer { email: glue::cell(c, "email")? })
     /// #     }
     /// # }
-    /// pub fn refund(ctx: &WorkerCtx<Refund>, db: &mut WorkerDb) -> Named {
+    /// pub fn refund(ctx: &WorkerCtx<Refund>, db: &mut WorkerDb) -> Result<Named, RunFailed> {
+    ///     // A query that did not run, or a stopped run, fails the run here.
     ///     let customer = db.query::<Customer>(
     ///         "SELECT email FROM customers WHERE order_id = ?1",
     ///         params![ctx.data.order],
-    ///     );
-    ///     match customer {
-    ///         Ok(Some(Customer { email })) => {
-    ///             Named::action(action::refund_sent, ctx.id, Sent { to: email })
-    ///         }
-    ///         Ok(None) => {
-    ///             Named::action(action::nobody_to_tell, ctx.id, Sent { to: String::new() })
-    ///         }
-    ///         // Nothing a stopped run ends with is sent.
-    ///         Err(QueryError::Stopped) => panic!("stopped"),
-    ///         Err(QueryError::Failed(why)) => panic!("{why}"),
-    ///     }
+    ///     )?;
+    ///     let Some(Customer { email }) = customer else {
+    ///         let nobody = Sent { to: String::new() };
+    ///         return Ok(Named::action(action::nobody_to_tell, ctx.id, nobody));
+    ///     };
+    ///     Ok(Named::action(action::refund_sent, ctx.id, Sent { to: email }))
     /// }
     /// ```
     #[track_caller]
@@ -320,6 +318,85 @@ impl Named {
     }
 }
 
+impl std::fmt::Display for QueryError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            QueryError::Stopped => formatter.write_str("the run was stopped"),
+            QueryError::Failed(why) => formatter.write_str(why),
+        }
+    }
+}
+
+impl std::error::Error for QueryError {}
+
+/// Why a run failed: the error a worker returns. `?` makes one from any
+/// error that can be shown, and it keeps the file and line of that `?`,
+/// so the failure says where, as a panic's does. The run's `// failed`
+/// action then runs, as for a panic.
+///
+/// ```
+/// # use kissly::prelude::*;
+/// # fn price(text: &str) -> Result<i64, RunFailed> {
+/// let cents: i64 = text.parse()?;
+/// if cents < 0 {
+///     return Err("a price below zero".into());
+/// }
+/// # Ok(cents)
+/// # }
+/// ```
+#[derive(Debug)]
+pub struct RunFailed {
+    text: String,
+    at: &'static Location<'static>,
+}
+
+impl<E: std::fmt::Display> From<E> for RunFailed {
+    #[track_caller]
+    fn from(error: E) -> RunFailed {
+        RunFailed {
+            text: error.to_string(),
+            at: Location::caller(),
+        }
+    }
+}
+
+mod sealed {
+    pub trait Sealed {}
+}
+
+/// What a worker returns: the action it names (`Named`), or a `Result`
+/// of it whose error is a `RunFailed`. An error of another type would
+/// fail the run with no line, so the compiler takes none.
+#[diagnostic::on_unimplemented(
+    message = "a worker cannot return `{Self}`",
+    note = "a worker returns Named, or Result<Named, RunFailed>: `?` makes a RunFailed of any \
+            error, and it keeps the line"
+)]
+pub trait WorkerReturn: sealed::Sealed {
+    #[doc(hidden)]
+    fn named(self) -> Result<Named, Refusal>;
+}
+
+impl sealed::Sealed for Named {}
+
+impl WorkerReturn for Named {
+    fn named(self) -> Result<Named, Refusal> {
+        Ok(self)
+    }
+}
+
+impl sealed::Sealed for Result<Named, RunFailed> {}
+
+impl WorkerReturn for Result<Named, RunFailed> {
+    fn named(self) -> Result<Named, Refusal> {
+        self.map_err(|failed| {
+            let mut refusal = Refusal::threw(failed.text);
+            refusal.place = place_text(failed.at);
+            refusal
+        })
+    }
+}
+
 /// A worker's function, its types put away.
 pub(crate) trait WorkerRun {
     fn worker(&self) -> &'static str;
@@ -332,12 +409,12 @@ pub(crate) trait WorkerRun {
     ) -> Result<Named, Refusal>;
 }
 
-pub(crate) struct TypedWorker<'g, D> {
+pub(crate) struct TypedWorker<'g, D, R> {
     pub glue: &'g WorkerGlue<D>,
-    pub run: fn(&WorkerCtx<D>, &mut WorkerDb<'_>) -> Named,
+    pub run: fn(&WorkerCtx<D>, &mut WorkerDb<'_>) -> R,
 }
 
-impl<D> WorkerRun for TypedWorker<'_, D> {
+impl<D, R: WorkerReturn> WorkerRun for TypedWorker<'_, D, R> {
     fn worker(&self) -> &'static str {
         self.glue.worker
     }
@@ -358,7 +435,7 @@ impl<D> WorkerRun for TypedWorker<'_, D> {
         let data = data_read(data, self.glue.data_read)?;
         let ctx = WorkerCtx::new(id, data, signal, self.glue.timeout_ms);
         let mut db = WorkerDb::new(queries);
-        Ok((self.run)(&ctx, &mut db))
+        (self.run)(&ctx, &mut db).named()
     }
 }
 

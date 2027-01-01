@@ -107,7 +107,7 @@ pub use items::Page;
 pub use outcome::{Outcome, Routed, Submitted, Worker};
 pub use random::Draws;
 pub use route::{Body, Request};
-pub use worker::{Action, Named, QueryError, Signal, WorkerCtx, WorkerDb};
+pub use worker::{Action, Named, QueryError, RunFailed, Signal, WorkerCtx, WorkerDb};
 
 /// What the build puts in scope of each of a project's files, before
 /// the file: the file needs no `use` of the SDK's.
@@ -116,8 +116,8 @@ pub mod prelude {
     pub use crate::{
         Action, Body, CallOrder, Draws, HandleCtx, Html, Id, LiveHandleCtx, LivePrefetchCtx,
         LiveRenderCtx, Method, Named, NoData, Outcome, Page, PrefetchCtx, PrefetchDb, QueryError,
-        RenderCtx, Request, Routed, Rows, Signal, Submitted, Worker, WorkerCtx, WorkerDb, WriteDb,
-        Written, html, params,
+        RenderCtx, Request, Routed, Rows, RunFailed, Signal, Submitted, Worker, WorkerCtx,
+        WorkerDb, WriteDb, Written, html, params,
     };
 }
 

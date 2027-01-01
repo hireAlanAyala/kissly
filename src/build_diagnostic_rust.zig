@@ -288,8 +288,8 @@ pub const texts = .{
         .related = "named here, by a worker's `// failed`",
         .why = "the framework submits a worker's failure action itself, when a run of that " ++
             "worker fails",
-        .help = "to fail, panic: the framework then submits the action this worker's " ++
-            "`// failed` names",
+        .help = "to fail, return an error or panic: the framework then submits the action " ++
+            "this worker's `// failed` names",
     },
     .worker_names_no_action = error_text(
         "a worker names no action",

@@ -137,6 +137,12 @@ fn place_of(at: &Location<'_>, column: bool) -> Text<FAILURE_PLACE_MAX> {
     place
 }
 
+/// The place of an error a worker returned, as a panic's there is
+/// written: `file:line:column`.
+pub(crate) fn place_text(at: &Location<'_>) -> String {
+    place_of(at, true).as_str().to_owned()
+}
+
 /// A phase's first failure, as the hook recorded it.
 struct Record {
     class: FailureClass,

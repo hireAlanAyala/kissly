@@ -33,7 +33,7 @@ use crate::outcome::{HandleReturn, Outcome, RouteReturn, SubmittedReturn, Worker
 use crate::protocol_generated::QueryMode;
 use crate::route::{Request, id_read};
 use crate::rows::{CellType, Cells, RowSet};
-use crate::worker::{Action, Named, TypedWorker, WorkerCtx, WorkerDb, WorkerRun};
+use crate::worker::{Action, TypedWorker, WorkerCtx, WorkerDb, WorkerReturn, WorkerRun};
 
 pub use crate::context::NoData;
 
@@ -554,10 +554,10 @@ pub struct WorkerGlue<D> {
 }
 
 /// A worker's function.
-pub fn worker<D>(
+pub fn worker<D, R: WorkerReturn>(
     call: &mut Call<'_>,
     glue: &WorkerGlue<D>,
-    run: fn(&WorkerCtx<D>, &mut WorkerDb<'_>) -> Named,
+    run: fn(&WorkerCtx<D>, &mut WorkerDb<'_>) -> R,
 ) {
     call.runner.worker(&TypedWorker { glue, run });
 }

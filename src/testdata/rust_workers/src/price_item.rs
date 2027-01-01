@@ -17,24 +17,19 @@ struct ItemRow {
 // [worker] .price_item
 // timeout 30s
 // failed .price_failed
-pub fn price_item(ctx: &WorkerCtx<Price>, db: &mut WorkerDb) -> Named {
+pub fn price_item(ctx: &WorkerCtx<Price>, db: &mut WorkerDb) -> Result<Named, RunFailed> {
     // What the build read of `// timeout` is what the run is told.
     assert!(ctx.timeout_ms == 30_000);
-    let found = db.query::<ItemRow>("SELECT name FROM items WHERE id = ?1", params![ctx.id]);
-    let item = match found {
-        Ok(Some(item)) => item,
+    // A query that did not run, or a stopped run, fails the run here.
+    let found = db.query::<ItemRow>("SELECT name FROM items WHERE id = ?1", params![ctx.id])?;
+    let Some(item) = found else {
         // The item is gone: the action is told so, by a price of no name.
-        Ok(None) => {
-            let gone = Priced { cents: 0, name: String::new() };
-            return Named::action(action::priced, ctx.id, gone);
-        }
-        // The server stopped the run: nothing it ends with is sent.
-        Err(QueryError::Stopped) => panic!("stopped"),
-        Err(QueryError::Failed(why)) => panic!("{why}"),
+        let gone = Priced { cents: 0, name: String::new() };
+        return Ok(Named::action(action::priced, ctx.id, gone));
     };
     assert!(item.name.len() as i64 == ctx.data.length);
     if item.name == "broken" {
-        panic!("no price for {}", item.name);
+        return Err(format!("no price for {}", item.name).into());
     }
     if item.name == "loop" {
         for _ in 0..100 {
@@ -42,5 +37,5 @@ pub fn price_item(ctx: &WorkerCtx<Price>, db: &mut WorkerDb) -> Named {
         }
     }
     let cents = ctx.data.per_letter * ctx.data.length;
-    Named::action(action::priced, ctx.id, Priced { cents, name: item.name })
+    Ok(Named::action(action::priced, ctx.id, Priced { cents, name: item.name }))
 }
