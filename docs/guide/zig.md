@@ -105,6 +105,12 @@ pub fn render(ctx: Context, page: *t.Page) void {
 | `db.execute(sql, .{ ctx.id }, .{ .rows = 1 })` | Any other write, and how many rows it changes. Another number saves nothing |
 | `.{ .rows = .any }` | A write that may rightly change any number |
 
+**SQL is text the compiler knows**: written at the call, or in a `const`. SQL put
+together from what a visitor typed does not compile, so it cannot be changed by
+them: give each value as a parameter, `?1`. A helper that is given SQL says
+`comptime sql: []const u8`. The build holds the SQL that a helper writes out to
+your tables, as it does an action's own.
+
 `ctx.id` is `?u128`, null when the route gave none. `ctx.visitor` is a `u128`,
 and `ctx.now` the time in milliseconds. Rows and their text are gone when the
 request is answered: keep nothing in a `var` outside the functions.

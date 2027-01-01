@@ -13,6 +13,18 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   it is saved and shown, once. And a Zig worker whose read failed is always told why
   (`db.query: ...`): at times its failed action was given only that the process had ended.
 
+- [#277](https://github.com/hireAlanAyala/kissly/pull/277)
+
+  In Zig, SQL is known before an action runs.
+
+  - May stop a build that passed, in Zig: SQL made while an action runs, in any call that takes
+    SQL, in a helper too. Nothing a visitor types can become part of a statement. The error says
+    what to write: the SQL as text, each value as a parameter, `comptime sql: []const u8` in a
+    helper that is given SQL.
+  - May stop a build that passed, in Zig: the SQL in a helper is held to your tables and to the
+    other rules on SQL, as an action's own is. A helper is any function given a `*t.Storage`, a
+    `*t.Db` or a `*t.ReadDb`.
+
 - [#276](https://github.com/hireAlanAyala/kissly/pull/276)
 
   `kissly check` and `kissly repl` make a project's database once, and begin each test with a
