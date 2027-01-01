@@ -27,9 +27,10 @@
 //! benchmark that beats busy-poll + run_for_ns(0)-when-pending** — the
 //! current default mix sustains ~64K req/s (2026-04-22).
 //!
-//! CRC covers len_bytes ++ payload_bytes (TB convention — corrupted
-//! length produces CRC mismatch, not garbage read). See
-//! dte/shm_layout.zig:crc_frame for the shared helper.
+//! An answer has no checksum (since protocol 32). It is the CALL's when
+//! its length is inside the area and its request id is the CALL's; what
+//! it says is then read by a parser that accounts for every byte
+//! (docs/internal/sidecar-protocol.md, "What is checked").
 
 const builtin = @import("builtin");
 const std = @import("std");
@@ -57,7 +58,7 @@ pub fn SharedMemoryBusType(comptime options: Options) type {
         // =============================================================
 
         /// Rule H's slot header (`shm_layout.HandoffSlotHeader`): six
-        /// words, the lengths and CRCs, a 64 KiB block. Read by no one
+        /// words, the lengths, a 64 KiB block. Read by no one
         /// in the server as an invariant: a process can write it.
         pub const SlotHeader = shm_layout.HandoffSlotHeader;
 
@@ -152,8 +153,8 @@ pub fn SharedMemoryBusType(comptime options: Options) type {
         delivered_response_lens: [slot_count]u32 = [_]u32{0} ** slot_count,
 
         /// Each slot's answer, copied out of shared memory before
-        /// anything in it is checked: the CRC, the request id and every
-        /// parse after them read these bytes, which no other process can
+        /// anything in it is checked: the request id and every parse
+        /// after it read these bytes, which no other process can
         /// write. Heap-allocated at create, `slot_count * frame_max` bytes.
         answers: ?*[slot_count][slot_data_size]u8 = null,
 
@@ -162,8 +163,8 @@ pub fn SharedMemoryBusType(comptime options: Options) type {
         /// A whole answer to the slot's CALL, the server's copy.
         on_frame_fn: ?*const fn (*anyopaque, u8, []const u8) void = null,
         /// The slot's process finished (`done == g`) with no whole
-        /// answer to its CALL: none, a length past the area, a CRC that
-        /// does not match, another request's id. The CALL failed, now:
+        /// answer to its CALL: none, a length past the area, one too
+        /// short for a request id, another request's id. The CALL failed, now:
         /// there is nothing to wait for.
         on_broken_fn: ?*const fn (*anyopaque, u8, []const u8) void = null,
         context: ?*anyopaque = null,
@@ -370,7 +371,7 @@ pub fn SharedMemoryBusType(comptime options: Options) type {
         }
 
         /// Give the slot to `owner` (rule H): the frame's bytes are in
-        /// the request area; its length and CRC, then `owner`, then
+        /// the request area; its length, then `owner`, then
         /// `assignment = g`, a number never used before in this region.
         /// Storing `assignment` is what publishes. From then until
         /// `done = g` or the process's reap, `cancel` is the only word
@@ -404,9 +405,7 @@ pub fn SharedMemoryBusType(comptime options: Options) type {
             self.sent_request_lens[slot_index] = payload_len;
             self.delivered_response_lens[slot_index] = 0;
 
-            // CRC convention (len ++ payload) is defined in shm_layout.
             slot.header.request_len = payload_len;
-            slot.header.request_crc = shm_layout.crc_frame(payload_len, &slot.request);
             // `owner` only while `assignment` is 0: a process that loads
             // `assignment` twice around its load of `owner` and finds
             // the same number knows `owner` was not stored in between.
@@ -480,13 +479,12 @@ pub fn SharedMemoryBusType(comptime options: Options) type {
 
         /// The answer of a slot whose process stored `done = g`, copied
         /// into the server's own buffer (`answers`) and checked there:
-        /// its length within the area, its CRC, and its request id the
-        /// CALL's. Null when it is not whole: a length of 0 (the process
-        /// finished with nothing), or any check that fails; `why` then
-        /// says which, for the line of the request, whose reference the
-        /// bus does not know (`Server.answer_broken`). The process
-        /// stores nothing more after `done`, so the length and CRC are
-        /// loaded once and are what it stored.
+        /// its length within the area, and its request id the CALL's. Null
+        /// when it is not whole: a length of 0 (the process finished with
+        /// nothing), or any check that fails; `why` then says which, for
+        /// the line of the request, whose reference the bus does not know
+        /// (`Server.answer_broken`). The process stores nothing more after
+        /// `done`, so the length is loaded once and is what it stored.
         fn answer_copy(
             self: *SharedMemoryBus,
             slot: *const SlotPair,
@@ -497,7 +495,6 @@ pub fn SharedMemoryBusType(comptime options: Options) type {
             assert(self.call_outstanding[slot_index]);
             const answers = self.answers.?;
             const response_len = slot.header.response_len;
-            const response_crc = slot.header.response_crc;
             if (response_len == 0) {
                 why.* = "it finished with no answer";
                 return null;
@@ -511,10 +508,6 @@ pub fn SharedMemoryBusType(comptime options: Options) type {
             // Everything from here is of the copy. A test writes the
             // shared area now, as a process out of turn would.
             if (options.answer_copied) |copied| copied(slot_index, slot);
-            if (shm_layout.crc_frame(response_len, answer) != response_crc) {
-                why.* = "a CRC that does not match";
-                return null;
-            }
             // RESULT frame layout: [tag:1][request_id:8 BE][flag:1][payload].
             if (answer.len < 9) {
                 why.* = "too short for a request id";
@@ -854,8 +847,7 @@ fn test_call(bus: anytype, slot_index: u8, request_id: u64) void {
 }
 
 /// A RESULT for `request_id`, written into the slot as a process
-/// finishes (`shm_process.call_answer`): bytes, length, CRC, then
-/// `done`.
+/// finishes (`shm_process.Core.finish`): bytes, length, then `done`.
 fn test_answer(bus: *TestBus, slot_index: u8, request_id: u64) void {
     const slot = &bus.region.?.slots[slot_index];
     slot.response[0] = @intFromEnum(protocol.CallTag.result);
@@ -863,7 +855,6 @@ fn test_answer(bus: *TestBus, slot_index: u8, request_id: u64) void {
     slot.response[9] = 0;
     @memset(slot.response[10..20], 0x5C);
     slot.header.response_len = 20;
-    slot.header.response_crc = shm_layout.crc_frame(20, &slot.response);
     const assignment = @atomicLoad(u64, &slot.header.assignment, .seq_cst);
     @atomicStore(u64, &slot.header.done, assignment, .seq_cst);
 }
@@ -897,15 +888,15 @@ test "shm_bus: the server reads an answer from its own copy, not shared memory" 
 }
 
 /// The answer area changes between the server's copy and its checks: the
-/// bytes that the stored CRC is right for are written there, over the
-/// ones the server copied, for which it is wrong.
+/// CALL's request id is written there, over another's, which the server
+/// copied.
 const TestBusRewritten = SharedMemoryBusType(.{
     .slot_count = 2,
     .answer_copied = struct {
         fn copied(_: u8, slot_opaque: *const anyopaque) void {
             const Slot = shm_layout.HandoffSlotType(protocol.frame_max);
             const slot: *Slot = @constCast(@ptrCast(@alignCast(slot_opaque)));
-            @memset(slot.response[10..20], 0x5C);
+            std.mem.writeInt(u64, slot.response[1..9], 41, .big);
         }
     }.copied,
 });
@@ -916,29 +907,27 @@ test "shm_bus: an answer is checked on the server's copy, whatever the shared ar
     bus.create_test(TestSeen.on_frame, TestSeen.on_broken, &seen);
     defer bus.deinit();
 
-    // The process stores an answer whose CRC is another answer's, and
-    // writes that other answer once the server has copied the first: a
-    // check of the shared area would pass, and the server would hand on
-    // the copy, which nothing vouches for.
+    // The process stores an answer to another request, and writes this
+    // CALL's id over it once the server has copied it: a check of the
+    // shared area would pass, and the server would hand on the copy,
+    // another request's.
     test_call(&bus, 0, 41);
     const slot = &bus.region.?.slots[0];
     slot.response[0] = @intFromEnum(protocol.CallTag.result);
-    std.mem.writeInt(u64, slot.response[1..9], 41, .big);
+    std.mem.writeInt(u64, slot.response[1..9], 40, .big);
     slot.response[9] = 0;
     @memset(slot.response[10..20], 0x5C);
     slot.header.response_len = 20;
-    slot.header.response_crc = shm_layout.crc_frame(20, &slot.response);
-    @memset(slot.response[10..20], 0x66);
     const assignment = @atomicLoad(u64, &slot.header.assignment, .seq_cst);
     @atomicStore(u64, &slot.header.done, assignment, .seq_cst);
 
     bus.poll_responses();
     try std.testing.expectEqual(@as(u32, 0), seen.frames);
     try std.testing.expectEqual(@as(u32, 1), seen.broken);
-    // The area holds what the CRC is right for: only the copy was read.
+    // The area holds this CALL's id by now: only the copy was read.
     try std.testing.expectEqual(
-        slot.header.response_crc,
-        shm_layout.crc_frame(20, &slot.response),
+        @as(u64, 41),
+        std.mem.readInt(u64, slot.response[1..9], .big),
     );
 }
 
@@ -956,10 +945,9 @@ test "shm_bus: assignments are new multiples of 128; owner before assignment, in
         try std.testing.expectEqual(expected, slot.header.assignment);
         try std.testing.expectEqual(@as(u64, 0x77), slot.header.owner);
         try std.testing.expectEqual(@as(u32, 9), slot.header.request_len);
-        try std.testing.expectEqual(
-            shm_layout.crc_frame(9, &slot.request),
-            slot.header.request_crc,
-        );
+        // The CRCs of protocol 31 and before: zero, whoever wrote last.
+        try std.testing.expectEqual(@as(u32, 0), slot.header._request_reserved);
+        try std.testing.expectEqual(@as(u32, 0), slot.header._response_reserved);
         test_answer(&bus, slot_index, 50 + round);
         bus.poll_responses();
         // Reclaimed: one store, assignment 0; owner and the rest stay.

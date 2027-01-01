@@ -49,29 +49,6 @@ mode via `blob_size=1024 ./zig/zig build bench` to observe).
 | 10× | 49420 ns |
 | **budget** | **50 000 ns** |
 
-### crc_frame_benchmark.zig
-
-Kernel: `dte/shm_layout.zig:crc_frame` — CRC32 of
-`len (u32 LE) ++ payload`. Smoke and benchmark modes see the same
-fixed size array, so observed numbers apply to both.
-
-| Size    | Run 1    | Run 2    | Run 3    | max      | 10×       | budget       |
-|---------|----------|----------|----------|----------|-----------|--------------|
-| 64 B    |   1366   |    615   |    316   |   1366   |   13 660  |     15 000   |
-| 256 B   |   4735   |   2103   |   1086   |   4735   |   47 350  |     50 000   |
-| 1024 B  |  14722   |   8060   |   4194   |  14722   |  147 220  |    150 000   |
-| 4096 B  |  54241   |  32239   |  16417   |  54241   |  542 410  |    600 000   |
-| 65536 B | 260480   | 264483   | 119601   | 264483   |2 644 830  |  3 000 000   |
-
-Note: run 1 numbers are consistently highest — cold cache on first
-`zig build bench` invocation after a rebuild. Runs 2 and 3 were
-warmer. The `max` row uses the actual max across the three.
-
-Since 2026-12-26 the kernel reads eight bytes a step. Debug, one run: 196,
-593, 2 179, 8 525 and 133 557 ns; ReleaseSafe: 42, 116, 413, 1 599 and
-25 378 ns. The budgets stand: they are for the slowest machine that runs
-the smoke mode.
-
 ### hmac_session_benchmark.zig
 
 Kernel: `dte/auth.zig:verify_cookie` — 147-byte cookie (visitor,
@@ -206,7 +183,8 @@ a call:
 | medium, 2 / 4 KiB    |   19885 |   20765 |   20077 |   20765 |   207 650 |   250 000 |
 | large, 16 / 32 KiB   |  165181 |  163762 |  159323 |  165181 | 1 651 810 | 2 000 000 |
 
-ReleaseSafe, the same machine, the middle of thirty runs, ns a call.
+ReleaseSafe, the same machine, the middle of thirty runs, ns a call,
+while each frame still had a checksum (until protocol 32).
 The checksum is a CALL's twice and its answer's twice, by itself; so are
 the copies. With next to no bytes the four parts take 75 ns together
 (`bridge_handoff_empty`).
@@ -229,7 +207,7 @@ whole). These figures are compared in CI, base against head, and
 reported (`decision-benchmark-tracking.md`, "The bridge's parts").
 
 Instructions a call, the four parts together (`bridge-count` under
-cachegrind): 5,376 (small), 52,839 (medium), 414,375 (large); the same
+cachegrind, with the checksum): 5,376 (small), 52,839 (medium), 414,375 (large); the same
 to the instruction on every run.
 
 ## Regenerating
@@ -261,5 +239,5 @@ are visible in git diffs and reviewable.
   (15_000, 50_000, 3_000_000) so the constant is legible at the
   call site.
 - **Rerun after any change to the kernel.** A budget is a property
-  of the kernel, not the bench file. If `crc_frame` gains a branch,
+  of the kernel, not the bench file. If `checksum` gains a branch,
   recalibrate.

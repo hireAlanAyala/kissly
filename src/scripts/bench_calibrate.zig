@@ -28,9 +28,9 @@ pub const CLIArgs = struct {};
 
 const runs = 3;
 
-// Three bench configurations cover all six benches. The
-// fixed-input benches (crc_frame, hmac_session, wal_parse,
-// route_match) produce the same numbers in smoke and benchmark
+// Three bench configurations cover these benches. The
+// fixed-input benches (hmac_session, wal_parse, route_match,
+// pack_name) produce the same numbers in smoke and benchmark
 // mode, so a standard `zig build bench` suffices. Aegis and
 // state_machine take size parameters; smoke-equivalent inputs must
 // be forced via env var for their rows to calibrate smoke-mode
@@ -48,14 +48,9 @@ const Config = struct {
 
 const configs = [_]Config{
     .{
-        .name = "default (crc_frame, hmac_session, wal_parse, route_match, pack_name)",
+        .name = "default (hmac_session, wal_parse, route_match, pack_name)",
         .env = &.{},
         .measurement_lines = &.{
-            "crc_frame_64 = ",
-            "crc_frame_256 = ",
-            "crc_frame_1024 = ",
-            "crc_frame_4096 = ",
-            "crc_frame_65536 = ",
             "hmac_session = ",
             "wal_parse = ",
             "route_match = ",

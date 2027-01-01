@@ -9,7 +9,7 @@
 //! server's or one process's, and changes hands by one store of one word:
 //!
 //!   - the server gives it with `assignment = g` (`dispatch`), after the
-//!     CALL, its length and CRC, and `owner`;
+//!     CALL, its length, and `owner`;
 //!   - inside the run the two sides take turns: the process hands over
 //!     with `turn = g + k` (its k-th QUERY stands in the answer area),
 //!     the server hands back with `reply = g + k` (the QUERY_RESULT
@@ -97,7 +97,7 @@ pub fn WorkerDispatchOrderedType(
         // =============================================================
 
         /// Rule H's slot header (`shm_layout.HandoffSlotHeader`): six
-        /// words, the frames' lengths and CRCs, a 64 KiB block. Read by
+        /// words, the frames' lengths, a 64 KiB block. Read by
         /// no one in the server as an invariant: a process can write it.
         pub const SlotHeader = shm_layout.HandoffSlotHeader;
 
@@ -233,15 +233,14 @@ pub fn WorkerDispatchOrderedType(
                 queries_too_many,
                 /// It handed the turn over (`turn = g + k`) with no
                 /// QUERY of this run in the answer area: a length past
-                /// the area, a CRC that does not match the server's
-                /// copy, another tag or request id, or a payload that
-                /// does not parse. Not answered; cut short as a query
+                /// the area, another tag or request id, or a payload
+                /// that does not parse. Not answered; cut short as a query
                 /// past the most is (`take_cut_short`), its process
                 /// waiting on `cancel`.
                 query_malformed,
                 /// It finished (`done = g`) with no RESULT of this run
-                /// (no answer, a length past the area, a CRC that does
-                /// not match, another tag or request id), or with one
+                /// (no answer, a length past the area, another tag or
+                /// request id), or with one
                 /// that is not a worker's (`protocol.parse_worker_result`
                 /// refused it).
                 answer_malformed,
@@ -485,7 +484,7 @@ pub fn WorkerDispatchOrderedType(
         }
 
         /// Dispatch a worker CALL to the given SHM slot: publish it to
-        /// `owner` (rule H). The frame's bytes, length and CRC in the
+        /// `owner` (rule H). The frame's bytes and its length in the
         /// request area, then `owner`, then `assignment = g`, a number
         /// never used before in this region: that store is the publish.
         /// From then until `done = g` or the process's reap the server
@@ -537,10 +536,8 @@ pub fn WorkerDispatchOrderedType(
             const assignment = self.assignments_next.take();
             self.assignments[slot_index] = assignment;
 
-            // CRC convention (len ++ payload) is defined in shm_layout.
             const len32: u32 = @intCast(payload_len);
             slot.header.request_len = len32;
-            slot.header.request_crc = shm_layout.crc_frame(len32, &slot.request);
             // `owner` only while `assignment` is 0: a process that loads
             // `assignment` twice around its load of `owner` and finds
             // the same number knows `owner` was not stored in between.
@@ -789,9 +786,9 @@ pub fn WorkerDispatchOrderedType(
 
         /// The RESULT of a run whose process stored `done = g`, copied
         /// into the server's own buffer (`answer`) and checked there: its
-        /// length within the area, its CRC, a RESULT's tag and this run's
-        /// request id. The process stores nothing more after `done`, so
-        /// the length and CRC are loaded once and are what it stored. One
+        /// length within the area, a RESULT's tag and this run's request
+        /// id. The process stores nothing more after `done`, so
+        /// the length is loaded once and is what it stored. One
         /// that is not whole fails the run now, as an answer that is not
         /// a worker's (`answer_malformed`): the process said it had
         /// finished, so there is nothing to wait for.
@@ -805,15 +802,11 @@ pub fn WorkerDispatchOrderedType(
             assert(slot_index < max_entries);
             const answer = self.answer.?;
             const response_len = slot.header.response_len;
-            const response_crc = slot.header.response_crc;
             const why: []const u8 = why: {
                 if (response_len == 0) break :why "it finished with no answer";
                 if (response_len > slot_data_size) break :why "a length past the area";
                 const bytes = answer[0..response_len];
                 stdx.copy_disjoint(.exact, u8, bytes, slot.response[0..response_len]);
-                if (shm_layout.crc_frame(response_len, bytes) != response_crc) {
-                    break :why "a CRC that does not match";
-                }
                 const frame = protocol.parse_sidecar_frame(bytes) orelse
                     break :why "not a frame";
                 if (frame.tag != .result) break :why "not a RESULT";
@@ -871,7 +864,7 @@ pub fn WorkerDispatchOrderedType(
         /// The server's turn in a run (`turn = g + k`): the k-th QUERY,
         /// copied out of the answer area into the server's buffer and
         /// checked there, then run, and its QUERY_RESULT written in the
-        /// request area with its length and CRC; then `reply = g + k`,
+        /// request area with its length; then `reply = g + k`,
         /// last: the turn is the process's again. The entry stays
         /// `in_flight`. A QUERY that is not one is not answered, and
         /// cuts the run short (`query_malformed`). The one past the most
@@ -976,7 +969,6 @@ pub fn WorkerDispatchOrderedType(
             const len32: u32 = @intCast(answer_len);
             assert(len32 <= slot_data_size);
             slot.header.request_len = len32;
-            slot.header.request_crc = shm_layout.crc_frame(len32, &slot.request);
             const reply = shm_layout.exchange(entry.assignment, k);
             @atomicStore(u64, &slot.header.reply, reply, .seq_cst);
 
@@ -991,7 +983,7 @@ pub fn WorkerDispatchOrderedType(
         /// The QUERY the process handed the turn over with, copied into
         /// the server's buffer (`answer`) and parsed from the copy: the
         /// process stores nothing while the turn is the server's, so its
-        /// length and CRC are loaded once. Null, with one warning, when
+        /// length is loaded once. Null, with one warning, when
         /// it is not a QUERY of this run.
         fn query_copy(
             self: *WorkerDispatch,
@@ -1000,14 +992,10 @@ pub fn WorkerDispatchOrderedType(
         ) ?protocol.QueryPayload {
             const answer = self.answer.?;
             const response_len = slot.header.response_len;
-            const response_crc = slot.header.response_crc;
             const why: []const u8 = why: {
                 if (response_len > slot_data_size) break :why "a length past the area";
                 const bytes = answer[0..response_len];
                 stdx.copy_disjoint(.exact, u8, bytes, slot.response[0..response_len]);
-                if (shm_layout.crc_frame(response_len, bytes) != response_crc) {
-                    break :why "a CRC that does not match";
-                }
                 const frame = protocol.parse_sidecar_frame(bytes) orelse
                     break :why "not a frame";
                 if (frame.tag != .query) break :why "not a QUERY";
@@ -1417,11 +1405,9 @@ test "WorkerDispatch: dispatch publishes the CALL: frame, owner, then a new assi
     try testing.expect(wd.idle(test_owner_other));
 
     // Verify CALL frame in SHM.
-    const header = &wd.region.?.slots[slot].header;
     const request = &wd.region.?.slots[slot].request;
     try testing.expectEqual(@as(u8, 0x10), request[0]); // call tag
     try testing.expectEqual(@as(u64, 1), std.mem.readInt(u64, request[1..9], .big));
-    try testing.expectEqual(shm_layout.crc_frame(header.request_len, request), header.request_crc);
 
     // Next slot should be 1 (slot 0 is in_flight); its number the next.
     try testing.expectEqual(@as(?u8, 1), wd.acquire_slot());
@@ -1525,7 +1511,7 @@ test "WorkerDispatch: a finished run with no whole RESULT fails at once" {
     var wd = TestDispatch.init_test();
     defer wd.deinit_test();
 
-    const Fault = enum { nothing, length, crc, request_id, tag, short };
+    const Fault = enum { nothing, length, request_id, tag, short };
     for (std.enums.values(Fault), 1..) |fault, op| {
         wd.dispatch(0, "a", "", .{ .op = op, .index = 0 }, test_owner, 10, test_timeout_ticks);
         const request_id = wd.entries[0].request_id;
@@ -1537,23 +1523,15 @@ test "WorkerDispatch: a finished run with no whole RESULT fails at once" {
                 slot.header.response_len = constants.frame_max + 1;
                 simulate_done(&wd, 0);
             },
-            .crc => {
-                simulate_named_write(&wd, 0, request_id, 7, 1, "{}");
-                slot.header.response_crc +%= 1;
-                simulate_done(&wd, 0);
-            },
             .request_id => simulate_named(&wd, 0, request_id + 1, 7, 1, "{}"),
             .tag => {
                 simulate_named_write(&wd, 0, request_id, 7, 1, "{}");
                 slot.response[0] = @intFromEnum(protocol.CallTag.query);
-                slot.header.response_crc =
-                    shm_layout.crc_frame(slot.header.response_len, &slot.response);
                 simulate_done(&wd, 0);
             },
             .short => {
                 slot.response[0] = @intFromEnum(protocol.CallTag.result);
                 slot.header.response_len = 5;
-                slot.header.response_crc = shm_layout.crc_frame(5, &slot.response);
                 simulate_done(&wd, 0);
             },
         }
@@ -1649,7 +1627,7 @@ test "WorkerDispatch: a stopped run does not settle before done, its last store"
     const assignment = wd.entries[0].assignment;
     const slot = &wd.region.?.slots[0];
 
-    // 1. A QUERY stands: its bytes, length, CRC, turn = g + 1.
+    // 1. A QUERY stands: its bytes, length, turn = g + 1.
     simulate_query(&wd, 0, 1, 0, .query);
     // 2. The stop lands before the server reads it.
     wd.stop(wd.expire_past_deadline(test_timeout_ticks).?, test_timeout_ticks, test_grace_ticks);
@@ -1659,12 +1637,9 @@ test "WorkerDispatch: a stopped run does not settle before done, its last store"
     wd.poll_completions(&DummyStorage{}, test_timeout_ticks + 1);
     try testing.expect(wd.take_settled() == null);
     try testing.expectEqual(assignment, test_word(&wd, 0, "assignment"));
-    slot.header.response_crc = shm_layout.crc_frame(0, &slot.response);
-    wd.poll_completions(&DummyStorage{}, test_timeout_ticks + 2);
-    try testing.expect(wd.take_settled() == null);
     try testing.expectEqual(@as(?u8, 1), wd.acquire_slot());
     @atomicStore(u64, &slot.header.done, assignment, .seq_cst);
-    wd.poll_completions(&DummyStorage{}, test_timeout_ticks + 3);
+    wd.poll_completions(&DummyStorage{}, test_timeout_ticks + 2);
     wd.release(wd.take_settled().?);
     try testing.expectEqual(@as(?u8, 0), wd.acquire_slot());
     wd.invariants();
@@ -1800,7 +1775,7 @@ const CountingStorage = struct {
 };
 
 /// Play the worker asking the database something: its QUERY in the
-/// answer area, its length and CRC, then `turn = g + k` for the run's
+/// answer area, its length, then `turn = g + k` for the run's
 /// next exchange (the server's count of answered queries, plus one).
 fn simulate_query(
     wd: anytype,
@@ -1828,7 +1803,6 @@ fn simulate_query(
 
     const response_len: u32 = @intCast(pos);
     slot.header.response_len = response_len;
-    slot.header.response_crc = shm_layout.crc_frame(response_len, &slot.response);
     simulate_turn(wd, slot_index);
 }
 
@@ -1934,7 +1908,7 @@ test "WorkerDispatch: a turn with no QUERY of its run cuts the run short, unansw
     var wd = TestDispatch.init_test();
     defer wd.deinit_test();
 
-    const Fault = enum { length, crc, request_id, tag, payload, mode };
+    const Fault = enum { length, request_id, tag, payload, mode };
     for (std.enums.values(Fault), 1..) |fault, op| {
         wd.dispatch(0, "a", "", .{ .op = op, .index = 0 }, test_owner, 10, test_timeout_ticks);
         const request_id = wd.entries[0].request_id;
@@ -1945,16 +1919,11 @@ test "WorkerDispatch: a turn with no QUERY of its run cuts the run short, unansw
                 simulate_query(&wd, 0, request_id, 0, .query);
                 switch (fault) {
                     .length => slot.header.response_len = constants.frame_max + 1,
-                    .crc => slot.header.response_crc +%= 1,
                     .tag => slot.response[0] = @intFromEnum(protocol.CallTag.result),
                     // A QUERY of its tag and request id alone.
                     .payload => slot.header.response_len = 1 + 8,
                     .mode => slot.response[1 + 8 + 2 + 2 + "SELECT 1".len] = 0xFF,
                     .request_id => unreachable,
-                }
-                if (fault != .length and fault != .crc) {
-                    slot.header.response_crc =
-                        shm_layout.crc_frame(slot.header.response_len, &slot.response);
                 }
             },
         }
@@ -2068,10 +2037,6 @@ test "WorkerDispatch: a QUERY_RESULT in place is what protocol.build_query_resul
                 .{ .rows = storage.rows }).?;
             const frame = slot.request[0..slot.header.request_len];
             try testing.expectEqualSlices(u8, expected[0..len], frame);
-            try testing.expectEqual(
-                shm_layout.crc_frame(slot.header.request_len, &slot.request),
-                slot.header.request_crc,
-            );
         }
     }
     wd.invariants();
@@ -2148,26 +2113,6 @@ test "WorkerDispatch: a stale word of an earlier run matches nothing" {
     wd.invariants();
 }
 
-test "CRC32 cross-language test vector" {
-    // This test vector MUST match the TS side's (shm_layout.ts,
-    // `CROSS_LANGUAGE_VECTOR`). Calling shm_layout.crc_frame here turns any
-    // silent divergence in the helper into an immediate test failure —
-    // pair-assertion across the cross-language boundary.
-    //
-    // Convention: CRC32 covers len_bytes(4 LE) ++ payload_bytes.
-    // Payload: "hello" (5 bytes). len = 5 (u32 LE = 0x05000000).
-    const payload = "hello";
-    const result = shm_layout.crc_frame(payload.len, payload);
-
-    // Verified: matches Node zlib.crc32.
-    // Regenerate in Node:
-    //   const {crc32} = require("zlib");
-    //   const buf = Buffer.from([0x05,0x00,0x00,0x00,0x68,0x65,0x6c,0x6c,0x6f]);
-    //   console.log('0x' + (crc32(buf) >>> 0).toString(16).toUpperCase());
-    //   // => 0x5CAC007A
-    try testing.expectEqual(@as(u32, 0x5CAC007A), result);
-}
-
 // =========================================================================
 // Test helpers
 // =========================================================================
@@ -2179,8 +2124,8 @@ fn simulate_done(wd: anytype, slot_index: u8) void {
     @atomicStore(u64, &wd.region.?.slots[slot_index].header.done, assignment, .seq_cst);
 }
 
-/// A RESULT for `request_id`, written: its bytes, length and CRC, and
-/// no `done` yet.
+/// A RESULT for `request_id`, written: its bytes and its length, and no
+/// `done` yet.
 fn simulate_result_write(
     wd: anytype,
     slot_index: u8,
@@ -2200,7 +2145,6 @@ fn simulate_result_write(
 
     const response_len: u32 = @intCast(pos);
     slot.header.response_len = response_len;
-    slot.header.response_crc = shm_layout.crc_frame(response_len, &slot.response);
 }
 
 /// A RESULT for `request_id`, and the run finished (`done = g`).
@@ -2246,11 +2190,9 @@ fn simulate_named(
     simulate_done(wd, slot_index);
 }
 
-/// The process finishes with nothing: a length of 0, its CRC, then
-/// `done = g`.
+/// The process finishes with nothing: a length of 0, then `done = g`.
 fn simulate_finished_nothing(wd: anytype, slot_index: u8) void {
     const slot = &wd.region.?.slots[slot_index];
     slot.header.response_len = 0;
-    slot.header.response_crc = shm_layout.crc_frame(0, &slot.response);
     simulate_done(wd, slot_index);
 }

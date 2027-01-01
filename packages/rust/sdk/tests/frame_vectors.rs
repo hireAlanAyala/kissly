@@ -112,7 +112,7 @@ impl Fields {
 
 fn frames() -> Vec<Fields> {
     let frames = vector("frames.json");
-    assert!(frames.get("protocol_version").u128() == 31);
+    assert!(frames.get("protocol_version").u128() == 32);
     frames
         .get("frames")
         .items()

@@ -1890,7 +1890,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
 
         /// Shared memory's other callback: the process of the bus slot
         /// `bus_index` finished its assignment (`done == g`) with no
-        /// whole answer to the CALL (none, a CRC that does not match,
+        /// whole answer to the CALL (none, a length past the area,
         /// another request's id). Nothing more can arrive after `done`,
         /// so waiting would gain nothing: the CALL fails now, as a
         /// violation of the protocol (its process is given up on, and

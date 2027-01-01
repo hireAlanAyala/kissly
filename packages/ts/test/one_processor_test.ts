@@ -13,7 +13,6 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { crcFrame } from "../src/shm_layout.ts";
 import { nativeAbout, shmAddon } from "../src/shm_client.ts";
 import { buildCallFrame, frame_max, HandoffRegion } from "../src/protocol_generated.ts";
 
@@ -39,7 +38,6 @@ function publish(server: Buffer, name: string): void {
   const request = server.subarray(at + HandoffRegion.requestAreaOffset);
   const length = buildCallFrame(request, requestId, name, new Uint8Array([1]));
   server.writeUInt32LE(length, at + HandoffRegion.requestLen);
-  server.writeUInt32LE(crcFrame(length, request), at + HandoffRegion.requestCrc);
   server.writeBigUInt64LE(mine, at + HandoffRegion.owner);
   server.writeBigUInt64LE(HandoffRegion.assignmentFirst, at + HandoffRegion.assignment);
 }

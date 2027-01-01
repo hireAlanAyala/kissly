@@ -94,7 +94,6 @@ import { createHash } from "node:crypto";
 import { closeSync, existsSync, openSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { crc32 } from "node:zlib";
 import type { ShmClient as RequestClient } from "../src/shm_client.ts";
 import type { WorkerCall, WorkerReply, WorkerSlots } from "../src/worker_slot.ts";
 
@@ -405,14 +404,14 @@ const requiredMain = [
   "workers server cancel_query_standing", "workers server cancel_query_answered",
   "workers server cancel_finished", "workers server reclaim", "workers server leave",
   ...["requests", "workers"].flatMap((region) => [
-    "crc", "length", "length_most", "tag", "header_cut", "name_past_end",
+    "length", "length_most", "tag", "header_cut", "name_past_end",
   ].map((spoil) => `${region} CALL unreadable ${spoil}`)),
   ...["requests", "workers"].flatMap((region) => [
     "CALL request id again", "CALL short after long", "CALL args 0", "CALL args 1",
     "CALL args most", "CALL frame of whole blocks", "CALL args of whole blocks",
     "several waited", "another's CALL looked at", "finished CALL left in place looked at",
   ].map((what) => `${region} ${what}`)),
-  ...["well", "query_id", "request_id", "crc", "length", "short", "tag"]
+  ...["well", "query_id", "request_id", "length", "short", "tag"]
     .map((kind) => `workers server answer ${kind}`),
   // The request poll.
   ...["route", "prefetch", "handle", "render", "handle_render", "route_prefetch",
@@ -465,14 +464,7 @@ const sha = (bytes: Uint8Array): string => createHash("sha256").update(bytes).di
 const json = (value: unknown): string =>
   JSON.stringify(value, (_, v) => typeof v === "bigint" ? v.toString() : v);
 
-/** A frame's checksum: of its length, u32 LE, and then its bytes. */
-function frameCrc(frame: Uint8Array): number {
-  const length = Buffer.alloc(4);
-  length.writeUInt32LE(frame.length);
-  return crc32(frame, crc32(length));
-}
-
-type Spoil = "none" | "crc" | "length" | "length_most" | "tag" | "header_cut" | "name_past_end";
+type Spoil = "none" | "length" | "length_most" | "tag" | "header_cut" | "name_past_end";
 
 /** What the server published in a slot last. */
 interface Published { requestId: bigint; readable: boolean; frameLength: number; deep: boolean }
@@ -559,7 +551,6 @@ class Region {
     const at = this.header(slot);
     this.buf.set(frame, at + H.requestAreaOffset);
     this.buf.writeUInt32LE(frame.length, at + H.requestLen);
-    this.buf.writeUInt32LE(frameCrc(frame), at + H.requestCrc);
   }
 
   /** The slot's answer area, as it stands. */
@@ -585,7 +576,8 @@ class Region {
       return [
         ...[H.assignment, H.owner, H.cancel, H.reply, H.done, H.turn]
           .map((offset) => this.word(slot, offset)),
-        ...[H.requestLen, H.requestCrc, H.responseLen, H.responseCrc]
+        // Each length, and the reserved word after it, which nobody writes.
+        ...[H.requestLen, H.requestLen + 4, H.responseLen, H.responseLen + 4]
           .map((offset) => this.half(slot, offset)),
         area.hash,
       ];
@@ -623,9 +615,9 @@ class Region {
     return waited;
   }
 
-  /** A new CALL in a free slot, for A or B: the frame, its length and
-   *  CRC, `owner`, then `assignment`, last. With `plain`, for that
-   *  process, readable and of an id not used before. */
+  /** A new CALL in a free slot, for A or B: the frame, its length,
+   *  `owner`, then `assignment`, last. With `plain`, for that process,
+   *  readable and of an id not used before. */
   publish(slot: number, plain?: Process): unknown {
     this.publishes += 1;
     // A run of every query a run has, and one more: 65 exchanges that a
@@ -644,7 +636,7 @@ class Region {
     const requestId = again ? before.requestId : random.id();
     const well = plain !== undefined || deep || random.chance(82);
     const spoil: Spoil = well ? "none" : random.weighted({
-      crc: 2, length: 2, length_most: 1, tag: 1, header_cut: 1, name_past_end: 1,
+      length: 2, length_most: 1, tag: 1, header_cut: 1, name_past_end: 1,
     });
     const name = callName(this.name);
     const args = new Uint8Array(random.length(11 + Buffer.byteLength(name), deep));
@@ -657,9 +649,6 @@ class Region {
     if (spoil === "name_past_end") length = Math.min(length, 0xffff);
     this.requestWrite(slot, whole.subarray(0, length));
     const at = this.header(slot);
-    if (spoil === "crc") {
-      this.buf.writeUInt32LE((this.half(slot, H.requestCrc) ^ 1) >>> 0, at + H.requestCrc);
-    }
     if (spoil === "length") this.buf.writeUInt32LE(frame_max + 1, at + H.requestLen);
     if (spoil === "length_most") this.buf.writeUInt32LE(0xffff_ffff, at + H.requestLen);
     this.store(slot, H.owner, of.id);
@@ -744,7 +733,7 @@ class Region {
    *  its: written in the request area, then `reply = turn`. */
   answer(slot: number, turn: bigint, deep: boolean, well = deep): unknown {
     const kind = well ? "well" : random.weighted({
-      well: 64, query_id: 7, request_id: 7, crc: 7, length: 5, short: 5, tag: 5,
+      well: 64, query_id: 7, request_id: 7, length: 5, short: 5, tag: 5,
     });
     const queryId = Number(turn - this.word(slot, H.assignment)) - 1;
     const rows = random.length(12, deep);
@@ -759,9 +748,6 @@ class Region {
     frame[11] = 0;
     this.requestWrite(slot, kind === "short" ? frame.subarray(0, random.below(12)) : frame);
     const at = this.header(slot);
-    if (kind === "crc") {
-      this.buf.writeUInt32LE((this.half(slot, H.requestCrc) ^ 1) >>> 0, at + H.requestCrc);
-    }
     if (kind === "length") this.buf.writeUInt32LE(frame_max + 1, at + H.requestLen);
     this.store(slot, H.reply, turn);
     return { do: "answer", slot, kind, k: queryId + 1, rows };
@@ -771,13 +757,12 @@ class Region {
 /** The end of a case of the section `differences`: the slot as it was
  *  before its first CALL, but for the words that only grow. The
  *  transcript's own, so that the lines after a difference can be compared:
- *  no server writes `turn` or the answer area, its length or its CRC. */
+ *  no server writes `turn`, or the answer area or its length. */
 function scrub(region: Region, slot: number): void {
   const at = region.header(slot);
   region.store(slot, H.assignment, 0n);
   region.store(slot, H.turn, 0n);
   region.buf.writeUInt32LE(0, at + H.responseLen);
-  region.buf.writeUInt32LE(0, at + H.responseCrc);
   region.area(slot).fill(0);
 }
 
@@ -1311,14 +1296,14 @@ function mainRun(): void {
 // ---------------------------------------------------------------------
 
 /** What `Region.slots` gives of a slot, by place. */
-const at = { assignment: 0, done: 4, turn: 5, response_len: 8, response_crc: 9, area: 10 };
+const at = { assignment: 0, done: 4, turn: 5, response_len: 8, area: 10 };
 type Row = Array<bigint | number | string>;
 
 /** The words a class's rule speaks of: they stand in `judged` alone. */
 const judgedWords: Record<Class, Array<keyof typeof at>> = {
-  request_wrong_id: ["response_len", "response_crc", "area"],
-  worker_finish_wrong_id: ["response_len", "response_crc", "area"],
-  worker_query_wrong_id: ["turn", "response_len", "response_crc", "area"],
+  request_wrong_id: ["response_len", "area"],
+  worker_finish_wrong_id: ["response_len", "area"],
+  worker_query_wrong_id: ["turn", "response_len", "area"],
 };
 
 /** Bytes that do not begin as an answer to `requestId` does: another id,
@@ -1350,13 +1335,12 @@ function named(
   saw(`${name} ${way}`);
   const row = (rows: unknown[]): Row => rows[slot] as Row;
   const words = (of: Row) => ({
-    turn: of[at.turn], response_len: of[at.response_len], response_crc: of[at.response_crc],
-    area: of[at.area],
+    turn: of[at.turn], response_len: of[at.response_len], area: of[at.area],
   });
   const before = words(row(region.slots()));
   const area = Buffer.from(region.area(slot));
   area.set(bytes);
-  const given = { len: bytes.length, crc: frameCrc(bytes), area: sha(area) };
+  const given = { len: bytes.length, area: sha(area) };
   const { line, returned, threw } = call();
   const slots = region.slots();
   const after = [...row(slots)];

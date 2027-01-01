@@ -53,7 +53,7 @@ A slot of the
 worker region names the process its CALL is for (`SlotHeader.owner`),
 written with the CALL and taken away on every way out of `in_flight`:
 answered, past its deadline, its process gone. A process runs the CALL
-of a slot that names it and whose checksum holds, and nothing else
+of a slot that names it and holds a whole CALL, and nothing else
 (`packages/ts/src/worker_slot.ts`). What follows:
 
 | What happens | What the server does |
@@ -217,7 +217,7 @@ same binary protocol, independent lifecycles.
 
 **WorkerDispatch doesn't reuse ShmBus.** ShmBus carries one request per
 slot through the HTTP pipeline's callback model. WorkerDispatch has the
-same slot layout, CRC convention and rule over its own region, with
+same slot layout and rule over its own region, with
 its own entry states, and both sides busy-poll the slots' words.
 
 **A run's end is submitted as an ordinary operation, in two trips.**

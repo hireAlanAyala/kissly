@@ -1,9 +1,10 @@
 //! CRC-32 as the wire carries it: ISO-HDLC, the one zlib, Zig's
 //! `std.hash.crc.Crc32` and Node's `zlib.crc32` compute (reflected
-//! polynomial `0xEDB88320`, both ends inverted). The shared memory's
-//! frames carry the CRC of their length, four bytes little-endian, then
-//! of their bytes (`frame`, as `shm_layout.crc_frame`); READY's registry
-//! checksum is the plain CRC of the registry's canonical form.
+//! polynomial `0xEDB88320`, both ends inverted). A frame on the socket
+//! carries the CRC of its length, four bytes little-endian, then of its
+//! bytes (`frame`, as `shm_layout.crc_frame`); the shared memory's
+//! messages carry none. READY's registry checksum is the plain CRC of
+//! the registry's canonical form.
 //!
 //! The table is computed by the compiler from the polynomial, never
 //! typed, and checked at compile time against the standard's check value:
@@ -88,7 +89,7 @@ pub const fn checksum(bytes: &[u8]) -> u32 {
     Crc32::new().update(bytes).finish()
 }
 
-/// The CRC of a frame in shared memory: of its length as four bytes
+/// The CRC of a frame on the control socket: of its length as four bytes
 /// little-endian, then of its bytes. A frame is at most `FRAME_MAX`
 /// bytes; a longer one is the caller's mistake, not a frame.
 pub fn frame(bytes: &[u8]) -> u32 {

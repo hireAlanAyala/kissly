@@ -8,8 +8,8 @@
 //! areas (docs/internal/sidecar-protocol.md). In the worker region two of
 //! the words, `turn` and `reply`, carry a run's queries.
 //!
-//! **One source of truth, referenced by name.** The offsets, the RegionHeader,
-//! the CRC convention and the assignment numbers live here, and the
+//! **One source of truth, referenced by name.** The offsets, the RegionHeader
+//! and the assignment numbers live here, and the
 //! cross-language contract (packages/vectors/shm_layout.json) is written
 //! from them by a test (`shm_layout.json is generated`), which fails
 //! when the committed file differs. A header-offset bug once had to be
@@ -55,57 +55,21 @@ pub const RegionHeader = extern struct {
     }
 };
 
-/// Compute the CRC32 of a frame: CRC(u32 LE payload_len ++ payload).
-///
-/// The length-prefix then payload convention is part of the
-/// cross-language contract (packages/vectors/shm_layout.json:
-/// crc_convention). A corrupted length produces a CRC mismatch rather
-/// than a garbage read — matches TB's convention for disk writes.
-///
-/// Every byte of a CALL and of its answer passes through here, a page's
-/// too, so it reads eight at a step (`crc_update`); the standard library's
-/// `Crc32`, which reads one, took four times as long.
+/// The CRC-32 (zlib's) of a frame on the control socket, READY's: of its
+/// length as four bytes little-endian, then of its bytes
+/// (`message_bus.zig`). The frames in the shared memory have none since
+/// protocol 32: what tells a wrong one there is in
+/// docs/internal/sidecar-protocol.md, "What is checked".
 pub fn crc_frame(len: u32, payload: []const u8) u32 {
-    // The caller's buffer must hold at least `len` bytes — otherwise
-    // we'd CRC garbage beyond the declared frame.
+    // The caller's buffer must hold at least `len` bytes: otherwise
+    // the CRC would be of bytes beyond the frame.
     assert(payload.len >= len);
+    assert(len <= @import("protocol.zig").frame_max);
 
-    const crc = crc_update(0xffff_ffff, std.mem.asBytes(&len));
-    return ~crc_update(crc, payload[0..len]);
-}
-
-/// `tables[k][n]`: what the byte `n` leaves in the CRC once `k` more
-/// bytes have followed it. A CRC is linear, so eight bytes are read at
-/// once, each in the table for the bytes after it, and the results
-/// combined. `tables[0]` alone is the byte-at-a-time table. Made here by
-/// the polynomial of zlib's CRC-32 (ISO-HDLC), never typed; the test
-/// "crc_update" compares every entry with the standard library's loop.
-const crc_tables: [8][256]u32 = tables: {
-    @setEvalBranchQuota(20_000);
-    var tables: [8][256]u32 = undefined;
-    for (&tables[0], 0..) |*entry, n| {
-        var crc: u32 = n;
-        for (0..8) |_| crc = (crc >> 1) ^ (0xedb8_8320 * (crc & 1));
-        entry.* = crc;
-    }
-    for (1..8) |k| {
-        for (&tables[k], tables[k - 1]) |*entry, before| {
-            entry.* = (before >> 8) ^ tables[0][before & 0xff];
-        }
-    }
-    break :tables tables;
-};
-
-fn crc_update(crc_before: u32, bytes: []const u8) u32 {
-    var crc = crc_before;
-    var rest = bytes;
-    while (rest.len >= 8) : (rest = rest[8..]) {
-        const block: [8]u8 = @bitCast(std.mem.readInt(u64, rest[0..8], .little) ^ crc);
-        crc = 0;
-        inline for (block, 0..) |byte, i| crc ^= crc_tables[7 - i][byte];
-    }
-    for (rest) |byte| crc = (crc >> 8) ^ crc_tables[0][@as(u8, @truncate(crc)) ^ byte];
-    return crc;
+    var crc = std.hash.Crc32.init();
+    crc.update(std.mem.asBytes(&std.mem.nativeToLittle(u32, len)));
+    crc.update(payload[0..len]);
+    return crc.final();
 }
 
 // =====================================================================
@@ -125,7 +89,7 @@ fn crc_update(crc_before: u32, bytes: []const u8) u32 {
 // whose CALL is no longer its own.
 //
 // The six words are atomics, loaded and stored sequentially consistent
-// (`.seq_cst`) on both sides; lengths, CRCs and the areas are plain
+// (`.seq_cst`) on both sides; the lengths and the areas are plain
 // memory, ordered by the words (each side writes them only while it
 // holds the slot). No compare-and-swap, no fence.
 
@@ -155,8 +119,8 @@ comptime {
 /// writable. `frame_max` is a multiple of it.
 pub const handoff_block_size = 64 * 1024;
 
-/// A slot's header under rule H: six words, the two frames' lengths and
-/// CRCs, and the rest of the block zero and unused.
+/// A slot's header under rule H: six words, the two frames' lengths, and
+/// the rest of the block zero and unused.
 pub const HandoffSlotHeader = extern struct {
     /// 0 while the slot is free; `g` while assignment `g` is in force
     /// and the slot belongs to the process it names. Server-stored.
@@ -178,11 +142,16 @@ pub const HandoffSlotHeader = extern struct {
     /// The frame in the request area: stored by the server while it
     /// holds the slot.
     request_len: u32 = 0,
-    request_crc: u32 = 0,
+    /// Zero. The CRC of the CALL until protocol 32: kept empty, and the
+    /// lengths where they were, so that a process of an earlier version,
+    /// were one ever let in, reads a CRC that does not match and runs
+    /// nothing. READY refuses it first.
+    _request_reserved: u32 = 0,
     /// The frame in the answer area: stored by the process while it
     /// holds the slot.
     response_len: u32 = 0,
-    response_crc: u32 = 0,
+    /// Zero, as the one above.
+    _response_reserved: u32 = 0,
     _block: [handoff_block_size - 64]u8 = @splat(0),
 
     comptime {
@@ -194,9 +163,9 @@ pub const HandoffSlotHeader = extern struct {
         assert(@offsetOf(@This(), "done") == 32);
         assert(@offsetOf(@This(), "turn") == 40);
         assert(@offsetOf(@This(), "request_len") == 48);
-        assert(@offsetOf(@This(), "request_crc") == 52);
+        assert(@offsetOf(@This(), "_request_reserved") == 52);
         assert(@offsetOf(@This(), "response_len") == 56);
-        assert(@offsetOf(@This(), "response_crc") == 60);
+        assert(@offsetOf(@This(), "_response_reserved") == 60);
     }
 };
 
@@ -320,26 +289,11 @@ test "RegionHeader size and offsets" {
     try std.testing.expectEqual(@as(usize, 4), @offsetOf(RegionHeader, "frame_max"));
 }
 
-test "crc_update: the standard library's CRC, for every table entry, length and alignment" {
-    // Each byte value at each place of a block reads each entry once.
-    for (0..8) |place| for (0..256) |value| {
-        var block: [8]u8 = @splat(0);
-        block[place] = @intCast(value);
-        try std.testing.expectEqual(Crc32.hash(&block), ~crc_update(0xffff_ffff, &block));
-    };
-
-    // Blocks, then the bytes left over: every length to past eight
-    // blocks, from every alignment.
-    var prng = @import("stdx").PRNG.from_seed_testing();
-    var buffer: [8 + 80]u8 = undefined;
-    prng.fill(&buffer);
-    for (0..8) |start| for (0..buffer.len - start + 1) |len| {
-        const bytes = buffer[start..][0..len];
-        try std.testing.expectEqual(Crc32.hash(bytes), ~crc_update(0xffff_ffff, bytes));
-    };
-}
-
 test "crc_frame is a deterministic LE-len ++ payload CRC" {
+    // The cross-language vector: the TypeScript SDK checks the same one
+    // when it loads (`packages/ts/src/shm_layout.ts`, `selfTest`).
+    try std.testing.expectEqual(@as(u32, 0x5CAC007A), crc_frame(5, "hello"));
+
     // Empty payload: CRC over four zero bytes.
     try std.testing.expectEqual(Crc32.hash(&[_]u8{ 0, 0, 0, 0 }), crc_frame(0, &[_]u8{}));
 
@@ -442,7 +396,7 @@ fn layout_json(writer: anytype) !void {
         "one process holds a slot, and holding moves by a single store: the server stores " ++
         "owner while assignment is 0, then assignment = g; the process stores done = g as " ++
         "its final store; cancel = g is a request only. The six u64 words are " ++
-        "atomics, sequentially consistent on both sides; lengths, CRCs and the areas are " ++
+        "atomics, sequentially consistent on both sides; the lengths and the areas are " ++
         "plain memory. Request areas are mapped read-only, from a descriptor opened " ++
         "read-only.\",\n");
     try writer.print("    \"block_size\": {d},\n", .{handoff_block_size});
@@ -497,23 +451,11 @@ fn layout_json(writer: anytype) !void {
             "Byte length of the CALL in the request area. Stored while the server holds the slot.",
         },
         .{
-            "request_crc",
-            "u32 LE",
-            "server",
-            "CRC32 of (request_len as LE bytes ++ request area).",
-        },
-        .{
             "response_len",
             "u32 LE",
             "process",
             "Byte length of the answer in the answer area; 0: finished with nothing. Stored " ++
                 "while the process holds the slot.",
-        },
-        .{
-            "response_crc",
-            "u32 LE",
-            "process",
-            "CRC32 of (response_len as LE bytes ++ answer area).",
         },
     };
     inline for (words, 0..) |word, index| {
@@ -529,7 +471,13 @@ fn layout_json(writer: anytype) !void {
             if (index + 1 == words.len) "" else ",",
         });
     }
-    try writer.writeAll("      }\n    },\n");
+    try writer.print("      }},\n      \"reserved\": {{ \"description\": \"Zero, stored by " ++
+        "neither side and read by neither: the frames' CRCs until protocol 32.\", " ++
+        "\"offsets\": [{d}, {d}], \"size\": {d} }}\n    }},\n", .{
+        @offsetOf(HandoffSlotHeader, "_request_reserved"),
+        @offsetOf(HandoffSlotHeader, "_response_reserved"),
+        @sizeOf(@FieldType(HandoffSlotHeader, "_request_reserved")),
+    });
     try writer.print("    \"request_area_offset\": {d},\n", .{@offsetOf(Slot, "request")});
     try writer.writeAll("    \"response_area_offset_formula\": \"block_size + frame_max\",\n");
     try writer.writeAll("    \"slot_size_formula\": \"block_size + frame_max * 2\",\n");
@@ -546,16 +494,17 @@ fn layout_json(writer: anytype) !void {
     });
     try writer.writeAll("    \"worker_query\": \"Worker region. The process holds the slot " ++
         "from its take; for its k-th QUERY (k from 1) it loads cancel (g: stopped, nothing " ++
-        "stored), writes the QUERY in the answer area, its length and CRC, then turn = g + k: " ++
+        "stored), writes the QUERY in the answer area, its length, then turn = g + k: " ++
         "the turn is the server's. The server reads the QUERY when turn = g + k, writes the " ++
-        "QUERY_RESULT in the request area, its length and CRC, then reply = g + k: the turn " ++
+        "QUERY_RESULT in the request area, its length, then reply = g + k: the turn " ++
         "is the process's again. The process waits on cancel and reply. A stop is cancel = g " ++
         "alone; the server then reads done only.\"\n");
     try writer.writeAll("  },\n");
 
-    try writer.writeAll("  \"crc_convention\": {\n    \"description\": \"CRC32 is computed " ++
-        "over: u32 LE payload_len bytes ++ payload bytes\",\n    \"example\": \"For a " ++
-        "11-byte payload: crc32([0x0B, 0x00, 0x00, 0x00] ++ payload[0..11])\"\n  }\n}\n");
+    try writer.writeAll("  \"crc_convention\": {\n    \"description\": \"The control " ++
+        "socket's frames alone. CRC32 over: u32 LE payload_len bytes ++ payload bytes\",\n" ++
+        "    \"example\": \"For a 11-byte payload: crc32([0x0B, 0x00, 0x00, 0x00] ++ " ++
+        "payload[0..11])\"\n  }\n}\n");
 }
 
 test "shm_layout.json is generated from these declarations" {

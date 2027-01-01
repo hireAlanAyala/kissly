@@ -1,7 +1,8 @@
 //! The SDK against the files the server's own code writes
 //! (`packages/vectors/`): the generated constants against
 //! `primitives.json`, `shm_layout.json` and `random_vectors.json`; the CRC
-//! against every frame of the wire and every area of rule H's steps;
+//! against the frame of the control socket; every area of rule H's steps
+//! against its length;
 //! SHA-256 and HMAC against their standards' own vectors. (Every draw of
 //! `random_vectors.json` is a unit test of `random.rs`: the math under a
 //! phase's `Draws` is the crate's own.)
@@ -162,9 +163,7 @@ fn shm_layout() {
         ("done", handoff::DONE),
         ("turn", handoff::TURN),
         ("request_len", handoff::REQUEST_LEN),
-        ("request_crc", handoff::REQUEST_CRC),
         ("response_len", handoff::RESPONSE_LEN),
-        ("response_crc", handoff::RESPONSE_CRC),
     ];
     let fields = slot_header.get("fields");
     assert!(
@@ -194,11 +193,12 @@ fn crc_vectors() {
 }
 
 #[test]
-fn crc_of_every_frame() {
+fn every_frame() {
     let frames = vector("frames.json");
     assert!(frames.get("protocol_version").u128() == protocol::PROTOCOL_VERSION.into());
     let frames = frames.get("frames").items();
     assert!(frames.len() >= 22, "frames.json holds every frame");
+    let mut on_socket = 0;
     for frame in frames {
         let name = frame.get("name").str();
         let bytes = frame.get("hex").hex();
@@ -206,10 +206,18 @@ fn crc_of_every_frame() {
             bytes.len() == frame.get("length").usize(),
             "{name}: its length"
         );
-        assert!(
-            u128::from(crc::frame(&bytes)) == frame.get("crc").u128(),
-            "{name}: its CRC"
-        );
+        // A frame on the control socket has a header: its length, then the
+        // CRC. One in shared memory has none.
+        assert!(frame.has("socket_header") == (frame.get("over").str() == "socket"));
+        if frame.has("socket_header") {
+            let header = frame.get("socket_header").hex();
+            assert!(header[..4] == u32::try_from(bytes.len()).unwrap().to_be_bytes());
+            assert!(
+                header[4..] == crc::frame(&bytes).to_le_bytes(),
+                "{name}: its CRC"
+            );
+            on_socket += 1;
+        }
         // Its first byte is a frame's tag; a RESULT's tenth its flag.
         let tag = protocol::CallTag::from_value(bytes[0]).expect("a tag");
         if tag == protocol::CallTag::Result {
@@ -224,30 +232,28 @@ fn crc_of_every_frame() {
             }
         }
     }
+    assert!(on_socket == 2, "READY, of each kind of process");
 }
 
-/// Every area a step of rule H writes, with the length and CRC it
-/// stores; the fault that stores a wrong CRC, the one whose CRC is not.
+/// Every area a step of rule H writes, with the length it stores.
 #[test]
-fn crc_of_every_area_of_the_transport_steps() {
+fn length_of_every_area_of_the_transport_steps() {
     let transport = vector("transport_vectors.json");
     assert!(transport.get("frame_max").usize() == protocol::FRAME_MAX);
     let mut checked = 0;
     for case in transport.get("cases").items() {
         for step in case.get("steps").items() {
             let words = step.get("words");
-            for (area, length, stored) in [
-                ("request", "request_len", "request_crc"),
-                ("response", "response_len", "response_crc"),
-            ] {
+            for (area, length) in [("request", "request_len"), ("response", "response_len")] {
                 if !step.has(area) {
                     continue;
                 }
                 let bytes = step.get(area).hex();
-                assert!(words.get(length).usize() == bytes.len());
-                let matches = u128::from(crc::frame(&bytes)) == words.get(stored).u128();
-                let fault = step.get("do").str() == "unreadable_crc";
-                assert!(matches != fault, "{}: {area}", case.get("name").str());
+                assert!(
+                    words.get(length).usize() == bytes.len(),
+                    "{}: {area}",
+                    case.get("name").str()
+                );
                 checked += 1;
             }
         }

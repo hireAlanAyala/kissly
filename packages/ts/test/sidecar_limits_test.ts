@@ -24,7 +24,7 @@ import { submittedOf } from "../src/dispatch.ts";
 import { operationContextRead, status_unknown_max } from "../src/answer.ts";
 import { assert } from "../src/assert.ts";
 import { createSidecar, type SidecarRegistry } from "../src/sidecar.ts";
-import { crcFrame, REGION_OFFSETS } from "../src/shm_layout.ts";
+import { REGION_OFFSETS } from "../src/shm_layout.ts";
 import {
   buildCallFrame, cell_value_max, declarations_max, declined_id_max, frame_max,
   operation_context_size, page_max, ItemKind, items_max, ProcessRole, queries_max, HandoffRegion,
@@ -604,12 +604,11 @@ async function call(
 /** Give the sidecar a CALL whose args are exactly these, time and all. */
 async function callRaw(name: string, args: Uint8Array): Promise<{ flag: number; data: Uint8Array }> {
   requestId += 1n;
-  // Publish, as the server does: the frame, its length and CRC, owner,
+  // Publish, as the server does: the frame, its length, owner,
   // then the assignment.
   const request = region.subarray(slot + HandoffRegion.requestAreaOffset);
   const length = buildCallFrame(request, requestId, name, args);
   region.writeUInt32LE(length, slot + HandoffRegion.requestLen);
-  region.writeUInt32LE(crcFrame(length, request), slot + HandoffRegion.requestCrc);
   region.writeBigUInt64LE(processId, slot + HandoffRegion.owner);
   const assignment = assignmentNext;
   assignmentNext += HandoffRegion.assignmentStep;

@@ -24,7 +24,6 @@ import { workerSlotsOpen, type WorkerCall, type WorkerSlots } from "../src/worke
 import {
   processWordsDiffer, serverApply, transportCases, transportRegion, transportRegionEnd,
 } from "./transport_vectors.ts";
-import { crcFrame } from "../src/shm_layout.ts";
 import { nativeAbout, shmAddon } from "../src/shm_client.ts";
 import {
   buildCallFrame, frame_max, HandoffRegion, worker_processes_max, worker_queries_max,
@@ -85,10 +84,9 @@ function requestWrite(region: Region, slot: number, frame: Uint8Array): void {
   const header = headerOf(slot);
   region.buf.set(frame, header + HandoffRegion.requestAreaOffset);
   region.buf.writeUInt32LE(frame.length, header + HandoffRegion.requestLen);
-  region.buf.writeUInt32LE(crcFrame(frame.length, frame), header + HandoffRegion.requestCrc);
 }
 
-/** The server's publish: the CALL, its length and CRC, owner, then
+/** The server's publish: the CALL, its length, owner, then
  *  assignment = g. Its number. */
 function publish(region: Region, slot: number, owner: bigint, requestId: bigint, name: string): bigint {
   const frame = new Uint8Array(256);
@@ -181,8 +179,8 @@ function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer
     responseLen(region, 0) === 0);
   wordSet(region, 0, HandoffRegion.assignment, 0n);
   for (const [what, spoil] of [
-    ["a CRC that does not match", (r: Region) =>
-      r.buf.writeUInt32LE(0xdeadbeef, headerOf(0) + HandoffRegion.requestCrc)],
+    ["a CALL cut short of its name", (r: Region) =>
+      r.buf.writeUInt32LE(10, headerOf(0) + HandoffRegion.requestLen)],
     ["a length past the area", (r: Region) =>
       r.buf.writeUInt32LE(frameMax + 1, headerOf(0) + HandoffRegion.requestLen)],
     ["not a CALL", (r: Region) => requestWrite(r, 0, queryResult(11n, 0, []))],
@@ -214,10 +212,8 @@ function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer
   check("the first QUERY stands", slots.query(call, query));
   check("turn = g + 1", word(region, 0, HandoffRegion.turn) === g + 1n);
   const at = headerOf(0) + HandoffRegion.requestAreaOffset + frameMax;
-  check("in the answer area, with its length and CRC", responseLen(region, 0) === query.length &&
-    region.buf.subarray(at, at + query.length).equals(query) &&
-    region.buf.readUInt32LE(headerOf(0) + HandoffRegion.responseCrc) ===
-      crcFrame(query.length, query));
+  check("in the answer area, with its length", responseLen(region, 0) === query.length &&
+    region.buf.subarray(at, at + query.length).equals(query));
   check("still waiting", slots.reply(call).kind === "waiting");
   // The server's turn: its QUERY_RESULT, then reply = g + 1.
   requestWrite(region, 0, queryResult(20n, 0, [9, 8]));
@@ -313,8 +309,8 @@ function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer
     ["another request's id", queryResult(21n, 0, []), () => {}],
     ["another tag", Buffer.from([0x11, 0, 0, 0, 0, 0, 0, 0, 20, 0, 0, 0]), () => {}],
     ["no outcome (protocol 27)", queryResult(20n, 0, []).subarray(0, 11), () => {}],
-    ["a CRC that does not match", queryResult(20n, 0, []), () =>
-      region.buf.writeUInt32LE(0, headerOf(0) + HandoffRegion.requestCrc)],
+    ["a length past the area", queryResult(20n, 0, []), () =>
+      region.buf.writeUInt32LE(frameMax + 1, headerOf(0) + HandoffRegion.requestLen)],
   ] as Array<[string, Buffer, () => void]>) {
     wordSet(region, 0, HandoffRegion.assignment, 0n);
     requestId += 1n;
@@ -503,7 +499,6 @@ function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer
   const stored = (): string => [
     word(region, 0, HandoffRegion.turn), word(region, 0, HandoffRegion.done),
     word(region, 0, HandoffRegion.assignment), responseLen(region, 0),
-    region.buf.readUInt32LE(headerOf(0) + HandoffRegion.responseCrc),
     region.buf.subarray(answerAt, answerAt + frameMax).toString("hex"),
   ].join(",");
   const queryA = Buffer.from([0x12, 0, 0, 0, 0, 0, 0, 0, 70, 0, 0, 0, 1, 0x41, 0, 0]);
@@ -537,10 +532,8 @@ function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer
   check("the next run's QUERY stands", slots.query(callB, queryB));
   const queryRead = (): boolean => word(region, 0, HandoffRegion.turn) === gB + 1n &&
     responseLen(region, 0) === queryB.length &&
-    region.buf.subarray(answerAt, answerAt + queryB.length).equals(queryB) &&
-    region.buf.readUInt32LE(headerOf(0) + HandoffRegion.responseCrc) ===
-      crcFrame(queryB.length, queryB);
-  check("as the server reads it: its own, with its length and CRC", queryRead());
+    region.buf.subarray(answerAt, answerAt + queryB.length).equals(queryB);
+  check("as the server reads it: its own, with its length", queryRead());
   oldRunGoesOn("while the next run's QUERY stands");
   check("still its own", queryRead());
 
@@ -555,9 +548,7 @@ function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer
   slots.finish(callB, resultB);
   const resultRead = (): boolean => word(region, 0, HandoffRegion.done) === gB &&
     responseLen(region, 0) === resultB.length &&
-    region.buf.subarray(answerAt, answerAt + resultB.length).equals(resultB) &&
-    region.buf.readUInt32LE(headerOf(0) + HandoffRegion.responseCrc) ===
-      crcFrame(resultB.length, resultB);
+    region.buf.subarray(answerAt, answerAt + resultB.length).equals(resultB);
   check("the next run's RESULT, as the server reads it: its own", resultRead());
   oldRunGoesOn("after the next run finished", false);
   check("still its own", resultRead());
@@ -626,7 +617,7 @@ function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer
   regionEnd(region);
 }
 
-// --- The finish: the RESULT, its length and CRC, then done = g.
+// --- The finish: the RESULT, its length, then done = g.
 {
   console.log("the finish:");
   const region = regionMake();
@@ -636,11 +627,9 @@ function queryResult(requestId: bigint, queryId: number, rows: number[]): Buffer
   const result = Buffer.from([0x11, 0, 0, 0, 0, 0, 0, 0, 30, 0, 0, 0]);
   slots.finish(call, result);
   const at = headerOf(1) + HandoffRegion.requestAreaOffset + frameMax;
-  check("done = g, after the RESULT and its CRC", word(region, 1, HandoffRegion.done) === g &&
+  check("done = g, after the RESULT and its length", word(region, 1, HandoffRegion.done) === g &&
     responseLen(region, 1) === result.length &&
-    region.buf.subarray(at, at + result.length).equals(result) &&
-    region.buf.readUInt32LE(headerOf(1) + HandoffRegion.responseCrc) ===
-      crcFrame(result.length, result));
+    region.buf.subarray(at, at + result.length).equals(result));
   // A RESULT past the area is not written: finished with nothing, and
   // the call throws.
   wordSet(region, 1, HandoffRegion.assignment, 0n);

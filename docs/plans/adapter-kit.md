@@ -358,8 +358,8 @@ application. The kit's small application is the one to draw.
 way to the server, and the wrong value saved. Its first way is closed in the Zig
 process code, which is the core (2026-12-31), and the transfer test plants every
 fault against it as a library (`zig build test-transfer`). TypeScript runs on the
-core. Until the list there is done the checksum stays on every
-message. What depends on it is marked **[hole]**.
+core. Its second way is open for good, by the owner's word, and the checksum on
+every message is gone (protocol 32). What depends on the hole is marked **[hole]**.
 
 **An adapter links the core once in a process.** Which cores are open is the
 library's own memory: two copies of it in one process (the adapter's native
@@ -415,14 +415,14 @@ Both ways below were made to happen on purpose, with real separate processes
 | TypeScript's adapter today | Not possible: the answer is built in private memory and copied once | Possible, judged very rare |
 | The Zig process code before the core (2026-12-31) | **Possible with threads** | Possible, judged very rare |
 | The core (`src/dte/shm_process.zig`) | Not possible: the handler is given no address in shared memory, and a ticket that is finished reaches nothing | Possible, judged very rare |
-| Does the checksum stop it? | **Not always.** On, one request's value was still saved in another's answer in 10 of 5,000 planted rounds | Yes: 1,000 of 1,000 refused. Off, a stray byte in a create was saved wrong in about 3 of 10 |
+| Did the checksum stop it? (Gone since protocol 32) | **Not always.** On, one request's value was still saved in another's answer in 10 of 5,000 planted rounds | Yes: 1,000 of 1,000 refused. Off, a stray byte in a create was saved wrong in about 3 of 10 |
 | What closes it | Private memory and one copy: 0 of 5,000, with the checksum on or off | Only a check of the bytes |
 
 **Why the checksum missed the first.** The Zig process code made it over the
 shared memory, after the handler wrote there. Damage done before that was stamped
 as good. This is the code every adapter's core is made from, so it was mended
-before anything was built on it: the core makes the checksum from the process's
-own bytes (`Core.publish`, `src/dte/shm_process.zig`).
+before anything was built on it: the core copies the answer once, from the
+process's own bytes (`Core.publish`, `src/dte/shm_process.zig`).
 
 **The fix:** a handler writes its answer in private memory; one function of the
 core checks that the place is still held, copies the answer and finishes; no
@@ -430,13 +430,13 @@ adapter is given the shared memory's address. In both regions, requests and
 workers. The copy costs 7 to 450 ns for 300 bytes to 32 KB, where one pass of the
 checksum costs 140 ns to 14 us.
 
-**The checksum stays on every message until then.** Removing it afterwards means
-living with the second way, which no test can rule out. The owner accepted that
-(2026-12-30), over a cheaper check at about 4% of a 9 KB page's speed.
+**The checksum is gone** (2026-12-31, protocol 32). That means living with the
+second way, which no test can rule out. The owner accepted that (2026-12-30), over
+a cheaper check at about 4% of a 9 KB page's speed.
 
 **No mismatch is unexplained:** 8,159 lines in the logs of 173 CI runs all come
-from tests that plant them. But the end-to-end tests do not look at the real
-server's log, so one there would have gone by unseen.
+from tests that plant them. The end-to-end tests did not look at the real
+server's log then, so one there would have gone by unseen; they do now.
 
 **Fixed when:**
 
@@ -448,7 +448,9 @@ server's log, so one there would have gone by unseen.
   `scenarios`; the list is in `docs/internal/sidecar-protocol.md`);
 - [x] an end-to-end test fails when the server's log says an answer was not whole
   and no test planted it (`src/dte/testing/bridge_log.zig`);
-- [ ] what is left of the second way is written in what Kissly promises.
+- [x] what is left of the second way is written in what Kissly promises
+  (`../internal/database-guarantees.md`, promise 18; `../internal/sidecar-protocol.md`,
+  "What nobody is told of").
 
 ## Changing the hand-off without breaking it
 
@@ -557,9 +559,8 @@ example and its larger test.
 The transfer test compares in full, not by a checksum: a comparison says which
 byte.
 
-**[hole]** While the checksum stays, level 1 also holds "a wrong checksum is
-refused". When it goes, levels 2 and 5 are what replaced it, and passing them is a
-condition of "official".
+**[hole]** There is no checksum to refuse a message by, so levels 2 and 5 are what
+stands in its place, and passing them is a condition of "official".
 
 Turned down: test code shared across languages by a layer over them. The tests
 are data and a driver; what is in a language is repeated plainly.
@@ -611,7 +612,7 @@ random     10,000 calls, 0 differ (seed 81733)
 failure    5 rules
 faults     10 of 10 noticed
 messages   18 of 18
-typescript, protocol 31, node 22.11: passed
+typescript, protocol 32, node 22.11: passed
 ```
 
 **Official:** in our repository, this passing on both processors and both ends

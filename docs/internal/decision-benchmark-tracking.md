@@ -147,12 +147,13 @@ observed noise.
 
 ## Why this exact set of primitives
 
-Five benchmarks, one per subsystem, each measuring a single algorithmic
-kernel on an externally committed boundary:
+Five benchmarks at first, one per subsystem, each measuring a single
+algorithmic kernel on an externally committed boundary (four since
+protocol 32: the CRC of a frame in shared memory is gone, and its
+benchmark `crc_frame_benchmark.zig` with it):
 
 | File | Subsystem | External commitment that justifies benchmarking |
 |---|---|---|
-| `crc_frame_benchmark.zig` | SHM transport | `packages/vectors/shm_layout.json` wire contract; 0x5CAC007A cross-language test vector; cannot change without simultaneous Zig + C + TS update |
 | `aegis_checksum_benchmark.zig` | WAL | WAL entry format on disk; cannot change without breaking every existing WAL |
 | `hmac_session_benchmark.zig` | Auth | User-visible cookie format; cannot change without breaking every active session |
 | `wal_parse_benchmark.zig` | WAL | WAL entry body format on disk; same constraint as Aegis |
@@ -163,13 +164,13 @@ algorithmic kernel**. The distribution:
 
 | Subsystem | Committed kernels benched |
 |---|---|
-| SHM transport | 1 — `crc_frame` |
+| SHM transport | 0 — the bridge's parts are measured below |
 | WAL | 2 — Aegis MAC + body parse |
 | Auth | 1 — HMAC session verify |
 | HTTP dispatch | 1 — route match |
 | SQLite storage | 0 — SQLite internals aren't our commitment |
 
-Five benches = five distinct kernels. Adding a future subsystem
+One bench for each distinct kernel. Adding a future subsystem
 doesn't automatically add a bench; it adds a bench only if it
 introduces a new committed kernel. Adding a kernel to an existing
 subsystem (e.g., a new WAL field parser) does add a bench.
@@ -182,7 +183,7 @@ subsystem (e.g., a new WAL field parser) does add a bench.
   signal and accept that recovery throughput is a pipeline-tier
   concern.
 - `shm_slot_benchmark.zig` — protocol roundtrip, not a kernel. The
-  algorithmic kernel is the CRC (already covered). Slot state
+  algorithmic kernel was the CRC, gone since protocol 32. Slot state
   transitions are state-machine mechanics. TB has no
   `vsr_message_roundtrip_benchmark.zig` for the same reason.
 - `pending_index_benchmark.zig`, `ring_buffer_benchmark.zig` —
@@ -302,7 +303,7 @@ the ci/cd". The section above still holds, on GitHub's machines for this
 too: nothing there refuses a change for its speed.
 
 The parts are `src/bridge_benchmark.zig` (the server's two, a Zig
-process's two, the checksum and the copies by themselves, the hand-off
+process's two, the copies by themselves, the hand-off
 with next to no bytes, the round trip between two processes) and
 `packages/ts/test/bridge_benchmark.ts` (a Node process's two, through
 the real addon). Every figure is a metric of devhub's batch under the
@@ -339,7 +340,7 @@ a fixed load, under valgrind's cachegrind, less an empty run
 (`bridge_instructions_<size>`, a call). The same program gave the same
 count to the instruction on every run here (base against base: 0), so
 it is the figure a refusal could one day rest on. It is not time: a
-second checksum of a quarter of the CALL added 24% to the publish's time
+second checksum of a quarter of the CALL, planted, added 24% to the publish's time
 and 5% to a call's instructions, since a table-driven checksum waits on
 memory more than it executes.
 
