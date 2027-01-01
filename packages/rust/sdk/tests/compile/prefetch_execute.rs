@@ -3,5 +3,5 @@
 use kissly::prelude::*;
 
 pub fn prefetch(_: &PrefetchCtx<NoData>, db: &mut PrefetchDb) {
-    db.execute("DELETE FROM todos", params![]);
+    db.execute("DELETE FROM todos", params![], Written::default());
 }

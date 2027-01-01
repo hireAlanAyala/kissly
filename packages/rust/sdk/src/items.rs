@@ -10,137 +10,271 @@
 //!   finite number or a string;
 //! - `js`: one line of JSON, `{"code":...,"values":{...}}`.
 //!
-//! Each is checked at the call that writes it against what the server
+//! A render is given its `Page` and writes on it; the SDK makes the page
+//! and reads its items. Each call is checked against what the server
 //! takes (`item_check` in `sidecar_answer.zig`): markup with no control
 //! byte but TAB, LF and CR; a selector of 1 to `SELECTOR_MAX` bytes with
 //! no control byte; JSON written by `kissly::json`'s writer for the
 //! item's place, so with `<`, DEL, U+2028 and U+2029 escaped and at most
-//! `JSON_DEPTH_MAX` deep. The list's limits, `ITEMS_MAX` items and
-//! `PAGE_MAX` bytes of markup, are checked at the call that passes them,
-//! class `limit`; a page that passed one stays refused, so a render
-//! cannot send part of what it wrote.
+//! `JSON_DEPTH_MAX` deep; and the list's limits, `ITEMS_MAX` items and
+//! `PAGE_MAX` bytes of markup. A call refused fails the render there, at
+//! the developer's line, as a call of `db`'s does (`db::refuse`): class
+//! `limit` for a limit, `threw` for the rest.
 
+use std::borrow::Cow;
+
+use crate::boundary::{Boundary, Phase};
+use crate::db::refuse;
 use crate::failure::Refusal;
 use crate::html::Html;
-use crate::json::{Place as JsonPlace, Shape, Value, WriteError, Writer};
+use crate::id::Id;
+use crate::json::{Kind, Place as JsonPlace, Shape, Value, WriteError, Writer};
 use crate::protocol_generated::{ITEMS_MAX, ItemKind, JSON_DEPTH_MAX, PAGE_MAX, SELECTOR_MAX};
 
 /// One item: its kind, and the bytes the answer carries.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Item {
-    kind: ItemKind,
-    text: String,
+pub(crate) struct Item {
+    pub kind: ItemKind,
+    pub text: String,
 }
 
-impl Item {
-    pub fn kind(&self) -> ItemKind {
-        self.kind
+/// Where markup goes (`page.html`): in place by its elements' ids, which
+/// is `Place::default()`, or beside the one element a selector names.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Place<'a> {
+    /// Each element in the place of the page's element with its id.
+    /// Written `Place::default()`.
+    #[default]
+    Ids,
+    /// Inside the element, last.
+    Append(&'a str),
+    /// Inside the element, first.
+    Prepend(&'a str),
+    /// Next to the element, before it.
+    Before(&'a str),
+    /// Next to the element, after it.
+    After(&'a str),
+}
+
+/// A value given to the browser by name (`page.sig`, `page.run`),
+/// written with `.into()`. An `Option` is its value, or null for `None`;
+/// an `Id` is its 32 hex digits as text.
+///
+/// ```
+/// # use kissly::prelude::*;
+/// # pub struct Prefetched { title: String, note: Option<String> }
+/// # pub enum Status { Ok }
+/// pub fn render(ctx: &RenderCtx<NoData, Prefetched, Status>, page: &mut Page) {
+///     let Prefetched { title, note } = &ctx.prefetched;
+///     page.sig(&[("message", title.into()), ("kept", 4.into())]);
+///     page.run("show(id, note)", &[("id", ctx.id.into()), ("note", note.clone().into())]);
+/// }
+/// ```
+#[derive(Clone, Debug, PartialEq)]
+pub enum Given<'a> {
+    /// No value: refused by `page.sig`.
+    Null,
+    Bool(bool),
+    /// A whole number, of an `i64`'s range: one outside it is refused by
+    /// the call it is given to.
+    Int(i128),
+    /// A float: NaN and the infinities are refused.
+    Float(f64),
+    Text(Cow<'a, str>),
+    /// JSON that was read (a request's body), whole: at most 14 deep in
+    /// `page.run`, and a boolean, a number or a string in `page.sig`.
+    Json(Value<'a>),
+}
+
+impl From<bool> for Given<'_> {
+    fn from(value: bool) -> Self {
+        Given::Bool(value)
     }
+}
 
-    pub fn text(&self) -> &str {
-        &self.text
+impl From<i64> for Given<'_> {
+    fn from(value: i64) -> Self {
+        Given::Int(value.into())
     }
 }
 
-/// Where markup goes beside the one element a selector names.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Place {
-    /// Inside it, last.
-    Append,
-    /// Inside it, first.
-    Prepend,
-    Before,
-    After,
-}
-
-impl Place {
-    fn kind(self) -> ItemKind {
-        match self {
-            Place::Append => ItemKind::Append,
-            Place::Prepend => ItemKind::Prepend,
-            Place::Before => ItemKind::Before,
-            Place::After => ItemKind::After,
-        }
+impl From<i32> for Given<'_> {
+    fn from(value: i32) -> Self {
+        Given::Int(value.into())
     }
 }
 
-/// A render's list.
-#[derive(Clone, Debug, Default)]
+impl From<u32> for Given<'_> {
+    fn from(value: u32) -> Self {
+        Given::Int(value.into())
+    }
+}
+
+impl From<usize> for Given<'_> {
+    fn from(value: usize) -> Self {
+        Given::Int(i128::try_from(value).expect("a usize is at most 64 bits"))
+    }
+}
+
+impl From<f64> for Given<'_> {
+    fn from(value: f64) -> Self {
+        Given::Float(value)
+    }
+}
+
+impl<'a> From<&'a str> for Given<'a> {
+    fn from(value: &'a str) -> Self {
+        Given::Text(Cow::Borrowed(value))
+    }
+}
+
+impl<'a> From<&'a String> for Given<'a> {
+    fn from(value: &'a String) -> Self {
+        Given::Text(Cow::Borrowed(value))
+    }
+}
+
+impl From<String> for Given<'_> {
+    fn from(value: String) -> Self {
+        Given::Text(Cow::Owned(value))
+    }
+}
+
+impl From<Id> for Given<'_> {
+    fn from(value: Id) -> Self {
+        Given::Text(Cow::Owned(value.to_string()))
+    }
+}
+
+impl<'a> From<Value<'a>> for Given<'a> {
+    fn from(value: Value<'a>) -> Self {
+        Given::Json(value)
+    }
+}
+
+impl<'a, T: Into<Given<'a>>> From<Option<T>> for Given<'a> {
+    fn from(value: Option<T>) -> Self {
+        value.map_or(Given::Null, Into::into)
+    }
+}
+
+/// A render's page: what it writes, in order. Only the SDK makes one,
+/// and gives it to the render.
+#[derive(Debug)]
 pub struct Page {
     items: Vec<Item>,
     /// The bytes of its markup: html items and placements.
     markup_bytes: usize,
     /// One of its items is a whole document.
     document: bool,
-    /// The first limit a call passed.
-    refused: Option<Refusal>,
 }
 
 impl Page {
-    pub fn new() -> Page {
-        Page::default()
-    }
-
-    /// Markup, put in place by its elements' ids. A whole document (it
-    /// begins with `<!doctype` or `<html`) is the only markup of its page.
-    pub fn html(&mut self, markup: Html) -> Result<(), Refusal> {
-        let document = document_is(markup.as_str());
-        self.markup_check(markup.as_str(), document)?;
-        self.push(ItemKind::Html, markup.into_string())?;
-        self.document = document;
-        Ok(())
-    }
-
-    /// Markup put at `place` of the one element `selector` names.
-    pub fn html_at(&mut self, place: Place, selector: &str, markup: Html) -> Result<(), Refusal> {
-        selector_check(selector)?;
-        if document_is(markup.as_str()) {
-            return Err(Refusal::threw(
-                "a whole document (markup that begins with <!doctype or <html) is not placed",
-            ));
+    pub(crate) fn new() -> Page {
+        Page {
+            items: Vec::new(),
+            markup_bytes: 0,
+            document: false,
         }
-        self.markup_check(markup.as_str(), false)?;
-        self.push(place.kind(), format!("{selector}\n{}", markup.as_str()))
+    }
+
+    /// Markup, put at `place`. A whole document (it begins with
+    /// `<!doctype` or `<html`) is the only markup of its page, and goes
+    /// at `Place::default()`.
+    ///
+    /// ```
+    /// # use kissly::prelude::*;
+    /// # pub struct AddTodo { title: String }
+    /// # pub enum Status { Ok, Taken }
+    /// pub fn render(ctx: &RenderCtx<AddTodo, (), Status>, page: &mut Page) {
+    ///     match ctx.status {
+    ///         Status::Ok => {
+    ///             page.html(html!["<p id=\"said\">Added.</p>"], Place::default());
+    ///             page.html(html!["<li>", ctx.data.title, "</li>"], Place::Append("#todos"));
+    ///         }
+    ///         Status::Taken => {
+    ///             page.html(html!["<p id=\"said\">It is there.</p>"], Place::default());
+    ///         }
+    ///     }
+    /// }
+    /// ```
+    #[track_caller]
+    pub fn html(&mut self, markup: Html, place: Place<'_>) {
+        if let Err(refusal) = self.html_write(markup, place) {
+            refuse(refusal);
+        }
     }
 
     /// The one element `selector` names, taken away.
-    pub fn remove(&mut self, selector: &str) -> Result<(), Refusal> {
-        selector_check(selector)?;
-        self.push(ItemKind::Remove, selector.to_owned())
-    }
-
-    /// New values for signals, by name.
-    pub fn signals(&mut self, signals: Signals) -> Result<(), Refusal> {
-        let json = signals.0.finish()?;
-        self.push(ItemKind::Signals, json)
-    }
-
-    /// Code the browser runs at its turn, with the values beside it.
-    pub fn run(&mut self, js: Js) -> Result<(), Refusal> {
-        let mut object = js.0;
-        if object.error.is_none() {
-            object.writer.end_object(); // "values"
+    #[track_caller]
+    pub fn remove(&mut self, selector: &str) {
+        let checked = selector_check(selector);
+        if let Err(refusal) = checked.and_then(|()| self.push(ItemKind::Remove, selector.into())) {
+            refuse(refusal);
         }
-        let json = object.finish()?;
-        self.push(ItemKind::Js, json)
     }
 
-    /// The list, once the render has returned: refused when a call
-    /// passed a limit (even if the render went on), or when nothing was
+    /// New values for signals, by name: each a boolean, a finite number
+    /// or a text.
+    #[track_caller]
+    pub fn sig(&mut self, values: &[(&str, Given<'_>)]) {
+        let written = signals_json(values);
+        if let Err(refusal) = written.and_then(|json| self.push(ItemKind::Signals, json)) {
+            refuse(refusal);
+        }
+    }
+
+    /// Code the browser runs at its turn, fixed in the source, with the
+    /// values beside it by name, each a name the code reads.
+    #[track_caller]
+    pub fn run(&mut self, code: &str, values: &[(&str, Given<'_>)]) {
+        let written = js_json(code, values);
+        if let Err(refusal) = written.and_then(|json| self.push(ItemKind::Js, json)) {
+            refuse(refusal);
+        }
+    }
+
+    /// The list, once the render has returned: refused when nothing was
     /// written, which shows the visitor nothing.
-    pub fn items(&self) -> Result<&[Item], Refusal> {
-        if let Some(refused) = &self.refused {
-            return Err(refused.clone());
-        }
+    pub(crate) fn into_items(self) -> Result<Vec<Item>, Refusal> {
         if self.items.is_empty() {
             return Err(Refusal::threw("the render wrote nothing on its page"));
         }
         assert!(self.items.len() <= ITEMS_MAX);
         assert!(self.markup_bytes <= PAGE_MAX as usize);
-        Ok(&self.items)
+        Ok(self.items)
     }
 
-    fn markup_check(&mut self, markup: &str, document: bool) -> Result<(), Refusal> {
+    fn html_write(&mut self, markup: Html, place: Place<'_>) -> Result<(), Refusal> {
+        let (kind, selector) = match place {
+            Place::Ids => (ItemKind::Html, None),
+            Place::Append(selector) => (ItemKind::Append, Some(selector)),
+            Place::Prepend(selector) => (ItemKind::Prepend, Some(selector)),
+            Place::Before(selector) => (ItemKind::Before, Some(selector)),
+            Place::After(selector) => (ItemKind::After, Some(selector)),
+        };
+        let document = document_is(markup.as_str());
+        if let Some(selector) = selector {
+            selector_check(selector)?;
+            if document {
+                return Err(Refusal::threw(
+                    "a whole document (markup that begins with <!doctype or <html) is not placed",
+                ));
+            }
+        }
+        let bytes = self.markup_check(markup.as_str(), document)?;
+        let text = match selector {
+            None => markup.into_string(),
+            Some(selector) => format!("{selector}\n{}", markup.as_str()),
+        };
+        self.push(kind, text)?;
+        self.markup_bytes = bytes;
+        self.document |= document;
+        Ok(())
+    }
+
+    /// The page's bytes of markup with `markup`, or why it is refused.
+    fn markup_check(&self, markup: &str, document: bool) -> Result<usize, Refusal> {
         let control = markup.bytes().position(|byte| {
             (byte < 0x20 && !matches!(byte, b'\t' | b'\n' | b'\r')) || byte == 0x7f
         });
@@ -153,39 +287,47 @@ impl Page {
         }
         let markup_any = self.items.iter().any(|item| markup_is(item.kind));
         if self.document || (document && markup_any) {
-            return Err(self.refuse(Refusal::threw(
+            return Err(Refusal::threw(
                 "a whole document (markup that begins with <!doctype or <html) is the only \
                  markup of its page",
-            )));
+            ));
         }
         let bytes = self.markup_bytes + markup.len();
         if bytes > PAGE_MAX as usize {
-            return Err(self.refuse(Refusal::limit(format!(
+            return Err(Refusal::limit(format!(
                 "the page's markup would be {bytes} bytes; the most a response carries is \
                  {PAGE_MAX} (page_max)"
-            ))));
+            )));
         }
-        self.markup_bytes = bytes;
-        Ok(())
+        Ok(bytes)
     }
 
     fn push(&mut self, kind: ItemKind, text: String) -> Result<(), Refusal> {
-        if let Some(refused) = &self.refused {
-            return Err(refused.clone());
-        }
         if self.items.len() == ITEMS_MAX {
-            return Err(self.refuse(Refusal::limit(format!(
+            return Err(Refusal::limit(format!(
                 "item {} of the page; a render writes at most {ITEMS_MAX} (items_max)",
                 ITEMS_MAX + 1
-            ))));
+            )));
         }
         self.items.push(Item { kind, text });
         Ok(())
     }
+}
 
-    fn refuse(&mut self, refusal: Refusal) -> Refusal {
-        self.refused.get_or_insert(refusal).clone()
-    }
+/// What `render` writes on a page of its own, inside the failure
+/// boundary: for the tests outside the crate, which cannot make a page
+/// or read one (`__sdk_glue`).
+#[doc(hidden)]
+pub fn page_read(render: impl FnOnce(&mut Page)) -> Result<Vec<(ItemKind, String)>, Refusal> {
+    let items = Boundary::requests(&[], false).run(Phase::Render, "page", || {
+        let mut page = Page::new();
+        render(&mut page);
+        page.into_items()
+    })?;
+    Ok(items
+        .into_iter()
+        .map(|item| (item.kind, item.text))
+        .collect())
 }
 
 fn markup_is(kind: ItemKind) -> bool {
@@ -223,256 +365,288 @@ fn selector_check(selector: &str) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// An item's object being written, and the first thing refused in it.
-#[derive(Clone, Debug)]
-struct Object {
-    writer: Writer,
-    error: Option<Refusal>,
-}
-
-impl Object {
-    fn new(shape: Shape) -> Object {
-        let mut writer = Writer::new(JsonPlace::Item(shape));
-        writer.begin_object().expect("an object is one deep");
-        Object {
-            writer,
-            error: None,
-        }
-    }
-
-    fn member(&mut self, name: &str, write: impl FnOnce(&mut Writer) -> Result<(), WriteError>) {
-        if self.error.is_some() {
-            return;
-        }
-        // On an error the writer is left with a name and no value, and
-        // nothing more is written with it: `finish` refuses the item.
-        self.writer.name(name);
-        if let Err(error) = write(&mut self.writer) {
-            self.error = Some(match error {
-                WriteError::Depth => Refusal::limit(format!(
-                    "{name:?} nests more than {JSON_DEPTH_MAX} deep, the item's own object \
-                     counted (json_depth_max)"
-                )),
-                WriteError::Float => Refusal::threw(format!("{name:?} is not a finite number")),
-                WriteError::Surrogate => Refusal::threw(format!(
-                    "{name:?} holds a lone surrogate, which JSON a browser reads cannot carry"
-                )),
-            });
-        }
-    }
-
-    fn finish(mut self) -> Result<String, Refusal> {
-        if let Some(error) = self.error {
-            return Err(error);
-        }
-        self.writer.end_object();
-        Ok(self.writer.finish())
-    }
-}
-
 /// A `signals` item: names to a boolean, a finite number or a string.
-#[derive(Clone, Debug)]
-pub struct Signals(Object);
-
-impl Default for Signals {
-    fn default() -> Signals {
-        Signals::new()
+fn signals_json(values: &[(&str, Given<'_>)]) -> Result<String, Refusal> {
+    let mut writer = Writer::new(JsonPlace::Item(Shape::Signals));
+    writer.begin_object().expect("an object is one deep");
+    for (name, value) in values {
+        let refused = match value {
+            Given::Null => Some("null"),
+            Given::Json(json) => match json.kind() {
+                Kind::Null => Some("null"),
+                Kind::Array => Some("an array"),
+                Kind::Object => Some("an object"),
+                Kind::Bool | Kind::Number | Kind::String => None,
+            },
+            Given::Bool(_) | Given::Int(_) | Given::Float(_) | Given::Text(_) => None,
+        };
+        if let Some(kind) = refused {
+            return Err(Refusal::threw(format!(
+                "{name:?} is {kind}, which is no signal's value: a signal is a boolean, a \
+                 number or a text"
+            )));
+        }
+        member_write(&mut writer, name, value)?;
     }
+    writer.end_object();
+    Ok(writer.finish())
 }
 
-impl Signals {
-    pub fn new() -> Signals {
-        Signals(Object::new(Shape::Signals))
+/// A `js` item: the code, and the values beside it.
+fn js_json(code: &str, values: &[(&str, Given<'_>)]) -> Result<String, Refusal> {
+    let mut writer = Writer::new(JsonPlace::Item(Shape::Js));
+    writer.begin_object().expect("an object is one deep");
+    writer.name("code");
+    writer.string(code);
+    writer.name("values");
+    writer.begin_object().expect("two deep");
+    for (name, value) in values {
+        member_write(&mut writer, name, value)?;
     }
-
-    #[must_use]
-    pub fn bool(mut self, name: &str, value: bool) -> Signals {
-        self.0.member(name, |writer| {
-            writer.bool(value);
-            Ok(())
-        });
-        self
-    }
-
-    #[must_use]
-    pub fn int(mut self, name: &str, value: i64) -> Signals {
-        self.0.member(name, |writer| {
-            writer.i64(value);
-            Ok(())
-        });
-        self
-    }
-
-    /// A float, never NaN or an infinity.
-    #[must_use]
-    pub fn float(mut self, name: &str, value: f64) -> Signals {
-        self.0.member(name, |writer| writer.f64(value));
-        self
-    }
-
-    #[must_use]
-    pub fn text(mut self, name: &str, value: &str) -> Signals {
-        self.0.member(name, |writer| {
-            writer.string(value);
-            Ok(())
-        });
-        self
-    }
+    writer.end_object();
+    writer.end_object();
+    Ok(writer.finish())
 }
 
-/// A `js` item: the code, fixed in the source, and the values beside it
-/// by name, each a name the code reads.
-#[derive(Clone, Debug)]
-pub struct Js(Object);
-
-impl Js {
-    pub fn new(code: &str) -> Js {
-        let mut object = Object::new(Shape::Js);
-        object.writer.name("code");
-        object.writer.string(code);
-        object.writer.name("values");
-        object.writer.begin_object().expect("two deep");
-        Js(object)
-    }
-
-    #[must_use]
-    pub fn bool(mut self, name: &str, value: bool) -> Js {
-        self.0.member(name, |writer| {
-            writer.bool(value);
-            Ok(())
-        });
-        self
-    }
-
-    #[must_use]
-    pub fn int(mut self, name: &str, value: i64) -> Js {
-        self.0.member(name, |writer| {
-            writer.i64(value);
-            Ok(())
-        });
-        self
-    }
-
-    #[must_use]
-    pub fn float(mut self, name: &str, value: f64) -> Js {
-        self.0.member(name, |writer| writer.f64(value));
-        self
-    }
-
-    #[must_use]
-    pub fn text(mut self, name: &str, value: &str) -> Js {
-        self.0.member(name, |writer| {
-            writer.string(value);
-            Ok(())
-        });
-        self
-    }
-
-    #[must_use]
-    pub fn null(mut self, name: &str) -> Js {
-        self.0.member(name, |writer| {
+/// One name and its value. On a refusal the writer is left with a name
+/// and no value, and the item is dropped with it.
+fn member_write(writer: &mut Writer, name: &str, value: &Given<'_>) -> Result<(), Refusal> {
+    writer.name(name);
+    let written = match value {
+        Given::Null => {
             writer.null();
             Ok(())
-        });
-        self
-    }
-
-    /// A value read from JSON, whole: at most 14 deep, beside the item's
-    /// object and its `values`.
-    #[must_use]
-    pub fn json(mut self, name: &str, value: Value<'_>) -> Js {
-        self.0.member(name, |writer| writer.value(value));
-        self
-    }
+        }
+        Given::Bool(value) => {
+            writer.bool(*value);
+            Ok(())
+        }
+        Given::Int(value) => {
+            let whole = i64::try_from(*value).map_err(|_| {
+                Refusal::threw(format!(
+                    "{name:?} is {value}, past the whole numbers of 64 bits with a sign"
+                ))
+            })?;
+            writer.i64(whole);
+            Ok(())
+        }
+        Given::Float(value) => writer.f64(*value),
+        Given::Text(value) => {
+            writer.string(value);
+            Ok(())
+        }
+        Given::Json(value) => writer.value(*value),
+    };
+    written.map_err(|error| match error {
+        WriteError::Depth => Refusal::limit(format!(
+            "{name:?} nests more than {JSON_DEPTH_MAX} deep, the item's own object counted \
+             (json_depth_max)"
+        )),
+        WriteError::Float => Refusal::threw(format!("{name:?} is not a finite number")),
+        WriteError::Surrogate => Refusal::threw(format!(
+            "{name:?} holds a lone surrogate, which JSON a browser reads cannot carry"
+        )),
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Js, Page, Place, Signals};
+    use super::{Given, Page, Place};
+    use crate::boundary::refused_at;
+    use crate::db::refused;
     use crate::html::Html;
+    use crate::id::Id;
+    use crate::json::{self, Place as JsonPlace};
     use crate::protocol_generated::{FailureClass, ITEMS_MAX, ItemKind, PAGE_MAX, SELECTOR_MAX};
 
-    #[test]
-    fn each_kind() {
+    /// The one item `write` writes.
+    fn item(write: impl FnOnce(&mut Page)) -> (ItemKind, String) {
         let mut page = Page::new();
-        page.html(Html::trusted("<p>a</p>")).unwrap();
-        page.html_at(Place::Append, "#list", Html::trusted("<li>b</li>"))
-            .unwrap();
-        page.remove(".old").unwrap();
-        page.signals(
-            Signals::new()
-                .int("count", 3)
-                .bool("ok", true)
-                .text("label", "<x>"),
-        )
-        .unwrap();
-        page.run(Js::new("f(n)").int("n", 1).text("s", "</b>"))
-            .unwrap();
-        let items = page.items().unwrap();
-        let kinds: Vec<ItemKind> = items.iter().map(super::Item::kind).collect();
-        let expected = [
-            ItemKind::Html,
-            ItemKind::Append,
-            ItemKind::Remove,
-            ItemKind::Signals,
-            ItemKind::Js,
-        ];
-        assert!(kinds == expected);
-        assert!(items[1].text() == "#list\n<li>b</li>");
-        assert!(items[3].text() == "{\"count\":3,\"ok\":true,\"label\":\"\\u003cx>\"}");
-        assert!(items[4].text() == "{\"code\":\"f(n)\",\"values\":{\"n\":1,\"s\":\"\\u003c/b>\"}}");
+        write(&mut page);
+        let mut items = page.into_items().unwrap();
+        assert!(items.len() == 1);
+        let item = items.remove(0);
+        (item.kind, item.text)
     }
 
     #[test]
-    fn limits_stay_refused() {
+    fn each_place() {
+        let places = [
+            (Place::default(), ItemKind::Html, "<p>a</p>"),
+            (Place::Append("#l"), ItemKind::Append, "#l\n<p>a</p>"),
+            (Place::Prepend("#l"), ItemKind::Prepend, "#l\n<p>a</p>"),
+            (Place::Before("#l"), ItemKind::Before, "#l\n<p>a</p>"),
+            (Place::After("#l"), ItemKind::After, "#l\n<p>a</p>"),
+        ];
+        assert!(Place::default() == Place::Ids);
+        for (place, kind, text) in places {
+            let written = item(|page| page.html(Html::trusted("<p>a</p>"), place));
+            assert!(written == (kind, text.to_owned()), "{place:?}");
+        }
+    }
+
+    #[test]
+    fn items_in_order() {
+        let mut page = Page::new();
+        page.html(Html::trusted("<p>a</p>"), Place::default());
+        page.remove(".old");
+        page.sig(&[
+            ("count", 3.into()),
+            ("ok", true.into()),
+            ("label", "<x>".into()),
+        ]);
+        page.run("f(n)", &[("n", 1.into()), ("s", "</b>".into())]);
+        page.sig(&[]);
+        page.run("g()", &[]);
+        let items = page.into_items().unwrap();
+        let written: Vec<(ItemKind, &str)> = items
+            .iter()
+            .map(|item| (item.kind, item.text.as_str()))
+            .collect();
+        let expected = [
+            (ItemKind::Html, "<p>a</p>"),
+            (ItemKind::Remove, ".old"),
+            (
+                ItemKind::Signals,
+                "{\"count\":3,\"ok\":true,\"label\":\"\\u003cx>\"}",
+            ),
+            (
+                ItemKind::Js,
+                "{\"code\":\"f(n)\",\"values\":{\"n\":1,\"s\":\"\\u003c/b>\"}}",
+            ),
+            (ItemKind::Signals, "{}"),
+            (ItemKind::Js, "{\"code\":\"g()\",\"values\":{}}"),
+        ];
+        assert!(written == expected);
+    }
+
+    #[test]
+    fn each_value_given() {
+        let id = Id::new(0xab).unwrap();
+        let text = String::from("b");
+        let document = json::read(b"[1, 2.50, {\"a\": null}]", JsonPlace::Data).unwrap();
+        let scalars: [(Given<'_>, &str); 14] = [
+            (true.into(), "true"),
+            (i64::MIN.into(), "-9223372036854775808"),
+            ((-4i32).into(), "-4"),
+            (u32::MAX.into(), "4294967295"),
+            (7usize.into(), "7"),
+            (1.5.into(), "1.5"),
+            (2.0.into(), "2.0"),
+            ("a\"".into(), "\"a\\\"\""),
+            ((&text).into(), "\"b\""),
+            (text.clone().into(), "\"b\""),
+            (id.into(), "\"000000000000000000000000000000ab\""),
+            (Some("c").into(), "\"c\""),
+            (Some(id).into(), "\"000000000000000000000000000000ab\""),
+            (
+                document.root().items().unwrap().nth(1).unwrap().into(),
+                "2.50",
+            ),
+        ];
+        for (value, json) in scalars {
+            let (_, signals) = item(|page| page.sig(&[("v", value.clone())]));
+            assert!(signals == format!("{{\"v\":{json}}}"), "{signals}");
+            let (_, js) = item(|page| page.run("f", &[("v", value.clone())]));
+            assert!(js == format!("{{\"code\":\"f\",\"values\":{{\"v\":{json}}}}}"));
+        }
+        // What `run` takes and no signal is.
+        let others: [(Given<'_>, &str, &str); 3] = [
+            (Given::Null, "null", "null"),
+            (None::<i64>.into(), "null", "null"),
+            (document.root().into(), "[1,2.50,{\"a\":null}]", "an array"),
+        ];
+        for (value, json, kind) in others {
+            let (_, js) = item(|page| page.run("f", &[("v", value.clone())]));
+            assert!(js == format!("{{\"code\":\"f\",\"values\":{{\"v\":{json}}}}}"));
+            let refusal = refused(|| Page::new().sig(&[("a", 1.into()), ("v", value)]));
+            assert!(refusal.class == FailureClass::Threw);
+            assert!(
+                refusal
+                    .text
+                    .starts_with(&format!("\"v\" is {kind}, which is no signal's value")),
+                "{refusal}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_number_json_cannot_carry() {
+        let large = usize::MAX;
+        for value in [Given::from(large), f64::NAN.into(), f64::INFINITY.into()] {
+            for refusal in [
+                refused(|| Page::new().sig(&[("n", value.clone())])),
+                refused(|| Page::new().run("f(n)", &[("n", value.clone())])),
+            ] {
+                assert!(refusal.class == FailureClass::Threw, "{refusal}");
+                assert!(refusal.text.starts_with("\"n\" is "), "{refusal}");
+            }
+        }
+        let most = usize::try_from(i64::MAX).unwrap();
+        let (_, json) = item(|page| page.sig(&[("n", most.into())]));
+        assert!(json == "{\"n\":9223372036854775807}");
+    }
+
+    #[test]
+    fn limits_refused_at_the_call() {
         let mut page = Page::new();
         for _ in 0..ITEMS_MAX {
-            page.remove("#a").unwrap();
+            page.remove("#a");
         }
-        let refusal = page.remove("#a").unwrap_err();
-        assert!(refusal.class == FailureClass::Limit);
-        assert!(refusal.text.contains("items_max"));
-        assert!(page.items().unwrap_err() == refusal);
+        let (refusal, line) = refused_at(|| page.remove("#a"));
+        assert!(line == line!() - 1, "the developer's line");
+        assert!(refusal.class == FailureClass::Limit && refusal.text.contains("items_max"));
 
         let mut page = Page::new();
-        page.html(Html::trusted("x".repeat(PAGE_MAX as usize)))
-            .unwrap();
-        let refusal = page.html(Html::trusted("y")).unwrap_err();
-        assert!(refusal.class == FailureClass::Limit);
-        assert!(page.items().unwrap_err() == refusal);
-        assert!(Page::new().items().unwrap_err().class == FailureClass::Threw);
+        let most = Html::trusted("x".repeat(PAGE_MAX as usize));
+        page.html(most, Place::default());
+        let refusal = refused(|| page.html(Html::trusted("y"), Place::After("#a")));
+        assert!(refusal.class == FailureClass::Limit && refusal.text.contains("page_max"));
+
+        let mut page = Page::new();
+        let selector = "s".repeat(SELECTOR_MAX);
+        page.remove(&selector);
+        let longer = format!("{selector}s");
+        let placed = refused(|| page.html(Html::trusted("y"), Place::Before(&longer)));
+        assert!(placed.class == FailureClass::Limit && placed.text.contains("selector_max"));
+        assert!(refused(|| page.remove(&longer)).text == placed.text);
     }
 
     #[test]
     fn refused_at_the_call() {
-        let mut page = Page::new();
-        let selector = "s".repeat(SELECTOR_MAX);
-        page.remove(&selector).unwrap();
-        let longer = format!("{selector}s");
-        assert!(page.remove(&longer).unwrap_err().class == FailureClass::Limit);
-        assert!(page.remove("").unwrap_err().class == FailureClass::Threw);
-        assert!(page.remove("a\nb").unwrap_err().class == FailureClass::Threw);
-        assert!(page.html(Html::trusted("a\u{7}b")).is_err());
-        page.html(Html::trusted("a\tb\r\n")).unwrap();
-        let signals = Signals::new().float("x", f64::NAN);
-        assert!(page.signals(signals).unwrap_err().class == FailureClass::Threw);
-        let document = Html::trusted("  <!DOCTYPE html><p>");
-        assert!(page.html_at(Place::After, "#a", document.clone()).is_err());
-        // A document with other markup, either way round.
-        assert!(page.html(document.clone()).is_err());
-        let mut whole = Page::new();
-        whole.html(document).unwrap();
-        assert!(whole.html(Html::trusted("<p>")).is_err());
+        let threw = |call: &dyn Fn(&mut Page)| {
+            let refusal = refused(|| call(&mut Page::new()));
+            assert!(refusal.class == FailureClass::Threw, "{refusal}");
+        };
+        threw(&|page| page.remove(""));
+        threw(&|page| page.remove("a\nb"));
+        threw(&|page| page.html(Html::trusted("x"), Place::Append("")));
+        threw(&|page| page.html(Html::trusted("a\u{7}b"), Place::default()));
+        item(|page| page.html(Html::trusted("a\tb\r\n"), Place::default()));
+        // A document is not placed, and is its page's only markup.
+        let document = || Html::trusted("  <!DOCTYPE html><p>");
+        threw(&|page| page.html(document(), Place::After("#a")));
+        threw(&|page| {
+            page.html(document(), Place::default());
+            page.html(Html::trusted("<p>"), Place::default());
+        });
+        threw(&|page| {
+            page.html(Html::trusted("<p>"), Place::Append("#a"));
+            page.html(document(), Place::default());
+        });
+        // A page with nothing on it is no answer.
+        let nothing = Page::new().into_items().unwrap_err();
+        assert!(nothing.class == FailureClass::Threw);
+        assert!(nothing.text == "the render wrote nothing on its page");
     }
 
     #[test]
     fn json_values_nest_to_the_limit() {
         let deep = |levels: usize| format!("{}{}", "[".repeat(levels), "]".repeat(levels));
-        let fits = crate::json::read(deep(14).as_bytes(), crate::json::Place::Data).unwrap();
-        let over = crate::json::read(deep(15).as_bytes(), crate::json::Place::Data).unwrap();
-        let mut page = Page::new();
-        page.run(Js::new("g()").json("v", fits.root())).unwrap();
-        let refusal = page.run(Js::new("g()").json("v", over.root())).unwrap_err();
+        let fits = json::read(deep(14).as_bytes(), JsonPlace::Data).unwrap();
+        let over = json::read(deep(15).as_bytes(), JsonPlace::Data).unwrap();
+        item(|page| page.run("g()", &[("v", fits.root().into())]));
+        let refusal = refused(|| Page::new().run("g()", &[("v", over.root().into())]));
         assert!(refusal.class == FailureClass::Limit);
         assert!(refusal.text.contains("json_depth_max"));
     }

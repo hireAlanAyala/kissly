@@ -215,7 +215,7 @@ const ts_plants: Plant[] = [
   },
 ];
 
-const rust_html = "pub fn html(&mut self, markup: Html)";
+const rust_html = "pub fn html(&mut self, markup: Html, place: Place<'_>)";
 const rust_plants: Plant[] = [
   {
     what: "rust: an optional argument",

@@ -103,6 +103,8 @@ const annotation_size = @import("annotation_size.zig");
 const annotation_audit = @import("annotation_audit.zig");
 const annotation_statuses = @import("annotation_statuses.zig");
 const annotation_zig_plan = @import("annotation_zig_plan.zig");
+const annotation_rust = @import("annotation_rust.zig");
+const annotation_rust_glue = @import("annotation_rust_glue.zig");
 const audit_facts = @import("audit_facts.zig");
 const render_checks = @import("annotation_render_checks.zig");
 const handle_checks = @import("annotation_handle_checks.zig");
@@ -242,7 +244,8 @@ pub const Annotation = struct {
     /// under, in the order it makes them. One or two round trips alike.
     prefetch_keys: []const PrefetchKey = &.{},
     /// A Zig file's, whose project's Zig runs in a program of its own
-    /// (`annotation_placement.zig`): a sidecar's operation to the server.
+    /// (`annotation_placement.zig`), or a Rust file's, which always does
+    /// (`annotation_rust.zig`): a sidecar's operation to the server.
     zig_in_process: bool = false,
     param_hints: [max_annotation_param_hints]?ParamHint = .{null} ** max_annotation_param_hints,
     param_hint_count: u8 = 0,
@@ -1211,7 +1214,23 @@ pub const ts_adapter = LanguageAdapter{
     .sdk_specifier = product.package,
 };
 
-const adapters = [_]LanguageAdapter{ zig_adapter, ts_adapter };
+/// Rust: read by its tokens (`annotation_rust.zig`), beside the server.
+pub const rust_adapter = LanguageAdapter{
+    .extensions = &.{".rs"},
+    .comment_prefix = "//",
+    .handle_patterns = &.{.{ .prefix = "Status::", .terminators = " ,)};:\t\n" }},
+    .render_patterns = &.{.{ .prefix = "Status::", .terminators = " ,)};:\t\n=" }},
+    .runtime = .native,
+    .export_keyword = "pub",
+    .function_keyword = "fn",
+    .modifier_keyword = "",
+    .constant_keyword = "",
+    .declaration_forms = "`pub fn name(`",
+    .type_braces = .after_type_keyword,
+    .sdk_specifier = "",
+};
+
+const adapters = [_]LanguageAdapter{ zig_adapter, ts_adapter, rust_adapter };
 
 comptime {
     for (adapters) |a| {
@@ -2019,6 +2038,8 @@ pub const ScanOptions = struct {
     /// The Zig sidecar's table of actions (`actions_write`), with the
     /// project file and only for Zig in a process.
     actions_zig_path: ?[]const u8 = null,
+    /// The Rust program's folder (`annotation_rust_glue.zig`).
+    actions_rust_path: ?[]const u8 = null,
     /// The manifest, written with the project file (`generated_write`).
     manifest_path: ?[]const u8 = null,
     /// The project file (see `generated_write`). Needs the registry and
@@ -2082,6 +2103,8 @@ pub fn main() !u8 {
             opts.project_zig_path = arg["--project-zig=".len..];
         } else if (std.mem.startsWith(u8, arg, "--actions-zig=")) {
             opts.actions_zig_path = arg["--actions-zig=".len..];
+        } else if (std.mem.startsWith(u8, arg, "--actions-rust=")) {
+            opts.actions_rust_path = arg["--actions-rust=".len..];
         } else if (std.mem.startsWith(u8, arg, "--registry=")) {
             opts.registry_path = arg[11..];
         } else if (std.mem.startsWith(u8, arg, "--schema=")) {
@@ -2716,6 +2739,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
         }
     }
     try annotation_zig_plan.plans_set(allocator, annotations.items, codes.items);
+    try annotation_rust.plans_set(allocator, annotations.items, codes.items);
     mistakes.check(&diagnostics, annotations.items, codes.items);
     try annotation_database_use.check(
         allocator,
@@ -2932,6 +2956,12 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             registry.items,
             targets,
         );
+        if (opts.actions_rust_path) |path| try annotation_rust_glue.write(allocator, .{
+            .out_dir = path,
+            .scan_dir = scan_dir,
+            .project_path = out_path,
+            .body_max = opts.body_max,
+        }, annotations.items, codes.items, files.items, registry.items, targets);
         if (says) try stdout.print("Project: {s}\nManifest: {s}\n", .{
             out_path, manifest_path.?,
         });

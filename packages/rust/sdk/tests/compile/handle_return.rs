@@ -14,8 +14,8 @@ pub fn prefetch(_: &PrefetchCtx<NoData>, _: &mut PrefetchDb) {}
 pub fn handle(_: &HandleCtx<NoData, ()>, _: &mut WriteDb) -> &'static str {
     "ok"
 }
-pub fn render(_: &RenderCtx<NoData, (), Status>) -> Html {
-    html!["<p>x</p>"]
+pub fn render(_: &RenderCtx<NoData, (), Status>, page: &mut Page) {
+    page.html(html!["<p>x</p>"], Place::default());
 }
 
 pub fn run(call: &mut Call, glue: &Glue<NoData, (), Status>) {

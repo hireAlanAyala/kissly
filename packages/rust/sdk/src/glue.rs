@@ -27,12 +27,11 @@ use crate::context::{
 use crate::data::{Object, Out, ReadError, data_json, data_read};
 use crate::db::{PrefetchDb, WriteDb};
 use crate::failure::Refusal;
-use crate::html::Html;
 use crate::id::Id;
-use crate::items::Page;
+use crate::items::{Item, Page};
 use crate::outcome::{HandleReturn, Outcome, RouteReturn, SubmittedReturn, Worker};
 use crate::protocol_generated::QueryMode;
-use crate::route::Request;
+use crate::route::{Request, id_read};
 use crate::rows::{CellType, Cells, RowSet};
 use crate::worker::{Action, Named, TypedWorker, WorkerCtx, WorkerDb, WorkerRun};
 
@@ -193,37 +192,6 @@ fn rows_read<P>(
     Ok(read)
 }
 
-mod sealed {
-    pub trait Sealed {}
-}
-
-/// What a render returns: its markup, or a page of items.
-#[diagnostic::on_unimplemented(
-    message = "a render returns Html or a Page, not `{Self}`",
-    note = "markup is html![..], or Html::trusted(..) for a String that is markup"
-)]
-pub trait Rendered: sealed::Sealed {
-    fn page(self) -> Result<Page, Refusal>;
-}
-
-impl sealed::Sealed for Html {}
-
-impl Rendered for Html {
-    fn page(self) -> Result<Page, Refusal> {
-        let mut page = Page::new();
-        page.html(self)?;
-        Ok(page)
-    }
-}
-
-impl sealed::Sealed for Page {}
-
-impl Rendered for Page {
-    fn page(self) -> Result<Page, Refusal> {
-        Ok(self)
-    }
-}
-
 /// One CALL, as the table's function for an action is given it: the
 /// SDK's loop makes it, and the build's function hands it the action's
 /// phases (`request`, `live`, `submitted`, `worker`'s `worker`).
@@ -253,20 +221,31 @@ pub(crate) struct Plan {
     pub renders: bool,
 }
 
-/// What a route passed on: the id, and the data as JSON.
+/// What a route passed on: the id, read, and the data as JSON.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct RouteData {
     pub id: Option<Id>,
     pub data: String,
 }
 
-/// What a handle returned, and its render's page when it rendered.
+/// What a route answered.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum RouteAnswer {
+    /// It returned `None`.
+    Declined,
+    /// It gave this text as its id, and it is none.
+    IdMalformed(String),
+    Accepted(RouteData),
+}
+
+/// What a handle returned, and what its render wrote: no item when no
+/// render ran, since one that writes none is refused.
 #[derive(Debug)]
 pub(crate) struct Handled {
     pub status: &'static str,
     pub keep: bool,
     pub session: Session,
-    pub page: Option<Page>,
+    pub items: Vec<Item>,
 }
 
 /// An action's phases, their types put away. Each takes what its CALL
@@ -274,8 +253,7 @@ pub(crate) struct Handled {
 /// the call that runs it.
 pub(crate) trait RequestPhases {
     fn plan(&self) -> Plan;
-    /// The route: none when it declines the request.
-    fn route(&self, request: &Request<'_>) -> Result<Option<RouteData>, Refusal>;
+    fn route(&self, request: &Request<'_>) -> Result<RouteAnswer, Refusal>;
     /// The prefetch, over the action's data as JSON: the queries it made
     /// are in `db`, and the struct it returned is dropped.
     fn prefetch(&self, given: &Given, data: &str, db: &mut PrefetchDb) -> Result<(), Refusal>;
@@ -377,20 +355,19 @@ impl<D, P, S> HandlePhase<LiveHandleCtx<D, P>, S> for Reads<D, P, S> {
 }
 
 /// An action's phases at their own types.
-struct Typed<'g, C: Contexts<D, P, S>, D, P, S: 'static, R, H, V> {
+struct Typed<'g, C: Contexts<D, P, S>, D, P, S: 'static, R, H> {
     glue: &'g Glue<D, P, S>,
     route: Option<fn(&Request<'_>) -> Option<R>>,
     prefetch: fn(&C::Prefetch, &mut PrefetchDb) -> P,
     handle: H,
-    render: Option<fn(&C::Render) -> V>,
+    render: Option<fn(&C::Render, &mut Page)>,
 }
 
-impl<C, D, P, S, R, H, V> RequestPhases for Typed<'_, C, D, P, S, R, H, V>
+impl<C, D, P, S, R, H> RequestPhases for Typed<'_, C, D, P, S, R, H>
 where
     C: Contexts<D, P, S>,
     R: RouteReturn<D>,
     H: HandlePhase<C::Handle, S>,
-    V: Rendered,
 {
     fn plan(&self) -> Plan {
         Plan {
@@ -402,17 +379,21 @@ where
         }
     }
 
-    fn route(&self, request: &Request<'_>) -> Result<Option<RouteData>, Refusal> {
+    fn route(&self, request: &Request<'_>) -> Result<RouteAnswer, Refusal> {
         let route = self.route.expect("an action with a route");
         let Some(routed) = route(request) else {
-            return Ok(None);
+            return Ok(RouteAnswer::Declined);
         };
         let routed = routed.routed();
+        let id = match routed.id {
+            None => None,
+            Some(text) => match id_read(&text) {
+                None => return Ok(RouteAnswer::IdMalformed(text)),
+                Some(id) => Some(id),
+            },
+        };
         let data = data_json(&routed.data, self.glue.data_write)?;
-        Ok(Some(RouteData {
-            id: routed.id,
-            data,
-        }))
+        Ok(RouteAnswer::Accepted(RouteData { id, data }))
     }
 
     fn prefetch(&self, given: &Given, data: &str, db: &mut PrefetchDb) -> Result<(), Refusal> {
@@ -441,11 +422,13 @@ where
         // Before the render: a handle that cannot be answered renders
         // nothing.
         returned_check(given, status, &outcome, db)?;
-        let page = match (render, self.render) {
-            (false, _) => None,
+        let items = match (render, self.render) {
+            (false, _) => Vec::new(),
             (true, Some(render)) => {
                 crate::boundary::phase_now(Phase::Render);
-                Some(render(&C::render(ctx, outcome.status)).page()?)
+                let mut page = Page::new();
+                render(&C::render(ctx, outcome.status), &mut page);
+                page.into_items()?
             }
             (true, None) => panic!("{}: a render asked of an action with none", given.action),
         };
@@ -453,7 +436,7 @@ where
             status,
             keep: outcome.keep,
             session: outcome.session,
-            page,
+            items,
         })
     }
 }
@@ -496,19 +479,18 @@ fn returned_check<S>(
 }
 
 /// A request's four phases.
-pub fn request<D, P, S, R, H, V>(
+pub fn request<D, P, S, R, H>(
     call: &mut Call<'_>,
     glue: &Glue<D, P, S>,
     route: fn(&Request<'_>) -> Option<R>,
     prefetch: fn(&PrefetchCtx<D>, &mut PrefetchDb) -> P,
     handle: fn(&HandleCtx<D, P>, &mut WriteDb) -> H,
-    render: fn(&RenderCtx<D, P, S>) -> V,
+    render: fn(&RenderCtx<D, P, S>, &mut Page),
 ) where
     R: RouteReturn<D>,
     H: HandleReturn<S>,
-    V: Rendered,
 {
-    let phases = Typed::<Plain, D, P, S, R, _, V> {
+    let phases = Typed::<Plain, D, P, S, R, _> {
         glue,
         route: Some(route),
         prefetch,
@@ -522,18 +504,17 @@ pub fn request<D, P, S, R, H, V>(
 /// a handle with no `db` that returns its status alone, since a live
 /// page answers a GET, which only reads (the server refuses a GET's
 /// writes, dispatches and session changes).
-pub fn live<D, P, S, R, V>(
+pub fn live<D, P, S, R>(
     call: &mut Call<'_>,
     glue: &Glue<D, P, S>,
     route: fn(&Request<'_>) -> Option<R>,
     prefetch: fn(&LivePrefetchCtx<D>, &mut PrefetchDb) -> P,
     handle: fn(&LiveHandleCtx<D, P>) -> S,
-    render: fn(&LiveRenderCtx<D, P, S>) -> V,
+    render: fn(&LiveRenderCtx<D, P, S>, &mut Page),
 ) where
     R: RouteReturn<D>,
-    V: Rendered,
 {
-    let phases = Typed::<Live, D, P, S, R, _, V> {
+    let phases = Typed::<Live, D, P, S, R, _> {
         glue,
         route: Some(route),
         prefetch,
@@ -554,7 +535,7 @@ pub fn submitted<D, P, S, H>(
 ) where
     H: SubmittedReturn<S>,
 {
-    let phases = Typed::<Plain, D, P, S, D, _, Html> {
+    let phases = Typed::<Plain, D, P, S, D, _> {
         glue,
         route: None,
         prefetch,

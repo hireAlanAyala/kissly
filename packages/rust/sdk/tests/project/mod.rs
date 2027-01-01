@@ -15,6 +15,7 @@ use kissly::__sdk_glue::{
 use kissly::failure::Refusal;
 use kissly::prelude::*;
 use kissly::value::list;
+use std::panic::AssertUnwindSafe;
 
 /// The id `place_order`'s route gives (the vector's).
 pub const ORDER_ID: u128 = 0x100f_0e0d_0c0b_0a09_0807_0605_0403_0201;
@@ -59,7 +60,12 @@ pub fn place_route(req: &Request) -> Option<Routed<PlaceOrder>> {
             quantity,
         });
     }
-    Some(Routed::new(PlaceOrder { items }).id(Id::new(ORDER_ID)?))
+    let routed = Routed::new(PlaceOrder { items });
+    Some(match req.param("as") {
+        // A client's own text, as its id.
+        Some(text) => routed.id(text),
+        None => routed.id("100f0e0d-0c0b-0a09-0807-060504030201"),
+    })
 }
 
 pub fn place_prefetch(ctx: &PrefetchCtx<PlaceOrder>, db: &mut PrefetchDb) -> Prefetched {
@@ -91,6 +97,9 @@ pub mod case {
     pub const UNWIND_DROP_PANICS: i64 = 113;
     pub const CAUGHT_THEN_THREW: i64 = 114;
     pub const LONG: i64 = 115;
+    pub const RENDER_NOTHING: i64 = 116;
+    pub const RENDER_LIMIT: i64 = 117;
+    pub const RENDER_SIGNAL: i64 = 118;
 }
 
 fn positive(quantity: i64) {
@@ -120,7 +129,7 @@ fn place_handle(ctx: &HandleCtx<PlaceOrder, Prefetched>, db: &mut WriteDb) -> Ou
     let quantity = ctx.data.items.first().map_or(0, |line| line.quantity);
     positive(quantity);
     let products = &ctx.prefetched.products;
-    let write = |db: &mut WriteDb| _ = db.execute("DELETE FROM holds", params![]);
+    let write = |db: &mut WriteDb| db.execute("DELETE FROM holds", params![], Written::default());
     match quantity {
         case::THREW => _ = threw(products),
         case::LIMIT => (0..22).for_each(|_| write(db)),
@@ -157,6 +166,7 @@ fn place_handle(ctx: &HandleCtx<PlaceOrder, Prefetched>, db: &mut WriteDb) -> Ou
     db.execute(
         "INSERT INTO orders (id, status, now) VALUES (?1, ?2, ?3)",
         params![order, "placed", ctx.now],
+        Written::default(),
     );
     let taken = ctx
         .prefetched
@@ -166,16 +176,26 @@ fn place_handle(ctx: &HandleCtx<PlaceOrder, Prefetched>, db: &mut WriteDb) -> Ou
     Outcome::new(if taken { Status::Taken } else { Status::Ok }).sign_in(order)
 }
 
-fn place_render(ctx: &RenderCtx<PlaceOrder, Prefetched, Status>) -> Html {
+fn place_render(ctx: &RenderCtx<PlaceOrder, Prefetched, Status>, page: &mut Page) {
     let quantity = ctx.data.items.first().map_or(0, |line| line.quantity);
     assert!(quantity != case::RENDER_THREW, "rendered");
+    match quantity {
+        case::RENDER_NOTHING => return,
+        // Refused at the first call, though the render goes on.
+        case::RENDER_LIMIT => {
+            let selector = "s".repeat(257);
+            _ = std::panic::catch_unwind(AssertUnwindSafe(|| page.remove(&selector)));
+        }
+        case::RENDER_SIGNAL => page.sig(&[("kept", None::<i64>.into())]),
+        _ => {}
+    }
     let names: Vec<&str> = ctx
         .prefetched
         .products
         .iter()
         .map(|p| p.name.as_str())
         .collect();
-    match ctx.status {
+    let said = match ctx.status {
         Status::Ok => html![
             "<p>",
             names.join(", "),
@@ -184,7 +204,8 @@ fn place_render(ctx: &RenderCtx<PlaceOrder, Prefetched, Status>) -> Html {
             "</p>"
         ],
         Status::Taken => html!["<p>Taken.</p>"],
-    }
+    };
+    page.html(said, Place::default());
 }
 
 fn line_read(o: &mut Object) -> Result<Line, ReadError> {
@@ -322,8 +343,8 @@ fn quote_prefetch(_: &PrefetchCtx<NoData>, _: &mut PrefetchDb) -> NoRows {
 fn quote_handle(_: &HandleCtx<NoData, NoRows>, _: &mut WriteDb) -> Status {
     Status::Ok
 }
-fn quote_render(_: &RenderCtx<NoData, NoRows, Status>) -> Html {
-    html!["<p>A quote.</p>"]
+fn quote_render(_: &RenderCtx<NoData, NoRows, Status>, page: &mut Page) {
+    page.html(html!["<p>A quote.</p>"], Place::default());
 }
 pub struct NoRows;
 fn no_rows(_: &mut Sets) -> Result<NoRows, ReadError> {
@@ -356,8 +377,11 @@ fn quote(call: &mut Call) {
 // A cron, and an action only a worker names.
 
 fn sweep_handle(ctx: &HandleCtx<NoData, NoRows>, db: &mut WriteDb) -> Status {
-    db.execute("DELETE FROM holds WHERE at < ?1", params![ctx.now])
-        .expect_any_rows();
+    db.execute(
+        "DELETE FROM holds WHERE at < ?1",
+        params![ctx.now],
+        Written { rows: Rows::Any },
+    );
     Status::Ok
 }
 
@@ -457,7 +481,7 @@ const fn route(action: &'static str, method: Method, pattern: &'static str) -> T
         route: Route {
             method,
             pattern,
-            query: &["coupon", "quote"],
+            query: &["coupon", "quote", "as"],
         },
         action,
     }

@@ -61,6 +61,7 @@ comptime {
     _ = @import("annotation_placement.zig");
     _ = @import("annotation_zig_phases.zig");
     _ = @import("annotation_zig_plan.zig");
+    _ = @import("annotation_rust.zig");
     _ = @import("annotation_query_limit.zig");
     _ = @import("annotation_mistakes.zig");
     _ = @import("annotation_row_as_list.zig");
@@ -349,6 +350,8 @@ comptime {
         _ = @import("zig_sidecar.zig");
         // The core as a library: its header, and the one process it opens.
         _ = @import("sidecar_core.zig");
+        // Its structures for the Rust SDK, from the same types.
+        _ = @import("sidecar_core_rust.zig");
     }
 }
 

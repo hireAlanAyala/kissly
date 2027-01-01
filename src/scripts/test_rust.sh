@@ -23,6 +23,14 @@
 #   5. cargo doc of the crate, every rustdoc warning an error (a broken
 #      or private intra-doc link among them)
 #
+# The script's first argument is the folder of the core's library
+# (libsidecar_core.a), which `zig build test-rust` compiles from this
+# tree and the crate's programs link (packages/rust/sdk/build.rs). A
+# second, `vectors`, is `zig build test-rust-vectors`: step 1, then only
+# the tests that hold the SDK to packages/vectors/, or to the folder
+# KIT_VECTORS names (the adapter kit's, a case of one file changed), and
+# nothing of fmt, clippy or the docs.
+#
 # Offline and locked: the crate has no dependency, so nothing is
 # fetched, and a lockfile that is not the committed one fails. The
 # developer's RUSTFLAGS and compiler wrappers are shut out, so that what
@@ -38,6 +46,21 @@ if [ -z "$channel" ]; then
     echo "test_rust.sh: no channel in packages/rust/rust-toolchain.toml"
     exit 1
 fi
+
+mode=${2:-all}
+case "$mode" in
+    all | vectors) ;;
+    *)
+        echo "test_rust.sh: no mode $mode: vectors, or nothing"
+        exit 1
+        ;;
+esac
+if [ $# -lt 1 ] || [ $# -gt 2 ] || [ ! -f "$1/libsidecar_core.a" ]; then
+    echo "test_rust.sh: give the folder of libsidecar_core.a, as zig build test-rust does"
+    exit 1
+fi
+SIDECAR_CORE_LIB=$(cd "$1" && pwd)
+export SIDECAR_CORE_LIB
 
 unset RUSTFLAGS RUSTDOCFLAGS CARGO_BUILD_RUSTFLAGS CARGO_TARGET_DIR CARGO_BUILD_TARGET
 export CARGO_ENCODED_RUSTFLAGS=
@@ -68,6 +91,12 @@ esac
 echo "$version"
 
 target=$root/.zig-cache/engine-target
+if [ "$mode" = vectors ]; then
+    # The unit tests hold random_vectors.json and registry_checksum.json.
+    cargo test --offline --locked --target-dir "$target" --lib \
+        --test vectors --test frame_vectors --test value_vectors --test json_vectors
+    exit 0
+fi
 cargo fmt --check
 cargo clippy --offline --locked --all-targets --target-dir "$target" -- -D warnings
 cargo test --offline --locked --target-dir "$target"

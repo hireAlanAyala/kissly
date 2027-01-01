@@ -10,8 +10,8 @@ pub fn prefetch(_: &LivePrefetchCtx<NoData>, _: &mut PrefetchDb) {}
 pub fn handle(_: &LiveHandleCtx<NoData, ()>) -> Outcome<()> {
     Outcome::new(()).sign_out()
 }
-pub fn render(_: &LiveRenderCtx<NoData, (), ()>) -> Html {
-    html!["<p>x</p>"]
+pub fn render(_: &LiveRenderCtx<NoData, (), ()>, page: &mut Page) {
+    page.html(html!["<p>x</p>"], Place::default());
 }
 
 pub fn run(call: &mut Call, glue: &Glue<NoData, (), ()>) {

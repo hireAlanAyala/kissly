@@ -1,0 +1,47 @@
+adapter kit 1, protocol 32
+adapter         rust, hand-off: the shared core
+oldest version  rust 97, declared by the author; checked only by a run on it
+
+correctness, checked by the kit
+bytes           NOT MET      no command reads pack_name_vectors.json
+same-answer     met          240 requests, 60 of them asked again of the same process and of a new one: the same bytes
+no-leak         met          240 answers of 6 visitors: none holds a text of another visitor's earlier request (and the search finds a text that is there: some answers show their own request's)
+after-throw     met          a request that failed in each of 4 phases (classes 1, 1, 1, 1); the 60 requests asked after each were answered as before it
+nothing-left    declared     not asked: the adapter's copy of the app has no .leave_behind, and its author says the language cannot write one: not run, because safe Rust gives a lifecycle nothing to write through: its context is borrowed unchanged, and a file's own variable that can be written needs `unsafe` or a lock, which is the state the rule is about
+says-route      refused      it cannot be written: the kit wrote such an action in a copy (src/say_nothing.rs), and the build refused it: `if` may be missing an `else` clause
+says-handle     refused      it cannot be written: the kit wrote such an action in a copy (src/say_nothing.rs), and the build refused it: `if` may be missing an `else` clause
+says-status     refused      it cannot be written: the kit wrote such an action in a copy (src/say_nothing.rs), and the build refused it: expected identifier
+says-render     met          a render that writes nothing failed the request, and nothing of it was saved or shown; the same action, saying everything, was answered with its page before and after
+says-error      met          an error that escaped each of 4 lifecycles failed its request as thrown (class 1), and nothing was saved
+after-bug       met          a handle with a bug that ends the process, a CALL out in each of 8 slots: its request had no answer, the others a whole answer or none, and the process started after it answered 120 requests as before
+limits          met          21 writes, a value of 65535 bytes, a page of 130320 bytes and 16 items are carried whole, and one more of each is refused as over a limit; not asked yet: the other limits
+malformed       met          60 CALLs made unreadable (bytes missing from a first CALL or a second, bytes left over after either, a value with no type's tag): each was refused as a CALL that cannot be read, and the request asked after it was answered as before; not asked yet: a damaged frame
+memory          NOT CHECKED  left out of this run, which is not a long one: it is run in CI and by hand (zig build test-kit -Dkit-long)
+route-id        met          8 texts that are no id (too short, too long, upper case, not hex, all zeros) were each declined as one, with the action and what was returned; an empty text as an id failed the request; an id, with dashes and without, was carried
+behaviour       met          64 requests of the kit's own seed get the answers the kit keeps, app/answers.txt, byte for byte
+failure         met          the 8 CALLs given the moment it said READY were answered; killed with a CALL out in every slot, the next one started and answered as before; its socket closed, it ended and left no process
+hand-off        met          2000 requests through its own loop, a CALL out in each of 8 slots at once, the ones at each limit among them: every answer the bytes the pipe gave
+served          met          60 of the requests, asked over shared memory of the app as its serve command starts it: the same bytes as over the pipe, and it ended when its socket closed
+sleeps          met          with nothing to do for 3 s, a second after its last answer, its processes used under a fifth of one processor
+wakes           met          the request after the rest was answered, with the same bytes as before it
+tree            met          what the build reads out of its copy of the app (operations, statuses, routes, the server's queries) is what the kit keeps, app/project_without_leave_behind.txt
+everything      NOT CHECKED  the kit's app has requests, reads, saves, random and a sign-in; no worker, cron, live page or packed file yet
+one-list        NOT MET      61 of what it gives a developer is not the one list's: extra value.kind() (a kept exception); extra value.is_null() (a kept exception); extra value.bool() (a kept exception); extra value.number() (a kept exception); extra number.text() (a kept exception); extra number.is_integer() (a kept exception); extra number.i64() (a kept exception); extra number.u64() (a kept exception); extra number.f64() (a kept exception); extra value.i64() (a kept exception); extra value.u64() (a kept exception); extra value.f64() (a kept exception); extra value.str() (a kept exception); extra value.count() (a kept exception); extra value.items() (a kept exception); extra value.members() (a kept exception); extra value.get(name) (a kept exception); extra value.text(name) (a kept exception); extra body.value() (a kept exception); extra body.get(name) (a kept exception); extra body.text(name) (a kept exception); extra id.new(value) (a kept exception); extra id.get() (a kept exception); extra html.trusted(markup) (a kept exception); extra html.as_str() (a kept exception); extra html.into_string() (a kept exception); extra method.from_value(value) (a kept exception); extra method.name() (a kept exception); extra named.none() (a kept exception); extra named.action(action, id, data) (a kept exception); extra outcome.new(status) (a kept exception); extra outcome.keep() (a kept exception); extra outcome.sign_in(user) (a kept exception); extra outcome.sign_out() (a kept exception); extra outcome.revoke(user) (a kept exception); extra request.method() (a kept exception); extra request.target() (a kept exception); extra request.path() (a kept exception); extra request.body() (a kept exception); extra request.param(name) (a kept exception); extra request.json() (a kept exception); extra request.json_read() (a kept exception); extra routed.new(data) (a kept exception); extra routed.id(text) (a kept exception); extra signal.stopped() (a kept exception); extra submitted.new(status) (a kept exception); extra submitted.keep() (a kept exception); extra submitted.revoke(user) (a kept exception); extra write_db.dispatch(worker, id, data) (a kept exception); extra html!() (a kept exception); extra params!() (a kept exception); missing page.pack(name, shown) (a kept exception); missing worker.<name>(id, data) (a kept exception); missing action.<name>(id, data) (a kept exception); missing pack.delete(name, options) (a kept exception); missing assert(condition) (a kept exception); missing pack(bytes, packed) (a kept exception); missing unpack(name, options) (a kept exception); differs packed: none (a kept exception); differs place: ids, append, prepend, before, after (a kept exception); differs shown: none (a kept exception)
+
+quality, checked by the kit
+benchmark       NOT MET      it has none: not written yet
+messages        NOT CHECKED  the message rules wait until a second language has been through the kit
+
+declared by the author, checked by nobody
+clock           NO
+randomness      NO
+outside         NO
+state           NO
+one-core        partly: the SDK's crate links the core once (`links` in its Cargo.toml, so a second copy of the crate is refused); a dependency of the application that links the library under another name is not checked
+nothing-added   partly: the calls are held to the one list by test-surface, with the exceptions packages/vectors/surface_exceptions.json keeps; what the crate has beside them is not checked
+idiomatic       partly: nothing checks it: the kit's app as written in Rust (packages/rust/kit_app) is what to read to judge it
+
+correctness: 16 met, 2 NOT MET, 2 NOT CHECKED (the kit has no test yet), 1 declared, 0 not run
+quality: 0 met, 1 NOT MET, 1 NOT CHECKED (the kit has no test yet), 0 declared, 0 not run
+the build or the compiler refuses, as the kit saw: 3
+declared by the author: 0 enforced, 3 partly, 4 no

@@ -48,12 +48,22 @@ const roots = [_][]const u8{
     "packages/zig/src/build_only.zig",
     "src/adapter_protocol.zig",
     "src/sidecar_core.zig",
+    // The SDK of a project's Rust actions, with its source (`trees`).
+    "packages/rust/sdk/Cargo.toml",
+    "packages/rust/sdk/Cargo.lock",
+    "packages/rust/sdk/build.rs",
 };
 
 /// Reached through `@cImport` and `addCSourceFile`, which name no
 /// path this tool can follow.
 const directories = [_][]const u8{
     "src/vendor/sqlite3",
+};
+
+/// Folders taken whole, with the folders in them: the Rust SDK's source,
+/// which the Rust compiler reads and this tool does not follow.
+const trees = [_][]const u8{
+    "packages/rust/sdk/src",
 };
 
 const file_size_max = 16 * 1024 * 1024;
@@ -128,6 +138,18 @@ fn source_paths(arena: std.mem.Allocator, root: std.fs.Dir) ![]const []const u8 
         const source = try root.readFileAllocOptions(arena, path, file_size_max, null, 1, 0);
         const references = try references_by_path(arena, path, source);
         for (references) |reference| try seen.put(reference, {});
+    }
+
+    for (trees) |tree_path| {
+        var tree = try root.openDir(tree_path, .{ .iterate = true });
+        defer tree.close();
+
+        var walker = try tree.walk(arena);
+        while (try walker.next()) |entry| {
+            if (entry.kind == .directory) continue;
+            if (entry.kind != .file) return error.UnexpectedEntryInDirectory;
+            try seen.put(try std.fs.path.join(arena, &.{ tree_path, entry.path }), {});
+        }
     }
 
     for (directories) |directory_path| {

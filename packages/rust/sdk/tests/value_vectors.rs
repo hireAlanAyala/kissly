@@ -293,6 +293,15 @@ fn query_params() {
     for each in vectors {
         let mut target = b"/p?".to_vec();
         target.extend_from_slice(&each.get("query").hex());
+        let name = each.get("name").str();
+        let expected = (!each.get("value").value().is_null())
+            .then(|| String::from_utf8(each.get("value").hex()).expect("UTF-8"));
+        // The vectors' reader makes text of the bytes first, as here.
+        assert!(
+            query_value(&String::from_utf8_lossy(&target), name) == expected,
+            "{}",
+            each.get("query").str()
+        );
         let frame = route_prefetch_frame(&target);
         if !each.get("ascii").bool() {
             // The server refuses such a target before a CALL is made;
@@ -308,14 +317,7 @@ fn query_params() {
         let call::Call::RoutePrefetch(call) = call else {
             panic!("route_prefetch")
         };
-        let name = each.get("name").str();
-        let expected = (!each.get("value").value().is_null())
-            .then(|| String::from_utf8(each.get("value").hex()).expect("UTF-8"));
-        assert!(
-            query_value(call.target, name) == expected,
-            "{}",
-            each.get("query").str()
-        );
+        assert!(call.target.as_bytes() == target);
         if name == "q" || name == "x" {
             let request = route.request(call.method, call.target, call.body).unwrap();
             assert!(request.param(name) == expected.as_deref());

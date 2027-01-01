@@ -27,7 +27,7 @@ use kissly::answer::{
 use kissly::call::{self, Call};
 use kissly::failure::Refusal;
 use kissly::html::Html;
-use kissly::items::{Js, Page, Place, Signals};
+use kissly::items::{Page, Place, page_read};
 use kissly::protocol_generated::{
     FAILURE_PLACE_MAX, FAILURE_TEXT_MAX, FailureClass, ItemKind, QueryMode, ResultFlag,
 };
@@ -508,60 +508,74 @@ fn selector(prng: &mut Prng) -> String {
     }
 }
 
-/// One call on the page, and the item's kind and bytes the server would
-/// be sent for it, and the selector it was written with.
-type Written = (Result<(), Refusal>, ItemKind, String, Option<String>);
+/// One call a render makes on its page.
+enum PageCall {
+    Html(String),
+    Placed(ItemKind, String, String),
+    Remove(String),
+    Sig(String, String, i64),
+    Run(String, String, String),
+}
 
-fn item_write(prng: &mut Prng, page: &mut Page) -> Written {
+fn item_made(prng: &mut Prng) -> PageCall {
     match prng.below(5) {
-        0 => {
-            let markup = markup(prng);
-            (
-                page.html(Html::trusted(markup.clone())),
-                ItemKind::Html,
-                markup,
-                None,
-            )
-        }
+        0 => PageCall::Html(markup(prng)),
         1 => {
-            let (selector, markup) = (selector(prng), markup(prng));
-            let place = *prng.pick(&[Place::Append, Place::Prepend, Place::Before, Place::After]);
-            let kind = [
+            let kind = *prng.pick(&[
                 ItemKind::Append,
                 ItemKind::Prepend,
                 ItemKind::Before,
                 ItemKind::After,
-            ][place as usize];
-            let bytes = format!("{selector}\n{markup}");
-            let written = page.html_at(place, &selector, Html::trusted(markup));
-            (written, kind, bytes, Some(selector))
+            ]);
+            PageCall::Placed(kind, selector(prng), markup(prng))
         }
-        2 => {
-            let selector = selector(prng);
-            (
-                page.remove(&selector),
-                ItemKind::Remove,
-                selector.clone(),
-                Some(selector),
-            )
+        2 => PageCall::Remove(selector(prng)),
+        3 => PageCall::Sig(text(prng, 6), text(prng, 10), prng.next() as i64),
+        _ => PageCall::Run(text(prng, 10), text(prng, 4), text(prng, 8)),
+    }
+}
+
+impl PageCall {
+    fn write(&self, page: &mut Page) {
+        match self {
+            PageCall::Html(markup) => {
+                page.html(Html::trusted(markup.clone()), Place::default());
+            }
+            PageCall::Placed(kind, selector, markup) => {
+                let place = match kind {
+                    ItemKind::Append => Place::Append(selector),
+                    ItemKind::Prepend => Place::Prepend(selector),
+                    ItemKind::Before => Place::Before(selector),
+                    ItemKind::After => Place::After(selector),
+                    other => panic!("{other:?} is no placement"),
+                };
+                page.html(Html::trusted(markup.clone()), place);
+            }
+            PageCall::Remove(selector) => page.remove(selector),
+            PageCall::Sig(name, value, number) => {
+                page.sig(&[(name, value.into()), ("n", (*number).into())]);
+            }
+            PageCall::Run(code, name, value) => {
+                page.run(code, &[(name, value.into()), ("z", None::<&str>.into())]);
+            }
         }
-        3 => {
-            let (name, value) = (text(prng, 6), text(prng, 10));
-            let signals = Signals::new()
-                .text(&name, &value)
-                .int("n", prng.next() as i64);
-            let written = page.signals(signals);
-            let bytes = page_last(page, &written);
-            (written, ItemKind::Signals, bytes, None)
-        }
-        _ => {
-            let js = Js::new(&text(prng, 10))
-                .text(&text(prng, 4), &text(prng, 8))
-                .null("z");
-            let written = page.run(js);
-            let bytes = page_last(page, &written);
-            (written, ItemKind::Js, bytes, None)
-        }
+    }
+
+    /// Whether the server takes the item the call means, and the bytes
+    /// it is sent, when they are not JSON.
+    fn expected(&self) -> (ItemKind, Option<String>, bool) {
+        let (kind, bytes, selector) = match self {
+            PageCall::Html(markup) => (ItemKind::Html, markup.clone(), None),
+            PageCall::Placed(kind, selector, markup) => {
+                (*kind, format!("{selector}\n{markup}"), Some(selector))
+            }
+            PageCall::Remove(selector) => (ItemKind::Remove, selector.clone(), Some(selector)),
+            // Text and a whole number: the server takes them all.
+            PageCall::Sig(..) => return (ItemKind::Signals, None, true),
+            PageCall::Run(..) => return (ItemKind::Js, None, true),
+        };
+        let takes = server_takes(kind, &bytes, selector.map(String::as_str));
+        (kind, Some(bytes), takes)
     }
 }
 
@@ -582,32 +596,36 @@ fn server_takes(kind: ItemKind, bytes: &str, selector: Option<&str>) -> bool {
     &bytes[..read] == selector
 }
 
-fn page_last(page: &Page, written: &Result<(), Refusal>) -> String {
-    match (written, page.items()) {
-        (Ok(()), Ok(items)) => items.last().unwrap().text().to_owned(),
-        _ => String::new(),
-    }
-}
-
 #[test]
 fn items_refused_as_the_server_refuses() {
     each_seed(|prng| {
-        let mut page = Page::new();
-        for _ in 0..prng.below(18) + 1 {
-            let before = page.items().map(<[_]>::len).unwrap_or(0);
-            let (written, kind, bytes, selector) = item_write(prng, &mut page);
-            let takes = server_takes(kind, &bytes, selector.as_deref());
-            match written {
-                Ok(()) => {
-                    assert!(takes);
-                    assert!(page.items().unwrap().len() == before + 1);
+        let calls: Vec<PageCall> = (0..prng.below(18) + 1).map(|_| item_made(prng)).collect();
+        // The calls that returned: one that is refused ends the render.
+        let mut returned = 0;
+        let written = page_read(|page| {
+            for call in &calls {
+                call.write(page);
+                returned += 1;
+            }
+        });
+        for call in &calls[..returned] {
+            assert!(call.expected().2, "taken, and the server refuses it");
+        }
+        match written {
+            Ok(items) => {
+                assert!(returned == calls.len() && items.len() == returned);
+                for ((kind, text), call) in items.iter().zip(&calls) {
+                    let (meant, bytes, _) = call.expected();
+                    assert!(*kind == meant && bytes.is_none_or(|bytes| bytes == *text));
+                    assert!(wire::item_check(*kind, text.as_bytes()).is_some());
                 }
-                Err(refusal) if refusal.class == FailureClass::Limit => {
-                    let full = before == kissly::protocol_generated::ITEMS_MAX;
-                    assert!(full || !takes);
-                    return;
-                }
-                Err(_) => assert!(!takes),
+            }
+            Err(refusal) => {
+                let takes = calls[returned].expected().2;
+                let full = returned == kissly::protocol_generated::ITEMS_MAX;
+                let limit = refusal.class == FailureClass::Limit;
+                assert!(!takes || (full && limit), "{refusal}");
+                assert!(limit || refusal.class == FailureClass::Threw);
             }
         }
     });
@@ -620,12 +638,9 @@ fn handle_made(prng: &mut Prng) -> Handle<'static> {
         let parameters = (0..prng.below(3)).map(|_| parameter(prng)).collect();
         let sql = Box::leak(format!("UPDATE t {}", text(prng, 10)).into_boxed_str());
         let full = writes.list().len() == kissly::protocol_generated::WRITES_MAX;
-        let write = writes.push(sql, parameters);
-        assert!(write.is_err() == full);
-        if let Ok(write) = write {
-            let count = prng.next() as u32;
-            write.rows = *prng.pick(&[Rows::Unstated, Rows::Any, Rows::Exactly(count)]);
-        }
+        let count = prng.next() as u32;
+        let rows = *prng.pick(&[Rows::Unsaid, Rows::Any, Rows::Count(count)]);
+        assert!(writes.push(sql, parameters, rows).is_err() == full);
     }
     let submitted = prng.chance(4);
     let mut dispatches = Dispatches::new(submitted);
@@ -661,15 +676,17 @@ fn handle_answers_read_back() {
     each_seed(|prng| {
         let handle = handle_made(prng);
         assert!(handle.writes.list().len() <= kissly::protocol_generated::WRITES_MAX);
-        let mut page = Page::new();
-        for _ in 0..prng.below(4) {
-            let _ = item_write(prng, &mut page);
-        }
-        let items: Vec<(ItemKind, &str)> = page
-            .items()
-            .unwrap_or(&[])
+        let count = prng.below(4);
+        // None when a call is refused, which fails the render.
+        let written = page_read(|page| {
+            for _ in 0..count {
+                item_made(prng).write(page);
+            }
+        })
+        .unwrap_or_default();
+        let items: Vec<(ItemKind, &str)> = written
             .iter()
-            .map(|item| (item.kind(), item.text()))
+            .map(|(kind, text)| (*kind, text.as_str()))
             .collect();
         let mut out = Vec::new();
         answer::handle(&mut out, 3, &handle, &items).unwrap();
@@ -690,8 +707,8 @@ fn handle_answers_read_back() {
         let rows: Vec<(u8, u32)> = writes
             .iter()
             .map(|write| match write.rows {
-                Rows::Unstated => (0, 0),
-                Rows::Exactly(count) => (1, count),
+                Rows::Unsaid => (0, 0),
+                Rows::Count(count) => (1, count),
                 Rows::Any => (2, 0),
             })
             .collect();

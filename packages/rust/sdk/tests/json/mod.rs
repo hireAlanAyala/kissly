@@ -3,21 +3,23 @@
 //! and asked for what a test expects: a value missing, or of another
 //! kind, fails the test where it is asked for.
 
-use std::fs;
+mod folder;
 
 use kissly::json::{self, Document, Kind, Place, Value};
+
+#[allow(unused_imports)] // Each test crate that holds this module uses a part.
+pub use folder::vector_bytes;
 
 /// A value of a vector file.
 #[derive(Clone, Copy, Debug)]
 pub struct Json(Value<'static>);
 
-/// The vector file `name`, from `packages/vectors/`. Kept for the run
-/// of the tests, which read each file a few times at most.
+/// The vector file `name` (`folder.rs` says from where). Kept for the
+/// run of the tests, which read each file a few times at most.
 pub fn vector(name: &str) -> Json {
-    let path = format!("{}/../../vectors/{name}", env!("CARGO_MANIFEST_DIR"));
-    let bytes = fs::read(&path).unwrap_or_else(|error| panic!("{path}: {error}"));
+    let bytes = vector_bytes(name);
     let document =
-        json::read(&bytes, Place::Data).unwrap_or_else(|error| panic!("{path}: {error}"));
+        json::read(&bytes, Place::Data).unwrap_or_else(|error| panic!("{name}: {error}"));
     let document: &'static Document = Box::leak(Box::new(document));
     Json(document.root())
 }

@@ -10,8 +10,8 @@
 //!   then `[key_count]`, per key `[key_len: u8][key][mode]`;
 //! - `route_declined`: `[decline: u8][operation: u16 BE][id_len: u16 BE]
 //!   [id]`, how, by which action's route (0 when none takes the request),
-//!   and the id it gave, which here is always empty: a Rust route's id is
-//!   an `Id`, never a text that is none;
+//!   and, when what the route gave as its id is none, that text, cut on a
+//!   character to `DECLINED_ID_MAX` bytes (else empty);
 //! - a handle answer: `[status_len: u16 BE][status][session][user: u128
 //!   LE, when the session names one][keep][write_count]`, per write
 //!   `[rows kind][rows: u32 BE]`, the writes, `[dispatch_count]`, per
@@ -28,16 +28,16 @@
 //! `limit` (`Declarations::push`, `Writes::push`, `Dispatches::push`,
 //! `items::Page`); what is known only once the answer is whole (a frame
 //! over `FRAME_MAX`, route data over the project's body limit) is refused
-//! here. Nothing is cut but a failure's text
-//! and place.
+//! here. Nothing is cut but a failure's text and place, and the id a
+//! route gave that is none.
 
 use crate::failure::{Refusal, place_cut, text_cut};
 use crate::id::Id;
 use crate::protocol_generated::{
-    CallTag, DECLARATIONS_MAX, DISPATCHES_PER_HANDLE_MAX, FAILURE_PLACE_MAX, FAILURE_TEXT_MAX,
-    FRAME_MAX, ITEMS_MAX, ItemKind, PROTOCOL_VERSION, ProcessRole, QUERIES_MAX, QueryMode,
-    READY_FRAME_SIZE, ResultFlag, RouteDecline, SUBMITTED_DISPATCHES_MAX, WORKER_ARGS_MAX,
-    WORKER_NAME_MAX, WORKER_RESULT_MAX, WRITES_MAX,
+    CallTag, DECLARATIONS_MAX, DECLINED_ID_MAX, DISPATCHES_PER_HANDLE_MAX, FAILURE_PLACE_MAX,
+    FAILURE_TEXT_MAX, FRAME_MAX, ITEMS_MAX, ItemKind, PROTOCOL_VERSION, ProcessRole, QUERIES_MAX,
+    QueryMode, READY_FRAME_SIZE, ResultFlag, RouteDecline, SUBMITTED_DISPATCHES_MAX,
+    WORKER_ARGS_MAX, WORKER_NAME_MAX, WORKER_RESULT_MAX, WRITES_MAX,
 };
 use crate::value::{Value, statement_check};
 
@@ -219,18 +219,33 @@ pub fn route_result(
     frame_end(out, "the route result")
 }
 
-/// The request is refused: the route of the action `declined`, the one
-/// its address is for, returned `None`, or, with none, no route takes it.
-pub fn route_declined(out: &mut Vec<u8>, request_id: u64, declined: Option<u16>) {
-    let (decline, operation) = match declined {
-        Some(operation) => (RouteDecline::ReturnedNull, operation),
-        None => (RouteDecline::NoMatch, 0),
+/// How a request is refused, and by the route of which action: the one
+/// its address is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Declined<'a> {
+    /// No route takes it.
+    NoMatch,
+    /// The action's route returned `None`.
+    ReturnedNone(u16),
+    /// The action's route gave this text as its id, and it is none
+    /// (`route::id_read`): most often the client's, and names nothing.
+    IdMalformed(u16, &'a str),
+}
+
+/// The request is refused. A Rust route always returns an `Option`, so
+/// `returned_nothing` is never sent.
+pub fn route_declined(out: &mut Vec<u8>, request_id: u64, declined: Declined<'_>) {
+    let (decline, operation, id) = match declined {
+        Declined::NoMatch => (RouteDecline::NoMatch, 0, ""),
+        Declined::ReturnedNone(operation) => (RouteDecline::ReturnedNull, operation, ""),
+        Declined::IdMalformed(operation, id) => (RouteDecline::IdMalformed, operation, id),
     };
-    assert!(declined != Some(0));
+    assert!((operation == 0) == (declined == Declined::NoMatch));
+    assert!(id.is_empty() == (decline != RouteDecline::IdMalformed));
     result_begin(out, request_id, ResultFlag::RouteDeclined);
     out.push(decline as u8);
     out.extend_from_slice(&operation.to_be_bytes());
-    bytes16(out, b"");
+    bytes16(out, text_cut(id, DECLINED_ID_MAX).as_bytes());
 }
 
 /// A submitted_prefetch's answer: its declarations alone.
@@ -253,12 +268,15 @@ pub fn failure(out: &mut Vec<u8>, request_id: u64, refusal: &Refusal) {
     bytes16(out, text_cut(&refusal.text, FAILURE_TEXT_MAX).as_bytes());
 }
 
-/// What a write says of the rows it changes (`.expect_rows`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// How many rows a write changes (`Written`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Rows {
-    /// Nothing said: a plain INSERT makes its row or fails.
-    Unstated,
-    Exactly(u32),
+    /// Nothing said, as `Written::default()`: for a plain `INSERT`, which
+    /// makes its row or fails.
+    #[default]
+    Unsaid,
+    /// Exactly this many: 1 for an `UPDATE` of one row by its id.
+    Count(u32),
     /// Any number, none included.
     Any,
 }
@@ -285,12 +303,13 @@ impl<'a> Writes<'a> {
     }
 
     /// Records a write, or refuses it: a 22nd, or its statement
-    /// (`statement_check`). Its rows are unstated until said.
+    /// (`statement_check`).
     pub fn push(
         &mut self,
         sql: &'a str,
         parameters: Vec<Value<'a>>,
-    ) -> Result<&mut Write<'a>, Refusal> {
+        rows: Rows,
+    ) -> Result<(), Refusal> {
         if self.0.len() == WRITES_MAX {
             return Err(Refusal::limit(format!(
                 "a handle makes at most {WRITES_MAX} writes (writes_max); this would be write {}. \
@@ -303,9 +322,9 @@ impl<'a> Writes<'a> {
         self.0.push(Write {
             sql,
             parameters,
-            rows: Rows::Unstated,
+            rows,
         });
-        Ok(self.0.last_mut().expect("pushed"))
+        Ok(())
     }
 }
 
@@ -431,8 +450,8 @@ pub fn handle(
     out.push(u8::try_from(writes.len()).expect("at most writes_max"));
     for write in writes {
         let (kind, count) = match write.rows {
-            Rows::Unstated => (0, 0),
-            Rows::Exactly(count) => (1, count),
+            Rows::Unsaid => (0, 0),
+            Rows::Count(count) => (1, count),
             Rows::Any => (2, 0),
         };
         out.push(kind);

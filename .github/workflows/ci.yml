@@ -198,8 +198,9 @@ jobs:
           export PATH="$HOME/.cargo/bin:$PATH"
           channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' packages/rust/rust-toolchain.toml)
           bash src/scripts/retry.sh rustup toolchain install "$channel" --profile minimal --component clippy,rustfmt
-      - run: bash src/scripts/test_rust.sh
       - run: bash src/scripts/retry.sh sh zig/download.sh
+      # Builds the core the crate links, then runs src/scripts/test_rust.sh.
+      - run: ./zig/zig build test-rust
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with: { node-version: '22' }
       - run: bash src/scripts/retry.sh npm ci

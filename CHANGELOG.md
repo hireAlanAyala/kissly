@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+- [#264](https://github.com/hireAlanAyala/kissly/pull/264)
 
   The build's errors speak the language of the file they are about, and a newcomer's commonest
   mistakes say what was meant.
@@ -21,6 +21,19 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     it by another method, or the addresses there are. A server users reach says no more than
     before.
   - `kissly check` keeps what a worker's own code prints, in a file that the run names.
+
+- [#263](https://github.com/hireAlanAyala/kissly/pull/263)
+
+  A project whose actions are all in Rust builds and is served: `kissly build`, `create`,
+  `start --development` and `dev`. The first part of the Rust adapter, for us and not yet for
+  others.
+
+  - The build reads the lifecycles of `.rs` files, and compiles them with the Rust on your
+    machine. They run in a process beside the server, as Zig's and TypeScript's do.
+  - Two rules of the adapter kit are not met yet, and the report says which
+    (`packages/kit/reports/rust.txt`).
+  - Not yet: workers, crons, packed files, a page with a script of its own, `kissly check`,
+    `kissly new --rust`. The build refuses a worker or a cron in Rust by its name.
 
 - [#259](https://github.com/hireAlanAyala/kissly/pull/259)
 

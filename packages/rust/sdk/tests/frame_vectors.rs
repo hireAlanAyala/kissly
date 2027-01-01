@@ -4,22 +4,23 @@
 //! encoded by the SDK from the vector's fields, byte for byte (a `js`
 //! item, which the SDK writes in its one canonical form, equal as JSON
 //! and read by the server's rules), and read back by the server's rules.
-//! Also `row_sets.bin`, every cell of it.
+//! Also `row_sets.bin`, every cell of it, and `worker_result_vectors.json`,
+//! every end of a worker's run.
 
 mod json;
 mod wire;
 
 use std::collections::BTreeMap;
 
-use json::{Json, vector};
+use json::{Json, vector, vector_bytes};
 use kissly::answer::{
-    self, Declarations, Declared, Dispatch, Dispatches, Handle, Ready, Routed, Rows, Session,
-    Write, Writes,
+    self, Declarations, Declared, Declined, Dispatch, Dispatches, Handle, Ready, Routed, Rows,
+    Session, Writes,
 };
 use kissly::call::{self, Call, QueryAnswered};
 use kissly::failure::Refusal;
 use kissly::html::Html;
-use kissly::items::{Js, Page, Place, Signals};
+use kissly::items::{Given, Page, Place, page_read};
 use kissly::protocol_generated::{
     FAILURE_PLACE_MAX, FAILURE_TEXT_MAX, FailureClass, ItemKind, ProcessRole, QueryMode,
     ResultFlag, RouteDecline,
@@ -27,6 +28,7 @@ use kissly::protocol_generated::{
 use kissly::rows::{Cell, CellType};
 use kissly::value::Value;
 use kissly::{Id, Method};
+use wire::WorkerResultRead;
 
 /// A frame's fields by name.
 struct Fields {
@@ -205,6 +207,7 @@ fn handle_render_check(frame: &Fields, call: &call::HandleRender<'_>) {
         assert!(route.target == frame.text("handle_render.path"));
         let length = frame.int("handle_render.parameters_length");
         assert!(route.parameters.len() as u128 == length);
+        assert!(route.parameters == route_parameters_of(frame));
     }
     assert!(call.body == frame.text("handle_render.body"));
     let mut packs_len = 0;
@@ -220,6 +223,21 @@ fn handle_render_check(frame: &Fields, call: &call::HandleRender<'_>) {
     for (set, rows) in call.row_sets.iter().enumerate() {
         rows_check(frame, &format!("handle_render.row_sets[{set}]"), rows);
     }
+}
+
+/// The route section's parameters, built from the vector's fields: the
+/// SDK keeps them as the server wrote them.
+fn route_parameters_of(frame: &Fields) -> Vec<u8> {
+    let count = u8::try_from(frame.int("handle_render.query_count")).unwrap();
+    let mut out = vec![count];
+    for query in 0..count {
+        let parameters = frame.parameters(&format!("handle_render.queries[{query}]"));
+        out.push(u8::try_from(parameters.len()).unwrap());
+        for parameter in &parameters {
+            parameter.encode(&mut out);
+        }
+    }
+    out
 }
 
 fn rows_check(frame: &Fields, prefix: &str, rows: &kissly::rows::RowSet<'_>) {
@@ -272,6 +290,7 @@ fn server_worker(frame: &Fields) {
         return;
     }
     let worker = call::worker_call_read(&frame.bytes).expect("a worker's CALL");
+    assert!(u128::from(worker.request_id) == frame.int("request_id"));
     assert!(worker.worker == frame.text("name"));
     assert!(worker.id == frame.id("worker.id"));
     assert!(worker.body == frame.text("worker.body"));
@@ -332,13 +351,19 @@ fn result_frame(frame: &Fields) {
         ResultFlag::RouteDeclined => {
             let decline = u8::try_from(frame.int("route_declined.decline")).unwrap();
             let operation = u16::try_from(frame.int("route_declined.operation")).unwrap();
+            let id;
             let declined = match RouteDecline::from_value(decline).unwrap() {
-                RouteDecline::ReturnedNull => Some(operation),
-                RouteDecline::NoMatch => None,
+                RouteDecline::ReturnedNull => Declined::ReturnedNone(operation),
+                RouteDecline::NoMatch => Declined::NoMatch,
+                RouteDecline::IdMalformed => {
+                    id = frame.text("route_declined.id");
+                    Declined::IdMalformed(operation, &id)
+                }
                 // What a Rust route's type cannot return, so what this
                 // SDK never writes: read by the server's rules alone.
-                RouteDecline::ReturnedNothing | RouteDecline::IdMalformed => {
-                    let (_, _, data) = wire::result_read(&frame.bytes).unwrap();
+                RouteDecline::ReturnedNothing => {
+                    let (request, read_flag, data) = wire::result_read(&frame.bytes).unwrap();
+                    assert!(request == request_id && read_flag == flag);
                     let (read, whose, id) = wire::route_declined_read(data).unwrap();
                     assert!(read as u8 == decline && whose == operation);
                     assert!(id == frame.text("route_declined.id"));
@@ -426,15 +451,15 @@ fn writes_of(frame: &Fields) -> Writes<'static> {
     for index in 0..frame.int("handle.write_count") {
         let prefix = format!("handle.writes[{index}]");
         let sql = frame.text(&format!("{prefix}.sql")).leak();
-        let write: &mut Write<'_> = writes.push(sql, frame.parameters(&prefix)).unwrap();
         let rows = format!("handle.rows[{index}]");
         let count = u32::try_from(frame.int(&format!("{rows}.count"))).unwrap();
-        write.rows = match frame.int(&format!("{rows}.kind")) {
-            0 => Rows::Unstated,
-            1 => Rows::Exactly(count),
+        let rows = match frame.int(&format!("{rows}.kind")) {
+            0 => Rows::Unsaid,
+            1 => Rows::Count(count),
             2 => Rows::Any,
             other => panic!("rows kind {other}"),
         };
+        writes.push(sql, frame.parameters(&prefix), rows).unwrap();
     }
     writes
 }
@@ -453,89 +478,135 @@ fn dispatches_of(frame: &Fields) -> Dispatches<'static> {
     dispatches
 }
 
-/// The page the SDK writes for the frame's items, each through the call
-/// a render makes.
-fn page_of(frame: &Fields) -> Page {
-    let mut page = Page::new();
+/// The frame's items written on `page`, each through the call a render
+/// makes.
+fn page_write(frame: &Fields, page: &mut Page) {
     for index in 0..frame.int("handle.item_count") {
         let prefix = format!("handle.items[{index}]");
         let kind =
             ItemKind::from_value(u8::try_from(frame.int(&format!("{prefix}.kind"))).unwrap());
         let text = frame.text(&format!("{prefix}.bytes"));
-        let placed = |place: Place| {
-            let (selector, markup) = text.split_once('\n').expect("a selector's line");
-            (place, selector.to_owned(), Html::trusted(markup))
+        let (selector, markup) = text.split_once('\n').unwrap_or((&text, ""));
+        let place = match kind.expect("a kind") {
+            ItemKind::Html => {
+                page.html(Html::trusted(text), Place::default());
+                continue;
+            }
+            ItemKind::Append => Place::Append(selector),
+            ItemKind::Prepend => Place::Prepend(selector),
+            ItemKind::Before => Place::Before(selector),
+            ItemKind::After => Place::After(selector),
+            ItemKind::Remove => {
+                page.remove(&text);
+                continue;
+            }
+            ItemKind::Signals => {
+                signals_write(page, &text);
+                continue;
+            }
+            ItemKind::Js => {
+                js_write(page, &text);
+                continue;
+            }
+            ItemKind::Pack => unreachable!("items_of writes it"),
         };
-        let written = match kind.expect("a kind") {
-            ItemKind::Html => page.html(Html::trusted(text.clone())),
-            ItemKind::Append => placed_write(&mut page, placed(Place::Append)),
-            ItemKind::Prepend => placed_write(&mut page, placed(Place::Prepend)),
-            ItemKind::Before => placed_write(&mut page, placed(Place::Before)),
-            ItemKind::After => placed_write(&mut page, placed(Place::After)),
-            ItemKind::Remove => page.remove(&text),
-            ItemKind::Signals => page.signals(signals_of(&text)),
-            ItemKind::Js => page.run(js_of(&text)),
-            ItemKind::Pack => unreachable!("handle_frame returned"),
-        };
-        written.unwrap();
+        page.html(Html::trusted(markup), place);
     }
-    page
 }
 
-fn placed_write(
-    page: &mut Page,
-    (place, selector, markup): (Place, String, Html),
-) -> Result<(), Refusal> {
-    page.html_at(place, &selector, markup)
-}
-
-fn signals_of(text: &str) -> Signals {
+/// The signals of `text`, each given at its own type.
+fn signals_write(page: &mut Page, text: &str) {
     let document = kissly::json::read(text.as_bytes(), kissly::json::Place::Data).unwrap();
-    let mut signals = Signals::new();
+    let mut values: Vec<(&str, Given<'_>)> = Vec::new();
     for (name, value) in document.root().members().unwrap() {
-        let name = name.str().unwrap();
-        signals = if let Some(flag) = value.bool() {
-            signals.bool(name, flag)
+        let given = if let Some(flag) = value.bool() {
+            flag.into()
         } else if let Some(integer) = value.i64() {
-            signals.int(name, integer)
+            integer.into()
         } else if let Some(text) = value.str() {
-            signals.text(name, text)
+            text.into()
         } else {
-            signals.float(name, value.f64().unwrap())
+            value.f64().unwrap().into()
         };
+        values.push((name.str().unwrap(), given));
     }
-    signals
+    page.sig(&values);
 }
 
-fn js_of(text: &str) -> Js {
+fn js_write(page: &mut Page, text: &str) {
     let document = kissly::json::read(text.as_bytes(), kissly::json::Place::Data).unwrap();
     let root = document.root();
-    let mut js = Js::new(root.text("code").unwrap());
-    for (name, value) in root.get("values").unwrap().members().unwrap() {
-        js = js.json(name.str().unwrap(), value);
+    let values: Vec<(&str, Given<'_>)> = root
+        .get("values")
+        .unwrap()
+        .members()
+        .unwrap()
+        .map(|(name, value)| (name.str().unwrap(), value.into()))
+        .collect();
+    page.run(root.text("code").unwrap(), &values);
+}
+
+/// The items of a frame as the SDK writes them.
+fn items_of(frame: &Fields) -> Vec<(ItemKind, String)> {
+    // No item: no render ran (a cron's run, a submitted action).
+    if frame.int("handle.item_count") == 0 {
+        return Vec::new();
     }
-    js
+    // Owed (surface_exceptions.json): the SDK has no `page.pack` yet, so
+    // the item's bytes are the vector's, in the SDK's answer.
+    if frame.int("handle.items[0].kind") == u128::from(ItemKind::Pack as u8) {
+        assert!(frame.int("handle.item_count") == 1);
+        return vec![(ItemKind::Pack, frame.text("handle.items[0].bytes"))];
+    }
+    page_read(|page| page_write(frame, page)).unwrap()
+}
+
+/// Owed: the SDK has no `packDelete` yet, and writes that it deletes
+/// none. The frame's deletes, from its fields, in the place of that.
+fn deletes_splice(frame: &Fields, out: &mut Vec<u8>) {
+    let count = u8::try_from(frame.int("handle.delete_count")).unwrap();
+    let at = frame.field("handle.delete_count").get("at").usize();
+    let mut deletes = vec![count];
+    for index in 0..count {
+        let name = frame.bytes(&format!("handle.deletes[{index}].name"));
+        deletes.push(u8::try_from(name.len()).unwrap());
+        deletes.extend_from_slice(&name);
+    }
+    assert!(out[at] == 0);
+    out.splice(at..=at, deletes);
+}
+
+/// The frame as the SDK writes it: the vector's, with a js item's bytes
+/// the SDK's own, which must be the same JSON.
+fn handle_frame_expected(frame: &Fields, items: &[(ItemKind, &str)]) -> Vec<u8> {
+    let mut expected = frame.bytes.clone();
+    for (index, (kind, ours)) in items.iter().enumerate().rev() {
+        if *kind != ItemKind::Js {
+            continue;
+        }
+        let name = format!("handle.items[{index}].bytes");
+        let at = frame.field(&name).get("at").usize();
+        let theirs = frame.bytes(&name);
+        // The bytes replaced are the field's: the frame holds them, after
+        // their length.
+        let length = u32::try_from(theirs.len()).unwrap().to_be_bytes();
+        assert!(expected[at - 4..at] == length, "{}: {name}", frame.name);
+        assert!(
+            expected[at..][..theirs.len()] == theirs[..],
+            "{}: {name}",
+            frame.name
+        );
+        let a = kissly::json::read(&theirs, kissly::json::Place::Data).unwrap();
+        let b = kissly::json::read(ours.as_bytes(), kissly::json::Place::Data).unwrap();
+        assert!(a.root() == b.root(), "{}: the js item, as JSON", frame.name);
+        let mut item = u32::try_from(ours.len()).unwrap().to_be_bytes().to_vec();
+        item.extend_from_slice(ours.as_bytes());
+        expected.splice(at - 4..at + theirs.len(), item);
+    }
+    expected
 }
 
 fn handle_frame(frame: &Fields, request_id: u64) {
-    // Owed (surface_exceptions.json): the SDK has no `page.pack` yet.
-    if frame.int("handle.item_count") > 0
-        && frame.int("handle.items[0].kind") == u128::from(ItemKind::Pack as u8)
-    {
-        return;
-    }
-    // Owed: the SDK has no `packDelete` yet. The test's own reader is
-    // held to the frame.
-    let delete_count = frame.int("handle.delete_count");
-    if delete_count > 0 {
-        let (_, _, data) = wire::result_read(&frame.bytes).unwrap();
-        let read = wire::handle_read(data).unwrap();
-        assert!(read.deletes.len() as u128 == delete_count);
-        for (index, name) in read.deletes.iter().enumerate() {
-            assert!(*name == frame.bytes(&format!("handle.deletes[{index}].name")));
-        }
-        return;
-    }
     let status = frame.text("handle.status");
     let handle = Handle {
         status: &status,
@@ -544,43 +615,19 @@ fn handle_frame(frame: &Fields, request_id: u64) {
         writes: writes_of(frame),
         dispatches: dispatches_of(frame),
     };
-    // No item: no render ran (a cron's run, a submitted action).
-    let page = page_of(frame);
-    let items: Vec<(ItemKind, &str)> = if frame.int("handle.item_count") == 0 {
-        Vec::new()
-    } else {
-        let items = page.items().unwrap();
-        items
-            .iter()
-            .map(|item| (item.kind(), item.text()))
-            .collect()
-    };
+    let written = items_of(frame);
+    let items: Vec<(ItemKind, &str)> = written
+        .iter()
+        .map(|(kind, text)| (*kind, text.as_str()))
+        .collect();
     let mut out = Vec::new();
     answer::handle(&mut out, request_id, &handle, &items).unwrap();
-    // The frame as the SDK writes it: the vector's, with a js item's
-    // bytes the SDK's own, which must be the same JSON.
-    let mut expected = frame.bytes.clone();
-    for index in (0..items.len()).rev() {
-        let (kind, ours) = items[index];
-        if kind != ItemKind::Js {
-            continue;
-        }
-        let prefix = format!("handle.items[{index}]");
-        let at = frame.field(&format!("{prefix}.bytes")).get("at").usize();
-        let theirs = frame.bytes(&format!("{prefix}.bytes"));
-        let ours = ours.as_bytes();
-        let a = kissly::json::read(&theirs, kissly::json::Place::Data).unwrap();
-        let b = kissly::json::read(ours, kissly::json::Place::Data).unwrap();
-        assert!(a.root() == b.root(), "{}: the js item, as JSON", frame.name);
-        expected.splice(
-            at - 4..at + theirs.len(),
-            (ours.len() as u32)
-                .to_be_bytes()
-                .into_iter()
-                .chain(ours.iter().copied()),
-        );
-    }
-    assert!(out == expected, "{}", frame.name);
+    deletes_splice(frame, &mut out);
+    assert!(
+        out == handle_frame_expected(frame, &items),
+        "{}",
+        frame.name
+    );
     answer_read_back(frame, &out, false);
 }
 
@@ -611,8 +658,7 @@ fn answer_read_back(frame: &Fields, out: &[u8], workers: bool) {
 
 #[test]
 fn row_sets_bin() {
-    let path = format!("{}/../../vectors/row_sets.bin", env!("CARGO_MANIFEST_DIR"));
-    let bytes = std::fs::read(&path).expect("row_sets.bin");
+    let bytes = vector_bytes("row_sets.bin");
     // As a QUERY_RESULT carries it.
     let mut frame = vec![19, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0];
     frame.extend_from_slice(&bytes);
@@ -694,6 +740,70 @@ fn row_sets_bin() {
     assert!(i64::from_cell(rows.row(2)[2]).is_err());
     assert!(rows.one().is_err()); // Four rows for a query of one.
     assert!(wire::query_result_encode(&result) == frame);
+}
+
+/// `worker_result_vectors.json`: each end of a run the server takes, read
+/// by its rules as the vector says and written by the SDK to the same
+/// bytes; and what those rules refuse.
+#[test]
+fn every_end_of_a_workers_run() {
+    let (mut taken, mut refused) = (0, 0);
+    for row in vector("worker_result_vectors.json").items() {
+        // From the flag on: the tag and the request id come before.
+        let end = row.get("hex").hex();
+        let read = end.split_first().and_then(|(flag, data)| {
+            let flag = ResultFlag::from_value(*flag)?;
+            wire::worker_result_read(flag, data)
+        });
+        if row.has("result") {
+            let name = row.get("name").str();
+            let read = read.expect(name);
+            worker_end_check(name, row.get("result"), &read, &end);
+            taken += 1;
+        } else {
+            assert!(row.get("refused").bool() && read.is_none());
+            refused += 1;
+        }
+    }
+    assert!(taken >= 10 && refused >= 20, "{taken} {refused}");
+}
+
+fn worker_end_check(name: &str, result: Json, read: &WorkerResultRead, end: &[u8]) {
+    let text = |key: &str| result.get(key).str();
+    let mut out = Vec::new();
+    match read {
+        WorkerResultRead::None => {
+            assert!(text("kind") == "none", "{name}");
+            answer::worker_none(&mut out, 1);
+        }
+        WorkerResultRead::Named { operation, .. } => {
+            let id = u128::from_str_radix(text("id"), 16).expect("hex");
+            let expected = WorkerResultRead::Named {
+                operation: u16::try_from(result.get("operation").u128()).unwrap(),
+                id,
+                data: text("data").into(),
+            };
+            assert!(text("kind") == "named" && *read == expected, "{name}");
+            // The server takes any JSON; the SDK writes a struct's alone.
+            if !text("data").starts_with('{') {
+                return;
+            }
+            answer::worker_named(&mut out, 1, *operation, Id::new(id), text("data")).unwrap();
+        }
+        WorkerResultRead::Failed(failure) => {
+            assert!(text("kind") == "failed", "{name}");
+            assert!(failure.class.name() == text("class"), "{name}");
+            assert!(failure.place == text("place"), "{name}");
+            assert!(failure.text == text("data"), "{name}");
+            let refusal = Refusal {
+                class: failure.class,
+                text: failure.text.clone(),
+                place: failure.place.clone(),
+            };
+            answer::failure(&mut out, 1, &refusal);
+        }
+    }
+    assert!(out[9..] == *end, "{name}");
 }
 
 #[test]
