@@ -347,20 +347,25 @@ fn options_left_out(
     assert(call.shape.write);
     assert(given.len == arguments_count);
     const content = checker.file.content;
-    const text = shown(content, given[0], call.shape.first);
     const list = shown(content, given[1], "[...]");
     var buffer: [sql_reader.text_max]u8 = undefined;
-    const form: ?[]const u8 = form: {
-        const start = given[0].start();
-        const literal = sql_reader.literal_read(content, start, given[0].end(), &buffer) catch
-            break :form null;
-        break :form sql_reader.rows_form(sql_reader.statement_read(literal.text));
-    };
+    const start = given[0].start();
+    const sql: []const u8 = if (sql_reader.literal_read(
+        content,
+        start,
+        given[0].end(),
+        &buffer,
+    )) |literal| literal.text else |_| "";
     const at = span_of(function);
-    if (form) |name| {
-        const format = "{s}({s}, {s}, {{ rows: 1 }})";
-        return refuse(checker, .write_rows_unstated, at, name, format, .{ call.name, text, list });
+    if (sql_reader.rows_form(sql_reader.statement_read(sql))) |name| {
+        const text = try sql_reader.shown(checker.arena, content[start..given[0].end()], sql);
+        const rows = if (sql_reader.rows_one(sql)) "1" else "\"any\"";
+        const format = "{s}({s}, {s}, {{ rows: {s} }})";
+        return refuse(checker, .write_rows_unstated, at, name, format, .{
+            call.name, text, list, rows,
+        });
     }
+    const text = shown(content, given[0], call.shape.first);
     const format = "{s}({s}, {s}, {{}})";
     try refuse(checker, .call_argument_left_out, at, "options", format, .{ call.name, text, list });
 }

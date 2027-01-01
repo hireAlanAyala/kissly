@@ -295,6 +295,14 @@ list is open. All come after the foundation.
       live site.
 - [ ] **Live.** The owner's word, 2027-01-01. What it is to do is to be asked:
       Kissly has live pages already, so this is something on top of them.
+- [ ] **Analytics dashboard** (owner, 2027-01-01): "Takes our raw server inputs and boils
+      out marketing analytics." Which pages people come to and from where, how many
+      come back, where they stop on the way to an order: worked out on the server, so
+      with no script of another company in the page.
+      Needs something from Kissly: the requests. They are not kept today, and the plan
+      to keep them (recent-requests.md) leaves pages out, which are most of what
+      this needs. So it is either counts made as a page is served, or one small
+      row a visit (the page, where from, the visitor). No address and no body kept.
 
 **Suggested, not asked for**
 

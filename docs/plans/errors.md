@@ -101,15 +101,25 @@ Met by making a newcomer's mistakes in a new project of each language,
 2027-01-01:
 - A brace that is not closed: the error is at the end of the file, and
   does not name the brace that was opened.
-- A misspelt status in TypeScript is two errors for one mistake: the
-  status with no branch, and the branch with no status.
 - A misspelt variable or a missing import in TypeScript builds, and is
   said at the first visit. `npx tsc --noEmit` says it before.
-- In a Zig project, a failure's words are still JavaScript's: "it threw",
-  `db.queryAll`, `keep: true` (`failure_words.zig`).
-- In a Zig project, the build lets through what it refuses in TypeScript:
-  a `LIMIT` that is missing, `INSERT OR REPLACE`, an `unixepoch()` in a
-  condition, a `var` at the top of a file.
+
+What the build still lets through, every check that reads TypeScript alone
+looked at, 2027-01-01. The others of them are held by Zig's compiler, by
+the adapter's types, or now by the build (`annotation_native_sql.zig`,
+`annotation_zig_outside.zig`):
+- In every language: a `let` or a `var` at the top of a file, which a
+  lifecycle reads and another wrote. Room for a page's text is one too, and
+  right, so it is not refused
+  (`../internal/decision-handler-determinism.md`, "Not caught").
+- In Zig and Rust: SQL that is a constant of another file, and a call that
+  a helper makes. Neither is read, where TypeScript's `sql_not_literal`
+  refuses the first.
+- In Zig and Rust: the line of a write that failed is not said
+  (`annotation_write_places.zig` reads TypeScript), and the audit does not
+  list a status that saves (`statuses_kept`).
+- In Rust: how many values a call gives, and the clock, randomness, a wait
+  and the disk in a handler's own code.
 
 Left as they are, being rare or the language's: a misspelt field of
 `data` (types), `undefined` written into a page, a script from another

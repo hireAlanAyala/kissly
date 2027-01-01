@@ -98,6 +98,10 @@ That is the earlier error: it is shown before anything runs, with the
 file and line. The run-time refusal covers what the build cannot read:
 helpers, references taken at load, and globals reached another way.
 
+In a Zig project only the build's check is there
+(`annotation_zig_outside.zig`): the standard library's names, in the
+lifecycle's own code. Nothing is withheld while it runs.
+
 ## Refused: running each phase twice
 
 Running every phase twice and comparing the answers was considered.

@@ -25,8 +25,8 @@ pub fn prefetch(ctx: Request, storage: *t.Storage) t.Queries(Prefetch) {
     return .{ .stuck = storage.query_all(
         StuckRow,
         stuck_max,
-        "SELECT id FROM jobs WHERE state = 'counting' AND started_at < ?1 ORDER BY id LIMIT ?2",
-        .{ ctx.now - stuck_after_ms, stuck_max },
+        "SELECT id FROM jobs WHERE state = 'counting' AND started_at < ?1 ORDER BY id LIMIT 4",
+        .{ctx.now - stuck_after_ms},
     ) };
 }
 

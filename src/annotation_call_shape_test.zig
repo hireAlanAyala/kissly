@@ -255,13 +255,13 @@ test "call shape: a write takes its options after its list" {
             .at = "db.execute",
             .name = "an INSERT ... ON CONFLICT",
             .write = "db.execute(\"INSERT INTO t VALUES (?1) ON CONFLICT DO NOTHING\", [1], " ++
-                "{ rows: 1 })",
+                "{ rows: \"any\" })",
         },
         .{
             .kind = .write_rows_unstated,
             .at = "db.execute",
             .name = "a DELETE",
-            .write = "db.execute(sql, [], { rows: 1 })",
+            .write = "db.execute(\"DELETE FROM t ...\", [], { rows: 1 })",
         },
         // SQL that is not written out is refused as that, elsewhere.
         .{
