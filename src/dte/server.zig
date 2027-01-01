@@ -1132,6 +1132,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             // A stream's place, before any handler runs.
             if (native_route(request.method, request.path)) |route_result| {
                 const op = route_result.operation;
+                @setEvalBranchQuota(project_shapes.branches_max);
                 const is_sidecar_op = switch (op) {
                     inline else => |comptime_op| App.handler_dispatch
                         .is_sidecar_operation(comptime_op),
@@ -1189,6 +1190,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             if (native_route(request.method, request.path)) |route_result| {
                 const handlers_gen = App.handler_dispatch;
                 const op = route_result.operation;
+                @setEvalBranchQuota(project_shapes.branches_max);
                 const is_sidecar_op = switch (op) {
                     inline else => |comptime_op| handlers_gen.is_sidecar_operation(comptime_op),
                 };
@@ -1829,6 +1831,12 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             // the project has Zig handlers, whose routes are compared
             // with the others'. With none there is nothing to tell apart.
             const mixed = handlers_gen.has_native_handlers;
+            // The compiler keeps the allowance in 32 bits, which the most
+            // routes there may be do not reach.
+            const routes_max = @import("protocol.zig").operations_max;
+            assert(project_shapes.branches_max + routes_max * routes_max * route_pattern_max <=
+                std.math.maxInt(u32));
+            assert(App.routes.len <= routes_max);
             @setEvalBranchQuota(project_shapes.branches_max +
                 App.routes.len * App.routes.len * route_pattern_max);
             for (App.routes, 0..) |route, route_index| {
