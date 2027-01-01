@@ -934,6 +934,19 @@ commit". In the order of what they can cost a user:
 - [ ] **The rest of `decision-divergences.md` is brought up to date**: it still
   describes a server with its data in memory.
 
+## A person who was deleted is not quite gone (found 2027-01-01)
+
+Found while the owner's question was thought about (`requests-in-a-bucket.md`, "A person's
+data"). All three hold today.
+
+- [ ] **A deleted row stays in the database's file** until SQLite writes over it, and may be
+  copied into a backup. SQLite has a setting that wipes it (`secure_delete`), and we do
+  not set it. What it costs a save is measured first.
+- [ ] **The failure record has a number of records and no time.** With `--failures=inputs` a
+  failed sign-up on a quiet site keeps what a person typed for years.
+- [ ] **The guide shows how to make a test of a recorded request**, and does not say beside it
+  that one from a live site holds a real person, and would be in git for ever.
+
 ## Worker mocks: `// [worker-mock] .name` (ruled by the owner, 2027-01-01)
 
 This is the answer to "A worker that runs during a test", above.
