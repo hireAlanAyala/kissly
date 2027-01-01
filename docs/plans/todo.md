@@ -603,6 +603,20 @@ signals it").
 
 ---
 
+## Every web application sends email (owner, 2027-01-01)
+
+**"Sending email is an invariant of web apps now."** So Kissly treats it as what
+every application has, and not as an extra. Nothing is designed or built for it.
+
+What there is today: a worker sends the mail by calling a mail company, in code
+the developer writes. A trial copy sends none. The first official plugin, sign-in
+with a mailed code, needs it too, and asks the person for that code in a file.
+
+- [ ] Settle what Kissly owes here, and bring it to the owner: a page of the
+  guide, a plugin that others can use, or something of Kissly's own. Whichever it
+  is, a mail is sent once, a failed one is seen, and a test shows what was sent.
+- [ ] Any new name or syntax is the owner's.
+
 ## Lifecycle, not phase (owner, 2026-12-31)
 
 - [ ] **One change renames it everywhere**: documents, build errors, code. It is

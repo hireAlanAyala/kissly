@@ -48,3 +48,30 @@ and the part that needs no new word was built on 2026-12-29: `check` runs
 each worker against a service that fails and writes `workers.txt`.
 
 It is a rule we teach. The build does not hold anyone to it.
+
+## Considered: a worker that says what it `needs`
+
+Owner, 2027-01-01: not in a worker. The idea is Blood's
+(`ideas-from-blood.md`): a function lists the outside things it uses, as
+`needs { Fetch, Files }`, and so does all that calls it. It is a good answer
+where any function may reach the outside and nothing else says so. Here only a
+worker may, so the word `worker` already says it.
+
+- **It would say almost nothing.** Nearly every worker would need `fetch`.
+- **It stops none of the mistakes in the table above.** A worker that
+  charges twice needs the same things as one that charges once.
+- **We could not hold a worker to it.** Any package it imports can open a
+  connection, in every language we support. A list that may be wrong is worse
+  than none.
+- **It is one more thing to write and keep right.**
+
+**What we do instead**: `workers.txt` is written by `check` and committed. It
+has what each worker sent, and where to, so a new call shows in the diff. Its
+limit: it knows only what a test made the worker do.
+
+**Where a list is still wanted**: code that somebody else wrote, where a person
+must know before it runs. That is kept for plugins (`ideas-from-blood.md`, "Kept
+for a plan that waits").
+
+**What would open it again**: real mistakes in which a worker reached
+something nobody expected and `workers.txt` did not show it.

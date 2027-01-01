@@ -114,6 +114,14 @@ What each is, and what is left of it:
     handle and render. New text uses it already. The rest is renamed in one change
     (`todo.md`, "Lifecycle, not phase").
 
+12. **An address for each language** (owner, 2026-12-31): `/typescript`,
+    `/typescript/docs/actions`, and `/` sends to one of them. Before the launch, so
+    that no shared link ever moves (`languages-and-addresses.md`).
+
+13. **An adapter for Blood or Rattle** (owner, 2026-12-31), after Zig in the
+    sidecar: both are tried, one is chosen, and it gets its own home page
+    (`languages-and-addresses.md`).
+
 Done of this list: a trial copy that sends nothing (#199), a worker's own code
 in `check` (#202), and what a page shows by CSS selector and count
 (`page-content-tests.md`).

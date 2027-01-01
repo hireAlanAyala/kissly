@@ -99,6 +99,8 @@ be few enough to try. Worth it only where a fuzzer missed something.
 
 - **Effects in every signature.** We get the same by having one place for
   the outside: a worker. An action has nothing to declare.
+  Why a worker does not list what it `needs` either:
+  `decision-workers-carry.md`, "Considered".
 - **A command that rewrites a project for each new version.** It suits a
   language that promises to change. We mean to change as little as SQLite
   does (`../plans/versions.md`).
