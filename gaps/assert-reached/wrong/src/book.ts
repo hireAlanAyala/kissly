@@ -8,7 +8,9 @@ const bookings_max = 3;
 // [route] .book
 // match POST /bookings/:id
 export function route(req: RouteRequest): RouteResult | null {
-  const { room, day, hour, people, total_cents } = JSON.parse(req.body);
+  let sent;
+  try { sent = JSON.parse(req.body); } catch { return null; }
+  const { room, day, hour, people, total_cents } = sent ?? {};
   if (typeof room !== "string" || room.length !== 32) return null;
   for (const number of [day, hour, people, total_cents]) {
     if (!Number.isSafeInteger(number)) return null;
@@ -41,7 +43,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   if (mine.count > bookings_max) return "three_already";
   db.execute(`INSERT INTO bookings (id, visitor, room_id, day, hour, people, total_cents)
     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`, [ctx.id, ctx.visitor, ctx.data.room, ctx.data.day,
-    ctx.data.hour, ctx.data.people, ctx.data.total_cents]).expectRows(1);
+    ctx.data.hour, ctx.data.people, ctx.data.total_cents], { rows: 1 });
   return "ok";
 }
 
@@ -58,5 +60,4 @@ export function render(ctx: RenderContext, page: Page): void {
     case "taken": page.html(`<p id="booking">That hour is taken.</p>`, {}); return;
     case "three_already": page.html(`<p id="booking">You hold three bookings already.</p>`, {}); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

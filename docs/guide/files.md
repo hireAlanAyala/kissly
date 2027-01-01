@@ -79,7 +79,7 @@ export function handle(ctx: HandleContext, db: WriteDb) {
   const photo = ctx.packs.photo;
   if (!photo || !photo.public || !["jpg", "png", "webp"].includes(photo.kind)) return "not_a_photo";
   if (ctx.prefetched.before) return "ok"; // The same call, arriving twice.
-  db.execute("INSERT INTO photos (id, photo, status) VALUES (?1, ?2, 'shrinking')", [ctx.id, photo.name]).expectRows(1);
+  db.execute("INSERT INTO photos (id, photo, status) VALUES (?1, ?2, 'shrinking')", [ctx.id, photo.name], { rows: 1 });
   worker.shrink_photo(ctx.id, { photo: photo.name });
   return "ok";
 }
@@ -151,7 +151,7 @@ The action takes a private PDF only, and the row says whose it is:
 const file = ctx.packs.file;
 if (!file || file.public || file.kind !== "pdf") return "not_a_pdf";
 if (ctx.prefetched.before) return "ok"; // The same call, arriving twice.
-db.execute("INSERT INTO contracts (id, visitor, file) VALUES (?1, ?2, ?3)", [ctx.id, ctx.visitor, file.name]).expectRows(1);
+db.execute("INSERT INTO contracts (id, visitor, file) VALUES (?1, ?2, ?3)", [ctx.id, ctx.visitor, file.name], { rows: 1 });
 ```
 
 And an action answers with the file, to those you say:
@@ -241,7 +241,7 @@ named:
 export function handle(ctx: HandleContext, db: WriteDb) {
   const { contract } = ctx.prefetched;
   if (!contract || contract.visitor !== ctx.visitor) return "not_found";
-  db.execute("DELETE FROM contracts WHERE id = ?1", [ctx.id]).expectRows(1);
+  db.execute("DELETE FROM contracts WHERE id = ?1", [ctx.id], { rows: 1 });
   pack.delete(contract.file, {});
   return "ok";
 }

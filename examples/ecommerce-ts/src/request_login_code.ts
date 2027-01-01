@@ -9,7 +9,8 @@ function problems_of(login: any) {
 // [route] .request_login_code
 // match POST /login/request
 export function route(req: RouteRequest): RouteResult | null {
-  const parsed = JSON.parse(req.body || "{}");
+  let parsed;
+  try { parsed = JSON.parse(req.body || "{}"); } catch { return null; }
   if (parsed === null || typeof parsed !== "object") return null;
   return { data: { email: String(parsed.email || "") } };
 }
@@ -32,7 +33,8 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   db.execute(
     "INSERT INTO login_codes (email, code, expires_at) VALUES (?1, ?2, ?3) ON CONFLICT(email) DO UPDATE SET code = ?2, expires_at = ?3, wrong_guesses = 0",
     [ctx.data.email, code, expires_at],
-  ).expectRows(1);
+    { rows: 1 },
+  );
   return "ok";
 }
 
@@ -43,5 +45,4 @@ export function render(ctx: RenderContext, page: Page): void {
     case "ok": answer(ctx, page, { ...problems, message: "Code sent" }, "<div>Code sent</div>"); return;
     case "invalid": answer(ctx, page, { ...problems, message: "" }, problem_list(problems)); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

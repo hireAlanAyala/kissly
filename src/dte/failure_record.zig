@@ -300,7 +300,7 @@ pub const Cause = enum(u8) {
     /// statement that is no write, or one that asks for the clock.
     write_refused = 31,
     /// A handler's write changed another number of rows than it said
-    /// (`.expectRows`).
+    /// (its `rows` option).
     write_rows_unexpected = 32,
     /// Another program held the database's lock for as long as SQLite
     /// waits (`Storage.busy_timeout_ms`), so a query or a write did not

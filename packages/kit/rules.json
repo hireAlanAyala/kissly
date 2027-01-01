@@ -214,10 +214,9 @@
       "id": "memory",
       "kind": "checked",
       "class": "correctness",
-      "rule": "its memory stays flat over a long run of CALLs",
-      "planted": "by the kit's controls",
-      "tested": false,
-      "owed": "the long run that measures memory is not written yet"
+      "rule": "its memory stays flat over a long run of CALLs: served 360,000 requests, the floor of its processes' own memory does not grow over the second half, by more than 64 bytes a request",
+      "planted": "by the kit: copies of the app that keep 8 KiB, and 2 KiB, for every request of one action",
+      "tested": true
     },
     {
       "id": "route-id",

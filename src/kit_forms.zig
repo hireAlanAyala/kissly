@@ -776,6 +776,43 @@ pub const Findings = struct {
 const id_width = 14;
 const column = "{s:<" ++ std.fmt.comptimePrint("{d}", .{id_width + 2}) ++ "}";
 
+/// A rule's line of a report that was written: its verdict and words.
+/// Null when the report has no such line, or one that cannot be read.
+pub fn report_finding(report: []const u8, id: []const u8) ?Finding {
+    var lines = std.mem.splitScalar(u8, report, '\n');
+    while (lines.next()) |line| {
+        const id_column = id_width + 2;
+        const verdict_column = 13;
+        if (line.len < id_column + verdict_column) continue;
+        if (!std.mem.eql(u8, std.mem.trimRight(u8, line[0..id_column], " "), id)) continue;
+        const word = std.mem.trimRight(u8, line[id_column..][0..verdict_column], " ");
+        const words = line[id_column + verdict_column ..];
+        if (words.len == 0) return null;
+        const verdicts = [_]struct { []const u8, Verdict }{
+            .{ "met", .met },                 .{ "NOT MET", .not_met },
+            .{ "NOT CHECKED", .not_checked }, .{ "declared", .declared },
+            .{ "refused", .refused },         .{ "not run", .not_run },
+        };
+        for (verdicts) |verdict| {
+            if (!std.mem.eql(u8, word, verdict[0])) continue;
+            return .{ .verdict = verdict[1], .words = words };
+        }
+        return null;
+    }
+    return null;
+}
+
+test "kit: a rule's line is read back from a report" {
+    const report = "adapter kit 1\nmemory          met          60000 requests: flat\n" ++
+        "sleeps          NOT MET      it never rests\nodd             perhaps      words\n";
+    const memory = report_finding(report, "memory").?;
+    try std.testing.expectEqual(Verdict.met, memory.verdict);
+    try std.testing.expectEqualStrings("60000 requests: flat", memory.words);
+    try std.testing.expectEqual(Verdict.not_met, report_finding(report, "sleeps").?.verdict);
+    try std.testing.expect(report_finding(report, "odd") == null);
+    try std.testing.expect(report_finding(report, "wakes") == null);
+}
+
 /// The report: the same bytes for the same adapter, kit and vectors on any
 /// machine, with no time, version of the language, seed or digest in it, so
 /// that the copy the repository keeps changes only when what the adapter

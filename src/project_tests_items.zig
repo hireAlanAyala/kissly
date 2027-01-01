@@ -44,8 +44,8 @@ pub const create_item =
     \\
     \\// [handle] .create_item
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
-    \\  db.execute("INSERT OR IGNORE INTO items (id, name) VALUES (?1, ?2)", [ctx.id, ctx.data.name])
-    \\    .expectRows("any");
+    \\  db.execute("INSERT OR IGNORE INTO items (id, name) VALUES (?1, ?2)",
+    \\      [ctx.id, ctx.data.name], { rows: "any" });
     \\  return "ok";
     \\}
     \\

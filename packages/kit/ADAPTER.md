@@ -122,6 +122,18 @@ READY from the socket, and gives CALLs through the shared memory. Then:
 - `wakes`: the request after that rest is answered within ten seconds,
   with the same bytes as before. Nobody passes by sleeping through it.
 
+- `memory`: 360,000 requests, the pipe's mix, and after every 6,000 the
+  memory that is the processes' own is read (`RssAnon` and `VmSwap` in
+  `/proc/<pid>/status`, summed over the group: file pages and the shared
+  region move with the machine, these do not). The first half is warm-up
+  and is not judged: a runtime may take a hundred thousand requests to
+  settle. Then the lowest reading of the last sixth against the lowest of
+  the first sixth after warm-up. Met when that floor grew by less than 64
+  bytes a request. A process that ends or is replaced during the run is
+  its own failure, not a small reading. Nothing in it is a time. It takes
+  minutes, so it is part of a long run only (`zig build test-kit
+  -Dkit-long`, which CI runs); a short run prints NOT CHECKED for it with
+  that reason, never met.
 - `hand-off`: 2000 requests with a CALL out in every slot at once, the
   ones that make exactly each limit among them, so the largest frames
   there are. Every answer is the bytes the pipe gave. A loop that stores
@@ -179,7 +191,7 @@ when the two differ.
 | `after-bug` | where a bug ends the process, only the request it was answering fails: no half answer is written, the process is gone, and the one that takes its place answers the next as before | the kit checks it |
 | `limits` | what an action makes exactly at a limit is carried whole, and one past it is refused as over a limit | the kit checks it |
 | `malformed` | a CALL that cannot be read is refused as one, never answered as if it were good, and the request after it is answered as before | the kit checks it |
-| `memory` | its memory stays flat over a long run of CALLs | the kit will check it; not yet: the long run that measures memory is not written yet |
+| `memory` | its memory stays flat over a long run of CALLs: served 360,000 requests, the floor of its processes' own memory does not grow over the second half, by more than 64 bytes a request | the kit checks it |
 | `route-id` | a route that returns an id that is not one (32 lowercase hex digits once its dashes are removed, not all zeros) has declined the request, and the answer names the action and what it returned; an empty text as an id fails the request; an id is carried as it is | the kit checks it |
 | `behaviour` | the kit's app, written in it, passes the shared tests | the kit will check it; not yet: the shared tests of the kit's app are not written yet |
 | `failure` | READY only when it can answer: the CALLs given the moment it says so are answered; killed with CALLs out, the next one starts and answers as before; when its socket closes it ends, and leaves no process behind | the kit checks it |

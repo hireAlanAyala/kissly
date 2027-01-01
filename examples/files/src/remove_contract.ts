@@ -18,7 +18,7 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 export function handle(ctx: HandleContext, db: WriteDb) {
   const { contract } = ctx.prefetched;
   if (!contract || contract.visitor !== ctx.visitor) return "not_found";
-  db.execute("DELETE FROM contracts WHERE id = ?1", [ctx.id]).expectRows(1);
+  db.execute("DELETE FROM contracts WHERE id = ?1", [ctx.id], { rows: 1 });
   pack.delete(contract.file, {});
   return "ok";
 }

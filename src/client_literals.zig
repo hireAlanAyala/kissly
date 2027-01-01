@@ -30,9 +30,25 @@
 //! whether it is tagged (its tag function receives the raw text too,
 //! so it is not rewritten); whether it is the code of `page.run(code,
 //! values)` (compiled apart, never markup); and the literal whose hole
-//! it is in. Writing back needs one more thing of the language: a line
-//! break that adds nothing to the value (`line_break`), so that a
-//! rewrite keeps every line where it was.
+//! it is in.
+//!
+//! The compiler of a page's client code (`client_markup.zig`,
+//! `client_build.zig`) knows no language's quoting. What it needs of how
+//! the file is written, each literal carries, so that a reader of another
+//! language gives its own: the whole of a hole, delimiters included
+//! (`Hole.span`); the line break a rewrite writes, so that every line
+//! stays where it was (`Literal.line_break`); and what a backslash in
+//! client code may stand before (`Literal.backslash_before`). They are on
+//! the literal and not on the file, as a language may have several kinds
+//! of string. The file carries what is the file's own: the word before
+//! a function's name (`Literals.function_word`).
+//!
+//! A signal's first value the server gives is encoded by the build: it
+//! writes the adapter's encoder round the value, in the copy that runs.
+//! How the language writes that call is the literal's (`Literal.encoder`),
+//! which expressions a hole is given is the hole's (`Hole.arguments`: in
+//! TypeScript its own, one), and what brings the encoder into the file is
+//! the file's (`Literals.prelude`).
 //!
 //! A string in a type (`type A = "<p>"`) is a literal to this reader,
 //! and a template in one a template: neither reaches a page, and
@@ -43,6 +59,7 @@ const assert = std.debug.assert;
 
 const sql = @import("annotation_sql.zig");
 const diagnostic = @import("build_diagnostic.zig");
+const product = @import("product.zig");
 const ts = @import("tree_sitter.zig");
 const Span = diagnostic.Span;
 
@@ -53,10 +70,37 @@ const Span = diagnostic.Span;
 /// literal into its holes.
 pub const nesting_max = 16;
 
-/// A line break in the file that adds nothing to the value of a string
-/// or a template: a backslash before it. What a rewrite pads with to
-/// keep the lines of a span it replaced.
-pub const line_break = "\\\n";
+/// `Literal.line_break` of a string or a template: a backslash before
+/// the break, so that it adds nothing to the value.
+const line_break_escaped = "\\\n";
+
+/// `Literal.line_break` of a `String.raw` template, where a backslash
+/// would be part of the value: the break alone, which is part of it too.
+const line_break_raw = "\n";
+
+/// `Literal.backslash_before` of every string and template: client code
+/// writes its own backtick and `$` with a backslash.
+const backslash_before = "`$";
+
+/// `Literals.function_word` of TypeScript and JavaScript.
+const function_word = "function ";
+
+/// `Literal.encoder` of every string and template: the call of the SDK's
+/// encoder (`packages/ts/src/items.ts`, `signalValue`), given the value
+/// and the signal's name, under the name `prelude_text` imports it by. The
+/// value is in brackets of its own: `${a, b}` is one value, its last, and
+/// without them its parts would be the call's arguments.
+const encoder: Encoder = .{
+    .before = "__k_signal_value((",
+    .between = "), \"",
+    .after = "\")",
+};
+
+/// `Literals.prelude` of TypeScript and JavaScript: the import of the
+/// encoder, from the SDK's file for the build's own code. On one line, and
+/// with a space after it, as it is written before the file's first code.
+const prelude_text = "import { signalValue as __k_signal_value } from \"" ++
+    product.package ++ "/build\"; ";
 
 /// The grammar a file is parsed by.
 pub const Language = enum {
@@ -71,19 +115,26 @@ pub const Language = enum {
 };
 
 /// A hole: a `${...}` of a template. Its placeholder in the value is
-/// `name`, at `start..end`; its expression is `expression` in the file.
+/// `name`, at `start..end`; in the file it is `span`, its delimiters
+/// included, and its expression is `expression`, inside them.
 pub const Hole = struct {
     start: u32,
     end: u32,
+    span: Span,
     expression: Span,
     name: []const u8,
     /// The expression only chooses between literals: `c ? `a` : `b``
     /// (each side a string or a template that is not tagged), or
     /// `c && `a``, in brackets or not.
     choice: bool = false,
-    /// What the expression has to do with `value`, the encoder for a
-    /// script.
+    /// What the expression has to do with a call of `value`, the name the
+    /// SDK's encoder once had: refused in a signal's first value and in
+    /// an attribute, with the line to write.
     value: Value = .none,
+    /// The expressions the hole is given, each of which the build encodes
+    /// when the hole is a signal's first value (`Literal.encoder`). In
+    /// TypeScript one, the hole's own; none when it has none.
+    arguments: []const Argument = &.{},
 
     pub const Value = enum {
         /// No call of `value` outside a template nested in it.
@@ -96,6 +147,32 @@ pub const Hole = struct {
 };
 
 pub const Parent = struct { literal: u32, hole: u32 };
+
+/// An expression a hole is given.
+pub const Argument = struct {
+    span: Span,
+    /// What is written there is no text, no bool and no number, as a
+    /// `null` is none. Of a name or a call the build sees no type.
+    refused: bool,
+};
+
+/// How the build encodes a signal's first value the server gives: what it
+/// writes round each expression of the hole, in the copy that runs. The
+/// signal's name is written between `between` and `after`, for the words
+/// of a value that is refused when the page is rendered.
+pub const Encoder = struct {
+    before: []const u8,
+    between: []const u8,
+    after: []const u8,
+};
+
+/// What brings the encoder into a file, written once, at `offset`, into
+/// the copy of a file in which a value is encoded. It holds no line
+/// break, so every line stays where it was.
+pub const Prelude = struct {
+    offset: u32,
+    text: []const u8,
+};
 
 pub const Literal = struct {
     /// The literal, its delimiters included.
@@ -114,9 +191,23 @@ pub const Literal = struct {
     /// pieces in it are not compiled and it is not rewritten.
     tagged: bool,
     /// A `String.raw` template: its value is the text as written, a
-    /// backslash a backslash (`text` is that text). A rewrite cannot pad
-    /// it with `line_break`, which would be part of the value.
+    /// backslash a backslash (`text` is that text). Its `line_break` is
+    /// part of the value, so a rewrite writes one only where markup
+    /// ignores it.
     raw: bool = false,
+    /// A line break as the literal's file writes one inside it, one `\n`
+    /// in it: what a rewrite writes for each it replaced. It adds nothing
+    /// to the value, but in a `raw` literal.
+    line_break: []const u8,
+    /// The characters a backslash may stand before in client code in the
+    /// literal, each of which the client code gets as it is. Before any
+    /// other the server's language would read an escape and the browser
+    /// other code than is written: refused. Null: a backslash in the
+    /// literal is itself, and none is refused.
+    backslash_before: ?[]const u8,
+    /// The call the build writes round a signal's first value in the
+    /// literal.
+    encoder: Encoder,
     /// The first argument of `page.run(code, values)`.
     js_code: bool,
     /// In a call of `db.query`, `db.queryAll` or `db.execute`
@@ -253,6 +344,12 @@ pub const Literals = struct {
     returns: []const Return = &.{},
     /// In no order.
     imports: []const Import = &.{},
+    /// What the language writes before the name of a function it
+    /// declares, the space included. Null in a file that was not read.
+    function_word: ?[]const u8 = null,
+    /// Null in a file that was not read, and in a language whose encoder
+    /// needs nothing brought in.
+    prelude: ?Prelude = null,
     /// Why the file was not read, when it was not: `items` and `calls`
     /// are then empty.
     failure: ?Failure,
@@ -310,6 +407,8 @@ pub fn read(arena: std.mem.Allocator, content: []const u8, language: Language) !
         .returns = reader.returns.items,
         .imports = reader.imports.items,
         .selectors = reader.selectors.items,
+        .function_word = function_word,
+        .prelude = .{ .offset = prelude_offset(content), .text = prelude_text },
         .failure = null,
     };
 }
@@ -570,6 +669,9 @@ const Reader = struct {
             .end_offset = end - 1,
             .holes = &.{},
             .tagged = false,
+            .line_break = line_break_escaped,
+            .backslash_before = backslash_before,
+            .encoder = encoder,
             .js_code = call_index != null and reader.calls.items[call_index.?].name == .run,
             .sql = at.sql,
             .lone = around.lone,
@@ -597,6 +699,9 @@ const Reader = struct {
             .holes = &.{},
             .tagged = tag == .tagged,
             .raw = tag == .raw,
+            .line_break = if (tag == .raw) line_break_raw else line_break_escaped,
+            .backslash_before = backslash_before,
+            .encoder = encoder,
             .js_code = call_index != null and reader.calls.items[call_index.?].name == .run,
             .sql = at.sql,
             .lone = around.lone,
@@ -667,10 +772,15 @@ const Reader = struct {
         try template.holes.append(reader.arena, .{
             .start = name_start,
             .end = @intCast(template.text.items.len),
+            .span = .{ .start = start, .end = end },
             .expression = .{ .start = start + 2, .end = end - 1 },
             .name = name,
             .choice = if (expression) |given| choice(given) else false,
             .value = if (expression) |given| value_whole(given, reader.content) else .none,
+            .arguments = if (expression) |given| try reader.arena.dupe(Argument, &.{.{
+                .span = .{ .start = given.start(), .end = given.end() },
+                .refused = not_a_signal_value(given),
+            }}) else &.{},
         });
         template.pos = end;
         const slot = template.slot;
@@ -1034,6 +1144,35 @@ fn choice(expression: ts.Node) bool {
     if (!std.mem.eql(u8, operator.kind(), "&&")) return false;
     const right = node.child_by_field("right") orelse return false;
     return literal_node(right);
+}
+
+/// Where `Literals.prelude` is written: before the file's first code,
+/// which is after a byte order mark and a `#!` line, each of which is
+/// read only where the file begins.
+fn prelude_offset(content: []const u8) u32 {
+    var at: usize = 0;
+    if (std.mem.startsWith(u8, content, "\xEF\xBB\xBF")) at = 3;
+    if (std.mem.startsWith(u8, content[at..], "#!")) {
+        at = if (std.mem.indexOfScalarPos(u8, content, at, '\n')) |end| end + 1 else content.len;
+    }
+    return @intCast(at);
+}
+
+/// `Argument.refused`: the expression is written as a value that no
+/// signal holds, brackets round it or not.
+fn not_a_signal_value(expression: ts.Node) bool {
+    var node = expression;
+    while (std.mem.eql(u8, node.kind(), "parenthesized_expression")) {
+        node = argument(node, 0) orelse return false;
+    }
+    const kinds = [_][]const u8{
+        "null",           "undefined",           "object",   "array", "regex",
+        "arrow_function", "function_expression", "function", "class",
+    };
+    for (kinds) |kind| {
+        if (std.mem.eql(u8, node.kind(), kind)) return true;
+    }
+    return false;
 }
 
 /// `Hole.value` of a hole whose whole expression is a call of `value`;

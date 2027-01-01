@@ -21,12 +21,11 @@ export function task_list(tasks: Task[]): string {
 }
 ```
 
-The page's own `render` writes `${task_list(tasks)}` too, so the list is there at
-the first load.
+The page's `render` writes `${task_list(tasks)}` too, for the first load.
 
 ## The part is an action
 
-`src/get_tasks.ts` answers with the list and nothing else:
+`src/get_tasks.ts` answers with the list alone:
 
 ```ts
 // [route] .get_tasks
@@ -50,6 +49,9 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 }
 
 // [handle] .get_tasks
+export function handle(): string {
+  return "ok";
+}
 
 // [render] .get_tasks
 export function render(ctx: RenderContext, page: Page): void {
@@ -63,7 +65,7 @@ The page opens it when it has loaded:
 <body onload="action.get_tasks(list, { opened_at })">
 ```
 
-`list` and `opened_at` are signals that the page's `render` fills in, from
+`list` and `opened_at` are signals the page's `render` fills in, from
 `ctx.id` and `ctx.now`.
 
 ## Each has its own query

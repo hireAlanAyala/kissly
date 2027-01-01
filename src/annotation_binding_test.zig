@@ -1015,26 +1015,41 @@ fn test_phases_expect(files: []const File, cases: []const TestPhases) !void {
 }
 
 test "phases_check: a request, its handle skipped or not" {
-    const files = [_]File{.{
-        .path = "src/list.ts",
-        .content =
-        \\// [route] .list
-        \\
-        \\
-        \\
-        \\// [prefetch] .list
-        \\
-        \\
-        \\
-        \\// [handle] .list
-        \\
-        \\
-        \\
-        \\
-        \\// [render] .list
-        \\
-        ,
-    }};
+    const files = [_]File{
+        .{
+            .path = "src/list.ts",
+            .content =
+            \\// [route] .list
+            \\
+            \\
+            \\
+            \\// [prefetch] .list
+            \\
+            \\
+            \\
+            \\// [handle] .list
+            \\
+            \\
+            \\
+            \\
+            \\// [render] .list
+            \\
+            ,
+        },
+        .{
+            .path = "src/seen.zig",
+            .content =
+            \\// [route] .seen
+            \\
+            \\// [prefetch] .seen
+            \\
+            \\// [handle] .seen
+            \\
+            \\// [render] .seen
+            \\
+            ,
+        },
+    };
     const route = test_phase(&files, 0, .translate, "list", 1);
     const prefetch = test_phase(&files, 0, .prefetch, "list", 5);
     const handle = test_phase(&files, 0, .execute, "list", 9);
@@ -1044,9 +1059,22 @@ test "phases_check: a request, its handle skipped or not" {
     const list: TestPlace = .{ .path = "src/list.ts", .operation = "list" };
     try test_phases_expect(&files, &.{
         .{ .annotations = &.{ route, prefetch, handle, render }, .said = &.{} },
-        .{ .annotations = &.{ route, prefetch, skipped, render }, .said = &.{} },
+        // A sidecar's action writes its handle; a native one may leave it out.
         .{
-            .annotations = &.{ route, skipped, render },
+            .annotations = &.{ route, prefetch, skipped, render },
+            .said = &.{list.at(.handle_left_out, 9, "")},
+        },
+        .{
+            .annotations = &.{
+                test_phase(&files, 1, .translate, "seen", 1),
+                test_phase(&files, 1, .prefetch, "seen", 3),
+                test_skipped(&files, 1, "seen", 5),
+                test_phase(&files, 1, .render, "seen", 7),
+            },
+            .said = &.{},
+        },
+        .{
+            .annotations = &.{ route, handle, render },
             .said = &.{list.at(.request_phase_missing, 1, "prefetch")},
         },
         .{

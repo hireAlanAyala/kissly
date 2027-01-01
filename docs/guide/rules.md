@@ -93,7 +93,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   if (same) return "done_before";
   if (clash) return "taken";
   db.execute("INSERT INTO bookings (id, room_id, starts_at, ends_at) VALUES (?1, ?2, ?3, ?4)",
-    [ctx.id, ctx.data.room_id, ctx.data.starts_at, ctx.data.ends_at]);
+    [ctx.id, ctx.data.room_id, ctx.data.starts_at, ctx.data.ends_at], {});
   return "ok";
 }
 ```

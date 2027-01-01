@@ -10,7 +10,7 @@
 // Run: npx tsx packages/ts/test/items_test.ts
 
 import { readFileSync } from "node:fs";
-import { pageMake, pageSeal, value, type Page, type RenderItem } from "../src/items.ts";
+import { pageMake, pageSeal, signalValue, type Page, type RenderItem } from "../src/items.ts";
 import { handleAnswerEncode } from "../src/answer.ts";
 import {
   ItemKind, items_max, json_depth_max, page_max, selector_max,
@@ -367,9 +367,41 @@ throws(() => one((page) => { page.pack(packed, {}); page.pack(packed, {}); }),
   const vectors = JSON.parse(readFileSync(
     vectorPath("json_vectors.json"), "utf-8"));
   for (const row of vectors.canonical) {
-    check(value(row.string) === row.written, `json vector: ${row.name}`, value(row.string));
+    check(signalValue(row.string, "s") === row.written, `json vector: ${row.name}`,
+      signalValue(row.string, "s"));
   }
   check(vectors.canonical.length >= 6, "json vectors: the canonical strings");
+}
+
+// The encoder of a signal's first value, which the build writes round
+// `sig name = ${x};` and imports from `kissly/build`: a string, a boolean
+// or a finite number as JSON no script element ends, and anything else
+// refused in the signal's name.
+{
+  check(signalValue("a</script>\"", "title") === '"a\\u003c/script>\\""', "signal: a string",
+    signalValue("a</script>\"", "title"));
+  check(signalValue(true, "open") === "true", "signal: a boolean");
+  check(signalValue(-1.5, "count") === "-1.5", "signal: a number");
+  const holds = "a signal holds a boolean, a finite number or a string";
+  throws(() => signalValue(null, "list"), `sig list: its first value is null; ${holds}`,
+    "signal: null");
+  throws(() => signalValue(undefined, "list"), `sig list: its first value is undefined; ${holds}`,
+    "signal: undefined");
+  throws(() => signalValue({ a: 1 }, "row"), "sig row: its first value is an object;",
+    "signal: an object");
+  throws(() => signalValue([1], "rows"), "sig rows: its first value is an array;",
+    "signal: an array");
+  throws(() => signalValue(NaN, "count"), "sig count: its first value is NaN;", "signal: NaN");
+  throws(() => signalValue(1n, "count"), "sig count: its first value is bigint;",
+    "signal: a bigint");
+  // What the build's import names is there, and the index, what a
+  // developer is given, has no encoder.
+  const build = await import("../src/build.ts");
+  check(build.signalValue === signalValue, "signal: kissly/build gives the encoder");
+  check(Object.keys(build).join() === "signalValue", "signal: and nothing else",
+    Object.keys(build));
+  const index: Record<string, unknown> = await import("../src/index.ts");
+  check(!("value" in index) && !("signalValue" in index), "signal: the index has no encoder");
 }
 
 console.log(`items_test: ${passed} assertions passed`);

@@ -141,7 +141,7 @@ differ, this section holds.
   Zig: a client's empty id gives a failure record, where any other bad
   id gives a decline; should it be declined as they are? That changes
   the wire (a declined route's id text may then be empty).
-- **Not built yet**: memory over a long run,
+- **Not built yet**:
   the kept answers (each naming its rule), the failure kinds, an author's
   three faults, the transfer test through an adapter's loop, the share
   through a real server. The app does not yet use everything the
@@ -233,30 +233,32 @@ differ, this section holds.
     a killed process never gives back.
   - Not asked yet this way: an unreadable CALL, a worker's process.
 
-### Later (owner, 2026-12-31: a usable sidecar first, the thorough part after)
+### Next (owner, 2026-12-31: finish the kit, each rule as small as it allows)
 
-These stay in the report as NOT CHECKED until then. One line each, so
-that nobody has to think them out again.
+One honest pass and one or two controls for each, no attacker. Until one
+is built it stays in the report as NOT CHECKED.
 
-- **`memory`.** Agreed shape: a served process is given about 60,000
-  requests over shared memory (the pipe's mix, the ones at each limit
-  among them) and its memory is read every 2,000: anonymous memory and
-  its swap only (`RssAnon` + `VmSwap` in `/proc/<pid>/status`, summed
-  over the group; file pages and the shared region move with the
-  machine's memory pressure). The first third is warm-up. Then the lowest
-  reading of the last sixth against the lowest of the first sixth after
-  warm-up: floors, because a collected language's memory is a saw whose
-  peaks depend on when the collector ran. Met when the floor grew by less
-  than a bound in bytes per request, set from several runs of TypeScript
-  and of the core's C client, the figures written beside the constant.
-  Two controls: an app that keeps 1 KiB for every request, and one that
-  keeps 1 KiB for every tenth, which must fail by at least twice the
-  bound; if it does not, the run is lengthened, the bound not tightened.
-  A process of the group that ends or is replaced during the run is its
-  own failure. Nothing in it is a time. It runs in CI and by hand, not in
-  the quick gates, and a run that leaves it out prints NOT CHECKED with
-  the reason, never met: the kept report is then compared with that one
-  line taken from the kept file.
+- **`memory` (built).** A served process is given 360,000 requests over
+  shared memory (the pipe's mix) and its own memory is read every 6,000:
+  anonymous memory and its swap only (`RssAnon` + `VmSwap` in
+  `/proc/<pid>/status`, summed over the group; file pages and the shared
+  region move with the machine's memory pressure). The first half is
+  warm-up. Then the lowest reading of the last sixth against the lowest
+  of the first sixth after warm-up: floors, because a collected
+  language's memory is a saw whose peaks depend on when the collector
+  ran. Met when the floor grew by less than 64 bytes a request. The shape
+  first agreed, 60,000 requests with a third to warm up, was too short:
+  TypeScript's memory rises for its first 115,000 to 150,000 requests and
+  is flat after, and the short run read that as a leak. The run was
+  lengthened, the bound not loosened. Two controls: an app that keeps
+  8 KiB for every request of one action, and one that keeps 2 KiB, which
+  fails by eleven times the bound. A process of the group that ends or is
+  replaced during the run is its own failure. Nothing in it is a time.
+  The bound is from TypeScript alone: the core's C client cannot answer
+  the kit's app, so its figures are owed with the Zig copy. It runs in CI
+  and by hand (`-Dkit-long`), not in the quick gates, and a run that
+  leaves it out prints NOT CHECKED with the reason, never met: the kept
+  report is then compared with that one line taken from the kept file.
 - **`behaviour`.** The kit's app has shared tests of what its pages say,
   written once and run against every language's copy.
 - **`tree`.** The build's output for the kit's app is compared between two

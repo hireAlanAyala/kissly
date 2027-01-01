@@ -42,6 +42,6 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   const charge_id = failure.ended === "operation_failed" &&
     failure.named.operation === "payment_charged" ? (failure.named.data.charge_id ?? "") : "";
   db.execute("UPDATE orders SET payment_status = 'unknown', charge_id = ?2 WHERE id = ?1",
-    [ctx.id, charge_id]).expectRows(1);
+    [ctx.id, charge_id], { rows: 1 });
   return "ok";
 }

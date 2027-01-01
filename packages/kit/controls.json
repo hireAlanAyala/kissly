@@ -795,5 +795,47 @@
     ],
     "expect": "fails",
     "says": "the process started after one was killed: no READY"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "memory"
+    ],
+    "long": true,
+    "fault": [
+      {
+        "file": "src/items.ts",
+        "find": "// [route] .get_item\n",
+        "replace": "const kept: Uint8Array[] = [];\n\n// [route] .get_item\n"
+      },
+      {
+        "file": "src/items.ts",
+        "find": "  return { id: req.params.id };",
+        "replace": "  kept.push(new Uint8Array(8192).fill(1));\n  return { id: req.params.id };"
+      }
+    ],
+    "expect": "fails",
+    "says": "the floor of its own memory grew by"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "memory"
+    ],
+    "long": true,
+    "fault": [
+      {
+        "file": "src/items.ts",
+        "find": "// [route] .get_item\n",
+        "replace": "const kept: Uint8Array[] = [];\n\n// [route] .get_item\n"
+      },
+      {
+        "file": "src/items.ts",
+        "find": "  return { id: req.params.id };",
+        "replace": "  kept.push(new Uint8Array(2048).fill(1));\n  return { id: req.params.id };"
+      }
+    ],
+    "expect": "fails",
+    "says": "the floor of its own memory grew by"
   }
 ]

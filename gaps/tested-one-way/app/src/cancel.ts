@@ -29,7 +29,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   if (ctx.now >= booking.starts_at) return "started";
   const back = owed(booking, ctx.now);
   db.execute("UPDATE bookings SET state = 'cancelled', refund = 'asking', back_cents = ?2 WHERE id = ?1",
-    [ctx.id, back]).expectRows(1);
+    [ctx.id, back], { rows: 1 });
   worker.refund_card(ctx.id, { amount: back });
   return "ok";
 }
@@ -46,5 +46,4 @@ export function render(ctx: RenderContext, page: Page): void {
     case "cancelled_before": page.html(`<p id="cancel">This booking was cancelled already.</p>`, {}); return;
     case "started": page.html(`<p id="cancel">It has started, and cannot be cancelled.</p>`, {}); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

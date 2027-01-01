@@ -5,7 +5,9 @@ import { PRICE } from "./show_cabin.js";
 // [route] .book
 // match POST /bookings/:id
 export function route(req: RouteRequest) {
-  const { starts, terms } = JSON.parse(req.body);
+  let sent;
+  try { sent = JSON.parse(req.body); } catch { return null; }
+  const { starts, terms } = sent ?? {};
   const starts_at = Date.parse(starts);
   if (Number.isNaN(starts_at)) return null;
   return { id: req.params.id, data: { starts_at, terms } };
@@ -26,7 +28,7 @@ export function handle(ctx: HandleContext, db: WriteDb) {
   if (starts_at <= ctx.now) return "day_over";
   db.execute(`INSERT INTO bookings (id, starts_at, paid_cents, terms)
     VALUES (?1, ?2, ?3, ?4)`,
-    [ctx.id, starts_at, PRICE, TERMS_TODAY]).expectRows(1);
+    [ctx.id, starts_at, PRICE, TERMS_TODAY], { rows: 1 });
   return "ok";
 }
 

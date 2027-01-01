@@ -6,7 +6,7 @@
 //   if (!photo || !photo.public || !["jpg", "png", "webp"].includes(photo.kind)) {
 //     return "not_a_photo";
 //   }
-//   db.execute("UPDATE users SET photo = ?2 WHERE id = ?1", [ctx.user, photo.name]).expectRows(1);
+//   db.execute("UPDATE users SET photo = ?2 WHERE id = ?1", [ctx.user, photo.name], { rows: 1 });
 //
 // A handle is given its data as it was sent, and anybody can send a text
 // that looks like a file's name. Only the server can tell: it signs each

@@ -66,6 +66,44 @@ const wake_limit_ms = 10_000;
 /// done in a few seconds.
 const hand_off_requests = 2000;
 
+/// The rule `memory`: a served process is given `memory_requests`, and its
+/// own memory (`kit_serve.zig`, `memory`) is read after every
+/// `memory_reading_every`. Nothing here is a time: a slow machine makes
+/// the run longer and changes no number.
+///
+/// The first half is warm-up and is not judged: a runtime grows until its
+/// caches and its compiler settle. Then the lowest reading of the first
+/// sixth after it against the lowest of the last sixth. Lowest, because
+/// the memory of a language that collects is a saw: its peaks depend on
+/// when the collector ran, its floor does not.
+///
+/// The length is from TypeScript (two runs on a desktop, 2026-12-31). Its
+/// own memory rose by about 145 bytes a request for its first 115,000 to
+/// 150,000 requests, from 55 MiB to 76 and 82 MiB, and was flat from there
+/// to 360,000 (within 0.6 MiB). A run of 60,000 with a third to warm up,
+/// the first shape tried, read that rise as a leak in three runs of three.
+/// So the run is 360,000 and the first half is not judged.
+const memory_requests = 360_000;
+const memory_reading_every = 6_000;
+const memory_readings = memory_requests / memory_reading_every;
+const memory_window = memory_readings / 6;
+const memory_warm_up = memory_readings / 2;
+/// The most the floor may grow between the two windows, which begin
+/// `memory_judged_requests` apart: 64 bytes a request, 7,500 KiB. In the
+/// run whose readings were kept TypeScript's floor grew by 32 KiB. The
+/// kit's two controls keep 8 KiB and 2 KiB for every request of one action
+/// in about eight: their floors grew by about 310,000 and 88,000 KiB, the
+/// smaller eleven times the bound.
+const memory_judged_requests = (memory_readings - memory_warm_up - memory_window) *
+    memory_reading_every;
+const memory_growth_kib_max = memory_judged_requests * 64 / 1024;
+
+comptime {
+    assert(memory_requests % memory_reading_every == 0);
+    assert(memory_readings % 6 == 0);
+    assert(memory_warm_up + 2 * memory_window <= memory_readings);
+}
+
 /// The rule `after-bug`. How long the process has to be gone once its
 /// handle with the bug was given its CALL: a process that ends does so at
 /// once, and one that is still there after this is taken as staying.
@@ -115,6 +153,7 @@ pub const Rule = enum {
     hand_off,
     after_bug,
     failure,
+    memory,
 };
 
 pub const rule_ids = std.EnumArray(Rule, []const u8).init(.{
@@ -136,6 +175,7 @@ pub const rule_ids = std.EnumArray(Rule, []const u8).init(.{
     .hand_off = "hand-off",
     .after_bug = "after-bug",
     .failure = "failure",
+    .memory = "memory",
 });
 
 pub const Options = struct {
@@ -158,6 +198,9 @@ pub const Options = struct {
     /// Whether the app is served over shared memory too: one of the rules
     /// asked that way is in this run. It takes some seconds of waiting.
     serve: bool,
+    /// Whether the long run that reads the served app's memory is made:
+    /// the rule is in this run, and the run is a long one.
+    memory: bool,
     /// A control's planted fault: changes to the copy of the app.
     fault: []const forms.Replace = &.{},
     /// How many requests the long-lived process is asked.
@@ -417,6 +460,7 @@ const Pipe = struct {
         try pipe.route_id(&prng);
         try pipe.says(&prng);
         if (options.serve) try pipe.served(&prng, &long, questions, answers);
+        if (options.memory) pipe.findings.set(.memory, try pipe.memory(questions));
         if (try long.end()) |words| return words;
         return null;
     }
@@ -511,6 +555,72 @@ const Pipe = struct {
                 .words = "the served process stopped answering before it could be left alone",
             });
         }
+    }
+
+    /// The served app's own memory over a long run of requests: flat, once
+    /// it has warmed up (`memory_requests`, above).
+    fn memory(pipe: *Pipe, questions: []const Question) !forms.Finding {
+        const arena = pipe.arena;
+        var process = Process.start_served(pipe) catch |err| return .{
+            .verdict = .not_met,
+            .words = print(arena, "the app's serve command could not be started: {s}", .{
+                @errorName(err),
+            }),
+        };
+        if (try process.ready_refusal()) |words| {
+            process.kill();
+            return .{ .verdict = .not_met, .words = words };
+        }
+        const served_process = process.served.?;
+        var readings: [memory_readings]u64 = undefined;
+        var first: ?serve.Served.Memory = null;
+        for (0..memory_requests) |request| {
+            const question = &questions[request % questions.len];
+            _ = process.ask(question) catch |err| {
+                const why = process.why(err);
+                process.kill();
+                return .{ .verdict = .not_met, .words = print(arena, "request {d} of the " ++
+                    "long run (.{s}) had no answer: {s}", .{
+                    request + 1, pipe.app.actions[question.action].name, why,
+                }) };
+            };
+            if ((request + 1) % memory_reading_every != 0) continue;
+            const reading = served_process.memory();
+            if (first == null) first = reading;
+            const same = reading != null and first != null and
+                reading.?.processes == first.?.processes and reading.?.pids == first.?.pids;
+            if (!same) {
+                process.kill();
+                return .{ .verdict = .not_met, .words = print(arena, "after {d} requests " ++
+                    "the processes of its group were not the ones it began with: one ended " ++
+                    "or was replaced during the run", .{request + 1}) };
+            }
+            readings[request / memory_reading_every] = reading.?.kib;
+        }
+        const ended = try process.end();
+        if (ended) |words| return .{ .verdict = .not_met, .words = words };
+
+        const early = std.mem.min(u64, readings[memory_warm_up..][0..memory_window]);
+        const late = std.mem.min(u64, readings[memory_readings - memory_window ..]);
+        const grown_kib = late -| early;
+        if (grown_kib > memory_growth_kib_max) return .{
+            .verdict = .not_met,
+            .words = print(arena, "over {d} requests, after {d} to warm up, the floor of its " ++
+                "own memory grew by {d} KiB, {d} bytes a request: the most is {d} KiB", .{
+                memory_judged_requests,
+                memory_warm_up * memory_reading_every,
+                grown_kib,
+                grown_kib * 1024 / memory_judged_requests,
+                memory_growth_kib_max,
+            }),
+        };
+        return .{
+            .verdict = .met,
+            .words = print(arena, "{d} requests over shared memory: after {d} to warm up, " ++
+                "the floor of its processes' own memory grew by under {d} KiB", .{
+                memory_requests, memory_warm_up * memory_reading_every, memory_growth_kib_max,
+            }),
+        };
     }
 
     /// A CALL in every slot, given at once, and each answered with the

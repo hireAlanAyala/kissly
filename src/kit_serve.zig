@@ -60,7 +60,7 @@ comptime {
 
 /// Regions and sockets of one kit run are numbered: two are never open
 /// at once, and a name is not used again while its last is going away.
-var serial: u64 = 0;
+var serial_next = std.atomic.Value(u64).init(0);
 
 pub const Options = struct {
     arena: std.mem.Allocator,
@@ -91,7 +91,8 @@ pub const Served = struct {
 
     pub fn start(options: *const Options) !*Served {
         const arena = options.arena;
-        serial += 1;
+        // Two long controls are served at once (`kit_runner.zig`, `LongRun`).
+        const serial = serial_next.fetchAdd(1, .monotonic) + 1;
         const pid: u64 = @intCast(std.os.linux.getpid());
         const shm = try std.fmt.allocPrint(arena, "kit-{d}-{d}", .{ pid, serial });
         var sock_buffer: [testing_paths.path_max]u8 = undefined;
@@ -297,6 +298,43 @@ pub const Served = struct {
         return ticks * std.time.ms_per_s / proc_ticks_per_s;
     }
 
+    /// The memory of its group's processes that is their own: anonymous
+    /// memory and what of it is swapped out (`RssAnon` and `VmSwap` in
+    /// `/proc/<pid>/status`), in KiB. Not the pages of files nor of the
+    /// shared region: those come and go with the machine's memory
+    /// pressure. And which processes they are, so that one that ended or
+    /// was replaced between two readings is seen. Null when none is there.
+    pub const Memory = struct { kib: u64, processes: u32, pids: u64 };
+
+    pub fn memory(served: *const Served) ?Memory {
+        var proc = std.fs.openDirAbsolute("/proc", .{ .iterate = true }) catch return null;
+        defer proc.close();
+
+        var found: Memory = .{ .kib = 0, .processes = 0, .pids = 0 };
+        var entries = proc.iterate();
+        while (entries.next() catch return null) |entry| {
+            const pid = std.fmt.parseInt(u32, entry.name, 10) catch continue;
+            var path_buffer: [32]u8 = undefined;
+            const stat_path = std.fmt.bufPrint(&path_buffer, "{s}/stat", .{entry.name}) catch
+                unreachable;
+            var buffer: [4096]u8 = undefined;
+            const stat = proc.readFile(stat_path, &buffer) catch continue;
+            const times = stat_times(stat) orelse continue;
+            if (times.group != served.child.id) continue;
+            const status_path = std.fmt.bufPrint(&path_buffer, "{s}/status", .{entry.name}) catch
+                unreachable;
+            const status = proc.readFile(status_path, &buffer) catch continue;
+            // A process that is ending has neither line, and is no memory.
+            const anonymous = status_kib(status, "RssAnon:") orelse continue;
+            const swapped = status_kib(status, "VmSwap:") orelse continue;
+            found.kib += anonymous + swapped;
+            found.processes += 1;
+            found.pids +%= @as(u64, pid) *% 0x9e37_79b9_7f4a_7c15;
+        }
+        if (found.processes == 0) return null;
+        return found;
+    }
+
     /// How many processes of its group are there, itself not counted once
     /// it was waited for.
     fn group_count(served: *const Served) u32 {
@@ -393,6 +431,27 @@ fn stat_times(stat: []const u8) ?Times {
         }
     }
     return null;
+}
+
+/// The number of a line of `/proc/<pid>/status`, which is in kB.
+fn status_kib(status: []const u8, comptime name: []const u8) ?u64 {
+    var lines = std.mem.splitScalar(u8, status, '\n');
+    while (lines.next()) |line| {
+        if (!std.mem.startsWith(u8, line, name)) continue;
+        var fields = std.mem.tokenizeAny(u8, line[name.len..], " \t");
+        const number = fields.next() orelse return null;
+        return std.fmt.parseInt(u64, number, 10) catch null;
+    }
+    return null;
+}
+
+test "kit: a process's own memory is read from its status" {
+    const status = "Name:\tnode\nVmRSS:\t   90000 kB\nRssAnon:\t   41234 kB\n" ++
+        "RssFile:\t   40000 kB\nVmSwap:\t     100 kB\n";
+    try std.testing.expectEqual(@as(?u64, 41234), status_kib(status, "RssAnon:"));
+    try std.testing.expectEqual(@as(?u64, 100), status_kib(status, "VmSwap:"));
+    try std.testing.expectEqual(@as(?u64, null), status_kib(status, "RssShmem:"));
+    try std.testing.expectEqual(@as(?u64, null), status_kib("RssAnon:\n", "RssAnon:"));
 }
 
 test "kit: a process's group and time are read from its line of /proc, whatever its name" {

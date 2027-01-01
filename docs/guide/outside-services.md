@@ -31,22 +31,22 @@ export function handle(ctx: HandleContext, db: WriteDb) {
   if (!booking || booking.payment === "paid") return "ignored";
 
   if (status === "succeeded" && charge_id) {
-    db.execute("UPDATE bookings SET payment = 'paid', charge_id = ?2 WHERE id = ?1", [ctx.id, charge_id]).expectRows(1);
+    db.execute("UPDATE bookings SET payment = 'paid', charge_id = ?2 WHERE id = ?1", [ctx.id, charge_id], { rows: 1 });
     if (!booking.cancelled && ctx.now < booking.held_until) return "ok";
     // The money came, and what it was for has gone: all of it is owed back.
     db.execute("INSERT INTO refunds (booking_id, state, refund_key, asked_at) VALUES (?1, 'due', ?2, ?3)",
-      [ctx.id, ctx.random.id("refund_key"), ctx.now]);
+      [ctx.id, ctx.random.id("refund_key"), ctx.now], {});
     return { status: "owed_back", keep: true };
   }
 
   const not_there = status === "not_found" && ctx.now >= booking.sent_at + not_found_after_ms;
   if (status === "declined" || not_there) {
-    db.execute("UPDATE bookings SET payment = 'not_charged' WHERE id = ?1", [ctx.id]).expectRows(1);
+    db.execute("UPDATE bookings SET payment = 'not_charged' WHERE id = ?1", [ctx.id], { rows: 1 });
     return "ok";
   }
 
   // Every other answer. It is not a no.
-  db.execute("UPDATE bookings SET payment = 'unknown' WHERE id = ?1", [ctx.id]).expectRows(1);
+  db.execute("UPDATE bookings SET payment = 'unknown' WHERE id = ?1", [ctx.id], { rows: 1 });
   return { status: "not_known", keep: true };
 }
 ```
@@ -120,7 +120,7 @@ moment is too late.
 Else it fails, and is tried again:
 
 ```ts
-db.execute("UPDATE mails SET state = 'dropped' WHERE wait_id = ?1 AND state IN ('due', 'sending')", [ctx.id]).expectRows("any");
+db.execute("UPDATE mails SET state = 'dropped' WHERE wait_id = ?1 AND state IN ('due', 'sending')", [ctx.id], { rows: "any" });
 ```
 
 ```test
@@ -215,7 +215,7 @@ out**, not when you decided to write it:
 
 ```ts
 db.execute("UPDATE waits SET kept_until = ?2 WHERE id = ?1 AND state = 'offered'",
-  [mail.wait_id, ctx.now + offer_ms]).expectRows(1);
+  [mail.wait_id, ctx.now + offer_ms], { rows: 1 });
 ```
 
 ```test

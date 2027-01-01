@@ -141,7 +141,7 @@ const Writer = struct {
             writer.refusals += 1;
         }
         try writer.print("  db.execute(\"INSERT OR IGNORE INTO items (id, name, created_at) " ++
-            "VALUES (?1, 'n', ?2)\", [{s}, ctx.now]).expectRows(\"any\");\n", .{id});
+            "VALUES (?1, 'n', ?2)\", [{s}, ctx.now], {{ rows: \"any\" }});\n", .{id});
         if (worker) |dispatched| try writer.print("  worker.{s}(ctx.id, {{}});\n", .{dispatched});
         try writer.print("  return \"ok\";\n}}\n\n", .{});
         return first;
@@ -229,7 +229,8 @@ fn requests_write(writer: *Writer) !void {
         const count: u32 = if (ahead) protocol.queries_ahead_max else protocol.queries_max;
         try writer.prefetch(name, "ctx.id", count, if (index == 0) protocol.sql_max else 64);
         if (reads) {
-            try writer.print("// [handle] .{s}\n\n", .{name});
+            try writer.print("// [handle] .{s}\nexport function handle_{d}(): string " ++
+                "{{ return \"ok\"; }}\n\n", .{ name, writer.actions_count });
             try writer.render(name, null);
         } else {
             const worker = try worker_name(writer.arena, index / 2 % protocol.workers_max);

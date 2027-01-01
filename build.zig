@@ -642,6 +642,11 @@ pub fn build(b: *std.Build) void {
         "kit-report",
         "test-kit: check the report kept beside the adapter (default), write it, or only print",
     ) orelse .check;
+    const kit_long = b.option(
+        bool,
+        "kit-long",
+        "test-kit: the long runs too (the rule `memory` and its controls); CI's and by hand",
+    ) orelse false;
 
     const test_filter = b.option(
         []const u8,
@@ -903,6 +908,7 @@ pub fn build(b: *std.Build) void {
         .scanner = scanner,
         .adapter = kit_adapter,
         .report = @tagName(kit_report),
+        .long = kit_long,
     });
     build_build_errors(b, .{ .build_errors = steps.build_errors }, .{
         .target = target,
@@ -1874,6 +1880,7 @@ fn build_kit(
         scanner: *std.Build.Step.Compile,
         adapter: []const u8,
         report: []const u8,
+        long: bool,
     },
 ) void {
     if (!project_is_reference(b)) return;
@@ -1900,6 +1907,7 @@ fn build_kit(
         b.fmt("--report={s}", .{options.report}),
         b.fmt("--tmp={s}", .{tmp}),
     });
+    if (options.long) run.addArg("--long");
     run.addPrefixedFileArg("--scanner=", options.scanner.getEmittedBin());
     run.step.dependOn(steps.native_addon);
     // It runs processes and reads folders no cache knows of.

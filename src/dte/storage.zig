@@ -622,7 +622,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             /// server's parser let through (`writes_execute`), so the
             /// limits are asserted, not checked.
             ///
-            /// `expected_rows`, when the write said it (`.expectRows`),
+            /// `expected_rows`, when the write said it (its `rows`),
             /// is compared with SQLite's count of the rows the statement
             /// changed (`sqlite3_changes64`: rows a trigger changes are
             /// not counted; an upsert that updates counts its row). A
@@ -655,7 +655,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
                     assert(changed >= 0);
                     if (changed != expected) {
                         self.storage.raw_failed(.rows_unexpected, "execute_raw", "expected " ++
-                            "{d} rows (.expectRows) and changed {d}", .{ expected, changed });
+                            "{d} rows (its `rows` option) and changed {d}", .{ expected, changed });
                         self.storage.write_failure_set(self.record_count + 1, sql);
                         return false;
                     }
@@ -5357,7 +5357,7 @@ test "commits: data_version sees another connection's commit after a query of on
 }
 
 // What SQLite counts as a write's rows (`sqlite3_changes64`), the
-// number `.expectRows` is compared with (`WriteView.execute_raw`), for
+// number its `rows` option is compared with (`WriteView.execute_raw`), for
 // each form of write the build reads (`write_rows_check`, in
 // `annotation_handle_checks.zig`, says why each form needs a count or
 // not, from these). Rows a trigger changes, rows a foreign key's

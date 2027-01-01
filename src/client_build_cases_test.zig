@@ -85,7 +85,7 @@ const File = diagnostic.File;
 const TestBuild = client_build.TestBuild;
 
 /// The line rewrite.test.js prepends to every file.
-const head_rewrite = "import { esc, value, html, js, signals } from \"kissly\";\n";
+const head_rewrite = "import { esc, html, js, signals } from \"kissly\";\n";
 /// A signals script that declares `n`: what makes a project of one
 /// file the client's, where the file's own page only reads `n`.
 const signals_n = "export const signals = `<script type=\"kissly\">sig n = 0;</script>`;\n";
@@ -195,6 +195,18 @@ fn refused_at(
         kind,
         .{ .file = 0, .offset = offset_of(source, needle, n) },
     );
+}
+
+/// The one refusal of `source` shows `line` under its help.
+fn help_code_expect(source: []const u8, line: []const u8) !void {
+    const result = try client_build.test_build(
+        &.{.{ .path = "h/a.ts", .content = source }},
+        &operations_build,
+    );
+    defer build_done(result);
+
+    try testing.expectEqual(@as(u32, 1), result.list.errors_total);
+    try testing.expectEqualStrings(line, result.list.errors_slice()[0].help_code.?);
 }
 
 /// rewrite.test.js's `all`: refused with `kind`, and the kinds of every
@@ -676,17 +688,73 @@ test "client_build cases: a hole inside a script's code" {
     try refused_at("h/a.ts", source, .client_hole_in_script, "${ctx.limit}", 1);
 }
 
-test "client_build cases: encoder required (a raw hole)" {
+test "client_build cases: a server value alone is a signal's first value" {
     const source = head_build ++
         "export function render(ctx) {\n" ++
         "  return `<div><script type=\"kissly\">\n" ++
         "    sig body = ${ctx.note.body};\n" ++
         "  </script></div>`;\n" ++
         "}";
-    try refused_at("h/a.ts", source, .client_sig_encoder_required, "${ctx.note.body}", 1);
+    const result = try built(&.{.{ .path = "h/a.ts", .content = source }}, &.{});
+    defer build_done(result);
+
+    try testing.expectEqual(@as(u32, 0), result.list.errors_total);
+    const copy = result.output.copies[0];
+    try testing.expect(std.mem.indexOf(
+        u8,
+        copy,
+        "${__k_signal_value((ctx.note.body), \"body\")}",
+    ) != null);
 }
 
-test "client_build cases: encoder required (esc is not the encoder)" {
+test "client_build cases: `value(...)` as a signal's first value, with the line to write" {
+    const one = head_build ++
+        "export function render(ctx) {\n" ++
+        "  return `<div><script type=\"kissly\">sig body = " ++
+        "${value( ctx.note.body )};</script></div>`;\n" ++
+        "}";
+    try refused_at("h/a.ts", one, .client_sig_value_call, "${value(", 1);
+    try help_code_expect(one, "sig body = ${ctx.note.body};");
+    // A call of it among other code: the value to write is not known.
+    const among = head_build ++
+        "export function render(ctx) {\n" ++
+        "  return `<div><script type=\"kissly\">sig body = " ++
+        "${ctx.note ? value(ctx.note.body) : \"\"};</script></div>`;\n" ++
+        "}";
+    try refused_at("h/a.ts", among, .client_sig_value_call, "${ctx.note ?", 1);
+    try help_code_expect(among, "sig body = ${...};");
+}
+
+test "client_build cases: a signal's first value written as what no signal holds" {
+    const written = [_][]const u8{
+        "null",   "undefined",      "{ a: 1 }", "[1, 2]", "/a/", "() => 1",
+        "(null)", "function () {}",
+    };
+    inline for (written) |value| {
+        const source = head_build ++
+            "export function render(ctx) {\n" ++
+            "  return `<div><script type=\"kissly\">sig body = ${" ++ value ++
+            "};</script></div>`;\n" ++
+            "}";
+        try refused_at("h/a.ts", source, .client_sig_value_type, value, 1);
+    }
+    // What the build sees no type of is the encoder's to refuse, when
+    // the page is rendered: a name, a call, a choice.
+    const unseen = [_][]const u8{ "ctx.id", "f(null)", "a ? null : 1", "`a`", "1", "\"a\"" };
+    inline for (unseen) |value| {
+        const source = head_build ++
+            "export function render(ctx) {\n" ++
+            "  return `<div><script type=\"kissly\">sig body = ${" ++ value ++
+            "};</script></div>`;\n" ++
+            "}";
+        const result = try built(&.{.{ .path = "h/a.ts", .content = source }}, &.{});
+        defer build_done(result);
+
+        try testing.expectEqual(@as(u32, 0), result.list.errors_total);
+    }
+}
+
+test "client_build cases: a server value inside a signal's first value" {
     const source = head_build ++
         "export function render(ctx) {\n" ++
         "  return `<div><script type=\"kissly\">sig body = " ++
@@ -695,13 +763,66 @@ test "client_build cases: encoder required (esc is not the encoder)" {
     try refused_at("h/a.ts", source, .client_sig_not_a_value, "\"${esc", 1);
 }
 
-test "client_build cases: encoder required (esc as the whole value)" {
-    const source = head_build ++
-        "export function render(ctx) {\n" ++
-        "  return `<div><script type=\"kissly\">sig body = " ++
-        "${esc(ctx.note.body)};</script></div>`;\n" ++
-        "}";
-    try refused_at("h/a.ts", source, .client_sig_encoder_required, "${esc", 1);
+test "client_build cases: a signal's first value of several parts is one value to the encoder" {
+    // `a, b` is JavaScript's comma: its value is `b`. Written bare in the
+    // call it would be two arguments, and the page would get `a`.
+    const source = "export function render(ctx) {\n" ++
+        "  return `<p><script type=\"kissly\">sig last = ${ctx.a, ctx.b};\n" ++
+        "sig noted = ${ctx.c // the count\n" ++
+        "};</script>{{last}}{{noted}}</p>`;\n}\n";
+    const result = try built(&.{.{ .path = "h/a.ts", .content = source }}, &.{});
+    defer build_done(result);
+
+    try testing.expectEqual(@as(u32, 0), result.list.errors_total);
+    const copy = result.output.copies[0];
+    try testing.expect(std.mem.indexOf(
+        u8,
+        copy,
+        "${__k_signal_value((ctx.a, ctx.b), \"last\")}",
+    ) != null);
+    // A line comment after the value stays after the call, and ends at
+    // its own line break.
+    try testing.expect(std.mem.indexOf(
+        u8,
+        copy,
+        "${__k_signal_value((ctx.c), \"noted\") // the count\n}",
+    ) != null);
+    try testing.expectEqual(std.mem.count(u8, source, "\n"), std.mem.count(u8, copy, "\n"));
+}
+
+test "client_build cases: the encoder is imported once, before a file's first code" {
+    const second = "  return `<p><script type=\"kissly\">sig a = ${ctx.a}; sig b = ${ctx.b};" ++
+        "</script></p>`;\n}\n";
+    const cases = [_]struct { []const u8, []const u8 }{
+        .{ "export function render(ctx) {\n", "" },
+        .{ "#!/usr/bin/env node\nexport function render(ctx) {\n", "#!/usr/bin/env node\n" },
+        .{ "\xEF\xBB\xBFexport function render(ctx) {\n", "\xEF\xBB\xBF" },
+    };
+    const import = "import { signalValue as __k_signal_value } from \"kissly/build\"; ";
+    for (cases) |case| {
+        const source = try std.mem.concat(testing.allocator, u8, &.{ case[0], second });
+        defer testing.allocator.free(source);
+
+        const result = try built(&.{.{ .path = "h/a.ts", .content = source }}, &.{});
+        defer build_done(result);
+
+        try testing.expectEqual(@as(u32, 0), result.list.errors_total);
+        const copy = result.output.copies[0];
+        const start = try std.mem.concat(testing.allocator, u8, &.{ case[1], import, "export" });
+        defer testing.allocator.free(start);
+
+        try testing.expect(std.mem.startsWith(u8, copy, start));
+        try testing.expectEqual(1, std.mem.count(u8, copy, "kissly/build"));
+        try testing.expectEqual(std.mem.count(u8, source, "\n"), std.mem.count(u8, copy, "\n"));
+    }
+    // A file with no signal the server gives a value imports nothing.
+    const none = "export function render(ctx) {\n" ++
+        "  return `<p><script type=\"kissly\">sig a = 1;</script>{{a}}</p>`;\n}\n";
+    const result = try built(&.{.{ .path = "h/a.ts", .content = none }}, &.{});
+    defer build_done(result);
+
+    try testing.expectEqual(@as(u32, 0), result.list.errors_total);
+    try testing.expect(std.mem.indexOf(u8, result.output.copies[0], "kissly/build") == null);
 }
 
 test "client_build cases: a sig whose first value reads a signal" {
@@ -850,7 +971,7 @@ test "client_build cases: positions: inside a multi-line template literal, holes
         "  return `<section id=\"s\">\n" ++
         "  <h1>${esc(ctx.title)} — ${esc(String(rows.length))} rows</h1>\n" ++
         "  <script type=\"kissly\">\n" ++
-        "    sig n = ${value(rows.length)};\n" ++
+        "    sig n = ${rows.length};\n" ++
         "  </script>\n" ++
         "  <p class=\"${ctx.cls}\">${esc(ctx.lead)} and {{n + 1}} " ++
         "${esc(ctx.tail)}</p>\n" ++
@@ -1002,7 +1123,7 @@ const multi_fixed =
     "  return `<section id=\"s\">\n" ++
     "  <h1>${esc(ctx.title)} — ${esc(String(rows.length))} rows</h1>\n" ++
     "  <script type=\"kissly\">\n" ++
-    "    sig n = ${value(rows.length)};\n" ++
+    "    sig n = ${rows.length};\n" ++
     "  </script>\n" ++
     "  <p class=\"${ctx.cls}\">${esc(ctx.lead)} and {{n + 1}} " ++
     "${esc(ctx.tail)}</p>\n" ++
@@ -1323,8 +1444,9 @@ test "client_build cases: [edge] SQL with `<` in a project that writes the clien
     const source = signals_n ++ "export function render(ctx, db) {\n" ++
         "  const a = db.query(\"SELECT * FROM t WHERE a <\" + \" ?1\", [ctx.n]);\n" ++
         "  const b = db.queryAll(`SELECT * FROM t WHERE a <${ctx.limit} AND b<c`, []);\n" ++
-        "  db.execute(\"DELETE FROM t WHERE price<max\", [\"<\"]);\n" ++
-        "  db.execute(`UPDATE t SET a = 1 WHERE b <${ctx.n ? \"1\" : \"<\"}`, [1]);\n" ++
+        "  db.execute(\"DELETE FROM t WHERE price<max\", [\"<\"], { rows: 1 });\n" ++
+        "  db.execute(`UPDATE t SET a = 1 WHERE b <${ctx.n ? \"1\" : \"<\"}`, [1], " ++
+        "{ rows: 1 });\n" ++
         "  return `<p>{{n}}</p>`;\n" ++
         "}";
     const result = try built(&.{.{ .path = "handlers/x.ts", .content = source }}, &.{});
@@ -1491,7 +1613,7 @@ const c_controls =
     "export function render(ctx) {\n" ++
     "  return `<!DOCTYPE html><html><head></head><body><script " ++
     "type=\"kissly\">sig sv = \"server text\"; sig dis = true; sig body = " ++
-    "\"B\"; sig on = false; sig hv = ${value(ctx.hv)};</script>\n" ++
+    "\"B\"; sig on = false; sig hv = ${ctx.hv};</script>\n" ++
     "<input id=\"v\" oninput=\"sv = this.value\" value=\"{{sv}}\">\n" ++
     "<button id=\"d\" disabled=\"{{dis}}\">d</button><button id=\"d2\" " ++
     "disabled=\"{{!dis}}\">d2</button>\n" ++
@@ -1764,7 +1886,8 @@ test "client_build cases: 3/10 controls and attributes: literal and server first
     // its entry of the table and holds the one value the server sends.
     try expect_pattern(
         copy[std.mem.indexOf(u8, copy, "<body>").? + "<body>".len ..],
-        "<script type=application/json data-k-s=#>[${value(ctx.hv)}]</script>",
+        "<script type=application/json data-k-s=#>[${__k_signal_value((ctx.hv), \"hv\")}]" ++
+            "</script>",
     );
     try testing.expect(std.mem.indexOf(u8, copy, "sig ") == null);
     try expect_pattern(copy, "<input id=\"v\" data-k-h-input=\"#\" value=\"server text\" " ++

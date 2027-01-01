@@ -41,6 +41,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   db.execute(
     "INSERT INTO notes (id, visitor, name, pinned, parent, added_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
     [ctx.random.id("note"), ctx.visitor, ctx.data.text, false, null, ctx.now],
+    {},
   );
   // No path through this handle ends with no status, and none gives back
   // a status of no characters: the build refuses both, which the kit sees

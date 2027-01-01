@@ -28,6 +28,61 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - Still NOT CHECKED, and deferred: memory over a long run, the app's shared tests, two
     languages' builds compared, workers and live pages in the app, the one list of names.
 
+- [#250](https://github.com/hireAlanAyala/kissly/pull/250)
+
+  A TypeScript action says everything it means, in the words every language has
+  (`docs/internal/decision-phase-returns.md`).
+
+  - Breaking: a field of a handle's answer that Kissly does not read is refused. An answer
+    is its status and, beside it, `keep` and `session`. Before, `return { status: "ok",
+    order: id }` dropped `order` without a word, and a `session` spelled wrong signed nobody
+    in. The build refuses a field written out in the handle
+    (`handle_answer_field_unknown`); the SDK refuses any other when the handle returns, and
+    the action fails in the handle's name. A request pays one look at the names of the
+    object its handle returned, and nothing when it returns its status alone.
+  - A lifecycle that says nothing fails its request at run time, in every language, as
+    before: a route that returns nothing, a handle with no status, a render that writes
+    nothing, an error nobody catches. The build does not read a lifecycle for a `throw` or
+    an empty `catch` (two checks that did were on this branch for one commit, and are out).
+    What nothing sees: a `catch` that hides an error and then answers `"ok"`.
+  - The `throw new Error("unreachable: " + ctx.status)` that ended every render is gone from
+    the examples, the template and the guide, with no line in its place: the build holds a
+    render to every status of its handle, and a render that writes nothing fails the
+    request and says so.
+  - Every route of the examples, the template and the guide that reads a body settles one
+    that is not JSON itself, `try { sent = JSON.parse(req.body); } catch { return null; }`.
+    Before, such a body made the route throw and was recorded as a failure of the
+    application, which any visitor could cause. The build follows a body parsed this way
+    as it followed `const parsed = JSON.parse(...)`, so those actions still answer in one
+    trip.
+  - Breaking: every action writes its `handle`. Before, a `// [handle] .name` with no
+    function under it answered `"ok"`, which a reader had to know. The build refuses it
+    (`handle_left_out`) and shows the line: `export function handle(): string { return
+    "ok"; }`. The generated table has no `handle: null` any more, and the SDK refuses one. A
+    request whose handle was left out now runs one function that returns a word.
+  - Breaking: the rows a write changes are an option of the write,
+    `db.execute(sql, [...], { rows: 1 })`, or `{ rows: "any" }`. Before, they were said
+    after it, `.expectRows(1)`. Every write gives its options, last, `{}` when it has
+    nothing to say, as an `INSERT` of one row; `db.execute` returns nothing. The build
+    refuses `.expectRows` (`write_rows_after_call`) and options left out
+    (`write_rows_unstated` when the write can miss, `call_argument_left_out` when it
+    cannot), each with the line to write. The SDK refuses the same at the call, and an
+    option it does not know: `{ row: 1 }` would have checked nothing. What is sent to the
+    server is unchanged. A request pays one look at the options' words per write.
+  - Breaking: a signal's first value from the server is written as it is,
+    `sig title = ${note.title};`. Before, the developer called the SDK's encoder,
+    `${value(note.title)}`, and the build refused the line without it. Now the build writes
+    the encoder round the value in the copy that runs, and imports it there from
+    `kissly/build`, a file of the SDK no action imports. `value` is gone from the SDK. The
+    build refuses a call of it as a signal's first value (`client_sig_value_call`) and
+    shows the line to write; it refuses a value written as what no signal holds, `${null}`
+    (`client_sig_value_type`). A value the build cannot see the type of is refused when the
+    page is rendered, in the signal's name: `sig list: its first value is null`. Before,
+    the type of `value`'s parameter showed an object or an array in the editor; now only
+    the run says it. A request pays what it paid: one call of the encoder for each such
+    signal. The encoding is one path for every language (`src/client_build.zig`,
+    `encode`); a language's reader says how its encoder is called.
+
 - [#246](https://github.com/hireAlanAyala/kissly/pull/246)
 
   The adapter kit: one set of rules, one small app and planted faults that every language's

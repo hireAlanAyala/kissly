@@ -82,8 +82,8 @@ const ts_plants: Plant[] = [
     what: "ts: any number of arguments, declared",
     edits: {
       "types.ts": [[
-        "execute(sql: string, parameters: readonly unknown[]): WriteRows;",
-        "execute(sql: string, ...parameters: unknown[]): WriteRows;",
+        "execute(sql: string, parameters: readonly unknown[], options: WriteOptions): void;",
+        "execute(sql: string, ...parameters: unknown[]): void;",
       ]],
     },
     expected: [
