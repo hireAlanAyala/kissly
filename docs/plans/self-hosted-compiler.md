@@ -14,6 +14,8 @@ it fast. The reasons are:
 - **Any past build can be opened**: its errors, source and output. It cost 1 ms and 5 KB a
   save, and 1,300 of 1,300 opened as they were.
 - **What the compiler knows can be asked**: who writes this table, why was this refused.
+- **It shows that Kissly is useful as a small local server** behind a tool, started and stopped
+  like a script, and not only for a website.
 
 ## The shape
 
@@ -38,6 +40,10 @@ it fast. The reasons are:
   for byte, over every sample and generated project.
 - [ ] **4. The app is in charge in `dev`.** The scanner stays: for the first build, in CI, and for
   the day the app is broken. A release can always build the next one.
+
+- [ ] **When it is in use (from step 2), the README says so, and why** (owner, 2027-01-01):
+  Kissly compiles Kissly, to have better tools for debugging, to put Kissly itself under
+  stress, and to show its use as a local server for a script. Not before it is true.
 
 An action needs a Zig package for 3 (it calls the scanner's functions), and a file over about
 50 KB needs a way in. Both are gaps any application meets, and are mended as that (`todo.md`,

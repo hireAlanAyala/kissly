@@ -793,6 +793,35 @@ Where the rules live is decided (2027-01-01): each is one Zig function over fact
 today's scanner calls and a compiler built on Kissly will call too
 (`self-hosted-compiler.md`, step 1). So nothing waits any more.
 
+## Keeping adapters alive, ours and other people's (2027-01-01)
+
+The owner asked what a team that has kept official adapters for years, beside a market of
+unofficial ones, would warn us of. Writing one is the cheap part; every later change of ours is
+then made, tested and written about once for each language.
+
+Before the first adapter from outside:
+
+- [ ] **A language can be added without changing our scanner.** Today its reader is inside
+  `src/annotation_scanner.zig`, so an outsider can write an adapter and ship nothing. After
+  "Written again for each language", above, a reader is a program of its own.
+- [ ] **The kit's application has a worker, a cron, a live page and a file.** It has none, and
+  says that they were not checked. A wrong unit in Rust's worker timeout passed every test.
+- [ ] **One page says what "official" promises**: who keeps it, what it does not have yet, how a
+  fault in its safety is reported, and the notice given before it stops. OWNER: how long?
+  One year is suggested.
+- [ ] **Changes of the protocol come seldom and are told ahead.** It went from 13 to 32 in
+  nineteen days. Ours all move in one commit; an outsider's is not in it.
+- [ ] `ADAPTER.md` says that an adapter from outside cannot be shipped yet.
+- [ ] OWNER: **Blood: official, or a trial of the kit?** Its language is young and must be held
+  to one exact version, which `../internal/decision-adapter-versions.md` does not allow.
+- [ ] "A new name goes to all languages or to none" (`../internal/decision-adapter-core.md`)
+  against what is done: one name has one meaning, a language may be behind, and a table
+  shows where.
+
+With the first good one from outside: its name holds its author's (`ann/python`); it says which
+protocol it speaks and the build refuses another; we run the kit on it ourselves at each
+release and show the date; an error in it names it and not us. A list, and no registry.
+
 ## Writes: several in one trip, and where heavy work goes (2027-01-01)
 
 - [ ] **Several writes in one trip to the actions.** One at a time is right and
