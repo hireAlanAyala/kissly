@@ -303,7 +303,7 @@ pub const SimSidecar = struct {
     dispatch_worker_name_second: ?[]const u8,
 
     /// The packed files that every handle answer deletes from here on
-    /// (`pack.delete`; protocol 31), whatever the operation: a request's
+    /// (`packDelete`; protocol 31), whatever the operation: a request's
     /// or a submitted operation's, and a cron's when its answer is the
     /// scripted one. With `writes_mutations_only`, a request's read
     /// deletes none. Each name as given, well-formed or not.

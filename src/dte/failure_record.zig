@@ -357,11 +357,11 @@ pub const Cause = enum(u8) {
     /// applied. Its text says which.
     pack_not_shown = 45,
     /// What a handle saves, or gives a worker, names a packed file that
-    /// was deleted (`pack.delete`), or that only a worker was given, which
+    /// was deleted (`packDelete`), or that only a worker was given, which
     /// has ended. A deleted file is never kept again. As for
     /// `pack_expired`.
     pack_deleted = 46,
-    /// A handle deletes a packed file (`pack.delete`) and may not: what it
+    /// A handle deletes a packed file (`packDelete`) and may not: what it
     /// gave is no name of this server's, no row it read has the name as
     /// the whole of a column, it saves the name too, or it writes
     /// nothing. The transaction was rolled back. Its text says which

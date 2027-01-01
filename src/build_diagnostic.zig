@@ -826,6 +826,7 @@ pub const Kind = enum(u16) {
     sql_parameters_not_list,
     worker_pack_access_missing,
     pack_delete_outside_handle,
+    pack_delete_renamed,
     // What a worker reads.
     worker_db_not_named,
     worker_db_not_called,
@@ -2049,12 +2050,19 @@ const texts_sdk = .{
             "see the file, as for a product's photo:",
     ),
     .pack_delete_outside_handle = error_text(
-        "`pack.delete` is called outside a [handle]",
+        "`packDelete` is called outside a [handle]",
         "outside a [handle]",
         "a file is deleted in one commit with the write that takes its name out of a row, or " ++
             "not at all, and only a [handle] writes",
         "delete it in the [handle] that deletes the row, beside its `db.execute(...)`; a worker " ++
             "names an action whose [handle] does:",
+    ),
+    .pack_delete_renamed = error_text(
+        "`pack.delete` is `packDelete` now",
+        "no call of the SDK's any more",
+        "`packDelete` is a function of its own: what it does, and its arguments, are as " ++
+            "they were",
+        "import it, `import { packDelete } from \"kissly\";`, and write:",
     ),
 };
 

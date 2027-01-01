@@ -696,7 +696,7 @@ fn handle_answer_decode(
         });
     }
     if (protocol_version >= protocol_deletes) {
-        // The packed files the handle deletes (`pack.delete`).
+        // The packed files the handle deletes (`packDelete`).
         const delete_count = (try reader.take(1))[0];
         try fields.append(.{
             .label = "deletes",

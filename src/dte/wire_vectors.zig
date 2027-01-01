@@ -1036,12 +1036,12 @@ fn answers_build(arena: std.mem.Allocator, list: *std.ArrayList(Frame), buf: []u
             "submitted_prefetch's answer: declarations alone",
         ));
     }
-    // Two files deleted with a write (`pack.delete`), a public and a
+    // Two files deleted with a write (`packDelete`), a public and a
     // private one, each a name as the server writes it.
     const key = @import("auth.zig").Key.init(&@as([32]u8, @splat(7)));
     var delete_names: [2][pack_name.name_size_max]u8 = undefined;
     const handle_answer_deletes: HandleAnswer = .{
-        .name = "handle_render's answer: a write, and two packed files deleted (pack.delete)",
+        .name = "handle_render's answer: a write, and two packed files deleted (packDelete)",
         .operation = .create_order,
         .status = "ok",
         .session = .none,

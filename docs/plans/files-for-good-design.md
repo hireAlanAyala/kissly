@@ -1,6 +1,6 @@
 # Files kept for years: what Kissly needs
 
-2026-12-28. Reviewed by both advisers; the words `ctx.packs` and `pack.delete`
+2026-12-28. Reviewed by both advisers; the words `ctx.packs` and `pack.delete` (now `packDelete`)
 seen by the owner. Not built. What is decided and in which order:
 `files-for-good.md`. Worked out from profile images (A),
 private documents (B) and a large payload used once (C), against

@@ -2139,20 +2139,38 @@ error[worker_pack_access_missing]: a worker packs a file and does not say who ma
 
 ## `pack_delete_outside_handle`
 
-`pack.delete` is called outside a [handle].
+`packDelete` is called outside a [handle].
 
 ```
-error[pack_delete_outside_handle]: `pack.delete` is called outside a [handle]
+error[pack_delete_outside_handle]: `packDelete` is called outside a [handle]
  --> src/orders.ts:3:3
   |
 2 | export async function forget_photo(ctx, db) {
-3 |   pack.delete(ctx.data.photo, {});
-  |   ^^^^^^^^^^^ outside a [handle]
+3 |   packDelete(ctx.data.photo, {});
+  |   ^^^^^^^^^^ outside a [handle]
   |
   = in: [worker] .forget_photo
   = why: a file is deleted in one commit with the write that takes its name out of a row, or not at all, and only a [handle] writes
   = help: delete it in the [handle] that deletes the row, beside its `db.execute(...)`; a worker names an action whose [handle] does:
-          pack.delete(row.file, {})
+          packDelete(row.file, {})
+```
+
+## `pack_delete_renamed`
+
+`pack.delete` is `packDelete` now.
+
+```
+error[pack_delete_renamed]: `pack.delete` is `packDelete` now
+ --> src/orders.ts:3:3
+  |
+2 | export function handle(ctx, db) {
+3 |   pack.delete(ctx.prefetched.user.photo, {});
+  |   ^^^^^^^^^^^ no call of the SDK's any more
+  |
+  = in: [handle] .forget_photo
+  = why: `packDelete` is a function of its own: what it does, and its arguments, are as they were
+  = help: import it, `import { packDelete } from "kissly";`, and write:
+          packDelete(ctx.prefetched.user.photo, {})
 ```
 
 ## `worker_db_not_named`

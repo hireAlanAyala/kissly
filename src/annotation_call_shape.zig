@@ -14,11 +14,13 @@
 //!   Options it cannot read there, as a variable's, are left to their type
 //!   and to the SDK, which refuses the call when it is made
 //!   (packages/ts/src/pack.ts);
-//! - a handle's `pack.delete(name)`, where the file imports `pack`, in the
+//! - a handle's `packDelete(name)`, where the file imports it, in the
 //!   same way; and one that stands in another phase or in a worker
 //!   (`pack_delete_outside_handle`). In a helper it is let through: which
 //!   phase calls the helper is known when it runs, and the SDK refuses the
 //!   call there;
+//! - `pack.delete(name, {})`, as it was written before it was a function
+//!   of its own (`pack_delete_renamed`);
 //! - `db.execute(sql, [...])` with its options left out, the third
 //!   argument of a write: `{}`, or `{ rows: 1 }` where the write says its
 //!   rows (`write_rows_unstated` when its SQL can miss), and the rows said
@@ -148,12 +150,15 @@ pub const Uses = struct {
     };
 };
 
-/// A worker's own two calls about a file, and the name of the module.
-const packs_words = [_][]const u8{ "pack", "unpack" };
+/// A worker's own two calls about a file and a handle's one, and the name
+/// of the module.
+const packs_words = [_][]const u8{ pack_word, "unpack", pack_delete_word };
+const pack_word = "pack";
+const pack_delete_word = "packDelete";
 const sdk_module = product.package;
 
-/// The one member of `pack`: a handle's `pack.delete(name, {})`.
-const pack_delete_word = "delete";
+/// How a handle deleted a file before: a method of `pack`.
+const pack_delete_method = "delete";
 
 /// Every call of the SDK's in the files of a sidecar's language, held to
 /// its shape. `files` are the handler files and what they import: the
@@ -204,13 +209,13 @@ pub fn check(
         };
         try tree_walk(&checker, tree.root());
     }
-    // Only the `pack` that a file imports is asked to delete.
+    // Only a file that imports the SDK's word deletes.
     if (deletes.items.len > 0) assert(uses.pack);
     uses.deletes = deletes.items;
     return uses;
 }
 
-/// The names that a file imports the SDK's `pack` and `unpack` under. The
+/// The names that a file imports the SDK's `packs_words` under. The
 /// SDK is imported by its names: `import * as` gives none here, and such a
 /// call is refused by the server when it is made, in words that say so
 /// (`worker_dispatch.zig`, `files_ask`).
@@ -267,7 +272,7 @@ fn call_check(checker: *const Checker, node: ts.Node) !void {
     const arguments = node.child_by_field("arguments") orelse return;
     // A tagged template has no argument list.
     if (!eql(arguments.kind(), "arguments")) return;
-    if (eql(function.kind(), "identifier")) return packs_check(checker, function, arguments);
+    if (eql(function.kind(), "identifier")) return packs_check(checker, node, function, arguments);
     if (!eql(function.kind(), "member_expression")) return;
     const receiver = function.child_by_field("object") orelse return;
     const property = function.child_by_field("property") orelse return;
@@ -275,12 +280,8 @@ fn call_check(checker: *const Checker, node: ts.Node) !void {
     const object = content[receiver.start()..receiver.end()];
     if (checker.packs[0]) |pack| {
         const method = content[property.start()..property.end()];
-        if (eql(object, pack) and eql(method, pack_delete_word)) {
-            return pack_delete_check(checker, node, .{
-                .name = content[function.start()..function.end()],
-                .shape = .{ .first = "name", .last = "options" },
-                .arguments = arguments,
-            }, function);
+        if (eql(object, pack) and eql(method, pack_delete_method)) {
+            return pack_delete_renamed(checker, function, arguments);
         }
     }
     const shape = Shape.of(object, content[property.start()..property.end()]) orelse return;
@@ -364,34 +365,52 @@ fn options_left_out(
     try refuse(checker, .call_argument_left_out, at, "options", format, .{ call.name, text, list });
 }
 
-/// `pack(bytes, options)` and `unpack(name, options)`, as this file
-/// imports them.
-fn packs_check(checker: *const Checker, function: ts.Node, arguments: ts.Node) !void {
+/// `pack(bytes, options)`, `unpack(name, options)` and
+/// `packDelete(name, options)`, as this file imports them.
+fn packs_check(
+    checker: *const Checker,
+    node: ts.Node,
+    function: ts.Node,
+    arguments: ts.Node,
+) !void {
     const called = checker.file.content[function.start()..function.end()];
     for (checker.packs, packs_words) |imported, word| {
         if (!eql(called, imported orelse continue)) continue;
         const call: Call = .{
             .name = called,
             .shape = .{
-                .first = if (eql(word, "pack")) "bytes" else "name",
+                .first = if (eql(word, pack_word)) "bytes" else "name",
                 .last = "options",
             },
             .arguments = arguments,
         };
-        if (eql(word, "pack") and try pack_access_check(checker, call, function)) return;
+        if (eql(word, pack_delete_word)) return pack_delete_check(checker, node, call, function);
+        if (eql(word, pack_word) and try pack_access_check(checker, call, function)) return;
         return shape_check(checker, call, function);
     }
 }
 
-/// `pack.delete(name, options)`, as this file imports `pack`: a handle's,
-/// for the file is deleted in the transaction that deletes its row.
+/// `pack.delete(name, options)`, the name before `packDelete`: refused
+/// wherever it is, with the call as it is written now, and nothing else
+/// is said of it.
+fn pack_delete_renamed(checker: *const Checker, function: ts.Node, arguments: ts.Node) !void {
+    assert(checker.packs[0] != null);
+    const content = checker.file.content;
+    var given: [write_arguments_count + 1]ts.Node = undefined;
+    const count = arguments_read(arguments, &given);
+    const name = if (count == 0) "name" else shown(content, given[0], "name");
+    const at = span_of(function);
+    try refuse(checker, .pack_delete_renamed, at, "", pack_delete_word ++ "({s}, {{}})", .{name});
+}
+
+/// `packDelete(name, options)`, as this file imports it: a handle's, for
+/// the file is deleted in the transaction that deletes its row.
 fn pack_delete_check(
     checker: *const Checker,
     node: ts.Node,
     call: Call,
     function: ts.Node,
 ) !void {
-    assert(checker.packs[0] != null);
     const around = annotation_of(checker, node);
     try checker.deletes.append(checker.arena, .{
         .file_index = checker.file_index,

@@ -524,7 +524,7 @@ fn handle_frame(frame: &Fields, request_id: u64) {
     {
         return;
     }
-    // Owed: the SDK has no `pack.delete` yet. The test's own reader is
+    // Owed: the SDK has no `packDelete` yet. The test's own reader is
     // held to the frame.
     let delete_count = frame.int("handle.delete_count");
     if delete_count > 0 {

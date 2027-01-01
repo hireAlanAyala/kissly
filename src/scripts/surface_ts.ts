@@ -34,7 +34,6 @@ import type { Argument, Call, Surface } from "./surface_check.js";
 const objects: Record<string, string> = {
   Page: "page", PrefetchDb: "prefetch_db", WriteDb: "write_db",
   ReadDb: "worker_db", Workers: "worker", Actions: "action", Random: "random",
-  Pack: "pack",
 };
 /** The two that are imported as values, and the type each must have. */
 const values: Record<string, string> = { worker: "Workers", action: "Actions" };
@@ -161,7 +160,7 @@ class Reader {
       const signatures = type.getCallSignatures();
       if (signatures.length > 0) {
         this.method("functions", exported.name, signatures);
-        // The calls it holds beside being one: `pack.delete`.
+        // A call it holds beside being one is on no list, and is refused.
         this.type(type);
         // A function declared with its body is its own implementation.
         continue;
@@ -222,8 +221,7 @@ class Reader {
       this.hold(this.checker.getContextualType(node), node, met);
       return;
     }
-    // A function declared apart, given by its name: `{ execute: dbExecute }`,
-    // or put together with others into one that has methods.
+    // A function declared apart, given by its name: `{ execute: dbExecute }`.
     if (!ts.isIdentifier(node) || !ts.isExpression(node)) return;
     if (ts.isPropertyAccessExpression(node.parent)) return;
     const symbol = this.checker.getSymbolAtLocation(node);
@@ -233,9 +231,9 @@ class Reader {
     this.hold(this.assembled(node) ?? this.checker.getContextualType(node), declaration, met);
   }
 
-  /** What `node` is asked to be where a function and its methods are put
-   *  together, which the compiler gives no type of its own:
-   *  `const pack: Pack = Object.freeze(Object.assign(packBytes, { delete: packDelete }))`. */
+  /** What `node` is asked to be where an object is frozen as it is made,
+   *  which the compiler gives no type of its own:
+   *  `const writeDb: WriteDb = Object.freeze({ execute: dbExecute })`. */
   private assembled(node: ts.Expression): ts.Type | undefined {
     let whole: ts.Node = node;
     let method: string | null = null;
@@ -347,7 +345,6 @@ async function objectsCheck(source: string, surface: Surface): Promise<void> {
   const made: Record<string, any> = {
     page: pageMake(), prefetch_db, functions: await load("index.ts"),
   };
-  made.pack = made.functions.pack;
   for (const [object, given] of Object.entries(made)) {
     const declared = surface.calls.filter((call) => call.object === object);
     for (const [name, member] of Object.entries(given)) {

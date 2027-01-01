@@ -34,7 +34,7 @@ The design, with three features written out: `files-for-good-design.md`.
   that came with this call, `{ name, size, kind, public }`, by its field. No
   lists: several are numbered fields (`photo_0`), 8 in a call at most. A pile
   of things (an album) is a call for each.
-- [x] **3. `pack.delete(name, {})`**, in the handle alone, with the save or not at
+- [x] **3. `packDelete(name, {})`**, in the handle alone, with the save or not at
   all; the days the bytes are kept, said by the site's owner at the start. And
   what only a worker was given ends with the worker.
 - [ ] **4. `kissly pack verify`**, and what `restore` says of files that are gone.
