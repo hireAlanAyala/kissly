@@ -191,7 +191,11 @@ fn worker_run_says_each_runs_queries_and_its_end() {
             == "{\"end\":{\"kind\":\"named\",\"action\":\"charged\",\"data\":\
                 \"{\\\"charge\\\":\\\"ch_1\\\",\\\"amount\\\":4999}\"}}"
     );
-    assert!(ends[1] == "{\"end\":{\"kind\":\"none\"}}");
+    assert!(
+        ends[1]
+            == "{\"end\":{\"kind\":\"named\",\"action\":\"charged\",\"data\":\
+                \"{\\\"charge\\\":\\\"ch_1\\\",\\\"amount\\\":1}\"}}"
+    );
     let threw = [
         "card declined (at ",
         "no such column: qty",

@@ -18,7 +18,6 @@
 //!        {"query": {"mode", "sql", "count", "params": hex}}
 //!        {"aborted": true}                         its `// timeout` passed
 //!        {"end": {"kind": "named", "action", "data"}}
-//!        {"end": {"kind": "none"}}
 //!        {"end": {"kind": "threw", "text"}}
 //!        {"settled": true}
 //!
@@ -307,10 +306,9 @@ fn end_line(table: &WorkerTable, result: &[u8]) -> String {
         return threw_line(&format!("{text} (at {place})"));
     }
     assert!(flag == ResultFlag::Success as u8);
+    // Every run that returned named an action (`Named`).
     let operation = reader.u16(own).expect(own);
-    if operation == 0 {
-        return line(|out| member_object(out, "end", |out| member_text(out, "kind", "none")));
-    }
+    assert!(operation != 0);
     _ = reader.id(own).expect(own);
     let data = reader.text(reader.left(), own).expect(own);
     let found = table.registry.iter().find(|(_, value)| *value == operation);
