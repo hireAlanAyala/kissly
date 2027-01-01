@@ -280,7 +280,9 @@ pub fn build_closed(
         const content = files.items[member.file].content;
         const path = files.items[member.file].path;
         const said = failure_said(content, literals_reader.Language.of_path(path), failure);
-        list.add(diagnostic.make(said.kind, member.file, said.span, .{ .annotation = null }));
+        var made = diagnostic.make(said.kind, member.file, said.span, .{ .annotation = null });
+        if (failure.said.len > 0) made.help_code = failure.said;
+        list.add(made);
     }
     const output = try build(arena, list, .{
         .files = files.items,
@@ -439,9 +441,10 @@ const Project = struct {
         return try std.fmt.allocPrint(project.arena, "did you mean `action.{s}`?", .{near});
     }
 
-    /// The handlers of events no browser has, and those that call a
-    /// function nothing defines: refused where the build has read all
-    /// that could make it so (`client_unknown.zig`), else not said.
+    /// The handlers of events no browser has, those that call a function
+    /// nothing defines, and those that put a value where nothing reads it:
+    /// refused where the build has read all that could make it so
+    /// (`client_unknown.zig`), else not said.
     fn unknowns_check(project: *Project, builds: []const FileBuild) !void {
         const assets = project.input.assets orelse return;
         try project.signals_check(builds);
@@ -456,6 +459,18 @@ const Project = struct {
             project.refuse(.client_function_unknown, call.file, call.span, .{
                 .name = call.name,
                 .help_code = try project.function_near(builds, call),
+            }) catch {};
+        }
+
+        assigned: for (unknowns.assigned.items) |given| {
+            if (unknowns.may_read(given.name)) continue;
+            for (builds) |*file| if (file.signals.contains(given.name)) continue :assigned;
+            for (assets.built) |*asset| {
+                if (client_unknown.word_in(asset.bytes, given.name)) continue :assigned;
+            }
+            project.refuse(.client_signal_unknown, given.file, given.span, .{
+                .name = given.name,
+                .help_code = try project.signal_near(builds, given.name),
             }) catch {};
         }
 
@@ -783,7 +798,9 @@ const FileBuild = struct {
         const path = file.project.input.files[file.file].path;
         const language = literals_reader.Language.of_path(path);
         const said = failure_said(file.content, language, failure);
-        file.refuse(said.kind, said.span, "") catch {};
+        file.project.refuse(said.kind, file.file, said.span, .{
+            .help_code = if (failure.said.len > 0) failure.said else null,
+        }) catch {};
     }
 
     fn pass_one_report(file: *FileBuild) !void {
@@ -1825,8 +1842,9 @@ const FileBuild = struct {
         }
     }
 
-    /// The functions a piece of client code calls that are no name of its
-    /// own, of its file's scripts or of the browser. `own` is a signals
+    /// The functions a piece of client code calls, and the names it puts a
+    /// value into, that are no name of its own, of its file's scripts or of
+    /// the browser. `own` is a signals
     /// script's names, which the walk leaves unresolved as they stand.
     fn unknowns_read(
         file: *FileBuild,
@@ -1836,6 +1854,16 @@ const FileBuild = struct {
         own: ?*const std.StringHashMapUnmanaged(void),
     ) !void {
         for (tree.nodes, 0..) |node, index| {
+            if (client_unknown.assigned_of(tree, @intCast(index))) |assigned| {
+                const name = tree.text(assigned);
+                if (file.signals.contains(name) or client_unknown.window_takes(name)) continue;
+                const given = tree.node(assigned);
+                try file.project.unknowns.assigned.append(file.project.arena, .{
+                    .name = name,
+                    .file = file.file,
+                    .span = position.span_of(given.start, given.end),
+                });
+            }
             if (node.kind != .call_expression) continue;
             const callee = client_unknown.callee_of(tree, @intCast(index)) orelse continue;
             if (std.mem.indexOfScalar(u32, unresolved, callee) == null) continue;

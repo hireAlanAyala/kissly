@@ -183,6 +183,7 @@ that loses its power can lose the end of a run.
 - **`<kept out>`** stands for a value that may be a secret: every header but a
   few plain ones, and a field whose name says key, token, secret or password.
 - **`https` cannot be answered**: such a request is said, and no more.
+- **What it prints** is in a file that a note names.
 - Where the machine lets no program hold a network and files of its own, a note
   says so and no worker is run.
 

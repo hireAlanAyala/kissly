@@ -180,12 +180,6 @@ waits.
 **What would open it again:** an application too large for `grep`, with that
 application to try it on.
 
-## Not decided yet
-
-| The check | What is missing |
-|---|---|
-| The build refuses text put into a name that nothing declares (`nme = this.value`) | Whether it can be certain: a page may mean to make a name for all its scripts. A function that is called and that nothing defines is refused since 2026-12-30, in scripts too (`client_function_unknown`) |
-
 ## When to look again
 
 A line here is not closed for good. Open it when the reason in the third

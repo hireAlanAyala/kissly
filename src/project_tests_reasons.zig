@@ -87,9 +87,15 @@ test "scaffolded project: why a query did not run and a route declined is told w
         const line = try shell.fmt(": .request_late: turned away: {s}", .{declined.words});
         try dev.wait_until_log_count(line, 1);
     }
-    // No route takes this address: a line, and no action's name on it.
+    // No route takes this address: the addresses there are.
     const nowhere = try dev.request(.POST, "/nowhere", "{}");
-    try std.testing.expectEqualStrings("invalid request\n", nowhere.body);
+    try std.testing.expectStringStartsWith(
+        nowhere.body,
+        "invalid request\nno action takes POST /nowhere\nthe addresses there are:\n  ",
+    );
+    try std.testing.expect(
+        std.mem.indexOf(u8, nowhere.body, "\n  POST /late is .request_late\n") != null,
+    );
 
     dev.stop();
 

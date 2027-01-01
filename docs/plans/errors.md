@@ -61,6 +61,11 @@ is worked on, not in one sweep.
     project, or a file, that makes them (`project_tests_mistakes.zig`,
     `annotation_scanner_test.zig`). The six reasons a `prefetch` is refused
     (`prefetch_*`) are tested by the check's own error, not by their name.
+  - Done, 2027-01-01: the count, file by file, in
+    `src/testdata/error_texts_unnamed.txt`. A text more is refused, and
+    one fewer is written down. It began at 574, log lines and every text a
+    TypeScript error is made with among them.
+  - Left: the count itself, which falls as the code is worked on.
 - [ ] 5. **Outside failures**: the list, then the loop that fails the first
   operation, the second, and so on, for storage and for the handlers'
   processes. With the disk: `../internal/decision-database.md`, "A server that takes no saves".
@@ -82,19 +87,29 @@ Step 1 is done, and these are left of what it met:
 - A save that breaks a rule of a table: not the values.
 - A handler that loops for ever is recorded as the surroundings' fault.
 - A worker past its `// timeout`: how long it waited is said, not its
-  line.
+  line. Node does not say which `await` a function stands at, and the
+  error that the signal gives has no line of the worker's. The line of its
+  last `db.query` could be kept, at the cost of a stack taken at each.
 
-In the build: an action's name with a space is read as a shorter name;
-text put into a name nothing declares (`nme = this.value`) passes; a
-`db.query` used as a list is refused where it is read as
-`ctx.prefetched.items.map(...)`, and taken out of `ctx.prefetched` first,
-or given to a function, it fails at its first run, which names the cure.
-
-In `check`: no cure for each of `NULL`, a time, a date and money; what a
-worker's own code prints is not shown.
+In the build: a `db.query` given to a function that uses it as a list
+fails at its first run, which names the cure.
 
 Under `dev`: a failed `assert` is said by the server that stops, and by
 `dev`, which says that it stopped.
+
+Met by making a newcomer's mistakes in a new project of each language,
+2027-01-01:
+- A brace that is not closed: the error is at the end of the file, and
+  does not name the brace that was opened.
+- A misspelt status in TypeScript is two errors for one mistake: the
+  status with no branch, and the branch with no status.
+- A misspelt variable or a missing import in TypeScript builds, and is
+  said at the first visit. `npx tsc --noEmit` says it before.
+- In a Zig project, a failure's words are still JavaScript's: "it threw",
+  `db.queryAll`, `keep: true` (`failure_words.zig`).
+- In a Zig project, the build lets through what it refuses in TypeScript:
+  a `LIMIT` that is missing, `INSERT OR REPLACE`, an `unixepoch()` in a
+  condition, a `var` at the top of a file.
 
 Left as they are, being rare or the language's: a misspelt field of
 `data` (types), `undefined` written into a page, a script from another
