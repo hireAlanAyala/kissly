@@ -300,7 +300,7 @@ pub const Production = struct {
         try child.spawn();
         production.child = child;
         for (0..polls_max) |_| {
-            const text = std.fs.cwd().readFileAlloc(arena, port_path, 16) catch "";
+            const text = std.fs.cwd().readFileAlloc(arena, port_path, 64 * 1024) catch "";
             if (std.mem.indexOfScalar(u8, text, '\n')) |end| {
                 production.port = try std.fmt.parseInt(u16, text[0..end], 10);
                 return;
