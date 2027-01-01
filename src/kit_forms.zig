@@ -765,6 +765,74 @@ pub const Finding = struct {
     words: []const u8,
 };
 
+/// The rule `one-list`, from what the check of the one list wrote of an
+/// SDK (`src/scripts/surface_check.ts --kit=<directory>`): `kit: calls
+/// <n>`, then a line for each call that is not the list's. That check
+/// reads an SDK by its language's own compiler, so nothing here is the
+/// adapter's word. An exception the repository keeps is a difference
+/// like any other: the report is where a user sees it.
+pub fn surface_finding(arena: std.mem.Allocator, output: []const u8) !Finding {
+    var calls: ?u32 = null;
+    var differences: u32 = 0;
+    var said = std.ArrayList(u8).init(arena);
+    var lines = std.mem.splitScalar(u8, output, '\n');
+    while (lines.next()) |line| {
+        if (!std.mem.startsWith(u8, line, "kit: ")) continue;
+        const rest = line["kit: ".len..];
+        if (std.mem.startsWith(u8, rest, "no reader")) {
+            return .{
+                .verdict = .not_checked,
+                .words = "the check of the one list has no reader for this language yet " ++
+                    "(src/scripts/surface_check.ts)",
+            };
+        }
+        if (std.mem.startsWith(u8, rest, "calls ")) {
+            calls = std.fmt.parseInt(u32, rest["calls ".len..], 10) catch null;
+            continue;
+        }
+        if (differences > 0) try said.appendSlice("; ");
+        try said.appendSlice(rest);
+        differences += 1;
+    }
+    // A check that read nothing found nothing wrong.
+    const count = calls orelse return .{
+        .verdict = .not_met,
+        .words = "the check of the one list said nothing of it",
+    };
+    if (count == 0) return .{ .verdict = .not_met, .words = "the check read no call of it" };
+    if (differences > 0) {
+        return .{ .verdict = .not_met, .words = try std.fmt.allocPrint(
+            arena,
+            "{d} of what it gives a developer is not the one list's: {s}",
+            .{ differences, said.items },
+        ) };
+    }
+    return .{ .verdict = .met, .words = try std.fmt.allocPrint(
+        arena,
+        "its {d} calls are the one list's, each with the list's arguments",
+        .{count},
+    ) };
+}
+
+test "kit: the one list's check is read, and one that read nothing is not met" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+
+    try testing.expectEqual(.met, (try surface_finding(arena, "kit: calls 20\n")).verdict);
+    const extra = try surface_finding(arena, "noise\nkit: calls 20\nkit: extra a.b(c)\n");
+    try testing.expectEqual(.not_met, extra.verdict);
+    try testing.expect(std.mem.indexOf(u8, extra.words, "extra a.b(c)") != null);
+    try testing.expectEqual(.not_met, (try surface_finding(arena, "kit: calls 0\n")).verdict);
+    try testing.expectEqual(.not_met, (try surface_finding(arena, "")).verdict);
+    try testing.expectEqual(.not_met, (try surface_finding(arena, "kit: extra a.b()\n")).verdict);
+    try testing.expectEqual(
+        .not_checked,
+        (try surface_finding(arena, "kit: no reader for some\n")).verdict,
+    );
+}
+
 /// What a run found for an adapter: one finding for each checked rule, in
 /// the rule list's order.
 pub const Findings = struct {

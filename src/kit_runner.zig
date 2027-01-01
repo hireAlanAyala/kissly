@@ -517,6 +517,8 @@ fn adapter_run(
             try run.bytes()
         else if (std.mem.eql(u8, rule.id, "benchmark"))
             try run.benchmark()
+        else if (std.mem.eql(u8, rule.id, "one-list"))
+            try run.one_list()
         else if (pipe_rule(rule.id)) |asked|
             try run.pipe_finding(asked)
         else
@@ -737,6 +739,9 @@ const Run = struct {
                     run.asks("hand-off") or run.asks("after-bug") or
                     run.asks("failure"),
                 .memory = run.options.long and run.asks("memory"),
+                // The run of the adapter itself keeps; a control's never does.
+                .keep_write = run.options.report == .write and run.narrowed.rules == null and
+                    run.fault.len == 0,
             });
         }
         return run.piped.?.get(rule);
@@ -915,6 +920,37 @@ const Run = struct {
             };
         }
         return .{ .verdict = .met, .words = "it ran and printed its figures; no speed is judged" };
+    }
+
+    /// The rule `one-list`. The repository's check of the one list reads
+    /// each SDK under `packages/` by its language's compiler; the kit asks
+    /// it of this adapter's folder. An adapter somewhere else has no
+    /// reader, and is not checked.
+    fn one_list(run: *Run) !forms.Finding {
+        const folder = std.mem.trimRight(u8, run.folder, "/");
+        const parent = std.fs.path.dirname(folder) orelse "";
+        if (!std.mem.eql(u8, std.fs.path.basename(parent), "packages")) {
+            return .{
+                .verdict = .not_checked,
+                .words = "its folder is not one under packages/, where the check of the one " ++
+                    "list reads an SDK",
+            };
+        }
+        const command = print(
+            run.arena,
+            "cd ../.. && npx --no -- tsx src/scripts/surface_check.ts --kit={s}",
+            .{std.fs.path.basename(folder)},
+        );
+        var jobs = [_]Job{run.job(command, run.options.vectors)};
+        try run.jobs_run(&jobs);
+        if (jobs[0].end != .passed) {
+            return .{ .verdict = .not_met, .words = print(
+                run.arena,
+                "the check of the one list {s}: {s}",
+                .{ end_words(jobs[0].end), run.output_last(&jobs[0]) },
+            ) };
+        }
+        return try forms.surface_finding(run.arena, try run.output(&jobs[0]));
     }
 
     /// The language's version on this machine. The oldest version an

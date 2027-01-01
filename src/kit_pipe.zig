@@ -154,6 +154,8 @@ pub const Rule = enum {
     after_bug,
     failure,
     memory,
+    behaviour,
+    tree,
 };
 
 pub const rule_ids = std.EnumArray(Rule, []const u8).init(.{
@@ -176,6 +178,8 @@ pub const rule_ids = std.EnumArray(Rule, []const u8).init(.{
     .after_bug = "after-bug",
     .failure = "failure",
     .memory = "memory",
+    .behaviour = "behaviour",
+    .tree = "tree",
 });
 
 pub const Options = struct {
@@ -201,6 +205,9 @@ pub const Options = struct {
     /// Whether the long run that reads the served app's memory is made:
     /// the rule is in this run, and the run is a long one.
     memory: bool,
+    /// Whether what the kit keeps of its app (`kept_answers`, `kept_project`)
+    /// is written from this run, in place of compared with it.
+    keep_write: bool = false,
     /// A control's planted fault: changes to the copy of the app.
     fault: []const forms.Replace = &.{},
     /// How many requests the long-lived process is asked.
@@ -459,10 +466,120 @@ const Pipe = struct {
         try pipe.malformed(&prng, questions, answers);
         try pipe.route_id(&prng);
         try pipe.says(&prng);
+        pipe.findings.set(.behaviour, try pipe.behaviour());
         if (options.serve) try pipe.served(&prng, &long, questions, answers);
         if (options.memory) pipe.findings.set(.memory, try pipe.memory(questions));
         if (try long.end()) |words| return words;
         return null;
+    }
+
+    /// The rule `tree`: what the build reads out of the adapter's copy of
+    /// the app is what it reads out of every other language's. The build's
+    /// scanner writes `project.generated.zig` for any language: the
+    /// operations, their statuses and routes, the queries the server runs
+    /// itself. It names no file and no language, so two copies that are
+    /// the same app give the same bytes; the kit keeps them once
+    /// (`kept_project`) and every adapter is held to them.
+    fn tree(pipe: *Pipe) !forms.Finding {
+        const arena = pipe.arena;
+        const made = try std.fs.cwd().readFileAlloc(arena, try std.fs.path.join(arena, &.{
+            pipe.copy, build_folder, "project.generated.zig",
+        }), forms.file_size_max);
+        // A build that wrote nothing would equal nothing.
+        assert(made.len > 0);
+        const kept = try pipe.kept_read(kept_project, made);
+        const line = line_differs(made, kept) orelse return .{
+            .verdict = .met,
+            .words = "what the build reads out of its copy of the app (operations, statuses, " ++
+                "routes, the server's queries) is what the kit keeps, app/" ++ kept_project,
+        };
+        return .{ .verdict = .not_met, .words = print(
+            arena,
+            "what the build reads out of its copy of the app is not what the kit keeps: line " ++
+                "{d} of app/{s} is `{s}`, and its own `{s}`",
+            .{ line.number, kept_project, line.b, line.a },
+        ) };
+    }
+
+    /// The rule `behaviour`: the shared tests of the kit's app. Requests of
+    /// a seed of the kit's own, the same in every run, are asked of a fresh
+    /// process, and each answer is the one the kit keeps (`kept_answers`),
+    /// byte for byte: the status, what is saved and the page. The kept
+    /// answers are text a person reads, and are the same for every
+    /// language. Of a request that failed only its class is kept: the rest
+    /// is the language's own words.
+    fn behaviour(pipe: *Pipe) !forms.Finding {
+        const arena = pipe.arena;
+        var prng = stdx.PRNG.from_seed(behaviour_seed);
+        const visitors = pipe.visitors;
+        defer pipe.visitors = visitors;
+
+        try pipe.visitors_make(&prng);
+        var process = Process.start(pipe) catch |err| {
+            return .{ .verdict = .not_met, .words = pipe.start_words(err) };
+        };
+        if (try process.ready_refusal()) |words| {
+            return .{ .verdict = .not_met, .words = pipe.stopped(&process, words) };
+        }
+        var text = std.ArrayList(u8).init(arena);
+        const asked = try arena.alloc(bool, pipe.app.actions.len);
+        @memset(asked, false);
+        for (0..behaviour_requests) |index| {
+            const question = try pipe.question_make(&prng, .any);
+            const name = pipe.app.actions[question.action].name;
+            asked[question.action] = true;
+            const answered = process.ask(&question) catch |err| {
+                return .{ .verdict = .not_met, .words = pipe.stopped(&process, print(
+                    arena,
+                    "request {d} of the shared tests (.{s}) had no answer: {s}",
+                    .{ index + 1, name, process.why(err) },
+                )) };
+            };
+            try text.writer().print("request {d} .{s}\n", .{ index + 1, name });
+            try answer_text(&text, "first", answered.first);
+            if (answered.second) |second| try answer_text(&text, "second", second);
+        }
+        if (try process.end()) |words| return .{ .verdict = .not_met, .words = words };
+        // Tests that left an action out would pass whatever it did.
+        for (asked, 0..) |was, index| assert(was == pipe.action_drawn(index));
+
+        const kept = try pipe.kept_read(kept_answers, text.items);
+        const line = line_differs(text.items, kept) orelse return .{
+            .verdict = .met,
+            .words = print(arena, "{d} requests of the kit's own seed get the answers the kit " ++
+                "keeps, app/{s}, byte for byte", .{ behaviour_requests, kept_answers }),
+        };
+        var request: []const u8 = "";
+        var lines = std.mem.splitScalar(u8, text.items, '\n');
+        var number: u32 = 0;
+        while (lines.next()) |one| {
+            number += 1;
+            if (std.mem.startsWith(u8, one, "request ")) request = one;
+            if (number == line.number) break;
+        }
+        return .{ .verdict = .not_met, .words = print(
+            arena,
+            "{s}: its answer is not the one the kit keeps (app/{s}, line {d}): from byte {d} " ++
+                "it says `{s}`, and the kept one `{s}`",
+            .{ request, kept_answers, line.number, line.at, line.a, line.b },
+        ) };
+    }
+
+    /// A file the kit keeps of its app, in `app/`: written from this run
+    /// when the run is one that keeps (`keep_write`), then read. A kit that
+    /// keeps none has nothing to hold an adapter to, and is the kit's fault.
+    fn kept_read(pipe: *Pipe, name: []const u8, made: []const u8) ![]const u8 {
+        const path = try std.fs.path.join(pipe.arena, &.{ pipe.options.kit, "app", name });
+        if (pipe.options.keep_write) {
+            try std.fs.cwd().writeFile(.{ .sub_path = path, .data = made });
+        }
+        const kept = std.fs.cwd().readFileAlloc(pipe.arena, path, forms.file_size_max) catch |err| {
+            std.debug.panic("kit: {s}: {s}; it is written by -Dkit-report=write", .{
+                path, @errorName(err),
+            });
+        };
+        assert(kept.len > 0);
+        return kept;
     }
 
     /// The rules asked of the adapter's own loop: the app started by its
@@ -1057,8 +1174,9 @@ const Pipe = struct {
             });
         };
         for (options.fault) |change| try pipe.fault_plant(&change);
-        _ = try pipe.copy_build("") orelse return null;
-        return pipe.build_words;
+        if (try pipe.copy_build("") != null) return pipe.build_words;
+        pipe.findings.set(.tree, try pipe.tree());
+        return null;
     }
 
     /// Build `pipe.copy`: the scanner, then the adapter's own command. Null
@@ -1415,17 +1533,24 @@ const Pipe = struct {
 
     /// Any action but the one that throws, most of the time: a process
     /// that has thrown is part of "whatever it answered before".
+    /// Whether an action is one any request may be of.
+    fn action_drawn(pipe: *Pipe, index: usize) bool {
+        const name = pipe.app.actions[index].name;
+        // Asked by its own rule only: a copy of the app may not have it.
+        if (std.mem.eql(u8, name, pipe.app.leaves)) return false;
+        // Asked by its own rule only: what it makes is its request's.
+        if (std.mem.eql(u8, name, pipe.app.limits)) return false;
+        if (std.mem.eql(u8, name, pipe.app.ids)) return false;
+        if (std.mem.eql(u8, name, pipe.app.silent)) return false;
+        // Asked of a served process only, which it ends.
+        if (std.mem.eql(u8, name, pipe.app.ends)) return false;
+        return true;
+    }
+
     fn action_draw(pipe: *Pipe, prng: *stdx.PRNG) u32 {
         while (true) {
             const index: u32 = @intCast(prng.index(pipe.app.actions));
-            // Asked by its own rule only: a copy of the app may not have it.
-            if (std.mem.eql(u8, pipe.app.actions[index].name, pipe.app.leaves)) continue;
-            // Asked by its own rule only: what it makes is its request's.
-            if (std.mem.eql(u8, pipe.app.actions[index].name, pipe.app.limits)) continue;
-            if (std.mem.eql(u8, pipe.app.actions[index].name, pipe.app.ids)) continue;
-            if (std.mem.eql(u8, pipe.app.actions[index].name, pipe.app.silent)) continue;
-            // Asked of a served process only, which it ends.
-            if (std.mem.eql(u8, pipe.app.actions[index].name, pipe.app.ends)) continue;
+            if (!pipe.action_drawn(index)) continue;
             const throws = std.mem.eql(u8, pipe.app.actions[index].name, pipe.app.throws);
             if (!throws or prng.int_inclusive(u8, 3) == 0) return index;
         }
@@ -2522,6 +2647,91 @@ const Process = struct {
 
 /// `[tag][request id: u64 BE][name_len: u16 BE][name]`: a CALL up to its args.
 /// `frame` with 1 to 8 bytes after it that no field of it counts.
+/// The shared tests' seed: the kit's own, and the same in every run, so
+/// that the answers can be kept. Another seed is other requests, and the
+/// kept answers are then written again and read again by a person.
+const behaviour_seed = 0x6b69_7473;
+/// Enough that each action any request may be of is asked several times
+/// (asserted: at least once), and few enough that a person reads them all.
+const behaviour_requests = 64;
+const kept_answers = "answers.txt";
+const kept_project = "project.txt";
+
+/// One answer as the kit keeps it: a line of text, each byte that is not
+/// a printable character written `\xNN`, and a backslash doubled.
+fn answer_text(text: *std.ArrayList(u8), which: []const u8, answer: []const u8) !void {
+    try text.writer().print("  {s}: ", .{which});
+    if (answer.len >= 2 and answer[0] == flag_failure) {
+        try text.writer().print("failed, class {d}\n", .{answer[1]});
+        return;
+    }
+    for (answer) |byte| {
+        if (byte == '\\') {
+            try text.appendSlice("\\\\");
+        } else if (byte >= 0x20 and byte < 0x7f) {
+            try text.append(byte);
+        } else {
+            try text.writer().print("\\x{x:0>2}", .{byte});
+        }
+    }
+    try text.append('\n');
+}
+
+/// Where two texts first differ: the line's number, the byte in it, and
+/// some of each from there. Null when they are the same.
+fn line_differs(a: []const u8, b: []const u8) ?struct {
+    number: u32,
+    at: usize,
+    a: []const u8,
+    b: []const u8,
+} {
+    if (std.mem.eql(u8, a, b)) return null;
+    var a_lines = std.mem.splitScalar(u8, a, '\n');
+    var b_lines = std.mem.splitScalar(u8, b, '\n');
+    var number: u32 = 0;
+    while (true) {
+        number += 1;
+        const a_line = a_lines.next();
+        const b_line = b_lines.next();
+        if (a_line == null and b_line == null) unreachable;
+        const one = a_line orelse "(nothing)";
+        const other = b_line orelse "(nothing)";
+        if (a_line != null and b_line != null and std.mem.eql(u8, one, other)) continue;
+        const at = std.mem.indexOfDiff(u8, one, other) orelse 0;
+        return .{
+            .number = number,
+            .at = at,
+            .a = one[at..@min(one.len, at + differs_shown_max)],
+            .b = other[at..@min(other.len, at + differs_shown_max)],
+        };
+    }
+}
+
+/// How much of each text a difference shows: a line of a report.
+const differs_shown_max = 48;
+
+test "kit: an answer is kept as text, and a difference names its line" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+
+    var text = std.ArrayList(u8).init(arena_state.allocator());
+    try answer_text(&text, "first", "\x00ok\\<p>\xff");
+    try answer_text(&text, "second", &.{ flag_failure, 2, 'w', 'h', 'y' });
+    try std.testing.expectEqualStrings(
+        "  first: \\x00ok\\\\<p>\\xff\n  second: failed, class 2\n",
+        text.items,
+    );
+
+    try std.testing.expect(line_differs("a\nb\n", "a\nb\n") == null);
+    const differs = line_differs("a\nbcd\n", "a\nbxd\n").?;
+    try std.testing.expectEqual(2, differs.number);
+    try std.testing.expectEqual(1, differs.at);
+    try std.testing.expectEqualStrings("cd", differs.a);
+    try std.testing.expectEqualStrings("xd", differs.b);
+    // One that ends early differs where it ends.
+    try std.testing.expectEqual(3, line_differs("a\nb", "a\nb\nc").?.number);
+}
+
 fn more(arena: std.mem.Allocator, frame: []const u8, prng: *stdx.PRNG) ![]u8 {
     const longer = try arena.alloc(u8, frame.len + 1 + prng.int_inclusive(u8, 7));
     stdx.copy_disjoint(.inexact, u8, longer, frame);

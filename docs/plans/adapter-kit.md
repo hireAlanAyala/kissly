@@ -259,15 +259,24 @@ is built it stays in the report as NOT CHECKED.
   and by hand (`-Dkit-long`), not in the quick gates, and a run that
   leaves it out prints NOT CHECKED with the reason, never met: the kept
   report is then compared with that one line taken from the kept file.
-- **`behaviour`.** The kit's app has shared tests of what its pages say,
-  written once and run against every language's copy.
-- **`tree`.** The build's output for the kit's app is compared between two
-  languages; it waits for the second language's copy.
+- **`behaviour` (built).** 64 requests of the kit's own seed, asked of a
+  fresh process; each answer is the one kept in
+  `packages/kit/app/answers.txt`, byte for byte (of a failure, its class
+  only). Two controls: a page's words changed, another value saved.
+  Known to be strict: the order of a JSON object's names is part of the
+  bytes, so a second language must write them as the app does.
+- **`tree` (built).** The scanner's `project.generated.zig` for the
+  adapter's copy is the one kept in `packages/kit/app/project.txt`: it
+  names no file and no language. One control: one SQL text changed.
 - **`everything`.** The kit's app grows a worker, a cron, a live page and
   a packed file, each asked as the requests are.
-- **`one-list`.** Every name a developer can use is on
-  `packages/vectors/surface.json`, and each adapter prints its names for
-  the kit to compare.
+- **`one-list` (built).** The kit asks the repository's check of the one
+  list (`src/scripts/surface_check.ts --kit=<sdk>`), which reads an SDK by
+  its language's compiler: nothing is the adapter's word. A kept
+  exception is not met like any other difference, so TypeScript is NOT
+  MET here for `match_route`, until the owner says whether it stays.
+  Controls in the check's own test and the kit's unit tests: a call on
+  no row, a kept exception, a reader that read nothing, no reader.
 - **`messages`.** Each build message names the developer's file and line;
   it waits for a second language's messages.
 - **An unreadable CALL and a worker's process over shared memory**: asked

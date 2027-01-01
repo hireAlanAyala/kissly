@@ -289,6 +289,27 @@ export function directoriesCheck(directories: string[]): string[] {
   return said;
 }
 
+/** What the adapter kit is told of one SDK (`--kit=<directory under
+ *  packages/>`; `src/kit_forms.zig`, `surface_finding`, reads it): how
+ *  many calls it has, and each way it is not the list, an exception or
+ *  not. To the kit an exception is a difference like any other: it names
+ *  what an adapter does not meet, whatever the reason. A line a call: the
+ *  call's own text, never a file's line, which moves. */
+export function kitLines(
+  sdk: string, list: List, surface: Surface | null, exceptions: Exception[],
+): string[] {
+  if (surface === null) return [`kit: no reader for ${sdk}`];
+  const lines = [`kit: calls ${surface.calls.length}`];
+  for (const text of surface.refused) lines.push(`kit: refused ${text.split("\n")[0]}`);
+  const excepted = new Set(
+    exceptions.flatMap(({ kind, calls }) => calls.map((call) => `${kind} ${call}`)));
+  for (const found of compare(list, surface)) {
+    const kept = excepted.has(`${found.kind} ${found.call}`) ? " (a kept exception)" : "";
+    lines.push(`kit: ${found.kind} ${found.call}${kept}`);
+  }
+  return lines;
+}
+
 async function main(): Promise<void> {
   const root = process.cwd();
   if (!existsSync(join(root, list_path))) {
@@ -296,6 +317,13 @@ async function main(): Promise<void> {
   }
   const list = listRead(readFileSync(join(root, list_path), "utf8"));
   const exceptions = exceptionsRead(readFileSync(join(root, exceptions_path), "utf8"));
+  const kit = process.argv.find((argument) => argument.startsWith("--kit="))?.slice(6);
+  if (kit !== undefined) {
+    const read = Object.hasOwn(sdks, kit) ? sdks[kit] : null;
+    const surface = read === null ? null : await read(root);
+    for (const line of kitLines(kit, list, surface, exceptions[kit] ?? [])) console.log(line);
+    return;
+  }
   const directories = readdirSync(join(root, "packages"), { withFileTypes: true })
     .filter((entry) => entry.isDirectory()).map((entry) => entry.name);
   const said = directoriesCheck(directories);

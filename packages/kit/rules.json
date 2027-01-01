@@ -230,10 +230,9 @@
       "id": "behaviour",
       "kind": "checked",
       "class": "correctness",
-      "rule": "the kit's app, written in it, passes the shared tests",
-      "planted": "by the kit's controls",
-      "tested": false,
-      "owed": "the shared tests of the kit's app are not written yet"
+      "rule": "the kit's app, written in it, passes the shared tests: requests of the kit's own seed get the answers the kit keeps (app/answers.txt), byte for byte",
+      "planted": "by the kit: copies of the app with one page's words changed, and with another value saved",
+      "tested": true
     },
     {
       "id": "failure",
@@ -279,10 +278,9 @@
       "id": "tree",
       "kind": "checked",
       "class": "correctness",
-      "rule": "the build's output for the kit's app equals every other adapter's",
+      "rule": "the build's output for the kit's app equals every other adapter's: what the build reads out of its copy (operations, statuses, routes, the server's queries) is what the kit keeps (app/project.txt)",
       "planted": "by the kit: one SQL text changed",
-      "tested": false,
-      "owed": "no second language has built the kit's app yet, and nothing compares two builds"
+      "tested": true
     },
     {
       "id": "everything",
@@ -297,10 +295,9 @@
       "id": "one-list",
       "kind": "checked",
       "class": "correctness",
-      "rule": "every name a developer can use is on the one list of all languages (packages/vectors/surface.json); a name on no row is not met",
-      "planted": "by the kit's controls",
-      "tested": false,
-      "owed": "the list does not cover every name yet, and no adapter prints its names"
+      "rule": "every name a developer can use is on the one list of all languages (packages/vectors/surface.json), read by its language's compiler; a name on no row is not met, a kept exception too",
+      "planted": "by the list's own check: a call on no row, a kept exception, a reader that read nothing",
+      "tested": true
     },
     {
       "id": "benchmark",

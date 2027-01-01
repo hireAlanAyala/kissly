@@ -12,7 +12,8 @@
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  compare, directoriesCheck, exceptionsRead, exceptions_path, list_path, listRead, unexcepted,
+  compare, directoriesCheck, exceptionsRead, exceptions_path, kitLines, list_path, listRead,
+  unexcepted,
   type Exception, type Surface,
 } from "./surface_check.js";
 import { rustSurface } from "./surface_rust.js";
@@ -330,6 +331,23 @@ function others(): void {
   expect("a key of the list's nothing reads",
     refusal(listed('"options": {', '"optional": {}, "options": {')),
     ["its keys are about,objects,optional,options"]);
+  // What the adapter kit is told (`--kit=<sdk>`), for its rule `one-list`.
+  const made_up: Surface = {
+    calls: [{ object: "page", method: "made_up", arguments: [], at: "nowhere:1" }],
+    options: {}, refused: [],
+  };
+  const extras = (lines: string[]) => lines.filter((line) => line.startsWith("kit: extra"));
+  expect("the kit is told of a call on no row",
+    extras(kitLines("some", list, made_up, [])), ["kit: extra page.made_up"]);
+  expect("the kit is told of a kept exception as of any other difference",
+    extras(kitLines("some", list, made_up,
+      [{ kind: "extra", calls: [extras(kitLines("some", list, made_up, []))[0].slice(11)],
+        reason: "kept" }])),
+    ["(a kept exception)"]);
+  expect("the kit is told how many calls were read",
+    kitLines("some", list, made_up, []).slice(0, 1), ["kit: calls 1"]);
+  expect("the kit is told when a directory has no reader",
+    kitLines("some", list, null, []), ["kit: no reader for some"]);
   expect("an exception with no reason",
     refusal(() => exceptionsRead('{"ts":[{"kind":"extra","calls":["a()"],"reason":""}]}')),
     ["an exception is {"]);
