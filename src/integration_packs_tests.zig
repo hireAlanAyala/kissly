@@ -60,7 +60,7 @@ const Server = struct {
         server.child = try server.shell.spawn(.{}, "sh -c {script}", .{ .script = script });
         for (0..1500) |_| {
             const arena = server.shell.arena.allocator();
-            const text = std.fs.cwd().readFileAlloc(arena, port_path, 16) catch "";
+            const text = std.fs.cwd().readFileAlloc(arena, port_path, 64 * 1024) catch "";
             if (std.mem.indexOfScalar(u8, text, '\n')) |end| {
                 server.port = try std.fmt.parseInt(u16, text[0..end], 10);
                 return;
