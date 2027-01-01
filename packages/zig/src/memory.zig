@@ -350,7 +350,21 @@ pub fn untouched() bool {
         statements_used == 0 and page_used == 0 and refused() == null and
         dispatches_used == 0 and dispatches_count == 0 and dispatching == .closed and
         refusal.text_size == 0 and deletes_used == 0 and deletes_count == 0 and
-        packs.len == 0 and stdx.zeroed(&deletes) and
-        stdx.zeroed(&arena.buffer) and stdx.zeroed(&statements) and stdx.zeroed(&page) and
-        stdx.zeroed(&dispatches) and stdx.zeroed(&refusal.text_buffer);
+        packs.len == 0 and zeros(&deletes) and
+        zeros(&arena.buffer) and zeros(&statements) and zeros(&page) and
+        zeros(&dispatches) and zeros(&refusal.text_buffer);
+}
+
+/// Whether `bytes` are all zero, 64 at a time. The tests ask it of all the
+/// memory after each of 20,000 CALLs, and a byte at a time (`stdx.zeroed`)
+/// took a build that is not optimized past a test's five minutes on Arm.
+fn zeros(bytes: []const u8) bool {
+    const size = 64;
+    const whole = bytes.len - bytes.len % size;
+    var at: usize = 0;
+    while (at < whole) : (at += size) {
+        const chunk: @Vector(size, u8) = bytes[at..][0..size].*;
+        if (@reduce(.Or, chunk) != 0) return false;
+    }
+    return stdx.zeroed(bytes[whole..]);
 }

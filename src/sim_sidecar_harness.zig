@@ -2722,6 +2722,18 @@ pub const TestHarness = struct {
         } else @panic("worker_process_close_read: the server did not read the close");
     }
 
+    /// The worker process `process` says it is leaving (the core's
+    /// `leave`): its socket is shut down, and the server's IO has not
+    /// read that yet. The process lives on, to store its last answer.
+    pub fn worker_process_leave(h: *TestHarness, process: u64) void {
+        assert(process != 0);
+        const worker: *SimWorkerProcess = for (h.workers) |*worker| {
+            if (worker.process == process) break worker;
+        } else unreachable;
+        assert(worker.connected());
+        worker.disconnect();
+    }
+
     pub fn worker_process_close(h: *TestHarness, process: u64) void {
         assert(process != 0);
         const live: ?*SimWorkerProcess = for (h.workers) |*worker| {
