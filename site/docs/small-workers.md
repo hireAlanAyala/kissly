@@ -8,34 +8,15 @@ An action can't wait. A worker can. Use one to charge a card, send an email or c
 
 **Ask.** Save what you know, then start the worker.
 
-```ts
-// [handle] .create_order
-db.execute(`INSERT INTO orders (id, total, payment)
-  VALUES (?1, ?2, 'charging')`, [ctx.id, total], { rows: 1 });
-worker.charge_payment(ctx.id, { amount: total, key: ctx.id });
-return "ok";
-```
+<!--CODE small_workers_ask-->
 
 **Carry.** Make the call and hand on the answer, whatever it is.
 
-```ts
-// [worker] .charge_payment
-// timeout 30s
-// failed .payment_unknown
-export async function charge_payment(ctx) {
-  const answer = await bank.charge(ctx.data.amount, { key: ctx.data.key });
-  action.payment_answered(ctx.id, answer);
-}
-```
+<!--CODE small_workers_carry-->
 
 **Decide.** Read the answer in an action, where your tests can reach it.
 
-```ts
-// [handle] .payment_answered
-if (ctx.data.status === "succeeded") return paid(ctx, db);
-if (ctx.data.status === "declined") return declined(ctx, db);
-return unknown(ctx, db);
-```
+<!--CODE small_workers_decide-->
 
 ## Keep the worker small
 

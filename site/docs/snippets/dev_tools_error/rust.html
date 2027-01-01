@@ -1,0 +1,7 @@
+<div class="codehilite"><pre><span class="er">error[K012]</span><span class="eb">: prefetch only runs queries</span>
+<span class="ep">  --&gt;</span> src/todos.rs:14:5
+<span class="ep">   |</span>
+<span class="ep">14 |</span>     <span class="n">db</span><span class="p">.</span><span class="n">save</span><span class="p">(</span><span class="n">todo</span><span class="p">);</span>
+<span class="ep">   |</span>     <span class="er">^^^^^^^^^^^^^ this saves to the database</span>
+<span class="ep">   |</span>
+<span class="ep">   =</span> <span class="eh">help</span>: move it into <span class="c1">`// [handle] .add_todo`</span></pre></div>

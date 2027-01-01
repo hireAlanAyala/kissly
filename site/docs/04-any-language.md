@@ -6,7 +6,7 @@ Here's the same action in each:
 
 <!--LANGS add_todo-->
 
-These docs use Rust, but every idea on every page holds in any language.
+Every idea in these docs holds in any language.
 
 ## Mix languages in one project
 
