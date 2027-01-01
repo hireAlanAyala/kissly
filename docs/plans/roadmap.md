@@ -71,6 +71,7 @@ The owner decides when 0.1.0 is released, and who the person is.
 | **A shorter file for agents who work on Kissly** | owner, 2026-12-28 | not checked | our-own-practice.md |
 | **Old applications are our tests**, and a newcomer tries each release | owner, 2026-12-28 | not begun | our-own-practice.md |
 | **A stranger attacks each large change**; no test that passes by luck | owner, 2026-12-28 | begun | our-own-practice.md |
+| **The lifecycles are named for who writes an application**: `route`, `read`, `decide`, `render`; `worker` and `cron` stay. In one change with the word "lifecycle" | owner, 2027-01-01 | ruled, not begun | todo.md, "Lifecycle, not phase" |
 | **The live element**: settle it, or say to that person that it is not settled | ours | designed, parked | live-element.md |
 
 ## Open
