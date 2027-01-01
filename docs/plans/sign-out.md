@@ -7,14 +7,32 @@ after its owner signed out (`../internal/cookie-findings.md`).
 "The ruling" holds. The two designs under it are kept for their reasons and
 figures, and where they differ from it, they are wrong.
 
-**One thing waits for the owner:** how a developer writes the length of a sign-in.
-Proposed: `session: { signIn: user_id, for: "30d" }`, required, at most 30 days.
+**The length of a sign-in is the application's, and may differ between users**
+(owner, 2027-01-01: "sign in should be programmable in the syntax in a way that
+can differ between users. Maybe configurable in the db"). So `for` is required and
+takes any value, a text written out or one worked out from a row:
+
+```ts
+// The same for everybody.
+return { status: "ok", session: { signIn: account.id, for: "30d" } };
+
+// Each account its own: a column of the application's, which an admin page changes.
+return { status: "ok", session: { signIn: account.id, for: account.signed_in_for } };
+```
+
+- The build asks that `for` is there. Its value is checked when it runs, by the SDK
+  and again by the server: a whole number with `m`, `h` or `d`, from one minute to
+  30 days. Another value fails the action and nothing is saved.
+- Kissly keeps no setting of its own for it. The column is the application's, and the
+  guide shows it with a `CHECK` that takes only the lengths the application offers.
+- It holds from the sign-in on. Changing the column changes the next sign-in, not one
+  that stands; to end those, `{ revoke: account.id }`. The guide says so.
 
 - [ ] The server remembers sign-outs by browser, and looks again at who asks when
   an action takes its turn. With it, the fault where nobody can sign in after a
   revoke and a clock set back.
-- [ ] A sign-in says how long it lasts. Breaking, so before the first outside
-  developer.
+- [ ] A sign-in says how long it lasts, as above, in every language. Breaking, so
+  before the first outside developer.
 - [ ] The cookie gets a version: read in one release, written in the next.
 - [ ] Pages a second for a signed-in person, before and after: nothing may be lost.
 - [ ] The guide's page on sessions: a phone's application carries the same cookie
@@ -58,7 +76,7 @@ Proposed: `session: { signIn: user_id, for: "30d" }`, required, at most 30 days.
 **Changed:**
 
 1. **No cookie is written again by itself**, under another key or in another version. Both advisers found it: an old key's forged and backdated cookie would come back signed by the new one; and a page asked for before a sign-in would answer after it with the old identity. The old form is only read.
-2. **How long, and not until when.** The developer writes a length; the server adds it to its own stamp. A time could be in the past or mix two clocks. The stamp and 30 days are checked beside it at every reading. The spelling is the owner's.
+2. **How long, and not until when.** The developer writes a length; the server adds it to its own stamp. A time could be in the past or mix two clocks. The stamp and 30 days are checked beside it at every reading. The spelling: above.
 3. **Two keys wait.** After a leak, replacing the key already does what is needed. When they are built: both verify, nothing is rewritten, and "before the change" is counted from the later of the clock and the newest stamp.
 4. **A stranger's cookie has no end today** (its stamp is not checked), so version 1 is not gone after 30 days: dropping it loses strangers' baskets. Reading it stays until that is decided.
 5. **Going back a release** would make everybody a stranger: the release that first reads version 2 comes before the one that writes it.

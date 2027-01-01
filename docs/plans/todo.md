@@ -817,9 +817,9 @@ Found by reading every message of the owner's since 25 December.
 - [ ] OWNER: **may a live site keep its recent successful requests, for a limited time?** A
   wrong answer that was no failure cannot be replayed today, and the landing page's
   own example is one. It is customers' data, so both advisers look at that first.
-- [ ] OWNER: **does the compiler keep its facts in one SQLite file and read again only
-  the files that changed?** Measured since 1 January; the result goes in
-  `../internal/experiments.md` when it is whole.
+- [ ] **Does the compiler keep its facts in one SQLite file and read again only the files
+  that changed?** The owner, 2027-01-01: wait for the experiment and the advisers, then
+  settle it without asking. The result goes in `../internal/experiments.md`.
 - [ ] **The guide says where the state of one tab goes** (owner, 2026-12-31: "all tabs get
   their own id?"). A filter goes in the address, an open menu stays in the page, a
   half-finished order is a row with its own id. Never one "currently open" for each
@@ -830,8 +830,11 @@ Found by reading every message of the owner's since 25 December.
 - [ ] Essay: types catch typing mistakes, checks guard the business (owner,
   2026-12-31). A draft was made; its title is the owner's.
 - [ ] Essay: "Your software is guessing" (owner, 2027-01-01). Drafted, not on the site.
-- [ ] OWNER: does the site send totals for each essay, opened and finished, with no name
-  and no cookie? Today it is kept only in the reader's browser.
+- [ ] **The site tells us how many open and how many finish each essay** (owner,
+  2027-01-01: "Yes to us"). Totals only: the essay's name and which of the two, with no
+  name, cookie, address or id kept. The page already knows both (`essay_read` in
+  `site/docs/template.html`); missing is a place that counts. `site/docs/STRUCTURE.md`
+  says today that nothing is sent: that changes in the same commit.
 - Parked by the owner, 2026-12-29, not to be raised: the essay on intertwined logic.
 - Later, only asked about: one standby copy of the server that takes over when the
   machine dies; and a worker that says how many of it may run at once.
