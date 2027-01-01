@@ -179,6 +179,7 @@ const list_notes = Source{ .name = "list_notes", .source = imports ++
     \\}
     \\
     \\// [handle] .list_notes
+    \\export function handle(): string { return "ok"; }
     \\
     \\// [render] .list_notes
     \\export function render(ctx: RenderContext, page: Page): void {
