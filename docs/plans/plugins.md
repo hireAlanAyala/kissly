@@ -93,6 +93,13 @@ copy is the project's code: an AI rewrites its SQL.
 Turned down: a layer that hides which database it is, and a rule that authors
 write only SQL that other databases take too. Nothing could check such a rule.
 
+## What they are for (owner, 2026-12-31)
+
+**"Need a function? Use a package. Need a service? Use its API. Want a whole feature you
+can change? Copy a plugin."** Plugins are optional: people always have their language's
+packages and any API. A feature that needs its own tables and its own pages, such as
+comments or a blog, is what a plugin is for.
+
 ## The order it is built in
 
 Each waits for the one above.

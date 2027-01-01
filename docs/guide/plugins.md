@@ -1,7 +1,10 @@
 # Plugins: a whole feature, copied in
 
-**A plugin is a folder of actions, tables and tests that you copy into your
-project.** Sign-in, comments, a checkout. There is no package manager and no
+**Need a function? Use a package. Need a service? Use its API. Want a whole feature
+you can change? Copy a plugin.**
+
+A plugin is a folder of actions, tables and tests that you copy into your
+project: sign-in, comments, a blog. You never need one. There is no package manager and no
 command: from the copy on, it is your code.
 
 There is no official plugin yet. One written in TypeScript works today, in a
