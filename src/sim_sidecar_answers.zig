@@ -1000,6 +1000,61 @@ fn slot_of(h: *TestHarness, client: usize) ?*const Server.PipelineSlot {
     return null;
 }
 
+test "large page: with a buffer free, the answer behind a large page is read in the same look" {
+    // A look ends early only when no buffer is free. A large page
+    // whose send was queued in this pass is no reason by itself: the
+    // answer behind it would be a turn of the loop late for nothing.
+    comptime assert(pool_count == 2);
+    comptime assert(constants.pipeline_slots_max == 2);
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    h.connect_sidecar();
+
+    var large = try page_only(100_000);
+    defer large.deinit();
+
+    var small = try page_only(100);
+    defer small.deinit();
+
+    // The large page on the first slot, a small one on the second,
+    // both answered before the server looks.
+    h.connect_http();
+    h.connect_http_b();
+    h.io.inject_get(TestHarness.http_slot, "/products/aabbccdd11223344aabbccdd11223344");
+    h.run_server_until(sidecar_harness.one_slot_handle_pending);
+    h.io.inject_get(TestHarness.http_slot_b, "/products/bbccddee22334455bbccddee22334455");
+    h.run_server_until(sidecar_harness.two_slots_handle_pending);
+    try std.testing.expectEqual(&h.server.pipeline_slots[0], slot_of(&h, TestHarness.http_slot).?);
+    _ = h.sidecar.call_hold(1);
+    h.sidecar.handle_result_data = large.data();
+    h.sidecar.tick();
+    h.sidecar.call_release(1);
+    h.sidecar.handle_result_data = small.data();
+    h.sidecar.tick();
+    h.sidecar.handle_result_data = null;
+
+    // One look: the large page's send is queued in this pass and holds
+    // one buffer of two, and the small answer is read all the same.
+    try std.testing.expectEqual(pool_count, pool_free(&h));
+    look(&h);
+    try std.testing.expectEqual(pool_count - 1, pool_free(&h));
+    try std.testing.expect(!h.server.response_pool.queued.empty());
+    try std.testing.expect(!h.server.response_pool.returns_soon(h.io.passes));
+    try std.testing.expectEqual(@as(u32, 0), sidecar_harness.slots_in_stage(&h, .handle_pending));
+    try std.testing.expectEqual(CommitStage.idle, h.server.pipeline_slots[0].stage);
+    try std.testing.expectEqual(CommitStage.idle, h.server.pipeline_slots[1].stage);
+    try std.testing.expectEqual(@as(u8, 0), h.server.response_pool.take_from);
+
+    const resps = h.wait_both_responses() orelse return error.TestUnexpectedResult;
+    try resps.a.expect_ok();
+    try resps.b.expect_ok();
+    try std.testing.expectEqual(@as(usize, 100_000), resps.a.body.len);
+    try std.testing.expectEqual(@as(usize, 100), resps.b.body.len);
+    tick_until(&h, pool_count, response_sending);
+}
+
 test "large page: a send that never completes ends one look early, and holds no answer back" {
     // One visitor: a buffer with a slow reader, and a page asked on a
     // connection that takes nothing at all, so that no completion ever

@@ -129,10 +129,10 @@ pub const ResponsePool = struct {
     pub fn release(pool: *ResponsePool, buffer: *Buffer) void {
         const index = pool.index_of(buffer);
         assert(pool.busy.is_set(index));
+        // No send is out with it: a send's first completion is run
+        // (`send_returned`) before anything gives its buffer back.
+        assert(!pool.queued.is_set(index));
         pool.busy.unset(index);
-        // A send that failed, or whose connection closed, before its
-        // first completion: nobody waits for a free buffer.
-        pool.queued.unset(index);
         // TB's `unref` does the same: whoever reads a buffer after
         // giving it back reads garbage, in the builds that check.
         if (constants.verify) @memset(buffer, undefined);
