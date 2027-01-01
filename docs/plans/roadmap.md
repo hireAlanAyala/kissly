@@ -169,6 +169,7 @@ After the foundation. The list of plugins wanted is in `plugins.md`, "The plugin
 
 | What a user gets | Asked | Now | Page |
 |---|---|---|---|
+| Each place where our commit is weaker than TigerBeetle's, looked at again. The five rows below are most of them | owner, 2027-01-01 | written down | todo.md, "The commit, beside TigerBeetle's" |
 | **"Saved" means it survives a power cut.** Until then the last seconds can go; a killed server loses nothing | owner, 2026-12-28: after the first people, before anyone runs a business on it | designed, reviewed twice | when-a-save-is-saved.md |
 | **One lasting copy**: the database, and no log that grows for ever. Sooner when a site nears a million saves a day | owner, 2026-12-29 | designed | one-durable-thing.md |
 | **No worker is lost**: they are rows | owner, 2026-12-27 | designed | workers-places-and-lost-work.md |

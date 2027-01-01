@@ -727,6 +727,74 @@ Kissly (measured since 1 January), because that says where the rules live.
 - [ ] **`kissly dev` says when a list came back exactly as long as its `LIMIT`.** Rows
   past it are dropped in silence today.
 
+## The commit, beside TigerBeetle's: revise each difference (owner, 2027-01-01)
+
+The differences, and what can go wrong: `../internal/decision-divergences.md`, "The
+commit". In the order of what they can cost a user:
+
+- [ ] **A fault at a start, which could damage a database: make it happen first.**
+  After a failed write to the disk and a restart, a power cut during SQLite's tidying
+  could leave a damaged file, not only lost saves. Read in the source, never
+  reproduced (`when-a-save-is-saved.md`, "A start, afterwards").
+- [ ] **"Saved" is said when it is on the disk.** Designed; its cost is to be measured
+  on a good disk first. Before anyone takes payments with Kissly.
+- [ ] **A save and the worker it asks for stand or fall together**: the worker is a
+  row, and its start waits for the disk (`workers-places-and-lost-work.md`).
+- [ ] **A query that runs too long is stopped.** The cost of looking is measured first.
+- [ ] **No other program writes while the server runs.** Needs a design.
+- [ ] **Damage in the database file is found.** Not designed. First question: what a
+  checksum for each page costs, and when to look.
+- [ ] Several writes in one trip: "Writes", above.
+- [ ] Look again at what we chose on purpose, and say if it still holds: a request
+  that comes twice runs twice; reads run beside writes.
+- [ ] **The rest of `decision-divergences.md` is brought up to date**: it still
+  describes a server with its data in memory.
+
+## Worker mocks: `// [worker-mock] .name` (ruled by the owner, 2027-01-01)
+
+This is the answer to "A worker that runs during a test", above.
+
+- [ ] Each worker has a mock in the application: a function that runs in its place in
+  tests and under `kissly dev`, and names an action as the real one does. The build
+  asks for it.
+- [ ] A test says `ends as mocked` where it does not say how the worker ended.
+- [ ] `kissly dev --real=<name>` runs the real worker.
+- [ ] `kissly check` ends workers as mocked in the requests it makes up itself, shown by
+  a planted fault that is found that way.
+- It waits for the rule that a worker always names an action.
+
+## Found by making projects as large as the limits allow (2027-01-01)
+
+On rented machines, generated projects up to 1,000 actions. First findings:
+
+- [ ] **A Zig project of 1,000 actions does not build**, though the limit allows it:
+  1,190 lines of the compiler's own errors, from loops in `packages/zig/src`
+  (`action_check.zig`, `adapter.zig`, `worker.zig`) that do not raise the compiler's
+  allowance. The test of the limits uses a TypeScript project only: add Zig and Rust.
+- [ ] **`kissly check` slows with tests times actions.** At 1,000 actions 200 tests take
+  185 seconds, in the check program itself. Profile it, then mend it.
+
+## Small ones, found while building (2027-01-01)
+
+- [ ] **Kissly's cache on a user's computer never shrinks**: 42 GB in `~/.cache/kissly`
+  after a few weeks here. It should clear what was not used for a while, by itself.
+- [ ] **One `.zig` helper in `src/` turns TypeScript's build off**, and nothing says so
+  (`many-languages.md`).
+- [ ] **A server told to stop took over 5 seconds once**, under load (the test "a stop
+  for an update answers every save, or never began it"). The test should say the time
+  and what was still open.
+- [ ] **A build error about a file's ending says `.ts`, and speaks of JSX, in every
+  project** (`annotation_folders.zig`). Say the project's own ending.
+- [ ] **Some errors are named for one language** (`zig_handle_left_out`,
+  `worker_names_zig_action`, `action_in_two_languages`). Neutral names.
+- [ ] `annotation_audit.zig` says asserts are not listed for Zig only; Rust's are not
+  either.
+- [ ] The page of build errors shows another language's "help" and not its "why".
+- [ ] A missing C linker is said in Rust's compiler's words: ask for `cc` as for cargo.
+- [ ] The kit counts 61 calls that are kept exceptions as "not met": show them apart.
+- [ ] Rust, what is left after its first release: packed files, `kissly benchmark`,
+  `leave_behind`.
+
 ## Languages in the scanner: a rename, when no branch is open (2027-01-01)
 
 Found while Rust was added. Two words of the scanner's table of languages
