@@ -25,6 +25,7 @@ pub const ReadDb = adapter.worker.ReadDb;
 pub const worker = adapter.worker.workers;
 /// `t.action.<name>(id, data)`: a worker names the action its run ends in.
 pub const action = adapter.worker.named;
+pub const pack = adapter.packs.pack;
 
 pub const Storage = adapter.storage.Storage;
 pub const Db = adapter.storage.Db;

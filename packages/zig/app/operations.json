@@ -9,5 +9,6 @@
   "count_words": 7,
   "job_counted": 8,
   "job_failed": 9,
-  "sweep_jobs": 10
+  "sweep_jobs": 10,
+  "keep_file": 11
 }

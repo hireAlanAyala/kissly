@@ -136,6 +136,78 @@ pub fn uses_check(
     }
 }
 
+/// What a Zig file does with packed files, as the build needs it to know:
+/// a project that takes or shows them has a server with a store, and one
+/// that deletes them is started with the days they are kept.
+pub const PacksUse = struct {
+    /// `ctx.packs`, `page.pack` or the SDK's `pack`: written anywhere.
+    used: bool = false,
+    /// `t.pack.delete(...)`, each with the action whose handle it is in,
+    /// null in a helper.
+    deletes: []const ?[]const u8 = &.{},
+};
+
+const packs_word = "packs";
+const pack_word = "pack";
+const pack_delete_word = "delete";
+
+pub fn packs_use(
+    arena: std.mem.Allocator,
+    file_index: u16,
+    source: []const u8,
+    annotations: []const Annotation,
+) error{OutOfMemory}!PacksUse {
+    // Most files have no such word: they are not parsed again.
+    if (std.mem.indexOf(u8, source, pack_word) == null) return .{};
+    var tree = try Ast.parse(arena, try arena.dupeZ(u8, source), .zig);
+    defer tree.deinit(arena);
+
+    if (tree.errors.len > 0) return .{};
+    var use: PacksUse = .{};
+    var deletes = std.ArrayList(?[]const u8).init(arena);
+    for (tree.nodes.items(.tag), 0..) |tag, index| {
+        if (tag != .field_access) continue;
+        const node: Node.Index = @intCast(index);
+        const member = tree.tokenSlice(tree.nodes.items(.data)[node].rhs);
+        if (std.mem.eql(u8, member, packs_word)) use.used = true;
+        if (!std.mem.eql(u8, member, pack_word)) continue;
+        use.used = true;
+        if (!sdk_member_is(&tree, node, pack_word)) continue;
+        const called = member_called(&tree, node) orelse continue;
+        if (!std.mem.eql(u8, called.text(source), pack_delete_word)) continue;
+        try deletes.append(for (annotations) |*ann| {
+            if (ann.phase != .execute or ann.file_index != file_index) continue;
+            if (ann.binding != .function) continue;
+            const body_start = ann.binding.function.body.start;
+            const declaration = function_find(&tree, body_start) orelse continue;
+            if (own_code(&tree, declaration, node)) break ann.operation;
+        } else null);
+    }
+    use.deletes = deletes.items;
+    return use;
+}
+
+test "packs_use: what a Zig file does with packed files" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const sdk = "const t = @" ++ "import(\"" ++ product.package ++ "\");\n";
+    const none = sdk ++ comptime handle_source("    _ = db;");
+    const taken = sdk ++ comptime handle_source("    _ = ctx.packs.photo;");
+    const shown = sdk ++ comptime handle_source("    page.pack(name, .{});");
+    // In no handle of the scan: a helper's.
+    const deleted = sdk ++ comptime handle_source("    t.pack.delete(name, .{});");
+    // Another `pack`'s `delete` is not the SDK's.
+    const other = sdk ++ comptime handle_source("    ctx.pack.delete(name, .{});");
+    inline for (.{ none, taken, shown, deleted, other }, 0..) |source, index| {
+        const use = try packs_use(arena, 0, source, &.{});
+        try std.testing.expectEqual(index > 0, use.used);
+        try std.testing.expectEqual(@intFromBool(index == 3), use.deletes.len);
+        if (index == 3) try std.testing.expectEqual(null, use.deletes[0]);
+    }
+}
+
 /// The actions a worker's own code names, `t.action.<name>(...)`, in the
 /// order it names them, once each: where each name is in `source`, the
 /// worker's file. None when the file does not parse.

@@ -6,9 +6,10 @@
 //!
 //! Working, not official. It answers a request's CALLs: the two of one
 //! that takes two trips, and the one of one trip, whose rows the server
-//! read before the route ran. A CALL it has no code for is answered with
-//! a failure that says so: an operation a worker submitted, a worker's
-//! run, packed files.
+//! read before the route ran; and those nobody asked for, a cron's and
+//! the prefetch and handle of an action a worker named. A worker's own
+//! run is `worker.zig`'s. A CALL it has no code for is answered with a
+//! failure that says so.
 //!
 //! What a CALL holds, a row, or a visitor sent is never asserted on: it
 //! is refused with a failure's answer, and the process answers the next
@@ -25,6 +26,7 @@ const context = @import("context.zig");
 const encode = @import("encode.zig");
 const json = @import("json.zig");
 const memory = @import("memory.zig");
+const pack_files = @import("packs.zig");
 const Page = @import("page.zig").Page;
 const query_reader = @import("query.zig");
 const Rows = @import("rows.zig").Rows;
@@ -481,10 +483,8 @@ pub fn AdapterType(comptime actions: type) type {
                 return memory.refuse(.call_unreadable, "handle_render: parameters and no route " ++
                     "section", .{});
             }
-            if (packs.len > 0) {
-                return memory.refuse(.call_unreadable, "handle_render: packed files are not " ++
-                    "built in the Zig sidecar", .{});
-            }
+            if (!pack_files.section_check(packs)) return;
+            memory.packs = packs;
             const browser = asked.visitor != 0;
             if (route.len > 0 and !browser) {
                 return memory.refuse(.call_unreadable, "handle_render: a request, and no " ++
@@ -583,6 +583,7 @@ pub fn AdapterType(comptime actions: type) type {
                 .random = .{ .seed = call.asked.seed },
                 .action = @tagName(Action.operation),
                 .call = context.CallOrder.of(call.asked),
+                .packs = pack_files.of(Action.Data, data, memory.packs),
                 .prefetched = prefetched,
                 .status = .ok,
             };
@@ -657,6 +658,8 @@ pub fn AdapterType(comptime actions: type) type {
             whole.pieces = memory.page[0..memory.page_used];
             whole.dispatches_count = memory.dispatches_count;
             whole.dispatches = memory.dispatches[0..memory.dispatches_used];
+            whole.deletes_count = memory.deletes_count;
+            whole.deletes = memory.deletes[0..memory.deletes_used];
             encode.result_begin(frame, request_id, .success);
             encode.handle_answer(frame, whole);
         }

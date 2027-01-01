@@ -18,7 +18,8 @@ types:
   and `start` work: `examples/first-app-zig` with a `.framework` beside its `src/`);
 - for a worker: `kissly check` runs none, a worker's SQL is not held to the schema by
   the build, and `db` given on to a helper is not refused as TypeScript's is;
-- packed files;
+- a worker's own files, `pack(bytes, options)` and `unpack(name, options)`: see "Packed
+  files";
 - the place of a failure, the line to open: it is always empty.
 
 ## Workers
@@ -52,6 +53,25 @@ compile. An error the worker returns is a failed run, and its `// failed` action
 A cron is `// [cron] .<name>` with `// every`, and a prefetch and a handle under their own
 annotations, as in TypeScript. Its `ctx.visitor` is `?u128` too, and null; its id is null
 and its data a struct of no fields. Its handle dispatches as a request's does.
+
+## Packed files
+
+What a request does with files is built; what a worker does is not.
+
+- `ctx.packs` has a field for each text of the action's data, `?[]const u8` too: the file
+  it names, with `name`, `size`, `kind` and `public`, or null when the server does not
+  know the text as a file of its own. `const photo = ctx.packs.photo orelse return .{
+  .status = .not_a_photo };`. A field the data does not have does not compile.
+- `page.pack(name, .{})` answers with the file, and `page.pack(name, .{ .download =
+  "contract.pdf" })` has it saved under that name. It is the whole answer: a piece before
+  it or after it fails the render.
+- `t.pack.delete(name, .{})` in a handle deletes the file with the handle's save. The
+  build reads each use, as it reads TypeScript's, so the server of a project that takes,
+  shows or deletes files has its store.
+- Not built: a worker's `pack(bytes, options)` and `unpack(name, options)`. `t.pack` is
+  the namespace that holds `delete`, and a namespace is not called in Zig, so
+  `t.pack(bytes, options)` cannot be written beside `t.pack.delete`: the name is to be
+  decided. Neither has the client that sends a file's bytes to the store.
 
 A route is given at most four parameters, its path's and its query's together. That is
 the framework's limit and not this adapter's (`max_route_params` in

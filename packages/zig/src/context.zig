@@ -9,6 +9,7 @@ const stdx = @import("stdx");
 
 const json = @import("json.zig");
 const memory = @import("memory.zig");
+const packs = @import("packs.zig");
 const query_reader = @import("query.zig");
 
 /// The operation's randomness, drawn by name from the CALL's seed.
@@ -292,6 +293,9 @@ pub fn HandlerContextType(
         /// This action's name.
         action: []const u8,
         call: ?CallOrder,
+        /// The packed files the data names, a field for each of its
+        /// texts: null for one that names no file of this server.
+        packs: packs.PacksType(Data) = .{},
         prefetched: Prefetch,
         status: Status,
 

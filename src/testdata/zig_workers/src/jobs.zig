@@ -151,7 +151,8 @@ pub fn shown_prefetch(ctx: ShownRequest, storage: *t.Storage) t.Queries(Shown) {
 
 // [handle] .get_job
 pub fn shown_handle(ctx: ShownContext, _: *t.Db) t.HandleResult {
-    return .{ .status = if (ctx.prefetched.job == null) .job_missing else .ok };
+    if (ctx.prefetched.job == null) return .{ .status = .job_missing };
+    return .{ .status = .ok };
 }
 
 // [render] .get_job

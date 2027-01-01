@@ -113,6 +113,7 @@ const actions = struct {
     pub const list_notes = app.list_notes;
     pub const leap = app.leap;
     pub const start_job = app.start_job;
+    pub const keep_file = app.keep_file;
     pub const count_words = if (chosen("worker", "returns"))
         struct {
             pub const worker = mistakes.worker_returns;

@@ -57,6 +57,10 @@ pub const page_size = wire.frame_max;
 pub const dispatches_size = wire.dispatches_per_handle_max *
     (1 + wire.worker_name_max + 2 + wire.worker_args_max);
 
+/// The bytes for the names of the files one handle deletes, as its
+/// answer carries them: `[name_len: u8][name]` each.
+pub const deletes_size = protocol.pack_deletes_max * (1 + protocol.pack_name_max);
+
 /// The most bytes the values of one worker's run take of the machine:
 /// its data, and the rows of every query it asked, which live until it
 /// ends.
@@ -221,6 +225,13 @@ pub var dispatches: [dispatches_size]u8 = @splat(0);
 pub var dispatches_used: u32 = 0;
 pub var dispatches_count: u8 = 0;
 pub var dispatching: Dispatching = .closed;
+/// The files the handle deletes (`packs.zig`).
+pub var deletes: [deletes_size]u8 = @splat(0);
+pub var deletes_used: u32 = 0;
+pub var deletes_count: u8 = 0;
+/// The names of packed files the server vouched for in this CALL: its
+/// own bytes, and none when it came with no file.
+pub var packs: []const u8 = "";
 
 /// A worker's run begins: its values are the machine's from here to
 /// `run_end`. Only a process of workers, and one run at a time.
@@ -324,6 +335,10 @@ pub fn clear() void {
     dispatches_used = 0;
     dispatches_count = 0;
     dispatching = .closed;
+    @memset(deletes[0..deletes_used], 0);
+    deletes_used = 0;
+    deletes_count = 0;
+    packs = "";
     refusal = .{};
     assert(refused() == null);
 }
@@ -334,7 +349,8 @@ pub fn untouched() bool {
     return arena.used == 0 and arena.touched == 0 and run == null and
         statements_used == 0 and page_used == 0 and refused() == null and
         dispatches_used == 0 and dispatches_count == 0 and dispatching == .closed and
-        refusal.text_size == 0 and
+        refusal.text_size == 0 and deletes_used == 0 and deletes_count == 0 and
+        packs.len == 0 and stdx.zeroed(&deletes) and
         stdx.zeroed(&arena.buffer) and stdx.zeroed(&statements) and stdx.zeroed(&page) and
         stdx.zeroed(&dispatches) and stdx.zeroed(&refusal.text_buffer);
 }

@@ -101,11 +101,11 @@ test "refused: a method that is none" {
     );
 }
 
-test "refused: a second trip with a section that is not built" {
+test "refused: a second trip with a section that is not as the server writes it" {
     const Section = enum { params, packs };
     for ([_]struct { Section, []const u8 }{
         .{ .params, "handle_render: parameters and no route section" },
-        .{ .packs, "handle_render: packed files are not built in the Zig sidecar" },
+        .{ .packs, "the CALL's packed files: a name of 0 bytes, 0 left" },
     }) |case| {
         const section, const words = case;
         var call: Bytes = .{};
@@ -376,6 +376,7 @@ const Mistaken = adapter.AdapterType(struct {
     pub const list_notes = app.list_notes;
     pub const leap = app.leap;
     pub const start_job = app.start_job;
+    pub const keep_file = app.keep_file;
     pub const sign_in = struct {
         const Context = t.HandlerContext(Pair, NoData, PairStatus);
 
