@@ -133,8 +133,8 @@ pub fn statuses_chosen(
     if (!handle.zig_in_process) return;
     const names = try zig_phases.statuses_chosen(arena, source, handle) orelse return;
     statuses.* = .{};
-    statuses.add("ok");
     for (names) |name| statuses.add(name);
+    statuses.add("ok");
 }
 
 /// Write the table of actions the Zig adapter is compiled with

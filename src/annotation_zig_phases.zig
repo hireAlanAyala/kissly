@@ -509,20 +509,27 @@ pub fn statuses_chosen(
 
     if (tree.errors.len > 0) return null;
     const declaration = function_find(&tree, function.body.start) orelse return null;
-    var names = std.ArrayList([]const u8).init(arena);
     var literals = std.ArrayList(Node.Index).init(arena);
     const answers = try answers_read(arena, &tree, declaration);
     for (answers.written) |answer| {
         const value = field_of(&tree, answer.node, "status") orelse continue;
-        literals.clearRetainingCapacity();
+        const before = literals.items.len;
         // One that is not read is refused (`Reader.statuses_check`).
-        if (!try status_branches(&tree, value, &literals)) continue;
-        for (literals.items) |literal| {
-            const name = literal_name(&tree, literal);
-            // `.@""` is no status, and the compiler says so. The tree
-            // goes; the names stay.
-            if (name.len > 0) try names.append(try arena.dupe(u8, name));
+        if (!try status_branches(&tree, value, &literals)) literals.shrinkRetainingCapacity(before);
+    }
+    // In the order they are written: the parser's nodes are not in it.
+    std.mem.sort(Node.Index, literals.items, &tree, struct {
+        fn before(sorted: *const Ast, a: Node.Index, b: Node.Index) bool {
+            const tokens = sorted.nodes.items(.main_token);
+            return tokens[a] < tokens[b];
         }
+    }.before);
+    var names = std.ArrayList([]const u8).init(arena);
+    for (literals.items) |literal| {
+        const name = literal_name(&tree, literal);
+        // `.@""` is no status, and the compiler says so. The tree goes;
+        // the names stay.
+        if (name.len > 0) try names.append(try arena.dupe(u8, name));
     }
     return names.items;
 }
@@ -552,8 +559,8 @@ fn answers_read(
         const node: Node.Index = @intCast(index);
         if (tag != .@"return" or !own_code(tree, declaration, node)) continue;
         const value = tree.nodes.items(.data)[node].lhs;
-        // No value: the compiler says so.
-        if (value == 0) continue;
+        // No value, or an error: the compiler says so.
+        if (value == 0 or tree.nodes.items(.tag)[value] == .error_value) continue;
         const before = written.items.len;
         if (try answer_branches(tree, value, node, &written)) continue;
         written.shrinkRetainingCapacity(before);
@@ -1138,6 +1145,8 @@ test "statuses: only what the handle returns is an answer, and each is one the b
         try testing.expectEqualStrings(expected, name);
     }
     try refusals_expect(source, &.{});
+    // An error is no answer: the compiler says a lifecycle returns none.
+    try refusals_expect(comptime handle_source("    return error.Thrown;"), &.{});
 
     // An answer the build cannot follow is refused where it is returned.
     inline for (.{ "helper()", "result", "if (a) .{ .status = .ok } else result" }) |value| {
