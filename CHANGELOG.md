@@ -18,7 +18,10 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - The file of a `trace` can be written by the server's user alone, whatever the umask. Others
     can still read it.
   - `check` holds its time limits for a worker's code by a clock nobody sets. The time of day
-    changed during a run could end it early, or have it waited for much longer.
+    changed during a run could end it early, or have it waited for much longer. `dev` does the
+    same for `--timeout` and for saying that handlers are slow to start.
+  - `benchmark --against` builds the earlier version also when Kissly was updated after it was
+    started. It ended with `error: FileNotFound`.
 
 - [#266](https://github.com/hireAlanAyala/kissly/pull/266)
 
