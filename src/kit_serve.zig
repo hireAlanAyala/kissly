@@ -10,10 +10,11 @@
 //! its answer taken from it.
 //!
 //! The process is given what a server gives it: `SHM` and `SOCK`, its
-//! role in `FRAMEWORK_ROLE` and its id in `FRAMEWORK_PROCESS`. One CALL
-//! is out at a time, in slot 0. Its processor time is read from `/proc`,
-//! of every process of its group, for the rule that an adapter with
-//! nothing to do sleeps.
+//! role in `FRAMEWORK_ROLE` and its id in `FRAMEWORK_PROCESS`. A CALL is
+//! asked alone, in slot 0 (`publish`, `answered`), or as one of several
+//! that are out at once, one to a slot (`publish_in`, `event`). Its
+//! processor time is read from `/proc`, of every process of its group,
+//! for the rule that an adapter with nothing to do sleeps.
 //!
 //! Linux only, as the shared memory's library is.
 
@@ -27,10 +28,10 @@ const testing_paths = @import("dte/testing/paths.zig");
 
 /// As many slots as a server's request region has by default: an adapter
 /// reads the count from the region and must not assume one.
-const bus_slots = 8;
+pub const bus_slots = 8;
 const Bus = @import("dte/shm_bus.zig").SharedMemoryBusType(.{ .slot_count = bus_slots });
 
-/// The slot every CALL of the kit's goes in.
+/// The slot of a CALL that is asked alone.
 const slot: u8 = 0;
 
 /// How long a process has to connect and say READY. A language's runtime
@@ -75,10 +76,11 @@ pub const Served = struct {
     sock: [:0]const u8,
     /// The id the process was started with, which its READY must say.
     process: u64,
-    /// A CALL is published and neither answered nor given up.
-    out: bool = false,
-    answer: ?[]const u8 = null,
-    broken: ?[]const u8 = null,
+    /// A CALL is published in the slot and neither answered nor given up.
+    out: [bus_slots]bool = @splat(false),
+    answers: [bus_slots]?[]const u8 = @splat(null),
+    /// Why the process's finish of the slot's CALL is not an answer.
+    broken: [bus_slots]?[]const u8 = @splat(null),
     /// It was waited for: its status.
     exited: ?u32 = null,
     closed: bool = false,
@@ -151,17 +153,15 @@ pub const Served = struct {
 
     fn on_frame(context: *anyopaque, slot_index: u8, frame: []const u8) void {
         const served: *Served = @ptrCast(@alignCast(context));
-        assert(slot_index == slot);
-        assert(served.out);
+        assert(served.out[slot_index]);
         // The bus's copy is written over by the slot's next answer.
-        served.answer = served.arena.dupe(u8, frame) catch @panic("out of memory");
+        served.answers[slot_index] = served.arena.dupe(u8, frame) catch @panic("out of memory");
     }
 
     fn on_broken(context: *anyopaque, slot_index: u8, why: []const u8) void {
         const served: *Served = @ptrCast(@alignCast(context));
-        assert(slot_index == slot);
-        assert(served.out);
-        served.broken = why;
+        assert(served.out[slot_index]);
+        served.broken[slot_index] = why;
     }
 
     /// The process connects and says READY: the frame, whole and with
@@ -207,20 +207,52 @@ pub const Served = struct {
         return true;
     }
 
-    /// A CALL, as the kit made it, given to the process.
+    /// A CALL, as the kit made it, given to the process, alone.
     pub fn publish(served: *Served, frame: []const u8) !void {
+        for (served.out) |out| assert(!out);
+        return served.publish_in(slot, frame);
+    }
+
+    /// A CALL given to the process in a slot that has none out.
+    pub fn publish_in(served: *Served, slot_index: u8, frame: []const u8) !void {
         assert(served.socket != -1);
-        assert(!served.out);
+        assert(!served.out[slot_index]);
         // The bus reads the request's id from the frame.
         assert(frame.len >= 9);
         if (served.reaped()) return error.Ended;
-        const area = served.bus.get_slot_request_buf(slot).?;
+        const area = served.bus.get_slot_request_buf(slot_index).?;
         assert(frame.len <= area.len);
         stdx.copy_disjoint(.inexact, u8, area, frame);
-        served.answer = null;
-        served.broken = null;
-        served.out = true;
-        served.bus.finalize_slot_send(slot, @intCast(frame.len), served.process);
+        served.answers[slot_index] = null;
+        served.broken[slot_index] = null;
+        served.out[slot_index] = true;
+        served.bus.finalize_slot_send(slot_index, @intCast(frame.len), served.process);
+    }
+
+    /// A slot whose CALL the process finished: with its answer, or with
+    /// what is not one (`answer` null, `served.broken` of the slot says
+    /// what). The slot has none out after it.
+    pub const Event = struct { slot: u8, answer: ?[]const u8 };
+
+    /// The next slot the process finishes, of those with a CALL out.
+    pub fn event(served: *Served, limit_ms: u32) !Event {
+        var timer = std.time.Timer.start() catch unreachable;
+        var ended = false;
+        while (true) {
+            served.bus.poll_responses();
+            for (0..bus_slots) |index| {
+                if (!served.out[index]) continue;
+                if (served.answers[index] == null and served.broken[index] == null) continue;
+                served.out[index] = false;
+                return .{ .slot = @intCast(index), .answer = served.answers[index] };
+            }
+            // What it stored before it ended was read by the look above.
+            if (ended) return error.Ended;
+            ended = served.reaped();
+            if (ended) continue;
+            if (timer.read() > @as(u64, limit_ms) * std.time.ns_per_ms) return error.Late;
+            std.time.sleep(look_ns);
+        }
     }
 
     /// The answer to the CALL that is out: a RESULT of its request id,
@@ -228,24 +260,10 @@ pub const Served = struct {
     /// finished the CALL with what is not one (`served.broken` says what).
     /// After any error the process is of no more use, and is killed.
     pub fn answered(served: *Served, limit_ms: u32) ![]const u8 {
-        assert(served.out);
-        var timer = std.time.Timer.start() catch unreachable;
-        while (true) {
-            served.bus.poll_responses();
-            if (served.answer) |frame| {
-                served.out = false;
-                return frame;
-            }
-            if (served.broken != null) return error.Broken;
-            // What it stored before it ended is read first, above.
-            if (served.reaped()) {
-                served.bus.poll_responses();
-                if (served.answer == null and served.broken == null) return error.Ended;
-                continue;
-            }
-            if (timer.read() > @as(u64, limit_ms) * std.time.ns_per_ms) return error.Late;
-            std.time.sleep(look_ns);
-        }
+        assert(served.out[slot]);
+        const finished = try served.event(limit_ms);
+        assert(finished.slot == slot);
+        return finished.answer orelse error.Broken;
     }
 
     /// The processor time, in milliseconds, that the processes of its

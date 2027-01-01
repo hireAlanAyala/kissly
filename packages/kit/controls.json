@@ -630,7 +630,7 @@
       }
     ],
     "expect": "fails",
-    "says": "ms of processor time: the most is 150 ms, a twentieth of one processor"
+    "says": "ms of processor time: the most is 600 ms, a fifth of one processor"
   },
   {
     "folder": "controls/app",
@@ -656,6 +656,89 @@
     "also": [
       "had no answer in 10 s",
       "sleeps          met"
+    ]
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "hand-off",
+      "after-bug"
+    ],
+    "expect": "passes",
+    "says": "hand-off        met",
+    "also": [
+      "after-bug       met"
+    ]
+  },
+  {
+    "folder": "controls/hand-off-reuse",
+    "rules": [
+      "hand-off"
+    ],
+    "expect": "fails",
+    "says": "answered while other CALLs were out, had another answer than over the pipe"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "after-bug"
+    ],
+    "fault": [
+      {
+        "file": "src/end_process.ts",
+        "find": "  process.exit(70);\n",
+        "replace": ""
+      }
+    ],
+    "expect": "fails",
+    "says": "the request whose handle ends the process was answered"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "after-bug"
+    ],
+    "fault": [
+      {
+        "file": "src/end_process.ts",
+        "find": "  process.exit(70);\n",
+        "replace": "  for (;;) {}\n"
+      }
+    ],
+    "expect": "fails",
+    "says": "the process was still there 10 s after its handle with the bug was given its CALL"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "after-bug"
+    ],
+    "fault": [
+      {
+        "file": "src/end_process.ts",
+        "find": "// [route] .end_process\n",
+        "replace": "import { writeFileSync } from \"node:fs\";\n\n// [route] .end_process\n"
+      },
+      {
+        "file": "src/end_process.ts",
+        "find": "  process.exit(70);\n",
+        "replace": "  writeFileSync(\"kit_left\", \"1\");\n  process.exit(70);\n"
+      },
+      {
+        "file": "src/items.ts",
+        "find": "// [route] .get_item\n",
+        "replace": "import { existsSync } from \"node:fs\";\nconst left = existsSync(\"kit_left\");\n\n// [route] .get_item\n"
+      },
+      {
+        "file": "src/items.ts",
+        "find": "  return { id: req.params.id };",
+        "replace": "  if (left) return null;\n  return { id: req.params.id };"
+      }
+    ],
+    "expect": "fails",
+    "says": "the process started after the bug gave request",
+    "also": [
+      "another answer than before it"
     ]
   }
 ]

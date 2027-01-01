@@ -35,6 +35,10 @@
 //! Running this on a stranger's adapter runs their code, with your rights.
 
 const std = @import("std");
+
+/// The server's code the kit runs (`kit_serve.zig`) says what it does at
+/// `debug`: a report is the kit's words only.
+pub const std_options: std.Options = .{ .log_level = .warn };
 const builtin = @import("builtin");
 const assert = std.debug.assert;
 const forms = @import("kit_forms.zig");
@@ -601,7 +605,8 @@ const Run = struct {
                     .items_max = try constant_read(run.arena, run.options.vectors, "items_max"),
                 },
                 .fault = run.fault,
-                .serve = run.asks("served") or run.asks("sleeps") or run.asks("wakes"),
+                .serve = run.asks("served") or run.asks("sleeps") or run.asks("wakes") or
+                    run.asks("hand-off") or run.asks("after-bug"),
             });
         }
         return run.piped.?.get(rule);

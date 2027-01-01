@@ -4,6 +4,7 @@
   "limits": "at_limit",
   "ids": "by_id",
   "silent": "say_nothing",
+  "ends": "end_process",
   "actions": [
     {
       "name": "get_item",
@@ -105,6 +106,16 @@
       "path": "/silent",
       "query": [],
       "body": { "at": "silence", "text": "text" },
+      "rows": [
+        { "key": "first", "all": 0, "columns": [{ "name": "name", "kind": "text" }] }
+      ]
+    },
+    {
+      "name": "end_process",
+      "method": "post",
+      "path": "/end",
+      "query": [],
+      "body": { "text": "text" },
       "rows": [
         { "key": "first", "all": 0, "columns": [{ "name": "name", "kind": "text" }] }
       ]

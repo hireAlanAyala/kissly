@@ -190,10 +190,9 @@
       "id": "after-bug",
       "kind": "checked",
       "class": "correctness",
-      "rule": "where a bug ends the process, only the request it was answering fails: no half answer is written, and the process that takes its place answers the next as before",
-      "planted": "by the kit's controls",
-      "tested": false,
-      "owed": "the kit serves the app over shared memory now; the bug that ends a served process is not planted yet"
+      "rule": "where a bug ends the process, only the request it was answering fails: no half answer is written, the process is gone, and the one that takes its place answers the next as before",
+      "planted": "by the kit: copies of the app whose bug answers instead, whose bug stays for ever, and whose bug leaves a file that changes the next process's answers",
+      "tested": true
     },
     {
       "id": "limits",
@@ -250,10 +249,9 @@
       "id": "hand-off",
       "kind": "checked",
       "class": "correctness",
-      "rule": "every byte that passes through its own loop arrives whole",
-      "planted": "the transfer test's scenarios",
-      "tested": false,
-      "owed": "the transfer test does not take an adapter's loop yet"
+      "rule": "every byte that passes through its own loop arrives whole: with a CALL out in every slot at once, the largest frames among them, each answer is the bytes the pipe gave",
+      "planted": "control hand-off-reuse: a loop that gives a CALL the bytes of the one it took just before, when two wait at once",
+      "tested": true
     },
     {
       "id": "served",
@@ -267,7 +265,7 @@
       "id": "sleeps",
       "kind": "checked",
       "class": "correctness",
-      "rule": "with nothing to do it sleeps: a second after its last answer, its processes use under a twentieth of one processor, by their own processor time",
+      "rule": "with nothing to do it sleeps: a second after its last answer, its processes use under a fifth of one processor, by their own processor time; it catches a loop that never rests, and does not judge what a look every millisecond costs",
       "planted": "by the kit: a copy of the app that keeps a processor busy with nothing to do",
       "tested": true
     },

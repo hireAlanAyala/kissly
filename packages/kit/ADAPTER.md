@@ -117,10 +117,22 @@ READY from the socket, and gives CALLs through the shared memory. Then:
   is what its speed is made of, and is not asked. Over the three seconds
   after that, the processor time of its processes (their own time, as the
   kernel counts it in `/proc`, so a busy machine adds nothing) is at most
-  a twentieth of one processor. A loop that only looks uses twenty times
-  that.
+  a fifth of one processor. A loop that only looks uses five times that;
+  one that sleeps a millisecond between looks, a fifth of it.
 - `wakes`: the request after that rest is answered within ten seconds,
   with the same bytes as before. Nobody passes by sleeping through it.
+
+- `hand-off`: 2000 requests with a CALL out in every slot at once, the
+  ones that make exactly each limit among them, so the largest frames
+  there are. Every answer is the bytes the pipe gave. A loop that stores
+  an answer for another CALL, or gives one CALL the bytes of another,
+  shows here and nowhere else.
+- `after-bug`: the app's action `end_process` has a bug in its handle
+  that ends the process (in a language with a panic, a panic). It is
+  given its CALL while a CALL is out in every other slot. Its request has
+  no answer; the others have their whole answer or none; the process is
+  gone within ten seconds; and the process started after it answers 120
+  requests as before.
 
 Two things about a served process that an author should know before the
 first run:
@@ -158,16 +170,16 @@ when the two differ.
 | `says-status` | a handle that gives back a status of no characters fails its request, and nothing it asked to save is saved; asked of every language | the kit checks it |
 | `says-render` | a render that writes nothing on its page fails its request, and nothing its handle asked to save is saved | the kit checks it |
 | `says-error` | an error that escapes a lifecycle fails its request as thrown, and nothing is saved | the kit checks it |
-| `after-bug` | where a bug ends the process, only the request it was answering fails: no half answer is written, and the process that takes its place answers the next as before | the kit will check it; not yet: the kit serves the app over shared memory now; the bug that ends a served process is not planted yet |
+| `after-bug` | where a bug ends the process, only the request it was answering fails: no half answer is written, the process is gone, and the one that takes its place answers the next as before | the kit checks it |
 | `limits` | what an action makes exactly at a limit is carried whole, and one past it is refused as over a limit | the kit checks it |
 | `malformed` | a CALL that cannot be read is refused as one, never answered as if it were good, and the request after it is answered as before | the kit checks it |
 | `memory` | its memory stays flat over a long run of CALLs | the kit will check it; not yet: the long run that measures memory is not written yet |
 | `route-id` | a route that returns an id that is not one (32 lowercase hex digits once its dashes are removed, not all zeros) has declined the request, and the answer names the action and what it returned; an empty text as an id fails the request; an id is carried as it is | the kit checks it |
 | `behaviour` | the kit's app, written in it, passes the shared tests | the kit will check it; not yet: the shared tests of the kit's app are not written yet |
 | `failure` | READY only when it can answer; it ends when its socket closes; it leaves nothing behind; killed, the next one starts | the kit will check it; not yet: the failure kinds are not built yet |
-| `hand-off` | every byte that passes through its own loop arrives whole | the kit will check it; not yet: the transfer test does not take an adapter's loop yet |
+| `hand-off` | every byte that passes through its own loop arrives whole: with a CALL out in every slot at once, the largest frames among them, each answer is the bytes the pipe gave | the kit checks it |
 | `served` | a share of the same CALLs, given over shared memory to the app as its serve command starts it, gets the same answers as over the pipe, and the process ends when its socket closes | the kit checks it |
-| `sleeps` | with nothing to do it sleeps: a second after its last answer, its processes use under a twentieth of one processor, by their own processor time | the kit checks it |
+| `sleeps` | with nothing to do it sleeps: a second after its last answer, its processes use under a fifth of one processor, by their own processor time; it catches a loop that never rests, and does not judge what a look every millisecond costs | the kit checks it |
 | `wakes` | the request that comes after it has rested is answered, with the same bytes as before | the kit checks it |
 | `tree` | the build's output for the kit's app equals every other adapter's | the kit will check it; not yet: no second language has built the kit's app yet, and nothing compares two builds |
 | `everything` | it gives a developer everything the framework offers, in their own language: the kit's app uses each thing, and what an adapter lacks is refused in words | the kit will check it; not yet: the kit's app has requests, reads, saves, random and a sign-in; no worker, cron, live page or packed file yet |

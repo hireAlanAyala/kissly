@@ -200,7 +200,7 @@ differ, this section holds.
   its socket closes, with any code: TypeScript's ends with 1 and the
   protocol's page names none), `sleeps` (a second after its last answer,
   over three seconds, its processes' own processor time from `/proc` is
-  at most a twentieth of one processor) and `wakes` (the request after
+  at most a fifth of one processor) and `wakes` (the request after
   is answered in ten seconds, with the same bytes). Controls, each a
   change to a copy of the app that acts only when served: answers that
   change, a timer that keeps a processor busy, a process that stops for
@@ -209,9 +209,23 @@ differ, this section holds.
     request id is the one it ran last, so a served process is given a new
     id with each CALL, as a server gives it. Over the pipe every CALL
     keeps the one id.
-  - Not asked yet this way: an unreadable CALL, a bug that ends the
-    process (`after-bug`), a worker's process, more than one CALL out at
-    a time (`hand-off`).
+  - `hand-off` (built): 2000 requests with a CALL out in each of the 8
+    slots, the ones at each limit among them, every answer the pipe's
+    bytes. Its control is a fault of a loop, not of the app
+    (`controls/hand-off-reuse`): a wrapper round TypeScript's addon that
+    gives a CALL the bytes of the one taken just before, when two wait.
+    It shows in `served` too, when the second trip's CALL comes before
+    the loop has looked again.
+  - `after-bug` (built): the app's action `end_process` (number 9) ends
+    the process in its handle, a CALL out in every other slot. Controls:
+    a bug that answers instead, one that stays for ever, one that leaves
+    a file which changes the next process's answers.
+  - The sleep rule's bound was a twentieth of a processor and is a
+    fifth: TypeScript at rest used 60 to 120 ms of the 3 s, once 160.
+    The rule catches a loop that never rests and does not judge what a
+    look every millisecond costs.
+  - Not asked yet this way: an unreadable CALL, a worker's process, a
+    process killed from outside and a READY given too early (`failure`).
 
 Built: the rule `bytes` and the rule `benchmark`. Everything else on the list
 prints NOT CHECKED.

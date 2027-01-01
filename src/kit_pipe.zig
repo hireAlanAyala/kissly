@@ -40,16 +40,39 @@ const answer_limit_s = 60;
 /// The rule that an adapter with nothing to do sleeps. After its last
 /// answer it is left alone `settle_ms`, in which it may still look for
 /// work: how long it looks before it rests is its own matter. Then, over
-/// `rest_ms`, the processor time its processes use is at most a twentieth
-/// of one processor. It is their own time, as the kernel counts it, so a
-/// busy machine does not add to it. A loop that waits by looking uses all
-/// of a processor, twenty times the limit; one that sleeps a millisecond
-/// between looks uses about a hundredth.
+/// `rest_ms`, the processor time its processes use is at most a fifth of
+/// one processor. It is their own time, as the kernel counts it, so a
+/// busy machine adds little to it.
+///
+/// The number, as processor time at rest on a desktop with other work
+/// (2026-12-31), a lower bound for nobody's speed: a
+/// loop that waits by looking used 3000 ms of the 3000, all of a
+/// processor; TypeScript's, which looks once a millisecond while it has
+/// nothing to do, used 60 to 120 ms in twelve runs, and 160 ms once with
+/// a wrapper around its addon. A twentieth (150 ms) was the first bound
+/// and is too near that: a fifth is five times what the one does and a
+/// fifth of what the other does. What the rule holds is that the waiting
+/// is not a loop of looks; what a millisecond's look costs is not judged.
 const settle_ms = 1000;
 const rest_ms = 3000;
-const rest_processor_ms_max = rest_ms / 20;
+const rest_processor_ms_max = rest_ms / 5;
 /// The CALL after the rest: a process that sleeps wakes in milliseconds.
 const wake_limit_ms = 10_000;
+
+/// The rule `hand-off`: how many requests pass through the adapter's own
+/// loop with a CALL out in every slot. Enough that each slot carries
+/// hundreds, each action is asked beside each other one, and the largest
+/// frames are among them; a language that answers one in a millisecond is
+/// done in a few seconds.
+const hand_off_requests = 2000;
+
+/// The rule `after-bug`. How long the process has to be gone once its
+/// handle with the bug was given its CALL: a process that ends does so at
+/// once, and one that is still there after this is taken as staying.
+const bug_limit_ms = 10_000;
+/// How many requests the process started after it is asked: enough that
+/// every action of the app is among them, whatever the seed.
+const bug_after_requests = 120;
 
 const tag_call = 0x10;
 const tag_result = 0x11;
@@ -89,6 +112,8 @@ pub const Rule = enum {
     served,
     sleeps,
     wakes,
+    hand_off,
+    after_bug,
 };
 
 pub const rule_ids = std.EnumArray(Rule, []const u8).init(.{
@@ -107,6 +132,8 @@ pub const rule_ids = std.EnumArray(Rule, []const u8).init(.{
     .served = "served",
     .sleeps = "sleeps",
     .wakes = "wakes",
+    .hand_off = "hand-off",
+    .after_bug = "after-bug",
 });
 
 pub const Options = struct {
@@ -185,6 +212,8 @@ const App = struct {
     limits: []const u8,
     ids: []const u8,
     silent: []const u8,
+    /// The action whose handle has a bug that ends the process.
+    ends: []const u8,
     actions: []const Action,
 };
 
@@ -200,6 +229,7 @@ const Ask = union(enum) {
     id: []const u8,
     /// Of the action that says nothing: where, an index of `silences`.
     silent: usize,
+    ends,
 };
 const flag_route_declined = 2;
 const decline_returned_nothing = 2;
@@ -384,7 +414,7 @@ const Pipe = struct {
         try pipe.malformed(&prng, questions, answers);
         try pipe.route_id(&prng);
         try pipe.says(&prng);
-        if (options.serve) try pipe.served(&prng, questions, answers);
+        if (options.serve) try pipe.served(&prng, &long, questions, answers);
         if (try long.end()) |words| return words;
         return null;
     }
@@ -397,11 +427,12 @@ const Pipe = struct {
     fn served(
         pipe: *Pipe,
         prng: *stdx.PRNG,
+        long: *Process,
         questions: []const Question,
         answers: []const Answered,
     ) !void {
         const arena = pipe.arena;
-        const rules = [_]Rule{ .served, .sleeps, .wakes };
+        const rules = [_]Rule{ .served, .sleeps, .wakes, .hand_off, .after_bug };
         if (pipe.options.adapter.app.serve.len == 0) {
             for (rules) |rule| pipe.findings.set(rule, .{
                 .verdict = .not_met,
@@ -447,10 +478,19 @@ const Pipe = struct {
         }
         const rested = !process.ended;
         if (rested) try pipe.rests(prng, &process, questions, answers);
+        if (process.ended) {
+            pipe.findings.set(.hand_off, .{
+                .verdict = .not_met,
+                .words = "the served process stopped answering before the hand-off was asked",
+            });
+        } else {
+            try pipe.hand_off(prng, long, &process, questions, answers);
+        }
         if (try process.end()) |words| {
             if (differing == 0) first_words = words;
             differing += 1;
         }
+        pipe.findings.set(.after_bug, try pipe.after_bug(prng, questions, answers));
         pipe.findings.set(.served, if (differing > 0) .{
             .verdict = .not_met,
             .words = print(arena, "served over shared memory: {s} ({d} of {d}; seed {d})", .{
@@ -468,6 +508,247 @@ const Pipe = struct {
                 .words = "the served process stopped answering before it could be left alone",
             });
         }
+    }
+
+    /// A bug that ends the process, in a handle, while other CALLs are
+    /// out. Its request has no answer. Each CALL beside it is finished
+    /// with its whole answer or not at all: nothing half written is read
+    /// as an answer. The process is gone, and the one started after it
+    /// answers as the pipe's did: the bug left nothing behind.
+    fn after_bug(
+        pipe: *Pipe,
+        prng: *stdx.PRNG,
+        questions: []const Question,
+        answers: []const Answered,
+    ) !forms.Finding {
+        const arena = pipe.arena;
+        var process = Process.start_served(pipe) catch |err| return .{
+            .verdict = .not_met,
+            .words = print(arena, "the app's serve command could not be started: {s}", .{
+                @errorName(err),
+            }),
+        };
+        if (try process.ready_refusal()) |words| {
+            process.kill();
+            return .{ .verdict = .not_met, .words = words };
+        }
+        const served_process = process.served.?;
+        const bug = try pipe.question_make(prng, .ends);
+        const words: ?[]const u8 = words: {
+            // Its first trip is an ordinary one: the bug is in its handle.
+            process.send(bug.first) catch |err| break :words process.why(err);
+            const first = process.result() catch |err| {
+                break :words print(arena, "the request with the bug had no answer to its " ++
+                    "first CALL: {s}", .{process.why(err)});
+            };
+            if (first[0] != flag_success) {
+                break :words "the request with the bug did not reach its handle";
+            }
+            const second = try second_call(arena, &bug, first);
+            // Beside it, a CALL in each other slot.
+            var beside: [serve.bus_slots]usize = undefined;
+            for (1..serve.bus_slots) |slot| {
+                beside[slot] = prng.index(questions);
+                const call = questions[beside[slot]].first;
+                process.numbered_publish(@intCast(slot), call) catch |err| {
+                    break :words process.why(err);
+                };
+            }
+            process.numbered_publish(0, second) catch |err| break :words process.why(err);
+            while (true) {
+                const finished = served_process.event(bug_limit_ms) catch |err| switch (err) {
+                    error.Ended => break,
+                    error.Late => break :words print(arena, "the process was still there " ++
+                        "{d} s after its handle with the bug was given its CALL", .{
+                        bug_limit_ms / std.time.ms_per_s,
+                    }),
+                    else => return err,
+                };
+                if (finished.slot == 0) {
+                    // Finished with nothing is no answer; with bytes, one.
+                    if (finished.answer == null) continue;
+                    break :words "the request whose handle ends the process was answered";
+                }
+                const frame = finished.answer orelse break :words print(
+                    arena,
+                    "a CALL beside the one that ended the process was finished with what " ++
+                        "is not an answer: {s}",
+                    .{served_process.broken[finished.slot].?},
+                );
+                const expected = answers[beside[finished.slot]].first;
+                if (frame.len < 10 or !std.mem.eql(u8, frame[9..], expected)) {
+                    break :words "a CALL beside the one that ended the process had another " ++
+                        "answer than over the pipe";
+                }
+            }
+            break :words null;
+        };
+        process.kill();
+        if (words) |said| return .{ .verdict = .not_met, .words = said };
+
+        var after = Process.start_served(pipe) catch |err| return .{
+            .verdict = .not_met,
+            .words = print(arena, "the process after the bug could not be started: {s}", .{
+                @errorName(err),
+            }),
+        };
+        if (try after.ready_refusal()) |said| {
+            after.kill();
+            return .{
+                .verdict = .not_met,
+                .words = print(arena, "the process started after the bug: {s}", .{said}),
+            };
+        }
+        const count = @min(bug_after_requests, questions.len);
+        for (questions[0..count], answers[0..count], 0..) |*question, *expected, index| {
+            const name = pipe.app.actions[question.action].name;
+            const answered = after.ask(question) catch |err| {
+                const why = after.why(err);
+                after.kill();
+                return .{ .verdict = .not_met, .words = print(arena, "the process started " ++
+                    "after the bug gave request {d} (.{s}) no answer: {s}", .{
+                    index + 1, name, why,
+                }) };
+            };
+            if (answered.same(expected)) continue;
+            after.kill();
+            return .{ .verdict = .not_met, .words = print(arena, "the process started after " ++
+                "the bug gave request {d} (.{s}) another answer than before it", .{
+                index + 1, name,
+            }) };
+        }
+        if (try after.end()) |said| return .{ .verdict = .not_met, .words = said };
+        return .{
+            .verdict = .met,
+            .words = print(arena, "a handle with a bug that ends the process, a CALL out in " ++
+                "each of {d} slots: its request had no answer, the others a whole answer or " ++
+                "none, and the process started after it answered {d} requests as before", .{
+                serve.bus_slots, count,
+            }),
+        };
+    }
+
+    /// Requests through the served process with a CALL out in every slot
+    /// at once, as a busy server gives them: the pipe's requests and, with
+    /// them, one that makes exactly each limit, the largest frames there
+    /// are. Each answer is the bytes the pipe's process gave. What a loop
+    /// of its own can do wrong shows here and nowhere else: an answer
+    /// stored for another CALL, bytes of one CALL given to the next, a
+    /// large frame cut.
+    fn hand_off(
+        pipe: *Pipe,
+        prng: *stdx.PRNG,
+        long: *Process,
+        process: *Process,
+        questions: []const Question,
+        answers: []const Answered,
+    ) !void {
+        const arena = pipe.arena;
+        const finding = &pipe.findings;
+        const served_process = process.served.?;
+        const slots = serve.bus_slots;
+
+        // The pipe's requests, and after them the ones at each limit, asked
+        // of the pipe's process first: what it answers is what is expected.
+        var asked = std.ArrayList(Question).init(arena);
+        var expected = std.ArrayList(Answered).init(arena);
+        try asked.appendSlice(questions);
+        try expected.appendSlice(answers);
+        for (0..limit_whats.len) |index| {
+            const question = try pipe.question_make(prng, .{ .limit = .{
+                .what = index,
+                .n = pipe.options.limits.of(index),
+            } });
+            const answer = long.ask(&question) catch |err| {
+                finding.set(.hand_off, .{
+                    .verdict = .not_met,
+                    .words = print(arena, "over the pipe, the request at a limit had no " ++
+                        "answer: {s}", .{long.why(err)}),
+                });
+                return;
+            };
+            try asked.append(question);
+            try expected.append(answer);
+        }
+
+        const Out = struct { index: usize, first: ?[]const u8 };
+        var out: [slots]?Out = @splat(null);
+        var begun: u32 = 0;
+        var done: u32 = 0;
+        var differing: u32 = 0;
+        var words: ?[]const u8 = null;
+        while (done < hand_off_requests and words == null) {
+            for (&out, 0..) |*one, slot| {
+                if (one.* != null or begun == hand_off_requests) continue;
+                // The requests at a limit are few among hundreds: each is
+                // begun in turn as well, so that none is left to chance.
+                const index = if (begun < limit_whats.len)
+                    questions.len + begun
+                else
+                    prng.index(asked.items);
+                process.numbered_publish(@intCast(slot), asked.items[index].first) catch |err| {
+                    words = print(arena, "a CALL could not be given: {s}", .{process.why(err)});
+                    break;
+                };
+                one.* = .{ .index = index, .first = null };
+                begun += 1;
+            }
+            if (words != null) break;
+            const finished = served_process.event(answer_limit_s * std.time.ms_per_s) catch |err| {
+                process.kill();
+                words = print(arena, "with {d} of {d} requests answered, no CALL that was out " ++
+                    "was finished: {s}", .{ done, hand_off_requests, process.why(err) });
+                break;
+            };
+            const one = out[finished.slot].?;
+            const question = &asked.items[one.index];
+            const name = pipe.app.actions[question.action].name;
+            const frame = finished.answer orelse {
+                words = print(arena, "request {d} (.{s}) was finished with what is not an " ++
+                    "answer: {s}", .{ done + 1, name, served_process.broken[finished.slot].? });
+                break;
+            };
+            // The bus checked the request id; the tag is the kit's to check.
+            if (frame.len < 10 or frame[0] != tag_result) {
+                words = print(arena, "request {d} (.{s}) was answered with what is not a " ++
+                    "RESULT", .{ done + 1, name });
+                break;
+            }
+            const data = frame[9..];
+            if (one.first == null and data[0] == flag_success) {
+                const second = second_call(arena, question, data) catch {
+                    words = print(arena, "request {d} (.{s}): its first answer cannot be " ++
+                        "read", .{ done + 1, name });
+                    break;
+                };
+                process.numbered_publish(finished.slot, second) catch |err| {
+                    words = print(arena, "a CALL could not be given: {s}", .{process.why(err)});
+                    break;
+                };
+                out[finished.slot] = .{ .index = one.index, .first = data };
+                continue;
+            }
+            const answered: Answered = if (one.first) |first|
+                .{ .first = first, .second = data }
+            else
+                .{ .first = data, .second = null };
+            out[finished.slot] = null;
+            done += 1;
+            if (answered.same(&expected.items[one.index])) continue;
+            differing += 1;
+            if (differing == 1) words = print(arena, "request {d} (.{s}), answered while " ++
+                "other CALLs were out, had another answer than over the pipe", .{ done, name });
+        }
+        if (words != null and !process.ended) process.kill();
+        finding.set(.hand_off, if (words) |said| .{
+            .verdict = .not_met,
+            .words = print(arena, "{s} (seed {d})", .{ said, pipe.options.seed }),
+        } else .{
+            .verdict = .met,
+            .words = print(arena, "{d} requests through its own loop, a CALL out in each of " ++
+                "{d} slots at once, the ones at each limit among them: every answer the " ++
+                "bytes the pipe gave", .{ hand_off_requests, slots }),
+        });
     }
 
     /// The served process has answered and is left alone: what its
@@ -495,13 +776,13 @@ const Pipe = struct {
             pipe.findings.set(.sleeps, if (used_ms > rest_processor_ms_max) .{
                 .verdict = .not_met,
                 .words = print(arena, "with nothing to do for {d} s its processes used {d} ms " ++
-                    "of processor time: the most is {d} ms, a twentieth of one processor", .{
+                    "of processor time: the most is {d} ms, a fifth of one processor", .{
                     rest_ms / std.time.ms_per_s, used_ms, rest_processor_ms_max,
                 }),
             } else .{
                 .verdict = .met,
                 .words = print(arena, "with nothing to do for {d} s, a second after its last " ++
-                    "answer, its processes used under a twentieth of one processor", .{
+                    "answer, its processes used under a fifth of one processor", .{
                     rest_ms / std.time.ms_per_s,
                 }),
             });
@@ -789,6 +1070,7 @@ const Pipe = struct {
             .limit => pipe.action_named(pipe.app.limits),
             .id => pipe.action_named(pipe.app.ids),
             .silent => pipe.action_named(pipe.app.silent),
+            .ends => pipe.action_named(pipe.app.ends),
         };
         const action = &pipe.app.actions[action_index];
         const visitor_index: u32 = @intCast(prng.index(pipe.visitors));
@@ -925,6 +1207,8 @@ const Pipe = struct {
             if (std.mem.eql(u8, pipe.app.actions[index].name, pipe.app.limits)) continue;
             if (std.mem.eql(u8, pipe.app.actions[index].name, pipe.app.ids)) continue;
             if (std.mem.eql(u8, pipe.app.actions[index].name, pipe.app.silent)) continue;
+            // Asked of a served process only, which it ends.
+            if (std.mem.eql(u8, pipe.app.actions[index].name, pipe.app.ends)) continue;
             const throws = std.mem.eql(u8, pipe.app.actions[index].name, pipe.app.throws);
             if (!throws or prng.int_inclusive(u8, 3) == 0) return index;
         }
@@ -1846,20 +2130,7 @@ const Process = struct {
         try process.send(question.first);
         const first = try process.result();
         if (first.len == 0 or first[0] != flag_success) return .{ .first = first, .second = null };
-        // [flag][operation u16][id 16][body_len u16][body]...
-        if (first.len < 1 + 2 + 16 + 2) return error.Unreadable;
-        const body_len = std.mem.readInt(u16, first[19..21], .big);
-        if (first.len < 21 + body_len) return error.Unreadable;
-        var second = std.ArrayList(u8).init(arena);
-        try call_header(&second, "handle_render");
-        try second.appendSlice(&question.context);
-        try second.appendSlice(first[1..19]);
-        try second.writer().writeInt(u16, 0, .big); // No route section.
-        try second.writer().writeInt(u16, 0, .big); // No parameters.
-        try sized(&second, first[21..][0..body_len]);
-        try second.writer().writeInt(u16, 0, .big); // No packed files.
-        try second.appendSlice(question.rows);
-        var sent: []u8 = second.items;
+        var sent = try second_call(arena, question, first);
         if (damage) |kind| switch (kind) {
             .first_cut, .first_more => unreachable,
             .second_more => sent = try more(arena, sent, prng.?),
@@ -1888,16 +2159,21 @@ const Process = struct {
     /// A CALL is far smaller than a pipe holds, and one is sent only when
     /// the last is answered: the write does not wait on a process that
     /// reads nothing.
+    /// A CALL given to the served process in a slot, with a request id of
+    /// its own in place of the kit's one id.
+    fn numbered_publish(process: *Process, slot: u8, frame: []const u8) !void {
+        if (process.ended) return error.Ended;
+        assert(frame.len >= 9);
+        assert(std.mem.readInt(u64, frame[1..9], .big) == request_id);
+        process.sent_id += 1;
+        const numbered = try process.pipe.arena.dupe(u8, frame);
+        std.mem.writeInt(u64, numbered[1..9], process.sent_id, .big);
+        return process.served.?.publish_in(slot, numbered) catch process.gone();
+    }
+
     fn send(process: *Process, frame: []const u8) !void {
         if (process.ended) return error.Ended;
-        if (process.served) |served| {
-            assert(frame.len >= 9);
-            assert(std.mem.readInt(u64, frame[1..9], .big) == request_id);
-            process.sent_id += 1;
-            const numbered = try process.pipe.arena.dupe(u8, frame);
-            std.mem.writeInt(u64, numbered[1..9], process.sent_id, .big);
-            return served.publish(numbered) catch process.gone();
-        }
+        if (process.served != null) return process.numbered_publish(0, frame);
         assert(frame.len < 32 * 1024);
         var length: [4]u8 = undefined;
         std.mem.writeInt(u32, &length, @intCast(frame.len), .little);
@@ -1959,7 +2235,7 @@ const Process = struct {
             }),
             error.Unreadable => "what it wrote is not a RESULT of the CALL it was sent",
             error.Broken => print(arena, "it finished the CALL with what is not an answer: {s}", .{
-                process.served.?.broken.?,
+                process.served.?.broken[0].?,
             }),
             error.ReadyFraming => "its READY is not framed as the socket's frames are: a " ++
                 "length, a checksum, 48 bytes",
@@ -2107,6 +2383,28 @@ fn json_file(comptime T: type, arena: std.mem.Allocator, path: []const u8) !T {
     return std.json.parseFromSliceLeaky(T, arena, text, options) catch |err| {
         std.debug.panic("kit: {s}: {s}", .{ path, @errorName(err) });
     };
+}
+
+/// The second CALL of a request whose first answer, `first`, goes on to
+/// one: made of that answer's operation, id and data, and the rows the
+/// question gives its prefetch.
+fn second_call(arena: std.mem.Allocator, question: *const Question, first: []const u8) ![]u8 {
+    assert(first.len > 0);
+    assert(first[0] == flag_success);
+    // [flag][operation u16][id 16][body_len u16][body]...
+    if (first.len < 1 + 2 + 16 + 2) return error.Unreadable;
+    const body_len = std.mem.readInt(u16, first[19..21], .big);
+    if (first.len < 21 + body_len) return error.Unreadable;
+    var second = std.ArrayList(u8).init(arena);
+    try call_header(&second, "handle_render");
+    try second.appendSlice(&question.context);
+    try second.appendSlice(first[1..19]);
+    try second.writer().writeInt(u16, 0, .big); // No route section.
+    try second.writer().writeInt(u16, 0, .big); // No parameters.
+    try sized(&second, first[21..][0..body_len]);
+    try second.writer().writeInt(u16, 0, .big); // No packed files.
+    try second.appendSlice(question.rows);
+    return second.items;
 }
 
 /// A folder's plain files and folders copied; a link is refused.
