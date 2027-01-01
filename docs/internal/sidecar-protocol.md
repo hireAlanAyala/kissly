@@ -448,6 +448,21 @@ slot. It loads the slot's assignment and nothing else of the region.
 A take that finds a slot it still holds given to another process stops
 the process there, as a finish into such a slot does.
 
+`leave` is for a worker process that will exit after a run that failed
+(the Zig adapter, when a read of the run failed: no code of the worker
+may run after it, and a function is left only by the process's end). It
+shuts the server's socket down, and only then is the failure finished.
+The server gives a worker process no run after a failed one until its
+IO has passed once more (`Workers.run_failed_hold`), and that pass reads
+the close, which came first: the run that waits goes to another
+process. Without `leave`, the look that takes the failure could give
+the leaving process the next run, which would end with it, never
+started and never run again. A process that stays after a failed run
+(TypeScript's, Rust's) calls nothing, and is given its next run one
+pass later, within a tick. What remains: if the server reads the close
+before the failure is stored, that run, which had failed, is said as
+one whose process ended, without its words.
+
 ## The core as a library
 
 `src/sidecar_core.zig` puts the core behind a C boundary:
@@ -470,6 +485,7 @@ that tells a forked child from its parent.
 | `sidecar_frame_open` | any | makes a frame of a buffer of the adapter's, which `take` and `reply` copy into |
 | `sidecar_take` | owning | `take`; with nothing found, `idle_ms` says how long to wait, 0 for not at all |
 | `sidecar_finish`, `sidecar_stopped`, `sidecar_query`, `sidecar_reply`, `sidecar_collected` | any | the calls above |
+| `sidecar_leave` | owning | a worker process says it is leaving, before its last finish: the socket is shut down, `take` and the waits say `ENDED` from then on |
 | `sidecar_wait` | owning | sleeps up to the milliseconds given, never with 0; says `ENDED` when the server closed the socket |
 | `sidecar_wait_arm`, `sidecar_wait_descriptor` | owning; the descriptor is polled from any | for an adapter with an event loop of its own: whether to sleep and how long, and the descriptor the sleep ends on |
 | `sidecar_info_read`, `sidecar_counters_read` | any | the region's size, its slots, the process and its role; the looks that gave the processor up |
@@ -1517,7 +1533,8 @@ refused a limit or what the worker did (a second `operation` call, a
 throw after one, a returned value). The class goes into the failure
 record; the failure operation is told `ended: "threw"` for each, and
 the text and place as its `reason`. After a failure the
-process takes its next run. `route_declined` and `rerouted` break
+process takes its next run, or says it is leaving before it finishes
+with the failure (`sidecar_leave`) and exits. `route_declined` and `rerouted` break
 the protocol. `packages/vectors/worker_result_vectors.json` holds
 frames and their meaning for testing an implementation.
 
@@ -1785,7 +1802,9 @@ With the core, an adapter:
    `sidecar_query`, then `sidecar_reply` until it is no longer `WAITING`.
    The RESULT names the operation. The adapter asks `sidecar_stopped`
    while the run is on; a stopped run finishes with no bytes, waits until
-   `sidecar_collected` says `OK`, and the process exits.
+   `sidecar_collected` says `OK`, and the process exits. A process that
+   exits after a run that failed calls `sidecar_leave` first, then
+   `sidecar_finish` with the failure, and does not wait.
 7. **Exits when the core says `ENDED`.** The server is gone or has
    refused the READY, and nothing more will arrive. Whoever started the
    process starts another.

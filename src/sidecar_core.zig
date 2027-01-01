@@ -21,9 +21,9 @@
 //! by name, a process id and a role; the core then has no socket, says no
 //! READY and never learns that the server ended.
 //!
-//! **Threads.** `open`, `open_region`, `close`, `ready`, `take`, `wait`
-//! and `wait_arm` are for one thread, the one that runs the process's
-//! loop. `finish`, `stopped`, `query`, `reply` and `collected` are for
+//! **Threads.** `open`, `open_region`, `close`, `ready`, `take`, `leave`,
+//! `wait` and `wait_arm` are for one thread, the one that runs the
+//! process's loop. `finish`, `stopped`, `query`, `reply` and `collected` are for
 //! any thread: a handler finishes its own CALL wherever it ran. No call
 //! from a signal handler (a slot's lock may be held by the thread the
 //! signal interrupted), and none in a child made by `fork`, which has
@@ -55,7 +55,8 @@
 //! **Which call may follow which** for a ticket is the table in
 //! `docs/internal/sidecar-protocol.md` ("The core's calls"). For a core:
 //! closed, `open`, opened, `ready`, ready; `take` and the waits only when
-//! ready; ended once a wait found the socket closed, and every `take`
+//! ready; ended once a wait found the socket closed, or the process said
+//! it is leaving (`leave`, which shuts the socket down), and every `take`
 //! and wait after it says so; `close` from any of them. A core opened by
 //! `open_region` is ready at once and never ended.
 //!
@@ -1077,6 +1078,36 @@ pub fn LibraryType(comptime Plant: type) type {
             return if (ms_out.* == 0) .ok else .waiting;
         }
 
+        /// Say the process is leaving: the server's socket is shut down,
+        /// both ways, before the process's last answer is stored. The
+        /// server reads the close before it reads that answer or at the
+        /// latest in its next pass through its IO, and gives this
+        /// process no run after it (`Workers.worker_channels_idle`): a
+        /// process that only exited after its finish could be given a
+        /// run in the look that took the answer, and that run would end
+        /// without having started. The core is ended: nothing more is
+        /// taken. What it holds is still finished by its ticket.
+        pub fn leave(given: ?*Instance) callconv(.c) Status {
+            alive();
+            const instance = instance_of(given) orelse return .invalid;
+            switch (instance.state.load(.acquire)) {
+                .closed, .opened => return .out_of_order,
+                // The server closed first: it gives this process nothing.
+                .ended => return .ended,
+                .ready => {},
+            }
+            if (instance.socket == -1) return .out_of_order;
+            const shut = std.os.linux.shutdown(instance.socket, std.os.linux.SHUT.RDWR);
+            switch (std.os.linux.E.init(shut)) {
+                // Not connected: the server's end went already.
+                .SUCCESS, .NOTCONN => {},
+                .BADF, .NOTSOCK => @panic(panic_socket),
+                else => {},
+            }
+            instance.state.store(.ended, .release);
+            return .ok;
+        }
+
         /// The descriptor an adapter's event loop sleeps on: the
         /// server's socket.
         pub fn wait_descriptor(given: ?*Instance, descriptor: ?*c_int) callconv(.c) Status {
@@ -1186,10 +1217,10 @@ pub fn LibraryType(comptime Plant: type) type {
 /// Every function of the library, by its name after `sidecar_`: what is
 /// exported, and what the header has to declare.
 pub const exported = [_][]const u8{
-    "about_read", "open",          "open_region", "close",    "ready",
-    "frame_open", "take",          "finish",      "stopped",  "query",
-    "reply",      "collected",     "wait",        "wait_arm", "wait_descriptor",
-    "info_read",  "counters_read",
+    "about_read",      "open",      "open_region",   "close",   "ready",
+    "frame_open",      "take",      "finish",        "stopped", "query",
+    "reply",           "collected", "leave",         "wait",    "wait_arm",
+    "wait_descriptor", "info_read", "counters_read",
 };
 
 /// The longest name of a region: what the server writes in SHM, under
@@ -1373,6 +1404,20 @@ const header_functions =
     \\   OK; WAITING; NOT_HELD; OUT_OF_ORDER; INVALID. */
     \\sidecar_status sidecar_collected(sidecar_core *core, uint64_t ticket);
     \\
+    \\/* Say that this process is leaving, before its last sidecar_finish: the
+    \\   server's socket is shut down, and the server gives the process no
+    \\   CALL after the one it holds. A worker process that will exit after
+    \\   a run that failed calls this, then sidecar_finish with the failure,
+    \\   then exits: without it the server may give it the next run in the
+    \\   look that takes the failure, and that run ends with the process,
+    \\   not started. If the server reads the close before the finish, the
+    \\   run held is said as one whose process ended, without its words.
+    \\   From here on sidecar_take and the waits answer ENDED; the calls that
+    \\   take a ticket are as before. The owning thread.
+    \\   OK; ENDED: the server closed the socket first; OUT_OF_ORDER: before
+    \\   sidecar_ready, or the core has no socket; INVALID. */
+    \\sidecar_status sidecar_leave(sidecar_core *core);
+    \\
     \\/* Sleep at most ms milliseconds (SIDECAR_WAIT_MS_MAX at most), less when
     \\   the server's socket closes or a signal arrives: a signal ends the
     \\   sleep, with OK. It may return at once. With ms 0 it looks
@@ -1460,8 +1505,8 @@ pub fn header_write(writer: anytype) !void {
         \\   returns but the buffers given to sidecar_frame_open.
         \\
         \\   Threads. Each core has an owning thread, which opens and closes it
-        \\   and calls sidecar_ready, sidecar_take, sidecar_wait and
-        \\   sidecar_wait_arm. The functions that take a ticket are for any
+        \\   and calls sidecar_ready, sidecar_take, sidecar_leave, sidecar_wait
+        \\   and sidecar_wait_arm. The functions that take a ticket are for any
         \\   thread. No function may be called from a signal handler: the thread
         \\   the signal interrupted may hold a slot's lock. A child made by fork
         \\   never uses a core, its parent's or one it would open: it has its
@@ -1866,6 +1911,80 @@ test "library: open, READY, one processor, a worker process's idle rule, the end
     try std.testing.expectEqual(Status.ended, Library.wait(instance, 0));
     try std.testing.expectEqual(Status.ended, Library.ready(instance, &handlers));
     try std.testing.expectEqual(Status.ok, Library.wait_descriptor(instance, &descriptor));
+}
+
+test "library: a process that leaves: the server reads the close, and its answer still stands" {
+    const allocator = std.testing.allocator;
+    var server: TestServer = .{};
+    try server.create("leave");
+    defer server.destroy();
+
+    var opened: ?*Library.Instance = null;
+    const environment = server.environment("7");
+    const status = Library.open_environment(test_message, &environment, &opened);
+    try std.testing.expectEqual(Status.ok, status);
+    const instance = opened.?;
+    defer _ = Library.close(instance);
+
+    const bytes = try allocator.alloc(u8, protocol.frame_max);
+    defer allocator.free(bytes);
+
+    var frame: ?*Library.FrameSlot = null;
+    var call: Call = undefined;
+    const size = protocol.frame_max;
+    try std.testing.expectEqual(Status.ok, Library.frame_open(instance, bytes.ptr, size, &frame));
+
+    // Not before READY: the server does not know the process yet.
+    try std.testing.expectEqual(Status.out_of_order, Library.leave(instance));
+    try std.testing.expectEqual(Status.invalid, Library.leave(null));
+    const handlers: ReadyOptions = .{
+        .registry_checksum = 9,
+        .handlers_fingerprint = @splat(1),
+        .build_digest = @splat(2),
+    };
+    try std.testing.expectEqual(Status.ok, Library.ready(instance, &handlers));
+    const accepted = try posix.accept(server.listener, null, null, 0);
+    defer posix.close(accepted);
+
+    var ready_frame: [message_header_size + protocol.ready_frame_size]u8 = undefined;
+    try std.testing.expectEqual(ready_frame.len, try posix.read(accepted, &ready_frame));
+
+    // A run is out to it, and the server's end has nothing to read.
+    server.dispatch(0, 7);
+    try std.testing.expectEqual(Status.ok, Library.take(instance, frame, &call));
+    var fds = [_]posix.pollfd{.{ .fd = accepted, .events = posix.POLL.IN, .revents = 0 }};
+    try std.testing.expectEqual(@as(usize, 0), try posix.poll(&fds, 0));
+
+    // It leaves: the server's end reads the close at once, before the
+    // answer is stored, and the core takes nothing more.
+    try std.testing.expectEqual(Status.ok, Library.leave(instance));
+    try std.testing.expectEqual(@as(usize, 1), try posix.poll(&fds, 0));
+    var rest: [8]u8 = undefined;
+    try std.testing.expectEqual(@as(usize, 0), try posix.read(accepted, &rest));
+    try std.testing.expectEqual(Status.ended, Library.take(instance, frame, &call));
+    try std.testing.expectEqual(Status.ended, Library.wait(instance, 0));
+    try std.testing.expectEqual(Status.ended, Library.leave(instance));
+
+    // What it holds is finished by its ticket as before, and the
+    // server reads it whole.
+    var answer: [protocol.frame_max]u8 = undefined;
+    const failure: protocol.Failure = .{ .class = .threw, .place = "", .text = "gone" };
+    var payload: [protocol.worker_result_payload_max]u8 = undefined;
+    const payload_len = protocol.build_worker_result(&payload, .{ .failed = failure });
+    const answer_len = shm_process.frame_write(
+        &answer,
+        @intFromEnum(protocol.CallTag.result),
+        call.request_id,
+        payload[0..payload_len],
+    );
+    try std.testing.expectEqual(
+        Status.ok,
+        Library.finish(instance, call.ticket, &answer, answer_len),
+    );
+    const storage: TestEmptyStorage = .{};
+    server.workers.poll_completions(&storage, 2);
+    const entry = server.workers.take_completed().?;
+    try std.testing.expectEqualStrings("gone", entry.result_data_slice());
 }
 
 test "library: a region opened by name has no socket, and is ready at once" {

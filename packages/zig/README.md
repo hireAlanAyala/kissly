@@ -47,7 +47,8 @@ compile. An error the worker returns is a failed run, and its `// failed` action
   server's stop of the run when a read sees it: the worker's code does not go on, so null
   is only ever "no row". The run's process ends with it, as a function cannot be left from
   outside, and the server starts another (`worker.zig`, `read_settle`; `serve.zig`,
-  `Asking.end`). A second action named and an action the worker's body does not name are
+  `Asking.end`). It says it is leaving before it gives the failure over (`sidecar_leave`),
+  so the server gives it no run that would be lost with it. A second action named and an action the worker's body does not name are
   kept, what follows does nothing, and the run has failed when the function returns.
 - A run that names no action has ended and nothing more runs, as in TypeScript.
 - The action a worker names, and its failed action, have a prefetch and a handle. No

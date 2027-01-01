@@ -165,8 +165,9 @@ const Asking = struct {
     /// and the server starts another. A run that failed is finished with
     /// its failure first, and the process ends at once after: the server
     /// reads a RESULT that is whole whether or not its process is still
-    /// there, and a process that waited to see it taken could be given
-    /// the next run in that time, which would be lost with it.
+    /// there. Before the finish the process says it is leaving
+    /// (`sidecar_leave`): the server then gives it no run in the look
+    /// that takes the failure, which would be lost with the process.
     fn end(context: *anyopaque, result: ?[]const u8) noreturn {
         const asking: *Asking = @ptrCast(@alignCast(context));
         // As the loop ends when the server does: nothing is finished.
@@ -175,6 +176,11 @@ const Asking = struct {
         assert(failure.len >= wire.result_prefix_size);
         if (c.sidecar_stopped(asking.core, asking.ticket) == c.SIDECAR_STOPPED) {
             std.posix.exit(stopped_finish(asking.core, asking.ticket));
+        }
+        switch (c.sidecar_leave(asking.core)) {
+            // The server closed first: it gives this process nothing.
+            c.SIDECAR_OK, c.SIDECAR_ENDED => {},
+            else => unreachable,
         }
         expect_ok(c.sidecar_finish(asking.core, asking.ticket, failure.ptr, @intCast(failure.len)));
         std.debug.print("serve: exiting after a run that a read of its failed in\n", .{});

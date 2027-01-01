@@ -8,8 +8,8 @@
    returns but the buffers given to sidecar_frame_open.
 
    Threads. Each core has an owning thread, which opens and closes it
-   and calls sidecar_ready, sidecar_take, sidecar_wait and
-   sidecar_wait_arm. The functions that take a ticket are for any
+   and calls sidecar_ready, sidecar_take, sidecar_leave, sidecar_wait
+   and sidecar_wait_arm. The functions that take a ticket are for any
    thread. No function may be called from a signal handler: the thread
    the signal interrupted may hold a slot's lock. A child made by fork
    never uses a core, its parent's or one it would open: it has its
@@ -246,6 +246,20 @@ sidecar_status sidecar_reply(sidecar_core *core, uint64_t ticket, sidecar_frame 
    finishes, waits for OK here, and exits. Any thread.
    OK; WAITING; NOT_HELD; OUT_OF_ORDER; INVALID. */
 sidecar_status sidecar_collected(sidecar_core *core, uint64_t ticket);
+
+/* Say that this process is leaving, before its last sidecar_finish: the
+   server's socket is shut down, and the server gives the process no
+   CALL after the one it holds. A worker process that will exit after
+   a run that failed calls this, then sidecar_finish with the failure,
+   then exits: without it the server may give it the next run in the
+   look that takes the failure, and that run ends with the process,
+   not started. If the server reads the close before the finish, the
+   run held is said as one whose process ended, without its words.
+   From here on sidecar_take and the waits answer ENDED; the calls that
+   take a ticket are as before. The owning thread.
+   OK; ENDED: the server closed the socket first; OUT_OF_ORDER: before
+   sidecar_ready, or the core has no socket; INVALID. */
+sidecar_status sidecar_leave(sidecar_core *core);
 
 /* Sleep at most ms milliseconds (SIDECAR_WAIT_MS_MAX at most), less when
    the server's socket closes or a signal arrives: a signal ends the
