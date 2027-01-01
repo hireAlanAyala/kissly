@@ -30,8 +30,10 @@ Steps:
   chapters, and takes the examples from `site/docs/snippets/`.
 - [x] The redirects, in the host's redirect file, with a test that each old
   address still answers (`site/build_test.py`).
-- [x] The language `/` sends to is one value in one place: the first of
-  `LANGUAGES` in `site/build.py`.
+- [x] The language `/` sends to is one value in one place:
+  `LANGUAGE_OPENING` in `site/build.py`.
+- [ ] `/` opens on Rust once the Rust adapter is done (owner, 2027-01-01). First
+  its snippets and recipes are written for that adapter, and proved by it.
 
 ## An adapter for Blood or Rattle
 
@@ -62,5 +64,5 @@ More on Blood: `../internal/ideas-from-blood.md`.
 - [ ] The adapter, until the kit passes.
 - [ ] Its home page and docs, at its own address.
 
-Open, for the owner: which language `/` sends to on the first day. Until one of
-these passes the kit, it can only be TypeScript or Zig.
+Decided (owner, 2027-01-01): `/` sends to TypeScript, and to Rust once its adapter
+is done.

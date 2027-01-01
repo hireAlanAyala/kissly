@@ -36,11 +36,15 @@ from pygments.lexers import get_lexer_by_name
 SITE = os.path.dirname(os.path.abspath(__file__))
 GUIDE = os.path.join(os.path.dirname(SITE), "docs", "guide")
 
-# The languages that have a site. `/` sends to the first: to send it to
-# another, put that one first. To add one: its row in LANGS, its key here,
-# its snippets (site/docs/snippets/*/<language>.*), and its own copy of each
-# page whose code is in the page (site/docs/<language>/recipes/*.md). The
-# build names each that is missing.
+# The language `/` opens on: this line alone decides it, and moves nothing
+# else. Rust, once its adapter is done (owner, 2027-01-01).
+LANGUAGE_OPENING = "typescript"
+# The languages that are published. To add one, at the end: its row in LANGS,
+# its key here, its snippets (site/docs/snippets/*/<language>.*), and its own
+# copy of each page whose code is in the page (site/docs/<language>/recipes/
+# *.md). The build names each that is missing. The first is the one the site
+# began with: the addresses of before lead to it, and the links of a shared
+# page are written for it. So it stays first.
 LANGUAGES = ["typescript"]
 # Every language there is code of: its key, its name, the ending of its files.
 LANGS = [("rust", "Rust", "rs"), ("typescript", "TypeScript", "ts"), ("go", "Go", "go"), ("python", "Python", "py"), ("c", "C", "c")]
@@ -203,12 +207,12 @@ def demote(md):
         out.append("#" + line if not fenced and line.startswith("#") else line)
     return "\n".join(out) + "\n"
 
-def redirects(lang):
-    """The addresses of before the languages, and `/`. 302, not for ever: a
-    browser remembers a 301, and where these lead changes with the first
-    language. A browser keeps the address's `#` part over a redirect."""
+def redirects(lang, opening):
+    """`/`, to the language it opens on, and the addresses of before the
+    languages, to the first. 302, not for ever: a browser remembers a 301. It
+    keeps the address's `#` part over a redirect."""
     docs = f"/{lang}/docs"
-    pairs = [("/", f"/{lang}"), ("/index.html", f"/{lang}"),
+    pairs = [("/", f"/{opening}"), ("/index.html", f"/{opening}"),
              ("/docs", docs), ("/docs/", docs), ("/docs/index.html", docs),
              ("/docs/kissly-docs.md", f"{docs}/kissly-docs.md"), ("/docs/llms.txt", f"{docs}/llms.txt")]
     # The guide in every project links a recipe so.
@@ -217,8 +221,10 @@ def redirects(lang):
 
 NOT_FOUND = "# Not found\n\nThere is no page at this address. The menu has every page.\n"
 
-def build(site, guide, out, languages):
+def build(site, guide, out, languages, opening):
     """Writes the site of `languages` to `out`, which it makes again whole."""
+    if opening not in languages:
+        raise SystemExit(f"`/` opens on {opening}, which is not published: {', '.join(languages)}")
     landing_dir = os.path.join(site, "landing")
     first = languages[0]
     docs = {lang: Docs(site, guide, lang) for lang in languages}
@@ -261,7 +267,7 @@ def build(site, guide, out, languages):
         write(os.path.join(out, lang, "docs", "llms.txt"), "# Kissly docs\n\n- [Kissly docs](kissly-docs.md): " + ", ".join(d.titles.values()) + "\n")
     d = docs[first]
     write(os.path.join(out, "404.html"), page(d, "Not found · Kissly docs", d.nav(None), f"<section>{markdown.markdown(NOT_FOUND)}</section>", "", True))
-    write(os.path.join(out, "_redirects"), redirects(first))
+    write(os.path.join(out, "_redirects"), redirects(first, opening))
     install = os.path.join(site, "install.sh")
     if os.path.exists(install):
         script = read(install)
@@ -276,4 +282,4 @@ def build(site, guide, out, languages):
     print("built", os.path.relpath(out), "in", ", ".join(languages) + ":", len(SECTIONS), "pages of docs,", len(SHARED), "of them shared")
 
 if __name__ == "__main__":
-    build(SITE, GUIDE, os.path.join(SITE, "out"), LANGUAGES)
+    build(SITE, GUIDE, os.path.join(SITE, "out"), LANGUAGES, LANGUAGE_OPENING)

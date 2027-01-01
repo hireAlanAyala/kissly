@@ -94,6 +94,9 @@ def links_check(out):
 def names(out, lang):
     return sorted(os.listdir(os.path.join(out, lang, "docs")))
 
+def tree(out):
+    return {os.path.relpath(f, out): build.read(f) for f in sorted(glob.glob(os.path.join(out, "**"), recursive=True)) if os.path.isfile(f)}
+
 def refused(what, *arguments):
     try:
         with contextlib.redirect_stdout(io.StringIO()):
@@ -109,7 +112,7 @@ def second_language_test(folder):
     site, out = os.path.join(folder, "site"), os.path.join(folder, "out")
     shutil.copytree(build.SITE, site, ignore=shutil.ignore_patterns("out", "__pycache__"))
     docs = os.path.join(site, "docs")
-    both = (site, build.GUIDE, out, ["typescript", "rust"])
+    both = (site, build.GUIDE, out, ["typescript", "rust"], "typescript")
     # What is missing is named, one after the other, and then nothing is.
     for snippet in sorted(glob.glob(os.path.join(docs, "snippets", "*"))):
         if not glob.glob(os.path.join(snippet, "rust.*")):
@@ -136,11 +139,18 @@ def second_language_test(folder):
     links_check(out)
     old_addresses_check(Files(out))
 
-    # `/` and every address of before go to the first, whichever that is.
-    build.build(*both[:3], ["rust", "typescript"])
-    assert Files(out).redirects["/"] == "/rust"
+    # Opening on Rust moves `/`, and no other byte of the site.
+    was, moved = tree(out), {"/": "/rust", "/index.html": "/rust"}
+    before = Files(out).redirects
+    build.build(*both[:4], "rust")
+    now = tree(out)
+    assert set(was) == set(now)
+    assert [name for name in was if was[name] != now[name]] == ["_redirects"]
+    assert Files(out).redirects == before | moved and before != before | moved
+    assert Files(out).get("/")[1] == build.read(os.path.join(out, "rust.html"))
     links_check(out)
     old_addresses_check(Files(out))
+    refused("`/` opens on rust, which is not published", *both[:3], ["typescript"], "rust")
 
     # A page on the wrong side of SHARED.
     path = os.path.join(docs, "01-why-kissly.md")
@@ -156,7 +166,7 @@ def second_language_test(folder):
 
 def published_test(folder):
     out = os.path.join(folder, "published")
-    build.build(build.SITE, build.GUIDE, out, build.LANGUAGES)
+    build.build(build.SITE, build.GUIDE, out, build.LANGUAGES, build.LANGUAGE_OPENING)
     folders = sorted(f for f in os.listdir(out) if os.path.isdir(os.path.join(out, f)))
     assert folders == sorted(["docs", *build.LANGUAGES]), "only the languages that are published"
     if len(build.LANGUAGES) == 1:
