@@ -35,7 +35,9 @@ Steps:
 
 Owner, 2026-12-31: one of the two, with a home page of its own that `/` can send
 to. It comes after Zig in the sidecar, whose adapter kit it has to pass
-(`adapter-kit.md`).
+(`adapter-kit.md`). Where languages
+pulled against each other so far, and what to ask of the next one first:
+`../internal/language-tensions.md`.
 
 What we know of each, from reading and not from running it:
 
