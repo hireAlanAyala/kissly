@@ -175,6 +175,8 @@ After the foundation. The list of plugins wanted is in `plugins.md`, "The plugin
 | **No worker is lost**: they are rows | owner, 2026-12-27 | designed | workers-places-and-lost-work.md |
 | **Signing out ends the sign-in, also for a copied cookie**, and a sign-in says how long it lasts | owner, 2026-12-31 | designed, reviewed twice | sign-out.md |
 | **A wrong answer on a live site can be played back**, not only a failure | owner, 2027-01-01 | the gap is written down | recent-requests.md |
+| **Kissly compiles itself**, a step at a time: the rules once for every language, then a record of builds | owner, 2027-01-01 | decided, not begun | self-hosted-compiler.md |
+| **A save in `kissly dev` is seen in about a second**, whatever was changed | owner, 2027-01-01 | being tried | todo.md |
 | A query that does not end is stopped | ours | designed; nothing stops one | database-guarantees.md, step 6 |
 | No other program writes beside the server | owner, 2026-12-29 | an idea | "The only writer", below |
 | `ON CONFLICT REPLACE` in a schema is refused | ours | not built | database-guarantees.md, step 5 |

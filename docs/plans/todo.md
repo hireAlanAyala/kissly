@@ -615,7 +615,7 @@ how often it is met, times how long it is.
 
 | | The wait | When | What may end it |
 |---|---|---|---|
-| 1 | 14 s at 50 actions, 16 s at 250 | `dev`, a query, a route, a status or an action is added or changed: the server is compiled again | Two ways, to be tried beside each other: the compiler building only what changed; or, in `dev` only, a server already compiled that reads the project's tables as it starts |
+| 1 | 14 s at 50 actions, 16 s at 250 | `dev`, a query, a route, a status or an action is added or changed: the server is compiled again | Three ways, being tried: the compiler building only what changed; the framework compiled once for a version, with the project's tables linked in; and only if both fail, a server of `dev`'s own that reads the tables as it starts |
 | 2 | 14 s at 50 actions, 34 s at 250, 97 s at 892 | `dev`, any save in a Zig project: all its actions are one program | The same compiler setting; or a program for each group of actions |
 | 3 | 7 s at 100 actions, 51 s at 500, 195 s at 1,000 | `check`, nothing changed: every test runs all migrations from the first | Each test starts from a copy of one migrated database |
 | 4 | 0.4 s, and 1.4 s at 892 actions | `dev`, any save: the handlers' module is written and their process started again | Write only the changed file; keep a process ready with the SDK loaded |
@@ -627,8 +627,14 @@ how often it is met, times how long it is.
 - [ ] 1 and 2: tried beside each other. A server of `dev` that is not the one that is
   deployed is a real cost: every project compiles its own
   (`../internal/decision-project-compile.md`), so that what runs here is what runs there.
-- [ ] 3: the cause is known (perf: 94% of the time is migrations run again).
-- [ ] 4, 5 and 6, after the compiler's facts are decided (the trial of 2027-01-01).
+- [ ] 3: being mended. 94% of the time is migrations run again; whether an ordinary project
+  pays it, or only one whose tests begin from kept rows, is being looked up.
+- [ ] 6 is free to start. A save made while the server compiles waits until that ends
+  (`cli.zig`, `dev_watch_loop`): that is worse than the pause, and is mended with it.
+- [ ] 5 by `self-hosted-compiler.md`. 4: the restart stays, as no old code is left running; only
+  what grows with the project goes.
+- What TigerBeetle's adviser called plain waste: 3 and 6. A sound decision, carried out
+  wastefully: 1, 2 and 5. Worth its price: 4 and 7.
 - [ ] 7, last: it is met at a deployment.
 - [ ] Rust has no figures yet: the same table, once its adapter has landed.
 
@@ -783,8 +789,9 @@ decided in `../internal/decision-adapter-core.md`; this is what is left of it.
 What stays with the language: how `db`, `page`, `worker` and an action are
 written in it, its types, its own compiler's errors, and its packaging.
 
-It waits for one decision of the owner: whether the compiler itself is built on
-Kissly (measured since 1 January), because that says where the rules live.
+Where the rules live is decided (2027-01-01): each is one Zig function over facts, which
+today's scanner calls and a compiler built on Kissly will call too
+(`self-hosted-compiler.md`, step 1). So nothing waits any more.
 
 ## Writes: several in one trip, and where heavy work goes (2027-01-01)
 
