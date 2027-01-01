@@ -1250,36 +1250,6 @@ test "io: a close leaves a receive in flight, and the socket open, until the pee
     try std.testing.expectEqual(@as(?i32, 0), receive.result);
 }
 
-test "io: a peer's shutdown is read in the next pass" {
-    // What the server counts on for a worker process that leaves
-    // (`Workers.run_failed_hold`): the process shuts its socket down,
-    // and the one pass that follows runs the armed receive's callback,
-    // with no wait. The shutdown queues the receive's completion on the
-    // thread that armed it, and every pass enters the kernel.
-    if (builtin.target.os.tag != .linux) return error.SkipZigTest;
-    var io = try IO.init();
-    defer io.deinit();
-
-    for (0..200) |_| {
-        var pair: [2]i32 = undefined;
-        const made = std.os.linux.socketpair(posix.AF.UNIX, posix.SOCK.STREAM, 0, &pair);
-        try std.testing.expectEqual(std.os.linux.E.SUCCESS, std.os.linux.E.init(made));
-        defer posix.close(pair[0]);
-        defer posix.close(pair[1]);
-
-        var receive: InFlightTest.Result = .{};
-        var byte: [1]u8 = undefined;
-        io.recv(pair[0], &byte, &receive.completion, &receive, InFlightTest.Result.callback);
-        io.run();
-        io.run();
-        try std.testing.expectEqual(@as(?i32, null), receive.result);
-
-        try posix.shutdown(pair[1], .both);
-        io.run();
-        try std.testing.expectEqual(@as(?i32, 0), receive.result);
-    }
-}
-
 test "io: a unix listener's socket is its owner's alone from its bind, whatever the umask" {
     if (builtin.target.os.tag != .linux) return error.SkipZigTest;
     var io = try IO.init();

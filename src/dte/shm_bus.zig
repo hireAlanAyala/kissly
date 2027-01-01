@@ -575,15 +575,27 @@ pub fn SharedMemoryBusType(comptime options: Options) type {
         /// A set of slots.
         pub const Slots = std.bit_set.IntegerBitSet(slot_count);
 
+        /// Whether the slot's process has stored `done = g`: its last
+        /// store for the CALL, so what it answered stands whole, whatever
+        /// became of the process since.
+        fn finished(self: *const SharedMemoryBus, slot_index: u8) bool {
+            const assignment = self.assignments[slot_index];
+            assert(assignment != 0);
+            const header = &self.region.?.slots[slot_index].header;
+            return @atomicLoad(u64, &header.done, .seq_cst) == assignment;
+        }
+
         /// The process `owner` is gone: its connection ended, or the
         /// server asked its kill. Each slot assigned to it is held from
         /// now on, until its reap, unless it has stored `done` already:
         /// then it stores nothing more, and the slot is the server's
-        /// (free now, or at its release). Which were held, of those not
-        /// held already.
+        /// (free now, or at its release). An answer it stored is not read
+        /// from here on: whoever ends a process that did no wrong takes its
+        /// answers first (`Processes.sidecar_answers_take`). Which were
+        /// held, of those not held already.
         pub fn process_gone(self: *SharedMemoryBus, owner: u64) Slots {
             assert(owner != 0);
-            const region = self.region orelse return Slots.initEmpty();
+            if (self.region == null) return Slots.initEmpty();
             var gone = Slots.initEmpty();
             for (self.owners, 0..) |o, index| {
                 if (o != owner or self.owner_states[index] != .live) continue;
@@ -591,8 +603,7 @@ pub fn SharedMemoryBusType(comptime options: Options) type {
                 // Pair: a slot names a process from its publish to its
                 // reclaim.
                 assert(self.assignments[index] != 0);
-                const done = @atomicLoad(u64, &region.slots[index].header.done, .seq_cst);
-                if (done == self.assignments[index]) {
+                if (self.finished(slot_index)) {
                     if (self.call_outstanding[index]) {
                         self.owner_states[index] = .ended;
                     } else {
@@ -626,13 +637,16 @@ pub fn SharedMemoryBusType(comptime options: Options) type {
         /// The process `owner` was reaped by its supervisor: it reads
         /// and writes nothing any more. Each slot held for it is free
         /// now, and one whose answer the server still waits for is free
-        /// as soon as it stops waiting (`release`).
+        /// as soon as it stops waiting (`release`), or once the answer is
+        /// taken, if the process stored it whole first (`finished`).
         pub fn process_reaped(self: *SharedMemoryBus, owner: u64) void {
             assert(owner != 0);
             for (self.owners, 0..) |o, index| {
                 if (o != owner) continue;
                 const slot_index: u8 = @intCast(index);
                 if (self.call_outstanding[slot_index]) {
+                    const live = self.owner_states[slot_index] == .live;
+                    if (live and self.finished(slot_index)) continue;
                     self.owner_states[slot_index] = .ended;
                 } else if (self.assignments[slot_index] == 0) {
                     // Held after a broken answer (`answer_hold`): free in
@@ -646,7 +660,7 @@ pub fn SharedMemoryBusType(comptime options: Options) type {
             }
             // What still names it is waited for, and free at its release.
             for (self.owners, self.owner_states, self.call_outstanding) |o, state, out| {
-                if (o == owner) assert(out and state == .ended);
+                if (o == owner) assert(out and state != .gone);
             }
         }
 
@@ -740,13 +754,15 @@ pub fn SharedMemoryBusType(comptime options: Options) type {
         /// Whether the slot's CALL has passed its limit: `limit_ticks`
         /// from its publish, whether the server still waits on it or
         /// gave it up, while its process is live as far as the server
-        /// knows (a gone one's kill was asked already).
+        /// knows (a gone one's kill was asked already). One it finished is
+        /// not: its answer is taken at the next look.
         pub fn overdue(self: *const SharedMemoryBus, slot_index: u8, limit_ticks: u32) bool {
             assert(slot_index < slot_count);
             assert(limit_ticks > 0);
             if (self.assignments[slot_index] == 0) return false;
             if (self.owner_states[slot_index] != .live) return false;
-            return self.ticks -% self.published_ticks[slot_index] >= limit_ticks;
+            if (self.ticks -% self.published_ticks[slot_index] < limit_ticks) return false;
+            return !self.finished(slot_index);
         }
 
         /// A request's CALL and the RESULT delivered for it, where they
@@ -945,9 +961,9 @@ test "shm_bus: assignments are new multiples of 128; owner before assignment, in
         try std.testing.expectEqual(expected, slot.header.assignment);
         try std.testing.expectEqual(@as(u64, 0x77), slot.header.owner);
         try std.testing.expectEqual(@as(u32, 9), slot.header.request_len);
-        // The CRCs of protocol 31 and before: zero, whoever wrote last.
+        // The CRC of protocol 31 and before, and a process that stays.
         try std.testing.expectEqual(@as(u32, 0), slot.header._request_reserved);
-        try std.testing.expectEqual(@as(u32, 0), slot.header._response_reserved);
+        try std.testing.expectEqual(@as(u32, 0), slot.header.response_last);
         test_answer(&bus, slot_index, 50 + round);
         bus.poll_responses();
         // Reclaimed: one store, assignment 0; owner and the rest stay.
