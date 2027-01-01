@@ -250,3 +250,33 @@ log.
 One by hand before anything is designed: sign-in with a mailed code, which the
 example shop has, copied into two other applications. What hurts says what a
 command has to do.
+
+## The plugins we want
+
+The owner, 2027-01-01: "Make a list of plugins. Health page, code tree,", then "Add live", and the
+list is open. All come after the foundation.
+
+**Asked for by the owner**
+
+- [ ] **Sign-in with a mailed code.** The first; written by hand once as the example.
+- [ ] **Sign-in with Google**, and **with a passkey**: with nothing changed in Kissly.
+- [ ] **Checkout with Stripe.** Designed in plugins.md.
+- [ ] **Health page.** What the site is doing now, and an address a monitor can ask.
+      Needs something from Kissly: a plugin's action reads the database only, and not
+      the server's requests, failures or waiting workers.
+- [ ] **Code tree**: the map of an application's code (code-map.md). Needs something
+      from Kissly: it shows source, so it must exist while developing and never on a
+      live site.
+- [ ] **Live.** The owner's word, 2027-01-01. What it is to do is to be asked:
+      Kissly has live pages already, so this is something on top of them.
+
+**Suggested, not asked for**
+
+- [ ] Sending mail: one place for the mail company's key, one worker, a page of what was
+      sent and what failed. Sign-in needs the same, and email is in every application.
+- [ ] Failures page: the recorded failures, for whoever runs the site.
+- [ ] Admin tables: look at and correct rows, each change through an action.
+- [ ] File upload with previews, on packed files.
+- [ ] Export as a spreadsheet: an answer today is a page and nothing else, so it needs
+      Kissly to change first.
+- [ ] Activity log, and teams: they touch every action, which a plugin may not do yet.

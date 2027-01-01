@@ -60,5 +60,6 @@ More on Blood: `../internal/ideas-from-blood.md`.
 - [ ] The adapter, until the kit passes.
 - [ ] Its home page and docs, at its own address.
 
-Open, for the owner: which language `/` sends to on the first day. Until one of
-these passes the kit, it can only be TypeScript or Zig.
+Ruled by the owner, 2027-01-01: `/` sends to Rust once the Rust adapter is done.
+Until then it sends to TypeScript. Docs in each language: `todo.md`, "Docs for each
+language, with code that is right".

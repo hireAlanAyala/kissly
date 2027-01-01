@@ -657,6 +657,23 @@ TypeScript (`zig_beside_typescript`).
 - [ ] Plugins come after it: a Zig plugin beside a TypeScript application is then
   nothing special.
 
+## Docs for each language, with code that is right (owner, 2027-01-01)
+
+Each language's docs show every code block in that language, and the code is
+accurate. The site has an address for each language (`languages-and-addresses.md`);
+this is the writing and the proof.
+
+- [ ] Every code block of the guide and the site's chapters in each language that
+  Kissly has an adapter for: TypeScript, Zig, Rust, then the next.
+- [ ] Written as that language is written, not TypeScript's lines translated. Where
+  an action looks different there, the words around it say so.
+- [ ] **Each block is checked by the build, not by a reader**: it comes from a file
+  of a real project in that language, which our checks build and play. A block
+  that no longer builds fails the checks.
+- [ ] Adding a language says which blocks are missing, by name.
+- [ ] **The site opens on Rust once its adapter is done** (owner, 2027-01-01). Until
+  then `/` sends to TypeScript. Rust's blocks come first for that reason.
+
 ## Lifecycle, not phase (owner, 2026-12-31)
 
 - [ ] **One change renames it everywhere**: documents, build errors, code. It is
