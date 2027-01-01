@@ -44,8 +44,7 @@ in-memory pending index (`transaction_end` in
   the same way, leaves the dispatch unresolved.
 - Every dispatch unresolved at the restart (at most
   `worker_dispatches_max` of each worker) is ended `no_answer` at the start, and its
-  failure operation runs. No worker runs again (`worker-operations.md`,
-  decision 1; until 2026-12-17 each ran again).
+  failure operation runs. No worker runs again (the owner, 2026-12-13; until 2026-12-17 each ran again).
 
 **The machine dies** (power, kernel, VM host):
 
@@ -358,7 +357,7 @@ entry resolves is ended `no_answer`, with a failure record (cause
 `worker_server_restarted`), and its failure operation is submitted
 once the server runs (`recovered_end`). Its worker is not run, whether
 it had not started, was running, or had ended and the operation it
-named had not committed (`worker-operations.md`, decision 1, ruled
+named had not committed (ruled
 2026-12-13). Until 2026-12-17 the start ran each such worker again.
 
 **Why the marker alone is not enough.** After a process dies between

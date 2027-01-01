@@ -289,7 +289,7 @@ operation's statuses, so a status never returned is reported
 read as a pass.
 
 **Dropped, 2026-12-29** (owner): what follows was designed in full and turned down;
-why, and what would bring it back, is in `input-limits.md`.
+why, and what would bring it back, is in `../internal/decision-new-primitives.md`.
 
 **Then, declare where inferring falls short.** Some limits are only the
 developer's to know ("a quantity is 1 to 99"). An annotation on the

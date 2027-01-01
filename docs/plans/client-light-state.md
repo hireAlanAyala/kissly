@@ -410,7 +410,7 @@ ruled.
 ## The order of dispatch
 
 (Stays: a line for a page's saves was designed and parked, 2026-12-27:
-`saves-in-order.md`.)
+`../internal/decision-order-and-repeats.md`.)
 
 There is no gate and no queue: a call is sent when it is made, and two
 writes in flight may cross. What they do to each other is the

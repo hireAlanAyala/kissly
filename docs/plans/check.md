@@ -390,7 +390,7 @@ Taken from the advisers, the owner's to change:
       comparison with production found".
 - [x] A harness that knows no project (`src/sim_project.zig`), carried
       by the CLI.
-- [x] Written tests (`action-tests.md`).
+- [x] Written tests (`../internal/decision-test-format.md`).
 - [x] The list an auditor reads, from the written tests.
 - [x] The first version: the driver, the framework's own findings, the
       report of what was reached, shortening, kept runs. See "What the
@@ -786,7 +786,7 @@ be done:
 ## Beside it
 
 - **Written tests** come first, on the same simulated server and with the
-  same steps: `action-tests.md` (the owner, 2026-12-26).
+  same steps: `../internal/decision-test-format.md` (the owner, 2026-12-26).
 - **A refusal that says why** needs nothing new (the owner, 2026-12-26).
   A route returns null only for a request no page of the project sends.
   What a person typed is judged in the handle, by a function of the

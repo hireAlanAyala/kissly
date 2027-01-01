@@ -18,7 +18,7 @@ our promises (`../internal/promises.md`). Text first: an agent reads it too.
 
 **No command** (owner, 2026-12-31). One was on the roadmap for a day, sketched as
 `kissly touches`. A trial found that `grep` does as well, and four reviewers would
-not build it (`copies-that-must-agree.md`, "What the trial said"). In its place
+not build it (`../internal/decision-rejected-checks.md`, "Copies that must agree"). In its place
 `audit.txt` says who reads a column, the one part of the answer that no file had:
 
 - what writes a column, and what reads it: `writes` and `reads` lines;

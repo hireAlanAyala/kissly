@@ -40,7 +40,7 @@ What each is, and what is left of it:
 
 1. **`dev` repaints the open page** (owner, 2026-12-30: before the person):
    after each save, keeping what is typed, and a changed stylesheet is swapped
-   in place with nothing compiled (`dev-repaint.md`).
+   in place with nothing compiled (`../internal/decision-dev-repaint.md`).
 2. **A benchmark of one's own application** (owner, 2026-12-29: before the
    person): `kissly benchmark` runs an earlier version and this one side by
    side and says which action got slower (stage 4). Before experiment 2, so that
@@ -124,7 +124,7 @@ What each is, and what is left of it:
 
 Done of this list: a trial copy that sends nothing (#199), a worker's own code
 in `check` (#202), and what a page shows by CSS selector and count
-(`page-content-tests.md`).
+(`../internal/decision-test-format.md`).
 
 **Four things in their own order** (owner, 2026-12-30: "we want to do a checksum,
 we want to do the benchmark, we want to do the zig sidecar correctly, and after
@@ -252,7 +252,7 @@ then what stops others from landing, then what the experiment asks for.
 | 9 | Clear errors | The ones that cost the experiment's agents the most first (`errors.md`) | one shape for every error: done (#190). Next: the line of a failed save (step 3), then the rest of the steps |
 | 10 | The guide in sections | One page to begin with, then pages that are each read alone. What the experiment's agents opened decided the cut | first page and shorter pages behind it done (#189); a new agent tries it in experiment 2 |
 | 11 | Tests say what they do not check | `given` required, a `hides` that some test shows, and `check` runs the calculations' tests too, with one result (`../internal/decision-test-format.md`) | done (#186) |
-| 12 | Tests from old rows | A test begins from rows kept before a rule changed (`tests-from-kept-rows.md`) | done (#186) |
+| 12 | Tests from old rows | A test begins from rows kept before a rule changed (`../internal/decision-test-format.md`) | done (#186) |
 
 1 to 6 change Kissly and go on beside 7, whose Kissly no longer changes.
 
@@ -286,11 +286,11 @@ sorted into kept and dropped, with what the real mistakes of our applications sa
 |---|---|---|
 | A worker's own code | Run against a stand-in for the outside service that is slow, fails or never answers (`worker-code-tests.md`). The other largest cause, 11 of 49 | the part that needs no new words is built (2026-12-29): each worker a test ends is run in a process with no network but a stand-in, against six failures, and `workers.txt` is what it did. Open: where a worker may go, steps a developer writes, saved answers; their words are the owner's |
 | REPL | Play the steps of a test and see the values between the phases (`repl.md`) | the first part is in (#196). Tried by eight agents: no difference, in finding faults or mending them (`repl-trial.md`). The rest is paused by the owner until they have tried it and want more (`../internal/decision-repl-paused.md`) |
-| What a page has | A test says where a text stands, and what an element has: disabled, an address, a value (`page-content-tests.md`) | built, 2026-12-29, with the owner's words: as built in that page |
+| What a page has | A test says where a text stands, and what an element has: disabled, an address, a value (`../internal/decision-test-format.md`) | built, 2026-12-29, with the owner's words: as built in that page |
 | `// writes:` | A handle says which columns it owns, and the build refuses another writer (`draft_handle-write-ownership.md`) | designed in April |
 | Crashes | A crash, and the same request sent again | next |
 | Worker endings | `check` tries each way a worker can end | built |
-| Random requests that go further | They are sent by people who may do the thing, stand at the moments the rows hold, and begin from the tests. Of 16 planted mistakes it finds 5, where today finds 4, and by most seeds and not by luck; the gap `time-passes` closes (`random-requests.md`) | designed and measured. A crawl that presses buttons like a person was tried beside it and lost, 0 of 16 to 4: not to be built (`crawl.md`) |
+| Random requests that go further | They are sent by people who may do the thing, stand at the moments the rows hold, and begin from the tests. Of 16 planted mistakes it finds 5, where today finds 4, and by most seeds and not by luck; the gap `time-passes` closes (`random-requests.md`) | designed and measured. A crawl that presses buttons like a person was tried beside it and lost, 0 of 16 to 4: not to be built (`../internal/decision-rejected-checks.md`) |
 | Links and pages | `check` follows the links of each page it gets, names a dead one, and reports a page whose script fails. Nothing to write. Pressing buttons at random waits until experiment 2 shows a need (`page-tests.md`, section 5) | designed; before experiment 3 |
 | Rule breaker | Leaves out each condition and names those no test noticed. Measured on the booking application: it would name 12 of the 36 faults that got through, 6 with a test one can write today, on a list of 139 lines | after the gaps above; its cheapest part only |
 | Database's floor | The nine promises without which nothing else holds, each with its test and its break (`database-guarantees.md`, steps 1 to 3) | designed |
@@ -352,7 +352,7 @@ made up, and pages break on real ones. Before an update, the new version opens
 every page on a copy of the site's data; and an agent looks at one page, as one
 person, with no browser. It opens and follows links and never presses a button,
 as one could charge a card. It is not the crawl that pressed buttons, which
-was tried and dropped (`crawl.md`). A command comes only if experiment 4 shows
+was tried and dropped (`../internal/decision-rejected-checks.md`). A command comes only if experiment 4 shows
 pages that `check` called right, and its words go to the owner first.
 
 **Experiment 4: the owner's own application**, on a real server. Does it
@@ -432,8 +432,8 @@ An experiment that shows one of these is needed moves it to stage 4.
   cost against a sketch, what do a round of readers and an attack cost, what
   did the speed save, and what did going up cost later?
 - **More help with change**: eight ideas from the real mistakes, ranked
-  (`help-with-change.md`). Looked into and not built: input limits (`input-limits.md`),
-  a state's values (`state-values.md`), marked copies. First of what is left: a worker
+  (`help-with-change.md`). Looked into and not built: input limits (`../internal/decision-new-primitives.md`),
+  a state's values (`../internal/decision-rejected-checks.md`), marked copies. First of what is left: a worker
   in flight when its reason goes, and the sides of an `OR` that no test reached.
 - **Our own practice** (`our-own-practice.md`; owner, 2026-12-28): what we ask of
   applications, asked of Kissly itself, and a short agent file in place of
@@ -474,19 +474,19 @@ new to say.
 | What | Why | Instead |
 |---|---|---|
 | **Live updates by row**: a live page follows the rows it shows, and not their tables (owner, 2026-12-30) | A page can already follow one part alone, at once or on a timer. The gain left is small, and a mistake would show old data with nothing said | A live action for the part: [Update one part of a page](../guide/update-one-part.md). On a timer, where more than 64 pages are open at once: the same action without `// live`. The reasons in full: [`live-1000.md`](live-1000.md), "Not planned" |
-| **What touches what, on the command line**, sketched as `kissly touches` (owner, 2026-12-31) | Tried on changes to a shop of 158 files: an agent with `grep` alone found all eight mistakes, so the command had nothing to add. An action is one small file with its SQL written out in it. A much larger application was not tried | `reads` lines in `audit.txt`, beside `writes`: `grep "^reads.*orders.status" audit.txt`. The trial, and what it does not show: [`copies-that-must-agree.md`](copies-that-must-agree.md), "What the trial said" |
+| **What touches what, on the command line**, sketched as `kissly touches` (owner, 2026-12-31) | Tried on changes to a shop of 158 files: an agent with `grep` alone found all eight mistakes, so the command had nothing to add. An action is one small file with its SQL written out in it. A much larger application was not tried | `reads` lines in `audit.txt`, beside `writes`: `grep "^reads.*orders.status" audit.txt`. The trial, and what it does not show: [`../internal/decision-rejected-checks.md`](../internal/decision-rejected-checks.md), "What the trial said" |
 
 ## Done
 
 | Name | What it gave |
 |---|---|
 | Chaining actions | The first recipe |
-| Saves kept | Folder, lock, backup, restore (`keep-the-data.md`) |
-| Written tests, the auditor's list | `action-tests.md`, `check.md` |
+| Saves kept | Folder, lock, backup, restore (`../internal/decision-database.md`) |
+| Written tests, the auditor's list | `../internal/decision-test-format.md`, `check.md` |
 | Attack and fix | Three turns on the booking application: 14 of 14 mended, then 8 of 9, then 9 of 9 |
 | Interface trial | A table, a board, a drawing: no new primitive needed |
 
-Put aside: saves in order (`saves-in-order.md`), which cost more than it
+Put aside: saves in order (`../internal/decision-order-and-repeats.md`), which cost more than it
 gave.
 
 ## MVP 3.0

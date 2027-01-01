@@ -164,7 +164,7 @@ before anyone outside is handed the framework.
 the operation that takes its result; a run that fails runs the
 worker's failure operation; nothing is run again. For users:
 `docs/guide/workers.md`; as built and what differs from the plan:
-`docs/plans/worker-operations.md`. Owner, 2026-12-13: "a major problem
+`docs/internal/decision-worker-api.md`. Owner, 2026-12-13: "a major problem
 and a miss. If we do anything we should fix this next. But not yet."
 Before it, a worker owned a `[handle]` of its own name that was given
 the outcome and could not prefetch. The shape the owner approved: a worker is one function, and it names the ordinary
@@ -1979,7 +1979,7 @@ An item ticked off was fixed after; how is said at its end.
   "2-RT: a declared parameter that runs past the RESULT fails the
   request", and a unit test of `skip_writes_section`; each fails
   without its fix. The limit itself, left to the owner then, was
-  decided with the others (`docs/plans/limits.md`) and put in on
+  decided with the others (`docs/internal/decision-bounded-work.md`) and put in on
   2026-12-09 (425a837): declarations have a buffer of their own of
   128 KiB, and a prefetch declares at most 16 queries on every side;
   the slots moved to the heap first. The 4,000-character search is
@@ -2125,7 +2125,7 @@ An item ticked off was fixed after; how is said at its end.
   a second run, say the gates beside another test run, fails a worker
   test with a lineage mismatch.
 
-Found 2026-12-09, putting the limits in (`docs/plans/limits.md`):
+Found 2026-12-09, putting the limits in (`docs/internal/decision-bounded-work.md`):
 
 - [ ] **A read operation's Zig handle writes outside a transaction**
   (read). A handle that is not a mutation gets a write view with no
@@ -2240,7 +2240,7 @@ Reference points to `docs/plans/benchmark-tracking.md`, which does
 not exist.
 
 Found 2026-12-10, with the failure page (da17a4c,
-`src/dte/failure_page.zig`, `docs/plans/limits.md`):
+`src/dte/failure_page.zig`, `docs/internal/decision-bounded-work.md`):
 
 - [ ] **A project gives its own failure page.** Owner, 2026-12-10:
   wanted later, not allowed yet. The page is generic and plain, fixed
@@ -2254,7 +2254,7 @@ Found 2026-12-10, with the failure page (da17a4c,
 - [x] **A sidecar's failure flag is answered "try again"** (read).
   Done: it is answered `failed`. Every flag comes from a sidecar that
   ran the request and refused it, and the same request fails the same
-  way; no protocol change was needed (`docs/plans/limits.md`, (a)).
+  way; no protocol change was needed (`docs/internal/decision-sidecar-fault-model.md`).
 - [ ] **A Zig handler's query that fails returns null, the same as not
   found, so it never reaches the failure page** (read).
   `Storage.query` (`src/dte/storage.zig`) returns null for any
@@ -2264,10 +2264,10 @@ Found 2026-12-10, with the failure page (da17a4c,
   failed read from an empty one, and answers as for missing data.
 - [x] **A protocol violation did not restart the sidecar** (read). Done:
   the server closes the connection of the process that sent it
-  (`docs/plans/limits.md`, (b)).
+  (`docs/internal/decision-sidecar-fault-model.md`).
 - [x] **A worker completion whose answer is refused was delivered three
   times** (read). Done: it is dead at once, not delivered again, to the
-  same process or to one replacing it (`docs/plans/limits.md`, (c)).
+  same process or to one replacing it (`docs/internal/decision-sidecar-fault-model.md`).
   Since 2026-12-17 there are no completions: a named operation that
   does not commit is followed by the failure operation, and a failure
   operation that does not commit ends the dispatch dead.

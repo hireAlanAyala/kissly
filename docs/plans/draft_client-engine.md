@@ -213,7 +213,7 @@ rounds alternated with and without it), then write the design.
 
 ## Ordering one client's requests (an older draft)
 
-`draft_per-client-ordered-execution.md` (2026-04-27, from the
+`../internal/decision-order-and-repeats.md` (2026-04-27, from the
 architecture chat, never built or ruled): the generated client gives
 each of a tab's writes a rising `seq`; the server applies them in that
 order, holds back early arrivals and drops repeats; reads wait for

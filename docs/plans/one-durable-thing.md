@@ -95,10 +95,10 @@ on the list; the log is not kept for it.
 ## Order
 
 The lock is on the log today, and the log may be the only trace of saves
-when a database is destroyed. So `keep-the-data.md` comes first.
+when a database is destroyed. So backup, restore and the rescue came first
+(`../internal/decision-database.md`).
 
-- [ ] 1. The lock on the database, the rescue copy, `backup`, `restore`
-  (`keep-the-data.md`, steps 1 to 4).
+- [x] 1. The lock on the database, the rescue copy, `backup`, `restore`.
 - [ ] 2. Measured on a rented machine: saves a second and the slowest 1%
   with and without the log; one save on a quiet site with the bound at 1
   and at 10 seconds. If a quiet save is slower by more than the noise, the

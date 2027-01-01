@@ -17,7 +17,7 @@ Each line points to where the thing is worked out. A line that says
   merged 2026-12-26.
 - [x] Nobody holds a connection without making progress: #131, merged
   2026-12-26. No speed lost.
-- [x] Written tests, `tests/*.test` (`action-tests.md`): #135, merged
+- [x] Written tests, `tests/*.test` (`../internal/decision-test-format.md`): #135, merged
   2026-12-26.
 - [x] Every call takes the same arguments, in every language
   (`../internal/decision-one-call-shape.md`): #143, merged 2026-12-27.
@@ -44,7 +44,7 @@ Each line points to where the thing is worked out. A line that says
 - [x] A site's data in a folder, one server on it by any name: #159.
 - [x] The list an auditor reads, `audit.txt` (`check.md`): #162.
 - [x] Backup, restore, and saves rescued when the database's file is
-  replaced or deleted (`keep-the-data.md`, step 4): #163.
+  replaced or deleted (`../internal/decision-database.md`): #163.
 - [ ] What one request costs, measured 2026-12-26
   (`../internal/request-cost-findings.md`). Merged 2026-12-27 in #141: the
   frame checksum, reading a browser's headers, the check of a page for
@@ -115,7 +115,7 @@ What it asks of Kissly, most important first:
    charged for one hour instead of four passed all 71 tests; so did a
    worker that used a new key for each try of a refund, which pays twice.
    Ruled by the owner, 2026-12-27: `given {...}` under the worker's end
-   (`action-tests.md`). Merged: #150.
+   (`../internal/decision-test-format.md`). Merged: #150.
    - [ ] **The worker's own code runs in no test**, so the second of the
      two is still unseen. No design yet; it needs one of its own.
      `given` states what a worker was asked for, `check`'s workers' ends
@@ -182,7 +182,7 @@ between two runs means nothing. The costliest left, in this order:
   writes, conditions or lists within lists; every step says its status;
   only the person's cookie and the database carry over; a failure shows the
   step and the line that played it. Approved by the owner, 2026-12-27, and
-  built (`action-tests.md`). In the booking application the lines of the
+  built (`../internal/decision-test-format.md`). In the booking application the lines of the
   tests went from 6,552 to 4,995.
 - [x] The 16 places all workers shared: each has its own now, fair workers.
 - [x] What the guide did not say, found by experiment: how an application
@@ -321,7 +321,7 @@ each: `../internal/client-heavy-pages.md`):
   older value on the page. The guide is to teach the two ways out: answer
   with only what was written, or keep one call away at a time.
   A line for a page's saves was designed, tried and parked
-  (`saves-in-order.md`): the guide teaches it.
+  (`../internal/decision-order-and-repeats.md`): the guide teaches it.
 - [x] Write the three pages again, and count the lines and the mistakes:
   `../internal/client-heavy-pages.md`, "Written again".
 - [ ] A handler written in a file that does not declare the signal it sets
@@ -456,7 +456,7 @@ The owner, 2026-12-27. What an error owes its reader:
 
 - [ ] **The system that keeps errors clear** (`errors.md`): decided
   2026-12-27. One shape everywhere, a name for each, a test that causes
-  each. Begun when #155 and the first half of `keep-the-data.md` are in.
+  each. Begun.
 - [ ] The 114 bad errors of the build and of everyday development: being
   fixed.
 - [ ] **What running an application does to its data.** Tried on a clean
@@ -474,9 +474,8 @@ The owner, 2026-12-27. What an error owes its reader:
      damages it, sometimes in silence.
   4. A database under a second name (a link) gets a second server.
   5. One save while the clock is years ahead dates every later one so.
-  Decided: `keep-the-data.md`, six steps; the first three are built
-  (2026-12-27): 2 and 4 are gone, and of 1 the server refuses a folder
-  inside the project.
+  Mended, all five: `../internal/decision-database.md`, "What was weighed for
+  a site's data".
 - [ ] **The server's own log goes**: one durable thing, the database.
   Decided: `one-durable-thing.md`. After the first four steps above, with
   the workers' rows.

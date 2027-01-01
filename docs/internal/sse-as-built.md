@@ -62,7 +62,7 @@ of the owner's conditions hold today, because nothing else exists.
   one-pipeline design** (`decision-runtime-topology.md`).
 - **Streaming gets its own plan and its own boundary**
   (`docs/plans/sidecar-batching.md`).
-- Drafts, not decisions (`docs/plans/`): `draft_per-client-ordered-execution.md`
+- Drafts, not decisions (`docs/plans/`): `decision-order-and-repeats.md`
   (who a "client" is stays open), `stress-tests.md` (cost of a sync,
   fan-out, tenants).
 

@@ -48,7 +48,7 @@ Worst first. "Mend" is ours to do; "teach" is for the guide and recipes.
 |---|---|---|---|
 | 1 | A save that failed looks saved: the call ends as if all went well when the framework could not do it | A signal every render sets, emptied before each call and looked at after it | Mend: such a call goes to `catch` (being built) |
 | 2 | No answer comes, and the page says "Saving" for good | A `catch`, which the guide does not mention | Mend: a notice of ours when the page does not catch it (being built) |
-| 3 | Answers that arrive in another order leave an older value on the page | Send one save at a time from a list of its own: six quick moves took 3.7 s at 300 ms each way | Teach: one save at a time for one thing. A line for the whole page was tried and parked (`../plans/saves-in-order.md`) |
+| 3 | Answers that arrive in another order leave an older value on the page | Send one save at a time from a list of its own: six quick moves took 3.7 s at 300 ms each way | Teach: one save at a time for one thing. A line for the whole page was tried and parked (`decision-order-and-repeats.md`) |
 | 4 | A signal holds one text, number or yes/no, and what is not saved is a list | Keep it as JSON text: `JSON.parse` and `JSON.stringify` 9 to 12 times a page. Searching that text for an id marked the wrong card | Look again after 1 and 3, which may take away the need. The rule for signals stays until then |
 | 5 | A cell typed in again while its first save is away loses the new text, when the answer draws that cell's input | One editor over the table, outside what any answer draws | Teach |
 | 6 | One "saving" signal cannot stand for two saves | A list | Teach; goes with 4 |

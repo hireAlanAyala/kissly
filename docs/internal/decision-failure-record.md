@@ -145,7 +145,7 @@ that a full disk shows at start (`fs_allocate` in
   without a record. Before, `fallocate` kept what it could get: a disk
   with too little room was filled by the record at every start, and the
   database could not be written (find 2 of the trial in
-  `docs/plans/keep-the-data.md`).
+  `docs/internal/decision-database.md`).
 - **A file system without `fallocate`** (or not Linux) is said in one
   warning, that records may be lost when the disk fills, and the server
   runs with the file as it is. Any other error (an I/O error, a file the server may not change)

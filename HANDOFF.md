@@ -242,7 +242,7 @@ older plans; where they differ from this order, this order holds.
 |---|---|---|
 | An annotation binds the function under it, in TypeScript and in Zig | `cb539a6` | `src/annotation_binding.zig`, `packages/ts/test/binding_test.ts` |
 | A sidecar whose generated table is from another build is refused (protocol 15) | `381c2bf` | `build_digest` in `src/annotation_scanner.zig` |
-| A worker is one function that names the operation taking its result; a failed run runs its failure operation once; nothing reruns (protocol 16) | `49b399e` | `docs/guide/workers.md`, `docs/plans/worker-operations.md` |
+| A worker is one function that names the operation taking its result; a failed run runs its failure operation once; nothing reruns (protocol 16) | `49b399e` | `docs/guide/workers.md`, `docs/internal/decision-worker-api.md` |
 | The site: a home page and the docs, served at kissly.dev | `efaa680`, `9c969aa` | `site/` |
 | The site's deploy: a push to `main` that changes a source of the site builds and publishes it | `b54b212`, changed 2026-12-23 | `.github/workflows/site.yml` |
 | CI skips the heavy jobs for a change under `site/` only | `289537a` | `.github/workflows/ci.yml` |

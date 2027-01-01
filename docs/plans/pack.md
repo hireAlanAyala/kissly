@@ -430,7 +430,7 @@ logs the name it redirected, never the address.
   ever deleted; no commit names an upload that did not finish.
 - **Written tests**: one step, `ann packs $photo jpg 48213 private` (or `public`, always said), makes a finished upload in the memory store; `$photo` is then its
   name in a body or a worker's end. A name written out by hand never finished, so its commit is refused: that case needs no word.
-  The format "does not grow" (read: `action-tests.md`), so this word was the owner's to approve, and was (2026-12-28).
+  The format "does not grow" (read: `../internal/decision-test-format.md`), so this word was the owner's to approve, and was (2026-12-28).
 - **`check`**: where a recorded body holds a name, it sometimes packs one first and sometimes does not. Workers are still not run.
 - **Replay**: unchanged. The claim is the server's act after the handle answered; a CALL and its answer hold strings.
 
