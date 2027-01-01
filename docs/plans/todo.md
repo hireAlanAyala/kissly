@@ -658,16 +658,6 @@ how often it is met, times how long it is.
 - [ ] 7, last: it is met at a deployment.
 - [ ] Rust has no figures yet: the same table, once its adapter has landed.
 
-## A large application is served slower (found 2027-01-01)
-
-The same page, on a rented machine with eight processors of its own: 33,300 requests a
-second in a project of 50 actions, and 19,800 in one of 900. Nobody gains from that.
-
-- [ ] Find where the time goes, by a profile, before anything is changed. First suspect:
-  the address is held against every action's in turn until one matches. Looked up by its
-  first parts, the number of actions would not matter.
-- [ ] A test that holds the two near each other, so that it does not come back.
-
 ## What the compiler's trial found, and whose it is (owner, 2027-01-01: "so we fix things at the right primitive")
 
 The test for each: would an application that is no compiler meet it? Then it is the
@@ -1017,6 +1007,8 @@ server at any size.
   second at place 740 of 930 and 14,800 at place 928: the server tries the routes one by
   one, three times a request (`src/dte/route_table.zig`, `find`). Look a route up by its
   first part, and once.
+  Seen again the same day on another machine: 33,300 requests a second in a project of 50
+  actions, 19,800 in one of 900. With it, a test that holds the two near each other.
 - [ ] **`check` makes up 6,400 requests whatever the project's size**: about 6 an action at
   1,000. Let the number grow with the actions, and say what it costs in time.
 - [ ] Not measured: Rust, Zig's `dev` and `check` at 1,000, the rate of writes.
