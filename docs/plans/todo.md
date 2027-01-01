@@ -932,8 +932,8 @@ commit". In the order of what they can cost a user:
   closed beside it: emptying a table, and counting one.
   The mark: `{ whole: "staff" }`, naming the table. Of about 440 of our own statements the
   rule refuses 47: about 37 are better with an index, about 10 need the mark.
-  - [ ] `OWNER:` every read takes options, `{}` when it says nothing, as every write does now?
-    337 calls in our own code change. Recommended now, before anybody else has code.
+  - [ ] Every read takes options, `{}` when it says nothing, as every write does now (owner,
+    the same day: "Yes every query should take options"). 337 calls in our own code change.
 - [ ] **SQLite is brought to one version.** The code we compile is 3.49.2 and the header
   beside it says 3.53.0, both since they were put there. Before the limit is built: its
   tests hold exact counts of steps, which a new version may change.
@@ -958,6 +958,22 @@ data"). All three hold today.
   failed sign-up on a quiet site keeps what a person typed for years.
 - [ ] **The guide shows how to make a test of a recorded request**, and does not say beside it
   that one from a live site holds a real person, and would be in git for ever.
+
+Found when every feature was held against the owner's ruling (the same page):
+
+- [ ] **What is kept of a failure is a flag of `start`**, the same for every action. It
+  belongs in code: an action that is given a password cannot say that it is not kept.
+- [ ] **How long a sign-in lasts is a number of ours.** Ruled to be the developer's
+  (`sign-out.md`). Ending one that was not used for a while needs the server to know when a
+  page was last asked for.
+- [ ] **Two lines of our log print what a visitor sent**: the start of a body that is not
+  JSON (`packages/ts/src/dispatch.ts`), and the address of a request no action takes, with
+  its query (`server_failures.zig`). The storage's lines leave such data out already.
+- [ ] What an action throws is kept in the failure record and printed, whatever
+  `--failures` says: the guide tells to throw ids and not people.
+- [ ] A page cannot ask that the browser does not keep it (`no-store`).
+- [ ] A start says which old copies lie in its data folder, and how old they are: the
+  folders `restore` replaced, and what was rescued or set aside. Nothing ends them.
 
 ## Worker mocks: `// [worker-mock] .name` (ruled by the owner, 2027-01-01)
 

@@ -70,7 +70,42 @@ So:
 - No feature may need data that a developer is obliged to delete or hide. One that loses
   such data says so, and everything else goes on working.
 
-- [ ] Each feature held against that: what happens to it when its data is deleted, ends
-  early, is encrypted, or must be kept for years. Being looked at.
-- [ ] A line for who looked at what: only the server can write it, since a read saves
-  nothing. Room for it is kept; not designed.
+Each feature was held against that the same day. One is a corner today: **the server's
+log of writes**, which keeps every value for ever and cannot be cut. It is ruled to go
+(`one-durable-thing.md`), and this plan must not bring it back. What keeps the way open:
+
+- The saves since a copy are files that end, with no chain from one to the next. They are
+  not today's log. The saves of one action cannot end before those of another, or no past
+  moment can be brought back: the feature says how far back it reaches.
+- Nothing may be right only when the time is short: a developer may keep a year.
+- **Every view of a page reaches the server.** A client that shows a person's page from
+  what it kept would make "who looked" impossible for good.
+- A line for who looked at what: only the server can write it, since a read saves nothing.
+  Not designed.
+- A table of ours that holds the developer's data has an end their code can cause: the
+  rows of workers that wait, when they are built, too.
+- When handlers can no longer read the environment, a key for encrypting a field still
+  reaches them, as a named input; a record never holds it, and says which key it needs.
+- The record of who changed what: no handler alters it, and it ends at a time the
+  developer writes.
+- A tool that would use the live site's data (a test from real requests, a migration tried
+  on a copy) works without it too, and says what it did not look at.
+
+**Rewriting history** (the owner's question, the same day: "if we delete by rewriting
+history can we replay? And can this be done while writing more history?"). Thought, not
+designed:
+
+- It can be done while the site runs. Files of the past are finished: a new one is written
+  beside the old one and takes its place. The person is deleted from the live database
+  first, so that no later file holds them again.
+- Each copy of the database is given the same deletion the live one was. That is ordinary
+  SQL.
+- In the saves and the requests the person's values are replaced and not taken out. Taken
+  out, later saves no longer fit: an order without its customer, a stock that is wrong.
+- What was rewritten is another history. Saves still apply. A request that looked at a
+  replaced value may answer something else, so each rewritten record says that it is one,
+  and replay says it too.
+- The server cannot know whose data a record holds. The developer's code would say what to
+  replace, and a name in somebody's notes is missed, as with a key for each person.
+- **Simpler, and it needs nothing rewritten**: make a new copy after the deletion, and end
+  every older file. It costs the past before that day. Recommended first.
