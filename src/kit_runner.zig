@@ -606,7 +606,8 @@ const Run = struct {
                 },
                 .fault = run.fault,
                 .serve = run.asks("served") or run.asks("sleeps") or run.asks("wakes") or
-                    run.asks("hand-off") or run.asks("after-bug"),
+                    run.asks("hand-off") or run.asks("after-bug") or
+                    run.asks("failure"),
             });
         }
         return run.piped.?.get(rule);

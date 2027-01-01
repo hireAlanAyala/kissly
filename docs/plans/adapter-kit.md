@@ -224,11 +224,56 @@ differ, this section holds.
     fifth: TypeScript at rest used 60 to 120 ms of the 3 s, once 160.
     The rule catches a loop that never rests and does not judge what a
     look every millisecond costs.
-  - Not asked yet this way: an unreadable CALL, a worker's process, a
-    process killed from outside and a READY given too early (`failure`).
+  - `failure` (built): the 8 CALLs given the moment it says READY are
+    answered; killed with a CALL out in every slot, the next one starts
+    and answers as before; its socket closed, it ends and no process of
+    its group is left. Controls: a loop that drops the CALLs of its first
+    moments (`controls/failure-early`), an app that stays after the
+    socket closes, one that leaves a child process, one that keeps a lock
+    a killed process never gives back.
+  - Not asked yet this way: an unreadable CALL, a worker's process.
 
-Built: the rule `bytes` and the rule `benchmark`. Everything else on the list
-prints NOT CHECKED.
+### Later (owner, 2026-12-31: a usable sidecar first, the thorough part after)
+
+These stay in the report as NOT CHECKED until then. One line each, so
+that nobody has to think them out again.
+
+- **`memory`.** Agreed shape: a served process is given about 60,000
+  requests over shared memory (the pipe's mix, the ones at each limit
+  among them) and its memory is read every 2,000: anonymous memory and
+  its swap only (`RssAnon` + `VmSwap` in `/proc/<pid>/status`, summed
+  over the group; file pages and the shared region move with the
+  machine's memory pressure). The first third is warm-up. Then the lowest
+  reading of the last sixth against the lowest of the first sixth after
+  warm-up: floors, because a collected language's memory is a saw whose
+  peaks depend on when the collector ran. Met when the floor grew by less
+  than a bound in bytes per request, set from several runs of TypeScript
+  and of the core's C client, the figures written beside the constant.
+  Two controls: an app that keeps 1 KiB for every request, and one that
+  keeps 1 KiB for every tenth, which must fail by at least twice the
+  bound; if it does not, the run is lengthened, the bound not tightened.
+  A process of the group that ends or is replaced during the run is its
+  own failure. Nothing in it is a time. It runs in CI and by hand, not in
+  the quick gates, and a run that leaves it out prints NOT CHECKED with
+  the reason, never met: the kept report is then compared with that one
+  line taken from the kept file.
+- **`behaviour`.** The kit's app has shared tests of what its pages say,
+  written once and run against every language's copy.
+- **`tree`.** The build's output for the kit's app is compared between two
+  languages; it waits for the second language's copy.
+- **`everything`.** The kit's app grows a worker, a cron, a live page and
+  a packed file, each asked as the requests are.
+- **`one-list`.** Every name a developer can use is on
+  `packages/vectors/surface.json`, and each adapter prints its names for
+  the kit to compare.
+- **`messages`.** Each build message names the developer's file and line;
+  it waits for a second language's messages.
+- **An unreadable CALL and a worker's process over shared memory**: asked
+  over the pipe today, not yet of a served process.
+- **A tighter sleep rule**: TypeScript at rest uses 3 to 4% of a
+  processor; whether that is acceptable belongs to the work on waiting.
+
+Built: every rule the report does not print as NOT CHECKED.
 
 ## Every fault found, and what holds it now
 

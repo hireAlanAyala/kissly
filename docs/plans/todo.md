@@ -685,6 +685,84 @@ refused to judge, as it should; the failures themselves are not explained.
   find the cause. A failure of the server's under load would matter far more
   than the benchmark.
 
+## The scanner stopped once in `test-kit`, and nobody knows why (2026-12-31)
+
+One run of `test-kit`, on a computer under heavy load, failed because the
+scanner ended with an internal error. Alone it passed, and 6,000 more tries
+did not bring it back. The cause is not known. The message did not quote the
+scanner's own words, so nothing was left to read.
+
+- **Next time:** the kit's second part quotes the error and keeps the run's
+  files for a day in `.zig-cache/tmp/kit/_kept`. Read those first.
+- **Done when** the cause is found, or the kept files show it was the
+  computer and not the scanner.
+
+## A long test whose right answer comes from git (2026-12-31)
+
+The owner wants to test Kissly hard as a deterministic state machine: a
+program outside reads files and passes them to actions. The load chosen: the
+actions work out git's own hash of this repository's tree, from the files'
+pieces up to the root, and the answer must be git's.
+
+- **The program outside:** sends the pieces from many clients in an order a
+  seed gives, sends again what was not answered, kills the server at random
+  and starts it again.
+- **At the end:** the hash is git's, `kissly replay --all` finds no
+  difference, and a run with another seed leaves the same rows.
+- **What it is for:** a save lost, doubled, or kept after the client was told
+  nothing changed, and bytes damaged on the way, with the real server,
+  sidecar and disk. It needs no new primitive.
+- **What it is not:** it meets bad luck and cannot repeat it, so the
+  simulation stays the better finder. Workers, crons, live pages and
+  sessions are outside it.
+- **Second stage (the owner, 2026-12-31): the files go through `pack`,** kept
+  in the local folder `kissly dev` already uses. A worker reads each whole file
+  and an action saves its hash. That adds uploads and workers to the test, and
+  the size of a file no longer matters. The first stage stays, because there
+  every byte passes through a request, an action and a row, and is replayed.
+- **The other half: actions that cheat** (the owner, 2026-12-31: the job is
+  forced determinism). Git's hash shows that honest actions are right. Beside
+  it, one action for each way round that
+  `../internal/decision-handler-determinism.md` lists as not caught: a value
+  kept between requests, a file read, `process.env`, another road to the
+  clock. Each is refused by the build, stopped when it runs, or found by
+  `replay --all`. One that none of the three sees is a gap to close.
+- **Check first:** whether a body carries a file's raw bytes, and whether an
+  action may hash.
+
+## Our own tools as Kissly applications (the owner, 2026-12-31)
+
+We are our own users (`../internal/mission.md`), so these matter. In order:
+
+1. **The long test whose answer comes from git**, above.
+2. **The program that runs our fuzzers** day and night: a cron picks one, a
+   worker runs it, an action saves what broke. A fuzzer may take 30 minutes
+   today and a worker 10, so its runs become shorter. If it breaks, only the
+   fuzzing stops. It waits for the other two things it needs: round-the-clock
+   fuzzing, which the owner put off, and a first outside person.
+3. **Kissly builds Kissly**, below: the far end, and an idea only.
+
+What was awkward in each is written down as a gap, and mended.
+
+## The idea: Kissly builds Kissly (the owner, 2026-12-31)
+
+What it would take for a Kissly application to run Kissly's own build.
+
+- **Two new primitives:** a file named by its content, kept beside the
+  database; and a step, a worker that runs one program in a closed folder
+  which holds only the files it declared.
+- **The shape:** the steps and what they wait for are rows, actions add and
+  finish them, workers run them. Each release builds the next one; the first
+  build is plain `zig build`.
+- **What it gives:** a failed step run again on the same files, no step done
+  twice, a live page of the build.
+- **Why not now:** the work would be in workers, which are not replayed; a
+  closed step cannot use the compiler's own cache, so saving one file would
+  be several times slower (estimated); and a broken Kissly could not build
+  its own mend.
+- **What to take from it now:** a failing step of our build, kit or benchmark
+  names its inputs by their content and keeps them.
+
 ## Two places built ahead of need (2026-12-24)
 
 Noted with the owner the day escaping was caught running ahead of what

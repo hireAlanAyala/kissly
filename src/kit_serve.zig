@@ -41,6 +41,10 @@ const ready_limit_ms = 60_000;
 /// How long a process has to end after its socket closed.
 const end_limit_ms = 10_000;
 
+/// How long the other processes of its group have to be gone once it has
+/// ended: a helper that ends when its parent's pipe closes takes a moment.
+const group_limit_ms = 3_000;
+
 /// Between two looks at the slot. The server's own loop does not wait;
 /// the kit's does, so that what it measures is the adapter's time.
 const look_ns = 200 * std.time.ns_per_us;
@@ -293,6 +297,27 @@ pub const Served = struct {
         return ticks * std.time.ms_per_s / proc_ticks_per_s;
     }
 
+    /// How many processes of its group are there, itself not counted once
+    /// it was waited for.
+    fn group_count(served: *const Served) u32 {
+        var proc = std.fs.openDirAbsolute("/proc", .{ .iterate = true }) catch return 0;
+        defer proc.close();
+
+        var count: u32 = 0;
+        var entries = proc.iterate();
+        while (entries.next() catch return count) |entry| {
+            _ = std.fmt.parseInt(u32, entry.name, 10) catch continue;
+            var path_buffer: [32]u8 = undefined;
+            const path = std.fmt.bufPrint(&path_buffer, "{s}/stat", .{entry.name}) catch
+                unreachable;
+            var stat_buffer: [1024]u8 = undefined;
+            const stat = proc.readFile(path, &stat_buffer) catch continue;
+            const times = stat_times(stat) orelse continue;
+            count += @intFromBool(times.group == served.child.id);
+        }
+        return count;
+    }
+
     /// Its socket closes, and it ends: by itself, with whatever code (the
     /// protocol's page asks that it exits, and names none). Null, or how
     /// it ended instead, in words.
@@ -313,9 +338,21 @@ pub const Served = struct {
             std.time.sleep(std.time.ns_per_ms);
         }
         const status = served.exited.?;
+        var left = served.group_count();
+        while (left > 0 and timer.read() < (end_limit_ms + group_limit_ms) * std.time.ns_per_ms) {
+            std.time.sleep(20 * std.time.ns_per_ms);
+            left = served.group_count();
+        }
         served.kill();
-        if (posix.W.IFEXITED(status)) return null;
-        return "when its socket closed the process did not end by itself: a signal ended it";
+        if (!posix.W.IFEXITED(status)) {
+            return "when its socket closed the process did not end by itself: a signal ended it";
+        }
+        if (left == 0) return null;
+        return std.fmt.allocPrint(
+            served.arena,
+            "it ended when its socket closed and left {d} of its processes running",
+            .{left},
+        ) catch @panic("out of memory");
     }
 
     /// The group is killed, and the region and the socket are gone.

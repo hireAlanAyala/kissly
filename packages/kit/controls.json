@@ -662,12 +662,14 @@
     "folder": "controls/app",
     "rules": [
       "hand-off",
-      "after-bug"
+      "after-bug",
+      "failure"
     ],
     "expect": "passes",
     "says": "hand-off        met",
     "also": [
-      "after-bug       met"
+      "after-bug       met",
+      "failure         met"
     ]
   },
   {
@@ -740,5 +742,58 @@
     "also": [
       "another answer than before it"
     ]
+  },
+  {
+    "folder": "controls/failure-early",
+    "rules": [
+      "failure"
+    ],
+    "expect": "fails",
+    "says": "a CALL given the moment it said READY was finished with what is not an answer"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "failure"
+    ],
+    "fault": [
+      {
+        "file": "src/items.ts",
+        "find": "// [route] .get_item\n",
+        "replace": "if (process.env.SHM) process.exit = (() => {}) as never;\n\n// [route] .get_item\n"
+      }
+    ],
+    "expect": "fails",
+    "says": "the process was still there 10 s after its socket closed"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "failure"
+    ],
+    "fault": [
+      {
+        "file": "src/items.ts",
+        "find": "// [route] .get_item\n",
+        "replace": "import { spawn } from \"node:child_process\";\nif (process.env.SHM) spawn(\"sleep\", [\"300\"], { stdio: \"ignore\" });\n\n// [route] .get_item\n"
+      }
+    ],
+    "expect": "fails",
+    "says": "it ended when its socket closed and left 1 of its processes running"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "failure"
+    ],
+    "fault": [
+      {
+        "file": "src/items.ts",
+        "find": "// [route] .get_item\n",
+        "replace": "import { existsSync, rmSync, writeFileSync } from \"node:fs\";\nif (process.env.SHM) {\n  if (existsSync(\"kit_lock\")) process.exit(9);\n  writeFileSync(\"kit_lock\", \"\");\n  process.on(\"exit\", () => rmSync(\"kit_lock\"));\n}\n\n// [route] .get_item\n"
+      }
+    ],
+    "expect": "fails",
+    "says": "the process started after one was killed: no READY"
   }
 ]

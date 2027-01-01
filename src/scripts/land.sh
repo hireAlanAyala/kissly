@@ -8,7 +8,9 @@
 # prepare: one commit for each pull request on top of main, with its author,
 # title and text, as GitHub's squash makes it. It refuses on a conflict. One
 # built on another of them is named after it, and adds only its own part. Then
-# it pushes the branch `landing`, where CI runs the whole suite once, for all.
+# it pushes the branch `landing`, where CI runs the whole suite once, for all,
+# and cancels the pull requests' own runs: they test less of the same, and
+# the landing would wait for their machines.
 # finish: pushes that commit to main, if the suite passed on exactly it, and
 # closes the pull requests. Never forced: git refuses when main has moved,
 # and then they are prepared again.
@@ -44,6 +46,23 @@ main_run_say() {
         '[.jobs[] | select(.conclusion | IN("success", "skipped") | not) | .name] | join(", ")') ||
         jobs="its jobs could not be read"
     echo "land: MAIN'S OWN LAST RUN FAILED: $jobs: $(jq -r .html_url <<<"$run")" >&2
+}
+
+# Of a pull request's head: only runs that GitHub says a pull request
+# started, so never main's or landing's.
+runs_cancel() { # NUMBER HEAD
+    local runs run
+    runs=$(gh api "repos/$repository/actions/workflows/ci.yml/runs?event=pull_request&head_sha=$2&per_page=100" --jq \
+        ".workflow_runs[] | select(.event == \"pull_request\" and .head_sha == \"$2\" and .status != \"completed\") | .id") ||
+        { echo "land: the runs of #$1 could not be read: none is cancelled" >&2; return 0; }
+    for run in $runs; do
+        # It may have ended meanwhile: nothing depends on it.
+        if gh api --method POST "repos/$repository/actions/runs/$run/cancel" >/dev/null; then
+            echo "land: #$1: its own run $run is cancelled"
+        else
+            echo "land: #$1: its own run $run was not cancelled" >&2
+        fi
+    done
 }
 
 prepare() {
@@ -92,6 +111,7 @@ prepare() {
         "$remote" "$tip:refs/heads/landing" || refuse "landing was not pushed"
     git update-ref refs/land/base "$base"
     git update-ref refs/land/tip "$tip"
+    for number in "$@"; do runs_cancel "$number" "$(git rev-parse "refs/land/pull/$number")"; done
     echo "land: pushed $tip to landing; when CI passed: bash src/scripts/land.sh finish"
 }
 

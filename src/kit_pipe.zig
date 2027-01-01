@@ -114,6 +114,7 @@ pub const Rule = enum {
     wakes,
     hand_off,
     after_bug,
+    failure,
 };
 
 pub const rule_ids = std.EnumArray(Rule, []const u8).init(.{
@@ -134,6 +135,7 @@ pub const rule_ids = std.EnumArray(Rule, []const u8).init(.{
     .wakes = "wakes",
     .hand_off = "hand-off",
     .after_bug = "after-bug",
+    .failure = "failure",
 });
 
 pub const Options = struct {
@@ -432,7 +434,7 @@ const Pipe = struct {
         answers: []const Answered,
     ) !void {
         const arena = pipe.arena;
-        const rules = [_]Rule{ .served, .sleeps, .wakes, .hand_off, .after_bug };
+        const rules = [_]Rule{ .served, .sleeps, .wakes, .hand_off, .after_bug, .failure };
         if (pipe.options.adapter.app.serve.len == 0) {
             for (rules) |rule| pipe.findings.set(rule, .{
                 .verdict = .not_met,
@@ -491,6 +493,7 @@ const Pipe = struct {
             differing += 1;
         }
         pipe.findings.set(.after_bug, try pipe.after_bug(prng, questions, answers));
+        pipe.findings.set(.failure, try pipe.failure_kinds(prng, questions, answers));
         pipe.findings.set(.served, if (differing > 0) .{
             .verdict = .not_met,
             .words = print(arena, "served over shared memory: {s} ({d} of {d}; seed {d})", .{
@@ -508,6 +511,110 @@ const Pipe = struct {
                 .words = "the served process stopped answering before it could be left alone",
             });
         }
+    }
+
+    /// A CALL in every slot, given at once, and each answered with the
+    /// first answer the pipe gave. Null, or what happened instead.
+    fn burst(
+        pipe: *Pipe,
+        prng: *stdx.PRNG,
+        process: *Process,
+        questions: []const Question,
+        answers: []const Answered,
+    ) !?[]const u8 {
+        const arena = pipe.arena;
+        const served_process = process.served.?;
+        var given: [serve.bus_slots]usize = undefined;
+        for (&given, 0..) |*index, slot| {
+            index.* = prng.index(questions);
+            process.numbered_publish(@intCast(slot), questions[index.*].first) catch |err| {
+                return process.why(err);
+            };
+        }
+        for (0..serve.bus_slots) |_| {
+            const finished = served_process.event(wake_limit_ms) catch |err| {
+                const why = process.why(err);
+                process.kill();
+                return switch (err) {
+                    error.Late => print(arena, "had no answer in {d} s", .{
+                        wake_limit_ms / std.time.ms_per_s,
+                    }),
+                    else => print(arena, "had no answer: {s}", .{why}),
+                };
+            };
+            const frame = finished.answer orelse return print(
+                arena,
+                "was finished with what is not an answer: {s}",
+                .{served_process.broken[finished.slot].?},
+            );
+            const expected = answers[given[finished.slot]].first;
+            if (frame.len < 10 or !std.mem.eql(u8, frame[9..], expected)) {
+                return "had another answer than over the pipe";
+            }
+        }
+        return null;
+    }
+
+    /// How a process fails and is replaced. The CALLs a server gives it
+    /// the moment it says READY are answered: it is ready when it says
+    /// so. Killed from outside with CALLs out, the next one starts and
+    /// answers as before: nothing it held keeps its successor out. And
+    /// when its socket closes it ends, with no process of its own left.
+    fn failure_kinds(
+        pipe: *Pipe,
+        prng: *stdx.PRNG,
+        questions: []const Question,
+        answers: []const Answered,
+    ) !forms.Finding {
+        const arena = pipe.arena;
+        var first = Process.start_served(pipe) catch |err| return .{
+            .verdict = .not_met,
+            .words = print(arena, "the app's serve command could not be started: {s}", .{
+                @errorName(err),
+            }),
+        };
+        if (try first.ready_refusal()) |words| {
+            first.kill();
+            return .{ .verdict = .not_met, .words = words };
+        }
+        if (try pipe.burst(prng, &first, questions, answers)) |words| {
+            first.kill();
+            return .{ .verdict = .not_met, .words = print(arena, "a CALL given the moment " ++
+                "it said READY {s}", .{words}) };
+        }
+        // Killed with a CALL out in every slot, as a server kills a process
+        // it gave up on: nothing of it runs after this.
+        for (0..serve.bus_slots) |slot| {
+            const call = questions[prng.index(questions)].first;
+            first.numbered_publish(@intCast(slot), call) catch break;
+        }
+        first.kill();
+
+        var next = Process.start_served(pipe) catch |err| return .{
+            .verdict = .not_met,
+            .words = print(arena, "the process after a kill could not be started: {s}", .{
+                @errorName(err),
+            }),
+        };
+        if (try next.ready_refusal()) |words| {
+            next.kill();
+            return .{ .verdict = .not_met, .words = print(arena, "the process started " ++
+                "after one was killed: {s}", .{words}) };
+        }
+        if (try pipe.burst(prng, &next, questions, answers)) |words| {
+            next.kill();
+            return .{ .verdict = .not_met, .words = print(arena, "the process started " ++
+                "after one was killed: a CALL {s}", .{words}) };
+        }
+        if (try next.end()) |words| return .{ .verdict = .not_met, .words = words };
+        return .{
+            .verdict = .met,
+            .words = print(arena, "the {d} CALLs given the moment it said READY were " ++
+                "answered; killed with a CALL out in every slot, the next one started and " ++
+                "answered as before; its socket closed, it ended and left no process", .{
+                serve.bus_slots,
+            }),
+        };
     }
 
     /// A bug that ends the process, in a handle, while other CALLs are

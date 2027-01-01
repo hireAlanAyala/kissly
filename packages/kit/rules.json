@@ -240,10 +240,9 @@
       "id": "failure",
       "kind": "checked",
       "class": "correctness",
-      "rule": "READY only when it can answer; it ends when its socket closes; it leaves nothing behind; killed, the next one starts",
-      "planted": "the author's faults ready-early, stays-after-close, promise-not-awaited",
-      "tested": false,
-      "owed": "the failure kinds are not built yet"
+      "rule": "READY only when it can answer: the CALLs given the moment it says so are answered; killed with CALLs out, the next one starts and answers as before; when its socket closes it ends, and leaves no process behind",
+      "planted": "control failure-early, a loop that drops the CALLs of its first moments; and by the kit: copies of the app that stay after the socket closes, that leave a child process, and that keep a lock a killed process never gives back",
+      "tested": true
     },
     {
       "id": "hand-off",

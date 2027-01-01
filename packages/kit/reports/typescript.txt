@@ -19,7 +19,7 @@ malformed       met          60 CALLs made unreadable (bytes missing from a firs
 memory          NOT CHECKED  the long run that measures memory is not written yet
 route-id        met          8 texts that are no id (too short, too long, upper case, not hex, all zeros) were each declined as one, with the action and what was returned; an empty text as an id failed the request; an id, with dashes and without, was carried
 behaviour       NOT CHECKED  the shared tests of the kit's app are not written yet
-failure         NOT CHECKED  the failure kinds are not built yet
+failure         met          the 8 CALLs given the moment it said READY were answered; killed with a CALL out in every slot, the next one started and answered as before; its socket closed, it ended and left no process
 hand-off        met          2000 requests through its own loop, a CALL out in each of 8 slots at once, the ones at each limit among them: every answer the bytes the pipe gave
 served          met          60 of the requests, asked over shared memory of the app as its serve command starts it: the same bytes as over the pipe, and it ended when its socket closed
 sleeps          met          with nothing to do for 3 s, a second after its last answer, its processes used under a fifth of one processor
@@ -41,7 +41,7 @@ one-core        partly: the adapter links the core once; a native package an app
 nothing-added   partly: one call is its own, match_route, kept with its reason in packages/vectors/surface_exceptions.json; the calls are held to the one list by test-surface
 idiomatic       partly: nothing checks it: the kit's app as written in TypeScript (packages/ts/kit_app) is what we read to judge it
 
-correctness: 16 met, 0 NOT MET, 6 NOT CHECKED (the kit has no test yet), 0 declared, 0 not run
+correctness: 17 met, 0 NOT MET, 5 NOT CHECKED (the kit has no test yet), 0 declared, 0 not run
 quality: 1 met, 0 NOT MET, 1 NOT CHECKED (the kit has no test yet), 0 declared, 0 not run
 the build or the compiler refuses, as the kit saw: 2
 declared by the author: 0 enforced, 6 partly, 1 no

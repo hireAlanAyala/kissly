@@ -33,6 +33,7 @@ cat >"$work/bin/gh" <<'GH'
 #!/usr/bin/env bash
 set -eu
 if [ "$1 $2" = "pr close" ]; then echo "$*" >>"$GH_API/closed"; exit 0; fi
+if [ "$1 $2 ${3:-}" = "api --method POST" ]; then echo "$4" >>"$GH_API/posted"; exit 0; fi
 [ "$1" = api ] || exit 1
 file=$GH_API/$(tr '/?&=' '____' <<<"$2")
 [ -f "$file" ] || { echo "gh: no answer for $2" >&2; exit 1; }
@@ -248,6 +249,22 @@ equal "the author" "A Writer <5+writer@users.noreply.github.com>" \
 equal "what is checked out is untouched" "$first" "$(git rev-parse HEAD)"
 equal "the first's change" one "$(git show "$tip:a/one")"
 equal "the second's change" two "$(git show "$tip:code" | tail -1)"
+
+[ ! -f "$api/posted" ] || fail "a run was cancelled that nobody listed"
+# A run of each kind: of #1's head one that runs and one that waits, and of
+# them alone. GitHub is asked for one head, and is not taken at its word.
+jq -n --arg h "$(git rev-parse one)" '{workflow_runs: [
+    {id: 11, event: "pull_request", head_sha: $h, status: "in_progress"},
+    {id: 12, event: "pull_request", head_sha: $h, status: "queued"},
+    {id: 13, event: "pull_request", head_sha: $h, status: "completed"},
+    {id: 14, event: "push", head_sha: $h, status: "in_progress"},
+    {id: 15, event: "pull_request", head_sha: "b", status: "in_progress"}]}' |
+    answer "repos/$repository/actions/workflows/ci.yml/runs?event=pull_request&head_sha=$(git rev-parse one)&per_page=100"
+land prepare 1 2 >/dev/null 2>&1
+equal "the pull request's own runs are cancelled, and no other" \
+    "repos/$repository/actions/runs/11/cancel repos/$repository/actions/runs/12/cancel" \
+    "$(paste -sd ' ' "$api/posted")"
+tip=$(remote_ref $landing)
 
 refused "CI has not run" "CI has not passed" land finish
 run_is "$tip" push landing failure $repository failure failure

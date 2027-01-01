@@ -134,6 +134,12 @@ READY from the socket, and gives CALLs through the shared memory. Then:
   gone within ten seconds; and the process started after it answers 120
   requests as before.
 
+- `failure`: the CALLs given the moment it says READY are answered, so
+  READY is said only when it can answer. Killed from outside with CALLs
+  out, the next process starts and answers as before: nothing a killed
+  process held (a lock, a file) may keep its successor out. When its
+  socket closes it ends, and no process it started is left.
+
 Two things about a served process that an author should know before the
 first run:
 
@@ -176,7 +182,7 @@ when the two differ.
 | `memory` | its memory stays flat over a long run of CALLs | the kit will check it; not yet: the long run that measures memory is not written yet |
 | `route-id` | a route that returns an id that is not one (32 lowercase hex digits once its dashes are removed, not all zeros) has declined the request, and the answer names the action and what it returned; an empty text as an id fails the request; an id is carried as it is | the kit checks it |
 | `behaviour` | the kit's app, written in it, passes the shared tests | the kit will check it; not yet: the shared tests of the kit's app are not written yet |
-| `failure` | READY only when it can answer; it ends when its socket closes; it leaves nothing behind; killed, the next one starts | the kit will check it; not yet: the failure kinds are not built yet |
+| `failure` | READY only when it can answer: the CALLs given the moment it says so are answered; killed with CALLs out, the next one starts and answers as before; when its socket closes it ends, and leaves no process behind | the kit checks it |
 | `hand-off` | every byte that passes through its own loop arrives whole: with a CALL out in every slot at once, the largest frames among them, each answer is the bytes the pipe gave | the kit checks it |
 | `served` | a share of the same CALLs, given over shared memory to the app as its serve command starts it, gets the same answers as over the pipe, and the process ends when its socket closes | the kit checks it |
 | `sleeps` | with nothing to do it sleeps: a second after its last answer, its processes use under a fifth of one processor, by their own processor time; it catches a loop that never rests, and does not judge what a look every millisecond costs | the kit checks it |
