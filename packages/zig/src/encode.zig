@@ -118,8 +118,10 @@ pub const Write = struct { statement: []const u8, rows: RowsExpected = .{} };
 pub const Answer = struct {
     status: []const u8,
     session: wire.SessionByte = .none,
-    /// The user signed in; zero when the session byte names none.
+    /// The user signed in or revoked; zero when the session byte names none.
     user: u128 = 0,
+    /// A refusal's writes are saved.
+    keep: bool = false,
     writes: []const Write = &.{},
     pieces_count: u8 = 0,
     pieces: []const u8 = "",
@@ -142,9 +144,7 @@ pub fn handle_answer(frame: *Frame, answer: Answer) void {
     frame.raw(answer.status);
     frame.byte(@intFromEnum(answer.session));
     if (answer.session.names_user()) frame.id(answer.user);
-    // A refusal's writes are kept only when it says so, and no Zig handle
-    // can: the types do not offer it.
-    frame.byte(0);
+    frame.byte(@intFromBool(answer.keep));
     frame.byte(@intCast(answer.writes.len));
     for (answer.writes) |write| {
         if (write.rows.kind != .exactly) assert(write.rows.count == 0);

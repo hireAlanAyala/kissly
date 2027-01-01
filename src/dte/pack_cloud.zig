@@ -924,6 +924,8 @@ test "pack cloud: who is not the provider, or not to be found" {
 
         try store.start(testing.allocator, std.time.milliTimestamp(), .{
             .account = pair.server.account(),
+            .small = TestPair.held,
+            .file = TestPair.held,
             .trusted = row.trusted,
             .resolve = row.resolve,
         });
@@ -973,7 +975,9 @@ test "pack cloud: a provider that takes no connection" {
     const pair = try testing.allocator.create(TestPair);
     defer testing.allocator.destroy(pair);
 
-    try pair.start(.{ .small = .{ .attempt_ms = 400, .wait_ms = 100 } });
+    // The one wait is the limit here. Of the whole attempt there is enough
+    // left when this process is held before it connects.
+    try pair.start(.{ .small = .{ .attempt_ms = TestPair.held.attempt_ms, .wait_ms = 100 } });
     defer pair.stop();
 
     pair.store.lookup.resolve = Full.resolve;

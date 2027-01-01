@@ -442,6 +442,8 @@ pub fn AdapterType(comptime actions: type) type {
                 .now = @divFloor(call.asked.now_us, std.time.us_per_ms),
                 .now_us = call.asked.now_us,
                 .random = .{ .seed = call.asked.seed },
+                .action = @tagName(Action.operation),
+                .call = context.CallOrder.of(call.asked),
             }, reads);
             if (memory.refused() != null) return null;
             return queries_check(queries, reads);
@@ -579,6 +581,8 @@ pub fn AdapterType(comptime actions: type) type {
                 .now = @divFloor(call.asked.now_us, std.time.us_per_ms),
                 .now_us = call.asked.now_us,
                 .random = .{ .seed = call.asked.seed },
+                .action = @tagName(Action.operation),
+                .call = context.CallOrder.of(call.asked),
                 .prefetched = prefetched,
                 .status = .ok,
             };
@@ -602,16 +606,15 @@ pub fn AdapterType(comptime actions: type) type {
                 encode.result_begin(frame, call.request_id, .success);
                 return encode.handle_answer(frame, .{ .status = @tagName(result.status) });
             };
-            const session: wire.SessionByte, const user: u128 = switch (result.session) {
-                .none => .{ .none, 0 },
-                .sign_out => .{ .sign_out, 0 },
-                .sign_in => |user| .{ .sign_in, user },
-            };
-            if (session == .sign_in and user == 0) {
-                return memory.refuse(.threw, "it signs in the user zero, which is no id", .{});
+            const session, const user = session_read(result.session) orelse return;
+            if (result.keep and result.status == .ok) {
+                return memory.refuse(.threw, "keep = true beside .ok; the writes of .ok are " ++
+                    "kept anyway", .{});
             }
 
-            if (!browser and session != .none) {
+            // Only a request has a browser to sign in or out; a user is
+            // revoked from anywhere.
+            if (!browser and session != .none and session != .revoke) {
                 return memory.refuse(.threw, "it signs a visitor in or out, and no visitor " ++
                     "asked: this run is a cron's, or a worker's action", .{});
             }
@@ -633,6 +636,7 @@ pub fn AdapterType(comptime actions: type) type {
                 .status = @tagName(result.status),
                 .session = session,
                 .user = user,
+                .keep = result.keep,
             });
         }
 
@@ -657,6 +661,23 @@ pub fn AdapterType(comptime actions: type) type {
             encode.handle_answer(frame, whole);
         }
     };
+}
+
+/// The byte a handle's session is, and the user it names, zero for none;
+/// null when it was refused.
+fn session_read(session: context.Session) ?struct { wire.SessionByte, u128 } {
+    const byte: wire.SessionByte, const user: u128 = switch (session) {
+        .none => .{ .none, 0 },
+        .sign_out => .{ .sign_out, 0 },
+        .sign_in => |user| .{ .sign_in, user },
+        .revoke => |user| .{ .revoke, user },
+        .revoke_sign_in => |user| .{ .revoke_sign_in, user },
+    };
+    if (byte.names_user() and user == 0) {
+        memory.refuse(.threw, "its session names the user zero, which is no id", .{});
+        return null;
+    }
+    return .{ byte, user };
 }
 
 /// The action's own status, of the same name; null when the build did not

@@ -234,6 +234,7 @@ pub const Said = struct {
     status: []const u8,
     session: wire.SessionByte = .none,
     user: u128 = 0,
+    keep: bool = false,
     writes: u8 = 0,
 };
 
@@ -244,7 +245,7 @@ pub fn said_expect(reader: *Reader, said: Said) !void {
     if (said.session.names_user()) {
         try testing.expectEqual(said.user, reader.int(u128, .little));
     }
-    try testing.expectEqual(0, reader.int(u8, .big)); // keep
+    try testing.expectEqual(@intFromBool(said.keep), reader.int(u8, .big));
     try testing.expectEqual(said.writes, reader.int(u8, .big));
     for (0..said.writes) |_| {
         try testing.expectEqual(0, reader.int(u8, .big)); // RowsKind.unstated

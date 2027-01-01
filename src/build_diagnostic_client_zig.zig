@@ -35,6 +35,22 @@ const address_why = "the build gives each file of `assets/` an address that hold
     "digest of its bytes, and writes it where the page names the file by its whole path";
 
 pub const texts = .{
+    .write_before_refusal = Text{
+        .title = "a [handle] writes, then answers with a status that is not `.ok`",
+        .label = "`{name}` is a refusal, so the write is not saved",
+        .related = "the write it follows",
+        .why = "`.ok` is the one status that says an action was done: every other refuses, " ++
+            "and a refusal changes nothing, neither a write nor a dispatch",
+        .help = "if this is the success, answer `.ok` and say the rest on the page; if it is a " ++
+            "refusal, decide it above the write; if it is one whose writes are to stay, " ++
+            "`return .{ .status = .{name}, .keep = true };`",
+    },
+    .keep_without_write = error_text(
+        "a [handle] says `.keep = true` beside `.ok`",
+        "nothing to keep",
+        "`.keep = true` says that a refusal's writes stay; those of `.ok` are saved anyway",
+        "remove it: `return .{ .status = .ok };`",
+    ),
     .client_literal_starts_in_tag = error_text(
         "a string starts inside a tag the build cannot see",
         "after a `>` and before any `<`",
