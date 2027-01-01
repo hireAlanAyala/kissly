@@ -10,7 +10,7 @@ Each language has a home page, `/typescript`, and its docs, `/typescript/docs/<p
 - **The code is not in the chapter.** A chapter says `<!--CODE crons_clear-->` and the build puts in the language's own file, `snippets/crons_clear/typescript.ts`. A `.txt` there is what a command prints, and an `.html` is put in as it is. The home page does the same.
 - **A recipe holds its code**, because its page is held to its app word for word. So another language has its own copy of it: `site/docs/<language>/recipes/<name>.md`.
 - **A link to another page** is written `#name`, and the build gives it its address.
-- **`/` opens on `LANGUAGE_OPENING`** in `site/build.py`: that one line decides it, and moves nothing else. It is to be Rust once the Rust adapter is done (owner, 2027-01-01). Its snippets show an SDK that does not exist, so they are written again before it is published.
+- **`/` opens on `LANGUAGE_OPENING`** in `site/build.py`: that one line decides it, and moves nothing else. It is to be Rust once the Rust adapter is done (owner, 2027-01-01). Its snippets were drawn before its SDK (`packages/rust/`) and call things that are not in it, so they are written again before it is published.
 - **To add a language:** its row in `LANGS`, its key in `LANGUAGES`, its snippets and its recipes. The build names each file that is missing. With two, the docs show a choice of language, and a reader who changes it stays on the page.
 - **An address is never taken away.** `site/addresses_old.txt` is every address from before the languages, and `python3 site/build_test.py` holds that each leads to its text. A page that moves over the line between shared and not leaves a redirect behind (`redirects` in `site/build.py`).
 
@@ -86,7 +86,7 @@ Pages: Every command and flag, Every limit.
 
 What a chapter says is checked against the code by `./zig/zig build tidy` (`src/docs_check.zig`): a flag of the command line, a build error's name in square brackets after `error`, and a number with its unit (`5 seconds`, `64 KB`) must exist in the reference, or the check names the file and line. A number that is not a limit (a measurement, an example) is listed there with what it is.
 
-The code of a recipe is held to its app by the same check: a block that is not in the app, word for word, is refused. The code in `snippets/` is not compiled or run by anything. Its Rust, Go, Python and C show SDKs that do not exist yet. Its TypeScript is today's SDK, built once by hand as one project when it was written (2027-01-01), and nothing holds it there since. When a chapter shows code of an SDK that exists, take it from a file the tests build.
+The code of a recipe is held to its app by the same check: a block that is not in the app, word for word, is refused. The code in `snippets/` is not compiled or run by anything. Its Go, Python and C show SDKs that do not exist yet, and its Rust is not that of `packages/rust/`. Its TypeScript is today's SDK, built once by hand as one project when it was written (2027-01-01), and nothing holds it there since. The way to hold it, not built: one app a language whose files hold every snippet, built by `test-project`, and `src/docs_check.zig` refusing a snippet that is not in it word for word, as it does for a recipe.
 
 ## Where new content goes
 - Would it hook a new reader in a few minutes? Fast track.
