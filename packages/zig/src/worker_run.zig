@@ -22,7 +22,11 @@
 //!        {"settled": true}
 //!
 //! A run is what `serve` makes of a CALL: the same function, the same
-//! memory, the same rules for the action it names. What is otherwise:
+//! memory, the same rules for the action it names. Each runs in a process
+//! of its own, a copy of this one made for it (fork), as a run that a
+//! read failed in ends its process and nothing of the worker runs after
+//! (`worker.Asker.end`); this one waits for it and reads the next
+//! command. What is otherwise:
 //!
 //! - A query is answered from the test's database as it was at the step.
 //! - A file is not given (`t.pack`, `t.unpack`): the run is told so, and
@@ -58,10 +62,16 @@ const no_file = "`kissly check` gives a worker's own code no file: this run is n
     "a server's";
 const stopped_words = "the run has ended: `kissly check` stopped it";
 
-var line_bytes: [line_max]u8 = @splat(0);
-/// What of `line_bytes` is read and not yet taken as a line.
-var line_start: usize = 0;
-var line_end: usize = 0;
+/// The input that is read and not yet taken as lines. In memory this
+/// process shares with the process of each run, which reads the run's
+/// lines: what one has taken the other does not take again.
+const Lines = struct {
+    bytes: [line_max]u8,
+    /// What of `bytes` is read and not yet taken as a line.
+    start: usize,
+    end: usize,
+};
+var lines: *Lines = undefined;
 /// What a line's values are read into.
 var scratch: [line_max]u8 = @splat(0);
 var args_bytes: [wire.frame_max]u8 = @splat(0);
@@ -81,7 +91,12 @@ const Command = struct {
     answer: ?struct { ok: bool, rows: []const u8 = "", text: []const u8 = "" } = null,
 };
 
-pub const Error = error{ InputMalformed, PipeBroken };
+pub const Error = error{ InputMalformed, PipeBroken, RunDied };
+
+/// How a run's process tells this one what stopped it, by its exit: 0
+/// when it said the run's end, and anything else is a death (a panic).
+const exit_input_malformed = 3;
+const exit_pipe_broken = 4;
 
 const Pipes = struct {
     input: std.fs.File,
@@ -93,6 +108,20 @@ const Pipes = struct {
 
 /// Serve the stand-in until its commands end.
 pub fn serve(comptime Runner: type, input: std.fs.File, output: std.fs.File) Error!void {
+    const shared = std.posix.mmap(
+        null,
+        @sizeOf(Lines),
+        std.posix.PROT.READ | std.posix.PROT.WRITE,
+        .{ .TYPE = .SHARED, .ANONYMOUS = true },
+        -1,
+        0,
+    ) catch |err| return broken("map memory for", err);
+    defer std.posix.munmap(shared);
+
+    lines = @ptrCast(shared.ptr);
+    lines.start = 0;
+    lines.end = 0;
+
     var pipes: Pipes = .{ .input = input, .output = output };
     try say(output, "{{\"ready\":true}}\n", .{});
     while (try line_read(input)) |line| {
@@ -111,14 +140,43 @@ pub fn serve(comptime Runner: type, input: std.fs.File, output: std.fs.File) Err
         std.mem.writeInt(u128, args[0..id_size], id, .little);
         stdx.copy_disjoint(.exact, u8, args[id_size..], asked.data);
 
-        const asker: worker.Asker = .{ .context = &pipes, .ask = ask };
-        const result = Runner.run_call(asked.worker, 1, args, asker, &result_bytes);
-        if (pipes.failed) |err| return err;
-        try end_say(output, result);
-        try say(output, "{{\"settled\":true}}\n", .{});
+        const process = std.posix.fork() catch |err| return broken("start a process for", err);
+        if (process == 0) {
+            const asker: worker.Asker = .{ .context = &pipes, .ask = ask, .end = end };
+            const result = Runner.run_call(asked.worker, 1, args, asker, &result_bytes);
+            run_finish(&pipes, result);
+        }
+        const ended = std.posix.waitpid(process, 0);
         @memset(args, 0);
-        if (result) |bytes| @memset(result_bytes[0..bytes.len], 0);
+        if (!std.posix.W.IFEXITED(ended.status)) return error.RunDied;
+        switch (std.posix.W.EXITSTATUS(ended.status)) {
+            0 => {},
+            exit_input_malformed => return error.InputMalformed,
+            exit_pipe_broken => return error.PipeBroken,
+            else => return error.RunDied,
+        }
     }
+}
+
+/// A run that a read failed in, or that was stopped: its end is said as
+/// any run's, and its process ends.
+fn end(context: *anyopaque, result: ?[]const u8) noreturn {
+    run_finish(@ptrCast(@alignCast(context)), result);
+}
+
+/// Say how the run ended, null for one that was stopped, and end its
+/// process.
+fn run_finish(pipes: *Pipes, result: ?[]const u8) noreturn {
+    const failed: ?Error = pipes.failed orelse said: {
+        end_say(pipes.output, result) catch |err| break :said err;
+        say(pipes.output, "{{\"settled\":true}}\n", .{}) catch |err| break :said err;
+        break :said null;
+    };
+    std.posix.exit(if (failed) |err| switch (err) {
+        error.InputMalformed => exit_input_malformed,
+        error.PipeBroken => exit_pipe_broken,
+        error.RunDied => unreachable,
+    } else 0);
 }
 
 /// One QUERY of the run: said as a line, and its answer made the
@@ -255,27 +313,27 @@ fn command_read(line: []const u8) Error!Command {
 /// stands until the next is read.
 fn line_read(input: std.fs.File) Error!?[]const u8 {
     while (true) {
-        const held = line_bytes[line_start..line_end];
+        const held = lines.bytes[lines.start..lines.end];
         if (std.mem.indexOfScalar(u8, held, '\n')) |size| {
-            line_start += size + 1;
+            lines.start += size + 1;
             return held[0..size];
         }
-        if (line_start > 0) {
-            stdx.copy_left(.inexact, u8, &line_bytes, held);
-            line_end = held.len;
-            line_start = 0;
+        if (lines.start > 0) {
+            stdx.copy_left(.inexact, u8, &lines.bytes, held);
+            lines.end = held.len;
+            lines.start = 0;
         }
-        if (line_end == line_bytes.len) {
-            std.debug.print("worker-run: a line of more than {d} bytes\n", .{line_bytes.len});
+        if (lines.end == lines.bytes.len) {
+            std.debug.print("worker-run: a line of more than {d} bytes\n", .{lines.bytes.len});
             return error.InputMalformed;
         }
-        const read = input.read(line_bytes[line_end..]) catch |err| return broken("read", err);
+        const read = input.read(lines.bytes[lines.end..]) catch |err| return broken("read", err);
         if (read == 0) return null;
-        line_end += read;
+        lines.end += read;
     }
 }
 
 fn broken(what: []const u8, err: anyerror) Error {
-    std.debug.print("worker-run: cannot {s} the pipe: {s}\n", .{ what, @errorName(err) });
+    std.debug.print("worker-run: cannot {s} its pipes: {s}\n", .{ what, @errorName(err) });
     return error.PipeBroken;
 }

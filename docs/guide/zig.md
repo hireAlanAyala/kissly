@@ -244,6 +244,12 @@ pub fn count_words(ctx: t.WorkerContext(Work), db: *t.ReadDb) !void {
 | `t.pack(bytes, .{ .type = "image/jpeg", .public = false })` in a worker | Keeps the bytes, and gives the name to save in a row |
 | `t.unpack(name, .{})` in a worker | A file's bytes |
 
+- **A read that fails ends the run there, as failed.** `db.query` gives null
+  for no row and for nothing else, and so with `t.pack` and `t.unpack`.
+- **A request to the store has no time limit of its own**, only the worker's.
+- **A packed name inside a list is not in `ctx.packs`**: only one that is the
+  whole of a text field of the data.
+
 ## Not there yet
 
 | Missing | Until then |

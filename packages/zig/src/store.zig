@@ -21,6 +21,8 @@ pub const Request = struct {
     /// Of what is sent; empty when nothing is.
     content_type: []const u8 = "",
     body: []const u8 = "",
+    /// The bytes of the file that is fetched, as its name says them.
+    size: u32 = 0,
     /// A further try waits this long first.
     after_ms: u32 = 0,
 };
@@ -30,6 +32,8 @@ pub const Answer = union(enum) {
     answered: struct { status: u16, body: []const u8 },
     /// No answer, or one that was cut: why, in a word.
     unanswered: []const u8,
+    /// The run has no memory left for the request or its answer.
+    memory_full,
     /// The server gave the run up while it waited.
     stopped,
 };
@@ -56,16 +60,29 @@ pub fn send(request: *const Request) Answer {
             .{ .name = "content-encoding", .value = "identity" },
             .{ .name = "if-none-match", .value = "*" },
         } else &.{},
-    }) catch |err| return .{ .unanswered = @errorName(err) };
+    }) catch |err| return unanswered(err);
     defer opened.deinit();
 
     if (put) opened.transfer_encoding = .{ .content_length = request.body.len };
-    opened.send() catch |err| return .{ .unanswered = @errorName(err) };
-    if (put) opened.writeAll(request.body) catch |err| return .{ .unanswered = @errorName(err) };
-    opened.finish() catch |err| return .{ .unanswered = @errorName(err) };
-    opened.wait() catch |err| return .{ .unanswered = @errorName(err) };
-    // Read or not, so that the answer is whole.
-    const body = opened.reader().readAllAlloc(gpa, body_size_max) catch |err|
-        return .{ .unanswered = @errorName(err) };
-    return .{ .answered = .{ .status = @intFromEnum(opened.response.status), .body = body } };
+    opened.send() catch |err| return unanswered(err);
+    if (put) opened.writeAll(request.body) catch |err| return unanswered(err);
+    opened.finish() catch |err| return unanswered(err);
+    opened.wait() catch |err| return unanswered(err);
+    // Read or not, so that the answer is whole. A file's size is known:
+    // its bytes are asked of the run's memory once, and one more to tell
+    // a longer answer by.
+    const most = @min(@as(usize, request.size) + 1, body_size_max);
+    const body = gpa.alloc(u8, most) catch return .memory_full;
+    const read = opened.reader().readAll(body) catch |err| return unanswered(err);
+    return .{ .answered = .{
+        .status = @intFromEnum(opened.response.status),
+        .body = body[0..read],
+    } };
+}
+
+fn unanswered(err: anytype) Answer {
+    return switch (@as(anyerror, err)) {
+        error.OutOfMemory => .memory_full,
+        else => .{ .unanswered = @errorName(err) },
+    };
 }

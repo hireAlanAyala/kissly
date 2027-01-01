@@ -54,6 +54,57 @@ test "zig project: a worker's run ends in the action it names, and a failed one 
     );
 }
 
+// A read that failed is not "no row": the worker's code for no row does
+// not run (`packages/zig/src/worker.zig`, `read_settle`). The run's
+// process ends there, the server has why, and the next run has a process.
+test "zig project: a worker's read that failed, or came after its time, ends the run there" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    var noted = std.testing.tmpDir(.{});
+    defer noted.cleanup();
+
+    const arena = shell.arena.allocator();
+    const project = try tmp.dir.realpathAlloc(arena, ".");
+    const folder = try noted.dir.realpathAlloc(arena, ".");
+    try shell.exec("cp -r src/testdata/zig_workers/. {project}", .{ .project = project });
+    try tmp.dir.writeFile(.{ .sub_path = ".framework", .data = "version = 0.1.0\n" });
+    try shell.env.put("KISSLY_ZIG", project_tests.zig_exe);
+
+    var dev = try ProjectServer.start(shell, project);
+    defer dev.stop();
+
+    // The database cannot answer the read.
+    const unread = "/jobs/000000000000000000000000000000b1";
+    const unread_body = try std.fmt.allocPrint(arena, "{{\"text\":\"{s}/unread\"}}", .{folder});
+    try (try dev.request(.POST, unread, unread_body)).expect_ok();
+    try dev.wait_until_body(
+        .GET,
+        unread,
+        "<p id=\"job\">failed 0 swept=0 reason=db.query: integer overflow: SELECT abs(",
+    );
+    try std.testing.expectError(error.FileNotFound, noted.dir.access("unread", .{}));
+
+    // The run's time is up before the read is asked.
+    const late = "/jobs/000000000000000000000000000000b2";
+    const late_body = try std.fmt.allocPrint(arena, "{{\"text\":\"{s}/late\"}}", .{folder});
+    try (try dev.request(.POST, late, late_body)).expect_ok();
+    try dev.wait_until_body(.GET, late, "<p id=\"job\">failed 0 ");
+    // Past the time the worker wakes and asks.
+    std.time.sleep(2 * std.time.ns_per_s);
+    try std.testing.expectError(error.FileNotFound, noted.dir.access("late", .{}));
+
+    // Each of the two ended its process, and the next run has one.
+    const counted = "/jobs/000000000000000000000000000000b3";
+    try (try dev.request(.POST, counted, "{\"text\":\"one two\"}")).expect_ok();
+    try dev.wait_until_body(.GET, counted, "<p id=\"job\">counted 2 ");
+}
+
 // `check` starts the project's program of actions for the worker's own
 // code (`packages/zig/src/worker_run.zig`): its read is answered from the
 // test's database, and its end is the action the test says.

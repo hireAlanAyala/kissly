@@ -47,6 +47,8 @@ fn worker_run() u8 {
     adapter.worker_run.serve(Runner, std.io.getStdIn(), answers) catch |err| switch (err) {
         // Said where it was found.
         error.InputMalformed, error.PipeBroken => return 1,
+        // A panic, which said itself: plain death, of this process too.
+        error.RunDied => return 1,
     };
     return 0;
 }
