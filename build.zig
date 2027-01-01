@@ -2197,6 +2197,21 @@ fn build_unit_tests(
         build_options: *std.Build.Step.Options,
     },
 ) void {
+    // stdx's own tests. A program of their own: everywhere else its files
+    // are the module `stdx`, and a file cannot be in two. Here that module
+    // is the root, and so what the runner imports.
+    const stdx_tests = test_add(b, .{
+        .name = "stdx-test",
+        .root_source_file = b.path("src/dte/stdx/stdx.zig"),
+        .target = options.target,
+        .optimize = options.optimize,
+    });
+    stdx_tests.root_module.addImport("stdx", stdx_tests.root_module);
+    const stdx_tests_run = test_run(b, stdx_tests, "unit-test");
+    // The flags' test compiles the small program it runs.
+    stdx_tests_run.setEnvironmentVariable("ZIG_EXE", b.graph.zig_exe);
+    steps.unit_test.dependOn(&stdx_tests_run.step);
+
     // Pure modules — no libc, no sqlite.
     add_module_tests(b, steps.unit_test, options, .pure, &.{
         "src/dte/message_pool.zig",

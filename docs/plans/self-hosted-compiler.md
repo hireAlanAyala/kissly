@@ -1,0 +1,61 @@
+# Plan: Kissly's compiler is built on Kissly, a step at a time
+
+**Decided 2027-01-01.** The owner wants it: the advice is not to "deter us from using
+ourselves to compile". A trial was measured, both advisers were asked, and this is how it
+is done. Nothing is built yet.
+
+## Why
+
+Not for speed. Reading one changed file in place of all brings that part of the scan from
+617 ms to 72 ms in a Kissly app and to 46 ms in a plain program: remembering is what makes
+it fast. The reasons are:
+
+- **We use our own framework for something hard**, and mend what we meet.
+- **Any past build can be opened**: its errors, source and output. It cost 1 ms and 5 KB a
+  save, and 1,300 of 1,300 opened as they were.
+- **What the compiler knows can be asked**: who writes this table, why was this refused.
+- **It shows that Kissly is useful as a small local server** behind a tool, started and stopped
+  like a script, and not only for a website.
+
+## The shape
+
+- **A row** is one fact read from one file, kept under the file's path and the hash of its text.
+- **An action** takes one changed file and replaces that file's facts. It reads no disk, or
+  the call could not be replayed.
+- **A build is real** when one last save finds the facts of every file it named and seals it.
+  Nothing reads a build that is not sealed. One cut short is left, and the next has a new number.
+- **Outside stay**: watching files, reading the disk, writing the generated file, and the
+  compilers of each language.
+- **A rule is one Zig function over facts.** Today's scanner and the app's action call the
+  same one. So nothing is written twice, which was the danger the TigerBeetle adviser named.
+
+## The steps
+
+- [ ] **1. The rules, once for every language**, as functions over what a language's reader
+  reports ("Written again for each language", `todo.md`). In today's scanner, with no app.
+  Before Blood. Useful without any of the rest.
+- [ ] **2. A record of builds.** Today's scan stays in charge and hands its facts to a Kissly app
+  after each build. Nobody waits for it, and a build is the same without it. We use it every day.
+- [ ] **3. The app reads the changed files**, and its output is compared with the scanner's, byte
+  for byte, over every sample and generated project.
+- [ ] **4. The app is in charge in `dev`.** The scanner stays: for the first build, in CI, and for
+  the day the app is broken. A release can always build the next one.
+
+- [ ] **When it is in use (from step 2), the README says so, and why** (owner, 2027-01-01):
+  Kissly compiles Kissly, to have better tools for debugging, to put Kissly itself under
+  stress, and to show its use as a local server for a script. Not before it is true.
+
+An action needs a Zig package for 3 (it calls the scanner's functions), and a file over about
+50 KB needs a way in. Both are gaps any application meets, and are mended as that (`todo.md`,
+"What the compiler's trial found").
+
+## When we stop
+
+- A limit has to change for the compiler alone.
+- A build from nothing and one after small changes differ, and the cause is not found in a day.
+- The broken app holds up a mend of the framework.
+- A rule has to live twice after all.
+
+## What it does not mend
+
+Of the waits in `todo.md`, "How long a developer waits": the fifth, and part of the fourth.

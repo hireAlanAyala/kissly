@@ -26,7 +26,9 @@ pub fn make(name: [:0]const u8) Made {
             .EXCL = true,
             .CLOEXEC = true,
         };
-        const result = std.c.open(name, flags, @as(posix.mode_t, 0o666));
+        // Written by the server alone, whatever its umask, and read by whoever asked for the
+        // trace, who may be another user. As the files of TigerBeetle since their d65daf486.
+        const result = std.c.open(name, flags, @as(posix.mode_t, 0o644));
         switch (posix.errno(result)) {
             .SUCCESS => return .{ .file = .{ .handle = result } },
             .INTR => continue,
@@ -95,6 +97,26 @@ const Cause = struct {
 extern "c" fn strerror(errno: c_int) [*:0]const u8;
 /// geteuid(2): the user whose rights a file is made with.
 pub extern "c" fn geteuid() posix.uid_t;
+
+test "trace file: no other user may write it, even where the umask lets them" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    var cwd = try std.fs.cwd().openDir(".", .{});
+    defer cwd.close();
+
+    try tmp.dir.setAsCwd();
+    defer cwd.setAsCwd() catch unreachable;
+
+    const umask_before = std.c.umask(0);
+    defer _ = std.c.umask(umask_before);
+
+    const made = make("trace.json");
+    try std.testing.expect(made == .file);
+    defer made.file.close();
+
+    try std.testing.expectEqual(@as(posix.mode_t, 0o644), try made.file.mode() & 0o777);
+}
 
 test "trace file: why there is none, and the longest of it is one answer" {
     var text = std.ArrayList(u8).init(std.testing.allocator);

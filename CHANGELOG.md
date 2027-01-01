@@ -18,6 +18,29 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     other rules on SQL, as an action's own is. A helper is any function given a `*t.Storage`, a
     `*t.Db` or a `*t.ReadDb`.
 
+- [#273](https://github.com/hireAlanAyala/kissly/pull/273)
+
+  A Zig project of more than about 35 actions builds. It stopped in the compiler, with an
+  error from inside Kissly (`evaluation exceeded 1000 backwards branches`), though a project
+  may have 1,000. What a build of that size takes is in the guide to Zig.
+
+- [#271](https://github.com/hireAlanAyala/kissly/pull/271)
+
+  The rest of the faults TigerBeetle mended after we copied its files, each taken or refused with
+  its reason (`docs/internal/decision-divergences.md`).
+
+  - `create` and `start` refuse a data folder inside the project also when the server's file was
+    replaced just after it was started, as a build or a deployment does. The data could be made
+    where the next deployment deletes it.
+  - A flag's number with a zero before it is refused and says so: `--port=03000`.
+  - The file of a `trace` can be written by the server's user alone, whatever the umask. Others
+    can still read it.
+  - `check` holds its time limits for a worker's code by a clock nobody sets. The time of day
+    changed during a run could end it early, or have it waited for much longer. `dev` does the
+    same for `--timeout` and for saying that handlers are slow to start.
+  - `benchmark --against` builds the earlier version also when Kissly was updated after it was
+    started. It ended with `error: FileNotFound`.
+
 - [#268](https://github.com/hireAlanAyala/kissly/pull/268)
 
   The build refuses in a Zig project what it refuses in TypeScript, and a failure's words are
