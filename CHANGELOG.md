@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+- [#268](https://github.com/hireAlanAyala/kissly/pull/268)
 
   The build refuses in a Zig project what it refuses in TypeScript, and a failure's words are
   for both.
