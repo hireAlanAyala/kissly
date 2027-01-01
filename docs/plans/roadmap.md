@@ -200,7 +200,6 @@ After the foundation. The list of plugins wanted is in `plugins.md`, "The plugin
 | Deleting a file that is already gone succeeds | ours | not checked | files-for-good.md |
 | Less on the server's disk: older things in a bucket, fetched when wanted | owner, 2026-12-30 | inventory not made | todo.md, "What a server keeps on its disk" |
 | A record of who changed what, on tables the developer names | owner, 2026-12-27 | not designed | |
-| Known defects of 9 and 10 December: very large numbers, two statements in one query, a worker's query never answered, a Zig query that fails reads as "not found" | ours | not checked | todo.md |
 | Seen and never explained: 337 requests that failed, a scanner that stopped, waits of seconds under attack, TypeScript at two speeds, a Firefox image | ours | not looked into | todo.md, mvp-2.md |
 
 ### Speed

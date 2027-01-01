@@ -496,7 +496,8 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             /// writes with it.
             refused_write: u8 = 0,
             refused_size: usize = 0,
-            /// A write met a fault of the database or its disk
+            /// A write met a fault of the database or its disk, or was
+            /// given a whole number past SQLite's (`whole_past`)
             /// (`Storage.write_failure` says which): no write after it is
             /// run, and nothing of the handle is kept.
             failed: bool = false,
@@ -528,6 +529,12 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
                 if (self.refused != null or self.failed) return;
                 const size = self.write_admit(sql.len, args) orelse return;
                 assert(size > 2 + sql.len);
+                if (whole_past(args)) |number| {
+                    self.storage.whole_past_say(args, number);
+                    self.storage.write_failure_set(self.record_count + 1, sql);
+                    self.failed = true;
+                    return;
+                }
 
                 const in_transaction_before = self.storage.in_transaction();
                 if (!self.storage.execute(sql_str, args)) {
@@ -869,6 +876,12 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         /// and for a write of the framework's own by `own_write_failed`.
         write_failure_buf: [proto.failure_text_max]u8 = undefined,
         write_failure_len: u16 = 0,
+        /// The SQL of the first read of a Zig handler that failed since it
+        /// was last asked (`native_read_failed_take`); `raw_error` says
+        /// why. The handler is given null, as for a row that is not there:
+        /// it has no way to be told, so the server asks after the handler
+        /// has returned, and fails the request.
+        native_read_failed: ?[:0]const u8 = null,
         /// The last `query_raw` failed because its SQL asked for the clock
         /// or for randomness.
         raw_refused: ?authorizer.SideEffect = null,
@@ -1318,12 +1331,16 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         }
 
         /// Prepare a statement of the project's, recording the tables
-        /// it reads and writes into `sets`, which start empty.
+        /// it reads and writes into `sets`, which start empty. SQLite
+        /// prepares the first statement of a text and no more: where that
+        /// ended is put in `rest`, for a caller that does not know its
+        /// text to be one (`statement_cache.text_goes_on`).
         pub fn prepare_captured(
             self: *Storage,
             sql: [*]const u8,
             sql_len: c_int,
             stmt: *?*c.sqlite3_stmt,
+            rest: ?*[*c]const u8,
             sets: *TableSets,
             by: authorizer.By,
         ) c_int {
@@ -1337,7 +1354,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             capture = &target;
             defer capture = null;
 
-            return c.sqlite3_prepare_v2(self.db, sql, sql_len, stmt, null);
+            return c.sqlite3_prepare_v2(self.db, sql, sql_len, stmt, rest);
         }
 
         /// A statement of the project's is about to be bound and
@@ -2237,8 +2254,9 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
         // Statements are prepared per-call (not cached). Caching can be added
         // later as an optimization without changing the interface.
 
-        /// Query a single row, mapped to struct T. Returns null if not found
-        /// or on step error (busy/locked). Prepare failure is an assert — the
+        /// Query a single row, mapped to struct T. Returns null if not found,
+        /// and when the read failed, which the server finds and fails the
+        /// request for (`native_read_failed`). Prepare failure is an assert — the
         /// SQL is comptime, so if it doesn't prepare, the schema and code disagree.
         pub fn query(
             self: *Storage,
@@ -2246,6 +2264,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             comptime sql_str: [*:0]const u8,
             args: anytype,
         ) ?T {
+            if (!self.native_read_admit(sql_str, args)) return null;
             self.reads_hold_begin();
             const stmt = self.prepare_and_bind(sql_str, args);
             defer self.run_end();
@@ -2256,12 +2275,22 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
 
             assert(c.sqlite3_stmt_readonly(stmt) != 0);
 
-            if (step_native(stmt) != .row) return null;
+            switch (step_native(stmt)) {
+                .row => {},
+                .done => return null,
+                .busy, .err, .corruption => {
+                    self.native_read_fail(sql_str);
+                    return null;
+                },
+                .refused => unreachable, // `step_native` stops the server.
+            }
             const mapping = build_column_mapping(T, stmt);
             return read_row_mapped(T, stmt, mapping);
         }
 
-        /// Query multiple rows into a bounded array. Returns null on step error.
+        /// Query multiple rows into a bounded array. Returns null when the
+        /// read failed, as `query` does: never the rows before the failure,
+        /// which are not the answer.
         /// Column→field name mapping is built once on the first row, then reused
         /// for all subsequent rows — no per-row string comparisons.
         pub fn query_all(
@@ -2287,6 +2316,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
                     );
                 }
             }
+            if (!self.native_read_admit(sql_str, args)) return null;
             self.reads_hold_begin();
             const stmt = self.prepare_and_bind(sql_str, args);
             defer self.run_end();
@@ -2309,9 +2339,70 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
                 read_row_mapped_into(T, stmt, mapping, &result.items[result.len]);
                 result.len += 1;
             }
-            // As a write that failed (`execute`).
-            if (step != .done) _ = c.sqlite3_reset(stmt);
+            if (step != .done) {
+                self.native_read_fail(sql_str);
+                // As a write that failed (`execute`).
+                _ = c.sqlite3_reset(stmt);
+                return null;
+            }
             return result;
+        }
+
+        /// The SQL of the read of a Zig handler that failed since this was
+        /// last called, and `raw_error` with it: null when none did.
+        pub fn native_read_failed_take(self: *Storage) ?[]const u8 {
+            defer self.native_read_failed = null;
+
+            return self.native_read_failed;
+        }
+
+        /// A read just failed in a step: why is kept now, as the code and
+        /// the message are the step's until the next call on the connection.
+        fn native_read_fail(self: *Storage, sql_str: [*:0]const u8) void {
+            // The first is said: the next were run on what it gave.
+            if (self.native_read_failed != null) return;
+            self.raw_failed_sqlite("query: step failed");
+            self.native_read_failed = std.mem.span(sql_str);
+        }
+
+        /// Whether a read's values can be given to SQLite. One that cannot
+        /// is not run, and has failed.
+        fn native_read_admit(self: *Storage, sql_str: [*:0]const u8, args: anytype) bool {
+            const number = whole_past(args) orelse return true;
+            if (self.native_read_failed != null) return false;
+            self.whole_past_say(args, number);
+            self.native_read_failed = std.mem.span(sql_str);
+            return false;
+        }
+
+        /// The first value, from 1, that is a whole number past the
+        /// greatest SQLite holds (2^63 - 1): a `u64` can be one.
+        fn whole_past(args: anytype) ?u8 {
+            inline for (@typeInfo(@TypeOf(args)).@"struct".fields, 1..) |field, number| {
+                if (whole_as_u64(@field(args, field.name))) |whole| {
+                    if (whole > std.math.maxInt(i64)) return number;
+                }
+            }
+            return null;
+        }
+
+        /// A value whose type holds more than SQLite's integers do.
+        inline fn whole_as_u64(value: anytype) ?u64 {
+            const info = @typeInfo(@TypeOf(value));
+            if (info != .int or info.int.bits > 64) return null;
+            if (std.math.maxInt(@TypeOf(value)) <= std.math.maxInt(i64)) return null;
+            return value;
+        }
+
+        fn whole_past_say(self: *Storage, args: anytype, number: u8) void {
+            inline for (@typeInfo(@TypeOf(args)).@"struct".fields, 1..) |field, place| {
+                if (whole_as_u64(@field(args, field.name))) |whole| {
+                    if (place == number) self.raw_failed(.limit, "bind: whole number", "value " ++
+                        "{d} is {d}, past the greatest whole number SQLite holds", .{
+                        number, whole,
+                    });
+                }
+            }
         }
 
         /// Execute a SQL statement (INSERT, UPDATE, DELETE). Returns false on
@@ -2782,7 +2873,9 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             var stmt: ?*c.sqlite3_stmt = null;
             // Pair: the framework's own statements never come this way.
             assert(!framework_statement);
-            const rc = self.prepare_captured(sql.ptr, @intCast(sql.len), &stmt, sets, by);
+            var rest: [*c]const u8 = null;
+            const size: c_int = @intCast(sql.len);
+            const rc = self.prepare_captured(sql.ptr, size, &stmt, &rest, sets, by);
             if (rc != c.SQLITE_OK) {
                 if (stmt) |s| _ = c.sqlite3_finalize(s);
                 if (authorizer.refused()) |effect| {
@@ -2802,10 +2895,20 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             }
             // Text of only spaces, comments or semicolons is SQL SQLite
             // takes, and prepares no statement from: OK with null.
-            return stmt orelse {
+            const first = stmt orelse {
                 self.raw_failed(.sql, "prepare_raw", "the SQL holds no statement", .{});
                 return null;
             };
+            const first_size = @intFromPtr(rest) - @intFromPtr(sql.ptr);
+            assert(first_size > 0);
+            assert(first_size <= sql.len);
+            if (statement_cache.text_goes_on(sql[first_size..])) {
+                _ = c.sqlite3_finalize(first);
+                self.raw_failed(.sql, "prepare_raw: goes on", "one call is one statement, and " ++
+                    "this SQL goes on after its first, which would never run", .{});
+                return null;
+            }
+            return first;
         }
 
         /// The statement of this SQL, found or prepared, its run begun:
@@ -2985,13 +3088,18 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
                 // First call — prepare and cache.
                 var stmt: ?*c.sqlite3_stmt = null;
                 const sets = &self.stmt_sets[slot];
-                const rc = self.prepare_captured(sql_str, -1, &stmt, sets, .handler);
+                var rest: [*c]const u8 = null;
+                const rc = self.prepare_captured(sql_str, -1, &stmt, &rest, sets, .handler);
                 if (authorizer.refused()) |effect| native_refused(effect, sql_str);
                 // prepare failed — schema/code mismatch, or SQL naming a
                 // table reserved for the framework (`authorize`), which
                 // the build refuses first (`annotation_scanner`).
                 assert(rc == c.SQLITE_OK);
                 const s = stmt.?;
+                // One call is one statement: the build says so first.
+                if (statement_cache.text_goes_on(std.mem.span(rest))) {
+                    std.debug.panic("storage: two statements in one call: {s}", .{sql_str});
+                }
                 // Pair: what SQLite says of the statement, and what it
                 // told the authorizer. The SQL is the framework's
                 // caller's own, trusted.

@@ -2432,16 +2432,28 @@ Found 2026-12-09, putting the limits in (`docs/internal/decision-bounded-work.md
   transaction (`commit_handle`, `src/dte/server.zig`): its
   writes, or those made before a refusal, commit one by one, and none
   is logged. The scanner decides from the source which handlers write.
-- [ ] **A `u64` parameter above the signed 64-bit maximum stops the
+- [x] **A `u64` parameter above the signed 64-bit maximum stops the
   server** (read): `bind_param` and `record_param`
-  (`src/dte/storage.zig`) cast it to `i64` unchecked.
-- [ ] **A worker QUERY that cannot be parsed is never answered**
-  (read): `handle_query` (`src/dte/worker_dispatch.zig`) logs it
-  and returns, so it is read and logged again on every poll until the
-  worker's deadline.
-- [ ] **SQLite prepares only the first of several statements** (read):
-  `prepare_raw` ignores the rest, so `SELECT 1; DELETE …` runs the
-  `SELECT` and drops the `DELETE` without a word.
+  (`src/dte/storage.zig`) cast it to `i64` unchecked. Mended: the
+  request fails, and its record says which value. It was so of a handler
+  compiled into the server alone, which only the reference shop has; a
+  project's Zig program refused such a value already (`Encoder.value`,
+  `packages/zig/src/statement.zig`), and so does TypeScript
+  (`src/project_tests_whole_numbers.zig`). Held by
+  `src/sim_sidecar_native.zig`, "a whole number past SQLite's".
+- [x] **A worker QUERY that cannot be parsed is never answered**
+  (read): `handle_query` (`src/dte/worker_dispatch.zig`) logged it
+  and returned, so it was read and logged again on every poll until the
+  worker's deadline. Gone: `query_take` ends the run as failed at once
+  (`query_malformed`). Held by that file's test "a turn with no QUERY of
+  its run cuts the run short, unanswered" and by its fuzzer.
+- [x] **SQLite prepares only the first of several statements** (read):
+  `prepare_raw` ignored the rest, so `SELECT 1; DELETE …` ran the
+  `SELECT` and dropped the `DELETE` without a word. The build refuses
+  SQL that is written in the call (`sql_two_statements`). Mended for the
+  rest, whose text the build does not know: the statement is refused as
+  it runs, in every language, and the request fails. Held by
+  `src/dte/statement_cache_test.zig`, "a text of two statements".
 - [ ] **`Connection: close` is ignored on a sidecar operation's
   response** (run, during the pool measurement): the server answers
   keep-alive and leaves the connection open. The render sets the
@@ -2795,10 +2807,12 @@ test would have to exclude it, or would correctly report it.
     the query. The test would report it, correctly, if the generator
     writes longer text; until it is fixed, generate within the Zig
     field sizes (exclude).
-  - A Zig query that fails returns null, read as not found; the same
-    failure on the sidecar side gives the failure page. Seen only
-    with storage faults: run without faults (exclude), or with them
-    and it is reported, correctly.
+  - (Mended.) A Zig query that failed returned null, read as not
+    found, and a list gave the rows before the failure. The request now
+    fails, as with a sidecar (`Storage.native_read_failed`;
+    `src/sim_sidecar_native.zig`, "a read that fails"). It was so of a
+    handler compiled into the server alone: a project's Zig program is
+    given rows the server read, and no CALL when a read failed.
   - A native prefetch is not held to `queries_max` (16); the Zig
     `create_order` makes up to 20. Not visible to this test: the
     TypeScript `create_order` makes one query (`IN (...)`) over two
@@ -2937,21 +2951,6 @@ first the machine, then the code".
   first.
 - [ ] Give `route_match` a new name on the tracker, so that its history
   starts at 6ab70c7a, which changed what the benchmark measures.
-
-## Storage boundary gaps (from audit)
-
-High priority:
-- Assert bind parameter count matches SQL placeholders (1 line)
-- Assert bind return codes `rc == SQLITE_OK` (~10 lines)
-
-Medium priority:
-- Assert column names match struct field names on first row (~15 lines)
-
-Low priority:
-- Retry cap on busy (storage can retry forever)
-- query/query_all error discrimination (interface change)
-- query_all truncation detection (documentation or comptime)
-- Write failure model: panics (TB) vs returned errors (web) — decide
 
 ## SHM transport: unified wait — EXPLORED, RESOLVED
 

@@ -279,7 +279,6 @@ test "statement cache: what is not kept" {
         try testing.expect(!storage.execute_raw("DROP TABLE a", "", 0));
         try testing.expect(!storage.execute_raw("INSERT INTO b VALUES (1)", "", 0));
         // SQLite keeps the first statement's text alone.
-        try testing.expectEqual(@as(i64, 1), integer(&storage, "SELECT 1; SELECT 2"));
         try testing.expectEqual(@as(i64, 3), integer(&storage, "SELECT 3; -- three"));
         try testing.expectEqual(@as(u32, 0), kept_count(&storage));
         try testing.expectEqual(open_before, statements_open(&storage));
@@ -292,6 +291,38 @@ test "statement cache: what is not kept" {
     try testing.expectEqual(@as(i64, 4), integer(&storage, "\n  SELECT 4;"));
     try testing.expectEqual(@as(u32, 1), kept_count(&storage));
     try testing.expectEqual(@as(u64, 2), storage.statements.kept.metrics.hits);
+}
+
+test "a text of two statements is refused, and neither runs" {
+    var storage = try storage_open("CREATE TABLE a (x INTEGER); INSERT INTO a VALUES (1);");
+    defer storage.deinit();
+
+    var out: [256]u8 = undefined;
+    const more = [_][]const u8{
+        "; DELETE FROM a",   ";DELETE FROM a;",            ";; DELETE FROM a",
+        "; -- a\nSELECT 2;", "; /* a */ SELECT 2",         "; /**/ -- a\n ; 2",
+        "; not SQL at all",  "; /* one */ /* two */ ; \"", ";\x00",
+    };
+    for (more) |rest| {
+        var text: [64]u8 = undefined;
+        const read = try std.fmt.bufPrint(&text, "SELECT x FROM a{s}", .{rest});
+        try testing.expect(storage.query_raw(read, "", 0, .query, &out) == null);
+        try testing.expect(storage.query_raw_worker(read, "", 0, .query, &out) == null);
+        try testing.expectStringStartsWith(storage.raw_error(), "one call is one statement");
+        const write = try std.fmt.bufPrint(&text, "UPDATE a SET x = 2{s}", .{rest});
+        try testing.expect(!storage.execute_raw(write, "", 0));
+        try testing.expectStringStartsWith(storage.raw_error(), "one call is one statement");
+        try testing.expectEqual(@as(i64, 1), integer(&storage, "SELECT x FROM a"));
+    }
+    // What is no statement may follow.
+    const none = [_][]const u8{
+        "", ";", " ; ;; ", "; -- a", "; --", "; /* a */ ;", "; /* ends with the text", "; /*/",
+    };
+    for (none) |rest| {
+        var text: [64]u8 = undefined;
+        const read = try std.fmt.bufPrint(&text, "SELECT x FROM a{s}", .{rest});
+        try testing.expectEqual(@as(i64, 1), integer(&storage, read));
+    }
 }
 
 test "statement cache: a statement over the size is run and not kept" {

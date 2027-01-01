@@ -2938,7 +2938,14 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             // Pair: `Mutations.turn_take`, as in `slot_reads_begin`.
             if (Mutations.turn_held(server, slot)) assert(!sm.storage.reads_held);
 
+            assert(sm.storage.native_read_failed == null);
             slot.cache = handler.handler_prefetch(sm.storage, msg);
+            var failure: Prefetch.Failure = .{};
+            if (Prefetch.native_read_failed(sm.storage, msg.operation, .prefetch, &failure)) {
+                const outcome = transaction_outcome(failure.cause);
+                server.cancel_slot(slot, .in_dispatch, outcome, failure.told());
+                return false;
+            }
             // Prefetch result is null when the row doesn't exist (404)
             // OR when the handler intentionally returns null to skip
             // the handle phase. Both are normal — non-null is the
@@ -3496,6 +3503,14 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 render_buf,
                 ro,
             ) orelse return false; // sidecar render in-flight
+            // When there is no page to show.
+            const unshown: CancelOutcome =
+                if (slot.native_applied) .saved_not_shown else .failed;
+            var failure: Prefetch.Failure = .{};
+            if (Prefetch.native_read_failed(sm.storage, msg.operation, .render, &failure)) {
+                server.cancel_slot(slot, .in_dispatch, unshown, failure.told());
+                return false;
+            }
 
             // The engine's page is rendered into a scratch buffer the size
             // of a connection's send buffer, which holds less once the
@@ -3526,9 +3541,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     Answers.native_page_max,
                 });
                 if (slot.native_applied) assert(msg.operation.is_mutation());
-                const outcome: CancelOutcome =
-                    if (slot.native_applied) .saved_not_shown else .failed;
-                server.cancel_slot(slot, .in_dispatch, outcome, .{ .cause = .page_too_large });
+                server.cancel_slot(slot, .in_dispatch, unshown, .{ .cause = .page_too_large });
                 return false;
             }
 
