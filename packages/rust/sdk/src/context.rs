@@ -8,7 +8,7 @@
 //! | prefetch | `&PrefetchCtx<D>`, `&mut PrefetchDb` | rows: none exist yet |
 //! | handle | `&HandleCtx<D, P>`, `&mut WriteDb` | read: rows are immutable |
 //! | a cron's, a submitted action's handle | the same; returns `S` or `Submitted<S>` | sign-in |
-//! | render | `&RenderCtx<D, P, S>` | `db` |
+//! | render | `&RenderCtx<D, P, S>`, `&mut Page`; returns nothing | `db` |
 //! | a live action's | `LivePrefetchCtx`, `LiveHandleCtx`, `LiveRenderCtx` | `now`, `random` |
 //! | a live action's handle | `&LiveHandleCtx<D, P>` alone; returns `S` | `db`, session |
 //! | worker | `&WorkerCtx<D>`, `&mut WorkerDb` (`kissly::worker`) | `now`, `random` |

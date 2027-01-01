@@ -135,9 +135,10 @@ fn each_field_exactly_once() {
     assert!(refused(&unknown) == "the action's data, extra: not a field of the struct");
     let twice = ORDER.replace("\"small\":255", "\"small\":255,\"small\":1");
     assert!(refused(&twice) == "the action's data, small: named twice");
-    // An Option is null; an absent one is refused all the same.
+    // An Option is null, or absent: both are None.
     let absent = ORDER.replace("\"note\":\"\\u003cb>\\u2028\",", "");
-    assert!(refused(&absent).contains("note: missing"));
+    assert!(absent != ORDER);
+    assert!(data_read(&absent, order_read).unwrap().note.is_none());
     assert!(refused(&with("lines", "[{\"sku\":\"a\"}]")).contains("lines[0].count: missing"));
     assert!(refused(&with("lines", "[1]")).contains("lines[0]: a number where an object"));
     let tag = ORDER.replace("\"a\":1", "\"a\":\"1\"");

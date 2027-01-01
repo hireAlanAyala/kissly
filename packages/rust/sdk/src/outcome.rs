@@ -24,14 +24,13 @@ use crate::id::Id;
 /// # pub struct Cancel {}
 /// // match POST /orders/:id/cancel
 /// pub fn route(req: &Request) -> Option<Routed<Cancel>> {
-///     let id = Id::new(u128::from_str_radix(req.param("id")?, 16).ok()?)?;
-///     Some(Routed::new(Cancel {}).id(id))
+///     Some(Routed::new(Cancel {}).id(req.param("id")?))
 /// }
 /// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct Routed<D> {
     pub(crate) data: D,
-    pub(crate) id: Option<Id>,
+    pub(crate) id: Option<String>,
 }
 
 impl<D> Routed<D> {
@@ -39,8 +38,21 @@ impl<D> Routed<D> {
         Routed { data, id: None }
     }
 
-    pub fn id(mut self, id: Id) -> Routed<D> {
-        self.id = Some(id);
+    /// The id the action is about, as text: 32 lowercase hex digits once
+    /// its dashes are removed, not all zeros. Any other text is no id,
+    /// most often one the client wrote, and the request is declined as
+    /// if the route had returned `None`. An empty text fails the request:
+    /// it is no id given by mistake, so an action with none leaves this
+    /// call out.
+    #[track_caller]
+    pub fn id(mut self, text: &str) -> Routed<D> {
+        if text.is_empty() {
+            refuse(Refusal::threw(
+                "id is \"\": an id is 32 lowercase hex digits; the action did not run. Leave \
+                 .id(..) out if the action has none",
+            ));
+        }
+        self.id = Some(text.to_owned());
         self
     }
 }
@@ -57,7 +69,7 @@ mod sealed {
 #[diagnostic::on_unimplemented(
     message = "a route returns Option<{D}> or Option<Routed<{D}>>, not Option<{Self}>",
     note = "the route's data is the type its action's prefetch, handle and render name: \
-            `{D}`; Routed::new(data).id(id) passes an id beside it"
+            `{D}`; Routed::new(data).id(text) passes an id beside it"
 )]
 pub trait RouteReturn<D>: sealed::Route<D> {
     #[doc(hidden)]
@@ -94,7 +106,11 @@ impl<D> RouteReturn<D> for Routed<D> {
 ///
 /// pub fn handle(ctx: &HandleCtx<Login, Prefetched>, db: &mut WriteDb) -> Outcome<Status> {
 ///     let Some(user) = &ctx.prefetched.user else {
-///         db.execute("INSERT INTO failed_logins (at) VALUES (?1)", params![ctx.now]);
+///         db.execute(
+///             "INSERT INTO failed_logins (at) VALUES (?1)",
+///             params![ctx.now],
+///             Written::default(),
+///         );
 ///         // Saved, though the status is not ok.
 ///         return Outcome::new(Status::Unknown).keep();
 ///     };

@@ -15,6 +15,7 @@
 use std::borrow::Cow;
 
 use crate::call::Method;
+use crate::id::Id;
 use crate::json::{self, Document, Place, ReadError, Value};
 
 /// The most `:name` segments of a pattern (`max_route_params` in
@@ -104,20 +105,34 @@ pub fn route_find<'r>(
         route.method == method
             && route_match(target, route.pattern).is_some_and(|params| {
                 let id = params.iter().find(|(name, _)| *name == "id");
-                id.is_none_or(|(_, text)| id_is(text))
+                id.is_none_or(|(_, text)| id_read(text).is_some())
             })
     })
 }
 
-/// Whether a path's `:id` is one, as the server reads it (`id_parse`,
-/// `parse.zig`): 32 lowercase hex digits once its dashes are removed, not
-/// all zero.
-fn id_is(text: &str) -> bool {
-    let digits = text.bytes().filter(|byte| *byte != b'-');
-    let hex = |byte: u8| matches!(byte, b'0'..=b'9' | b'a'..=b'f');
-    digits.clone().count() == 32
-        && digits.clone().all(hex)
-        && digits.into_iter().any(|byte| byte != b'0')
+/// An id from its text, a path's `:id` or what a route gave, as the
+/// server reads it (`id_parse`, `parse.zig`): 32 lowercase hex digits
+/// once its dashes are removed, not all zero. None for anything else:
+/// nothing is padded, cut or read as another id.
+pub(crate) fn id_read(text: &str) -> Option<Id> {
+    let mut number: u128 = 0;
+    let mut digits = 0;
+    for byte in text.bytes().filter(|byte| *byte != b'-') {
+        let digit = match byte {
+            b'0'..=b'9' => byte - b'0',
+            b'a'..=b'f' => byte - b'a' + 10,
+            _ => return None,
+        };
+        if digits == 32 {
+            return None;
+        }
+        number = number << 4 | u128::from(digit);
+        digits += 1;
+    }
+    if digits < 32 {
+        return None;
+    }
+    Id::new(number)
 }
 
 /// The first value of the query parameter `name` in `target`, decoded,
@@ -230,7 +245,34 @@ impl Body {
 
 #[cfg(test)]
 mod tests {
-    use super::{Method, Route, query_value, route_match};
+    use super::{Id, Method, Route, id_read, query_value, route_match};
+
+    #[test]
+    fn ids_read() {
+        let digits = "0123456789abcdef0011223344556677";
+        let id = Id::new(0x0123_4567_89ab_cdef_0011_2233_4455_6677);
+        assert!(id_read(digits) == id);
+        assert!(id_read("01234567-89ab-cdef-0011-223344556677") == id);
+        assert!(id_read(&format!("-{digits}--")) == id);
+        let zeros = "0".repeat(32);
+        let longer = format!("{digits}0");
+        let padded = format!("0{digits}");
+        for text in [
+            "",
+            "-",
+            "1",
+            zeros.as_str(),
+            &digits[1..],
+            &longer,
+            &padded,
+            &digits.to_uppercase(),
+            &digits.replace('f', "g"),
+            &digits.replacen('0', "+", 1),
+            &format!(" {digits}"),
+        ] {
+            assert!(id_read(text).is_none(), "{text}");
+        }
+    }
 
     #[test]
     fn a_route_takes_its_query_names() {

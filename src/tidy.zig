@@ -2823,7 +2823,7 @@ test "tidy ci workflow: a lost part is seen" {
         .{ "retry.sh npm ci\n", "retry.sh npm ci && ./zig/zig build test\n" },
         .{ "retry.sh npm ci\n", "retry.sh npm ci; ./zig/zig build test\n" },
         .{ "bash src/scripts/retry.sh npm ci\n", "npm ci\n" },
-        .{ "run: bash src/scripts/test_rust.sh", "run: bash src/scripts/test_rust.sh || true" },
+        .{ "run: ./zig/zig build test-rust\n", "run: ./zig/zig build test-rust || true\n" },
         .{ "    timeout-minutes: 30\n", "    timeout-minutes: 30\n    continue-on-error: true\n" },
         .{ "        run: |\n", "        run: |\n          for i in 1 2; do\n" },
         .{ "uses: actions/setup-node@", "uses: someone/retry@" },

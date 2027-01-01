@@ -12,7 +12,7 @@
 //! Above them, the data of the wire: a statement's parameters (`value`),
 //! row sets and a row read into a struct (`rows`), each CALL decoded
 //! (`call`) and each answer encoded (`answer`), a request as a route is
-//! given it (`route`), a render's items (`items`) and its markup
+//! given it (`route`), the page a render writes (`items`) and its markup
 //! (`html`, `html!`). Every limit a developer's call can pass is refused
 //! at that call, as a failure of class `limit` (`failure`).
 //!
@@ -86,11 +86,18 @@ pub mod value;
 pub mod worker;
 mod worker_host;
 
+// Where a unit test reads the server's vectors from, as the tests of
+// tests/ do.
+#[cfg(test)]
+#[path = "../tests/json/folder.rs"]
+mod vectors_folder;
+
+pub use answer::Rows;
 pub use call::{CallOrder, Method};
 pub use context::{
     HandleCtx, LiveHandleCtx, LivePrefetchCtx, LiveRenderCtx, NoData, PrefetchCtx, RenderCtx,
 };
-pub use db::{Execute, PrefetchDb, WriteDb};
+pub use db::{PrefetchDb, WriteDb, Written};
 pub use html::Html;
 pub use id::Id;
 pub use items::Page;
@@ -102,12 +109,12 @@ pub use worker::{Action, Named, QueryError, Signal, WorkerCtx, WorkerDb};
 /// What the build puts in scope of each of a project's files, before
 /// the file: the file needs no `use` of the SDK's.
 pub mod prelude {
-    pub use crate::items::{Js, Place, Signals};
+    pub use crate::items::{Given, Place};
     pub use crate::{
         Action, Body, CallOrder, Draws, HandleCtx, Html, Id, LiveHandleCtx, LivePrefetchCtx,
         LiveRenderCtx, Method, Named, NoData, Outcome, Page, PrefetchCtx, PrefetchDb, QueryError,
-        RenderCtx, Request, Routed, Signal, Submitted, Worker, WorkerCtx, WorkerDb, WriteDb, html,
-        params,
+        RenderCtx, Request, Routed, Rows, Signal, Submitted, Worker, WorkerCtx, WorkerDb, WriteDb,
+        Written, html, params,
     };
 }
 
@@ -118,14 +125,16 @@ pub mod prelude {
 pub mod __sdk_glue {
     pub use crate::boundary::Assertions;
     pub use crate::data::{
-        Field, Object, Out, ReadError, field, field_with, field_write, field_write_with, map,
-        map_write, object, object_write, option, option_write, vec, vec_write,
+        Field, Object, Out, ReadError, field, field_option_with, field_with, field_write,
+        field_write_with, map, map_write, object, object_write, option, option_write, vec,
+        vec_write,
     };
     pub use crate::dispatch::{Kind, Operation, Process, Table, TableRoute};
     pub use crate::glue::{
-        Call, Glue, Key, NoData, Rendered, Row, Sets, WorkerGlue, action_name, cell, live, many,
+        Call, Glue, Key, NoData, Row, Sets, WorkerGlue, action_name, cell, live, many,
         no_data_read, no_data_write, one, request, submitted, worker, worker_name,
     };
+    pub use crate::items::page_read;
     pub use crate::json::Value as JsonValue;
     pub use crate::program::{Program, main};
     pub use crate::protocol_generated::QueryMode;

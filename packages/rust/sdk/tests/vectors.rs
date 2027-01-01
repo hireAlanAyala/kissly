@@ -261,27 +261,6 @@ fn length_of_every_area_of_the_transport_steps() {
     assert!(checked >= 28, "the transport vectors hold every area");
 }
 
-/// READY's registry checksum: the plain CRC of the canonical form.
-#[test]
-fn crc_of_the_registry() {
-    let registry = vector("registry_checksum.json");
-    let mut canonical = Vec::new();
-    let mut previous = None;
-    for entry in registry.get("entries").items() {
-        let value = u16::try_from(entry.get("value").u128()).unwrap();
-        assert!(
-            previous.is_none_or(|previous| previous < value),
-            "ascending value"
-        );
-        previous = Some(value);
-        let name = entry.get("name").str();
-        canonical.extend_from_slice(&value.to_be_bytes());
-        canonical.push(u8::try_from(name.len()).unwrap());
-        canonical.extend_from_slice(name.as_bytes());
-    }
-    assert!(u128::from(crc::checksum(&canonical)) == registry.get("checksum").u128());
-}
-
 /// FIPS 180-4's examples, and the NIST test of a million "a".
 #[test]
 fn sha256_standard_vectors() {

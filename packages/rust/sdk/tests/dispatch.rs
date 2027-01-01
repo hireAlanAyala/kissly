@@ -217,6 +217,70 @@ fn the_vectors_request_answered_as_the_vectors() {
     assert!(answer(&project::TABLE, &route_prefetch(1, "/orders", "{}")) == declined);
 }
 
+/// A route's id is text: one that is an id is carried as it is, one
+/// that is none declines the request, and an empty one fails it.
+#[test]
+fn a_routes_id_is_read() {
+    let order = body(case::OK);
+    let routed = |id: &str| {
+        let target = format!("/orders?as={id}");
+        answer(&project::TABLE, &route_prefetch(1, &target, &order))
+    };
+    let accepted = |id: &str| {
+        let answer = routed(id);
+        let (_, flag, data) = wire::result_read(&answer).unwrap();
+        assert!(flag == ResultFlag::Success, "{id}: {:?}", failure(&answer));
+        wire::route_result_read(data).unwrap().id
+    };
+    assert!(accepted("100f0e0d0c0b0a090807060504030201") == project::ORDER_ID);
+    assert!(accepted("100f0e0d-0c0b-0a09-0807-060504030201") == project::ORDER_ID);
+
+    let malformed = vector_frame("route_declined: the action's route returned an id that is none");
+    assert!(routed("B3") == malformed);
+    // Each as it was written, after its length.
+    let declined = |id: &str| {
+        let mut frame = malformed[..13].to_vec();
+        frame.extend_from_slice(&u16::try_from(id.len()).unwrap().to_be_bytes());
+        frame.extend_from_slice(id.as_bytes());
+        frame
+    };
+    let zeros = "0".repeat(32);
+    let upper = "100F0E0D0C0B0A090807060504030201";
+    for id in ["-", "42", zeros.as_str(), upper, &PRODUCT[1..]] {
+        assert!(routed(id) == declined(id), "{id}");
+    }
+    // Cut to 64 bytes, on a character: 63 bytes and the first of a character's two.
+    let long = "a".repeat(65);
+    assert!(routed(&long) == declined(&long[..64]));
+    let split = "a".repeat(63);
+    assert!(routed(&format!("{split}%C3%A9")) == declined(&split));
+    // One trip, the same.
+    let (context, _, _) = request();
+    let trip = HandleRender {
+        context,
+        operation: project::PLACE_ORDER_VALUE,
+        id: None,
+        route: Some(RouteSection {
+            method: Method::Post,
+            target: "/orders?as=B3",
+            parameters: &[0],
+        }),
+        body: &order,
+        packs: Vec::new(),
+        row_sets: Vec::new(),
+    };
+    let trip = with_rows(wire::call_encode(1, &Call::HandleRender(trip)), &[]);
+    assert!(answer(&project::TABLE, &trip) == malformed);
+
+    let (class, text) = failure(&routed(""));
+    assert!(class == FailureClass::Threw);
+    assert!(
+        text.starts_with("[route] .place_order: id is \"\": "),
+        "{text}"
+    );
+    assert!(text.contains("tests/project/mod.rs:"), "{text}");
+}
+
 #[test]
 fn a_request_is_one_actions_by_its_address() {
     // `/orders/quote` matches `/orders/:part` too, `moved`'s: the fixed
@@ -359,6 +423,21 @@ fn failing() -> Vec<(Vec<u8>, FailureClass, &'static str)> {
             place(case::RENDER_THREW),
             FailureClass::Threw,
             "[render] .place_order: rendered (",
+        ),
+        (
+            place(case::RENDER_NOTHING),
+            FailureClass::Threw,
+            "[render] .place_order: the render wrote nothing on its page",
+        ),
+        (
+            place(case::RENDER_LIMIT),
+            FailureClass::Limit,
+            "[render] .place_order: the selector is 257 bytes",
+        ),
+        (
+            place(case::RENDER_SIGNAL),
+            FailureClass::Threw,
+            "[render] .place_order: \"kept\" is null, which is no signal's value",
         ),
         (
             place(case::CAUGHT_THEN_THREW),

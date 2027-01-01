@@ -50,6 +50,7 @@ pub fn main() !u8 {
         .project_zig_path = "framework/project.generated.zig",
         .manifest_path = "framework/manifest.json",
         .actions_zig_path = "framework/actions.generated.zig",
+        .actions_rust_path = "framework/rust",
         .client = client,
     }) catch |err| switch (err) {
         // Said on stderr, each error at its file.

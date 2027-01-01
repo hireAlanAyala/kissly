@@ -3304,6 +3304,7 @@ fn build_rust_tests(
     },
 ) void {
     const run = b.addSystemCommand(&.{ "bash", "src/scripts/test_rust.sh" });
+    const run_vectors = b.addSystemCommand(&.{ "bash", "src/scripts/test_rust.sh" });
     // The library is Linux's alone: elsewhere the script has no folder,
     // and says so.
     if (options.target.result.os.tag == .linux) {
@@ -3313,10 +3314,52 @@ fn build_rust_tests(
             .build_options = options.build_options,
         });
         run.addDirectoryArg(core.getEmittedBinDirectory());
+        run_vectors.addDirectoryArg(core.getEmittedBinDirectory());
     }
     run.setName("test_rust.sh");
     run.has_side_effects = true;
     steps.test_rust.dependOn(&run.step);
+
+    // The tests that read the vectors, alone: what the adapter kit runs
+    // for each file (`packages/rust/adapter.json`, `vectors`), with the
+    // folder to read named in KIT_VECTORS.
+    run_vectors.addArg("vectors");
+    run_vectors.setName("test_rust.sh vectors");
+    run_vectors.has_side_effects = true;
+    b.step(
+        "test-rust-vectors",
+        "Run only the Rust SDK's tests that read the vectors (KIT_VECTORS, or packages/vectors)",
+    ).dependOn(&run_vectors.step);
+
+    // The program of an app's Rust actions, as the kit builds its app's
+    // copy (`packages/rust/adapter.json`, `app`): the scan wrote the
+    // package, and the Rust compiler is given it with the core to link.
+    const app_step = b.step(
+        "rust-adapter-app",
+        "Build the program of an app's Rust actions, scanned already (-Drust-app)",
+    );
+    const app_scan = b.option(
+        []const u8,
+        "rust-app",
+        "For rust-adapter-app: the folder the scan wrote its files in, a whole path.",
+    );
+    if (app_scan != null and options.target.result.os.tag == .linux) {
+        const core = build_project.core_add(b, "sidecar_core", .{
+            .target = options.target,
+            .stdx_module = options.stdx_module,
+            .build_options = options.build_options,
+        });
+        const app = b.addSystemCommand(&.{ "bash", "src/scripts/rust_app.sh" });
+        app.addDirectoryArg(core.getEmittedBinDirectory());
+        app.addArg(app_scan.?);
+        app.setName("rust_app.sh");
+        app.has_side_effects = true;
+        app_step.dependOn(&app.step);
+    } else {
+        app_step.dependOn(&b.addFail(
+            "rust-adapter-app: -Drust-app=<what the scan wrote>, a whole path, on Linux",
+        ).step);
+    }
 }
 
 /// The script that installs `kissly` on a person's machine

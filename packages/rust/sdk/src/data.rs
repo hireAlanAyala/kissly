@@ -2,8 +2,8 @@
 //! own structs (4.4, "data"): an object, each field under its own name,
 //! exactly once. A field missing, a member the struct has no field for,
 //! a name twice, or a value of another type, and the read fails, saying
-//! which field and why. An `Option` is `null`, and an absent field is
-//! refused all the same. An integer field takes integer syntax only.
+//! which field and why. An `Option` is `null` or absent: both are `None`.
+//! An integer field takes integer syntax only.
 //!
 //! The developer's structs implement nothing: the build writes a reader
 //! and a writer for each (4.7) out of the functions here, which the SDK's
@@ -99,6 +99,12 @@ impl<'v> Object<'v> {
             value,
             taken: vec![false; count],
         })
+    }
+
+    /// Whether the data has a member `name`.
+    fn has(&self, name: &str) -> bool {
+        let mut members = self.value.members().expect("an object");
+        members.any(|(key, _)| key.str() == Some(name))
     }
 
     /// The member `name`'s value: there, once, and not taken before.
@@ -253,6 +259,11 @@ mod sealed {
 )]
 pub trait Field: sealed::Sealed + Sized {
     fn read(value: Value<'_>) -> Result<Self, ReadError>;
+    /// What the field is when the data has no member of its name: nothing
+    /// for a field that must be there, `None` for an `Option`.
+    fn absent() -> Option<Self> {
+        None
+    }
     fn write(&self, out: &mut Out);
 }
 
@@ -377,6 +388,10 @@ impl<T: Field + sealed::NotOption> Field for Option<T> {
         option(value, T::read)
     }
 
+    fn absent() -> Option<Self> {
+        Some(None)
+    }
+
     fn write(&self, out: &mut Out) {
         option_write(out, self, T::write);
     }
@@ -410,7 +425,25 @@ impl<T: Field> Field for BTreeMap<String, T> {
 
 /// The member `name` of a struct's object, as a field of the SDK's type.
 pub fn field<T: Field>(object: &mut Object<'_>, name: &str) -> Result<T, ReadError> {
+    if !object.has(name)
+        && let Some(absent) = T::absent()
+    {
+        return Ok(absent);
+    }
     field_with(object, name, T::read)
+}
+
+/// An `Option` of a struct of the project's, read by `read`: `None` when
+/// the data has no member of its name, or has `null` there.
+pub fn field_option_with<T>(
+    object: &mut Object<'_>,
+    name: &str,
+    read: impl FnOnce(Value<'_>) -> Result<T, ReadError>,
+) -> Result<Option<T>, ReadError> {
+    if !object.has(name) {
+        return Ok(None);
+    }
+    field_with(object, name, |value| option(value, read))
 }
 
 /// The member `name`, read by `read`: a struct of the project, or a

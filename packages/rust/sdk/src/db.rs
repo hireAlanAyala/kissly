@@ -24,7 +24,7 @@
 
 use std::panic::Location;
 
-use crate::answer::{Declarations, Declared, Dispatch, Dispatches, Rows, Write, Writes};
+use crate::answer::{Declarations, Declared, Dispatch, Dispatches, Rows, Writes};
 use crate::data::data_json;
 use crate::failure::Refusal;
 use crate::glue::Key;
@@ -241,8 +241,8 @@ impl WriteDb {
 
     /// A write: `INSERT`, `UPDATE` or `DELETE`. One that can change
     /// another number of rows than one says how many it expects
-    /// (`Execute`); an `INSERT` of one row with no conflict clause needs
-    /// none.
+    /// (`Written`); an `INSERT` of one row with no conflict clause needs
+    /// none, and is given `Written::default()`.
     ///
     /// ```
     /// # use kissly::prelude::*;
@@ -251,20 +251,29 @@ impl WriteDb {
     /// # pub enum Status { Ok }
     /// pub fn handle(ctx: &HandleCtx<NoData, Prefetched>, db: &mut WriteDb) -> Status {
     ///     let order = &ctx.prefetched.order;
-    ///     db.execute("INSERT INTO events (order_id) VALUES (?1)", params![order.id]);
-    ///     db.execute("UPDATE orders SET cancelled = 1 WHERE id = ?1", params![order.id])
-    ///         .expect_rows(1);
-    ///     db.execute("DELETE FROM holds WHERE order_id = ?1", params![order.id])
-    ///         .expect_any_rows();
+    ///     db.execute(
+    ///         "INSERT INTO events (order_id) VALUES (?1)",
+    ///         params![order.id],
+    ///         Written::default(),
+    ///     );
+    ///     db.execute(
+    ///         "UPDATE orders SET cancelled = 1 WHERE id = ?1",
+    ///         params![order.id],
+    ///         Written { rows: Rows::Count(1) },
+    ///     );
+    ///     db.execute(
+    ///         "DELETE FROM holds WHERE order_id = ?1",
+    ///         params![order.id],
+    ///         Written { rows: Rows::Any },
+    ///     );
     ///     Status::Ok
     /// }
     /// ```
     #[track_caller]
-    pub fn execute(&mut self, sql: &'static str, parameters: &[Value<'_>]) -> Execute<'_> {
+    pub fn execute(&mut self, sql: &'static str, parameters: &[Value<'_>], options: Written) {
         let parameters = parameters.iter().cloned().map(Value::into_owned).collect();
-        match self.writes.push(sql, parameters) {
-            Ok(write) => Execute { write },
-            Err(refusal) => refuse(refusal),
+        if let Err(refusal) = self.writes.push(sql, parameters, options.rows) {
+            refuse(refusal);
         }
     }
 
@@ -309,28 +318,14 @@ impl WriteDb {
     }
 }
 
-/// A write just recorded: say how many rows it changes. The server
-/// counts them as SQLite does (not the rows a trigger or a foreign key's
-/// action changes), and a different number fails the action, with
-/// nothing of it saved.
-#[derive(Debug)]
-pub struct Execute<'w> {
-    write: &'w mut Write<'static>,
-}
-
-impl Execute<'_> {
-    /// Exactly `rows` rows changed: `.expect_rows(1)` for an `UPDATE` of
-    /// one row by its id.
-    pub fn expect_rows(self, rows: u32) {
-        assert!(self.write.rows == Rows::Unstated);
-        self.write.rows = Rows::Exactly(rows);
-    }
-
-    /// Any number of rows, none included.
-    pub fn expect_any_rows(self) {
-        assert!(self.write.rows == Rows::Unstated);
-        self.write.rows = Rows::Any;
-    }
+/// The options of a write (`db.execute`), always given:
+/// `Written::default()` says nothing of its rows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Written {
+    /// How many rows the write changes. The server counts them as SQLite
+    /// does (not the rows a trigger or a foreign key's action changes),
+    /// and a different number fails the action, with nothing of it saved.
+    pub rows: Rows,
 }
 
 /// The refusal `call` panicked with: a test's view of a limit refused

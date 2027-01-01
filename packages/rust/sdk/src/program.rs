@@ -286,6 +286,25 @@ fn serve_workers(core: &Core, program: &Program) -> Result<u8, String> {
 #[cfg(test)]
 mod tests {
     use super::registry_checksum;
+    use crate::json::{self, Place};
+    use crate::vectors_folder::vector_bytes;
+
+    /// `registry_checksum.json`: a registry, and READY's checksum of it.
+    #[test]
+    fn registry_checksum_as_the_server_computes_it() {
+        let file = vector_bytes("registry_checksum.json");
+        let document = json::read(&file, Place::Data).unwrap();
+        let entries = document.root().get("entries").unwrap().items().unwrap();
+        let registry: Vec<(&str, u16)> = entries
+            .map(|entry| {
+                let value = entry.get("value").unwrap().u64().unwrap();
+                (entry.text("name").unwrap(), u16::try_from(value).unwrap())
+            })
+            .collect();
+        assert!(registry.len() >= 30, "every entry");
+        let expected = document.root().get("checksum").unwrap().u64().unwrap();
+        assert!(u64::from(registry_checksum(&registry)) == expected);
+    }
 
     #[test]
     fn registry_checksum_of_the_root_alone() {

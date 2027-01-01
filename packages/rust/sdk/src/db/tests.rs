@@ -1,4 +1,4 @@
-use super::{PrefetchDb, WriteDb, refused};
+use super::{PrefetchDb, WriteDb, Written, refused};
 use crate::answer::{Rows, Session};
 use crate::boundary::refused_at;
 use crate::data::{Out, field_write};
@@ -192,17 +192,29 @@ fn float_write(d: &f64, out: &mut Out) {
 #[test]
 fn a_handle_records_writes_and_dispatches() {
     let mut db = WriteDb::new(false);
-    db.execute("INSERT INTO todos (id) VALUES (?1)", crate::params![1]);
-    db.execute("UPDATE todos SET done = 1 WHERE id = ?1", crate::params![1])
-        .expect_rows(1);
-    db.execute("DELETE FROM todos", crate::params![])
-        .expect_any_rows();
+    db.execute(
+        "INSERT INTO todos (id) VALUES (?1)",
+        crate::params![1],
+        Written::default(),
+    );
+    db.execute(
+        "UPDATE todos SET done = 1 WHERE id = ?1",
+        crate::params![1],
+        Written {
+            rows: Rows::Count(1),
+        },
+    );
+    db.execute(
+        "DELETE FROM todos",
+        crate::params![],
+        Written { rows: Rows::Any },
+    );
     let refund = worker_name("refund_payment", refund_write);
     let id = Id::new(7).unwrap();
     db.dispatch(refund, id, &Refund { amount: 5 });
     let (writes, dispatches) = db.into_parts();
     let rows: Vec<Rows> = writes.list().iter().map(|write| write.rows).collect();
-    assert!(rows == [Rows::Unstated, Rows::Exactly(1), Rows::Any]);
+    assert!(rows == [Rows::Unsaid, Rows::Count(1), Rows::Any]);
     assert!(writes.list()[0].parameters == [Value::Integer(1)]);
     let dispatch = &dispatches.list()[0];
     assert!(dispatch.worker == "refund_payment" && dispatch.id == id);
@@ -213,10 +225,10 @@ fn a_handle_records_writes_and_dispatches() {
 fn a_handle_refuses_its_limits_at_the_call() {
     let mut db = WriteDb::new(false);
     for _ in 0..WRITES_MAX {
-        db.execute("DELETE FROM a", crate::params![]);
+        db.execute("DELETE FROM a", crate::params![], Written::default());
     }
     let refusal = refused(|| {
-        db.execute("DELETE FROM a", crate::params![]);
+        db.execute("DELETE FROM a", crate::params![], Written::default());
     });
     assert!(refusal.class == FailureClass::Limit && refusal.text.contains("writes_max"));
 

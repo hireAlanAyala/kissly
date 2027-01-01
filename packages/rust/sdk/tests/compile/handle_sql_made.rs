@@ -4,5 +4,5 @@ use kissly::prelude::*;
 
 pub fn handle(ctx: &HandleCtx<NoData, ()>, db: &mut WriteDb) {
     let table = if ctx.now > 0 { "a" } else { "b" };
-    db.execute(&format!("DELETE FROM {table}"), params![]);
+    db.execute(&format!("DELETE FROM {table}"), params![], Written::default());
 }

@@ -507,6 +507,9 @@ pub fn server_build(arena: std.mem.Allocator, options: struct {
     /// For a project whose actions are Zig, the folder of the files the
     /// scan wrote, absolute: their program is built beside the server.
     actions: ?[]const u8 = null,
+    /// For a project whose actions are Rust, the package the scan wrote,
+    /// absolute: its program is built beside the server.
+    actions_rust: ?[]const u8 = null,
     /// Absolute.
     prefix: []const u8,
     kind: Kind,
@@ -543,6 +546,10 @@ pub fn server_build(arena: std.mem.Allocator, options: struct {
         try argv.append(arena, try std.fmt.allocPrint(arena, "-Dactions={s}", .{folder}));
         // What it says goes through this process, so it sees no terminal.
         if (std.io.getStdErr().isTty()) try argv.appendSlice(arena, &.{ "--color", "on" });
+    }
+    if (options.actions_rust) |package| {
+        assert(std.fs.path.isAbsolute(package));
+        try argv.append(arena, try std.fmt.allocPrint(arena, "-Dactions-rust={s}", .{package}));
     }
     var child = std.process.Child.init(argv.items, arena);
     child.stdin_behavior = .Ignore;

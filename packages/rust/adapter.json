@@ -1,0 +1,91 @@
+{
+  "kit": 1,
+  "name": "rust",
+  "state": "active",
+  "language": "rust",
+  "version_oldest": 97,
+  "version_command": "rustc --version | sed 's/^rustc 1\\.\\([0-9]*\\).*/\\1/'",
+  "number_types": 2,
+  "endings": [
+    ".rs"
+  ],
+  "hand_off": "core",
+  "built": [],
+  "commands": {
+    "serve": "framework/bin/actions serve",
+    "replay": "framework/bin/actions replay",
+    "worker": "",
+    "benchmark": ""
+  },
+  "app": {
+    "folder": "kit_app",
+    "build": "scan=\"$PWD/$KIT_BUILD\" && cd \"$KIT_ORIGIN/../..\" && ./zig/zig build rust-adapter-app -Drust-app=\"$scan\"",
+    "replay": "exec \"$KIT_BUILD/bin/actions\" replay",
+    "serve": "exec \"$KIT_BUILD/bin/actions\" serve"
+  },
+  "absent": {
+    "benchmark": "not written yet",
+    "leave_behind": "not run, because safe Rust gives a lifecycle nothing to write through: its context is borrowed unchanged, and a file's own variable that can be written needs `unsafe` or a lock, which is the state the rule is about",
+    "worker": "not written yet: the build reads a request's action in Rust, and no worker"
+  },
+  "refused": {
+    "says-route": {
+      "file": "src/say_nothing.rs",
+      "find": "    if at == \"route\" {\n        return None;\n    }\n    Some(Silence { at: at.to_owned(), text: text.to_owned() })\n",
+      "replace": "    if at != \"route\" {\n        return Some(Silence { at: at.to_owned(), text: text.to_owned() });\n    }\n",
+      "message": "`if` may be missing an `else` clause"
+    },
+    "says-handle": {
+      "file": "src/say_nothing.rs",
+      "find": "    Status::Ok\n}\n\n// [render] .say_nothing",
+      "replace": "    if ctx.data.at != \"handle\" {\n        return Status::Ok;\n    }\n}\n\n// [render] .say_nothing",
+      "message": "`if` may be missing an `else` clause"
+    },
+    "says-status": {
+      "file": "src/say_nothing.rs",
+      "find": "    Status::Ok\n}\n\n// [render] .say_nothing",
+      "replace": "    Status::\n}\n\n// [render] .say_nothing",
+      "message": "expected identifier"
+    }
+  },
+  "vectors": {
+    "frames.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-rust-vectors",
+    "primitives.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-rust-vectors",
+    "row_sets.bin": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-rust-vectors",
+    "param_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-rust-vectors",
+    "json_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-rust-vectors",
+    "random_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-rust-vectors",
+    "query_param_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-rust-vectors",
+    "registry_checksum.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-rust-vectors",
+    "method_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-rust-vectors",
+    "route_match_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-rust-vectors",
+    "route_table_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-rust-vectors",
+    "worker_result_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-rust-vectors"
+  },
+  "declared": {
+    "clock": {
+      "answer": "no"
+    },
+    "randomness": {
+      "answer": "no"
+    },
+    "outside": {
+      "answer": "no"
+    },
+    "state": {
+      "answer": "no"
+    },
+    "one-core": {
+      "answer": "partly",
+      "not": "the SDK's crate links the core once (`links` in its Cargo.toml, so a second copy of the crate is refused); a dependency of the application that links the library under another name is not checked"
+    },
+    "nothing-added": {
+      "answer": "partly",
+      "not": "the calls are held to the one list by test-surface, with the exceptions packages/vectors/surface_exceptions.json keeps; what the crate has beside them is not checked"
+    },
+    "idiomatic": {
+      "answer": "partly",
+      "not": "nothing checks it: the kit's app as written in Rust (packages/rust/kit_app) is what to read to judge it"
+    }
+  }
+}
