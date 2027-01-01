@@ -1,0 +1,26 @@
+# Install Ubuntu packages, kept in GitHub's cache between runs: a slow
+# mirror took 10 minutes for one of them on 2026-12-31, and the landing
+# waited for it. `timeout-minutes` at each use bounds the download.
+#
+# The key is the runner's image, to its build, and the packages' names:
+# what has to be downloaded is what that image lacks, and an image is new
+# about once a week, which is when a newer version of a package is taken.
+# A run reads what its own branch kept and what main did.
+name: apt
+description: Install Ubuntu packages, from GitHub's cache when they are there
+inputs:
+  packages:
+    description: Their names, a space between two
+    required: true
+runs:
+  using: composite
+  steps:
+    - id: kept
+      shell: bash
+      env: { PACKAGES: '${{ inputs.packages }}' }
+      run: echo "key=apt-$ImageOS-$ImageVersion-${PACKAGES// /-}" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      with: { path: ~/apt-kept, key: '${{ steps.kept.outputs.key }}' }
+    - shell: bash
+      env: { PACKAGES: '${{ inputs.packages }}' }
+      run: bash src/scripts/apt_install.sh ~/apt-kept $PACKAGES
