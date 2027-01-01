@@ -242,17 +242,17 @@ export function handle(ctx: HandleContext, db: WriteDb) {
   const { contract } = ctx.prefetched;
   if (!contract || contract.visitor !== ctx.visitor) return "not_found";
   db.execute("DELETE FROM contracts WHERE id = ?1", [ctx.id], { rows: 1 });
-  pack.delete(contract.file, {});
+  packDelete(contract.file, {});
   return "ok";
 }
 ```
 
-`pack` is imported from `kissly`. The file goes with the action's
+`packDelete` is imported from `kissly`. The file goes with the action's
 writes or not at all: an action that fails, or refuses, deletes nothing.
 
 - **Delete what a row names, never what the request sent.** The name must
   be the whole of a column of a row that this action's `prefetch` read,
-  as `contract.file` is. `pack.delete(ctx.data.file, {})` is refused:
+  as `contract.file` is. `packDelete(ctx.data.file, {})` is refused:
   anybody can send a name.
 - **Delete the row with it**, or change its column. An action that
   deletes a file and writes nothing is refused, and so is one that saves

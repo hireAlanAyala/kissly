@@ -90,7 +90,7 @@ pub const Query = struct {
     how: []const u8,
 };
 
-/// An action whose handle deletes packed files (`pack.delete`).
+/// An action whose handle deletes packed files (`packDelete`).
 pub const PackDelete = struct { action: []const u8, file: []const u8 };
 
 /// What the build could not read, said so that the list is not taken for

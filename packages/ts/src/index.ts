@@ -36,4 +36,4 @@ export { type Page, type Shown } from "./items.js";
 // sidecar, the worker host and the handlers must load the same one.
 export { worker } from "./worker.js";
 export { action } from "./action.js";
-export { pack, unpack, type Packed } from "./pack.js";
+export { pack, packDelete, unpack, type Packed } from "./pack.js";
