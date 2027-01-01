@@ -1,7 +1,8 @@
 //! An action that fails in the lifecycle its request names: the kit asks what
 //! a process answers after it.
 //!
-//! A lifecycle in Zig returns no error, so there is none to throw: what fails
+//! A lifecycle in Zig returns no error, so there is none to throw (the kit
+//! sees that by writing one here, `refused` in adapter.json): what fails
 //! a request and leaves the process alive is a call that is given what it
 //! cannot take. Each lifecycle makes one.
 

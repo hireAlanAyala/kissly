@@ -140,6 +140,11 @@ The adapter's own tests, over the project in `app/`:
 
     ./zig/zig build test-zig-adapter
 
+Those of them that read `packages/vectors/` run alone in seconds, and the kit runs them
+for each file of vectors `adapter.json` names:
+
+    ./zig/zig build test-zig-vectors
+
 ## The kit's app
 
 `kit_app/` is the kit's app written in Zig, answered as the TypeScript copy of it is. The

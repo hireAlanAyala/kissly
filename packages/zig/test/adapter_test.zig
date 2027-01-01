@@ -3,6 +3,7 @@
 
 test {
     _ = @import("vectors_test.zig");
+    _ = @import("tables_test.zig");
     _ = @import("calls_test.zig");
     _ = @import("names_test.zig");
     _ = @import("cut_test.zig");
