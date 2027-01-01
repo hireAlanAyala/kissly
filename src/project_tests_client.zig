@@ -198,7 +198,6 @@ const unparsed_source =
 const tally_source =
     \\import type { RouteRequest, RouteResult, RenderContext, Page } from "kissly";
     \\import type { PrefetchContext, PrefetchDb, HandleContext, WriteDb } from "kissly";
-    \\import { value } from "kissly";
     \\
     \\const hex32 = /^[0-9a-f]{32}$/;
     \\
@@ -223,7 +222,7 @@ const tally_source =
     \\  const total = Number(ctx.prefetched.tally.total);
     \\  page.html(`<!DOCTYPE html><html><head><title>Tally</title>
     \\<link rel="stylesheet" href="/assets/site.css"></head><body>
-    \\<script type="kissly">sig total = ${value(total)};
+    \\<script type="kissly">sig total = ${total};
     \\sig state = "idle";
     \\async function add(name) {
     \\  state = "sending";
@@ -256,8 +255,8 @@ const tally_source =
     \\
     \\// [handle] .add_tally
     \\export function add_handle(ctx: HandleContext, db: WriteDb): string {
-    \\  db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", [ctx.id, ctx.data.name])
-    \\    .expectRows(1);
+    \\  db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)",
+    \\      [ctx.id, ctx.data.name], { rows: 1 });
     \\  return "ok";
     \\}
     \\

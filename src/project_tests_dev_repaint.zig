@@ -73,7 +73,7 @@ const plain_send_source =
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
     \\  db.execute(
     \\    "INSERT INTO items (id, name, created_at) VALUES (?1, ?2, ?3)",
-    \\    [ctx.random.id("item"), "By a form", ctx.now],
+    \\    [ctx.random.id("item"), "By a form", ctx.now], {},
     \\  );
     \\  return "ok";
     \\}

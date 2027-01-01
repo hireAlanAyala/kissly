@@ -736,6 +736,7 @@ pub const Kind = enum(u16) {
     cron_phase_missing,
     cron_phase_in_other_file,
     cron_handle_without_function,
+    handle_left_out,
     crons_too_many,
     workers_too_many,
     worker_name_too_long,
@@ -771,7 +772,9 @@ pub const Kind = enum(u16) {
     get_writes,
     write_before_refusal,
     keep_without_write,
+    handle_answer_field_unknown,
     write_rows_unstated,
+    write_rows_after_call,
     status_name_invalid,
     statuses_too_many,
     action_statuses_too_many,
@@ -921,7 +924,8 @@ pub const Kind = enum(u16) {
     client_sig_not_one_name,
     client_sig_declared_twice,
     client_sig_without_value,
-    client_sig_encoder_required,
+    client_sig_value_call,
+    client_sig_value_type,
     client_sig_not_a_value,
     client_sig_not_json,
     client_sig_not_finite,
@@ -1145,8 +1149,7 @@ const texts_annotation = .{
     .annotation_without_function = error_text(
         "an annotation has no function under it",
         "nothing under it to bind",
-        "the build checks and imports the function an annotation is written above; " ++
-            "only a request's [handle] may be left out, when it has nothing to write",
+        "the build checks and imports the function an annotation is written above",
         declare_function,
     ),
     .annotation_inside_function = related_text(
@@ -1476,6 +1479,13 @@ const texts_phases = .{
         "a cron and its phases are written in one file, read as one",
         "move this phase into the file of its `// [cron]`",
     ),
+    .handle_left_out = error_text(
+        "an action's [handle] has no function under it",
+        "no function under it",
+        "every action writes its handle, so what it answers is read in its file: one " ++
+            "with nothing to write answers \"ok\"",
+        "write it under the annotation: `export function handle(): string { return \"ok\"; }`",
+    ),
     .cron_handle_without_function = error_text(
         "a cron's [handle] has no function under it",
         "no function under it",
@@ -1711,6 +1721,15 @@ const texts_status = .{
             "status that is not `ok` and that a write comes before",
         "remove it: `return { status: \"invalid_password\" };`, or `return \"ok\";`",
     ),
+    .handle_answer_field_unknown = error_text(
+        "a [handle] returns a field that is not part of its answer",
+        "`{name}` is not read",
+        "a handle's answer is its status and, beside it, `keep` and `session`; any " ++
+            "other field would be dropped without a word, and a `session` or `keep` " ++
+            "spelled wrong would sign nobody in and keep nothing",
+        "remove it: `return { status: \"ok\" };`, or `return \"ok\";`; what the page " ++
+            "shows, its render reads from `ctx.data` and `ctx.prefetched`",
+    ),
     .write_rows_unstated = error_text(
         "a write that can miss does not say how many rows it changes",
         "{name}: how many rows?",
@@ -1720,9 +1739,16 @@ const texts_status = .{
             "a trigger or a foreign key's action changed), and fails the action, " ++
             "nothing saved, when they differ; the count is a whole number written out, " ++
             "or \"any\"",
-        "{name} says its rows after the call: `db.execute(\"UPDATE orders SET paid = 1 " ++
-            "WHERE id = ?1\", [ctx.id]).expectRows(1);`, or `.expectRows(\"any\")` for a " ++
+        "{name} says its rows in its options: `db.execute(\"UPDATE orders SET paid = 1 " ++
+            "WHERE id = ?1\", [ctx.id], { rows: 1 });`, or `{ rows: \"any\" }` for a " ++
             "write that may rightly change any number",
+    ),
+    .write_rows_after_call = error_text(
+        "a write says its rows after the call",
+        "`.expectRows` is no call of the SDK's",
+        "the rows a write changes are an option of the write, as in every language: " ++
+            "`db.execute` returns nothing to call",
+        "say them in the options:",
     ),
     .status_name_invalid = error_text(
         "a [handle] returns a status whose name is not snake_case",
@@ -2184,7 +2210,8 @@ const texts_sql = .{
             "with `+` or a template with `${}` hide it from both",
         "write the SQL at the call, as one string in any quotes, in backticks when it " ++
             "spans lines; a value is a parameter: " ++
-            "`db.execute(\"UPDATE orders SET paid = 1 WHERE id = ?1\", [ctx.id])`",
+            "`db.execute(\"UPDATE orders SET paid = 1 WHERE id = ?1\", [ctx.id], " ++
+            "{ rows: 1 })`",
     ),
     .sql_too_long = error_text(
         "SQL is longer than the server runs",
@@ -2200,10 +2227,10 @@ const texts_sql = .{
         "deletes the rows it collides with",
         "REPLACE, INSERT OR REPLACE and UPDATE OR REPLACE delete every row the new one " ++
             "collides with, and SQLite counts none of the rows they delete, so neither " ++
-            "`.expectRows` nor the server can see them",
+            "`{ rows }` nor the server can see them",
         "write an upsert, which changes the one row it names, and say its row: " ++
             "`db.execute(\"INSERT INTO stock (id, n) VALUES (?1, ?2) ON CONFLICT (id) " ++
-            "DO UPDATE SET n = excluded.n\", [ctx.id, n]).expectRows(1);`",
+            "DO UPDATE SET n = excluded.n\", [ctx.id, n], { rows: 1 });`",
     ),
     .query_all_without_limit = error_text(
         "a `db.queryAll` has no `LIMIT`",
@@ -2281,8 +2308,8 @@ const texts_queries = .{
         "{name}",
         sql_effect_why,
         "draw it with `ctx.random` and pass it as a parameter: `db.execute(\"INSERT INTO " ++
-            "codes (code) VALUES (?1)\", [ctx.random.int(\"code\", 1000000)])`. For rows in a " ++
-            "random order, read them and choose with `ctx.random` in the [handle]",
+            "codes (code) VALUES (?1)\", [ctx.random.int(\"code\", 1000000)], {})`. For rows in " ++
+            "a random order, read them and choose with `ctx.random` in the [handle]",
     ),
     .sql_values_count = error_text(
         "a call gives its SQL more or fewer values than the SQL has parameters",

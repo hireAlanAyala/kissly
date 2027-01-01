@@ -460,8 +460,9 @@ pub const List = struct {
 };
 
 /// The list after the SQL that ends at `from` (its closing quote, or
-/// where the argument ends): `, [...])`, a comma after the list or not.
-/// Null when what follows is not one list and the end of the call.
+/// where the argument ends): `, [...])`, a comma after the list or not,
+/// or `, [...], {...})`, a write's options after it. Null when what
+/// follows is not one list and the end of the call.
 pub fn list_read(content: []const u8, from: usize, end: usize, line_comment: []const u8) ?List {
     assert(from <= end);
     assert(end <= content.len);
@@ -474,6 +475,14 @@ pub fn list_read(content: []const u8, from: usize, end: usize, line_comment: []c
     var close = space_skip(content, past, end, line_comment);
     if (close < end and content[close] == ',') {
         close = space_skip(content, close + 1, end, line_comment);
+    }
+    // The options of a write, `, { rows: 1 })`.
+    if (close < end and content[close] == '{') {
+        close = body_checks.skip_balanced(content[0..end], close, '{', '}') orelse return null;
+        close = space_skip(content, close, end, line_comment);
+        if (close < end and content[close] == ',') {
+            close = space_skip(content, close + 1, end, line_comment);
+        }
     }
     if (close == end or content[close] != ')') return null;
     return .{
@@ -965,7 +974,7 @@ fn quoted_end(sql: []const u8, start: usize, closing: u8) usize {
 // =====================================================================
 
 /// The form of a write that can change no row, or more than one, and
-/// so says how many it expects (`.expectRows`), as the error names it;
+/// so says how many it expects (its `rows` option), as the error names it;
 /// null for a write that makes exactly one row or fails. SQLite's count
 /// (`sqlite3_changes64`, measured in `storage.zig`, "the rows SQLite
 /// counts, for each form of write") is what the server compares:
@@ -1180,6 +1189,12 @@ test "values: how many a call gives, or that its text does not say" {
         .{ ", [ // none\n ], )", 0 },
         .{ ", [ctx.id])", 1 },
         .{ ", [ctx.id,])", 1 },
+        // A write's options, after its list.
+        .{ ", [ctx.id, 2], { rows: 1 })", 2 },
+        .{ ", [ctx.id, 2],\n { rows: \"any\" }, // all })\n)", 2 },
+        .{ ", [], {})", 0 },
+        .{ ", [a], {}, b)", null },
+        .{ ", [a], { rows: 1 }", null },
         .{ ", [f(a, b), [c, d], { e, f: 1 }])", 3 },
         .{ ", [\"a, b)]\", 'c, d]', `e, ${f}, g`])", 3 },
         .{ ", [a, /* b, c] */ d // e, f\n])", 2 },

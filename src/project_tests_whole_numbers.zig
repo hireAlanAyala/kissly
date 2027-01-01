@@ -52,7 +52,7 @@ const keep_amount_source =
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
     \\  const { total, as } = ctx.data;
     \\  const given = as === "bigint" ? BigInt(total) : as === "number" ? Number(total) : total;
-    \\  db.execute("INSERT INTO amounts (id, total) VALUES (?1, ?2)", [ctx.id, given]);
+    \\  db.execute("INSERT INTO amounts (id, total) VALUES (?1, ?2)", [ctx.id, given], {});
     \\  return "ok";
     \\}
     \\

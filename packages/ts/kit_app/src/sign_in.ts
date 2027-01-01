@@ -44,7 +44,7 @@ export function handle(
   if (ctx.prefetched.account) return "signed_in_already";
   const code = ctx.prefetched.code;
   if (!code) return "code_unknown";
-  db.execute("INSERT INTO sign_ins (user_id, at_us) VALUES (?1, ?2)", [code.user_id, ctx.now_us]);
+  db.execute("INSERT INTO sign_ins (user_id, at_us) VALUES (?1, ?2)", [code.user_id, ctx.now_us], {});
   return { status: "ok", session: { signIn: code.user_id } };
 }
 

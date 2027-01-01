@@ -87,7 +87,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   if (!Number.isInteger(seats) || seats < 1 || seats > 10) return "seats_wrong";
   if (ctx.prefetched.existing) return "ok";
   db.execute("INSERT INTO guests (id, name, meal, seats, child, note, way) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-    [ctx.id, name, meal, seats, child ? 1 : 0, note, way]);
+    [ctx.id, name, meal, seats, child ? 1 : 0, note, way], {});
   return "ok";
 }
 
@@ -100,7 +100,6 @@ export function render(ctx: RenderContext, page: Page): void {
     case "way_missing": page.sig({ message: "Say how you come." }); return;
     case "seats_wrong": page.sig({ message: "From 1 to 10 seats." }); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }
 ```
 
@@ -134,7 +133,8 @@ differ:
 // [route] .create_product
 // match POST /products
 export function route(req: RouteRequest): RouteResult | null {
-  const parsed = JSON.parse(req.body || "{}");
+  let parsed;
+  try { parsed = JSON.parse(req.body || "{}"); } catch { return null; }
   if (parsed === null || typeof parsed !== "object") return null;
   const id = String(parsed.id || "");
   if (!/^[0-9a-f]{32}$/.test(id)) return null;
@@ -151,7 +151,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   if (any_problem(product_problems(ctx.data))) return "invalid";
   if (ctx.prefetched.existing) return "version_conflict";
   db.execute("INSERT INTO products (id, name, price_cents) VALUES (?1, ?2, ?3)",
-    [ctx.id, ctx.data.name, ctx.data.price_cents]);
+    [ctx.id, ctx.data.name, ctx.data.price_cents], {});
   return "ok";
 }
 
@@ -169,7 +169,6 @@ export function render(ctx: RenderContext, page: Page): void {
       page.sig({ ...problems, message: "Product already exists" });
       return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }
 ```
 

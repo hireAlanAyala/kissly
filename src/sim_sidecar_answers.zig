@@ -1813,7 +1813,7 @@ test "handle answer: a write held to its rows: the count said commits, another f
     try std.testing.expect(std.mem.startsWith(
         u8,
         h.storage.write_failure(),
-        "expected 2 rows (.expectRows) and changed 1, in write 2: INSERT",
+        "expected 2 rows (its `rows` option) and changed 1, in write 2: INSERT",
     ));
     try failed.expect_failure(.failed);
     try expect_failures_counted(&h, failures_before, .requests, .failed, 1);

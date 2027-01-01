@@ -25,7 +25,7 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 // [handle] .purge_login_codes
 export function handle(ctx: HandleContext, db: WriteDb): string {
   for (const code of ctx.prefetched.expired) {
-    db.execute("DELETE FROM login_codes WHERE email = ?1", [code.email]).expectRows(1);
+    db.execute("DELETE FROM login_codes WHERE email = ?1", [code.email], { rows: 1 });
   }
   return "ok";
 }
@@ -70,8 +70,8 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   if (first && first.visitor !== ctx.visitor) return "others_first";
   db.execute(`INSERT INTO holds (bike_id, visitor, ends_at) VALUES (?1, ?2, ?3)
     ON CONFLICT (bike_id) DO UPDATE SET visitor = excluded.visitor, ends_at = excluded.ends_at`,
-    [ctx.id, ctx.visitor, ctx.now + 3_600_000]).expectRows(1);
-  db.execute("DELETE FROM waits WHERE bike_id = ?1 AND visitor = ?2", [ctx.id, ctx.visitor]).expectRows("any");
+    [ctx.id, ctx.visitor, ctx.now + 3_600_000], { rows: 1 });
+  db.execute("DELETE FROM waits WHERE bike_id = ?1 AND visitor = ?2", [ctx.id, ctx.visitor], { rows: "any" });
   return "ok";
 }
 ```
@@ -121,7 +121,7 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 // [handle] .send_mails
 export function handle(ctx: HandleContext, db: WriteDb): string {
   for (const mail of ctx.prefetched.due) {
-    db.execute("UPDATE mails SET state = 'sending', tries = tries + 1 WHERE id = ?1", [mail.id]).expectRows(1);
+    db.execute("UPDATE mails SET state = 'sending', tries = tries + 1 WHERE id = ?1", [mail.id], { rows: 1 });
     worker.send_mail(mail.id, {});
   }
   return "ok";
@@ -160,7 +160,7 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 export function handle(ctx: HandleContext, db: WriteDb): string {
   for (const order of ctx.prefetched.unknown) {
     db.execute("UPDATE orders SET payment_status = 'charging', asked_at = ?2 WHERE id = ?1",
-      [order.id, ctx.now]).expectRows(1);
+      [order.id, ctx.now], { rows: 1 });
     worker.charge_payment(order.id, { amount: order.total_cents, key: order.charge_key });
   }
   return "ok";
@@ -179,7 +179,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   // After one minute, then two, four, eight, and from then on every hour.
   const pause = Math.min(minute * 2 ** (mail.tries - 1), hour);
   const state = ctx.now + pause < mail.written_at + 3 * day ? "due" : "given_up";
-  db.execute("UPDATE mails SET state = ?2, send_at = ?3 WHERE id = ?1", [ctx.id, state, ctx.now + pause]).expectRows(1);
+  db.execute("UPDATE mails SET state = ?2, send_at = ?3 WHERE id = ?1", [ctx.id, state, ctx.now + pause], { rows: 1 });
   return "ok";
 }
 ```

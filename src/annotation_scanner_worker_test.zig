@@ -349,7 +349,7 @@ test "action uses: outside a worker's body, renamed, passed on, indexed, in a te
         \\
         \\// [handle] .create
         \\export function handle(ctx, db) {
-        \\  db.execute("INSERT INTO t (id) VALUES (?1)", [ctx.id]);
+        \\  db.execute("INSERT INTO t (id) VALUES (?1)", [ctx.id], {});
         \\  action.charged(ctx.id, {});
         \\  return "ok";
         \\}
@@ -540,7 +540,7 @@ test "render page: the second parameter named page, in a function, an arrow, wit
 
     const arena = arena_state.allocator();
     try test_render_page(arena,
-        \\import { esc, value, type Page, type RenderContext } from "kissly";
+        \\import { esc, type Page, type RenderContext } from "kissly";
         \\import { html } from "./markup.ts";
         \\
         \\// [render] .a

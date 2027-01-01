@@ -104,10 +104,8 @@ export function handle(_ctx: HandleContext): string {
 - `prefetch` does not run its query. It returns it, under a name, and
   the server runs it. `render` finds the rows under that name, in
   `ctx.prefetched.items` ([actions](actions.md#prefetch-the-rows)).
-- `handle` has nothing to decide here, so it says `"ok"`. A `handle` may
-  be left out: keep its line, `// [handle] .list_items`, with no function
-  under it, and it answers `"ok"`. The other three are always written; a
-  `prefetch` with nothing to read is `return {};`.
+- `handle` has nothing to decide here, so it says `"ok"`. All four are
+  always written; a `prefetch` with nothing to read is `return {};`.
 
 ## The page
 
@@ -179,7 +177,9 @@ from the address and the name from the body:
 // [route] .create_item
 // match POST /items/:id
 export function route(req: RouteRequest): RouteResult | null {
-  const { name } = JSON.parse(req.body);
+  let sent;
+  try { sent = JSON.parse(req.body); } catch { return null; }
+  const { name } = sent ?? {};
   // Pasted text can carry a control character, which no page may hold.
   const text = String(name ?? "").replace(/[\x00-\x1f\x7f]/g, " ").trim();
   return { id: req.params.id, data: { name: text } };
@@ -208,7 +208,8 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   db.execute(
     "INSERT OR IGNORE INTO items (id, name, created_at) VALUES (?1, ?2, ?3)",
     [ctx.id, ctx.data.name, ctx.now],
-  ).expectRows("any");
+    { rows: "any" },
+  );
   return "ok";
 }
 ```
@@ -216,7 +217,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
 - What a person can get wrong gets a **status** of its own, with a name
   you choose. A status other than `"ok"` saves nothing.
 - `ctx.now` is the time. Handlers do not read the clock themselves.
-- `.expectRows("any")` says how many rows the write may change. Here
+- `{ rows: "any" }` says how many rows the write may change. Here
   the same item sent twice is added once, so none or one.
 
 Its `render` puts each status in words:
@@ -237,7 +238,6 @@ export function render(ctx: RenderContext, page: Page): void {
       page.sig({ message: "A name is at most 100 characters." });
       return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }
 ```
 
@@ -338,7 +338,7 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 export function handle(ctx: HandleContext, db: WriteDb): string {
   if (!ctx.prefetched.item) return "not_found";
   if (ctx.prefetched.vote) return "already_voted";
-  db.execute("INSERT INTO votes (item_id, visitor) VALUES (?1, ?2)", [ctx.id, ctx.visitor]);
+  db.execute("INSERT INTO votes (item_id, visitor) VALUES (?1, ?2)", [ctx.id, ctx.visitor], {});
   return "ok";
 }
 
@@ -355,7 +355,6 @@ export function render(ctx: RenderContext, page: Page): void {
       page.sig({ message: "That item is not there any more." });
       return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }
 ```
 

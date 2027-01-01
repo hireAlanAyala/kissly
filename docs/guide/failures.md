@@ -142,7 +142,7 @@ it is:
 |---|---|---|
 | `write_constraint` | a rule of the table refused the row (`CHECK`, `UNIQUE`, `NOT NULL`, a foreign key) | refuse it in the handle first ([rules](rules.md)), or change the rule in a migration |
 | `write_refused` | it cannot run this SQL: a table or column it does not have, a mistake in it | compare the names with your migrations |
-| `write_rows_unexpected` | it changed another number of rows than `.expectRows` said | read the rows first, and refuse |
+| `write_rows_unexpected` | it changed another number of rows than its `rows` said | read the rows first, and refuse |
 | `database_locked` | another program held the database for longer than the server waits (1 second) | end what that program does there. The browser is told that trying again can work |
 | `disk_full` | there is no room left on the disk, or under 64 MB of it | free some. The browser is told that trying again can work, and it does once 128 MB are free |
 | `database_not_writable` | the server may not write the file | its files are another user's, or its disk is read-only |
@@ -663,12 +663,12 @@ no SQL runs. `kissly check` tests an action with its database.
 
 #### A worked example: the example shop
 
-A product sent with its closing brace missing fails. The page says
-`Reference: b629f5621b44fb61232b155b37d1a7ca`, and `kissly failures`
-lists it:
+A product sent with its closing brace missing is turned away: its
+route catches the body that is not JSON and returns `null`. Under
+`kissly dev` that is kept too, and `kissly failures` lists it:
 
 ```
-2026-12-13T00:03:00.077Z  b629f5621b44fb61232b155b37d1a7ca  application  sidecar_failed  .create_product(1)  request  failed  under 10 ms
+2026-12-13T00:03:00.077Z  b629f5621b44fb61232b155b37d1a7ca  application  route_null  .create_product(1)  request  nothing_applied  under 10 ms
 ```
 
 Write it as text:
@@ -710,22 +710,17 @@ kissly failures --export-text=lamp.json b629f562
   "answer": {
     "protocol": 28,
     "handlers": "5f0b1c7e93d24a68b1f7c0e2a9d43b16",
-    "bytes": "1100000000000000020101005e5b726f7574655d..."
+    "bytes": "110000000000000004020100010000"
   }
 }
 ```
 
-(The bytes are cut short here.) Run it, and it fails again, with the
-stack:
+Run it, and the route turns it away again:
 
 ```
 --- the handlers' output ---
-[route] .create_product: Expected ',' or '}' after property value in JSON at position 87 (line 1 column 88)
-    at JSON.parse (<anonymous>)
-    at route (src/create_product.ts:8:23)
-    ...
 --- end of the handlers' output ---
-same: it fails as it did when recorded, with the same text.
+same: the answer is the recorded one, byte for byte (15 bytes).
 ```
 
 The body was not JSON, so the text holds it as `body_text`. Delete

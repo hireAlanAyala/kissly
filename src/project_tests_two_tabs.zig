@@ -67,7 +67,6 @@ const imports =
 /// What the pages are made of. `live`: a page its stream draws, in which an
 /// action's answer cannot draw.
 const pages = Source{ .name = "pages", .source = 
-    \\import { value } from "kissly";
     \\
     \\export type Note = { id: string; title: string; version: number };
     \\
@@ -87,8 +86,8 @@ const pages = Source{ .name = "pages", .source =
     \\export function note_page(note: Note, live: boolean): string {
     \\  return `<!DOCTYPE html><html><head><title>${note.title}</title></head>
     \\<body onload="action.open_note(noteId, {})">
-    \\<script type="kissly">sig noteId = ${value(note.id)};
-    \\sig live = ${value(live)};
+    \\<script type="kissly">sig noteId = ${note.id};
+    \\sig live = ${live};
     \\sig noted = false;
     \\sig said = "";
     \\async function save(form, anyway) {
@@ -180,6 +179,7 @@ const list_notes = Source{ .name = "list_notes", .source = imports ++
     \\}
     \\
     \\// [handle] .list_notes
+    \\export function handle(): string { return "ok"; }
     \\
     \\// [render] .list_notes
     \\export function render(ctx: RenderContext, page: Page): void {
@@ -203,7 +203,7 @@ const open_note = Source{ .name = "open_note", .source = imports ++
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
     \\  db.execute(`INSERT INTO opened (visitor, note_id) VALUES (?1, ?2)
     \\    ON CONFLICT (visitor) DO UPDATE SET note_id = ?2`,
-    \\    [ctx.visitor, ctx.id]).expectRows(1);
+    \\    [ctx.visitor, ctx.id], { rows: 1 });
     \\  return "ok";
     \\}
     \\
@@ -247,9 +247,9 @@ const save_note = Source{ .name = "save_note", .source = imports ++
     \\  if (!note) return "not_found";
     \\  if (!ctx.data.anyway && ctx.data.version !== note.version) return "version_conflict";
     \\  db.execute("UPDATE notes SET title = ?2, version = version + 1 WHERE id = ?1",
-    \\    [note.id, ctx.data.title]).expectRows(1);
+    \\    [note.id, ctx.data.title], { rows: 1 });
     \\  db.execute("INSERT INTO saves (note_id, title, visitor) VALUES (?1, ?2, ?3)",
-    \\    [note.id, ctx.data.title, ctx.visitor]).expectRows(1);
+    \\    [note.id, ctx.data.title, ctx.visitor], {});
     \\  return "ok";
     \\}
     \\

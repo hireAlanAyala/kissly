@@ -18,7 +18,7 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 export function handle(ctx: HandleContext, db: WriteDb): string {
   if (!ctx.prefetched.item) return "not_found";
   if (ctx.prefetched.vote) return "already_voted";
-  db.execute("INSERT INTO votes (item_id, visitor) VALUES (?1, ?2)", [ctx.id, ctx.visitor]);
+  db.execute("INSERT INTO votes (item_id, visitor) VALUES (?1, ?2)", [ctx.id, ctx.visitor], {});
   return "ok";
 }
 
@@ -35,5 +35,4 @@ export function render(ctx: RenderContext, page: Page): void {
       page.sig({ message: "That item is not there any more." });
       return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

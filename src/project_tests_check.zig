@@ -506,7 +506,7 @@ fn handlers_changed(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
             "  |\n" ++
             "  = create_item: [route] .create_item: id is undefined: this path's parameters are " ++
             "`id`, and a field the body does not have is undefined; the action did not run. " ++
-            "Leave id out if the action has none (at src/create_item.ts:13:12)\n" ++
+            "Leave id out if the action has none (at src/create_item.ts:15:12)\n" ++
             "\n" ++
             "1 of 1 test failed\n",
     });
@@ -772,8 +772,8 @@ const keep_item =
     \\  if (ctx.data.exit) process.kill(process.pid, "SIGKILL");
     \\  if (ctx.data.left) void Promise.reject(new Error("no card"));
     \\  db.execute(
-    \\    "INSERT INTO items (id, name, created_at) VALUES (?1, ?2, ?3)", [ctx.id, ctx.visitor, ctx.now],
-    \\  ).expectRows(1);
+    \\    "INSERT INTO items (id, name, created_at) VALUES (?1, ?2, ?3)",
+    \\    [ctx.id, ctx.visitor, ctx.now], { rows: 1 });
     \\  return "ok";
     \\}
     \\
@@ -799,8 +799,8 @@ const drop_item =
     \\
     \\// [handle] .drop_item
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
-    \\  db.execute("DELETE FROM items WHERE id = ?1 AND name = ?2", [ctx.id, ctx.visitor])
-    \\    .expectRows("any");
+    \\  db.execute("DELETE FROM items WHERE id = ?1 AND name = ?2",
+    \\      [ctx.id, ctx.visitor], { rows: "any" });
     \\  return "ok";
     \\}
     \\
@@ -1901,8 +1901,8 @@ const sweep_handlers =
     \\  const id = ctx.random.id("swept");
     \\  db.execute(
     \\    "INSERT INTO items (id, name, created_at) VALUES (?1, 'swept', ?2)",
-    \\    [id, ctx.now],
-    \\  ).expectRows(1);
+    \\    [id, ctx.now], { rows: 1 },
+    \\  );
     \\  worker.answer(id, { again: true });
     \\  return "ok";
     \\}
@@ -1984,7 +1984,7 @@ pub const ask_handlers =
 ++
     "    \"INSERT OR IGNORE INTO items (id, name, created_at) VALUES (?1, 'a" ++
     "sked', ?2)\", [ctx.id, ctx.now],\n" ++
-    \\  ).expectRows("any");
+    \\    { rows: "any" });
     \\  worker.answer(ctx.id, ctx.data.told);
     \\  return "ok";
     \\}
@@ -2015,7 +2015,7 @@ pub const answer_handlers =
     \\export function answered(ctx: HandleContext, db: WriteDb): string {
     \\  if (ctx.data.text === "boom") throw new Error("boom");
     \\  if (ctx.data.text === "") return "empty";
-    \\  db.execute("UPDATE items SET name = ?2 WHERE id = ?1", [ctx.id, ctx.data.text]).expectRows(1);
+    \\  db.execute("UPDATE items SET name = ?2 WHERE id = ?1", [ctx.id, ctx.data.text], { rows: 1 });
     \\  return "ok";
     \\}
     \\
@@ -2027,7 +2027,7 @@ pub const answer_handlers =
     \\// [handle] .answer_failed
     \\export function answer_failed(ctx: HandleContext, db: WriteDb): string {
     \\  const failure = ctx.data as WorkerFailure<{}, {}>;
-    \\  db.execute("UPDATE items SET name = ?2 WHERE id = ?1", [ctx.id, failure.ended]).expectRows(1);
+    \\  db.execute("UPDATE items SET name = ?2 WHERE id = ?1", [ctx.id, failure.ended], { rows: 1 });
     \\  if (failure.data.again) worker.answer(ctx.id, {});
     \\  return "ok";
     \\}
@@ -2049,8 +2049,8 @@ pub const count_handlers =
     \\  if (new Date(ctx.now).getUTCHours() === 13) throw new Error("not at one");
     \\  db.execute(
     \\    "INSERT INTO items (id, name, created_at) VALUES (?1, 'counted', ?2)",
-    \\    [ctx.random.id("item"), ctx.now],
-    \\  ).expectRows(1);
+    \\    [ctx.random.id("item"), ctx.now], { rows: 1 },
+    \\  );
     \\  return "ok";
     \\}
     \\

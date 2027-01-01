@@ -14,8 +14,14 @@ const Annotation = scanner.Annotation;
 const Diagnostics = build_diagnostic.List;
 const Kind = build_diagnostic.Kind;
 
-/// A refusal: its kind, the text it is at, and the call it shows.
-const Refusal = struct { kind: Kind, at: []const u8, write: []const u8 };
+/// A refusal: its kind, the text it is at, the call it shows, and the
+/// name in its words where a case says it.
+const Refusal = struct {
+    kind: Kind,
+    at: []const u8,
+    write: []const u8,
+    name: ?[]const u8 = null,
+};
 
 fn test_check(content: []const u8, expected: []const Refusal) !void {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
@@ -43,6 +49,7 @@ fn test_check(content: []const u8, expected: []const Refusal) !void {
         try std.testing.expectEqual(refusal.kind, diagnostic.kind);
         try std.testing.expectEqualStrings(refusal.at, diagnostic.span.text(content));
         try std.testing.expectEqualStrings(refusal.write, diagnostic.help_code.?);
+        if (refusal.name) |name| try std.testing.expectEqualStrings(name, diagnostic.name.slice());
     }
 }
 
@@ -56,7 +63,7 @@ test "call shape: the calls as they are written, and what only looks like one" {
         \\}
         \\// [handle] .t
         \\export function handle(ctx, db) {
-        \\  db.execute(`INSERT INTO t VALUES (?1)`, [ctx.id], );
+        \\  db.execute(`INSERT INTO t VALUES (?1)`, [ctx.id], {}, );
         \\  worker.a(ctx.id, { n: 1 });
         \\  worker.a(...given);
         \\  const said = "db.execute('DELETE FROM t')";
@@ -201,9 +208,146 @@ test "call shape: a statement's parameters are one list, written in place" {
         .{
             .kind = .sql_parameters_not_list,
             .at = "id",
-            .write = "db.execute(\"DELETE FROM t WHERE id = ?1\", [id])",
+            .write = "db.execute(\"DELETE FROM t WHERE id = ?1\", [id], {})",
         },
         .{ .kind = .sql_parameters_not_list, .at = ")", .write = "db.query(SQL, [])" },
+    });
+}
+
+test "call shape: a write takes its options after its list" {
+    // Left out: what is said is what the SQL needs. The options given are
+    // not read here, and `db.query` and `db.queryAll` take none.
+    try test_check(
+        \\// [prefetch] .t
+        \\export function prefetch(ctx, db) {
+        \\  return { a: db.query("SELECT 1", []), b: db.queryAll("SELECT ?1", [ctx.id]) };
+        \\}
+        \\// [handle] .t
+        \\export function handle(ctx, db) {
+        \\  db.execute("INSERT INTO t VALUES (?1)", [ctx.id]);
+        \\  db.execute("UPDATE t SET a = 1 WHERE id = ?1", [ctx.id], );
+        \\  db.execute("INSERT INTO t VALUES (?1) ON CONFLICT DO NOTHING", [1]);
+        \\  db.execute(`
+        \\    DELETE FROM t`, []);
+        \\  db.execute(SQL, [ctx.id]);
+        \\  db.execute("UPDATE t SET a = 1", [], { rows: 1 }, 7);
+        \\  db.execute("INSERT INTO t VALUES (?1)", [ctx.id], {});
+        \\  db.execute("UPDATE t SET a = 2", [], options);
+        \\  return "ok";
+        \\}
+        \\function save(id: string, db: WriteDb) { db.execute("DELETE FROM u", []); }
+        \\
+    , &.{
+        .{
+            .kind = .call_argument_left_out,
+            .at = "db.execute",
+            .name = "options",
+            .write = "db.execute(\"INSERT INTO t VALUES (?1)\", [ctx.id], {})",
+        },
+        .{
+            .kind = .write_rows_unstated,
+            .at = "db.execute",
+            .name = "an UPDATE",
+            .write = "db.execute(\"UPDATE t SET a = 1 WHERE id = ?1\", [ctx.id], { rows: 1 })",
+        },
+        .{
+            .kind = .write_rows_unstated,
+            .at = "db.execute",
+            .name = "an INSERT ... ON CONFLICT",
+            .write = "db.execute(\"INSERT INTO t VALUES (?1) ON CONFLICT DO NOTHING\", [1], " ++
+                "{ rows: 1 })",
+        },
+        .{
+            .kind = .write_rows_unstated,
+            .at = "db.execute",
+            .name = "a DELETE",
+            .write = "db.execute(sql, [], { rows: 1 })",
+        },
+        // SQL that is not written out is refused as that, elsewhere.
+        .{
+            .kind = .call_argument_left_out,
+            .at = "db.execute",
+            .name = "options",
+            .write = "db.execute(SQL, [ctx.id], {})",
+        },
+        .{
+            .kind = .call_argument_extra,
+            .at = "7",
+            .name = "db.execute",
+            .write = "db.execute(sql, parameters, options)",
+        },
+        .{
+            .kind = .write_rows_unstated,
+            .at = "db.execute",
+            .name = "a DELETE",
+            .write = "db.execute(\"DELETE FROM u\", [], { rows: 1 })",
+        },
+    });
+    // A query's third argument is one too many, and a write's list is a
+    // list with its options after it.
+    try test_check(
+        \\function save(id: string, ids: string[], db: WriteDb) {
+        \\  db.query("SELECT 1", [], {});
+        \\  db.queryAll("SELECT 1", [], { rows: 1 });
+        \\  db.execute("DELETE FROM t WHERE id = ?1");
+        \\  db.execute("DELETE FROM t WHERE id = ?1", id, { rows: 1 });
+        \\  db.execute("DELETE FROM t WHERE id IN (?1, ?2)", id, ...ids);
+        \\}
+        \\
+    , &.{
+        .{ .kind = .call_argument_extra, .at = "{}", .write = "db.query(sql, parameters)" },
+        .{
+            .kind = .call_argument_extra,
+            .at = "{ rows: 1 }",
+            .write = "db.queryAll(sql, parameters)",
+        },
+        .{
+            .kind = .sql_parameters_not_list,
+            .at = ")",
+            .write = "db.execute(\"DELETE FROM t WHERE id = ?1\", [value_1], {})",
+        },
+        .{
+            .kind = .sql_parameters_not_list,
+            .at = "id",
+            .write = "db.execute(\"DELETE FROM t WHERE id = ?1\", [id], { rows: 1 })",
+        },
+        .{
+            .kind = .sql_parameters_not_list,
+            .at = "id",
+            .write = "db.execute(\"DELETE FROM t WHERE id IN (?1, ?2)\", [id, ...ids], {})",
+        },
+    });
+}
+
+test "call shape: a write's rows said after the call, once, at the word" {
+    try test_check(
+        \\// [handle] .t
+        \\export function handle(ctx, db) {
+        \\  db.execute("UPDATE t SET a = 1 WHERE id = ?1", [ctx.id]).expectRows(1);
+        \\  db.execute("DELETE FROM t WHERE id = ?1", [ctx.id])
+        \\    .expectRows("any");
+        \\  db.execute("INSERT INTO t VALUES (?1)", [ctx.id], {}).expectRows(1);
+        \\  other.execute("DELETE FROM t", []).expectRows(1);
+        \\  // db.execute("DELETE FROM t", []).expectRows(1);
+        \\  return "ok";
+        \\}
+        \\
+    , &.{
+        .{
+            .kind = .write_rows_after_call,
+            .at = "expectRows",
+            .write = "db.execute(\"UPDATE t SET a = 1 WHERE id = ?1\", [ctx.id], { rows: 1 })",
+        },
+        .{
+            .kind = .write_rows_after_call,
+            .at = "expectRows",
+            .write = "db.execute(\"DELETE FROM t WHERE id = ?1\", [ctx.id], { rows: \"any\" })",
+        },
+        .{
+            .kind = .write_rows_after_call,
+            .at = "expectRows",
+            .write = "db.execute(\"INSERT INTO t VALUES (?1)\", [ctx.id], { rows: 1 })",
+        },
     });
 }
 

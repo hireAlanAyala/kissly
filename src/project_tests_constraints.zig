@@ -52,8 +52,8 @@ const oversell_source =
     \\  // The bug: the stock is never compared with the quantity.
     \\  db.execute(
     \\    "UPDATE products SET inventory = inventory - ?2 WHERE id = ?1",
-    \\    [ctx.id, ctx.data.quantity],
-    \\  ).expectRows(1);
+    \\    [ctx.id, ctx.data.quantity], { rows: 1 },
+    \\  );
     \\  return "ok";
     \\}
     \\
@@ -63,7 +63,6 @@ const oversell_source =
     \\    case "ok": page.html("<div>Sold</div>", {}); return;
     \\    case "not_found": page.html('<div class="error">Product not found</div>', {}); return;
     \\  }
-    \\  throw new Error("unreachable: " + ctx.status);
     \\}
     \\
 ;

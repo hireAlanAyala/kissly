@@ -28,7 +28,7 @@ import { operation, worker } from "kissly";
 
 // [handle] .create_order
 export function handle(ctx: HandleContext, db: WriteDb): string {
-  db.execute("INSERT INTO orders ...", [ctx.id, total]);
+  db.execute("INSERT INTO orders ...", [ctx.id, total], {});
   worker.charge_payment(ctx.id, { amount: total, key: ctx.id });
   return "ok";
 }

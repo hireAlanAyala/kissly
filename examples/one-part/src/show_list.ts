@@ -1,5 +1,4 @@
 import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, RenderContext, Page } from "kissly";
-import { value } from "kissly";
 
 type Task = { id: string; name: string; done_at: number | null };
 
@@ -35,6 +34,9 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 }
 
 // [handle] .show_list
+export function handle(): string {
+  return "ok";
+}
 
 // [render] .show_list
 export function render(ctx: RenderContext, page: Page): void {
@@ -49,8 +51,8 @@ export function render(ctx: RenderContext, page: Page): void {
 <body onload="action.get_tasks(list, { opened_at })">
 <script type="kissly">
 sig message = "";
-sig list = ${value(ctx.id)};
-sig opened_at = ${value(ctx.now)};
+sig list = ${ctx.id};
+sig opened_at = ${ctx.now};
 async function finish(button) {
   await action.finish_task(button.dataset.id, {});
 }

@@ -1,5 +1,4 @@
 import type { RouteRequest, RenderContext, Page } from "kissly";
-import { value } from "kissly";
 
 // [route] .get_note
 // match GET /notes/:id
@@ -24,7 +23,7 @@ export function render(ctx: RenderContext, page: Page) {
 <head><meta charset="utf-8"><title>Note</title></head>
 <body>
 <script type="kissly">
-sig id = ${value(ctx.id)};
+sig id = ${ctx.id};
 sig text = "";
 sig message = "";
 async function save() {
