@@ -617,6 +617,46 @@ with a mailed code, needs it too, and asks the person for that code in a file.
   is, a mail is sent once, a failed one is seen, and a test shows what was sent.
 - [ ] Any new name or syntax is the owner's.
 
+## A worker that runs during a test (owner, 2027-01-01)
+
+The owner asks for new syntax that either marks a worker as one that may really
+run during a test, or adds a worker that exists only for tests.
+
+Today no worker runs in a test. The test says how it ended
+(`charge_payment $order ends payment_charged {...}`), which is right for one
+that charges a card. `check` runs its code apart, against a service that fails
+(`workers.txt`), so no test goes from the button, through the worker's own code,
+to what it saved. A worker that calls nobody, such as one that makes a small
+picture or a PDF, could do that safely, and its author must make up its answer.
+
+- [ ] Bring the owner both forms, each written out in an action and in a test:
+  **a mark on the worker**, which says it is safe to run, and **a worker only for
+  tests**, which takes the place of the real one and never runs on a server.
+- [ ] Settle for each: what it may reach (today there is no network and files are
+  read-only), whose clock it has, that a test still gives the same result every
+  time, that a test can still end it in a failure, and what `kissly benchmark`
+  and a trial copy do with it, since neither runs a worker today.
+- [ ] The mark must not let a worker that charges or mails run by mistake.
+- [ ] The words are the owner's, and the same in every language.
+
+## Many languages in one project (owner, 2027-01-01)
+
+A project may hold actions in many languages. Each language is configured with a
+sidecar of its own, and each action is pointed at its own. All parts of one
+action are in one language. The site says it already
+(`site/docs/04-any-language.md`), a worker in another language included.
+
+Not built: a project has one sidecar program, and the build refuses Zig beside
+TypeScript (`zig_beside_typescript`).
+
+**Designed and ruled, and not to be started yet** (the owner, 2027-01-01):
+[many-languages.md](many-languages.md), with its steps.
+
+- [ ] Found while designing it: any `.zig` file in `src/`, a helper with no action
+  included, makes the build take a TypeScript project for a Zig one.
+- [ ] Plugins come after it: a Zig plugin beside a TypeScript application is then
+  nothing special.
+
 ## Lifecycle, not phase (owner, 2026-12-31)
 
 - [ ] **One change renames it everywhere**: documents, build errors, code. It is
