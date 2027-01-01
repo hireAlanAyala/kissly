@@ -686,6 +686,47 @@ this is the writing and the proof.
   - `ctx.prefetched` becomes `ctx.rows`: proposed, and not ruled.
   - An old name is refused by the build, which says the new one.
 
+## Written again for each language, and belongs to Kissly (owner, 2027-01-01)
+
+Kissly works out some things again in every language's adapter. Each belongs on
+Kissly's side, written once. Done before the adapter after Rust (Blood), since
+each language added first is one more copy to remove. Who owns what is already
+decided in `../internal/decision-adapter-core.md`; this is what is left of it.
+
+- [ ] **The build's rules.** A language's reader only reports what the code holds
+  (its calls, SQL, parameters, statuses, and where each is). The rules are
+  written once over that: one trip or two, a write says its rows, no status
+  after a write, what a worker may read and must name. Begun for SQL:
+  `src/annotation_native_sql.zig` (#268).
+- [ ] **Rust's handles are checked as the others are**, the first use of it. Today
+  the build lets through: a write that does not say its rows, a refusal after a
+  write, SQL not written out, a write in a GET. Before the site opens on Rust.
+- [ ] **Replay's pipe, and the lines `kissly check` exchanges with a worker**, go in
+  the core.
+- [ ] **TypeScript's generated code and its fingerprint** are made by the build, as
+  for the other languages.
+- [ ] **SHA-256 and HMAC are offered by the core** to a language that has none.
+  Rust keeps its own.
+
+What stays with the language: how `db`, `page`, `worker` and an action are
+written in it, its types, its own compiler's errors, and its packaging.
+
+It waits for one decision of the owner: whether the compiler itself is built on
+Kissly (measured since 1 January), because that says where the rules live.
+
+## Writes: several in one trip, and where heavy work goes (2027-01-01)
+
+- [ ] **Several writes in one trip to the actions.** One at a time is right and
+  stays; that each makes a trip of its own is the cost (transfers went from 41k to
+  30k a second, `../internal/decision-mutation-turn.md`, "Cost"). TigerBeetle's
+  speed comes from handling thousands at once. To design first: a later write in
+  the group must see what an earlier one changed.
+- [ ] **The guide says where heavy work goes**: what needs no rows in `route`, which
+  overlaps with other writes; what is long in a worker; never in `handle`, which
+  holds up every other write.
+- [ ] **`kissly dev` says when a list came back exactly as long as its `LIMIT`.** Rows
+  past it are dropped in silence today.
+
 ## Languages in the scanner: a rename, when no branch is open (2027-01-01)
 
 Found while Rust was added. Two words of the scanner's table of languages
