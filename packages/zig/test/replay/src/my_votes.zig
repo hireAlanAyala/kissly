@@ -53,6 +53,7 @@ pub fn render(ctx: Context, page: *t.Page) void {
         \\</script><p>{{{{votes_first}}}}</p><p>{{{{votes_count}}}}</p></div>
     , .{ first, found.len > 0, found.len }) catch unreachable;
     page.html(markup, .{});
+    page.run("votesFrom(action, call)", .{ .action = ctx.action, .call = ctx.call });
     const votes = found[0..@min(found.len, ctx.data.most)];
     const last: ?[]const u8 = switch (ctx.status) {
         .ok => votes[votes.len - 1].item_id,

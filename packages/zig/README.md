@@ -20,7 +20,7 @@ types:
   ran them. They are the language's own, and nobody is told when one runs. SQL that is in a
   helper, or made of more than texts of the file, is not in it either, which it says;
 - workers, crons, and the actions a worker submits (`submitted_prefetch`);
-- packed files, `ctx.call`, `ctx.action`, `keep` beside a refusal, and revoking a user;
+- packed files;
 - the visitor of a cron's run, which has none: `ctx.visitor` will be `?u128` there, and
   stays `u128` for a request;
 - the place of a failure, the line to open: it is always empty.
@@ -71,6 +71,13 @@ together, `std.debug.assert`.
   t.HandleResult { return .{ .status = .ok }; }`.
 - **A handle always writes its status**, `return .{ .status = .ok };` too: `.{}` does not
   compile.
+- **A refusal loses its writes**, as in every language: a status that is not `.ok` after a
+  write is refused by the build where it reads both, unless the answer says `.keep = true`.
+- **The session is the server's own**: `.session = .{ .sign_in = user }`, `.sign_out`,
+  `.{ .revoke = user }` (out of every browser), `.{ .revoke_sign_in = user }` (that, and in
+  again on this one).
+- **`ctx.call`** is null, or the page that called and the number of its call:
+  `ctx.call.?.page`, `ctx.call.?.order`. **`ctx.action`** is the action's name, as text.
 - **A write says the rows it changes** in its third argument: `.{ .rows = 1 }`, or
   `.{ .rows = .any }` for a write that may rightly change any number. The server saves
   nothing when another number changed. It is `.{}` for an INSERT of one row, which makes

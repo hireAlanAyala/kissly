@@ -334,6 +334,11 @@ const Mistake = enum {
     reads_too_large,
     status_not_read,
     signs_in_no_one,
+    keeps_beside_ok,
+    /// No mistakes: what a handle may answer.
+    revokes,
+    revokes_and_signs_in,
+    refuses_and_keeps,
     writes_and_page_too_large,
     page_empty,
     random_id_unnamed,
@@ -404,6 +409,13 @@ const Mistaken = adapter.AdapterType(struct {
             return switch (mistake) {
                 .status_not_read => .{ .status = .not_found },
                 .signs_in_no_one => .{ .status = .ok, .session = .{ .sign_in = 0 } },
+                .keeps_beside_ok => .{ .status = .ok, .keep = true },
+                .revokes => .{ .status = .ok, .session = .{ .revoke = bytes.id } },
+                .revokes_and_signs_in => .{
+                    .status = .ok,
+                    .session = .{ .revoke_sign_in = bytes.id },
+                },
+                .refuses_and_keeps => .{ .status = .code_unknown, .keep = true },
                 else => .{ .status = .ok },
             };
         }
@@ -460,6 +472,25 @@ fn mistaken_expect(
         "\x00\x02ok\x00\x00\x00\x00\x00\x01\x01\x00\x00\x00\x03<p>", next);
 }
 
+test "a handle revokes a user, and keeps a refusal's writes" {
+    defer mistake = .none;
+
+    const id = "\x10\x0f\x0e\x0d\x0c\x0b\x0a\x09\x08\x07\x06\x05\x04\x03\x02\x01";
+    const rest = "\x00\x00\x00\x01\x01\x00\x00\x00\x03<p>";
+    for ([_]struct { Mistake, []const u8 }{
+        .{ .revokes, "\x00\x02ok\x03" ++ id ++ "\x00" ++ rest },
+        .{ .revokes_and_signs_in, "\x00\x02ok\x04" ++ id ++ "\x00" ++ rest },
+        .{ .refuses_and_keeps, "\x00\x0ccode_unknown\x00\x01" ++ rest },
+    }) |case| {
+        mistake, const expected = case;
+        try testing.expectEqualSlices(
+            u8,
+            expected,
+            try mistaken_answer("handle_render", .success),
+        );
+    }
+}
+
 /// The data of what the mistaken actions answer a CALL of `sign_in` with.
 fn mistaken_answer(call: []const u8, flag: wire.ResultFlag) ![]const u8 {
     var args: Bytes = .{};
@@ -504,8 +535,10 @@ test "refused: what a phase returns" {
     try mistaken_expect(.reads_too_large, "route_prefetch", .limit, "[prefetch] .sign_in: its " ++
         "reads, with their SQL and parameters, are 131117 bytes; the most is 131072 " ++
         "(declarations_max)");
-    try mistaken_expect(.signs_in_no_one, "handle_render", .threw, "[handle] .sign_in: it signs " ++
-        "in the user zero, which is no id");
+    try mistaken_expect(.signs_in_no_one, "handle_render", .threw, "[handle] .sign_in: its " ++
+        "session names the user zero, which is no id");
+    try mistaken_expect(.keeps_beside_ok, "handle_render", .threw, "[handle] .sign_in: keep = " ++
+        "true beside .ok; the writes of .ok are kept anyway");
     try mistaken_expect(.page_empty, "handle_render", .threw, "[render] .sign_in: the render " ++
         "wrote nothing on page; every branch of a render writes its answer: " ++
         "page.html(markup, .{}), page.sig(values) or page.run(code, values)");

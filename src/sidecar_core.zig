@@ -1832,8 +1832,14 @@ test "library: open, READY, one processor, a worker process's idle rule, the end
     const entry = &server.workers.entries[0];
     server.workers.stop(entry, 2, 1);
     try std.testing.expectEqual(Status.stopped, Library.stopped(instance, ticket));
+    instance.worked_ns.store(0, .monotonic);
     try std.testing.expectEqual(Status.ok, Library.finish(instance, ticket, null, 0));
     try std.testing.expectEqual(Status.waiting, Library.collected(instance, ticket));
+    // The finish is its last work. The rest is by the time since then, as
+    // this test says it, and not by how long the test has taken: this
+    // process may be kept off its processor for ten milliseconds too.
+    try std.testing.expect(instance.worked_ns.load(.monotonic) > 0);
+    instance.worked_ns.store(monotonic_ns() + std.time.ns_per_hour, .monotonic);
     try std.testing.expectEqual(Status.ok, Library.wait_arm(instance, &ms));
     try std.testing.expectEqual(@as(u32, 0), ms);
     instance.worked_ns.store(monotonic_ns() - 2 * std.time.ns_per_s, .monotonic);
@@ -1943,7 +1949,13 @@ test "library: a region opened by name has no socket, and is ready at once" {
     );
     try std.testing.expectEqual(Status.ok, Library.wait(instance, 0));
     try std.testing.expectEqual(Status.ok, Library.wait(instance, 1));
+    // By when it worked last, and not by how long this test has taken: a
+    // processor given to others for ten milliseconds is a sleep's worth.
+    instance.worked_ns.store(monotonic_ns() + std.time.ns_per_hour, .monotonic);
     try std.testing.expectEqual(Status.ok, Library.wait_arm(instance, &ms));
+    try std.testing.expectEqual(@as(u32, 0), ms);
+    instance.worked_ns.store(monotonic_ns() - idle_after_ms * std.time.ns_per_ms, .monotonic);
+    try std.testing.expectEqual(Status.waiting, Library.wait_arm(instance, &ms));
 
     // Each takes its own process's run, at once, and neither the
     // other's; a ticket is good in its own core only.

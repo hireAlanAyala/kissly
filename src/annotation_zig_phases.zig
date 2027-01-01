@@ -5,6 +5,8 @@
 //! - A handle's write that can miss says its rows, as a TypeScript one does
 //!   (`annotation_handle_checks.write_rows_check`), `.{ .rows = 1 }` or
 //!   `.{ .rows = .any }`, the third argument of `db.execute`.
+//! - A status that is not `ok` after a write says `.keep = true`, or the
+//!   write is lost (`annotation_handle_checks.refusal_after_write_check`).
 //! - A name a route gives `params.get` is one its match line has.
 //!
 //! The calls read are those the function makes on its own parameter. One a
@@ -57,7 +59,10 @@ pub fn check(
         .declaration = declaration,
     };
     switch (phase.phase) {
-        .execute => try reader.writes_check(),
+        .execute => {
+            try reader.writes_check();
+            reader.refusals_check();
+        },
         .translate => try reader.params_check(),
         else => unreachable,
     }
@@ -121,6 +126,70 @@ const Reader = struct {
         }
     }
 
+    /// A status that is not `ok` after a write, in the same block or one
+    /// inside it, loses the write: refused, unless it says `.keep = true`.
+    /// And `.keep = true` beside `.ok` says nothing. Only an answer written
+    /// out, `return .{ .status = .late };`, is read, and a write in a
+    /// branch of its own says nothing of what is after the branch.
+    fn refusals_check(reader: *const Reader) void {
+        const tree = reader.tree;
+        for (tree.nodes.items(.tag), 0..) |tag, index| {
+            const node: Node.Index = @intCast(index);
+            if (tag != .@"return" or !reader.own(node)) continue;
+            const value = tree.nodes.items(.data)[node].lhs;
+            if (value == 0) continue;
+            const answer = answer_read(tree, value) orelse continue;
+            const ok = std.mem.eql(u8, answer.status, "ok");
+            if (answer.keep) |keep| {
+                if (ok) reader.refuse(.keep_without_write, tree.nodeToSpan(keep), "");
+                continue;
+            }
+            if (ok) continue;
+            const write = reader.write_before(node) orelse continue;
+            const at = tree.nodeToSpan(answer.status_node);
+            const lost = tree.nodeToSpan(write);
+            reader.diagnostics.add(diagnostic.make(
+                .write_before_refusal,
+                reader.phase.file_index,
+                .{ .start = at.start, .end = at.end },
+                .{
+                    .annotation = reader.phase.span,
+                    .name = answer.status,
+                    .related = .{
+                        .file = reader.phase.file_index,
+                        .span = .{ .start = lost.start, .end = lost.end },
+                    },
+                },
+            ));
+        }
+    }
+
+    /// The last write whose innermost block or branch holds `node` too,
+    /// after it.
+    fn write_before(reader: *const Reader, node: Node.Index) ?Node.Index {
+        const tree = reader.tree;
+        const db = parameter_named(tree, reader.declaration, 1) orelse return null;
+        const at = tree.nodes.items(.main_token)[node];
+        var found: ?Node.Index = null;
+        for (tree.nodes.items(.tag), 0..) |tag, index| {
+            switch (tag) {
+                .call, .call_comma, .call_one, .call_one_comma => {},
+                else => continue,
+            }
+            const call_node: Node.Index = @intCast(index);
+            var buffer: [1]Node.Index = undefined;
+            const call = tree.fullCall(&buffer, call_node).?;
+            if (!method_is(tree, call.ast.fn_expr, db, "execute")) continue;
+            if (!reader.own(call_node) or tree.lastToken(call_node) >= at) continue;
+            const scope = scope_of(tree, call_node) orelse continue;
+            if (!token_within(tree, at, scope)) continue;
+            if (found == null or tree.firstToken(call_node) > tree.firstToken(found.?)) {
+                found = call_node;
+            }
+        }
+        return found;
+    }
+
     /// Every name a route gives `params.get` is one its match line has: the
     /// path's, or a `// query`'s.
     fn params_check(reader: *const Reader) error{OutOfMemory}!void {
@@ -174,6 +243,56 @@ const Reader = struct {
 
 fn token_within(tree: *const Ast, token: Ast.TokenIndex, node: Node.Index) bool {
     return token >= tree.firstToken(node) and token <= tree.lastToken(node);
+}
+
+/// The innermost block a call is a statement of. Null when it is a branch
+/// of its own, `if (late) db.execute(...);`.
+fn scope_of(tree: *const Ast, call: Node.Index) ?Node.Index {
+    const token = tree.firstToken(call);
+    var innermost: ?Node.Index = null;
+    for (tree.nodes.items(.tag), 0..) |tag, index| {
+        switch (tag) {
+            .block, .block_semicolon, .block_two, .block_two_semicolon => {},
+            .@"if", .if_simple, .@"while", .while_simple, .while_cont => {},
+            .@"for", .for_simple, .switch_case, .switch_case_inline => {},
+            .switch_case_one, .switch_case_inline_one, .@"catch", .@"orelse" => {},
+            else => continue,
+        }
+        const node: Node.Index = @intCast(index);
+        if (!token_within(tree, token, node)) continue;
+        if (innermost) |known| {
+            if (!token_within(tree, tree.firstToken(node), known)) continue;
+            if (!token_within(tree, tree.lastToken(node), known)) continue;
+        }
+        innermost = node;
+    }
+    const scope = innermost orelse return null;
+    return switch (tree.nodes.items(.tag)[scope]) {
+        .block, .block_semicolon, .block_two, .block_two_semicolon => scope,
+        else => null,
+    };
+}
+
+const Answer = struct { status: []const u8, status_node: Node.Index, keep: ?Node.Index };
+
+/// A handle's answer written out, its status a literal.
+fn answer_read(tree: *const Ast, node: Node.Index) ?Answer {
+    var buffer: [2]Node.Index = undefined;
+    const fields = tree.fullStructInit(&buffer, node) orelse return null;
+    var status: ?Node.Index = null;
+    var keep: ?Node.Index = null;
+    for (fields.ast.fields) |value| {
+        const name = tree.tokenSlice(tree.firstToken(value) - 2);
+        const text = tree.getNodeSource(value);
+        if (std.mem.eql(u8, name, "status")) {
+            if (tree.nodes.items(.tag)[value] == .enum_literal) status = value;
+        } else if (std.mem.eql(u8, name, "keep")) {
+            // `false` is the same as none written.
+            if (!std.mem.eql(u8, text, "false")) keep = value;
+        }
+    }
+    const given = status orelse return null;
+    return .{ .status = tree.getNodeSource(given)[1..], .status_node = given, .keep = keep };
 }
 
 /// Whether the route's match line has a parameter `name`: `:name` in its
@@ -445,6 +564,33 @@ test "write rows: a write that can miss says them, in the third argument" {
     inline for (.{ "n", ".all", "-1", "4294967296", "1.5" }) |rows| {
         const source = comptime handle_source(update ++ ".{ .rows = " ++ rows ++ " });");
         try refusals_expect(source, &.{.{ .write_rows_unstated, rows, "an UPDATE" }});
+    }
+}
+
+test "a refusal after a write: refused where the write is on its way, unless it keeps it" {
+    const write = "    db.execute(\"INSERT INTO a VALUES (?1)\", .{ctx.id}, .{});\n";
+    const late = "return .{ .status = .late };";
+    const lost: []const Refused = &.{.{ .write_before_refusal, ".late", "late" }};
+    inline for (.{
+        .{ write ++ late, lost },
+        .{ write ++ "if (ctx.late) " ++ late, lost },
+        .{ "if (ctx.late) {\n" ++ write ++ late ++ "\n}", lost },
+        .{ write ++ "if (ctx.late) { const a = 1; _ = a; " ++ late ++ " }", lost },
+        .{ late ++ write, &.{} },
+        .{ write ++ "return .{ .status = .ok };", &.{} },
+        .{ write ++ "return .{ .status = .late, .keep = true };", &.{} },
+        .{ write ++ "return .{ .status = .late, .keep = false };", lost },
+        // The write's branch has its own answer, or is not every way here.
+        .{ "if (ctx.a) {\n" ++ write ++ "}\n" ++ late, &.{} },
+        .{ "if (ctx.a)\n" ++ write ++ late, &.{} },
+        .{
+            write ++ "return .{ .status = .ok, .keep = true };",
+            &.{.{ .keep_without_write, "true", "" }},
+        },
+    }) |case| {
+        const body, const expected = case;
+        errdefer std.debug.print("of:\n{s}\n", .{body});
+        try refusals_expect(comptime handle_source(body), expected);
     }
 }
 

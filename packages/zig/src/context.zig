@@ -172,20 +172,45 @@ pub const Message = struct {
     }
 };
 
-/// Who is signed in once the handle's writes are saved.
+/// Who is signed in once the handle's writes are saved: the server's own
+/// (`src/dte/message.zig`, `SessionChange`), name for name.
 pub const Session = union(enum) {
     /// As it was.
     none,
-    /// Signed in as this user.
+    /// This browser is signed in as this user.
     sign_in: u128,
-    /// Signed out.
+    /// This browser is signed out.
     sign_out,
+    /// This user is signed out of every browser.
+    revoke: u128,
+    /// Both: this user is signed out of every browser, and in on this one.
+    revoke_sign_in: u128,
 };
 
 pub const HandleResult = struct {
     /// Always written, `ok` too.
     status: project.Status,
     session: Session = .none,
+    /// Of a status that is not `ok`: its writes are saved all the same.
+    keep: bool = false,
+};
+
+/// Which call of which page an action is, as the browser's engine stated
+/// it. Null for every action no such call started: a navigation, a form,
+/// a live page drawn again, a cron's run, an action a worker names.
+pub const CallOrder = struct {
+    /// The page that called, a new one each time a page loads.
+    page: u128,
+    /// The page's calls, counted from 1 in the order it made them.
+    order: u32,
+
+    pub fn of(asked: *const protocol.wire.OperationContext) ?CallOrder {
+        const call = asked.dispatch;
+        // The CALL has both or neither (`operation_context_read`).
+        assert(call.valid());
+        if (call.page == 0) return null;
+        return .{ .page = call.page, .order = call.order };
+    }
 };
 
 /// What a prefetch is given: the request, and who asks.
@@ -202,6 +227,9 @@ pub fn RequestContextType(comptime Data: type) type {
         now: i64,
         now_us: i64,
         random: Random,
+        /// This action's name.
+        action: []const u8,
+        call: ?CallOrder,
 
         pub const request_data = Data;
     };
@@ -224,6 +252,9 @@ pub fn HandlerContextType(
         now: i64,
         now_us: i64,
         random: Random,
+        /// This action's name.
+        action: []const u8,
+        call: ?CallOrder,
         prefetched: Prefetch,
         status: Status,
 

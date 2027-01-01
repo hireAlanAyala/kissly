@@ -275,7 +275,10 @@ OPTIONS
     disasm_count "$work/zig.dis" 'dte\.shm_process\.CoreType.*\.slot_claim' 1 2 "" pattern
     # publish, the one function that stores into a slot: assignment,
     # owner, done; then the stores of ticket, held and done, or turn's.
-    disasm_count "$work/zig.dis" 'dte\.shm_process\.CoreType.*\.publish' 3 4 "" pattern
+    # The compiler writes done's twice, on two paths of which one runs:
+    # after the stores of ticket and held, and where the slot has no
+    # ticket to end.
+    disasm_count "$work/zig.dis" 'dte\.shm_process\.CoreType.*\.publish' 3 5 "" pattern
     # finish: ticket, cancel (only while a QUERY of a worker's run stands
     # unanswered, which must then have been stopped), then publish.
     disasm_count "$work/zig.dis" process_finish 2 0

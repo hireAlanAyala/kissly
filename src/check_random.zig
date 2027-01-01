@@ -97,6 +97,9 @@ const runs_count = lanes_count * lane_runs;
 /// The most bytes of what a lane says of its runs: their mistakes, each
 /// with its steps, which are a test's.
 const lane_size_max = 64 * 1024 * 1024;
+/// Of them, the bytes of steps past which a mistake is said of one run
+/// only: far from the limit, though each byte is written as two.
+const lane_again_size_max = lane_size_max / 8;
 
 /// The mistakes shown of one `check`, each with its test: more than a
 /// person works on at once. Those past it are named, on a line each: the
@@ -111,6 +114,11 @@ const shorten_plays_max = 200;
 /// The same, when each play needs new handlers' processes
 /// (`check_again.zig`): a few tenths of a second each.
 const shorten_plays_fresh_max = 24;
+
+/// The runs played again for one mistake that does not come a second time,
+/// before it is said to have come once: each of them on new processes, as
+/// long as a run is, takes up to a second.
+const once_plays_max = 8;
 
 /// The tests found before that are played again: as many as four checks
 /// can leave. The first of them, by name.
@@ -215,6 +223,20 @@ const Played = struct {
     mistakes: []const Found,
 
     const Found = struct { mistake: Mistake, step: u32 };
+
+    /// The steps that made it, as far as is known: of a run that a
+    /// handler ended, an answer that differs came before that step, and
+    /// its test is not to end the handlers too.
+    fn steps_of(played: *const Played, found: *const Found) []const Step {
+        assert(found.step < played.steps.len);
+        if (found.mistake.kind != .differs) return played.steps;
+        const last: u32 = @intCast(played.steps.len - 1);
+        if (found.step == last) return played.steps;
+        for (played.mistakes) |*other| {
+            if (other.mistake.kind == .stopped and other.step == last) return played.steps[0..last];
+        }
+        return played.steps;
+    }
 };
 
 pub const Random = struct {
@@ -245,6 +267,9 @@ pub const Random = struct {
     /// that answered a request without data.
     untested: std.StringArrayHashMapUnmanaged(http.Method) = .empty,
     known: std.ArrayListUnmanaged(Mistake) = .empty,
+    /// Those whose run did not make them a second time, once for each run
+    /// that was tried (`mistake_take`).
+    once: std.ArrayListUnmanaged(Mistake) = .empty,
     requests: u32 = 0,
     shown: u32 = 0,
     /// The tests in `found_path` that a person changed and that cannot be
@@ -265,6 +290,7 @@ pub const Random = struct {
         if (random.inputs.actions.count() == 0) return random.shown == 0 and random.refused == 0;
         try random.endings_make();
         try random.lanes_run();
+        try random.once_take();
         try random.report_write();
         assert(random.known.items.len >= random.shown);
         return random.known.items.len == 0 and random.refused == 0;
@@ -389,6 +415,7 @@ pub const Random = struct {
         assert(random.asked.count() == 0);
         assert(random.ended.count() == 0);
         var findings: std.ArrayListUnmanaged(Lane.Finding) = .empty;
+        var findings_size: usize = 0;
         for (0..lane_runs) |index| {
             const run_number = number * lane_runs + @as(u32, @intCast(index));
             // The one of the run before ended with it: its own doing.
@@ -398,14 +425,20 @@ pub const Random = struct {
             }
             const played = try random.run_make(arena, process, run_number);
             process = null;
+            // Of every run that made it: one run's may not come again
+            // where another's does (`mistake_take`).
             for (played.mistakes) |*found| {
                 if (random.data_missing(&found.mistake)) continue;
-                for (findings.items) |*known| {
-                    if (known.mistake.same(&found.mistake)) break;
-                } else try findings.append(arena, .{
+                const again = for (findings.items) |*known| {
+                    if (known.mistake.same(&found.mistake)) break true;
+                } else false;
+                if (again and findings_size > lane_again_size_max) continue;
+                const steps = try steps_text(arena, "random", played.steps_of(found));
+                findings_size += steps.len;
+                try findings.append(arena, .{
                     .mistake = found.mistake,
                     .step = found.step,
-                    .steps = try steps_text(arena, "random", played.steps),
+                    .steps = steps,
                 });
             }
         }
@@ -604,13 +637,16 @@ pub const Random = struct {
             try run.packs_look(setup.db);
         }
         random.requests += run.requests;
-        if (!run.stopped) if (try random.again.step_differing(&calls)) |step| {
+        // Of a run that a handler ended too: what it answered before that
+        // is held to the same. Most runs of a project with such a handler
+        // are ended by it, and it would hide the other.
+        if (try random.again.step_differing(&calls)) |step| {
             try run.mistakes.append(arena, .{ .step = step, .mistake = .{
                 .action = check_run.Runner.step_at(&run.steps.items[step]).text,
                 .kind = .differs,
                 .words = "",
             } });
-        };
+        }
         return run.played(arena);
     }
 
@@ -661,7 +697,10 @@ pub const Random = struct {
     // =================================================================
 
     /// Shorten the run to what makes this mistake, write it as a test and
-    /// show it, unless it is one that was shown.
+    /// show it, unless it is one that was shown. One that the run does not
+    /// make a second time is left to the other runs that made it: what an
+    /// earlier run left in memory made it in this one, perhaps, and a run
+    /// that asks for the same action twice makes it alone.
     fn mistake_take(
         random: *Random,
         arena: std.mem.Allocator,
@@ -674,28 +713,81 @@ pub const Random = struct {
             .kind = found.mistake.kind,
             .words = try random.arena.dupe(u8, found.mistake.words),
         };
-        try random.known.append(random.arena, mistake);
-        if (random.shown == findings_shown_max) {
-            const stdout = std.io.getStdOut().writer();
-            return stdout.print("also failed    {s}: {s}\n", .{
-                mistake.action, mistake.sentence(),
-            });
+        if (random.shown == findings_shown_max) return random.also_write(&mistake);
+        var tried: u32 = 0;
+        for (random.once.items) |*once| tried += @intFromBool(once.same(&mistake));
+        assert(tried <= once_plays_max);
+        if (tried == once_plays_max) return;
+        // What another CALL left in memory may come from any step, and so
+        // may what became of a file.
+        const steps_made = if (mistake.at_end()) steps_all else steps_all[0 .. found.step + 1];
+        if (try random.shortest(arena, &mistake, steps_made)) |shorter| {
+            const steps = try random.expected_fill(arena, shorter.steps, shorter.played.?.runs);
+            const path = try random.file_write(arena, &mistake, steps);
+            if (try random.file_show(arena, path)) {
+                try random.known.append(random.arena, mistake);
+                random.shown += 1;
+                return;
+            }
+            // It fails nowhere: no test of the mistake.
+            try found_delete(arena, path);
         }
-        random.shown += 1;
-        const differs = mistake.kind == .differs;
-        var shorter: Shorter = .{
+        try random.once.append(random.arena, mistake);
+    }
+
+    /// The fewest steps that make the mistake on a new process; null when
+    /// these do not. They are played on the process that is kept, which is
+    /// quicker. But it remembers what the steps left out did: a handler
+    /// that ends its process the third time it is asked would end it in one
+    /// step. So what is left is played on new ones, as its test will be,
+    /// and when it does not make the mistake there, all of it is.
+    fn shortest(
+        random: *Random,
+        arena: std.mem.Allocator,
+        mistake: *const Mistake,
+        steps: []const Step,
+    ) !?Shorter {
+        assert(steps.len > 0);
+        var fresh: Shorter = .{
             .random = random,
             .arena = arena,
-            .mistake = mistake,
-            .plays_left = if (differs) shorten_plays_fresh_max else shorten_plays_max,
-            // What another CALL left in memory may come from any step, and
-            // so may what became of a file.
-            .steps = if (mistake.at_end()) steps_all else steps_all[0 .. found.step + 1],
+            .mistake = mistake.*,
+            .fresh = true,
+            .plays_left = shorten_plays_fresh_max,
+            .steps = steps,
         };
-        if (!try shorter.shorten()) return random.once_write(&mistake);
-        const steps = try random.expected_fill(arena, shorter.steps, shorter.played.?.runs);
-        const path = try random.file_write(arena, &mistake, steps);
-        if (!try random.file_show(arena, path)) return random.once_write(&mistake);
+        // Two processes differ in what they remember: both are new.
+        if (mistake.kind != .differs) {
+            var kept = fresh;
+            kept.fresh = false;
+            kept.plays_left = shorten_plays_max;
+            if (try kept.shorten() and try fresh.holds(kept.steps)) return fresh;
+        }
+        return if (try fresh.shorten()) fresh else null;
+    }
+
+    /// One past those that are shown, named.
+    fn also_write(random: *Random, mistake: *const Mistake) !void {
+        assert(random.shown == findings_shown_max);
+        try random.known.append(random.arena, mistake.*);
+        try std.io.getStdOut().writer().print("also failed    {s}: {s}\n", .{
+            mistake.action, mistake.sentence(),
+        });
+    }
+
+    /// The mistakes that no run made a second time, once all were tried.
+    fn once_take(random: *Random) !void {
+        for (random.once.items) |*mistake| {
+            for (random.known.items) |*known| {
+                if (known.same(mistake)) break;
+            } else if (random.shown == findings_shown_max) {
+                try random.also_write(mistake);
+            } else {
+                try random.known.append(random.arena, mistake.*);
+                random.shown += 1;
+                try random.once_write(mistake);
+            }
+        }
     }
 
     /// The steps with the action and the status each came to. The last
@@ -903,8 +995,7 @@ pub const Random = struct {
             if (!own) return random.found_refused(arena, path);
             // Its actions or its tables are gone, and the mistake with
             // them.
-            try std.fs.cwd().deleteFile(path);
-            try std.fs.cwd().deleteFile(try found_written_of(arena, path));
+            try found_delete(arena, path);
             try stderr.print("note: {s} no longer fits the project, and is removed\n", .{path});
             return;
         };
@@ -912,10 +1003,11 @@ pub const Random = struct {
             .random = random,
             .arena = arena,
             .mistake = null,
+            .fresh = true,
             .plays_left = 1,
             .steps = file.written.steps,
         };
-        const played = try shorter.play(arena, file.written.steps, true);
+        const played = try shorter.play(arena, file.written.steps);
         if (played.mistakes.len > 0) {
             const mistake = &played.mistakes[0].mistake;
             try random.known.append(random.arena, .{
@@ -962,6 +1054,12 @@ pub const Random = struct {
         // person's file of that name away.
         try cwd.writeFile(.{ .sub_path = try found_written_of(arena, path), .data = text });
         try cwd.writeFile(.{ .sub_path = path, .data = text });
+    }
+
+    /// Delete a test that `check` wrote, and its copy.
+    fn found_delete(arena: std.mem.Allocator, path: []const u8) !void {
+        try std.fs.cwd().deleteFile(path);
+        try std.fs.cwd().deleteFile(try found_written_of(arena, path));
     }
 
     fn found_written_of(arena: std.mem.Allocator, path: []const u8) ![]const u8 {
@@ -1446,6 +1544,8 @@ const Shorter = struct {
     arena: std.mem.Allocator,
     /// Null when what a run comes to is to be seen (`found_file_play`).
     mistake: ?Mistake,
+    /// Each play on new processes, and each CALL given again (`play`).
+    fresh: bool,
     plays_left: u32,
     /// The shortest that makes it, and what it came to.
     steps: []const Step,
@@ -1565,7 +1665,7 @@ const Shorter = struct {
         if (shorter.plays_left == 0) return false;
         shorter.plays_left -= 1;
         const mistake = &shorter.mistake.?;
-        const played = try shorter.play(shorter.arena, steps, mistake.kind == .differs);
+        const played = try shorter.play(shorter.arena, steps);
         for (played.mistakes) |*found| {
             if (!found.mistake.same(mistake)) continue;
             const count = if (mistake.at_end()) steps.len else found.step + 1;
@@ -1581,20 +1681,19 @@ const Shorter = struct {
         return false;
     }
 
-    /// Play steps that are known, to their end. `fresh`: on processes
+    /// Play steps that are known, to their end: when `fresh`, on processes
     /// that were asked nothing before, and each CALL is given again.
     fn play(
         shorter: *Shorter,
         arena: std.mem.Allocator,
         steps: []const Step,
-        fresh: bool,
     ) !Played {
         const random = shorter.random;
         const data = try random.data_new(arena, "shorter");
         var calls: check_run.Calls = .{ .arena = arena };
         var setup = random.setup_of(try data_folder.database_path(arena, data));
         var ahead: check_play.Ahead = .{ .tests_left = 1 };
-        if (fresh) {
+        if (shorter.fresh) {
             // Both load the project at the same time.
             try random.again.restart();
             setup.handlers_started = try ahead.take(random.allocator, random.handlers);
@@ -1614,7 +1713,7 @@ const Shorter = struct {
             }
             try run.packs_look(setup.db);
         }
-        if (fresh and !run.stopped) {
+        if (shorter.fresh) {
             if (try random.again.step_differing(&calls)) |step| {
                 try run.mistakes.append(arena, .{ .step = step, .mistake = .{
                     .action = check_run.Runner.step_at(&run.steps.items[step]).text,
