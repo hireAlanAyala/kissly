@@ -883,14 +883,26 @@ This is the answer to "A worker that runs during a test", above.
 
 ## Found by making projects as large as the limits allow (2027-01-01)
 
-On rented machines, generated projects up to 1,000 actions. First findings:
+On a rented machine, generated projects of 10 to 10,000 actions. TypeScript is pleasant up
+to about 100 actions (a save on the page within a second), works up to the limit of 1,000,
+and stops compiling between 1,000 and 2,000. No wrong answer and no crash of a running
+server at any size.
 
-- [ ] **A Zig project of 1,000 actions does not build**, though the limit allows it:
-  1,190 lines of the compiler's own errors, from loops in `packages/zig/src`
-  (`action_check.zig`, `adapter.zig`, `worker.zig`) that do not raise the compiler's
-  allowance. The test of the limits uses a TypeScript project only: add Zig and Rust.
-- [ ] **`kissly check` slows with tests times actions.** At 1,000 actions 200 tests take
-  185 seconds, in the check program itself. Profile it, then mend it.
+- [ ] **A Zig project of about 40 ordinary actions does not build**: loops in
+  `packages/zig/src` do not raise the compiler's allowance. Mended in #273, which builds
+  1,000; ticked off when it lands. The test of the limits needs Rust too.
+- [ ] **A TypeScript project of more than 4,096 files builds and then does not start.** The
+  guide promises 65,536 files, and the help says to build again, which changes nothing
+  (`fingerprint_files_max`, `packages/ts/src/fingerprint.ts`).
+- [ ] **`kissly check` takes four times as long for twice the project** (500 to 1,000
+  actions): "How long a developer waits", row 3.
+- [ ] **A page late among the routes is slower.** The same empty page gave 23,900 requests a
+  second at place 740 of 930 and 14,800 at place 928: the server tries the routes one by
+  one, three times a request (`src/dte/route_table.zig`, `find`). Look a route up by its
+  first part, and once.
+- [ ] **`check` makes up 6,400 requests whatever the project's size**: about 6 an action at
+  1,000. Let the number grow with the actions, and say what it costs in time.
+- [ ] Not measured: Rust, Zig's `dev` and `check` at 1,000, the rate of writes.
 
 ## Small ones, found while building (2027-01-01)
 
