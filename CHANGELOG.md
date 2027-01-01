@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+- [#250](https://github.com/hireAlanAyala/kissly/pull/250)
 
   A TypeScript action says everything it means, in the words every language has
   (`docs/internal/decision-phase-returns.md`).
