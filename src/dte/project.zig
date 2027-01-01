@@ -696,12 +696,12 @@ comptime {
 }
 
 /// The pages of the browser engine (`engine_pages`, by operation value,
-/// and `engine_build`, the digest of the engine's file; `src/app.zig`):
-/// none without a build, and each a GET's operation, the address a
+/// and `engine`, whether the project has the engine's file; `src/app.zig`):
+/// none without it, and each a GET's operation, the address a
 /// navigation reaches. Not a worker's: no browser asks for one.
 pub fn engine_pages_check(
     comptime Operation: type,
-    comptime build: u128,
+    comptime engine: bool,
     comptime pages: anytype,
     comptime routes: anytype,
 ) void {
@@ -716,7 +716,7 @@ pub fn engine_pages_check(
         }
         for (pages, 0..) |page, value| {
             if (!page) continue;
-            if (build == 0) {
+            if (!engine) {
                 @compileError(std.fmt.comptimePrint(
                     "value {d} is a page of the engine, and the project has no engine_build",
                     .{value},

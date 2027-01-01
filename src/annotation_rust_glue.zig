@@ -38,8 +38,8 @@ pub const Options = struct {
     out_dir: []const u8,
     /// The folder the actions were read from, as the scan was given it.
     scan_dir: []const u8,
-    /// The project file the scan wrote, whose digest the program states.
-    project_path: []const u8,
+    /// The digest of the build, which the program states in READY.
+    build_digest: u128,
     /// Null: the framework's own.
     body_max: ?u32,
 };
@@ -125,7 +125,7 @@ pub fn write(
         .registry = registry,
         .body_max = options.body_max orelse http.body_max,
         .fingerprint = fingerprint,
-        .build_digest = try build_digest_read(arena, options.project_path),
+        .build_digest = options.build_digest,
     });
     try out.writeFile(.{ .sub_path = "src/main.rs", .data = main });
     try out.writeFile(.{ .sub_path = "Cargo.toml", .data = manifest });
@@ -166,17 +166,6 @@ fn relative_path(scan_dir: []const u8, path: []const u8) []const u8 {
     if (std.mem.startsWith(u8, path, folder) and path.len > folder.len and
         path[folder.len] == '/') return path[folder.len + 1 ..];
     return path;
-}
-
-/// `pub const build_digest: u128 = 0x...;` of the project file.
-fn build_digest_read(arena: std.mem.Allocator, project_path: []const u8) !u128 {
-    const text = try std.fs.cwd().readFileAlloc(arena, project_path, 64 * 1024 * 1024);
-    const before = "pub const build_digest: u128 = 0x";
-    const start = (std.mem.lastIndexOf(u8, text, before) orelse return error.BuildDigestMissing) +
-        before.len;
-    const end = std.mem.indexOfScalarPos(u8, text, start, ';') orelse
-        return error.BuildDigestMissing;
-    return std.fmt.parseInt(u128, text[start..end], 16) catch error.BuildDigestMissing;
 }
 
 /// The lines of the file's assertions, for the table the SDK tells a

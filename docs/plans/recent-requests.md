@@ -90,6 +90,9 @@ at ten saves a second. What to look at is the slowest save, when the disk stalls
 - [ ] Copies of the files: exports and backups outlive the time limit.
 - [ ] The cost, measured by our rules: saves a second and the slowest 1%.
 
+**Far ahead**: the files in a bucket, with copies of the database
+(`requests-in-a-bucket.md`).
+
 ## Until then
 
 The guide says it (`../guide/failures.md`, "A wrong answer that did not fail"). What

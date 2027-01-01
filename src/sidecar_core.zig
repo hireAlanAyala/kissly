@@ -56,7 +56,7 @@
 //! `docs/internal/sidecar-protocol.md` ("The core's calls"). For a core:
 //! closed, `open`, opened, `ready`, ready; `take` and the waits only when
 //! ready; ended once a wait found the socket closed, or the process said
-//! it is leaving (`leave`, which shuts the socket down), and every `take`
+//! it is leaving (`leave`), and every `take`
 //! and wait after it says so; `close` from any of them. A core opened by
 //! `open_region` is ready at once and never ended.
 //!
@@ -937,7 +937,12 @@ pub fn LibraryType(comptime Plant: type) type {
             switch (finished) {
                 .ok, .too_long, .not_this_call => {
                     // The ticket is dead, whichever.
-                    _ = instance.held.fetchSub(1, .monotonic);
+                    const held = instance.held.fetchSub(1, .seq_cst);
+                    // The last answer of a process that leaves is stored:
+                    // only now may the server learn of the end.
+                    if (held == 1 and instance.core.leaving.load(.seq_cst)) {
+                        socket_shut(instance);
+                    }
                     instance.worked_ns.store(monotonic_ns(), .monotonic);
                 },
                 .not_held, .query_stands => {},
@@ -1078,15 +1083,15 @@ pub fn LibraryType(comptime Plant: type) type {
             return if (ms_out.* == 0) .ok else .waiting;
         }
 
-        /// Say the process is leaving: the server's socket is shut down,
-        /// both ways, before the process's last answer is stored. The
-        /// server reads the close before it reads that answer or at the
-        /// latest in its next pass through its IO, and gives this
-        /// process no run after it (`Workers.worker_channels_idle`): a
-        /// process that only exited after its finish could be given a
-        /// run in the look that took the answer, and that run would end
-        /// without having started. The core is ended: nothing more is
-        /// taken. What it holds is still finished by its ticket.
+        /// Say the process is leaving, before its last answer is stored.
+        /// That answer says so itself (`response_last`, stored before
+        /// `done`): the server learns in one look what the run came to and
+        /// that the process is to be given no other. The server's socket is
+        /// shut down once nothing is held, at once or at the last finish,
+        /// never before: a server that read the close first would end the
+        /// run as one whose process died, and kill the process before it
+        /// could say why. The core is ended: nothing more is taken. What it
+        /// holds is still finished by its ticket.
         pub fn leave(given: ?*Instance) callconv(.c) Status {
             alive();
             const instance = instance_of(given) orelse return .invalid;
@@ -1097,6 +1102,18 @@ pub fn LibraryType(comptime Plant: type) type {
                 .ready => {},
             }
             if (instance.socket == -1) return .out_of_order;
+            instance.core.leave();
+            instance.state.store(.ended, .release);
+            // Pair: `finish`, which on another thread may store the last
+            // answer now. One of the two sees the other, or both do, and a
+            // second shutdown changes nothing.
+            if (instance.held.load(.seq_cst) == 0) socket_shut(instance);
+            return .ok;
+        }
+
+        /// End the connection both ways. The descriptor stays open.
+        fn socket_shut(instance: *Instance) void {
+            assert(instance.socket != -1);
             const shut = std.os.linux.shutdown(instance.socket, std.os.linux.SHUT.RDWR);
             switch (std.os.linux.E.init(shut)) {
                 // Not connected: the server's end went already.
@@ -1104,8 +1121,6 @@ pub fn LibraryType(comptime Plant: type) type {
                 .BADF, .NOTSOCK => @panic(panic_socket),
                 else => {},
             }
-            instance.state.store(.ended, .release);
-            return .ok;
         }
 
         /// The descriptor an adapter's event loop sleeps on: the
@@ -1408,13 +1423,14 @@ const header_functions =
     \\sidecar_status sidecar_collected(sidecar_core *core, uint64_t ticket);
     \\
     \\/* Say that this process is leaving, before its last sidecar_finish: the
-    \\   server's socket is shut down, and the server gives the process no
-    \\   CALL after the one it holds. A worker process that will exit after
-    \\   a run that failed calls this, then sidecar_finish with the failure,
-    \\   then exits: without it the server may give it the next run in the
-    \\   look that takes the failure, and that run ends with the process,
-    \\   not started. If the server reads the close before the finish, the
-    \\   run held is said as one whose process ended, without its words.
+    \\   answer it then finishes with says it is the last, and the server
+    \\   gives the process no CALL after it. A worker process that will exit
+    \\   after a run that failed calls this, then sidecar_finish with the
+    \\   failure, then exits: without it the server may give it the next run
+    \\   in the look that takes the failure, and that run ends with the
+    \\   process, not started. The server's socket is shut down once every
+    \\   CALL held is finished, and the server may kill the process from then
+    \\   on.
     \\   From here on sidecar_take and the waits answer ENDED; the calls that
     \\   take a ticket are as before. The owning thread.
     \\   OK; ENDED: the server closed the socket first; OUT_OF_ORDER: before
@@ -1931,7 +1947,7 @@ test "library: open, READY, one processor, a worker process's idle rule, the end
     try std.testing.expectEqual(Status.ok, Library.wait_descriptor(instance, &descriptor));
 }
 
-test "library: a process that leaves: the server reads the close, and its answer still stands" {
+test "library: a process that leaves: its answer says so, and the close comes after it" {
     const allocator = std.testing.allocator;
     var server: TestServer = .{};
     try server.create("leave");
@@ -1973,12 +1989,10 @@ test "library: a process that leaves: the server reads the close, and its answer
     var fds = [_]posix.pollfd{.{ .fd = accepted, .events = posix.POLL.IN, .revents = 0 }};
     try std.testing.expectEqual(@as(usize, 0), try posix.poll(&fds, 0));
 
-    // It leaves: the server's end reads the close at once, before the
-    // answer is stored, and the core takes nothing more.
+    // It leaves: the core takes nothing more, and the server's end has
+    // still nothing to read, as the answer is not stored.
     try std.testing.expectEqual(Status.ok, Library.leave(instance));
-    try std.testing.expectEqual(@as(usize, 1), try posix.poll(&fds, 0));
-    var rest: [8]u8 = undefined;
-    try std.testing.expectEqual(@as(usize, 0), try posix.read(accepted, &rest));
+    try std.testing.expectEqual(@as(usize, 0), try posix.poll(&fds, 0));
     try std.testing.expectEqual(Status.ended, Library.take(instance, frame, &call));
     try std.testing.expectEqual(Status.ended, Library.wait(instance, 0));
     try std.testing.expectEqual(Status.ended, Library.leave(instance));
@@ -2003,6 +2017,12 @@ test "library: a process that leaves: the server reads the close, and its answer
     server.workers.poll_completions(&storage, 2);
     const entry = server.workers.take_completed().?;
     try std.testing.expectEqualStrings("gone", entry.result_data_slice());
+    try std.testing.expect(entry.owner_leaves);
+
+    // The answer stored, the connection is ended.
+    try std.testing.expectEqual(@as(usize, 1), try posix.poll(&fds, 0));
+    var rest: [8]u8 = undefined;
+    try std.testing.expectEqual(@as(usize, 0), try posix.read(accepted, &rest));
 }
 
 test "library: a region opened by name has no socket, and is ready at once" {

@@ -965,6 +965,11 @@ test "worker reads: each a SELECT written out as one string literal" {
     // At the first argument: what it is, or the `)` where there is none.
     for ([_]struct { body: []const u8, at: []const u8 }{
         .{ .body = "{ await db.query(sql, [ctx.id]); }", .at = "sql" },
+        // A constant, whatever it holds (`annotation_sql.argument_sql`).
+        .{
+            .body = "{ const SQL = \"SELECT 1\"; await db.query(SQL, []); }",
+            .at = "SQL, []",
+        },
         .{ .body = "{ await db.query(\"SELECT \" + table, []); }", .at = "\"SELECT" },
         .{ .body = "{ await db.queryAll(sql_for(ctx.data.kind), []); }", .at = "sql_for" },
         .{ .body = "{ await db.query(`SELECT id FROM t WHERE id = ${ctx.id}`, []); }", .at = "`" },

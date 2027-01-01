@@ -46,6 +46,7 @@ const client_wire = @import("client_wire.zig");
 const failure_page = @import("failure_page.zig");
 const files = @import("files.zig");
 const http = @import("http.zig");
+const server_dev_files = @import("server_dev_files.zig");
 const log = std.log.scoped(.server);
 
 /// Under the prefix no route may begin with.
@@ -109,6 +110,40 @@ pub fn ServerChangesType(comptime App: type, comptime Server: type) type {
             return built and server.failure_development != null;
         }
 
+        /// Before a process of the handlers is paired, take the build they
+        /// must be of from what the last one left (`server_dev_files.Build`):
+        /// a save of a page's own code makes another build and no other
+        /// server. Only while none is paired, so that all that are are of one
+        /// build, and the server's answers are stamped as their pages are.
+        ///
+        /// A build that another server is compiled for, and one that cannot
+        /// be read, change nothing: its handlers are then of another build
+        /// than the server takes, and are refused.
+        pub fn build_learn(server: *Server) void {
+            if (comptime !App.build_learned) return;
+            for (&server.processes.channels) |*channel| if (channel.ready) return;
+            build_set(server, &(build_read() orelse return));
+        }
+
+        /// What `build_learn` takes: the build beside the server, if this is
+        /// a server for it.
+        pub fn build_read() ?server_dev_files.Build {
+            comptime assert(App.build_learned);
+            return server_dev_files.Build.read_servable(
+                App.development_assets.?,
+                App.build_digest,
+                App.engine,
+            );
+        }
+
+        pub fn build_set(server: *Server, build: *const server_dev_files.Build) void {
+            comptime assert(App.build_learned);
+            assert(build.server == App.build_digest);
+            assert((build.engine != 0) == App.engine);
+            server.processes.build_digest = build.handlers;
+            server.bounds.engine_build = build.engine;
+        }
+
         /// The last handlers paired, or `none`.
         fn version(server: *const Server) Version {
             const state = &server.changes;
@@ -149,7 +184,7 @@ pub fn ServerChangesType(comptime App: type, comptime Server: type) type {
             if (state.start_ms == 0) {
                 state.start_ms = @intCast(server.state_machine.now_ms);
                 assert(state.start_ms > 0);
-                if (runs(server) and App.engine_build == 0) {
+                if (runs(server) and !App.engine) {
                     // `dev` shows warnings and no less (`--log=warn`).
                     log.warn("no page of this project has code of its own, so a page that " ++
                         "is open is not drawn again after a save: reload it", .{});
@@ -283,15 +318,16 @@ pub fn ServerChangesType(comptime App: type, comptime Server: type) type {
             if (comptime !built) return len;
             if (!runs(server)) return len;
             // A project with no page code has no engine to load.
-            if (App.engine_build == 0) return len;
+            if (!App.engine) return len;
             var tail: [client_wire.element_size + word_size_max + script_empty_size]u8 = undefined;
-            client_wire.element_write(tail[0..client_wire.element_size], App.engine_build);
+            const build = server.bounds.engine_build;
+            client_wire.element_write(tail[0..client_wire.element_size], build);
             var word_buffer: [word_size_max]u8 = undefined;
             const word = word_write(server, posted, &word_buffer);
             stdx.copy_disjoint(.inexact, u8, tail[client_wire.element_size..], word);
             const pos = client_wire.element_size + word.len;
             const script_size = client_wire.script_write(tail[pos..], .{
-                .build = App.engine_build,
+                .build = build,
                 .sum = client_wire.sum(&.{}),
             }, false, &.{});
             assert(script_size == script_empty_size);

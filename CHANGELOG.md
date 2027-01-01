@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+- [#283](https://github.com/hireAlanAyala/kissly/pull/283)
 
   The build takes ordinary code it refused. Each of these is now yours to write:
 
@@ -24,7 +24,26 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     said, and a number that can be no count is still an error.
   - in Zig, `const worker = t.worker;` and `const action = t.action;` at the top of a file.
 
-- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+- [#282](https://github.com/hireAlanAyala/kissly/pull/282)
+
+  Under `kissly dev`, a save of a page's own code (`on…`, `{{ }}`, a `<script type="kissly">`)
+  compiles no server: it takes what a save of a page's text takes. Each such save compiled the
+  whole server, for two numbers in it. A deployed server is as it was: what it serves is compiled
+  into it.
+
+- [#282](https://github.com/hireAlanAyala/kissly/pull/282)
+
+  Under `kissly dev`, another name for an action's file, or for the function under an annotation,
+  compiles no server: the server reads neither.
+
+- [#279](https://github.com/hireAlanAyala/kissly/pull/279)
+
+  What a handler or a worker answered is kept when its process ends right after. On a busy
+  machine a request whose answer was ready could be told that it failed, with nothing saved; now
+  it is saved and shown, once. And a Zig worker whose read failed is always told why
+  (`db.query: ...`): at times its failed action was given only that the process had ended.
+
+- [#277](https://github.com/hireAlanAyala/kissly/pull/277)
 
   In Zig, SQL is known before an action runs.
 
@@ -35,6 +54,21 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - May stop a build that passed, in Zig: the SQL in a helper is held to your tables and to the
     other rules on SQL, as an action's own is. A helper is any function given a `*t.Storage`, a
     `*t.Db` or a `*t.ReadDb`.
+
+- [#276](https://github.com/hireAlanAyala/kissly/pull/276)
+
+  `kissly check` and `kissly repl` make a project's database once, and begin each test with a
+  copy of it. Each test made it anew before, and once more for `audit.txt`, and a schema of twice
+  the tables took four times as long to make. What a server's start reads to see that nobody
+  changed the tables now takes one look at them, not one for each table. Tests that begin from
+  kept rows are given copies too: the later migrations run on a kept file's rows once.
+
+- [#274](https://github.com/hireAlanAyala/kissly/pull/274)
+
+  Two statements in one call are refused when they run too, and not only by the build. SQLite
+  runs the first and says nothing of the second, so a write after a `;` was lost in silence
+  where the build could not read the SQL. In the reference shop's server, a read that fails is
+  no more taken for a row that is not there, and a whole number past SQLite's no more stops it.
 
 - [#273](https://github.com/hireAlanAyala/kissly/pull/273)
 

@@ -582,6 +582,37 @@ test "queries: the SQL of a Zig helper is held to the tables" {
     }
 }
 
+// A Zig name is followed to a `const` at the top of its file and no
+// further. Taken for another's, the wrong statement would be checked.
+test "queries: a Zig constant of another function is not taken for the one that runs" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const handle_head = "// [handle] .place_order\n" ++
+        "pub fn handle(ctx: C, db: *t.Db) t.HandleResult {\n";
+    const handle_tail = "    db.execute(add, .{ctx.id}, .{});\n" ++
+        "    return .{ .status = .ok };\n}\n";
+    const wrong = "\"INSERT INTO ordrs (id) VALUES (?1)\"";
+    // Of another function, and a `var` of the file: neither is what runs.
+    for ([_][]const u8{
+        "fn other() void {\n    const add = " ++ wrong ++ ";\n    _ = add;\n}\n",
+        "var add: []const u8 = " ++ wrong ++ ";\n",
+    }) |before| {
+        const source = try std.mem.concat(arena, u8, &.{ before, handle_head, handle_tail });
+        var built = try build(arena, .{ .path = "src/send.zig", .source = source });
+        const text = try built.text(arena);
+        errdefer std.debug.print("{s}\n{s}", .{ source, text });
+        try testing.expect(std.mem.indexOf(u8, text, "ordrs") == null);
+    }
+    // The file's own is what runs, so its mistake is said.
+    const source = try std.mem.concat(arena, u8, &.{
+        "const add = " ++ wrong ++ ";\n", handle_head, handle_tail,
+    });
+    var built = try build(arena, .{ .path = "src/send.zig", .source = source });
+    try testing.expect(std.mem.indexOf(u8, try built.text(arena), "ordrs") != null);
+}
+
 test "queries: what another check refuses is said once" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();

@@ -98,10 +98,10 @@ pub const Refusals = struct {
 pub fn RefusalType(
     comptime Connection: type,
     comptime request_body_max: u32,
-    comptime engine_build: u128,
+    comptime engine: bool,
 ) type {
     return struct {
-        const Page = failure_page.TooLargeType(request_body_max, engine_build);
+        const Page = failure_page.TooLargeType(request_body_max, engine);
 
         /// What is looked for past the limit: the engine's header at the
         /// start of a line, its name in any case, and the headers' end.
@@ -144,7 +144,7 @@ pub fn RefusalType(
             conn.bounds.refusals.open += 1;
             conn.bounds.refusals.begun += 1;
             // With no engine every request is a navigation (`http.Client`).
-            if (engine_build == 0) conn.refusal.too_large.engine = false;
+            if (!engine) conn.refusal.too_large.engine = false;
             if (conn.refusal.too_large.engine != null) {
                 conn.recv_pos = 0;
             } else {
@@ -270,6 +270,7 @@ pub fn RefusalType(
                     .navigation_head
                 else
                     .navigation,
+                conn.bounds.engine_build,
             );
             // What is received from here on is dropped where it lands.
             conn.recv_pos = 0;

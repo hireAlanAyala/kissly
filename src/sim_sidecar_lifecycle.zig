@@ -598,6 +598,33 @@ test "sidecar: READY from another build of the same operations is refused → no
     try std.testing.expectEqual(@as(u32, 0), h.sidecar.calls_processed);
 }
 
+test "sidecar: a server told of another build takes its handlers, and refuses those before" {
+    // `kissly dev` alone tells it so (`Server.Changes.build_learn`).
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    const learned = sidecar_harness.build_digest_compiled ^ 1;
+    h.server.processes.build_digest = learned;
+    const mark = marks.check("sidecar: build mismatch");
+
+    h.sidecar.connect();
+    h.run_until(TestHarness.sidecar_accepted);
+    h.sidecar.inject_ready_with(.{ .build_digest = sidecar_harness.build_digest_compiled });
+    h.run_server_until(TestHarness.all_bus_connections_closed);
+
+    try mark.expect_hit();
+    try std.testing.expect(!h.server.sidecar_any_ready());
+
+    h.sidecar.disconnect();
+    h.sidecar_restart_as_new_process(&h.sidecar);
+    h.sidecar.connect();
+    h.run_until(TestHarness.sidecar_accepted);
+    h.sidecar.inject_ready_with(.{ .build_digest = learned });
+    h.run_server_until(TestHarness.sidecar_connected);
+    try std.testing.expect(h.server.sidecar_any_ready());
+}
+
 test "sidecar: READY from a sidecar of the previous protocol version is refused → nothing applied" {
     // Version 9 lowered `queries_max` and added `declarations_max`: a
     // sidecar of version 8 would declare what the server refuses.
@@ -1384,6 +1411,102 @@ fn held_slot(h: *TestHarness, process: u64) ?u8 {
         return @intCast(index);
     }
     return null;
+}
+
+test "request: an answer stored before its process ended is taken, once" {
+    // The process answered and ended, and the server learns of the end,
+    // by its close or by its reap, before it looks at the slot. An answer
+    // that stands whole (`done = g`) is applied (one entry of the log: its
+    // worker's dispatch) and shown, once. One whose process ended before
+    // its last store is not read. So too when the server itself ends the
+    // process, for a restart.
+    const End = enum { closed, reaped, restarted };
+    for (std.enums.values(End)) |end| {
+        for ([_]bool{ true, false }) |whole| {
+            var h: TestHarness = undefined;
+            try h.init_options(.{ .wal = true });
+            defer h.deinit();
+
+            h.connect_sidecar();
+            h.connect_http();
+            h.sidecar.enabled = false;
+            h.sidecar.dispatch_worker_name = @tagName(worker_operation);
+            h.inject_post();
+            h.run_server_until(TestHarness.handler_pending);
+            const op = h.wal.?.op;
+            const process = h.sidecar.process;
+            const index = for (h.server.shm_bus.owners, 0..) |owner, index| {
+                if (owner == process) break index;
+            } else unreachable;
+
+            // It answers, and the server does not look.
+            h.sidecar.enabled = true;
+            h.sidecar.tick();
+            h.sidecar.enabled = false;
+            const header = &h.server.shm_bus.region.?.slots[index].header;
+            try std.testing.expect(header.done == header.assignment);
+            if (!whole) @atomicStore(u64, &header.done, 0, .seq_cst);
+
+            switch (end) {
+                .closed => {
+                    h.sidecar.disconnect();
+                    for (0..TestHarness.max_wait_ticks) |_| {
+                        if (TestHarness.sidecar_disconnected(&h)) break;
+                        h.io.run_for_ns(10 * std.time.ns_per_ms);
+                        h.kills_take();
+                    } else return error.TestUnexpectedResult;
+                },
+                .reaped => {
+                    h.os.exit(h.os.running(h.sidecar.os_serial).?.pid);
+                    h.supervision_tick();
+                },
+                .restarted => {
+                    _ = Server.Processes.sidecars_restart(&h.server);
+                    h.kills_take();
+                },
+            }
+            h.run_server_until(TestHarness.sidecar_disconnected);
+            const resp = h.wait_response() orelse return error.TestUnexpectedResult;
+            if (whole) try resp.expect_ok() else try resp.expect_failure(.nothing_applied);
+            try std.testing.expectEqual(op + @intFromBool(whole), h.wal.?.op);
+            try std.testing.expect(held_slot(&h, process) == null);
+            try std.testing.expect(h.request_slots_unowned());
+        }
+    }
+}
+
+test "request: the time limit ends what is unanswered, and no answer that stands" {
+    // Two requests are out to one process past the limit, and the server
+    // looks at the limit before it looks at the answers. One that was
+    // answered is shown; the process is killed only for one that was not.
+    for ([_]bool{ true, false }) |one_stuck| {
+        var h: TestHarness = undefined;
+        try h.init();
+        defer h.deinit();
+
+        h.connect_sidecar();
+        h.connect_http();
+        h.connect_http_b();
+        h.sidecar.enabled = false;
+        h.io.inject_get(TestHarness.http_slot, "/products/aabbccdd11223344aabbccdd11223344");
+        h.run_server_until(one_slot_handle_pending);
+        h.io.inject_get(TestHarness.http_slot_b, "/products/bbccddee22334455bbccddee22334455");
+        h.run_server_until(two_slots_handle_pending);
+
+        if (one_stuck) _ = h.sidecar.call_hold(1);
+        h.sidecar.enabled = true;
+        h.sidecar.tick();
+        h.sidecar.enabled = false;
+        h.server.tick_count +%= constants.sidecar_response_timeout_ticks;
+        const resps = h.wait_both_responses() orelse return error.TestUnexpectedResult;
+        try resps.a.expect_ok();
+        if (one_stuck) {
+            try resps.b.expect_failure(.nothing_applied);
+        } else {
+            try resps.b.expect_ok();
+        }
+        try std.testing.expectEqual(@intFromBool(one_stuck), h.kills().len);
+    }
 }
 
 test "request: a process reaped before its close is read holds no slot" {

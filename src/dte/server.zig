@@ -166,7 +166,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         assert(@hasDecl(App.Operation, "is_mutation"));
     }
 
-    const Connection = ConnectionType(IO, App.request_body_max, App.engine_build);
+    const Connection = ConnectionType(IO, App.request_body_max, App.engine);
     const ServerStreams = ServerStreamsType(Connection, App.live_operations.len);
     const HandleRender = @import("sidecar_dispatch.zig").HandleRenderType(App.body_max);
     // Resolved Handlers — native or sidecar, selected at comptime.
@@ -596,7 +596,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
         /// Requests a route turned away: their lines (`declines.zig`).
         declines: @import("declines.zig").DeclinesType(App.Operation) = .{},
         /// The connections' bounds in time, and refusals in progress.
-        bounds: @import("connection_bounds.zig").Bounds = .{},
+        bounds: @import("connection_bounds.zig").Bounds = .{ .engine_build = App.engine_build },
         /// Assembly scratch — used by wal.append_writes to build the entry
         /// (header + writes) before writing to disk.
         wal_scratch: [@import("wal.zig").entry_max]u8 = undefined,
@@ -1117,16 +1117,9 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             // its cookie will name.
             conn.identity = Failures.identity_resolve(server, conn);
             conn.dispatched_tick = server.tick_count;
-            // A call of a page of another build, or of none: told so
-            // before any route runs, so that an old page's call is
+            // Before any route runs, so that an old page's call is
             // never run as the operation its address names now.
-            if (request.client.engine()) |engine| {
-                if (engine.build != App.engine_build) {
-                    log.mark.debug("engine: a call of another build fd={d}", .{conn.fd});
-                    Answers.notice_respond(server, conn, .out_of_date);
-                    return .answered;
-                }
-            }
+            if (Answers.other_build_respond(server, conn)) return .answered;
             // The framework's own address: no route of the project's sees it.
             if (Packing.request_take(server, conn)) return .answered;
             // A stream's place, before any handler runs.
@@ -1210,6 +1203,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                         );
                         return;
                     }
+                    if (Answers.build_learned_respond(server, conn)) return;
                     server.dispatch_sidecar(conn, &route_result, turn == .waited);
                     return;
                 }
@@ -2938,7 +2932,14 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
             // Pair: `Mutations.turn_take`, as in `slot_reads_begin`.
             if (Mutations.turn_held(server, slot)) assert(!sm.storage.reads_held);
 
+            assert(sm.storage.native_read_failed == null);
             slot.cache = handler.handler_prefetch(sm.storage, msg);
+            var failure: Prefetch.Failure = .{};
+            if (Prefetch.native_read_failed(sm.storage, msg.operation, .prefetch, &failure)) {
+                const outcome = transaction_outcome(failure.cause);
+                server.cancel_slot(slot, .in_dispatch, outcome, failure.told());
+                return false;
+            }
             // Prefetch result is null when the row doesn't exist (404)
             // OR when the handler intentionally returns null to skip
             // the handle phase. Both are normal — non-null is the
@@ -3496,6 +3497,14 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 render_buf,
                 ro,
             ) orelse return false; // sidecar render in-flight
+            // When there is no page to show.
+            const unshown: CancelOutcome =
+                if (slot.native_applied) .saved_not_shown else .failed;
+            var failure: Prefetch.Failure = .{};
+            if (Prefetch.native_read_failed(sm.storage, msg.operation, .render, &failure)) {
+                server.cancel_slot(slot, .in_dispatch, unshown, failure.told());
+                return false;
+            }
 
             // The engine's page is rendered into a scratch buffer the size
             // of a connection's send buffer, which holds less once the
@@ -3526,9 +3535,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                     Answers.native_page_max,
                 });
                 if (slot.native_applied) assert(msg.operation.is_mutation());
-                const outcome: CancelOutcome =
-                    if (slot.native_applied) .saved_not_shown else .failed;
-                server.cancel_slot(slot, .in_dispatch, outcome, .{ .cause = .page_too_large });
+                server.cancel_slot(slot, .in_dispatch, unshown, .{ .cause = .page_too_large });
                 return false;
             }
 
@@ -4540,8 +4547,10 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
 
         /// Called when the sidecar bus connection closes.
         ///
-        /// Every request waiting on the sidecar is answered with the
-        /// failure page, nothing applied: none of them has committed.
+        /// Every request waiting on the sidecar is answered: as its
+        /// process answered it, if that stands whole
+        /// (`sidecar_answers_take`), or with the failure page, nothing
+        /// applied: none of those has committed.
         /// The stages that write and render (`.execute_writes`,
         /// `.render`) begin and end in one dispatch, so no request is
         /// between its commit and its page when a connection closes.
@@ -4569,6 +4578,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                 .{ connection_index, @tagName(reason) },
             );
 
+            Processes.sidecar_answers_take(server, connection_index);
             // Its kill is asked first, while its id is known.
             const ended = server.processes.sidecar_process_closed(connection_index);
             defer server.processes.sidecar_close_end(connection_index);
@@ -4697,6 +4707,7 @@ pub fn ServerType(comptime App: type, comptime IO: type, comptime Storage: type)
                         "given up {d} ticks ago: its process is killed, and the slot held " ++
                         "until its reap", .{ bus_index, process, sidecar_response_timeout_ticks });
                 }
+                Processes.sidecar_answers_take(server, connection_index);
                 Processes.terminate_sidecar_connection(server, connection_index);
                 return;
             }

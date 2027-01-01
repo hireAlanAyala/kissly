@@ -519,7 +519,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
                 .engine_call, .engine_stream => return failure_page.write_engine(
                     buffer,
                     failure_page.Notice.of(outcome, words),
-                    App.engine_build,
+                    server.bounds.engine_build,
                     set_cookie,
                     retry_ms,
                     reference,
@@ -574,7 +574,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
                 .engine_call, .engine_stream => if (server.failure_development != null)
                     failure_page.write_engine_refused_development(
                         &conn.send_buf,
-                        App.engine_build,
+                        server.bounds.engine_build,
                         retry_ms,
                         @tagName(decision),
                         headers,
@@ -583,7 +583,7 @@ pub fn ServerFailuresType(comptime App: type, comptime Server: type) type {
                     failure_page.write_engine(
                         &conn.send_buf,
                         .failed,
-                        App.engine_build,
+                        server.bounds.engine_build,
                         null,
                         retry_ms,
                         null,

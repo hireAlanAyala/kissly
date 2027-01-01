@@ -10,7 +10,8 @@
 //! tables were after migration 1. `check` makes the test's database by
 //! the migrations up to that one, puts the rows in, and applies every
 //! later migration to them, as a server's start does on a real database
-//! (`dte/migrations.zig`, `migrate_kept`). So a migration that
+//! (`dte/migrations.zig`, `migrate_kept`): once for a file, and each test
+//! that begins from it is given a copy (`check_made.zig`). So a migration that
 //! gives an old row the wrong value, or does not run on it, is found by
 //! the test, and not by the first start after a deploy.
 //!
@@ -32,6 +33,7 @@ const command_error = @import("command_error.zig");
 const assert = std.debug.assert;
 
 const build_diagnostic = @import("build_diagnostic.zig");
+const check_made = @import("check_made.zig");
 const check_refusal = @import("check_refusal.zig");
 const check_steps = @import("check_steps.zig");
 const migrations = @import("dte/migrations.zig");
@@ -47,8 +49,8 @@ const Schema = migrations.Schema;
 const Word = check_steps.Word;
 
 /// The most bytes of a file of kept rows. What it bounds: what is read
-/// into memory for each test that begins from it, and the text SQLite is
-/// given in one transaction at every such test's start. Why this number:
+/// into memory for the tests that begin from it, and the text SQLite is
+/// given in one transaction. Why this number:
 /// a migration's own limit (`migrations.file_size_max`), since the file
 /// is run where one is; the rows of a test are those its steps made, at
 /// most 1,000 steps, and the booking application's file is under 1 KiB.
@@ -95,11 +97,9 @@ pub const File = struct {
     /// The rows are right, and a later migration fails on them: each
     /// test that begins from them fails, with this said.
     failed: ?Failed = null,
-
-    pub fn rows(file: *const File) migrations.Kept {
-        assert(file.refusals.total == 0);
-        return .{ .number = file.number, .sql = file.content };
-    }
+    /// The database of each test that begins from it, when nothing of the
+    /// two is: open to the end of the program, as `check_kept.Files` is.
+    made: ?check_made.Made = null,
 };
 
 /// The kept files the tests of one run begin from, each read once.
@@ -138,14 +138,17 @@ pub const Files = struct {
             .content = content.?,
             .number = check_steps.kept_number(from.text),
         };
-        file.failed = try rows_check(
+        file.failed = try rows_make(
             files.arena,
             files.schema,
             file.number,
             file.path,
             file.content,
             &file.refusals,
+            &file.made,
         );
+        const right = file.refusals.total == 0 and file.failed == null;
+        assert(right == (file.made != null));
         try files.items.append(files.arena, file);
         return file;
     }
@@ -224,6 +227,25 @@ pub fn rows_check(
     content: []const u8,
     refusals: *Refusals,
 ) !?Failed {
+    var made: ?check_made.Made = null;
+    defer if (made) |*found| found.deinit();
+
+    return rows_make(arena, schema, number, path, content, refusals, &made);
+}
+
+/// `rows_check`, and the database it made, in `made`, when nothing was
+/// wrong: what the tests that begin from the file are each given a copy
+/// of. So the migrations run on the rows once, and not for each test.
+fn rows_make(
+    arena: std.mem.Allocator,
+    schema: *const Schema,
+    number: u16,
+    path: []const u8,
+    content: []const u8,
+    refusals: *Refusals,
+    made: *?check_made.Made,
+) !?Failed {
+    assert(made.* == null);
     assert(refusals.total == 0);
     assert(number >= 1);
     assert(number <= schema.migrations.len);
@@ -240,11 +262,14 @@ pub fn rows_check(
         return null;
     }
     var storage = try MemoryStorage.open(":memory:");
-    defer storage.deinit();
+    defer if (made.* == null) storage.deinit();
 
     if (migrations.settings_set(storage.db) != null) return error.DatabaseRefused;
     const kept: migrations.Kept = .{ .number = number, .sql = content };
-    const refusal = migrations.migrate_kept(storage.db, schema, &.{}, &kept) orelse return null;
+    const refusal = migrations.migrate_kept(storage.db, schema, &.{}, &kept) orelse {
+        made.* = try check_made.Made.take(storage.db, true);
+        return null;
+    };
     switch (refusal.stage) {
         // The build ran the migrations on a database with no row.
         .before => return error.DatabaseRefused,
@@ -403,31 +428,6 @@ pub fn failed_write(
     try build_diagnostic.gutter_note(writer, gutter, "help");
     try writer.writeAll("correct the migration, so that it takes the rows there are. The " ++
         "rows were really made: changing the file would hide it\n\n");
-}
-
-// =====================================================================
-// A database with kept rows
-// =====================================================================
-
-/// `Storage.init` of a database in memory, with kept rows when there
-/// are: opened, made, and ready. The rows were held to the project
-/// before (`rows_check`), so a refusal here is no test's.
-pub fn storage_init(
-    comptime Storage: type,
-    schema: *const Schema,
-    kept: ?*const migrations.Kept,
-) !Storage {
-    const rows = kept orelse return Storage.init(":memory:");
-    var storage = try Storage.open(":memory:");
-    errdefer storage.deinit();
-
-    if (storage.check() != null) return error.DatabaseRefused;
-    if (storage.settings_begin() != null) return error.DatabaseRefused;
-    if (migrations.migrate_kept(storage.db, schema, &.{}, rows) != null) {
-        return error.DatabaseRefused;
-    }
-    storage.ready();
-    return storage;
 }
 
 // =====================================================================
@@ -889,7 +889,15 @@ test "kept rows: what is written of a database is read back as the same rows" {
     defer arena_instance.deinit();
 
     const arena = arena_instance.allocator();
-    var storage = try storage_init(MemoryStorage, &test_schema, &.{ .number = 1, .sql = "" });
+    var refusals: Refusals = .{};
+    const empty_path = "tests/kept/0001_empty.sql";
+    var made_empty: ?check_made.Made = null;
+    defer if (made_empty) |*made| made.deinit();
+
+    const empty_failed =
+        try rows_make(arena, &test_schema, 1, empty_path, "", &refusals, &made_empty);
+    try testing.expect(empty_failed == null);
+    var storage = try made_empty.?.storage(MemoryStorage);
     defer storage.deinit();
 
     // As the sqlite3 tool: the storage's own authorizer is a handler's.
@@ -939,13 +947,16 @@ test "kept rows: what is written of a database is read back as the same rows" {
     try testing.expectEqual(@as(u32, 4), written.tables);
 
     // Read back as rows of the newest migration, and written again.
-    var refusals: Refusals = .{};
     const path = "tests/kept/0003_all.sql";
-    try testing.expect(try rows_check(arena, &test_schema, 3, path, written.text, &refusals) ==
-        null);
+    var made_again: ?check_made.Made = null;
+    defer if (made_again) |*made| made.deinit();
+
+    const failed =
+        try rows_make(arena, &test_schema, 3, path, written.text, &refusals, &made_again);
+    try testing.expect(failed == null);
     try testing.expectEqual(@as(u32, 0), refusals.total);
-    const rows: migrations.Kept = .{ .number = 3, .sql = written.text };
-    var again = try storage_init(MemoryStorage, &test_schema, &rows);
+    try testing.expect(made_again.?.kept);
+    var again = try made_again.?.storage(MemoryStorage);
     defer again.deinit();
 
     try testing.expectEqual(c.SQLITE_OK, c.sqlite3_set_authorizer(again.db, null, null));

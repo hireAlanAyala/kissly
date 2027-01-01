@@ -15,8 +15,8 @@
 807952 memset x1 backup_command.workers_beside  # command: `backup` and `restore`, the index the log is read into
 807952 memset x1 dte.pending_dispatch.PendingIndexType.create  # startup: the index of dispatches, allocated once: 32 a worker
 807952 memset x1 dte.server.ServerType.init  # startup: the same, for a server given no index that the log was read into
-639488 memcpy x1 dte.server.ServerType.init  # startup: the server's struct, returned by `init`
-639488 memcpy x1 main.server_run  # startup: the server's struct, returned by `init`
+639264 memcpy x1 dte.server.ServerType.init  # startup: the server's struct, returned by `init`
+639264 memcpy x1 main.server_run  # startup: the server's struct, returned by `init`
 524288 memset x1 main.failures_reference_run  # command: `failures`, a record's frames
 524288 memset x1 replay_command.records_read  # command: `replay`, a record's frames
 262144 memset x1 dte.server.ServerType.wire_sidecar  # startup: the server's copy of a worker's answer, allocated once
@@ -34,11 +34,11 @@
 47724 memset x1 dte.failure_page.engine_event_write  # failure: the engine's notice, for a call refused, failed or of an old page
 47247 memset x1 dte.server.ServerType.failure_respond  # failure: the record on a failure page, with --development only
 30240 memset x2 trace_command.read  # command: `trace`, the durations of a kind of span, none counted yet
-25120 memcpy x1 dte.storage.SqliteStorageType.open_file  # startup: the storage, built and returned
-25112 memcpy x2 create_command.database_make  # command: `create`, the storage, returned by `open`
-25112 memcpy x2 main.cmd_copy  # command: `backup`, the storage, returned by `open`
-25112 memcpy x2 main.server_run  # startup: the storage, returned by `open`
-25112 memcpy x2 restore_command.put_in_place  # command: `restore`, the storage, returned by `open`
+25136 memcpy x1 dte.storage.SqliteStorageType.open_file  # startup: the storage, built and returned
+25128 memcpy x2 create_command.database_make  # command: `create`, the storage, returned by `open`
+25128 memcpy x2 main.cmd_copy  # command: `backup`, the storage, returned by `open`
+25128 memcpy x2 main.server_run  # startup: the storage, returned by `open`
+25128 memcpy x2 restore_command.put_in_place  # command: `restore`, the storage, returned by `open`
 16512 memset x1 replay_command.run_all  # command: `replay --all`, its processes
 16481 memset x1 call_text.CallTextType.call_encode  # command: `failures --export` and `replay` of a CALL as text
 16384 memset x1 dte.server.ServerType.wire_connections  # startup: a connection's buffer it receives into, for each
