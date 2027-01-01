@@ -21,6 +21,7 @@ around it:
 | What runs inside the turn | its own code, with a limit on all of it | the developer's SQL and `handle` | one slow query stops every visitor, with no limit. A `handle` that hangs holds up every other write until its limit, 5 seconds | `database-guarantees.md`, 13 |
 | Changes in one trip | thousands | one | nothing wrong, only slower | todo.md, "Writes: several in one trip" |
 | Reads | in the same order as the writes | beside the writes | nothing wrong: a read sees the state before or after a save, never half of one, and decides nothing | nowhere: wanted |
+| What is kept of a change that went well | the request itself: the newest in its log, 1,024 of them, and every one with its `--aof-file` | what it saved, as SQL in `<db>.wal`. The request and the rows it was decided from are kept for a failure, or under `dev` | an answer that was wrong, and no failure, cannot be given to the handlers again | todo.md, "may a live site keep its recent successful requests" |
 | Damage on the disk | found by checksums, and mended from another replica | one machine; SQLite's pages carry no checksum of ours | damage is found late or never, and only a backup mends it | not designed |
 
 What is left to do about each: `../plans/todo.md`, "The commit, beside

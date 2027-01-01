@@ -829,7 +829,6 @@ Found by reading every message of the owner's since 25 December.
   event loop.
 - [ ] Essay: types catch typing mistakes, checks guard the business (owner,
   2026-12-31). A draft was made; its title is the owner's.
-- [ ] Essay: "Your software is guessing" (owner, 2027-01-01). Drafted, not on the site.
 - [ ] **The site tells us how many open and how many finish each essay** (owner,
   2027-01-01: "Yes to us"). Totals only: the essay's name and which of the two, with no
   name, cookie, address or id kept. The page already knows both (`essay_read` in
