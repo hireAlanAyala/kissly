@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+- [#263](https://github.com/hireAlanAyala/kissly/pull/263)
 
   A project whose actions are all in Rust builds and is served: `kissly build`, `create`,
   `start --development` and `dev`. The first part of the Rust adapter, for us and not yet for
