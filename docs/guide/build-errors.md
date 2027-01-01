@@ -67,7 +67,7 @@ error[annotation_without_function]: an annotation has no function under it
   |    ^^^^^^^^^^^^^^^^^^^ nothing under it to bind
   |
   = in: [render] .get_order
-  = why: the build checks and imports the function an annotation is written above; only a request's [handle] may be left out, when it has nothing to write
+  = why: the build checks and imports the function an annotation is written above
   = help: write an exported function on the first line under the annotation and its directives: `export function name(` or `export const name = (` in TypeScript, `pub fn name(` in Zig
 ```
 
@@ -895,6 +895,23 @@ error[cron_handle_without_function]: a cron's [handle] has no function under it
   = help: write an exported function on the first line under the annotation and its directives: `export function name(` or `export const name = (` in TypeScript, `pub fn name(` in Zig
 ```
 
+## `handle_left_out`
+
+an action's [handle] has no function under it.
+
+```
+error[handle_left_out]: an action's [handle] has no function under it
+ --> src/list_items.ts:3:4
+  |
+2 |
+3 | // [handle] .list_items
+  |    ^^^^^^^^^^^^^^^^^^^^ no function under it
+  |
+  = in: [handle] .list_items
+  = why: every action writes its handle, so what it answers is read in its file: one with nothing to write answers "ok"
+  = help: write it under the annotation: `export function handle(): string { return "ok"; }`
+```
+
 ## `crons_too_many`
 
 a project has more than 16 crons.
@@ -1380,7 +1397,7 @@ a [handle] can end without returning a status.
 error[handle_return_missing]: a [handle] can end without returning a status
  --> src/orders.ts:5:1
   |
-4 |   db.execute("INSERT INTO orders (id) VALUES (?1)", [ctx.id]);
+4 |   db.execute("INSERT INTO orders (id) VALUES (?1)", [ctx.id], {});
 5 | }
   | ^ reached with no status returned
   |
@@ -1419,13 +1436,13 @@ a [handle] writes, then answers with a status that is not `ok`.
 error[write_before_refusal]: a [handle] writes, then answers with a status that is not `ok`
  --> src/orders.ts:4:30
   |
-3 |   db.execute("UPDATE stock SET held = 1 WHERE id = ?1", [ctx.id]).expectRows(1);
+3 |   db.execute("UPDATE stock SET held = 1 WHERE id = ?1", [ctx.id], { rows: 1 });
 4 |   if (!ctx.data.paid) return "unpaid";
   |                              ^^^^^^^^ `unpaid` is a refusal, so the write is not saved
  --> src/orders.ts:3:3
   |
 2 | export function handle(ctx, db) {
-3 |   db.execute("UPDATE stock SET held = 1 WHERE id = ?1", [ctx.id]).expectRows(1);
+3 |   db.execute("UPDATE stock SET held = 1 WHERE id = ?1", [ctx.id], { rows: 1 });
   |   ^^^^^^^^^^ the write it follows
   |
   = in: [handle] .place_order
@@ -1450,6 +1467,23 @@ error[keep_without_write]: a [handle] returns `keep: true` that keeps nothing
   = help: remove it: `return { status: "invalid_password" };`, or `return "ok";`
 ```
 
+## `handle_answer_field_unknown`
+
+a [handle] returns a field that is not part of its answer.
+
+```
+error[handle_answer_field_unknown]: a [handle] returns a field that is not part of its answer
+ --> src/orders.ts:3:26
+  |
+2 | export function handle(ctx, db) {
+3 |   return { status: "ok", order_id: ctx.id };
+  |                          ^^^^^^^^ `order_id` is not read
+  |
+  = in: [handle] .place_order
+  = why: a handle's answer is its status and, beside it, `keep` and `session`; any other field would be dropped without a word, and a `session` or `keep` spelled wrong would sign nobody in and keep nothing
+  = help: remove it: `return { status: "ok" };`, or `return "ok";`; what the page shows, its render reads from `ctx.data` and `ctx.prefetched`
+```
+
 ## `write_rows_unstated`
 
 a write that can miss does not say how many rows it changes.
@@ -1464,7 +1498,26 @@ error[write_rows_unstated]: a write that can miss does not say how many rows it 
   |
   = in: [handle] .pay_order
   = why: only an INSERT of one row with no conflict clause makes exactly one row or fails; any other write can change no row, or more than one; the server compares the rows the write says with the rows SQLite changed (not those a trigger or a foreign key's action changed), and fails the action, nothing saved, when they differ; the count is a whole number written out, or "any"
-  = help: an UPDATE says its rows after the call: `db.execute("UPDATE orders SET paid = 1 WHERE id = ?1", [ctx.id]).expectRows(1);`, or `.expectRows("any")` for a write that may rightly change any number
+  = help: an UPDATE says its rows in its options: `db.execute("UPDATE orders SET paid = 1 WHERE id = ?1", [ctx.id], { rows: 1 });`, or `{ rows: "any" }` for a write that may rightly change any number
+          db.execute("UPDATE orders SET paid = 1 WHERE id = ?1", [ctx.id], { rows: 1 })
+```
+
+## `write_rows_after_call`
+
+a write says its rows after the call.
+
+```
+error[write_rows_after_call]: a write says its rows after the call
+ --> src/orders.ts:3:68
+  |
+2 | export function handle(ctx, db) {
+3 |   db.execute("UPDATE orders SET paid = 1 WHERE id = ?1", [ctx.id]).expectRows(1);
+  |                                                                    ^^^^^^^^^^ `.expectRows` is no call of the SDK's
+  |
+  = in: [handle] .pay_order
+  = why: the rows a write changes are an option of the write, as in every language: `db.execute` returns nothing to call
+  = help: say them in the options:
+          db.execute("UPDATE orders SET paid = 1 WHERE id = ?1", [ctx.id], { rows: 1 })
 ```
 
 ## `status_name_invalid`
@@ -1917,10 +1970,10 @@ error[operation_renamed]: `operation` is now called `action`
 
 ```
 error[render_list_renamed]: `html`, `js` and `signals` are now methods of `page`
- --> src/orders.ts:1:17
+ --> src/orders.ts:1:18
   |
-1 | import { value, signals } from "kissly";
-  |                 ^^^^^^^ `signals` is no export now
+1 | import { assert, signals } from "kissly";
+  |                  ^^^^^^^ `signals` is no export now
   |
   = why: a render writes its answer on its second parameter, `page`, one piece per call, and the browser applies them in the order written; the SDK has no export `html`, `js` or `signals` now, and a render returns nothing
   = help: remove the import, and write `page.html(markup, {})` for `html(markup)`, `page.sig({ ... })` for `signals({ ... })`, `page.run(code, { ... })` for `js(code, { ... })`, in the order the list had them
@@ -2526,7 +2579,7 @@ error[handle_sql_not_write]: a [handle]'s SQL is not an INSERT, UPDATE or DELETE
  --> src/orders.ts:3:15
   |
 2 | export function handle(ctx, db) {
-3 |   db.execute("SELECT * FROM orders WHERE id = ?1", [ctx.id]);
+3 |   db.execute("SELECT * FROM orders WHERE id = ?1", [ctx.id], {});
   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ not a write
   |
   = in: [handle] .place_order
@@ -2560,12 +2613,12 @@ error[sql_not_literal]: SQL is not written out where it is run
  --> src/orders.ts:3:14
   |
 2 | export function handle(ctx, db) {
-3 |   db.execute(statements.paid, [ctx.id]);
+3 |   db.execute(statements.paid, [ctx.id], {});
   |              ^^^^^^^^^^^^^^^ not written out here
   |
   = in: [handle] .place_order
   = why: the build checks a phase's SQL, and the server runs a prefetch's queries itself, only by reading the SQL at the call; a constant, strings joined with `+` or a template with `${}` hide it from both
-  = help: write the SQL at the call, as one string in any quotes, in backticks when it spans lines; a value is a parameter: `db.execute("UPDATE orders SET paid = 1 WHERE id = ?1", [ctx.id])`
+  = help: write the SQL at the call, as one string in any quotes, in backticks when it spans lines; a value is a parameter: `db.execute("UPDATE orders SET paid = 1 WHERE id = ?1", [ctx.id], { rows: 1 })`
 ```
 
 ## `sql_too_long`
@@ -2594,12 +2647,12 @@ error[write_replace]: a write replaces rows (REPLACE)
  --> src/orders.ts:3:15
   |
 2 | export function handle(ctx, db) {
-3 |   db.execute("REPLACE INTO stock (id, n) VALUES (?1, ?2)", [ctx.id, 5]);
+3 |   db.execute("REPLACE INTO stock (id, n) VALUES (?1, ?2)", [ctx.id, 5], {});
   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ deletes the rows it collides with
   |
   = in: [handle] .place_order
-  = why: REPLACE, INSERT OR REPLACE and UPDATE OR REPLACE delete every row the new one collides with, and SQLite counts none of the rows they delete, so neither `.expectRows` nor the server can see them
-  = help: write an upsert, which changes the one row it names, and say its row: `db.execute("INSERT INTO stock (id, n) VALUES (?1, ?2) ON CONFLICT (id) DO UPDATE SET n = excluded.n", [ctx.id, n]).expectRows(1);`
+  = why: REPLACE, INSERT OR REPLACE and UPDATE OR REPLACE delete every row the new one collides with, and SQLite counts none of the rows they delete, so neither `{ rows }` nor the server can see them
+  = help: write an upsert, which changes the one row it names, and say its row: `db.execute("INSERT INTO stock (id, n) VALUES (?1, ?2) ON CONFLICT (id) DO UPDATE SET n = excluded.n", [ctx.id, n], { rows: 1 });`
 ```
 
 ## `query_all_without_limit`
@@ -2742,7 +2795,7 @@ error[sql_randomness_drawn]: a handler's SQL draws randomness
   |
   = in: [prefetch] .get_order
   = why: a handler run again on the same action (a live page, a replay, a test) must give the same answer, and a write run again from the log must write the same row; the server refuses this SQL too
-  = help: draw it with `ctx.random` and pass it as a parameter: `db.execute("INSERT INTO codes (code) VALUES (?1)", [ctx.random.int("code", 1000000)])`. For rows in a random order, read them and choose with `ctx.random` in the [handle]
+  = help: draw it with `ctx.random` and pass it as a parameter: `db.execute("INSERT INTO codes (code) VALUES (?1)", [ctx.random.int("code", 1000000)], {})`. For rows in a random order, read them and choose with `ctx.random` in the [handle]
 ```
 
 ## `sql_values_count`
@@ -2882,7 +2935,7 @@ error[client_hole_in_plain_script]: a server value in a script that is not a sig
   |                                                      ^^^^^^^^^^^ a server value here
   |
   = why: a script's text is code, or data its reader parses, and HTML escaping makes a value safe in neither: in a plain script the value runs as code, and in a data script (`application/json`) a quote in it ends the string
-  = help: send it as a signal's first value, `sig name = ${value(...)};` in a `<script type="kissly">`, or in a quoted `data-` attribute
+  = help: send it as a signal's first value, `sig name = ${...};` in a `<script type="kissly">`, or in a quoted `data-` attribute
 ```
 
 ## `client_hole_unquoted`
@@ -3151,10 +3204,10 @@ error[client_value_outside_sig]: `value(...)` in an attribute
   |
 1 | export function render(ctx, page) {
 2 |   page.html(`<p title="${value(title)}">x</p>`, {});
-  |                        ^^^^^^^^^^^^^^^ the encoder for a script
+  |                        ^^^^^^^^^^^^^^^ the SDK has no `value`
   |
-  = why: `value` writes JSON for a `sig`'s first value: a string's own `"` ends the attribute, and the rest of it is read as attributes
-  = help: write the server value itself in the attribute, `title="${x}"`; `value` is for `sig x = ${value(x)};`
+  = why: `value` was the SDK's encoder of a signal's first value, which the build now writes itself; what it returned was JSON, whose own `"` ends an attribute
+  = help: write the server value itself in the attribute, `title="${x}"`, and take `value` out of the file's import
 ```
 
 ## `client_srcdoc`
@@ -3357,7 +3410,7 @@ error[client_hole_in_handler]: a server value inside a handler
   |                                    ^^^^^ in `onclick`
   |
   = why: a piece is compiled once for every request and found in the page by its text; with a server value in it, its text changes per request and no compiled function has it. In TypeScript a `${` of the client code's own opens such a value in the string
-  = help: put it in a `sig` (`sig x = ${value(x)};`) or in a `data-` attribute and read `this.dataset`; for the client code's own `${` write `\${`, and use `onclick` with fixed text
+  = help: put it in a `sig` (`sig x = ${x};`) or in a `data-` attribute and read `this.dataset`; for the client code's own `${` write `\${`, and use `onclick` with fixed text
 ```
 
 ## `client_hole_in_binding`
@@ -3373,7 +3426,7 @@ error[client_hole_in_binding]: a server value inside `{{ }}`
   |                           ^^^^^^^ a server value here
   |
   = why: a piece is compiled once for every request and found in the page by its text; with a server value in it, its text changes per request and no compiled function has it
-  = help: put it in a `sig` (`sig x = ${value(x)};`) or in a `data-` attribute and read `this.dataset`
+  = help: put it in a `sig` (`sig x = ${x};`) or in a `data-` attribute and read `this.dataset`
 ```
 
 ## `client_hole_in_script`
@@ -3389,7 +3442,7 @@ error[client_hole_in_script]: a server value inside a signals script's code
   |                       ^^^^^^^^ a server value here
   |
   = why: a piece is compiled once for every request and found in the page by its text; with a server value in it, its text changes per request and no compiled function has it. In TypeScript a backtick or `${` of the client code's own ends the string or opens such a value
-  = help: put it in a `sig` (`sig x = ${value(x)};`) or in a `data-` attribute and read `this.dataset`; for the client code's own write \` and `\${`, or build that string with `+`
+  = help: put it in a `sig` (`sig x = ${x};`) or in a `data-` attribute and read `this.dataset`; for the client code's own write \` and `\${`, or build that string with `+`
 ```
 
 ## `client_hole_beside_binding`
@@ -3742,20 +3795,37 @@ error[client_sig_without_value]: a signal has no first value
   = help: write `sig n = value;`
 ```
 
-## `client_sig_encoder_required`
+## `client_sig_value_call`
 
-a signal's first value is a server value not written by the encoder.
+a signal's first value is written with `value(...)`.
 
 ```
-error[client_sig_encoder_required]: a signal's first value is a server value not written by the encoder
+error[client_sig_value_call]: a signal's first value is written with `value(...)`
  --> src/notes.ts:2:47
   |
 1 | export function render(ctx, page) {
-2 |   page.html(`<script type="kissly">sig body = ${note.body};</script>`, {});
-  |                                               ^^^^^^^^^^^^ `body` is not `value(...)`
+2 |   page.html(`<script type="kissly">sig body = ${value(note.body)};</script>`, {});
+  |                                               ^^^^^^^^^^^^^^^^^^^ `body` is given a call of `value`, which the SDK no longer has
   |
-  = why: the server's first values travel in the page as a JSON list; only `value()` writes a value as JSON a script element can hold (a `</script>` or a quote in the data would end the element or the string)
-  = help: write `sig body = ${value(...)};`
+  = why: the build encodes a signal's first value itself: it writes the value as JSON a script element can hold, so nothing is called for it. `value` was the SDK's function for that, and a function of your own named `value` is taken for it here
+  = help: write the value itself, and take `value` out of the file's import:
+          sig body = ${note.body};
+```
+
+## `client_sig_value_type`
+
+a signal's first value is not a string, a boolean or a number.
+
+```
+error[client_sig_value_type]: a signal's first value is not a string, a boolean or a number
+ --> src/notes.ts:2:50
+  |
+1 | export function render(ctx, page) {
+2 |   page.html(`<script type="kissly">sig title = ${null};</script>`, {});
+  |                                                  ^^^^ `title` cannot hold this
+  |
+  = why: a signal holds a string, a boolean or a finite number, and its first value travels in the page as one of those
+  = help: give `title` one of those: `""` for no text, or a boolean for whether there is one
 ```
 
 ## `client_sig_not_a_value`
@@ -3771,7 +3841,7 @@ error[client_sig_not_a_value]: a signal's first value is neither a literal nor t
   |                                            ^^^^^^^^^^ `t` is worked out
   |
   = why: a first value travels in the page as data and no code is run to make it; a signal holds a boolean, a number or a string
-  = help: write a literal, or the server's value: `sig t = ${value(...)};`, and work the rest out in a function
+  = help: write a literal, or the server's value: `sig t = ${...};`, and work the rest out in a function
 ```
 
 ## `client_sig_not_json`
@@ -4908,7 +4978,7 @@ error[db_method_unknown]: `db` has no call of this name here
   |
   = in: [prefetch] .get_order
   = why: the action would throw the first time it reached this line
-  = help: a [prefetch] and a [worker] read, `db.query(sql, values)` for one row and `db.queryAll(sql, values)` for a list; a [handle] writes, `db.execute(sql, values)`
+  = help: a [prefetch] and a [worker] read, `db.query(sql, values)` for one row and `db.queryAll(sql, values)` for a list; a [handle] writes, `db.execute(sql, values, options)`
 ```
 
 ## `db_not_called`
@@ -4926,7 +4996,7 @@ error[db_not_called]: `db` is used for something other than running SQL here
   = in: [handle] .add_order
   = why: the build checks SQL only where this function itself calls `db`: a function given `db` could paste a visitor's text into SQL, and nothing would say so
   = help: have the other function return values, and run the SQL here with them:
-          db.execute("INSERT INTO orders (id, note) VALUES (?1, ?2)", [ctx.id, note_of(ctx)]);
+          db.execute("INSERT INTO orders (id, note) VALUES (?1, ?2)", [ctx.id, note_of(ctx)], {});
 ```
 
 ## `db_not_named`
@@ -4955,7 +5025,7 @@ error[db_call_not_read]: a call of `db` is written so that the build cannot read
  --> src/orders.ts:3:3
   |
 2 | export function handle(ctx: HandleContext, db: WriteDb): string {
-3 |   db?.execute("DELETE FROM orders WHERE id = ?1", [ctx.id]);
+3 |   db?.execute("DELETE FROM orders WHERE id = ?1", [ctx.id], { rows: 1 });
   |   ^^ its SQL is not found
   |
   = in: [handle] .add_order
@@ -5074,7 +5144,7 @@ error[sql_two_statements]: one call holds two SQL statements
  --> src/orders.ts:3:52
   |
 2 | export function handle(ctx: HandleContext, db: WriteDb): string {
-3 |   db.execute("INSERT INTO orders (id) VALUES (?1); DELETE FROM drafts", [ctx.id]);
+3 |   db.execute("INSERT INTO orders (id) VALUES (?1); DELETE FROM drafts", [ctx.id], {});
   |                                                    ^^^^^^^^^^^^^^^^^^ this one would never run
   |
   = in: [handle] .add_order
@@ -5091,7 +5161,7 @@ error[handle_sql_returns_rows]: a [handle]'s write returns rows
  --> src/orders.ts:3:51
   |
 2 | export function handle(ctx: HandleContext, db: WriteDb): string {
-3 |   db.execute("INSERT INTO orders (id) VALUES (?1) RETURNING id", [ctx.id]);
+3 |   db.execute("INSERT INTO orders (id) VALUES (?1) RETURNING id", [ctx.id], {});
   |                                                   ^^^^^^^^^^^^ there is nobody to give the rows to
   |
   = in: [handle] .add_order
@@ -5108,7 +5178,7 @@ error[sql_column_required]: an INSERT leaves out a column that must have a value
  --> src/orders.ts:3:27
   |
 2 | export function handle(ctx: HandleContext, db: WriteDb): string {
-3 |   db.execute("INSERT INTO orders (id) VALUES (?1)", [ctx.id]);
+3 |   db.execute("INSERT INTO orders (id) VALUES (?1)", [ctx.id], {});
   |                           ^^^^^^ no value for `orders.created_at`
   |
   = in: [handle] .add_order

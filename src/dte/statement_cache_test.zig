@@ -474,7 +474,7 @@ test "statement cache: a kept SELECT * has the columns its table has now" {
     try testing.expect(!storage.in_transaction());
 }
 
-test "statement cache: expectRows counts a kept write's own rows" {
+test "statement cache: a write's rows count a kept write's own rows" {
     var storage = try storage_open(
         "CREATE TABLE a (x INTEGER PRIMARY KEY, n INTEGER); INSERT INTO a VALUES (1, 0), (2, 0);",
     );

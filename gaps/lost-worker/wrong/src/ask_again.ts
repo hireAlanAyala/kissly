@@ -21,7 +21,7 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 export function handle(ctx: HandleContext, db: WriteDb): string {
   for (const payment of ctx.prefetched.open) {
     db.execute("UPDATE payments SET state = 'asking', asked_at = ?2 WHERE id = ?1",
-      [payment.id, ctx.now]).expectRows(1);
+      [payment.id, ctx.now], { rows: 1 });
     worker.ask_card(payment.id, { key: payment.id });
   }
   return "ok";

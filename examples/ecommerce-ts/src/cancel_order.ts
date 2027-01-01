@@ -32,7 +32,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   if (order.payment_status === "paid") return "order_paid";
   if (order.payment_status === "charging") return "payment_charging";
   if (order.payment_status === "unknown") return "payment_unknown";
-  db.execute("UPDATE orders SET status = ?2 WHERE id = ?1", [ctx.id, "cancelled"]).expectRows(1);
+  db.execute("UPDATE orders SET status = ?2 WHERE id = ?1", [ctx.id, "cancelled"], { rows: 1 });
   assert(ctx.prefetched.items.length <= order_products_max);
   // Its stock goes back, saved together with the order's end: an order
   // ends once, so its stock goes back once. A deleted product keeps its
@@ -42,7 +42,8 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
     db.execute(
       "UPDATE products SET inventory = inventory + ?2, version = version + 1 WHERE id = ?1",
       [item.product_id, item.quantity],
-    ).expectRows("any");
+      { rows: "any" },
+    );
   }
   return "ok";
 }
@@ -57,5 +58,4 @@ export function render(ctx: RenderContext, page: Page): void {
     case "payment_charging": page.html('<div class="error">The payment is being taken: try again in a moment</div>', {}); return;
     case "payment_unknown": page.html('<div class="error">It is not known whether the payment went through: try the payment again first</div>', {}); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

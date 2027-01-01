@@ -233,11 +233,11 @@ function assertEq(actual: unknown, expected: unknown, msg: string): void {
       { kind, user: idBytes(named, "handle.session_user") };
     const writes: Write[] = [];
     for (let i = 0; named.has(`handle.writes[${i}].sql`); i++) {
-      const write = new Write(text(named, `handle.writes[${i}].sql`),
-        valuesOf(named, `handle.writes[${i}].parameters`).map(asParam), "db.execute");
       const rowsKind = named.get(`handle.rows[${i}].kind`)!.value;
-      if (rowsKind !== 0) write.expectRows(rowsKind === 2 ? "any" : named.get(`handle.rows[${i}].count`)!.value);
-      writes.push(write);
+      const rows = rowsKind === 0 ? undefined : rowsKind === 2 ? "any" :
+        named.get(`handle.rows[${i}].count`)!.value;
+      writes.push(new Write(text(named, `handle.writes[${i}].sql`),
+        valuesOf(named, `handle.writes[${i}].parameters`).map(asParam), rows));
     }
     const dispatches: Dispatch[] = [];
     for (let i = 0; named.has(`handle.dispatches[${i}].name`); i++) {

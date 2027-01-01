@@ -34,7 +34,7 @@ failed: complete_order: an `assert` in it did not hold
 
 - an error thrown, or an `assert` that did not hold
 - a `route` that ends without a `return`
-- a write the database refused: a `CHECK`, a `UNIQUE`, an `.expectRows`
+- a write the database refused: a `CHECK`, a `UNIQUE`, its `rows`
 - a limit passed: [too many writes](reference-limits.md)
 - a handler that ended its process, never answered, or answers otherwise
   when asked the same again

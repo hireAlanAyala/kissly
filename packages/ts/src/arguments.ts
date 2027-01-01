@@ -49,6 +49,28 @@ export function parametersRefusal(
     `value: ${name}(sql, [value]), or ${name}(sql, []) with none`;
 }
 
+/** Why a write, given as `name(sql, parameters, options)`, is refused
+ *  for its shape, or null: three arguments, the parameters one list.
+ *  What the options hold is `writeOptionsRefusal`'s (answer.ts). A call
+ *  with two arguments is the write as it was before its rows were an
+ *  option, so the refusal shows both lines. */
+export function writeRefusal(name: string, given: number, parameters: unknown): string | null {
+  const write = `${name}(sql, [value], {}), or ${name}(sql, [value], { rows: 1 }) for a write ` +
+    "that says its rows (in place of `.expectRows(1)`)";
+  if (given !== write_arguments_count) {
+    return `${name}(sql, parameters, options): given ${given} arguments; it takes ` +
+      `${write_arguments_count}, the options always given: ${write}`;
+  }
+  if (!Array.isArray(parameters)) {
+    return `${name}(sql, parameters, options): its parameters are ${described(parameters)}. ` +
+      `The parameters are one list, ?1 its first value: ${write}`;
+  }
+  return null;
+}
+
+/** A write takes three: its SQL, its parameters and its options. */
+const write_arguments_count = 3;
+
 function described(value: unknown): string {
   if (value === null) return "null";
   if (value instanceof Uint8Array) return "bytes";

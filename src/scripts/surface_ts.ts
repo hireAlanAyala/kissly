@@ -32,7 +32,7 @@ import type { Argument, Call, Surface } from "./surface_check.js";
 
 /** The list's name of each type a developer is given an object of. */
 const objects: Record<string, string> = {
-  Page: "page", PrefetchDb: "prefetch_db", WriteDb: "write_db", WriteRows: "write_rows",
+  Page: "page", PrefetchDb: "prefetch_db", WriteDb: "write_db",
   ReadDb: "worker_db", Workers: "worker", Actions: "action", Random: "random",
   Pack: "pack",
 };

@@ -22,6 +22,6 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   if (!product) return "not_found";
   if (product.image_status !== "processing") return "ignored";
   if (product.image_url !== failure.data.url) return "ignored";
-  db.execute("UPDATE products SET image_status = 'failed' WHERE id = ?1", [ctx.id]).expectRows(1);
+  db.execute("UPDATE products SET image_status = 'failed' WHERE id = ?1", [ctx.id], { rows: 1 });
   return "ok";
 }

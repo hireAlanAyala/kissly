@@ -175,7 +175,7 @@ machine." The order the owner set, with where each is written down:
    |---|---|
    | 2 Route | the piece's list; of it, two routes on one address are refused (`route_shared`) and `body` is `data`. The rest was not checked again on 2026-12-25 |
    | 3 Prefetch | a required limit on lists |
-   | 4 Handle | write ownership (literal SQL and `.expectRows` are built) |
+   | 4 Handle | write ownership (literal SQL and the rows a write changes are built) |
    | 6 Render | the render is rewritten (`page`); escaping is deferred past the alpha (owner, 2026-12-24) |
    | 8 Time and randomness | rulings 1 to 5 (of 4, UTC is built; the locale is not decided); a way to tell production from development |
    | 9 Assertions and helpers | rulings 1 to 4 are built (2026-12-25); ruling 5, a crash in development, is not settled |
@@ -354,7 +354,8 @@ first.
 Ruled on 2026-12-22 (`docs/plans/audit-build-1.md`, "Ruled by the
 owner"): a route's returned `params` goes; the build refuses a status
 that is not `ok` after a write unless marked; a write's row
-expectation is required, `.expectRows(n)`.
+expectation is required (since 2026-12-31 an option of the write,
+`{ rows: n }`).
 
 **Parked: a write's reference made by the server** when it renders
 the form, one commit per reference (ruled), so a write sent twice by

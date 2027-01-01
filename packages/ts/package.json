@@ -10,7 +10,8 @@
     "framework-codegen": "src/bin/framework-codegen.ts"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./build": "./src/build.ts"
   },
   "files": ["src", "native/dist", "README.md"],
   "engines": { "node": ">=22" },

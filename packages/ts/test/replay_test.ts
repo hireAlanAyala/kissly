@@ -58,7 +58,7 @@ const phases = table<any>({
   echo: {
     ...unrouted,
     handle: (ctx: any, db: any) => {
-      db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", [ctx.id, ctx.data.name]);
+      db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", [ctx.id, ctx.data.name], {});
       return "ok";
     },
     render: (ctx: any, page: any) => page.html(`<p>${ctx.data.name} at ${ctx.now}</p>`, {}),
@@ -81,7 +81,7 @@ const phases = table<any>({
         [ctx.id, ctx.data.worker]),
     }),
     handle: (ctx: any, db: any) => {
-      db.execute("UPDATE notes SET state = ?1 WHERE id = ?2", [ctx.data.ended, ctx.id]);
+      db.execute("UPDATE notes SET state = ?1 WHERE id = ?2", [ctx.data.ended, ctx.id], { rows: 1 });
       return "ok";
     },
   },

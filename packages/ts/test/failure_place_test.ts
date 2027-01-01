@@ -38,7 +38,7 @@ export const address = () => { throw new Error("Failed to parse URL from undefin
 export const long = () => { throw new Error("é".repeat(5000)); };
 export const row = (ctx: any) => { ctx.prefetched.item.name; };
 export const list = (ctx: any) => { ctx.prefetched.item.map((item: any) => item.name); };
-export const sdk = (_ctx: any, db: any) => { db.execute("DELETE FROM t WHERE id = ?1", [undefined]); };
+export const sdk = (_ctx: any, db: any) => { db.execute("DELETE FROM t WHERE id = ?1", [undefined], { rows: "any" }); };
 export const returns = () => ({ stat: "ok" });
 export const leaves = () => { later(); return "ok"; };
 async function later() { throw new Error("late"); }

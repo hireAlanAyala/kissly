@@ -162,7 +162,7 @@ pub fn example_sdk(kind: Kind) ?Example {
         .db_call_not_read => .{
             .path = path,
             .source = handle ++ "  db?.execute(\"DELETE FROM orders WHERE id = ?1\", " ++
-                "[ctx.id]);\n",
+                "[ctx.id], { rows: 1 });\n",
             .at = "db",
             .after = "{\n  ",
             .in = "[handle] .add_order",
@@ -222,21 +222,21 @@ pub fn example_sql(kind: Kind) ?Example {
         .sql_two_statements => .{
             .path = path,
             .source = handle ++ "  db.execute(\"INSERT INTO orders (id) VALUES (?1); " ++
-                "DELETE FROM drafts\", [ctx.id]);\n",
+                "DELETE FROM drafts\", [ctx.id], {});\n",
             .at = "DELETE FROM drafts",
             .in = "[handle] .add_order",
         },
         .handle_sql_returns_rows => .{
             .path = path,
             .source = handle ++ "  db.execute(\"INSERT INTO orders (id) VALUES (?1) " ++
-                "RETURNING id\", [ctx.id]);\n",
+                "RETURNING id\", [ctx.id], {});\n",
             .at = "RETURNING id",
             .in = "[handle] .add_order",
         },
         .sql_column_required => .{
             .path = path,
             .source = handle ++
-                "  db.execute(\"INSERT INTO orders (id) VALUES (?1)\", [ctx.id]);\n",
+                "  db.execute(\"INSERT INTO orders (id) VALUES (?1)\", [ctx.id], {});\n",
             .at = "orders",
             .after = "INSERT ",
             .in = "[handle] .add_order",

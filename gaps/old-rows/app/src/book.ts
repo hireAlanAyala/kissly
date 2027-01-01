@@ -5,7 +5,9 @@ import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleCont
 // [route] .book
 // match POST /bookings/:id
 export function route(req: RouteRequest): RouteResult | null {
-  const { days_ahead } = JSON.parse(req.body);
+  let sent;
+  try { sent = JSON.parse(req.body); } catch { return null; }
+  const { days_ahead } = sent ?? {};
   if (!Number.isInteger(days_ahead) || days_ahead < 1 || days_ahead > 365) return null;
   return { id: req.params.id, data: { days_ahead } };
 }
@@ -19,7 +21,7 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 export function handle(ctx: HandleContext, db: WriteDb): string {
   if (ctx.prefetched.booking) return "booked_before";
   db.execute("INSERT INTO bookings (id, starts_at, paid_cents, terms) VALUES (?1, ?2, 8000, 2)",
-    [ctx.id, ctx.now + ctx.data.days_ahead * 86400000]).expectRows(1);
+    [ctx.id, ctx.now + ctx.data.days_ahead * 86400000], { rows: 1 });
   return "ok";
 }
 
@@ -29,5 +31,4 @@ export function render(ctx: RenderContext, page: Page): void {
     case "ok": page.html(`<p id="booking">Booked.</p>`, {}); return;
     case "booked_before": page.html(`<p id="booking">This booking was made already.</p>`, {}); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

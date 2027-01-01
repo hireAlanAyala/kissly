@@ -788,7 +788,7 @@ pub const CallTag = enum(u8) {
 /// Version 18 is the rows a write expects: after the write count, each
 /// write's `RowsKind` and count (`rows_expectation_size`), which the
 /// server compares with SQLite's count of the rows the statement
-/// changed (`.expectRows`).
+/// changed (its `rows` option).
 /// Version 19 is a render's list: after the dispatches, the items a
 /// render returned (`ItemKind`: html, js, signals), each with its kind
 /// and length, at most `items_max`, nothing after the last; no longer
@@ -3480,7 +3480,7 @@ comptime {
 }
 
 /// What a write of a handle answer says of the rows it changes
-/// (`.expectRows`), checked against SQLite's count of the rows the
+/// (its `rows` option), checked against SQLite's count of the rows the
 /// statement changed, in the transaction (`storage.zig`,
 /// `WriteView.execute_raw`). Its count is zero but for `exactly`; any
 /// other byte, or a count beside another kind, breaks the protocol.

@@ -14,6 +14,6 @@ export function handle(ctx: HandleContext, db: WriteDb) {
   const payment = known[ctx.data.status];
   if (!payment) return "still_open";
   db.execute("UPDATE orders SET payment = ?2 WHERE id = ?1",
-    [ctx.id, payment]).expectRows(1);
+    [ctx.id, payment], { rows: 1 });
   return "ok";
 }

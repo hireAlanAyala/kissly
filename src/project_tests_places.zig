@@ -168,8 +168,8 @@ const buy_source =
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
     \\  db.execute(
     \\    "INSERT INTO items (id, name, created_at) VALUES (?1, 'waits for the bank', ?2)",
-    \\    [ctx.id, ctx.now],
-    \\  ).expectRows(1);
+    \\    [ctx.id, ctx.now], { rows: 1 },
+    \\  );
     \\  worker.charge_card(ctx.id, {});
     \\  return "ok";
     \\}
@@ -229,8 +229,8 @@ const charge_card_source =
     \\
     \\// [handle] .charged
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
-    \\  db.execute("UPDATE items SET name = ?1 WHERE id = ?2", [ctx.data.name, ctx.id])
-    \\    .expectRows(1);
+    \\  db.execute("UPDATE items SET name = ?1 WHERE id = ?2",
+    \\      [ctx.data.name, ctx.id], { rows: 1 });
     \\  return "ok";
     \\}
     \\
@@ -239,7 +239,7 @@ const charge_card_source =
     \\
     \\// [handle] .charge_failed
     \\export function handle_failed(ctx: HandleContext, db: WriteDb): string {
-    \\  db.execute("UPDATE items SET name = 'not charged' WHERE id = ?1", [ctx.id]).expectRows(1);
+    \\  db.execute("UPDATE items SET name = 'not charged' WHERE id = ?1", [ctx.id], { rows: 1 });
     \\  return "ok";
     \\}
     \\
@@ -264,8 +264,8 @@ const send_code_source =
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
     \\  db.execute(
     \\    "INSERT INTO items (id, name, created_at) VALUES (?1, 'code sent to ' || ?1, ?2)",
-    \\    [ctx.id, ctx.now],
-    \\  ).expectRows(1);
+    \\    [ctx.id, ctx.now], { rows: 1 },
+    \\  );
     \\  return "ok";
     \\}
     \\

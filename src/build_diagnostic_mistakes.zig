@@ -138,7 +138,8 @@ pub const texts_sdk = .{
         "no `db.{name}` in this phase",
         "the action would throw the first time it reached this line",
         "a [prefetch] and a [worker] read, `db.query(sql, values)` for one row and " ++
-            "`db.queryAll(sql, values)` for a list; a [handle] writes, `db.execute(sql, values)`",
+            "`db.queryAll(sql, values)` for a list; a [handle] writes, `db.execute(sql, " ++
+            "values, options)`",
     ),
     .db_not_called = error_text(
         "`db` is used for something other than running SQL here",

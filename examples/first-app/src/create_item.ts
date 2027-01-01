@@ -6,7 +6,9 @@ import type { RouteRequest, RouteResult, HandleContext, WriteDb, RenderContext, 
 // [route] .create_item
 // match POST /items/:id
 export function route(req: RouteRequest): RouteResult | null {
-  const { name } = JSON.parse(req.body);
+  let sent;
+  try { sent = JSON.parse(req.body); } catch { return null; }
+  const { name } = sent ?? {};
   // Pasted text can carry a control character, which no page may hold.
   const text = String(name ?? "").replace(/[\x00-\x1f\x7f]/g, " ").trim();
   return { id: req.params.id, data: { name: text } };
@@ -27,7 +29,8 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   db.execute(
     "INSERT OR IGNORE INTO items (id, name, created_at) VALUES (?1, ?2, ?3)",
     [ctx.id, ctx.data.name, ctx.now],
-  ).expectRows("any");
+    { rows: "any" },
+  );
   return "ok";
 }
 
@@ -47,5 +50,4 @@ export function render(ctx: RenderContext, page: Page): void {
       page.sig({ message: "A name is at most 100 characters." });
       return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

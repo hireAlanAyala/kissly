@@ -32,7 +32,7 @@ export function prefetch(ctx, db) {
 // [handle] .transfer_inventory
 export function handle(ctx, db) {
   if (ctx.prefetched.source.inventory < ctx.data.quantity) return "insufficient_inventory";
-  db.execute("UPDATE products SET inventory = inventory - ?2 WHERE id = ?1", [ctx.id, ctx.data.quantity]).expectRows(1);
+  db.execute("UPDATE products SET inventory = inventory - ?2 WHERE id = ?1", [ctx.id, ctx.data.quantity], { rows: 1 });
   return "ok";
 }
 
@@ -78,7 +78,7 @@ export function prefetch(ctx, db) {
 ```ts
 // [handle] .complete_order
 export function handle(ctx, db) {
-  db.execute("UPDATE orders SET status = 'confirmed' WHERE id = ?1", [ctx.id]).expectRows(1);
+  db.execute("UPDATE orders SET status = 'confirmed' WHERE id = ?1", [ctx.id], { rows: 1 });
   return "ok";
 }
 
@@ -123,7 +123,7 @@ async function order() {
 ```ts
 // [handle] .create_order
 export function handle(ctx, db) {
-  db.execute("INSERT INTO orders (id, total_cents) VALUES (?1, ?2)", [ctx.id, total]);
+  db.execute("INSERT INTO orders (id, total_cents) VALUES (?1, ?2)", [ctx.id, total], {});
   return "ok";
 }
 // render: ctx.id is the order's id
@@ -146,8 +146,8 @@ export function prefetch(ctx, db) {
 // [handle] .create_order
 export function handle(ctx, db) {
   const number = ctx.prefetched.counter.value + 1;
-  db.execute("UPDATE counters SET value = ?1 WHERE name = 'order_number'", [number]).expectRows(1);
-  db.execute("INSERT INTO orders (id, number, total_cents) VALUES (?1, ?2, ?3)", [ctx.id, number, total]);
+  db.execute("UPDATE counters SET value = ?1 WHERE name = 'order_number'", [number], { rows: 1 });
+  db.execute("INSERT INTO orders (id, number, total_cents) VALUES (?1, ?2, ?3)", [ctx.id, number, total], {});
   return "ok";
 }
 
@@ -178,7 +178,7 @@ export function prefetch(ctx, db) {
 // [handle] .create_collection
 export function handle(ctx, db) {
   if (ctx.prefetched.existing) return "name_taken";
-  db.execute("INSERT INTO collections (id, name) VALUES (?1, ?2)", [ctx.id, ctx.data.name]);
+  db.execute("INSERT INTO collections (id, name) VALUES (?1, ?2)", [ctx.id, ctx.data.name], {});
   return "ok";
 }
 ```
@@ -300,7 +300,7 @@ Otherwise the call rejects, and the error says one thing:
   not known, and read the page again to see.
 
 ```html
-<script type="kissly">sig shown = ${value(task.list)};
+<script type="kissly">sig shown = ${task.list};
 sig saving = false;
 sig said = "";
 async function move(list) {

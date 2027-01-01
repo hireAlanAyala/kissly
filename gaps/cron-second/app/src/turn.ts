@@ -19,11 +19,11 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 // [handle] .turn
 export function handle(ctx: HandleContext, db: WriteDb): string {
   for (const wait of ctx.prefetched.over) {
-    db.execute("UPDATE waits SET state = 'over' WHERE id = ?1", [wait.id]).expectRows(1);
+    db.execute("UPDATE waits SET state = 'over' WHERE id = ?1", [wait.id], { rows: 1 });
   }
   for (const wait of ctx.prefetched.next) {
     db.execute("UPDATE waits SET state = 'offered', ends_at = ?2 WHERE id = ?1",
-      [wait.id, ctx.now + 120000]).expectRows(1);
+      [wait.id, ctx.now + 120000], { rows: 1 });
   }
   return "ok";
 }

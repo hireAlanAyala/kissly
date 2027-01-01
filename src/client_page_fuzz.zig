@@ -72,7 +72,7 @@ const fragments_max = 12;
 /// test makes as hostile to a script as it can), whatever the rest of
 /// the page is. Its handler is no `click`: the test takes any
 /// `data-k-h-click` for the visitor's.
-const client_literal = "`<script type=\"kissly\">sig n = 0; sig first = ${value(w)};</script>" ++
+const client_literal = "`<script type=\"kissly\">sig n = 0; sig first = ${w};</script>" ++
     "<button oninput=\"n++\">{{n}}</button>`";
 
 const names = [_][]const u8{
@@ -607,7 +607,7 @@ fn files_write(
         null;
     // Where the helper's part of the page begins.
     const cut = if (helper_path == null) pieces.len else prng.int_inclusive(usize, pieces.len);
-    try render.out.appendSlice(arena, "import { esc, value } from \"kissly\";\n");
+    try render.out.appendSlice(arena, "import { esc } from \"kissly\";\n");
     if (helper_path) |path| {
         try render.out.writer(arena).print("import {{ part }} from \"../{s}\";\n", .{path});
     }
