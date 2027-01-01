@@ -109,6 +109,7 @@ comptime {
     _ = @import("project_tools.zig");
     _ = @import("start_address.zig");
     _ = @import("check_none.zig");
+    _ = @import("compiler_said.zig");
     _ = @import("command_error.zig");
     _ = @import("error_texts_test.zig");
     _ = @import("error_texts_unnamed_test.zig");

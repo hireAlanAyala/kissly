@@ -25,10 +25,9 @@ const builtin = @import("builtin");
 const product = @import("product.zig");
 const command_error = @import("command_error.zig");
 const assert = std.debug.assert;
+const compiler_said = @import("compiler_said.zig");
 
 const XzStreamType = @import("xz_stream.zig").XzStreamType;
-
-const stdx = @import("stdx");
 
 const log = std.log.scoped(.toolchain);
 
@@ -558,12 +557,13 @@ pub fn server_build(arena: std.mem.Allocator, options: struct {
     }
 }
 
-/// Run it to its end. What it says of an action names the developer's own
-/// file, and not the copy that was compiled.
+/// Run it to its end. What it says of an action is the developer's to read
+/// (`compiler_said.zig`).
 fn compiler_wait(arena: std.mem.Allocator, child: *std.process.Child) !std.process.Child.Term {
     try child.spawn();
     if (child.stderr) |said| {
         const stderr = std.io.getStdErr().writer();
+        var filter: compiler_said.Filter = .{ .arena = arena };
         var line: std.ArrayListUnmanaged(u8) = .empty;
         var buffer: [16 * 1024]u8 = undefined;
         while (true) {
@@ -576,10 +576,14 @@ fn compiler_wait(arena: std.mem.Allocator, child: *std.process.Child) !std.proce
                 last + 1
             else
                 continue;
-            stdx.copied_path.write(stderr, line.items[0..end]) catch {};
+            filter.lines(stderr, line.items[0..end]) catch {};
             line.replaceRangeAssumeCapacity(0, end, "");
             if (size == 0) break;
         }
+        const term = try child.wait();
+        const failed = term != .Exited or term.Exited != 0;
+        filter.end(stderr, failed) catch {};
+        return term;
     }
     return child.wait();
 }

@@ -97,6 +97,20 @@ fails at its first run, which names the cure.
 Under `dev`: a failed `assert` is said by the server that stops, and by
 `dev`, which says that it stopped.
 
+Met by making a newcomer's mistakes in a new project of each language,
+2027-01-01:
+- A brace that is not closed: the error is at the end of the file, and
+  does not name the brace that was opened.
+- A misspelt status in TypeScript is two errors for one mistake: the
+  status with no branch, and the branch with no status.
+- A misspelt variable or a missing import in TypeScript builds, and is
+  said at the first visit. `npx tsc --noEmit` says it before.
+- In a Zig project, a failure's words are still JavaScript's: "it threw",
+  `db.queryAll`, `keep: true` (`failure_words.zig`).
+- In a Zig project, the build lets through what it refuses in TypeScript:
+  a `LIMIT` that is missing, `INSERT OR REPLACE`, an `unixepoch()` in a
+  condition, a `var` at the top of a file.
+
 Left as they are, being rare or the language's: a misspelt field of
 `data` (types), `undefined` written into a page, a script from another
 site, an `await` at the top of a file that never ends, a byte order mark

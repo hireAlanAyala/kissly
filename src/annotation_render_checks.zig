@@ -88,7 +88,10 @@ pub fn check(
                 if (std.mem.eql(u8, name, status)) break true;
             } else returned.len == 1;
             if (shown) continue;
-            missing_say(diagnostics, handle, render, files, status);
+            var meant: Nearest = .init(status);
+            names = .{ .body = body, .patterns = adapter.render_patterns };
+            while (names.next()) |name| meant.offer(name);
+            try missing_say(allocator, diagnostics, handle, render, files, status, meant.one());
         }
         return;
     }
@@ -109,7 +112,12 @@ pub fn check(
             if (!status_test.covers) continue;
             if (std.mem.eql(u8, status_test.name(content), status)) break true;
         } else returned.len == 1;
-        if (!covered) missing_say(diagnostics, handle, render, files, status);
+        if (covered) continue;
+        var meant: Nearest = .init(status);
+        for (tests) |status_test| {
+            if (status_test.covers) meant.offer(status_test.name(content));
+        }
+        try missing_say(allocator, diagnostics, handle, render, files, status, meant.one());
     }
     if (!read.read_whole) return;
     for (tests) |status_test| {
@@ -151,22 +159,33 @@ fn statuses_returned(read: Handle, files: []const CodeRecord) StatusSet {
     return returned;
 }
 
+/// `meant`: the status the render has a branch for that is near this one,
+/// which may be a misspelling of it, whether or not the handle returns the
+/// other too: it can have two returns of one status, and one misspelt.
 fn missing_say(
+    allocator: std.mem.Allocator,
     diagnostics: *Diagnostics,
     handle: Annotation,
     render: Annotation,
     files: []const CodeRecord,
     status: []const u8,
-) void {
+    meant: ?[]const u8,
+) !void {
     const related = switch (handle.binding) {
         .function => scanner.status_returned(handle, files[handle.file_index].code, status),
         .none, .skipped, .refused => null,
     };
-    diagnostics.add(diagnostic.make(.render_status_missing, render.file_index, render.span, .{
+    var said = diagnostic.make(.render_status_missing, render.file_index, render.span, .{
         .annotation = render.span,
         .name = status,
         .related = related,
-    }));
+    });
+    if (meant) |name| said.help_code = try std.fmt.allocPrint(
+        allocator,
+        "did you mean `{s}`? the render has a branch for it",
+        .{name},
+    );
+    diagnostics.add(said);
 }
 
 /// The name a render gives its first parameter, by which its status is
@@ -213,16 +232,35 @@ fn instead(buffer: []u8, name: []const u8, returned: *const StatusSet) []const u
 /// be named (`annotation_queries.near_find`). Null when there is none,
 /// or two as near: a guess is not named.
 fn near(name: []const u8, returned: *const StatusSet) ?[]const u8 {
-    var best: ?[]const u8 = null;
-    var best_distance: usize = @max(1, name.len / 3);
-    var ties = false;
-    for (0..returned.len) |index| {
-        const status = returned.get(index);
-        const away = annotation_queries.distance(name, status) orelse continue;
-        if (away > best_distance) continue;
-        ties = best != null and away == best_distance;
-        best = status;
-        best_distance = away;
-    }
-    return if (ties) null else best;
+    var nearest: Nearest = .init(name);
+    for (0..returned.len) |index| nearest.offer(returned.get(index));
+    return nearest.one();
 }
+
+/// Of the names offered, the one near `name`.
+const Nearest = struct {
+    name: []const u8,
+    best: ?[]const u8 = null,
+    best_distance: usize,
+    ties: bool = false,
+
+    fn init(name: []const u8) Nearest {
+        return .{ .name = name, .best_distance = @max(1, name.len / 3) };
+    }
+
+    fn offer(nearest: *Nearest, other: []const u8) void {
+        if (nearest.best) |best| {
+            // The same name again is no second one.
+            if (std.mem.eql(u8, best, other)) return;
+        }
+        const away = annotation_queries.distance(nearest.name, other) orelse return;
+        if (away > nearest.best_distance) return;
+        nearest.ties = nearest.best != null and away == nearest.best_distance;
+        nearest.best = other;
+        nearest.best_distance = away;
+    }
+
+    fn one(nearest: *const Nearest) ?[]const u8 {
+        return if (nearest.ties) null else nearest.best;
+    }
+};

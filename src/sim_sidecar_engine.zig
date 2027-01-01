@@ -493,10 +493,27 @@ test "engine: in development, a request its route turns away is told which actio
     ) != null);
     h.prepare_next_request();
 
-    // An address that is no action's names none, though it is declined.
+    // An address no action takes: those there are.
     h.io.inject_get(TestHarness.http_slot, "/nowhere/at/all");
     const none = h.wait_response() orelse return error.TestUnexpectedResult;
-    try std.testing.expectEqualStrings("invalid request\n", none.body);
+    try std.testing.expectStringStartsWith(
+        none.body,
+        "invalid request\nno action takes GET /nowhere/at/all\nthe addresses there are:\n  ",
+    );
+    const one = "\n  GET /products/:id is .get_product\n";
+    try std.testing.expect(std.mem.indexOf(u8, none.body, one) != null);
+    h.prepare_next_request();
+
+    // An address taken by another method: which, and no others.
+    h.io.inject_post(TestHarness.http_slot, path, "{}");
+    const method = h.wait_response() orelse return error.TestUnexpectedResult;
+    try std.testing.expectStringStartsWith(
+        method.body,
+        "invalid request\nno action takes POST " ++ path ++ "\n.",
+    );
+    const other = "\n.get_product takes GET, at this address\n";
+    try std.testing.expect(std.mem.indexOf(u8, method.body, other) != null);
+    try std.testing.expect(std.mem.indexOf(u8, method.body, "there are") == null);
     h.prepare_next_request();
 
     // A server users reach says no more than before.
@@ -504,6 +521,10 @@ test "engine: in development, a request its route turns away is told which actio
     h.io.inject_get(TestHarness.http_slot, path);
     const production = h.wait_response() orelse return error.TestUnexpectedResult;
     try std.testing.expectEqualStrings("invalid request\n", production.body);
+    h.prepare_next_request();
+    h.io.inject_get(TestHarness.http_slot, "/nowhere/at/all");
+    const nowhere = h.wait_response() orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqualStrings("invalid request\n", nowhere.body);
 }
 
 test "engine: an address whose id is none names its action in development, and only there" {

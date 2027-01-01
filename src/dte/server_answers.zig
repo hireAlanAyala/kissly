@@ -25,8 +25,10 @@
 
 const std = @import("std");
 const assert = std.debug.assert;
+const stdx = @import("stdx");
 const constants = @import("constants.zig");
 const failure_page = @import("failure_page.zig");
+const files = @import("files.zig");
 const http = @import("http.zig");
 const http_response = @import("http_response.zig");
 const client_wire = @import("client_wire.zig");
@@ -396,9 +398,11 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
         /// (`failure_page.declined_words`): `declined` as the handlers'
         /// process said it, or null where the server itself did. That is
         /// a route it runs (a Zig handler's), which returned null, or an
-        /// address that is an action's but for its `:id`. False, and
-        /// nothing done, in production and for an address that is no
-        /// action's.
+        /// address that is an action's but for its `:id`. An address that
+        /// is no action's is answered with those that are
+        /// (`address_unknown_respond`). False, and nothing done, in
+        /// production, for the engine's call of such an address, and for a
+        /// file's.
         pub fn declined_respond(
             server: *Server,
             conn: *Connection,
@@ -414,7 +418,14 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
                         .words = failure_page.declined_words(.returned_null),
                     };
                 }
-                const missed = Server.Failures.address_id_malformed(request) orelse return false;
+                const missed = Server.Failures.address_id_malformed(request) orelse {
+                    if (conn.client().engine() != null) return false;
+                    // A file, which no action serves: its own line says why
+                    // it is not there (`server_files.zig`).
+                    if (std.mem.startsWith(u8, request.path, files.assets_prefix)) return false;
+                    address_unknown_respond(server, conn);
+                    return true;
+                };
                 break :native Declined{
                     .action = @tagName(missed.operation),
                     .words = failure_page.declined_id_write(
@@ -457,6 +468,89 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
             }) catch unreachable; // A name is at most `name_max`, the words `declined_words_max`.
             server.respond(conn, 0, @intCast(response.len), .close);
             return true;
+        }
+
+        /// The most addresses a page names when none of them was asked
+        /// for. What it bounds: the page, in the send buffer with the
+        /// path. Why this number: a screen of them; the rest are counted.
+        const addresses_said_max = 32;
+
+        /// The most of a path that is said again.
+        const path_said_max = 256;
+
+        comptime {
+            const names = protocol.route_pattern_max + protocol.operation_name_max;
+            const line = path_said_max + names + 64;
+            assert((addresses_said_max + 4) * line <= http.send_buf_max);
+        }
+
+        /// In development, answer a request whose address no action takes:
+        /// with the action that takes it by another method, or else with
+        /// the addresses there are.
+        fn address_unknown_respond(server: *Server, conn: *Connection) void {
+            assert(server.failure_development != null);
+            const request = &conn.request.?;
+            assert(Server.native_route(request.method, request.path) == null);
+
+            const head_room = 128;
+            var stream = std.io.fixedBufferStream(conn.send_buf[head_room..]);
+            // Not a hot path: a developer's own request. All of it fits
+            // (`addresses_said_max`).
+            addresses_write(stream.writer(), request) catch unreachable;
+            const body_len = stream.getWritten().len;
+
+            var head_buf: [head_room]u8 = undefined;
+            const head = std.fmt.bufPrint(&head_buf, "HTTP/1.1 200 OK\r\n" ++
+                "Content-Type: text/plain\r\n" ++
+                "Content-Length: {d}\r\n" ++
+                "Connection: close\r\n" ++
+                "\r\n", .{body_len}) catch unreachable;
+            const offset = head_room - head.len;
+            stdx.copy_disjoint(.exact, u8, conn.send_buf[offset..head_room], head);
+            server.respond(conn, @intCast(offset), @intCast(head.len + body_len), .close);
+        }
+
+        fn addresses_write(writer: anytype, request: *const http.Request) !void {
+            const path = request.path[0..@min(request.path.len, path_said_max)];
+            try writer.print("invalid request\nno action takes {s} {s}{s}\n", .{
+                method_word(request.method),
+                path,
+                if (path.len < request.path.len) "..." else "",
+            });
+            var others: u32 = 0;
+            for (std.enums.values(http.Method)) |method| {
+                const match = Server.native_route(method, request.path) orelse continue;
+                assert(method != request.method);
+                others += 1;
+                try writer.print(".{s} takes {s}, at this address\n", .{
+                    @tagName(match.operation),
+                    method_word(method),
+                });
+            }
+            if (others > 0) return;
+
+            try writer.writeAll("the addresses there are:\n");
+            for (App.routes, 0..) |route, index| {
+                if (index == addresses_said_max) {
+                    try writer.print("  and {d} more\n", .{App.routes.len - index});
+                    break;
+                }
+                try writer.print("  {s} {s} is .{s}\n", .{
+                    method_word(route.method),
+                    route.pattern,
+                    @tagName(route.operation),
+                });
+            }
+            if (App.routes.len == 0) try writer.writeAll("  none\n");
+        }
+
+        fn method_word(method: http.Method) []const u8 {
+            return switch (method) {
+                .get => "GET",
+                .put => "PUT",
+                .post => "POST",
+                .delete => "DELETE",
+            };
         }
 
         /// The action whose route turned a request away, and how.
