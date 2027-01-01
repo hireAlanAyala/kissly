@@ -19,7 +19,7 @@ Kissly can also test your app on its own:
 - **Workloads:** you describe how your users behave, like signing up and adding todos, and simulation plays it out at scale.
 - **Seeds:** every simulated run comes from one number, so anything it finds plays back exactly.
 
-Your assertions are what these tools check against. Each `assert!` you write is a rule that every simulated user, every random input and every crash has to keep.
+Your assertions are what these tools check against. Each one you write is a rule that every simulated user, every random input and every crash has to keep.
 
 ## Around the clock
 
