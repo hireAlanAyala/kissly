@@ -1349,6 +1349,10 @@ const SeedRecord = struct {
 
     fn order_by_seed_duration(a: SeedRecord, b: SeedRecord) ?std.math.Order {
         assert(a.ok == b.ok);
+
+        // Duration is irrelevant for canaries, and it can obscure timestamp_start.
+        if (std.mem.eql(u8, a.fuzzer, "canary")) return null;
+
         if (a.ok) {
             // Passing seeds: prefer long durations -- near-timeouts might be interesting, and it
             // gives us a p100 for the fuzzer's runtime.
@@ -1915,6 +1919,53 @@ test "cfo: SeedRecord.merge" {
             \\    "seed_timestamp_start": 20,
             \\    "seed_timestamp_end": 20,
             \\    "seed": 1,
+            \\    "command": "fuzz canary",
+            \\    "branch": "main"
+            \\  }
+            \\]
+        ),
+    );
+
+    // A canary that took longer does not hide a newer one. Ours: TigerBeetle's mend (39a03d888)
+    // has no test.
+    try T.check(
+        &.{
+            .{
+                .commit_timestamp = 1,
+                .commit_sha = .{'1'} ** 40,
+                .fuzzer = "canary",
+                .ok = true,
+                .seed_timestamp_start = 10,
+                .seed_timestamp_end = 15,
+                .seed = 1,
+                .command = "fuzz canary",
+                .branch = "main",
+            },
+        },
+        &.{
+            .{
+                .commit_timestamp = 1,
+                .commit_sha = .{'1'} ** 40,
+                .fuzzer = "canary",
+                .ok = true,
+                .seed_timestamp_start = 20,
+                .seed_timestamp_end = 21,
+                .seed = 2,
+                .command = "fuzz canary",
+                .branch = "main",
+            },
+        },
+        snap(@src(),
+            \\[
+            \\  {
+            \\    "commit_timestamp": 1,
+            \\    "commit_sha": "1111111111111111111111111111111111111111",
+            \\    "fuzzer": "canary",
+            \\    "ok": true,
+            \\    "count": 2,
+            \\    "seed_timestamp_start": 20,
+            \\    "seed_timestamp_end": 21,
+            \\    "seed": 2,
             \\    "command": "fuzz canary",
             \\    "branch": "main"
             \\  }

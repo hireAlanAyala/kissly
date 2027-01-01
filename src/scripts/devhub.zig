@@ -137,7 +137,7 @@ fn devhub_metrics(shell: *Shell, cli_args: CLIArgs) !void {
     // --- Build-time and binary-size metrics ---
     //
     // Transplanted from TB lines 107–127. Debug build first, then a
-    // cache-cleared release build. Release build's binary is stat'd
+    // release build with a cache of its own, empty. Release build's binary is stat'd
     // for size. The SLA-tier benchmark later re-uses the release
     // install, so no wasted build work.
     //
@@ -160,8 +160,11 @@ fn devhub_metrics(shell: *Shell, cli_args: CLIArgs) !void {
 
     const build_time_ms, const executable_size_bytes = blk: {
         timer.reset();
-        try shell.project_root.deleteTree(".zig-cache");
-        try shell.exec_zig("build --release=safe install", .{});
+        // Principled divergence from TB, which gives the build a global cache of its own too:
+        // ours has the dependencies in the global one, and would time their download.
+        try shell.project_root.deleteTree(".zig-cache/tmp/devhub_cache");
+        try shell.exec_zig("build --release=safe install" ++
+            " --cache-dir .zig-cache/tmp/devhub_cache", .{});
         break :blk .{
             timer.read() / std.time.ns_per_ms,
             (try shell.cwd.statFile("zig-out/bin/server")).size,
