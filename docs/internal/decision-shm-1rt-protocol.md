@@ -45,6 +45,16 @@ space and `%20` alike, the first `q` of several. A query with characters that
 are not ASCII, or a value too long to send along, takes two trips; so does
 anything else made in `route` (a call, a join, a number).
 
+A Zig action is read the same way, on its syntax tree
+(`src/annotation_zig_plan.zig`), and only a query asked on every way through
+the prefetch is planned: one in a branch, after a return, or asked by a function
+the storage is given to takes two trips, and the build says which. Followed
+through a Zig `route`: `params.get("id")`, with `orelse "none"` or a return
+after it; `if (text.len > 0) text else "none"`; and a `[]const u8` field of the
+body as `std.json.parseFromSliceLeaky` or `parseFromSlice` read it. An id taken
+from the body is not: `ctx.id` is the id the text means, which may be written
+with dashes.
+
 ## Key findings (with data)
 
 ### 1. The sidecar was not the bottleneck — the number of calls was

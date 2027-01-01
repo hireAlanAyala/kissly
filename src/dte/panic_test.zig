@@ -8,6 +8,7 @@ const builtin = @import("builtin");
 const testing = std.testing;
 const posix = std.posix;
 
+const copied_path = @import("stdx").copied_path;
 const panic_bounded = @import("stdx").panic_bounded;
 
 const Stop = enum {
@@ -307,5 +308,28 @@ test "panic: a walk of the stack ends, whatever the frames point at" {
         for (stack.addresses[0..stack.count], 0..) |address, index| {
             try testing.expectEqual(0x1000 + index, address);
         }
+    }
+}
+
+test "copied path: the compiler's and a stack's, as the developer has them" {
+    const hash = "05aa96d273692aa3ee15e9b1b28100bd";
+    const copy = "/home/ada/zig-cache/o/" ++ hash ++ "/";
+    inline for (.{
+        .{ copy ++ "src/a.zig:3:7: error: x", "src/a.zig:3:7: error: x" },
+        .{ "\x1b[1m" ++ copy ++ "src/a.zig:3:7:\x1b[0m", "\x1b[1msrc/a.zig:3:7:\x1b[0m" },
+        .{
+            "  b: " ++ copy ++ "src/b/c.zig:1:1\n" ++ copy ++ "src/d.zig",
+            "  b: src/b/c.zig:1:1\nsrc/d.zig",
+        },
+        .{ "/cache//////o/" ++ hash ++ "/src/a.zig:1:2", "src/a.zig:1:2" },
+        // Not an action's: as they are.
+        .{ copy ++ "options.zig", copy ++ "options.zig" },
+        .{ "/o/src/a.zig /o/" ++ hash, "/o/src/a.zig /o/" ++ hash },
+        .{ "", "" },
+    }) |case| {
+        var buffer: [512]u8 = undefined;
+        var stream = std.io.fixedBufferStream(&buffer);
+        try copied_path.write(stream.writer(), case[0]);
+        try testing.expectEqualStrings(case[1], stream.getWritten());
     }
 }

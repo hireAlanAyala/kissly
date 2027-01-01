@@ -1,0 +1,15 @@
+test: a person votes for an item once
+
+ann POST /items/$milk {"name": "Milk"}
+    -> create_item ok
+ann POST /items/$milk/votes
+    -> add_vote ok
+    shows "You voted for Milk."
+ann POST /items/$milk/votes
+    -> add_vote already_voted
+    shows "You have already voted for Milk."
+
+bob POST /items/$milk/votes
+    -> add_vote ok
+expect SELECT count(*) FROM votes WHERE item_id = $milk
+    -> 2

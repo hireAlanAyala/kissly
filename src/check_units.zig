@@ -45,6 +45,13 @@ const look_ms = 50;
 /// What a project is told to write, and what a new one has.
 pub const command_example = "node --import tsx --test --test-reporter=spec \"src/**/*.test.ts\"";
 
+/// The same, of a project whose actions are Zig. `check` puts the compiler
+/// it builds with first on the PATH, so none has to be installed (`cli.zig`).
+pub const command_example_zig = "zig test src/price.zig";
+
+/// What the project's actions are written in.
+pub const Language = enum { typescript, zig };
+
 pub const Units = struct {
     end: End,
     /// Those that ran, when the command says it.
@@ -112,9 +119,9 @@ pub const Said = enum { passed, failed, refused };
 /// they ended: the last line of `check`. When tests were named they are
 /// not run, which is said, as `all` is false. By the program that plays
 /// the written tests, and by the CLI in a project that has none.
-pub fn run_say(allocator: std.mem.Allocator, all: bool) Said {
+pub fn run_say(allocator: std.mem.Allocator, all: bool, language: Language) Said {
     var stdout = std.io.bufferedWriter(std.io.getStdOut().writer());
-    const said = project_run(allocator, all, stdout.writer()) catch |err| {
+    const said = project_run(allocator, all, language, stdout.writer()) catch |err| {
         command_error.write(std.io.getStdErr().writer(), .units_failed, "the unit tests could " ++
             "not be run\n" ++
             "  = cause: {s}\n" ++
@@ -128,7 +135,12 @@ pub fn run_say(allocator: std.mem.Allocator, all: bool) Said {
     return said;
 }
 
-fn project_run(allocator: std.mem.Allocator, all: bool, writer: anytype) !Said {
+fn project_run(
+    allocator: std.mem.Allocator,
+    all: bool,
+    language: Language,
+    writer: anytype,
+) !Said {
     var arena_instance = std.heap.ArenaAllocator.init(allocator);
     defer arena_instance.deinit();
 
@@ -141,8 +153,11 @@ fn project_run(allocator: std.mem.Allocator, all: bool, writer: anytype) !Said {
         return .refused;
     };
     const command = (if (settings) |*found| found.unit_tests() else null) orelse {
-        try writer.writeAll("no unit tests: .framework names no command for them. " ++
-            "For those beside your functions, add `unit_tests = " ++ command_example ++ "`\n");
+        try writer.print("no unit tests: .framework names no command for them. " ++
+            "For those beside your functions, add `unit_tests = {s}`\n", .{switch (language) {
+            .typescript => command_example,
+            .zig => command_example_zig,
+        }});
         return .passed;
     };
     const units = try run(arena, environment, command, timeout_ms_default);
@@ -287,8 +302,9 @@ const Tail = struct {
 };
 
 /// How many tests ran, from the last line that says it as Node's test
-/// tool does, `# tests 12` or `ℹ tests 12`. Null when none does: another
-/// tool's, of which we say that we do not know.
+/// tool does, `# tests 12` or `ℹ tests 12`, or as Zig's, `All 12 tests
+/// passed.`. Null when none does: another tool's, of which we say that we
+/// do not know.
 fn tests_count(output: []const u8) ?u64 {
     var found: ?u64 = null;
     var lines = std.mem.splitScalar(u8, output, '\n');
@@ -296,6 +312,11 @@ fn tests_count(output: []const u8) ?u64 {
         for ([_][]const u8{ "# tests ", "ℹ tests " }) |start| {
             if (!std.mem.startsWith(u8, line, start)) continue;
             const number = std.mem.trimRight(u8, line[start.len..], " \r");
+            found = std.fmt.parseInt(u64, number, 10) catch continue;
+        }
+        const end = " tests passed.";
+        if (std.mem.startsWith(u8, line, "All ") and std.mem.endsWith(u8, line, end)) {
+            const number = line["All ".len .. line.len - end.len];
             found = std.fmt.parseInt(u64, number, 10) catch continue;
         }
     }
@@ -360,6 +381,7 @@ test "units: how the command ended is one line, and a failure shows what it prin
     const long = testing_timeout_ms;
     _ = try run_expect(long, "echo \"# tests 12\"; echo x >&2", "12 unit tests passed\n");
     _ = try run_expect(long, "echo 'ℹ tests 1'", "1 unit test passed\n");
+    _ = try run_expect(long, "echo 'All 4 tests passed.' >&2", "4 unit tests passed\n");
     _ = try run_expect(long, "echo '# tests 0'", "no unit test ran: `node t` found none\n");
     _ = try run_expect(long, "true", "unit tests passed, and `node t` did not say how many\n");
     _ = try run_expect(long, "echo '# tests 3'; echo $TZ >&2; printf last; exit 3", "# tests 3\n" ++

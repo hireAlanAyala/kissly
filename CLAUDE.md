@@ -187,6 +187,7 @@ node packages/client/test/deployment_measure.js  # a live page through caddy, an
 node packages/client/test/model_test.js 12345 3000  # the arrival model from a seed, 3000 runs
 node packages/client/test/pages_test.js zig-out/bin/fuzz 12345  # the pages test from a seed (after zig build)
 ./zig/zig build check -Dproject=examples/ecommerce-ts/framework/project.generated.zig  # the server for another project
+./zig/zig build test-zig-adapter  # the Zig sidecar (packages/zig/); test-adapter-replay: its answers against TypeScript's; zig-adapter-app -Dadapter-app=<folder> -Dadapter-app-scan=<folder>: an app's program
 ./zig/zig build test         # simulation tests (27 full-stack scenarios + PRNG fuzz, seeded)
 ./zig/zig build fuzz -- state_machine              # random seed
 ./zig/zig build fuzz -- state_machine 12345        # specific seed
@@ -195,6 +196,7 @@ node packages/client/test/pages_test.js zig-out/bin/fuzz 12345  # the pages test
 #
 # scan — validate handler annotations against the database schema
 ./zig/zig build scan -- examples/ecommerce-ts/src/  # validate annotations
+./zig/zig build scan -- <src>/ --project-zig=<file> --zig=process --actions-zig=<file>  # Zig actions in a program of their own: the table it imports
 #
 # reference — the guide's reference pages, written from the code, and the
 # check of the hand-written pages against it

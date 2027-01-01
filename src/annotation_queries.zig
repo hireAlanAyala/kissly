@@ -19,10 +19,13 @@
 //!   too, when its text says how many there are (`values_count`): the
 //!   server refuses a statement given another number than it has
 //!   parameters.
-//! - a Zig handler's `query`, `query_all` and `execute` with the SQL
-//!   written out as an argument. One that names a constant (`sql.orders.
-//!   insert`) is passed over: the scanner reads the file and does not
-//!   evaluate Zig. Its values are not counted.
+//! - a Zig handler's `query`, `query_all` and `execute`, and a Zig
+//!   [worker]'s reads, with the SQL written out as an argument: one
+//!   string, or what the build reads whole, several lines, pieces joined
+//!   by `++`, a constant of the file (`joined_check`). One that names a
+//!   constant of another file (`sql.orders.insert`) is passed over: the
+//!   scanner reads the file and does not evaluate Zig. Its values are not
+//!   counted.
 //!
 //! What preparing does not find: a value a constraint refuses, a name
 //! spelt right and meant otherwise, a row's column the handler reads
@@ -40,6 +43,7 @@ const migrations = @import("dte/migrations.zig");
 const scanner = @import("annotation_scanner.zig");
 const sql_calls = @import("annotation_sql.zig");
 const sqlite = @import("dte/sqlite.zig");
+const zig_phases = @import("annotation_zig_phases.zig");
 const c = sqlite.c;
 
 const Annotation = scanner.Annotation;
@@ -110,14 +114,15 @@ pub fn check(
                 .translate, .render, .cron => {},
             },
             .native => switch (ann.phase) {
-                .prefetch, .execute, .render => {
-                    checker.by = .handler;
+                .prefetch, .execute, .render, .worker => {
+                    checker.by = if (ann.phase == .worker) .worker else .handler;
                     var literals = NativeLiterals.init(content, function.body, prefix);
                     while (literals.next()) |start| {
                         try literal_check(&checker, ann, content, start, function.body.end, null);
                     }
+                    try joined_check(&checker, ann, content);
                 },
-                .translate, .worker, .cron => {},
+                .translate, .cron => {},
             },
         }
     }
@@ -242,11 +247,16 @@ const Statement = struct {
     offsets: []const u32,
     /// Past the literal's last byte: its closing quote.
     stop: u32,
+    /// The argument that names a text with no one place in the file,
+    /// one of several pieces or a constant: every part of it is said
+    /// there, and `offsets` is empty.
+    whole: ?Span = null,
 
     /// The part of the file that wrote these bytes of the value.
     fn span(statement: *const Statement, part: Span) Span {
         assert(part.start < part.end);
         assert(part.end <= statement.text.len);
+        if (statement.whole) |whole| return whole;
         const end = if (part.end < statement.text.len)
             statement.offsets[part.end]
         else
@@ -270,25 +280,49 @@ fn literal_check(
     const part = sql_calls.part_decode(content, start + 1, end, quote, &buffer, &offsets) catch
         return;
     if (part.substitution) return;
-    const text = buffer[0..part.len];
+    const statement: Statement = .{
+        .ann = ann,
+        .text = buffer[0..part.len],
+        .offsets = offsets[0..part.len],
+        .stop = @intCast(part.stop),
+    };
+    try statement_check(checker, &statement, values);
+}
+
+/// The SQL of a Zig lifecycle that is not one string in its call: several
+/// lines, pieces joined by `++`, a constant of the file. The build reads
+/// each whole (`zig_phases.text_read`), so each is held to the tables as a
+/// string is, and what is wrong in it is said at the call's argument.
+fn joined_check(checker: *Checker, ann: Annotation, content: []const u8) !void {
+    for (try zig_phases.statements_joined(checker.arena, &ann, content)) |joined| {
+        // Nothing, or more than the server takes: said where it is run.
+        if (joined.sql.len == 0 or joined.sql.len > sql_calls.text_max) continue;
+        const statement: Statement = .{
+            .ann = ann,
+            .text = joined.sql,
+            .offsets = &.{},
+            .stop = joined.argument.end,
+            .whole = joined.argument,
+        };
+        try statement_check(checker, &statement, null);
+    }
+}
+
+fn statement_check(checker: *Checker, statement: *const Statement, values: ?Values) !void {
+    const ann = statement.ann;
+    const text = statement.text;
     // Said already, each in its own words.
     if (sql_calls.statement_refused(ann.phase, text) != null) return;
     if (scanner.sql_names_reserved(text)) return;
 
-    const statement: Statement = .{
-        .ann = ann,
-        .text = text,
-        .offsets = offsets[0..part.len],
-        .stop = @intCast(part.stop),
-    };
     // SQLite prepares the first of two and says nothing of the second.
-    if (try second_say(checker, &statement)) return;
+    if (try second_say(checker, statement)) return;
     switch (try prepare(checker, checker.tables.made, text)) {
-        .failed => |failure| try failure_say(checker, &statement, failure),
+        .failed => |failure| try failure_say(checker, statement, failure),
         .parameters => |parameters| {
             if (ann.phase == .execute) {
-                try returning_say(checker, &statement);
-                try column_required_say(checker, &statement);
+                try returning_say(checker, statement);
+                try column_required_say(checker, statement);
             }
             const given = values orelse return;
             if (given.count == parameters) return;

@@ -55,6 +55,7 @@ const diagnostic = @import("build_diagnostic.zig");
 const scanner = @import("annotation_scanner.zig");
 const sql_reader = @import("annotation_sql.zig");
 const ts = @import("tree_sitter.zig");
+const zig_phases = @import("annotation_zig_phases.zig");
 
 const Annotation = scanner.Annotation;
 const FileRecord = scanner.FileRecord;
@@ -167,10 +168,22 @@ pub fn check(
     var uses: Uses = .{};
     var deletes: std.ArrayListUnmanaged(Uses.Delete) = .empty;
     for (files, 0..) |file, index| {
+        if (std.mem.endsWith(u8, file.path, ".zig")) {
+            // Its calls are held to their shapes by the compiler.
+            const use = try zig_phases.packs_use(arena, @intCast(index), file.content, annotations);
+            if (use.used) uses.pack = true;
+            for (use.deletes) |operation| try deletes.append(arena, .{
+                .file_index = @intCast(index),
+                .operation = operation,
+            });
+            continue;
+        }
         const language = client_closure.grammar_of(file.path) orelse continue;
         const tree = ts.parse(switch (language) {
             .typescript => ts.typescript(),
             .javascript => ts.javascript(),
+            // `grammar_of` names none for a Zig file.
+            .zig => unreachable,
         }, file.content) orelse return error.OutOfMemory;
         defer tree.deinit();
 

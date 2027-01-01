@@ -150,6 +150,16 @@ pub const SidecarChannel = struct {
     /// come: what it holds then is given back at the close
     /// (`sidecar_reaped_closed`).
     reaped: bool = false,
+    /// A worker process's last run failed, and was taken while the IO
+    /// had made this many passes (`IO.passes`): no run is given it
+    /// until the IO has passed once more
+    /// (`Workers.worker_channels_idle`). A process that leaves after a
+    /// failed run shuts its socket down before it stores the failure
+    /// (the core's `leave`), so the close is in the kernel before the
+    /// look that takes the failure, and the next pass reads it: the
+    /// channel is reset there, and the run that waits goes to another
+    /// process. A process that stays pays one pass, within a tick.
+    run_failed_pass: ?u64 = null,
 };
 
 /// What starts a process of a TypeScript project's handlers, in the

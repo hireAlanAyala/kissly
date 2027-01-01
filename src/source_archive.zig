@@ -29,8 +29,9 @@
 const std = @import("std");
 const assert = std.debug.assert;
 
-/// The build file a user's machine runs, and the root files of the two
-/// programs it builds: the server, and the one `kissly check` runs.
+/// The build file a user's machine runs, and the root files of the
+/// programs it builds: the server, the one `kissly check` runs, and that
+/// of a project's Zig actions.
 /// The `stdx` module is named in the build file, not imported by path,
 /// so it is a root too.
 const roots = [_][]const u8{
@@ -38,6 +39,15 @@ const roots = [_][]const u8{
     "src/main.zig",
     "src/check_main.zig",
     "src/dte/stdx/stdx.zig",
+    // The program of a project's Zig actions (`build_actions.zig`).
+    "packages/core/sidecar_core.h",
+    "packages/zig/fingerprint.zig",
+    "packages/zig/src/main.zig",
+    "packages/zig/src/root.zig",
+    "packages/zig/src/sdk.zig",
+    "packages/zig/src/build_only.zig",
+    "src/adapter_protocol.zig",
+    "src/sidecar_core.zig",
 };
 
 /// Reached through `@cImport` and `addCSourceFile`, which name no

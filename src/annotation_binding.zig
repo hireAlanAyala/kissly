@@ -825,9 +825,9 @@ pub fn phase_need(kind: OperationKind, phase: Phase) PhaseNeed {
 /// Every operation's phases against what its kind needs (`phase_need`):
 /// each it may not have, each it must have and has not, a cron's or a
 /// submitted operation's `[handle]` with no function, and a `[worker]`
-/// in a Zig file. `targets` are the operations the workers name
-/// (`worker_targets`), which make an operation with no route a
-/// submitted one. Each error is added to `diagnostics`. Where a cron's
+/// in Zig that runs in the server. `targets` are the operations the
+/// workers name (`worker_targets`), which make an operation with no
+/// route a submitted one. Each error is added to `diagnostics`. Where a cron's
 /// phases are written, its language, and how many crons there are is
 /// `cron_check`'s; what a worker may name is `worker_targets_check`'s.
 pub fn phases_check(
@@ -844,7 +844,7 @@ pub fn phases_check(
             // Every annotation came through the walk, from a file an
             // adapter claims.
             const adapter = find_adapter(ann.file) orelse unreachable;
-            if (adapter.runtime == .native) {
+            if (adapter.runtime == .native and !ann.zig_in_process) {
                 diagnostics.add(scanner.annotation_diagnostic(.worker_in_zig, ann, ""));
             }
         }
@@ -1005,7 +1005,10 @@ fn missing_diagnostic(
     } else unreachable;
     const name = user_phase_name(phase);
     return switch (kind) {
-        .request => scanner.annotation_diagnostic(.request_phase_missing, first, name),
+        .request => if (first.zig_in_process and phase == .execute)
+            scanner.annotation_diagnostic(.zig_handle_left_out, first, "")
+        else
+            scanner.annotation_diagnostic(.request_phase_missing, first, name),
         // What it needs is its [worker], which made it one.
         .worker => unreachable,
         .cron => cron: {
@@ -1020,7 +1023,8 @@ fn missing_diagnostic(
 }
 
 /// An annotation a phase needs, against what it binds: only a native
-/// request's `[handle]` may bind none.
+/// request's `[handle]` may bind none, and a Zig action in a process is
+/// no native one.
 fn binding_need_check(
     diagnostics: *Diagnostics,
     kind: OperationKind,
@@ -1036,10 +1040,12 @@ fn binding_need_check(
         .function_or_skipped => {
             assert(ann.phase == .execute);
             assert(ann.binding != .none);
-            // A sidecar's action writes its handle, if only to answer
-            // "ok": what it answers is read in its file, not known by a
-            // rule. A native handler's may still be left out.
-            if (ann.binding == .skipped) {
+            if (ann.zig_in_process and ann.binding == .skipped) {
+                diagnostics.add(scanner.annotation_diagnostic(.zig_handle_left_out, ann, ""));
+            } else if (ann.binding == .skipped) {
+                // A sidecar's action writes its handle, if only to answer
+                // "ok": what it answers is read in its file, not known by
+                // a rule. A native handler's may still be left out.
                 const adapter = find_adapter(ann.file).?;
                 if (adapter.runtime == .sidecar) {
                     diagnostics.add(scanner.annotation_diagnostic(.handle_left_out, ann, ""));
@@ -1077,8 +1083,9 @@ fn binding_need_check(
 /// cron, not live (what is submitted writes, and a live page is a
 /// read), with a `[handle]` that has a function (a submitted
 /// operation's is `phases_check`'s; a request's is checked here), in
-/// TypeScript (as its workers are). A worker's body does not name an
-/// operation that is a worker's `// failed`: to fail, it throws. One
+/// the program its workers run in, beside the server. A worker's body
+/// does not name an operation that is a worker's `// failed`: to fail,
+/// it throws. One
 /// error per target, at where its worker names it (`WorkerTarget.site`),
 /// under the worker's annotation, each added to `diagnostics`.
 pub fn worker_targets_check(
@@ -1167,7 +1174,7 @@ fn worker_target_refusal(
     // Every annotation came through the walk, from a file an adapter
     // claims; an operation's phases share a runtime (`scan`).
     const adapter = find_adapter(first.file) orelse unreachable;
-    if (adapter.runtime == .native) return .native;
+    if (adapter.runtime == .native and !first.zig_in_process) return .native;
     if (target.failure) return null;
     for (targets) |other| {
         if (other.failure and std.mem.eql(u8, other.operation, operation)) {

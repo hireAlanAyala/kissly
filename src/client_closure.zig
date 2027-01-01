@@ -50,6 +50,17 @@
 //! exists and is not linked: no handler file is one). `.mts`, `.cts`, `.mjs` and `.cjs`
 //! are read with the TypeScript and JavaScript grammars.
 //!
+//! A Zig file's imports (working, not official) are its `@import`s, whose
+//! argument the language takes only as one string, and resolve as the Zig
+//! compiler does: a name that ends in `.zig` or `.zon` is a file's, from
+//! the folder of the file it is written in and tried as it is written, and
+//! any other a module's (`std`, `kissly`), which is a package here. The
+//! refusals are the same, but for what Zig cannot write; a `.zon` has no
+//! grammar. Once every file is reached, the Zig ones are linked
+//! (`client_literals_zig.files_link`): the text of a print may be a `const` of
+//! another file. A file named to `@embedFile` is not followed: one in the
+//! scanned directory is in the copy, as every file there that is no code.
+//!
 //! Limits, each with what an excess gets (a refusal on `stderr` and no
 //! build; checked here):
 //!
@@ -72,6 +83,7 @@ const assert = std.debug.assert;
 
 const diagnostic = @import("build_diagnostic.zig");
 const literals_reader = @import("client_literals.zig");
+const zig_reader = @import("client_literals_zig.zig");
 
 const File = diagnostic.File;
 const Kind = diagnostic.Kind;
@@ -122,6 +134,9 @@ pub const Member = struct {
     page: bool,
     /// Its literals and calls, read once.
     read: Literals,
+    /// Of a Zig file that was read: its reader, for `zig_link`, which
+    /// writes `read`. Until then `read` holds its imports alone.
+    zig: ?*zig_reader.Reader = null,
 };
 
 pub const Closure = struct {
@@ -154,7 +169,12 @@ const rules = [_]Rule{
     .{ .extension = ".cjs", .tried = &.{ ".cts", ".cjs" } },
 };
 
-/// The languages the build reads a file in, by its name.
+fn zig_name(path: []const u8) bool {
+    return std.mem.endsWith(u8, path, ".zig");
+}
+
+/// The languages the build reads a file in by a grammar, by its name: what
+/// the loader runs. Zig has none here, its own parser reads it.
 pub fn grammar_of(path: []const u8) ?literals_reader.Language {
     const typescript = [_][]const u8{ ".ts", ".mts", ".cts" };
     const javascript = [_][]const u8{ ".js", ".mjs", ".cjs" };
@@ -188,6 +208,7 @@ pub fn resolve(
     importer: []const u8,
     specifier: []const u8,
 ) error{OutOfMemory}!Resolution {
+    if (zig_name(importer)) return resolve_zig(arena, tree, importer, specifier);
     const relative = std.mem.eql(u8, specifier, ".") or std.mem.eql(u8, specifier, "..") or
         std.mem.startsWith(u8, specifier, "./") or std.mem.startsWith(u8, specifier, "../");
     if (!relative) {
@@ -241,6 +262,24 @@ pub fn resolve(
         }
     }
     return refused(.client_import_not_found, directory);
+}
+
+/// The same, written in a Zig file.
+fn resolve_zig(
+    arena: std.mem.Allocator,
+    tree: Tree,
+    importer: []const u8,
+    specifier: []const u8,
+) error{OutOfMemory}!Resolution {
+    const file = zig_name(specifier) or std.mem.endsWith(u8, specifier, ".zon");
+    if (!file) return .package;
+    if (specifier[0] == '/') return refused(.client_import_alias, "an absolute path");
+    const path = try joined(arena, importer, specifier) orelse
+        return refused(.client_import_leaves_project, "outside the project");
+    if (outside(path)) |name| return refused(.client_import_leaves_project, name);
+    if (tree.kind(path) != .file) return refused(.client_import_not_found, path);
+    if (!zig_name(path)) return refused(.client_import_no_grammar, path);
+    return .{ .file = path };
 }
 
 fn refused(kind: Kind, name: []const u8) Resolution {
@@ -423,10 +462,15 @@ pub fn close(
             try members.append(arena, try member_read(arena, files.items, file, found, false));
         }
     }
+    try zig_link(arena, members.items, &member_of, &paths, tree);
     pages_mark(arena, members.items, &member_of, &paths, roots, tree) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
     };
-    try configuration_check(arena, list, files, &paths, tree, stderr);
+    // No loader reads one for a project of Zig alone.
+    const loaded = roots.len == 0 or for (members.items) |member| {
+        if (!zig_name(member.project_path)) break true;
+    } else false;
+    if (loaded) try configuration_check(arena, list, files, &paths, tree, stderr);
     return .{ .members = members.items };
 }
 
@@ -571,6 +615,39 @@ const ConfigurationStrings = struct {
     }
 };
 
+/// Give each Zig member the files it imports, and read them together: only
+/// then is it known which strings are prints'.
+fn zig_link(
+    arena: std.mem.Allocator,
+    members: []Member,
+    member_of: *const std.AutoHashMapUnmanaged(u16, u32),
+    paths: *const std.StringHashMapUnmanaged(u16),
+    tree: Tree,
+) error{OutOfMemory}!void {
+    var readers: std.ArrayListUnmanaged(*zig_reader.Reader) = .{};
+    for (members) |*member| {
+        // One that was not read has nothing to link: a print whose text
+        // is in it has a part the build does not know.
+        const reader = member.zig orelse continue;
+        var neighbours: std.ArrayListUnmanaged(zig_reader.Neighbour) = .{};
+        for (reader.imports.items) |import| {
+            const found = switch (try resolve(arena, tree, member.project_path, import.text.?)) {
+                .file => |path| path,
+                .package, .refused => continue,
+            };
+            const index = member_of.get(paths.get(found).?).?;
+            const neighbour = members[index].zig orelse continue;
+            try neighbours.append(arena, .{ .specifier = import.text.?, .reader = neighbour });
+        }
+        reader.neighbours = neighbours.items;
+        try readers.append(arena, reader);
+    }
+    try zig_reader.files_link(readers.items);
+    for (members) |*member| {
+        if (member.zig) |reader| member.read = reader.result.?;
+    }
+}
+
 /// Every member a root that holds a render reaches is a page's file.
 fn pages_mark(
     arena: std.mem.Allocator,
@@ -619,14 +696,30 @@ fn member_read(
     project_path: []const u8,
     page: bool,
 ) error{OutOfMemory}!Member {
-    // A file the scan read in a language the client does not (a Zig
-    // handler) has no imports the loader follows.
-    const language = grammar_of(files[file].path) orelse return .{
-        .file = file,
-        .project_path = project_path,
-        .page = page,
-        .read = .{ .items = &.{}, .calls = &.{}, .imports = &.{}, .failure = null },
-    };
+    if (zig_name(files[file].path)) {
+        var member: Member = .{
+            .file = file,
+            .project_path = project_path,
+            .page = page,
+            .read = undefined,
+        };
+        switch (try zig_reader.file_open(arena, files[file].content)) {
+            .failed => |read| member.read = read,
+            .reader => |reader| {
+                member.zig = reader;
+                member.read = .{
+                    .items = &.{},
+                    .calls = &.{},
+                    .imports = reader.imports.items,
+                    .failure = null,
+                };
+            },
+        }
+        return member;
+    }
+    // A handler file is in a language the build reads, and so is every
+    // file an import resolves to.
+    const language = grammar_of(files[file].path).?;
     return .{
         .file = file,
         .project_path = project_path,

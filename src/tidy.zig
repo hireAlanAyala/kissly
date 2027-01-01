@@ -2249,6 +2249,18 @@ const DeadFilesDetector = struct {
     fn visit(detector: *DeadFilesDetector, file: SourceFile) Allocator.Error!void {
         assert(file.has_extension(".zig"));
         (try detector.file_state(file.path)).definition_count += 1;
+        // The actions of the Zig adapter's apps: the scanner writes the
+        // table that imports them, into the build's cache (`adapter_app` in
+        // build.zig). The shop's own table is committed, and read here.
+        for ([_][]const u8{
+            "packages/zig/app/src/",
+            "packages/zig/kit_app/src/",
+            "packages/zig/test/replay/src/",
+            "examples/first-app-zig/src/",
+        }) |folder| {
+            if (!std.mem.startsWith(u8, file.path, folder)) continue;
+            (try detector.file_state(file.path)).import_count += 1;
+        }
 
         var rest: []const u8 = file.text;
         for (0..1024) |_| {
@@ -2342,6 +2354,27 @@ const DeadFilesDetector = struct {
             "sidecar_core_planted.zig",
             "transfer_driver.zig",
             "archive_names.zig",
+            // The Zig sidecar's adapter (`build_zig_adapter` in build.zig):
+            // what it takes from the server, the root of its own parts, what
+            // only the build writes into an action, and the module a
+            // project's actions import, its tests, the actions that must
+            // not compile, and the tool that hashes its source.
+            "adapter_protocol.zig",
+            "root.zig",
+            "build_only.zig",
+            "sdk.zig",
+            "adapter_test.zig",
+            "first_app_test.zig",
+            "kit_app_test.zig",
+            "mistakes.zig",
+            "fingerprint.zig",
+            // The cross-language replay: a test root (`build_adapter_replay`).
+            "adapter_replay.zig",
+            // The server's side of the Zig adapter's live loop: a test root.
+            "adapter_serve_test.zig",
+            // The scan of the replay's Zig application, a program of its own
+            // (`adapter_app_pages`).
+            "adapter_scan.zig",
             // The adapter kit's runner (`build_kit` in build.zig).
             "kit_runner.zig",
             // Benchmark binaries — each is its own build.addExecutable root.

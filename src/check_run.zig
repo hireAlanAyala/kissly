@@ -466,6 +466,7 @@ pub const Runner = struct {
         try runner.step_done(null);
         var failure = try runner.fail(index, step_at(step), "{s}", .{words.label});
         failure.note = words.note;
+        failure.held = runner.sim.call_held();
         try check_pages.failure_fill(runner, &failure);
         return failure;
     }
@@ -1845,8 +1846,13 @@ fn simulation_error(
         },
         error.HandlersEnded, error.EndOfStream, error.BrokenPipe => .{
             .label = "a handler ended the process it runs in",
-            .note = try std.fmt.allocPrint(arena, "{s}`process.exit`, or a callback of its " ++
-                "own that threw; {s}", .{ ran, printed }),
+            .note = if (comptime @import("build_options").actions_program)
+                try std.fmt.allocPrint(arena, "{s}its code panicked: an index past its end, an " ++
+                    "`unreachable`, an `assert` that did not hold; the command under this says " ++
+                    "which, and where", .{ran})
+            else
+                try std.fmt.allocPrint(arena, "{s}`process.exit`, or a callback of its " ++
+                    "own that threw; {s}", .{ ran, printed }),
         },
         error.StepTooLong => .{
             .label = std.fmt.comptimePrint("more than {d} actions ran in this step", .{

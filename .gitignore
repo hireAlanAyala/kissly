@@ -2,7 +2,8 @@ dev.env
 .claude/
 .zig-cache
 zig-out/
-zig/
+# The compiler `zig/download.sh` fetches: the root's own, not packages/zig/.
+/zig/
 # Build artifact: scripts/ci.zig symlinks zig-out/dist/kissly to repo root so
 # examples/*/ci.zig can call ../../kissly. Convenience symlink, not content.
 /kissly

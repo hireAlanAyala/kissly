@@ -2119,6 +2119,88 @@ test "worker: with no worker process idle a dispatch waits; its deadline counts 
     try std.testing.expect(h.worker_lifecycle_settles());
 }
 
+test "worker: after a failed run its process is given no run until the IO passed; one gone, never" {
+    // Two runs are out and a third dispatch waits for a process. One run
+    // fails. A process that leaves after it (the Zig adapter, when a
+    // read of the run failed) shut its socket down before it stored the
+    // failure: the look that takes the failure gives it nothing, the
+    // IO's next pass reads the close, and the run that waited goes to
+    // the process started in its place, and completes. A process that
+    // stays (TypeScript's) is given the waiting run after that pass.
+    const third: App.Operation = comptime for (std.enums.values(App.Operation)) |operation| {
+        if (!operation.is_worker()) continue;
+        if (operation == worker_operation) continue;
+        if (operation != sidecar_harness.worker_operation_second) break operation;
+    } else unreachable;
+    for ([_]bool{ true, false }) |leaves| {
+        var h: TestHarness = undefined;
+        try h.init_options(.{ .wal = true });
+        defer h.deinit();
+
+        try h.failures_record(8, false);
+        h.connect_sidecar();
+        h.connect_http();
+        h.sidecar.dispatch_worker_name = worker_name;
+        h.sidecar.dispatch_worker_name_second = worker_name_second;
+        h.inject_post();
+        const resp = h.wait_response() orelse return error.TestUnexpectedResult;
+        try resp.expect_ok();
+        h.sidecar.dispatch_worker_name = @tagName(third);
+        h.sidecar.dispatch_worker_name_second = null;
+        h.prepare_next_request();
+        h.inject_post();
+        const resp_third = h.wait_response() orelse return error.TestUnexpectedResult;
+        try resp_third.expect_ok();
+        h.sidecar.dispatch_worker_name = null;
+        h.run_until(TestHarness.two_workers_in_flight);
+        const waiting = for (h.server.pending_index.entries[0..3]) |*dispatch| {
+            if (dispatch.state == .pending) break dispatch.id;
+        } else return error.TestUnexpectedResult;
+
+        // The process says it is leaving, then stores its failure.
+        const index = h.worker_unanswered_index().?;
+        const process = worker_process_of(&h, index);
+        const request_id = h.server.worker_dispatch.entries[index].request_id;
+        if (leaves) h.worker_process_leave(process);
+        h.worker_answer_call(index, request_id, .{ .threw = "a read failed" });
+
+        // The look that takes the failure, before the IO passes again:
+        // the process holds nothing, and is given nothing.
+        h.server.poll();
+        try std.testing.expect(h.server.worker_dispatch.idle(process));
+        try std.testing.expect(h.server.pending_index.find(waiting).?.state == .pending);
+        try std.testing.expectEqual(@as(u8, 0), h.worker_calls_of(waiting));
+
+        if (leaves) {
+            h.worker_process_close(process);
+            h.connect_workers();
+        }
+        const sent = found: for (0..TestHarness.max_wait_ticks) |_| {
+            h.tick_all();
+            for (&h.server.worker_dispatch.entries, 0..) |*entry, entry_index| {
+                if (entry.state == .in_flight and entry.dispatch_id().eql(waiting)) {
+                    break :found @as(u8, @intCast(entry_index));
+                }
+            }
+        } else return error.TestUnexpectedResult;
+        const owner = h.server.worker_dispatch.entries[sent].owner;
+        try std.testing.expectEqual(!leaves, owner == process);
+
+        // The run that waited completes, started once, and the only
+        // failure is the first run's own, with its cause.
+        h.worker_answer_call(sent, h.server.worker_dispatch.entries[sent].request_id, .none);
+        for (&h.server.worker_dispatch.entries, 0..) |*other, other_index| {
+            if (other.state != .in_flight or other_index == sent) continue;
+            h.worker_answer_call(@intCast(other_index), other.request_id, .none);
+        }
+        h.run_until(submitted_settled);
+        try std.testing.expectEqual(@as(u8, 1), h.worker_calls_of(waiting));
+        const record = h.failure_newest().?;
+        const failed = @intFromEnum(failure_record.Cause.worker_failed);
+        try std.testing.expectEqual(failed, record.cause);
+    }
+}
+
 test "mutation turn: an operation a run submitted waits for the mutation in flight" {
     // A submitted operation writes, so it must not land between another
     // mutation's rows and its writes: its handle waits for the turn.

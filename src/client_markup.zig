@@ -78,6 +78,7 @@ const assert = std.debug.assert;
 const product = @import("product.zig");
 const diagnostic = @import("build_diagnostic.zig");
 const html = @import("client_html.zig");
+const js = @import("client_js.zig");
 const literals_reader = @import("client_literals.zig");
 
 const Span = diagnostic.Span;
@@ -175,7 +176,7 @@ pub fn span_of(literal: *const Literal, a: usize, b: usize) Span {
     const first = @min(a, count - 1);
     const last = @max(first, @min(b, count) -| 1);
     const start = literal.offsets[first];
-    const end = @max(start + 1, literal.offsets[last] + 1);
+    const end = @max(start + 1, literal.byte_end(literal.offsets[last]));
     return .{ .start = start, .end = end };
 }
 
@@ -305,6 +306,11 @@ fn pieces_find(pass: *Pass, index: u32) Pass.Error!void {
     const markup = start != null or real;
     if (!markup) return text_lt_check(pass, literal, &tokens);
     pass.pieces.tokens[index] = tokens;
+    switch (literal.format) {
+        .none => {},
+        .plain => try placeholders_check(pass, literal, &tokens),
+        .print => try names_left_check(pass, literal, &tokens),
+    }
     // A tagged template: the tag function may do anything with its
     // parts, so its server values are held to every rule of place a
     // plain template's are, and its pieces are not read.
@@ -317,6 +323,101 @@ fn pieces_find(pass: *Pass, index: u32) Pass.Error!void {
     if (literal.tagged) return;
     try tags_check(pass, index, &tokens);
     try bindings_find(pass, index, &tokens);
+}
+
+/// Markup no print is seen to take, with what is written for a print: a
+/// placeholder, or a binding's four braces. A print the build does not see
+/// would put a value there, its place in the page not checked.
+///
+/// In a script nothing is taken for one, as `{s}` there is an object or a
+/// block of its own (a signals script's first value is read by
+/// `client_build.zig`), nor in a handler; nor is `{}` in a style.
+fn placeholders_check(pass: *Pass, literal: *const Literal, tokens: *const html.Tokens) !void {
+    assert(literal.format == .plain);
+    for (literal.placeholders) |placeholder| {
+        if (in_script(tokens, placeholder.start)) continue;
+        if (in_handler_value(tokens, placeholder.start)) continue;
+        if (placeholder.empty and tokens.coarse[placeholder.start] == .raw) continue;
+        const text = literal.text[placeholder.start..placeholder.end];
+        const span = span_of(literal, placeholder.start, placeholder.end);
+        return pass.refuse(.client_placeholder_not_printed, span, text);
+    }
+    var at: usize = 0;
+    while (std.mem.indexOfPos(u8, literal.text, at, "{{{{")) |found| : (at = found + 4) {
+        const coarse = tokens.coarse[found];
+        if (coarse == .raw or coarse == .comment or in_handler_value(tokens, found)) continue;
+        const span = span_of(literal, found, found + 4);
+        return pass.refuse(.client_placeholder_not_printed, span, "{{{{");
+    }
+}
+
+/// The most `}` tried for the end of one expression in one pair of
+/// braces: an object in an object in a call is three. Each is one parse
+/// of what is before it, so a page of nothing but braces costs so many
+/// parses a brace; what closes later is taken as text.
+const expression_ends_max = 8;
+
+/// An expression in one pair of braces that a print leaves in the page:
+/// `{{name}}` in its format, meant as a binding. What is said is only
+/// what a visitor would read: not in a script, a style, a comment or a
+/// handler.
+///
+/// The rule: a `{` that is no part of a `{{ }}` of the page, and a `}`
+/// after it with no value printed between them, where the text between is
+/// an expression to the reader of a `{{ }}` (`js.binding_read`). Any other
+/// text (`{see below}`, `{ }`) is what its writer meant to be read.
+fn names_left_check(pass: *Pass, literal: *const Literal, tokens: *const html.Tokens) !void {
+    assert(literal.format == .print);
+    const text = literal.text;
+    var at: usize = 0;
+    while (std.mem.indexOfScalarPos(u8, text, at, '{')) |open| {
+        at = open + 1;
+        const coarse = tokens.coarse[open];
+        if (coarse == .raw or coarse == .comment or in_handler_value(tokens, open)) continue;
+        if (std.mem.startsWith(u8, text[open..], "{{")) {
+            const close = std.mem.indexOfPos(u8, text, open + 2, "}}") orelse open;
+            at = close + 2;
+            continue;
+        }
+        const close = try expression_end(pass, literal, open) orelse continue;
+        const inner = std.mem.trim(u8, text[open + 1 .. close], &std.ascii.whitespace);
+        const span = span_of(literal, open, close + 1);
+        return pass.refuse(.client_print_name_left, span, inner);
+    }
+}
+
+/// The `}` that closes the expression after the `{` at `open`. The first
+/// `}` that makes one of the text before it: an expression may hold braces
+/// of its own, `{pick({ a: 1 })}`.
+fn expression_end(pass: *Pass, literal: *const Literal, open: usize) !?usize {
+    const text = literal.text;
+    assert(text[open] == '{');
+    var close = open;
+    for (0..expression_ends_max) |_| {
+        close = std.mem.indexOfScalarPos(u8, text, close + 1, '}') orelse return null;
+        // A binding with a server's value in it is refused, so none.
+        if (hole_in(literal, @intCast(open), @intCast(close)) != null) return null;
+        const inner = switch (try html.decode(
+            pass.arena,
+            text[open + 1 .. close],
+            literal.offsets[open + 1 .. close],
+        )) {
+            .text => |decoded| decoded.text,
+            .refused => continue,
+        };
+        if (try js.binding_read(pass.arena, inner) == .expression) return close;
+    }
+    return null;
+}
+
+fn in_script(tokens: *const html.Tokens, at: u32) bool {
+    const tag = content_tag(tokens, at) orelse return false;
+    return std.mem.eql(u8, tokens.tags[tag].name, "script");
+}
+
+fn in_handler_value(tokens: *const html.Tokens, at: usize) bool {
+    const attribute = value_attribute(tokens, @intCast(at)) orelse return false;
+    return handler_name(tokens.attributes[attribute].name);
 }
 
 /// A tagged template that holds a piece: refused at the first.

@@ -243,7 +243,7 @@ fn rule_broken(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
     try dir.writeFile(.{ .sub_path = path, .data = source });
 }
 
-fn browse(shell: *Shell, port: u16, page: []const u8) !void {
+pub fn browse(shell: *Shell, port: u16, page: []const u8) !void {
     try shell.exec("node packages/client/test/first_app_page.js {page} {base}", .{
         .page = page,
         .base = try shell.fmt("http://localhost:{d}", .{port}),

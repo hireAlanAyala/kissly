@@ -5,9 +5,10 @@
 //!
 //! Every statement is here, reached by a test or not: a sidecar's SQL is
 //! written out in the phase that runs it (`sql_not_literal`,
-//! `annotation_database_use.zig`), so the build has read all of it. A Zig
-//! handler names its SQL in constants, which the build does not read: that
-//! is said (`Facts.unread`).
+//! `annotation_database_use.zig`), so the build has read all of it. Of a Zig
+//! action the build reads what is written out in its file
+//! (`annotation_zig_phases.statements_read`); that there is more is said
+//! with its reads and writes (`Facts.unread`).
 //!
 //! The plan is made on the tables, indexes, views and triggers of
 //! `schema.sql` alone, made again in databases of this file's own: no row
@@ -39,6 +40,7 @@ const assert = std.debug.assert;
 
 const annotation_audit = @import("annotation_audit.zig");
 const annotation_migrations = @import("annotation_migrations.zig");
+const annotation_zig_phases = @import("annotation_zig_phases.zig");
 const audit_facts = @import("audit_facts.zig");
 const client_closure = @import("client_closure.zig");
 const migrations = @import("dte/migrations.zig");
@@ -73,11 +75,6 @@ fn eql_name(a: []const u8, b: []const u8) bool {
     return std.ascii.eqlIgnoreCase(a, b);
 }
 
-pub const Plans = struct {
-    queries: []const Query,
-    unread: []const audit_facts.Unread,
-};
-
 /// The queries of every phase that has a database, in the order of the
 /// code. `schema` is a database `schema.sql` was run in. `codes` and
 /// `files` are the scan's, of one order.
@@ -87,12 +84,11 @@ pub fn read(
     codes: []const scanner.CodeRecord,
     files: []const FileRecord,
     schema: Database,
-) !Plans {
+) ![]const Query {
     var planner = try Planner.init(arena, schema);
     defer planner.deinit();
 
     var queries: std.ArrayListUnmanaged(Query) = .empty;
-    var unread: std.ArrayListUnmanaged(audit_facts.Unread) = .empty;
     // The annotations of a file follow one another: it is parsed once.
     var tree: ?ts.Tree = null;
     defer if (tree) |parsed| parsed.deinit();
@@ -102,11 +98,19 @@ pub fn read(
         if (ann.binding != .function) continue;
         const adapter = scanner.find_adapter(ann.file).?;
         if (adapter.runtime != .sidecar) {
-            if (ann.phase != .prefetch) continue;
-            try unread.append(arena, .{
-                .place = ann.file,
-                .why = "is not TypeScript: how its queries find their rows is not listed",
-            });
+            // What is not read there is said of its reads and writes
+            // (`annotation_audit.zig`).
+            if (ann.phase != .prefetch and ann.phase != .execute) continue;
+            const content = codes[ann.file_index].code;
+            const statements = try annotation_zig_phases.statements_read(arena, ann, content);
+            const file = try std.fs.path.resolve(arena, &.{ann.file});
+            var names: std.ArrayListUnmanaged([]const u8) = .empty;
+            for (statements.found) |*statement| {
+                try query_add(&planner, &queries, &names, ann, file, .{
+                    .sql = statement.sql,
+                    .name = statement.name,
+                });
+            }
             continue;
         }
         switch (ann.phase) {
@@ -120,7 +124,7 @@ pub fn read(
         }
         try phase_read(&planner, ann, codes[ann.file_index].code, tree, &queries);
     }
-    return .{ .queries = queries.items, .unread = unread.items };
+    return queries.items;
 }
 
 fn file_parse(file: *const FileRecord) !?ts.Tree {
@@ -128,6 +132,8 @@ fn file_parse(file: *const FileRecord) !?ts.Tree {
     return ts.parse(switch (language) {
         .typescript => ts.typescript(),
         .javascript => ts.javascript(),
+        // `grammar_of` names none for a Zig file.
+        .zig => unreachable,
     }, file.content) orelse error.OutOfMemory;
 }
 
@@ -147,32 +153,46 @@ fn phase_read(
         var buffer: [sql_calls.text_max]u8 = undefined;
         // Refused by the build when it is no literal.
         const literal = try sql_calls.argument_sql(content, call.argument, prefix, &buffer);
-        const sql = try arena.dupe(u8, literal.text);
-        const tokens = try annotation_migrations.tokens_of(arena, sql);
-        const given = if (tree) |parsed|
-            name_given(parsed.root(), content, call.name.start)
-        else
-            null;
-        var name = given orelse try name_made(arena, sql, tokens);
-        var number: u32 = 1;
-        for (names.items) |other| {
-            if (eql(other, name)) number += 1;
+        try query_add(planner, queries, &names, ann, file, .{
+            .sql = try arena.dupe(u8, literal.text),
+            .name = if (tree) |parsed|
+                name_given(parsed.root(), content, call.name.start)
+            else
+                null,
+        });
+    }
+}
+
+/// One statement of a lifecycle, whose names so far are `names`.
+fn query_add(
+    planner: *Planner,
+    queries: *std.ArrayListUnmanaged(Query),
+    names: *std.ArrayListUnmanaged([]const u8),
+    ann: *const Annotation,
+    file: []const u8,
+    statement: struct { sql: []const u8, name: ?[]const u8 },
+) !void {
+    const arena = planner.arena;
+    const tokens = try annotation_migrations.tokens_of(arena, statement.sql);
+    var name = statement.name orelse try name_made(arena, statement.sql, tokens);
+    var number: u32 = 1;
+    for (names.items) |other| {
+        if (eql(other, name)) number += 1;
+    }
+    try names.append(arena, name);
+    if (number > 1) name = try std.fmt.allocPrint(arena, "{s} #{d}", .{ name, number });
+    for (try planner.lines_of(statement.sql, tokens)) |line| {
+        // A line break in a text of the schema's would make two lines.
+        const how = try arena.dupe(u8, line);
+        for (how) |*byte| {
+            if (std.ascii.isControl(byte.*)) byte.* = ' ';
         }
-        try names.append(arena, name);
-        if (number > 1) name = try std.fmt.allocPrint(arena, "{s} #{d}", .{ name, number });
-        for (try planner.lines_of(sql, tokens)) |line| {
-            // A line break in a text of the schema's would make two lines.
-            const how = try arena.dupe(u8, line);
-            for (how) |*byte| {
-                if (std.ascii.isControl(byte.*)) byte.* = ' ';
-            }
-            try queries.append(arena, .{
-                .action = ann.operation,
-                .name = name,
-                .file = file,
-                .how = how,
-            });
-        }
+        try queries.append(arena, .{
+            .action = ann.operation,
+            .name = name,
+            .file = file,
+            .how = how,
+        });
     }
 }
 

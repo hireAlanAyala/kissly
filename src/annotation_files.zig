@@ -608,7 +608,7 @@ fn emit_pages(
     try w.writeAll("};\n");
 }
 
-/// A GET route in a sidecar's language.
+/// A GET route in a sidecar's language, or in Zig that runs in a process.
 fn page_is(annotations: []const Annotation, operation: []const u8) bool {
     for (annotations) |ann| {
         if (ann.phase != .translate) continue;
@@ -616,7 +616,7 @@ fn page_is(annotations: []const Annotation, operation: []const u8) bool {
         const match = ann.route_match orelse continue;
         if (match.method != .get) continue;
         const adapter = scanner.find_adapter(ann.file) orelse unreachable;
-        if (adapter.runtime == .sidecar) return true;
+        if (adapter.runtime == .sidecar or ann.zig_in_process) return true;
     }
     return false;
 }
@@ -649,10 +649,17 @@ test "annotation_files: the project file's text for an engine, as zig fmt writes
         test_route("show_page", "src/page.ts", .get),
         test_route("save_page", "src/page.ts", .post),
         test_route("show_native", "src/native.zig", .get),
+        // Zig that runs in a program of its own: a sidecar renders it.
+        placed: {
+            var route = test_route("show_placed", "src/placed.zig", .get);
+            route.zig_in_process = true;
+            break :placed route;
+        },
     };
     const registry = [_]OperationEntry{
         .{ .name = "show_page", .value = 1 },
         .{ .name = "save_page", .value = 2 },
+        .{ .name = "show_placed", .value = 3 },
         .{ .name = "show_native", .value = 4 },
         .{ .name = "gone", .value = 5 },
     };
@@ -684,7 +691,7 @@ test "annotation_files: the project file's text for an engine, as zig fmt writes
         \\    false, // unused value 0
         \\    true, // .show_page
         \\    false, // .save_page
-        \\    false, // unused value 3
+        \\    true, // .show_placed
         \\    false, // .show_native
         \\    false, // .gone
         \\}};

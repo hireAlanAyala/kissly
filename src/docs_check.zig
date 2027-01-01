@@ -76,6 +76,9 @@ const roots = [_][]const u8{ guide_root, "site/docs" };
 
 /// What `kissly new` writes for an agent (`cli.zig`).
 const agents_path = "templates/ts/AGENTS.md";
+/// The same for a project of Zig.
+const agents_path_zig = "templates/zig/AGENTS.md";
+const agents_paths = [_][]const u8{ agents_path, agents_path_zig };
 /// The pages of the guide that are the rest of `AGENTS.md`: a level opens
 /// the ones it needs, so that a sketch does not pay for reading them. What
 /// they name is held as what it names is.
@@ -120,6 +123,7 @@ const agents_words = [_]struct { text: []const u8, file: []const u8, code: []con
     .{ .text = "`tests/*.test`", .file = "src/cli_arguments.zig", .code = "tests/*.test" },
     .{ .text = "`.test`", .file = "src/cli_arguments.zig", .code = ".test" },
     .{ .text = "`src/<name>.ts`", .file = "cli.zig", .code = "actions_dir = \"src\"" },
+    .{ .text = "`src/<name>.zig`", .file = "cli.zig", .code = "actions_dir = \"src\"" },
     .{ .text = "`framework/`", .file = "templates/ts/dot-gitignore", .code = "\n/framework/\n" },
     .{
         .text = "`framework/guide/`",
@@ -160,6 +164,11 @@ const agents_own = [_][]const u8{
     "`people_max`",
     "`<file>`",
     "`if (a && b || c)`",
+    "`if (a and b or c)`",
+    "`std.debug.assert`",
+    "`std`",
+    "`switch`",
+    "`else`",
     "`if (booking.paid) assert(booking.paid_cents > 0);`",
     // The level, as its line in `AGENTS.md` says it.
     "`not chosen`",
@@ -278,6 +287,10 @@ const code_files = [_][]const u8{
     "gaps/old-rows/app/tests/old_terms.test",
     "templates/ts/src/list_items.ts",
     "templates/ts/src/create_item.ts",
+    "templates/zig/src/list_items.zig",
+    "templates/zig/src/create_item.zig",
+    "examples/first-app-zig/src/add_vote.zig",
+    "src/testdata/zig_workers/src/jobs.zig",
     "examples/first-feature/schema.sql",
     "examples/first-feature/src/show_item.ts",
     "examples/first-feature/src/add_vote.ts",
@@ -332,6 +345,7 @@ const code_pages = [_][]const u8{
     "docs/guide/testing-repl.md",
     "docs/guide/files.md",
     "docs/guide/update-one-part.md",
+    "docs/guide/zig.md",
 };
 
 /// The pages about `kissly check`: every page of the guide whose name
@@ -436,7 +450,7 @@ const recipes = [_]struct { page: []const u8, app: []const u8 }{
     .{ .page = "keep-old-promises.md", .app = "examples/recipes/keep-old-promises" },
 };
 
-const code_languages = [_][]const u8{ "ts", "js", "html", "sql", "test" };
+const code_languages = [_][]const u8{ "ts", "js", "html", "sql", "test", "zig" };
 
 /// How many times each entry of the lists above was met.
 var flags_foreign_met = [_]u32{0} ** flags_foreign.len;
@@ -785,8 +799,8 @@ fn agents_spans_check(arena: std.mem.Allocator, path: []const u8) ![]const u8 {
 }
 
 fn agents_check(arena: std.mem.Allocator) !void {
-    var texts: [1 + agents_pages.len][]const u8 = undefined;
-    for ([_][]const u8{agents_path} ++ agents_pages, &texts) |path, *text| {
+    var texts: [agents_paths.len + agents_pages.len][]const u8 = undefined;
+    for (agents_paths ++ agents_pages, &texts) |path, *text| {
         text.* = try agents_spans_check(arena, path);
     }
     const words = try std.mem.concat(arena, u8, &texts);
@@ -1319,8 +1333,9 @@ pub fn main() !void {
             try recipe_check(arena, path, text);
         }
     }
-    const agents = try std.fs.cwd().readFileAlloc(arena, agents_path, 1024 * 1024);
-    page_check(agents_path, agents);
+    for (agents_paths) |path| {
+        page_check(path, try std.fs.cwd().readFileAlloc(arena, path, 1024 * 1024));
+    }
     try agents_check(arena);
 
     // Every page read is in the list once, or was said not to be.

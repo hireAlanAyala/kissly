@@ -160,6 +160,10 @@ pub const Failure = struct {
     /// The step is right, and is where what is wrong began: what it
     /// wrote and ran is not shown.
     begun_here: bool = false,
+    /// The operation whose CALL had no answer when the handlers' process
+    /// ended. Its record is written when the run's server stops, so no step
+    /// has it.
+    held: ?u128 = null,
     /// The lines the test lacks, each to be pasted as it is shown.
     additions: []const Addition = &.{},
     /// The test's `$names` and their values, as they were.
@@ -541,10 +545,9 @@ fn again_write(
         again = operation;
         if (operation.failed()) break;
     }
-    const operation = again orelse return;
+    const held = failure.held orelse (again orelse return).reference;
     var digits: [32]u8 = undefined;
-    const reference = std.fmt.bufPrint(&digits, "{x:0>32}", .{operation.reference}) catch
-        unreachable;
+    const reference = std.fmt.bufPrint(&digits, "{x:0>32}", .{held}) catch unreachable;
     try build_diagnostic.gutter_note(writer, gutter, "again");
     const prefix = reference[0..reference_digits];
     try writer.print("kissly replay --data={s} {s}\n", .{ context.data, prefix });

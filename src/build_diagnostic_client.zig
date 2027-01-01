@@ -279,6 +279,26 @@ pub const texts_place = .{
         "delete the `<!--` (and its `-->`): no browser needs a script's content hidden " ++
             "in a comment; in a string or in JSON, write the `<` as `\\u003c`",
     ),
+    .client_print_name_left = error_text(
+        "an expression in one pair of braces, where a print writes the page's text",
+        "a visitor reads `{{name}}`",
+        "a print writes `{{` as one `{`, and `}}` as one `}`: a `{{ }}` in its text is one " ++
+            "pair of braces on the page, which shows no signal",
+        "to show a signal in a print, write each brace twice, `{{{{{name}}}}}`, or write " ++
+            "this part of the page in a plain string, where `{{{name}}}` is as it is. If the " ++
+            "braces are meant to be seen, print them as a value: `{s}` here, and " ++
+            "`\"{{name}}\"` among the print's values",
+    ),
+    .client_placeholder_not_printed = error_text(
+        "a print's braces, in a page's text that no print is seen to take",
+        "`{name}` is only text here",
+        "the build checks where a print puts each value in a page. It sees that a text is a " ++
+            "print's when the text is written at the call, in a `const` of this file or of one " ++
+            "it imports, or as a `++` of those; here it sees no print, so either the page " ++
+            "shows these braces or a value goes where nothing checked its place",
+        "put the text at the print: `writer.print(\"<p>{s}</p>\", .{text})`. In a text that " ++
+            "is not printed, a signal is shown with two braces, `{{count}}`",
+    ),
     .client_import_leaves_project = error_text(
         "an import of a file that is not the project's own",
         "{name}",
@@ -574,6 +594,15 @@ pub const texts_scripts = .{
             "signal holds a boolean, a number or a string",
         "write a literal, or the server's value: `sig {name} = ${...};`, and work " ++
             "the rest out in a function",
+    ),
+    .client_sig_value_unfollowed = error_text(
+        "the build does not see which value is a signal's first",
+        "{name}",
+        "the build writes the encoding of a signal's first value round the value itself, " ++
+            "so that no text of the server's ends the script it travels in; it has to see " ++
+            "the value where the print is",
+        "give the print its values in place and in order, one for each placeholder: " ++
+            "`print(\"... sig title = {s}; ...\", .{note.title})`",
     ),
     .client_sig_not_json = error_text(
         "a signal's first value is not written as JSON",

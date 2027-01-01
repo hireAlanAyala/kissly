@@ -1,0 +1,96 @@
+{
+  "kit": 1,
+  "name": "zig",
+  "state": "active",
+  "language": "zig",
+  "version_oldest": 14,
+  "version_command": "\"${KIT_ORIGIN:-.}\"/../../zig/zig version",
+  "number_types": 2,
+  "endings": [
+    ".zig"
+  ],
+  "hand_off": "core",
+  "built": [],
+  "commands": {
+    "serve": "framework/bin/actions serve",
+    "replay": "framework/bin/actions replay",
+    "worker": "framework/bin/actions worker-run",
+    "benchmark": ""
+  },
+  "app": {
+    "folder": "kit_app",
+    "build": "app=\"$PWD\" && cd \"$KIT_ORIGIN/../..\" && ./zig/zig build zig-adapter-app -Dadapter-app=\"$app\" -Dadapter-app-scan=\"$app/$KIT_BUILD\" --prefix \"$app/$KIT_BUILD\"",
+    "replay": "exec \"$KIT_BUILD/bin/actions\" replay",
+    "serve": "exec \"$KIT_BUILD/bin/actions\" serve"
+  },
+  "absent": {
+    "benchmark": "not written yet",
+    "leave_behind": "not run, because a Zig struct takes no field at run time, and nothing a lifecycle is given can be written through: the text could only go in the file's own variable (test/leave_test.zig)"
+  },
+  "refused": {
+    "says-route": {
+      "file": "src/say_nothing.zig",
+      "find": "    if (at == .route) return null;\n    return t.Message.init(.say_nothing, null, read);\n",
+      "replace": "    if (at != .route) return t.Message.init(.say_nothing, null, read);\n",
+      "message": "function with non-void return type '?context.Message' implicitly returns"
+    },
+    "says-handle": {
+      "file": "src/say_nothing.zig",
+      "find": "    return .{ .status = .ok };\n}\n\n// [render] .say_nothing",
+      "replace": "    if (ctx.data.at.len != 6) return .{ .status = .ok };\n}\n\n// [render] .say_nothing",
+      "message": "function with non-void return type 'context.HandleResult' implicitly returns"
+    },
+    "says-status": {
+      "file": "src/say_nothing.zig",
+      "find": "    return .{ .status = .ok };\n}\n\n// [render] .say_nothing",
+      "replace": "    return .{ .status = .@\"\", .keep = true };\n}\n\n// [render] .say_nothing",
+      "message": "error: identifier cannot be empty"
+    },
+    "says-error": {
+      "file": "src/throw_at.zig",
+      "find": "pub fn handle(ctx: Context, _: *t.Db) t.HandleResult {\n    if (std.mem.eql(u8, ctx.data.at, \"handle\")) _ = ctx.random.id(\"\");",
+      "replace": "pub fn handle(ctx: Context, _: *t.Db) !t.HandleResult {\n    if (std.mem.eql(u8, ctx.data.at, \"handle\")) return error.Thrown;",
+      "message": "[handle] .throw_at: a phase returns no error"
+    }
+  },
+  "vectors": {
+    "frames.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-vectors",
+    "primitives.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-vectors",
+    "row_sets.bin": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-vectors",
+    "param_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-vectors",
+    "json_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-vectors",
+    "random_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-vectors",
+    "query_param_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-vectors",
+    "registry_checksum.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-vectors",
+    "method_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-vectors",
+    "route_match_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-vectors",
+    "route_table_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-vectors",
+    "pack_name_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-vectors",
+    "worker_result_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-vectors"
+  },
+  "declared": {
+    "clock": {
+      "answer": "no"
+    },
+    "randomness": {
+      "answer": "no"
+    },
+    "outside": {
+      "answer": "no"
+    },
+    "state": {
+      "answer": "no"
+    },
+    "one-core": {
+      "answer": "enforced"
+    },
+    "nothing-added": {
+      "answer": "partly",
+      "not": "the names an action is given are a closed list of its own test (test/names_test.zig), not compared with packages/vectors/surface.json yet"
+    },
+    "idiomatic": {
+      "answer": "partly",
+      "not": "nothing checks it: the kit's app as written in Zig (packages/zig/kit_app) is what to read to judge it"
+    }
+  }
+}

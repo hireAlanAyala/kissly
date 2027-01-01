@@ -38,6 +38,7 @@ const stdx = @import("stdx");
 const assert = std.debug.assert;
 const protocol = @import("dte/protocol.zig");
 const client = @import("build_diagnostic_client.zig");
+const client_zig = @import("build_diagnostic_client_zig.zig");
 const assets = @import("build_diagnostic_assets.zig");
 const schema = @import("build_diagnostic_schema.zig");
 const mistakes = @import("build_diagnostic_mistakes.zig");
@@ -425,8 +426,9 @@ fn sort(files: []const File, diagnostics: []Diagnostic) void {
 /// One diagnostic, as the module comment shows it.
 pub fn diagnostic_write(writer: anytype, files: []const File, diagnostic: *const Diagnostic) !void {
     assert(diagnostic.file < files.len);
-    const text = text_of(diagnostic.kind);
     const file = files[diagnostic.file];
+    const zig = std.mem.endsWith(u8, file.path, ".zig");
+    const text = if (zig) text_of_zig(diagnostic.kind) else text_of(diagnostic.kind);
     assert(diagnostic.span.end <= file.content.len);
 
     var gutter = line_number_width(location(file.content, diagnostic.span.start).line);
@@ -452,8 +454,16 @@ pub fn diagnostic_write(writer: anytype, files: []const File, diagnostic: *const
     try writer.print("{s}\n", .{text.why});
     try gutter_note(writer, gutter, "help");
     try filled_write(writer, text.help, diagnostic.name);
+    if (zig and help_shows_binding(text)) try writer.writeAll(client_zig.braces_in_print);
     try writer.writeAll("\n");
     if (diagnostic.help_code) |code| try help_code_write(writer, gutter, code);
+}
+
+/// Whether the help shows a `{{ }}` as the page has it, and not already
+/// as a print's text does, `{{{{`.
+fn help_shows_binding(text: Text) bool {
+    const shows = std.mem.indexOf(u8, text.help, "{{") != null;
+    return shows and std.mem.indexOf(u8, text.help, "{{{{") == null;
 }
 
 /// The lines, each under the help's first word, with what is not
@@ -697,6 +707,10 @@ pub const Kind = enum(u16) {
     return_type_in_braces,
     phase_repeated,
     action_in_two_languages,
+    zig_beside_typescript,
+    prefetch_struct_unread,
+    prefetch_field_unread,
+    zig_handle_left_out,
     action_name_uppercase,
     action_name_starts_with_digit,
     action_name_too_long,
@@ -822,6 +836,7 @@ pub const Kind = enum(u16) {
     route_returns_body,
     route_id_zeros,
     route_params_returned,
+    route_parameter_unknown,
     handle_async,
     render_async,
     render_page_not_named,
@@ -888,6 +903,9 @@ pub const Kind = enum(u16) {
     client_srcdoc,
     client_script_type_not_exact,
     client_script_comment_open,
+    // A print's braces: only Zig prints by a format.
+    client_print_name_left,
+    client_placeholder_not_printed,
     client_import_leaves_project,
     client_import_alias,
     client_import_not_found,
@@ -926,6 +944,7 @@ pub const Kind = enum(u16) {
     client_sig_without_value,
     client_sig_value_call,
     client_sig_value_type,
+    client_sig_value_unfollowed,
     client_sig_not_a_value,
     client_sig_not_json,
     client_sig_not_finite,
@@ -1050,6 +1069,27 @@ pub const Kind = enum(u16) {
 pub fn text_of(kind: Kind) Text {
     return texts[@intFromEnum(kind)];
 }
+
+/// The same for a file in Zig.
+pub fn text_of_zig(kind: Kind) Text {
+    return texts_zig[@intFromEnum(kind)];
+}
+
+/// `texts`, with the words of `build_diagnostic_client_zig.zig` for the
+/// kinds it has: as many names filled in as the kind is given.
+const texts_zig: [kinds_count]Text = texts: {
+    @setEvalBranchQuota(10_000_000);
+    var all = texts;
+    for (@typeInfo(@TypeOf(client_zig.texts)).@"struct".fields) |field| {
+        const text = &all[@intFromEnum(@field(Kind, field.name))];
+        const replaced: Text = @field(client_zig.texts, field.name);
+        text_check(replaced);
+        assert(text_uses_name(replaced) == text_uses_name(text.*));
+        assert((replaced.related.len > 0) == (text.related.len > 0));
+        text.* = replaced;
+    }
+    break :texts all;
+};
 
 /// Every kind's words, gathered from the groups below by name: a group's
 /// field that names no kind does not compile, nor does a kind named
@@ -1240,6 +1280,37 @@ const texts_annotation = .{
         "an action runs in one place, the server for Zig or the sidecar for " ++
             "TypeScript, from its route to its render",
         "write every phase of the action in one language",
+    ),
+    .zig_beside_typescript = related_text(
+        "a project's actions are written in Zig and in TypeScript",
+        "written in Zig",
+        "an action is written here, in TypeScript",
+        "Zig actions run in a program of their own beside the server, and a project " ++
+            "has one such program: two are not started yet",
+        "write the project's actions in one language",
+    ),
+    .prefetch_struct_unread = error_text(
+        "a Zig [prefetch] returns no struct that the build can read",
+        "its return type names no `pub const ... = struct { ... };` of this file",
+        "the fields of that struct are the names of the prefetch's reads, and the " ++
+            "build writes them down for the server, which names a CALL's rows by them",
+        "declare the struct in the action's file, public, with a field for each read",
+    ),
+    .prefetch_field_unread = error_text(
+        "a field of a Zig [prefetch]'s struct is no read",
+        "no read gives `{name}` this type",
+        "each field of that struct is filled by a read of its own: one row, or a list " ++
+            "of them that no phase can write on",
+        "write `?Row` for one row, or `[]const Row` for a list, `Row` a struct with a " ++
+            "field for each column; a value that is no row belongs in the route's data",
+    ),
+    .zig_handle_left_out = error_text(
+        "a Zig action leaves its [handle] out",
+        "no function says what this action answers",
+        "every phase says what happens next, and Kissly makes it happen; saying nothing " ++
+            "is illegal",
+        "a [handle] that decides nothing says so: `pub fn handle(_: Context, _: *t.Db) " ++
+            "t.HandleResult { return .{ .status = .ok }; }`",
     ),
     .action_name_uppercase = error_text(
         "an action's name has an uppercase letter",
@@ -1741,7 +1812,8 @@ const texts_status = .{
             "or \"any\"",
         "{name} says its rows in its options: `db.execute(\"UPDATE orders SET paid = 1 " ++
             "WHERE id = ?1\", [ctx.id], { rows: 1 });`, or `{ rows: \"any\" }` for a " ++
-            "write that may rightly change any number",
+            "write that may rightly change any number; in Zig they are its last " ++
+            "argument, `.{ .rows = 1 }` or `.{ .rows = .any }`",
     ),
     .write_rows_after_call = error_text(
         "a write says its rows after the call",
@@ -2040,6 +2112,15 @@ const texts_phase_code = .{
         "`ctx.id` is null when there is none, and 32 zeros name nothing",
         "leave `id` out, `return { data: { ... } };`, or give `null` where the request " ++
             "may have none: `id: parsed.id ?? null`",
+    ),
+    .route_parameter_unknown = error_text(
+        "a route asks for a parameter that its match line does not have",
+        "no `{name}` in the path or a `// query`",
+        "no request would ever give it a value, and the route would take that for a visitor " ++
+            "who sent none",
+        "write the name as the path has it (`// match GET /orders/:id` is " ++
+            "`params.get(\"id\")`), or, for one after the `?`, add a `// query` line " ++
+            "under the match",
     ),
     .route_params_returned = error_text(
         "a [route] returns `params`",

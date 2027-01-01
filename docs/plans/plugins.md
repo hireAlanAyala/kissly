@@ -104,11 +104,11 @@ comments or a blog, is what a plugin is for.
 
 Each waits for the one above.
 
-- [ ] Actions written in Zig make pages and save (being built).
+- [x] Actions written in Zig make pages and save.
 - [ ] They run in a live server, and the process that runs them **sleeps when it
   has nothing to do**. Today's trial process uses a whole core while idle.
   Nobody is given it before that is mended and measured.
-- [ ] Workers and crons in Zig.
+- [x] Workers and crons in Zig.
 - [ ] The adapter kit passes on Zig. Every adapter is held to the same rule about
   sleeping: with no work it uses next to no processor, and still answers the
   next call.

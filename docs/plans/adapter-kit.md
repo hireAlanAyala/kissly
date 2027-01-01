@@ -185,10 +185,12 @@ differ, this section holds.
     error escape; an adapter that says nothing under `refused` and whose
     handle always answers (asked, and NOT MET); an adapter whose change
     the build takes; an adapter whose change fails with other words.
-  - **For Zig, from its author:** its lifecycles return no error, so
-    `says-error` is refused there by the compiler, and its `throw_at`
-    fails by a call the adapter refuses, with class 3 in prefetch and
-    handle: the reason `after-throw` does not judge the class.
+  - **For Zig:** the compiler refuses all four that a build can: a route
+    and a handle with a path that says nothing, a lifecycle that returns an
+    error, and a status of no characters, which is a name in an enum and
+    cannot be written. Its `throw_at` fails by a call the adapter refuses,
+    with class 3 in prefetch and handle: the reason `after-throw` and
+    `behaviour` do not judge the class.
 
 - **Served over shared memory, and the sleep rule (built).** The kit is
   the app's server (`src/kit_serve.zig`): the server's own bus on a real
@@ -262,12 +264,30 @@ is built it stays in the report as NOT CHECKED.
 - **`behaviour` (built).** 64 requests of the kit's own seed, asked of a
   fresh process; each answer is the one kept in
   `packages/kit/app/answers.txt`, byte for byte (of a failure, its class
-  only). Two controls: a page's words changed, another value saved.
+  only; of `throw_at`, only that it failed). Three controls: a page's
+  words changed, another value saved, a `throw_at` that does not throw.
   Known to be strict: the order of a JSON object's names is part of the
   bytes, so a second language must write them as the app does.
 - **`tree` (built).** The scanner's `project.generated.zig` for the
   adapter's copy is the one kept in `packages/kit/app/project.txt`: it
   names no file and no language. One control: one SQL text changed.
+  - An adapter that names `leave_behind` under `absent` is held to
+    `app/project_without_leave_behind.txt`, byte for byte too. The kit
+    makes that file from a whole copy by taking the action's file out, and
+    holds every whole copy to it as well, so no line is passed over and the
+    adapter without the action is never the source. Two controls: a copy
+    that declares it absent passes, and one that also changes an SQL text
+    does not.
+  - **NOT MET for Zig, and rightly:** the build does not read the SQL of a
+    Zig prefetch in an app whose actions run beside the server, so the kept
+    file's one-trip queries are `null` there and every read costs a second
+    trip. Open, with the Zig adapter: the build learns that SQL, from the
+    text or from the compiled actions.
+- **`bytes` for Zig (built).** Its tests read every file the kit asks of
+  it (`packages/zig/test/vectors_test.zig`, `tables_test.zig`), each run
+  alone by `zig build test-zig-vectors`: `frames.json` with every frame
+  held by a test, `pack_name_vectors.json` and
+  `worker_result_vectors.json` among them.
 - **`everything`.** The kit's app grows a worker, a cron, a live page and
   a packed file, each asked as the requests are.
 - **`one-list` (built).** The kit asks the repository's check of the one

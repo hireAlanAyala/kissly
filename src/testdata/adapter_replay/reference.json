@@ -1,0 +1,3 @@
+{
+  "replay": "node --import tsx framework/node/src/bin/framework-replay.ts"
+}

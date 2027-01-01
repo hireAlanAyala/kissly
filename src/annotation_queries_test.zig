@@ -88,6 +88,12 @@ fn worker(comptime call: []const u8) []const u8 {
         "export async function send(ctx, db) {\n  await " ++ call ++ ";\n}\n";
 }
 
+fn worker_zig(comptime sql: []const u8) []const u8 {
+    return "// [worker] .send\n// timeout 5s\n// failed .send_failed\n" ++
+        "pub fn send(ctx: t.WorkerContext(Work), db: *t.ReadDb) !void {\n" ++
+        "    _ = db.query(Row, \"" ++ sql ++ "\", .{ctx.id});\n}\n";
+}
+
 const Case = struct {
     project: Project,
     kind: Kind,
@@ -435,6 +441,8 @@ test "queries: SQL the server runs is not refused" {
         worker("db.queryAll(\"SELECT id, CURRENT_DATE FROM orders ORDER BY random()\", [])"),
         // No table in it.
         prefetch("db.query(\"SELECT ?1 AS asked\", [ctx.id])"),
+        // Zig: a worker's read, which is not run again either.
+        worker_zig("SELECT id, CURRENT_DATE FROM orders WHERE id = ?1"),
         // Zig: a constant, and a string that is no SQL of a call.
         "// [render] .get_order\npub fn render(ctx: Context) []const u8 {\n" ++
             "    ctx.text(\"Select an order\");\n    db.execute(sql.orders.gone, .{});\n}\n",
@@ -449,6 +457,71 @@ test "queries: SQL the server runs is not refused" {
         errdefer std.debug.print("case {d}:\n{s}", .{ index, built.text(arena) catch "" });
         try testing.expectEqual(@as(u32, 0), built.diagnostics.errors_total);
     }
+}
+
+test "queries: a Zig worker's read is held to the tables, as a handle's SQL is" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    var built = try build(arena, .{
+        .path = "src/send.zig",
+        .source = worker_zig("SELECT id FROM ordrs WHERE id = ?1"),
+    });
+    const text = try built.text(arena);
+    errdefer std.debug.print("{s}", .{text});
+    try testing.expectEqual(@as(u32, 1), built.diagnostics.errors_total);
+    try testing.expect(std.mem.indexOf(u8, text, " --> src/send.zig:5:") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "orders") != null);
+}
+
+test "queries: Zig SQL of several pieces, lines or a constant is held to the tables" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const worker_head = "// [worker] .send\n// timeout 5s\n// failed .send_failed\n" ++
+        "pub fn send(ctx: t.WorkerContext(Work), db: *t.ReadDb) !void {\n";
+    const handle_head = "// [handle] .place_order\n" ++
+        "pub fn handle(ctx: C, db: *t.Db) t.HandleResult {\n";
+    const joined = [_]struct { source: []const u8, at: []const u8 }{
+        .{
+            .source = "const by_id = \"SELECT id FROM ordrs WHERE id = ?1\";\n" ++ worker_head ++
+                "    _ = db.query(Row, by_id, .{ctx.id});\n}\n",
+            .at = " --> src/send.zig:6:23",
+        },
+        .{
+            .source = worker_head ++
+                "    _ = db.query(Row, \"SELECT id \" ++ \"FROM ordrs\", .{ctx.id});\n}\n",
+            .at = " --> src/send.zig:5:23",
+        },
+        .{
+            .source = worker_head ++ "    _ = db.query_all(Row, 4,\n" ++
+                "        \\\\SELECT id\n        \\\\FROM ordrs\n        , .{ctx.id});\n}\n",
+            .at = " --> src/send.zig:6:9",
+        },
+        .{
+            .source = "const add = \"INSERT INTO ordrs \" ++ values;\n" ++
+                "const values = \"(id) VALUES (?1)\";\n" ++ handle_head ++
+                "    db.execute(add, .{ctx.id}, .{});\n    return .{ .status = .ok };\n}\n",
+            .at = " --> src/send.zig:5:16",
+        },
+    };
+    for (joined) |case| {
+        var built = try build(arena, .{ .path = "src/send.zig", .source = case.source });
+        const text = try built.text(arena);
+        errdefer std.debug.print("{s}", .{text});
+        try testing.expectEqual(@as(u32, 1), built.diagnostics.errors_total);
+        try testing.expect(std.mem.indexOf(u8, text, case.at) != null);
+        try testing.expect(std.mem.indexOf(u8, text, "orders") != null);
+    }
+    // One that the tables hold is not refused.
+    const built = try build(arena, .{
+        .path = "src/send.zig",
+        .source = "const by_id = \"SELECT id FROM orders\" ++ \" WHERE id = ?1\";\n" ++
+            worker_head ++ "    _ = db.query(Row, by_id, .{ctx.id});\n}\n",
+    });
+    try testing.expectEqual(@as(u32, 0), built.diagnostics.errors_total);
 }
 
 test "queries: what another check refuses is said once" {

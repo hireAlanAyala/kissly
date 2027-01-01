@@ -58,6 +58,9 @@ comptime {
     _ = @import("annotation_render_checks_test.zig");
     _ = @import("annotation_handle_end.zig");
     _ = @import("annotation_get_writes.zig");
+    _ = @import("annotation_placement.zig");
+    _ = @import("annotation_zig_phases.zig");
+    _ = @import("annotation_zig_plan.zig");
     _ = @import("annotation_query_limit.zig");
     _ = @import("annotation_row_as_list.zig");
     _ = @import("annotation_statuses.zig");
@@ -74,6 +77,7 @@ comptime {
     _ = @import("tree_sitter.zig");
     _ = @import("client_html.zig");
     _ = @import("client_literals.zig");
+    _ = @import("client_zig_test.zig");
     _ = @import("client_selector.zig");
     _ = @import("client_closure.zig");
     _ = @import("client_js.zig");
@@ -465,6 +469,12 @@ const excluded_files = [_][]const u8{
     "src/integration_tests_address.zig",
     "src/integration_tests_saves.zig",
     "src/project_tests.zig",
+    // The cross-language replay: a binary of its own, run by
+    // `zig build test-adapter-replay`.
+    "src/adapter_replay.zig",
+    // The Zig adapter beside a server's shared memory: a binary of its own,
+    // run by `zig build test-zig-adapter`.
+    "src/adapter_serve_test.zig",
     // Imported by project_tests.zig, in its binary.
     "src/project_tests_fingerprint.zig",
     "src/project_tests_call_text.zig",
@@ -504,7 +514,9 @@ const excluded_files = [_][]const u8{
     "src/project_tests_write_places.zig",
     "src/project_tests_one_processor.zig",
     "src/project_tests_first_app.zig",
+    "src/project_tests_zig_workers.zig",
     "src/project_tests_repl.zig",
+    "src/project_tests_zig.zig",
     "src/project_tests_files.zig",
     "src/project_tests_one_part.zig",
     "src/project_tests_recipe_chaining_actions.zig",

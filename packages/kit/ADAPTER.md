@@ -180,7 +180,9 @@ the same for every language, which a person can read.
   kept in `packages/kit/app/answers.txt`, byte for byte: the status, what
   is saved and the page, as the server is given them. Of a request that
   failed only the class is kept, since the rest is your language's own
-  words. So what a page says and what an action saves are the app's, not
+  words. Of the action that throws (`.throw_at`) only that it failed is
+  kept: what a lifecycle that fails is differs by language, and
+  `says-error` judges the class of an error that escapes. So what a page says and what an action saves are the app's, not
   your copy's to choose: a copy that writes `<p>On sale</p>` where the
   app writes `<p>For sale</p>` is not met. The order of a JSON object's
   names is part of the bytes: write them in the order the app does.
@@ -188,7 +190,11 @@ the same for every language, which a person can read.
   (`project.generated.zig`: the operations, their statuses and routes,
   the queries the server runs itself). It names no file and no language,
   so two copies of one app give the same bytes, and yours are the ones
-  kept in `packages/kit/app/project.txt`.
+  kept in `packages/kit/app/project.txt`. When your language cannot write
+  `.leave_behind` (you name it under `absent`), yours are held, as
+  strictly, to `packages/kit/app/project_without_leave_behind.txt`: what
+  the build reads of a whole copy once that action's file is taken out.
+  The kit makes it from a copy that has the action, never from yours.
 - `one-list`: every call you give a developer is on the one list,
   `packages/vectors/surface.json`, with the list's arguments. The kit
   does not ask you for your names: the repository's check reads an SDK
@@ -226,13 +232,13 @@ when the two differ.
 | `malformed` | a CALL that cannot be read is refused as one, never answered as if it were good, and the request after it is answered as before | the kit checks it |
 | `memory` | its memory stays flat over a long run of CALLs: served 360,000 requests, the floor of its processes' own memory does not grow over the second half, by more than 64 bytes a request | the kit checks it |
 | `route-id` | a route that returns an id that is not one (32 lowercase hex digits once its dashes are removed, not all zeros) has declined the request, and the answer names the action and what it returned; an empty text as an id fails the request; an id is carried as it is | the kit checks it |
-| `behaviour` | the kit's app, written in it, passes the shared tests: requests of the kit's own seed get the answers the kit keeps (app/answers.txt), byte for byte | the kit checks it |
+| `behaviour` | the kit's app, written in it, passes the shared tests: requests of the kit's own seed get the answers the kit keeps (app/answers.txt), byte for byte; of one that failed only its class, and of the action that throws only that it failed | the kit checks it |
 | `failure` | READY only when it can answer: the CALLs given the moment it says so are answered; killed with CALLs out, the next one starts and answers as before; when its socket closes it ends, and leaves no process behind | the kit checks it |
 | `hand-off` | every byte that passes through its own loop arrives whole: with a CALL out in every slot at once, the largest frames among them, each answer is the bytes the pipe gave | the kit checks it |
 | `served` | a share of the same CALLs, given over shared memory to the app as its serve command starts it, gets the same answers as over the pipe, and the process ends when its socket closes | the kit checks it |
 | `sleeps` | with nothing to do it sleeps: a second after its last answer, its processes use under a fifth of one processor, by their own processor time; it catches a loop that never rests, and does not judge what a look every millisecond costs | the kit checks it |
 | `wakes` | the request that comes after it has rested is answered, with the same bytes as before | the kit checks it |
-| `tree` | the build's output for the kit's app equals every other adapter's: what the build reads out of its copy (operations, statuses, routes, the server's queries) is what the kit keeps (app/project.txt) | the kit checks it |
+| `tree` | the build's output for the kit's app equals every other adapter's: what the build reads out of its copy (operations, statuses, routes, the server's queries) is what the kit keeps (app/project.txt), or, of a copy whose language cannot write leave_behind, the same without that action (app/project_without_leave_behind.txt) | the kit checks it |
 | `everything` | it gives a developer everything the framework offers, in their own language: the kit's app uses each thing, and what an adapter lacks is refused in words | the kit will check it; not yet: the kit's app has requests, reads, saves, random and a sign-in; no worker, cron, live page or packed file yet |
 | `one-list` | every name a developer can use is on the one list of all languages (packages/vectors/surface.json), read by its language's compiler; a name on no row is not met, a kept exception too | the kit checks it |
 | `benchmark` | it has its benchmark, which runs and prints its figures | the kit checks it |

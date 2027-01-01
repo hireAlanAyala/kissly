@@ -18,6 +18,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const builtin = @import("builtin");
+const build_actions = @import("build_actions.zig");
 const neutral_paths = @import("src/neutral_paths.zig");
 
 /// Pinned zig version. Verbatim from TB `build.zig:44-61` — a system zig that
@@ -96,6 +97,9 @@ pub const Options = struct {
     git_commit: [40]u8,
     release: []const u8,
     release_client_min: []const u8,
+    /// The project's actions are Zig, in a program of their own that is
+    /// built beside the server (`build_actions.zig`), which starts it.
+    actions_program: bool = false,
 };
 
 /// Construct a build_options bundle: one constructor, so every binary's
@@ -113,6 +117,7 @@ pub fn options_add(b: *std.Build, options: Options) *std.Build.Step.Options {
     o.addOption(?[40]u8, "git_commit", options.git_commit);
     o.addOption([]const u8, "release", options.release);
     o.addOption([]const u8, "release_client_min", options.release_client_min);
+    o.addOption(bool, "actions_program", options.actions_program);
     return o;
 }
 
@@ -171,6 +176,56 @@ pub fn server_add(b: *std.Build, options: struct {
     exe.root_module.addOptions("build_options", options.build_options);
     sqlite_link(exe);
     return exe;
+}
+
+/// How the core is always built: with its checks, and never Debug. It stops
+/// a process whose server broke the protocol, which a build without safety
+/// would compile away.
+pub const core_optimize: std.builtin.OptimizeMode = .ReleaseSafe;
+
+const CoreOptions = struct {
+    target: std.Build.ResolvedTarget,
+    stdx_module: *std.Build.Module,
+    build_options: *std.Build.Step.Options,
+};
+
+/// The core under every sidecar (`src/sidecar_core.zig`), or the one with
+/// faults planted in it, as a library.
+pub fn core_add(
+    b: *std.Build,
+    name: []const u8,
+    options: CoreOptions,
+) *std.Build.Step.Compile {
+    const library = b.addStaticLibrary(.{
+        .name = name,
+        .root_source_file = b.path(b.fmt("src/{s}.zig", .{name})),
+        .target = options.target,
+        .optimize = core_optimize,
+        // It is linked into whatever a language's runtime is: a
+        // shared object as often as a program.
+        .pic = true,
+    });
+    library.root_module.addImport("stdx", options.stdx_module);
+    library.root_module.addOptions("build_options", options.build_options);
+    // The archive shows the program it is linked into the
+    // `sidecar_*` functions and no other name
+    // (`src/archive_names.zig` counts them). The compiler's support
+    // code is therefore not in it: bundled, it gave every host
+    // program a `memcpy`, a `sin` and a stack guard of the
+    // archive's in place of its C library's. The core needs none of
+    // it but the stack probe, and makes no frame a probe is for (it
+    // holds no buffer on the stack), so that is off.
+    library.bundle_compiler_rt = false;
+    library.root_module.stack_check = false;
+    return library;
+}
+
+/// Give a program the core and its header, and the C library the core
+/// takes four names from.
+pub fn core_link(b: *std.Build, program: *std.Build.Step.Compile, options: CoreOptions) void {
+    program.linkLibrary(core_add(b, "sidecar_core", options));
+    program.addIncludePath(b.path("packages/core"));
+    program.linkLibC();
 }
 
 /// Installs a program that is handed out, without the folders of whoever
@@ -390,6 +445,29 @@ pub fn build(b: *std.Build) void {
     ) orelse @panic("-Dgit-commit=<40 hex digits> is required");
     if (git_commit_str.len != 40) @panic("-Dgit-commit must be 40 hex digits");
 
+    // The folder a scan of a project of Zig actions wrote in: the compiled
+    // copy of the actions, their table and the project file.
+    const actions_folder = b.option(
+        []const u8,
+        "actions",
+        "Absolute path of the folder of generated files, for a project whose actions are Zig: " ++
+            "their program is built beside the server",
+    );
+    const stdx_module = stdx_module_add(b);
+    const build_options = options_add(b, .{
+        .sidecar_count = sidecar_count_default,
+        .pipeline_slots = pipeline_slots_default,
+        .response_large_buffers = response_large_buffers_default,
+        .config_verify = optimize == .Debug,
+        .git_commit = git_commit_str[0..40].*,
+        .release = b.option(
+            []const u8,
+            "release",
+            "The version of the `kissly` that builds",
+        ) orelse release_default,
+        .release_client_min = release_client_min_default,
+        .actions_program = actions_folder != null,
+    });
     const exe = server_add(b, .{
         .name = switch (program) {
             .server => "server",
@@ -398,20 +476,8 @@ pub fn build(b: *std.Build) void {
         .program = program,
         .target = target,
         .optimize = optimize,
-        .stdx_module = stdx_module_add(b),
-        .build_options = options_add(b, .{
-            .sidecar_count = sidecar_count_default,
-            .pipeline_slots = pipeline_slots_default,
-            .response_large_buffers = response_large_buffers_default,
-            .config_verify = optimize == .Debug,
-            .git_commit = git_commit_str[0..40].*,
-            .release = b.option(
-                []const u8,
-                "release",
-                "The version of the `kissly` that builds",
-            ) orelse release_default,
-            .release_client_min = release_client_min_default,
-        }),
+        .stdx_module = stdx_module,
+        .build_options = build_options,
         .project_root = .{ .cwd_relative = project_path },
     });
     // The project once more, under a name made of what is in its file,
@@ -428,10 +494,36 @@ pub fn build(b: *std.Build) void {
         project_name(b, project_path),
         exe.root_module.import_table.get("project").?,
     );
+    program_install(b, exe, optimize);
+
+    const folder = actions_folder orelse return;
+    if (!std.fs.path.isAbsolute(folder)) @panic("-Dactions must be an absolute path");
+    const options: build_actions.Options = .{
+        .target = target,
+        .optimize = optimize,
+        .stdx_module = stdx_module,
+        .build_options = build_options,
+    };
+    const app = build_actions.modules_add(b, .{
+        .actions = build_actions.copied_folder(b, .{
+            .cwd_relative = b.pathJoin(&.{ folder, "run" }),
+        }),
+        .project = .{ .cwd_relative = project_path },
+        .table = .{ .cwd_relative = b.pathJoin(&.{ folder, "actions.generated.zig" }) },
+        .folder = "src",
+    }, options);
+    program_install(b, build_actions.program_add(b, &app, options), optimize);
+}
+
+fn program_install(
+    b: *std.Build,
+    program: *std.Build.Step.Compile,
+    optimize: std.builtin.OptimizeMode,
+) void {
     b.getInstallStep().dependOn(if (optimize == .Debug)
-        &b.addInstallArtifact(exe, .{}).step
+        &b.addInstallArtifact(program, .{}).step
     else
-        &HandedOut.add(b, exe, .bin).step);
+        &HandedOut.add(b, program, .bin).step);
 }
 
 /// "project_" and the digest of the file at `path`: the first 16 bytes

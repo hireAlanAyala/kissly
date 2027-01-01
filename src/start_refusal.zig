@@ -72,8 +72,9 @@ pub fn key_write(writer: anytype, refusal: KeyRefusal) !void {
 /// Why the project's handlers can never run from the working directory.
 /// False: nothing is known against it, and nothing was written. Without
 /// this each process of them ended with Node's own error, was started
-/// again, and said it again, while every page failed.
-pub fn handlers_write(writer: anytype) !bool {
+/// again, and said it again, while every page failed. `actions` is the
+/// program of a project's Zig actions, and null for one in TypeScript.
+pub fn handlers_write(writer: anytype, actions: ?[]const u8) !bool {
     const cwd = std.fs.cwd();
     var folder_buffer: [std.fs.max_path_bytes]u8 = undefined;
     const folder = std.posix.getcwd(&folder_buffer) catch "a folder that was deleted";
@@ -85,6 +86,18 @@ pub fn handlers_write(writer: anytype) !bool {
             "could be answered\n" ++
             "  = help: `cd` to the project's folder first, the one with .framework in it " ++
             "(systemd: WorkingDirectory=)\n", .{folder});
+        return true;
+    }
+    if (actions) |program| {
+        if (cwd.access(program, .{})) |_| return false else |_| {}
+        try start_error.write(writer, .package_missing, "the program of the project's actions " ++
+            "is not beside its server\n" ++
+            "  --> {s}\n" ++
+            "  = saved: nothing was changed\n" ++
+            "  = why: the actions are Zig, which that program runs: no page could be answered\n" ++
+            "  = help: `kissly build` makes both. A copy of a built project needs both\n", .{
+            program,
+        });
         return true;
     }
     if (cwd.access(script, .{})) |_| {} else |_| {

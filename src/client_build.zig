@@ -278,7 +278,8 @@ pub fn build_closed(
         // Read for its imports alone, and it has to have been read.
         const failure = member.read.failure orelse continue;
         const content = files.items[member.file].content;
-        const said = failure_said(content, failure);
+        const path = files.items[member.file].path;
+        const said = failure_said(content, literals_reader.Language.of_path(path), failure);
         list.add(diagnostic.make(said.kind, member.file, said.span, .{ .annotation = null }));
     }
     const output = try build(arena, list, .{
@@ -303,13 +304,19 @@ fn failure_kind(failure: literals_reader.Failure) Kind {
 
 /// The error of a file that was not read, and its place: markup outside
 /// a string and a file that ends too early have words of their own.
-fn failure_said(content: []const u8, failure: literals_reader.Failure) struct {
+fn failure_said(
+    content: []const u8,
+    language: literals_reader.Language,
+    failure: literals_reader.Failure,
+) struct {
     kind: Kind,
     span: Span,
 } {
     const end = @min(failure.offset + 1, @as(u32, @intCast(content.len)));
     const start = @min(failure.offset, end);
-    if (failure.reason == .syntax) {
+    // Zig's own parser says where the file is wrong, and the two mistakes
+    // are TypeScript's.
+    if (failure.reason == .syntax and language != .zig) {
         if (mistakes.markup_outside_string(content, start)) |at| {
             return .{ .kind = .file_holds_jsx, .span = .{ .start = at, .end = at + 1 } };
         }
@@ -746,6 +753,8 @@ const FileBuild = struct {
     /// reads is not known, and no `{{ }}` is said to read nothing.
     script_unread: bool = false,
     edits: std.ArrayListUnmanaged(Edit) = .{},
+    /// The literals `brackets_write` wrote, by where they begin.
+    bracketed: std.AutoHashMapUnmanaged(u32, void) = .{},
 
     fn refuse(file: *FileBuild, kind: Kind, span: Span, name: []const u8) Errors {
         return file.project.refuse(kind, file.file, span, .{ .name = name });
@@ -771,7 +780,9 @@ const FileBuild = struct {
 
     fn failure_report(file: *FileBuild) void {
         const failure = file.failure orelse return;
-        const said = failure_said(file.content, failure);
+        const path = file.project.input.files[file.file].path;
+        const language = literals_reader.Language.of_path(path);
+        const said = failure_said(file.content, language, failure);
         file.refuse(said.kind, said.span, "") catch {};
     }
 
@@ -860,21 +871,42 @@ const FileBuild = struct {
         text: []const u8,
     ) !u32 {
         assert(rewrite_safe(text));
+        assert(format_safe(literal, text));
         assert(start <= end);
         assert(std.mem.count(u8, literal.line_break, "\n") == 1);
         const lines: u32 = @intCast(std.mem.count(u8, file.content[start..end], "\n"));
         var padded: std.ArrayListUnmanaged(u8) = .{};
         try padded.appendSlice(file.project.arena, text);
-        if (!literal.raw) {
+        if (!literal.raw and lines > 0) {
             for (0..lines) |_| {
                 try padded.appendSlice(file.project.arena, literal.line_break);
             }
+            try padded.appendSlice(file.project.arena, literal.line_resume);
+            if (literal.brackets) |brackets| try file.brackets_write(brackets);
         }
         try file.edits.append(
             file.project.arena,
             .{ .start = start, .end = end, .text = padded.items },
         );
         return if (literal.raw) lines else 0;
+    }
+
+    /// The brackets round a literal a rewrite made a sum of: once each.
+    fn brackets_write(file: *FileBuild, brackets: Span) !void {
+        assert(brackets.start < brackets.end);
+        const arena = file.project.arena;
+        const written = try file.bracketed.getOrPut(arena, brackets.start);
+        if (written.found_existing) return;
+        try file.edits.append(arena, .{
+            .start = brackets.start,
+            .end = brackets.start,
+            .text = "(",
+        });
+        try file.edits.append(arena, .{
+            .start = brackets.end,
+            .end = brackets.end,
+            .text = ")",
+        });
     }
 
     /// `lines` line breaks at `at`, where markup ignores them: between a
@@ -908,6 +940,7 @@ const FileBuild = struct {
         head: bool,
     ) !void {
         assert(rewrite_safe(text));
+        assert(format_safe(literal, text));
         const offset = literal.offset_of(at);
         try file.edits.append(file.project.arena, .{
             .start = offset,
@@ -1175,6 +1208,12 @@ const FileBuild = struct {
                 return .server;
             }
         }
+        for (literal.placeholders) |placeholder| {
+            if (placeholder.start == base + value.start and placeholder.end == base + value.end) {
+                const span = span_of(literal, placeholder.start, placeholder.end);
+                return file.refuse(.client_placeholder_not_printed, span, text);
+            }
+        }
         for (literal.holes) |hole| {
             if (hole.start >= base + value.start and hole.start < base + value.end) {
                 return file.refuse(
@@ -1251,12 +1290,15 @@ const FileBuild = struct {
                 .help_code = if (std.mem.indexOfScalar(u8, line, '\n') == null) line else null,
             });
         }
-        for (hole.arguments) |argument| {
-            assert(argument.span.start < argument.span.end);
-            if (argument.refused) {
-                return file.refuse(.client_sig_value_type, argument.span, name);
-            }
-        }
+        for (hole.arguments) |argument| switch (argument) {
+            .expression => |given| {
+                assert(given.span.start < given.span.end);
+                if (given.refused) return file.refuse(.client_sig_value_type, given.span, name);
+            },
+            .placeholder, .call => |why| {
+                return file.refuse(.client_sig_value_unfollowed, hole_span(hole), why);
+            },
+        };
     }
 
     fn script_code(file: *FileBuild, literal: *const Literal, read: *ScriptRead) Errors!void {
@@ -1536,9 +1578,11 @@ const FileBuild = struct {
         const arena = file.project.arena;
         const closed = try std.mem.concat(arena, u8, &.{ encoder.between, name, encoder.after });
         for (hole.arguments) |argument| {
-            const given = argument.span;
-            assert(given.start >= hole.span.start);
-            assert(given.end <= hole.span.end);
+            // The others were refused (`sig_arguments`). A print's value
+            // stands beside its format, a template's in the hole itself.
+            const given = argument.expression.span;
+            assert(given.start < given.end);
+            assert(given.end <= file.content.len);
             try file.edits.append(arena, .{
                 .start = given.start,
                 .end = given.start,
@@ -2098,25 +2142,24 @@ const FileBuild = struct {
         const tokens = file.pass.pieces.tokens[binding.literal].?;
         try file.backslash_check(literal, binding.start + 2, binding.end - 2);
         const decoded = try file.decode(literal, binding.start + 2, binding.end - 2);
-        const code = try std.mem.concat(arena, u8, &.{ "(", decoded.text, ")" });
         const position: Position = .{
             .literal = literal,
             .base = 0,
             .offsets = decoded.offsets,
             .skip = 1,
         };
-        const tree = switch (try js.parse(arena, code)) {
-            .tree => |tree| tree,
+        const read = switch (try js.binding_read(arena, decoded.text)) {
+            .expression => |read| read,
             .syntax_error => |at| return file.refuse(.client_binding_syntax, position.span(at), ""),
             .too_deep => |at| return file.refuse(.client_code_too_deep, position.span(at), ""),
-        };
-        if (!one_expression(&tree, code.len)) {
-            return file.refuse(
+            .not_one => return file.refuse(
                 .client_binding_not_one_expression,
                 span_of(literal, binding.start, binding.end),
                 "",
-            );
-        }
+            ),
+        };
+        const code = read.code;
+        const tree = read.tree;
         if (binding.context == .attribute) {
             const attribute = tokens.attributes[binding.target];
             const property = html.boolean_attribute(attribute.name) or std.mem.eql(
@@ -2500,6 +2543,8 @@ const FileBuild = struct {
     /// The file with its edits, the engine's script element written
     /// after every <head>. Every line is where it was.
     fn rewrite(file: *FileBuild, tag: []const u8) ![]const u8 {
+        // It is written into a print's format too (`format_safe`).
+        assert(std.mem.indexOfAny(u8, tag, "{}") == null);
         const arena = file.project.arena;
         const edits = file.edits.items;
         std.mem.sort(Edit, edits, {}, edit_less);
@@ -2543,7 +2588,8 @@ const Position = struct {
         const first = @min(a -| position.skip, offsets.len - 1);
         const last = @max(first, @min((b -| position.skip), offsets.len) -| 1);
         const start = offsets[first];
-        return .{ .start = start, .end = @max(start + 1, offsets[last] + 1) };
+        const end = position.literal.byte_end(offsets[last]);
+        return .{ .start = start, .end = @max(start + 1, end) };
     }
 };
 
@@ -2602,13 +2648,13 @@ fn operator_of(tree: *const js.Tree, index: u32) []const u8 {
 /// The program is `(function ... { ... })` and nothing else, spanning
 /// `length` bytes.
 fn wrapped_function(tree: *const js.Tree, length: usize) bool {
-    const statement = only_child(tree, tree.root, .expression_statement) orelse return false;
-    const parenthesized = only_child(
+    const statement = js.only_child(tree, tree.root, .expression_statement) orelse return false;
+    const parenthesized = js.only_child(
         tree,
         statement,
         .parenthesized_expression,
     ) orelse return false;
-    const function = only_child(tree, parenthesized, .function_expression) orelse return false;
+    const function = js.only_child(tree, parenthesized, .function_expression) orelse return false;
     const node = tree.node(parenthesized);
     _ = function;
     return node.start == 0 and node.end == length;
@@ -2616,34 +2662,10 @@ fn wrapped_function(tree: *const js.Tree, length: usize) bool {
 
 /// The body of the function a program of `wrapped_function` is.
 fn wrapped_body(tree: *const js.Tree) u32 {
-    const statement = only_child(tree, tree.root, .expression_statement).?;
-    const parenthesized = only_child(tree, statement, .parenthesized_expression).?;
-    const function = only_child(tree, parenthesized, .function_expression).?;
+    const statement = js.only_child(tree, tree.root, .expression_statement).?;
+    const parenthesized = js.only_child(tree, statement, .parenthesized_expression).?;
+    const function = js.only_child(tree, parenthesized, .function_expression).?;
     return tree.field_child(function, .body).?;
-}
-
-/// The program is one parenthesized expression spanning `length` bytes.
-fn one_expression(tree: *const js.Tree, length: usize) bool {
-    const statement = only_child(tree, tree.root, .expression_statement) orelse return false;
-    const parenthesized = only_child(
-        tree,
-        statement,
-        .parenthesized_expression,
-    ) orelse return false;
-    const node = tree.node(parenthesized);
-    return node.start == 0 and node.end == length;
-}
-
-/// The one named child of `index`, when it is of `kind`.
-fn only_child(tree: *const js.Tree, index: u32, kind: js.Kind) ?u32 {
-    var found: ?u32 = null;
-    for (tree.children_of(index)) |child| {
-        const child_kind = tree.node(child).kind;
-        if (child_kind == .token) continue;
-        if (found != null or child_kind != kind) return null;
-        found = child;
-    }
-    return found;
 }
 
 /// The hole whose placeholder is `text`, if `text` is one.
@@ -2786,6 +2808,12 @@ fn rewrite_safe(text: []const u8) bool {
         if (!plain) return false;
     }
     return true;
+}
+
+/// A brace written into the format of a print would be read by the print:
+/// it would have to be written twice. A rewrite writes none.
+fn format_safe(literal: *const Literal, text: []const u8) bool {
+    return literal.format != .print or std.mem.indexOfAny(u8, text, "{}") == null;
 }
 
 // =====================================================================
@@ -3577,11 +3605,11 @@ test "client_build: a literal of another language is compiled as it says it is w
     const output = try test_lines_build(arena, &list, content);
     try testing.expectEqual(0, list.errors_total);
     try testing.expectEqualStrings("const a =\n" ++
-        "    \\\\<!--\n" ++
-        "\\\\--><script type=application/json data-k-s=0>[]</script>\n" ++
-        "    \\\\<p title=\"{s}\"><!--k:0-->1<!--/k--></p><button data-k-h-click=\"0\"\n" ++
-        "\\\\>x</button>\n" ++
-        ";\n", output.copies[0]);
+        "    (\\\\<script type=application/json data-k-s=0>[]</script>\n" ++
+        "++ \\\\\n" ++
+        "    \\\\<p title=\"{s}\"><!--k:0-->1<!--/k--></p><button data-k-h-click=\"0\n" ++
+        "++ \\\\\">x</button>\n" ++
+        ");\n", output.copies[0]);
     try testing.expect(std.mem.indexOf(u8, output.table, "/\\d/.test(\"1\")") != null);
 
     // A refused hole is shown whole, from its `{` to past its `}`.
@@ -3644,8 +3672,9 @@ fn test_lines_build(
                 .end_offset = @intCast(last),
                 .holes = holes.items,
                 .tagged = false,
-                .raw = true,
-                .line_break = "\n\\\\",
+                .line_break = "\n",
+                .line_resume = "++ \\\\",
+                .brackets = .{ .start = @intCast(first), .end = @intCast(last + 1) },
                 .backslash_before = null,
                 .encoder = .{ .before = "t.value(", .between = ", \"", .after = "\")" },
                 .js_code = false,

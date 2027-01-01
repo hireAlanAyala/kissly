@@ -217,6 +217,38 @@ fn example_annotation_b(kind: Kind) ?Example {
                 .at = "[route] .get_order",
             },
         },
+        .zig_beside_typescript => .{
+            .path = zig,
+            .source = "// [route] .get_stock\n// match GET /stock/:id\n",
+            .at = "[route] .get_stock",
+            .in = "[route] .get_stock",
+            .related = .{
+                .path = ts,
+                .source = "// [route] .get_order\n// match GET /orders/:id\n",
+                .at = "[route] .get_order",
+            },
+        },
+        .prefetch_struct_unread => .{
+            .path = zig,
+            .source = "// [prefetch] .get_order\n" ++
+                "pub fn prefetch(storage: anytype, msg: *const t.Message) ?rows.Order {\n",
+            .at = "[prefetch] .get_order",
+            .in = "[prefetch] .get_order",
+        },
+        .prefetch_field_unread => .{
+            .path = zig,
+            .source = "// [prefetch] .get_order\n" ++
+                "pub const Prefetch = struct { order: ?OrderRow, total: u32 };\n",
+            .at = "u32",
+            .in = "[prefetch] .get_order",
+            .name = "total",
+        },
+        .zig_handle_left_out => .{
+            .path = zig,
+            .source = "// [handle] .get_order\n\n// [render] .get_order\n",
+            .at = "[handle] .get_order",
+            .in = "[handle] .get_order",
+        },
         .action_name_uppercase => .{
             .path = ts,
             .source = "// [route] .PlaceOrder\n// match POST /orders\n",
@@ -932,6 +964,15 @@ fn example_code_a(kind: Kind) ?Example {
                 "  return { id: \"0\".repeat(32), data: { q: req.params.q } };\n",
             .at = "id",
             .in = "[route] .search_orders",
+        },
+        .route_parameter_unknown => .{
+            .path = zig,
+            .source = "// [route] .get_order\n// match GET /orders/:id\n" ++
+                "pub fn route(params: t.RouteParams, _: []const u8) ?t.Message {\n" ++
+                "    return t.Message.init(.get_order, params.get(\"order_id\"), Data{});\n",
+            .at = "\"order_id\"",
+            .in = "[route] .get_order",
+            .name = "order_id",
         },
         .route_params_returned => .{
             .path = ts,
