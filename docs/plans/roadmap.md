@@ -25,8 +25,22 @@ How to read it:
 2. **The foundation for plugins, for applications in Zig only** (`plugins-in-zig.md`).
    A Zig plugin in a TypeScript application needs several languages in one project, and
    that is on hold.
-3. **Blood** (`languages-and-addresses.md`). Before, it was to be Blood or Rattle, both
-   tried and one chosen.
+3. **What could cost a user money, data or access** (owner, 2027-01-01: "Yes reprioritize").
+   Before Blood and before the first outside person:
+   1. A sign-out ends the sign-in, for a copied cookie too, and a sign-in says how long
+      it lasts (`sign-out.md`). **Not to be started yet** (owner, the same day: "Don't
+      start the cookie, just make sure it's in the to-do").
+   2. A query that does not end is stopped. Today everybody waits behind it
+      (`database-guarantees.md`, step 6).
+   3. The example shop's sign-in is safe to copy: it sends its mail, and a stranger
+      cannot lock an owner out (`plugins.md`).
+   4. In Zig, a query that failed is never read as "not found" (being looked up).
+4. **Blood** (`languages-and-addresses.md`). Before, it was to be Blood or Rattle, both
+   tried and one chosen. The build's rules are written once before it (`todo.md`).
+
+**Before anybody takes real payments** (owner, the same day), whenever that is: "saved"
+survives a power cut (`when-a-save-is-saved.md`), and no worker is lost
+(`workers-places-and-lost-work.md`).
 
 Beside them, at the same time: **clear errors** (`errors.md`), and **an address for each
 language** (`languages-and-addresses.md`).
@@ -174,6 +188,9 @@ After the foundation. The list of plugins wanted is in `plugins.md`, "The plugin
 | **No worker is lost**: they are rows | owner, 2026-12-27 | designed | workers-places-and-lost-work.md |
 | **Signing out ends the sign-in, also for a copied cookie**, and a sign-in says how long it lasts | owner, 2026-12-31 | designed, reviewed twice | sign-out.md |
 | **A wrong answer on a live site can be played back**, not only a failure | owner, 2027-01-01 | the gap is written down | recent-requests.md |
+| **One clear project, the same in every language**, that shows an adapter is correct and gives the docs their code | owner, 2027-01-01 | begun: the kit's app | todo.md, "Keeping adapters alive" |
+| **Kissly compiles itself**, a step at a time: the rules once for every language, then a record of builds | owner, 2027-01-01 | decided, not begun | self-hosted-compiler.md |
+| **A save in `kissly dev` is seen in about a second**, whatever was changed | owner, 2027-01-01 | being tried | todo.md |
 | A query that does not end is stopped | ours | designed; nothing stops one | database-guarantees.md, step 6 |
 | No other program writes beside the server | owner, 2026-12-29 | an idea | "The only writer", below |
 | `ON CONFLICT REPLACE` in a schema is refused | ours | not built | database-guarantees.md, step 5 |
