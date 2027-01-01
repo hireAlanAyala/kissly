@@ -72,11 +72,59 @@ const mistakes = [_]Mistake{
         .to = "return .{ .status = missing };",
         .says = "`return .{ .status = .sold_out };`",
     },
+    // Said at the word misspelt, with the place of the other.
+    .{
+        .kind = .render_status_missing,
+        .from = "return .{ .status = .text_missing };",
+        .to = "return .{ .status = .text_mising };",
+        .says = "did you mean `text_missing`, as the render writes it at src/jobs.zig:",
+    },
+    // The person's own call, with what to add.
     .{
         .kind = .write_rows_unstated,
         .from = ".{ .rows = 1 }",
         .to = ".{}",
-        .says = ".{ctx.id}, .{ .rows = 1 });`, or `.{ .rows = .any }` for",
+        .says = "`.{ .rows = .any }`",
+    },
+    .{
+        .kind = .query_all_without_limit,
+        .path = sweep,
+        .from = " LIMIT 8",
+        .to = "",
+        .says = "LIMIT",
+    },
+    .{
+        .kind = .write_replace,
+        .from = "\"INSERT INTO jobs",
+        .to = "\"INSERT OR REPLACE INTO jobs",
+        .says = "ON CONFLICT",
+    },
+    .{
+        .kind = .sql_values_count,
+        .from = ".{ ctx.id, ctx.data.text },",
+        .to = ".{ctx.id},",
+        .says = "its SQL has 2 parameters and it gives 1 value",
+    },
+    .{
+        .kind = .sql_clock_read,
+        .path = sweep,
+        .from = "swept = 0",
+        .to = "swept < unixepoch()",
+        .says = "`unixepoch` reads the clock",
+    },
+    .{
+        .kind = .clock_read,
+        .from = "    // The same request again",
+        .to = "    if (std.time.timestamp() == 0) return .{ .status = .ok };\n" ++
+            "    // The same request again",
+        .says = "`ctx.now`",
+    },
+    .{
+        .kind = .randomness_unseeded,
+        .from = "    // The same request again",
+        .to = "    if (std.crypto.random.int(u8) == 0) return .{ .status = .ok };\n" ++
+            "    // The same request again",
+        .says = "`ctx.random",
     },
     .{
         .kind = .worker_failed_missing,

@@ -40,10 +40,10 @@ const authorizer = @import("dte/authorizer.zig");
 const body_checks = @import("annotation_body_checks.zig");
 const diagnostic = @import("build_diagnostic.zig");
 const migrations = @import("dte/migrations.zig");
+const native_sql = @import("annotation_native_sql.zig");
 const scanner = @import("annotation_scanner.zig");
 const sql_calls = @import("annotation_sql.zig");
 const sqlite = @import("dte/sqlite.zig");
-const zig_phases = @import("annotation_zig_phases.zig");
 const c = sqlite.c;
 
 const Annotation = scanner.Annotation;
@@ -116,11 +116,15 @@ pub fn check(
             .native => switch (ann.phase) {
                 .prefetch, .execute, .render, .worker => {
                     checker.by = if (ann.phase == .worker) .worker else .handler;
+                    const calls = try native_sql.calls_read(arena, &ann, content);
                     var literals = NativeLiterals.init(content, function.body, prefix);
                     while (literals.next()) |start| {
-                        try literal_check(&checker, ann, content, start, function.body.end, null);
+                        const values = for (calls) |*call| {
+                            if (call.argument.start == start) break values_of(call);
+                        } else null;
+                        try literal_check(&checker, ann, content, start, function.body.end, values);
                     }
-                    try joined_check(&checker, ann, content);
+                    for (calls) |*call| if (!call.plain) try joined_check(&checker, ann, call);
                 },
                 .translate, .cron => {},
             },
@@ -302,21 +306,25 @@ fn literal_check(
 
 /// The SQL of a Zig lifecycle that is not one string in its call: several
 /// lines, pieces joined by `++`, a constant of the file. The build reads
-/// each whole (`zig_phases.text_read`), so each is held to the tables as a
+/// each whole (`annotation_native_sql.zig`), so each is held to the tables as a
 /// string is, and what is wrong in it is said at the call's argument.
-fn joined_check(checker: *Checker, ann: Annotation, content: []const u8) !void {
-    for (try zig_phases.statements_joined(checker.arena, &ann, content)) |joined| {
-        // Nothing, or more than the server takes: said where it is run.
-        if (joined.sql.len == 0 or joined.sql.len > sql_calls.text_max) continue;
-        const statement: Statement = .{
-            .ann = ann,
-            .text = joined.sql,
-            .offsets = &.{},
-            .stop = joined.argument.end,
-            .whole = joined.argument,
-        };
-        try statement_check(checker, &statement, null);
-    }
+fn joined_check(checker: *Checker, ann: Annotation, call: *const native_sql.Call) !void {
+    assert(!call.plain);
+    // Nothing, or more than the server takes: said where the call is read.
+    if (call.sql.len == 0 or call.sql.len > sql_calls.text_max) return;
+    const statement: Statement = .{
+        .ann = ann,
+        .text = call.sql,
+        .offsets = &.{},
+        .stop = call.argument.end,
+        .whole = call.argument,
+    };
+    try statement_check(checker, &statement, values_of(call));
+}
+
+fn values_of(call: *const native_sql.Call) ?Values {
+    const count = call.values orelse return null;
+    return .{ .call = call.argument, .count = count };
 }
 
 fn statement_check(checker: *Checker, statement: *const Statement, values: ?Values) !void {
@@ -331,6 +339,7 @@ fn statement_check(checker: *Checker, statement: *const Statement, values: ?Valu
     switch (try prepare(checker, checker.tables.made, text)) {
         .failed => |failure| try failure_say(checker, statement, failure),
         .parameters => |parameters| {
+            try clock_say(checker, statement);
             if (ann.phase == .execute) {
                 try returning_say(checker, statement);
                 try column_required_say(checker, statement);
@@ -350,6 +359,58 @@ fn statement_check(checker: *Checker, statement: *const Statement, values: ?Valu
             ));
         },
     }
+}
+
+/// A date function that is asked for no time, or for `'now'`. SQLite
+/// prepares it, and the server refuses it each time it runs: what it is
+/// given is known then (`authorizer.zig`), and here when it is written out.
+/// A worker's query is told the time.
+fn clock_say(checker: *Checker, statement: *const Statement) !void {
+    if (checker.by == .worker) return;
+    const text = statement.text;
+    const tokens = try annotation_migrations.tokens_of(checker.arena, text);
+    const at = clock_find(tokens, text) orelse return;
+    const name = try std.fmt.allocPrint(checker.arena, "`{s}` reads the clock", .{
+        tokens[at].slice(text),
+    });
+    checker.diagnostics.add(diagnostic.make(
+        .sql_clock_read,
+        statement.ann.file_index,
+        statement.span(tokens[at].span),
+        .{ .annotation = statement.ann.span, .name = name },
+    ));
+}
+
+/// The token that names such a function.
+fn clock_find(tokens: []const Token, text: []const u8) ?usize {
+    const functions = [_]struct { name: []const u8, format: bool }{
+        .{ .name = "date", .format = false },
+        .{ .name = "time", .format = false },
+        .{ .name = "datetime", .format = false },
+        .{ .name = "julianday", .format = false },
+        .{ .name = "unixepoch", .format = false },
+        // Its first value is how the time is written.
+        .{ .name = "strftime", .format = true },
+    };
+    for (tokens, 0..) |token, index| {
+        const function = for (functions) |function| {
+            if (std.ascii.eqlIgnoreCase(token.slice(text), function.name)) break function;
+        } else continue;
+        // Its `(`, and after a format its comma.
+        var given = index + 2;
+        if (given >= tokens.len) return null;
+        if (!std.mem.eql(u8, tokens[index + 1].slice(text), "(")) continue;
+        if (function.format and given + 1 < tokens.len) {
+            if (std.mem.eql(u8, tokens[given + 1].slice(text), ")")) return index;
+            if (!std.mem.eql(u8, tokens[given + 1].slice(text), ",")) continue;
+            given += 2;
+        }
+        if (given >= tokens.len) return null;
+        const value = tokens[given].slice(text);
+        if (!function.format and std.mem.eql(u8, value, ")")) return index;
+        if (std.ascii.eqlIgnoreCase(value, "'now'")) return index;
+    }
+    return null;
 }
 
 /// A statement after the first of a text, which SQLite never runs. True

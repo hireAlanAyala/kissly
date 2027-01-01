@@ -974,7 +974,8 @@ test "scaffolded project: its own operations are executed and recorded" {
     try refused.expect_ok();
     try dev.wait_until_body(.GET, "/", "failed:threw:fail");
     try dev.wait_until_log_count("]: worker .stamp_item (dispatch op=", 1);
-    try dev.wait_until_log_count("it threw, at src/stamp_item.ts:12:39; saved: nothing; cause: " ++
+    try dev.wait_until_log_count("it stopped with an error, at " ++
+        "src/stamp_item.ts:12:39; saved: nothing; cause: " ++
         "stamp refused; help: correct your code there. The run is not made again. Its " ++
         "failure action .stamp_failed is submitted", 1);
 
@@ -1028,7 +1029,7 @@ test "scaffolded project: its own operations are executed and recorded" {
         return error.TestUnexpectedResult;
     try dev.wait_until_log_count(try shell.fmt(
         "ref={x:0>32}: error[sidecar_failed]: request .request_stamp (application, " ++
-            "handle_pending): it threw, at src/request_stamp.ts:24:",
+            "handle_pending): it stopped with an error, at src/request_stamp.ts:24:",
         .{thrown_reference},
     ), 1);
     try dev.wait_until_log_count("saved: nothing; cause: [handle] .request_stamp: handle " ++
@@ -1045,7 +1046,7 @@ test "scaffolded project: its own operations are executed and recorded" {
         return error.TestUnexpectedResult;
     try dev.wait_until_log_count(try shell.fmt(
         "ref={x:0>32}: error[sidecar_failed]: request .request_stamp (application, " ++
-            "handle_pending): it threw, at src/",
+            "handle_pending): it stopped with an error, at src/",
         .{clocked_reference},
     ), 1);
     try dev.wait_until_log_count("cause: [handle] .request_stamp: uses `Date.now()`, which " ++

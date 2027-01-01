@@ -13,6 +13,7 @@
 const std = @import("std");
 const testing = std.testing;
 const diagnostic = @import("build_diagnostic.zig");
+const protocol = @import("dte/protocol.zig");
 
 const Kind = diagnostic.Kind;
 const Text = diagnostic.Text;
@@ -25,6 +26,10 @@ const declare_function = "write the function on the first line under the annotat
     "directives, with its `pub`: `pub fn name(`";
 
 const sql_effect_why = diagnostic.sql_effect_why;
+const query_limit_why = diagnostic.query_limit_why;
+
+const handler_again_why = "a handler run again on the same action (a live page, a replay, a " ++
+    "test) must give the same answer";
 
 pub const texts = .{
     // The function under an annotation.
@@ -146,9 +151,8 @@ pub const texts = .{
             "other write can change no row, or more than one; the server compares the rows the " ++
             "write says with the rows SQLite changed (not those a trigger or a foreign key's " ++
             "action changed), and fails the action, nothing saved, when they differ",
-        "{name} says its rows in its last argument: `db.execute(\"UPDATE orders SET paid = 1 " ++
-            "WHERE id = ?1\", .{ctx.id}, .{ .rows = 1 });`, or `.{ .rows = .any }` for a " ++
-            "write that may rightly change any number",
+        "end the call with `.{ .rows = 1 }`, or with `.{ .rows = .any }` when it may rightly " ++
+            "change any number",
     ),
 
     // A worker's, in the words a Zig file writes them with.
@@ -235,7 +239,65 @@ pub const texts = .{
             "stored",
     ),
 
+    // What its own code may not call.
+    .clock_read = error_text(
+        "a handler reads the machine's clock",
+        "{name} reads the clock",
+        handler_again_why,
+        "use the action's time, `ctx.now`, in milliseconds: a [prefetch], a [handle] and a " ++
+            "[render] have it",
+    ),
+    .randomness_unseeded = error_text(
+        "a handler draws randomness that is not the action's",
+        "{name} is not the action's randomness",
+        handler_again_why,
+        "use the action's randomness, `ctx.random`: `ctx.random.int(\"code\", 1000000)`; a " ++
+            "[prefetch], a [handle] and a [render] have it",
+    ),
+    .outside_reached = error_text(
+        "a handler reaches outside the server",
+        "{name} reaches outside",
+        "a handler run again on the same action must give the same answer, and the outside may " ++
+            "answer differently",
+        "do it in a [worker], dispatched from the [handle] with `t.worker.<name>(id, data)`",
+    ),
+    .pack_delete_outside_handle = error_text(
+        "`pack_delete` is called outside a [handle]",
+        "outside a [handle]",
+        "a file is deleted in one commit with the write that takes its name out of a row, or " ++
+            "not at all, and only a [handle] writes",
+        "delete it in the [handle] that deletes the row, beside its `db.execute(...)`; a worker " ++
+            "names an action whose [handle] does",
+    ),
+
     // SQL.
+    .sql_too_long = error_text(
+        "SQL is longer than the server runs",
+        std.fmt.comptimePrint("over {d} bytes", .{protocol.sql_max}),
+        std.fmt.comptimePrint("the server runs a statement of at most {d} bytes, and refuses a " ++
+            "longer one when it is run", .{protocol.sql_max}),
+        "write a shorter statement: a list of values is given as one parameter, its JSON text, " ++
+            "and read with `WHERE id IN (SELECT value FROM json_each(?1))`",
+    ),
+    .write_replace = error_text(
+        "a write replaces rows (REPLACE)",
+        "deletes the rows it collides with",
+        "REPLACE, INSERT OR REPLACE and UPDATE OR REPLACE delete every row the new one " ++
+            "collides with, and SQLite counts none of the rows they delete, so neither " ++
+            "`.rows` nor the server can see them",
+        "write an upsert, which changes the one row it names, and say its row: " ++
+            "`db.execute(\"INSERT INTO stock (id, n) VALUES (?1, ?2) ON CONFLICT (id) " ++
+            "DO UPDATE SET n = excluded.n\", .{ ctx.id, n }, .{ .rows = 1 });`",
+    ),
+    .query_all_without_limit = error_text(
+        "a `query_all` has no `LIMIT`",
+        "nothing says how long this list may be",
+        query_limit_why,
+        "end the SQL with the most rows it may give, as a number: `ORDER BY id LIMIT 50`, the " ++
+            "number `query_all` is given before it. Rows past it are not read, so where they " ++
+            "are to be seen the page asks for the next ones: `framework/guide/pagination.md`. " ++
+            "One row, a COUNT among them, is `query`",
+    ),
     .sql_clock_read = error_text(
         "a handler's SQL reads the clock",
         "{name}",
@@ -306,7 +368,6 @@ fn typescript_only(kind: Kind) bool {
         .call_argument_extra,
         .sql_parameters_not_list,
         .worker_pack_access_missing,
-        .pack_delete_outside_handle,
         .pack_delete_renamed,
         .write_rows_after_call,
         .worker_db_not_named,
@@ -314,15 +375,11 @@ fn typescript_only(kind: Kind) bool {
         .worker_not_async,
         .worker_read_not_awaited,
         .await_not_needed,
-        .handler_waits,
         .db_method_unknown,
         .db_not_called,
         .db_not_named,
         .db_call_not_read,
         .render_reads_database,
-        .clock_read,
-        .randomness_unseeded,
-        .outside_reached,
         .templates_too_deep,
         // What a [prefetch] returns, read as an object.
         .prefetch_parameters,
@@ -336,11 +393,6 @@ fn typescript_only(kind: Kind) bool {
         .prefetch_too_many_queries,
         .prefetch_key_not_name,
         .sql_not_literal,
-        .sql_too_long,
-        .sql_values_count,
-        .write_replace,
-        .query_all_without_limit,
-        .query_all_limit_not_number,
         .query_used_as_list,
         // A page's (`client_zig_test.zig`).
         .client_tagged_template,

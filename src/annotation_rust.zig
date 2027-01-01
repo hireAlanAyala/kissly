@@ -24,6 +24,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 
 const diagnostic = @import("build_diagnostic.zig");
+const native_sql = @import("annotation_native_sql.zig");
 const scanner = @import("annotation_scanner.zig");
 const workers = @import("annotation_rust_workers.zig");
 
@@ -903,6 +904,43 @@ fn read_of(
         .call = at + 2,
         .arguments = .{ arguments[0], given },
     };
+}
+
+/// Every call `ann`'s function makes on its database whose SQL is one text
+/// written out, in the file `source`.
+pub fn calls_read(
+    arena: std.mem.Allocator,
+    ann: *const Annotation,
+    source: []const u8,
+) Error![]const native_sql.Call {
+    const file = try file_read(arena, source);
+    const function = ann.binding.function;
+    const header = try header_read(arena, &file, function.header) orelse return &.{};
+    if (header.parameters.len < 2) return &.{};
+    const db = header.parameters[1].name;
+    const body = body_range(&file, function.body);
+    var found = std.ArrayList(native_sql.Call).init(arena);
+    for (body.start..body.end) |index| {
+        const at: u32 = @intCast(index);
+        if (at + 4 >= body.end or !file.is(at, db) or !file.is(at + 1, ".")) continue;
+        const list = file.is(at + 2, "query_all");
+        if (!list and !file.is(at + 2, "query") and !file.is(at + 2, "execute")) continue;
+        if (!file.is(at + 3, "(")) continue;
+        const inner: Range = .{ .start = at + 4, .end = file.close_of(at + 3, body) - 1 };
+        const arguments = try file.parts(arena, inner, false);
+        if (arguments.len == 0 or arguments[0].len() != 1) continue;
+        const token = file.tokens[arguments[0].start];
+        if (token.tag != .text) continue;
+        const sql = try text_value(arena, token.text(file.source)) orelse continue;
+        try found.append(.{
+            .sql = sql,
+            .argument = .{ .start = token.start, .end = token.end },
+            .plain = true,
+            .list = list,
+            .values = null,
+        });
+    }
+    return found.items;
 }
 
 /// One trip needs each read's SQL written out and its parameters ones the

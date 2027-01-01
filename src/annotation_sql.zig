@@ -1017,6 +1017,46 @@ pub fn rows_form(statement: Statement) ?[]const u8 {
     };
 }
 
+/// Whether a write whose rows are to be said (`rows_form`) is most likely
+/// meant to change one: a guess, for the line an error shows. One that may
+/// rightly find nothing to do, or more than a row, is not.
+pub fn rows_one(text: []const u8) bool {
+    const statement = statement_read(text);
+    if (statement.with) return false;
+    return switch (statement.verb) {
+        .update, .delete => true,
+        .insert => statement.upsert and statement.rows == .one and
+            std.ascii.indexOfIgnoreCase(text, "DO NOTHING") == null,
+        .replace, .select, .values, .other => false,
+    };
+}
+
+/// The longest SQL an error's line of code shows whole.
+const shown_max = 100;
+
+/// SQL as an error's line of code shows it: `written`, as the file has it,
+/// or, when that is over a line or long, the words it begins with.
+pub fn shown(
+    arena: std.mem.Allocator,
+    written: []const u8,
+    text: []const u8,
+) error{OutOfMemory}![]const u8 {
+    const line = std.mem.indexOfScalar(u8, written, '\n') == null;
+    if (line and written.len <= shown_max) return written;
+    var tokens: SqlTokens = .{ .sql = text };
+    var end: usize = 0;
+    // `INSERT OR IGNORE INTO orders`: as many words name what is written.
+    for (0..5) |_| {
+        const token = tokens.next() orelse break;
+        if (token.kind != .word) break;
+        end = tokens.pos;
+    }
+    if (end == 0) return "sql";
+    const words = std.mem.trim(u8, text[0..end], &std.ascii.whitespace);
+    if (std.mem.indexOfScalar(u8, words, '\n') != null) return "sql";
+    return std.fmt.allocPrint(arena, "\"{s} ...\"", .{words});
+}
+
 // =====================================================================
 // Tests
 // =====================================================================

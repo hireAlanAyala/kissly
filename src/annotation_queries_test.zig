@@ -313,6 +313,13 @@ const cases = [_]Case{
     effect_ts("Current_Time", .sql_clock_read),
     effect_ts("random()", .sql_randomness_drawn),
     effect_ts("randomblob(16)", .sql_randomness_drawn),
+    // A date function asks the clock when it is given no time.
+    effect_ts("unixepoch()", .sql_clock_read),
+    effect_ts("strftime('%s', 'now')", .sql_clock_read),
+    effect_ts("julianday('NOW')", .sql_clock_read),
+    effect_ts("strftime('%Y')", .sql_clock_read),
+    effect_zig("date()", .sql_clock_read),
+    effect_zig("datetime('now', '-1 day')", .sql_clock_read),
     effect_zig("CURRENT_TIMESTAMP", .sql_clock_read),
     effect_zig("current_date", .sql_clock_read),
     effect_zig("Current_Time", .sql_clock_read),
@@ -424,7 +431,7 @@ test "queries: SQL the server runs is not refused" {
             "WHERE state = ?1\", ['s'])"),
         prefetch("db.queryAll(\"SELECT seq FROM sqlite_sequence\", [])"),
         prefetch("db.queryAll(\"SELECT value ->> '$.a' FROM json_each(?1)\", [ctx.data.a])"),
-        prefetch("db.query(\"SELECT abs(-2), format('%d', ?1), unixepoch()\", [1])"),
+        prefetch("db.query(\"SELECT abs(-2), format('%d', ?1), unixepoch(?1)\", [1])"),
         prefetch("db.queryAll(`WITH RECURSIVE n (x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n " ++
             "WHERE x < 5) SELECT x, row_number() OVER (ORDER BY x DESC) FROM n`, [])"),
         prefetch("db.queryAll(\"SELECT id FROM orders WHERE id = :id AND total = @t\", [1, 2])"),
@@ -437,7 +444,11 @@ test "queries: SQL the server runs is not refused" {
         handle("db.execute(\"UPDATE lines SET n = n + 1 FROM orders " ++
             "WHERE orders.id = order_id\", [], { rows: \"any\" })"),
         worker("db.queryAll(\"SELECT id FROM orders WHERE id = ?1\", [ctx.id])"),
+        // A date function given a time.
+        prefetch("db.queryAll(\"SELECT id FROM orders WHERE total > " ++
+            "strftime('%s', ?1) AND state <> date(?1, 'unixepoch')\", [1])"),
         // A worker's run is not run again.
+        worker("db.query(\"SELECT unixepoch() AS at\", [])"),
         worker("db.queryAll(\"SELECT id, CURRENT_DATE FROM orders ORDER BY random()\", [])"),
         // No table in it.
         prefetch("db.query(\"SELECT ?1 AS asked\", [ctx.id])"),
