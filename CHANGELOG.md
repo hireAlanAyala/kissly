@@ -8,6 +8,23 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 - [#0](https://github.com/hireAlanAyala/kissly/pull/0)
 
+  The adapter kit, third part: four more rules are checked (`packages/kit/ADAPTER.md`).
+
+  - `memory`: served 360,000 requests, the floor of the processes' own memory does not grow
+    over the second half by more than 64 bytes a request. Part of a long run only
+    (`zig build test-kit -Dkit-long`, which CI runs); a short run prints NOT CHECKED for it.
+  - `behaviour`: 64 requests of the kit's own seed get the answers the kit keeps
+    (`packages/kit/app/answers.txt`), byte for byte.
+  - `tree`: what the build reads out of an adapter's copy of the kit's app is what the kit
+    keeps (`packages/kit/app/project.txt`).
+  - `one-list`: the kit asks the check of the one list, which reads an SDK by its language's
+    compiler. A kept exception is not met like any other difference: TypeScript is NOT MET
+    here for `match_route`.
+  - Still NOT CHECKED: `everything` (a worker, a cron, a live page and a packed file in the
+    kit's app) and the message rules.
+
+- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+
   The adapter kit, second part: the kit asks an adapter's own loop. It starts the kit's app
   as a server starts it and is its server over shared memory, so what only a real process
   can get wrong is asked of every language (`packages/kit/ADAPTER.md`).
