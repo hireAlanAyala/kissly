@@ -150,24 +150,45 @@ differ, this section holds.
   is shown, the command, the message rules, the build's warning, the page for
   an author. The rules are not frozen until then.
 
-- **Next: saying what happens next** (`phase-says`; ruled 2026-12-31). The
-  rule is held at run time only, the same in every language, with no
-  build check per language. The kit asks each language four things: a
-  route that gives back nothing is declined as one that returned nothing;
-  a handle that gives back nothing, or an empty status, fails the request
-  and nothing is saved; a render that writes nothing fails; an error that
-  escapes a lifecycle fails, with the class of a thrown error, and nothing
-  is saved. Today only the last is asked, in part, by `after-throw`:
-  that the answer is a failure and the request after it is answered as
-  before. To build: one action that says nothing in the lifecycle its
-  request names, and a control for each case. An empty status is asked of
-  every language. Where a compiler makes a case impossible to write, the
-  report says so as an outcome of its own, "the compiler refuses it",
-  neither met nor not checked; it counts only when the adapter names a
-  test that such an action does not compile, with the compiler's message.
-  A bare declaration stays NOT CHECKED. The owner's word for route,
-  prefetch, handle and render is "lifecycle", in new text; what exists is
-  renamed later in one change.
+- **Saying what happens next** (ruled 2026-12-31; built). Five rules, each
+  with its own line of the report: `says-route`, `says-handle`,
+  `says-status`, `says-render`, `says-error`. They take the place of the
+  one rule `phase-says`, which was never built. An eighth action,
+  `say_nothing`, says nothing in the lifecycle its request names: a route
+  that gives back nothing must be declined as one that returned nothing;
+  a handle that gives back nothing, or a status of no characters, and a
+  render that writes nothing, must fail the request, and the failure may
+  hold nothing of what the request asked to save. The same action, saying
+  everything, is asked before and after each. `says-error` asks the
+  action that throws: an error that escapes each of the four lifecycles
+  fails as thrown, the protocol's class 1. `after-throw` still does not
+  judge the class: a language may fail a request there in another way.
+  - **What cannot be written.** Under `refused` in `adapter.json` an
+    adapter names a rule, one change to its copy of the app that writes
+    the action, and the message the build gives. The kit makes the change
+    in a copy of its own and builds it. Refused with that message: the
+    rule is shown as refused, counted on a line of its own, neither met
+    nor not checked. The build takes it, or fails with other words: NOT
+    MET. The adapter supplies the code and the kit judges, so no test of
+    the adapter's own is taken on its word. This is stronger than the
+    ruling asked (a named test and a message), and one form serves a
+    compiler and Kissly's own build alike.
+  - **TypeScript.** Kissly's build refuses a handle that can end with no
+    status and a status that is not written out in letters, so
+    `says-handle` and `says-status` are refused for TypeScript, by the
+    kit's own two builds. This is against the ruling that an empty status
+    is asked of every language: where the build reads a handle's returns
+    it cannot be written at all. The adapter's own refusal at run time is
+    still there and is tested by its own tests, not by the kit.
+  - **Controls.** A copy whose route gives back null there, and one whose
+    route matches; a copy whose render writes; copies that do not let the
+    error escape; an adapter that says nothing under `refused` and whose
+    handle always answers (asked, and NOT MET); an adapter whose change
+    the build takes; an adapter whose change fails with other words.
+  - **For Zig, from its author:** its lifecycles return no error, so
+    `says-error` is refused there by the compiler, and its `throw_at`
+    fails by a call the adapter refuses, with class 3 in prefetch and
+    handle: the reason `after-throw` does not judge the class.
 
 - **Next: an adapter with nothing to do sleeps** (the owner; ruled
   2026-12-31). Asked by a run, not declared. The adapter is started,
@@ -212,7 +233,7 @@ failing with the fault put back. "Open" says what a row still lacks.
 | Zig: READY's fingerprint was not real | open: the kit holds READY to the protocol, registry and build, not the fingerprint | `packages/zig/fingerprint.zig`, on its branch | open: not confirmed by its author yet |
 | Zig: raw bytes of 0x80 and over in a query | `bytes`, by `query_param_vectors.json` | `packages/zig/test/vectors_test.zig`, all 1,088 rows, on its branch | open: not confirmed by its author yet |
 | Zig: its test of the parameter vectors passed over 14 of 15 `sources` rows and every `lists` row | `bytes`: a case of each kind is damaged, and only rows the vectors mark may be passed over | `vectors_test.zig`, "each value, source and list a statement binds" | open: not confirmed by its author yet |
-| Zig: the build let `catch { return; }` through, a catch that says nothing | open: `phase-says` | open: its author mends it next | open |
+| Zig: the build let `catch { return; }` through, a catch that says nothing | closed another way: the owner took that build check out for every language; what a lifecycle says is held when it runs (`says-route` and its four fellows) | none | none |
 | Zig: a page gets no client build step | open: no rule yet ("the same markup gives the same bytes after the build in every language") | open: the build's, on its own branch | open |
 | Server: a worker's QUERY with bytes after its last parameter was run | not the kit's: the server reads it. `parse_query_payload` in `src/dte/protocol.zig` refuses it | "worker: a QUERY with bytes left over after its last parameter is not run: the run fails" in `src/sim_sidecar_workers.zig`; the unit test beside the reader; `fuzz_query_over` in `src/worker_dispatch_fuzz.zig` | the simulation test before the mend; the fuzzer on seed 167 with the check out |
 | Server: a dispatch whose args end at the id, so a worker with no data | not the kit's: the server refuses it where it is dispatched, as a body that is not JSON | "worker: a handle that dispatches no data at all is refused, nothing applied" in `src/sim_sidecar_workers.zig` | open: it passed when written, the refusal was there already |

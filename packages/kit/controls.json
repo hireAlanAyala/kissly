@@ -449,5 +449,136 @@
     ],
     "expect": "fails",
     "says": "an empty text as an id did not fail the request: the action ran with no id"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "says-route"
+    ],
+    "expect": "passes",
+    "says": "says-route      met"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "says-route"
+    ],
+    "fault": [
+      {
+        "file": "src/say_nothing.ts",
+        "find": "if (at === \"route\") return undefined as unknown as RouteResult;",
+        "replace": "if (at === \"route\") return null;"
+      }
+    ],
+    "expect": "fails",
+    "says": "was declined, and not as a route that returned nothing"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "says-route"
+    ],
+    "fault": [
+      {
+        "file": "src/say_nothing.ts",
+        "find": "if (at === \"route\") return undefined as unknown as RouteResult;",
+        "replace": ""
+      }
+    ],
+    "expect": "fails",
+    "says": "was taken as a route that matched"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "says-render"
+    ],
+    "expect": "passes",
+    "says": "says-render     met"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "says-render"
+    ],
+    "fault": [
+      {
+        "file": "src/say_nothing.ts",
+        "find": "if (ctx.data.at === \"render\") return;",
+        "replace": ""
+      }
+    ],
+    "expect": "fails",
+    "says": "a render that writes nothing did not fail the request"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "says-error"
+    ],
+    "expect": "passes",
+    "says": "says-error      met"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "says-error"
+    ],
+    "fault": [
+      {
+        "file": "src/throw_at.ts",
+        "find": "if (ctx.data.at === \"handle\") fail(\"handle\");",
+        "replace": "if (ctx.data.at === \"handle\") return \"ok\";"
+      }
+    ],
+    "expect": "fails",
+    "says": "an error that escaped a handle did not fail the request"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "says-error"
+    ],
+    "fault": [
+      {
+        "file": "src/throw_at.ts",
+        "find": "if (at === \"route\") fail(\"route\");",
+        "replace": "if (at === \"route\") return null;"
+      }
+    ],
+    "expect": "fails",
+    "says": "an error that escaped a route did not fail the request"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "says-handle"
+    ],
+    "expect": "fails",
+    "says": "a handle that gives back nothing did not fail the request"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "says-status"
+    ],
+    "expect": "fails",
+    "says": "a handle that gives back a status of no characters did not fail the request"
+  },
+  {
+    "folder": "controls/refused-taken",
+    "rules": [
+      "says-handle"
+    ],
+    "expect": "fails",
+    "says": "the build took the action the kit wrote as it says"
+  },
+  {
+    "folder": "controls/refused-other",
+    "rules": [
+      "says-handle"
+    ],
+    "expect": "fails",
+    "says": "failed, and not with the message given"
   }
 ]

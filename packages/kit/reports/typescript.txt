@@ -8,7 +8,11 @@ same-answer     met          240 requests, 60 of them asked again of the same pr
 no-leak         met          240 answers of 6 visitors: none holds a text of another visitor's earlier request (and the search finds a text that is there: some answers show their own request's)
 after-throw     met          a request that failed in each of 4 phases (classes 1, 1, 1, 1); the 60 requests asked after each were answered as before it
 nothing-left    met          requests that put a text on what they were given (the context of handle and of render, random): the adapter refused each, and no answer held an earlier one's text
-phase-says      NOT CHECKED  the kit's app has no action whose helper fails and whose phase settles it yet
+says-route      met          a route that gives back nothing was declined as a route that returned nothing; the same action, saying everything, was answered with its page before and after
+says-handle     refused      it cannot be written: the kit wrote such an action in a copy (src/say_nothing.ts), and the build refused it: a [handle] can end without returning a status
+says-status     refused      it cannot be written: the kit wrote such an action in a copy (src/say_nothing.ts), and the build refused it: a [handle] returns a status that is not lowercase letters, digits and `_`
+says-render     met          a render that writes nothing failed the request, and nothing of it was saved or shown; the same action, saying everything, was answered with its page before and after
+says-error      met          an error that escaped each of 4 lifecycles failed its request as thrown (class 1), and nothing was saved
 after-bug       NOT CHECKED  it is built with the share through a real server
 limits          met          21 writes, a value of 65535 bytes, a page of 130320 bytes and 16 items are carried whole, and one more of each is refused as over a limit; not asked yet: the other limits
 malformed       met          60 CALLs made unreadable (bytes missing from a first CALL or a second, bytes left over after either, a value with no type's tag): each was refused as a CALL that cannot be read, and the request asked after it was answered as before; not asked yet: a damaged frame
@@ -35,6 +39,7 @@ one-core        partly: the adapter links the core once; a native package an app
 nothing-added   partly: one call is its own, match_route, kept with its reason in packages/vectors/surface_exceptions.json; the calls are held to the one list by test-surface
 idiomatic       partly: nothing checks it: the kit's app as written in TypeScript (packages/ts/kit_app) is what we read to judge it
 
-correctness: 8 met, 0 NOT MET, 10 NOT CHECKED (the kit has no test yet), 0 declared, 0 not run
+correctness: 11 met, 0 NOT MET, 9 NOT CHECKED (the kit has no test yet), 0 declared, 0 not run
 quality: 1 met, 0 NOT MET, 1 NOT CHECKED (the kit has no test yet), 0 declared, 0 not run
+the build or the compiler refuses, as the kit saw: 2
 declared by the author: 0 enforced, 6 partly, 1 no

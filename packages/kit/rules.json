@@ -147,13 +147,44 @@
       "tested": true
     },
     {
-      "id": "phase-says",
+      "id": "says-route",
       "kind": "checked",
       "class": "correctness",
-      "rule": "every phase says what happens next, by its return or through db and page; a phase that says nothing, or passes an error up, fails its request and nothing is saved",
-      "planted": "by the kit's controls",
-      "tested": false,
-      "owed": "the kit's app has no action whose helper fails and whose phase settles it yet"
+      "rule": "a route that gives back nothing has declined the request as one that returned nothing, and is never taken as one that matched",
+      "planted": "by the kit: a copy of the app whose route gives back null there instead",
+      "tested": true
+    },
+    {
+      "id": "says-handle",
+      "kind": "checked",
+      "class": "correctness",
+      "rule": "a handle that gives back nothing fails its request, and nothing it asked to save is saved",
+      "planted": "by the kit: a copy of the app whose handle gives back a status there instead",
+      "tested": true
+    },
+    {
+      "id": "says-status",
+      "kind": "checked",
+      "class": "correctness",
+      "rule": "a handle that gives back a status of no characters fails its request, and nothing it asked to save is saved; asked of every language",
+      "planted": "by the kit: a copy of the app whose handle gives back a status there instead",
+      "tested": true
+    },
+    {
+      "id": "says-render",
+      "kind": "checked",
+      "class": "correctness",
+      "rule": "a render that writes nothing on its page fails its request, and nothing its handle asked to save is saved",
+      "planted": "by the kit: a copy of the app whose render writes its page there instead",
+      "tested": true
+    },
+    {
+      "id": "says-error",
+      "kind": "checked",
+      "class": "correctness",
+      "rule": "an error that escapes a lifecycle fails its request as thrown, and nothing is saved",
+      "planted": "by the kit: a copy of the app that turns the request away instead of letting the error escape",
+      "tested": true
     },
     {
       "id": "after-bug",

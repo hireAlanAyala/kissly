@@ -66,6 +66,11 @@ pub const Rule = enum {
     limits,
     malformed,
     route_id,
+    says_route,
+    says_handle,
+    says_status,
+    says_render,
+    says_error,
 };
 
 pub const rule_ids = std.EnumArray(Rule, []const u8).init(.{
@@ -76,6 +81,11 @@ pub const rule_ids = std.EnumArray(Rule, []const u8).init(.{
     .limits = "limits",
     .malformed = "malformed",
     .route_id = "route-id",
+    .says_route = "says-route",
+    .says_handle = "says-handle",
+    .says_status = "says-status",
+    .says_render = "says-render",
+    .says_error = "says-error",
 });
 
 pub const Options = struct {
@@ -87,6 +97,8 @@ pub const Options = struct {
     folder: []const u8,
     /// An empty folder of this run's.
     tmp: []const u8,
+    /// Where all that a failed command wrote is kept, past this run.
+    kept: []const u8,
     /// The build's scanner, the program.
     scanner: []const u8,
     seed: u64,
@@ -133,7 +145,7 @@ const Action = struct {
     body: std.json.ArrayHashMap(BodyKind),
     rows: []const RowSet,
 
-    const BodyKind = enum { text, code, phase, place, limit, count, id };
+    const BodyKind = enum { text, code, phase, place, limit, count, id, silence };
     const CellKind = enum { text, integer, float_or_null, boolean, id };
     const RowSet = struct {
         key: []const u8,
@@ -148,6 +160,7 @@ const App = struct {
     leaves: []const u8,
     limits: []const u8,
     ids: []const u8,
+    silent: []const u8,
     actions: []const Action,
 };
 
@@ -161,8 +174,27 @@ const Ask = union(enum) {
     limit: struct { what: usize, n: u32 },
     /// The text the route returns as its id.
     id: []const u8,
+    /// Of the action that says nothing: where, an index of `silences`.
+    silent: usize,
 };
 const flag_route_declined = 2;
+const decline_returned_nothing = 2;
+const failure_class_threw = 1;
+
+/// Where the action that says nothing is asked to say nothing, as its
+/// request names it: a route with no return, a handle with no return, a
+/// handle that returns a status of no characters, a render that writes
+/// nothing on its page. The last is none of them: it says everything, and
+/// is the good request beside the four.
+const silences = [_][]const u8{ "route", "handle", "status", "render", "none" };
+const silence_none = silences.len - 1;
+const silence_rules = [silence_none]Rule{ .says_route, .says_handle, .says_status, .says_render };
+const silence_words = [silence_none][]const u8{
+    "a route that gives back nothing",
+    "a handle that gives back nothing",
+    "a handle that gives back a status of no characters",
+    "a render that writes nothing",
+};
 const decline_id_malformed = 3;
 const declined_id_max = 64;
 
@@ -281,6 +313,8 @@ const Pipe = struct {
     visitors: []Visitor = &.{},
     processes: u32 = 0,
     findings: Findings = Findings.initUndefined(),
+    /// Why the last build of a copy failed (`copy_build`).
+    build_words: []const u8 = "",
 
     /// Null when every rule has its finding; else why no question was asked.
     fn questions_ask(pipe: *Pipe) !?[]const u8 {
@@ -325,6 +359,7 @@ const Pipe = struct {
         try pipe.limits(&prng);
         try pipe.malformed(&prng, questions, answers);
         try pipe.route_id(&prng);
+        try pipe.says(&prng);
         if (try long.end()) |words| return words;
         return null;
     }
@@ -360,7 +395,17 @@ const Pipe = struct {
             });
         };
         for (options.fault) |change| try pipe.fault_plant(&change);
+        _ = try pipe.copy_build("") orelse return null;
+        return pipe.build_words;
+    }
 
+    /// Build `pipe.copy`: the scanner, then the adapter's own command. Null
+    /// when it built; else the name of the log of the step that failed,
+    /// with what to say of it in `build_words`.
+    fn copy_build(pipe: *Pipe, log_prefix: []const u8) !?[]const u8 {
+        const options = pipe.options;
+        const arena = pipe.arena;
+        const shared = try std.fs.path.join(arena, &.{ options.kit, "app" });
         const build = try std.fs.path.join(arena, &.{ pipe.copy, build_folder });
         try std.fs.cwd().makePath(build);
         try std.fs.cwd().copyFile(
@@ -380,13 +425,21 @@ const Pipe = struct {
             options.scanner, actions_folder, build_folder, build_folder, build_folder,
             build_folder,    shared,
         });
-        if (try pipe.command(scan, "scan", build_limit_s)) |words| {
-            return print(arena, "the build refuses the adapter's copy of the app: {s}", .{words});
+        const scan_log = print(arena, "{s}scan", .{log_prefix});
+        if (try pipe.command(scan, scan_log, build_limit_s)) |words| {
+            pipe.build_words = print(arena, "the build refuses the adapter's copy of the " ++
+                "app: {s}", .{words});
+            return scan_log;
         }
-        if (try pipe.manifest_refusal(build)) |words| return words;
+        if (try pipe.manifest_refusal(build)) |words| {
+            pipe.build_words = words;
+            return scan_log;
+        }
         if (options.adapter.app.build.len > 0) {
-            if (try pipe.command(options.adapter.app.build, "build", build_limit_s)) |words| {
-                return print(arena, "the app's build command failed: {s}", .{words});
+            const build_log = print(arena, "{s}build", .{log_prefix});
+            if (try pipe.command(options.adapter.app.build, build_log, build_limit_s)) |words| {
+                pipe.build_words = print(arena, "the app's build command failed: {s}", .{words});
+                return build_log;
             }
         }
         return null;
@@ -508,7 +561,17 @@ const Pipe = struct {
                 std.posix.kill(-child.id, std.posix.SIG.KILL) catch {};
                 if (std.posix.W.IFEXITED(result.status) and
                     std.posix.W.EXITSTATUS(result.status) == 0) return null;
-                return print(pipe.arena, "it failed{s}", .{log_last_of(pipe.arena, log)});
+                const ended = if (std.posix.W.IFEXITED(result.status))
+                    print(pipe.arena, "it ended with code {d}", .{
+                        std.posix.W.EXITSTATUS(result.status),
+                    })
+                else if (std.posix.W.IFSIGNALED(result.status))
+                    print(pipe.arena, "signal {d} ended it", .{std.posix.W.TERMSIG(result.status)})
+                else
+                    "it did not end as a program does";
+                return print(pipe.arena, "{s}{s}{s}", .{
+                    ended, log_last_of(pipe.arena, log), pipe.log_keep(log, name),
+                });
             }
             if (polls == limit_s * polls_per_s) break;
             std.time.sleep(std.time.ns_per_s / polls_per_s);
@@ -516,6 +579,21 @@ const Pipe = struct {
         std.posix.kill(-child.id, std.posix.SIG.KILL) catch {};
         _ = std.posix.waitpid(child.id, 0);
         return print(pipe.arena, "it was not done in {d} s and was killed", .{limit_s});
+    }
+
+    /// All a failed command wrote, copied to where the next run does not
+    /// clear it: a failure that does not come again is read from this. The
+    /// words that name the copy, or none when it could not be made.
+    fn log_keep(pipe: *Pipe, log: []const u8, name: []const u8) []const u8 {
+        const arena = pipe.arena;
+        const kept = std.fs.path.join(arena, &.{ pipe.options.kept, print(
+            arena,
+            "{d}-{s}-{s}.txt",
+            .{ std.time.milliTimestamp(), pipe.options.adapter.name, name },
+        ) }) catch @panic("out of memory");
+        std.fs.cwd().makePath(pipe.options.kept) catch return "";
+        std.fs.cwd().copyFile(log, std.fs.cwd(), kept, .{}) catch return "";
+        return print(arena, "; all it wrote is kept in {s}", .{kept});
     }
 
     fn env_make(pipe: *Pipe, log: []const u8) !std.process.EnvMap {
@@ -546,6 +624,7 @@ const Pipe = struct {
             .leaves => pipe.action_named(pipe.app.leaves),
             .limit => pipe.action_named(pipe.app.limits),
             .id => pipe.action_named(pipe.app.ids),
+            .silent => pipe.action_named(pipe.app.silent),
         };
         const action = &pipe.app.actions[action_index];
         const visitor_index: u32 = @intCast(prng.index(pipe.visitors));
@@ -615,6 +694,7 @@ const Pipe = struct {
                     .limit => try body.appendSlice(limit_whats[ask.limit.what]),
                     .count => try body.writer().print("{d}", .{ask.limit.n}),
                     .id => try body.appendSlice(ask.id),
+                    .silence => try body.appendSlice(silences[ask.silent]),
                 }
                 try body.append('"');
             }
@@ -680,6 +760,7 @@ const Pipe = struct {
             // Asked by its own rule only: what it makes is its request's.
             if (std.mem.eql(u8, pipe.app.actions[index].name, pipe.app.limits)) continue;
             if (std.mem.eql(u8, pipe.app.actions[index].name, pipe.app.ids)) continue;
+            if (std.mem.eql(u8, pipe.app.actions[index].name, pipe.app.silent)) continue;
             const throws = std.mem.eql(u8, pipe.app.actions[index].name, pipe.app.throws);
             if (!throws or prng.int_inclusive(u8, 3) == 0) return index;
         }
@@ -863,8 +944,9 @@ const Pipe = struct {
         }
         var thrown: u32 = 0;
         // The class of each failure is said and not judged here: what a
-        // language has for "a phase fails" (a throw, a call the adapter
-        // refuses) is the rule `failure`'s to hold.
+        // language has for a request that fails (a throw, a call the
+        // adapter refuses) differs. The class of an error that escapes is
+        // the rule `says-error`'s to hold.
         var classes: [phases.len]u8 = @splat(0);
         for (phases, 0..) |phase, phase_index| {
             if (words != null) break;
@@ -1254,7 +1336,224 @@ const Pipe = struct {
             }),
         });
     }
+
+    /// Every lifecycle says what happens next, and one that says nothing
+    /// is never read as one that said something. The action that says
+    /// nothing is asked to in each of four ways, each a rule of its own,
+    /// with the request that says everything asked before and after. A
+    /// way the language's compiler refuses is not asked: the adapter's
+    /// proof of that is run instead (`refused_finding`).
+    fn says(pipe: *Pipe, prng: *stdx.PRNG) !void {
+        const finding = &pipe.findings;
+        var asked: [silence_none]bool = @splat(true);
+        for (silence_rules, 0..) |rule, index| {
+            if (try refused_finding(pipe, rule)) |found| {
+                finding.set(rule, found);
+                asked[index] = false;
+            }
+        }
+        const error_refused = try refused_finding(pipe, .says_error);
+        if (error_refused) |found| finding.set(.says_error, found);
+        var process = Process.start(pipe) catch |err| {
+            const words = pipe.start_words(err);
+            for (silence_rules, asked) |rule, ask| {
+                if (ask) finding.set(rule, .{ .verdict = .not_met, .words = words });
+            }
+            if (error_refused == null) {
+                finding.set(.says_error, .{ .verdict = .not_met, .words = words });
+            }
+            return;
+        };
+        if (try process.ready_refusal()) |words| {
+            process.kill();
+            for (silence_rules, asked) |rule, ask| {
+                if (ask) finding.set(rule, .{ .verdict = .not_met, .words = words });
+            }
+            if (error_refused == null) {
+                finding.set(.says_error, .{ .verdict = .not_met, .words = words });
+            }
+            return;
+        }
+        const number = pipe.numbers[pipe.action_named(pipe.app.silent)];
+        var said: [silence_none]?[]const u8 = @splat(null);
+        for (silence_rules, 0..) |_, index| {
+            if (!asked[index]) continue;
+            said[index] = try pipe.says_one(prng, &process, index, number);
+        }
+        const escaped: ?forms.Finding =
+            if (error_refused == null) try pipe.says_error(prng, &process) else null;
+        const ended = try process.end();
+        if (escaped) |found| {
+            const cut = found.verdict == .met and ended != null;
+            finding.set(.says_error, if (cut) .{
+                .verdict = .not_met,
+                .words = ended.?,
+            } else found);
+        }
+        for (silence_rules, 0..) |rule, index| {
+            if (!asked[index]) continue;
+            finding.set(rule, if (said[index] orelse ended) |words| .{
+                .verdict = .not_met,
+                .words = print(pipe.arena, "{s} (seed {d})", .{ words, pipe.options.seed }),
+            } else .{
+                .verdict = .met,
+                .words = print(pipe.arena, "{s} {s}; the same action, saying everything, was " ++
+                    "answered with its page before and after", .{
+                    silence_words[index], switch (index) {
+                        0 => "was declined as a route that returned nothing",
+                        else => "failed the request, and nothing of it was saved or shown",
+                    },
+                }),
+            });
+        }
+    }
+
+    /// An error that escapes a lifecycle fails its request as thrown, in
+    /// each of the four: the protocol's class `threw`. Asked of the action
+    /// that throws. A language whose lifecycles can pass no error up has
+    /// its proof run instead.
+    fn says_error(pipe: *Pipe, prng: *stdx.PRNG, process: *Process) !forms.Finding {
+        for (phases, 0..) |phase, phase_index| {
+            const throws = try pipe.question_make(prng, .{ .throws = phase_index });
+            const failed = process.ask(&throws) catch |err| return .{
+                .verdict = .not_met,
+                .words = print(pipe.arena, "the request whose error escapes its {s} had no " ++
+                    "answer: {s} (seed {d})", .{ phase, process.why(err), pipe.options.seed }),
+            };
+            const class = failed.failure_class() orelse return .{
+                .verdict = .not_met,
+                .words = print(pipe.arena, "an error that escaped a {s} did not fail the " ++
+                    "request (seed {d})", .{ phase, pipe.options.seed }),
+            };
+            if (class != failure_class_threw) return .{
+                .verdict = .not_met,
+                .words = print(pipe.arena, "an error that escaped a {s} failed the request " ++
+                    "with class {d}, and the class of one that escapes is {d}, threw (seed {d})", .{
+                    phase, class, failure_class_threw, pipe.options.seed,
+                }),
+            };
+        }
+        return .{ .verdict = .met, .words = print(pipe.arena, "an error that escaped each of " ++
+            "{d} lifecycles failed its request as thrown (class {d}), and nothing was saved", .{
+            phases.len, failure_class_threw,
+        }) };
+    }
+
+    /// One way of saying nothing, asked of `process`: null when it was
+    /// answered as the rule says, else what was wrong.
+    fn says_one(
+        pipe: *Pipe,
+        prng: *stdx.PRNG,
+        process: *Process,
+        index: usize,
+        number: u16,
+    ) !?[]const u8 {
+        const what = silence_words[index];
+        // Before and after: the action is there, and says everything.
+        for (0..2) |turn| {
+            const whole = try pipe.question_make(prng, .{ .silent = silence_none });
+            const answer = process.ask(&whole) catch |err| {
+                return print(pipe.arena, "the action that says everything had no answer {s} " ++
+                    "{s}: {s}", .{ if (turn == 0) "before" else "after", what, process.why(err) });
+            };
+            const last = answer.second orelse answer.first;
+            // The body's text is made before the rows' texts.
+            assert(whole.marks.len >= 1);
+            if (answer.second == null or last.len == 0 or last[0] != flag_success or
+                !answer.holds(whole.marks[0]))
+            {
+                return print(pipe.arena, "the action that says everything was not answered " ++
+                    "with its page {s} {s}", .{ if (turn == 0) "before" else "after", what });
+            }
+            if (turn == 1) break;
+
+            const silent = try pipe.question_make(prng, .{ .silent = index });
+            const quiet = process.ask(&silent) catch |err| {
+                return print(pipe.arena, "{s} had no answer: {s}", .{ what, process.why(err) });
+            };
+            assert(silent.marks.len >= 1);
+            if (index == 0) {
+                // [flag][decline][operation: u16 BE][id_len: u16 BE]
+                const first = quiet.first;
+                const declined = first.len == 6 and first[0] == flag_route_declined and
+                    first[1] == decline_returned_nothing and
+                    std.mem.readInt(u16, first[2..4], .big) == number and
+                    std.mem.readInt(u16, first[4..6], .big) == 0;
+                if (!declined) {
+                    return print(pipe.arena, "{s} {s}", .{
+                        what, if (first.len > 0 and first[0] == flag_route_declined)
+                            "was declined, and not as a route that returned nothing, with " ++
+                                "its action"
+                        else if (first.len > 0 and first[0] == flag_success)
+                            "was taken as a route that matched"
+                        else
+                            "was not declined",
+                    });
+                }
+                continue;
+            }
+            if (quiet.failure_class() == null) {
+                return print(pipe.arena, "{s} did not fail the request", .{what});
+            }
+            // A failure carries no write and no page by its shape; one that
+            // held the request's text would carry something of it. The
+            // first trip's answer holds it rightly: the route's data.
+            const failure = quiet.second orelse quiet.first;
+            if (std.mem.indexOf(u8, failure, silent.marks[0]) != null) {
+                return print(pipe.arena, "{s} failed the request, and the answer holds what " ++
+                    "the request asked to save", .{what});
+            }
+        }
+        return null;
+    }
 };
+
+/// What the kit finds for `rule` when the adapter says the action its test
+/// needs cannot be written: the kit writes it, in a copy of the adapter's
+/// app made for this, and builds the copy. Null when the adapter says no
+/// such thing, and the rule is asked.
+fn refused_finding(pipe: *Pipe, rule: Rule) !?forms.Finding {
+    const arena = pipe.arena;
+    const options = pipe.options;
+    const id = rule_ids.get(rule);
+    const proof = options.adapter.refused.map.get(id) orelse return null;
+
+    const origin = try std.fs.path.join(arena, &.{ options.folder, options.adapter.app.folder });
+    const copy = try std.fs.path.join(arena, &.{ options.tmp, print(arena, "refused-{s}", .{id}) });
+    try tree_copy(arena, origin, copy);
+    const path = try std.fs.path.join(arena, &.{ copy, proof.file });
+    const before = std.fs.cwd().readFileAlloc(arena, path, forms.file_size_max) catch "";
+    if (std.mem.count(u8, before, proof.find) != 1) {
+        return .{ .verdict = .not_met, .words = print(arena, "the adapter says it cannot be " ++
+            "written, and the text it would change is not once in {s}", .{proof.file}) };
+    }
+    const after = try std.mem.replaceOwned(u8, arena, before, proof.find, proof.replace);
+    try std.fs.cwd().writeFile(.{ .sub_path = path, .data = after });
+
+    // The copy the questions are asked of is built already: this one is
+    // built in its place, and the place given back.
+    const asked_copy = pipe.copy;
+    pipe.copy = copy;
+    defer pipe.copy = asked_copy;
+
+    const step = try pipe.copy_build(print(arena, "refused-{s}-", .{id})) orelse {
+        return .{ .verdict = .not_met, .words = print(arena, "the adapter says it cannot be " ++
+            "written, and the build took the action the kit wrote as it says ({s})", .{
+            proof.file,
+        }) };
+    };
+    const log = try std.fs.path.join(arena, &.{ options.tmp, step });
+    const said = std.fs.cwd().readFileAlloc(arena, log, forms.file_size_max) catch "";
+    if (std.mem.indexOf(u8, said, proof.message) == null) {
+        return .{ .verdict = .not_met, .words = print(arena, "the adapter says it cannot be " ++
+            "written; the build of the action the kit wrote failed, and not with the message " ++
+            "given: {s}", .{proof.message}) };
+    }
+    return .{ .verdict = .refused, .words = print(arena, "it cannot be written: the kit wrote " ++
+        "such an action in a copy ({s}), and the build refused it: {s}", .{
+        proof.file, proof.message,
+    }) };
+}
 
 /// The adapter's replay command, running: CALLs in, answers out.
 const Process = struct {
@@ -1603,14 +1902,61 @@ fn tree_copy(arena: std.mem.Allocator, from: []const u8, to: []const u8) !void {
     }
 }
 
-/// The last line a command wrote, for the words of a failure.
+/// What a command wrote, for the words of a failure: its first line that
+/// holds `error` and the two after it, which is where a compiler, the
+/// build's scanner and a stack say what went wrong; without such a line,
+/// its last line that holds words. The last line alone can be the caret
+/// under a line of code, which says nothing.
 fn log_last_of(arena: std.mem.Allocator, log: []const u8) []const u8 {
     const all = std.fs.cwd().readFileAlloc(arena, log, 1024 * 1024) catch return "";
-    const trimmed = std.mem.trim(u8, all, " \t\r\n");
-    if (trimmed.len == 0) return "; it wrote nothing";
-    const start = if (std.mem.lastIndexOfScalar(u8, trimmed, '\n')) |index| index + 1 else 0;
-    const line = trimmed[start..];
-    return print(arena, "; it wrote last: {s}", .{line[0..@min(line.len, 200)]});
+    return log_words(arena, all);
+}
+
+const log_line_shown_max = 160;
+const log_lines_shown_max = 3;
+
+fn log_words(arena: std.mem.Allocator, all: []const u8) []const u8 {
+    var shown: [log_lines_shown_max][]const u8 = undefined;
+    var shown_count: usize = 0;
+    var last: []const u8 = "";
+    var lines = std.mem.splitScalar(u8, all, '\n');
+    while (lines.next()) |whole| {
+        const line = std.mem.trim(u8, whole, " \t\r");
+        if (std.mem.indexOfNone(u8, line, " ^~|") == null) continue;
+        last = line;
+        if (shown_count == 0 and std.ascii.indexOfIgnoreCase(line, "error") == null) continue;
+        if (shown_count == shown.len) continue;
+        shown[shown_count] = line[0..@min(line.len, log_line_shown_max)];
+        shown_count += 1;
+    }
+    if (last.len == 0) return "; it wrote nothing";
+    if (shown_count == 0) {
+        return print(arena, "; it wrote last: {s}", .{last[0..@min(last.len, log_line_shown_max)]});
+    }
+    const joined = std.mem.join(arena, " / ", shown[0..shown_count]) catch @panic("out of memory");
+    return print(arena, "; it wrote: {s}", .{joined});
+}
+
+test "kit: a failed command's words are its first error and what follows, never a caret" {
+    var arena_instance = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_instance.deinit();
+
+    const arena = arena_instance.allocator();
+    try std.testing.expectEqualStrings("; it wrote nothing", log_words(arena, " \n\t\n"));
+    try std.testing.expectEqualStrings("; it wrote nothing", log_words(arena, "    ^\n"));
+    try std.testing.expectEqualStrings(
+        "; it wrote last: two",
+        log_words(arena, "one\ntwo\n      ^~~\n\n"),
+    );
+    try std.testing.expectEqualStrings(
+        "; it wrote: error: FileNotFound / a.zig:7:17: 0x1 in scan (scanner) / try open();",
+        log_words(arena, "OK: 3\nerror: FileNotFound\na.zig:7:17: 0x1 in scan (scanner)\n" ++
+            "    try open();\n                ^\nb.zig:9:5: 0x2 in main (scanner)\n    ^\n"),
+    );
+    try std.testing.expectEqualStrings(
+        "; it wrote: Error: no such module / at load",
+        log_words(arena, "starting\nError: no such module\n\n  at load\n"),
+    );
 }
 
 fn print(arena: std.mem.Allocator, comptime format: []const u8, args: anytype) []const u8 {

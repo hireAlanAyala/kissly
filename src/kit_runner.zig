@@ -131,6 +131,7 @@ pub fn main() !u8 {
     const arena = arena_state.allocator();
 
     const options = options_read(arena) orelse return 1;
+    kept_prune(options.tmp);
     const stdout = std.io.getStdOut().writer();
 
     var refusal: []const u8 = "";
@@ -488,6 +489,28 @@ fn stamp_write(
 
 /// A new folder under `tmp` for one adapter's run. What an earlier run left
 /// under the same name is removed first.
+/// Under the kit's folder of runs, what failed commands wrote
+/// (`kit_pipe.zig`, `log_keep`). No adapter can have the name: an
+/// adapter's has no `_`. A file stays a day, so that the run after a
+/// failure does not take it and the folder does not grow.
+const kept_folder = "_kept";
+const kept_age_max_ns = 24 * std.time.ns_per_hour;
+
+fn kept_prune(tmp: []const u8) void {
+    var path_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const path = std.fmt.bufPrint(&path_buffer, "{s}/{s}", .{ tmp, kept_folder }) catch return;
+    var folder = std.fs.cwd().openDir(path, .{ .iterate = true }) catch return;
+    defer folder.close();
+
+    const now = std.time.nanoTimestamp();
+    var entries = folder.iterate();
+    while (entries.next() catch return) |entry| {
+        if (entry.kind != .file) continue;
+        const stat = folder.statFile(entry.name) catch continue;
+        if (now - stat.mtime > kept_age_max_ns) folder.deleteFile(entry.name) catch {};
+    }
+}
+
 fn tmp_make(arena: std.mem.Allocator, tmp: []const u8, name: []const u8) ![]const u8 {
     const path = try std.fs.path.join(arena, &.{ tmp, name });
     try std.fs.cwd().deleteTree(path);
@@ -549,6 +572,7 @@ const Run = struct {
                 .adapter = run.adapter,
                 .folder = run.folder,
                 .tmp = try tmp_make(run.arena, run.tmp, "pipe"),
+                .kept = try std.fs.path.join(run.arena, &.{ run.options.tmp, kept_folder }),
                 .scanner = run.options.scanner,
                 .seed = run.options.seed,
                 .protocol = run.protocol,

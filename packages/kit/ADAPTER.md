@@ -26,9 +26,14 @@ does not guess:
 - **An error comes up out of a phase.** Answer the call with a failure that
   names the phase and the action (`[handle] .add_note: why`). Nothing is
   saved. The process answers the next request as if this one had not been.
-- **A catch that says nothing**, or a `throw` in a phase: your build refuses
-  it where it can see it.
+- **A route gives back nothing.** Answer that it declined the request, as
+  a route that returned nothing. Never take it as one that matched.
+- **A handle gives back nothing, or a status of no characters.** Fail the
+  request. Nothing it asked to save is saved.
 - **A render writes nothing.** Fail the request, in the render's name.
+
+All of this is held when the action runs, the same in every language. No
+build check of your own is asked for.
 
 ```ts
 export function render(ctx, page) {
@@ -37,10 +42,24 @@ export function render(ctx, page) {
 }
 ```
 
-Checked by the kit: a request that fails in each phase is answered with a
-failure, and the requests after it are answered as before (`after-throw`).
-Not in the kit yet: a phase that settles a helper's failure, and a render
-that writes nothing (`phase-says`). What a build refuses, we read.
+Checked by the kit, of every language: a request that fails is answered
+with a failure, and the requests after it are answered as before
+(`after-throw`). A route that gives back nothing is declined as one that
+returned nothing (`says-route`). A handle that gives back nothing
+(`says-handle`) or a status of no characters (`says-status`), and a
+render that writes nothing (`says-render`), fail the request, and nothing
+is saved. An error that escapes a lifecycle fails its request as thrown
+(`says-error`).
+
+Where the build or your compiler refuses one of these, so that no such
+action can be written, say so under `refused` in `adapter.json`: the
+rule, one text of a file of your copy of the kit's app and what to put in
+its place so that the action says nothing there, and the message the
+build then gives. The kit makes the change in a copy and builds it. When
+the build fails with that message, the report says the rule is refused:
+neither met nor not checked. When the build takes it, or fails with
+other words, the rule is NOT MET. With nothing under `refused` the rule
+is asked like any other.
 
 ## 2. Everything Kissly offers, and nothing of its own
 
@@ -92,7 +111,11 @@ when the two differ.
 | `no-leak` | no byte of an earlier visitor's CALL shows up in a later answer | the kit checks it |
 | `after-throw` | a request asked after one that failed, in any phase, is answered as it was before, in whatever way the language has for a phase to fail | the kit checks it |
 | `nothing-left` | nothing a phase leaves behind reaches another request by way of what the framework gives it | the kit checks it |
-| `phase-says` | every phase says what happens next, by its return or through db and page; a phase that says nothing, or passes an error up, fails its request and nothing is saved | the kit will check it; not yet: the kit's app has no action whose helper fails and whose phase settles it yet |
+| `says-route` | a route that gives back nothing has declined the request as one that returned nothing, and is never taken as one that matched | the kit checks it |
+| `says-handle` | a handle that gives back nothing fails its request, and nothing it asked to save is saved | the kit checks it |
+| `says-status` | a handle that gives back a status of no characters fails its request, and nothing it asked to save is saved; asked of every language | the kit checks it |
+| `says-render` | a render that writes nothing on its page fails its request, and nothing its handle asked to save is saved | the kit checks it |
+| `says-error` | an error that escapes a lifecycle fails its request as thrown, and nothing is saved | the kit checks it |
 | `after-bug` | where a bug ends the process, only the request it was answering fails: no half answer is written, and the process that takes its place answers the next as before | the kit will check it; not yet: it is built with the share through a real server |
 | `limits` | what an action makes exactly at a limit is carried whole, and one past it is refused as over a limit | the kit checks it |
 | `malformed` | a CALL that cannot be read is refused as one, never answered as if it were good, and the request after it is answered as before | the kit checks it |
