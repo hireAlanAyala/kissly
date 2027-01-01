@@ -97,6 +97,13 @@ pub fn plugin_of(path: []const u8) ?[]const u8 {
     return plugin;
 }
 
+/// Whether `path`, from plugins/, is a plugin's folder of tests, or in it.
+pub fn in_tests(path: []const u8) bool {
+    var parts = std.mem.splitScalar(u8, path, '/');
+    assert(parts.first().len > 0);
+    return std.mem.eql(u8, parts.next() orelse return false, tests_path);
+}
+
 /// What a test is called where its folder is not said: its file's name,
 /// and a plugin's with the plugin's before it, `hello/card.test`. Two
 /// plugins may each have a `card.test`, and the project one too.
@@ -171,6 +178,10 @@ test "check folders: a plugin's test is named with its plugin" {
         // No plugin's test: a file beside its folder of tests.
         .{ "plugins/hello/card.test", "card.test", "card" },
     }) |case| {
+        const plugin_test = std.mem.startsWith(u8, case[0], "plugins/hello/tests/");
+        if (std.mem.startsWith(u8, case[0], "plugins/")) {
+            try testing.expectEqual(plugin_test, in_tests(case[0]["plugins/".len..]));
+        }
         try testing.expectEqualStrings(case[1], try name_short(arena, case[0]));
         try testing.expectEqualStrings(case[2], try name_run(arena, case[0]));
     }

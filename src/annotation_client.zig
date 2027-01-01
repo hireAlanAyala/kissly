@@ -70,6 +70,7 @@ const annotation_code = @import("annotation_code.zig");
 const annotation_write_places = @import("annotation_write_places.zig");
 const scanner = @import("annotation_scanner.zig");
 const client_build = @import("client_build.zig");
+const check_folders = @import("check_folders.zig");
 const closure_reader = @import("client_closure.zig");
 const client_assets = @import("client_assets.zig");
 const diagnostic = @import("build_diagnostic.zig");
@@ -506,7 +507,7 @@ fn rest_copy(
     defer walker.deinit();
 
     while (try walker.next()) |entry| {
-        if (folder == .plugins and plugin_test(entry.path)) continue;
+        if (folder == .plugins and check_folders.in_tests(entry.path)) continue;
         const destination = try path_join(arena, project_path, entry.path);
         switch (entry.kind) {
             .directory => try next.makePath(destination),
@@ -529,13 +530,6 @@ fn rest_copy(
             else => {},
         }
     }
-}
-
-/// Whether a path in plugins/ is a plugin's `tests/`, or in it.
-fn plugin_test(path: []const u8) bool {
-    var parts = std.mem.splitScalar(u8, path, std.fs.path.sep);
-    assert(parts.next() != null);
-    return std.mem.eql(u8, parts.next() orelse return false, "tests");
 }
 
 fn scan_dir_trimmed(scan_dir: []const u8) []const u8 {

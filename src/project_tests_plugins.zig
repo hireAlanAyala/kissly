@@ -12,6 +12,7 @@ const builtin = @import("builtin");
 const project_tests = @import("project_tests.zig");
 const Shell = @import("shell.zig");
 
+const ProjectServer = project_tests.ProjectServer;
 const exited = std.process.Child.Term{ .Exited = 0 };
 
 /// The guide's app in Zig with the plugin's folder in it and its tables.
@@ -155,4 +156,29 @@ test "plugin: check plays the plugin's tests after the project's, and one by its
         &.{"plugins/hello/tests/one_vote.test:"},
         &.{},
     );
+}
+
+// Copied in while `dev` runs: the folder `plugins/` is new to it, and a
+// file saved in the plugin is a change as one in src/ is.
+test "plugin: dev builds a plugin that is copied in, and a file of it that is saved" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const project = try project_make(shell, &tmp);
+    try yours_write(tmp.dir);
+    try tmp.dir.rename("plugins", "aside");
+
+    var dev = try ProjectServer.start(shell, project);
+    defer dev.stop();
+
+    try tmp.dir.rename("aside", "plugins");
+    try dev.wait_until_body(.GET, "/hello", "<h1>Guests</h1>");
+    const yours = "plugins/hello/yours.zig";
+    try project_tests.handler_edit(shell, tmp.dir, yours, "Guests", "Visitors");
+    try dev.wait_until_body(.GET, "/hello", "<h1>Visitors</h1>");
 }
