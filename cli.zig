@@ -1396,6 +1396,8 @@ fn cmd_check(
     try project_there();
     const check_lock = try build_lock_take(build_lock.check_path, null);
     const zig = actions_zig(gpa);
+    // The actions are a program of their own: Zig's, or Rust's.
+    const program = actions_program(gpa);
     if (zig) try compiler_give(gpa);
     // A test that opens a page runs the page's own script: only then is
     // anything of it written, installed or started.
@@ -1424,7 +1426,7 @@ fn cmd_check(
             break :compiled true;
         }
         try server_compile(gpa, .check, .Debug, .baseline);
-        try check_build_copy(gpa, zig);
+        try check_build_copy(gpa, program);
         // The project's files as the command before left them: a server
         // `build` made is refused a client that is not its own.
         if (pages and !development) _ = try project_generate_quiet(gpa, null, false, lock);
@@ -1433,7 +1435,7 @@ fn cmd_check(
     if (nothing_written) {
         // The build's lock is let go: they may take minutes. Refused
         // however they end: no written test is a refusal already.
-        _ = check_units.run_say(gpa, true, if (zig) .zig else .typescript);
+        _ = check_units.run_say(gpa, true, units_language(gpa));
         return error.NothingChecked;
     }
     var argv: std.ArrayListUnmanaged([]const u8) = .empty;
@@ -1441,11 +1443,11 @@ fn cmd_check(
 
     try argv.appendSlice(gpa, &.{
         check_program_path,
-        check_handlers_flag(zig),
+        check_handlers_flag(program),
         "--runs=" ++ check_runs_path,
         "--facts=" ++ check_facts_path,
     });
-    try argv.append(gpa, if (zig)
+    try argv.append(gpa, if (program)
         "--workers=" ++ check_copy_export ++ check_workers_zig
     else
         "--workers=" ++ check_copy_export ++ check_workers_typescript);
@@ -1488,19 +1490,27 @@ fn compiler_give(gpa: std.mem.Allocator) !void {
     if (setenv("ZIG_LOCAL_CACHE_DIR", kept, 0) != 0) return error.OutOfMemory;
 }
 
+/// The language a project's unit tests are written in, for the example
+/// of their command.
+fn units_language(gpa: std.mem.Allocator) check_units.Language {
+    if (actions_zig(gpa)) return .zig;
+    if (actions_rust(gpa)) return .rust;
+    return .typescript;
+}
+
 /// The flag that gives the program of `check` and `repl` its handlers'
 /// command, run from the copy.
-fn check_handlers_flag(zig: bool) []const u8 {
-    return if (zig)
+fn check_handlers_flag(program: bool) []const u8 {
+    return if (program)
         "--handlers=" ++ check_copy_export ++ replay_handlers_zig
     else
         "--handlers=" ++ check_copy_export ++ check_handlers_typescript;
 }
 
 /// The copy of the build just made, which `check` and `repl` run.
-fn check_build_copy(gpa: std.mem.Allocator, zig: bool) !void {
+fn check_build_copy(gpa: std.mem.Allocator, program: bool) !void {
     const to = build_lock.check_copy_path;
-    if (zig) return build_lock.copy_actions(check_dir ++ "/bin", to);
+    if (program) return build_lock.copy_actions(check_dir ++ "/bin", to);
     if (!try build_lock.copy(gpa, to)) unreachable; // Just built.
 }
 
@@ -1870,7 +1880,7 @@ fn cmd_repl(gpa: std.mem.Allocator, start: [:0]const u8) !void {
     try repl_input_take();
     // The program and its folder are `check`'s: one of the two at a time.
     const check_lock = try build_lock_take(build_lock.check_path, null);
-    const zig = actions_zig(gpa);
+    const zig = actions_program(gpa);
     {
         const development = client_development(gpa);
         const lock = project_generate_quiet(gpa, check_facts_path, development, null) catch |err| {

@@ -48,9 +48,12 @@ pub const command_example = "node --import tsx --test --test-reporter=spec \"src
 /// The same, of a project whose actions are Zig. `check` puts the compiler
 /// it builds with first on the PATH, so none has to be installed (`cli.zig`).
 pub const command_example_zig = "zig test src/price.zig";
+/// A Rust project's: the package the build writes holds the project's
+/// files, each with the tests written in it.
+pub const command_example_rust = "cargo test --manifest-path framework/rust/Cargo.toml";
 
 /// What the project's actions are written in.
-pub const Language = enum { typescript, zig };
+pub const Language = enum { typescript, zig, rust };
 
 pub const Units = struct {
     end: End,
@@ -157,6 +160,7 @@ fn project_run(
             "For those beside your functions, add `unit_tests = {s}`\n", .{switch (language) {
             .typescript => command_example,
             .zig => command_example_zig,
+            .rust => command_example_rust,
         }});
         return .passed;
     };

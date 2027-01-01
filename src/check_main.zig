@@ -125,7 +125,9 @@ const Arguments = struct {
     ;
 };
 
-const language: check_units.Language = if (@import("build_options").actions_program)
+const language: check_units.Language = if (@import("build_options").actions_rust)
+    .rust
+else if (@import("build_options").actions_program)
     .zig
 else
     .typescript;
