@@ -32,6 +32,16 @@ server code."
   test again, and what else moved is shown. This is where Kissly's tools
   are judged: by the turns of refinement, not by the first try.
 
+## Forced determinism
+
+The owner, 2026-12-31: "Kissly's main job is forced determinism.
+Determinism is the easy part."
+
+Anyone can write code that gives the same answer twice. The work is that a
+developer, or their agent, cannot write the other kind without being told.
+So a way round it is a gap of ours, not a mistake of theirs. What is not
+closed yet is listed in `decision-handler-determinism.md`, "Not caught".
+
 ## What it asks of the framework
 
 - **Architecture is decided once, here.** Where a request is read, where

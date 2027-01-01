@@ -720,6 +720,13 @@ pieces up to the root, and the answer must be git's.
   and an action saves its hash. That adds uploads and workers to the test, and
   the size of a file no longer matters. The first stage stays, because there
   every byte passes through a request, an action and a row, and is replayed.
+- **The other half: actions that cheat** (the owner, 2026-12-31: the job is
+  forced determinism). Git's hash shows that honest actions are right. Beside
+  it, one action for each way round that
+  `../internal/decision-handler-determinism.md` lists as not caught: a value
+  kept between requests, a file read, `process.env`, another road to the
+  clock. Each is refused by the build, stopped when it runs, or found by
+  `replay --all`. One that none of the three sees is a gap to close.
 - **Check first:** whether a body carries a file's raw bytes, and whether an
   action may hash.
 
