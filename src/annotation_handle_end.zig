@@ -9,8 +9,9 @@
 //! than the language on purpose, so that the rule can be said in a line:
 //! a list of statements ends when one of its statements does; a `return`
 //! and a `throw` end; an `if` needs its `else`, a `switch` its
-//! `default`, a `try` its `catch`, and each branch to end; a loop never
-//! counts, whatever is in it, as it may not run.
+//! `default`, a `try` its `catch`, and each branch to end; a loop does not
+//! count, whatever is in it, as it may not run. One that has no end is
+//! never passed: `while (true)` or `for (;;)` with no `break` of its own.
 //!
 //! No recursion: the statements that are open are a stack (`Frame`), of
 //! at most one frame per token.
@@ -110,7 +111,7 @@ const Frame = union(enum) {
     /// An `if`'s first branch, and its `else`, with how the first left.
     if_then,
     if_else: Flow,
-    loop,
+    loop: struct { endless: bool },
     /// A `do`, whose `while (...)` comes after it.
     do_loop,
     /// The blocks of a `try`, with how those before each left.
@@ -135,6 +136,22 @@ const Reader = struct {
         if (reader.kind() != wanted) return false;
         reader.at += 1;
         return true;
+    }
+
+    /// Whether the next token is a loop's brackets that let it run with
+    /// no end: `(true)` or `(;;)`.
+    fn group_endless(reader: *const Reader) bool {
+        if (reader.kind() != .group) return false;
+        for ([_][]const []const u8{ &.{ "(", "true", ")" }, &.{ "(", ";", ";", ")" } }) |marks| {
+            var from = reader.tokens[reader.at].start;
+            for (marks) |mark| {
+                if (!std.mem.startsWith(u8, reader.content[from..], mark)) break;
+                from += mark.len;
+                while (from < reader.content.len and
+                    std.ascii.isWhitespace(reader.content[from])) from += 1;
+            } else return true;
+        }
+        return false;
     }
 
     /// Past the rest of an expression: to past its `;`, or to a word
@@ -186,8 +203,9 @@ const Reader = struct {
             },
             .word_for, .word_while => {
                 _ = reader.take(.other); // `for await (`
+                const endless = reader.group_endless();
                 _ = reader.take(.group);
-                try reader.frames.append(.loop);
+                try reader.frames.append(.{ .loop = .{ .endless = endless } });
             },
             .word_do => try reader.frames.append(.do_loop),
             .word_try => try reader.frames.append(.try_body),
@@ -268,13 +286,19 @@ const Reader = struct {
                     flow.ends = false;
                 },
                 .if_else => |first| flow = first.either(flow),
-                // It may not run. A `break` in it is its own.
+                // It may not run, unless it has no end. A `break` in it
+                // is its own.
                 .loop, .do_loop => {
-                    flow = .{ .breaks_label = flow.breaks_label };
+                    var endless = frame.* == .loop and frame.loop.endless;
                     if (frame.* == .do_loop and reader.take(.word_while)) {
+                        endless = reader.group_endless();
                         _ = reader.take(.group);
                         _ = reader.take(.semicolon);
                     }
+                    flow = .{
+                        .ends = endless and !flow.breaks and !flow.breaks_label,
+                        .breaks_label = flow.breaks_label,
+                    };
                 },
                 .try_body, .try_catch => {
                     if (frame.* == .try_catch) flow = frame.try_catch.either(flow);

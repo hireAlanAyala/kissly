@@ -75,7 +75,6 @@ const is_identifier_char = body_checks.is_identifier_char;
 const nondeterminism_check = body_checks.nondeterminism_check;
 const prefetch_contract_kind = body_checks.prefetch_contract_kind;
 const prefetch_declared = body_checks.prefetch_declared;
-const prefetch_keys_agree = body_checks.prefetch_keys_agree;
 const skip_string_literal = body_checks.skip_string_literal;
 const synchronous_kind = body_checks.synchronous_kind;
 const PrimitiveCallIterator = body_checks.PrimitiveCallIterator;
@@ -93,6 +92,7 @@ const sdk_imports_check = body_checks.sdk_imports_check;
 // What an annotation binds, read once (`annotation_binding.zig` says
 // how), and the phases an operation needs.
 const annotation_binding = @import("annotation_binding.zig");
+const annotation_comment = @import("annotation_comment.zig");
 const annotation_code = @import("annotation_code.zig");
 const annotation_call_shape = @import("annotation_call_shape.zig");
 const annotation_database_use = @import("annotation_database_use.zig");
@@ -1410,7 +1410,7 @@ pub fn file_scan(
         const offset = line_start;
         line_start += line.len + 1;
         const code = std.mem.trimLeft(u8, line, &std.ascii.whitespace);
-        if (code.len == 0) continue;
+        if (code.len == 0 or offset < walk.comment_end) continue;
         if (parse_annotation(line, adapter.comment_prefix)) |found| {
             try walk.annotation_take(found.phase, line, found.operation, line_number, offset);
             walk.name_ends_check(line, found.operation);
@@ -1422,6 +1422,8 @@ pub fn file_scan(
             walk.annotation_meant_refuse(meant);
         } else if (is_comment(line, adapter.comment_prefix)) {
             try walk.comment_take(line, offset);
+        } else if (walk.pending != null and std.mem.startsWith(u8, code, "/*")) {
+            try walk.block_take(line_number, offset + (line.len - code.len));
         } else {
             try walk.code_take(line_number, offset + (line.len - code.len));
         }
@@ -1477,6 +1479,8 @@ const Walk = struct {
     /// function.
     bound_end: u32 = 0,
     bound_index: ?usize = null,
+    /// Past the last `/* ... */` read under an annotation.
+    comment_end: usize = 0,
 
     /// A diagnostic in this file, under the pending annotation if any.
     fn refuse(walk: *Walk, kind: Kind, span: Span, name: []const u8) void {
@@ -1555,9 +1559,10 @@ const Walk = struct {
         };
     }
 
-    /// A comment under an annotation is one of its directives, or it is
-    /// refused (the annotation is not). Anywhere else it is the file's
-    /// own, but for a `// match`, which is a route's.
+    /// A comment under an annotation is one of its directives or any
+    /// comment; one that was meant as a directive is refused (the
+    /// annotation is not). Anywhere else it is the file's own, but for a
+    /// `// match`, which is a route's.
     fn comment_take(walk: *Walk, line: []const u8, offset: usize) !void {
         const prefix = walk.adapter.comment_prefix;
         const pending = if (walk.pending) |*pending| pending else {
@@ -1576,8 +1581,33 @@ const Walk = struct {
         }
         // The annotation stays: what follows it is read as if the comment
         // were not there, so that the one mistake is the one error.
+        if (annotation_comment.directive_meant(line, pending.phase) == null) return;
         walk.refuse(.comment_under_annotation, walk.comment_span(line), "");
         pending.directive_refused = true;
+    }
+
+    /// A `/* ... */` under an annotation, from `start`, and the code after
+    /// it on its last line. No directive is written in one: a line that
+    /// was meant as one is refused.
+    fn block_take(walk: *Walk, line_number: u32, start: usize) !void {
+        const close = std.mem.indexOfPos(u8, walk.content, start + 2, "*/") orelse
+            return walk.code_take(line_number, start);
+        walk.comment_end = close + 2;
+        const said = walk.content[start + 2 .. close];
+        var lines = std.mem.splitScalar(u8, said, '\n');
+        while (lines.next()) |line| {
+            const pending = &walk.pending.?;
+            if (annotation_comment.directive_meant(line, pending.phase) == null) continue;
+            walk.refuse(.comment_under_annotation, walk.comment_span(line), "");
+            pending.directive_refused = true;
+        }
+        const line_last = line_number + @as(u32, @intCast(std.mem.count(u8, said, "\n")));
+        const line_end = std.mem.indexOfScalarPos(u8, walk.content, close, '\n') orelse
+            walk.content.len;
+        const after = walk.content[walk.comment_end..line_end];
+        const code = std.mem.trimLeft(u8, after, &std.ascii.whitespace);
+        if (code.len == 0 or is_comment(code, walk.adapter.comment_prefix)) return;
+        try walk.code_take(line_last, line_end - code.len);
     }
 
     /// A directive of the pending annotation's phase, read strictly:
@@ -2591,9 +2621,11 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
                 // sidecar will name their rows, or the server does not
                 // run them.
                 if (plan == .one_trip and declared_ok) {
-                    if (!prefetch_keys_agree(plan.one_trip, declared_keys)) {
-                        plan = .{ .two_trips = .keys };
-                    }
+                    plan = if (try body_checks.prefetch_queries_named(
+                        allocator,
+                        plan.one_trip,
+                        declared_keys,
+                    )) |named| .{ .one_trip = named } else .{ .two_trips = .keys };
                 }
                 for (annotations.items) |*a| {
                     const same_op = std.mem.eql(u8, a.operation, ann.operation);

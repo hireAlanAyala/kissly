@@ -45,6 +45,7 @@ comptime {
     _ = @import("dte/worker.zig");
     _ = @import("wal_test.zig");
     _ = @import("wal_recovery_test.zig");
+    _ = @import("annotation_comment.zig");
     _ = @import("annotation_scanner.zig");
     _ = @import("annotation_scanner_test.zig");
     _ = @import("annotation_scanner_worker_test.zig");
