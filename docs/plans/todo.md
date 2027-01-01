@@ -629,11 +629,25 @@ how often it is met, times how long it is.
   (`../internal/decision-project-compile.md`), so that what runs here is what runs there.
 - [ ] 3: being mended. 94% of the time is migrations run again; whether an ordinary project
   pays it, or only one whose tests begin from kept rows, is being looked up.
-- [ ] 6 is free to start. A save made while the server compiles waits until that ends
-  (`cli.zig`, `dev_watch_loop`): that is worse than the pause, and is mended with it.
+- [x] A save of a page's own code, and another name for an action's file or for a bound function,
+  compile no server (2027-01-01).
+- 6 was looked at and left as it is (2027-01-01).
+  - The pause. One save is several events over some milliseconds: an editor writes and renames, a
+    `git checkout` changes many files. To begin at once is to scan half of it, and a scan is not
+    without effect: it numbers a new action in `operations.json`, which is committed, and prints
+    what it refuses. Half a save could leave a number for an action that never was.
+  - A save made while the server compiles. Ending that compile and beginning again loses what it
+    did. That is a gain only when the second save needs a compile too; for the common one, an
+    action added and then its body edited, it is a loss, where today the compile ends and the body
+    takes a restart of the handlers. And saves closer together than a compile would never see one
+    end. Which of the two a save is, only a scan says, and the scan writes the files that the
+    compiler is reading.
+- [ ] To end a compile that a later save made useless: the scan writes into a folder that the
+  compiler does not read, the two digests are compared (`annotation_scanner.server_digest`), and
+  only another one ends the compile. Worth it only if two such saves in a row are met often.
 - [ ] 5 by `self-hosted-compiler.md`. 4: the restart stays, as no old code is left running; only
   what grows with the project goes.
-- What TigerBeetle's adviser called plain waste: 3 and 6. A sound decision, carried out
+- What TigerBeetle's adviser called plain waste: 3 and 6 (6 is not: above). A sound decision, carried out
   wastefully: 1, 2 and 5. Worth its price: 4 and 7.
 - [ ] 7, last: it is met at a deployment.
 - [ ] Rust has no figures yet: the same table, once its adapter has landed.
