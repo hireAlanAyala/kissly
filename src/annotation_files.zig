@@ -575,6 +575,41 @@ pub fn project_text(
     return out.items;
 }
 
+/// `project_text` as `kissly dev` compiles it: without the engine's build
+/// and without its file, of which a save of a page's own code makes others.
+/// Its server reads both beside it (`dte/server_dev_files.zig`, `Build`), and
+/// is compiled for no such save.
+pub fn project_text_learned(
+    arena: std.mem.Allocator,
+    annotations: []const Annotation,
+    registry: []const OperationEntry,
+    result: Built,
+    assets_kept: []const u8,
+) ![]const u8 {
+    for (result.served) |file| {
+        // Left out here, each of them: it is read beside the server.
+        assert(file.asset() or file.digest == result.engine_build);
+    }
+    const none: Built = .{ .engine_build = 0, .served = &.{} };
+    var out = std.ArrayList(u8).init(arena);
+    const w = out.writer();
+    try w.writeAll(try project_text(arena, annotations, registry, none, assets_kept));
+    const engine = result.engine_build != 0;
+    try w.print(
+        \\
+        \\/// Whether the pages use the browser's engine. Which build of it, the
+        \\/// server reads in `development_build`, beside this file, and the engine's file
+        \\/// with it: a save that changes only these compiles no server.
+        \\pub const development_engine = {};
+        \\
+    , .{engine});
+    if (engine) {
+        try w.writeAll("\n");
+        try emit_pages(w, annotations, registry);
+    }
+    return out.items;
+}
+
 /// Whether each operation is a page of the engine, by operation value,
 /// as the live table is written (`scanner.emit_live_section`).
 fn emit_pages(
@@ -780,10 +815,32 @@ test "annotation_files: in development the project file names the directory and 
     try testing.expect(std.mem.indexOf(u8, shipped[0], "@embedFile(\"assets/site.css\")") != null);
     try testing.expect(std.mem.indexOf(u8, shipped[0], "development") == null);
 
-    // Both are what `zig fmt` writes, as is one with no file at all.
+    // Without the engine's build either, nothing of it is left but that it
+    // is there, whichever it is.
+    var learned: [2][]const u8 = undefined;
+    for ([_][]const u8{ engine, "\"use strict\";let a\n" }, &learned) |file, *text| {
+        const build = files.digest_of(file);
+        var served = engine_served;
+        served.path = try arena.dupe(u8, &files.engine_path(build));
+        served.digest = build;
+        served.bytes = file;
+        text.* = try project_text_learned(arena, &.{}, &registry, .{
+            .engine_build = build,
+            .served = &.{ try test_served(arena, "site.css", file), served },
+        }, "kissly");
+    }
+    try testing.expectEqualStrings(learned[0], learned[1]);
+    try testing.expect(std.mem.indexOf(u8, learned[0], named) != null);
+    try testing.expect(std.mem.indexOf(u8, learned[0], "engine_pages = [2]bool{") != null);
+    try testing.expect(std.mem.indexOf(u8, learned[0], "development_engine = true;") != null);
+    try testing.expect(std.mem.indexOf(u8, learned[0], "@embedFile") == null);
+
+    // All are what `zig fmt` writes, as is one with no file at all.
     const none: Built = .{ .engine_build = 0, .served = &.{} };
     const bare = try project_text(arena, &.{}, &registry, none, "kissly");
-    for ([_][]const u8{ kept[0], shipped[0], bare }) |text| {
+    const learned_bare = try project_text_learned(arena, &.{}, &registry, none, "kissly");
+    try testing.expect(std.mem.indexOf(u8, learned_bare, "development_engine = false;") != null);
+    for ([_][]const u8{ kept[0], shipped[0], bare, learned[0], learned_bare }) |text| {
         const source = try std.mem.concatWithSentinel(arena, u8, &.{ "const a = 1;\n", text }, 0);
         var tree = try std.zig.Ast.parse(arena, source, .zig);
         defer tree.deinit(arena);

@@ -103,7 +103,9 @@ pub fn modules_add(
         // At the top of the project's files: a module holds no file above
         // its root's folder, and an action may import `../lib/page.zig`.
         break :root module.add(table_name, b.fmt(
-            "pub const actions = @import(\"{s}\").actions;\n",
+            "const table = @import(\"{s}\");\n" ++
+                "pub const actions = table.actions;\n" ++
+                "pub const build_digest = table.build_digest;\n",
             .{table},
         ));
     };

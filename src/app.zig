@@ -168,7 +168,8 @@ comptime {
 }
 
 /// The digest of the build this server is compiled from (the scanner's,
-/// `build_digest` in the project file): what a sidecar's READY must state.
+/// `build_digest` in the project file): what a sidecar's READY must state;
+/// but where `build_learned`, the digest of this project file alone.
 pub const build_digest: u128 = project.build_digest;
 
 /// The queries the server runs itself before a sidecar handler, by
@@ -449,6 +450,18 @@ comptime {
 /// (`annotation_files.zig`); the project of the sidecar simulation
 /// declares its own (`src/sim_sidecar_project.zig`).
 pub const engine_build: u128 = if (@hasDecl(project, "engine_build")) project.engine_build else 0;
+
+/// The project file is one that `kissly dev` compiles its server with: it
+/// leaves out what a save changes and no server is compiled for, the engine's
+/// build and its file among it. The server reads which build it serves from
+/// what the build left beside its files (`dte/server_dev_files.zig`,
+/// `Build`), and `engine_build` is zero. False in every other build, and
+/// nothing of it is compiled.
+pub const build_learned: bool = @hasDecl(project, "development_engine");
+
+/// Whether the project's pages use the engine, whichever its build.
+pub const engine: bool = if (build_learned) project.development_engine else engine_build != 0;
+
 pub const engine_pages: [live_operations.len]bool = if (@hasDecl(project, "engine_pages"))
     project.engine_pages
 else
@@ -456,7 +469,9 @@ else
 
 comptime {
     @setEvalBranchQuota(project_shapes.branches_max);
-    project_shapes.engine_pages_check(Operation, engine_build, &engine_pages, routes);
+    if (build_learned) assert(engine_build == 0);
+    if (build_learned) assert(development_assets != null);
+    project_shapes.engine_pages_check(Operation, engine, &engine_pages, routes);
     // A page of the engine is a sidecar's operation: its answer is a
     // render's list, which a Zig handler's render does not make (Open 4
     // of the plan). A Zig handler still answers the engine's call, its

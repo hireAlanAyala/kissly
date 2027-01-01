@@ -14,6 +14,7 @@
 //
 // No wait is for a time: each is for what a save shows. No browser: the run
 // fails, naming where it looked.
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { launch } from './chromium.js'
@@ -72,6 +73,16 @@ async function itemsKept() {
   const page = await (await fetch(base + '/')).text()
   return [...page.matchAll(/<li id="item-[^>]*>([^<]*)/g)].map((match) => match[1])
 }
+// The engine's file as a page drawn now names it, and whether the server has
+// that file there: bytes of the address's digest. The page's answer script
+// states the same build, which its calls are held to.
+async function engineNamed() {
+  const page = await (await fetch(base + '/')).text()
+  const build = /<script src=\/engine-([0-9a-f]{32})\.js>/.exec(page)?.[1]
+  const response = await fetch(`${base}/engine-${build}.js`)
+  const digest = crypto.createHash('sha256').update(Buffer.from(await response.arrayBuffer())).digest('hex')
+  return { build, whole: digest.slice(0, 32) === build, stated: page.split(build).length - 1 > 1 }
+}
 async function typeName(text) {
   await js(`document.getElementById('name').focus()`)
   await cdp('Input.insertText', { text })
@@ -112,6 +123,30 @@ async function run() {
   check('... and what was typed is kept', await js(kept), ['half a na', 'name', 1])
   console.log(`from the save to the screen: a handler ${handlerMs} ms, a stylesheet ${sheetMs} ms`)
 
+  // The page's own code saved: another engine's file, and the same server.
+  const engineBefore = await engineNamed()
+  save('src/list_items.ts', 'oninput="name = this.value"', 'oninput="name = this.value.toUpperCase()"')
+  await shows('the page\'s own code saved, and something typed: the page says it is out of date', `${notices}.some((text) => text.includes('out of date'))`, true)
+  check('... and keeps what was typed', await js(kept), ['half a na', 'name', 1])
+  const engineAfter = await engineNamed()
+  check('... a page drawn now names another engine\'s file, which is there, and is of its build',
+    [engineBefore, engineAfter].map(({ whole, stated }) => [whole, stated]), [[true, true], [true, true]])
+  check('... the other one', engineBefore.build !== engineAfter.build, true)
+  await js(`document.querySelector('form button').click()`)
+  await sleep(200)
+  check('... and an action of the old page is not run', await itemsKept(), ['Apples'])
+  await js('location.reload()')
+  await shows('... reloaded, it is another page', `[window.__mark === undefined, window.kissly?.ready]`, [true, true])
+  await typeName('pears')
+  check('... that runs the new code', await js(`document.getElementById('name').value`), 'PEARS')
+  await js(`document.querySelector('form button').click()`)
+  await shows('... and whose actions are taken', items, ['PEARS', 'Apples'])
+  await js(`document.getElementById('name').value = ''; document.getElementById('name').dispatchEvent(new Event('input')); window.__mark = 2`)
+  save('src/list_items.ts', 'this.value.toUpperCase()', 'this.value.toLowerCase()')
+  await shows('with nothing typed, a page whose code is saved loads again', `[window.__mark === undefined, window.kissly?.ready]`, [true, true])
+  await typeName('FIGS')
+  check('... with the new code', await js(`document.getElementById('name').value`), 'figs')
+
   // A page that is the answer of a form the browser sent: the server gives
   // it no answer script and no version, so it asks nothing and is not asked
   // for again. (One that has them, of an action with a GET route too, says
@@ -121,12 +156,12 @@ async function run() {
   await shows('a page with a form of the browser\'s own', heading, 'Plain')
   await js(`document.getElementById('send').click()`)
   await shows('its answer is a page', heading, 'Sent')
-  check('... that added one item', await itemsKept(), ['By a form', 'Apples'])
+  check('... that added one item', await itemsKept(), ['By a form', 'PEARS', 'Apples'])
   const rebuilt = said('\nrebuilt\n')
   save('src/plain_send.ts', '<h1>Sent</h1>', '<h1>Sent anew</h1>')
   await until(() => said('\nrebuilt\n') > rebuilt, 'dev to serve the save')
   check('a save: it is as it was, and the form was not sent twice',
-    [await js(heading), await js(asked), await itemsKept()], ['Sent', 0, ['By a form', 'Apples']])
+    [await js(heading), await js(asked), await itemsKept()], ['Sent', 0, ['By a form', 'PEARS', 'Apples']])
 
   // A page that ends its handlers' process: loaded once for a save.
   const loads = `Number(sessionStorage.getItem('loads'))`

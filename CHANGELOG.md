@@ -6,6 +6,18 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#282](https://github.com/hireAlanAyala/kissly/pull/282)
+
+  Under `kissly dev`, a save of a page's own code (`on…`, `{{ }}`, a `<script type="kissly">`)
+  compiles no server: it takes what a save of a page's text takes. Each such save compiled the
+  whole server, for two numbers in it. A deployed server is as it was: what it serves is compiled
+  into it.
+
+- [#282](https://github.com/hireAlanAyala/kissly/pull/282)
+
+  Under `kissly dev`, another name for an action's file, or for the function under an annotation,
+  compiles no server: the server reads neither.
+
 - [#279](https://github.com/hireAlanAyala/kissly/pull/279)
 
   What a handler or a worker answered is kept when its process ends right after. On a busy

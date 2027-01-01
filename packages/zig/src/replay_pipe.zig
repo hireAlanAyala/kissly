@@ -53,7 +53,7 @@ pub fn serve(comptime Adapter: type, input: std.fs.File, output: std.fs.File) Er
         .registry_checksum = comptime wire.registry_checksum(project.Operation),
         .process = replay_process,
         .handlers_fingerprint = handlers_fingerprint,
-        .build_digest = project.build_digest,
+        .build_digest = @import("actions").build_digest,
         .role = .requests,
     });
     try frame_write(output, &hello);
