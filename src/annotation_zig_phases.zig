@@ -74,7 +74,7 @@ pub fn check(
     switch (phase.phase) {
         .execute => {
             try reader.writes_check();
-            reader.refusals_check();
+            try reader.refusals_check();
             try reader.statuses_check();
         },
         .translate => try reader.params_check(),
@@ -316,39 +316,47 @@ const Reader = struct {
 
     /// A status that is not `ok` after a write, in the same block or one
     /// inside it, loses the write: refused, unless it says `.keep = true`.
-    /// And `.keep = true` beside `.ok` says nothing. Only an answer written
-    /// out, `return .{ .status = .late };`, is read, and a write in a
-    /// branch of its own says nothing of what is after the branch.
-    fn refusals_check(reader: *const Reader) void {
+    /// And `.keep = true` beside `.ok` says nothing. Every answer the
+    /// handle returns is read (`answers_read`), and every status an
+    /// answer chooses between is judged: one branch that loses the write
+    /// is refused, and so is a `.keep` beside a choice that has `.ok`. A
+    /// write in a branch of its own says nothing of what is after the
+    /// branch.
+    fn refusals_check(reader: *const Reader) error{OutOfMemory}!void {
         const tree = reader.tree;
-        for (tree.nodes.items(.tag), 0..) |tag, index| {
-            const node: Node.Index = @intCast(index);
-            if (tag != .@"return" or !reader.own(node)) continue;
-            const value = tree.nodes.items(.data)[node].lhs;
-            if (value == 0) continue;
-            const answer = answer_read(tree, value) orelse continue;
-            const ok = std.mem.eql(u8, answer.status, "ok");
-            if (answer.keep) |keep| {
+        const answers = try answers_read(reader.arena, tree, reader.declaration);
+        for (answers.written) |answer| {
+            const status = field_of(tree, answer.node, "status") orelse continue;
+            var literals = std.ArrayList(Node.Index).init(reader.arena);
+            // One that is not read is refused (`statuses_check`).
+            if (!try status_branches(tree, status, &literals)) continue;
+            const ok = for (literals.items) |literal| {
+                if (std.mem.eql(u8, literal_name(tree, literal), "ok")) break true;
+            } else false;
+            if (keep_of(tree, answer.node)) |keep| {
                 if (ok) reader.refuse(.keep_without_write, tree.nodeToSpan(keep), "");
                 continue;
             }
-            if (ok) continue;
-            const write = reader.write_before(node) orelse continue;
-            const at = tree.nodeToSpan(answer.status_node);
+            const write = reader.write_before(answer.returned) orelse continue;
             const lost = tree.nodeToSpan(write);
-            reader.diagnostics.add(diagnostic.make(
-                .write_before_refusal,
-                reader.phase.file_index,
-                .{ .start = at.start, .end = at.end },
-                .{
-                    .annotation = reader.phase.span,
-                    .name = answer.status,
-                    .related = .{
-                        .file = reader.phase.file_index,
-                        .span = .{ .start = lost.start, .end = lost.end },
+            for (literals.items) |literal| {
+                const name = literal_name(tree, literal);
+                if (std.mem.eql(u8, name, "ok")) continue;
+                const at = tree.nodeToSpan(literal);
+                reader.diagnostics.add(diagnostic.make(
+                    .write_before_refusal,
+                    reader.phase.file_index,
+                    .{ .start = at.start, .end = at.end },
+                    .{
+                        .annotation = reader.phase.span,
+                        .name = name,
+                        .related = .{
+                            .file = reader.phase.file_index,
+                            .span = .{ .start = lost.start, .end = lost.end },
+                        },
                     },
-                },
-            ));
+                ));
+            }
         }
     }
 
@@ -453,9 +461,15 @@ const Reader = struct {
     /// to it, and the server would refuse it when it is answered.
     fn statuses_check(reader: *const Reader) error{OutOfMemory}!void {
         const tree = reader.tree;
-        var names = std.ArrayList([]const u8).init(reader.arena);
-        for (try status_values(reader.arena, tree, reader.declaration)) |value| {
-            if (status_branches(tree, value, &names) catch return error.OutOfMemory) continue;
+        const answers = try answers_read(reader.arena, tree, reader.declaration);
+        // An answer the build cannot follow has a status it cannot read.
+        for (answers.unread) |value| {
+            reader.refuse(.status_not_literal, tree.nodeToSpan(value), "");
+        }
+        var literals = std.ArrayList(Node.Index).init(reader.arena);
+        for (answers.written) |answer| {
+            const value = field_of(tree, answer.node, "status") orelse continue;
+            if (try status_branches(tree, value, &literals)) continue;
             reader.refuse(.status_not_literal, tree.nodeToSpan(value), "");
         }
     }
@@ -474,87 +488,177 @@ const Reader = struct {
     }
 };
 
-/// The statuses a [handle]'s answers choose by an expression, each branch
-/// of it a status written out: `.status = if (full) .sold_out else .ok`,
-/// or a `switch` of such. A status alone, `.status = .ok`, is read as text
-/// (`scanner.extract_statuses_from_handle`), and is among these too.
+/// The statuses of a [handle]'s answers, each written out: alone,
+/// `.status = .ok`, or chosen by an expression whose every branch is one,
+/// `.status = if (full) .sold_out else .ok`, or a `switch` of such. Only
+/// what the handle returns is read (`answers_read`): a struct with a
+/// `status` of its own that the handle gives to something else is no
+/// answer. Null for a file that is not Zig the build can read.
 pub fn statuses_chosen(
     arena: std.mem.Allocator,
     source: []const u8,
     handle: *const Annotation,
-) error{OutOfMemory}![]const []const u8 {
+) error{OutOfMemory}!?[]const []const u8 {
     assert(handle.phase == .execute);
     const function = switch (handle.binding) {
         .function => |function| function,
-        .none, .skipped, .refused => return &.{},
+        .none, .skipped, .refused => return null,
     };
     var tree = try Ast.parse(arena, try arena.dupeZ(u8, source), .zig);
     defer tree.deinit(arena);
 
-    if (tree.errors.len > 0) return &.{};
-    const declaration = function_find(&tree, function.body.start) orelse return &.{};
-    var names = std.ArrayList([]const u8).init(arena);
-    for (try status_values(arena, &tree, declaration)) |value| {
-        const before = names.items.len;
+    if (tree.errors.len > 0) return null;
+    const declaration = function_find(&tree, function.body.start) orelse return null;
+    var literals = std.ArrayList(Node.Index).init(arena);
+    const answers = try answers_read(arena, &tree, declaration);
+    for (answers.written) |answer| {
+        const value = field_of(&tree, answer.node, "status") orelse continue;
+        const before = literals.items.len;
         // One that is not read is refused (`Reader.statuses_check`).
-        if (!try status_branches(&tree, value, &names)) names.shrinkRetainingCapacity(before);
+        if (!try status_branches(&tree, value, &literals)) literals.shrinkRetainingCapacity(before);
     }
-    // The tree goes; the names stay.
-    for (names.items) |*name| name.* = try arena.dupe(u8, name.*);
+    // In the order they are written: the parser's nodes are not in it.
+    std.mem.sort(Node.Index, literals.items, &tree, struct {
+        fn before(sorted: *const Ast, a: Node.Index, b: Node.Index) bool {
+            const tokens = sorted.nodes.items(.main_token);
+            return tokens[a] < tokens[b];
+        }
+    }.before);
+    var names = std.ArrayList([]const u8).init(arena);
+    for (literals.items) |literal| {
+        const name = literal_name(&tree, literal);
+        // `.@""` is no status, and the compiler says so. The tree goes;
+        // the names stay.
+        if (name.len > 0) try names.append(try arena.dupe(u8, name));
+    }
     return names.items;
 }
 
-/// The value of each `.status = <value>` of a struct written in the
-/// function's own code.
-fn status_values(
+/// One answer of a handle: a struct written out, and the `return` it is
+/// the value of, or a branch of the value of.
+const Written = struct { node: Node.Index, returned: Node.Index };
+
+const Answers = struct {
+    written: []const Written,
+    /// What a `return` gives that is no struct written out there, and
+    /// does not choose between such: a name, a call.
+    unread: []const Node.Index,
+};
+
+/// What a handle returns, in its own code: each `return`'s value, a
+/// struct written out, or an `if` with an `else` or a `switch` whose
+/// every branch is one.
+fn answers_read(
     arena: std.mem.Allocator,
     tree: *const Ast,
     declaration: Node.Index,
-) error{OutOfMemory}![]const Node.Index {
-    var values = std.ArrayList(Node.Index).init(arena);
-    for (0..tree.nodes.len) |index| {
+) error{OutOfMemory}!Answers {
+    var written = std.ArrayList(Written).init(arena);
+    var unread = std.ArrayList(Node.Index).init(arena);
+    for (tree.nodes.items(.tag), 0..) |tag, index| {
         const node: Node.Index = @intCast(index);
-        var buffer: [2]Node.Index = undefined;
-        const fields = tree.fullStructInit(&buffer, node) orelse continue;
-        if (!own_code(tree, declaration, node)) continue;
-        for (fields.ast.fields) |value| {
-            const name = tree.tokenSlice(tree.firstToken(value) - 2);
-            if (std.mem.eql(u8, name, "status")) try values.append(value);
-        }
+        if (tag != .@"return" or !own_code(tree, declaration, node)) continue;
+        const value = tree.nodes.items(.data)[node].lhs;
+        // No value, or an error: the compiler says so.
+        if (value == 0 or tree.nodes.items(.tag)[value] == .error_value) continue;
+        const before = written.items.len;
+        if (try answer_branches(tree, value, node, &written)) continue;
+        written.shrinkRetainingCapacity(before);
+        try unread.append(value);
     }
-    return values.items;
+    return .{ .written = written.items, .unread = unread.items };
 }
 
-/// Whether `value` is a status written out, or chooses between such by an
-/// `if` with an `else` or by a `switch`: each is added to `names`.
-fn status_branches(
+/// Whether `value` is a struct written out, or chooses between such:
+/// each is added to `written`.
+fn answer_branches(
     tree: *const Ast,
     value: Node.Index,
-    names: *std.ArrayList([]const u8),
+    returned: Node.Index,
+    written: *std.ArrayList(Written),
 ) error{OutOfMemory}!bool {
+    var buffer: [2]Node.Index = undefined;
+    if (tree.fullStructInit(&buffer, value) != null) {
+        try written.append(.{ .node = value, .returned = returned });
+        return true;
+    }
     switch (tree.nodes.items(.tag)[value]) {
-        .enum_literal => {
-            const text = tree.tokenSlice(tree.nodes.items(.main_token)[value]);
-            const quoted = std.mem.startsWith(u8, text, "@\"");
-            const name = if (quoted) text[2 .. text.len - 1] else text;
-            // `.@""` is no status, and the compiler says so.
-            if (name.len > 0) try names.append(name);
-            return true;
-        },
         .grouped_expression => {
-            return status_branches(tree, tree.nodes.items(.data)[value].lhs, names);
+            const inner = tree.nodes.items(.data)[value].lhs;
+            return answer_branches(tree, inner, returned, written);
         },
         .if_simple, .@"if" => {
             const chosen = tree.fullIf(value).?;
             if (chosen.ast.else_expr == 0) return false;
-            return try status_branches(tree, chosen.ast.then_expr, names) and
-                try status_branches(tree, chosen.ast.else_expr, names);
+            return try answer_branches(tree, chosen.ast.then_expr, returned, written) and
+                try answer_branches(tree, chosen.ast.else_expr, returned, written);
         },
         .@"switch", .switch_comma => {
             const chosen = tree.fullSwitch(value).?;
             for (chosen.ast.cases) |case| {
                 const prong = tree.fullSwitchCase(case).?;
-                if (!try status_branches(tree, prong.ast.target_expr, names)) return false;
+                if (!try answer_branches(tree, prong.ast.target_expr, returned, written)) {
+                    return false;
+                }
+            }
+            return chosen.ast.cases.len > 0;
+        },
+        else => return false,
+    }
+}
+
+/// The value of the field `name` of a struct written out.
+fn field_of(tree: *const Ast, answer: Node.Index, name: []const u8) ?Node.Index {
+    var buffer: [2]Node.Index = undefined;
+    const fields = tree.fullStructInit(&buffer, answer).?;
+    for (fields.ast.fields) |value| {
+        if (std.mem.eql(u8, tree.tokenSlice(tree.firstToken(value) - 2), name)) return value;
+    }
+    return null;
+}
+
+/// An answer's `.keep`, when it is written and not `false`, which is the
+/// same as none written.
+fn keep_of(tree: *const Ast, answer: Node.Index) ?Node.Index {
+    const keep = field_of(tree, answer, "keep") orelse return null;
+    if (std.mem.eql(u8, tree.getNodeSource(keep), "false")) return null;
+    return keep;
+}
+
+/// The name of a status written out: `.late`, `.@"error"`.
+fn literal_name(tree: *const Ast, literal: Node.Index) []const u8 {
+    assert(tree.nodes.items(.tag)[literal] == .enum_literal);
+    const text = tree.tokenSlice(tree.nodes.items(.main_token)[literal]);
+    if (std.mem.startsWith(u8, text, "@\"")) return text[2 .. text.len - 1];
+    return text;
+}
+
+/// Whether `value` is a status written out, or chooses between such by an
+/// `if` with an `else` or by a `switch`: each is added to `literals`.
+fn status_branches(
+    tree: *const Ast,
+    value: Node.Index,
+    literals: *std.ArrayList(Node.Index),
+) error{OutOfMemory}!bool {
+    switch (tree.nodes.items(.tag)[value]) {
+        .enum_literal => {
+            try literals.append(value);
+            return true;
+        },
+        .grouped_expression => {
+            return status_branches(tree, tree.nodes.items(.data)[value].lhs, literals);
+        },
+        .if_simple, .@"if" => {
+            const chosen = tree.fullIf(value).?;
+            if (chosen.ast.else_expr == 0) return false;
+            return try status_branches(tree, chosen.ast.then_expr, literals) and
+                try status_branches(tree, chosen.ast.else_expr, literals);
+        },
+        .@"switch", .switch_comma => {
+            const chosen = tree.fullSwitch(value).?;
+            for (chosen.ast.cases) |case| {
+                const prong = tree.fullSwitchCase(case).?;
+                if (!try status_branches(tree, prong.ast.target_expr, literals)) return false;
             }
             return chosen.ast.cases.len > 0;
         },
@@ -683,28 +787,6 @@ fn scope_of(tree: *const Ast, call: Node.Index) ?Node.Index {
         .block, .block_semicolon, .block_two, .block_two_semicolon => scope,
         else => null,
     };
-}
-
-const Answer = struct { status: []const u8, status_node: Node.Index, keep: ?Node.Index };
-
-/// A handle's answer written out, its status a literal.
-fn answer_read(tree: *const Ast, node: Node.Index) ?Answer {
-    var buffer: [2]Node.Index = undefined;
-    const fields = tree.fullStructInit(&buffer, node) orelse return null;
-    var status: ?Node.Index = null;
-    var keep: ?Node.Index = null;
-    for (fields.ast.fields) |value| {
-        const name = tree.tokenSlice(tree.firstToken(value) - 2);
-        const text = tree.getNodeSource(value);
-        if (std.mem.eql(u8, name, "status")) {
-            if (tree.nodes.items(.tag)[value] == .enum_literal) status = value;
-        } else if (std.mem.eql(u8, name, "keep")) {
-            // `false` is the same as none written.
-            if (!std.mem.eql(u8, text, "false")) keep = value;
-        }
-    }
-    const given = status orelse return null;
-    return .{ .status = tree.getNodeSource(given)[1..], .status_node = given, .keep = keep };
 }
 
 /// Whether the route's match line has a parameter `name`: `:name` in its
@@ -905,6 +987,53 @@ pub fn statements_read(
     return .{ .found = found.items, .more = named > found.items.len };
 }
 
+/// SQL a lifecycle gives its database that is not one string written in
+/// the call: several lines, some joined by `++`, a constant of the file.
+pub const Joined = struct {
+    sql: []const u8,
+    /// The argument that names it: its text has no one place in the file.
+    argument: Span,
+};
+
+/// Every such text of `phase` in the file `source`. One plain string is
+/// not among them: its reader knows where each byte of it is written.
+pub fn statements_joined(
+    arena: std.mem.Allocator,
+    phase: *const Annotation,
+    source: []const u8,
+) error{OutOfMemory}![]const Joined {
+    const tree = try Ast.parse(arena, try arena.dupeZ(u8, source), .zig);
+    if (tree.errors.len > 0) return &.{};
+    const declaration = function_find(&tree, phase.binding.function.body.start) orelse
+        return &.{};
+    const db = parameter_named(&tree, declaration, 1) orelse return &.{};
+    const body = tree.nodes.items(.data)[declaration].rhs;
+
+    var found: std.ArrayListUnmanaged(Joined) = .empty;
+    for (tree.nodes.items(.tag), 0..) |tag, index| {
+        switch (tag) {
+            .call, .call_comma, .call_one, .call_one_comma => {},
+            else => continue,
+        }
+        const node: Node.Index = @intCast(index);
+        if (!token_within(&tree, tree.firstToken(node), body)) continue;
+        var buffer: [1]Node.Index = undefined;
+        const call = tree.fullCall(&buffer, node).?;
+        const place = for (sql_calls) |known| {
+            if (method_is(&tree, call.ast.fn_expr, db, known.name)) break known.argument;
+        } else continue;
+        // Of another shape: the compiler says so.
+        if (call.ast.params.len <= place) continue;
+        const argument = call.ast.params[place];
+        if (tree.nodes.items(.tag)[argument] == .string_literal) continue;
+        const text = try text_read(arena, &tree, argument, 0) orelse continue;
+        const at = tree.nodeToSpan(argument);
+        const span: Span = .{ .start = at.start, .end = at.end };
+        try found.append(arena, .{ .sql = text, .argument = span });
+    }
+    return found.items;
+}
+
 /// `.item = db.query(...)`, `const item = db.query(...)`: the name before the
 /// call's first token.
 fn name_given(tree: *const Ast, first: Ast.TokenIndex) ?[]const u8 {
@@ -973,7 +1102,7 @@ test "statuses: one chosen by an expression is read when each branch is written 
     var diagnostics: Diagnostics = .{};
     var annotations = std.ArrayList(Annotation).init(arena);
     _ = try scanner.file_scan(arena, &diagnostics, 0, source, "src/a.zig", &annotations);
-    const names = try statuses_chosen(arena, source, &annotations.items[0]);
+    const names = (try statuses_chosen(arena, source, &annotations.items[0])).?;
     try testing.expectEqual(6, names.len);
     for (names, [_][]const u8{ "gone", "full", "late", "error", "one", "two" }) |name, expected| {
         try testing.expectEqualStrings(expected, name);
@@ -983,12 +1112,45 @@ test "statuses: one chosen by an expression is read when each branch is written 
     // A name of nothing is no status: the compiler refuses it.
     const nameless = comptime handle_source("    return .{ .status = .@\"\", .keep = true };");
     _ = try scanner.file_scan(arena, &diagnostics, 0, nameless, "src/a.zig", &annotations);
-    try testing.expectEqual(0, (try statuses_chosen(arena, nameless, &annotations.items[1])).len);
+    const none = (try statuses_chosen(arena, nameless, &annotations.items[1])).?;
+    try testing.expectEqual(0, none.len);
     try refusals_expect(nameless, &.{});
 
     // What is not written out, whole or in a branch, is refused where it is.
     inline for (.{ "chosen", "if (c) .full else other", "if (c) .full", "pick(c)" }) |value| {
         const refused = comptime handle_source("    return .{ .status = " ++ value ++ " };");
+        try refusals_expect(refused, &.{.{ .status_not_literal, value, "" }});
+    }
+}
+
+test "statuses: only what the handle returns is an answer, and each is one the build follows" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    // A struct with a status of its own, given to a worker, is no answer.
+    const source = comptime handle_source(
+        "    t.worker.ship(ctx.id, .{ .status = \"paid\" });\n" ++
+            "    t.worker.ship(ctx.id, .{ .status = .shipped });\n" ++
+            "    const other: Other = .{ .status = chosen };\n    _ = other;\n" ++
+            "    return if (ctx.late) .{ .status = .late } else switch (ctx.n) {\n" ++
+            "        0 => .{ .status = .none },\n        else => (.{ .status = .ok }),\n    };",
+    );
+    var diagnostics: Diagnostics = .{};
+    var annotations = std.ArrayList(Annotation).init(arena);
+    _ = try scanner.file_scan(arena, &diagnostics, 0, source, "src/a.zig", &annotations);
+    const names = (try statuses_chosen(arena, source, &annotations.items[0])).?;
+    try testing.expectEqual(3, names.len);
+    for (names, [_][]const u8{ "late", "none", "ok" }) |name, expected| {
+        try testing.expectEqualStrings(expected, name);
+    }
+    try refusals_expect(source, &.{});
+    // An error is no answer: the compiler says a lifecycle returns none.
+    try refusals_expect(comptime handle_source("    return error.Thrown;"), &.{});
+
+    // An answer the build cannot follow is refused where it is returned.
+    inline for (.{ "helper()", "result", "if (a) .{ .status = .ok } else result" }) |value| {
+        const refused = comptime handle_source("    return " ++ value ++ ";");
         try refusals_expect(refused, &.{.{ .status_not_literal, value, "" }});
     }
 }
@@ -1030,6 +1192,15 @@ test "a refusal after a write: refused where the write is on its way, unless it 
             write ++ "return .{ .status = .ok, .keep = true };",
             &.{.{ .keep_without_write, "true", "" }},
         },
+        // A status chosen is judged branch by branch.
+        .{ write ++ "return .{ .status = if (ctx.late) .late else .ok };", lost },
+        .{ write ++ "return .{ .status = if (ctx.late) .ok else (.late) };", lost },
+        .{ write ++ "return if (ctx.late) .{ .status = .late } else .{ .status = .ok };", lost },
+        .{
+            write ++ "return .{ .status = if (ctx.late) .late else .ok, .keep = true };",
+            &.{.{ .keep_without_write, "true", "" }},
+        },
+        .{ "return .{ .status = if (ctx.late) .late else .ok };" ++ write, &.{} },
     }) |case| {
         const body, const expected = case;
         errdefer std.debug.print("of:\n{s}\n", .{body});

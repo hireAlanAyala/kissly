@@ -10,6 +10,7 @@ const protocol = @import("protocol");
 const adapter = @import("adapter");
 
 const bytes = @import("bytes.zig");
+const forked = @import("forked.zig");
 const Bytes = bytes.Bytes;
 const Reader = bytes.Reader;
 
@@ -148,8 +149,6 @@ const Server = struct {
     }
 };
 
-var out: [wire.frame_max]u8 = @splat(0xa5);
-
 /// Run `count_words` on `text`, its queries answered by `server`. Null
 /// when the run was stopped.
 fn run(server: *Server, text: []const u8) !?wire.WorkerResult {
@@ -159,12 +158,13 @@ fn run(server: *Server, text: []const u8) !?wire.WorkerResult {
     return run_call("count_words", args.slice(), server);
 }
 
+/// How the last run ended.
+var how: forked.How = .unsaid;
+
 fn run_call(name: []const u8, args: []const u8, server: *Server) !?wire.WorkerResult {
-    const asker: adapter.worker.Asker = .{ .context = server, .ask = Server.ask };
-    const result = Runner.run_call(name, bytes.request_id, args, asker, &out);
-    // Nothing of a run stays when it has ended.
-    try testing.expect(adapter.memory.untouched());
-    const frame = wire.parse_sidecar_frame(result orelse return null) orelse
+    const ended = try forked.run(Runner, name, args, Server, server, Server.ask, null);
+    how = ended.how;
+    const frame = wire.parse_sidecar_frame(ended.result orelse return null) orelse
         return error.TestNoFrame;
     try testing.expectEqual(wire.CallTag.result, frame.tag);
     try testing.expectEqual(@as(u64, bytes.request_id), frame.request_id);
@@ -225,15 +225,70 @@ test "worker: an error it returns is a failed run, by the error's name" {
         .threw,
         "the worker returned error.JobMissing",
     );
+    try testing.expectEqual(forked.How.returned, how);
 }
 
-test "worker: a query the server refused fails the run with the server's words" {
+/// A place for the file `count_words` writes when it finds no job, and
+/// the work that names it: what a worker does for "no row" reaches
+/// outside, and is seen here.
+const Noted = struct {
+    folder: testing.TmpDir,
+    path_bytes: [std.fs.max_path_bytes]u8 = undefined,
+    work_bytes: [std.fs.max_path_bytes + 32]u8 = undefined,
+    work: []const u8 = "",
+
+    fn init(noted: *Noted) !void {
+        const folder = try noted.folder.dir.realpath(".", &noted.path_bytes);
+        noted.work = try std.fmt.bufPrint(&noted.work_bytes, "{{\"text\":\"{s}/noted\"}}", .{
+            folder,
+        });
+    }
+
+    fn written(noted: *Noted) bool {
+        noted.folder.dir.access("noted", .{}) catch return false;
+        return true;
+    }
+};
+
+test "worker: no row is no row, and the worker acts on it" {
+    var noted: Noted = .{ .folder = testing.tmpDir(.{}) };
+    defer noted.folder.cleanup();
+
+    try noted.init();
+    var job: Bytes = .{};
+    job_rows(&job, null, 0);
+    var server: Server = .{ .answers = &.{.{ .rows = job.slice() }} };
+    try failed_expect(try run(&server, noted.work), .threw, "the worker returned error.JobMissing");
+    try testing.expect(noted.written());
+}
+
+test "worker: a query the server refused fails the run with the server's words, there" {
+    var noted: Noted = .{ .folder = testing.tmpDir(.{}) };
+    defer noted.folder.cleanup();
+
+    try noted.init();
     var server: Server = .{ .answers = &.{.{ .refused = .{ 1, "no such table: jobs" } }} };
     try failed_expect(
-        try run(&server, "{\"text\":\"a\"}"),
+        try run(&server, noted.work),
         .threw,
         "db.query: no such table: jobs: " ++ job_sql,
     );
+    // The run ended at the read: what the worker does for "no row" was
+    // not done.
+    try testing.expectEqual(forked.How.read_failed, how);
+    try testing.expect(!noted.written());
+}
+
+test "worker: a run the server stopped at its first read does nothing after it" {
+    var noted: Noted = .{ .folder = testing.tmpDir(.{}) };
+    defer noted.folder.cleanup();
+
+    try noted.init();
+    var server: Server = .{ .answers = &.{.stopped} };
+    try testing.expectEqual(null, try run(&server, noted.work));
+    try testing.expectEqual(forked.How.stopped, how);
+    try testing.expectEqual(1, server.count);
+    try testing.expect(!noted.written());
 }
 
 test "worker: rows that are not the row's type fail the run" {

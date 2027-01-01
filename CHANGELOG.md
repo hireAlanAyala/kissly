@@ -15,6 +15,9 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - `build`, `dev`, `check`, `repl` and `replay` take a Zig project.
   - A read takes one trip when the build can read what its prefetch asks; the build says why
     when it cannot.
+  - A read that fails in a worker ends its run there, as failed, so a worker never takes a
+    failed read for a missing row. Its process ends with it. Known: a run given to that process
+    in the moment before the server sees it end fails too, unstarted, and runs its failed action.
   - Under `check` a Zig worker has no stand-in clock and is given no packed file.
   - The adapter kit's `benchmark` rule is not met yet: that comparison is not written for Zig.
 

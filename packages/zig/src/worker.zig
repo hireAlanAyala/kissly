@@ -178,6 +178,13 @@ pub const Asker = struct {
     /// Send one request to the store of packed files. Null where there is
     /// no store to reach.
     fetch: ?*const fn (context: *anyopaque, request: *const store.Request) store.Answer = null,
+    /// The run goes no further: a read of its failed, or the server
+    /// stopped it. Whoever asked for the run is given `result`, its
+    /// failure as a RESULT, or null for a run that was stopped, and the
+    /// process ends. It does not return, so nothing of the worker runs
+    /// after such a read: a worker that went on would take "the read
+    /// failed" for "there is no row", and act on it.
+    end: *const fn (context: *anyopaque, result: ?[]const u8) noreturn,
 };
 
 pub const Reply = union(enum) {
@@ -192,6 +199,8 @@ const Run = struct {
     worker: project.Operation,
     request_id: u64,
     asker: Asker,
+    /// Where its RESULT is written.
+    out: *[wire.frame_max]u8,
     /// The queries handed over: the next one's id.
     queries: u8 = 0,
     stopped: bool = false,
@@ -208,8 +217,9 @@ var query_bytes: [wire.frame_max]u8 = @splat(0);
 /// What a worker reads the database by. The server runs each read while
 /// the worker waits, and its rows live until the run ends.
 pub const ReadDb = struct {
-    /// One row, or null when there is none. A read that failed gives null
-    /// too, and the run has failed when the worker returns.
+    /// One row, or null when there is none, and for nothing else. A read
+    /// that failed ends the run there, as failed: the worker's code does
+    /// not go on after it.
     pub fn query(
         _: *ReadDb,
         comptime Row: type,
@@ -217,6 +227,8 @@ pub const ReadDb = struct {
         parameters: anytype,
     ) ?Row {
         comptime storage.row_check(Row);
+        defer read_settle();
+
         const call = "db.query";
         var rows = ask(call, .query, sql, statement.encode(call, sql, parameters)) orelse
             return null;
@@ -226,7 +238,8 @@ pub const ReadDb = struct {
     }
 
     /// Every row, at most `max` of them: one more fails the run, so the
-    /// SQL has a LIMIT of no more than `max`.
+    /// SQL has a LIMIT of no more than `max`. A read that failed ends the
+    /// run there, as `query`'s does.
     pub fn query_all(
         _: *ReadDb,
         comptime Row: type,
@@ -236,6 +249,8 @@ pub const ReadDb = struct {
     ) []const Row {
         comptime storage.row_check(Row);
         if (max == 0) @compileError("db.query_all: a list of at most 0 rows holds none");
+        defer read_settle();
+
         const call = "db.query_all";
         var rows = ask(call, .query_all, sql, statement.encode(call, sql, parameters)) orelse
             return &.{};
@@ -246,9 +261,36 @@ pub const ReadDb = struct {
     }
 };
 
+/// A read has been asked. When it failed, or the server stopped the run,
+/// the run ends here and this does not return (`Asker.end`): what the
+/// read gave back is never seen by the worker.
+fn read_settle() void {
+    const running = if (run) |*running| running else return;
+    if (running.stopped) running.asker.end(running.asker.context, null);
+    if (memory.refused() == null) return;
+    const result = failure_write(running.out, running.request_id);
+    running.asker.end(running.asker.context, result);
+}
+
+/// The RESULT of a run that failed, from the refusal that stands. No
+/// name goes before the text: the server knows which worker it ran.
+fn failure_write(out: *[wire.frame_max]u8, request_id: u64) []const u8 {
+    const refusal = memory.refused().?;
+    var words: [wire.failure_text_max]u8 = undefined;
+    const text = words[0..refusal.text().len];
+    stdx.copy_disjoint(.exact, u8, text, refusal.text());
+    const class = refusal.class.?;
+    memory.refusal_clear();
+    var frame: Frame = .{ .buffer = out };
+    encode.result_begin(&frame, request_id, .failure);
+    encode.failure(&frame, class, "", text);
+    assert(memory.refused() == null);
+    return out[0..frame.used];
+}
+
 /// Hand the read over and give the rows of its answer, in the run's
 /// memory. Null when it was refused, here or by the server, or when the
-/// run was stopped.
+/// run was stopped: the caller's `read_settle` ends the run then.
 fn ask(
     call: []const u8,
     mode: wire.WorkerQueryMode,
@@ -397,8 +439,9 @@ const Sent = struct { address: []const u8, type: []const u8, name: []const u8 };
 const Kept = struct { address: []const u8, type: []const u8, size: u32 };
 
 /// Keep `bytes` in the store, and give the name to save in a row: once
-/// the store has said that it holds them, and not before. Empty when it
-/// was refused, and the run has failed when the worker returns.
+/// the store has said that it holds them, and not before. In a run, one
+/// that was refused ends the run there, as failed; empty only where no
+/// run is on.
 pub fn pack(
     call: []const u8,
     bytes: []const u8,
@@ -406,35 +449,53 @@ pub fn pack(
     public: bool,
 ) []const u8 {
     if (!files_run(call)) return "";
+    defer read_settle();
+
     const size: u64 = bytes.len;
     const asked = statement.question(call, .{ size, content_type, public });
     var rows = ask(call, .pack, "", asked) orelse return "";
     const to = rows.one(Sent, call);
     rows.end(call);
     if (memory.refused() != null) return "";
+    const sent = to orelse return row_missing(call);
     _ = tried(call, .{
         .method = .put,
-        .address = to.?.address,
-        .content_type = to.?.type,
+        .address = sent.address,
+        .content_type = sent.type,
         .body = bytes,
-    }, 0) orelse return "";
-    return to.?.name;
+    }) orelse return "";
+    return sent.name;
 }
 
-/// The file of `name`, whole, in the run's memory. Empty when it was
-/// refused.
+/// The file of `name`, whole, in the run's memory. In a run, one that
+/// was refused ends the run there, as failed.
 pub fn unpack(call: []const u8, name: []const u8) []const u8 {
     if (!files_run(call)) return "";
+    defer read_settle();
+
     var rows = ask(call, .unpack, "", statement.question(call, .{name})) orelse return "";
     const at = rows.one(Kept, call);
     rows.end(call);
     if (memory.refused() != null) return "";
-    return tried(call, .{ .method = .get, .address = at.?.address }, at.?.size) orelse "";
+    const kept = at orelse return row_missing(call);
+    return tried(call, .{ .method = .get, .address = kept.address, .size = kept.size }) orelse "";
+}
+
+/// The server answered a file's question with no row: not an answer of
+/// its protocol.
+fn row_missing(call: []const u8) []const u8 {
+    memory.refuse(.call_unreadable, "{s}: the server's answer has no row: where the file " ++
+        "is was not said", .{call});
+    return "";
 }
 
 fn files_run(call: []const u8) bool {
+    if (run != null) {
+        // What was refused before, and is not a read's, stands.
+        if (memory.refused() != null) read_settle();
+        return true;
+    }
     if (memory.refused() != null) return false;
-    if (run != null) return true;
     memory.refuse(.threw, "{s}: only a worker packs and unpacks a file, and this call is not " ++
         "inside one. A handle asks a worker to, t.worker.<name>(id, data), and a page packs " ++
         "its own", .{call});
@@ -444,7 +505,8 @@ fn files_run(call: []const u8) bool {
 /// Until the store has done it, or cannot, or the tries are used up: what
 /// it sent, of `size` bytes for a file that is fetched. The address is in
 /// no message: for some minutes it opens the file to who has it.
-fn tried(call: []const u8, request: store.Request, size: u32) ?[]const u8 {
+fn tried(call: []const u8, request: store.Request) ?[]const u8 {
+    const size = request.size;
     const running = &run.?;
     if (running.stopped) return null;
     const fetch = running.asker.fetch orelse {
@@ -459,6 +521,12 @@ fn tried(call: []const u8, request: store.Request, size: u32) ?[]const u8 {
         switch (fetch(running.asker.context, &sending)) {
             .stopped => {
                 running.stopped = true;
+                return null;
+            },
+            // No further try would have more: what the run holds is held
+            // until it ends.
+            .memory_full => {
+                memory.refuse_full();
                 return null;
             },
             .unanswered => |word| why = std.fmt.bufPrint(
@@ -575,26 +643,28 @@ pub fn RunnerType(comptime table: type) type {
         };
 
         /// Run the worker a CALL names, and write its RESULT into `out`.
-        /// Null when the server stopped the run: it is finished with
-        /// nothing. What the run used of the adapter's memory is zeros
-        /// again, and what it took of the machine is given back.
+        /// A run that a read of its failed in, or that the server
+        /// stopped, does not come back: `asker.end` is given its end.
+        /// What the run used of the adapter's memory is zeros again, and
+        /// what it took of the machine is given back.
         pub fn run_call(
             call_name: []const u8,
             request_id: u64,
             args: []const u8,
             asker: Asker,
             out: *[wire.frame_max]u8,
-        ) ?[]const u8 {
+        ) []const u8 {
             assert(run == null);
             memory.run_begin();
             defer memory.run_end();
             defer run = null;
 
-            function_run(call_name, request_id, args, asker);
-            var frame: Frame = .{ .buffer = out };
+            function_run(call_name, request_id, args, asker, out);
             if (run) |*ended| {
-                if (ended.stopped) return null;
+                // A read that saw the stop ended the run there.
+                assert(!ended.stopped);
                 if (memory.refused() == null) {
+                    var frame: Frame = .{ .buffer = out };
                     result_write(&frame, request_id, if (ended.action) |action| .{
                         .operation = @intFromEnum(action.operation),
                         .id = action.id,
@@ -604,18 +674,7 @@ pub fn RunnerType(comptime table: type) type {
                     return out[0..frame.used];
                 }
             }
-            // No name goes before the text: the server knows which worker
-            // it ran.
-            const refusal = memory.refused().?;
-            var words: [wire.failure_text_max]u8 = undefined;
-            const text = words[0..refusal.text().len];
-            stdx.copy_disjoint(.exact, u8, text, refusal.text());
-            const class = refusal.class.?;
-            memory.refusal_clear();
-            encode.result_begin(&frame, request_id, .failure);
-            encode.failure(&frame, class, "", text);
-            assert(memory.refused() == null);
-            return out[0..frame.used];
+            return failure_write(out, request_id);
         }
 
         /// `[id: 16 LE][data: JSON]`, as the handle dispatched them.
@@ -624,6 +683,7 @@ pub fn RunnerType(comptime table: type) type {
             request_id: u64,
             args: []const u8,
             asker: Asker,
+            out: *[wire.frame_max]u8,
         ) void {
             inline for (names) |name| {
                 const Phases = @field(table, name.name);
@@ -639,7 +699,12 @@ pub fn RunnerType(comptime table: type) type {
                     }
                     const data = json.read(Worker.Data, given.data, "the worker's data") catch
                         return;
-                    run = .{ .worker = Worker.operation, .request_id = request_id, .asker = asker };
+                    run = .{
+                        .worker = Worker.operation,
+                        .request_id = request_id,
+                        .asker = asker,
+                        .out = out,
+                    };
                     var db: ReadDb = .{};
                     Worker.run(.{ .id = id, .data = data }, &db) catch |err| {
                         memory.refuse(.threw, "the worker returned error.{s}", .{@errorName(err)});

@@ -288,8 +288,8 @@ pub fn refuse(class: Class, comptime format: []const u8, values: anytype) void {
 /// Refuse the CALL: its values do not fit the arena.
 pub fn refuse_full() void {
     if (run != null) {
-        return refuse(.limit, "the values of one worker's run, its data and the rows of its " ++
-            "queries, are more than {d} bytes (run_size_max)", .{run_size_max});
+        return refuse(.limit, "the values of one worker's run, its data, the rows of its " ++
+            "queries and its files, are more than {d} bytes (run_size_max)", .{run_size_max});
     }
     refuse(.limit, "the values of one request are more than the {d} bytes there are for " ++
         "them (arena_size)", .{arena_size});

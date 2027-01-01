@@ -157,8 +157,29 @@ const Asking = struct {
     ticket: u64,
     reply: *c.sidecar_frame,
     /// The server is gone, or its answer was not the query's: the run is
-    /// told it was stopped, and the process ends when its function returns.
+    /// told it was stopped, and the process ends there (`end`).
     ended: bool = false,
+
+    /// The run goes no further, and neither does the process: a worker's
+    /// function cannot be left from outside it but by the process's end,
+    /// and the server starts another. A run that failed is finished with
+    /// its failure first, and the process ends at once after: the server
+    /// reads a RESULT that is whole whether or not its process is still
+    /// there, and a process that waited to see it taken could be given
+    /// the next run in that time, which would be lost with it.
+    fn end(context: *anyopaque, result: ?[]const u8) noreturn {
+        const asking: *Asking = @ptrCast(@alignCast(context));
+        // As the loop ends when the server does: nothing is finished.
+        if (asking.ended) std.posix.exit(1);
+        const failure = result orelse std.posix.exit(stopped_finish(asking.core, asking.ticket));
+        assert(failure.len >= wire.result_prefix_size);
+        if (c.sidecar_stopped(asking.core, asking.ticket) == c.SIDECAR_STOPPED) {
+            std.posix.exit(stopped_finish(asking.core, asking.ticket));
+        }
+        expect_ok(c.sidecar_finish(asking.core, asking.ticket, failure.ptr, @intCast(failure.len)));
+        std.debug.print("serve: exiting after a run that a read of its failed in\n", .{});
+        std.posix.exit(0);
+    }
 
     /// A further try of the store waits first, by the core's wait, which
     /// the server's end cuts short, and looks for the server's stop as it
@@ -245,16 +266,20 @@ fn run_serve(
         return stopped_finish(core, call.ticket);
     }
     var asking: Asking = .{ .core = core, .ticket = call.ticket, .reply = reply };
-    const answered = Runner.run_call(
+    const answer = Runner.run_call(
         call_bytes[call.name_offset..][0..call.name_len],
         call.request_id,
         call_bytes[call.args_offset..call.frame_len],
-        .{ .context = &asking, .ask = Asking.ask, .fetch = Asking.fetch },
+        .{
+            .context = &asking,
+            .ask = Asking.ask,
+            .fetch = Asking.fetch,
+            .end = Asking.end,
+        },
         &answer_bytes,
     );
-    // As the loop ends when the server does: nothing is finished.
-    if (asking.ended) return 1;
-    const answer = answered orelse return stopped_finish(core, call.ticket);
+    // A read that found the server gone ended the process.
+    assert(!asking.ended);
     defer @memset(answer_bytes[0..answer.len], 0);
 
     assert(answer.len >= wire.result_prefix_size);

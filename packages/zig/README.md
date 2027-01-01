@@ -31,8 +31,8 @@ types:
 
 A handle starts a worker with `t.worker.<name>(ctx.id, data)`, and a worker is a function
 under `// [worker] .<name>`, `pub fn <name>(ctx: t.WorkerContext(Data), db: *t.ReadDb) !void`.
-It reads with `db.query(Row, sql, parameters)`, which gives `?Row`, and
-`db.query_all(Row, max, sql, parameters)`, and ends by naming one action,
+It reads with `db.query(Row, sql, parameters)`, which gives `?Row`, null for no row and for
+nothing else, and `db.query_all(Row, max, sql, parameters)`, and ends by naming one action,
 `t.action.<name>(ctx.id, data)`. `t.worker` and `t.action` have a function for each worker
 and each action of the project, so a name that is none and data of another type do not
 compile. An error the worker returns is a failed run, and its `// failed` action runs.
@@ -42,9 +42,13 @@ compile. An error the worker returns is a failed run, and its `// failed` action
 - A worker may allocate, with Zig's own allocators. The rows of its queries are in memory
   the adapter takes for the run and gives back when it ends, 128 MiB at most
   (`run_size_max`). A request's lifecycles still allocate nothing.
-- What a worker calls returns no error to it. A query the server refused, a second action
-  named and an action the worker's body does not name are kept, what follows does nothing,
-  and the run has failed when the function returns.
+- What a worker calls returns no error to it. A read that failed, a query the server
+  refused or a file the store did not give, ends the run there as failed, and so does the
+  server's stop of the run when a read sees it: the worker's code does not go on, so null
+  is only ever "no row". The run's process ends with it, as a function cannot be left from
+  outside, and the server starts another (`worker.zig`, `read_settle`; `serve.zig`,
+  `Asking.end`). A second action named and an action the worker's body does not name are
+  kept, what follows does nothing, and the run has failed when the function returns.
 - A run that names no action has ended and nothing more runs, as in TypeScript.
 - The action a worker names, and its failed action, have a prefetch and a handle. No
   visitor asks for them, so their `ctx.visitor` is `?u128`; a request's stays `u128`. The

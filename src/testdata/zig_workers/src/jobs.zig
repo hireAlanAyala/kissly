@@ -49,7 +49,12 @@ pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
         .{ ctx.id, ctx.data.text },
         .{},
     );
-    t.worker.count_words(ctx.id, .{ .text = ctx.data.text });
+    // A text that names a file is for the worker whose read fails.
+    if (std.mem.startsWith(u8, ctx.data.text, "/")) {
+        t.worker.sum_nothing(ctx.id, .{ .text = ctx.data.text });
+    } else {
+        t.worker.count_words(ctx.id, .{ .text = ctx.data.text });
+    }
     return .{ .status = .ok };
 }
 
@@ -75,6 +80,22 @@ pub fn count_words(ctx: t.WorkerContext(Work), db: *t.ReadDb) !void {
     var each = std.mem.tokenizeScalar(u8, job.text, ' ');
     while (each.next() != null) words += 1;
     t.action.job_counted(ctx.id, .{ .words = words });
+}
+
+// [worker] .sum_nothing
+// timeout 2s
+// failed .job_failed
+pub fn sum_nothing(ctx: t.WorkerContext(Work), db: *t.ReadDb) !void {
+    // Its read gives no row that is there: the database cannot answer
+    // it, or the run's time is up before it is asked. What this worker
+    // does for "no row" is to leave a file, and it never does: a read
+    // that failed ends the run.
+    if (std.mem.endsWith(u8, ctx.data.text, "late")) std.time.sleep(2500 * std.time.ns_per_ms);
+    const Sum = struct { n: i64 };
+    _ = db.query(Sum, "SELECT abs(-9223372036854775807 - 1) AS n", .{}) orelse {
+        if (std.fs.createFileAbsolute(ctx.data.text, .{})) |file| file.close() else |_| {}
+        return error.NothingSummed;
+    };
 }
 
 pub const Counted = struct { words: u32 };

@@ -57,8 +57,15 @@ pub fn render(ctx: Context, page: *t.Page) void {
 // timeout 30s
 // failed .job_failed
 pub fn count_words(ctx: t.WorkerContext(Work), db: *t.ReadDb) !void {
-    const job = db.query(JobRow, "SELECT text, tries FROM jobs WHERE id = ?1", .{ctx.id}) orelse
+    const job = db.query(JobRow, "SELECT text, tries FROM jobs WHERE id = ?1", .{ctx.id}) orelse {
+        // What a worker does when there is no such row reaches outside:
+        // here a file, where the work names a place for one. It is not
+        // done after a read that failed, which is not "no row".
+        if (std.mem.startsWith(u8, ctx.data.text, "/")) {
+            if (std.fs.createFileAbsolute(ctx.data.text, .{})) |file| file.close() else |_| {}
+        }
         return error.JobMissing;
+    };
     if (job.tries > tries_max) return error.TriedTooOften;
     // Work that leaves nothing to keep names no action.
     if (ctx.data.text.len == 0) return;

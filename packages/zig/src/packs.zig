@@ -202,8 +202,8 @@ pub fn pack_delete(name: []const u8, options: anytype) void {
 /// In a worker: keep `bytes` in the store, and give the name to save in a
 /// row. Who may see the file is always said: `.public = false` for one
 /// that only an action shows (`page.pack`), `.public = true` for one that
-/// anybody who has its name may see. Empty when it was refused, and the
-/// run has failed when the worker returns.
+/// anybody who has its name may see. One that was refused ends the run
+/// there, as failed.
 pub fn pack_bytes(bytes: []const u8, options: anytype) []const u8 {
     comptime {
         const words = "t.pack(bytes, options): options is `.{ .type = \"image/jpeg\", " ++
@@ -224,7 +224,7 @@ pub fn pack_bytes(bytes: []const u8, options: anytype) []const u8 {
 }
 
 /// In a worker: the file of `name`, whole, at most 16 MiB, in the run's
-/// memory. Empty when it was refused.
+/// memory. One that was refused ends the run there, as failed.
 pub fn unpack(name: []const u8, options: anytype) []const u8 {
     comptime options_none("t.unpack(name, options)", @TypeOf(options));
     return worker.unpack("t.unpack", name);

@@ -140,6 +140,7 @@ test "refused: what is no file's name, deleted or in the CALL, and a piece besid
 // =====================================================================
 
 const adapter = @import("adapter");
+const forked = @import("forked.zig");
 const Runner = adapter.worker.RunnerType(@import("actions").actions);
 const Store = adapter.store;
 
@@ -184,21 +185,21 @@ const Outside = struct {
     }
 };
 
-var out: [wire.frame_max]u8 = @splat(0xa5);
-
 /// Run `shrink_file` on the private PDF.
 fn shrink(outside: *Outside) !wire.WorkerResult {
     var args: Bytes = .{};
     args.int(u128, bytes.id, .little);
     args.raw("{\"file\":\"" ++ private_pdf ++ "\"}");
-    const asker: adapter.worker.Asker = .{
-        .context = outside,
-        .ask = Outside.ask,
-        .fetch = Outside.fetch,
-    };
-    const result = Runner.run_call("shrink_file", bytes.request_id, args.slice(), asker, &out);
-    try testing.expect(adapter.memory.untouched());
-    const frame = wire.parse_sidecar_frame(result.?) orelse return error.TestNoFrame;
+    const ended = try forked.run(
+        Runner,
+        "shrink_file",
+        args.slice(),
+        Outside,
+        outside,
+        Outside.ask,
+        Outside.fetch,
+    );
+    const frame = wire.parse_sidecar_frame(ended.result.?) orelse return error.TestNoFrame;
     return wire.parse_worker_result(frame.payload) orelse error.TestNoResult;
 }
 
@@ -283,4 +284,25 @@ test "packs: a store that refuses, or never can, fails the run, and nothing more
         try testing.expectEqual(1, outside.asked);
         try testing.expectEqual(case[0].len, outside.sent_count);
     }
+}
+
+test "packs: a run out of its memory says so, and an answer with no row is refused" {
+    var kept: Bytes = .{};
+    address_rows(&kept, "size", .{ .integer = 8 });
+    var full: Outside = .{ .rows = &.{kept.slice()}, .store = &.{.memory_full} };
+    const spent = (try shrink(&full)).failed;
+    try testing.expectEqualStrings("the values of one worker's run, its data, the rows of its " ++
+        "queries and its files, are more than 134217728 bytes (run_size_max)", spent.text);
+    try testing.expectEqual(wire.FailureClass.limit, spent.class);
+    // Not tried again: a second try would have no more.
+    try testing.expectEqual(1, full.sent_count);
+
+    var none: Bytes = .{};
+    none.rows(&.{ "address", "type", "size" }, 0);
+    var unsaid: Outside = .{ .rows = &.{none.slice()}, .store = &.{} };
+    const missing = (try shrink(&unsaid)).failed;
+    try testing.expectEqualStrings("t.unpack: the server's answer has no row: where the file " ++
+        "is was not said", missing.text);
+    try testing.expectEqual(wire.FailureClass.call_unreadable, missing.class);
+    try testing.expectEqual(0, unsaid.sent_count);
 }
