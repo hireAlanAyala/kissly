@@ -565,7 +565,7 @@ test "cron: a query for one row that finds two fails the run before its handle, 
     try std.testing.expectEqual(@intFromEnum(cause), record.cause);
     try std.testing.expectEqualStrings(
         "[prefetch] .list_items: \"newest\", a query for one row, found a second " ++
-            "(read a list with queryAll): " ++ project.cron_second_sql,
+            "(read a list with the query for all rows): " ++ project.cron_second_sql,
         record.text(),
     );
 

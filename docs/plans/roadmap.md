@@ -210,6 +210,7 @@ After the foundation. The list of plugins wanted is in `plugins.md`, "The plugin
 |---|---|---|---|
 | Each promise has a deliberate break, run by a command | owner, 2026-12-28 | part built (the database's) | our-own-practice.md |
 | The inputs that found a fault are kept and run again | owner, 2026-12-30 | not begun | our-own-practice.md |
+| The scanner says where a language's code runs, and by what it is read, in two words: in one change when no branch is open | ours, 2027-01-01 | not built | todo.md, "Languages in the scanner" |
 | The code says DOTS, in one change when no branch is open | owner, 2026-12-30 | not built (`src/dte`) | `../internal/decision-vocabulary.md` |
 | The repository moves to an organization, for its merge queue | owner, 2026-12-31 | not begun | todo.md |
 | Kissly tried on Windows (WSL 2) and on a Mac (a Linux machine inside it) | owner, 2026-12-25 | not done | `HANDOFF.md` |

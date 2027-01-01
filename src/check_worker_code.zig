@@ -256,12 +256,18 @@ pub const Runs = struct {
             .id = try arena.dupe(u8, id),
             .queries = texts.items,
             .folders = try folders_make(arena),
+            .printed = try printed_path_of(arena, ended.worker),
         };
         const section = try said.section_make(arena, &sample, &outcome);
         runs.sections[index] = section;
         // One that did not load says nothing of the worker: tried again.
         if (outcome.load_failed != null) return;
         try Kept.write(arena, ended.worker, &key, queries.items, &section);
+    }
+
+    /// The file of what a worker printed when its own code was run.
+    fn printed_path_of(arena: std.mem.Allocator, worker: []const u8) ![]const u8 {
+        return std.fmt.allocPrint(arena, kept_folder ++ "/{s}.printed", .{worker});
     }
 
     /// Run the worker in a process held by the stand-in, and answer its
@@ -276,9 +282,7 @@ pub const Runs = struct {
         try std.fs.cwd().makePath(kept_folder);
         const names_path = kept_folder ++ "/resolv.conf";
         try std.fs.cwd().writeFile(.{ .sub_path = names_path, .data = sandbox.names_file });
-        const errors_path = try std.fmt.allocPrintZ(arena, kept_folder ++ "/{s}.errors", .{
-            ended.worker,
-        });
+        const printed_path = try arena.dupeZ(u8, try printed_path_of(arena, ended.worker));
         const environment = try environment_make(arena);
 
         const to_check = try posix.pipe2(.{ .CLOEXEC = true });
@@ -287,7 +291,7 @@ pub const Runs = struct {
             .command = runs.command,
             .environment = environment,
             .names_path = names_path,
-            .errors_path = errors_path,
+            .printed_path = printed_path,
             .temporary = temporary_folder(),
             .hidden = runs.project.?.hidden,
             .worker = ended.worker,

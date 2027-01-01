@@ -259,7 +259,9 @@ const Action = struct {
     body: std.json.ArrayHashMap(BodyKind),
     rows: []const RowSet,
 
-    const BodyKind = enum { text, code, phase, place, limit, count, id, silence };
+    /// Every one is sent as a JSON string, a count too: a typed language
+    /// that reads a number there turns the request away.
+    const BodyKind = enum { text, code, phase, place, limit, count_text, id, silence };
     const CellKind = enum { text, integer, float_or_null, boolean, id };
     const RowSet = struct {
         key: []const u8,
@@ -270,6 +272,8 @@ const Action = struct {
 };
 
 const App = struct {
+    /// For its reader, the author of an adapter: the kit does nothing with it.
+    about: []const u8,
     throws: []const u8,
     leaves: []const u8,
     limits: []const u8,
@@ -1305,11 +1309,12 @@ const Pipe = struct {
         // The build's own reading of the actions: the registry may not
         // change (the numbers are the kit's), and what the build refuses in
         // a project it refuses here. The worker's app is asked by name, and
-        // its numbers are the scanner's own.
-        const scan = print(arena, "'{s}' {s}/ --registry={s}/operations.json {s} " ++
+        // its numbers are the scanner's own. What its language needs beside
+        // this is the adapter's to name: the kit knows no language.
+        var scan = std.ArrayList(u8).init(arena);
+        try scan.writer().print("'{s}' {s}/ --registry={s}/operations.json {s} " ++
             "--manifest={s}/manifest.json --project-zig={s}/project.generated.zig " ++
-            "--actions-zig={s}/actions.generated.zig --actions-rust={s}/rust " ++
-            "--schema='{s}' --zig=process", .{
+            "--schema='{s}'", .{
             options.scanner,
             actions_folder,
             build_folder,
@@ -1319,12 +1324,11 @@ const Pipe = struct {
             },
             build_folder,
             build_folder,
-            build_folder,
-            build_folder,
             shared,
         });
+        for (options.adapter.app.scan) |flag| try scan.writer().print(" \"{s}\"", .{flag});
         const scan_log = print(arena, "{s}scan", .{log_prefix});
-        if (try pipe.command(scan, scan_log, build_limit_s)) |words| {
+        if (try pipe.command(scan.items, scan_log, build_limit_s)) |words| {
             pipe.build_words = print(arena, "the build refuses the adapter's copy of the " ++
                 "app: {s}", .{words});
             return scan_log;
@@ -1580,7 +1584,7 @@ const Pipe = struct {
                     ]),
                     .place => try body.appendSlice(places[prng.index(&places)]),
                     .limit => try body.appendSlice(limit_whats[ask.limit.what]),
-                    .count => try body.writer().print("{d}", .{ask.limit.n}),
+                    .count_text => try body.writer().print("{d}", .{ask.limit.n}),
                     .id => try body.appendSlice(ask.id),
                     .silence => try body.appendSlice(silences[ask.silent]),
                 }

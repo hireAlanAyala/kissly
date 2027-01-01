@@ -1210,7 +1210,7 @@ test "failures: a two-trip query for one row that finds two fails the request, n
         .outcome = .failed,
         .stage = .execute_route_prefetch,
         .text = try std.fmt.bufPrint(&text_buffer, "[prefetch] .create_order: \"{s}\", a query " ++
-            "for one row, found a second (read a list with queryAll): " ++
+            "for one row, found a second (read a list with the query for all rows): " ++
             "SELECT email FROM login_codes", .{key}),
     });
 
@@ -1282,7 +1282,7 @@ test "failures: a one-trip query for one row that finds two is not run again in 
         .outcome = .failed,
         .stage = .prefetch,
         .text = "[prefetch] .create_product: \"existing\", a query for one row, found a second " ++
-            "(read a list with queryAll): SELECT id FROM products WHERE id = ?1",
+            "(read a list with the query for all rows): SELECT id FROM products WHERE id = ?1",
     });
 
     try std.testing.expect(h.storage.execute("DELETE FROM products WHERE rowid = 2;", .{}));

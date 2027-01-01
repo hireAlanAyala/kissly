@@ -228,6 +228,26 @@ fn example_annotation_b(kind: Kind) ?Example {
                 .at = "[route] .get_order",
             },
         },
+        .plugin_action_name => .{
+            .path = "plugins/login/ask.zig",
+            .source = "// [route] .ask\n// match POST /login/ask\n",
+            .at = "[route] .ask",
+            .in = "[route] .ask",
+            .name = "login",
+        },
+        .plugin_folder_name => .{
+            .path = "plugins/sign-in/ask.zig",
+            .source = "// [route] .sign_in_ask\n// match POST /sign-in/ask\n",
+            .at = "[route] .sign_in_ask",
+            .in = "[route] .sign_in_ask",
+            .name = "sign-in",
+        },
+        .plugin_apart => .{
+            .path = "plugins/ask.zig",
+            .source = "// [route] .login_ask\n// match POST /login/ask\n",
+            .at = "[route] .login_ask",
+            .in = "[route] .login_ask",
+        },
         .prefetch_struct_unread => .{
             .path = zig,
             .source = "// [prefetch] .get_order\n" ++
@@ -1333,6 +1353,25 @@ pub fn example_write(writer: anytype, kind: Kind) !void {
     // `add` holds an example to the rules a check is held to.
     list.add(diagnostic_example);
     try diagnostic.diagnostic_write(writer, files[0..files_count], &diagnostic_example);
+    try help_elsewhere_write(writer, kind, example);
+}
+
+/// What the help is in a file of each other language, where it has words
+/// of its own.
+fn help_elsewhere_write(writer: anytype, kind: Kind, example: Example) !void {
+    const shown = diagnostic.Language.of_path(example.path);
+    for (std.enums.values(diagnostic.Language)) |language| {
+        if (language == shown) continue;
+        const help = diagnostic.text_in(language, kind).help;
+        if (std.mem.eql(u8, help, diagnostic.text_in(shown, kind).help)) continue;
+        const name = diagnostic.Name.from(example.name);
+        switch (language) {
+            .typescript => continue,
+            .zig => try writer.writeAll("In a Zig file the help is: "),
+        }
+        try diagnostic.filled_write(writer, help, name);
+        try writer.writeAll("\n");
+    }
 }
 
 /// Every kind's example, in the order of the kinds, a blank line

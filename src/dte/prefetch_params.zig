@@ -440,6 +440,9 @@ test "assemble_query_params: a query parameter as route passes it on, ?? and ||"
 //   SQLite's `json_each`; for each, what SQLite makes of each element
 //   (its `type` and the value as `quote()` writes it), from SQLite
 //   itself.
+// - `booleans`: what a language with types reads a row's cell as, where
+//   the developer's field is a boolean. SQLite has none, so the reading
+//   is a rule and not the format's: 0 and 1, and nothing else.
 // =====================================================================
 
 const ParamValue = union(enum) {
@@ -504,6 +507,18 @@ const param_vector_values = [_]struct { name: []const u8, value: ParamValue }{
     .{ .name = "an empty blob", .value = .{ .blob = "" } },
     .{ .name = "true is the integer 1", .value = .{ .boolean = true } },
     .{ .name = "false is the integer 0", .value = .{ .boolean = false } },
+};
+
+/// `read` null: no boolean, and the read is refused.
+const param_vector_booleans = [_]struct { name: []const u8, value: ParamValue, read: ?bool }{
+    .{ .name = "0 is false", .value = .{ .integer = 0 }, .read = false },
+    .{ .name = "1 is true", .value = .{ .integer = 1 }, .read = true },
+    .{ .name = "2 is no boolean", .value = .{ .integer = 2 }, .read = null },
+    .{ .name = "-1 is no boolean", .value = .{ .integer = -1 }, .read = null },
+    .{ .name = "256 is no boolean", .value = .{ .integer = 256 }, .read = null },
+    .{ .name = "a float is no boolean", .value = .{ .float = 1.5 }, .read = null },
+    .{ .name = "text is no boolean", .value = .{ .text = "1" }, .read = null },
+    .{ .name = "NULL is no boolean", .value = .null, .read = null },
 };
 
 const ParamSpec = @import("project.zig").ParamSpec;
@@ -693,7 +708,9 @@ test "param vectors: the bytes of each value, source and list, as committed" {
         "by SQLite's json_each; each element's type and value as SQLite reads them. skip: a " ++
         "row a language may pass over, and why (one number type: only a language whose " ++
         "numbers are of one type; not the one writing: any); a row without it is passed " ++
-        "over by nobody. Written by src/dte/prefetch_params.zig.\",\n  \"values\": [");
+        "over by nobody. booleans: a cell of a row, its bytes, and what it is where a " ++
+        "language with types reads it as a boolean: null is a cell the read refuses. " ++
+        "Written by src/dte/prefetch_params.zig.\",\n  \"values\": [");
     var bytes_buf: [4096]u8 = undefined;
     for (param_vector_values, 0..) |row, index| {
         const len = protocol.write_value(&bytes_buf, 0, row.value.wire()).?;
@@ -766,6 +783,15 @@ test "param vectors: the bytes of each value, source and list, as committed" {
         try json_each_write(row.json, writer);
         if (row.skip) |skip| try writer.print(", \"skip\": \"{s}\"", .{skip});
         try writer.writeAll("}");
+    }
+    try writer.writeAll("\n  ],\n  \"booleans\": [");
+    for (param_vector_booleans, 0..) |row, index| {
+        const len = protocol.write_value(&bytes_buf, 0, row.value.wire()).?;
+        const comma = if (index > 0) "," else "";
+        try writer.print("{s}\n    {{\"name\": \"{s}\", \"value\": ", .{ comma, row.name });
+        try row.value.json(writer);
+        const cell_hex = std.fmt.fmtSliceHexLower(bytes_buf[0..len]);
+        try writer.print(", \"hex\": \"{s}\", \"boolean\": {?}}}", .{ cell_hex, row.read });
     }
     try writer.writeAll("\n  ]\n}\n");
     try @import("vectors.zig").check("packages/vectors/param_vectors.json", .text, out.items);

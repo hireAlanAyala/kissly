@@ -19,6 +19,10 @@
   },
   "app": {
     "folder": "kit_app",
+    "scan": [
+      "--zig=process",
+      "--actions-zig=$KIT_BUILD/actions.generated.zig"
+    ],
     "build": "app=\"$PWD\" && cd \"$KIT_ORIGIN/../..\" && ./zig/zig build zig-adapter-app -Dadapter-app=\"$app\" -Dadapter-app-scan=\"$app/$KIT_BUILD\" --prefix \"$app/$KIT_BUILD\"",
     "replay": "exec \"$KIT_BUILD/bin/actions\" replay",
     "serve": "exec \"$KIT_BUILD/bin/actions\" serve",

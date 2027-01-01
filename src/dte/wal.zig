@@ -1374,6 +1374,8 @@ pub fn WalType(comptime Operation: type) type {
             const root = entry_read(read_fd, 0, file_size).?;
             assert(root.op == 0);
             var scan = Scan{ .checksum_last = root.checksum, .end = root.entry_len };
+            var gone: Gone = .{};
+            defer gone.report();
 
             while (scan.end < file_size) {
                 const hdr = entry_read(read_fd, scan.end, file_size) orelse break;
@@ -1410,7 +1412,7 @@ pub fn WalType(comptime Operation: type) type {
                 }
                 if (hdr.op != scan.op_last + 1) scan_gap(&scan, hdr.op);
                 if (pending) |idx| {
-                    if (!recover_dispatches(idx, hdr, recovery_buffer[0..hdr.entry_len])) {
+                    if (!recover_dispatches(idx, &gone, hdr, recovery_buffer[0..hdr.entry_len])) {
                         scan.resolves_unmatched += 1;
                     }
                 }
@@ -1426,6 +1428,64 @@ pub fn WalType(comptime Operation: type) type {
             }
             return scan;
         }
+
+        /// The dispatches a scan skips, as their worker is not one of
+        /// this project: its action was taken out, or the plugin it was
+        /// in (`docs/guide/plugins.md`). Ours, not TigerBeetle's. The log
+        /// is read from its beginning at every start, and nearly all of
+        /// them ended long ago, each with an entry that resolves it: only
+        /// one that nothing resolved is work that was lost, and is said.
+        const Gone = struct {
+            /// The most kept at once. A site has few workers in flight
+            /// when one is taken out. One past this is said when it is
+            /// read, whether or not it ended.
+            const gone_max = 64;
+
+            entries: [gone_max]struct {
+                id: pd.DispatchId,
+                name: [constants.worker_name_max]u8,
+                name_len: u8,
+            } = undefined,
+            len: u32 = 0,
+
+            fn add(gone: *Gone, id: pd.DispatchId, name: []const u8) void {
+                assert(id.valid());
+                assert(name.len <= constants.worker_name_max);
+                if (gone.len == gone_max) return lost_say(id, name);
+                const entry = &gone.entries[gone.len];
+                entry.id = id;
+                entry.name_len = @intCast(name.len);
+                stdx.copy_disjoint(.exact, u8, entry.name[0..name.len], name);
+                gone.len += 1;
+            }
+
+            fn index_of(gone: *const Gone, id: pd.DispatchId) ?usize {
+                assert(gone.len <= gone_max);
+                for (gone.entries[0..gone.len], 0..) |*entry, index| {
+                    if (entry.id.eql(id)) return index;
+                }
+                return null;
+            }
+
+            /// Whether `id` was one of them: its end is in the log.
+            fn resolve(gone: *Gone, id: pd.DispatchId) bool {
+                const index = gone.index_of(id) orelse return false;
+                gone.len -= 1;
+                gone.entries[index] = gone.entries[gone.len];
+                return true;
+            }
+
+            fn report(gone: *const Gone) void {
+                for (gone.entries[0..gone.len]) |*entry| {
+                    lost_say(entry.id, entry.name[0..entry.name_len]);
+                }
+            }
+
+            fn lost_say(id: pd.DispatchId, name: []const u8) void {
+                log.mark.warn("recovery: op={d} dispatches '{s}', which is not a worker " ++
+                    "of this project. Skipped: it can never complete", .{ id.op, name });
+            }
+        };
 
         /// The numbering jumps from the last entry kept to `op`.
         fn scan_gap(scan: *Scan, op: u64) void {
@@ -1637,6 +1697,7 @@ pub fn WalType(comptime Operation: type) type {
         /// dispatch the index does not hold (`resolves_unmatched`, I1).
         fn recover_dispatches(
             idx: *PendingIndex,
+            gone: *Gone,
             hdr: *const EntryHeader,
             entry_data: []const u8,
         ) bool {
@@ -1651,30 +1712,30 @@ pub fn WalType(comptime Operation: type) type {
             assert(entry_kind_known(hdr.version, flags));
             switch (flags) {
                 @intFromEnum(EntryFlags.normal) => {
-                    recover_entry_dispatches(idx, hdr, entry_data, null);
+                    recover_entry_dispatches(idx, gone, hdr, entry_data, null);
                     return true;
                 },
                 @intFromEnum(EntryFlags.completion),
                 @intFromEnum(EntryFlags.completion_failure),
                 => {
                     const completes = recover_completes(hdr) orelse return true;
-                    const place = recover_resolve(idx, hdr, completes);
+                    const place = recover_resolve(idx, gone, hdr, completes);
                     // The operation may have dispatched the next worker:
                     // its entry carries dispatches of its own, in the
                     // place it gave up. Its own worker's, when that one
                     // is not here (a worker of the project no more).
-                    recover_entry_dispatches(idx, hdr, entry_data, place);
+                    recover_entry_dispatches(idx, gone, hdr, entry_data, place);
                     return place != null;
                 },
                 @intFromEnum(EntryFlags.dead_dispatch),
                 @intFromEnum(EntryFlags.run_named_none),
                 => {
                     const completes = recover_completes(hdr) orelse return true;
-                    return recover_resolve(idx, hdr, completes) != null;
+                    return recover_resolve(idx, gone, hdr, completes) != null;
                 },
                 @intFromEnum(EntryFlags.run_ended) => {
                     const completes = recover_completes(hdr) orelse return true;
-                    return recover_run_ended(idx, hdr, entry_data, completes);
+                    return recover_run_ended(idx, gone, hdr, entry_data, completes);
                 },
                 else => unreachable,
             }
@@ -1687,12 +1748,16 @@ pub fn WalType(comptime Operation: type) type {
         /// take: it resolves nothing either way.
         fn recover_run_ended(
             idx: *PendingIndex,
+            gone: *const Gone,
             hdr: *const EntryHeader,
             entry_data: []const u8,
             completes: pd.DispatchId,
         ) bool {
             assert(completes.valid());
             assert(completes.op < hdr.op);
+            // How it ended is not whether it did: the action it named, or
+            // its failure's, is still to come.
+            if (gone.index_of(completes) != null) return false;
             const body = hdr.body_sections(entry_data[0..hdr.entry_len]) orelse return false;
             const run_ended = if (hdr.write_count == 0 and hdr.dispatch_count == 0)
                 RunEnded.read(hdr.version, body)
@@ -1715,15 +1780,18 @@ pub fn WalType(comptime Operation: type) type {
 
         /// Resolve the dispatch an entry names: the place it gave up
         /// (`PendingDispatch.place`). Null, with a warning, when no
-        /// unresolved dispatch has its id.
+        /// unresolved dispatch has its id; without one when it is of a
+        /// worker that is gone, whose end is all there is to know.
         fn recover_resolve(
             idx: *PendingIndex,
+            gone: *Gone,
             hdr: *const EntryHeader,
             completes: pd.DispatchId,
         ) ?@FieldType(pd.PendingDispatch, "place") {
             assert(completes.valid());
             assert(completes.op < hdr.op);
             if (idx.resolve_recovered(completes)) |place| return place;
+            if (gone.resolve(completes)) return null;
             log.warn("recovery: op={d} resolves dispatch op={d} index={d}, which is not " ++
                 "unresolved (resolved before, or skipped)", .{
                 hdr.op,
@@ -1754,6 +1822,7 @@ pub fn WalType(comptime Operation: type) type {
         /// worker's.
         fn recover_entry_dispatches(
             idx: *PendingIndex,
+            gone: *Gone,
             hdr: *const EntryHeader,
             entry_data: []const u8,
             place: ?@FieldType(pd.PendingDispatch, "place"),
@@ -1788,11 +1857,7 @@ pub fn WalType(comptime Operation: type) type {
                     hdr.timestamp,
                     place,
                 ) orelse {
-                    log.warn("recovery: op={d} dispatches '{s}', which is not a worker " ++
-                        "of this project. Skipped: it can never complete", .{
-                        hdr.op,
-                        parsed.name,
-                    });
+                    gone.add(id, parsed.name);
                     continue;
                 };
                 if (!idx.add(dispatch)) {

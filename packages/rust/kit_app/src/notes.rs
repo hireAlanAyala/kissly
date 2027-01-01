@@ -68,7 +68,7 @@ pub fn handle(ctx: &HandleCtx<NewNote, Prefetched>, db: &mut WriteDb) -> Status 
             ctx.random.id("note"),
             ctx.visitor,
             ctx.data.name,
-            i64::from(ctx.data.pinned),
+            ctx.data.pinned,
             None::<Id>,
             ctx.now
         ],

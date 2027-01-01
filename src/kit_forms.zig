@@ -104,6 +104,11 @@ pub const Commands = struct {
 
 pub const App = struct {
     folder: []const u8,
+    /// The flags the build's scanner takes for this language, beside the
+    /// kit's own (`scan_flags_own`): where its generated files go, as
+    /// `--actions-zig=$KIT_BUILD/actions.generated.zig`. The kit names no
+    /// language, so a flag left out here is one the scan is not given.
+    scan: []const []const u8 = &.{},
     build: []const u8,
     replay: []const u8,
     /// The app started as a server starts it, which gives it `SHM`,
@@ -117,6 +122,30 @@ pub const App = struct {
     worker: []const u8 = "",
 };
 
+/// What the kit itself gives the scanner, the same for every language
+/// (`kit_pipe.zig`, `copy_scan`): an adapter that could give them again
+/// could have another folder read than the one that is asked.
+pub const scan_flags_own = [_][]const u8{
+    "--registry", "--registry-check", "--manifest", "--project-zig", "--schema",
+};
+
+/// Why a flag of `app.scan` cannot be given, or null. It goes into a
+/// command, in double quotes, so that `$KIT_BUILD` is read there: nothing
+/// else of the shell's may be in it.
+fn scan_flag_refusal(flag: []const u8) ?[]const u8 {
+    if (!std.mem.startsWith(u8, flag, "--")) return "does not begin with --";
+    for (flag) |char| {
+        const plain = std.ascii.isAlphanumeric(char) or
+            std.mem.indexOfScalar(u8, "-_./=$", char) != null;
+        if (!plain) return "has a character that is no letter, digit or one of -_./=$";
+    }
+    const name = flag[0 .. std.mem.indexOfScalar(u8, flag, '=') orelse flag.len];
+    for (scan_flags_own) |own| {
+        if (std.mem.eql(u8, name, own)) return "is one the kit gives";
+    }
+    return null;
+}
+
 /// One text of one file, changed: a fault planted in a copy.
 pub const Replace = struct {
     file: []const u8,
@@ -129,6 +158,8 @@ pub const Adapter = struct {
     name: []const u8,
     state: enum { active, stopped },
     language: []const u8,
+    /// The number the language's releases are told apart by, as
+    /// `version_read` finds it in what `version_command` prints.
     version_oldest: u32,
     version_command: []const u8,
     /// 1 when the language's numbers are of one type, 2 when a whole number
@@ -302,6 +333,10 @@ pub fn adapter_refusal(
         if (app_reason != null) return "`absent` names `app`, which is given";
         if (adapter.app.folder.len == 0) return "`app` has a replay command and no folder";
         if (std.fs.path.isAbsolute(adapter.app.folder)) return "`app`'s folder is not relative";
+    }
+    for (adapter.app.scan) |flag| {
+        const why = scan_flag_refusal(flag) orelse continue;
+        return print(arena, "`app`'s scan flag `{s}` {s}", .{ flag, why });
     }
     for (adapter.absent.map.keys()) |name| {
         // `leave_behind`: the one action of the kit's app a language may be
@@ -1199,12 +1234,16 @@ test "kit: an adapter.json is refused for what it may not say" {
     // As it stands it may be run.
     const untouched = try refusal_after(arena, "echo v7", "echo v8");
     try testing.expectEqual(@as(?[]const u8, null), untouched);
+    const flagged = try refusal_after(arena, "\"app\": { ", "\"app\": { \"scan\": " ++
+        "[\"--actions-sh=$KIT_BUILD/actions.sh\", \"--flat\"], ");
+    try testing.expectEqual(@as(?[]const u8, null), flagged);
 
     const clock = "\"clock\": { \"answer\": \"partly\", \"not\": \"timers are not withheld\" },";
     const line = ", \"not\": \"timers are not withheld\"";
     const reason = "\"worker\": \"it has no workers yet\"";
     const declared = "\"declared\": {";
     const vectors = "\"vectors\":";
+    const app = "\"app\": { ";
     const refused_unknown = "\"refused\": { \"bytes\": { \"file\": \"f\", \"find\": \"a\", " ++
         "\"replace\": \"b\", \"message\": \"m\" } }, ";
     const refused_same = "\"refused\": { \"says-handle\": { \"file\": \"f\", \"find\": \"a\", " ++
@@ -1235,6 +1274,9 @@ test "kit: an adapter.json is refused for what it may not say" {
         .{ declared, declared ++ " \"speed\": { \"answer\": \"no\" },", "is no declared rule" },
         .{ declared, declared ++ " \"bytes\": { \"answer\": \"no\" },", "is no declared rule" },
         .{ "\"hand_off\": \"core\"", "\"hand_off\": \"own\"", "its hand-off is its own" },
+        .{ app, app ++ "\"scan\": [\"zig\"], ", "does not begin with --" },
+        .{ app, app ++ "\"scan\": [\"--a=$(b)\"], ", "a character that is no letter" },
+        .{ app, app ++ "\"scan\": [\"--schema=x\"], ", "is one the kit gives" },
     };
     for (cases) |case| {
         const refusal = try refusal_after(arena, case[0], case[1]) orelse {

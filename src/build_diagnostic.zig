@@ -39,6 +39,7 @@ const assert = std.debug.assert;
 const protocol = @import("dte/protocol.zig");
 const client = @import("build_diagnostic_client.zig");
 const client_zig = @import("build_diagnostic_client_zig.zig");
+const words_zig = @import("build_diagnostic_zig.zig");
 const assets = @import("build_diagnostic_assets.zig");
 const schema = @import("build_diagnostic_schema.zig");
 const mistakes = @import("build_diagnostic_mistakes.zig");
@@ -427,8 +428,8 @@ fn sort(files: []const File, diagnostics: []Diagnostic) void {
 pub fn diagnostic_write(writer: anytype, files: []const File, diagnostic: *const Diagnostic) !void {
     assert(diagnostic.file < files.len);
     const file = files[diagnostic.file];
-    const zig = std.mem.endsWith(u8, file.path, ".zig");
-    const text = if (zig) text_of_zig(diagnostic.kind) else text_of(diagnostic.kind);
+    const language = Language.of_path(file.path);
+    const text = text_in(language, diagnostic.kind);
     assert(diagnostic.span.end <= file.content.len);
 
     var gutter = line_number_width(location(file.content, diagnostic.span.start).line);
@@ -454,7 +455,7 @@ pub fn diagnostic_write(writer: anytype, files: []const File, diagnostic: *const
     try writer.print("{s}\n", .{text.why});
     try gutter_note(writer, gutter, "help");
     try filled_write(writer, text.help, diagnostic.name);
-    if (zig and help_shows_binding(text)) try writer.writeAll(client_zig.braces_in_print);
+    if (help_shows_binding(text)) try writer.writeAll(language.binding_note());
     try writer.writeAll("\n");
     if (diagnostic.help_code) |code| try help_code_write(writer, gutter, code);
 }
@@ -669,7 +670,7 @@ const filled_names_max = 3;
 
 /// A label or a help with its `{name}` filled. The name is source text:
 /// written as source text is.
-fn filled_write(writer: anytype, words: []const u8, name: Name) !void {
+pub fn filled_write(writer: anytype, words: []const u8, name: Name) !void {
     var rest = words;
     // A kind's words name the name at most `filled_names_max` times
     // (`text_check`): the last pass finds none.
@@ -708,6 +709,9 @@ pub const Kind = enum(u16) {
     phase_repeated,
     action_in_two_languages,
     zig_beside_typescript,
+    plugin_action_name,
+    plugin_folder_name,
+    plugin_apart,
     prefetch_struct_unread,
     prefetch_field_unread,
     zig_handle_left_out,
@@ -1068,29 +1072,73 @@ pub const Kind = enum(u16) {
     engine_file_refused,
 };
 
+/// A language actions are written in, as far as words go: what the build
+/// says of a file shows that file's language, and no other.
+pub const Language = enum {
+    typescript,
+    zig,
+
+    /// By the file's extension. What is no file of actions (`schema.sql`, a
+    /// file of `assets/`) has kinds of its own, which show no handler.
+    pub fn of_path(path: []const u8) Language {
+        return if (std.mem.endsWith(u8, path, ".zig")) .zig else .typescript;
+    }
+
+    /// Said after a help that shows a `{{ }}` as the page has it.
+    fn binding_note(language: Language) []const u8 {
+        return switch (language) {
+            .typescript => "",
+            .zig => client_zig.braces_in_print,
+        };
+    }
+};
+
+/// What a language says otherwise than `texts`, which is TypeScript's:
+/// groups of kinds, as `texts` is gathered from.
+fn words_of(comptime language: Language) switch (language) {
+    .typescript => @TypeOf(.{}),
+    .zig => @TypeOf(.{ client_zig.texts, words_zig.texts }),
+} {
+    return switch (language) {
+        .typescript => .{},
+        .zig => .{ client_zig.texts, words_zig.texts },
+    };
+}
+
+/// What `kind` says in TypeScript.
 pub fn text_of(kind: Kind) Text {
     return texts[@intFromEnum(kind)];
 }
 
-/// The same for a file in Zig.
-pub fn text_of_zig(kind: Kind) Text {
-    return texts_zig[@intFromEnum(kind)];
+/// What `kind` says of a file in `language`.
+pub fn text_in(language: Language, kind: Kind) Text {
+    return texts_in[@intFromEnum(language)][@intFromEnum(kind)];
 }
 
-/// `texts`, with the words of `build_diagnostic_client_zig.zig` for the
-/// kinds it has: as many names filled in as the kind is given.
-const texts_zig: [kinds_count]Text = texts: {
-    @setEvalBranchQuota(10_000_000);
-    var all = texts;
-    for (@typeInfo(@TypeOf(client_zig.texts)).@"struct".fields) |field| {
-        const text = &all[@intFromEnum(@field(Kind, field.name))];
-        const replaced: Text = @field(client_zig.texts, field.name);
-        text_check(replaced);
-        assert(text_uses_name(replaced) == text_uses_name(text.*));
-        assert((replaced.related.len > 0) == (text.related.len > 0));
-        text.* = replaced;
+const languages_count = std.enums.values(Language).len;
+
+/// `texts` once for each language, with that language's own words for the
+/// kinds it has any for: as many names filled in as the kind is given.
+const texts_in: [languages_count][kinds_count]Text = languages: {
+    @setEvalBranchQuota(20_000_000);
+    var in: [languages_count][kinds_count]Text = .{texts} ** languages_count;
+    for (std.enums.values(Language), &in) |language, *all| {
+        var replaced_already: [kinds_count]bool = .{false} ** kinds_count;
+        for (words_of(language)) |group| {
+            for (@typeInfo(@TypeOf(group)).@"struct".fields) |field| {
+                const index = @intFromEnum(@field(Kind, field.name));
+                const text = &all[index];
+                const replaced: Text = @field(group, field.name);
+                if (replaced_already[index]) @compileError("twice: " ++ field.name);
+                replaced_already[index] = true;
+                text_check(replaced);
+                assert(text_uses_name(replaced) == text_uses_name(text.*));
+                assert((replaced.related.len > 0) == (text.related.len > 0));
+                text.* = replaced;
+            }
+        }
     }
-    break :texts all;
+    break :languages in;
 };
 
 /// Every kind's words, gathered from the groups below by name: a group's
@@ -1162,8 +1210,7 @@ const every_range = std.fmt.comptimePrint("from {d}s to {d}h", .{
     protocol.cron_interval_max_ms / hours,
 });
 const declare_function = "write an exported function on the first line under the " ++
-    "annotation and its directives: `export function name(` or `export const name = (` " ++
-    "in TypeScript, `pub fn name(` in Zig";
+    "annotation and its directives: `export function name(` or `export const name = (`";
 
 fn error_text(title: []const u8, label: []const u8, why: []const u8, help: []const u8) Text {
     return .{
@@ -1222,7 +1269,7 @@ const texts_annotation = .{
         "the function under an annotation is not exported",
         "`{name}` is not exported",
         "the framework imports the function by its name from its file",
-        "export it: `export function {name}(` in TypeScript, `pub fn {name}(` in Zig",
+        "export it: `export function {name}(`",
     ),
     .function_type_parameters = error_text(
         "the function under an annotation takes type parameters",
@@ -1290,6 +1337,28 @@ const texts_annotation = .{
         "Zig actions run in a program of their own beside the server, and a project " ++
             "has one such program: two are not started yet",
         "write the project's actions in one language",
+    ),
+    .plugin_action_name = error_text(
+        "an action of a plugin does not begin with the plugin's name",
+        "does not begin with `{name}_`",
+        "the names of a plugin's actions begin with its folder's, so that a plugin copied in " ++
+            "takes no name of yours, or of another plugin",
+        "begin the name with `{name}_`, here and wherever the action is called; an action " ++
+            "that is no part of the plugin goes in src/",
+    ),
+    .plugin_folder_name = error_text(
+        "the folder of a plugin has a name that no action can begin with",
+        "in the folder `{name}`",
+        "the names of a plugin's actions begin with its folder's, and an action's name is " ++
+            "small letters, digits and `_`, with no digit first",
+        "rename the folder, as `sign_in` for `sign-in`",
+    ),
+    .plugin_apart = error_text(
+        "an action is in plugins/ itself, and in no plugin",
+        "of no plugin",
+        "each plugin is a folder in plugins/, which the names of its actions begin with",
+        "move the file into its plugin's folder, as plugins/login/ask.zig; an action of your " ++
+            "own goes in src/",
     ),
     .prefetch_struct_unread = error_text(
         "a Zig [prefetch] returns no struct that the build can read",
@@ -1814,8 +1883,7 @@ const texts_status = .{
             "or \"any\"",
         "{name} says its rows in its options: `db.execute(\"UPDATE orders SET paid = 1 " ++
             "WHERE id = ?1\", [ctx.id], { rows: 1 });`, or `{ rows: \"any\" }` for a " ++
-            "write that may rightly change any number; in Zig they are its last " ++
-            "argument, `.{ .rows = 1 }` or `.{ .rows = .any }`",
+            "write that may rightly change any number",
     ),
     .write_rows_after_call = error_text(
         "a write says its rows after the call",
@@ -2371,7 +2439,8 @@ const query_limit_why = "a table grows, and a list with no fixed length grows wi
 
 const queries_why = "the server runs this SQL on the tables `schema.sql` makes, where SQLite " ++
     "refuses it: whatever runs it would fail, each time";
-const sql_effect_why = "a handler run again on the same action (a live page, a replay, a test) " ++
+pub const sql_effect_why =
+    "a handler run again on the same action (a live page, a replay, a test) " ++
     "must give the same answer, and a write run again from the log must write the same row; " ++
     "the server refuses this SQL too";
 const queries_removed = "the newest migration took it away";

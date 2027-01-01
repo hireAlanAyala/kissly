@@ -145,12 +145,12 @@ pub const stop_grace_ms: u32 = protocol.worker_stop_grace_ms;
 /// is not run, and said.
 pub const load_limit_ms = 30_000;
 
-/// The most bytes kept of what the workers' processes print as errors.
+/// The most bytes kept of what the workers' processes print.
 /// What it bounds: the file `check` keeps them in. Why this number: a
 /// stack is a few KiB, and a worker that logs each step a few dozen
 /// lines. The rest is read, so that the process is not held by a full
 /// pipe, and dropped; the file's last line says how much.
-pub const errors_size_max = 256 * 1024;
+pub const printed_size_max = 256 * 1024;
 
 /// The most bytes of one line the workers' process writes: a query (its
 /// SQL, `protocol.sql_max`, and parameters as hex), or how a run ended
@@ -247,6 +247,8 @@ pub const Outcome = struct {
     cases: []const CaseRun = &.{},
     /// `connect`s to a socket of a file's name, refused.
     file_sockets_refused: u32 = 0,
+    /// The lines the process printed, by `console.log` or as errors.
+    printed_lines: u32 = 0,
 };
 
 /// What `check` gives the stand-in.
@@ -258,8 +260,9 @@ pub const Options = struct {
     environment: []const [*:0]const u8,
     /// A file that holds `sandbox.names_file`.
     names_path: [*:0]const u8,
-    /// Where what the process prints as errors is kept.
-    errors_path: [*:0]const u8,
+    /// Where what the process prints is kept, each line under the case it
+    /// was printed in.
+    printed_path: [*:0]const u8,
     /// `TMPDIR`, as the worker is given it.
     temporary: [*:0]const u8,
     /// The project's `.env` files: empty for the worker.
@@ -292,8 +295,8 @@ pub fn serve(options: *const Options) noreturn {
     var arena_instance = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     const arena = arena_instance.allocator();
     // Before the files are read-only for this process: it stays open.
-    const errors = posix.openZ(
-        options.errors_path,
+    const printed = posix.openZ(
+        options.printed_path,
         .{ .ACCMODE = .WRONLY, .CREAT = true, .TRUNC = true },
         0o644,
     ) catch -1;
@@ -309,7 +312,7 @@ pub fn serve(options: *const Options) noreturn {
     }
     // Dies with the process that waits for it, which dies with `check`.
     _ = linux.prctl(@intFromEnum(linux.PR.SET_PDEATHSIG), posix.SIG.KILL, 0, 0, 0);
-    const outcome = outcome_make(arena, options, errors) catch |err| Outcome{
+    const outcome = outcome_make(arena, options, printed) catch |err| Outcome{
         .load_failed = std.fmt.allocPrint(arena, "the stand-in itself failed ({s}): that is " ++
             "Kissly's mistake, and not yours", .{@errorName(err)}) catch "the stand-in failed",
     };
@@ -325,7 +328,7 @@ fn outcome_say(arena: std.mem.Allocator, options: *const Options, outcome: Outco
 fn outcome_make(
     arena: std.mem.Allocator,
     options: *const Options,
-    errors: posix.fd_t,
+    printed: posix.fd_t,
 ) !Outcome {
     assert(options.timeout_ms > 0);
     if (sandbox.files_hold(&.{
@@ -334,8 +337,8 @@ fn outcome_make(
         .hidden = options.hidden,
     })) |refusal| return .{ .refusal = refusal };
 
-    var standin = try Standin.init(arena, options, errors);
-    defer standin.errors_end();
+    var standin = try Standin.init(arena, options, printed);
+    defer standin.printed_end();
 
     const first = try standin.play(0, null);
     if (first.refusal != null or first.load_failed != null) return first;
@@ -345,6 +348,7 @@ fn outcome_make(
     return .{
         .cases = second.cases,
         .file_sockets_refused = standin.notifications.file_sockets_refused,
+        .printed_lines = standin.printed_lines,
     };
 }
 
@@ -403,8 +407,9 @@ const Process = struct {
     pid: linux.pid_t,
     commands: posix.fd_t,
     answers: posix.fd_t,
-    /// What it prints as errors; null when it has closed it.
-    errors: ?posix.fd_t,
+    /// What it prints, its output and its printed; null when it has closed
+    /// both.
+    printed: ?posix.fd_t,
     line: []u8,
     line_len: u32 = 0,
     ready: bool = false,
@@ -446,9 +451,12 @@ const Standin = struct {
     connections: [connections_max]?Connection = [_]?Connection{null} ** connections_max,
     buffers: [connections_max][]u8,
     scratch: []u8,
-    errors: posix.fd_t,
-    errors_kept: u64 = 0,
-    errors_dropped: u64 = 0,
+    printed: posix.fd_t,
+    printed_kept: u64 = 0,
+    printed_dropped: u64 = 0,
+    printed_lines: u32 = 0,
+    /// The case that runs, until a line is printed in it.
+    printed_heading: ?Case = null,
     /// Goes up with everything the loop does for the worker: a `connect`,
     /// a connection, bytes read, a name answered.
     activity: u64 = 0,
@@ -474,7 +482,7 @@ const Standin = struct {
 
     const Place = struct { destination: sandbox.Destination };
 
-    fn init(arena: std.mem.Allocator, options: *const Options, errors: posix.fd_t) !Standin {
+    fn init(arena: std.mem.Allocator, options: *const Options, printed: posix.fd_t) !Standin {
         var four: posix.sockaddr.in = .{
             .port = 0,
             .addr = @bitCast([4]u8{ 127, 0, 0, 1 }),
@@ -528,18 +536,27 @@ const Standin = struct {
             },
             .buffers = buffers,
             .scratch = try arena.alloc(u8, 64 * 1024),
-            .errors = errors,
+            .printed = printed,
         };
     }
 
-    /// The last line of the errors' file, when not all was kept.
-    fn errors_end(standin: *Standin) void {
-        if (standin.errors < 0 or standin.errors_dropped == 0) return;
+    /// The last line of the file of what was printed, when not all was kept.
+    fn printed_end(standin: *Standin) void {
+        if (standin.printed < 0 or standin.printed_dropped == 0) return;
         var buffer: [128]u8 = undefined;
         const line = std.fmt.bufPrint(&buffer, "\n(and {d} bytes more, which were not kept)\n", .{
-            standin.errors_dropped,
+            standin.printed_dropped,
         }) catch unreachable;
-        fd_write(standin.errors, line) catch {};
+        fd_write(standin.printed, line) catch {};
+    }
+
+    /// Above the first line that a case printed: which, and which try.
+    fn heading_write(standin: *Standin, case: Case) void {
+        var buffer: [64]u8 = undefined;
+        const line = std.fmt.bufPrint(&buffer, "-- {s}, try {d} --\n", .{
+            case.words(), standin.nth + 1,
+        }) catch unreachable;
+        fd_write(standin.printed, line) catch {};
     }
 
     // --- One try of every case ---
@@ -580,6 +597,9 @@ const Standin = struct {
                 }
                 if (try standin.loaded()) |why| return .{ .load_failed = why };
             }
+            // What the case before printed is in the pipe still.
+            if (standin.process.?.printed != null) standin.printed_read(true);
+            standin.printed_heading = case;
             const tried = try standin.run(case);
             try tries.append(standin.arena, tried);
             try cases.append(standin.arena, .{ .case = case, .tries = tries.items });
@@ -608,7 +628,7 @@ const Standin = struct {
         assert(standin.options.environment.len <= environment_max);
         const commands = try posix.pipe2(.{ .CLOEXEC = true });
         const answers = try posix.pipe2(.{ .CLOEXEC = true });
-        const errors = try posix.pipe2(.{ .CLOEXEC = true });
+        const printed = try posix.pipe2(.{ .CLOEXEC = true });
         // The filter's descriptor, said by its number; and the word to go
         // on once it is taken.
         const said = try posix.pipe2(.{ .CLOEXEC = true });
@@ -622,14 +642,14 @@ const Standin = struct {
             process_become(standin.options, now, .{
                 .commands = commands[0],
                 .answers = answers[1],
-                .errors = errors[1],
+                .printed = printed[1],
                 .said = said[1],
                 .go = go[0],
             });
         }
         posix.close(commands[0]);
         posix.close(answers[1]);
-        posix.close(errors[1]);
+        posix.close(printed[1]);
         posix.close(said[1]);
         posix.close(go[0]);
         defer posix.close(said[0]);
@@ -639,7 +659,7 @@ const Standin = struct {
         defer if (!started) {
             posix.close(commands[1]);
             posix.close(answers[0]);
-            posix.close(errors[0]);
+            posix.close(printed[0]);
             processes_kill(pid);
         };
 
@@ -663,7 +683,7 @@ const Standin = struct {
             .pid = pid,
             .commands = commands[1],
             .answers = answers[0],
-            .errors = errors[0],
+            .printed = printed[0],
             .line = try standin.arena.alloc(u8, line_size_max),
         };
         return .started;
@@ -672,7 +692,7 @@ const Standin = struct {
     const Ends = struct {
         commands: posix.fd_t,
         answers: posix.fd_t,
-        errors: posix.fd_t,
+        printed: posix.fd_t,
         said: posix.fd_t,
         go: posix.fd_t,
     };
@@ -691,19 +711,18 @@ const Standin = struct {
         var word: [1]u8 = undefined;
         if ((posix.read(ends.go, &word) catch 0) != 1) posix.exit(126);
 
-        const nothing = posix.openZ("/dev/null", .{ .ACCMODE = .WRONLY }, 0) catch posix.exit(126);
         // Above the ones dup2 writes, so that none is written over
         // before it is copied.
         const answers_kept = posix.fcntl(ends.answers, posix.F.DUPFD, 10) catch posix.exit(126);
         const commands_kept = posix.fcntl(ends.commands, posix.F.DUPFD, 10) catch posix.exit(126);
-        const errors_kept = posix.fcntl(ends.errors, posix.F.DUPFD, 10) catch posix.exit(126);
+        const printed_kept = posix.fcntl(ends.printed, posix.F.DUPFD, 10) catch posix.exit(126);
         posix.dup2(@intCast(commands_kept), 0) catch posix.exit(126);
-        posix.dup2(nothing, 1) catch posix.exit(126);
-        posix.dup2(@intCast(errors_kept), 2) catch posix.exit(126);
+        posix.dup2(@intCast(printed_kept), 1) catch posix.exit(126);
+        posix.dup2(@intCast(printed_kept), 2) catch posix.exit(126);
         posix.dup2(@intCast(answers_kept), answers_fd) catch posix.exit(126);
         // Nothing else of the stand-in's is the worker's: not the filter's
-        // descriptor, not the listeners, not the file its errors are kept
-        // in.
+        // descriptor, not the listeners, not the file that keeps what it
+        // prints.
         _ = linux.syscall3(.close_range, answers_fd + 1, std.math.maxInt(u32), 0);
 
         var environment = [_:null]?[*:0]const u8{null} ** (environment_max + 3);
@@ -735,8 +754,8 @@ const Standin = struct {
         posix.close(process.commands);
         processes_kill(process.pid);
         // What it printed last is in the pipe still.
-        if (process.errors != null) standin.errors_read(true);
-        if (standin.process.?.errors) |fd| posix.close(fd);
+        if (process.printed != null) standin.printed_read(true);
+        if (standin.process.?.printed) |fd| posix.close(fd);
         posix.close(process.answers);
         standin.process = null;
         standin.connections_close();
@@ -918,7 +937,7 @@ const Standin = struct {
         const fixed = [fds_fixed]?posix.fd_t{
             standin.notifications.fd,
             if (process) |found| (if (found.ended) null else found.answers) else null,
-            if (process) |found| found.errors else null,
+            if (process) |found| found.printed else null,
             standin.stream_4,
             standin.stream_6,
             standin.names_4,
@@ -957,7 +976,7 @@ const Standin = struct {
         for (fds[fds_fixed..], 0..) |*fd, index| {
             if (fd.revents & seen != 0) try standin.connection_read(index);
         }
-        if (fds[2].revents & seen != 0) standin.errors_read(false);
+        if (fds[2].revents & seen != 0) standin.printed_read(false);
         // Last: what the process says of its run comes after what it sent.
         if (fds[1].revents & seen != 0) try standin.said_read();
         return true;
@@ -968,26 +987,30 @@ const Standin = struct {
         standin.activity += 1;
     }
 
-    /// Keep what the process printed as errors, up to `errors_size_max`;
+    /// Keep what the process printed, up to `printed_size_max`;
     /// read the rest and drop it, so that the process is not held.
-    fn errors_read(standin: *Standin, all: bool) void {
+    fn printed_read(standin: *Standin, all: bool) void {
         const process = &standin.process.?;
-        const fd = process.errors.?;
+        const fd = process.printed.?;
         var fds = [_]posix.pollfd{.{ .fd = fd, .events = posix.POLL.IN, .revents = 0 }};
         while ((posix.poll(&fds, 0) catch 0) > 0) {
             const size = posix.read(fd, standin.scratch) catch 0;
             if (size == 0) {
                 posix.close(fd);
-                process.errors = null;
+                process.printed = null;
                 return;
             }
-            const room = errors_size_max - standin.errors_kept;
+            const room = printed_size_max - standin.printed_kept;
             const kept = @min(size, room);
-            if (kept > 0 and standin.errors >= 0) {
-                fd_write(standin.errors, standin.scratch[0..kept]) catch {};
+            if (kept > 0 and standin.printed >= 0) {
+                if (standin.printed_heading) |case| standin.heading_write(case);
+                standin.printed_heading = null;
+                fd_write(standin.printed, standin.scratch[0..kept]) catch {};
             }
-            standin.errors_kept += kept;
-            standin.errors_dropped += size - kept;
+            const lines = std.mem.count(u8, standin.scratch[0..size], "\n");
+            standin.printed_lines +|= @intCast(lines);
+            standin.printed_kept += kept;
+            standin.printed_dropped += size - kept;
             // One read a turn while it runs: the loop has other work.
             if (!all) return;
         }

@@ -663,6 +663,41 @@ test "param_vectors.json: each value, source and list a statement binds" {
     try testing.expectEqual(rows, rows_compared);
 }
 
+test "param_vectors.json: a cell read as a boolean is 0 or 1, and any other is refused" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const Reads = struct { row: ?struct { v: bool } };
+    const cells = (try document(arena, "param_vectors.json")).get("booleans").?.array.items;
+    try testing.expect(cells.len >= 8);
+    rows_compared = 0;
+    for (cells) |each| {
+        const row = each.object;
+        // The cell is the value the vectors name: of two refused ones, a
+        // wrong byte in one would not show in what follows.
+        try expect_bound(arena, row, parameter_bytes(arena, row.get("value").?));
+        defer adapter.memory.clear();
+
+        // One read, of one column "v" and one row.
+        const head = "\x01" ++ "\x00\x01" ++ "\x00\x01v" ++ "\x00\x00\x00\x01";
+        const hex = row.get("hex").?.string;
+        const bytes = try std.mem.concat(arena, u8, &.{ head, hex_bytes(arena, hex) });
+        var rows: adapter.Rows = .{ .bytes = bytes, .pos = 0 };
+        var read: Reads = undefined;
+        rows.read_all(Reads, &.{1}, &read);
+        switch (row.get("boolean").?) {
+            .bool => |boolean| {
+                try testing.expectEqual(null, adapter.memory.refused());
+                try testing.expectEqual(boolean, read.row.?.v);
+            },
+            .null => try testing.expect(adapter.memory.refused() != null),
+            else => unreachable,
+        }
+    }
+    try testing.expectEqual(cells.len, rows_compared);
+}
+
 /// Whether a row may be passed over: when the value in it is as another
 /// adapter writes it. One for adapters whose language has a single type
 /// of number is ours to compare: Zig has two.

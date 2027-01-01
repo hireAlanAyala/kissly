@@ -122,7 +122,7 @@ The worker gets its whole `// timeout`, on a clock nobody waits for.
 idempotency key that is new at each try. The stand-in cannot answer
 `https`: the file says so, and how the worker ended. Where the machine
 lets no program hold a network and files of its own, a note says so and
-no worker is run.
+no worker is run. What the worker prints is in a file that a note names.
 [What the worker is given](workers.md#under-kissly-check).
 
 ## Two errors that stop `check`

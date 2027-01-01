@@ -246,8 +246,8 @@ mod sealed {
 /// sealed: a project implements it for nothing.
 #[diagnostic::on_unimplemented(
     message = "a row's field cannot be `{Self}`",
-    note = "a row's field is an i64 (or i32, u32, u16, u8), an f64, a String, a Vec<u8>, an Id, \
-            or an Option of one"
+    note = "a row's field is an i64 (or i32, u32, u16, u8), an f64, a bool, a String, a \
+            Vec<u8>, an Id, or an Option of one"
 )]
 pub trait CellType: sealed::Sealed + Sized {
     /// The value, or why the cell is not one.
@@ -284,6 +284,21 @@ impl CellType for f64 {
         match cell {
             Cell::Float(value) => Ok(value),
             _ => Err(not_of(cell, "a float")),
+        }
+    }
+}
+
+impl sealed::Sealed for bool {}
+
+/// SQLite has no booleans: 0 and 1, and no other integer
+/// (`param_vectors.json`, `booleans`).
+impl CellType for bool {
+    fn from_cell(cell: Cell<'_>) -> Result<Self, String> {
+        match cell {
+            Cell::Integer(0) => Ok(false),
+            Cell::Integer(1) => Ok(true),
+            Cell::Integer(value) => Err(format!("{value} where a boolean, 0 or 1, is read")),
+            _ => Err(not_of(cell, "a boolean, 0 or 1,")),
         }
     }
 }

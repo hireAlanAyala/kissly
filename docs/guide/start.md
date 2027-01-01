@@ -206,7 +206,7 @@ signed in, until you write it.
 | Change a site in use | `changing-a-live-site.md` 1,050 |
 | Put a site online | `on-the-internet.md` 3,300, `scaling.md` 450, `build-dev-deploy.md` 10,100: search |
 | Show a long list; take files; add a style sheet | `pagination.md` 500, `files.md` 3,500, `assets.md` 1,450 |
-| Copy in a plugin | `plugins.md` 700 |
+| Copy in a plugin | `plugins.md` 1,000 |
 | Write in Zig | `zig.md` 1,800 |
 | Look up a flag, a limit, an error | `reference-cli.md`, `reference-limits.md`, `build-errors.md`, `testing-errors.md`: search, never read |
 

@@ -75,6 +75,7 @@
 6400 memset x3 main.trace_summary  # command: `trace`, what is kept of the file, empty
 6400 memset x1 trace_command.Summary.deinit  # command: `trace`, what was kept of the file, let go
 6200 memset x1 main.trace_summary  # command: `trace`, the thread ids, none seen yet
+5640 memset x1 dte.wal.WalType.scan_entries  # startup: the dispatches of workers that were taken out, none seen yet
 5396 memset x1 dte.server.ServerType.request_admit  # failure: a cross-site write refused, with --development only
 5040 memset x1 dte.server.ServerType.tick  # request: of none; the metrics' counts, begun again when they are logged, every 100 s
 5040 memset x1 trace.init  # startup: the tracer

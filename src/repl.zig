@@ -63,6 +63,7 @@ const App = @import("app.zig");
 const build_diagnostic = @import("build_diagnostic.zig");
 const check_before = @import("check_before.zig");
 const check_failure = @import("check_failure.zig");
+const check_folders = @import("check_folders.zig");
 const check_kept = @import("check_kept.zig");
 const check_names = @import("check_names.zig");
 const check_lists = @import("check_lists.zig");
@@ -311,7 +312,7 @@ const Start = struct {
 
     /// The file a `from` is read beside: the test's, or one of `tests/`.
     fn kept_beside(start: *const Start) []const u8 {
-        return start.path orelse check_play.tests_path ++ "/repl";
+        return start.path orelse check_folders.tests_path ++ "/repl";
     }
 
     /// The first line of what `repl` prints: where it begins.
@@ -522,7 +523,7 @@ fn run(allocator: std.mem.Allocator, arguments: *const Arguments) !Exit {
     var storage = try App.Storage.init(":memory:");
     defer storage.deinit();
 
-    const lists = try check_play.lists_read(arena, &storage);
+    const lists = try check_play.lists_read(arena, &storage) orelse return .refused;
     var shown = try check_play.shown_read(
         arena,
         if (start.path) |path| &.{path} else &.{},

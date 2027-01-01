@@ -1930,7 +1930,10 @@ fn build_kit(
     // The kit is the app's server over shared memory (`src/kit_serve.zig`):
     // the region is opened by libc's calls, as the server opens it.
     runner.linkLibC();
-    const tmp = b.cache_root.join(b.allocator, &.{ "tmp", "kit" }) catch @panic("OOM");
+    // A folder for each adapter, so that two are judged side by side.
+    const tmp = b.cache_root.join(b.allocator, &.{
+        "tmp", b.fmt("kit-{s}", .{std.fs.path.basename(options.adapter)}),
+    }) catch @panic("OOM");
     const run = b.addRunArtifact(runner);
     run.setCwd(b.path("."));
     run.addArgs(&.{

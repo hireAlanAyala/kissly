@@ -1006,6 +1006,27 @@ test "worker uses: a helper cannot dispatch, in any of the ways it could be writ
     });
 }
 
+test "worker uses: a handle refused already is not refused again for its worker" {
+    const allocator = std.testing.allocator;
+    var annotations = std.ArrayList(Annotation).init(allocator);
+    defer free_test_scan(&annotations);
+
+    const content =
+        \\import { worker } from "kissly";
+        \\// [handle] .create_order
+        \\function handle(ctx: HandleContext): string {
+        \\  worker.charge_payment(ctx.id, {});
+        \\  return "ok";
+        \\}
+    ;
+    const path = "file.ts";
+    var diagnostics: Diagnostics = .{};
+    _ = try scan_file_content(allocator, &diagnostics, 0, content, "//", path, &annotations);
+    worker_uses_check(&diagnostics, 0, .{ .path = path, .code = content }, annotations.items);
+    try std.testing.expectEqual(1, diagnostics.errors_slice().len);
+    try std.testing.expectEqual(.function_not_exported, diagnostics.errors_slice()[0].kind);
+}
+
 test "worker uses: the name cannot be given to anything else" {
     try test_worker_uses("file.ts",
         \\import { worker as jobs } from "kissly";
@@ -2123,9 +2144,10 @@ test "registry: an action that cannot be one is refused at its annotation" {
 // --- Which operations write ---
 
 fn test_handle_may_write(content: []const u8, line_comment: []const u8) bool {
-    const body = test_function(content, 1).body.text(content);
+    const function = test_function(content, 1);
+    const body = function.body.text(content);
     assert(body.len > 0);
-    return handle_may_write(body, line_comment);
+    return handle_may_write(function.header.text(content), body, line_comment);
 }
 
 test "handle_may_write: a body that names neither db nor worker is a read" {
@@ -2192,6 +2214,28 @@ test "handle_may_write: naming db or worker is a write" {
         "pub fn handle(ctx: Context, db: anytype) R { value_ = db; return .{}; }",
         "//",
     ));
+}
+
+test "handle_may_write: the db is what the handle calls it" {
+    try std.testing.expect(test_handle_may_write(
+        "pub fn handle(ctx: Context, storage: *t.Db) R { storage.execute(sql, .{}); return .{}; }",
+        "//",
+    ));
+    try std.testing.expect(test_handle_may_write(
+        "pub fn handle(ctx: &HandleCtx<Data, Rows>, writes: &mut WriteDb) -> Status {\n" ++
+            "    writes.execute(SQL, params![1]);\n    Status::Ok\n}",
+        "//",
+    ));
+    try std.testing.expect(test_handle_may_write(
+        "pub fn handle(ctx: &HandleCtx<Data, Rows>, mut out: Db) -> Status { save(out); }",
+        "//",
+    ));
+    // Not used, or discarded: a read, under any name.
+    for ([_][]const u8{
+        "pub fn handle(ctx: Context, _: *t.Db) R { _ = ctx.random.id(\"\"); return .{}; }",
+        "pub fn handle(ctx: Context, storage: *t.Db) R { _ = storage; return .{}; }",
+        "pub fn handle(ctx: &HandleCtx<Data, Rows>, _db: &mut WriteDb) -> Status { Status::Ok }",
+    }) |content| try std.testing.expect(!test_handle_may_write(content, "//"));
 }
 
 test "registry_derive_mutations: root, body-less, worker, submitted and unscanned actions" {
