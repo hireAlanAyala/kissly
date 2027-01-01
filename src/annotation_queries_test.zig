@@ -22,6 +22,8 @@ const Project = struct {
     schema: ?[]const u8 = schema,
     /// Null: one, `schema.sql` itself.
     migrations: ?[]const Source = null,
+    /// A Zig project's, whose actions run beside the server.
+    zig_in_process: bool = false,
 };
 
 const Built = struct {
@@ -63,6 +65,7 @@ fn build(arena: std.mem.Allocator, project: Project) !Built {
     defer tables.made.close();
 
     const items = annotations.items;
+    for (items) |*ann| ann.zig_in_process = project.zig_in_process;
     const code: scanner.CodeRecord = .{ .path = project.path, .code = project.source };
     const files = built.files.items;
     try annotation_queries.check(arena, &built.diagnostics, items, &.{code}, files, tables);
@@ -554,6 +557,81 @@ test "queries: Zig SQL of several pieces, lines or a constant is held to the tab
             worker_head ++ "    _ = db.query(Row, by_id, .{ctx.id});\n}\n",
     });
     try testing.expectEqual(@as(u32, 0), built.diagnostics.errors_total);
+}
+
+test "queries: the SQL of a Zig helper is held to the tables" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const head = "const t = @" ++ "import(\"kissly\");\n// [handle] .place_order\n" ++
+        "pub fn handle(ctx: C, db: *t.Db) t.HandleResult {\n    paid(db, ctx.id);\n" ++
+        "    return .{ .status = .ok };\n}\n" ++
+        "fn paid(db: *t.Db, id: u128) void {\n    db.execute(";
+    const tail = ", .{id}, .{ .rows = 1 });\n}\n";
+    const written = [_]struct { sql: []const u8, kind: ?Kind, at: []const u8 = "" }{
+        .{ .sql = "\"UPDATE orders SET state = 'paid' WHERE id = ?1\"", .kind = null },
+        .{
+            .sql = "\"UPDATE ordrs SET state = 'paid' WHERE id = ?1\"",
+            .kind = .sql_table_unknown,
+            .at = " --> src/orders.zig:8:24\n",
+        },
+        .{
+            .sql = "\"UPDATE orders \" ++ \"SET stat = 'paid' WHERE id = ?1\"",
+            .kind = .sql_column_unknown,
+            .at = " --> src/orders.zig:8:16\n",
+        },
+        .{
+            .sql = "\"UPDATE orders SET state = 'paid'\"",
+            .kind = .sql_values_count,
+            .at = " --> src/orders.zig:8:16\n",
+        },
+    };
+    for (written) |case| {
+        var built = try build(arena, .{
+            .path = "src/orders.zig",
+            .source = try std.mem.concat(arena, u8, &.{ head, case.sql, tail }),
+            .zig_in_process = true,
+        });
+        const text = try built.text(arena);
+        errdefer std.debug.print("{s}", .{text});
+        try testing.expectEqual(@intFromBool(case.kind != null), built.diagnostics.errors_total);
+        const kind = case.kind orelse continue;
+        try testing.expectEqual(kind, built.diagnostics.errors[0].kind);
+        try testing.expect(std.mem.indexOf(u8, text, case.at) != null);
+        try testing.expect(std.mem.indexOf(u8, text, "= in: fn paid\n") != null);
+    }
+}
+
+// A Zig name is followed to a `const` at the top of its file and no
+// further. Taken for another's, the wrong statement would be checked.
+test "queries: a Zig constant of another function is not taken for the one that runs" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const handle_head = "// [handle] .place_order\n" ++
+        "pub fn handle(ctx: C, db: *t.Db) t.HandleResult {\n";
+    const handle_tail = "    db.execute(add, .{ctx.id}, .{});\n" ++
+        "    return .{ .status = .ok };\n}\n";
+    const wrong = "\"INSERT INTO ordrs (id) VALUES (?1)\"";
+    // Of another function, and a `var` of the file: neither is what runs.
+    for ([_][]const u8{
+        "fn other() void {\n    const add = " ++ wrong ++ ";\n    _ = add;\n}\n",
+        "var add: []const u8 = " ++ wrong ++ ";\n",
+    }) |before| {
+        const source = try std.mem.concat(arena, u8, &.{ before, handle_head, handle_tail });
+        var built = try build(arena, .{ .path = "src/send.zig", .source = source });
+        const text = try built.text(arena);
+        errdefer std.debug.print("{s}\n{s}", .{ source, text });
+        try testing.expect(std.mem.indexOf(u8, text, "ordrs") == null);
+    }
+    // The file's own is what runs, so its mistake is said.
+    const source = try std.mem.concat(arena, u8, &.{
+        "const add = " ++ wrong ++ ";\n", handle_head, handle_tail,
+    });
+    var built = try build(arena, .{ .path = "src/send.zig", .source = source });
+    try testing.expect(std.mem.indexOf(u8, try built.text(arena), "ordrs") != null);
 }
 
 test "queries: what another check refuses is said once" {

@@ -23,6 +23,7 @@ const protocol = @import("protocol");
 const stdx = @import("stdx");
 
 const action_check = @import("action_check.zig");
+const branches = @import("branches.zig");
 const encode = @import("encode.zig");
 const json = @import("json.zig");
 const memory = @import("memory.zig");
@@ -48,9 +49,6 @@ comptime {
     assert(wire.worker_result_max >= "{}".len);
 }
 
-/// The compile-time steps of the table walked by a name.
-const branches_max = 200 * wire.operations_max;
-
 // ---------------------------------------------------------------------
 // A handle dispatches a worker
 // ---------------------------------------------------------------------
@@ -70,7 +68,7 @@ const Calls = enum { worker, action };
 /// of the table. A field's value is known when the project is compiled,
 /// so a call through it is a call of the function.
 fn CallsType(comptime calls: Calls) type {
-    @setEvalBranchQuota(branches_max);
+    @setEvalBranchQuota(branches.project_max);
     const names = std.meta.declarations(actions);
     var fields: [names.len]std.builtin.Type.StructField = undefined;
     var count: usize = 0;
@@ -220,12 +218,17 @@ pub const ReadDb = struct {
     /// One row, or null when there is none, and for nothing else. A read
     /// that failed ends the run there, as failed: the worker's code does
     /// not go on after it.
-    pub fn query(
+    pub inline fn query(
         _: *ReadDb,
         comptime Row: type,
         sql: []const u8,
         parameters: anytype,
     ) ?Row {
+        statement.sql_known("db.query", sql);
+        return row_read(Row, sql, parameters);
+    }
+
+    fn row_read(comptime Row: type, sql: []const u8, parameters: anytype) ?Row {
         comptime storage.row_check(Row);
         defer read_settle();
 
@@ -240,8 +243,18 @@ pub const ReadDb = struct {
     /// Every row, at most `max` of them: one more fails the run, so the
     /// SQL has a LIMIT of no more than `max`. A read that failed ends the
     /// run there, as `query`'s does.
-    pub fn query_all(
+    pub inline fn query_all(
         _: *ReadDb,
+        comptime Row: type,
+        comptime max: u32,
+        sql: []const u8,
+        parameters: anytype,
+    ) []const Row {
+        statement.sql_known("db.query_all", sql);
+        return list_read(Row, max, sql, parameters);
+    }
+
+    fn list_read(
         comptime Row: type,
         comptime max: u32,
         sql: []const u8,
@@ -630,12 +643,13 @@ pub fn result_write(frame: *Frame, request_id: u64, action: Ended) void {
 
 /// `actions` is the table the build writes (`actions.generated.zig`).
 pub fn RunnerType(comptime table: type) type {
-    @setEvalBranchQuota(branches_max);
+    @setEvalBranchQuota(branches.project_max);
     const names = std.meta.declarations(table);
     return struct {
         /// Whether the project has a worker: a process of workers of one
         /// that has none was started by a server of another build.
         pub const workers_count = count: {
+            @setEvalBranchQuota(branches.project_max);
             var count: usize = 0;
             for (names) |name| count += @intFromBool(@hasDecl(@field(table, name.name), "worker"));
             break :count count;
@@ -688,6 +702,7 @@ pub fn RunnerType(comptime table: type) type {
             asker: Asker,
             out: *[wire.frame_max]u8,
         ) void {
+            @setEvalBranchQuota(branches.project_max);
             inline for (names) |name| {
                 const Phases = @field(table, name.name);
                 if (@hasDecl(Phases, "worker") and std.mem.eql(u8, call_name, name.name)) {

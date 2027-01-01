@@ -25,8 +25,22 @@ How to read it:
 2. **The foundation for plugins, for applications in Zig only** (`plugins-in-zig.md`).
    A Zig plugin in a TypeScript application needs several languages in one project, and
    that is on hold.
-3. **Blood** (`languages-and-addresses.md`). Before, it was to be Blood or Rattle, both
-   tried and one chosen.
+3. **What could cost a user money, data or access** (owner, 2027-01-01: "Yes reprioritize").
+   Before Blood and before the first outside person:
+   1. A sign-out ends the sign-in, for a copied cookie too, and a sign-in says how long
+      it lasts (`sign-out.md`). **Not to be started yet** (owner, the same day: "Don't
+      start the cookie, just make sure it's in the to-do").
+   2. A query that does not end is stopped. Today everybody waits behind it
+      (`database-guarantees.md`, step 6).
+   3. The example shop's sign-in is safe to copy: it sends its mail, and a stranger
+      cannot lock an owner out (`plugins.md`).
+   4. In Zig, a query that failed is never read as "not found" (being looked up).
+4. **Blood** (`languages-and-addresses.md`). Before, it was to be Blood or Rattle, both
+   tried and one chosen. The build's rules are written once before it (`todo.md`).
+
+**Before anybody takes real payments** (owner, the same day), whenever that is: "saved"
+survives a power cut (`when-a-save-is-saved.md`), and no worker is lost
+(`workers-places-and-lost-work.md`).
 
 Beside them, at the same time: **clear errors** (`errors.md`), and **an address for each
 language** (`languages-and-addresses.md`).
@@ -61,7 +75,6 @@ The owner decides when 0.1.0 is released, and who the person is.
 | **The errors somebody new meets first** say what to do | owner, 2026-12-27 | part built; being worked on | errors.md |
 | **Brand-new machines, a second round**, with nothing asked of us | owner, 2026-12-28 | part built | fresh-machines.md |
 | **Experiment 2**: a new agent builds a new application, repair jobs with photos, card payments and a slow service, from the guide alone. Is Kissly under 10% of the effort? It starts as a sketch and then goes up a level: what did the speed save, and what did going up cost? | owner, 2026-12-27 | designed | `../internal/decision-grading-tools.md` |
-| **The rest of the 18 faults** TigerBeetle mended and we still have. Each taken or refused with its reason; no speed lost. Three are in (#217) | owner, 2026-12-30 | part built | "TigerBeetle's faults", below |
 | **We measure Kissly at every change**: a whole TypeScript application, the steps of a save | owner, 2026-12-30 | part built (the bridge) | measuring.md |
 | **Your own program as `kissly NAME`** | owner, 2026-12-30 | designed | "A program beside `kissly`", below |
 | **Send us a problem report, by hand** | owner, 2026-12-28 | designed | problem-reports.md |
@@ -175,6 +188,9 @@ After the foundation. The list of plugins wanted is in `plugins.md`, "The plugin
 | **No worker is lost**: they are rows | owner, 2026-12-27 | designed | workers-places-and-lost-work.md |
 | **Signing out ends the sign-in, also for a copied cookie**, and a sign-in says how long it lasts | owner, 2026-12-31 | designed, reviewed twice | sign-out.md |
 | **A wrong answer on a live site can be played back**, not only a failure | owner, 2027-01-01 | the gap is written down | recent-requests.md |
+| **One clear project, the same in every language**, that shows an adapter is correct and gives the docs their code | owner, 2027-01-01 | begun: the kit's app | todo.md, "Keeping adapters alive" |
+| **Kissly compiles itself**, a step at a time: the rules once for every language, then a record of builds | owner, 2027-01-01 | decided, not begun | self-hosted-compiler.md |
+| **A save in `kissly dev` is seen in about a second**, whatever was changed | owner, 2027-01-01 | being tried | todo.md |
 | A query that does not end is stopped | ours | designed; nothing stops one | database-guarantees.md, step 6 |
 | No other program writes beside the server | owner, 2026-12-29 | an idea | "The only writer", below |
 | `ON CONFLICT REPLACE` in a schema is refused | ours | not built | database-guarantees.md, step 5 |
@@ -184,7 +200,6 @@ After the foundation. The list of plugins wanted is in `plugins.md`, "The plugin
 | Deleting a file that is already gone succeeds | ours | not checked | files-for-good.md |
 | Less on the server's disk: older things in a bucket, fetched when wanted | owner, 2026-12-30 | inventory not made | todo.md, "What a server keeps on its disk" |
 | A record of who changed what, on tables the developer names | owner, 2026-12-27 | not designed | |
-| Known defects of 9 and 10 December: very large numbers, two statements in one query, a worker's query never answered, a Zig query that fails reads as "not found" | ours | not checked | todo.md |
 | Seen and never explained: 337 requests that failed, a scanner that stopped, waits of seconds under attack, TypeScript at two speeds, a Firefox image | ours | not looked into | todo.md, mvp-2.md |
 
 ### Speed
@@ -351,14 +366,6 @@ its own program with its own releases, used as if it were part of Kissly, which 
 nothing about it. A few lines in `cli.zig`. To settle there: only programs on the `PATH`,
 never one of the project's folder; a name with no program is refused as an unknown command
 is now. The install script can fetch such a program with Kissly.
-
-### TigerBeetle's faults
-
-71 of our files began as theirs, all from their commit 5d934474e of 2026-02-21. They have
-mended 64 faults in them since. 18 of those were still in ours on 2026-12-30, four of them
-in the server a user runs. Three were taken first (#217): a comparison our compiler can get
-wrong, the wait for a killed server's lock, and CI's actions named by commit. The list and
-the scripts that made it are kept outside the repository.
 
 ### The four contracts
 

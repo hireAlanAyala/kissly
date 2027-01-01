@@ -45,6 +45,12 @@ const handle_planted = "export function handle(_ctx: HandleContext): string {\n"
     "  return sum > 0 ? \"ok\" : \"ok\";\n" ++
     "}";
 
+/// Run `$1` with the rest as a copy whose file is gone when it starts, as
+/// after an update of Kissly during a benchmark: the earlier version is
+/// still built, and by the program that measures it.
+const script_replaced = "set -e; cp \"$1\" replaced-program; exec 3<replaced-program; " ++
+    "rm replaced-program; shift; exec /proc/self/fd/3 \"$@\"";
+
 fn git(shell: *Shell, project: []const u8, arguments: []const []const u8) !void {
     var argv: std.ArrayListUnmanaged([]const u8) = .empty;
     const arena = shell.arena.allocator();
@@ -144,9 +150,9 @@ pub fn check(shell: *Shell, project: []const u8) !void {
     const result = try std.process.Child.run(.{
         .allocator = arena,
         .argv = &.{
-            project_tests.cli_exe, "benchmark",    "--against=HEAD", "--rows=none",
-            "--rounds=3",          "--slower=50%", "--",             "node",
-            program_name,
+            "sh",        "-c",             script_replaced, "sh",         project_tests.cli_exe,
+            "benchmark", "--against=HEAD", "--rows=none",   "--rounds=3", "--slower=50%",
+            "--",        "node",           program_name,
         },
         .cwd = project,
         .env_map = &shell.env,

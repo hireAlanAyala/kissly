@@ -250,10 +250,10 @@ fn declarations_write(
             try declared(arena, vector, prefix ++ ".queries", index, "parameters[0].text");
         if (index == 0) {
             const parsed: ?u128 = stdx.parse_uuid(parameter);
-            const read = storage.query(Row, sql, .{parsed.?});
+            const read = adapter.storage.row_ask(&storage, Row, sql, .{parsed.?});
             try testing.expectEqual(0, read.number);
         } else {
-            const read = storage.query_all(Row, 10, sql, .{parameter});
+            const read = adapter.storage.list_ask(&storage, Row, 10, sql, .{parameter});
             try testing.expectEqual(1, read.number);
         }
         const mode = try declared_mode(vector, prefix ++ ".queries", index);
@@ -337,7 +337,8 @@ test "frames.json: a refusal that keeps its write, and signs the visitor out" {
     const arena = arena_state.allocator();
     const vector = try vector_find(arena, "handle_render's answer: a refusal that keeps its write");
     var db: t.Db = .{};
-    db.execute(
+    adapter.storage.write_add(
+        &db,
         vector.field_bytes(arena, "handle.writes[0].sql"),
         .{vector.field_bytes(arena, "handle.writes[0].parameters[0].text")},
         .{},
@@ -1109,7 +1110,7 @@ test "frames.json: a worker's read, its rows, and a read that did not run" {
     const arena = arena_state.allocator();
     const vector = try vector_find(arena, "QUERY: a worker's db.query");
     var db: t.Db = .{};
-    db.execute(vector.field_bytes(arena, "query.sql"), .{
+    adapter.storage.write_add(&db, vector.field_bytes(arena, "query.sql"), .{
         vector.field_bytes(arena, "query.parameters[0].text"),
         @as(f64, @bitCast(try std.fmt.parseInt(
             u64,
@@ -1310,7 +1311,7 @@ test "frames.json: a handle's answer with every part" {
     const arena = arena_state.allocator();
     const vector = try vector_find(arena, "handle_render's answer: every part");
     var db: t.Db = .{};
-    db.execute(vector.field_bytes(arena, "handle.writes[0].sql"), .{
+    adapter.storage.write_add(&db, vector.field_bytes(arena, "handle.writes[0].sql"), .{
         vector.field_bytes(arena, "handle.writes[0].parameters[0].text"),
         vector.int(i64, "handle.writes[0].parameters[1].integer"),
         @as(f64, @bitCast(try std.fmt.parseInt(
@@ -1321,11 +1322,11 @@ test "frames.json: a handle's answer with every part" {
         null,
         t.Blob{ .bytes = vector.field_bytes(arena, "handle.writes[0].parameters[4].blob") },
     }, .{ .rows = 1 });
-    db.execute(vector.field_bytes(arena, "handle.writes[1].sql"), .{
+    adapter.storage.write_add(&db, vector.field_bytes(arena, "handle.writes[1].sql"), .{
         vector.int(i64, "handle.writes[1].parameters[0].integer"),
         vector.field_bytes(arena, "handle.writes[1].parameters[1].text"),
     }, .{ .rows = .any });
-    db.execute(vector.field_bytes(arena, "handle.writes[2].sql"), .{
+    adapter.storage.write_add(&db, vector.field_bytes(arena, "handle.writes[2].sql"), .{
         vector.field_bytes(arena, "handle.writes[2].parameters[0].text"),
     }, .{});
     try testing.expectEqual(3, db.count);
@@ -1435,7 +1436,8 @@ test "frames.json: a handle that deletes two packed files with its write" {
     const name = "handle_render's answer: a write, and two packed files deleted";
     const vector = try vector_find(arena, name);
     var db: t.Db = .{};
-    db.execute(
+    adapter.storage.write_add(
+        &db,
         vector.field_bytes(arena, "handle.writes[0].sql"),
         .{vector.field_bytes(arena, "handle.writes[0].parameters[0].text")},
         .{},

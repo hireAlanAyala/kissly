@@ -52,6 +52,7 @@ const check_audit = @import("check_audit.zig");
 const check_audit_list = @import("check_audit_list.zig");
 const check_kept = @import("check_kept.zig");
 const check_lists = @import("check_lists.zig");
+const check_made = @import("check_made.zig");
 const check_folders = @import("check_folders.zig");
 const check_none = @import("check_none.zig");
 const check_notes = @import("check_notes.zig");
@@ -69,7 +70,6 @@ const check_worker_code = @import("check_worker_code.zig");
 const data_folder = @import("data_folder.zig");
 const failure_record = @import("dte/failure_record.zig");
 const checksum = @import("dte/checksum.zig").checksum;
-const migrations = @import("dte/migrations.zig");
 const repl = @import("repl.zig");
 const replay = @import("replay_command.zig");
 const sqlite = @import("dte/sqlite.zig");
@@ -295,9 +295,13 @@ fn run(
     } else null;
     defer if (pages) |*process| process.end();
 
-    const read = try tests_read(arena, &named, if (pages) |*process| process else null) orelse {
-        return .refused;
-    };
+    // The migrations run here, once: every run of this command begins with
+    // a copy of what they make.
+    var made = try check_made.Made.init(App.Storage);
+    defer made.deinit();
+
+    const pages_process = if (pages) |*process| process else null;
+    const read = try tests_read(arena, &named, pages_process, &made) orelse return .refused;
     const files = read.files;
     const refused: u32 = @intCast(paths.len + named.misspelt - files.len);
     if (files.len == 0) {
@@ -316,9 +320,10 @@ fn run(
     });
     var suite: Suite = .{
         .allocator = allocator,
+        .made = &made,
         .runs = arguments.runs,
         .handlers = try handlers_seen(arena, arguments),
-        .audit = try check_audit.Audit.init(arena, &facts),
+        .audit = try check_audit.Audit.init(arena, &facts, &made),
         .notes = .{ .arena = arena },
         .again = .{
             .allocator = allocator,
@@ -482,6 +487,8 @@ fn tests_word(count: usize) []const u8 {
 /// The tests of one command, played one after the other.
 const Suite = struct {
     allocator: std.mem.Allocator,
+    /// What the database of a test with no kept rows begins as.
+    made: *const check_made.Made,
     runs: []const u8,
     handlers: []const u8,
     notes: check_notes.Notes,
@@ -530,9 +537,10 @@ const Suite = struct {
             );
             return stdout.flush();
         };
-        const kept: ?migrations.Kept = if (rows) |found| found.rows() else null;
-        suite.audit.kept = if (kept) |*found| found else null;
-        defer suite.audit.kept = null;
+        // A copy of it is what the test begins with, and its audit.
+        const made = if (rows) |found| &found.made.? else suite.made;
+        assert(made.kept == (rows != null));
+        suite.audit.made = made;
 
         const name = try check_folders.name_run(arena, file.path);
         // Each run's data is in a folder of its own, as a server's is.
@@ -554,7 +562,7 @@ const Suite = struct {
             .calls = &calls,
             .learn = &suite.inputs,
             .pages = suite.pages,
-            .kept = suite.audit.kept,
+            .made = made,
         }, &file.written);
         // Of a test that failed too, or the next would be given them.
         try suite.audit.asserts_take(
@@ -699,6 +707,7 @@ const Suite = struct {
             .sim = suite.sim,
             .frames = suite.frames,
             .again = &suite.again,
+            .made = suite.made,
             .seed = @truncate(seed),
         };
         defer random.deinit();
@@ -820,12 +829,13 @@ fn tests_read(
     arena: std.mem.Allocator,
     named: *const Named,
     pages: ?*check_pages.Process,
+    made: *const check_made.Made,
 ) !?Read {
     const paths = named.paths;
     assert(paths.len > 0);
     assert(paths.len <= check_steps.tests_max);
     // The project's tables, and no row.
-    var storage = try App.Storage.init(":memory:");
+    var storage = try made.storage(App.Storage);
     defer storage.deinit();
 
     const lists = try check_play.lists_read(arena, &storage) orelse return null;

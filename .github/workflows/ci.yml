@@ -431,7 +431,7 @@ jobs:
       # before the push. Exit 2
       # is no verdict, which is said and passes: a base from before the
       # benchmark, or a runner too busy to judge on. Before the devhub
-      # step, which empties .zig-cache and leaves it root's.
+      # step, which leaves .zig-cache root's.
       - name: bridge-compare (the bridge's parts, base against head; reports only)
         timeout-minutes: 15
         run: |

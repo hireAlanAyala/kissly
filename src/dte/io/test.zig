@@ -293,6 +293,68 @@ test "accept/connect/send/receive" {
 /// (`os_test_wait_ms`, supervisor.zig).
 const held_max_ms = 60_000;
 
+// Ours: TigerBeetle's limit (2ae55b522) has no test. Without it a buffer whose size is not a u32
+// stops the process as it is given to the kernel.
+test "send/receive: a buffer over the most the kernel takes" {
+    if (builtin.target.os.tag != .linux) return error.SkipZigTest;
+    try struct {
+        const Context = @This();
+
+        sent: ?usize = null,
+        received: ?usize = null,
+
+        fn run_test() !void {
+            var io = try IO.init(32, 0);
+            defer io.deinit();
+
+            // Address space and no memory: a page is there once it is touched.
+            const buffer = try posix.mmap(
+                null,
+                5 * stdx.GiB,
+                posix.PROT.READ | posix.PROT.WRITE,
+                .{ .TYPE = .PRIVATE, .ANONYMOUS = true, .NORESERVE = true },
+                -1,
+                0,
+            );
+            defer posix.munmap(buffer);
+
+            comptime assert(5 * stdx.GiB > std.math.maxInt(u32));
+
+            var sockets: [2]posix.socket_t = undefined;
+            const socket_type = posix.SOCK.STREAM | posix.SOCK.CLOEXEC;
+            try testing.expectEqual(
+                @as(usize, 0),
+                std.os.linux.socketpair(posix.AF.UNIX, socket_type, 0, &sockets),
+            );
+            defer for (sockets) |socket| posix.close(socket);
+
+            var self: Context = .{};
+            var send_completion: IO.Completion = undefined;
+            var recv_completion: IO.Completion = undefined;
+            io.send(*Context, &self, on_send, &send_completion, sockets[0], buffer);
+            while (self.sent == null) try io.run();
+            io.recv(*Context, &self, on_recv, &recv_completion, sockets[1], buffer);
+            while (self.received == null) try io.run();
+
+            // As much as the socket holds.
+            try testing.expect(self.sent.? > 0);
+            try testing.expect(self.sent.? < buffer.len);
+            try testing.expect(self.received.? > 0);
+            try testing.expect(self.received.? <= self.sent.?);
+        }
+
+        fn on_send(self: *Context, _: *IO.Completion, result: IO.SendError!usize) void {
+            assert(self.sent == null);
+            self.sent = result catch @panic("send error");
+        }
+
+        fn on_recv(self: *Context, _: *IO.Completion, result: IO.RecvError!usize) void {
+            assert(self.received == null);
+            self.received = result catch @panic("recv error");
+        }
+    }.run_test();
+}
+
 test "timeout" {
     const ms = 20;
     // TigerBeetle's margin is 100 ms, either side. Ours differs: a timer

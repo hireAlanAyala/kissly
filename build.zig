@@ -2197,6 +2197,21 @@ fn build_unit_tests(
         build_options: *std.Build.Step.Options,
     },
 ) void {
+    // stdx's own tests. A program of their own: everywhere else its files
+    // are the module `stdx`, and a file cannot be in two. Here that module
+    // is the root, and so what the runner imports.
+    const stdx_tests = test_add(b, .{
+        .name = "stdx-test",
+        .root_source_file = b.path("src/dte/stdx/stdx.zig"),
+        .target = options.target,
+        .optimize = options.optimize,
+    });
+    stdx_tests.root_module.addImport("stdx", stdx_tests.root_module);
+    const stdx_tests_run = test_run(b, stdx_tests, "unit-test");
+    // The flags' test compiles the small program it runs.
+    stdx_tests_run.setEnvironmentVariable("ZIG_EXE", b.graph.zig_exe);
+    steps.unit_test.dependOn(&stdx_tests_run.step);
+
     // Pure modules — no libc, no sqlite.
     add_module_tests(b, steps.unit_test, options, .pure, &.{
         "src/dte/message_pool.zig",
@@ -2883,6 +2898,14 @@ fn build_adapter_replay(
     steps.test_adapter_replay.dependOn(&run.step);
 }
 
+/// What SQL the compiler does not know is told, after the call's name
+/// (`packages/zig/src/statement.zig`, `sql_known`).
+const sql_made_words = ": its SQL is not known when the project is compiled. It has to be, " ++
+    "so that nothing a visitor typed can become part of a statement. Write the SQL out, at " ++
+    "the call or in a `const`, and give each value as a parameter: `\"... WHERE id = " ++
+    "?1\", .{ctx.id}`. A helper that is given SQL says `comptime sql: []const u8`; for one " ++
+    "statement or another, write two calls";
+
 /// Each mistake of `packages/zig/test/mistakes.zig`, and its compile
 /// error, all of it from "error:" on: the build looks for the end of a
 /// line, not for a part of one.
@@ -2969,6 +2992,13 @@ const adapter_mistakes = [_]struct { []const u8, []const u8 }{
             "It is `pub fn <name>(ctx: t.WorkerContext(Data), db: *t.ReadDb) !void`; this one " ++
             "is `fn (context.WorkerContextType(items.Data), *worker.ReadDb) u32`",
     },
+    // SQL that is made while the action runs, in each call that takes SQL.
+    .{ "prefetch_sql_made", "error: storage.query" ++ sql_made_words },
+    .{ "prefetch_list_sql_made", "error: storage.query_all" ++ sql_made_words },
+    .{ "handle_sql_made", "error: db.execute" ++ sql_made_words },
+    .{ "handle_sql_made_helper", "error: db.execute" ++ sql_made_words },
+    .{ "worker_sql_made", "error: db.query" ++ sql_made_words },
+    .{ "worker_list_sql_made", "error: db.query_all" ++ sql_made_words },
     // The compiler's own words.
     .{
         "handle_worker_name",

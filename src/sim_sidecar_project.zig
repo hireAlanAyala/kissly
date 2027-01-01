@@ -330,6 +330,11 @@ pub const native_script = struct {
     /// a mutation whose handle returns and changes nothing, as a
     /// refusal does: its commit keeps no write.
     pub var write_row: bool = true;
+    /// The read the prefetch, or the render, makes, and the whole number
+    /// the handle gives a write after its row.
+    pub var prefetch_read: NativeRead = .none;
+    pub var render_read: NativeRead = .none;
+    pub var write_whole: ?u64 = null;
     /// The text its row holds.
     pub var insert_name: []const u8 = native_insert_name;
     /// The session change the handle answers.
@@ -359,6 +364,9 @@ pub const native_script = struct {
         render_len = 0;
         render_page = null;
         write_row = true;
+        prefetch_read = .none;
+        render_read = .none;
+        write_whole = null;
         insert_name = native_insert_name;
         session = .none;
         identity_seen = null;
@@ -370,6 +378,36 @@ pub const native_script = struct {
         read_modify_write = false;
     }
 };
+
+/// A read of a Zig handler: one that finds nothing, or that SQLite cannot
+/// carry out. The handlers are told the two apart by the server alone.
+pub const NativeRead = enum { none, absent, one_fails, second_fails, whole_past };
+
+/// Its row is there, and its value is one SQLite cannot make.
+pub const native_read_fails_sql = "SELECT abs(?1) AS n;";
+/// Its first row can be read and its second not.
+pub const native_read_second_sql = "SELECT abs(column1) AS n FROM (VALUES (1), (?1)) LIMIT 9;";
+
+const NativeN = struct { n: i64 };
+
+/// Whether the read found anything, as the handler is given it.
+fn native_found(storage: anytype, read: NativeRead) bool {
+    const past: i64 = std.math.minInt(i64);
+    return switch (read) {
+        .none => true,
+        .absent => storage.query(NativeN, "SELECT 1 AS n WHERE 0 = ?1;", .{past}) != null,
+        .one_fails => storage.query(NativeN, native_read_fails_sql, .{past}) != null,
+        .second_fails => found: {
+            const list = storage.query_all(NativeN, 9, native_read_second_sql, .{past});
+            break :found list != null and list.?.len == 2;
+        },
+        .whole_past => storage.query(
+            NativeN,
+            "SELECT 1 AS n WHERE 0 < ?1;",
+            .{@as(u64, std.math.maxInt(u64))},
+        ) != null,
+    };
+}
 
 /// The read-modify-write mode's request: its id is the account's id in
 /// the high 64 bits (an account's id has none in the low ones) and the
@@ -384,6 +422,8 @@ pub const native_rmw_sql = "UPDATE products SET version = ?2, description = ?3 W
 /// version it read, each as 32 hex digits.
 pub const native_rmw_page_head = "<div>native ";
 pub const native_rmw_page_len = native_rmw_page_head.len + 32 + 1 + 32 + "</div>".len;
+
+pub const native_absent_page = "<div>not found</div>";
 
 /// The handle's writes: its row, then the updates of it the script
 /// asks for. Public so a test can count what the log records of them.
@@ -406,6 +446,7 @@ const native_handler = struct {
 
     /// Empty but in the read-modify-write mode.
     pub const Prefetch = struct {
+        found: bool = true,
         rmw: ?struct {
             account_id: u128,
             tag: u64,
@@ -431,7 +472,9 @@ const native_handler = struct {
     }
 
     pub fn cancel_load(storage: anytype, msg: *const Message) ?Prefetch {
-        if (!native_script.read_modify_write) return .{};
+        if (!native_script.read_modify_write) {
+            return .{ .found = native_found(storage, native_script.prefetch_read) };
+        }
         const account_id = msg.id & ~native_rmw_tag_mask;
         const tag: u64 = @intCast(msg.id & native_rmw_tag_mask);
         assert(account_id != 0);
@@ -506,6 +549,11 @@ const native_handler = struct {
         }
         db.execute(native_insert_sql, .{ @as(u128, native_run), native_script.insert_name });
         native_changes += 1;
+        if (native_script.write_whole) |whole| {
+            db.execute("UPDATE collections SET name = ?2 WHERE id = ?1;", .{
+                @as(u128, native_run), whole,
+            });
+        }
         for (native_script.update_text_lens) |text_len| {
             db.execute(native_update_sql, .{
                 @as(u128, native_run),
@@ -516,8 +564,11 @@ const native_handler = struct {
         return .{ .session = native_script.session };
     }
 
-    pub fn cancel_page(ctx: Context) []const u8 {
+    pub fn cancel_page(ctx: Context, storage: anytype) []const u8 {
         if (native_script.read_modify_write) return render_read_modify_write(ctx);
+        // What a handler does of a row that is not there.
+        if (!ctx.prefetched.found) return native_absent_page;
+        if (!native_found(storage, native_script.render_read)) return native_absent_page;
         native_script.random_id_render = ctx.fw.random.id("native");
         native_script.now_render = ctx.fw.now;
         if (native_script.render_page) |page| {

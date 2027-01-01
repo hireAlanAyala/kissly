@@ -821,6 +821,7 @@ comptime {
     _ = @import("project_tests_migrations.zig");
     _ = @import("project_tests_shape.zig");
     _ = @import("project_tests_size.zig");
+    _ = @import("project_tests_zig_size.zig");
     _ = @import("project_tests_check.zig");
     _ = @import("project_tests_check_pages.zig");
     _ = @import("project_tests_check_has.zig");

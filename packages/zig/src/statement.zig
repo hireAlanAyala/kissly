@@ -52,6 +52,20 @@ pub fn sql_shown(sql: []const u8) []const u8 {
     return wire.text_cut(sql, sql_shown_max);
 }
 
+/// Refuse SQL the compiler does not know: nothing that a visitor typed, or
+/// that an action read, can be in a statement. Each call an action gives SQL
+/// is `inline`, which is how it is known here, and nothing else is in it: what
+/// it does is a function of its own, compiled once and not for each text.
+pub inline fn sql_known(comptime call: []const u8, sql: []const u8) void {
+    // A tuple's field is `comptime` when its value is known.
+    const known = @typeInfo(@TypeOf(.{sql})).@"struct".fields[0].is_comptime;
+    if (!known) @compileError(call ++ ": its SQL is not known when the project is compiled. " ++
+        "It has to be, so that nothing a visitor typed can become part of a statement. " ++
+        "Write the SQL out, at the call or in a `const`, and give each value as a " ++
+        "parameter: `\"... WHERE id = ?1\", .{ctx.id}`. A helper that is given SQL says " ++
+        "`comptime sql: []const u8`; for one statement or another, write two calls");
+}
+
 /// Encode a statement. Null when it was refused, now or before.
 /// `call` is what the action called, for a refusal: `storage.query`.
 pub fn encode(call: []const u8, sql: []const u8, parameters: anytype) ?Statement {

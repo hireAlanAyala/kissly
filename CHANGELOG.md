@@ -57,6 +57,63 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   - The adapter kit holds every language to it (`says-worker`).
   - Log entries of runs that named none, written before this, are still read.
 
+- [#279](https://github.com/hireAlanAyala/kissly/pull/279)
+
+  What a handler or a worker answered is kept when its process ends right after. On a busy
+  machine a request whose answer was ready could be told that it failed, with nothing saved; now
+  it is saved and shown, once. And a Zig worker whose read failed is always told why
+  (`db.query: ...`): at times its failed action was given only that the process had ended.
+
+- [#277](https://github.com/hireAlanAyala/kissly/pull/277)
+
+  In Zig, SQL is known before an action runs.
+
+  - May stop a build that passed, in Zig: SQL made while an action runs, in any call that takes
+    SQL, in a helper too. Nothing a visitor types can become part of a statement. The error says
+    what to write: the SQL as text, each value as a parameter, `comptime sql: []const u8` in a
+    helper that is given SQL.
+  - May stop a build that passed, in Zig: the SQL in a helper is held to your tables and to the
+    other rules on SQL, as an action's own is. A helper is any function given a `*t.Storage`, a
+    `*t.Db` or a `*t.ReadDb`.
+
+- [#276](https://github.com/hireAlanAyala/kissly/pull/276)
+
+  `kissly check` and `kissly repl` make a project's database once, and begin each test with a
+  copy of it. Each test made it anew before, and once more for `audit.txt`, and a schema of twice
+  the tables took four times as long to make. What a server's start reads to see that nobody
+  changed the tables now takes one look at them, not one for each table. Tests that begin from
+  kept rows are given copies too: the later migrations run on a kept file's rows once.
+
+- [#274](https://github.com/hireAlanAyala/kissly/pull/274)
+
+  Two statements in one call are refused when they run too, and not only by the build. SQLite
+  runs the first and says nothing of the second, so a write after a `;` was lost in silence
+  where the build could not read the SQL. In the reference shop's server, a read that fails is
+  no more taken for a row that is not there, and a whole number past SQLite's no more stops it.
+
+- [#273](https://github.com/hireAlanAyala/kissly/pull/273)
+
+  A Zig project of more than about 35 actions builds. It stopped in the compiler, with an
+  error from inside Kissly (`evaluation exceeded 1000 backwards branches`), though a project
+  may have 1,000. What a build of that size takes is in the guide to Zig.
+
+- [#271](https://github.com/hireAlanAyala/kissly/pull/271)
+
+  The rest of the faults TigerBeetle mended after we copied its files, each taken or refused with
+  its reason (`docs/internal/decision-divergences.md`).
+
+  - `create` and `start` refuse a data folder inside the project also when the server's file was
+    replaced just after it was started, as a build or a deployment does. The data could be made
+    where the next deployment deletes it.
+  - A flag's number with a zero before it is refused and says so: `--port=03000`.
+  - The file of a `trace` can be written by the server's user alone, whatever the umask. Others
+    can still read it.
+  - `check` holds its time limits for a worker's code by a clock nobody sets. The time of day
+    changed during a run could end it early, or have it waited for much longer. `dev` does the
+    same for `--timeout` and for saying that handlers are slow to start.
+  - `benchmark --against` builds the earlier version also when Kissly was updated after it was
+    started. It ended with `error: FileNotFound`.
+
 - [#268](https://github.com/hireAlanAyala/kissly/pull/268)
 
   The build refuses in a Zig project what it refuses in TypeScript, and a failure's words are

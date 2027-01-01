@@ -62,6 +62,7 @@ comptime {
     _ = @import("annotation_get_writes.zig");
     _ = @import("annotation_placement.zig");
     _ = @import("annotation_native_sql.zig");
+    _ = @import("annotation_zig_helpers.zig");
     _ = @import("annotation_zig_outside.zig");
     _ = @import("annotation_zig_phases.zig");
     _ = @import("annotation_zig_plan.zig");
@@ -273,6 +274,7 @@ comptime {
     _ = @import("check_before.zig");
     _ = @import("check_play.zig");
     _ = @import("check_kept.zig");
+    _ = @import("check_made.zig");
     _ = @import("check_refusal_examples.zig");
     _ = @import("check_packs.zig");
     _ = @import("check_page.zig");
@@ -307,10 +309,8 @@ comptime {
     // here. unit_tests.zig has `stdx` wired as a module (via
     // build.zig's `addImport("stdx", ...)`), and Zig rejects
     // importing the same file via both a module path and a direct
-    // filesystem path. Stdx tests run only when a separate test
-    // target is rooted at dte/stdx/stdx.zig — tracked as a
-    // follow-up below; for now stdx regressions would need to
-    // surface via downstream consumers' tests.
+    // filesystem path. Their tests are a program of their own, rooted
+    // at dte/stdx/stdx.zig (`stdx-test`, `build_unit_tests`).
     //
     // Trace engine + event tests (need libc).
     _ = @import("trace_event.zig");
@@ -548,6 +548,7 @@ const excluded_files = [_][]const u8{
     "src/project_tests_recipe_keep_old_promises.zig",
     "src/project_tests_load_failure.zig",
     "src/project_tests_size.zig",
+    "src/project_tests_zig_size.zig",
     "src/project_tests_assert.zig",
     "src/project_tests_shop.zig",
     // project-tests binary too: a whole number JavaScript would round.
@@ -556,8 +557,7 @@ const excluded_files = [_][]const u8{
     "build.zig",
     // stdx — wired as a module via build.zig's addImport("stdx").
     // Importing stdx files directly here conflicts with the module
-    // path. Stdx tests need their own root test target (tracked
-    // follow-up, not a new gap).
+    // path. Their tests are `stdx-test` (`build_unit_tests`).
     "src/dte/stdx/stdx.zig",
     "src/dte/stdx/bit_set.zig",
     "src/dte/stdx/bounded_array.zig",

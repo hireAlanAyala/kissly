@@ -608,6 +608,84 @@ with a mailed code, needs it too, and asks the person for that code in a file.
   is, a mail is sent once, a failed one is seen, and a test shows what was sent.
 - [ ] Any new name or syntax is the owner's.
 
+## How long a developer waits (owner, 2027-01-01: "We really need to keep pursuing")
+
+Measured on a rented machine with eight processors of its own, 2027-01-01. In the order of
+how often it is met, times how long it is.
+
+| | The wait | When | What may end it |
+|---|---|---|---|
+| 1 | 14 s at 50 actions, 16 s at 250 | `dev`, a query, a route, a status or an action is added or changed: the server is compiled again | Three ways, being tried: the compiler building only what changed; the framework compiled once for a version, with the project's tables linked in; and only if both fail, a server of `dev`'s own that reads the tables as it starts |
+| 2 | 14 s at 50 actions, 34 s at 250, 97 s at 892 | `dev`, any save in a Zig project: all its actions are one program | The same compiler setting; or a program for each group of actions |
+| 3 | 7 s at 100 actions, 51 s at 500, 195 s at 1,000 | `check`, nothing changed: every test runs all migrations from the first | Each test starts from a copy of one migrated database |
+| 4 | 0.4 s, and 1.4 s at 892 actions | `dev`, any save: the handlers' module is written and their process started again | Write only the changed file; keep a process ready with the SDK loaded |
+| 5 | 0.1 s at 36 actions, 1.5 s at 892 | `dev` and `build`: the scan reads every file | Keep what a file said in one SQLite file, and read only the changed one |
+| 6 | 0.2 s | `dev`, every save: a pause in case another comes | Begin at once, and begin again if another comes |
+| 7 | 65 s to 78 s | `build`, when the server is compiled for a deployment | The framework's part compiled once for a version |
+
+- The guide said "a few seconds" for the first. It says what was measured now.
+- [ ] 1 and 2: tried beside each other. A server of `dev` that is not the one that is
+  deployed is a real cost: every project compiles its own
+  (`../internal/decision-project-compile.md`), so that what runs here is what runs there.
+- [ ] 3: being mended. 94% of the time is migrations run again; whether an ordinary project
+  pays it, or only one whose tests begin from kept rows, is being looked up.
+- [ ] 6 is free to start. A save made while the server compiles waits until that ends
+  (`cli.zig`, `dev_watch_loop`): that is worse than the pause, and is mended with it.
+- [ ] 5 by `self-hosted-compiler.md`. 4: the restart stays, as no old code is left running; only
+  what grows with the project goes.
+- What TigerBeetle's adviser called plain waste: 3 and 6. A sound decision, carried out
+  wastefully: 1, 2 and 5. Worth its price: 4 and 7.
+- [ ] 7, last: it is met at a deployment.
+- [ ] Rust has no figures yet: the same table, once its adapter has landed.
+
+## What the compiler's trial found, and whose it is (owner, 2027-01-01: "so we fix things at the right primitive")
+
+The test for each: would an application that is no compiler meet it? Then it is the
+framework's, and mended there, never by an exception for the compiler.
+
+**The framework's: any application meets it**
+
+- [ ] **A large input cannot become rows.** A body holds 64 KiB, and a worker that reads an
+  uploaded file may hand its action 4,096 bytes. So a list of 10,000 customers to import
+  has no good way in, as a source file of 50 KB had none. Found as two limits; it is one
+  gap. Mend that, and do not raise either number.
+- [ ] **Work that waits for no write still waits its turn.** A project has one process of
+  actions, which runs one at a time. With four, and the reading in `route`, the trial went
+  from 776 ms to 320. The server can have up to 32 (`sidecar_count`); a project has no
+  way to say it. First why four once made orders slower
+  (`../internal/concurrency-findings.md`), then whether it is a setting or simply the
+  machine's number.
+- [ ] **Each write makes a trip of its own**: about 60 of 951 ms in trips. The batching
+  below ("Writes: several in one trip").
+- [ ] **The log of writes only grows**: 3.3 MB beside 3.0 MB of data after one build.
+  `one-durable-thing.md` ends it.
+
+**The Zig adapter's**
+
+- [ ] A project stops building at about 36 to 80 actions (being mended, `zig-many-actions`).
+- [ ] All actions are one program, so each save compiles all of them: 97 s at 892.
+- [ ] An action cannot use a Zig package or a C library: the trial had to patch the build
+  to give its actions the scanner's own functions.
+
+**The compiler's: the scan**
+
+- [ ] It remembers nothing between two builds.
+- [ ] It reads files one after another; four at a time took a third of the time.
+- [ ] It throws away what it learned, so nobody can ask it anything, and rules are mixed
+  with the reading, so each language writes them again ("Written again for each
+  language", below).
+
+**The tools' beside it: `dev` and `check`**: "How long a developer waits", above, rows 1, 3, 4 and 6.
+
+**Nobody's flaw: how an application is written.** A recipe, if a second one needs it.
+
+- Work that takes many saves is prepared in them and made real by one last save. The
+  trial's second build was refused because it used the number of one that was cut short:
+  each takes a new number.
+
+**Looked like flaws, and are decisions that stay**: 21 writes an action (the trial just fitted),
+a page of 128 KB, the 135 MB kept free for failures (an option lowers it), one write at a time.
+
 ## A worker that runs during a test (owner, 2027-01-01)
 
 The owner asks for new syntax that either marks a worker as one that may really
@@ -711,8 +789,48 @@ decided in `../internal/decision-adapter-core.md`; this is what is left of it.
 What stays with the language: how `db`, `page`, `worker` and an action are
 written in it, its types, its own compiler's errors, and its packaging.
 
-It waits for one decision of the owner: whether the compiler itself is built on
-Kissly (measured since 1 January), because that says where the rules live.
+Where the rules live is decided (2027-01-01): each is one Zig function over facts, which
+today's scanner calls and a compiler built on Kissly will call too
+(`self-hosted-compiler.md`, step 1). So nothing waits any more.
+
+## Keeping adapters alive, ours and other people's (2027-01-01)
+
+The owner asked what a team that has kept official adapters for years, beside a market of
+unofficial ones, would warn us of. Writing one is the cheap part; every later change of ours is
+then made, tested and written about once for each language.
+
+Before the first adapter from outside:
+
+- [ ] **A language can be added without changing our scanner.** Today its reader is inside
+  `src/annotation_scanner.zig`, so an outsider can write an adapter and ship nothing. After
+  "Written again for each language", above, a reader is a program of its own.
+- [ ] **One clear project, written again in each language** (owner, 2027-01-01). Begun: the
+  kit's app (`packages/kit/app`) is written in TypeScript, Zig and Rust, and 64 requests must
+  get the same bytes back from each. What it lacks:
+  - a worker, a cron, a live page and a file. A wrong unit in Rust's worker timeout passed
+    every test;
+  - a run through the real server: the same visit over HTTP, then the same pages and the
+    same database at the end;
+  - to be a project that a person understands. Today it is odd cases (`throw_at`,
+    `say_nothing`). Those stay, in a folder of their own, beside a small shop;
+  - the guide's code for each language taken from it, so that the docs cannot be wrong
+    ("Docs for each language, with code that is right", above).
+- [ ] **One page says what "official" promises**: who keeps it, what it does not have yet, how a
+  fault in its safety is reported, and the notice given before it stops. How long the notice
+  is stays open (owner, 2027-01-01: "undetermined"); the page says that it is.
+- [ ] **Changes of the protocol come seldom and are told ahead.** It went from 13 to 32 in
+  nineteen days. Ours all move in one commit; an outsider's is not in it.
+- [ ] `ADAPTER.md` says that an adapter from outside cannot be shipped yet.
+- [ ] **Blood is official** (owner, 2027-01-01). Its language is young and must be held to one
+  exact version, which `../internal/decision-adapter-versions.md` does not allow: that
+  document gets the exception and its reason, as Zig already needs one (0.14.1 exactly).
+- [ ] "A new name goes to all languages or to none" (`../internal/decision-adapter-core.md`)
+  against what is done: one name has one meaning, a language may be behind, and a table
+  shows where.
+
+With the first good one from outside: its name holds its author's (`ann/python`); it says which
+protocol it speaks and the build refuses another; we run the kit on it ourselves at each
+release and show the date; an error in it names it and not us. A list, and no registry.
 
 ## Writes: several in one trip, and where heavy work goes (2027-01-01)
 
@@ -773,6 +891,26 @@ On rented machines, generated projects up to 1,000 actions. First findings:
   allowance. The test of the limits uses a TypeScript project only: add Zig and Rust.
 - [ ] **`kissly check` slows with tests times actions.** At 1,000 actions 200 tests take
   185 seconds, in the check program itself. Profile it, then mend it.
+
+## Zig: SQL that no one file writes out is not held to the tables (2027-01-01)
+
+SQL in a Zig project is known when it is compiled (`statement.sql_known`), and the
+build reads what a file writes out, in an action and in a helper
+(`src/annotation_zig_helpers.zig`). Three forms compile and are not read, so a table
+that does not exist is found when the action runs:
+
+- SQL given to a helper: `fn save(db: *t.Db, comptime sql: []const u8)`. The build sees
+  the helper's `db.execute(sql, ...)` and not the texts its callers give.
+- A part that is in a constant of another file.
+- A call on a database that is `anytype`.
+
+- [ ] Ask the compiler, which has every text whole: each call could leave its SQL in the
+  program, in a section of its own, and the build prepare what it finds there. That
+  covers all three with one reader, for no reader of ours follows Zig across files. Its
+  cost is one small function compiled for each statement: measure a project of 1,000
+  actions first.
+- [ ] A write in a Zig helper that can miss and says no rows, `.{}`, is not refused
+  (`write_rows_unstated`), nor is a refusal after such a write. An action's own is.
 
 ## Small ones, found while building (2027-01-01)
 
@@ -1664,8 +1802,7 @@ In the MVP by the owner's word of 2026-12-07; each was investigated on
   pidfd (Linux 6.5 and 6.9 for a socket's and a group's; macOS has
   none): no pid is a kill target any more, and only the supervisor
   signals its unreaped child's group (worker gap 3, PR C).
-- [ ] **Rebuild time** (the chat): 16 s for a rebuild of a project's
-  server is long for a web framework's loop.
+- [ ] **Rebuild time**: see "How long a developer waits", below.
 - [x] **What nothing closed** (measured 2026-12-11, built 2026-12-26:
   `src/dte/connection_bounds.zig`,
   `docs/internal/send-stall-findings.md`): a reader that trickles, an
@@ -2315,16 +2452,28 @@ Found 2026-12-09, putting the limits in (`docs/internal/decision-bounded-work.md
   transaction (`commit_handle`, `src/dte/server.zig`): its
   writes, or those made before a refusal, commit one by one, and none
   is logged. The scanner decides from the source which handlers write.
-- [ ] **A `u64` parameter above the signed 64-bit maximum stops the
+- [x] **A `u64` parameter above the signed 64-bit maximum stops the
   server** (read): `bind_param` and `record_param`
-  (`src/dte/storage.zig`) cast it to `i64` unchecked.
-- [ ] **A worker QUERY that cannot be parsed is never answered**
-  (read): `handle_query` (`src/dte/worker_dispatch.zig`) logs it
-  and returns, so it is read and logged again on every poll until the
-  worker's deadline.
-- [ ] **SQLite prepares only the first of several statements** (read):
-  `prepare_raw` ignores the rest, so `SELECT 1; DELETE …` runs the
-  `SELECT` and drops the `DELETE` without a word.
+  (`src/dte/storage.zig`) cast it to `i64` unchecked. Mended: the
+  request fails, and its record says which value. It was so of a handler
+  compiled into the server alone, which only the reference shop has; a
+  project's Zig program refused such a value already (`Encoder.value`,
+  `packages/zig/src/statement.zig`), and so does TypeScript
+  (`src/project_tests_whole_numbers.zig`). Held by
+  `src/sim_sidecar_native.zig`, "a whole number past SQLite's".
+- [x] **A worker QUERY that cannot be parsed is never answered**
+  (read): `handle_query` (`src/dte/worker_dispatch.zig`) logged it
+  and returned, so it was read and logged again on every poll until the
+  worker's deadline. Gone: `query_take` ends the run as failed at once
+  (`query_malformed`). Held by that file's test "a turn with no QUERY of
+  its run cuts the run short, unanswered" and by its fuzzer.
+- [x] **SQLite prepares only the first of several statements** (read):
+  `prepare_raw` ignored the rest, so `SELECT 1; DELETE …` ran the
+  `SELECT` and dropped the `DELETE` without a word. The build refuses
+  SQL that is written in the call (`sql_two_statements`). Mended for the
+  rest, whose text the build does not know: the statement is refused as
+  it runs, in every language, and the request fails. Held by
+  `src/dte/statement_cache_test.zig`, "a text of two statements".
 - [ ] **`Connection: close` is ignored on a sidecar operation's
   response** (run, during the pool measurement): the server answers
   keep-alive and leaves the connection open. The render sets the
@@ -2678,10 +2827,12 @@ test would have to exclude it, or would correctly report it.
     the query. The test would report it, correctly, if the generator
     writes longer text; until it is fixed, generate within the Zig
     field sizes (exclude).
-  - A Zig query that fails returns null, read as not found; the same
-    failure on the sidecar side gives the failure page. Seen only
-    with storage faults: run without faults (exclude), or with them
-    and it is reported, correctly.
+  - (Mended.) A Zig query that failed returned null, read as not
+    found, and a list gave the rows before the failure. The request now
+    fails, as with a sidecar (`Storage.native_read_failed`;
+    `src/sim_sidecar_native.zig`, "a read that fails"). It was so of a
+    handler compiled into the server alone: a project's Zig program is
+    given rows the server read, and no CALL when a read failed.
   - A native prefetch is not held to `queries_max` (16); the Zig
     `create_order` makes up to 20. Not visible to this test: the
     TypeScript `create_order` makes one query (`IN (...)`) over two
@@ -2820,21 +2971,6 @@ first the machine, then the code".
   first.
 - [ ] Give `route_match` a new name on the tracker, so that its history
   starts at 6ab70c7a, which changed what the benchmark measures.
-
-## Storage boundary gaps (from audit)
-
-High priority:
-- Assert bind parameter count matches SQL placeholders (1 line)
-- Assert bind return codes `rc == SQLITE_OK` (~10 lines)
-
-Medium priority:
-- Assert column names match struct field names on first row (~15 lines)
-
-Low priority:
-- Retry cap on busy (storage can retry forever)
-- query/query_all error discrimination (interface change)
-- query_all truncation detection (documentation or comptime)
-- Write failure model: panics (TB) vs returned errors (web) — decide
 
 ## SHM transport: unified wait — EXPLORED, RESOLVED
 

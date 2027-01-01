@@ -218,6 +218,9 @@ pub fn WorkerDispatchOrderedType(
             /// ended the run (`process_reaped`): it reads and writes
             /// nothing any more, so `end_lost` frees the entry at once.
             owner_reaped: bool = false,
+            /// Its process said with this answer that it takes no other
+            /// run and exits (`HandoffSlotHeader.response_last`).
+            owner_leaves: bool = false,
 
             pub const ResultKind = enum(u8) { none, named, failed };
 
@@ -802,6 +805,7 @@ pub fn WorkerDispatchOrderedType(
             assert(slot_index < max_entries);
             const answer = self.answer.?;
             const response_len = slot.header.response_len;
+            entry.owner_leaves = slot.header.response_last != 0;
             const why: []const u8 = why: {
                 if (response_len == 0) break :why "it finished with no answer";
                 if (response_len > slot_data_size) break :why "a length past the area";

@@ -754,12 +754,6 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
                 // run given it would wait for that close to end it.
                 if (channel.reaped) continue;
                 if (!server.worker_dispatch.idle(channel.process)) continue;
-                // Its last run failed, and the IO has not passed since:
-                // it may have said it is leaving (`run_failed_hold`).
-                if (channel.run_failed_pass) |pass| {
-                    assert(pass <= server.io.passes);
-                    if (pass == server.io.passes) continue;
-                }
                 if (idle.first == null) idle.first = channel;
                 idle.count += 1;
             }
@@ -917,57 +911,22 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         /// that failed, of any class (`protocol.FailureClass`: it threw,
         /// an assertion, a limit, a CALL it could not read), costs its
         /// process nothing: the process takes its next run (the
-        /// adapters' contract, 2.7), once the IO has passed again
-        /// (`run_failed_hold`). Only a process whose answer broke
-        /// the protocol (`answer_violation`) is replaced before it runs
-        /// again (`Server.Processes.worker_process_replace`): its SDK
-        /// cannot vouch for itself.
+        /// adapters' contract, 2.7). Replaced before it could be given
+        /// another (`Server.Processes.worker_process_replace`) are a
+        /// process whose answer broke the protocol (`answer_violation`),
+        /// as its SDK cannot vouch for itself, and one that said with its
+        /// answer that it exits (`Entry.owner_leaves`): the Zig adapter's,
+        /// when a read of the run failed. A run given to that one would
+        /// end `no_answer` with it, never started and never run again (I2).
         fn runs_answered_take(server: *Server) void {
             // Bounded: each pass releases one entry.
             while (server.worker_dispatch.take_completed()) |entry| {
                 const violated = run_answered(server, entry);
                 const process = entry.owner;
-                const failed = entry.run_failure == .failed;
+                const leaves = entry.owner_leaves;
                 server.worker_dispatch.release(entry);
-                if (failed) run_failed_hold(server, process);
-                if (violated) Server.Processes.worker_process_replace(server, process);
+                if (violated or leaves) Server.Processes.worker_process_replace(server, process);
             }
-        }
-
-        /// The process whose run failed is given no run until the IO has
-        /// passed once more. An adapter whose process exits after a
-        /// failed run (the Zig adapter: a read of the run's failed, and
-        /// no code of the worker may run after it) shuts its socket down
-        /// and then stores the failure (`sidecar_leave`, then
-        /// `sidecar_finish`). Without this the look that takes the
-        /// failure could give the process the run that waits, and that
-        /// run would end `no_answer` with the process, never started and
-        /// never run again (I2). The close came before the failure was
-        /// stored, so the kernel has it by now, and one pass of the IO
-        /// reads it (io_uring: the shutdown queued the receive's
-        /// completion on this thread, and every pass enters the kernel;
-        /// `io.zig`, "a peer's shutdown is read in the next pass"): the
-        /// channel is reset at that close, before any run is given.
-        ///
-        /// A process that stays (TypeScript's, Rust's) is idle again
-        /// after that pass: at most a tick later, and only after a run
-        /// that failed.
-        ///
-        /// What remains: the server reads the close between the
-        /// process's shutdown and its store. The run, which had failed,
-        /// is then said as one whose process ended, without its text
-        /// (`workers_of_ended_process`). No other run is touched.
-        fn run_failed_hold(server: *Server, process: u64) void {
-            assert(process != 0);
-            assert(server.worker_dispatch.idle(process));
-            // Pair: a close resets the channel, and comes between
-            // looks, while this run was taken in the look that read it
-            // (`worker_process_replace`). A run whose close was read
-            // first is taken there (`workers_of_ended_process`).
-            const index = server.processes.channel_of_process(process).?;
-            const channel = &server.processes.channels[index];
-            assert(channel.role == .worker);
-            channel.run_failed_pass = server.io.passes;
         }
 
         /// A run that answered (`completed`): its end into its pending

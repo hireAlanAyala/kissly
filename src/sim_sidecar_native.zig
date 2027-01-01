@@ -466,6 +466,107 @@ test "native worker: a Zig handle that dispatches on a server with no log is ref
 }
 
 // =====================================================================
+// A Zig handler's read that fails
+// =====================================================================
+
+test "native reads: a read that fails is no row that is not there: the request fails" {
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true });
+    defer h.deinit();
+    defer native_script.reset();
+
+    try h.failures_record(8, true);
+    h.connect_sidecar();
+    h.connect_http();
+    native_script.dispatch_count = 0;
+
+    // A row that is not there is the handler's to answer.
+    native_script.prefetch_read = .absent;
+    const absent = try native_request(&h);
+    try absent.expect_ok();
+    const page = native_project.native_absent_page;
+    try std.testing.expect(std.mem.indexOf(u8, absent.body, page) != null);
+    h.prepare_next_request();
+
+    const overflow = "integer overflow: ";
+    const past = "value 1 is 18446744073709551615, past the greatest whole number SQLite holds: ";
+    const fails = [_]struct { native_project.NativeRead, []const u8 }{
+        .{ .one_fails, overflow ++ native_project.native_read_fails_sql },
+        .{ .second_fails, overflow ++ native_project.native_read_second_sql },
+        .{ .whole_past, past ++ "SELECT 1 AS n WHERE 0 < ?1;" },
+    };
+    for (fails) |each| {
+        const read, const said = each;
+        native_script.reset();
+        native_script.dispatch_count = 0;
+
+        // Before the handle: it does not run, and nothing is applied.
+        native_script.prefetch_read = read;
+        const op_before = h.wal.?.op;
+        const runs_before = native_project.native_run;
+        const resp = try native_request(&h);
+        try resp.expect_failure(.failed);
+        try std.testing.expect(std.mem.indexOf(u8, resp.body, page) == null);
+        try std.testing.expectEqual(runs_before, native_project.native_run);
+        try std.testing.expectEqual(op_before, h.wal.?.op);
+        try read_recorded(&h, "[prefetch]", said);
+        h.prepare_next_request();
+
+        // In the render: what the handle wrote is saved, and said so.
+        native_script.prefetch_read = .none;
+        native_script.render_read = read;
+        const saved = try native_request(&h);
+        try saved.expect_failure(.saved_not_shown);
+        try std.testing.expect(native_row_committed(&h));
+        try read_recorded(&h, "[render]", said);
+        h.prepare_next_request();
+        native_script.write_row = false;
+        const unchanged = try native_request(&h);
+        try unchanged.expect_failure(.failed);
+        h.prepare_next_request();
+    }
+
+    // The server goes on serving, and the next read is its own.
+    native_script.reset();
+    native_script.dispatch_count = 0;
+    try (try native_request(&h)).expect_ok();
+}
+
+/// The newest failure's record says which read failed, and why.
+fn read_recorded(h: *TestHarness, lifecycle: []const u8, said: []const u8) !void {
+    const record = h.failure_newest().?;
+    const cause: @import("dte/failure_record.zig").Cause = @enumFromInt(record.cause);
+    try std.testing.expectEqual(.query_failed, cause);
+    const text = record.failure_text[0..record.failure_text_len];
+    try std.testing.expect(std.mem.startsWith(u8, text, lifecycle));
+    try std.testing.expect(std.mem.endsWith(u8, text, said));
+}
+
+test "native writes: a whole number past SQLite's fails the request; at the most, applied" {
+    var h: TestHarness = undefined;
+    try h.init_options(.{ .wal = true });
+    defer h.deinit();
+    defer native_script.reset();
+
+    h.connect_sidecar();
+    h.connect_http();
+    native_script.dispatch_count = 0;
+    native_script.write_whole = std.math.maxInt(i64);
+    try (try native_request(&h)).expect_ok();
+    try std.testing.expectEqual(19, native_row_name_len(&h));
+    h.prepare_next_request();
+
+    native_script.write_whole = @as(u64, std.math.maxInt(i64)) + 1;
+    const op_before = h.wal.?.op;
+    try (try native_request(&h)).expect_failure(.failed);
+    try std.testing.expect(!native_row_committed(&h));
+    try std.testing.expectEqual(op_before, h.wal.?.op);
+    h.prepare_next_request();
+    native_script.write_whole = null;
+    try (try native_request(&h)).expect_ok();
+}
+
+// =====================================================================
 // A Zig handle's writes: held to the limits a sidecar's answer is
 // =====================================================================
 //

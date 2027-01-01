@@ -761,16 +761,25 @@ const Standin = struct {
         standin.connections_close();
     }
 
+    /// A limit here is held by a clock nobody sets: the time of day put
+    /// forward would end a run that had time left, and put back would have
+    /// it waited for that much longer. As TigerBeetle's shell since their
+    /// ef6b23247.
+    fn timer_ms(timer: *std.time.Timer) i64 {
+        return @intCast(timer.read() / std.time.ns_per_ms);
+    }
+
     /// Wait until the process has loaded the project. Why it did not, or
     /// null.
     fn loaded(standin: *Standin) !?[]const u8 {
-        const deadline = std.time.milliTimestamp() + load_limit_ms;
+        var timer = try std.time.Timer.start();
+        const deadline = timer_ms(&timer) + load_limit_ms;
         while (true) {
             const process = &standin.process.?;
             if (process.load_failed) |why| return why;
             if (process.ready) return null;
             if (process.ended) return "its process ended before it had loaded the project";
-            const left = deadline - std.time.milliTimestamp();
+            const left = deadline - timer_ms(&timer);
             if (left <= 0) return std.fmt.comptimePrint(
                 "the project was not loaded in {d} seconds",
                 .{load_limit_ms / std.time.ms_per_s},
@@ -806,16 +815,17 @@ const Standin = struct {
 
         var signalled = false;
         var limit = false;
-        var deadline = std.time.milliTimestamp() + run_limit_ms;
+        var timer = try std.time.Timer.start();
+        var deadline = timer_ms(&timer) + run_limit_ms;
         var settling = false;
         var ending: Ending = while (true) {
             if (standin.ending) |ending| {
                 // What it sent and did not wait for is read before the
                 // run is closed: the same requests at every run.
                 if (standin.settled or standin.process.?.ended) break ending;
-                if (!settling) deadline = std.time.milliTimestamp() + settle_limit_ms;
+                if (!settling) deadline = timer_ms(&timer) + settle_limit_ms;
                 settling = true;
-                const left = deadline - std.time.milliTimestamp();
+                const left = deadline - timer_ms(&timer);
                 if (left <= 0) break ending;
                 _ = try standin.turn(@intCast(left));
                 if (standin.idle_asked) |question| try standin.quiet_say(question);
@@ -826,15 +836,15 @@ const Standin = struct {
                 // Its time is up by its own clock. From here it is
                 // waited for, by the machine's.
                 signalled = true;
-                deadline = std.time.milliTimestamp() + stop_grace_ms;
+                deadline = timer_ms(&timer) + stop_grace_ms;
             }
-            const left = deadline - std.time.milliTimestamp();
+            const left = deadline - timer_ms(&timer);
             if (left <= 0) {
                 if (limit) break .unended;
                 if (signalled) break .hung;
                 try standin.command(.{ .abort = true });
                 limit = true;
-                deadline = std.time.milliTimestamp() + unended_grace_ms;
+                deadline = timer_ms(&timer) + unended_grace_ms;
                 continue;
             }
             _ = try standin.turn(@intCast(left));

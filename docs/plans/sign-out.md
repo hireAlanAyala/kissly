@@ -28,6 +28,11 @@ return { status: "ok", session: { signIn: account.id, for: account.signed_in_for
 - It holds from the sign-in on. Changing the column changes the next sign-in, not one
   that stands; to end those, `{ revoke: account.id }`. The guide says so.
 
+**The primitive is the sign-in, and the cookie only carries it** (asked again by the owner,
+2027-01-01: "Can we rework the cookie into a better primitive entity?"): this holder is
+this user until this time. So a page, a guide and an error speak of a sign-in, a
+visitor and a length, and never of a cookie, but where a phone or a proxy has to carry it.
+
 - [ ] The server remembers sign-outs by browser, and looks again at who asks when
   an action takes its turn. With it, the fault where nobody can sign in after a
   revoke and a clock set back.

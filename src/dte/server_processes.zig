@@ -150,16 +150,6 @@ pub const SidecarChannel = struct {
     /// come: what it holds then is given back at the close
     /// (`sidecar_reaped_closed`).
     reaped: bool = false,
-    /// A worker process's last run failed, and was taken while the IO
-    /// had made this many passes (`IO.passes`): no run is given it
-    /// until the IO has passed once more
-    /// (`Workers.worker_channels_idle`). A process that leaves after a
-    /// failed run shuts its socket down before it stores the failure
-    /// (the core's `leave`), so the close is in the kernel before the
-    /// look that takes the failure, and the next pass reads it: the
-    /// channel is reset there, and the run that waits goes to another
-    /// process. A process that stays pays one pass, within a tick.
-    run_failed_pass: ?u64 = null,
 };
 
 /// What starts a process of a TypeScript project's handlers, in the
@@ -804,6 +794,27 @@ pub fn ServerProcessesType(comptime Server: type) type {
             server.worker_dispatch.process_reaped(process);
         }
 
+        /// The connection `connection_index` has closed, or is about to be
+        /// ended for what none of these answers did (a CALL past its limit,
+        /// a restart): the answers its process stored whole (`done = g`)
+        /// are taken, as the next look would have taken them, before the
+        /// rest of its work is ended. What a taken answer wakes goes to
+        /// another process: this one is not ready from here on. A request
+        /// whose next step is a second CALL is ended with the rest.
+        pub fn sidecar_answers_take(server: *Server, connection_index: u8) void {
+            const channel = &server.processes.channels[connection_index];
+            channel.ready = false;
+            if (channel.process == 0) return;
+            for (server.pipeline_slots, 0..) |*slot, index| {
+                if (slot.channel != channel) continue;
+                switch (slot.stage) {
+                    .handle_pending, .route_prefetch_pending => {},
+                    else => continue,
+                }
+                server.shm_bus.check_response(@intCast(index));
+            }
+        }
+
         /// The connection of `process`, reaped before its close was read
         /// (`supervised_reaped`), has closed: what was given it since its
         /// reap, a request's CALL or a worker's run, ended with the close
@@ -1045,6 +1056,12 @@ pub fn ServerProcessesType(comptime Server: type) type {
         pub fn sidecars_restart(server: *Server) u8 {
             assert(server.sidecar_bus_wired);
             assert(server.processes.supervised.enabled);
+            // All of them first, so that what a taken answer wakes is sent to
+            // no process about to be ended.
+            for (&server.processes.channels) |*channel| channel.ready = false;
+            for (0..server.processes.channels.len) |index| {
+                sidecar_answers_take(server, @intCast(index));
+            }
             var count: u8 = 0;
             const connections = &server.sidecar_bus.connections;
             for (connections, &server.processes.channels, 0..) |*connection, *channel, index| {

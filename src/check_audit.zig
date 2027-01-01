@@ -25,11 +25,10 @@ const audit_facts = @import("audit_facts.zig");
 const check_audit_list = @import("check_audit_list.zig");
 const check_failure = @import("check_failure.zig");
 const check_folders = @import("check_folders.zig");
-const check_kept = @import("check_kept.zig");
+const check_made = @import("check_made.zig");
 const check_notes = @import("check_notes.zig");
 const check_run = @import("check_run.zig");
 const check_steps = @import("check_steps.zig");
-const migrations = @import("dte/migrations.zig");
 const project_shapes = @import("dte/project.zig");
 const protocol = @import("dte/protocol.zig");
 const sim_records = @import("sim_records.zig");
@@ -60,9 +59,9 @@ pub const Audit = struct {
     /// Every field of a worker's data that a test stated, with the columns
     /// of the worker's row that held its value each time.
     fields: std.ArrayListUnmanaged(Field) = .empty,
-    /// The rows the test being taken began from (`from`); null for one
-    /// that began with what the migrations make. Set before `test_passed`.
-    kept: ?*const migrations.Kept = null,
+    /// What the database of the test being taken began as. Set before
+    /// `test_passed`.
+    made: *const check_made.Made,
 
     /// A field of a worker's data, in the tests that state it.
     const Field = struct {
@@ -85,7 +84,11 @@ pub const Audit = struct {
         }
     };
 
-    pub fn init(arena: std.mem.Allocator, facts: *const Facts) !Audit {
+    pub fn init(
+        arena: std.mem.Allocator,
+        facts: *const Facts,
+        made: *const check_made.Made,
+    ) !Audit {
         const asserts = try arena.alloc(Tests, facts.asserts.len);
         @memset(asserts, .{});
         var named: std.ArrayListUnmanaged(check_audit_list.Named) = .empty;
@@ -102,6 +105,7 @@ pub const Audit = struct {
         return .{
             .arena = arena,
             .facts = facts,
+            .made = made,
             .seen = .{ .asserts = asserts, .named = named.items },
         };
     }
@@ -117,7 +121,7 @@ pub const Audit = struct {
     ) !void {
         assert(result.failure == null);
         assert(result.steps.len == file.written.steps.len);
-        assert((file.written.from != null) == (audit.kept != null));
+        assert((file.written.from != null) == audit.made.kept);
         for (file.written.steps, result.steps) |*step, *played| {
             const name = try audit.name_of(file, step);
             for (played.operations) |*operation| {
@@ -169,7 +173,7 @@ pub const Audit = struct {
         if (!entry.found_existing) entry.value_ptr.* = .{};
         entry.value_ptr.add(name, step.line.at);
         // A rule that only tests of kept rows reach is there for old rows.
-        if (audit.kept != null) {
+        if (audit.made.kept) {
             entry.value_ptr.from_kept = true;
         } else {
             entry.value_ptr.from_new = true;
@@ -258,7 +262,7 @@ pub const Audit = struct {
         const queries = try queries_of(scratch, audit.facts, own.?);
 
         // Begun as the test's own was: with its kept rows, when it has any.
-        var storage = try check_kept.storage_init(App.Storage, &App.schema, audit.kept);
+        var storage = try audit.made.storage(App.Storage);
         defer storage.deinit();
 
         const tables = try tables_open(scratch, queries, storage.db);
@@ -847,7 +851,10 @@ test "audit: the steps between two commits, by the row's key" {
         \\UPDATE pairs SET s = 'a' WHERE other = 1;
         \\UPDATE loose SET s = 'b' WHERE rowid = 2;
     );
-    var audit = try Audit.init(arena, &facts);
+    var made = try check_made.Made.init(App.Storage);
+    defer made.deinit();
+
+    var audit = try Audit.init(arena, &facts, &made);
     try test_steps_add(&audit, tables, "x.test");
     // Nothing was written, so nothing is seen.
     try test_steps_add(&audit, tables, "y.test");
@@ -890,7 +897,10 @@ test "audit: the asserts that ran, from the files of a test's own processes" {
         };
     }
     const facts: Facts = .{ .asserts = &asserts };
-    var audit = try Audit.init(arena, &facts);
+    var made = try check_made.Made.init(App.Storage);
+    defer made.deinit();
+
+    var audit = try Audit.init(arena, &facts, &made);
     var tmp = testing.tmpDir(.{ .iterate = true });
     defer tmp.cleanup();
 
@@ -957,7 +967,10 @@ test "audit: a field of a worker's data that its row holds in two columns, every
     try testing.expectEqual(@as(usize, 1), keys.len);
     try testing.expectEqualStrings("refunds", keys[0].table);
 
-    var audit = try Audit.init(arena, &facts);
+    var made = try check_made.Made.init(App.Storage);
+    defer made.deinit();
+
+    var audit = try Audit.init(arena, &facts, &made);
     const whole: check_failure.Given = .{
         .id = 1,
         .run = .{ .op = 1, .index = 0 },

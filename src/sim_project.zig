@@ -32,6 +32,7 @@ const constants = @import("dte/constants.zig");
 const command = @import("failures_command.zig");
 const cron = @import("dte/cron.zig");
 const failure_record = @import("dte/failure_record.zig");
+const check_made = @import("check_made.zig");
 const migrations = @import("dte/migrations.zig");
 const pending_dispatch = @import("dte/pending_dispatch.zig");
 const PacksMemory = @import("dte/pack_memory.zig").Memory;
@@ -164,11 +165,10 @@ pub const Options = struct {
     /// (`server.tick_count`). How many turns of its loop a step takes is
     /// then nothing a test can see.
     ticks_stand: bool = false,
-    /// Rows of before, which the database is made with: put in after
-    /// their migration, with every later one applied to them
-    /// (`migrations.migrate_kept`). Whoever gives them has held them to
-    /// the project (`check_kept.zig`).
-    kept: ?*const migrations.Kept = null,
+    /// What the run's database begins as: the project's, as its
+    /// migrations make it, with kept rows or none (`check_made.zig`). Null,
+    /// and the start makes it, as a server's first does.
+    made: ?*const check_made.Made = null,
 };
 
 /// The most files of a run that are there at once: a test gives each a
@@ -289,6 +289,9 @@ pub fn SimulationType(comptime Driver: type) type {
             const failures_path = try sim.path(".failures");
             sim.storage = try App.Storage.open(sim.db);
             errdefer sim.storage.deinit();
+            // In the place of a new database, which the migrations would
+            // make again for each run: from here it is one that is there.
+            if (sim.options.made) |made| try made.copy(sim.storage.db);
             if (sim.storage.check() != null) return error.DatabaseRefused;
             if (sim.storage.settings_begin() != null) return error.DatabaseRefused;
             // The server's once it has it: until then this start's to free.
@@ -308,12 +311,7 @@ pub fn SimulationType(comptime Driver: type) type {
                 .db_path = sim.db,
                 .now_ms = @divFloor(sim.clock.now_us, std.time.us_per_ms),
             };
-            if (sim.options.kept) |kept| {
-                const refusal = migrations.migrate_kept(sim.storage.db, &App.schema, &report, kept);
-                if (refusal != null) return error.DatabaseRefused;
-            } else {
-                if (sim.storage.migrate(&report) != null) return error.DatabaseRefused;
-            }
+            if (sim.storage.migrate(&report) != null) return error.DatabaseRefused;
             // A new one is a site's, as one that `create` makes is.
             if (sim.storage.mark_read() == .none) {
                 if (sim.storage.mark_write(.site) != null) return error.DatabaseRefused;
