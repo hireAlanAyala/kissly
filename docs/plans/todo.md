@@ -715,8 +715,33 @@ pieces up to the root, and the answer must be git's.
 - **What it is not:** it meets bad luck and cannot repeat it, so the
   simulation stays the better finder. Workers, crons, live pages and
   sessions are outside it.
+- **Second stage (the owner, 2026-12-31): the files go through `pack`,** kept
+  in the local folder `kissly dev` already uses. A worker reads each whole file
+  and an action saves its hash. That adds uploads and workers to the test, and
+  the size of a file no longer matters. The first stage stays, because there
+  every byte passes through a request, an action and a row, and is replayed.
 - **Check first:** whether a body carries a file's raw bytes, and whether an
   action may hash.
+
+## An idea, not planned: Kissly builds Kissly (the owner, 2026-12-31)
+
+What it would take for a Kissly application to run Kissly's own build,
+thought through for fun. Nothing is to be built from this.
+
+- **Two new primitives:** a file named by its content, kept beside the
+  database; and a step, a worker that runs one program in a closed folder
+  which holds only the files it declared.
+- **The shape:** the steps and what they wait for are rows, actions add and
+  finish them, workers run them. Each release builds the next one; the first
+  build is plain `zig build`.
+- **What it gives:** a failed step run again on the same files, no step done
+  twice, a live page of the build.
+- **Why not now:** the work would be in workers, which are not replayed; a
+  closed step cannot use the compiler's own cache, so saving one file would
+  be several times slower (estimated); and a broken Kissly could not build
+  its own mend.
+- **What to take from it now:** a failing step of our build, kit or benchmark
+  names its inputs by their content and keeps them.
 
 ## Two places built ahead of need (2026-12-24)
 
