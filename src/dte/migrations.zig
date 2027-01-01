@@ -898,12 +898,16 @@ const record_exists_sql =
     "SELECT count(*) FROM sqlite_master WHERE name = 'framework_migrations';";
 const record_read_sql =
     "SELECT number, name, digest, recorded_at_ms FROM framework_migrations ORDER BY number;";
+/// Each table is read once. `EXCEPT` and not a look for each object in
+/// `sqlite_master`, which has no index: the look read every object for
+/// every object, and a project of 1,000 actions has 600. A start reads
+/// this, and so does each test of `check`, several times.
 const objects_changed_sql =
     "SELECT m.type, m.name, CASE WHEN s.sql IS NULL THEN 0 ELSE 1 END " ++
     "FROM sqlite_master m LEFT JOIN framework_schema s ON s.type = m.type AND s.name = m.name " ++
     "WHERE " ++ project_objects("m.name") ++ " AND s.sql IS NOT m.sql " ++
-    "UNION ALL SELECT s.type, s.name, 2 FROM framework_schema s WHERE NOT EXISTS " ++
-    "(SELECT 1 FROM sqlite_master m WHERE m.type = s.type AND m.name = s.name) ORDER BY 1, 2;";
+    "UNION ALL SELECT type, name, 2 FROM (SELECT type, name FROM framework_schema " ++
+    "EXCEPT SELECT type, name FROM sqlite_master) ORDER BY 1, 2;";
 
 const record_create_sql =
     "CREATE TABLE framework_migrations (" ++

@@ -67,6 +67,7 @@ const check_folders = @import("check_folders.zig");
 const check_kept = @import("check_kept.zig");
 const check_names = @import("check_names.zig");
 const check_lists = @import("check_lists.zig");
+const check_made = @import("check_made.zig");
 const check_play = @import("check_play.zig");
 const check_refusal = @import("check_refusal.zig");
 const check_run = @import("check_run.zig");
@@ -76,7 +77,6 @@ const check_units = @import("check_units.zig");
 const command_error = @import("command_error.zig");
 const data_folder = @import("data_folder.zig");
 const failure_record = @import("dte/failure_record.zig");
-const migrations = @import("dte/migrations.zig");
 const protocol = @import("dte/protocol.zig");
 const repl_command = @import("repl_command.zig");
 const repl_shown = @import("repl_shown.zig");
@@ -520,7 +520,10 @@ fn run(allocator: std.mem.Allocator, arguments: *const Arguments) !Exit {
     const stdout = std.io.getStdOut().writer();
     const start = try Start.read(arena, arguments.start, stderr) orelse return .refused;
 
-    var storage = try App.Storage.init(":memory:");
+    var made = try check_made.Made.init(App.Storage);
+    defer made.deinit();
+
+    var storage = try made.storage(App.Storage);
     defer storage.deinit();
 
     const lists = try check_play.lists_read(arena, &storage) orelse return .refused;
@@ -560,7 +563,8 @@ fn run(allocator: std.mem.Allocator, arguments: *const Arguments) !Exit {
             const handlers = try std.mem.concat(arena, u8, &.{
                 check_units.environment, arguments.handlers,
             });
-            try repl.play(&written, handlers, text.read.kept);
+            const begins = if (text.read.kept) |kept| &kept.made.? else &made;
+            try repl.play(&written, handlers, begins);
         }
     }
     if (text.stopped) |*stopped| {
@@ -622,7 +626,7 @@ const Repl = struct {
         repl: *Repl,
         written: *const check_steps.Test,
         handlers: []const u8,
-        kept_file: ?*const check_kept.File,
+        made: *const check_made.Made,
     ) !void {
         assert(written.steps.len > 0);
         assert(written.steps.len <= steps_max);
@@ -630,7 +634,6 @@ const Repl = struct {
 
         try check_play.folder_empty(std.fs.cwd(), repl.data);
         const db = try data_folder.database_path(arena, repl.data);
-        const kept: ?migrations.Kept = if (kept_file) |found| found.rows() else null;
         // What a step's CALLs take is let go after it.
         var step_arena = std.heap.ArenaAllocator.init(repl.allocator);
         defer step_arena.deinit();
@@ -649,7 +652,7 @@ const Repl = struct {
             .sim = try arena.create(check_run.Simulation),
             .frames = try arena.create([failure_record.frames_size]u8),
             .calls = &calls,
-            .kept = if (kept) |*found| found else null,
+            .made = made,
             .repl = true,
         };
         var player: check_run.Play = undefined;
