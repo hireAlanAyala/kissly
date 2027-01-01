@@ -466,6 +466,7 @@ pub const Runner = struct {
         try runner.step_done(null);
         var failure = try runner.fail(index, step_at(step), "{s}", .{words.label});
         failure.note = words.note;
+        failure.held = runner.sim.call_held();
         try check_pages.failure_fill(runner, &failure);
         return failure;
     }

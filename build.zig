@@ -2221,6 +2221,7 @@ fn build_unit_tests(
         "src/annotation_get_writes.zig",
         "src/annotation_placement.zig",
         "src/annotation_zig_phases.zig",
+        "src/annotation_zig_plan.zig",
         "src/annotation_query_limit.zig",
         "src/annotation_sql.zig",
         "src/annotation_binding.zig",
