@@ -90,6 +90,30 @@ at ten saves a second. What to look at is the slowest save, when the disk stalls
 - [ ] Copies of the files: exports and backups outlive the time limit.
 - [ ] The cost, measured by our rules: saves a second and the slowest 1%.
 
+## Kept in a bucket, with copies of the database (owner, 2027-01-01)
+
+Asked: move the inputs to a bucket so that the live server stays clean, and when one is
+needed download the copy of the database from before it, with the inputs since.
+
+It fits what is above: each hour's file is finished and never changed, so it can be sent
+and then deleted on the server, and the server has a client for a bucket already
+(`src/dte/pack_cloud.zig`). Recommended, for when this is built:
+
+- **The moment before a request is the copy, then what was saved since.** The saves are
+  SQL in the log, in order. Applied to the copy they give the database of that moment
+  without running any handler, so a deployment in between does not matter. Then the one
+  request is run, by the code that answered it or by today's.
+- **Running all the inputs again is a check, and not how a database is got back.** It
+  needs the code of each moment, and begins from the oldest copy, not the newest.
+- **The log of writes cannot go before this is settled** (above): it is half of it.
+- [ ] How often a copy is made, against how long the saves since take to apply.
+- [ ] A file goes from the server only once the bucket says it holds it; a bucket that
+  does not answer fills no disk.
+- [ ] The files are encrypted before they are sent, and the bucket deletes them by the
+  same time limit.
+- [ ] A copy of the database and the saves since are also a backup for a server that is
+  lost: one design for both.
+
 ## Until then
 
 The guide says it (`../guide/failures.md`, "A wrong answer that did not fail"). What
