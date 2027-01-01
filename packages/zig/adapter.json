@@ -28,10 +28,43 @@
     "benchmark": "not written yet",
     "leave_behind": "not run, because a Zig struct takes no field at run time, and nothing a lifecycle is given can be written through: the text could only go in the file's own variable (test/leave_test.zig)"
   },
+  "refused": {
+    "says-route": {
+      "file": "src/say_nothing.zig",
+      "find": "    if (at == .route) return null;\n    return t.Message.init(.say_nothing, null, read);\n",
+      "replace": "    if (at != .route) return t.Message.init(.say_nothing, null, read);\n",
+      "message": "function with non-void return type '?context.Message' implicitly returns"
+    },
+    "says-handle": {
+      "file": "src/say_nothing.zig",
+      "find": "    return .{ .status = .ok };\n}\n\n// [render] .say_nothing",
+      "replace": "    if (ctx.data.at.len != 6) return .{ .status = .ok };\n}\n\n// [render] .say_nothing",
+      "message": "function with non-void return type 'context.HandleResult' implicitly returns"
+    },
+    "says-status": {
+      "file": "src/say_nothing.zig",
+      "find": "    return .{ .status = .ok };\n}\n\n// [render] .say_nothing",
+      "replace": "    return .{ .status = .@\"\", .keep = true };\n}\n\n// [render] .say_nothing",
+      "message": "error: identifier cannot be empty"
+    },
+    "says-error": {
+      "file": "src/throw_at.zig",
+      "find": "pub fn handle(ctx: Context, _: *t.Db) t.HandleResult {\n    if (std.mem.eql(u8, ctx.data.at, \"handle\")) _ = ctx.random.id(\"\");",
+      "replace": "pub fn handle(ctx: Context, _: *t.Db) !t.HandleResult {\n    if (std.mem.eql(u8, ctx.data.at, \"handle\")) return error.Thrown;",
+      "message": "[handle] .throw_at: a phase returns no error"
+    }
+  },
   "vectors": {
-    "param_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-adapter",
-    "random_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-adapter",
-    "query_param_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-adapter"
+    "primitives.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-vectors",
+    "row_sets.bin": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-vectors",
+    "param_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-vectors",
+    "json_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-vectors",
+    "random_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-vectors",
+    "query_param_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-vectors",
+    "registry_checksum.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-vectors",
+    "method_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-vectors",
+    "route_match_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-vectors",
+    "route_table_vectors.json": "cd \"${KIT_ORIGIN:-.}\"/../.. && ./zig/zig build test-zig-vectors"
   },
   "declared": {
     "clock": {

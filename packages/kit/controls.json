@@ -829,9 +829,89 @@
   {
     "folder": "controls/app",
     "rules": [
+      "behaviour"
+    ],
+    "fault": [
+      {
+        "file": "src/throw_at.ts",
+        "find": "  if (ctx.data.at === \"handle\") fail(\"handle\");\n",
+        "replace": ""
+      }
+    ],
+    "expect": "fails",
+    "says": "request 41 .throw_at: its answer is not the one the kit keeps"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
       "tree"
     ],
     "fault": [
+      {
+        "file": "src/say_nothing.ts",
+        "find": "ORDER BY id LIMIT 1",
+        "replace": "ORDER BY name LIMIT 1"
+      }
+    ],
+    "expect": "fails",
+    "says": "is not what the kit keeps"
+  },
+  {
+    "folder": "controls/leaves-absent",
+    "rules": [
+      "tree"
+    ],
+    "fault": [
+      {
+        "file": "src/leave_behind.ts",
+        "find": "// [route] .leave_behind\n// match POST /leave\n",
+        "replace": ""
+      },
+      {
+        "file": "src/leave_behind.ts",
+        "find": "// [prefetch] .leave_behind\n",
+        "replace": ""
+      },
+      {
+        "file": "src/leave_behind.ts",
+        "find": "// [handle] .leave_behind\n",
+        "replace": ""
+      },
+      {
+        "file": "src/leave_behind.ts",
+        "find": "// [render] .leave_behind\n",
+        "replace": ""
+      }
+    ],
+    "expect": "passes",
+    "says": "is what the kit keeps, app/project_without_leave_behind.txt"
+  },
+  {
+    "folder": "controls/leaves-absent",
+    "rules": [
+      "tree"
+    ],
+    "fault": [
+      {
+        "file": "src/leave_behind.ts",
+        "find": "// [route] .leave_behind\n// match POST /leave\n",
+        "replace": ""
+      },
+      {
+        "file": "src/leave_behind.ts",
+        "find": "// [prefetch] .leave_behind\n",
+        "replace": ""
+      },
+      {
+        "file": "src/leave_behind.ts",
+        "find": "// [handle] .leave_behind\n",
+        "replace": ""
+      },
+      {
+        "file": "src/leave_behind.ts",
+        "find": "// [render] .leave_behind\n",
+        "replace": ""
+      },
       {
         "file": "src/say_nothing.ts",
         "find": "ORDER BY id LIMIT 1",

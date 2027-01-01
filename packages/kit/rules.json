@@ -230,7 +230,7 @@
       "id": "behaviour",
       "kind": "checked",
       "class": "correctness",
-      "rule": "the kit's app, written in it, passes the shared tests: requests of the kit's own seed get the answers the kit keeps (app/answers.txt), byte for byte",
+      "rule": "the kit's app, written in it, passes the shared tests: requests of the kit's own seed get the answers the kit keeps (app/answers.txt), byte for byte; of one that failed only its class, and of the action that throws only that it failed",
       "planted": "by the kit: copies of the app with one page's words changed, and with another value saved",
       "tested": true
     },
@@ -278,7 +278,7 @@
       "id": "tree",
       "kind": "checked",
       "class": "correctness",
-      "rule": "the build's output for the kit's app equals every other adapter's: what the build reads out of its copy (operations, statuses, routes, the server's queries) is what the kit keeps (app/project.txt)",
+      "rule": "the build's output for the kit's app equals every other adapter's: what the build reads out of its copy (operations, statuses, routes, the server's queries) is what the kit keeps (app/project.txt), or, of a copy whose language cannot write leave_behind, the same without that action (app/project_without_leave_behind.txt)",
       "planted": "by the kit: one SQL text changed",
       "tested": true
     },

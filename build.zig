@@ -776,6 +776,10 @@ pub fn build(b: *std.Build) void {
             "test-zig-adapter",
             "Run the Zig sidecar's adapter over its test project (working, not official)",
         ),
+        .test_zig_vectors = b.step(
+            "test-zig-vectors",
+            "Of test-zig-adapter, the part that reads the vectors: what the kit asks file by file",
+        ),
         .test_surface = b.step(
             "test-surface",
             "Hold each SDK's calls to packages/vectors/surface.json",
@@ -1027,6 +1031,7 @@ pub fn build(b: *std.Build) void {
     build_zig_adapter(b, .{
         .cli = steps.cli,
         .test_zig_adapter = steps.test_zig_adapter,
+        .test_zig_vectors = steps.test_zig_vectors,
         .zig_adapter_app = steps.zig_adapter_app,
         .test_adapter_replay = steps.test_adapter_replay,
     }, .{
@@ -2628,6 +2633,7 @@ fn build_zig_adapter(
     steps: struct {
         cli: *std.Build.Step,
         test_zig_adapter: *std.Build.Step,
+        test_zig_vectors: *std.Build.Step,
         zig_adapter_app: *std.Build.Step,
         test_adapter_replay: *std.Build.Step,
     },
@@ -2709,28 +2715,19 @@ fn build_zig_adapter(
         steps.test_zig_adapter.dependOn(&same.step);
     }
 
-    const tests = test_add(b, .{
-        .name = "adapter-test",
-        .root_source_file = b.path(directory ++ "/test/adapter_test.zig"),
-        .target = options.target,
-        .optimize = options.optimize,
-    });
-    app.imports_add(tests.root_module, options.stdx_module);
-    for ([_][]const u8{
-        "frames",              "param_vectors", "json_vectors", "answer_vectors", "random_vectors",
-        "query_param_vectors",
-    }) |name| {
-        tests.root_module.addAnonymousImport(b.fmt("{s}.json", .{name}), .{
-            .root_source_file = b.path(b.fmt("packages/vectors/{s}.json", .{name})),
-        });
-    }
     // The tests start the program: where it is, compiled into them.
     const paths = b.addOptions();
     paths.addOptionPath("program", program.getEmittedBin());
     paths.addOptionPath("program_debug", program_debug.getEmittedBin());
-    tests.root_module.addOptions("paths", paths);
-    tests.root_module.addImport("fingerprint", app.fingerprint);
+    const tests = adapter_tests_add(b, &app, paths, .{ .name = "adapter-test" }, options);
     steps.test_zig_adapter.dependOn(&test_run(b, tests, "test-zig-adapter").step);
+    // The same program with only the tests that read the vectors: the kit
+    // runs it for each file, five times each, and the others take minutes.
+    const vectors_tests = adapter_tests_add(b, &app, paths, .{
+        .name = "adapter-vectors-test",
+        .filters = &.{ "vectors_test.", "tables_test." },
+    }, options);
+    steps.test_zig_vectors.dependOn(&test_run(b, vectors_tests, "test-zig-vectors").step);
 
     // The program beside a server: the test is the server's side.
     const serve_tests = test_add(b, .{
@@ -2751,11 +2748,10 @@ fn build_zig_adapter(
     steps.test_zig_adapter.dependOn(&serve_run.step);
 
     // The kit's app, asked what the kit asks of it. Its registry is the
-    // kit's own, copied here until `packages/kit/app` is in this branch:
-    // then this names that file, and the copy goes.
+    // kit's own.
     const kit_app = adapter_app(b, .{
         .actions = &.{directory ++ "/kit_app/src"},
-        .operations = directory ++ "/test/kit_operations.json",
+        .operations = "packages/kit/app/operations.json",
     }, options);
     const kit_tests = test_add(b, .{
         .name = "adapter-kit-app-test",
@@ -2802,6 +2798,38 @@ fn build_zig_adapter(
         refused.expect_errors = .{ .contains = words };
         steps.test_zig_adapter.dependOn(&refused.step);
     }
+}
+
+/// The adapter's tests (`packages/zig/test/adapter_test.zig`) over its test
+/// project, all of them or those a filter names.
+fn adapter_tests_add(
+    b: *std.Build,
+    app: *const build_actions.App,
+    paths: *std.Build.Step.Options,
+    which: struct { name: []const u8, filters: []const []const u8 = &.{} },
+    options: AdapterOptions,
+) *std.Build.Step.Compile {
+    const tests = test_add(b, .{
+        .name = which.name,
+        .root_source_file = b.path("packages/zig/test/adapter_test.zig"),
+        .target = options.target,
+        .optimize = options.optimize,
+        .filters = which.filters,
+    });
+    app.imports_add(tests.root_module, options.stdx_module);
+    for ([_][]const u8{
+        "frames.json",              "param_vectors.json",       "json_vectors.json",
+        "answer_vectors.json",      "random_vectors.json",      "query_param_vectors.json",
+        "primitives.json",          "row_sets.bin",             "registry_checksum.json",
+        "route_match_vectors.json", "route_table_vectors.json", "method_vectors.json",
+    }) |name| {
+        tests.root_module.addAnonymousImport(name, .{
+            .root_source_file = b.path(b.fmt("packages/vectors/{s}", .{name})),
+        });
+    }
+    tests.root_module.addOptions("paths", paths);
+    tests.root_module.addImport("fingerprint", app.fingerprint);
+    return tests;
 }
 
 /// The cross-language replay (`src/adapter_replay.zig`): the TypeScript

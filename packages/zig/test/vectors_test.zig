@@ -25,6 +25,12 @@ const vectors_built = .{
     .{ "answer_vectors.json", @embedFile("answer_vectors.json") },
     .{ "random_vectors.json", @embedFile("random_vectors.json") },
     .{ "query_param_vectors.json", @embedFile("query_param_vectors.json") },
+    .{ "primitives.json", @embedFile("primitives.json") },
+    .{ "row_sets.bin", @embedFile("row_sets.bin") },
+    .{ "registry_checksum.json", @embedFile("registry_checksum.json") },
+    .{ "route_match_vectors.json", @embedFile("route_match_vectors.json") },
+    .{ "route_table_vectors.json", @embedFile("route_table_vectors.json") },
+    .{ "method_vectors.json", @embedFile("method_vectors.json") },
 };
 
 /// The most bytes of one file of vectors.
@@ -70,22 +76,97 @@ fn hex_bytes(arena: std.mem.Allocator, hex: []const u8) []const u8 {
 
 /// The vectors of a file: of the folder KIT_VECTORS names, when it is
 /// set, and else those the build was given.
-fn document(arena: std.mem.Allocator, comptime file: []const u8) !JsonObject {
-    const text = if (std.posix.getenv("KIT_VECTORS")) |folder|
-        try std.fs.cwd().readFileAlloc(
-            arena,
-            try std.fs.path.join(arena, &.{ folder, file }),
-            vectors_size_max,
-        )
-    else inline for (vectors_built) |built| {
+pub fn document(arena: std.mem.Allocator, comptime file: []const u8) !JsonObject {
+    const text = try content_of(arena, file);
+    return (try std.json.parseFromSliceLeaky(std.json.Value, arena, text, .{})).object;
+}
+
+/// The bytes of a file of vectors.
+pub fn content_of(arena: std.mem.Allocator, comptime file: []const u8) ![]const u8 {
+    if (std.posix.getenv("KIT_VECTORS")) |folder| return std.fs.cwd().readFileAlloc(
+        arena,
+        try std.fs.path.join(arena, &.{ folder, file }),
+        vectors_size_max,
+    );
+    return inline for (vectors_built) |built| {
         const name, const content = built;
         if (comptime std.mem.eql(u8, name, file)) break @as([]const u8, content);
     } else comptime unreachable;
-    return (try std.json.parseFromSliceLeaky(std.json.Value, arena, text, .{})).object;
+}
+
+/// The frames no test here holds, because the adapter has no code that
+/// reads or writes them: workers, the actions they submit, packed files.
+/// Each comes off the list with the code. Until it is empty no command of
+/// adapter.json names frames.json: a command that left a frame out would
+/// be taken for one that reads the file whenever the kit damaged another.
+const frames_not_built = [_][]const u8{
+    "handle_render: two fields of its data are packed files",
+    "submitted_prefetch",
+    "a worker's CALL",
+    "QUERY_RESULT: a worker's query answered",
+    "QUERY_RESULT: a worker's query that did not run",
+    "handle_render's answer: every part",
+    "handle_render's answer: a file, saved under a name",
+    "handle_render's answer: a file, shown",
+    "handle_render's answer: a write, and two packed files deleted",
+    "a worker's RESULT",
+    "QUERY: a worker's db.query",
+};
+
+/// The frames the tests below hold, each by the name it is looked up by.
+const frames_held = [_][]const u8{
+    "route_prefetch: a request of two trips, its first",
+    "handle_render: one trip, with its route section",
+    "handle_render: a request's second trip",
+    "handle_render: no browser",
+    "route_prefetch's answer",
+    "handle_render's answer, rerouted",
+    "route_declined: the action's route returned null",
+    "route_declined: the action's route returned nothing",
+    "route_declined: the action's route returned an id that is none",
+    "route_declined: no route takes the request",
+    "handle_render's answer: a refusal that keeps its write",
+    "handle_render's answer: a revoke, and a sign-in after it",
+    "handle_render's answer: a read, no change",
+    "failure, threw:",
+    "failure, assertion:",
+    "failure, limit:",
+    "failure, call_unreadable:",
+    "READY: a request process",
+    "READY: a worker process",
+};
+
+test "frames.json: every frame is held by a test here, or has no code yet" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const all = try document(arena_state.allocator(), "frames.json");
+    var not_built: u32 = 0;
+    for (all.get("frames").?.array.items) |each| {
+        const name = each.object.get("name").?.string;
+        errdefer std.debug.print("the frame: {s}\n", .{name});
+        const held = named_by(&frames_held, name);
+        const waits = named_by(&frames_not_built, name);
+        try testing.expect(held <= 1);
+        try testing.expectEqual(held == 0, waits > 0);
+        not_built += @intFromBool(waits > 0);
+    }
+    const total = all.get("frames").?.array.items.len;
+    try testing.expectEqual(frames_held.len, total - not_built);
+}
+
+fn named_by(list: []const []const u8, name: []const u8) u32 {
+    var count: u32 = 0;
+    for (list) |beginning| count += @intFromBool(std.mem.startsWith(u8, name, beginning));
+    return count;
 }
 
 /// The frame whose name begins so.
 fn vector_find(arena: std.mem.Allocator, name: []const u8) !Vector {
+    // One that is looked up is on the list of those held.
+    for (frames_held) |held| {
+        if (std.mem.eql(u8, held, name)) break;
+    } else return error.TestVectorNotListed;
     const all = try document(arena, "frames.json");
     try testing.expectEqual(wire.protocol_version, all.get("protocol_version").?.integer);
     for (all.get("frames").?.array.items) |each| {
@@ -110,15 +191,20 @@ fn frame_expect(vector: *const Vector, frame: *const Frame) !void {
 const Row = struct { id: u128 };
 
 test "frames.json: a route's result, its declarations and its reads' names" {
+    try route_result_expect("route_prefetch's answer", .success);
+    try route_result_expect("handle_render's answer, rerouted", .rerouted);
+}
+
+fn route_result_expect(name: []const u8, flag: wire.ResultFlag) !void {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
 
     defer adapter.memory.clear();
 
     const arena = arena_state.allocator();
-    const vector = try vector_find(arena, "route_prefetch's answer");
+    const vector = try vector_find(arena, name);
     var frame: Frame = .{ .buffer = &frame_buffer };
-    adapter.encode.result_begin(&frame, vector.int(u64, "request_id"), .success);
+    adapter.encode.result_begin(&frame, vector.int(u64, "request_id"), flag);
     adapter.encode.route_result(
         &frame,
         vector.int(u16, "route_result.operation"),
@@ -180,6 +266,7 @@ test "frames.json: a route that declines: by its action, by its id, and by none"
     const arena = arena_state.allocator();
     for ([_][]const u8{
         "route_declined: the action's route returned null",
+        "route_declined: the action's route returned nothing",
         "route_declined: the action's route returned an id that is none",
         "route_declined: no route takes the request",
     }) |name| {
@@ -217,6 +304,57 @@ test "frames.json: a handle's answer, a page of two pieces" {
     try frame_expect(&vector, &frame);
 }
 
+test "frames.json: a refusal that keeps its write, and signs the visitor out" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    defer adapter.memory.clear();
+
+    const arena = arena_state.allocator();
+    const vector = try vector_find(arena, "handle_render's answer: a refusal that keeps its write");
+    var db: t.Db = .{};
+    db.execute(
+        vector.field_bytes(arena, "handle.writes[0].sql"),
+        .{vector.field_bytes(arena, "handle.writes[0].parameters[0].text")},
+        .{},
+    );
+    try testing.expectEqual(1, db.count);
+    var page: t.Page = .{};
+    page.html(vector.field_bytes(arena, "handle.items[0].bytes"), .{});
+    try testing.expectEqual(null, adapter.memory.refused());
+    var frame: Frame = .{ .buffer = &frame_buffer };
+    adapter.encode.result_begin(&frame, vector.int(u64, "request_id"), .success);
+    adapter.encode.handle_answer(&frame, .{
+        .status = vector.field_bytes(arena, "handle.status"),
+        .session = .sign_out,
+        .keep = true,
+        .writes = &.{.{
+            .statement = db.writes[0].statement.bytes(),
+            .rows = db.writes[0].rows,
+        }},
+        .pieces_count = page.count,
+        .pieces = adapter.memory.page[0..adapter.memory.page_used],
+    });
+    try frame_expect(&vector, &frame);
+}
+
+test "frames.json: a handle that revokes a user and signs one in" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const name = "handle_render's answer: a revoke, and a sign-in after it";
+    const vector = try vector_find(arena, name);
+    var frame: Frame = .{ .buffer = &frame_buffer };
+    adapter.encode.result_begin(&frame, vector.int(u64, "request_id"), .success);
+    adapter.encode.handle_answer(&frame, .{
+        .status = vector.field_bytes(arena, "handle.status"),
+        .session = .revoke_sign_in,
+        .user = vector.id("handle.session_user"),
+    });
+    try frame_expect(&vector, &frame);
+}
+
 test "frames.json: a failure of each class" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
@@ -242,20 +380,26 @@ test "frames.json: a failure of each class" {
     }
 }
 
-test "frames.json: the READY of a request process" {
+test "frames.json: the READY of each process" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
 
-    const vector = try vector_find(arena_state.allocator(), "READY: a request process");
-    var bytes: [wire.ready_frame_size]u8 = undefined;
-    adapter.encode.ready(&bytes, .{
-        .registry_checksum = vector.int(u32, "ready.registry_checksum"),
-        .process = vector.int(u64, "ready.process"),
-        .handlers_fingerprint = vector.id("ready.handlers_fingerprint"),
-        .build_digest = vector.id("ready.build_digest"),
-        .role = .requests,
-    });
-    try testing.expectEqualSlices(u8, vector.bytes, &bytes);
+    for ([_]struct { []const u8, wire.ProcessRole }{
+        .{ "READY: a request process", .requests },
+        .{ "READY: a worker process", .worker },
+    }) |case| {
+        const name, const role = case;
+        const vector = try vector_find(arena_state.allocator(), name);
+        var bytes: [wire.ready_frame_size]u8 = undefined;
+        adapter.encode.ready(&bytes, .{
+            .registry_checksum = vector.int(u32, "ready.registry_checksum"),
+            .process = vector.int(u64, "ready.process"),
+            .handlers_fingerprint = vector.id("ready.handlers_fingerprint"),
+            .build_digest = vector.id("ready.build_digest"),
+            .role = role,
+        });
+        try testing.expectEqualSlices(u8, vector.bytes, &bytes);
+    }
 }
 
 // The rows of a CALL's vector are read by the reader the adapter reads
@@ -268,35 +412,79 @@ const VectorRow = struct {
     image: t.Blob,
     note: ?[]const u8,
 };
-const VectorRows = struct {
-    items: []const VectorRow,
-    none: ?Row,
-};
+const CountRow = struct { count: i64 };
+const VectorRows = struct { items: []const VectorRow, none: ?Row };
+const VectorRowsOneTrip = struct { items: []const VectorRow, counted: ?CountRow };
 
-test "frames.json: a second trip's rows, a cell of every type" {
+/// A CALL of the vectors up to its args' first field after the context:
+/// its name, its request and who asks, each held to the vector.
+fn call_expect(vector: *const Vector, name: []const u8) !adapter.call.Taker {
+    const call = adapter.replay_pipe.call_read(vector.bytes) orelse return error.TestNoCall;
+    try testing.expectEqualStrings(name, call.name);
+    try testing.expectEqual(vector.int(u64, "request_id"), call.request_id);
+
+    const asked = wire.operation_context_read(call.args) orelse return error.TestNoContext;
+    var buffer: [64]u8 = undefined;
+    const Of = struct {
+        fn of(into: []u8, call_name: []const u8, field: []const u8) ![]const u8 {
+            return std.fmt.bufPrint(into, "{s}.context.{s}", .{ call_name, field });
+        }
+    };
+    try testing.expectEqual(
+        vector.int(i64, try Of.of(&buffer, name, "now_us")),
+        asked.now_us,
+    );
+    try testing.expectEqual(vector.id(try Of.of(&buffer, name, "visitor")), asked.visitor);
+    try testing.expectEqual(vector.id(try Of.of(&buffer, name, "user")), asked.user);
+    const seed = vector.field(try Of.of(&buffer, name, "seed")).string;
+    try testing.expectEqualStrings(seed, &std.fmt.bytesToHex(asked.seed, .lower));
+    try testing.expectEqual(
+        vector.id(try Of.of(&buffer, name, "dispatch_page")),
+        asked.dispatch.page,
+    );
+    try testing.expectEqual(
+        vector.int(u32, try Of.of(&buffer, name, "dispatch_order")),
+        asked.dispatch.order,
+    );
+    return .{ .bytes = call.args, .pos = wire.operation_context_size };
+}
+
+test "frames.json: a request's first trip" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
 
-    defer adapter.memory.clear();
-
     const arena = arena_state.allocator();
-    const vector = try vector_find(arena, "handle_render: a request's second trip");
-    const call = adapter.replay_pipe.call_read(vector.bytes) orelse return error.TestNoCall;
-    try testing.expectEqualStrings("handle_render", call.name);
-    try testing.expectEqual(vector.int(u64, "request_id"), call.request_id);
+    const vector = try vector_find(arena, "route_prefetch: a request of two trips, its first");
+    var taker = try call_expect(&vector, "route_prefetch");
+    const args = adapter.call.RoutePrefetch.read(&taker);
+    try testing.expect(taker.finished("route_prefetch"));
+    try testing.expectEqual(vector.int(u8, "route_prefetch.method"), args.method);
+    const path = vector.field_bytes(arena, "route_prefetch.path");
+    try testing.expectEqualStrings(path, args.target);
+    const body = vector.field_bytes(arena, "route_prefetch.body");
+    try testing.expectEqualStrings(body, args.body);
+}
 
-    // The rows are the last of the args, after the packs' length.
-    const context = wire.operation_context_read(call.args) orelse return error.TestNoContext;
-    try testing.expectEqual(vector.id("handle_render.context.visitor"), context.visitor);
+/// The args of a handle_render before its rows, held to the vector.
+fn handle_render_expect(
+    arena: std.mem.Allocator,
+    vector: *const Vector,
+    taker: *adapter.call.Taker,
+) !adapter.call.HandleRender {
+    const args = adapter.call.HandleRender.read(taker);
+    try testing.expect(!taker.short);
+    try testing.expectEqual(vector.int(u16, "handle_render.operation"), args.operation);
+    try testing.expectEqual(vector.id("handle_render.id"), args.id);
     const body = vector.field_bytes(arena, "handle_render.body");
-    const before_rows = wire.operation_context_size + 2 + 16 + 2 + 2 + 2 + body.len + 2;
-    var rows: adapter.Rows = .{ .bytes = call.args, .pos = before_rows };
-    var read: VectorRows = undefined;
-    rows.read_all(VectorRows, &.{ 2, 1 }, &read);
-    try testing.expectEqual(null, adapter.memory.refused());
+    try testing.expectEqualStrings(body, args.body);
+    try testing.expectEqualStrings("", args.packs);
+    return args;
+}
 
-    const items = read.items;
-    try testing.expectEqual(2, items.len);
+/// The cells of the first row set, each of a type, held to the vector.
+fn items_expect(arena: std.mem.Allocator, vector: *const Vector, items: []const VectorRow) !void {
+    const count = vector.int(u32, "handle_render.row_sets[0].row_count");
+    try testing.expectEqual(count, items.len);
     for (items, 0..) |item, index| {
         const cell = struct {
             fn of(a: std.mem.Allocator, row: usize, column: u8, kind: []const u8) ![]const u8 {
@@ -316,9 +504,87 @@ test "frames.json: a second trip's rows, a cell of every type" {
         const image = vector.field_bytes(arena, try cell(arena, index, 4, "blob"));
         try testing.expectEqualSlices(u8, image, item.image.bytes);
     }
-    try testing.expectEqual(null, items[0].note);
-    try testing.expectEqualStrings("x", items[1].note.?);
+}
+
+test "frames.json: a request of one trip: its route, what its reads were given, its rows" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    defer adapter.memory.clear();
+
+    const arena = arena_state.allocator();
+    const vector = try vector_find(arena, "handle_render: one trip, with its route section");
+    var taker = try call_expect(&vector, "handle_render");
+    const args = try handle_render_expect(arena, &vector, &taker);
+    try testing.expectEqual(vector.int(u8, "handle_render.method"), args.route[0]);
+    const path = vector.field_bytes(arena, "handle_render.path");
+    try testing.expectEqualStrings(path, args.route[1..]);
+
+    // What the server gave the reads is what two reads of an action's,
+    // asked with the same values, declare: the adapter compares the two.
+    const first = "handle_render.queries[0].parameters[0].text";
+    const second = "handle_render.queries[1].parameters";
+    try testing.expectEqual(2, vector.int(u8, "handle_render.query_count"));
+    var storage: t.Storage = .{};
+    _ = storage.query(Row, "X", .{stdx.parse_uuid(vector.field_bytes(arena, first)).?});
+    _ = storage.query(Row, "Y", .{
+        vector.int(i64, second ++ "[0].integer"),        null,
+        vector.field_bytes(arena, second ++ "[2].text"),
+    });
+    try testing.expectEqual(2, storage.count);
+    const given = try std.mem.concat(arena, u8, &.{
+        &.{2}, storage.asked[0].parameters(), storage.asked[1].parameters(),
+    });
+    try testing.expectEqualSlices(u8, given, args.params);
+
+    var rows: adapter.Rows = .{ .bytes = taker.bytes, .pos = taker.pos };
+    var read: VectorRowsOneTrip = undefined;
+    rows.read_all(VectorRowsOneTrip, &.{ 1, 1 }, &read);
+    try testing.expectEqual(null, adapter.memory.refused());
+    try items_expect(arena, &vector, read.items);
+    try testing.expectEqual(null, read.items[0].note);
+    const count = vector.int(i64, "handle_render.row_sets[1].rows[0].cells[0].integer");
+    try testing.expectEqual(count, read.counted.?.count);
+}
+
+test "frames.json: a second trip's rows, a cell of every type" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    defer adapter.memory.clear();
+
+    const arena = arena_state.allocator();
+    const vector = try vector_find(arena, "handle_render: a request's second trip");
+    var taker = try call_expect(&vector, "handle_render");
+    const args = try handle_render_expect(arena, &vector, &taker);
+    try testing.expectEqualStrings("", args.route);
+    try testing.expectEqualStrings("", args.params);
+    var rows: adapter.Rows = .{ .bytes = taker.bytes, .pos = taker.pos };
+    var read: VectorRows = undefined;
+    rows.read_all(VectorRows, &.{ 2, 1 }, &read);
+    try testing.expectEqual(null, adapter.memory.refused());
+
+    try items_expect(arena, &vector, read.items);
+    try testing.expectEqual(null, read.items[0].note);
+    const note = vector.field_bytes(arena, "handle_render.row_sets[0].rows[1].cells[5].text");
+    try testing.expectEqualStrings(note, read.items[1].note.?);
     try testing.expectEqual(null, read.none);
+}
+
+test "frames.json: a second trip with no visitor, of an action that reads nothing" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const vector = try vector_find(arena, "handle_render: no browser");
+    var taker = try call_expect(&vector, "handle_render");
+    const args = try handle_render_expect(arena, &vector, &taker);
+    try testing.expectEqualStrings("", args.route);
+    try testing.expectEqualStrings("", args.params);
+    var rows: adapter.Rows = .{ .bytes = taker.bytes, .pos = taker.pos };
+    var read: struct {} = undefined;
+    rows.read_all(@TypeOf(read), &.{}, &read);
+    try testing.expectEqual(null, adapter.memory.refused());
 }
 
 /// The rows of param_vectors.json compared so far.
