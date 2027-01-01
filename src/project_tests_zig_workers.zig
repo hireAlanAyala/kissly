@@ -30,6 +30,11 @@ test "zig project: a worker's run ends in the action it names, and a failed one 
     var dev = try ProjectServer.start(shell, project);
     defer dev.stop();
 
+    // A job that is not there: a status its handle chooses by an expression.
+    const missing = try dev.request(.GET, "/jobs/000000000000000000000000000000a0", null);
+    try missing.expect_ok();
+    try std.testing.expect(std.mem.indexOf(u8, missing.body, "data-framework-failure") == null);
+
     const counted = "/jobs/000000000000000000000000000000a1";
     const started = try dev.request(.POST, counted, "{\"text\":\"one two  three\"}");
     try started.expect_ok();

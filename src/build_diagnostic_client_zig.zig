@@ -45,6 +45,14 @@ pub const texts = .{
             "refusal, decide it above the write; if it is one whose writes are to stay, " ++
             "`return .{ .status = .{name}, .keep = true };`",
     },
+    .status_not_literal = error_text(
+        "a [handle] answers with a status the build cannot read",
+        "not a status written out",
+        "an action's statuses are collected from its handle's own answers, and its " ++
+            "render is held to each, so every answer writes its status out",
+        "write the status itself: `return .{ .status = .sold_out };`, or choose between " ++
+            "statuses written out: `return .{ .status = if (full) .sold_out else .ok };`",
+    ),
     .keep_without_write = error_text(
         "a [handle] says `.keep = true` beside `.ok`",
         "nothing to keep",

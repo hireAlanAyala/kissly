@@ -2368,10 +2368,12 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
                     null,
                     adapter.comment_prefix,
                 );
-                break :statuses extract_statuses_from_handle(
+                var read = extract_statuses_from_handle(
                     function.body.text(content),
                     adapter.handle_patterns,
                 );
+                try annotation_placement.statuses_chosen(allocator, content, &ann, &read);
+                break :statuses read;
             },
             .sidecar => statuses: {
                 var code = try handle_checks.handle_read(

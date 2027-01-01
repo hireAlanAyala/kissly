@@ -75,6 +75,7 @@ pub fn check(
         .execute => {
             try reader.writes_check();
             reader.refusals_check();
+            try reader.statuses_check();
         },
         .translate => try reader.params_check(),
         .worker => try reader.reads_check(),
@@ -447,6 +448,18 @@ const Reader = struct {
         return sql.rows_form(sql.statement_read(text));
     }
 
+    /// A status that no answer writes out, nor chooses between statuses
+    /// written out, is one the build cannot read: the render is not held
+    /// to it, and the server would refuse it when it is answered.
+    fn statuses_check(reader: *const Reader) error{OutOfMemory}!void {
+        const tree = reader.tree;
+        var names = std.ArrayList([]const u8).init(reader.arena);
+        for (try status_values(reader.arena, tree, reader.declaration)) |value| {
+            if (status_branches(tree, value, &names) catch return error.OutOfMemory) continue;
+            reader.refuse(.status_not_literal, tree.nodeToSpan(value), "");
+        }
+    }
+
     fn refuse(
         reader: *const Reader,
         kind: diagnostic.Kind,
@@ -460,6 +473,92 @@ const Reader = struct {
         }));
     }
 };
+
+/// The statuses a [handle]'s answers choose by an expression, each branch
+/// of it a status written out: `.status = if (full) .sold_out else .ok`,
+/// or a `switch` of such. A status alone, `.status = .ok`, is read as text
+/// (`scanner.extract_statuses_from_handle`), and is among these too.
+pub fn statuses_chosen(
+    arena: std.mem.Allocator,
+    source: []const u8,
+    handle: *const Annotation,
+) error{OutOfMemory}![]const []const u8 {
+    assert(handle.phase == .execute);
+    const function = switch (handle.binding) {
+        .function => |function| function,
+        .none, .skipped, .refused => return &.{},
+    };
+    var tree = try Ast.parse(arena, try arena.dupeZ(u8, source), .zig);
+    defer tree.deinit(arena);
+
+    if (tree.errors.len > 0) return &.{};
+    const declaration = function_find(&tree, function.body.start) orelse return &.{};
+    var names = std.ArrayList([]const u8).init(arena);
+    for (try status_values(arena, &tree, declaration)) |value| {
+        const before = names.items.len;
+        // One that is not read is refused (`Reader.statuses_check`).
+        if (!try status_branches(&tree, value, &names)) names.shrinkRetainingCapacity(before);
+    }
+    // The tree goes; the names stay.
+    for (names.items) |*name| name.* = try arena.dupe(u8, name.*);
+    return names.items;
+}
+
+/// The value of each `.status = <value>` of a struct written in the
+/// function's own code.
+fn status_values(
+    arena: std.mem.Allocator,
+    tree: *const Ast,
+    declaration: Node.Index,
+) error{OutOfMemory}![]const Node.Index {
+    var values = std.ArrayList(Node.Index).init(arena);
+    for (0..tree.nodes.len) |index| {
+        const node: Node.Index = @intCast(index);
+        var buffer: [2]Node.Index = undefined;
+        const fields = tree.fullStructInit(&buffer, node) orelse continue;
+        if (!own_code(tree, declaration, node)) continue;
+        for (fields.ast.fields) |value| {
+            const name = tree.tokenSlice(tree.firstToken(value) - 2);
+            if (std.mem.eql(u8, name, "status")) try values.append(value);
+        }
+    }
+    return values.items;
+}
+
+/// Whether `value` is a status written out, or chooses between such by an
+/// `if` with an `else` or by a `switch`: each is added to `names`.
+fn status_branches(
+    tree: *const Ast,
+    value: Node.Index,
+    names: *std.ArrayList([]const u8),
+) error{OutOfMemory}!bool {
+    switch (tree.nodes.items(.tag)[value]) {
+        .enum_literal => {
+            const text = tree.tokenSlice(tree.nodes.items(.main_token)[value]);
+            const quoted = std.mem.startsWith(u8, text, "@\"");
+            try names.append(if (quoted) text[2 .. text.len - 1] else text);
+            return true;
+        },
+        .grouped_expression => {
+            return status_branches(tree, tree.nodes.items(.data)[value].lhs, names);
+        },
+        .if_simple, .@"if" => {
+            const chosen = tree.fullIf(value).?;
+            if (chosen.ast.else_expr == 0) return false;
+            return try status_branches(tree, chosen.ast.then_expr, names) and
+                try status_branches(tree, chosen.ast.else_expr, names);
+        },
+        .@"switch", .switch_comma => {
+            const chosen = tree.fullSwitch(value).?;
+            for (chosen.ast.cases) |case| {
+                const prong = tree.fullSwitchCase(case).?;
+                if (!try status_branches(tree, prong.ast.target_expr, names)) return false;
+            }
+            return chosen.ast.cases.len > 0;
+        },
+        else => return false,
+    }
+}
 
 /// Whether the node is in the function's body, and not in a function
 /// declared there.
@@ -855,6 +954,35 @@ fn refusals_expect(source: []const u8, expected: []const Refused) !void {
 fn handle_source(comptime body: []const u8) []const u8 {
     return "// [handle] .get_a\npub fn handle(ctx: C, db: *t.Db) t.HandleResult {\n" ++
         body ++ "\n}\n\n";
+}
+
+test "statuses: one chosen by an expression is read when each branch is written out" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const source = comptime handle_source(
+        "    if (a) return .{ .status = .gone };\n" ++
+            "    if (b) return .{ .status = if (c) .full else\n" ++
+            "        (if (d) .late else .@\"error\") };\n" ++
+            "    return .{ .keep = true, .status = switch (e) {\n" ++
+            "        .x => .one,\n        else => .two,\n    } };",
+    );
+    var diagnostics: Diagnostics = .{};
+    var annotations = std.ArrayList(Annotation).init(arena);
+    _ = try scanner.file_scan(arena, &diagnostics, 0, source, "src/a.zig", &annotations);
+    const names = try statuses_chosen(arena, source, &annotations.items[0]);
+    try testing.expectEqual(6, names.len);
+    for (names, [_][]const u8{ "gone", "full", "late", "error", "one", "two" }) |name, expected| {
+        try testing.expectEqualStrings(expected, name);
+    }
+    try refusals_expect(source, &.{});
+
+    // What is not written out, whole or in a branch, is refused where it is.
+    inline for (.{ "chosen", "if (c) .full else other", "if (c) .full", "pick(c)" }) |value| {
+        const refused = comptime handle_source("    return .{ .status = " ++ value ++ " };");
+        try refusals_expect(refused, &.{.{ .status_not_literal, value, "" }});
+    }
 }
 
 test "write rows: a write that can miss says them, in the third argument" {
