@@ -687,26 +687,26 @@ refused to judge, as it should; the failures themselves are not explained.
 
 ## Sidecars: one that can be used first, then finished (owner, 2026-12-31)
 
-"Can we get some MVP and defer the thorough", and then: "Finish the kit and
-Zig. Just go easier on the attackers." So each part gets its tests and one or
-two planted faults, and no attacker until someone uses a sidecar. The MVP: `kissly dev` on the
-first app in Zig; its pages, a form and a button work in a browser; the
-process sleeps when idle; the kit is run on it once.
+"Can we get some MVP and defer the thorough", and that evening: "we are going
+a bit too deep for my liking still. Let's recalibrate." So the Zig sidecar
+and the kit are stopped where they are, and one small thing comes next.
 
-**Next, Zig,** in this order:
+**Next, Zig, and nothing more:** `kissly dev` on the first app in Zig, with a
+page, a form and a button that work in a browser. The branch is `zig-sidecar`:
+it gives the answers TypeScript gives to 378 recorded CALLs, and the server
+cannot start it yet. Left: the loop that serves live, main taken in, the three
+commands (`build`, `dev`, `start`), and the try in a browser.
 
-- [ ] Live pages; workers (their shape goes to the owner first); crons.
-- [ ] An action's file that refuses the start when a setting is missing.
-- [ ] Compiler messages and stacks that name the developer's own file, in
-  this repository's builds too.
-- [ ] `.zon` imports, `@embedFile` outside `src/`, and a print whose text is
-  in another file.
+**Later, each when somebody needs it:**
 
-**Next, the kit.** Its report says NOT CHECKED for each until then:
-
-- [ ] `memory`: 60,000 requests, and the process's own memory and swap must
-  settle; counted in requests and not in time; two apps that leak must fail.
-- [ ] `behaviour`, `tree`, `everything`, `one-list`.
+- [ ] Zig: live pages, workers, crons, packed files, revoking a user, an
+  action that runs another, the line of a failure, `kissly new` and `check`.
+- [ ] Zig: compiler messages and stacks that name the developer's own file;
+  `.zon` imports, `@embedFile` outside `src/`, and a print whose text is in
+  another file.
+- [ ] The kit: `everything`, an app that uses each thing once.
+- [ ] TypeScript: a route parameter that is not in the match line is refused
+  by the build, as in Zig.
 
 **Problems found on the way, not mended:**
 
@@ -771,6 +771,18 @@ pieces up to the root, and the answer must be git's.
   `replay --all`. One that none of the three sees is a gap to close.
 - **Check first:** whether a body carries a file's raw bytes, and whether an
   action may hash.
+
+## Running actions in a disturbed order: tried, not built (2026-12-31)
+
+A prototype of `check` let time pass, repeated actions and mixed two people's
+steps, to find mistakes that lie between two actions. On 24 such mistakes it
+found none, and neither did today's `check`. Nothing in the applications
+notices the harm, so more orders do not help. Asserts do: with many more of
+them today's `check` went from 2 to 11 of 40. An agent that reads the code
+found 16 to 18 of 21 in three minutes.
+
+- **Look again when** asserts notice such mistakes and random requests still
+  miss them.
 
 ## Our own tools as Kissly applications (the owner, 2026-12-31)
 
