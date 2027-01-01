@@ -124,6 +124,28 @@ pub fn text_trimmed(sql: []const u8) []const u8 {
     return if (trimmed.len == 0) sql else trimmed;
 }
 
+/// Whether `rest`, what SQLite left of a text after its first statement,
+/// holds anything but white space, semicolons and comments. SQLite runs
+/// none of it and says nothing, so a caller that does not ask loses a
+/// statement in silence. A comment with no end runs to the end of the
+/// text, as SQLite reads it.
+pub fn text_goes_on(rest: []const u8) bool {
+    assert(rest.len <= proto.sql_max);
+    var at: usize = 0;
+    while (at < rest.len) {
+        const after = rest[at..];
+        if (std.mem.indexOfScalar(u8, " \t\n\r\x0c;", after[0]) != null) {
+            at += 1;
+        } else if (std.mem.startsWith(u8, after, "--")) {
+            at += (std.mem.indexOfScalar(u8, after, '\n') orelse return false) + 1;
+        } else if (std.mem.startsWith(u8, after, "/*")) {
+            at += 2 + (std.mem.indexOf(u8, after[2..], "*/") orelse return false) + 2;
+        } else return true;
+    }
+    assert(at == rest.len);
+    return false;
+}
+
 pub const StatementCache = struct {
     kept: Kept = .{},
     /// A statement that is not kept, while it runs.
