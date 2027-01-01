@@ -313,6 +313,13 @@ const cases = [_]Case{
     effect_ts("Current_Time", .sql_clock_read),
     effect_ts("random()", .sql_randomness_drawn),
     effect_ts("randomblob(16)", .sql_randomness_drawn),
+    // A date function asks the clock when it is given no time.
+    effect_ts("unixepoch()", .sql_clock_read),
+    effect_ts("strftime('%s', 'now')", .sql_clock_read),
+    effect_ts("julianday('NOW')", .sql_clock_read),
+    effect_ts("strftime('%Y')", .sql_clock_read),
+    effect_zig("date()", .sql_clock_read),
+    effect_zig("datetime('now', '-1 day')", .sql_clock_read),
     effect_zig("CURRENT_TIMESTAMP", .sql_clock_read),
     effect_zig("current_date", .sql_clock_read),
     effect_zig("Current_Time", .sql_clock_read),
@@ -424,7 +431,7 @@ test "queries: SQL the server runs is not refused" {
             "WHERE state = ?1\", ['s'])"),
         prefetch("db.queryAll(\"SELECT seq FROM sqlite_sequence\", [])"),
         prefetch("db.queryAll(\"SELECT value ->> '$.a' FROM json_each(?1)\", [ctx.data.a])"),
-        prefetch("db.query(\"SELECT abs(-2), format('%d', ?1), unixepoch()\", [1])"),
+        prefetch("db.query(\"SELECT abs(-2), format('%d', ?1), unixepoch(?1)\", [1])"),
         prefetch("db.queryAll(`WITH RECURSIVE n (x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n " ++
             "WHERE x < 5) SELECT x, row_number() OVER (ORDER BY x DESC) FROM n`, [])"),
         prefetch("db.queryAll(\"SELECT id FROM orders WHERE id = :id AND total = @t\", [1, 2])"),
@@ -437,7 +444,11 @@ test "queries: SQL the server runs is not refused" {
         handle("db.execute(\"UPDATE lines SET n = n + 1 FROM orders " ++
             "WHERE orders.id = order_id\", [], { rows: \"any\" })"),
         worker("db.queryAll(\"SELECT id FROM orders WHERE id = ?1\", [ctx.id])"),
+        // A date function given a time.
+        prefetch("db.queryAll(\"SELECT id FROM orders WHERE total > " ++
+            "strftime('%s', ?1) AND state <> date(?1, 'unixepoch')\", [1])"),
         // A worker's run is not run again.
+        worker("db.query(\"SELECT unixepoch() AS at\", [])"),
         worker("db.queryAll(\"SELECT id, CURRENT_DATE FROM orders ORDER BY random()\", [])"),
         // No table in it.
         prefetch("db.query(\"SELECT ?1 AS asked\", [ctx.id])"),
@@ -522,6 +533,37 @@ test "queries: Zig SQL of several pieces, lines or a constant is held to the tab
             worker_head ++ "    _ = db.query(Row, by_id, .{ctx.id});\n}\n",
     });
     try testing.expectEqual(@as(u32, 0), built.diagnostics.errors_total);
+}
+
+// A Zig name is followed to a `const` at the top of its file and no
+// further. Taken for another's, the wrong statement would be checked.
+test "queries: a Zig constant of another function is not taken for the one that runs" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const handle_head = "// [handle] .place_order\n" ++
+        "pub fn handle(ctx: C, db: *t.Db) t.HandleResult {\n";
+    const handle_tail = "    db.execute(add, .{ctx.id}, .{});\n" ++
+        "    return .{ .status = .ok };\n}\n";
+    const wrong = "\"INSERT INTO ordrs (id) VALUES (?1)\"";
+    // Of another function, and a `var` of the file: neither is what runs.
+    for ([_][]const u8{
+        "fn other() void {\n    const add = " ++ wrong ++ ";\n    _ = add;\n}\n",
+        "var add: []const u8 = " ++ wrong ++ ";\n",
+    }) |before| {
+        const source = try std.mem.concat(arena, u8, &.{ before, handle_head, handle_tail });
+        var built = try build(arena, .{ .path = "src/send.zig", .source = source });
+        const text = try built.text(arena);
+        errdefer std.debug.print("{s}\n{s}", .{ source, text });
+        try testing.expect(std.mem.indexOf(u8, text, "ordrs") == null);
+    }
+    // The file's own is what runs, so its mistake is said.
+    const source = try std.mem.concat(arena, u8, &.{
+        "const add = " ++ wrong ++ ";\n", handle_head, handle_tail,
+    });
+    var built = try build(arena, .{ .path = "src/send.zig", .source = source });
+    try testing.expect(std.mem.indexOf(u8, try built.text(arena), "ordrs") != null);
 }
 
 test "queries: what another check refuses is said once" {

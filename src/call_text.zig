@@ -123,6 +123,7 @@ pub fn ProjectType(comptime App: type) type {
         pub const prefetch_keys = App.prefetch_keys;
 
         pub fn role(operation: Operation) Role {
+            @setEvalBranchQuota(project_shapes.branches_max);
             switch (operation) {
                 inline else => |comptime_operation| {
                     if (!App.handler_dispatch.is_sidecar_operation(comptime_operation)) {

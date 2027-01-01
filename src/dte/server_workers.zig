@@ -1294,7 +1294,7 @@ pub fn ServerWorkersType(comptime App: type, comptime Server: type) type {
         /// Why a run failed, in the words its failure action is given.
         fn cause_said(cause: failure_record.Cause) []const u8 {
             return switch (cause) {
-                .worker_failed => "it threw",
+                .worker_failed => "it stopped with an error",
                 .sidecar_assertion => "an assertion failed",
                 .sidecar_limit => "its SDK refused a limit at the call",
                 .sidecar_call_unreadable => "its SDK could not read its CALL",

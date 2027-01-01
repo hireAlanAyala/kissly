@@ -7,6 +7,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 const protocol = @import("protocol");
 
+const branches = @import("branches.zig");
 const encode = @import("encode.zig");
 const memory = @import("memory.zig");
 const statement = @import("statement.zig");
@@ -87,6 +88,7 @@ pub fn QueriesType(comptime Prefetch: type) type {
 /// The fields of a prefetch's struct, each a read: refused in words when
 /// one is not.
 pub fn prefetch_fields(comptime Prefetch: type) []const std.builtin.Type.StructField {
+    @setEvalBranchQuota(branches.action_max);
     if (@typeInfo(Prefetch) != .@"struct") {
         @compileError("a prefetch's rows are a struct, a field for each read, " ++
             "`pub const Prefetch = struct { item: ?ItemRow };`; this is " ++ @typeName(Prefetch));

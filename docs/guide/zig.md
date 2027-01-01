@@ -194,6 +194,14 @@ fn document_write(buffer: []u8, items: []const ItemRow) ![]const u8 {
 function's own test is a `test` in its file, and `.framework` names the command:
 `unit_tests = zig test src/price.zig`.
 
+## A large project
+
+Your actions are compiled, so a build takes longer and more memory with each of
+them. A project may have 1,000. One of 1,000 ordinary actions was measured once,
+on a desktop computer that was busy with other work: `kissly build` took about six
+minutes and **4.5 GB of memory**, and with 100 actions two minutes and 1 GB. So the
+machine that builds may need more memory than your server does.
+
 ## Workers, crons and packed files
 
 What each is for is in [workers](workers.md), [cron](cron.md) and

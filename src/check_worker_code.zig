@@ -325,13 +325,14 @@ pub const Runs = struct {
             _ = linux.waitpid(pid, &status, 0);
         }
 
-        const deadline = std.time.milliTimestamp() + standin_limit_ms;
+        // A clock nobody sets, as in `check_worker_standin.zig` (`timer_ms`).
+        var timer = try std.time.Timer.start();
         while (true) {
             var fds = [_]posix.pollfd{
                 .{ .fd = to_check[0], .events = posix.POLL.IN, .revents = 0 },
             };
-            const left = deadline - std.time.milliTimestamp();
-            if (left <= 0) return error.StandinNeverEnded;
+            const left = standin_limit_ms -| timer.read() / std.time.ns_per_ms;
+            if (left == 0) return error.StandinNeverEnded;
             if (try posix.poll(&fds, @intCast(@min(left, 1000))) == 0) continue;
             var frame_header: [5]u8 = undefined;
             standin.fd_read(to_check[0], &frame_header) catch return error.StandinEnded;

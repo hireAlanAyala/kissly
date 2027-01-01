@@ -77,7 +77,7 @@ Writes and workers under `handle` are that action's own. Those of the
 actions under `ran` stand under `ran`, each with its action's name.
 
 When an action fails, the line of the phase that failed says how:
-`render    it threw`. When no one phase failed, the line is `failed`: a
+`render    it stopped with an error`. When no one phase failed, the line is `failed`: a
 write the table refused, a process that ended. An action that failed made
 no write. `(no action took it)` is a request that its route declined: it
 returned null.

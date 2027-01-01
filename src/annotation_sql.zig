@@ -438,6 +438,21 @@ fn argument_read(content: []const u8, from: usize, end: usize, line_comment: []c
 /// comments after it, read by `literal_read`. `error.NotLiteral` for
 /// anything else: a constant, strings joined with `+`, a tagged
 /// template, a call, no argument.
+///
+/// **A constant is refused and never traced back to its value** (owner,
+/// 2026-12-22, and again 2027-01-01). To take `db.query(SQL, ...)` the
+/// build would decide which `SQL` the name means where it stands, in a
+/// language it does not compile: one of the file, one that hides it in the
+/// function or a block, a `let` given another value, a parameter, one of
+/// another file. Refused wrongly, a developer sees an error and writes the
+/// SQL at the call. Traced wrongly, the build checks one statement and
+/// another runs, and says nothing: the promise that SQL is checked before
+/// it runs is broken by the check itself. The tests "a constant is refused
+/// whatever it holds" have each of these.
+///
+/// A Zig constant is followed (`constant_find` in
+/// `annotation_zig_phases.zig`): only one at the top of the file, as Zig
+/// does not compile a file where another declaration hides it.
 pub fn argument_sql(
     content: []const u8,
     argument: Argument,
@@ -1015,6 +1030,46 @@ pub fn rows_form(statement: Statement) ?[]const u8 {
         // (`handle_sql_not_write`).
         .replace, .select, .values, .other => null,
     };
+}
+
+/// Whether a write whose rows are to be said (`rows_form`) is most likely
+/// meant to change one: a guess, for the line an error shows. One that may
+/// rightly find nothing to do, or more than a row, is not.
+pub fn rows_one(text: []const u8) bool {
+    const statement = statement_read(text);
+    if (statement.with) return false;
+    return switch (statement.verb) {
+        .update, .delete => true,
+        .insert => statement.upsert and statement.rows == .one and
+            std.ascii.indexOfIgnoreCase(text, "DO NOTHING") == null,
+        .replace, .select, .values, .other => false,
+    };
+}
+
+/// The longest SQL an error's line of code shows whole.
+const shown_max = 100;
+
+/// SQL as an error's line of code shows it: `written`, as the file has it,
+/// or, when that is over a line or long, the words it begins with.
+pub fn shown(
+    arena: std.mem.Allocator,
+    written: []const u8,
+    text: []const u8,
+) error{OutOfMemory}![]const u8 {
+    const line = std.mem.indexOfScalar(u8, written, '\n') == null;
+    if (line and written.len <= shown_max) return written;
+    var tokens: SqlTokens = .{ .sql = text };
+    var end: usize = 0;
+    // `INSERT OR IGNORE INTO orders`: as many words name what is written.
+    for (0..5) |_| {
+        const token = tokens.next() orelse break;
+        if (token.kind != .word) break;
+        end = tokens.pos;
+    }
+    if (end == 0) return "sql";
+    const words = std.mem.trim(u8, text[0..end], &std.ascii.whitespace);
+    if (std.mem.indexOfScalar(u8, words, '\n') != null) return "sql";
+    return std.fmt.allocPrint(arena, "\"{s} ...\"", .{words});
 }
 
 // =====================================================================

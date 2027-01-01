@@ -21,7 +21,7 @@ around it:
 | What runs inside the turn | its own code, with a limit on all of it | the developer's SQL and `handle` | one slow query stops every visitor, with no limit. A `handle` that hangs holds up every other write until its limit, 5 seconds | `database-guarantees.md`, 13 |
 | Changes in one trip | thousands | one | nothing wrong, only slower | todo.md, "Writes: several in one trip" |
 | Reads | in the same order as the writes | beside the writes | nothing wrong: a read sees the state before or after a save, never half of one, and decides nothing | nowhere: wanted |
-| What is kept of a change that went well | the request itself: the newest in its log, 1,024 of them, and every one with its `--aof-file` | what it saved, as SQL in `<db>.wal`. The request and the rows it was decided from are kept for a failure, or under `dev` | an answer that was wrong, and no failure, cannot be given to the handlers again | todo.md, "may a live site keep its recent successful requests" |
+| What is kept of a change that went well | the request itself: the newest in its log, 1,024 of them, and every one with its `--aof-file` | what it saved, as SQL in `<db>.wal`. The request and the rows it was decided from are kept for a failure, or under `dev` | an answer that was wrong, and no failure, cannot be given to the handlers again | `../plans/recent-requests.md` |
 | Damage on the disk | found by checksums, and mended from another replica | one machine; SQLite's pages carry no checksum of ours | damage is found late or never, and only a backup mends it | not designed |
 
 What is left to do about each: `../plans/todo.md`, "The commit, beside
@@ -184,6 +184,16 @@ With multiple writers against a shared remote DB, the stale-read risk is the sam
 TigerBeetle batches IO submissions and completions through io_uring, processing multiple operations per syscall. The IO layer is designed for high-throughput concurrent replication traffic.
 
 We use epoll with one-at-a-time completions. Each connection has at most one pending recv or send. This is sufficient for an HTTP server where each connection processes one request at a time. No batching needed.
+
+## Faults they mended and we kept
+
+71 of our files began as TigerBeetle's, all from their commit 5d934474e of 2026-02-21. They have mended 64 faults in those files since, up to their aea893f02 of 2026-12-18. 18 of those were still in ours on 2026-12-30. All are taken (#217, and the change of 2027-01-01) but these:
+
+- **macOS: a client that resets its connection before it is accepted can stop the server** (their 0744e0ec8; ours is `set_tcp_options` in `src/dte/io.zig`, and the accept in `src/dte/io/darwin.zig`). Nothing is done for macOS now, and nobody runs a site on it. Linux does not answer so: a reset connection is accepted, and its first receive fails. To take before macOS counts again.
+- **macOS: a malformed program file stops the process that reads it** (744e8fe1f, `parse_macho`) and **a temporary copy of the program is left behind** (ab3a2765d, macOS and Windows), both in `src/dte/multiversion.zig`. Nothing of ours calls either. To take with the code's first caller.
+- **Their ban of the standard library's number parser** (part of e544c610d). Their strict `stdx.parse_int` is taken, and is used in every file that began as theirs. The ban is not: some 240 places of ours parse a number with the standard library's. Nearly all read digits that were checked just before, or what a program of ours or the system wrote. The rest read a person's own words (a setting in `.framework`, an argument of `benchmark`), where `1_000` taken as a thousand does no harm. What a request holds has its digits checked first. Underscores stay allowed in a flag, as in theirs: `--port=3_000`.
+
+Two are taken with a difference. The devhub's timed build has a cache of its own, and not a global one (d43981ed6): ours holds the dependencies, and their download would be timed. And the mirrors of Zig were mended by us in another way, before: four sources in turn, on Windows too.
 
 ## Testing tools taken over, and those left there
 

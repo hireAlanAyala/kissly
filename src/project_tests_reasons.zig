@@ -70,7 +70,7 @@ test "scaffolded project: why a query did not run and a route declined is told w
     // says, and the failure action writes that into the item.
     const query = "{\"id\":\"" ++ item_id ++ "\",\"mode\":\"query\"}";
     try (try dev.request(.POST, "/stamp", query)).expect_ok();
-    try dev.wait_until_log_count("it threw, at src/stamp_item.ts:14:", 1);
+    try dev.wait_until_log_count("it stopped with an error, at src/stamp_item.ts:14:", 1);
     try dev.wait_until_log_count("; saved: nothing; cause: " ++ query_said, 1);
     try dev.wait_until_body(.GET, "/", "reason:db.query: integer overflow: SELECT abs(");
     try dev.wait_until_body(.GET, "/", "(at src/stamp_item.ts:14:");

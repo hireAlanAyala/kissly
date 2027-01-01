@@ -14,6 +14,53 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   changed the tables now takes one look at them, not one for each table. Tests that begin from
   kept rows are given copies too: the later migrations run on a kept file's rows once.
 
+- [#274](https://github.com/hireAlanAyala/kissly/pull/274)
+
+  Two statements in one call are refused when they run too, and not only by the build. SQLite
+  runs the first and says nothing of the second, so a write after a `;` was lost in silence
+  where the build could not read the SQL. In the reference shop's server, a read that fails is
+  no more taken for a row that is not there, and a whole number past SQLite's no more stops it.
+
+- [#273](https://github.com/hireAlanAyala/kissly/pull/273)
+
+  A Zig project of more than about 35 actions builds. It stopped in the compiler, with an
+  error from inside Kissly (`evaluation exceeded 1000 backwards branches`), though a project
+  may have 1,000. What a build of that size takes is in the guide to Zig.
+
+- [#271](https://github.com/hireAlanAyala/kissly/pull/271)
+
+  The rest of the faults TigerBeetle mended after we copied its files, each taken or refused with
+  its reason (`docs/internal/decision-divergences.md`).
+
+  - `create` and `start` refuse a data folder inside the project also when the server's file was
+    replaced just after it was started, as a build or a deployment does. The data could be made
+    where the next deployment deletes it.
+  - A flag's number with a zero before it is refused and says so: `--port=03000`.
+  - The file of a `trace` can be written by the server's user alone, whatever the umask. Others
+    can still read it.
+  - `check` holds its time limits for a worker's code by a clock nobody sets. The time of day
+    changed during a run could end it early, or have it waited for much longer. `dev` does the
+    same for `--timeout` and for saying that handlers are slow to start.
+  - `benchmark --against` builds the earlier version also when Kissly was updated after it was
+    started. It ended with `error: FileNotFound`.
+
+- [#268](https://github.com/hireAlanAyala/kissly/pull/268)
+
+  The build refuses in a Zig project what it refuses in TypeScript, and a failure's words are
+  for both.
+
+  - May stop a build that passed, in Zig: a list with no `LIMIT`, or one that is not a number;
+    `INSERT OR REPLACE`; SQL that is too long; fewer or more values than the SQL has parameters;
+    the clock, randomness, a wait, the disk or the network in a handler's own code; a packed
+    file deleted outside a handle. The rules on SQL hold for Rust too, but the count of values.
+  - May stop a build that passed, in every language: `unixepoch()`, `date('now')` and the like
+    in an action's SQL. The server refused them already, each time they ran. A worker's query
+    may ask the time.
+  - A failure at run time is said in words for any language: "it stopped with an error", not
+    "it threw".
+  - A write that does not say its rows is shown again as you wrote it, with the option added.
+  - A misspelt status is one error, at the word in the handle, with the place of the render's.
+
 - [#266](https://github.com/hireAlanAyala/kissly/pull/266)
 
   What writing the Rust adapter found missing, for whoever writes the next one.
@@ -176,7 +223,6 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     name a file with all of it, kept a day.
   - Still NOT CHECKED, and deferred: memory over a long run, the app's shared tests, two
     languages' builds compared, workers and live pages in the app, the one list of names.
-
 
 - [#251](https://github.com/hireAlanAyala/kissly/pull/251)
 

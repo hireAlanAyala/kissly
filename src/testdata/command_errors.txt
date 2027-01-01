@@ -78,7 +78,7 @@ exit 1
 
 $ kissly failures one.failures 0123456789abcdef0123456789abcdef
 reference         0123456789abcdef0123456789abcdef
-error[sidecar_failed]: (1): it threw
+error[sidecar_failed]: (1): it stopped with an error
   --> src/pay.ts:31:11
   = saved: nothing
   = cause: [handle] .pay: no card

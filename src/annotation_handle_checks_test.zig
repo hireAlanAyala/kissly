@@ -34,6 +34,8 @@ const TestHandle = struct {
     /// The file as the build's text checks have it.
     code: []const u8,
     statuses: StatusSet,
+    /// The lines of code the errors show.
+    help: std.heap.ArenaAllocator,
 
     fn init(content: []const u8) !TestHandle {
         return init_checked(content, .{});
@@ -56,6 +58,7 @@ const TestHandle = struct {
             .diagnostics = .{},
             .files = .{.{ .path = test_path, .content = source }},
             .statuses = .{},
+            .help = std.heap.ArenaAllocator.init(allocator),
         };
         errdefer handle.deinit();
         _ = try scanner.scan_file_content(
@@ -89,7 +92,14 @@ const TestHandle = struct {
             }
             handle_checks.refusal_after_write_check(&handle.diagnostics, ann, content, &code);
             if (checks.rows) {
-                handle_checks.write_rows_check(&handle.diagnostics, ann, content, &code, "//");
+                try handle_checks.write_rows_check(
+                    &handle.diagnostics,
+                    handle.help.allocator(),
+                    ann,
+                    content,
+                    &code,
+                    "//",
+                );
             }
             handle.statuses = handle_checks.handle_statuses(
                 &handle.diagnostics,
@@ -103,6 +113,7 @@ const TestHandle = struct {
     }
 
     fn deinit(handle: *TestHandle) void {
+        handle.help.deinit();
         for (handle.annotations.items) |ann| {
             std.testing.allocator.free(ann.operation);
             std.testing.allocator.free(ann.file);
@@ -778,6 +789,53 @@ test "sql: a constant, a join, a template with ${}, a tag or a call is refused a
         .{ .kind = .sql_not_literal, .line = 16, .column = 14 },
         .{ .kind = .sql_not_literal, .line = 17, .column = 14 },
         .{ .kind = .sql_not_literal, .line = 18, .column = 14 },
+    });
+}
+
+// Why none is traced back to its value: `annotation_sql.argument_sql`. Each
+// of these has a constant of good SQL in reach, and in most of them
+// another text would run.
+test "sql: a constant is refused whatever it holds" {
+    const top = "const SQL = \"SELECT id FROM t WHERE id = ?1\";\n";
+    const head = "// [prefetch] .t\n" ++
+        "export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {\n";
+    const tail = "  return { a: db.query(SQL, [ctx.id]) };\n}\n";
+    const cases = [_]struct { source: []const u8, line: u32 }{
+        // It is what runs, and is refused all the same.
+        .{ .source = top ++ head ++ tail, .line = 4 },
+        // One of the function hides it.
+        .{ .source = top ++ head ++ "  const SQL = pick(ctx);\n" ++ tail, .line = 5 },
+        // A `let`, given another value before it runs.
+        .{
+            .source = "let SQL = \"SELECT id FROM t WHERE id = ?1\";\n" ++ head ++
+                "  SQL = pick(ctx);\n" ++ tail,
+            .line = 5,
+        },
+        // One taken out of an object hides it.
+        .{ .source = top ++ head ++ "  const { SQL } = ctx.data;\n" ++ tail, .line = 5 },
+        // One of a block that ended does not: the file's would run.
+        .{ .source = top ++ head ++ "  { const SQL = pick(ctx); }\n" ++ tail, .line = 5 },
+        // Another file's.
+        .{ .source = "import { SQL } from \"./sql.ts\";\n" ++ head ++ tail, .line = 4 },
+    };
+    for (cases) |case| {
+        errdefer std.debug.print("{s}\n", .{case.source});
+        try test_sql_refused(case.source, &.{
+            .{ .kind = .sql_not_literal, .line = case.line, .column = 24 },
+        });
+    }
+    // A handle's parameter of the same name.
+    try test_sql_refused(top ++
+        \\// [handle] .t
+        \\export function handle(ctx: HandleContext, db: WriteDb): string {
+        \\  for (const SQL of ctx.data.list) db.execute(SQL, [ctx.id], { rows: 1 });
+        \\  db.execute(SQL, [ctx.id], { rows: 1 });
+        \\  return "ok";
+        \\}
+        \\
+    , &.{
+        .{ .kind = .sql_not_literal, .line = 4, .column = 47 },
+        .{ .kind = .sql_not_literal, .line = 5, .column = 14 },
     });
 }
 

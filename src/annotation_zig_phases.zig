@@ -31,8 +31,11 @@ const Ast = std.zig.Ast;
 const Node = Ast.Node;
 
 const body_checks = @import("annotation_body_checks.zig");
+const call_shape = @import("annotation_call_shape.zig");
 const diagnostic = @import("build_diagnostic.zig");
 const mistakes = @import("annotation_mistakes.zig");
+const native_sql = @import("annotation_native_sql.zig");
+const outside = @import("annotation_zig_outside.zig");
 const product = @import("product.zig");
 const scanner = @import("annotation_scanner.zig");
 const sql = @import("annotation_sql.zig");
@@ -42,18 +45,14 @@ const Diagnostics = diagnostic.List;
 const Span = diagnostic.Span;
 
 /// Hold one function of a Zig action, whose file is `source`, to the above,
-/// but for its uses of the SDK (`uses_check`): there is nothing to hold a
-/// prefetch or a render to.
+/// but for its uses of the SDK (`uses_check`).
 pub fn check(
     arena: std.mem.Allocator,
     diagnostics: *Diagnostics,
     phase: *const Annotation,
     source: []const u8,
 ) error{OutOfMemory}!void {
-    switch (phase.phase) {
-        .translate, .execute, .worker => {},
-        .prefetch, .render, .cron => return,
-    }
+    if (phase.phase == .cron) return;
     const function = switch (phase.binding) {
         .function => |function| function,
         // Refused where it is bound, or no code of the action's.
@@ -71,6 +70,7 @@ pub fn check(
         .tree = &tree,
         .declaration = declaration,
     };
+    try outside.check(arena, diagnostics, phase, &tree, declaration);
     switch (phase.phase) {
         .execute => {
             try reader.writes_check();
@@ -79,7 +79,8 @@ pub fn check(
         },
         .translate => try reader.params_check(),
         .worker => try reader.reads_check(),
-        .prefetch, .render, .cron => unreachable,
+        .prefetch, .render => {},
+        .cron => unreachable,
     }
 }
 
@@ -312,7 +313,27 @@ const Reader = struct {
                 .unsaid => call.ast.fn_expr,
                 .unread => |value| value,
             };
-            reader.refuse(.write_rows_unstated, tree.nodeToSpan(at), form);
+            const text = try text_read(reader.arena, tree, call.ast.params[0], 0) orelse "";
+            var made = diagnostic.make(
+                .write_rows_unstated,
+                reader.phase.file_index,
+                node_span(tree, at),
+                .{ .annotation = reader.phase.span, .name = form },
+            );
+            made.help_code = try std.fmt.allocPrint(
+                reader.arena,
+                "{s}.execute({s}, {s}, .{{ .rows = {s} }})",
+                .{
+                    db,
+                    try sql.shown(reader.arena, tree.getNodeSource(call.ast.params[0]), text),
+                    if (call.ast.params.len < 2) ".{...}" else call_shape.shown_text(
+                        tree.getNodeSource(call.ast.params[1]),
+                        ".{...}",
+                    ),
+                    if (sql.rows_one(text)) "1" else ".any",
+                },
+            );
+            reader.diagnostics.add(made);
         }
     }
 
@@ -531,7 +552,12 @@ pub fn statuses_chosen(
         const name = literal_name(&tree, literal);
         // `.@""` is no status, and the compiler says so. The tree goes;
         // the names stay.
-        if (name.len > 0) try names.append(try arena.dupe(u8, name));
+        if (name.len == 0) continue;
+        // Its place is known by where the name is: in `source`, whose bytes
+        // the tree's copy has. `.@"error"` is said without its quotes.
+        const start = tree.tokens.items(.start)[tree.nodes.items(.main_token)[literal]];
+        const plain = std.mem.startsWith(u8, source[start..], name);
+        try names.append(if (plain) source[start..][0..name.len] else try arena.dupe(u8, name));
     }
     return names.items;
 }
@@ -670,7 +696,7 @@ fn status_branches(
 
 /// Whether the node is in the function's body, and not in a function
 /// declared there.
-fn own_code(tree: *const Ast, declaration: Node.Index, node: Node.Index) bool {
+pub fn own_code(tree: *const Ast, declaration: Node.Index, node: Node.Index) bool {
     const token = tree.nodes.items(.main_token)[node];
     const body = tree.nodes.items(.data)[declaration].rhs;
     if (!token_within(tree, token, body)) return false;
@@ -704,7 +730,7 @@ fn function_own_phase(
 
 /// Whether `node` is `<sdk>.<member>`: of the file's name for the SDK's
 /// module, or of the import written there.
-fn sdk_member_is(tree: *const Ast, node: Node.Index, member: []const u8) bool {
+pub fn sdk_member_is(tree: *const Ast, node: Node.Index, member: []const u8) bool {
     assert(tree.nodes.items(.tag)[node] == .field_access);
     const data = tree.nodes.items(.data)[node];
     if (!std.mem.eql(u8, tree.tokenSlice(data.rhs), member)) return false;
@@ -743,7 +769,7 @@ fn member_called(tree: *const Ast, node: Node.Index) ?Span {
 }
 
 /// The file's `const <name> = ...;`, at its top.
-fn constant_find(tree: *const Ast, name: []const u8) ?Ast.full.VarDecl {
+pub fn constant_find(tree: *const Ast, name: []const u8) ?Ast.full.VarDecl {
     for (tree.rootDecls()) |declaration| {
         const variable = tree.fullVarDecl(declaration) orelse continue;
         if (tree.tokens.items(.tag)[variable.ast.mut_token] != .keyword_const) continue;
@@ -754,7 +780,7 @@ fn constant_find(tree: *const Ast, name: []const u8) ?Ast.full.VarDecl {
     return null;
 }
 
-fn node_span(tree: *const Ast, node: Node.Index) Span {
+pub fn node_span(tree: *const Ast, node: Node.Index) Span {
     const span = tree.nodeToSpan(node);
     return .{ .start = span.start, .end = span.end };
 }
@@ -989,21 +1015,13 @@ pub fn statements_read(
     return .{ .found = found.items, .more = named > found.items.len };
 }
 
-/// SQL a lifecycle gives its database that is not one string written in
-/// the call: several lines, some joined by `++`, a constant of the file.
-pub const Joined = struct {
-    sql: []const u8,
-    /// The argument that names it: its text has no one place in the file.
-    argument: Span,
-};
-
-/// Every such text of `phase` in the file `source`. One plain string is
-/// not among them: its reader knows where each byte of it is written.
-pub fn statements_joined(
+/// Every call `phase` makes on its database whose SQL the build reads, in
+/// the file `source`.
+pub fn calls_read(
     arena: std.mem.Allocator,
     phase: *const Annotation,
     source: []const u8,
-) error{OutOfMemory}![]const Joined {
+) error{OutOfMemory}![]const native_sql.Call {
     const tree = try Ast.parse(arena, try arena.dupeZ(u8, source), .zig);
     if (tree.errors.len > 0) return &.{};
     const declaration = function_find(&tree, phase.binding.function.body.start) orelse
@@ -1011,7 +1029,7 @@ pub fn statements_joined(
     const db = parameter_named(&tree, declaration, 1) orelse return &.{};
     const body = tree.nodes.items(.data)[declaration].rhs;
 
-    var found: std.ArrayListUnmanaged(Joined) = .empty;
+    var found: std.ArrayListUnmanaged(native_sql.Call) = .empty;
     for (tree.nodes.items(.tag), 0..) |tag, index| {
         switch (tag) {
             .call, .call_comma, .call_one, .call_one_comma => {},
@@ -1021,18 +1039,34 @@ pub fn statements_joined(
         if (!token_within(&tree, tree.firstToken(node), body)) continue;
         var buffer: [1]Node.Index = undefined;
         const call = tree.fullCall(&buffer, node).?;
-        const place = for (sql_calls) |known| {
-            if (method_is(&tree, call.ast.fn_expr, db, known.name)) break known.argument;
+        const known = for (sql_calls) |known| {
+            if (method_is(&tree, call.ast.fn_expr, db, known.name)) break known;
         } else continue;
+        const place = known.argument;
         // Of another shape: the compiler says so.
         if (call.ast.params.len <= place) continue;
         const argument = call.ast.params[place];
-        if (tree.nodes.items(.tag)[argument] == .string_literal) continue;
         const text = try text_read(arena, &tree, argument, 0) orelse continue;
-        const at = tree.nodeToSpan(argument);
-        const span: Span = .{ .start = at.start, .end = at.end };
-        try found.append(arena, .{ .sql = text, .argument = span });
+        const values: ?u32 = values: {
+            if (call.ast.params.len <= place + 1) break :values null;
+            const given = call.ast.params[place + 1];
+            var elements: [2]Node.Index = undefined;
+            if (tree.fullArrayInit(&elements, given)) |list| {
+                break :values @intCast(list.ast.elements.len);
+            }
+            // `.{}`, which is read as a struct of no fields.
+            const none = tree.fullStructInit(&elements, given) orelse break :values null;
+            break :values if (none.ast.fields.len == 0) 0 else null;
+        };
+        try found.append(arena, .{
+            .sql = text,
+            .argument = node_span(&tree, argument),
+            .plain = tree.nodes.items(.tag)[argument] == .string_literal,
+            .list = std.mem.eql(u8, known.name, "query_all"),
+            .values = values,
+        });
     }
+    std.mem.sort(native_sql.Call, found.items, {}, native_sql.Call.before);
     return found.items;
 }
 

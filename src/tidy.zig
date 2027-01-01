@@ -1719,8 +1719,8 @@ fn tidy_dead_declarations_is_private_declaration(
                 .keyword_inline, .keyword_extern, .string_literal => {},
                 // Public declaration can be used in a different file.
                 .keyword_pub, .keyword_export => return false,
-                // []const u8 or *const u8, not a declaration.
-                .r_bracket, .asterisk => return false,
+                // []const u8, or *const u8, or align(...), not a declaration.
+                .r_bracket, .r_paren, .asterisk => return false,
                 // Non public declarations, never used.
                 else => return true,
             }
@@ -1743,6 +1743,16 @@ test tidy_dead_declarations {
             \\dead.zig: error: 'private_unused' is dead code
             \\
         ),
+    );
+
+    // Ours: TigerBeetle's mend (26d0cfc83) has no test.
+    try check_tidy_file(
+        \\aligned.zig
+    ,
+        \\ pub fn public(buffer: []align(8) const Imported) void { _ = buffer; }
+        \\ pub fn public_too(pointer: *align(8) const ImportedToo) void { _ = pointer; }
+    ,
+        snap(@src(), ""),
     );
 }
 
@@ -2874,7 +2884,7 @@ test "tidy no large blobs" {
         const blob = stdx.cut_prefix(line, "blob ") orelse continue;
 
         const size_string, const path = stdx.cut(blob, " ").?;
-        const size = try std.fmt.parseInt(u64, size_string, 10);
+        const size = try stdx.parse_int(u64, size_string, .{});
 
         if (std.mem.eql(u8, path, "src/vsr/replica.zig")) continue; // :-)
         if (std.mem.eql(u8, path, "src/state_machine.zig")) continue; // :-|

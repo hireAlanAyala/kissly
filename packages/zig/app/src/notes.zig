@@ -50,12 +50,15 @@ pub fn route(params: t.RouteParams, body: []const u8) ?t.Message {
 
 // [prefetch] .add_note
 pub fn prefetch(ctx: Request, storage: *t.Storage) t.Queries(Notes) {
-    return .{ .notes = storage.query_all(
-        NoteRow,
-        notes_max + 1,
-        "SELECT id, name FROM notes WHERE visitor = ?1 ORDER BY added_at LIMIT ?2",
-        .{ ctx.visitor, notes_max + 1 },
-    ) };
+    return .{
+        .notes = storage.query_all(
+            NoteRow,
+            // One more than may be kept is read, to tell a full list by.
+            notes_max + 1,
+            "SELECT id, name FROM notes WHERE visitor = ?1 ORDER BY added_at LIMIT 4",
+            .{ctx.visitor},
+        ),
+    };
 }
 
 // [handle] .add_note

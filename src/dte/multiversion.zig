@@ -296,9 +296,9 @@ pub const ReleaseTriple = extern struct {
         const patch = parts.next() orelse return error.InvalidRelease;
         if (parts.next() != null) return error.InvalidRelease;
         return .{
-            .major = std.fmt.parseUnsigned(u16, major, 10) catch return error.InvalidRelease,
-            .minor = std.fmt.parseUnsigned(u8, minor, 10) catch return error.InvalidRelease,
-            .patch = std.fmt.parseUnsigned(u8, patch, 10) catch return error.InvalidRelease,
+            .major = stdx.parse_int(u16, major, .{}) catch return error.InvalidRelease,
+            .minor = stdx.parse_int(u8, minor, .{}) catch return error.InvalidRelease,
+            .patch = stdx.parse_int(u8, patch, .{}) catch return error.InvalidRelease,
         };
     }
 };
@@ -316,6 +316,9 @@ test "ReleaseTriple.parse" {
         // Invalid characters:
         .{ .string = "v0.0.1", .result = error.InvalidRelease },
         .{ .string = "0.0.1v", .result = error.InvalidRelease },
+        // A number has one way to be written:
+        .{ .string = "0.01.0", .result = error.InvalidRelease },
+        .{ .string = "0.1_0.0", .result = error.InvalidRelease },
         // Invalid separators:
         .{ .string = "0.0.0.1", .result = error.InvalidRelease },
         .{ .string = "0..0.1", .result = error.InvalidRelease },
@@ -804,7 +807,7 @@ pub const MultiversionOS = struct {
             },
 
             .macos, .windows => blk: {
-                const mode = if (builtin.target.os.tag == .macos) 0o777 else 0;
+                const mode = if (builtin.target.os.tag == .macos) 0o755 else 0;
                 const file = std.fs.createFileAbsolute(
                     target_path,
                     .{ .read = true, .truncate = true, .mode = mode },
@@ -1592,6 +1595,18 @@ pub fn self_exe_path(allocator: std.mem.Allocator) ![:0]const u8 {
         assert(std.fs.path.isAbsolute(path));
 
         return path;
+    }
+
+    if (builtin.target.os.tag == .linux) {
+        if (stdx.cut_suffix(native_self_exe_path, " (deleted)")) |path_without_deleted| {
+            // The server's binary may have been replaced immediately after it was started --
+            // i.e., before this function is invoked. In that case, /proc/self/exe will report
+            // "/path/to/server (deleted)".
+            //
+            // Technically "/path/to/server (deleted)" could be the path to the binary.
+            // Don't do this.
+            return try allocator.dupeZ(u8, path_without_deleted);
+        }
     }
 
     if (builtin.target.os.tag == .macos and

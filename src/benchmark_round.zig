@@ -1440,7 +1440,7 @@ test "benchmark round: the requests the server gave up on, counted from its log"
         "warning(server): ref=00000000000000000000000000000002: error[no_room]: request " ++
         ".create_order (infrastructure, handle_pending): there was no room\n" ++
         "warning(server): ref=00000000000000000000000000000003: error[handler_threw]: " ++
-        "request .get_product (application, handle_pending): it threw\n" ++
+        "request .get_product (application, handle_pending): it stopped with an error\n" ++
         "warning(server): a request .x was slow\n";
     const counts = try requests_failed(arena_state.allocator(), log);
     try testing.expectEqual(2, counts.len);

@@ -1672,6 +1672,7 @@ pub const Runner = struct {
             sql.text.ptr,
             @intCast(sql.text.len),
             &stmt,
+            null,
             &sets,
             .handler,
         );

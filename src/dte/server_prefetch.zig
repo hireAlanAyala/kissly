@@ -89,6 +89,35 @@ pub fn ServerPrefetchType(comptime App: type, comptime Server: type) type {
             }
         };
 
+        /// Whether a read of the Zig handler that has just returned failed
+        /// (`Storage.native_read_failed`): `failure` then says which. What
+        /// the handler made of it is not used: it was given null, as for a
+        /// row that is not there, and would have answered "not found".
+        pub fn native_read_failed(
+            storage: *Storage,
+            operation: App.Operation,
+            lifecycle: enum { prefetch, render },
+            failure: *Failure,
+        ) bool {
+            assert(failure.text_len == 0);
+            const sql = storage.native_read_failed_take() orelse return false;
+            failure.cause = Server.Failures.database_cause(
+                storage,
+                FailureCause.of_query(storage.raw_fault),
+            );
+            var stream = std.io.fixedBufferStream(&failure.text_buf);
+            // A full buffer cuts the text: the rest is not written.
+            stream.writer().print("[{s}] .{s}: {s}: {s}", .{
+                @tagName(lifecycle),
+                @tagName(operation),
+                storage.raw_error(),
+                sql,
+            }) catch {};
+            failure.text_len = @intCast(stream.pos);
+            assert(failure.text_len > 0);
+            return true;
+        }
+
         /// Execute prefetch SQL queries and serialize row sets into
         /// rows_buf, and the parameters each query was given into
         /// params_buf (layout: `sidecar_dispatch.Route.params`). Null

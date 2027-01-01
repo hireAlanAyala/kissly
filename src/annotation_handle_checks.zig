@@ -31,6 +31,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 const scanner = @import("annotation_scanner.zig");
 const body_checks = @import("annotation_body_checks.zig");
+const call_shape = @import("annotation_call_shape.zig");
 const sql = @import("annotation_sql.zig");
 const annotation_binding = @import("annotation_binding.zig");
 const diagnostic = @import("build_diagnostic.zig");
@@ -1363,11 +1364,12 @@ pub fn return_missing_check(
 /// each `rows` whose count is not written out, refused at the count.
 pub fn write_rows_check(
     diagnostics: *Diagnostics,
+    arena: std.mem.Allocator,
     handle: Annotation,
     content: []const u8,
     code: *const HandleCode,
     line_comment: []const u8,
-) void {
+) error{OutOfMemory}!void {
     assert(handle.phase == .execute);
     const body = handle.binding.function.body;
     for (code.writes.items) |write| {
@@ -1378,17 +1380,33 @@ pub fn write_rows_check(
         const options = call.options orelse continue;
         const at = rows_refused(content, options, line_comment) orelse continue;
         assert(form.len > 0);
-        diagnostics.add(diagnostic.make(.write_rows_unstated, handle.file_index, at, .{
+        var made = diagnostic.make(.write_rows_unstated, handle.file_index, at, .{
             .annotation = handle.span,
             .name = form,
-        }));
+        });
+        made.help_code = try std.fmt.allocPrint(
+            arena,
+            "db.execute({s}, {s}, {{ rows: {s} }})",
+            .{
+                try sql.shown(arena, call.written.text(content), call.sql),
+                call_shape.shown_text(call.values.text(content), "[...]"),
+                if (sql.rows_one(call.sql)) "1" else "\"any\"",
+            },
+        );
+        diagnostics.add(made);
     }
 }
 
 /// A write call as the check reads it: its SQL, when one literal is its
 /// first argument, and its options, the third; null when it has two
 /// arguments, or one.
-const WriteCall = struct { sql: []const u8, options: ?Span };
+const WriteCall = struct {
+    sql: []const u8,
+    /// The SQL and the values as the file writes them.
+    written: Span,
+    values: Span,
+    options: ?Span,
+};
 
 fn write_call_read(
     content: []const u8,
@@ -1409,14 +1427,24 @@ fn write_call_read(
     const literal = sql.literal_read(content, pos, end, buffer) catch return null;
     const close = skip_balanced(content[0..end], open, '(', ')') orelse return null;
     const inside: Span = .{ .start = @intCast(open + 1), .end = @intCast(close - 1) };
-    const none: WriteCall = .{ .sql = literal.text, .options = null };
+    const none: WriteCall = .{
+        .sql = literal.text,
+        .written = literal.span,
+        .values = .{ .start = inside.end, .end = inside.end },
+        .options = null,
+    };
     const first = top_level_find(content, inside, ',', 0) orelse return none;
     const after_first: Span = .{ .start = @intCast(first + 1), .end = inside.end };
     const second = top_level_find(content, after_first, ',', 0) orelse return none;
     const options = value_read(content, second + 1, inside.end, line_comment);
     // `db.execute(sql, [id],)`: a comma with nothing after it.
     if (options.start == options.end) return none;
-    return .{ .sql = literal.text, .options = options };
+    return .{
+        .sql = literal.text,
+        .written = literal.span,
+        .values = value_read(content, first + 1, second, line_comment),
+        .options = options,
+    };
 }
 
 /// The value from `from` to the next comma or `end`, without the
