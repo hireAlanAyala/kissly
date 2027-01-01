@@ -25,8 +25,22 @@ How to read it:
 2. **The foundation for plugins, for applications in Zig only** (`plugins-in-zig.md`).
    A Zig plugin in a TypeScript application needs several languages in one project, and
    that is on hold.
-3. **Blood** (`languages-and-addresses.md`). Before, it was to be Blood or Rattle, both
-   tried and one chosen.
+3. **What could cost a user money, data or access** (owner, 2027-01-01: "Yes reprioritize").
+   Before Blood and before the first outside person:
+   1. A sign-out ends the sign-in, for a copied cookie too, and a sign-in says how long
+      it lasts (`sign-out.md`). **Not to be started yet** (owner, the same day: "Don't
+      start the cookie, just make sure it's in the to-do").
+   2. A query that does not end is stopped. Today everybody waits behind it
+      (`database-guarantees.md`, step 6).
+   3. The example shop's sign-in is safe to copy: it sends its mail, and a stranger
+      cannot lock an owner out (`plugins.md`).
+   4. In Zig, a query that failed is never read as "not found" (being looked up).
+4. **Blood** (`languages-and-addresses.md`). Before, it was to be Blood or Rattle, both
+   tried and one chosen. The build's rules are written once before it (`todo.md`).
+
+**Before anybody takes real payments** (owner, the same day), whenever that is: "saved"
+survives a power cut (`when-a-save-is-saved.md`), and no worker is lost
+(`workers-places-and-lost-work.md`).
 
 Beside them, at the same time: **clear errors** (`errors.md`), and **an address for each
 language** (`languages-and-addresses.md`).
