@@ -33,7 +33,7 @@ Not legal advice: whoever falls under such a law needs their own counsel.
 
 **If a user asks for their data to be deleted**, the developer deletes it in the database
 with an ordinary action. Every other place ends by time, in whole files: copies of the
-database, the saves since, the requests, the failure record. With 30 days at most the
+database, the saves since, the requests, the failure record. With 30 days, say, the
 developer can say: gone from the site now, and from every copy within 30 days. A laptop,
 a mail already sent and a name in somebody else's notes are beyond any software.
 
@@ -55,8 +55,22 @@ Costly to change later, so held to from the first version of these files:
 - A restored copy brings back whoever was deleted after it was made. With the saves since
   applied they are gone again; `restore` says which span of time it does not have.
 
-Still open:
+**Ruled by the owner, the same day:** "We want to stay open to these highly regulated
+industries because they have the most needs for correctness. But we want to let the
+developers control all of these settings with code, and they should be in charge of that
+responsibility and what those requirements are. We just don't want to code ourselves into a
+corner where following up with some of these data requirements kills our features."
 
-- [ ] `OWNER:` is 30 days a rule with no exception, for all that is not the database?
-- [ ] `OWNER:` is Kissly for medicine and government in its first years? If so, a line for
-  who looked at what is ours to build, since a read writes nothing.
+So:
+
+- How long anything is kept is the developer's, in code, with no number of ours that
+  cannot be changed. The 30 days above is what the guide recommends, and why.
+- Kissly owes the means: each place that holds a person's data can be given a time, ended,
+  encrypted or switched off. What the law asks is the developer's to know.
+- No feature may need data that a developer is obliged to delete or hide. One that loses
+  such data says so, and everything else goes on working.
+
+- [ ] Each feature held against that: what happens to it when its data is deleted, ends
+  early, is encrypted, or must be kept for years. Being looked at.
+- [ ] A line for who looked at what: only the server can write it, since a read saves
+  nothing. Room for it is kept; not designed.
