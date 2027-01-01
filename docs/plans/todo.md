@@ -624,11 +624,31 @@ how often it is met, times how long it is.
 | 7 | 65 s to 78 s | `build`, when the server is compiled for a deployment | The framework's part compiled once for a version |
 
 - The guide said "a few seconds" for the first. It says what was measured now.
-- [ ] 1 and 2: tried beside each other. A server of `dev` that is not the one that is
-  deployed is a real cost: every project compiles its own
-  (`../internal/decision-project-compile.md`), so that what runs here is what runs there.
-- [ ] 3: being mended. 94% of the time is migrations run again; whether an ordinary project
-  pays it, or only one whose tests begin from kept rows, is being looked up.
+- [ ] 1: tried on 2027-01-01 (a stand-in for the third row). A query changed, from the save to the
+  page, in a TypeScript project:
+
+  | Actions | 10 | 50 | 250 | 900 |
+  |---|---|---|---|---|
+  | Today | 13.5 s | 14.0 s | 15.7 s | 22.6 s |
+  | The compiler, without what a debugger reads | 9.2 s | 9.7 s | 11.1 s | 16.9 s |
+  | The project's tables compiled apart, and linked with a framework compiled once | 0.95 s | 1.05 s | 1.74 s | 4.41 s |
+
+  Linked tables are the way, if a server that reads them answers as many requests a second:
+  one read is built so first, and measured. It stays one program, the same here and where it
+  is deployed. A server of `dev`'s own is not built: it ends 0.2 s sooner and is another
+  program. The compiler's setting for building only what changed loses every second save on
+  Zig 0.14.1 while it says the build succeeded: never use it there.
+- [ ] 1, what is compiled for nothing: a save of client script in a page compiles the server,
+  14 s for two numbers in its tables; so does a new name for a function or for an action's file.
+- [ ] `check` compiles a server of its own after a query changed: 21 s, and 4 s with nothing changed.
+- [ ] Each save that compiles leaves 44 MB in the cache, and nothing removes it.
+- [ ] 2: linked tables do not help it: the actions themselves are what is compiled, 9 s at 10 and
+  33 s at 250. Their program must be split, or Zig be newer.
+- [x] 3: mended, #276: the database is made once for a command, and each test begins with a
+  copy. Measured again on the day: 215 s and then 92 s at 1,000 actions, 57 and 36 at 500, 8.3
+  and 7.7 at 100. Every project paid it, with kept rows or none.
+- [ ] 3, what is left: Node starts again for each test, and that is most of the 92 s. It needs a
+  design, since no test may see what another left in memory.
 - [ ] 6 is free to start. A save made while the server compiles waits until that ends
   (`cli.zig`, `dev_watch_loop`): that is worse than the pause, and is mended with it.
 - [ ] 5 by `self-hosted-compiler.md`. 4: the restart stays, as no old code is left running; only
@@ -764,6 +784,33 @@ this is the writing and the proof.
   - `ctx.prefetched` becomes `ctx.rows`: proposed, and not ruled.
   - An old name is refused by the build, which says the new one.
 
+## The seam between Kissly and a language: each check on its right side (owner, 2027-01-01)
+
+The owner asked for it: checks "on the right side of the responsibility", and "as light or
+strong as they need to be". Two sections below hold what was found so far: "Written again for
+each language" (a check is on the wrong side) and "Refusals held against the adapter rule" (a
+check is too strong, or missing). All of it before Blood, so that it starts with the least to
+write.
+
+| What can show the mistake | Who catches it | How strong |
+|---|---|---|
+| The answer's bytes | The server, once | It refuses the whole answer. No adapter can get round it |
+| The source | The build, by one rule for every language; or the language's compiler | It refuses only what breaks a promise, and says which |
+| Only the run of the code (the clock, something kept between requests) | The language's own guard | As strong as the language allows. The kit's report says what it does not hold |
+| Nothing: a habit, a style | Nobody | No check |
+
+- [ ] **Walk every check once, and write for each: where it is, where it belongs, and whether it
+  is too strong, right, too weak or missing.** Over the server (`src/dte/sidecar_answer.zig`), the
+  build (`src/annotation_*.zig`), the core, the kit's rules (`packages/kit/rules.json`) and the
+  three adapters. A check that is in two places has one that decides; the other only says it
+  sooner, at the developer's line.
+- [ ] Move them, the ones that guard a promise first: an empty page, and a worker that names
+  nothing, to the server. Then SQL in a helper (Zig, Rust) and the clock (Rust).
+- [ ] Take each moved check out of `packages/kit/rules.json` and the adapters' duties in
+  `ADAPTER.md`, where the server now holds it. The kit then asks less of a new language.
+- [ ] It is done when an adapter that leaves out every check of its own cannot make the server
+  save or show something wrong. That is a test: such an adapter, in the simulation.
+
 ## Written again for each language, and belongs to Kissly (owner, 2027-01-01)
 
 Kissly works out some things again in every language's adapter. Each belongs on
@@ -785,6 +832,17 @@ decided in `../internal/decision-adapter-core.md`; this is what is left of it.
   for the other languages.
 - [ ] **SHA-256 and HMAC are offered by the core** to a language that has none.
   Rust keeps its own.
+
+- [ ] **What can be judged from an answer's bytes is judged by the server, once.** An
+  adapter may say it sooner, at the developer's line, and is never the only check. The kit
+  tests that an adapter carries faithfully, and not how a handler is written. Against it
+  today, from reading the code:
+  - a render that writes nothing, and a worker that names no action, are found only by each
+    adapter: the server takes an answer of no items;
+  - a query with a raw byte over 0x7F is read by the adapter (`sidecar-protocol.md`).
+- [ ] What no byte shows (the clock, something kept between requests) each language guards
+  itself, and the kit's report says plainly which does not. Rust does not.
+- [ ] OWNER: this rule in `packages/kit/ADAPTER.md` too?
 
 What stays with the language: how `db`, `page`, `worker` and an action are
 written in it, its types, its own compiler's errors, and its packaging.
@@ -859,6 +917,14 @@ commit". In the order of what they can cost a user:
 - [ ] **A save and the worker it asks for stand or fall together**: the worker is a
   row, and its start waits for the disk (`workers-places-and-lost-work.md`).
 - [ ] **A query that runs too long is stopped.** The cost of looking is measured first.
+  Asked by the owner, 2027-01-01: "syntax that tells us how long a query should take and
+  it's mandatory on all queries? All must have a limit". Settled the same day, "Do both":
+  - [ ] Every query has a limit, and nobody writes it. It counts SQLite's steps and not
+    time, so the same query on the same rows is stopped at the same place on every
+    computer and in a test.
+  - [ ] The build refuses a query that reads a whole table, unless the query says it is
+    meant. That is the usual cause, and `audit.txt` only lists it today (`reads all of`).
+  Being designed; built after the Rust adapter has landed.
 - [ ] **No other program writes while the server runs.** Needs a design.
 - [ ] **Damage in the database file is found.** Not designed. First question: what a
   checksum for each page costs, and when to look.
@@ -883,14 +949,59 @@ This is the answer to "A worker that runs during a test", above.
 
 ## Found by making projects as large as the limits allow (2027-01-01)
 
-On rented machines, generated projects up to 1,000 actions. First findings:
+On a rented machine, generated projects of 10 to 10,000 actions. TypeScript is pleasant up
+to about 100 actions (a save on the page within a second), works up to the limit of 1,000,
+and stops compiling between 1,000 and 2,000. No wrong answer and no crash of a running
+server at any size.
 
-- [ ] **A Zig project of 1,000 actions does not build**, though the limit allows it:
-  1,190 lines of the compiler's own errors, from loops in `packages/zig/src`
-  (`action_check.zig`, `adapter.zig`, `worker.zig`) that do not raise the compiler's
-  allowance. The test of the limits uses a TypeScript project only: add Zig and Rust.
-- [ ] **`kissly check` slows with tests times actions.** At 1,000 actions 200 tests take
-  185 seconds, in the check program itself. Profile it, then mend it.
+- [ ] **A Zig project of about 40 ordinary actions does not build**: loops in
+  `packages/zig/src` do not raise the compiler's allowance. Mended in #273, which builds
+  1,000; ticked off when it lands. The test of the limits needs Rust too.
+- [ ] **A TypeScript project of more than 4,096 files builds and then does not start.** The
+  guide promises 65,536 files, and the help says to build again, which changes nothing
+  (`fingerprint_files_max`, `packages/ts/src/fingerprint.ts`).
+- [ ] **`kissly check` takes four times as long for twice the project** (500 to 1,000
+  actions): "How long a developer waits", row 3.
+- [ ] **A page late among the routes is slower.** The same empty page gave 23,900 requests a
+  second at place 740 of 930 and 14,800 at place 928: the server tries the routes one by
+  one, three times a request (`src/dte/route_table.zig`, `find`). Look a route up by its
+  first part, and once.
+- [ ] **`check` makes up 6,400 requests whatever the project's size**: about 6 an action at
+  1,000. Let the number grow with the actions, and say what it costs in time.
+- [ ] Not measured: Rust, Zig's `dev` and `check` at 1,000, the rate of writes.
+
+## Refusals held against the adapter rule (owner, 2027-01-01)
+
+`packages/kit/ADAPTER.md`, "whose code it is": a way of writing is refused only when it
+would break a promise.
+
+- [x] Ask the rule's three questions of every refusal the three languages give for how a
+  handler is written. Found: 38 that are too wide, nearly always because the build reads
+  only one way of writing. TypeScript is refused most.
+- **What should be refused and is not comes first:**
+  - [x] **Zig: a handle could build SQL from what a visitor typed.** Such code no longer
+    compiles (#277).
+  - [ ] Zig and Rust: SQL in a helper is not checked against the tables.
+  - [ ] Rust: a handler may read the clock or a file, or sleep, so a request replayed may
+    answer something else. Nothing refuses it and no page says so.
+- [ ] The small ones that protect nothing: a plain comment between an annotation and its
+  function; a parameter only called `worker`; a call written over two lines; `while (true)`
+  that returns; the order of a prefetch's names; a number of rows from a variable; type
+  parameters; `import type * as`; the file's own function called `fetch`.
+- [ ] The middle ones: `db` by its place and not its name, a list of values in a constant,
+  Rust's file layout, `render` in a file of its own, markup that is joined.
+- [ ] The messages that stay each say which promise is at stake.
+- SQL in a constant stays refused in TypeScript (as ruled 2026-12-22). The owner, 2027-01-01:
+  "I'm afraid of allowing the constant because that would create extra work on all the
+  scanning ... Are we opening ourselves up to bugs from our compiler?" The build would have
+  to trace a name back, and one traced wrongly checks another SQL than the one that runs.
+  Looked at again only if the server itself refuses SQL the build did not read.
+- [ ] To settle with the advisers: whether a catch-all in `render` answers a status (Rust
+  says yes, the others no), and whether `db` may be handed to a helper in every language.
+- [ ] Rust: a row's type from another file, signals lent with `&`, a list in `html!`, any
+  whole number as a query's value (checked when given), and `?` in a worker with
+  `RunFailed`, which says the line. Later, with the change those calls are already owed:
+  data handed over the same way in both of a worker's calls.
 
 ## Zig: SQL that no one file writes out is not held to the tables (2027-01-01)
 
