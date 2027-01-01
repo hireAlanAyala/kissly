@@ -55,12 +55,6 @@ many of its 17 faults without a test did? That is not recorded. Or a trial in
 which agents given step 4 leave such lines open, and agents given a failing
 `check` close them without the harm above.
 
-## Not decided yet
-
-| The check | What is missing |
-|---|---|
-| The build refuses text put into a name that nothing declares (`nme = this.value`) | Whether it can be certain: a page may mean to make a name for all its scripts. A function that is called and that nothing defines is refused since 2026-12-30, in scripts too (`client_function_unknown`) |
-
 ## When to look again
 
 A line here is not closed for good. Open it when the reason in the third

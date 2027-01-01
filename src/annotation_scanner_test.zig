@@ -1006,6 +1006,27 @@ test "worker uses: a helper cannot dispatch, in any of the ways it could be writ
     });
 }
 
+test "worker uses: a handle refused already is not refused again for its worker" {
+    const allocator = std.testing.allocator;
+    var annotations = std.ArrayList(Annotation).init(allocator);
+    defer free_test_scan(&annotations);
+
+    const content =
+        \\import { worker } from "kissly";
+        \\// [handle] .create_order
+        \\function handle(ctx: HandleContext): string {
+        \\  worker.charge_payment(ctx.id, {});
+        \\  return "ok";
+        \\}
+    ;
+    const path = "file.ts";
+    var diagnostics: Diagnostics = .{};
+    _ = try scan_file_content(allocator, &diagnostics, 0, content, "//", path, &annotations);
+    worker_uses_check(&diagnostics, 0, .{ .path = path, .code = content }, annotations.items);
+    try std.testing.expectEqual(1, diagnostics.errors_slice().len);
+    try std.testing.expectEqual(.function_not_exported, diagnostics.errors_slice()[0].kind);
+}
+
 test "worker uses: the name cannot be given to anything else" {
     try test_worker_uses("file.ts",
         \\import { worker as jobs } from "kissly";

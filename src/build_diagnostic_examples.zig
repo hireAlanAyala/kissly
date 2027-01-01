@@ -1316,6 +1316,25 @@ pub fn example_write(writer: anytype, kind: Kind) !void {
     // `add` holds an example to the rules a check is held to.
     list.add(diagnostic_example);
     try diagnostic.diagnostic_write(writer, files[0..files_count], &diagnostic_example);
+    try help_elsewhere_write(writer, kind, example);
+}
+
+/// What the help is in a file of each other language, where it has words
+/// of its own.
+fn help_elsewhere_write(writer: anytype, kind: Kind, example: Example) !void {
+    const shown = diagnostic.Language.of_path(example.path);
+    for (std.enums.values(diagnostic.Language)) |language| {
+        if (language == shown) continue;
+        const help = diagnostic.text_in(language, kind).help;
+        if (std.mem.eql(u8, help, diagnostic.text_in(shown, kind).help)) continue;
+        const name = diagnostic.Name.from(example.name);
+        switch (language) {
+            .typescript => continue,
+            .zig => try writer.writeAll("In a Zig file the help is: "),
+        }
+        try diagnostic.filled_write(writer, help, name);
+        try writer.writeAll("\n");
+    }
 }
 
 /// Every kind's example, in the order of the kinds, a blank line

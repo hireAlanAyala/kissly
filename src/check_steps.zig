@@ -1991,9 +1991,7 @@ const Parser = struct {
                 ));
             }
             try values.append(parser.arena, try value_parse(parser.arena, text) orelse {
-                return parser.refuse(.value_form, word, "not a value", "a value is a number, " ++
-                    "null, a word, or text in double quotes; an id is compared in the SQL: " ++
-                    "`WHERE id = $lamp`; true and false are 1 and 0 in SQLite");
+                return parser.refuse(.value_form, word, "not a value", value_help(text));
             });
             if (value == source.text.len) break;
             assert(source.text[value] == ',');
@@ -2190,6 +2188,42 @@ fn value_end(row: []const u8, start: usize) usize {
     const first = std.mem.indexOfNonePos(u8, row, start, " \t") orelse return row.len;
     const from = if (parse_bytes.json_string_bounds(row, first)) |string| string.end else first;
     return std.mem.indexOfScalarPos(u8, row, from, ',') orelse row.len;
+}
+
+/// What to write for a row's value that is none, by what it was meant to
+/// be.
+fn value_help(text: []const u8) []const u8 {
+    if (std.ascii.eqlIgnoreCase(text, "null")) return "SQLite's NULL is written `null`, in " ++
+        "small letters";
+    for ([_][]const u8{ "true", "false" }) |word| {
+        if (std.ascii.eqlIgnoreCase(text, word)) return "true and false are 1 and 0 in SQLite: " ++
+            "write the number";
+    }
+    const digit = text.len > 0 and std.ascii.isDigit(text[0]);
+    const punctuated = std.mem.indexOfAny(u8, text, "-:/") != null;
+    if (digit and punctuated) return "a date or a time kept as text is written in double " ++
+        "quotes, `\"2026-12-26\"`. One kept from `ctx.now` is a number, in milliseconds: ask " ++
+        "for its text in the SQL, `SELECT datetime(paid_at / 1000, 'unixepoch')`, which gives " ++
+        "`\"2026-12-26 10:00:00\"`";
+    if (money_meant(text)) return "an amount is the number the column holds, without its sign: " ++
+        "19.99 kept in cents is `1999`. An amount kept as text is written in double quotes, " ++
+        "`\"$19.99\"`";
+    return "a value is a number, null, a word, or text in double quotes; an id is compared in " ++
+        "the SQL: `WHERE id = $lamp`";
+}
+
+/// `$19.99`, `€5`, `19.99€`: digits with a currency's sign beside them. A
+/// `$lamp` is a name of the test's.
+fn money_meant(text: []const u8) bool {
+    if (text.len == 0) return false;
+    for ([_][]const u8{ "$", "€", "£", "¥" }) |sign| {
+        if (std.mem.startsWith(u8, text, sign)) {
+            const rest = std.mem.trimLeft(u8, text[sign.len..], " ");
+            return rest.len > 0 and std.ascii.isDigit(rest[0]);
+        }
+        if (std.ascii.isDigit(text[0]) and std.mem.endsWith(u8, text, sign)) return true;
+    }
+    return false;
 }
 
 fn value_parse(arena: std.mem.Allocator, text: []const u8) error{OutOfMemory}!?Value {
@@ -3386,6 +3420,35 @@ test "parse_repl: a step may leave out what it expects, and all else is a test's
         try testing.expectEqual(@as(u32, 1), found.total);
         try testing.expectEqual(case[1], found.items.get(0).kind);
         try testing.expectEqualStrings(case[2], found.items.get(0).span.text(case[3]));
+    }
+}
+
+test "parse: a row's value that is none is told how it is written" {
+    for ([_][2][]const u8{
+        .{ "NULL", "SQLite's NULL is written `null`" },
+        .{ "True", "true and false are 1 and 0" },
+        .{ "2026-12-26", "a date or a time kept as text" },
+        .{ "2026-12-26 10:00", "a date or a time kept as text" },
+        .{ "10:30", "a date or a time kept as text" },
+        .{ "$19.99", "an amount is the number the column holds" },
+        .{ "5 €", "an amount is the number the column holds" },
+        .{ "$lamp", "a value is a number, null," },
+        .{ "", "a value is a number, null," },
+        .{ "1e999", "a value is a number, null," },
+    }) |case| {
+        errdefer std.debug.print("{s}\n", .{case[0]});
+        var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);
+        defer arena_instance.deinit();
+
+        const arena = arena_instance.allocator();
+        var refusals: Refusals = .{};
+        const text = try std.mem.concat(arena, u8, &.{
+            "test: a\nexpect SELECT 1, 2\n    -> 1, ", case[0],
+        });
+        try testing.expectEqual(null, try parse(arena, text, &refusals));
+        const refusal = refusals.items.get(0);
+        try testing.expectEqual(.value_form, refusal.kind);
+        try testing.expect(std.mem.startsWith(u8, refusal.help, case[1]));
     }
 }
 

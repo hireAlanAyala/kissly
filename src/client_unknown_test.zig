@@ -191,6 +191,69 @@ test "client unknown: a signal that no page has is refused, at its name" {
     }
 }
 
+test "client unknown: a value put into a name that nothing declares or reads is refused" {
+    const named = script ++ "sig nickname = \"\";</script><p>{{nickname}}</p>";
+    const cases = [_]struct { case: Case, name: []const u8, help: ?[]const u8 = null }{
+        // The mistake: `nme = this.value` was built, and the page never
+        // changed.
+        .{
+            .case = .{ .markup = named ++ "<input oninput=\"nicknme = this.value\">" },
+            .name = "nicknme",
+            .help = "did you mean `nickname`?",
+        },
+        .{
+            .case = .{ .markup = "<button onclick=\"(total) += 1\">x</button>" },
+            .name = "total",
+        },
+        .{ .case = .{ .markup = "<button onclick=\"total++\">x</button>" }, .name = "total" },
+        .{
+            .case = .{ .markup = named ++ script ++
+                "function clear() { nicknam = ''; }</script><p onclick=\"clear()\">x</p>" },
+            .name = "nicknam",
+            .help = "did you mean `nickname`?",
+        },
+    };
+    for (&cases) |*expected| {
+        errdefer std.debug.print("{s}\n", .{expected.case.markup});
+        var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+        defer arena_state.deinit();
+
+        const list = try case_build(arena_state.allocator(), &expected.case);
+        const errors = list.errors_slice();
+        try testing.expectEqual(1, errors.len);
+        try testing.expectEqual(Kind.client_signal_unknown, errors[0].kind);
+        try testing.expectEqualStrings(expected.name, errors[0].name.slice());
+        try testing.expectEqual(expected.name.len, errors[0].span.end - errors[0].span.start);
+        try testing.expectEqual(expected.help == null, errors[0].help_code == null);
+        if (expected.help) |help| try testing.expectEqualStrings(help, errors[0].help_code.?);
+    }
+    const given = "<input oninput=\"last = this.value\">";
+    for ([_]Case{
+        // The page's own name for its scripts, read by some code.
+        .{ .markup = given ++ "<p onclick=\"this.title = last\">x</p>" },
+        .{ .markup = given, .other = "<p onclick=\"this.title = window.last\">x</p>" },
+        .{ .markup = given, .other = "<p onclick=\"this.title = window['last']\">x</p>" },
+        .{ .markup = given, .script = "setInterval(() => { send(last); }, 1000);" },
+        .{ .markup = "<script src=\"/shared/menu.js\"></script>" ++ given },
+        // Its own, a parameter, the script's.
+        .{ .markup = "<p onclick=\"let n = 1; n = 2; for (let i = 0; i < 2; i++) n += 1\">x</p>" },
+        .{ .markup = "<p onclick=\"[1].map((n) => { n++; })\">x</p>" },
+        .{ .markup = script ++ "let count = 0; function add() { count++; }</script>" },
+        // The window's.
+        .{ .markup = "<p onclick=\"location = '/'; onresize = null; name = 'a'\">x</p>" },
+        // Another page's signal: declared, if not here.
+        .{ .markup = given, .other = script ++ "sig last = \"\";</script>" },
+    }) |case| {
+        errdefer std.debug.print("{s}\n{s}\n", .{ case.markup, case.other });
+        var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+        defer arena_state.deinit();
+
+        const list = try case_build(arena_state.allocator(), &case);
+        for (list.errors_slice()) |found| std.debug.print("{s}\n", .{@tagName(found.kind)});
+        try testing.expectEqual(0, list.errors_slice().len);
+    }
+}
+
 test "client unknown: every function the engine gives a page is known" {
     const set = "globalThis.";
     var found: u32 = 0;
