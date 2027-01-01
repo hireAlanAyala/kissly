@@ -8,9 +8,8 @@
 //! The SDK is compiled here first, as an rlib, by the same `rustc` (the
 //! pinned one, which rustup reads in this crate), and each fixture to an
 //! object file (`--emit=obj`): far enough that an error rustc finds
-//! only when it generates code (a constant's assertion, as
-//! `ctx.random.bytes::<0>`'s) is found too, which metadata alone does
-//! not reach. The fixtures need no cargo and no lockfile. No
+//! only when it generates code (a constant's assertion) is found too,
+//! which metadata alone does not reach. The fixtures need no cargo and no lockfile. No
 //! `trybuild`: the crate has no dependency.
 
 use std::path::{Path, PathBuf};

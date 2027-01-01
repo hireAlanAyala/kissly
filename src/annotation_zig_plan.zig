@@ -44,6 +44,8 @@ pub fn plans_set(
 ) Error!void {
     for (annotations) |*prefetch| {
         if (prefetch.phase != .prefetch or !prefetch.zig_in_process) continue;
+        // Another language's that runs beside the server is read by its own.
+        if (!std.mem.endsWith(u8, prefetch.file, ".zig")) continue;
         if (prefetch.binding != .function) continue;
         assert(prefetch.two_trips == null);
         const source = source_of(files, prefetch.file) orelse continue;

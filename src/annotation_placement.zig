@@ -22,6 +22,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 
+const annotation_rust = @import("annotation_rust.zig");
 const binding = @import("annotation_binding.zig");
 const body_checks = @import("annotation_body_checks.zig");
 const diagnostic = @import("build_diagnostic.zig");
@@ -55,6 +56,8 @@ pub fn place(
     files: []const scanner.CodeRecord,
 ) error{OutOfMemory}!void {
     for (annotations) |ann| assert(!ann.zig_in_process);
+    // Rust runs beside the server whatever Zig's placement is.
+    try annotation_rust.place(arena, diagnostics, annotations, files);
     if (placement == .server) return;
 
     var zig_first: ?Annotation = null;
@@ -131,6 +134,9 @@ pub fn statuses_chosen(
     statuses: *scanner.StatusSet,
 ) error{OutOfMemory}!void {
     if (!handle.zig_in_process) return;
+    if (annotation_rust.rust_file(handle.file)) {
+        return annotation_rust.statuses_chosen(arena, source, handle, statuses);
+    }
     const names = try zig_phases.statuses_chosen(arena, source, handle) orelse return;
     statuses.* = .{};
     for (names) |name| statuses.add(name);
@@ -189,7 +195,7 @@ fn actions_text(
         // Another language's: a project has one in a process (`place`), so
         // the table of one in TypeScript is empty. The adapter kit asks for
         // the table of every language's copy of its app alike.
-        if (!found.zig_in_process) continue;
+        if (!found.zig_in_process or !zig_file(found.file)) continue;
         if (count == 0) try w.writeAll("pub const actions = struct {\n");
         count += 1;
         try w.print("    pub const {} = struct {{\n", .{std.zig.fmtId(entry.name)});

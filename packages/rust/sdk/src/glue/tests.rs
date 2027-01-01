@@ -4,18 +4,20 @@
 //! `row_sets.bin`.
 
 use super::{
-    Call, Glue, Key, RequestPhases, Row, Runner, Sets, cell, handle_answer, live, many,
-    no_data_read, no_data_write, one, request, submitted,
+    Call, Glue, Key, RequestPhases, RouteAnswer, RouteData, Row, Runner, Sets, cell, handle_answer,
+    live, many, no_data_read, no_data_write, one, request, submitted,
 };
+use crate::answer::Rows;
 use crate::answer::Session;
 use crate::call::{Context, Method, Reader};
 use crate::context::{
     Given, HandleCtx, LiveHandleCtx, LivePrefetchCtx, LiveRenderCtx, NoData, PrefetchCtx, RenderCtx,
 };
 use crate::data::{Object, Out, ReadError, field, field_write};
-use crate::db::{PrefetchDb, WriteDb};
-use crate::html::Html;
+use crate::db::{PrefetchDb, WriteDb, Written};
+use crate::failure::Refusal;
 use crate::id::Id;
+use crate::items::{Page, Place};
 use crate::outcome::{Outcome, Submitted};
 use crate::protocol_generated::{FailureClass, ItemKind, QueryMode};
 use crate::route::{Request, Route};
@@ -70,15 +72,17 @@ fn handle(ctx: &HandleCtx<AddTodo, Prefetched>, db: &mut WriteDb) -> Outcome<Sta
     db.execute(
         "INSERT INTO todos (id, title) VALUES (?1, ?2)",
         params![todo, ctx.data.title],
+        Written::default(),
     );
     Outcome::new(Status::Ok).sign_in(todo)
 }
 
-fn render(ctx: &RenderCtx<AddTodo, Prefetched, Status>) -> Html {
-    match ctx.status {
+fn render(ctx: &RenderCtx<AddTodo, Prefetched, Status>, page: &mut Page) {
+    let said = match ctx.status {
         Status::Ok => html!["<p>Added ", ctx.data.title, ".</p>"],
         Status::Taken => html!["<p>Already on your list.</p>"],
-    }
+    };
+    page.html(said, Place::default());
 }
 
 // Its glue, as the build writes it.
@@ -109,9 +113,9 @@ fn status(s: &Status) -> &'static str {
 
 const SQL: &str = "SELECT id FROM todos WHERE title = ?1";
 // The line of each prefetch's `query` in this file: the plan's.
-const ADD_TODO_LINE: u32 = 52;
-const COUNT_LINE: u32 = 410;
-const SWEEP_LINE: u32 = 471;
+const ADD_TODO_LINE: u32 = 54;
+const COUNT_LINE: u32 = 420;
+const SWEEP_LINE: u32 = 479;
 
 static ADD_TODO: Glue<AddTodo, Prefetched, Status> = Glue {
     action: "add_todo",
@@ -167,6 +171,13 @@ fn given(action: &'static str) -> Given {
     }
 }
 
+fn accepted(answer: Result<RouteAnswer, Refusal>) -> RouteData {
+    match answer {
+        Ok(RouteAnswer::Accepted(routed)) => routed,
+        other => panic!("not accepted: {other:?}"),
+    }
+}
+
 /// A row set of one column, `id`, of these ids' rows.
 fn id_rows(ids: &[Option<&str>]) -> Vec<u8> {
     let mut bytes = vec![0, 1, 0, 2, b'i', b'd'];
@@ -209,10 +220,10 @@ fn a_request_through_its_four_phases() {
             query: &[],
         };
         let request = route.request(Method::Post, "/todos", BODY).unwrap();
-        let routed = phases.route(&request).unwrap().unwrap();
+        let routed = accepted(phases.route(&request));
         assert!(routed.id.is_none() && routed.data == DATA);
         let declined = route.request(Method::Post, "/todos", "{}").unwrap();
-        assert!(phases.route(&declined).unwrap().is_none());
+        assert!(phases.route(&declined) == Ok(RouteAnswer::Declined));
 
         let mut db = PrefetchDb::new(ADD_TODO.keys);
         phases
@@ -236,10 +247,9 @@ fn a_request_through_its_four_phases() {
         let todo = given("add_todo").prefetch(()).random.id("todo");
         assert!(handled.status == "ok" && !handled.keep);
         assert!(handled.session == Session::SignIn(todo));
-        let page = handled.page.as_ref().unwrap();
-        let items = page.items().unwrap();
-        assert!(items.len() == 1 && items[0].kind() == ItemKind::Html);
-        assert!(items[0].text() == "<p>Added &lt;a&gt;.</p>");
+        let items = &handled.items;
+        assert!(items.len() == 1 && items[0].kind == ItemKind::Html);
+        assert!(items[0].text == "<p>Added &lt;a&gt;.</p>");
         let answer = handle_answer(&handled, db);
         let writes = answer.writes.list();
         assert!(writes.len() == 1);
@@ -250,7 +260,7 @@ fn a_request_through_its_four_phases() {
         let mut db = WriteDb::new(false);
         let handled = phases.handle(&given("add_todo"), DATA, &[set(&taken)], &mut db, false);
         let handled = handled.unwrap();
-        assert!(handled.status == "taken" && handled.page.is_none());
+        assert!(handled.status == "taken" && handled.items.is_empty());
         assert!(handle_answer(&handled, db).writes.list().is_empty());
         ran = true;
     });
@@ -297,7 +307,7 @@ fn a_call_that_does_not_fit_the_action() {
 
 fn answers_handle(ctx: &HandleCtx<AddTodo, Prefetched>, db: &mut WriteDb) -> Outcome<Status> {
     let user = Id::new(3).unwrap();
-    let write = |db: &mut WriteDb| _ = db.execute("DELETE FROM a", params![]);
+    let write = |db: &mut WriteDb| db.execute("DELETE FROM a", params![], Written::default());
     match ctx.data.title.as_str() {
         "write_refuse" => {
             write(db);
@@ -317,13 +327,13 @@ fn answers_handle(ctx: &HandleCtx<AddTodo, Prefetched>, db: &mut WriteDb) -> Out
     }
 }
 
-fn answers_render(ctx: &RenderCtx<AddTodo, Prefetched, Status>) -> Html {
+fn answers_render(ctx: &RenderCtx<AddTodo, Prefetched, Status>, page: &mut Page) {
     let title = ctx.data.title.as_str();
     assert!(
         !["write_refuse", "ok_keep"].contains(&title),
         "{title}: rendered"
     );
-    html!["<p>", title, "</p>"]
+    page.html(html!["<p>", title, "</p>"], Place::default());
 }
 
 fn answers(call: &mut Call<'_>) {
@@ -416,15 +426,13 @@ fn live_handle(ctx: &LiveHandleCtx<NoData, Counted>) -> Status {
         None => Status::Taken,
     }
 }
-fn live_render(ctx: &LiveRenderCtx<NoData, Counted, Status>) -> crate::Page {
+fn live_render(ctx: &LiveRenderCtx<NoData, Counted, Status>, page: &mut Page) {
     let count = ctx
         .prefetched
         .count
         .as_ref()
         .map_or(-1, |count| count.count);
-    let mut page = crate::Page::new();
-    page.html(html!["<p id=\"n\">", count, "</p>"]).unwrap();
-    page
+    page.html(html!["<p id=\"n\">", count, "</p>"], Place::default());
 }
 impl Row for Count {
     fn read(c: &mut Cells<'_, '_>) -> Result<Count, ReadError> {
@@ -472,8 +480,11 @@ fn sweep_prefetch(_: &PrefetchCtx<NoData>, db: &mut PrefetchDb) -> Counted {
     }
 }
 fn sweep_handle(ctx: &HandleCtx<NoData, Counted>, db: &mut WriteDb) -> Status {
-    db.execute("DELETE FROM todos WHERE at < ?1", params![ctx.now])
-        .expect_any_rows();
+    db.execute(
+        "DELETE FROM todos WHERE at < ?1",
+        params![ctx.now],
+        Written { rows: Rows::Any },
+    );
     Status::Ok
 }
 
@@ -495,7 +506,7 @@ fn sweep(call: &mut Call<'_>) {
 }
 
 fn expire_handle(_: &HandleCtx<NoData, Counted>, db: &mut WriteDb) -> Submitted<Status> {
-    db.execute("DELETE FROM todos", params![]).expect_any_rows();
+    db.execute("DELETE FROM todos", params![], Written { rows: Rows::Any });
     Submitted::new(Status::Taken)
         .keep()
         .revoke(Id::new(8).unwrap())
@@ -514,7 +525,7 @@ fn a_live_page_and_a_cron() {
             query: &[],
         };
         let routed = phases.route(&route.request(Method::Get, "/count", "").unwrap());
-        assert!(routed.unwrap().unwrap().data == "{}");
+        assert!(accepted(routed).data == "{}");
         let mut db = PrefetchDb::new(COUNT.keys);
         phases.prefetch(&given("count"), "{}", &mut db).unwrap();
         assert!(db.declarations().queries().len() == 1);
@@ -527,8 +538,8 @@ fn a_live_page_and_a_cron() {
         bytes.extend_from_slice(&3i64.to_le_bytes());
         let mut db = WriteDb::new(false);
         let handled = phases.handle(&given("count"), "{}", &[set(&bytes)], &mut db, true);
-        let page = handled.unwrap().page.unwrap();
-        assert!(page.items().unwrap()[0].text() == "<p id=\"n\">3</p>");
+        let items = handled.unwrap().items;
+        assert!(items[0].text == "<p id=\"n\">3</p>");
     });
     phases_of(sweep, |phases| {
         let plan = phases.plan();
@@ -553,8 +564,6 @@ fn a_live_page_and_a_cron() {
 }
 
 // The row readers against the server's row sets (`row_sets.bin`).
-
-static VECTOR: &[u8] = include_bytes!("../../../../vectors/row_sets.bin");
 
 const VECTOR_KEYS: &[Key] = &[Key {
     name: "products",
@@ -615,7 +624,8 @@ impl Row for Named {
 
 #[test]
 fn rows_read_as_the_server_wrote_them() {
-    let rows = set(VECTOR);
+    let vector = crate::vectors_folder::vector_bytes("row_sets.bin");
+    let rows = set(&vector);
     let sets = [rows];
     let mut read = Sets {
         sets: &sets,
@@ -645,7 +655,7 @@ fn rows_read_as_the_server_wrote_them() {
     assert!(error.at == "products" && error.why == "a query of one row gave 4");
 
     // Rows 0 and 1 alone, read whole.
-    let mut first = VECTOR.to_vec();
+    let mut first = vector.clone();
     let rows_at = 2 + [2, 4, 5, 4, 5, 4]
         .iter()
         .map(|name| 2 + name)

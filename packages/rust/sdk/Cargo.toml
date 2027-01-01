@@ -10,6 +10,12 @@ version = "0.0.0"
 edition = "2024"
 rust-version = "1.97"
 publish = false
+# The core under every sidecar (packages/core/sidecar_core.h), a static
+# library the build compiles from the server's own source: cargo refuses
+# a second crate that links it, as the core is linked once in a process.
+# build.rs is told where the library is (SIDECAR_CORE_LIB, its folder).
+links = "sidecar_core"
+build = "build.rs"
 description = "Kissly's SDK for handlers written in Rust"
 
 # None. The SDK depends on std alone: what it needs (CRC-32, SHA-256,

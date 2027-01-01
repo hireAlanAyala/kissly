@@ -251,6 +251,23 @@ fn project_enter() void {
 /// (`annotation_placement.zig`). A folder that cannot be read is the
 /// scan's to say.
 fn actions_zig(gpa: std.mem.Allocator) bool {
+    return actions_of(gpa, ".zig");
+}
+
+/// Whether the project has actions in Rust: a `.rs` file is in src/.
+fn actions_rust(gpa: std.mem.Allocator) bool {
+    return actions_of(gpa, ".rs");
+}
+
+/// Whether the project's actions are compiled into a program of their own,
+/// which the server starts beside itself: those of Zig and of Rust. The
+/// table of languages is these questions, one for each; a command asks
+/// the one it means.
+fn actions_program(gpa: std.mem.Allocator) bool {
+    return actions_zig(gpa) or actions_rust(gpa);
+}
+
+fn actions_of(gpa: std.mem.Allocator, ending: []const u8) bool {
     var dir = std.fs.cwd().openDir(actions_dir, .{ .iterate = true }) catch return false;
     defer dir.close();
 
@@ -258,7 +275,7 @@ fn actions_zig(gpa: std.mem.Allocator) bool {
     defer walker.deinit();
 
     while (walker.next() catch return false) |entry| {
-        if (entry.kind == .file and std.mem.endsWith(u8, entry.basename, ".zig")) return true;
+        if (entry.kind == .file and std.mem.endsWith(u8, entry.basename, ending)) return true;
     }
     return false;
 }
@@ -576,7 +593,7 @@ fn replay_build_try(gpa: std.mem.Allocator, of_check: bool) !ReplayBuild {
     const lock = try project_generate_quiet(gpa, null, client_development(gpa), null);
     errdefer lock.release();
 
-    const zig = actions_zig(gpa);
+    const zig = actions_program(gpa);
     const program = try replay_program(gpa, of_check, zig);
     if (zig) {
         // Beside the program, as every build puts it.
@@ -911,7 +928,7 @@ fn cmd_build(gpa: std.mem.Allocator, args: BuildArgs) !void {
     const digest = manifest_digest() orelse return error.ManifestInvalid;
     try std.fs.cwd().writeFile(.{ .sub_path = server_digest_path, .data = &digest });
     try stdout.print("built {s} ({})\n", .{ server_release_path, try manifest_counts(gpa) });
-    if (actions_zig(gpa)) return;
+    if (actions_program(gpa)) return;
     stderr.writeAll("note: the build does not check types: `npx tsc --noEmit` does\n") catch {};
 }
 
@@ -960,7 +977,8 @@ fn project_generate(
     try ensure_guide(std.fs.cwd());
     // Zig actions need no Node.js, and no package of npm's.
     const zig = actions_zig(gpa);
-    if (!zig) try packages_ready(gpa);
+    const rust = actions_rust(gpa);
+    if (!zig and !rust) try packages_ready(gpa);
     if (options.audit_path) |audit_path| {
         try std.fs.cwd().makePath(std.fs.path.dirname(audit_path).?);
     }
@@ -974,6 +992,7 @@ fn project_generate(
         .scan_dir = actions_dir ++ "/",
         .zig = if (zig) .process else .server,
         .actions_zig_path = if (zig) generated.actions_table else null,
+        .actions_rust_path = if (rust) generated.actions_rust else null,
         .manifest_path = generated.manifest,
         .registry_path = registry_path,
         .registry_check = options.registry_check,
@@ -992,7 +1011,7 @@ fn project_generate(
 
     // Step 2: the module that binds the handlers. Zig's is the table the
     // scan wrote.
-    if (!zig) try codegen_run(allocator, &generated);
+    if (!zig and !rust) try codegen_run(allocator, &generated);
 
     // Step 3: the copy of the handlers the scan made, put in place of
     // the one that ran, now that the module importing it is written.
@@ -1009,6 +1028,8 @@ const Generated = struct {
     operations: []const u8,
     /// Of a project of Zig alone: the table its program is compiled with.
     actions_table: []const u8,
+    /// Of a project with Rust: the package its program is compiled from.
+    actions_rust: []const u8,
     client: ClientOptions,
 
     const ClientOptions = @typeInfo(@FieldType(scanner.ScanOptions, "client")).optional.child;
@@ -1027,6 +1048,7 @@ const Generated = struct {
             .handlers = try join(arena, &.{ into, "handlers.generated.ts" }),
             .operations = try join(arena, &.{ into, "operations.ts" }),
             .actions_table = try join(arena, &.{ into, "actions.generated.zig" }),
+            .actions_rust = try join(arena, &.{ into, "rust" }),
             .client = .{
                 .run_dir = try join(arena, &.{ into, "run" }),
                 .table_path = try join(arena, &.{ into, "project.generated.js" }),
@@ -1261,6 +1283,10 @@ fn server_compile_into(
         .cache_dir_path = cache.path,
         .project_file = try std.fs.cwd().realpathAlloc(arena, project_file),
         .actions = actions,
+        .actions_rust = if (actions_rust(gpa)) try std.fs.cwd().realpathAlloc(
+            arena,
+            try std.fs.path.join(arena, &.{ std.fs.path.dirname(project_file).?, "rust" }),
+        ) else null,
         .prefix = try std.fs.cwd().realpathAlloc(arena, prefix),
         .kind = kind,
         .git_commit = &git_commit,
@@ -2724,7 +2750,7 @@ fn dev_reload(gpa: std.mem.Allocator, dev: *DevProcesses) !void {
     if (std.mem.eql(u8, &dev.build, &build) and dev.server != null) {
         // Zig's bodies are compiled too: their program, beside a server that
         // stays as it is.
-        if (actions_zig(gpa)) try server_compile(gpa, .server, .Debug, .baseline);
+        if (actions_program(gpa)) try server_compile(gpa, .server, .Debug, .baseline);
         try dev.sidecars_restart();
         dev.starting = .{ .since_ns = std.time.nanoTimestamp(), .rebuilt = true };
         return;

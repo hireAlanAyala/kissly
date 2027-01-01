@@ -18,7 +18,8 @@ use crate::protocol_generated::{FRAME_MAX, ProcessRole};
 /// Writes `ready`, then answers every CALL read from `input` on
 /// `output`, each flushed before the next CALL is read (the server is
 /// lockstep), until `input` ends between two frames. A failed CALL's
-/// reason goes to standard error, the developer's terminal. The READY
+/// reason goes to standard error, the developer's terminal, unless
+/// `quiet`: whoever started it says why itself. The READY
 /// is a request process's: the CALLs replay sends are the ones a
 /// request process answers (`replay.ts` names process 1).
 pub fn replay(
@@ -26,6 +27,7 @@ pub fn replay(
     ready: &Ready,
     input: &mut dyn Read,
     output: &mut dyn Write,
+    quiet: bool,
 ) -> io::Result<()> {
     assert!(ready.role == ProcessRole::Requests);
     let mut frame = Vec::new();
@@ -38,7 +40,7 @@ pub fn replay(
         let answer = process.answer(&frame);
         frame_write(output, answer)?;
         output.flush()?;
-        if let Some(refusal) = process.failed() {
+        if let Some(refusal) = process.failed().filter(|_| !quiet) {
             // A closed standard error is no reason to stop replaying.
             _ = writeln!(io::stderr(), "[replay] {refusal}");
         }

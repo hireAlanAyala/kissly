@@ -74,6 +74,8 @@ pub fn check(
     // Never run: nothing to hold it to.
     if (returned.len == 0) return;
 
+    // A Rust render's `match` is held to its enum by its compiler.
+    if (std.mem.endsWith(u8, render.file, ".rs")) return;
     if (adapter.runtime == .native) {
         const body = function.body.text(content);
         for (0..returned.len) |index| {

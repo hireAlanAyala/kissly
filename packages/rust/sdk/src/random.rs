@@ -12,7 +12,7 @@
 //! id(name)        kind 1: the first 16 bytes of block(1, name, 0), as a
 //!                 number most significant first (counter 1, 2, 3 while
 //!                 they are all zero)
-//! bytes(name)     kind 2: the first N bytes of block(2, name, 0) ++ ...
+//! bytes(name, n)  kind 2: the first n bytes of block(2, name, 0) ++ ...
 //! int(name, n)    kind 3: the first 8 bytes of block(3, name, 0),
 //!                 big-endian, mod n
 //! ```
@@ -23,8 +23,8 @@
 //! (`syntax-audit.md`, piece 8.3; design 2.6): at most `DRAWS_MAX`
 //! draws, and a name drawn once, so that a copy-pasted draw does not
 //! silently give two things one value (a loop builds its names,
-//! `format!("line_{i}")`). Each rule, and each limit of a name and a
-//! bound, is refused at the draw, as a failure of class `limit` at the
+//! `format!("line_{i}")`). Each rule, and each limit of a name, a bound
+//! and a count of bytes, is refused at the draw, as a failure of class `limit` at the
 //! developer's line. These two rules are the adapter's alone: the
 //! server does not see a draw. (The TypeScript SDK owes them: its
 //! `random` keeps no state.) `Random` is the math underneath, the
@@ -55,11 +55,12 @@ pub const DRAWS_MAX: usize = 64;
 /// # use kissly::prelude::*;
 /// # pub struct Prefetched {}
 /// pub fn handle(ctx: &HandleCtx<NoData, Prefetched>, db: &mut WriteDb) {
-///     let token: [u8; 16] = ctx.random.bytes("token");
+///     let token = ctx.random.bytes("token", 16);
 ///     let die = ctx.random.int("die", 6);
 ///     db.execute(
 ///         "INSERT INTO games (id, token, die) VALUES (?1, ?2, ?3)",
-///         params![ctx.random.id("game"), token.to_vec(), die],
+///         params![ctx.random.id("game"), token, die],
+///         Written::default(),
 ///     );
 /// }
 /// ```
@@ -102,18 +103,16 @@ impl Draws {
         self.random.int(name, n)
     }
 
-    /// `N` bytes drawn by `name`: `N` is 1 to 256, held by the compiler
-    /// (`let none: [u8; 0] = ctx.random.bytes("x")` does not build).
+    /// `n` bytes drawn by `name`: `n` is 1 to 256.
     #[track_caller]
-    pub fn bytes<const N: usize>(&self, name: &str) -> [u8; N] {
-        const {
-            assert!(
-                N >= 1 && N <= RANDOM_BYTES_MAX,
-                "random.bytes: N is 1 to 256 (random_bytes_max)"
-            );
+    pub fn bytes(&self, name: &str, n: usize) -> Vec<u8> {
+        if n == 0 || n > RANDOM_BYTES_MAX {
+            refuse(Refusal::limit(format!(
+                "random.bytes({name:?}, {n}): n is 1 to {RANDOM_BYTES_MAX} (random_bytes_max)"
+            )));
         }
         self.draw("bytes", name);
-        self.random.bytes::<N>(name)
+        self.random.bytes(name, n)
     }
 
     /// Counts a draw of `name`, refusing it past a rule of the phase's.
@@ -197,26 +196,25 @@ impl Random {
         value
     }
 
-    /// `N` bytes drawn by `name`: `N` is 1 to 256, held by the compiler. A
-    /// shorter draw is the start of a longer one by the same name.
+    /// `n` bytes drawn by `name`: `n` is 1 to 256. A shorter draw is the
+    /// start of a longer one by the same name.
     #[track_caller]
-    pub(crate) fn bytes<const N: usize>(&self, name: &str) -> [u8; N] {
-        // Held by the compiler at `Draws::bytes`, the one caller outside
-        // the tests.
-        assert!(N >= 1 && N <= RANDOM_BYTES_MAX);
+    pub(crate) fn bytes(&self, name: &str, n: usize) -> Vec<u8> {
+        // Refused at `Draws::bytes`, the one caller outside the tests.
+        assert!((1..=RANDOM_BYTES_MAX).contains(&n));
         name_check("bytes", name);
-        let mut out = [0u8; N];
+        let mut out = vec![0u8; n];
         let mut filled = 0;
         let mut counter: u32 = 0;
-        while filled < N {
+        while filled < n {
             assert!((counter as usize) < RANDOM_BYTES_MAX / DIGEST_SIZE);
             let block = self.block(RandomKind::Bytes, name, counter);
-            let take = DIGEST_SIZE.min(N - filled);
+            let take = DIGEST_SIZE.min(n - filled);
             out[filled..filled + take].copy_from_slice(&block[..take]);
             filled += take;
             counter += 1;
         }
-        assert!(filled == N);
+        assert!(filled == n);
         out
     }
 
@@ -250,7 +248,7 @@ mod tests {
     use crate::db::refused;
     use crate::json::{self, Place, Value};
     use crate::protocol_generated::{
-        self as protocol, FailureClass, RANDOM_INT_BOUND_MAX, RANDOM_NAME_MAX,
+        self as protocol, FailureClass, RANDOM_BYTES_MAX, RANDOM_INT_BOUND_MAX, RANDOM_NAME_MAX,
     };
     use crate::sha256;
 
@@ -261,9 +259,9 @@ mod tests {
         let random = Random::from_seed(SEED);
         assert!(random.id("order") == random.id("order"));
         assert!(random.int("die", 6) == random.int("die", 6));
-        assert!(random.bytes::<32>("token") == random.bytes::<32>("token"));
+        assert!(random.bytes("token", 32) == random.bytes("token", 32));
         assert!(random.id("a") != random.id("b"));
-        assert!(random.id("x").get().to_be_bytes() != random.bytes::<16>("x"));
+        assert!(random.id("x").get().to_be_bytes()[..] != random.bytes("x", 16));
         let other = Random::from_seed([0x5b; 32]);
         assert!(other.id("order") != random.id("order"));
     }
@@ -277,8 +275,8 @@ mod tests {
         random.id(&"é".repeat(32));
         assert!(random.int("x", 1) == 0);
         random.int("x", RANDOM_INT_BOUND_MAX);
-        random.bytes::<1>("x");
-        random.bytes::<256>("x");
+        assert!(random.bytes("x", 1).len() == 1);
+        assert!(random.bytes("x", 256).len() == 256);
     }
 
     #[test]
@@ -298,7 +296,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "(random_name_max), not 66")]
     fn a_name_of_33_characters_and_66_bytes() {
-        Random::from_seed(SEED).bytes::<4>(&"é".repeat(33));
+        Random::from_seed(SEED).bytes(&"é".repeat(33), 4);
     }
 
     #[test]
@@ -318,8 +316,8 @@ mod tests {
     #[test]
     fn a_shorter_draw_starts_a_longer_one() {
         let random = Random::from_seed(SEED);
-        let token: [u8; 16] = random.bytes("token");
-        let longer: [u8; 32] = random.bytes("token");
+        let token = random.bytes("token", 16);
+        let longer = random.bytes("token", 32);
         assert!(token[..] == longer[..16]);
     }
 
@@ -329,11 +327,11 @@ mod tests {
         let random = Random::from_seed(SEED);
         assert!(draws.id("order") == random.id("order"));
         assert!(draws.int("die", 6) == random.int("die", 6));
-        assert!(draws.bytes::<8>("token") == random.bytes::<8>("token"));
+        assert!(draws.bytes("token", 8) == random.bytes("token", 8));
         for again in [
             Box::new(|| _ = draws.id("order")) as Box<dyn FnOnce()>,
             Box::new(|| _ = draws.int("order", 2)),
-            Box::new(|| _ = draws.bytes::<1>("die")),
+            Box::new(|| _ = draws.bytes("die", 1)),
         ] {
             let refusal = refused(again);
             assert!(refusal.class == FailureClass::Limit, "{refusal}");
@@ -374,11 +372,18 @@ mod tests {
             refused(|| _ = draws.id(&"n".repeat(RANDOM_NAME_MAX + 1))),
             refused(|| _ = draws.int("x", 0)),
             refused(|| _ = draws.int("x", RANDOM_INT_BOUND_MAX + 1)),
+            refused(|| _ = draws.bytes("x", 0)),
+            refused(|| _ = draws.bytes("x", RANDOM_BYTES_MAX + 1)),
         ] {
             assert!(refusal.class == FailureClass::Limit, "{refusal}");
         }
+        let refusal = refused(|| _ = draws.bytes("x", 257));
+        assert!(
+            refusal.text == "random.bytes(\"x\", 257): n is 1 to 256 (random_bytes_max)",
+            "{refusal}"
+        );
         // None of those counted as a draw of its name.
-        draws.int("x", RANDOM_INT_BOUND_MAX);
+        assert!(draws.bytes("x", RANDOM_BYTES_MAX).len() == RANDOM_BYTES_MAX);
         draws.id(&"n".repeat(RANDOM_NAME_MAX));
     }
 
@@ -386,8 +391,8 @@ mod tests {
     /// draw, through the math `Draws` draws with.
     #[test]
     fn random_every_draw() {
-        static VECTORS: &[u8] = include_bytes!("../../../vectors/random_vectors.json");
-        let document = Box::leak(Box::new(json::read(VECTORS, Place::Data).unwrap()));
+        let file = crate::vectors_folder::vector_bytes("random_vectors.json");
+        let document = Box::leak(Box::new(json::read(&file, Place::Data).unwrap()));
         let vectors: Value<'static> = document.root();
         let get = |value: Value<'static>, key: &str| value.get(key).unwrap();
         let text = |value: Value<'static>, key: &str| get(value, key).str().unwrap();
@@ -433,16 +438,9 @@ mod tests {
         let bytes: Vec<_> = get(vectors, "bytes").items().unwrap().collect();
         for &case in &bytes {
             let name = text(case, "name");
-            let drawn = match number(case, "n") {
-                1 => random.bytes::<1>(name).to_vec(),
-                16 => random.bytes::<16>(name).to_vec(),
-                32 => random.bytes::<32>(name).to_vec(),
-                33 => random.bytes::<33>(name).to_vec(),
-                64 => random.bytes::<64>(name).to_vec(),
-                256 => random.bytes::<256>(name).to_vec(),
-                n => panic!("bytes({name}, {n}): a length this test does not draw"),
-            };
-            assert!(drawn == hex(case, "hex"), "bytes({name}, {})", drawn.len());
+            let n = usize::try_from(number(case, "n")).unwrap();
+            let drawn = random.bytes(name, n);
+            assert!(drawn == hex(case, "hex"), "bytes({name}, {n})");
         }
         assert!(
             ids.len() >= 6 && ints.len() >= 30 && bytes.len() >= 30,

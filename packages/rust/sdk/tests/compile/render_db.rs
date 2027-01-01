@@ -8,9 +8,9 @@ pub fn route(_: &Request) -> Option<NoData> {
 }
 pub fn prefetch(_: &PrefetchCtx<NoData>, _: &mut PrefetchDb) {}
 pub fn handle(_: &HandleCtx<NoData, ()>, _: &mut WriteDb) {}
-pub fn render(_: &RenderCtx<NoData, (), ()>, db: &mut WriteDb) -> Html {
-    db.execute("DELETE FROM todos", params![]);
-    html!["<p>x</p>"]
+pub fn render(_: &RenderCtx<NoData, (), ()>, page: &mut Page, db: &mut WriteDb) {
+    db.execute("DELETE FROM todos", params![], Written::default());
+    page.html(html!["<p>x</p>"], Place::default());
 }
 
 pub fn run(call: &mut Call, glue: &Glue<NoData, (), ()>) {

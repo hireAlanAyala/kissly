@@ -1291,10 +1291,10 @@ const Pipe = struct {
         // a project it refuses here.
         const scan = print(arena, "'{s}' {s}/ --registry={s}/operations.json --registry-check " ++
             "--manifest={s}/manifest.json --project-zig={s}/project.generated.zig " ++
-            "--actions-zig={s}/actions.generated.zig " ++
+            "--actions-zig={s}/actions.generated.zig --actions-rust={s}/rust " ++
             "--schema='{s}' --zig=process", .{
             options.scanner, actions_folder, build_folder, build_folder, build_folder,
-            build_folder,    shared,
+            build_folder,    build_folder,   shared,
         });
         const scan_log = print(arena, "{s}scan", .{log_prefix});
         if (try pipe.command(scan, scan_log, build_limit_s)) |words| {

@@ -51,16 +51,18 @@ pub mod todos {
         db.execute(
             "INSERT INTO todos (id, title) VALUES (?1, ?2)",
             params![ctx.random.id("todo"), ctx.data.title],
+            Written::default(),
         );
         Status::Ok
     }
 
     // [render] .add_todo
-    pub fn render(ctx: &RenderCtx<AddTodo, Prefetched, Status>) -> Html {
-        match ctx.status {
+    pub fn render(ctx: &RenderCtx<AddTodo, Prefetched, Status>, page: &mut Page) {
+        let said = match ctx.status {
             Status::Ok => html!["<p>Added ", ctx.data.title, ".</p>"],
             Status::Taken => html!["<p>Already on your list.</p>"],
-        }
+        };
+        page.html(said, Place::default());
     }
 
     #[doc(hidden)]
@@ -156,10 +158,8 @@ pub mod orders {
     // [route] .cancel_order
     // match POST /orders/:id/cancel
     pub fn route(req: &Request) -> Option<Routed<Cancel>> {
-        let id = req.param("id")?;
-        let id = Id::new(u128::from_str_radix(id, 16).ok()?)?;
         let data = Cancel { reason: None, tags: BTreeMap::new() };
-        Some(Routed::new(data).id(id))
+        Some(Routed::new(data).id(req.param("id")?))
     }
 
     // [prefetch] .cancel_order
@@ -181,9 +181,16 @@ pub mod orders {
         if order.note.is_some() || ctx.data.reason.is_some() || !ctx.data.tags.is_empty() {
             return Outcome::new(Status::TooLate).keep();
         }
-        db.execute("UPDATE orders SET cancelled = 1 WHERE id = ?1", params![order.id])
-            .expect_rows(1);
-        db.execute("DELETE FROM holds WHERE order_id = ?1", params![order.id]).expect_any_rows();
+        db.execute(
+            "UPDATE orders SET cancelled = 1 WHERE id = ?1",
+            params![order.id],
+            Written { rows: Rows::Count(1) },
+        );
+        db.execute(
+            "DELETE FROM holds WHERE order_id = ?1",
+            params![order.id],
+            Written { rows: Rows::Any },
+        );
         let lines = ctx.prefetched.lines.iter();
         let refund = Refund {
             amount: order.total,
@@ -196,17 +203,15 @@ pub mod orders {
     }
 
     // [render] .cancel_order
-    pub fn render(ctx: &RenderCtx<Cancel, Prefetched, Status>) -> Page {
-        let mut page = Page::new();
+    pub fn render(ctx: &RenderCtx<Cancel, Prefetched, Status>, page: &mut Page) {
         let text = match ctx.status {
             Status::Ok => "Cancelled.",
             Status::NotFound => "No such order.",
             Status::TooLate => "Too late to cancel.",
         };
-        // A limit refused here stays refused on the page.
-        let _ = page.html_at(Place::Append, "#orders", html!["<p>", text, "</p>"]);
-        let _ = page.signals(Signals::new().int("lines", ctx.prefetched.lines.len() as i64));
-        page
+        page.html(html!["<p>", text, "</p>"], Place::Append("#orders"));
+        page.sig(&[("lines", ctx.prefetched.lines.len().into()), ("said", text.into())]);
+        page.run("show(id, note)", &[("id", ctx.id.into()), ("note", None::<&str>.into())]);
     }
 
     #[doc(hidden)]
@@ -257,14 +262,14 @@ pub mod orders {
                     mode: QueryMode::Query,
                     sql: "SELECT id, total, note FROM orders WHERE id = ?1",
                     parameters: 1,
-                    line: 169,
+                    line: 168,
                 },
                 Key {
                     name: "lines",
                     mode: QueryMode::QueryAll,
                     sql: "SELECT sku, count FROM lines WHERE order_id = ?1 LIMIT 8",
                     parameters: 1,
-                    line: 170,
+                    line: 169,
                 },
             ],
             rows,
@@ -324,8 +329,7 @@ pub mod stock {
     // match GET /stock/:id
     // live
     pub fn route(req: &Request) -> Option<Routed<NoData>> {
-        let id = Id::new(u128::from_str_radix(req.param("id")?, 16).ok()?)?;
-        Some(Routed::new(NoData).id(id))
+        Some(Routed::new(NoData).id(req.param("id")?))
     }
 
     // [prefetch] .stock
@@ -339,9 +343,9 @@ pub mod stock {
     }
 
     // [render] .stock
-    pub fn render(ctx: &LiveRenderCtx<NoData, Prefetched, Status>) -> Html {
+    pub fn render(ctx: &LiveRenderCtx<NoData, Prefetched, Status>, page: &mut Page) {
         let count = ctx.prefetched.item.as_ref().map_or(0, |item| item.count);
-        html!["<p id=\"stock\">", count, " left</p>"]
+        page.html(html!["<p id=\"stock\">", count, " left</p>"], Place::default());
     }
 
     #[doc(hidden)]
@@ -372,7 +376,7 @@ pub mod stock {
                 mode: QueryMode::Query,
                 sql: "SELECT count FROM stock WHERE id = ?1",
                 parameters: 1,
-                line: 335,
+                line: 337,
             }],
             rows,
             status,
@@ -401,7 +405,11 @@ pub mod sweep {
 
     // [handle] .sweep
     pub fn handle(ctx: &HandleCtx<NoData, Prefetched>, db: &mut WriteDb) -> Status {
-        db.execute("DELETE FROM sessions WHERE ends < ?1", params![ctx.now]).expect_any_rows();
+        db.execute(
+            "DELETE FROM sessions WHERE ends < ?1",
+            params![ctx.now],
+            Written { rows: Rows::Any },
+        );
         Status::Ok
     }
 
@@ -453,7 +461,11 @@ pub mod refunds {
     // [handle] .payment_refunded
     pub fn handle(ctx: &HandleCtx<Refunded, Prefetched>, db: &mut WriteDb) -> Submitted<Status> {
         let amount = ctx.data.amount;
-        db.execute("INSERT INTO refunds (id, amount) VALUES (?1, ?2)", params![ctx.id, amount]);
+        db.execute(
+            "INSERT INTO refunds (id, amount) VALUES (?1, ?2)",
+            params![ctx.id, amount],
+            Written::default(),
+        );
         match (amount > 1_000, ctx.id) {
             (true, Some(id)) => Submitted::new(Status::TooMuch).keep().revoke(id),
             _ => Submitted::new(Status::Ok),

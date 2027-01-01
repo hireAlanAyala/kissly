@@ -11,61 +11,8 @@
   "rust": [
     {
       "kind": "differs",
-      "calls": ["page.html(markup)"],
-      "reason": "Owed (docs/plans/multi-language-adapters.md): the place is always given, and the word for an empty one is the owner's to approve."
-    },
-    {
-      "kind": "extra",
-      "calls": ["page.html_at(place, selector, markup)"],
-      "reason": "Owed (docs/plans/multi-language-adapters.md): a second method for `page.html` with a place."
-    },
-    {
-      "kind": "extra",
-      "calls": ["page.signals(signals)"],
-      "reason": "Owed (docs/plans/multi-language-adapters.md): `page.sig(values)` under another name."
-    },
-    {
-      "kind": "missing",
-      "calls": ["page.sig(values)"],
-      "reason": "Owed (docs/plans/multi-language-adapters.md): it is `page.signals` there."
-    },
-    {
-      "kind": "differs",
-      "calls": ["page.run(js)"],
-      "reason": "Owed (docs/plans/multi-language-adapters.md): code and values are one argument, a `Js`."
-    },
-    {
-      "kind": "extra",
-      "calls": [
-        "js.new(code)",
-        "js.bool(name, value)",
-        "js.int(name, value)",
-        "js.float(name, value)",
-        "js.text(name, value)",
-        "js.null(name)",
-        "js.json(name, value)",
-        "signals.new()",
-        "signals.bool(name, value)",
-        "signals.int(name, value)",
-        "signals.float(name, value)",
-        "signals.text(name, value)"
-      ],
-      "reason": "Owed (docs/plans/multi-language-adapters.md): how the values of `page.run` and `page.sig` are written, a method for each type. Rust has no literal for them; what it is instead is the owner's to approve."
-    },
-    {
-      "kind": "extra",
-      "calls": ["page.new()", "page.items()"],
-      "reason": "Owed (docs/plans/multi-language-adapters.md): a render makes its page and returns it, where the list's is given one; reading the list is the framework's."
-    },
-    {
-      "kind": "extra",
-      "calls": [
-        "item.kind()",
-        "item.text()",
-        "item_kind.from_value(value)",
-        "item_kind.name()"
-      ],
-      "reason": "Reached through `page.items`: what the framework reads of a page. A developer calls none of them; they go with it."
+      "calls": ["place: ids, append, prepend, before, after"],
+      "reason": "The list's four, and `Ids`, the empty options of `page.html`: an enum names every one of its values, its default too, where TypeScript writes `{}`. A developer writes `Place::default()`."
     },
     {
       "kind": "missing",
@@ -113,26 +60,6 @@
       "reason": "Owed (docs/plans/multi-language-adapters.md): it is `Named::action` there."
     },
     {
-      "kind": "differs",
-      "calls": ["write_db.execute(sql, parameters)"],
-      "reason": "Owed: the rows a write changes are an option of `execute`, its third argument, in every language (docs/internal/decision-phase-returns.md). Rust is brought up to date with its adapter."
-    },
-    {
-      "kind": "extra",
-      "calls": ["write_rows.expect_rows(rows)", "write_rows.expect_any_rows()"],
-      "reason": "Owed: how a write says its rows in Rust until they are an option of `execute` there. Rust is brought up to date with its adapter."
-    },
-    {
-      "kind": "extra",
-      "calls": ["random.bytes<N>(name)"],
-      "reason": "Owed (docs/plans/multi-language-adapters.md): `random.bytes(name, n)`, its count in the type so that the bytes are an array of that size."
-    },
-    {
-      "kind": "missing",
-      "calls": ["random.bytes(name, n)"],
-      "reason": "Owed (docs/plans/multi-language-adapters.md): its count is a const parameter there."
-    },
-    {
       "kind": "missing",
       "calls": ["assert(condition)"],
       "reason": "The language has its own, `assert!`, and the crate reads its failure as the list's `assert`."
@@ -168,7 +95,7 @@
     },
     {
       "kind": "extra",
-      "calls": ["routed.new(data)", "routed.id(id)"],
+      "calls": ["routed.new(data)", "routed.id(text)"],
       "reason": "What a route returns, built by calls; an object literal in TypeScript, `{ id, data }`."
     },
     {
@@ -220,18 +147,6 @@
       "kind": "extra",
       "calls": ["signal.stopped()"],
       "reason": "Whether a worker's run was stopped: the platform's `AbortSignal` in TypeScript, `ctx.signal.aborted`."
-    },
-    {
-      "kind": "extra",
-      "calls": [
-        "refusal.limit(text)",
-        "refusal.unreadable(text)",
-        "refusal.threw(text)",
-        "refusal.within(prefix)",
-        "failure_class.from_value(value)",
-        "failure_class.name()"
-      ],
-      "reason": "What a failed call returns, for a Rust developer to pass on with `?`; a throw in TypeScript. Its makers are the SDK's own."
     }
   ]
 }

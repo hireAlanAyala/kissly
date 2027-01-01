@@ -453,6 +453,14 @@ pub fn build(b: *std.Build) void {
         "Absolute path of the folder of generated files, for a project whose actions are Zig: " ++
             "their program is built beside the server",
     );
+    // The package a scan of a project of Rust actions wrote
+    // (`src/annotation_rust_glue.zig`).
+    const actions_rust = b.option(
+        []const u8,
+        "actions-rust",
+        "Absolute path of the package the scan wrote, for a project whose actions are Rust: " ++
+            "their program is built beside the server",
+    );
     const stdx_module = stdx_module_add(b);
     const build_options = options_add(b, .{
         .sidecar_count = sidecar_count_default,
@@ -466,7 +474,7 @@ pub fn build(b: *std.Build) void {
             "The version of the `kissly` that builds",
         ) orelse release_default,
         .release_client_min = release_client_min_default,
-        .actions_program = actions_folder != null,
+        .actions_program = actions_folder != null or actions_rust != null,
     });
     const exe = server_add(b, .{
         .name = switch (program) {
@@ -496,6 +504,12 @@ pub fn build(b: *std.Build) void {
     );
     program_install(b, exe, optimize);
 
+    if (actions_rust) |package| rust_program_install(b, package, .{
+        .target = target,
+        .stdx_module = stdx_module,
+        .build_options = build_options,
+    }, optimize);
+
     const folder = actions_folder orelse return;
     if (!std.fs.path.isAbsolute(folder)) @panic("-Dactions must be an absolute path");
     const options: build_actions.Options = .{
@@ -513,6 +527,39 @@ pub fn build(b: *std.Build) void {
         .folder = "src",
     }, options);
     program_install(b, build_actions.program_add(b, &app, options), optimize);
+}
+
+/// The program of a project's Rust actions, beside the server: the Rust
+/// compiler on this machine (`cargo`) is given the package the scan wrote,
+/// the SDK of this source beside it as `sdk`, and the core to link.
+/// Nothing is fetched: the SDK depends on no other package.
+fn rust_program_install(
+    b: *std.Build,
+    package: []const u8,
+    core_options: CoreOptions,
+    optimize: std.builtin.OptimizeMode,
+) void {
+    if (!std.fs.path.isAbsolute(package)) @panic("-Dactions-rust must be an absolute path");
+    const core = core_add(b, "sidecar_core", core_options);
+    const release = optimize != .Debug;
+    const run = b.addSystemCommand(&.{
+        "sh",
+        "-c",
+        "set -eu; ln -sfn \"$2\" \"$3/sdk\"; cd \"$3\"; " ++
+            "SIDECAR_CORE_LIB=\"$1\" exec cargo build --offline --quiet $4",
+        "sh",
+    });
+    run.addDirectoryArg(core.getEmittedBinDirectory());
+    run.addDirectoryArg(b.path("packages/rust/sdk"));
+    run.addArgs(&.{ package, if (release) "--release" else "--" });
+    run.setName("cargo build");
+    // The compiler keeps its own record of what changed.
+    run.has_side_effects = true;
+    const profile = if (release) "release" else "debug";
+    const built = b.pathJoin(&.{ package, "target", profile, "actions" });
+    const install = b.addInstallBinFile(.{ .cwd_relative = built }, "actions");
+    install.step.dependOn(&run.step);
+    b.getInstallStep().dependOn(&install.step);
 }
 
 fn program_install(

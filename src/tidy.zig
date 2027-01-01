@@ -737,10 +737,12 @@ test tidy_trailing_whitespace {
     );
 }
 
-/// The Rust SDK's files that may hold `unsafe`: to be the shared
-/// memory's map (`shm.rs`) and the kernel's filter (`sandbox_linux.rs`),
-/// each added here with it. None yet.
-const rust_unsafe_files = [_][]const u8{};
+/// The Rust SDK's files that may hold `unsafe`: the binding to the core
+/// under every sidecar (`binding.rs`), and no other. The kernel's filter
+/// (`sandbox_linux.rs`) is to be added here with it.
+const rust_unsafe_files = [_][]const u8{
+    "packages/rust/sdk/src/binding.rs",
+};
 
 /// Our addition (no TB analog): the Rust SDK's root denies
 /// `unsafe_code` (`packages/rust/sdk/src/lib.rs`), so rustc refuses
@@ -2821,7 +2823,7 @@ test "tidy ci workflow: a lost part is seen" {
         .{ "retry.sh npm ci\n", "retry.sh npm ci && ./zig/zig build test\n" },
         .{ "retry.sh npm ci\n", "retry.sh npm ci; ./zig/zig build test\n" },
         .{ "bash src/scripts/retry.sh npm ci\n", "npm ci\n" },
-        .{ "run: bash src/scripts/test_rust.sh", "run: bash src/scripts/test_rust.sh || true" },
+        .{ "run: ./zig/zig build test-rust\n", "run: ./zig/zig build test-rust || true\n" },
         .{ "    timeout-minutes: 30\n", "    timeout-minutes: 30\n    continue-on-error: true\n" },
         .{ "        run: |\n", "        run: |\n          for i in 1 2; do\n" },
         .{ "uses: actions/setup-node@", "uses: someone/retry@" },

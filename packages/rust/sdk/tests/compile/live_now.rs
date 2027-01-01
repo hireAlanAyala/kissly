@@ -2,6 +2,6 @@
 // A live page is sent only when it differs: no now in its phases.
 use kissly::prelude::*;
 
-pub fn render(ctx: &LiveRenderCtx<NoData, (), ()>) -> Html {
-    html!["<p>", ctx.now, "</p>"]
+pub fn render(ctx: &LiveRenderCtx<NoData, (), ()>, page: &mut Page) {
+    page.html(html!["<p>", ctx.now, "</p>"], Place::default());
 }

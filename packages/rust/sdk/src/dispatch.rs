@@ -8,7 +8,8 @@
 //!   (`route.rs`, `route_find`), and, when its `route` accepts, that
 //!   action's prefetch as a capture; the route result and its
 //!   declarations, or `route_declined`, which names the action whose
-//!   route returned `None`. No other route is tried.
+//!   route returned `None`, or gave an id that is none. No other route
+//!   is tried.
 //! - `handle_render` with a route section (one trip): the same, for the
 //!   action the CALL names, which must be the one the address is for;
 //!   and the parameters the capture calls for compared byte for byte
@@ -25,15 +26,18 @@
 //! panic cannot leave it for the next. The one state kept between CALLs
 //! is the table, which nothing changes.
 
-use crate::answer::{self, Declarations, Handle, ROUTE_DATA_MAX, Routed, route_data_check};
+use crate::answer::{
+    self, Declarations, Declined, Handle, ROUTE_DATA_MAX, Routed, route_data_check,
+};
 use crate::boundary::{Assertions, Boundary, Phase, prefix};
 use crate::call::{Call, Context, HandleRender, RoutePrefetch, SubmittedPrefetch};
 use crate::context::Given;
 use crate::db::{PrefetchDb, WriteDb};
 use crate::failure::Refusal;
-use crate::glue::{self, Handled, Plan, RequestPhases, RouteData, Runner, handle_answer};
+use crate::glue::{
+    self, Handled, Plan, RequestPhases, RouteAnswer, RouteData, Runner, handle_answer,
+};
 use crate::id::Id;
-use crate::items::Page;
 use crate::protocol_generated::{FRAME_MAX, ItemKind};
 use crate::route::{Route, route_find};
 use crate::rows::RowSet;
@@ -215,10 +219,18 @@ struct Accepted {
     declarations: Declarations<'static>,
 }
 
+/// How a request's action took it.
+enum Answered {
+    /// Its route returned `None`, or gave this text as its id, and it is
+    /// none.
+    Declined(Option<String>),
+    Accepted(Accepted),
+}
+
 /// A one-trip CALL, once its action's route has run.
 enum Trip {
-    /// Its route returned `None`.
-    Declined,
+    /// As `Answered::Declined`.
+    Declined(Option<String>),
     Rerouted(Accepted),
     Handled(Handled, Handle<'static>),
 }
@@ -290,42 +302,56 @@ impl Process {
     fn route_prefetch(&mut self, request_id: u64, call: &RoutePrefetch<'_>) -> Result<(), Refusal> {
         let table: &'static Table = self.table;
         let Some(entry) = table.route_of(call) else {
-            answer::route_declined(&mut self.out, request_id, None);
+            answer::route_declined(&mut self.out, request_id, Declined::NoMatch);
             return Ok(());
         };
         let operation = table.operations.iter().find(|o| o.name == entry.action);
         let operation = operation.expect("checked at start");
-        let accepted = with_phases(operation, |phases| self.accepts(phases, &entry.route, call))?;
-        let Some(accepted) = accepted else {
-            answer::route_declined(&mut self.out, request_id, Some(operation.value));
-            return Ok(());
+        match with_phases(operation, |phases| self.accepts(phases, &entry.route, call))? {
+            Answered::Declined(id) => {
+                self.declined(request_id, operation, id.as_deref());
+                Ok(())
+            }
+            Answered::Accepted(accepted) => {
+                self.route_result(request_id, operation, &accepted, false)
+            }
+        }
+    }
+
+    /// The route of `operation` turned the request away: it returned
+    /// `None`, or gave `id`, which is none.
+    fn declined(&mut self, request_id: u64, operation: &Operation, id: Option<&str>) {
+        let declined = match id {
+            None => Declined::ReturnedNone(operation.value),
+            Some(id) => Declined::IdMalformed(operation.value, id),
         };
-        self.route_result(request_id, operation, &accepted, false)
+        answer::route_declined(&mut self.out, request_id, declined);
     }
 
     /// The route of `phases` on the request, whose address is `route`'s
     /// (`Table::route_of`), and, when it accepts, its prefetch's capture.
-    /// None: it returned `None`.
     fn accepts(
         &self,
         phases: &dyn RequestPhases,
         route: &Route,
         call: &RoutePrefetch<'_>,
-    ) -> Result<Option<Accepted>, Refusal> {
+    ) -> Result<Answered, Refusal> {
         let request = route.request(call.method, call.target, call.body);
         let request = request.expect("found by its address");
         let action = phases.plan().action;
         let routed = self
             .boundary
             .run(Phase::Route, action, || phases.route(&request))?;
-        let Some(routed) = routed else {
-            return Ok(None);
+        let routed = match routed {
+            RouteAnswer::Declined => return Ok(Answered::Declined(None)),
+            RouteAnswer::IdMalformed(id) => return Ok(Answered::Declined(Some(id))),
+            RouteAnswer::Accepted(routed) => routed,
         };
         route_data_check(&routed.data, self.table.body_max)
             .map_err(|refusal| refusal.within(&prefix(Phase::Route, action)))?;
         let given = given(action, routed.id, call.context);
         let declarations = self.capture(phases, &given, &routed.data)?;
-        Ok(Some(Accepted {
+        Ok(Answered::Accepted(Accepted {
             routed,
             declarations,
         }))
@@ -427,8 +453,8 @@ impl Process {
             self.one_trip(phases, route, &request, section.parameters, &call.row_sets)
         })?;
         match trip {
-            Trip::Declined => {
-                answer::route_declined(&mut self.out, request_id, Some(operation.value));
+            Trip::Declined(id) => {
+                self.declined(request_id, operation, id.as_deref());
                 Ok(())
             }
             Trip::Rerouted(accepted) => self.route_result(request_id, operation, &accepted, true),
@@ -452,8 +478,9 @@ impl Process {
         sets: &[RowSet<'_>],
     ) -> Result<Trip, Refusal> {
         let action = phases.plan().action;
-        let Some(accepted) = self.accepts(phases, route, request)? else {
-            return Ok(Trip::Declined);
+        let accepted = match self.accepts(phases, route, request)? {
+            Answered::Declined(id) => return Ok(Trip::Declined(id)),
+            Answered::Accepted(accepted) => accepted,
         };
         parameters_write(&accepted.declarations, &mut self.parameters);
         if self.parameters != server {
@@ -491,21 +518,14 @@ impl Process {
         handled: &Handled,
         handle: &Handle<'_>,
     ) -> Result<(), Refusal> {
-        let within = |refusal: Refusal| refusal.within(&format!(".{}", operation.name));
-        let items = match &handled.page {
-            None => Vec::new(),
-            Some(page) => page_items(page).map_err(within)?,
-        };
-        answer::handle(&mut self.out, request_id, handle, &items).map_err(within)
+        let items: Vec<(ItemKind, &str)> = handled
+            .items
+            .iter()
+            .map(|item| (item.kind, item.text.as_str()))
+            .collect();
+        answer::handle(&mut self.out, request_id, handle, &items)
+            .map_err(|refusal| refusal.within(&format!(".{}", operation.name)))
     }
-}
-
-fn page_items(page: &Page) -> Result<Vec<(ItemKind, &str)>, Refusal> {
-    let items = page.items()?;
-    Ok(items
-        .iter()
-        .map(|item| (item.kind(), item.text()))
-        .collect())
 }
 
 fn given(action: &'static str, id: Option<Id>, context: Context) -> Given {
