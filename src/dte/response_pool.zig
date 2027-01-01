@@ -25,14 +25,22 @@
 //! buffer until its completion is run, never to the end of the call
 //! that queued it (`decision-answers-together.md`), so the answers of
 //! one look, or of a look and the tick after it, can hold every buffer
-//! though every client reads at once. Those come back when the IO next
-//! runs. So an answer that finds none free, with such a send out,
-//! waits for it (`returns_soon`, `Server.Answers.take`): no answer is
-//! read from the handlers until the IO has run, or
-//! `constants.response_large_wait_ticks_max` has passed. A send whose
-//! first completion was run and did not finish it is a slow reader's:
-//! nobody waits for that, and with every buffer so held a large page
-//! is refused, as it always was.
+//! though every client reads at once.
+//!
+//! A send to a client that reads is done in the very entry into the
+//! kernel that submits it, and its completion is run in the next pass
+//! of the IO. So a buffer "returns soon" exactly until that pass: from
+//! its send queued until the IO has run once (`returns_soon`). An
+//! answer that finds none free with such a send out is left unread,
+//! the look ends, the IO runs at once and the look goes on
+//! (`Server.Answers.take`, `Server.wait_next`). After that pass the
+//! send is over and its buffer free, or it is not: then its reader is
+//! slow, nobody waits for it again, and with every buffer so held a
+//! large page is refused, as it always was. The bound is the IO's
+//! pass and not a time: a send that never completes (a client that
+//! reads nothing, its socket full) ends one look early, once, and can
+//! hold no answer back; it was two ticks at first, and one visitor
+//! with eight connections kept every answer waiting with it.
 //!
 //! Each hand-over asserts that the giver held it and the taker did not;
 //! `release` asserts the buffer is one of the pool's and is held. The
@@ -76,12 +84,13 @@ pub const ResponsePool = struct {
     buffers: []Buffer,
     /// Bit i is set while buffer i is held (by a slot or a connection).
     busy: stdx.BitSetType(count) = .{},
-    /// Bit i is set while buffer i is with a send that was queued and
-    /// whose first completion has not been run: it comes back when the
-    /// IO next runs, if its client reads at once. A subset of `busy`.
+    /// Bit i is set from buffer i's send being queued until its first
+    /// completion is run. A subset of `busy`.
     queued: stdx.BitSetType(count) = .{},
-    /// For each bit of `queued`: the tick its send was queued in.
-    queued_tick: [count]u32 = @splat(0),
+    /// For each bit of `queued`: the IO's pass (`IO.passes`) its send
+    /// was queued in or after. The pass that follows submits it, or
+    /// finds it submitted, and runs its completion if there is one.
+    queued_pass: [count]u64 = @splat(0),
     /// The bus slot whose answer waited for a buffer last: the look
     /// for answers starts there, so that it is the first to take what
     /// came back (`Server.Answers.take`). Always under the slots' count.
@@ -134,15 +143,15 @@ pub const ResponsePool = struct {
         return pool.busy.is_set(pool.index_of(buffer));
     }
 
-    /// The send of `buffer`, held by a connection, was queued in
-    /// `tick`: until its first completion is run it is one that comes
-    /// back soon.
-    pub fn send_queued(pool: *ResponsePool, buffer: *const Buffer, tick: u32) void {
+    /// The send of `buffer`, held by a connection, was queued, the
+    /// IO having run `pass` times: it comes back soon until the IO has
+    /// run once more.
+    pub fn send_queued(pool: *ResponsePool, buffer: *const Buffer, pass: u64) void {
         const index = pool.index_of(buffer);
         assert(pool.busy.is_set(index));
         assert(!pool.queued.is_set(index));
         pool.queued.set(index);
-        pool.queued_tick[index] = tick;
+        pool.queued_pass[index] = pass;
     }
 
     /// The first completion of `buffer`'s send was run. Whatever it
@@ -154,21 +163,17 @@ pub const ResponsePool = struct {
         pool.queued.unset(index);
     }
 
-    /// Whether an answer that may want a buffer is to wait: none is
-    /// free, and one is with a send queued less than
-    /// `response_large_wait_ticks_max` ago whose first completion has
-    /// not been run. The bound is in ticks so that a send the kernel
-    /// holds (a client that reads nothing, with its socket full) is
-    /// waited for no longer than a fast one would need.
-    pub fn returns_soon(pool: *const ResponsePool, tick: u32) bool {
+    /// Whether an answer that may want a buffer is to wait for the IO:
+    /// none is free, and one is with a send queued since the IO last
+    /// ran, `pass` being how often it has. False for good once the IO
+    /// has run after the send, completion or none.
+    pub fn returns_soon(pool: *const ResponsePool, pass: u64) bool {
         if (!pool.busy.full()) return false;
         if (pool.queued.empty()) return false;
         for (0..count) |index| {
             if (!pool.queued.is_set(index)) continue;
             assert(pool.busy.is_set(index));
-            const ticks = tick -% pool.queued_tick[index];
-            assert(ticks < 1 << 31);
-            if (ticks < constants.response_large_wait_ticks_max) return true;
+            if (pool.queued_pass[index] == pass) return true;
         }
         return false;
     }

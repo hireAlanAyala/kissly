@@ -46,6 +46,8 @@ pub const FuzzIO = struct {
     prng: *PRNG,
     connections: [max_connections]SocketConnection = [_]SocketConnection{.{}} ** max_connections,
     fd_next: fd_t = 10,
+    /// As `IO.passes`. The fuzzer completes operations itself: never counted.
+    passes: u64 = 0,
 
     // Fault injection (swarm-tested per seed).
     recv_partial_probability: Ratio,

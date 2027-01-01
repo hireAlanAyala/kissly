@@ -58,9 +58,10 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     buffer until its completion is run, so the answers of one look could hold all 8 though
     every client read at once, and the next was refused (16 of 145,215 pages of 129 KB). The
     look for answers now stops when none is free and one is with a send the IO has not run on,
-    and goes on after the IO, the answer that waited first: two ticks at most
-    (`response_large_wait_ticks_max`). A buffer a slow reader holds is not waited for. No
-    memory.
+    and goes on after the IO, the answer that waited first. The IO runs at once and the wait
+    is that one pass (`IO.passes`): a buffer whose send is not over after it is a slow
+    reader's and is waited for by nobody, so a send that never completes ends one look early,
+    once, and holds no answer back. No memory.
 
 - [#241](https://github.com/hireAlanAyala/kissly/pull/241)
 

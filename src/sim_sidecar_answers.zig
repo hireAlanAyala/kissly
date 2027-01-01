@@ -873,8 +873,7 @@ fn two_pages_answered_for_one_buffer(
     comptime assert(pool_count == 2);
     comptime assert(constants.pipeline_slots_max == 2);
     post_unread(h, stalled_clients[0], held, pool_count - 1);
-    for (0..constants.response_large_wait_ticks_max) |_| h.tick_all();
-    try std.testing.expect(!h.server.response_pool.returns_soon(h.server.bounds.tick));
+    try std.testing.expect(!h.server.response_pool.returns_soon(h.io.passes));
 
     h.connect_http();
     h.connect_http_b();
@@ -920,7 +919,7 @@ test "large page: two answers in one look and one buffer, to clients that read a
     h.supervision_tick();
     try std.testing.expectEqual(@as(u8, 0), pool_free(&h));
     try std.testing.expectEqual(@as(u32, 1), sidecar_harness.slots_in_stage(&h, .handle_pending));
-    try std.testing.expect(h.server.response_pool.returns_soon(h.server.bounds.tick));
+    try std.testing.expect(h.server.response_pool.returns_soon(h.io.passes));
     // The next look begins with the slot whose answer waited.
     try std.testing.expectEqual(@as(u8, 1), h.server.response_pool.take_from);
     try std.testing.expectEqual(CommitStage.handle_pending, h.server.pipeline_slots[1].stage);
@@ -970,7 +969,7 @@ test "large page: the answer that waited is the first to take the buffer that ca
     try std.testing.expectEqual(CommitStage.handle_pending, slots[0].stage);
     // Now slot 0's waits, and says so.
     try std.testing.expectEqual(@as(u8, 0), pool.take_from);
-    try std.testing.expect(pool.returns_soon(h.server.bounds.tick));
+    try std.testing.expect(pool.returns_soon(h.io.passes));
     h.io.run_for_ns(10 * std.time.ns_per_ms);
 
     const resps = h.wait_both_responses() orelse return error.TestUnexpectedResult;
@@ -982,10 +981,34 @@ test "large page: the answer that waited is the first to take the buffer that ca
     tick_until(&h, pool_count, response_sending);
 }
 
-test "large page: a buffer the kernel does not give back is waited for two ticks, no more" {
-    // As above, but the client of the first answer reads nothing: no
-    // completion comes for its send. The second answer waits the bound
-    // for it and is then refused, as it was before any answer waited.
+/// One look of the server and no IO: its tick, and what its owner does
+/// after it.
+fn look(h: *TestHarness) void {
+    h.server.tick();
+    h.worker_calls_take();
+    h.kills_take();
+    h.supervision_tick();
+}
+
+fn slot_of(h: *TestHarness, client: usize) ?*const Server.PipelineSlot {
+    const fd = h.io.clients[client].fd;
+    for (h.server.pipeline_slots) |*slot| {
+        if (slot.stage == .idle) continue;
+        const conn = slot.connection orelse continue;
+        if (conn.fd == fd) return slot;
+    }
+    return null;
+}
+
+test "large page: a send that never completes ends one look early, and holds no answer back" {
+    // One visitor: a buffer with a slow reader, and a page asked on a
+    // connection that takes nothing at all, so that no completion ever
+    // comes for its send. That send is waited for by one look, the one
+    // that queued it. Every look after reads every answer: another
+    // visitor's page, and a large page, which is refused at once as it
+    // was before any answer waited.
+    comptime assert(pool_count == 2);
+    comptime assert(constants.pipeline_slots_max == 2);
     var h: TestHarness = undefined;
     try h.init();
     defer h.deinit();
@@ -995,28 +1018,90 @@ test "large page: a buffer the kernel does not give back is waited for two ticks
     var held = try answer_with_page("a", 100_000);
     defer held.deinit();
 
-    var answer = try page_only(100_000);
-    defer answer.deinit();
+    var large = try page_only(100_000);
+    defer large.deinit();
 
-    try two_pages_answered_for_one_buffer(&h, &held, &answer);
-    h.io.stall_client(TestHarness.http_slot, true);
-    h.io.stall_client(TestHarness.http_slot_b, true);
+    var small = try page_only(100);
+    defer small.deinit();
 
-    const refused = marks.check("large response buffers are in use");
-    var looks_waited: u32 = 0;
-    for (0..TestHarness.max_wait_ticks) |_| {
-        h.tick_server();
-        if (sidecar_harness.slots_in_stage(&h, .handle_pending) == 0) break;
-        looks_waited += 1;
+    post_unread(&h, stalled_clients[0], &held, pool_count - 1);
+    try std.testing.expect(!h.server.response_pool.returns_soon(h.io.passes));
+
+    // The stuck page on the first slot, another visitor's small one on
+    // the second, both answered before the server looks.
+    const stuck = stalled_clients[1];
+    h.io.connect_client(stuck, TestHarness.http_listen_fd);
+    tick_until(&h, stuck, client_accepted);
+    h.connect_http();
+    h.io.stall_client(stuck, true);
+    h.io.inject_get(stuck, "/products/aabbccdd11223344aabbccdd11223344");
+    h.run_server_until(sidecar_harness.one_slot_handle_pending);
+    h.io.inject_get(TestHarness.http_slot, "/products/bbccddee22334455bbccddee22334455");
+    h.run_server_until(sidecar_harness.two_slots_handle_pending);
+    try std.testing.expectEqual(&h.server.pipeline_slots[0], slot_of(&h, stuck).?);
+    _ = h.sidecar.call_hold(1);
+    h.sidecar.handle_result_data = large.data();
+    h.sidecar.tick();
+    h.sidecar.call_release(1);
+    h.sidecar.handle_result_data = small.data();
+    h.sidecar.tick();
+    h.sidecar.handle_result_data = null;
+
+    // The look that queues the stuck send ends early: the small answer
+    // behind it is left for the IO to run first. Its slot is in flight,
+    // so the loop runs the IO at once and never sleeps; a tick that is
+    // due comes first and changes nothing, the IO not having run.
+    look(&h);
+    try std.testing.expectEqual(@as(u8, 0), pool_free(&h));
+    try std.testing.expect(slot_of(&h, stuck) == null);
+    try std.testing.expect(slot_of(&h, TestHarness.http_slot) != null);
+    try std.testing.expect(h.server.response_pool.returns_soon(h.io.passes));
+    try std.testing.expect(h.server.wait_next(10, 0) == .poll);
+    try std.testing.expect(h.server.wait_next(10, 10) == .tick);
+    look(&h);
+    try std.testing.expect(slot_of(&h, TestHarness.http_slot) != null);
+    try std.testing.expect(h.server.response_pool.returns_soon(h.io.passes));
+    try std.testing.expect(h.server.wait_next(10, 0) == .poll);
+
+    // The IO runs. No completion comes for the stuck send, and nobody
+    // waits for it again: the very next look reads the small answer.
+    h.io.run_for_ns(10 * std.time.ns_per_ms);
+    try std.testing.expect(!h.server.response_pool.returns_soon(h.io.passes));
+    look(&h);
+    try std.testing.expect(slot_of(&h, TestHarness.http_slot) == null);
+    h.io.run_for_ns(10 * std.time.ns_per_ms);
+    const first = h.io.read_response(TestHarness.http_slot) orelse
+        return error.TestUnexpectedResult;
+    try first.expect_ok();
+
+    // From here every answer is read by the first look that finds it,
+    // however long the send stays stuck.
+    for (0..8) |round| {
+        h.prepare_next_request();
+        h.io.inject_get(TestHarness.http_slot, "/products/bbccddee22334455bbccddee22334455");
+        h.run_server_until(sidecar_harness.one_slot_handle_pending);
+        const refused = marks.check("large response buffers are in use");
+        h.sidecar.handle_result_data = if (round % 2 == 0) small.data() else large.data();
+        h.sidecar.tick();
+        h.sidecar.handle_result_data = null;
+        try std.testing.expect(!h.server.response_pool.returns_soon(h.io.passes));
+        look(&h);
+        try std.testing.expect(slot_of(&h, TestHarness.http_slot) == null);
         try std.testing.expectEqual(@as(u8, 0), pool_free(&h));
-    } else return error.TestUnexpectedResult;
-    try std.testing.expectEqual(constants.response_large_wait_ticks_max, looks_waited);
-    try refused.expect_hit();
-    try std.testing.expect(!h.server.response_pool.returns_soon(h.server.bounds.tick));
-
-    for ([_]usize{ stalled_clients[0], TestHarness.http_slot, TestHarness.http_slot_b }) |client| {
-        h.io.stall_client(client, false);
+        h.io.run_for_ns(10 * std.time.ns_per_ms);
+        const resp = h.wait_response() orelse return error.TestUnexpectedResult;
+        if (round % 2 == 0) {
+            try resp.expect_ok();
+            try refused.expect_not_hit();
+        } else {
+            // Both buffers are slow readers': refused, as on the base.
+            try resp.expect_failure(.nothing_applied);
+            try refused.expect_hit();
+        }
     }
+
+    h.io.stall_client(stalled_clients[0], false);
+    h.io.stall_client(stuck, false);
     tick_until(&h, pool_count, response_sending);
 }
 

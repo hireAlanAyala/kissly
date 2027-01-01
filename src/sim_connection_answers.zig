@@ -281,55 +281,71 @@ test "answer: a large answer holds its buffer exactly as long as its send" {
     }
 }
 
-test "answer: a large buffer comes back soon until its send's first completion, not after" {
-    // Who finds no buffer free waits for one that is with a send the
-    // IO has not run on (`ResponsePool.returns_soon`). Once the first
-    // completion has run and the send is not over, its reader is slow:
-    // nobody waits for that buffer, in the same tick or any other.
+test "answer: a large buffer comes back soon until the IO has run once, completion or none" {
+    // Who finds no buffer free waits for one that is with a send queued
+    // since the IO last ran (`ResponsePool.returns_soon`), for that one
+    // pass. A reader that takes a part, and one that takes nothing so
+    // that no completion comes at all, are slow after it: nobody waits.
     const h = try Harness.create();
     defer h.destroy();
 
-    try h.request_read(request);
-    const conn = h.conn_of();
-    const tick = h.bounds.tick;
-    // Every other buffer is someone's: this one decides.
-    var others: [ResponsePool.count - 1]*ResponsePool.Buffer = undefined;
-    for (&others) |*other| other.* = h.pool.acquire().?;
-    const buffer = h.pool.acquire().?;
-    try std.testing.expect(!h.pool.returns_soon(tick));
+    for ([_]enum { part, nothing }{ .part, .nothing }) |reader| {
+        h.ready = 0;
+        h.closed = 0;
+        try h.request_read(request);
+        const conn = h.conn_of();
+        // Every other buffer is someone's: this one decides.
+        var others: [ResponsePool.count - 1]*ResponsePool.Buffer = undefined;
+        for (&others) |*other| other.* = h.pool.acquire().?;
+        const buffer = h.pool.acquire().?;
+        try std.testing.expect(!h.pool.returns_soon(h.io.passes));
 
-    const body_len = 100_000;
-    var head_buffer: [64]u8 = undefined;
-    const head = try std.fmt.bufPrint(
-        &head_buffer,
-        "HTTP/1.1 200 OK\r\nContent-Length: {d}\r\n\r\n",
-        .{body_len},
-    );
-    const len: u32 = @intCast(head.len + body_len);
-    stdx.copy_disjoint(.exact, u8, buffer[0..head.len], head);
-    @memset(buffer[head.len..len], 'x');
-    // The socket takes a part and no more at once: a slow reader's.
-    h.io.send_now_fault_probability = PRNG.ratio(1, 1);
-    conn.set_response_large(buffer, 0, len, .close);
-    try std.testing.expect(h.pool.returns_soon(tick));
-    // A tick later it still may; past the bound it is not waited for.
-    try std.testing.expect(h.pool.returns_soon(tick +% 1));
-    try std.testing.expect(!h.pool.returns_soon(tick +% constants.response_large_wait_ticks_max));
+        const body_len = 100_000;
+        var head_buffer: [64]u8 = undefined;
+        const head = try std.fmt.bufPrint(
+            &head_buffer,
+            "HTTP/1.1 200 OK\r\nContent-Length: {d}\r\n\r\n",
+            .{body_len},
+        );
+        const len: u32 = @intCast(head.len + body_len);
+        stdx.copy_disjoint(.exact, u8, buffer[0..head.len], head);
+        @memset(buffer[head.len..len], 'x');
+        // The socket takes a part and no more at once, or nothing.
+        h.io.send_now_fault_probability = PRNG.ratio(1, 1);
+        if (reader == .nothing) h.io.stall_client(client, true);
+        const pass = h.io.passes;
+        conn.set_response_large(buffer, 0, len, .close);
+        try std.testing.expect(h.pool.returns_soon(pass));
 
-    // The first completion: a part of the page went, the rest is out.
-    for (0..runs_max) |_| {
-        if (conn.send_pos > 0) break;
+        // One pass of the IO, and it is over whatever came of the send.
         h.run();
-    } else return error.TestUnexpectedResult;
-    try std.testing.expectEqual(.sending, conn.state);
-    try std.testing.expect(conn.send_pos < len);
-    try std.testing.expect(h.pool.held(buffer));
-    try std.testing.expectEqual(tick, h.bounds.tick);
-    try std.testing.expect(!h.pool.returns_soon(tick));
+        try std.testing.expectEqual(pass + 1, h.io.passes);
+        try std.testing.expectEqual(.sending, conn.state);
+        try std.testing.expect(h.pool.held(buffer));
+        switch (reader) {
+            .part => {
+                try std.testing.expect(conn.send_pos > 0);
+                try std.testing.expect(conn.send_pos < len);
+                try std.testing.expect(!h.pool.queued.is_set(h.pool.index_of(buffer)));
+            },
+            // No completion: the bit stands, and means nothing more.
+            .nothing => {
+                try std.testing.expectEqual(@as(u32, 0), conn.send_pos);
+                try std.testing.expect(h.pool.queued.is_set(h.pool.index_of(buffer)));
+            },
+        }
+        try std.testing.expect(!h.pool.returns_soon(h.io.passes));
+        for (0..8) |_| {
+            h.run();
+            try std.testing.expect(!h.pool.returns_soon(h.io.passes));
+        }
 
-    try h.run_until(.free);
-    for (others) |other| h.pool.release(other);
-    try h.expect_free();
+        h.io.stall_client(client, false);
+        try h.run_until(.free);
+        for (others) |other| h.pool.release(other);
+        try h.expect_free();
+        h.io.send_now_fault_probability = PRNG.Ratio.zero();
+    }
 }
 
 test "answer: the request written behind is read at the completion, never in the call" {

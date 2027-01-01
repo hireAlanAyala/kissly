@@ -51,6 +51,14 @@ pub const IO = struct {
     pub const CallbackFn = *const fn (*anyopaque, i32) void;
 
     inner: InnerIO,
+    /// How often the IO has run: counted when a run begins (`run`,
+    /// `run_for_ns`, `run_once_for_ns`), each of which submits what is
+    /// queued and runs the completions that are there. 64 bits, so
+    /// that it never comes round to an old value. Who queued an
+    /// operation after pass n knows that the kernel had it, and its
+    /// completion ran if it was done at once, when the count is no
+    /// longer n (`ResponsePool.returns_soon`).
+    passes: u64 = 0,
 
     pub fn init() !IO {
         return .{
@@ -621,6 +629,7 @@ pub const IO = struct {
     /// one io_uring_enter() waits for recv/send completions and timeouts
     /// simultaneously. No epoll, no busy-polling.
     pub fn run_for_ns(self: *IO, ns: u64) void {
+        self.passes += 1;
         self.inner.run_for_ns(@intCast(@min(ns, std.math.maxInt(u63)))) catch |err| {
             log.err("io_uring run_for_ns error: {}", .{err});
         };
@@ -629,6 +638,7 @@ pub const IO = struct {
     /// Submit what is queued and run the completions that are ready,
     /// without waiting.
     pub fn run(self: *IO) void {
+        self.passes += 1;
         self.inner.run() catch |err| {
             log.err("io_uring run error: {}", .{err});
         };
@@ -639,6 +649,7 @@ pub const IO = struct {
     /// `run` does: an answer made in one is not left for the next wait.
     pub fn run_once_for_ns(self: *IO, ns: u64) void {
         assert(ns > 0);
+        self.passes += 1;
         self.inner.run_once_for_ns(@intCast(@min(ns, std.math.maxInt(u63)))) catch |err| {
             log.err("io_uring run_once_for_ns error: {}", .{err});
         };
@@ -821,6 +832,119 @@ test "io: submit_queued gives the kernel the sends queued, and runs no completio
 
     try test_case.run_until_done(&.{&send});
     try std.testing.expectEqual(@as(?i32, 6), send.result);
+}
+
+test "io: a submission refused while completions are owed takes them and goes through" {
+    // Linux refuses with EBUSY until the completions it could not post
+    // are taken. Trying again without taking them would be refused
+    // for ever; taking them is what the retry is for, and needs no pause.
+    if (builtin.target.os.tag != .linux) return error.SkipZigTest;
+    var test_case: InFlightTest = undefined;
+    try test_case.init();
+    defer test_case.io.deinit();
+    defer posix.close(test_case.client);
+    defer posix.close(test_case.server);
+
+    const inner = &test_case.io.inner;
+    const callback = InFlightTest.Result.callback;
+    var first: InFlightTest.Result = .{};
+    test_case.io.send(test_case.server, "first.", &first.completion, &first, callback);
+    test_case.io.submit_queued();
+    // Sent, and its completion in the queue, taken by nobody.
+    try std.testing.expectEqual(@as(u32, 1), inner.ring.cq_ready());
+    try std.testing.expectEqual(@as(u32, 1), inner.ios_in_kernel);
+
+    var second: InFlightTest.Result = .{};
+    test_case.io.send(test_case.server, "second", &second.completion, &second, callback);
+    inner.submit_refused_undrained_test = true;
+    inner.submit_retries_max = 3;
+    try inner.submit_queued();
+    inner.submit_refused_undrained_test = false;
+    // The first's completion was taken (not run), the second sent.
+    try std.testing.expectEqual(@as(?i32, null), first.result);
+    try std.testing.expectEqual(@as(u32, 0), inner.ios_queued);
+    try std.testing.expectEqual(@as(u32, 1), inner.ios_in_kernel);
+    var bytes: [12]u8 = undefined;
+    var received: usize = 0;
+    while (received < 12) received += try posix.recv(test_case.client, bytes[received..], 0);
+    try std.testing.expectEqualStrings("first.second", &bytes);
+
+    try test_case.run_until_done(&.{ &first, &second });
+    try std.testing.expectEqual(@as(?i32, 6), first.result);
+    try std.testing.expectEqual(@as(?i32, 6), second.result);
+}
+
+test "io: a submission refused without end stops at the limit, and not before it" {
+    // The limit is the count of pauses (`submit_retries_max`, 5 s of
+    // them on a server; 3 here). At the limit the submission still
+    // goes; one refusal more and the IO gives up, where a server stops.
+    if (builtin.target.os.tag != .linux) return error.SkipZigTest;
+    var test_case: InFlightTest = undefined;
+    try test_case.init();
+    defer test_case.io.deinit();
+    defer posix.close(test_case.client);
+    defer posix.close(test_case.server);
+
+    const inner = &test_case.io.inner;
+    const callback = InFlightTest.Result.callback;
+    var send: InFlightTest.Result = .{};
+    var bytes: [8]u8 = undefined;
+    inner.submit_retries_max = 3;
+
+    test_case.io.send(test_case.server, "answer", &send.completion, &send, callback);
+    inner.submit_faults_test = 100;
+    try std.testing.expectError(error.SubmissionRefused, inner.submit_queued());
+    // Three pauses, and the fourth refusal ended it.
+    try std.testing.expectEqual(@as(u32, 96), inner.submit_faults_test);
+    try std.testing.expectEqual(@as(u32, 1), inner.ios_queued);
+    try std.testing.expectError(
+        error.WouldBlock,
+        posix.recv(test_case.client, &bytes, posix.MSG.DONTWAIT),
+    );
+
+    // Exactly as many refusals as the limit: it goes.
+    inner.submit_faults_test = 3;
+    try inner.submit_queued();
+    try std.testing.expectEqual(@as(u32, 0), inner.submit_faults_test);
+    try std.testing.expectEqual(@as(u32, 0), inner.ios_queued);
+    try std.testing.expectEqual(6, try posix.recv(test_case.client, &bytes, 0));
+    try test_case.run_until_done(&.{&send});
+    try std.testing.expectEqual(@as(?i32, 6), send.result);
+}
+
+test "io: a send to a client that reads is over after one pass, whichever run it is" {
+    // What a wait for a large buffer rests on (`passes`,
+    // `ResponsePool.returns_soon`): a send given to the kernel with
+    // room in the socket is done in that entry, and the one run that
+    // follows, of any kind, counts one pass and runs its completion.
+    if (builtin.target.os.tag != .linux) return error.SkipZigTest;
+    var test_case: InFlightTest = undefined;
+    try test_case.init();
+    defer test_case.io.deinit();
+    defer posix.close(test_case.client);
+    defer posix.close(test_case.server);
+
+    const io = &test_case.io;
+    const callback = InFlightTest.Result.callback;
+    const Run = enum { run, run_for_ns, run_once_for_ns };
+    for ([_]Run{ .run, .run_for_ns, .run_once_for_ns }) |kind| {
+        var send: InFlightTest.Result = .{};
+        const pass = io.passes;
+        io.send(test_case.server, "answer", &send.completion, &send, callback);
+        io.submit_queued();
+        // Giving it over is no pass, and runs no completion.
+        try std.testing.expectEqual(pass, io.passes);
+        try std.testing.expectEqual(@as(?i32, null), send.result);
+        switch (kind) {
+            .run => io.run(),
+            .run_for_ns => io.run_for_ns(1),
+            .run_once_for_ns => io.run_once_for_ns(1),
+        }
+        try std.testing.expectEqual(pass + 1, io.passes);
+        try std.testing.expectEqual(@as(?i32, 6), send.result);
+        var bytes: [8]u8 = undefined;
+        try std.testing.expectEqual(6, try posix.recv(test_case.client, &bytes, 0));
+    }
 }
 
 test "io: a submission Linux refuses for now is tried again, with nothing in the kernel" {

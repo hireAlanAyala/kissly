@@ -102,12 +102,23 @@ both ends, and both were found by attack (2026-12-31).
   It waits: when no buffer is free and one is with a send the IO has
   not run on, the look reads no further answer until the IO has run
   (`ResponsePool.returns_soon`, `Server.Answers.take`), and the answer
-  that waited is read first. Two ticks at most
-  (`constants.response_large_wait_ticks_max`), because what waits is
-  every answer, a save's with the mutation turn among them. A buffer
-  whose send came back unfinished is a slow reader's and is not waited
-  for: with all of them so held a large page is refused, as before.
-  No memory.
+  that waited is read first. One pass of the IO at most, and at once:
+  a send to a client that reads is done in the entry that submits it,
+  so its completion runs in the pass that follows, and a buffer is
+  waited for only from its send queued until the IO has run once
+  (`IO.passes`). The answer left unread is a slot in flight, so the
+  loop does not sleep before that pass. After it the send is over, or
+  its reader is slow and nobody waits for it again: with every buffer
+  so held a large page is refused, as before. No memory.
+
+  The bound was two ticks at first, and that was a fault of its own:
+  a send that never completes (a client that reads nothing, its socket
+  full) was waited for by every answer, a save's with the mutation
+  turn among them, and one visitor with eight connections that asked a
+  large page on each in turn kept the whole server waiting with them.
+  A time is the wrong bound. What a wait rests on is that the kernel
+  had the send and the completions ran once; that is counted, and a
+  send that never completes now ends one look early, once.
 
 A third thing the attack found is older than this change and weighs
 more with it, since an answer now waits behind a submission where it

@@ -48,13 +48,16 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
 
         /// Look for the handlers' answers, each bus slot once. Stops,
         /// with the rest unread, when no large response buffer is free
-        /// and one is coming back from a send (`ResponsePool.returns_soon`):
-        /// the next answer may be a page that wants it, and is known
-        /// only once read, when it could but be refused. What is left
-        /// is read at the next look, after the IO has run, starting
-        /// with the slot that waited: it is the first to take what
-        /// came back, so none waits behind the others for ever. Bounded
-        /// by `constants.response_large_wait_ticks_max`.
+        /// and one is coming back from a send (`waits`): the next
+        /// answer may be a page that wants it, and is known only once
+        /// read, when it could but be refused. An answer left unread
+        /// is a slot in flight, so the loop does not sleep: it runs the
+        /// IO at once (`Server.wait_next`; a tick that is due comes
+        /// first and finds the same) and looks again, starting with the
+        /// slot that waited: it is the first to take what came back, so
+        /// none waits behind the others for ever. One pass of the IO at
+        /// most: a send that does not come back in it is waited for by
+        /// nobody (`response_pool.zig`).
         pub fn take(server: *Server) void {
             const pool = &server.response_pool;
             const slots: u8 = constants.pipeline_slots_max;
@@ -63,12 +66,17 @@ pub fn ServerAnswersType(comptime App: type, comptime Server: type) type {
             pool.take_from = 0;
             for (0..slots) |nth| {
                 const bus_slot: u8 = @intCast((first + nth) % slots);
-                if (pool.returns_soon(server.bounds.tick)) {
+                if (waits(server)) {
                     pool.take_from = bus_slot;
                     return;
                 }
                 server.shm_bus.check_response(bus_slot);
             }
+        }
+
+        /// Whether the look for answers waits for the IO to run.
+        fn waits(server: *const Server) bool {
+            return server.response_pool.returns_soon(server.io.passes);
         }
 
         /// The form of the answer to the request on `conn`, routed to

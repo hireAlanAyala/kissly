@@ -37,6 +37,13 @@ pub const IO = struct {
     /// answered as Linux answers one when it is short of memory (EAGAIN), without entering the
     /// kernel. No other way makes Linux say it. Always zero outside a test.
     submit_faults_test: u32 = 0,
+    /// Ours, and for tests alone: every submission is answered as Linux answers one while
+    /// completions it could not post are owed (EBUSY), for as long as the completion queue
+    /// holds any. Always false outside a test.
+    submit_refused_undrained_test: bool = false,
+    /// Ours: how many pauses a submission Linux refuses for now is given (`flush_submissions`).
+    /// A field for its test alone, which cannot wait 5 s; nothing else sets it.
+    submit_retries_max: u32 = submit_retries_default,
 
     // TODO Track these as metrics:
     ios_queued: u32 = 0,
@@ -335,16 +342,16 @@ pub const IO = struct {
         }
     }
 
-    /// How long a submission Linux refuses for now (EAGAIN: no memory for it; EBUSY: completions
-    /// it could not post) is tried again before the server stops: `submit_retries_max` pauses of
-    /// `submit_retry_pause_ns`, 5 s. What it bounds: the time a server that can give Linux
-    /// nothing, so answers nobody and reads no signal, goes on. Why 5 s: what the guide's proxy
-    /// holds a visitor for while a server starts (`stop_wait.stop_wait_max_ms`); a shortage that
-    /// lasts longer is not one a retry gets through. What an excess gets: a panic, so that
-    /// whoever started the server starts another. Why 1 ms: a tenth of a tick, and a thousandth
-    /// of a processor while it lasts.
+    /// How long a submission Linux refuses for now (EAGAIN: no memory for it; EBUSY: completions it
+    /// could not post) is tried again before the server stops: `submit_retries_default` pauses of
+    /// `submit_retry_pause_ns`, 5 s. What it bounds: the time a server that can give Linux nothing,
+    /// so answers nobody and reads no signal, goes on. Why 5 s: what the guide's proxy holds a
+    /// visitor for while a server starts (`stop_wait.stop_wait_max_ms`); a shortage that lasts
+    /// longer is not one a retry gets through. What an excess gets: a panic, so that whoever
+    /// started the server starts another. Why 1 ms: a tenth of a tick, and a thousandth of a
+    /// processor while it lasts.
     const submit_retry_pause_ns = 1 * std.time.ns_per_ms;
-    const submit_retries_max = 5_000;
+    const submit_retries_default = 5_000;
 
     fn flush_submissions(self: *IO, wait_nr: u32, timeouts: *usize, etime: *bool) !void {
         var retries: u32 = 0;
@@ -369,7 +376,9 @@ pub const IO = struct {
                     assert(self.ios_in_kernel <= in_kernel);
                     if (self.ios_in_kernel == in_kernel) {
                         retries += 1;
-                        if (retries > submit_retries_max) {
+                        if (retries > self.submit_retries_max) {
+                            // A test is told, where it could not see a panic.
+                            if (builtin.is_test) return error.SubmissionRefused;
                             @panic("io_uring: Linux took no submission for 5 s");
                         }
                         posix.nanosleep(0, submit_retry_pause_ns);
@@ -386,15 +395,21 @@ pub const IO = struct {
         }
     }
 
-    /// Ours: `ring.submit_and_wait()`, or the refusal a test asked for (`submit_faults_test`).
+    /// Ours: `ring.submit_and_wait()`, or the refusal a test asked for (`submit_faults_test`,
+    /// `submit_refused_undrained_test`).
     fn submit_and_wait(self: *IO, wait_nr: u32) !u32 {
         if (builtin.is_test) {
             if (self.submit_faults_test > 0) {
                 self.submit_faults_test -= 1;
                 return error.SystemResources;
             }
+            if (self.submit_refused_undrained_test) {
+                if (self.ring.cq_ready() > 0) return error.CompletionQueueOvercommitted;
+            }
         } else {
             assert(self.submit_faults_test == 0);
+            assert(!self.submit_refused_undrained_test);
+            assert(self.submit_retries_max == submit_retries_default);
         }
         return self.ring.submit_and_wait(wait_nr);
     }

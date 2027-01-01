@@ -610,8 +610,8 @@ pub fn ConnectionType(
             conn.send_buf_large = buffer;
             conn.set_response(offset, len, after);
             // It comes back when the IO next runs, if the client reads
-            // at once: an answer that finds no buffer waits for it.
-            conn.response_pool.send_queued(buffer, conn.bounds.tick);
+            // at once: an answer that finds no buffer waits that long.
+            conn.response_pool.send_queued(buffer, conn.io.passes);
         }
 
         /// What becomes of the connection once the response about to
