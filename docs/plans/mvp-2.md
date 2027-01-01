@@ -324,10 +324,12 @@ each: `../internal/client-heavy-pages.md`):
   (`../internal/decision-order-and-repeats.md`): the guide teaches it.
 - [x] Write the three pages again, and count the lines and the mistakes:
   `../internal/client-heavy-pages.md`, "Written again".
-- [x] A handler written in a file that does not declare the signal it sets
-  built, and threw in the browser: `held is not defined`. The build refuses a
-  name that nothing defines now (`client_function_unknown`,
-  `client_signal_unknown`).
+- [ ] A handler written in a file that does not declare the signal it sets
+  builds, and throws in the browser: `held is not defined`. Part built: the build
+  refuses a *call* of a function that nothing in the file defines
+  (`client_function_unknown`) and a `page.sig` of a signal nobody declares
+  (`client_signal_unknown`). A name that is only read or set still passes
+  (read in `src/client_unknown.zig`).
   Found writing the recipe "One source of truth".
 - [ ] A value typed again while its first save is away is lost, with no
   word, when every cell holds an input the answer draws.

@@ -118,6 +118,7 @@ After the foundation. The list of plugins wanted is in `plugins.md`, "The plugin
 | A live page that can never update is told to you by the build | ours, 2026-12-25 | not built | todo.md, "Two places built ahead of need" |
 | A live page ends when its reader's session or access ends | owner, 2026-12 (piece 12) | part built | syntax-audit.md |
 | What the syntax audit still owes | owner, 2026-12 | part built | syntax-audit.md, each "Owed" |
+| The calls a page makes are tidied, and the build's check of selectors, perhaps, taken out | owner, 2026-12-24 | not designed | todo.md, "Two places built ahead of need" |
 | One word, "lifecycle", in place of "phase", in one change when no branch is open | owner, 2026-12-31 | not built | todo.md |
 | A mark for a part of a page that an update leaves alone. The engine has one (`data-ignore-morph`) and the guide does not name it | owner's notes; kept 2026-12-29 | waits for an application | ideas-kept-and-dropped.md |
 | `pack.info`: a stored file's size and kind | kept by the owner, 2026-12-29 | waits for an application | ideas-kept-and-dropped.md |
@@ -146,6 +147,7 @@ After the foundation. The list of plugins wanted is in `plugins.md`, "The plugin
 | Each error's name is raised in a test; failures found by others come back as better errors; someone breaks a site and mends it with the guide alone | owner, 2026-12-27 | not built | errors.md, steps 4 to 6 |
 | `kissly` says at the start all that is missing: a key, a program | accepted 2026-12-28 | designed; a start says four of its needs at once | start-checks.md |
 | "File not found" says which file; the same script twice on a page does not lose a row in silence; `--help` after a server command answers | ours | not checked | todo.md |
+| A page that reads or sets a name nobody declared is refused. A call of one is refused already | ours, 2026-12-27 | part built | mvp-2.md, errors.md |
 | Errors in the editor as you type | owner, 2026-12-30: some day, **not a priority** | outlined | editor-help.md |
 
 ### Guide and site
@@ -309,7 +311,8 @@ What Kissly does:
 Not to be raised again until the owner does: escaping in `render`; types; forms without
 JavaScript; the license; macOS; the README; our own fuzzing all day; a database without
 SQL; the rest of the REPL (`../internal/decision-repl-paused.md`); requests 5 to 9 of the
-year of changes; #38, a worker's work through a machine failure (until writing to the disk
+year of changes; a list of the keys a
+project needs (fresh-machines.md); #38, a worker's work through a machine failure (until writing to the disk
 is cheaper); a reference made by the server for each save
 (`../internal/decision-client-engine.md`).
 
@@ -322,6 +325,8 @@ With the reasons, so that nothing is proposed again without something new to say
 - Syntax and primitives: `../internal/decision-new-primitives.md` (`// input`, an action
   that runs when a row is ready, steps that make their own ids) and
   `ideas-kept-and-dropped.md`.
+- Two versions of a site side by side, and a proxy of our own: `fresh-machines.md`.
+- `migrate down` and `migrate generate`: `../internal/decision-database.md`.
 - Saves in order: `../internal/decision-order-and-repeats.md`.
 - Many requests in one message over the bridge: `../internal/decision-runtime-topology.md`.
 - The log as the truth, and the handlers run again after a crash: `one-durable-thing.md`.
