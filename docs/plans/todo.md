@@ -708,6 +708,21 @@ commands (`build`, `dev`, `start`), and the try in a browser.
 - [ ] TypeScript: a route parameter that is not in the match line is refused
   by the build, as in Zig.
 
+**After Zig's first page, and before another language: smaller adapters**
+(the owner, 2026-12-31: worried that each one is 10,000 more lines).
+TypeScript's is 10,500 lines and Rust's 12,100, without their tests. Each
+writes again what is the same in all: reading a CALL, writing an answer, JSON,
+random values, limits, replay.
+
+- **The rule:** "making the bridge too chatty could kill performance" (the
+  owner). At most one call into the core to take a request and one to give its
+  answer, and never one for a field, a row or a query. The core checks the
+  message once and says where each part is; the adapter reads the bytes there
+  itself. What would need more calls is generated in each language instead.
+- **First:** reading the CALL only, in TypeScript, measured on a rented
+  machine against today's. Slower means it is not done.
+- **The kit** then replaces what each adapter's own tests repeat.
+
 **Problems found on the way, not mended:**
 
 - [ ] An idle TypeScript process uses 3 to 4% of a processor: it looks for
