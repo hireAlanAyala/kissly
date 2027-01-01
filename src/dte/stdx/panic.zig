@@ -41,6 +41,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const assert = std.debug.assert;
+const copied_path = @import("copied_path.zig");
 const posix = std.posix;
 
 /// How long the panic is given to be written, in seconds. Measured from
@@ -94,7 +95,10 @@ fn panicked(message: []const u8, first_address: ?usize) noreturn {
     stderr.print("thread {d} panic: {s}\n", .{ std.Thread.getCurrentId(), message }) catch
         posix.abort();
     doing_write();
-    if (@errorReturnTrace()) |trace| std.debug.dumpStackTrace(trace.*);
+    if (@errorReturnTrace()) |trace| {
+        const count = @min(trace.index, trace.instruction_addresses.len);
+        Stack.lines_write(trace.instruction_addresses[0..count], stderr) catch {};
+    }
 
     var stack: Stack = .{};
     stack.walk(@frameAddress());
@@ -217,6 +221,10 @@ fn limit_passed(
     posix.abort();
 }
 
+/// The most bytes of a function in a stack: its place, its name and its
+/// line of source. A longer one is written with the path the compiler has.
+const line_size_max = 4096;
+
 /// Return addresses, the innermost first.
 pub const Stack = struct {
     addresses: [frames_max]usize = undefined,
@@ -266,13 +274,24 @@ pub const Stack = struct {
         for (addresses) |address| try stderr.print(" 0x{x}", .{address});
         try stderr.writeAll("\n");
 
-        if (builtin.strip_debug_info) return;
+        try lines_write(addresses, stderr);
+    }
+
+    fn lines_write(addresses: []const usize, stderr: anytype) !void {
+        if (builtin.strip_debug_info or addresses.len == 0) return;
         const debug_info = try std.debug.getSelfDebugInfo();
         const tty = std.io.tty.detectConfig(std.io.getStdErr());
         for (addresses) |address| {
             // The call, not what follows it: that may be another
             // function's, after a call that does not return.
-            try std.debug.printSourceAtAddress(debug_info, stderr, address -| 1, tty);
+            var buffer: [line_size_max]u8 = undefined;
+            var line = std.io.fixedBufferStream(&buffer);
+            std.debug.printSourceAtAddress(debug_info, line.writer(), address -| 1, tty) catch {
+                // Longer than that, or not to be read: as it is.
+                try std.debug.printSourceAtAddress(debug_info, stderr, address -| 1, tty);
+                continue;
+            };
+            try copied_path.write(stderr, line.getWritten());
         }
     }
 };

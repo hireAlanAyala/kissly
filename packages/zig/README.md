@@ -11,11 +11,15 @@ request of two trips (`route_prefetch`, then `handle_render`), and the one CALL 
 request of one trip, with `rerouted` when the rows it was sent were read for other
 parameters.
 
+Every command of `kissly` works for a project of Zig, which `kissly new --zig` makes
+(`docs/guide/zig.md`).
+
 What is missing, each answered with a failure that says so, or not offered by the
 types:
 
-- `kissly new`, `check`, `repl`, `replay` and `benchmark` for a project of Zig (`build`, `dev`
-  and `start` work: `examples/first-app-zig` with a `.framework` beside its `src/`);
+- in `audit.txt`, the list `kissly check` writes: the asserts of an action, and whether a test
+  ran them. They are the language's own, and nobody is told when one runs. SQL that is in a
+  helper, or made of more than texts of the file, is not in it either, which it says;
 - workers, crons, and the actions a worker submits (`submitted_prefetch`);
 - packed files;
 - the visitor of a cron's run, which has none: `ctx.visitor` will be `?u128` there, and
@@ -124,8 +128,12 @@ READY and its answers to the descriptor named by `FRAMEWORK_REPLAY_FD`, 3 or abo
 
 It ends with 0 when its input ends, 1 when the input is no CALL or a pipe is broken,
 and 2 when it was started another way. A failure's reason is on standard error too.
-No command installs the program yet: `build_zig_adapter` in `build.zig` compiles it
-from `src/main.zig`, the scanner's project file and its table of actions
+
+Every build of a project leaves the program beside that build's server: `kissly build` as
+`framework/bin/actions`, `kissly dev` as `framework/dev/bin/actions`. `kissly replay`
+compiles it from the source as it is now and runs a copy of it, as a `dev` beside it may
+put another in its place. In this repository `build_zig_adapter` in `build.zig` compiles
+it from `src/main.zig`, the scanner's project file and its table of actions
 (`--zig=process --project-zig=<file> --actions-zig=<file>`).
 
 The adapter's own tests, over the project in `app/`:
@@ -179,10 +187,19 @@ for that adapter; it knows no language.
 The pages are in that. Kissly's build compiles the client code in a page
 (`<script type="kissly">`, `{{name}}`) and adds the engine to it, in a copy of the actions,
 `framework/run/`, each line where it was; the program is compiled from the copy, and its
-fingerprint is the copy's. The files you edit are never written. So the Zig compiler and a
-panic name a file under `framework/run/`: yours has the path without it, and the same line.
-In this repository only `examples/first-app-zig` is built with that step
-(`src/adapter_scan.zig`); a server that serves its pages is still missing.
+fingerprint is the copy's. The files you edit are never written. The compiler and a panic's
+stack name your file, and the same line: `kissly` and the program write its path in place
+of the copy's (`src/dte/stdx/copied_path.zig`).
+
+Three things of Zig's own are not in that copy, or not read:
+
+- an `@import` of a `.zon` file, which the build refuses. A text in it could reach a page
+  unchecked; the build would have to read it as it reads a `.zig` file's strings;
+- an `@embedFile` of a file outside `src/`, which the compiler says is not there. The build
+  would have to follow it as it follows an import. One inside `src/` is there;
+- a page's first value, `sig title = {s};`, in a print whose text is a `const` of another
+  file. The build refuses it. It would have to follow the name there, and two prints of one
+  text may give it values of two kinds.
 
 Where the two are not one application: a body `create_item` cannot read makes the
 TypeScript route throw, and the Zig route answer null; a name that is no text is made

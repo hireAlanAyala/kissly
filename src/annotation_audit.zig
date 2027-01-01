@@ -28,6 +28,7 @@ const annotation_code = @import("annotation_code.zig");
 const annotation_migrations = @import("annotation_migrations.zig");
 const annotation_plans = @import("annotation_plans.zig");
 const audit_facts = @import("audit_facts.zig");
+const annotation_zig_phases = @import("annotation_zig_phases.zig");
 const client_closure = @import("client_closure.zig");
 const diagnostic = @import("build_diagnostic.zig");
 const handle_checks = @import("annotation_handle_checks.zig");
@@ -110,6 +111,7 @@ pub fn facts_of(
         }
     }
     for (files, 0..) |*file, index| try asserts_read(&lists, annotations, file, index);
+    for (files) |*file| try asserts_zig_say(&lists, file);
     for (pack_deletes) |found| try pack_delete_add(&lists, files, found);
     if (schema) |sql| try tables_read(&lists, annotations, codes, files, sql);
     return .{
@@ -259,6 +261,17 @@ fn asserts_read(
     }
 }
 
+/// A Zig file's asserts are the language's own, which nobody is told of when
+/// they run: the list does not have them, and says so.
+fn asserts_zig_say(lists: *Lists, file: *const FileRecord) !void {
+    if (!std.mem.endsWith(u8, file.path, ".zig")) return;
+    if (std.mem.indexOf(u8, file.content, "assert(") == null) return;
+    try lists.unread_add(
+        try path_plain(lists.arena, file.path),
+        "is Zig: its asserts are not listed, nor whether a test ran them",
+    );
+}
+
 /// The name the file gives the SDK's `assert`; null when it does not
 /// import it. The SDK's module is imported by names only
 /// (`sdk_imports_check`), at the file's top.
@@ -375,9 +388,7 @@ fn tables_read(
         });
     }
     try statements_read(lists, annotations, codes, database);
-    const plans = try annotation_plans.read(arena, annotations, codes, files, database);
-    lists.queries = plans.queries;
-    for (plans.unread) |unread| try lists.unread_add(unread.place, unread.why);
+    lists.queries = try annotation_plans.read(arena, annotations, codes, files, database);
 }
 
 /// A column and the values its `CHECK` lists.
@@ -808,12 +819,6 @@ fn statements_read(
             .translate, .render, .cron => continue,
         }
         const adapter = scanner.find_adapter(ann.file).?;
-        // A Zig handler names SQL in constants, which the build does not read.
-        if (adapter.runtime != .sidecar) {
-            const why = "is not TypeScript: what it reads and writes is not listed";
-            try lists.unread_add(ann.file, why);
-            continue;
-        }
         var recorder: Recorder = .{
             .lists = lists,
             .others = others,
@@ -821,6 +826,10 @@ fn statements_read(
             .file = try path_plain(lists.arena, ann.file),
         };
         const content = codes[ann.file_index].code;
+        if (adapter.runtime != .sidecar) {
+            try statements_zig_read(&recorder, database, ann, content);
+            continue;
+        }
         const prefix = adapter.comment_prefix;
         var calls = sql_calls.CallIterator.init(content, ann.binding.function.body, prefix);
         while (calls.next()) |call| {
@@ -829,6 +838,34 @@ fn statements_read(
             const sql = try sql_calls.argument_sql(content, call.argument, prefix, &buffer);
             try statement_record(database, &recorder, sql.text);
         }
+    }
+}
+
+/// Those of a lifecycle in Zig: of what the build does not read there, it
+/// says so.
+fn statements_zig_read(
+    recorder: *Recorder,
+    database: Database,
+    ann: *const Annotation,
+    content: []const u8,
+) !void {
+    const lists = recorder.lists;
+    const more = "has SQL in a helper, or that the build does not read there: what it reads and " ++
+        "writes is not listed";
+    if (ann.phase == .worker) return lists.unread_add(recorder.file, more);
+    const statements = try annotation_zig_phases.statements_read(lists.arena, ann, content);
+    if (statements.more) try lists.unread_add(recorder.file, more);
+    for (statements.found) |*statement| {
+        statement_record(database, recorder, statement.sql) catch |err| switch (err) {
+            // The build asks SQLite of a text written at the call alone: one in
+            // a constant may be refused here first.
+            error.AuditStatementRefused => try lists.unread_add(
+                recorder.file,
+                "has SQL that SQLite refuses on these tables: what it reads and writes is not " ++
+                    "listed",
+            ),
+            else => return err,
+        };
     }
 }
 

@@ -125,6 +125,11 @@ const Arguments = struct {
     ;
 };
 
+const language: check_units.Language = if (@import("build_options").actions_program)
+    .zig
+else
+    .typescript;
+
 const Exit = enum(u8) { passed = 0, failed = 1, refused = 2 };
 
 /// Before the command that starts the handlers.
@@ -185,7 +190,7 @@ pub fn main() !u8 {
     };
     // Whatever the written tests came to: a failure of one kind does not
     // hide the other's.
-    const units: Exit = switch (check_units.run_say(gpa.allocator(), all)) {
+    const units: Exit = switch (check_units.run_say(gpa.allocator(), all, language)) {
         .passed => .passed,
         .failed => .failed,
         .refused => .refused,

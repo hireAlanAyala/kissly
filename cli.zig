@@ -7,6 +7,7 @@
 //!
 //! Subcommands:
 //!   new --ts <name>    Scaffold a TypeScript project
+//!   new --zig <name>   Scaffold a Zig project: working, not official
 //!   build              Scan annotations, generate dispatch, compile the server
 //!   dev                Build + server + sidecar + watch + reload
 //!   check [<test> ...] Build, then try the handlers in the simulated server
@@ -165,7 +166,6 @@ pub fn main() !u8 {
     }
     try command_check(gpa);
     project_enter();
-    if (command_zig_unready(gpa)) return 1;
     try server_forward(gpa);
     if (try check_arguments(gpa)) |check| {
         defer gpa.free(check.tests);
@@ -244,34 +244,6 @@ fn project_enter() void {
     assert(argv.len >= 2); // `command_check`.
     if (std.mem.eql(u8, std.mem.span(argv[1]), "new")) return;
     _ = project_root.enter();
-}
-
-/// The commands that run a project's actions in a way its Zig program does
-/// not do yet.
-const commands_zig_unready = [_][]const u8{ "check", "repl", "replay", "benchmark" };
-
-/// Whether the command is one of those, in a project of Zig: then that is
-/// said. Its help is printed as for any project.
-fn command_zig_unready(gpa: std.mem.Allocator) bool {
-    const argv = std.os.argv;
-    const name = std.mem.span(argv[1]);
-    for (commands_zig_unready) |command| {
-        if (std.mem.eql(u8, name, command)) break;
-    } else return false;
-    for (argv[2..]) |argument| {
-        if (std.mem.eql(u8, std.mem.span(argument), "--help")) return false;
-        if (std.mem.eql(u8, std.mem.span(argument), "-h")) return false;
-    }
-    if (!path_exists(project_root.settings_name)) return false;
-    if (!actions_zig(gpa)) return false;
-    command_error.write(stderr, .language_unready, "`kissly {s}` does not work for actions " ++
-        "written in Zig yet\n" ++
-        "  = why: Zig is new here, and not official: `kissly dev`, `build` and `start` are " ++
-        "what it has\n" ++
-        "  = help: a project in TypeScript has every command: `kissly new --ts my-app`\n", .{
-        name,
-    }) catch {};
-    return true;
 }
 
 /// Whether the project's actions are Zig: a `.zig` file is in src/. With
@@ -387,6 +359,17 @@ const replay_handlers_typescript =
 const check_handlers_typescript =
     "export FRAMEWORK_LEFT_PROMISE_FAILS=1; " ++ replay_handlers_typescript;
 
+/// The same of a project of Zig: the program of its actions, the one
+/// `build_lock.copy_actions` copied, which is in the variable's folder.
+/// It ends with the CALL's answer whatever an action left: an action in
+/// Zig leaves no promise behind.
+const replay_handlers_zig =
+    "exec \"$" ++ build_lock.copy_variable ++ "/" ++ build_lock.actions_name ++ "\" replay";
+
+/// The copy `check` and `repl` run, as the processes that load it are told.
+const check_copy_export = "export " ++ build_lock.copy_variable ++ "=" ++
+    build_lock.check_copy_path ++ "; ";
+
 /// How `check` runs a TypeScript project's workers on their own code
 /// (`packages/ts/src/bin/framework-worker-run.ts`), from the project's
 /// directory, in a process `check` holds (`src/check_worker_code.zig`).
@@ -402,8 +385,12 @@ comptime {
     // One version: this program's, its package's, and the one `new` has
     // a project expect.
     assert(std.mem.indexOf(u8, package, "\"version\": \"" ++ version ++ "\"") != null);
-    const settings = @embedFile("templates/ts/dot-framework");
-    assert(std.mem.indexOf(u8, settings, "\nversion = " ++ version ++ "\n") != null);
+    for (.{
+        @embedFile("templates/ts/dot-framework"),
+        @embedFile("templates/zig/dot-framework"),
+    }) |settings| {
+        assert(std.mem.indexOf(u8, settings, "\nversion = " ++ version ++ "\n") != null);
+    }
 }
 
 comptime {
@@ -479,7 +466,7 @@ fn server_forward(gpa: std.mem.Allocator) !void {
     const handlers_add = replay and !handlers_given;
     var handlers_buffer: [512]u8 = undefined;
     const handlers = if (handlers_add)
-        try replay_handlers(replay_built.?.copy, check_record(argv), &handlers_buffer)
+        try replay_handlers(&replay_built.?, check_record(argv), &handlers_buffer)
     else
         "";
 
@@ -551,6 +538,8 @@ const ReplayBuild = struct {
     program: []const u8,
     /// The copy's folder.
     copy: []const u8,
+    /// The project's actions are Zig.
+    zig: bool,
 };
 
 fn replay_build_try(gpa: std.mem.Allocator, of_check: bool) !ReplayBuild {
@@ -582,30 +571,43 @@ fn replay_build_try(gpa: std.mem.Allocator, of_check: bool) !ReplayBuild {
     const lock = try project_generate_quiet(gpa, null, client_development(gpa), null);
     errdefer lock.release();
 
-    const program = try replay_program(gpa, of_check);
-    if (!try build_lock.copy(gpa, replay.path)) unreachable; // Just built.
+    const zig = actions_zig(gpa);
+    const program = try replay_program(gpa, of_check, zig);
+    if (zig) {
+        // Beside the program, as every build puts it.
+        try build_lock.copy_actions(std.fs.path.dirname(program).?, replay.path);
+    } else {
+        if (!try build_lock.copy(gpa, replay.path)) unreachable; // Just built.
+    }
     try replay.lock.keep();
-    return .{ .program = program, .copy = replay.path };
+    return .{ .program = program, .copy = replay.path, .zig = zig };
 }
 
-fn replay_program(gpa: std.mem.Allocator, of_check: bool) ![]const u8 {
+fn replay_program(gpa: std.mem.Allocator, of_check: bool, zig: bool) ![]const u8 {
     if (of_check) {
         try server_compile(gpa, .check, .Debug, .baseline);
         return check_program_path;
     }
     // The server that ships is only used: when it is another build's,
     // `dev`'s is compiled, in seconds, and `start` keeps the one it had.
-    if (server_current(gpa)) return server_release_path;
+    // Of Zig the digest does not say it: what an action does is compiled
+    // into the program beside the server, and is in no scan.
+    if (!zig and server_current(gpa)) return server_release_path;
     try server_compile(gpa, .server, .Debug, .baseline);
     return server_dev_path;
 }
 
 /// The flag that gives `replay` its handlers' command, run from the copy.
-fn replay_handlers(copy: []const u8, record_checks: bool, buffer: []u8) ![]const u8 {
+fn replay_handlers(built: *const ReplayBuild, record_checks: bool, buffer: []u8) ![]const u8 {
     return std.fmt.bufPrint(buffer, "--handlers=export {s}={s}; {s}", .{
         build_lock.copy_variable,
-        copy,
-        if (record_checks) check_handlers_typescript else replay_handlers_typescript,
+        built.copy,
+        if (built.zig)
+            replay_handlers_zig
+        else if (record_checks)
+            check_handlers_typescript
+        else
+            replay_handlers_typescript,
     });
 }
 
@@ -741,14 +743,49 @@ fn project_folder_make(name: []const u8) !void {
     };
 }
 
+/// The files of a new project, by its language. No framework code: an
+/// action of TypeScript has it from the "kissly" package, and one of Zig
+/// from this program.
+const templates_ts = .{
+    // For the agent that builds the project. From here on it is the
+    // project's, as `src/` is: no build reads, writes or adds it.
+    .{ "AGENTS.md", @embedFile("templates/ts/AGENTS.md") },
+    .{ "schema.sql", @embedFile("templates/ts/schema.sql") },
+    // The first migration is the first schema: the same bytes.
+    .{ "migrations/0001_initial.sql", @embedFile("templates/ts/schema.sql") },
+    .{ ".framework", @embedFile("templates/ts/dot-framework") },
+    .{ ".gitignore", @embedFile("templates/ts/dot-gitignore") },
+    .{ "Dockerfile", @embedFile("templates/ts/Dockerfile") },
+    .{ ".dockerignore", @embedFile("templates/ts/dot-dockerignore") },
+    .{ "package.json", @embedFile("templates/ts/package.json") },
+    // The lockfile, so that a new project's first `npm install`
+    // installs the packages this repository's gates passed with,
+    // down to esbuild, which tsx asks for as a range: exact
+    // versions in package.json pin only the packages it names.
+    .{ "package-lock.json", @embedFile("templates/ts/package-lock.json") },
+    .{ "tsconfig.json", @embedFile("templates/ts/tsconfig.json") },
+    .{ "src/list_items.ts", @embedFile("templates/ts/src/list_items.ts") },
+    .{ "src/create_item.ts", @embedFile("templates/ts/src/create_item.ts") },
+};
+const templates_zig = .{
+    .{ "AGENTS.md", @embedFile("templates/zig/AGENTS.md") },
+    .{ "schema.sql", @embedFile("templates/zig/schema.sql") },
+    .{ "migrations/0001_initial.sql", @embedFile("templates/zig/schema.sql") },
+    .{ ".framework", @embedFile("templates/zig/dot-framework") },
+    .{ ".gitignore", @embedFile("templates/zig/dot-gitignore") },
+    .{ "Dockerfile", @embedFile("templates/zig/Dockerfile") },
+    .{ ".dockerignore", @embedFile("templates/zig/dot-dockerignore") },
+    .{ "src/list_items.zig", @embedFile("templates/zig/src/list_items.zig") },
+    .{ "src/create_item.zig", @embedFile("templates/zig/src/create_item.zig") },
+};
+
 fn cmd_new(args: NewArgs) !void {
     const name = args.name;
-    if (!args.ts) {
-        command_error.write(stderr, .language_missing, "`new` is not told which language the " ++
-            "project is written in\n" ++
-            "  = help: write `kissly new --ts {s}`: TypeScript is the one there is\n", .{
-            name,
-        }) catch {};
+    if (args.ts == args.zig) {
+        command_error.write(stderr, .language_missing, "`new` needs the one language that " ++
+            "the project is written in\n" ++
+            "  = help: write `kissly new --ts {s}`, or `kissly new --zig {s}`, which is " ++
+            "working and not official\n", .{ name, name }) catch {};
         std.process.exit(1);
     }
 
@@ -756,36 +793,43 @@ fn cmd_new(args: NewArgs) !void {
 
     try project_folder_make(name);
 
-    // Write template files. No framework code — that lives in the "kissly" npm package.
-    const templates = .{
-        // For the agent that builds the project. From here on it is the
-        // project's, as `src/` is: no build reads, writes or adds it.
-        .{ "AGENTS.md", @embedFile("templates/ts/AGENTS.md") },
-        .{ "schema.sql", @embedFile("templates/ts/schema.sql") },
-        // The first migration is the first schema: the same bytes.
-        .{ "migrations/0001_initial.sql", @embedFile("templates/ts/schema.sql") },
-        .{ ".framework", @embedFile("templates/ts/dot-framework") },
-        .{ ".gitignore", @embedFile("templates/ts/dot-gitignore") },
-        .{ "Dockerfile", @embedFile("templates/ts/Dockerfile") },
-        .{ ".dockerignore", @embedFile("templates/ts/dot-dockerignore") },
-        .{ "package.json", @embedFile("templates/ts/package.json") },
-        // The lockfile, so that a new project's first `npm install`
-        // installs the packages this repository's gates passed with,
-        // down to esbuild, which tsx asks for as a range: exact
-        // versions in package.json pin only the packages it names.
-        .{ "package-lock.json", @embedFile("templates/ts/package-lock.json") },
-        .{ "tsconfig.json", @embedFile("templates/ts/tsconfig.json") },
-        .{ "src/list_items.ts", @embedFile("templates/ts/src/list_items.ts") },
-        .{ "src/create_item.ts", @embedFile("templates/ts/src/create_item.ts") },
-    };
-
     const dir = try std.fs.cwd().openDir(name, .{});
     dir.makeDir("src") catch {};
     dir.makeDir(annotation_migrations.migrations_dir) catch {};
     // Of framework/, only the guide: the rest is generated by `kissly build`.
 
+    if (args.zig) {
+        try templates_write(dir, name, templates_zig);
+    } else {
+        try templates_write(dir, name, templates_ts);
+    }
+    try ensure_guide(dir);
+
+    try stdout.print(
+        \\
+        \\  Created {s}/
+        \\
+        \\  Next steps:
+        \\    cd {s}
+        \\    kissly dev
+        \\
+        \\  How careful your agent should be is not chosen yet. It will ask you.
+        \\
+        \\  The guide: {s}/{s}/start.md{s}
+        \\
+        \\
+    , .{
+        name,
+        name,
+        name,
+        project_guide.guide_dir,
+        if (args.zig) ", then zig.md" else "",
+    });
+}
+
+fn templates_write(dir: std.fs.Dir, name: []const u8, comptime files: anytype) !void {
     var name_buffer: [std.fs.max_name_bytes + 16]u8 = undefined;
-    inline for (templates) |t| {
+    inline for (files) |t| {
         const path = t[0];
         // The project's name, which npm wants in both (`npm_name`).
         const named = comptime std.mem.startsWith(u8, path, "package");
@@ -804,22 +848,6 @@ fn cmd_new(args: NewArgs) !void {
 
         try file.writeAll(content);
     }
-    try ensure_guide(dir);
-
-    try stdout.print(
-        \\
-        \\  Created {s}/
-        \\
-        \\  Next steps:
-        \\    cd {s}
-        \\    kissly dev
-        \\
-        \\  How careful your agent should be is not chosen yet. It will ask you.
-        \\
-        \\  The guide: {s}/{s}/start.md
-        \\
-        \\
-    , .{ name, name, name, project_guide.guide_dir });
 }
 
 /// The name a new project's package.json and its lockfile are given: its
@@ -1218,7 +1246,7 @@ fn server_compile_into(
         framework_source_id,
     );
     try std.fs.cwd().makePath(prefix);
-    const actions: ?[]const u8 = if (kind.program == .server and actions_zig(gpa))
+    const actions: ?[]const u8 = if (actions_zig(gpa))
         try std.fs.cwd().realpathAlloc(arena, std.fs.path.dirname(project_file).?)
     else
         null;
@@ -1317,6 +1345,8 @@ fn cmd_check(
     // so that a `check` that waits holds up no `dev`.
     try project_there();
     const check_lock = try build_lock_take(build_lock.check_path, null);
+    const zig = actions_zig(gpa);
+    if (zig) try compiler_give(gpa);
     // A test that opens a page runs the page's own script: only then is
     // anything of it written, installed or started.
     const pages = try pages_ready(gpa, tests);
@@ -1344,7 +1374,7 @@ fn cmd_check(
             break :compiled true;
         }
         try server_compile(gpa, .check, .Debug, .baseline);
-        if (!try build_lock.copy(gpa, build_lock.check_copy_path)) unreachable; // Just built.
+        try check_build_copy(gpa, zig);
         // The project's files as the command before left them: a server
         // `build` made is refused a client that is not its own.
         if (pages and !development) _ = try project_generate_quiet(gpa, null, false, lock);
@@ -1353,7 +1383,7 @@ fn cmd_check(
     if (nothing_written) {
         // The build's lock is let go: they may take minutes. Refused
         // however they end: no written test is a refusal already.
-        _ = check_units.run_say(gpa, true);
+        _ = check_units.run_say(gpa, true, if (zig) .zig else .typescript);
         return error.NothingChecked;
     }
     var argv: std.ArrayListUnmanaged([]const u8) = .empty;
@@ -1361,13 +1391,11 @@ fn cmd_check(
 
     try argv.appendSlice(gpa, &.{
         check_program_path,
-        "--handlers=export " ++ build_lock.copy_variable ++ "=" ++
-            build_lock.check_copy_path ++ "; " ++ check_handlers_typescript,
+        check_handlers_flag(zig),
         "--runs=" ++ check_runs_path,
         "--facts=" ++ check_facts_path,
-        "--workers=export " ++ build_lock.copy_variable ++ "=" ++
-            build_lock.check_copy_path ++ "; " ++ check_workers_typescript,
     });
+    if (!zig) try argv.append(gpa, "--workers=" ++ check_copy_export ++ check_workers_typescript);
     if (pages) try argv.append(gpa, "--pages=" ++ check_pages_install.command);
     if (keep) |flag| try argv.append(gpa, flag);
     try argv.append(gpa, "--");
@@ -1382,6 +1410,45 @@ fn cmd_check(
         check_program_path, @errorName(err),
     }) catch {};
     return error.CommandFailed;
+}
+
+/// Have `zig`, in the command of a project's own tests (`unit_tests`), be the
+/// compiler its actions are compiled with, and what it keeps in the same
+/// cache: none has to be installed, and no folder of its own is left in the
+/// project.
+fn compiler_give(gpa: std.mem.Allocator) !void {
+    var arena_instance = std.heap.ArenaAllocator.init(gpa);
+    defer arena_instance.deinit();
+
+    const arena = arena_instance.allocator();
+    var cache = try toolchain.cache_open(arena);
+    defer cache.dir.close();
+
+    const compiler = try toolchain.compiler_ensure(arena, cache.dir, cache.path);
+    const path = try std.fmt.allocPrintZ(arena, "{s}:{s}", .{
+        std.fs.path.dirname(compiler).?,
+        std.posix.getenv("PATH") orelse "/usr/bin:/bin",
+    });
+    const kept = try std.fmt.allocPrintZ(arena, "{s}/zig-cache", .{cache.path});
+    if (setenv("PATH", path, 1) != 0) return error.OutOfMemory;
+    // One that the developer chose stays.
+    if (setenv("ZIG_LOCAL_CACHE_DIR", kept, 0) != 0) return error.OutOfMemory;
+}
+
+/// The flag that gives the program of `check` and `repl` its handlers'
+/// command, run from the copy.
+fn check_handlers_flag(zig: bool) []const u8 {
+    return if (zig)
+        "--handlers=" ++ check_copy_export ++ replay_handlers_zig
+    else
+        "--handlers=" ++ check_copy_export ++ check_handlers_typescript;
+}
+
+/// The copy of the build just made, which `check` and `repl` run.
+fn check_build_copy(gpa: std.mem.Allocator, zig: bool) !void {
+    const to = build_lock.check_copy_path;
+    if (zig) return build_lock.copy_actions(check_dir ++ "/bin", to);
+    if (!try build_lock.copy(gpa, to)) unreachable; // Just built.
 }
 
 // =============================================================
@@ -1511,7 +1578,7 @@ fn benchmark_build(gpa: std.mem.Allocator, into: []const u8) !void {
     lock.release();
     const generated = try Generated.init(arena_state.allocator(), into, .{
         .development = false,
-        .zig = false,
+        .zig = actions_zig(gpa),
     });
     const kind: toolchain.Kind = .{
         .program = .server,
@@ -1750,6 +1817,7 @@ fn cmd_repl(gpa: std.mem.Allocator, start: [:0]const u8) !void {
     try repl_input_take();
     // The program and its folder are `check`'s: one of the two at a time.
     const check_lock = try build_lock_take(build_lock.check_path, null);
+    const zig = actions_zig(gpa);
     {
         const development = client_development(gpa);
         const lock = project_generate_quiet(gpa, check_facts_path, development, null) catch |err| {
@@ -1765,13 +1833,12 @@ fn cmd_repl(gpa: std.mem.Allocator, start: [:0]const u8) !void {
             error.ServerBuildFailed => error.ReplRefused,
             else => err,
         };
-        if (!try build_lock.copy(gpa, build_lock.check_copy_path)) unreachable; // Just built.
+        try check_build_copy(gpa, zig);
     }
     const argv = [_][]const u8{
         check_program_path,
         "repl",
-        "--handlers=export " ++ build_lock.copy_variable ++ "=" ++
-            build_lock.check_copy_path ++ "; " ++ check_handlers_typescript,
+        check_handlers_flag(zig),
         "--data=" ++ repl_data_path,
         "--",
         start,
@@ -2962,6 +3029,7 @@ const guide_pages = pages: {
         "update-one-part.md",
         "workers.md",
         "your-first-app.md",
+        "zig.md",
     };
     var pages: [names.len]project_guide.Page = undefined;
     for (names, &pages) |name, *page| {

@@ -1,6 +1,6 @@
 # Start here: how do I build a first feature?
 
-This page is enough; its last list names the others.
+This page is enough; its last list names others.
 
 You need Linux, Node.js 22 or later, 2 GB of memory (1 GB with swap), and,
 once, `kissly` ([from 0.1.0 on](build-dev-deploy.md#get-kissly)):
@@ -199,14 +199,15 @@ signed in, until you write it.
 | Show others' changes, page or part | `live-partial-updates.md` 2,300; `update-one-part.md` 950 |
 | Refuse the older of two saves | `action-order.md` 300 |
 | Sign people in, or say who may do what | `sessions.md` 1,400, `sign-in-with-a-code.md` 1,600 |
-| Call an outside service | `workers.md` 1,400; then `outside-services.md` 1,450, for what it does wrong |
+| Call an outside service | `workers.md` 1,400; then `outside-services.md` 1,450 |
 | Do work that is owed, or try again | `cron.md` 1,150 |
 | Test more than this | `testing.md` 1,350; it says when to open `testing-pages.md` 1,200, `testing-workers-and-time.md` 850, `testing-check.md` 950, `testing-kept-rows.md` 850, `testing-repl.md` 1,150 |
 | Why a request failed, or is slow | `failures.md` 8,394: search, `benchmark.md` 1,300 |
 | Change a site in use | `changing-a-live-site.md` 1,050 |
-| Put a site online, or run it | `on-the-internet.md` 3,300, `scaling.md` 450, `build-dev-deploy.md` 10,100: search |
+| Put a site online | `on-the-internet.md` 3,300, `scaling.md` 450, `build-dev-deploy.md` 10,100: search |
 | Show a long list; take files; add a style sheet | `pagination.md` 500, `files.md` 3,500, `assets.md` 1,450 |
 | Copy in a plugin | `plugins.md` 700 |
+| Write in Zig | `zig.md` 1,250 |
 | Look up a flag, a limit, an error | `reference-cli.md`, `reference-limits.md`, `build-errors.md`, `testing-errors.md`: search, never read |
 
 New here? `your-first-app.md` 3,000.

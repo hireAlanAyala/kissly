@@ -38,7 +38,9 @@ const Group = struct {
 
 const groups = [_]Group{
     .{ .title = "Write it", .commands = &.{
-        .{ .name = "new", .form = " --ts <name>", .what = &.{"Make a project"} },
+        .{ .name = "new", .form = " --ts <name>", .what = &.{
+            "Make a project, in TypeScript, or Zig with --zig",
+        } },
         .{ .name = "dev", .form = "", .what = &.{
             "Run it while you write: it builds at each save",
         } },
