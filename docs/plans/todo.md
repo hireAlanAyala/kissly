@@ -627,8 +627,11 @@ how often it is met, times how long it is.
 - [ ] 1 and 2: tried beside each other. A server of `dev` that is not the one that is
   deployed is a real cost: every project compiles its own
   (`../internal/decision-project-compile.md`), so that what runs here is what runs there.
-- [ ] 3: being mended. 94% of the time is migrations run again; whether an ordinary project
-  pays it, or only one whose tests begin from kept rows, is being looked up.
+- [x] 3: mended, #276: the database is made once for a command, and each test begins with a
+  copy. Measured again on the day: 215 s and then 92 s at 1,000 actions, 57 and 36 at 500, 8.3
+  and 7.7 at 100. Every project paid it, with kept rows or none.
+- [ ] 3, what is left: Node starts again for each test, and that is most of the 92 s. It needs a
+  design, since no test may see what another left in memory.
 - [ ] 6 is free to start. A save made while the server compiles waits until that ends
   (`cli.zig`, `dev_watch_loop`): that is worse than the pause, and is mended with it.
 - [ ] 5 by `self-hosted-compiler.md`. 4: the restart stays, as no old code is left running; only
