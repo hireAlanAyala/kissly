@@ -7,7 +7,7 @@
 //! sidecar's process runs. Last, one core between two threads that
 //! finish the same ticket.
 //!
-//! The six words are atomics, the lengths, CRCs and both areas plain
+//! The six words are atomics, the lengths and both areas plain
 //! memory, so ThreadSanitizer reports any access to them that the words
 //! do not order: the hand-off's happens-before argument, checked on every
 //! execution it sees, in the code that ships. The test itself checks what
@@ -25,7 +25,7 @@
 //! in the publish (a process takes another's CALL: a race on the answer
 //! area, and the finish's check stops it; or no process takes it, and
 //! the assignment stands until the test's bound), `done` stored before
-//! the answer's length and CRC (a race on them, and broken answers).
+//! the answer's length (a race on it, and broken answers).
 //! What threads cannot reach in practice (the window between a take's
 //! two loads of `assignment`, a load made weaker than sequentially
 //! consistent on x86-64) is counted instead in the aarch64 disassembly
@@ -283,8 +283,8 @@ test "rule H on threads: the real server and process sides, no race, no CALL twi
 // that is answered must have had every query its request id calls for
 // answered, and some answered runs must have had queries. Mutations it
 // catches: in
-// the server's query, `reply` stored before the QUERY_RESULT's length and
-// CRC (races on them); in the process's query, `turn` stored before the
+// the server's query, `reply` stored before the QUERY_RESULT's length
+// (races on it); in the process's query, `turn` stored before the
 // QUERY's length (races, and QUERYs the server cannot read).
 // =====================================================================
 
@@ -545,7 +545,7 @@ test "rule H on threads, worker region: the real server and worker sides, no rac
 // the answering thread waits until the ticket is dead before it
 // finishes, so the late thread is first there every time, not by
 // chance; for an even one the two race, and ThreadSanitizer watches the
-// answer area and its length and CRC. The test counts: every CALL
+// answer area and its length. The test counts: every CALL
 // finished exactly once, the server's count of answers the answering
 // thread's, its count of CALLs finished with nothing the late thread's.
 // Mutation it catches: the check under the lock removed from `hold`

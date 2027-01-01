@@ -1,8 +1,8 @@
 {
-  "description": "Every frame of the wire, as hex and field by field, written by src/dte/wire_vectors.zig from the server's own builders and checked by its own readers. A field's at and size are bytes of the frame. Encodings: u8; u16, u32, u64 BE as numbers (64 bits as a decimal string); u128 LE and BE as 32 hex digits of the number; i64 LE as a decimal string; f64 LE as the 16 hex digits of its bits; bytes as hex, with text when UTF-8. crc is the shared memory's CRC32 of the frame's length (u32 LE) and then its bytes; socket_header, the control socket's header before a frame sent on it (the length u32 BE, then that CRC u32 LE). byte_order: every field's encoding, by its name without indices.",
-  "protocol_version": 31,
+  "description": "Every frame of the wire, as hex and field by field, written by src/dte/wire_vectors.zig from the server's own builders and checked by its own readers. A field's at and size are bytes of the frame. Encodings: u8; u16, u32, u64 BE as numbers (64 bits as a decimal string); u128 LE and BE as 32 hex digits of the number; i64 LE as a decimal string; f64 LE as the 16 hex digits of its bits; bytes as hex, with text when UTF-8. socket_header is the control socket's header before a frame sent on it: the length u32 BE, then the CRC32 of that length as u32 LE and the frame's bytes, u32 LE. byte_order: every field's encoding, by its name without indices.",
+  "protocol_version": 32,
   "frames": [
-    {"name": "route_prefetch: a request of two trips, its first", "from": "server", "over": "requests", "length": 219, "crc": 2592772116, 
+    {"name": "route_prefetch: a request of two trips, its first", "from": "server", "over": "requests", "length": 219, 
      "hex": "100000000000000001000e726f7574655f707265666574636800064542160932402122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f70010203040200172f6f72646572733f636f75706f6e3d5341564525323035004a7b226974656d73223a5b7b2270726f647563745f6964223a223866326331623061393965313464336638613762366335643465336632613162222c227175616e74697479223a337d5d7d",
      "fields": [
       {"name": "tag", "at": 0, "size": 1, "encoding": "u8", "value": 16},
@@ -20,7 +20,7 @@
       {"name": "route_prefetch.path", "at": 120, "size": 23, "encoding": "bytes", "value": "2f6f72646572733f636f75706f6e3d5341564525323035", "text": "/orders?coupon=SAVE%205"},
       {"name": "route_prefetch.body_length", "at": 143, "size": 2, "encoding": "u16 BE", "value": 74},
       {"name": "route_prefetch.body", "at": 145, "size": 74, "encoding": "bytes", "value": "7b226974656d73223a5b7b2270726f647563745f6964223a223866326331623061393965313464336638613762366335643465336632613162222c227175616e74697479223a337d5d7d", "text": "{\"items\":[{\"product_id\":\"8f2c1b0a99e14d3f8a7b6c5d4e3f2a1b\",\"quantity\":3}]}"}]},
-    {"name": "handle_render: one trip, with its route section", "from": "server", "over": "requests", "length": 420, "crc": 1336090190, 
+    {"name": "handle_render: one trip, with its route section", "from": "server", "over": "requests", "length": 420, 
      "hex": "100000000000000002000d68616e646c655f72656e64657200064542160932402122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f700102030400021b2a3f4e5d6c7b8a3f4de1990a1b2c8f0035002f70726f64756374732f38663263316230613939653134643366386137623663356434653366326131623f7461623d73746f636b00530201030020386632633162306139396531346433663861376236633564346533663261316203017bb232f29a010000050300203030303030303030303030303030303030303030303030303030303030303030000000000200060002696400046e616d65000b70726963655f63656e747300067765696768740005696d61676500046e6f74650000000103002038663263316230613939653134643366386137623663356434653366326131620300074d756720e2989501e20400000000000002666666666666d63f040002dead0500010005636f756e7400000001010000000000000000",
      "fields": [
       {"name": "tag", "at": 0, "size": 1, "encoding": "u8", "value": 16},
@@ -89,7 +89,7 @@
       {"name": "handle_render.row_sets[1].row_count", "at": 407, "size": 4, "encoding": "u32 BE", "value": 1},
       {"name": "handle_render.row_sets[1].rows[0].cells[0].tag", "at": 411, "size": 1, "encoding": "u8", "value": 1},
       {"name": "handle_render.row_sets[1].rows[0].cells[0].integer", "at": 412, "size": 8, "encoding": "i64 LE", "value": "0"}]},
-    {"name": "handle_render: a request's second trip, every type of cell", "from": "server", "over": "requests", "length": 347, "crc": 2913535859, 
+    {"name": "handle_render: a request's second trip, every type of cell", "from": "server", "over": "requests", "length": 347, 
      "hex": "100000000000000003000d68616e646c655f72656e64657200064542160932402122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f700102030401140102030405060708090a0b0c0d0e0f1000000000000c7b226974656d73223a5b5d7d00000200060002696400046e616d65000b70726963655f63656e747300067765696768740005696d61676500046e6f74650000000203002038663263316230613939653134643366386137623663356434653366326131620300074d756720e2989501e20400000000000002666666666666d63f040002dead05030020303030303030303030303030303030303030303030303030303030303030303203000001ffffffffffffdfff0200000000000000800400000300017800010002696400000000",
      "fields": [
       {"name": "tag", "at": 0, "size": 1, "encoding": "u8", "value": 16},
@@ -158,7 +158,7 @@
       {"name": "handle_render.row_sets[1].columns[0].name_length", "at": 339, "size": 2, "encoding": "u16 BE", "value": 2},
       {"name": "handle_render.row_sets[1].columns[0].name", "at": 341, "size": 2, "encoding": "bytes", "value": "6964", "text": "id"},
       {"name": "handle_render.row_sets[1].row_count", "at": 343, "size": 4, "encoding": "u32 BE", "value": 0}]},
-    {"name": "handle_render: two fields of its data are packed files (ctx.packs)", "from": "server", "over": "requests", "length": 950, "crc": 3615794014, 
+    {"name": "handle_render: two fields of its data are packed files (ctx.packs)", "from": "server", "over": "requests", "length": 950, 
      "hex": "100000000000000007000d68616e646c655f72656e64657200064542160932402122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f700102030401140102030405060708090a0b0c0d0e0f100000000002537b227469746c65223a2261206361742c20736565202f656e67696e652d7061636b2f703031613262333134393437622d30313233343536373839616263646566303031313232333334343535363637372d30303030626335352d61376538356235326261336566653232653735616562373737353933666238642e6a7067222c2270686f746f223a222f656e67696e652d7061636b2f703031613262333134393437622d30313233343536373839616263646566303031313232333334343535363637372d30303030626335352d61376538356235326261336566653232653735616562373737353933666238642e6a7067222c226f7468657273223a5b222f656e67696e652d7061636b2f763031613262333134393437632d66666565646463636262616139393838373736363535343433333232313130302d30313030303030302d65666165616461633538636565393963663436656435363662353034656337362e706466225d2c227363616e223a222f656e67696e652d7061636b2f763031613262333134393437632d66666565646463636262616139393838373736363535343433333232313130302d30313030303030302d65666165616461633538636565393963663436656435363662353034656337362e706466222c22666f72676564223a222f656e67696e652d7061636b2f763031396235663061376330302d30303131323233333434353536363737383839396161626263636464656566662d30303030626335352d30313233343536373839616263646566303132333435363738396162636465662e706466227d00d4692f656e67696e652d7061636b2f703031613262333134393437622d30313233343536373839616263646566303031313232333334343535363637372d30303030626335352d61376538356235326261336566653232653735616562373737353933666238642e6a7067692f656e67696e652d7061636b2f763031613262333134393437632d66666565646463636262616139393838373736363535343433333232313130302d30313030303030302d65666165616461633538636565393963663436656435363662353034656337362e70646600",
      "fields": [
       {"name": "tag", "at": 0, "size": 1, "encoding": "u8", "value": 16},
@@ -183,7 +183,7 @@
       {"name": "handle_render.packs[1].name_length", "at": 843, "size": 1, "encoding": "u8", "value": 105},
       {"name": "handle_render.packs[1].name", "at": 844, "size": 105, "encoding": "bytes", "value": "2f656e67696e652d7061636b2f763031613262333134393437632d66666565646463636262616139393838373736363535343433333232313130302d30313030303030302d65666165616461633538636565393963663436656435363662353034656337362e706466", "text": "/engine-pack/v01a2b314947c-ffeeddccbbaa99887766554433221100-01000000-efaeadac58cee99cf46ed566b504ec76.pdf"},
       {"name": "handle_render.row_set_count", "at": 949, "size": 1, "encoding": "u8", "value": 0}]},
-    {"name": "handle_render: no browser (a cron's run, a submitted operation)", "from": "server", "over": "requests", "length": 143, "crc": 3838962039, 
+    {"name": "handle_render: no browser (a cron's run, a submitted operation)", "from": "server", "over": "requests", "length": 143, 
      "hex": "100000000000000004000d68616e646c655f72656e646572000645421609324000000000000000000000000000000000000000000000000000000000000000008182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa00000000000000000000000000000000000000000011400000000000000000000000000000000000000000000000000",
      "fields": [
       {"name": "tag", "at": 0, "size": 1, "encoding": "u8", "value": 16},
@@ -204,7 +204,7 @@
       {"name": "handle_render.body", "at": 140, "size": 0, "encoding": "bytes", "value": "", "text": ""},
       {"name": "handle_render.packs_length", "at": 140, "size": 2, "encoding": "u16 BE", "value": 0},
       {"name": "handle_render.row_set_count", "at": 142, "size": 1, "encoding": "u8", "value": 0}]},
-    {"name": "submitted_prefetch", "from": "server", "over": "requests", "length": 232, "crc": 463943838, 
+    {"name": "submitted_prefetch", "from": "server", "over": "requests", "length": 232, 
      "hex": "10000000000000000500127375626d69747465645f7072656665746368000645421609324000000000000000000000000000000000000000000000000000000000000000008182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0000000000000000000000000000000000000000001140102030405060708090a0b0c0d0e0f10005b7b22776f726b6572223a226368617267655f7061796d656e74222c22656e646564223a227468726577222c22726561736f6e223a2263617264206465636c696e6564222c2264617461223a7b22616d6f756e74223a343939397d7d",
      "fields": [
       {"name": "tag", "at": 0, "size": 1, "encoding": "u8", "value": 16},
@@ -221,7 +221,7 @@
       {"name": "submitted_prefetch.id", "at": 123, "size": 16, "encoding": "u128 LE", "value": "100f0e0d0c0b0a090807060504030201"},
       {"name": "submitted_prefetch.body_length", "at": 139, "size": 2, "encoding": "u16 BE", "value": 91},
       {"name": "submitted_prefetch.body", "at": 141, "size": 91, "encoding": "bytes", "value": "7b22776f726b6572223a226368617267655f7061796d656e74222c22656e646564223a227468726577222c22726561736f6e223a2263617264206465636c696e6564222c2264617461223a7b22616d6f756e74223a343939397d7d", "text": "{\"worker\":\"charge_payment\",\"ended\":\"threw\",\"reason\":\"card declined\",\"data\":{\"amount\":4999}}"}]},
-    {"name": "a worker's CALL", "from": "server", "over": "workers", "length": 56, "crc": 629063374, 
+    {"name": "a worker's CALL", "from": "server", "over": "workers", "length": 56, 
      "hex": "100000000000000006000e6368617267655f7061796d656e740102030405060708090a0b0c0d0e0f107b22616d6f756e74223a343939397d",
      "fields": [
       {"name": "tag", "at": 0, "size": 1, "encoding": "u8", "value": 16},
@@ -230,7 +230,7 @@
       {"name": "name", "at": 11, "size": 14, "encoding": "bytes", "value": "6368617267655f7061796d656e74", "text": "charge_payment"},
       {"name": "worker.id", "at": 25, "size": 16, "encoding": "u128 LE", "value": "100f0e0d0c0b0a090807060504030201"},
       {"name": "worker.body", "at": 41, "size": 15, "encoding": "bytes", "value": "7b22616d6f756e74223a343939397d", "text": "{\"amount\":4999}"}]},
-    {"name": "QUERY_RESULT: a worker's query answered", "from": "server", "over": "workers", "length": 77, "crc": 80036871, 
+    {"name": "QUERY_RESULT: a worker's query answered", "from": "server", "over": "workers", "length": 77, 
      "hex": "1300000000000000060000000002000269640009696e76656e746f7279000000010300203866326331623061393965313464336638613762366335643465336632613162010700000000000000",
      "fields": [
       {"name": "tag", "at": 0, "size": 1, "encoding": "u8", "value": 19},
@@ -248,7 +248,7 @@
       {"name": "query_result.rows[0].cells[0].text", "at": 36, "size": 32, "encoding": "bytes", "value": "3866326331623061393965313464336638613762366335643465336632613162", "text": "8f2c1b0a99e14d3f8a7b6c5d4e3f2a1b"},
       {"name": "query_result.rows[0].cells[1].tag", "at": 68, "size": 1, "encoding": "u8", "value": 1},
       {"name": "query_result.rows[0].cells[1].integer", "at": 69, "size": 8, "encoding": "i64 LE", "value": "7"}]},
-    {"name": "QUERY_RESULT: a worker's query that did not run, and why", "from": "server", "over": "workers", "length": 33, "crc": 2102345001, 
+    {"name": "QUERY_RESULT: a worker's query that did not run, and why", "from": "server", "over": "workers", "length": 33, 
      "hex": "13000000000000000600000100136e6f207375636820636f6c756d6e3a20717479",
      "fields": [
       {"name": "tag", "at": 0, "size": 1, "encoding": "u8", "value": 19},
@@ -257,7 +257,7 @@
       {"name": "query_result.outcome", "at": 11, "size": 1, "encoding": "u8", "value": 1},
       {"name": "query_result.text_length", "at": 12, "size": 2, "encoding": "u16 BE", "value": 19},
       {"name": "query_result.text", "at": 14, "size": 19, "encoding": "bytes", "value": "6e6f207375636820636f6c756d6e3a20717479", "text": "no such column: qty"}]},
-    {"name": "route_prefetch's answer: the route result and declarations", "from": "process", "over": "requests", "answers": "route", "length": 336, "crc": 3480803893, 
+    {"name": "route_prefetch's answer: the route result and declarations", "from": "process", "over": "requests", "answers": "route", "length": 336, 
      "hex": "1100000000000000010001140102030405060708090a0b0c0d0e0f10004a7b226974656d73223a5b7b2270726f647563745f6964223a223866326331623061393965313464336638613762366335643465336632613162222c227175616e74697479223a337d5d7d0200002b53454c4543542069642c207374617475732046524f4d206f7264657273205748455245206964203d203f3101030020386632633162306139396531346433663861376236633564346533663261316201005853454c4543542069642c206e616d652c2070726963655f63656e74732046524f4d2070726f647563747320574845524520696420494e202853454c4543542076616c75652046524f4d206a736f6e5f65616368283f312929010300245b223866326331623061393965313464336638613762366335643465336632613162225d02056f72646572000870726f647563747301",
      "fields": [
       {"name": "tag", "at": 0, "size": 1, "encoding": "u8", "value": 17},
@@ -289,7 +289,7 @@
       {"name": "route_result.declarations.keys[1].key_length", "at": 326, "size": 1, "encoding": "u8", "value": 8},
       {"name": "route_result.declarations.keys[1].key", "at": 327, "size": 8, "encoding": "bytes", "value": "70726f6475637473", "text": "products"},
       {"name": "route_result.declarations.keys[1].mode", "at": 335, "size": 1, "encoding": "u8", "value": 1}]},
-    {"name": "handle_render's answer, rerouted: its prefetch asks for others", "from": "process", "over": "requests", "answers": "route", "length": 336, "crc": 3736203718, 
+    {"name": "handle_render's answer, rerouted: its prefetch asks for others", "from": "process", "over": "requests", "answers": "route", "length": 336, 
      "hex": "1100000000000000010301140102030405060708090a0b0c0d0e0f10004a7b226974656d73223a5b7b2270726f647563745f6964223a223866326331623061393965313464336638613762366335643465336632613162222c227175616e74697479223a337d5d7d0200002b53454c4543542069642c207374617475732046524f4d206f7264657273205748455245206964203d203f3101030020386632633162306139396531346433663861376236633564346533663261316201005853454c4543542069642c206e616d652c2070726963655f63656e74732046524f4d2070726f647563747320574845524520696420494e202853454c4543542076616c75652046524f4d206a736f6e5f65616368283f312929010300245b223866326331623061393965313464336638613762366335643465336632613162225d02056f72646572000870726f647563747301",
      "fields": [
       {"name": "tag", "at": 0, "size": 1, "encoding": "u8", "value": 17},
@@ -321,7 +321,7 @@
       {"name": "route_result.declarations.keys[1].key_length", "at": 326, "size": 1, "encoding": "u8", "value": 8},
       {"name": "route_result.declarations.keys[1].key", "at": 327, "size": 8, "encoding": "bytes", "value": "70726f6475637473", "text": "products"},
       {"name": "route_result.declarations.keys[1].mode", "at": 335, "size": 1, "encoding": "u8", "value": 1}]},
-    {"name": "route_declined: the action's route returned null", "from": "process", "over": "requests", "answers": "route", "length": 15, "crc": 289600704, 
+    {"name": "route_declined: the action's route returned null", "from": "process", "over": "requests", "answers": "route", "length": 15, 
      "hex": "110000000000000001020101140000",
      "fields": [
       {"name": "tag", "at": 0, "size": 1, "encoding": "u8", "value": 17},
@@ -331,7 +331,7 @@
       {"name": "route_declined.operation", "at": 11, "size": 2, "encoding": "u16 BE", "value": 276},
       {"name": "route_declined.id_length", "at": 13, "size": 2, "encoding": "u16 BE", "value": 0},
       {"name": "route_declined.id", "at": 15, "size": 0, "encoding": "bytes", "value": "", "text": ""}]},
-    {"name": "route_declined: the action's route returned nothing", "from": "process", "over": "requests", "answers": "route", "length": 15, "crc": 1457688080, 
+    {"name": "route_declined: the action's route returned nothing", "from": "process", "over": "requests", "answers": "route", "length": 15, 
      "hex": "110000000000000001020201140000",
      "fields": [
       {"name": "tag", "at": 0, "size": 1, "encoding": "u8", "value": 17},
@@ -341,7 +341,7 @@
       {"name": "route_declined.operation", "at": 11, "size": 2, "encoding": "u16 BE", "value": 276},
       {"name": "route_declined.id_length", "at": 13, "size": 2, "encoding": "u16 BE", "value": 0},
       {"name": "route_declined.id", "at": 15, "size": 0, "encoding": "bytes", "value": "", "text": ""}]},
-    {"name": "route_declined: the action's route returned an id that is none", "from": "process", "over": "requests", "answers": "route", "length": 17, "crc": 1096578428, 
+    {"name": "route_declined: the action's route returned an id that is none", "from": "process", "over": "requests", "answers": "route", "length": 17, 
      "hex": "1100000000000000010203011400024233",
      "fields": [
       {"name": "tag", "at": 0, "size": 1, "encoding": "u8", "value": 17},
@@ -351,7 +351,7 @@
       {"name": "route_declined.operation", "at": 11, "size": 2, "encoding": "u16 BE", "value": 276},
       {"name": "route_declined.id_length", "at": 13, "size": 2, "encoding": "u16 BE", "value": 2},
       {"name": "route_declined.id", "at": 15, "size": 2, "encoding": "bytes", "value": "4233", "text": "B3"}]},
-    {"name": "route_declined: no route takes the request", "from": "process", "over": "requests", "answers": "route", "length": 15, "crc": 2050037625, 
+    {"name": "route_declined: no route takes the request", "from": "process", "over": "requests", "answers": "route", "length": 15, 
      "hex": "110000000000000001020400000000",
      "fields": [
       {"name": "tag", "at": 0, "size": 1, "encoding": "u8", "value": 17},
@@ -361,7 +361,7 @@
       {"name": "route_declined.operation", "at": 11, "size": 2, "encoding": "u16 BE", "value": 0},
       {"name": "route_declined.id_length", "at": 13, "size": 2, "encoding": "u16 BE", "value": 0},
       {"name": "route_declined.id", "at": 15, "size": 0, "encoding": "bytes", "value": "", "text": ""}]},
-    {"name": "submitted_prefetch's answer: declarations alone", "from": "process", "over": "requests", "answers": "declarations", "length": 242, "crc": 2394358453, 
+    {"name": "submitted_prefetch's answer: declarations alone", "from": "process", "over": "requests", "answers": "declarations", "length": 242, 
      "hex": "110000000000000005000200002b53454c4543542069642c207374617475732046524f4d206f7264657273205748455245206964203d203f3101030020386632633162306139396531346433663861376236633564346533663261316201005853454c4543542069642c206e616d652c2070726963655f63656e74732046524f4d2070726f647563747320574845524520696420494e202853454c4543542076616c75652046524f4d206a736f6e5f65616368283f312929010300245b223866326331623061393965313464336638613762366335643465336632613162225d02056f72646572000870726f647563747301",
      "fields": [
       {"name": "tag", "at": 0, "size": 1, "encoding": "u8", "value": 17},
@@ -389,7 +389,7 @@
       {"name": "declarations.keys[1].key_length", "at": 232, "size": 1, "encoding": "u8", "value": 8},
       {"name": "declarations.keys[1].key", "at": 233, "size": 8, "encoding": "bytes", "value": "70726f6475637473", "text": "products"},
       {"name": "declarations.keys[1].mode", "at": 241, "size": 1, "encoding": "u8", "value": 1}]},
-    {"name": "handle_render's answer: every part (sign-in, writes, a dispatch, each kind of item)", "from": "process", "over": "requests", "answers": "handle", "length": 720, "crc": 3268404289, 
+    {"name": "handle_render's answer: every part (sign-in, writes, a dispatch, each kind of item)", "from": "process", "over": "requests", "answers": "handle", "length": 720, 
      "hex": "1100000000000000030000026f6b013132333435363738393a3b3c3d3e3f4000030100000001020000000000000000000057494e5345525420494e544f206f7264657273202869642c20746f74616c5f63656e74732c207765696768742c206e6f74652c2072656365697074292056414c55455320283f312c203f322c203f332c203f342c203f352905030020303130323033303430353036303730383039306130623063306430653066313001871300000000000002cdccccccccccf03f0504000200ff003c5550444154452070726f64756374732053455420696e76656e746f7279203d20696e76656e746f7279202d203f31205748455245206964203d203f32020103000000000000000300203866326331623061393965313464336638613762366335643465336632613162002c494e5345525420494e544f206f726465725f6c6f6720286f726465725f6964292056414c55455320283f3129010300203031303230333034303530363037303830393061306230633064306530663130010e6368617267655f7061796d656e74004a0102030405060708090a0b0c0d0e0f107b226f72646572223a223031303230333034303530363037303830393061306230633064306530663130222c22616d6f756e74223a343939397d000801000000193c702069643d226f223e506c6163656420e29c933c2f703e0a02000000357b22636f6465223a2266286e29222c2276616c756573223a7b226e223a312c2273223a225c75303033632f625c7530303365227d7d03000000217b22636f756e74223a332c226f6b223a747275652c226c6162656c223a2278227d040000001c236f72646572730a3c6c692069643d226f31223e6f6e653c2f6c693e050000001e756c203e206c693a66697273742d6368696c640a3c623e6e65773c2f623e06000000135b646174612d726f773d2237225d0a3c68723e07000000062e636172740a080000000623726f772d32",
      "fields": [
       {"name": "tag", "at": 0, "size": 1, "encoding": "u8", "value": 17},
@@ -467,7 +467,7 @@
       {"name": "handle.items[7].kind", "at": 709, "size": 1, "encoding": "u8", "value": 8},
       {"name": "handle.items[7].length", "at": 710, "size": 4, "encoding": "u32 BE", "value": 6},
       {"name": "handle.items[7].bytes", "at": 714, "size": 6, "encoding": "bytes", "value": "23726f772d32", "text": "#row-2"}]},
-    {"name": "handle_render's answer: a refusal that keeps its write, signed out", "from": "process", "over": "requests", "answers": "handle", "length": 151, "crc": 901850737, 
+    {"name": "handle_render's answer: a refusal that keeps its write, signed out", "from": "process", "over": "requests", "answers": "handle", "length": 151, 
      "hex": "110000000000000003000016696e73756666696369656e745f696e76656e746f72790201010000000000002c494e5345525420494e544f206f726465725f6c6f6720286f726465725f6964292056414c55455320283f312901030020303130323033303430353036303730383039306130623063306430653066313000000101000000133c703e4f7574206f662073746f636b3c2f703e",
      "fields": [
       {"name": "tag", "at": 0, "size": 1, "encoding": "u8", "value": 17},
@@ -492,7 +492,7 @@
       {"name": "handle.items[0].kind", "at": 127, "size": 1, "encoding": "u8", "value": 1},
       {"name": "handle.items[0].length", "at": 128, "size": 4, "encoding": "u32 BE", "value": 19},
       {"name": "handle.items[0].bytes", "at": 132, "size": 19, "encoding": "bytes", "value": "3c703e4f7574206f662073746f636b3c2f703e", "text": "<p>Out of stock</p>"}]},
-    {"name": "handle_render's answer: a revoke, and a sign-in after it", "from": "process", "over": "requests", "answers": "handle", "length": 36, "crc": 3750325072, 
+    {"name": "handle_render's answer: a revoke, and a sign-in after it", "from": "process", "over": "requests", "answers": "handle", "length": 36, 
      "hex": "1100000000000000030000026f6b043132333435363738393a3b3c3d3e3f400000000000",
      "fields": [
       {"name": "tag", "at": 0, "size": 1, "encoding": "u8", "value": 17},
@@ -507,7 +507,7 @@
       {"name": "handle.dispatch_count", "at": 33, "size": 1, "encoding": "u8", "value": 0},
       {"name": "handle.delete_count", "at": 34, "size": 1, "encoding": "u8", "value": 0},
       {"name": "handle.item_count", "at": 35, "size": 1, "encoding": "u8", "value": 0}]},
-    {"name": "handle_render's answer: a read, no change, a page of two pieces", "from": "process", "over": "requests", "answers": "handle", "length": 55, "crc": 1163111901, 
+    {"name": "handle_render's answer: a read, no change, a page of two pieces", "from": "process", "over": "requests", "answers": "handle", "length": 55, 
      "hex": "1100000000000000030000096e6f745f666f756e6400000000000201000000123c68313e4e6f7420666f756e643c2f68313e0100000000",
      "fields": [
       {"name": "tag", "at": 0, "size": 1, "encoding": "u8", "value": 17},
@@ -527,7 +527,7 @@
       {"name": "handle.items[1].kind", "at": 50, "size": 1, "encoding": "u8", "value": 1},
       {"name": "handle.items[1].length", "at": 51, "size": 4, "encoding": "u32 BE", "value": 0},
       {"name": "handle.items[1].bytes", "at": 55, "size": 0, "encoding": "bytes", "value": "", "text": ""}]},
-    {"name": "handle_render's answer: a file, saved under a name", "from": "process", "over": "requests", "answers": "handle", "length": 142, "crc": 3933878602, 
+    {"name": "handle_render's answer: a file, saved under a name", "from": "process", "over": "requests", "answers": "handle", "length": 142, 
      "hex": "1100000000000000030000026f6b00000000000109000000752f656e67696e652d7061636b2f763031396235663061376330302d30303131323233333434353536363737383839396161626263636464656566662d30303030626335352d30313233343536373839616263646566303132333435363738396162636465662e7064660a70617920e29c932e706466",
      "fields": [
       {"name": "tag", "at": 0, "size": 1, "encoding": "u8", "value": 17},
@@ -544,7 +544,7 @@
       {"name": "handle.items[0].kind", "at": 20, "size": 1, "encoding": "u8", "value": 9},
       {"name": "handle.items[0].length", "at": 21, "size": 4, "encoding": "u32 BE", "value": 117},
       {"name": "handle.items[0].bytes", "at": 25, "size": 117, "encoding": "bytes", "value": "2f656e67696e652d7061636b2f763031396235663061376330302d30303131323233333434353536363737383839396161626263636464656566662d30303030626335352d30313233343536373839616263646566303132333435363738396162636465662e7064660a70617920e29c932e706466", "text": "/engine-pack/v019b5f0a7c00-00112233445566778899aabbccddeeff-0000bc55-0123456789abcdef0123456789abcdef.pdf\npay ✓.pdf"}]},
-    {"name": "handle_render's answer: a file, shown", "from": "process", "over": "requests", "answers": "handle", "length": 131, "crc": 1274262109, 
+    {"name": "handle_render's answer: a file, shown", "from": "process", "over": "requests", "answers": "handle", "length": 131, 
      "hex": "1100000000000000030000026f6b000000000001090000006a2f656e67696e652d7061636b2f763031396235663061376330302d30303131323233333434353536363737383839396161626263636464656566662d30303030626335352d30313233343536373839616263646566303132333435363738396162636465662e7064660a",
      "fields": [
       {"name": "tag", "at": 0, "size": 1, "encoding": "u8", "value": 17},
@@ -561,7 +561,7 @@
       {"name": "handle.items[0].kind", "at": 20, "size": 1, "encoding": "u8", "value": 9},
       {"name": "handle.items[0].length", "at": 21, "size": 4, "encoding": "u32 BE", "value": 106},
       {"name": "handle.items[0].bytes", "at": 25, "size": 106, "encoding": "bytes", "value": "2f656e67696e652d7061636b2f763031396235663061376330302d30303131323233333434353536363737383839396161626263636464656566662d30303030626335352d30313233343536373839616263646566303132333435363738396162636465662e7064660a", "text": "/engine-pack/v019b5f0a7c00-00112233445566778899aabbccddeeff-0000bc55-0123456789abcdef0123456789abcdef.pdf\n"}]},
-    {"name": "handle_render's answer: a write, and two packed files deleted (pack.delete)", "from": "process", "over": "requests", "answers": "handle", "length": 339, "crc": 863631226, 
+    {"name": "handle_render's answer: a write, and two packed files deleted (pack.delete)", "from": "process", "over": "requests", "answers": "handle", "length": 339, 
      "hex": "1100000000000000030000026f6b0000010000000000002c494e5345525420494e544f206f726465725f6c6f6720286f726465725f6964292056414c55455320283f31290103002030313032303330343035303630373038303930613062306330643065306631300002692f656e67696e652d7061636b2f703031613262333134393437642d30303131323233333434353536363737383839396161626263636464656566662d30303030626335352d30636161613664653933343263643631653834376634666463613862393534312e6a70676a2f656e67696e652d7061636b2f763031613262333134393437652d66656463626139383736353433323130303132333435363738396162636465662d30303130303030302d38376331366139613935373436623466306634326134373562636462656263332e646f637801010000000e3c703e52656d6f7665643c2f703e",
      "fields": [
       {"name": "tag", "at": 0, "size": 1, "encoding": "u8", "value": 17},
@@ -590,7 +590,7 @@
       {"name": "handle.items[0].kind", "at": 320, "size": 1, "encoding": "u8", "value": 1},
       {"name": "handle.items[0].length", "at": 321, "size": 4, "encoding": "u32 BE", "value": 14},
       {"name": "handle.items[0].bytes", "at": 325, "size": 14, "encoding": "bytes", "value": "3c703e52656d6f7665643c2f703e", "text": "<p>Removed</p>"}]},
-    {"name": "failure, threw: the CALL failed, its reason for the log", "from": "process", "over": "requests", "answers": "handle", "length": 76, "crc": 161677205, 
+    {"name": "failure, threw: the CALL failed, its reason for the log", "from": "process", "over": "requests", "answers": "handle", "length": 76, 
      "hex": "1100000000000000030101001768616e646c6572732f6f72646572732e74733a34303a3900265b68616e646c655d202e6372656174655f6f726465723a207820697320756e646566696e6564",
      "fields": [
       {"name": "tag", "at": 0, "size": 1, "encoding": "u8", "value": 17},
@@ -601,7 +601,7 @@
       {"name": "failure.place", "at": 13, "size": 23, "encoding": "bytes", "value": "68616e646c6572732f6f72646572732e74733a34303a39", "text": "handlers/orders.ts:40:9"},
       {"name": "failure.text_length", "at": 36, "size": 2, "encoding": "u16 BE", "value": 38},
       {"name": "failure.text", "at": 38, "size": 38, "encoding": "bytes", "value": "5b68616e646c655d202e6372656174655f6f726465723a207820697320756e646566696e6564", "text": "[handle] .create_order: x is undefined"}]},
-    {"name": "failure, assertion: the SDK's assert was given false; where, for the log", "from": "process", "over": "requests", "answers": "handle", "length": 78, "crc": 2759948596, 
+    {"name": "failure, assertion: the SDK's assert was given false; where, for the log", "from": "process", "over": "requests", "answers": "handle", "length": 78, 
      "hex": "1100000000000000030102001768616e646c6572732f6f72646572732e74733a34313a3300285b68616e646c655d202e6372656174655f6f726465723a20617373657274696f6e206661696c6564",
      "fields": [
       {"name": "tag", "at": 0, "size": 1, "encoding": "u8", "value": 17},
@@ -612,7 +612,7 @@
       {"name": "failure.place", "at": 13, "size": 23, "encoding": "bytes", "value": "68616e646c6572732f6f72646572732e74733a34313a33", "text": "handlers/orders.ts:41:3"},
       {"name": "failure.text_length", "at": 36, "size": 2, "encoding": "u16 BE", "value": 40},
       {"name": "failure.text", "at": 38, "size": 40, "encoding": "bytes", "value": "5b68616e646c655d202e6372656174655f6f726465723a20617373657274696f6e206661696c6564", "text": "[handle] .create_order: assertion failed"}]},
-    {"name": "failure, limit: the SDK refused a limit at the call, named", "from": "process", "over": "requests", "answers": "handle", "length": 83, "crc": 31765077, 
+    {"name": "failure, limit: the SDK refused a limit at the call, named", "from": "process", "over": "requests", "answers": "handle", "length": 83, 
      "hex": "1100000000000000030103000000445b68616e646c655d202e6372656174655f6f726465723a2064622e657865637574653a206d6f7265207468616e207772697465735f6d6178202832312920777269746573",
      "fields": [
       {"name": "tag", "at": 0, "size": 1, "encoding": "u8", "value": 17},
@@ -623,7 +623,7 @@
       {"name": "failure.place", "at": 13, "size": 0, "encoding": "bytes", "value": "", "text": ""},
       {"name": "failure.text_length", "at": 13, "size": 2, "encoding": "u16 BE", "value": 68},
       {"name": "failure.text", "at": 15, "size": 68, "encoding": "bytes", "value": "5b68616e646c655d202e6372656174655f6f726465723a2064622e657865637574653a206d6f7265207468616e207772697465735f6d6178202832312920777269746573", "text": "[handle] .create_order: db.execute: more than writes_max (21) writes"}]},
-    {"name": "failure, call_unreadable: the SDK could not read the CALL", "from": "process", "over": "requests", "answers": "handle", "length": 57, "crc": 3354519167, 
+    {"name": "failure, call_unreadable: the SDK could not read the CALL", "from": "process", "over": "requests", "answers": "handle", "length": 57, 
      "hex": "11000000000000000301040000002a612043414c4c2773207365656420697320616c6c207a65726f733a206e6f206f7065726174696f6e2773",
      "fields": [
       {"name": "tag", "at": 0, "size": 1, "encoding": "u8", "value": 17},
@@ -634,14 +634,14 @@
       {"name": "failure.place", "at": 13, "size": 0, "encoding": "bytes", "value": "", "text": ""},
       {"name": "failure.text_length", "at": 13, "size": 2, "encoding": "u16 BE", "value": 42},
       {"name": "failure.text", "at": 15, "size": 42, "encoding": "bytes", "value": "612043414c4c2773207365656420697320616c6c207a65726f733a206e6f206f7065726174696f6e2773", "text": "a CALL's seed is all zeros: no operation's"}]},
-    {"name": "a worker's RESULT: it named no action", "from": "process", "over": "workers", "answers": "worker", "length": 12, "crc": 4182730450, 
+    {"name": "a worker's RESULT: it named no action", "from": "process", "over": "workers", "answers": "worker", "length": 12, 
      "hex": "110000000000000006000000",
      "fields": [
       {"name": "tag", "at": 0, "size": 1, "encoding": "u8", "value": 17},
       {"name": "request_id", "at": 1, "size": 8, "encoding": "u64 BE", "value": "6"},
       {"name": "flag", "at": 9, "size": 1, "encoding": "u8", "value": 0},
       {"name": "worker_result.operation", "at": 10, "size": 2, "encoding": "u16 BE", "value": 0}]},
-    {"name": "a worker's RESULT: it named an action", "from": "process", "over": "workers", "answers": "worker", "length": 59, "crc": 2537171509, 
+    {"name": "a worker's RESULT: it named an action", "from": "process", "over": "workers", "answers": "worker", "length": 59, 
      "hex": "1100000000000000060000110102030405060708090a0b0c0d0e0f107b22636861726765223a2263685f31222c22616d6f756e74223a343939397d",
      "fields": [
       {"name": "tag", "at": 0, "size": 1, "encoding": "u8", "value": 17},
@@ -650,7 +650,7 @@
       {"name": "worker_result.operation", "at": 10, "size": 2, "encoding": "u16 BE", "value": 17},
       {"name": "worker_result.id", "at": 12, "size": 16, "encoding": "u128 LE", "value": "100f0e0d0c0b0a090807060504030201"},
       {"name": "worker_result.data", "at": 28, "size": 31, "encoding": "bytes", "value": "7b22636861726765223a2263685f31222c22616d6f756e74223a343939397d", "text": "{\"charge\":\"ch_1\",\"amount\":4999}"}]},
-    {"name": "a worker's RESULT: it threw", "from": "process", "over": "workers", "answers": "worker", "length": 51, "crc": 301719429, 
+    {"name": "a worker's RESULT: it threw", "from": "process", "over": "workers", "answers": "worker", "length": 51, 
      "hex": "11000000000000000601010017776f726b6572732f6368617267652e74733a31343a3232000d63617264206465636c696e6564",
      "fields": [
       {"name": "tag", "at": 0, "size": 1, "encoding": "u8", "value": 17},
@@ -661,7 +661,7 @@
       {"name": "failure.place", "at": 13, "size": 23, "encoding": "bytes", "value": "776f726b6572732f6368617267652e74733a31343a3232", "text": "workers/charge.ts:14:22"},
       {"name": "failure.text_length", "at": 36, "size": 2, "encoding": "u16 BE", "value": 13},
       {"name": "failure.text", "at": 38, "size": 13, "encoding": "bytes", "value": "63617264206465636c696e6564", "text": "card declined"}]},
-    {"name": "a worker's RESULT: an assertion failed", "from": "process", "over": "workers", "answers": "worker", "length": 53, "crc": 486333260, 
+    {"name": "a worker's RESULT: an assertion failed", "from": "process", "over": "workers", "answers": "worker", "length": 53, 
      "hex": "11000000000000000601020016776f726b6572732f6368617267652e74733a31323a350010617373657274696f6e206661696c6564",
      "fields": [
       {"name": "tag", "at": 0, "size": 1, "encoding": "u8", "value": 17},
@@ -672,7 +672,7 @@
       {"name": "failure.place", "at": 13, "size": 22, "encoding": "bytes", "value": "776f726b6572732f6368617267652e74733a31323a35", "text": "workers/charge.ts:12:5"},
       {"name": "failure.text_length", "at": 35, "size": 2, "encoding": "u16 BE", "value": 16},
       {"name": "failure.text", "at": 37, "size": 16, "encoding": "bytes", "value": "617373657274696f6e206661696c6564", "text": "assertion failed"}]},
-    {"name": "QUERY: a worker's db.query", "from": "process", "over": "workers", "length": 128, "crc": 3991918542, 
+    {"name": "QUERY: a worker's db.query", "from": "process", "over": "workers", "length": 128, 
      "hex": "1200000000000000060000004553454c4543542069642c20696e76656e746f72792046524f4d2070726f6475637473205748455245206964203d203f3120414e442070726963655f63656e7473203e203f3200020300203866326331623061393965313464336638613762366335643465336632613162020000000000002940",
      "fields": [
       {"name": "tag", "at": 0, "size": 1, "encoding": "u8", "value": 18},
@@ -687,21 +687,21 @@
       {"name": "query.parameters[0].text", "at": 87, "size": 32, "encoding": "bytes", "value": "3866326331623061393965313464336638613762366335643465336632613162", "text": "8f2c1b0a99e14d3f8a7b6c5d4e3f2a1b"},
       {"name": "query.parameters[1].tag", "at": 119, "size": 1, "encoding": "u8", "value": 2},
       {"name": "query.parameters[1].float", "at": 120, "size": 8, "encoding": "f64 LE", "value": "4029000000000000"}]},
-    {"name": "READY: a request process", "from": "process", "over": "socket", "length": 48, "crc": 3431426336, "socket_header": "00000030206987cc", 
-     "hex": "20001fa1b2c3d40000000100000007afaeadacabaaa9a8a7a6a5a4a3a2a1a0cfcecdcccbcac9c8c7c6c5c4c3c2c1c001",
+    {"name": "READY: a request process", "from": "process", "over": "socket", "length": 48, "socket_header": "000000309f9bb348", 
+     "hex": "200020a1b2c3d40000000100000007afaeadacabaaa9a8a7a6a5a4a3a2a1a0cfcecdcccbcac9c8c7c6c5c4c3c2c1c001",
      "fields": [
       {"name": "tag", "at": 0, "size": 1, "encoding": "u8", "value": 32},
-      {"name": "ready.version", "at": 1, "size": 2, "encoding": "u16 BE", "value": 31},
+      {"name": "ready.version", "at": 1, "size": 2, "encoding": "u16 BE", "value": 32},
       {"name": "ready.registry_checksum", "at": 3, "size": 4, "encoding": "u32 BE", "value": 2712847316},
       {"name": "ready.process", "at": 7, "size": 8, "encoding": "u64 BE", "value": "4294967303"},
       {"name": "ready.handlers_fingerprint", "at": 15, "size": 16, "encoding": "u128 BE", "value": "afaeadacabaaa9a8a7a6a5a4a3a2a1a0"},
       {"name": "ready.build_digest", "at": 31, "size": 16, "encoding": "u128 BE", "value": "cfcecdcccbcac9c8c7c6c5c4c3c2c1c0"},
       {"name": "ready.role", "at": 47, "size": 1, "encoding": "u8", "value": 1}]},
-    {"name": "READY: a worker process", "from": "process", "over": "socket", "length": 48, "crc": 1435383962, "socket_header": "000000309a388e55", 
-     "hex": "20001fa1b2c3d40000000100000007afaeadacabaaa9a8a7a6a5a4a3a2a1a0cfcecdcccbcac9c8c7c6c5c4c3c2c1c002",
+    {"name": "READY: a worker process", "from": "process", "over": "socket", "length": 48, "socket_header": "0000003025cabad1", 
+     "hex": "200020a1b2c3d40000000100000007afaeadacabaaa9a8a7a6a5a4a3a2a1a0cfcecdcccbcac9c8c7c6c5c4c3c2c1c002",
      "fields": [
       {"name": "tag", "at": 0, "size": 1, "encoding": "u8", "value": 32},
-      {"name": "ready.version", "at": 1, "size": 2, "encoding": "u16 BE", "value": 31},
+      {"name": "ready.version", "at": 1, "size": 2, "encoding": "u16 BE", "value": 32},
       {"name": "ready.registry_checksum", "at": 3, "size": 4, "encoding": "u32 BE", "value": 2712847316},
       {"name": "ready.process", "at": 7, "size": 8, "encoding": "u64 BE", "value": "4294967303"},
       {"name": "ready.handlers_fingerprint", "at": 15, "size": 16, "encoding": "u128 BE", "value": "afaeadacabaaa9a8a7a6a5a4a3a2a1a0"},

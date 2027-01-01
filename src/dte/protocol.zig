@@ -817,7 +817,7 @@ pub const CallTag = enum(u8) {
 /// `item_check`).
 /// Version 24 is rule H, the hand-off, in the request region: a slot's
 /// header is six u64 words (`assignment`, `owner`, `cancel`, `reply`,
-/// `done`, `turn`) and the frames' lengths and CRCs in a block of
+/// `done`, `turn`) and the frames' lengths (and CRCs) in a block of
 /// 64 KiB of its own, and the region's header is padded to one, so that
 /// both areas start on a page boundary (`shm_layout.HandoffSlotHeader`);
 /// the server publishes `assignment = g`, a number never used twice,
@@ -858,7 +858,12 @@ pub const CallTag = enum(u8) {
 /// handle's answer carries, after its dispatches and before its items,
 /// `[delete_count: u8]` then `[name_len: u8][name]` each
 /// (`pack_fields.deletes_max`).
-pub const protocol_version: u16 = 31;
+/// Version 32 has no checksum on a frame in shared memory: `request_crc`
+/// and `response_crc` are gone, their bytes reserved and zero, every
+/// other offset as it was (`shm_layout.HandoffSlotHeader`). READY's own
+/// frame, on the socket, keeps its CRC, so that a process of version 31
+/// is read, and refused for its version, before it is given a CALL.
+pub const protocol_version: u16 = 32;
 
 /// tag(1) + version(2) + registry_checksum(4) + process(8) +
 /// handlers_fingerprint(16) + build_digest(16) + role(1).

@@ -1345,9 +1345,8 @@ test "requests together: a hundred to a Zig operation, each read when the last i
 }
 
 /// Exchange what two slots of the region hold as their finished
-/// answers: the bytes, the length and the checksum, all three, so that
-/// each answer is still whole and its checksum still right. Only the
-/// request it answers is the other slot's.
+/// answers, the bytes and the length, so that each answer is still
+/// whole. Only the request it answers is the other slot's.
 fn answers_swap(h: *TestHarness, slot_a: usize, slot_b: usize) void {
     assert(slot_a != slot_b);
     const region = h.server.shm_bus.region.?;
@@ -1357,7 +1356,6 @@ fn answers_swap(h: *TestHarness, slot_a: usize, slot_b: usize) void {
     assert(b.header.response_len > 0);
     std.mem.swap(@TypeOf(a.response), &a.response, &b.response);
     std.mem.swap(u32, &a.header.response_len, &b.header.response_len);
-    std.mem.swap(u32, &a.header.response_crc, &b.header.response_crc);
 }
 
 fn wal_size(h: *TestHarness) !u64 {
@@ -1397,7 +1395,7 @@ fn expect_one_violation_one_ended(a: SimIO.HttpResponse, b: SimIO.HttpResponse) 
 
 test "answers swapped: two reads of one action, each given the other's answer: both refused" {
     // The same action, two products, in two slots at once. Each answer
-    // is a good one, with a good checksum, of the right action: the one
+    // is a good one, whole, of the right action: the one
     // thing wrong with it is whose it is. The server tells by the
     // request id (`shm_bus.zig`, `answer_copy`), and neither client is
     // shown the other's page.

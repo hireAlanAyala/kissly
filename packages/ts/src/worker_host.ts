@@ -334,7 +334,7 @@ export class WorkerHost {
 
   /** The RESULT, [tag][request_id][payload], in a buffer of this
    *  process's: the native finish copies it into the slot, then stores
-   *  its length and CRC, then `done`. */
+   *  its length, then `done`. */
   private resultEncode(requestId: bigint, result: WorkerResult): Uint8Array {
     const frame = this.resultBuf;
     frame[0] = result_tag;
@@ -505,7 +505,7 @@ export class WorkerHost {
     });
   }
 
-  /** A QUERY_RESULT, the native code's copy, checked there (length, CRC,
+  /** A QUERY_RESULT, the native code's copy, checked there (length,
    *  tag, request id, query id):
    *  [tag:0x13][request_id:8 BE][query_id:2 BE], then [0][row_set...], or
    *  [why: SqlFault][text_len:2 BE][text] when it could not run (SQL it

@@ -447,7 +447,6 @@ const excluded_files = [_][]const u8{
     // Benchmark files — compiled as separate binaries by build.zig.
     "src/aegis_checksum_benchmark.zig",
     "src/bridge_benchmark.zig",
-    "src/crc_frame_benchmark.zig",
     "src/hmac_session_benchmark.zig",
     "src/wal_parse_benchmark.zig",
     "src/route_match_benchmark.zig",

@@ -1,4 +1,4 @@
-adapter kit 1, protocol 31
+adapter kit 1, protocol 32
 adapter         typescript, hand-off: the shared core
 oldest version  node 22, declared by the author; checked only by a run on it
 

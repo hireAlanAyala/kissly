@@ -29,7 +29,7 @@ pub const SQL_MAX: usize = 4096;
 /// The most writes of one handle.
 pub const WRITES_MAX: usize = 21;
 /// The protocol's version, sent in READY.
-pub const PROTOCOL_VERSION: u16 = 31;
+pub const PROTOCOL_VERSION: u16 = 32;
 /// The bytes of a READY frame.
 pub const READY_FRAME_SIZE: usize = 48;
 /// The most worker dispatches of one handle.
@@ -664,10 +664,6 @@ pub mod handoff {
     pub const TURN: Field = Field { offset: 40, size: 8 };
     /// `request_len`.
     pub const REQUEST_LEN: Field = Field { offset: 48, size: 4 };
-    /// `request_crc`.
-    pub const REQUEST_CRC: Field = Field { offset: 52, size: 4 };
     /// `response_len`.
     pub const RESPONSE_LEN: Field = Field { offset: 56, size: 4 };
-    /// `response_crc`.
-    pub const RESPONSE_CRC: Field = Field { offset: 60, size: 4 };
 }

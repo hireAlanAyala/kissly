@@ -27,7 +27,6 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { callFunctions } from "../src/dispatch.ts";
-import { crcFrame } from "../src/shm_layout.ts";
 import { buildCallFrame, frame_max, HandoffRegion } from "../src/protocol_generated.ts";
 import {
   addonChecked, answerChecked, nativeAbout, nativeUnsupported, ShmClient, shmAddon,
@@ -98,7 +97,7 @@ function responseLen(region: Region, slot: number): number {
 }
 
 /** Publish a CALL in `slot` for `owner`, as the server does: the frame,
- *  its length and CRC, owner, then the assignment. Its number. */
+ *  its length, owner, then the assignment. Its number. */
 function publish(
   region: Region, slot: number, owner: bigint, requestId: bigint,
   name = "handle_render", args = new Uint8Array([7]),
@@ -107,7 +106,6 @@ function publish(
   const request = region.server.subarray(at + HandoffRegion.requestAreaOffset, at + slotSize);
   const length = buildCallFrame(request, requestId, name, args);
   region.server.writeUInt32LE(length, at + HandoffRegion.requestLen);
-  region.server.writeUInt32LE(crcFrame(length, request), at + HandoffRegion.requestCrc);
   region.server.writeBigUInt64LE(owner, at + HandoffRegion.owner);
   const assignment = region.next;
   region.next += HandoffRegion.assignmentStep;
@@ -392,8 +390,8 @@ if (process.argv[2] === "wrong-id") {
   const region = regionMake();
   const client = open(region, mine);
   const assignment = publish(region, 0, mine, 21n);
-  region.server.writeUInt32LE(0xdead_beef, header(0) + HandoffRegion.requestCrc);
-  check("a CALL whose CRC does not match its copy is not run", poll(client).length === 0);
+  region.server.writeUInt32LE(10, header(0) + HandoffRegion.requestLen);
+  check("a CALL cut short of its name is not run", poll(client).length === 0);
   check("it is finished with nothing", word(region, 0, HandoffRegion.done) === assignment);
   const past = publish(region, 1, mine, 22n);
   region.server.writeUInt32LE(frameMax + 1, header(1) + HandoffRegion.requestLen);

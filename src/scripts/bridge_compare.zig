@@ -500,7 +500,7 @@ test "bridge-compare: the benchmark's lines" {
         \\bridge_server_publish_small = 96 ns
         \\bridge_round_trip_small_depth_8 = 3598944 calls/s
         \\bridge answers 1711161, bytes 2201031882, counter 0000d1fff73f3404
-        \\crc_frame_64 = 12 ns
+        \\route_match = 12 ns
         \\
     );
     try std.testing.expectEqual(2, metrics.len);

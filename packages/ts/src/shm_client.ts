@@ -1,7 +1,7 @@
 // The request loop of a handlers' process: take a CALL, run its handler,
 // finish it with the answer (ShmClient.poll). The core (src/sidecar_core.zig,
 // a Zig library linked into the native addon) reads and writes the shared
-// memory, checks the CRCs and keeps rule H, the hand-off; the addon's C
+// memory and keeps rule H, the hand-off; the addon's C
 // (native/shm.c, `take` and `finish`) calls it. JavaScript holds a CALL by
 // its ticket, and never an address in the shared memory.
 

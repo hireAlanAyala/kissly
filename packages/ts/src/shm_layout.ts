@@ -1,15 +1,16 @@
 // Shared memory layout primitives — the TS mirror of dte/shm_layout.zig.
 //
 // One source of truth, referenced by name. Every CRC TypeScript makes
-// routes through `crcFrame` here. The regions' words, lengths and areas
+// routes through `crcFrame` here: READY's frame, on the control socket
+// (a frame in shared memory has no checksum). The regions' words, lengths and areas
 // are read and written by the core alone (src/dte/shm_process.zig, the
 // Zig library linked into the native addon), built from shm_layout.zig
 // itself.
 //
 // Pair assertion: `selfTest` runs on module load and recomputes the
 // canonical cross-language test vector. If it diverges from the Zig
-// implementation the module throws — matches worker_dispatch.zig's
-// "CRC32 cross-language test vector" test.
+// implementation the module throws. dte/shm_layout.zig's test of
+// `crc_frame` asserts the same vector.
 
 import { crc32 } from "node:zlib";
 
@@ -43,7 +44,7 @@ export const REGION_OFFSETS = Object.freeze({
 /// Expected CRC32 = 0x5CAC007A.
 ///
 /// Identical vector is asserted in:
-///   - dte/worker_dispatch.zig : test "CRC32 cross-language test vector"
+///   - dte/shm_layout.zig : test "crc_frame is a deterministic LE-len ++ payload CRC"
 ///
 /// If either language's implementation drifts, its own check fails.
 export const CROSS_LANGUAGE_VECTOR = Object.freeze({
@@ -61,7 +62,7 @@ function selfTest(): void {
     throw new Error(
       `shm_layout: CRC self-test failed. Got 0x${actual.toString(16).toUpperCase()}, ` +
       `expected 0x${CROSS_LANGUAGE_VECTOR.expectedCrc.toString(16).toUpperCase()}. ` +
-      `node:zlib crc32 has diverged from the Zig contract — all SHM frames would fail.`,
+      `node:zlib crc32 has diverged from the Zig contract — the server would refuse READY.`,
     );
   }
 }

@@ -3131,7 +3131,7 @@ fn build_ci(
 ///
 /// SQLite is linked into every bench artifact uniformly, matching all
 /// other artifacts in this build. Primitive benches (aegis_checksum,
-/// crc_frame, etc.) don't import storage today, but the framework will
+/// hmac_session, etc.) don't import storage today, but the framework will
 /// use SQLite for persistent internal state (replay state, audit logs,
 /// rate limiting, idempotency keys) — bundling it everywhere keeps build
 /// configuration uniform and avoids "I forgot to flip the flag" gotchas.
@@ -3172,7 +3172,6 @@ fn build_bench(
     const bench_sources = [_][]const u8{
         "src/state_machine_benchmark.zig",
         "src/aegis_checksum_benchmark.zig",
-        "src/crc_frame_benchmark.zig",
         "src/hmac_session_benchmark.zig",
         "src/wal_parse_benchmark.zig",
         "src/route_match_benchmark.zig",

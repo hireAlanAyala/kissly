@@ -18,7 +18,7 @@ process starts goes in the build.**
 
 | Job | Where |
 |---|---|
-| Polling, the hand-off of a slot, CRC, a frame's header, READY, a worker's query turns, a cancelled CALL | core |
+| Polling, the hand-off of a slot, a frame's length and header, READY, a worker's query turns, a cancelled CALL | core |
 | Replay: the same take and answer, over a pipe | core |
 | Rows and context into values; parameters and the answer's encoding | language |
 | `db`, `page`, `worker`, `action`; the check of a limit at the developer's line, its number generated | language |

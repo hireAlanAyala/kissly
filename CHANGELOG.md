@@ -6,6 +6,26 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+
+  A message between the server and a handlers' process has no checksum any more, so neither
+  side reads every byte of a page twice for it. Protocol 32: the SDK and the server are of one
+  version, and a process of another is refused when it says READY.
+
+  - What is still checked, by the core and by the server: that an answer is of the request it
+    is given for, that its length is inside its area, that a request's answer has no byte
+    left over or missing.
+    `docs/internal/sidecar-protocol.md`, "What is checked", has the list.
+  - **What is given up:** a native library in the application's process that writes where it
+    may not can change an answer in the microseconds before the server reads it, and nobody is
+    told. The checksum refused that. The same library can change the answer earlier, which
+    nothing ever saw. It is written in what Kissly promises about the database (promise 18).
+  - The words that held the checksums are reserved and zero. No other offset moved.
+  - The transfer test says which of its faults only its own compare of every byte sees, lists
+    them at the end of a run, and has two more of them: a byte written over after the copy, in
+    an answer and in a worker's result.
+  - The READY frame on the socket, the log and the failure record keep their checksums.
+
 - [#252](https://github.com/hireAlanAyala/kissly/pull/252)
 
   The adapter kit, second part: the kit asks an adapter's own loop. It starts the kit's app
