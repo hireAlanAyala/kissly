@@ -184,7 +184,7 @@ digest of what its server is compiled from is compared with the last one's:
 
 | Result | What happens |
 |---|---|
-| The same (a handler body changed, or a page's own code, or a file of `assets/`) | restart the sidecar; the server keeps running |
+| The same (a handler body changed, or a page's own code, a file of `assets/`, the name of a bound function or of a handler's file) | restart the sidecar; the server keeps running |
 | Different (operation, route, status, prefetch SQL) | compile; restart server and sidecar on the same port |
 | Scan or compile failed | print it; restart nothing |
 
@@ -203,6 +203,15 @@ none is paired (`Server.Changes.build_learn`). So:
 - the answers are stamped with the engine that the paired handlers' pages name,
   and a call of a page of the build before is told that it is out of date;
 - a deployed server has none of it: what it serves is fixed when it is compiled.
+
+**Nor is what only the manifest says.** The name of a bound function and a
+handler's file are in `manifest.json` and in the handlers' table, and in no
+project file of a sidecar's language. The server is compiled from the project
+file and reads no manifest, so the digest it is compared by is of that text
+alone (`annotation_scanner.server_digest`). The handlers' own digest holds the
+manifest as before, and the server learns it: two builds that differ in such a
+name still refuse to pair. A handler in Zig that is compiled into the server is
+named in the project file, and another name for it compiles the server.
 
 `check`, `replay` and `repl` compile the whole project file, beside a `dev` too.
 

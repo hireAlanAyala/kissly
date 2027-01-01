@@ -13,6 +13,11 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
   whole server, for two numbers in it. A deployed server is as it was: what it serves is compiled
   into it.
 
+- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+
+  Under `kissly dev`, another name for an action's file, or for the function under an annotation,
+  compiles no server: the server reads neither.
+
 - [#276](https://github.com/hireAlanAyala/kissly/pull/276)
 
   `kissly check` and `kissly repl` make a project's database once, and begin each test with a

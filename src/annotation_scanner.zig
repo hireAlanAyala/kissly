@@ -5566,7 +5566,7 @@ fn generated_write(
         try std.mem.concat(arena, u8, &.{ tables, served, embedded.rest })
     else
         null;
-    const learned = if (learned_text) |text| build_digest(text, manifest) else null;
+    const learned = if (learned_text) |text| server_digest(text) else null;
 
     const written_text = if (embedded.learned) learned_text.? else project_text;
     var project_file = std.ArrayList(u8).init(arena);
@@ -5621,6 +5621,13 @@ pub fn build_digest(project_text: []const u8, manifest: []const u8) u128 {
     var hash: [32]u8 = undefined;
     hasher.final(&hash);
     return std.mem.readInt(u128, hash[0..16], .big);
+}
+
+/// The digest of what `dev`'s server is compiled from: the project file's
+/// text alone. The server reads no manifest, so what only that says, a bound
+/// function's name or an action's file, compiles none.
+pub fn server_digest(project_text: []const u8) u128 {
+    return build_digest(project_text, "{\n}\n");
 }
 
 /// The end of the project file, after its text: the build's digest.

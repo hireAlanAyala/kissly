@@ -3200,7 +3200,7 @@ test "build_digest: its vectors, and each text is framed by its length" {
     try std.testing.expect(forward != backward);
 }
 
-test "build digest: a bound function renamed changes the manifest and not the project text" {
+test "build digest: a function or a file renamed changes the manifest and not the project text" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
 
@@ -3213,10 +3213,17 @@ test "build digest: a bound function renamed changes the manifest and not the pr
     const sources = [_][]const u8{
         "export function route(req) { return { id: req.params.id }; }\n",
         "export function accept(req) { return { id: req.params.id }; }\n",
+        "export function route(req) { return { id: req.params.id }; }\n",
     };
+    const paths = [sources.len][]const u8{ "h/items.ts", "h/items.ts", "h/a/shop.ts" };
     var project_texts: [sources.len][]const u8 = undefined;
     var manifests: [sources.len][]const u8 = undefined;
-    for (sources, &project_texts, &manifests) |route_source, *project_text, *manifest| {
+    for (
+        sources,
+        paths,
+        &project_texts,
+        &manifests,
+    ) |route_source, path, *project_text, *manifest| {
         var annotations = std.ArrayList(Annotation).init(arena);
         const content = try std.mem.concat(arena, u8, &.{
             "// [route] .get_item\n// match GET /items/:id\n",
@@ -3232,7 +3239,7 @@ test "build digest: a bound function renamed changes the manifest and not the pr
             0,
             content,
             "//",
-            "h/items.ts",
+            path,
             &annotations,
         );
         try std.testing.expectEqual(@as(u32, 0), errors);
@@ -3248,11 +3255,14 @@ test "build digest: a bound function renamed changes the manifest and not the pr
         manifest.* = try scanner.manifest_text(arena, annotations.items, &.{}, &.{}, null);
     }
     try std.testing.expectEqualStrings(project_texts[0], project_texts[1]);
+    try std.testing.expectEqualStrings(project_texts[0], project_texts[2]);
     try std.testing.expect(!std.mem.eql(u8, manifests[0], manifests[1]));
+    try std.testing.expect(!std.mem.eql(u8, manifests[0], manifests[2]));
     try std.testing.expect(std.mem.indexOf(u8, manifests[1], "\"function\": \"accept\"") != null);
     const digest_route = scanner.build_digest(project_texts[0], manifests[0]);
     const digest_accept = scanner.build_digest(project_texts[1], manifests[1]);
     try std.testing.expect(digest_route != digest_accept);
+    try std.testing.expect(digest_route != scanner.build_digest(project_texts[2], manifests[2]));
 
     // The manifest as written: the digest on the second line, the
     // manifest hashed once that line is taken out.

@@ -145,6 +145,7 @@ What a saved file causes depends on what changed:
 |---|---|---|
 | The body of a handler | The server replaces the sidecar and the worker processes: it kills each, and starts it again at once with the new code. The server keeps running. A request waiting on the sidecar at that moment gets the failure page (nothing was changed); a worker that was running ends `"no_answer"` and its failure action runs ([workers](workers.md)); nothing is run again | about a second |
 | The page's own code: `on…`, `{{ }}`, a `<script type="kissly">` | As the body of a handler: the server keeps running and nothing is compiled | about a second |
+| The name of an action's file, or of a function under an annotation | As the body of a handler: the server keeps running and nothing is compiled | about a second |
 | A file of `assets/` | As the body of a handler: the server keeps running and nothing is compiled | about a second |
 | An action, a route, a status, or the SQL of a `prefetch` | The server is compiled again; server and sidecar are restarted on the same port | about fifteen seconds, in a small project too |
 | Something that does not scan or compile | The error is printed. What was running keeps running | |

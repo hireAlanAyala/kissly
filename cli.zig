@@ -2769,16 +2769,16 @@ fn dev_build() ?u128 {
 
 /// A source file changed. Rescan, and sort the change by what it did
 /// to the digest of what the server is compiled from, the project file
-/// and the manifest (`dev_build`):
+/// (`dev_build`):
 ///
 /// - the same: only handler bodies changed, which live in the
-///   sidecar, and the pages' own code, which the server reads beside it
-///   (`server_dev_files.zig`). Restart the sidecar; Zig's is compiled first.
+///   sidecar, what the manifest alone says (a bound function's name, a
+///   handler's file), which the server does not read, and the pages' own
+///   code, which it reads beside it (`server_dev_files.zig`). Restart the
+///   sidecar; Zig's is compiled first.
 /// - another: an operation, status, route or prefetch query
 ///   changed, which are compiled into the server. Compile it, then
-///   restart both. A change the server does not read (a bound
-///   function's name, a handler's file) recompiles it too, so the
-///   server and the table are always of one build.
+///   restart both.
 ///
 /// The scanner is deterministic, so "the same digest" is the whole test.
 /// If the scan or the compile fails, nothing is restarted: the server
