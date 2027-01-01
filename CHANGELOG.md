@@ -6,6 +6,33 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#255](https://github.com/hireAlanAyala/kissly/pull/255)
+
+  `kissly check` no longer misses a mistake in a project where a handler ends its own
+  process. It asks calls again in a second process, to find a handler that remembers, and did
+  so only for runs that reached their end; most of such a project's do not.
+
+  - A shortened run is confirmed on a new process before it is written as a test.
+  - Up to eight runs that made a mistake are tried before it is said to have come once.
+
+- [#254](https://github.com/hireAlanAyala/kissly/pull/254)
+
+  The adapter kit, third part: four more rules are checked (`packages/kit/ADAPTER.md`).
+
+  - `memory`: served 360,000 requests, the floor of the processes' own memory does not grow
+    over the second half by more than 64 bytes a request. Part of a long run only
+    (`zig build test-kit -Dkit-long`, which CI runs); a short run prints NOT CHECKED for it.
+  - `behaviour`: 64 requests of the kit's own seed get the answers the kit keeps
+    (`packages/kit/app/answers.txt`), byte for byte.
+  - `tree`: what the build reads out of an adapter's copy of the kit's app is what the kit
+    keeps (`packages/kit/app/project.txt`).
+  - `one-list`: the kit asks the check of the one list, which reads an SDK by its language's
+    compiler. A kept exception is not met like any other difference.
+  - Breaking: the TypeScript SDK no longer exports `matchRoute`. The server matches the
+    address and an action reads `req.params`, so no action needed it.
+  - Still NOT CHECKED: `everything` (a worker, a cron, a live page and a packed file in the
+    kit's app) and the message rules.
+
 - [#253](https://github.com/hireAlanAyala/kissly/pull/253)
 
   A message between the server and a handlers' process has no checksum any more, so neither

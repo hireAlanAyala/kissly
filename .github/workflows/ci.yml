@@ -264,7 +264,9 @@ jobs:
       - run: bash src/scripts/handoff_checks.sh models ruleh litmus
       # The adapter kit, no part of the hand-off: the TypeScript adapter held
       # to the kit's rules, and its report compared with the one kept in
-      # packages/kit/reports/. Here because this job is short. On the oldest
+      # packages/kit/reports/. Here because this job is short, and stays far
+      # from the longest with the kit's long run in it (the rule `memory`:
+      # its two controls run beside the others). On the oldest
       # Node, the version the adapter names as its oldest. Run when the
       # hand-off's checks failed too: neither says anything about the other.
       - if: ${{ !cancelled() }}
@@ -275,7 +277,7 @@ jobs:
       - if: ${{ !cancelled() }}
         run: bash src/scripts/retry.sh npm ci
       - if: ${{ !cancelled() }}
-        run: ./zig/zig build test-kit
+        run: ./zig/zig build test-kit -Dkit-long
 
   # `ci -- clients` but for test-project, which is the next job; and
   # test-production, which a part of test-project does not have.

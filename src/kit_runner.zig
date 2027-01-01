@@ -76,6 +76,9 @@ const Options = struct {
     scanner: []const u8,
     report: enum { check, write, print } = .check,
     controls: bool = false,
+    /// The long runs are made too: the rule `memory` and its controls. In
+    /// CI and by hand; the quick gates leave them out.
+    long: bool = false,
     limit_s: u32 = limit_s_default,
     seed: u64 = 0,
     cases: u32 = cases_default,
@@ -99,6 +102,8 @@ const Control = struct {
     fault: []const forms.Replace = &.{},
     expect: enum { passes, fails, refused, skipped },
     says: []const u8,
+    /// A control of a long run: made only in one (`--long`).
+    long: bool = false,
     /// What the report says as well, each of them: one run judged by
     /// several lines, where a run for each would be the same run again.
     also: []const []const u8 = &.{},
@@ -123,6 +128,9 @@ const Outcome = struct {
     end: enum { refused, skipped, ran },
     /// The report, or the refusal's words.
     text: []const u8,
+    /// The report as it is kept: `text`, but for the rules of a long run
+    /// when this was not one, whose lines are the kept report's.
+    keepable: []const u8 = "",
     /// Of the rules the kit tests: how many are not met.
     not_met: u32 = 0,
     kept: enum { none, same, differs } = .none,
@@ -171,7 +179,7 @@ pub fn main() !u8 {
         .print => return @intFromBool(outcome.not_met > 0),
         .write => {
             try std.fs.cwd().makePath(std.fs.path.dirname(report_path).?);
-            try std.fs.cwd().writeFile(.{ .sub_path = report_path, .data = outcome.text });
+            try std.fs.cwd().writeFile(.{ .sub_path = report_path, .data = outcome.keepable });
             try stdout.print("kept: {s}\n", .{report_path});
             return 0;
         },
@@ -235,6 +243,8 @@ fn options_read(arena: std.mem.Allocator) ?Options {
             };
         } else if (std.mem.eql(u8, arg, "--controls")) {
             options.controls = true;
+        } else if (std.mem.eql(u8, arg, "--long")) {
+            options.long = true;
         } else {
             std.debug.print("kit-runner: {s}: not an option (see the top of its source)\n", .{
                 arg,
@@ -312,15 +322,44 @@ fn controls_run(arena: std.mem.Allocator, options: *const Options, rules: *const
     // A list of controls with nothing in it would pass, having tried nothing.
     assert(controls.len > 0);
 
+    // The long controls are started first and run beside the others: each
+    // is minutes of requests that depend on nothing else here, and what
+    // they measure counts requests and a process's own memory, not time,
+    // so company changes no reading.
+    var long_runs: [long_runs_max]LongRun = undefined;
+    var long_count: u32 = 0;
+    if (options.long) {
+        for (controls) |*control| {
+            if (!control.long) continue;
+            assert(long_count < long_runs_max);
+            try long_runs[long_count].start(options, rules, control, long_count);
+            long_count += 1;
+        }
+    }
+    var long_taken: u32 = 0;
+
     var failed: u32 = 0;
     var kinds = std.EnumArray(@TypeOf(controls[0].expect), u32).initFill(0);
     for (controls) |control| {
-        const folder = try std.fs.path.join(arena, &.{ options.kit, control.folder });
+        if (control.long and !options.long) {
+            try stdout.print("control {s}: left out, a long run's: {s}\n", .{
+                control.folder, control.says,
+            });
+            continue;
+        }
         for (control.rules) |id| assert(rules.find(id) != null);
-        const outcome = try adapter_run(arena, options, rules, folder, limit_s_controls, .{
-            .rules = control.rules,
-            .fault = control.fault,
-        });
+        const outcome = if (control.long) taken: {
+            defer long_taken += 1;
+
+            break :taken try long_runs[long_taken].end();
+        } else try adapter_run(
+            arena,
+            options,
+            rules,
+            try std.fs.path.join(arena, &.{ options.kit, control.folder }),
+            limit_s_controls,
+            .{ .rules = control.rules, .fault = control.fault },
+        );
         const as_expected = switch (control.expect) {
             .passes => outcome.end == .ran and outcome.not_met == 0 and outcome.kept != .differs,
             .fails => outcome.end == .ran and (outcome.not_met > 0 or outcome.kept == .differs),
@@ -350,8 +389,61 @@ fn controls_run(arena: std.mem.Allocator, options: *const Options, rules: *const
     // Each way a control can end is tried: a kit that refused everything,
     // or passed everything, is caught by the others.
     for (std.enums.values(@TypeOf(controls[0].expect))) |kind| assert(kinds.get(kind) > 0);
+    assert(long_taken == long_count);
     return failed;
 }
+
+/// The most long controls there are; each is a thread and a served app.
+const long_runs_max = 4;
+
+/// A long control, run on a thread of its own beside the short ones. It
+/// has its own arena and its own scratch folder, so it shares nothing
+/// with the run that started it but what neither writes. Its memory is
+/// the process's to keep: the outcome's words are read after it ends.
+const LongRun = struct {
+    arena_state: std.heap.ArenaAllocator,
+    options: Options,
+    rules: *const forms.Rules,
+    control: *const Control,
+    result: anyerror!Outcome,
+    thread: std.Thread,
+
+    fn start(
+        long: *LongRun,
+        options: *const Options,
+        rules: *const forms.Rules,
+        control: *const Control,
+        index: u32,
+    ) !void {
+        assert(options.long);
+        assert(control.long);
+        long.arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+        const arena = long.arena_state.allocator();
+        long.options = options.*;
+        long.options.tmp = try std.fs.path.join(arena, &.{
+            options.tmp, print(arena, "long-{d}", .{index}),
+        });
+        try std.fs.cwd().makePath(long.options.tmp);
+        long.rules = rules;
+        long.control = control;
+        long.thread = try std.Thread.spawn(.{}, run, .{long});
+    }
+
+    fn run(long: *LongRun) void {
+        const arena = long.arena_state.allocator();
+        const folder = std.fs.path.join(arena, &.{ long.options.kit, long.control.folder }) catch
+            @panic("out of memory");
+        long.result = adapter_run(arena, &long.options, long.rules, folder, limit_s_controls, .{
+            .rules = long.control.rules,
+            .fault = long.control.fault,
+        });
+    }
+
+    fn end(long: *LongRun) !Outcome {
+        long.thread.join();
+        return long.result;
+    }
+};
 
 /// One adapter, from its folder to its report.
 fn adapter_run(
@@ -418,10 +510,15 @@ fn adapter_run(
         } else if (options.skips(rule.id) or narrowed.leaves_out(rule.id)) .{
             .verdict = .not_run,
             .words = "left out of this run",
+        } else if (rule_long(rule.id) and !options.long) .{
+            .verdict = .not_checked,
+            .words = long_left_out,
         } else if (std.mem.eql(u8, rule.id, "bytes"))
             try run.bytes()
         else if (std.mem.eql(u8, rule.id, "benchmark"))
             try run.benchmark()
+        else if (std.mem.eql(u8, rule.id, "one-list"))
+            try run.one_list()
         else if (pipe_rule(rule.id)) |asked|
             try run.pipe_finding(asked)
         else
@@ -437,16 +534,40 @@ fn adapter_run(
         .checked = findings.items,
     });
     const kept_path = try report_path_of(arena, options.kit, adapter.name);
-    const kept: @FieldType(Outcome, "kept") =
-        if (std.fs.cwd().readFileAlloc(arena, kept_path, forms.file_size_max)) |kept_bytes|
-            (if (std.mem.eql(u8, kept_bytes, report)) .same else .differs)
-        else |err| switch (err) {
-            error.FileNotFound => .none,
+    const kept_bytes: ?[]const u8 =
+        std.fs.cwd().readFileAlloc(arena, kept_path, forms.file_size_max) catch |err| switch (err) {
+            error.FileNotFound => null,
             else => return err,
         };
+    // A run that leaves the long rules out says so, and is compared with
+    // the kept report by every other line: for those rules it takes the
+    // kept report's own lines, which a long run wrote.
+    var keepable = report;
+    if (!options.long and kept_bytes != null) {
+        var index: usize = 0;
+        for (rules.rules) |rule| {
+            if (rule.kind != .checked) continue;
+            defer index += 1;
+
+            if (!rule_long(rule.id)) continue;
+            if (findings.items[index].verdict != .not_checked) continue;
+            if (forms.report_finding(kept_bytes.?, rule.id)) |finding| {
+                findings.items[index] = finding;
+            }
+        }
+        keepable = forms.report_write(arena, rules, &adapter, &.{
+            .protocol = protocol,
+            .checked = findings.items,
+        });
+    }
+    const kept: @FieldType(Outcome, "kept") = if (kept_bytes) |held|
+        (if (std.mem.eql(u8, held, keepable)) .same else .differs)
+    else
+        .none;
     return .{
         .end = .ran,
         .text = report,
+        .keepable = keepable,
         .not_met = not_met,
         .kept = kept,
         .adapter = adapter,
@@ -500,6 +621,15 @@ fn stamp_write(
 
 /// A new folder under `tmp` for one adapter's run. What an earlier run left
 /// under the same name is removed first.
+/// The rules of a long run, and what a run that leaves them out says of
+/// each: never that it is met.
+fn rule_long(id: []const u8) bool {
+    return std.mem.eql(u8, id, "memory");
+}
+
+const long_left_out = "left out of this run, which is not a long one: it is run in CI and by " ++
+    "hand (zig build test-kit -Dkit-long)";
+
 /// Under the kit's folder of runs, what failed commands wrote
 /// (`kit_pipe.zig`, `log_keep`). No adapter can have the name: an
 /// adapter's has no `_`. A file stays a day, so that the run after a
@@ -608,6 +738,10 @@ const Run = struct {
                 .serve = run.asks("served") or run.asks("sleeps") or run.asks("wakes") or
                     run.asks("hand-off") or run.asks("after-bug") or
                     run.asks("failure"),
+                .memory = run.options.long and run.asks("memory"),
+                // The run of the adapter itself keeps; a control's never does.
+                .keep_write = run.options.report == .write and run.narrowed.rules == null and
+                    run.fault.len == 0,
             });
         }
         return run.piped.?.get(rule);
@@ -786,6 +920,37 @@ const Run = struct {
             };
         }
         return .{ .verdict = .met, .words = "it ran and printed its figures; no speed is judged" };
+    }
+
+    /// The rule `one-list`. The repository's check of the one list reads
+    /// each SDK under `packages/` by its language's compiler; the kit asks
+    /// it of this adapter's folder. An adapter somewhere else has no
+    /// reader, and is not checked.
+    fn one_list(run: *Run) !forms.Finding {
+        const folder = std.mem.trimRight(u8, run.folder, "/");
+        const parent = std.fs.path.dirname(folder) orelse "";
+        if (!std.mem.eql(u8, std.fs.path.basename(parent), "packages")) {
+            return .{
+                .verdict = .not_checked,
+                .words = "its folder is not one under packages/, where the check of the one " ++
+                    "list reads an SDK",
+            };
+        }
+        const command = print(
+            run.arena,
+            "cd ../.. && npx --no -- tsx src/scripts/surface_check.ts --kit={s}",
+            .{std.fs.path.basename(folder)},
+        );
+        var jobs = [_]Job{run.job(command, run.options.vectors)};
+        try run.jobs_run(&jobs);
+        if (jobs[0].end != .passed) {
+            return .{ .verdict = .not_met, .words = print(
+                run.arena,
+                "the check of the one list {s}: {s}",
+                .{ end_words(jobs[0].end), run.output_last(&jobs[0]) },
+            ) };
+        }
+        return try forms.surface_finding(run.arena, try run.output(&jobs[0]));
     }
 
     /// The language's version on this machine. The oldest version an

@@ -795,5 +795,92 @@
     ],
     "expect": "fails",
     "says": "the process started after one was killed: no READY"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "behaviour"
+    ],
+    "fault": [
+      {
+        "file": "src/items.ts",
+        "find": "\"<p>For sale</p>\"",
+        "replace": "\"<p>On sale</p>\""
+      }
+    ],
+    "expect": "fails",
+    "says": "its answer is not the one the kit keeps"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "behaviour"
+    ],
+    "fault": [
+      {
+        "file": "src/notes.ts",
+        "find": "ctx.data.pinned, null, ctx.now]",
+        "replace": "!ctx.data.pinned, null, ctx.now]"
+      }
+    ],
+    "expect": "fails",
+    "says": "its answer is not the one the kit keeps"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "tree"
+    ],
+    "fault": [
+      {
+        "file": "src/say_nothing.ts",
+        "find": "ORDER BY id LIMIT 1",
+        "replace": "ORDER BY name LIMIT 1"
+      }
+    ],
+    "expect": "fails",
+    "says": "is not what the kit keeps"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "memory"
+    ],
+    "long": true,
+    "fault": [
+      {
+        "file": "src/items.ts",
+        "find": "// [route] .get_item\n",
+        "replace": "const kept: Uint8Array[] = [];\n\n// [route] .get_item\n"
+      },
+      {
+        "file": "src/items.ts",
+        "find": "  return { id: req.params.id };",
+        "replace": "  kept.push(new Uint8Array(8192).fill(1));\n  return { id: req.params.id };"
+      }
+    ],
+    "expect": "fails",
+    "says": "the floor of its own memory grew by"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "memory"
+    ],
+    "long": true,
+    "fault": [
+      {
+        "file": "src/items.ts",
+        "find": "// [route] .get_item\n",
+        "replace": "const kept: Uint8Array[] = [];\n\n// [route] .get_item\n"
+      },
+      {
+        "file": "src/items.ts",
+        "find": "  return { id: req.params.id };",
+        "replace": "  kept.push(new Uint8Array(2048).fill(1));\n  return { id: req.params.id };"
+      }
+    ],
+    "expect": "fails",
+    "says": "the floor of its own memory grew by"
   }
 ]

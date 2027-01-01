@@ -29,8 +29,6 @@ export type {
 
 export { assert } from "./assert.js";
 
-export { matchRoute } from "./routing.js";
-
 // What a render writes its answer on (its second parameter).
 export { type Page, type Shown } from "./items.js";
 

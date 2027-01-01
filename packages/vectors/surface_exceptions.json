@@ -7,13 +7,7 @@
     "refused, so this only gets shorter. It is no place to add a call: that",
     "is the list, for every language at once."
   ],
-  "ts": [
-    {
-      "kind": "extra",
-      "calls": ["match_route(raw_path, pattern)"],
-      "reason": "The server matches a route and gives its parameters as `req.params`: no handler needs it. Exported since before that; whether it stays is the owner's to say."
-    }
-  ],
+  "ts": [],
   "rust": [
     {
       "kind": "differs",
