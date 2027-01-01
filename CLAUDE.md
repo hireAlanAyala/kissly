@@ -60,19 +60,43 @@ Rules distilled from concrete incidents. Each one cost hours or a commit to reve
 
 ## How we write an essay
 
-The owner's recipe (2026-12-30), for every new essay on the site. Where the files live and which essays there are: `site/docs/STRUCTURE.md`, "Essays".
+The owner's recipe (2026-12-30, its stops and rounds 2027-01-01), for every new essay on the site. Where the files live and which essays there are: `site/docs/STRUCTURE.md`, "Essays".
 
 We are not trying to convince anyone. We are looking for the person who already thinks like us, and we want to set off a part of their mind they hadn't noticed yet.
 
-1. **Name the one idea.** The title is a claim.
-2. **Brainstorm the points together.** Use what the owner has said before and what he says now, in his words.
-3. **Write one raw draft in a single go.** Take the points we missed, then set it aside.
-4. **Write down the points that hit.** One line each, in the order they land.
-5. **Cut the rest.** If a point explains more than it hits, it goes.
-6. **Connect them gently.** One short paragraph for each point, and no headings.
-7. **Say it with authority.** State it and move on.
-8. **Admit our own cost once.** One sentence.
-9. **End on the line they'll repeat.** Then stop.
+It is made in four rounds (owner, 2027-01-01). **Each ends with a stop: show what there is, ask the one question, and wait.** A round is done again until the owner says it is right. Never go on to the next by yourself, and never show the essay when the points were asked for.
+
+**Round 1: the points**
+
+1. **Name the one idea.**
+2. **Write one raw draft in a single go.** It is only there to find points in. It is not shown as the essay, and not one sentence of it has to live.
+3. **Write down the points that hit.** One line each. Use what the owner has said before and says now, in their words.
+4. **Ask what is underneath each one.** "What are the underlying real points? Not the examples but the philosophies." Two points with the same belief under them are one point.
+5. **Cut the rest.** If a point explains more than it hits, or another essay already makes it, it goes. Say which went, and why.
+
+> **Stop.** Show the points, one line each. Ask: *"Which of these are yours, and what is missing?"* The missing one is often the middle of the essay: in "Your software is guessing" it was "learn about your user". Go round again with the answer.
+
+**Round 2: the order**
+
+6. **Put them in a line, so that each makes the next one necessary.** The line carries the argument; it is not told as a story.
+7. **Say it for everybody first.** What it means for the thing of the day (agents) is one sentence, at the end.
+8. **Write ten titles**, by "The title", below.
+
+> **Stop.** Show the line and the three best titles. Ask: *"Is this the order, and which title would you say out loud?"*
+
+**Round 3: the essay**
+
+9. **Write it from scratch**, from the points and not from the draft.
+10. **Dictate, don't narrate.** No "you reach the gap, you fill it, then". State it and move on. Short sentences, one short paragraph for each point, no headings.
+11. **Admit our own cost once.** One sentence.
+12. **End on the line they'll repeat.** Then stop.
+13. **Read only the first line of each paragraph.** They should still make the argument, and every line should be true.
+
+> **Stop.** Show the whole essay. Ask: *"Which line do you like most, and which doesn't sound like you?"* A line they like goes to the front or the end, in their words. One wrong line is mended; a wrong tone or order is written from scratch again. After three rounds that come no closer, the points are wrong: go back to round 1. (The essay on intertwined logic had six drafts and three arguments in it.)
+
+**Round 4: out**
+
+> **Stop.** It goes on the site only when the owner says "publish". Then read the live page, and give its address.
 
 Two things we never do (owner, 2026-12-31):
 
@@ -80,8 +104,6 @@ Two things we never do (owner, 2026-12-31):
 - **Never leave the reader to arrive at their own conclusion.** Say what each point means for them, in the same paragraph. Don't hint, and don't put two facts side by side and hope.
 
 Leave out examples, code, named tools, Kissly and proof.
-
-Before it goes out, read only the first line of each paragraph. It should still make the argument, and every line should be true.
 
 ### The title
 
