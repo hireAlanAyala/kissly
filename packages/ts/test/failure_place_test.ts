@@ -43,6 +43,9 @@ export const returns = () => ({ stat: "ok" });
 export const leaves = () => { later(); return "ok"; };
 async function later() { throw new Error("late"); }
 export const fine = () => "ok";
+export const adds = (ctx: any) => { ctx.total = 5; return "ok"; };
+export const own = () => { const mine: any = Object.freeze({}); mine.total = 5; return "ok"; };
+export const pushes = (ctx: any) => { ctx.rows.push(5); return "ok"; };
 `;
 const names = [...source.matchAll(/^export const (\w+)/gm)].map((match) => match[1]);
 const OperationValues = Object.fromEntries(names.map((name, index) => [name, index + 1]));
@@ -50,7 +53,7 @@ const OperationValues = Object.fromEntries(names.map((name, index) => [name, ind
 /** A handle_render CALL frame, its route already run, with one row set of
  *  no rows: the prefetch's `item`. */
 function callFrame(requestId: bigint, operation: string): Buffer {
-  const args = Buffer.alloc(operation_context_size + 2 + 16 + 2 + 2 + 2 + 2 + 1 + 2 + 2 + 4 + 1 + 4);
+  const args = Buffer.alloc(operation_context_size + 2 + 16 + 2 + 2 + 2 + 2 + 1 + 2 + 2 + 4 + 4);
   args.writeBigUInt64BE(1_765_000_000_123_456n, 0);
   args[8] = 0xab; // a visitor
   args.fill(0x5e, 40, 72); // the seed
@@ -75,6 +78,9 @@ function answers(
       mkdirSync(join(project, directory), { recursive: true });
       writeFileSync(join(project, directory, "a.ts"), source);
     }
+    // A module, as a new project is (templates/ts/package.json): its
+    // lines are strict, so a field put on a sealed context throws.
+    writeFileSync(join(project, "package.json"), `{ "type": "module" }\n`);
     const table = "const table = (e: any) => Object.freeze(Object.assign(Object.create(null), e));";
     const here = "." + "/";
     writeFileSync(join(project, "framework/handlers.generated.ts"), `${table}
@@ -137,6 +143,18 @@ console.log("a handler that threw:");
       "Cannot read properties of null (reading 'map'). Found no row: `item`. db.query gives one " +
       "row, or null: for a list, write db.queryAll, its SQL ending with LIMIT and a number " +
       "(at src/a.ts:10:57)"],
+    ["adds", "a field put on the context: why not, and what to write instead",
+      "Cannot add property total, object is not extensible. If this is `ctx`, `random` or `db`: " +
+      "what a phase is given takes no field of yours, because it would still be there for the " +
+      "next visitor's request. Pass `total` to the function that needs it, or work it out again " +
+      "from the rows (at src/a.ts:16:41)"],
+    ["own", "a field put on the developer's own frozen object: the same words, which say if",
+      "Cannot add property total, object is not extensible. If this is `ctx`, `random` or `db`: " +
+      "what a phase is given takes no field of yours, because it would still be there for the " +
+      "next visitor's request. Pass `total` to the function that needs it, or work it out again " +
+      "from the rows (at src/a.ts:17:70)"],
+    ["pushes", "a row added to the empty rows: the engine's words alone",
+      "Cannot add property 0, object is not extensible (at src/a.ts:18:48)"],
   ];
   const { texts, stderr } = answers(
     [...throwing.map(([operation]) => operation), "long", "sdk", "returns"], {});

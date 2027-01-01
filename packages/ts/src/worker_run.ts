@@ -221,7 +221,13 @@ export class WorkerRun {
         try {
           const bytes = Buffer.from(answer.rows, "hex");
           const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-          const rows = readRowSet(view, 0, `a row of \`${sqlShown(sql)}\``).result?.rows || [];
+          const read = readRowSet(view, 0, `a row of \`${sqlShown(sql)}\``);
+          // The rows are the whole of what was given, as a worker's
+          // process holds an answer to (worker_host.ts, queryResultRead).
+          if (read.offset !== bytes.length || bytes.length * 2 !== answer.rows.length) {
+            throw new Error(`the rows given for \`${sqlShown(sql)}\` are not exactly a row set`);
+          }
+          const rows = read.result?.rows || [];
           resolve(mode === "queryAll" ? rows : (rows.length > 0 ? rows[0] : null));
         } catch (e) {
           reject(e);

@@ -123,6 +123,9 @@ const workerFunctions: Record<string, any> = Object.assign(Object.create(null), 
     },
     timeout_ms: 30_000, failed: "note_failed", operations: [],
   },
+  longer_rows: {
+    fn: async (_ctx: any, db: any) => { seen.longer = await db.query("SELECT n FROM longer", []); },
+  },
   huge_row: {
     fn: async (_ctx: any, db: any) => { seen.huge = await db.query("SELECT n FROM huge", []); },
     timeout_ms: 30_000, failed: "note_failed", operations: [],
@@ -395,7 +398,9 @@ function serverAnswer(region: Region, slot: number, queries: string[]): void {
   const rows = fails ? Buffer.from("\0\x11no such column: x")
     : mode === WorkerQueryMode.pack ? fileRow("/engine-pack/the-name")
     : mode === WorkerQueryMode.unpack ? fileRow(5)
-    : sql.includes("huge") ? rowSet([2n ** 53n + 1n]) : rowSet([param, param + 1]);
+    : sql.includes("huge") ? rowSet([2n ** 53n + 1n])
+    : sql.includes("longer") ? Buffer.concat([rowSet([5]), Buffer.alloc(3)])
+    : rowSet([param, param + 1]);
   requestWrite(region, slot, Buffer.concat([resultHeader, rows]));
   region.answered[slot] += 1;
   wordSet(region, slot, HandoffRegion.reply, g + k);
@@ -475,6 +480,10 @@ function resultOf(region: Region, slot: number, requestId: bigint): Buffer | nul
       (text) => placed(text, "the provider is down")],
     ["returned a value: a failure", 44n, "returns", "{}", "threw",
       (text) => text.includes("a worker returns nothing")],
+    ["a CALL that ends at its id, cut short: not read, and not run with no data", 56n, "quiet",
+      "", "call_unreadable", (text) => text.includes("the CALL of .quiet ends at its id")],
+    ["data cut short: a CALL not read", 57n, "quiet", "{\"a\":", "call_unreadable",
+      (text) => text.includes("the CALL of .quiet has data that is not JSON")],
     ["data that is not an object: a CALL not read", 45n, "quiet", "[1]", "call_unreadable",
       (text) => placed(text, "the CALL of .quiet has data that is not an object")],
     ["a query given undefined: a failure, naming the value and the SQL", 49n, "misspelt",
@@ -616,6 +625,23 @@ function resultOf(region: Region, slot: number, requestId: bigint): Buffer | nul
   check("and, caught, it is printed once, with the line that asked", reported.at(-1)?.startsWith(
     "[worker] .reads went on after a query failed: db.query: no such column: x: " +
     "SELECT n FROM t WHERE x (at ") === true, String(reported.at(-1)));
+  regionEnd(region);
+}
+
+// --- A query's answer with bytes after its rows: not read, and the run
+// fails as a CALL not read does.
+{
+  const { region, host } = regionWithHost();
+  dispatch(region, 1, mine, 58n, "longer_rows", "{}");
+  await pump(host, () => !host.running && resultOf(region, 1, 58n) !== null,
+    { region, slot: 1, queries: [] });
+  const result = resultOf(region, 1, 58n);
+  const text = result === null ? "" : failureSaid(result.subarray(1));
+  check("a query's answer with bytes left after its rows cannot be read",
+    result !== null && result[0] === ResultFlag.failure &&
+      result[1] === FailureClass.call_unreadable &&
+      text.includes("3 bytes are left after its rows") && seen.longer === undefined,
+    `${result?.[1]} ${text} ${JSON.stringify(seen.longer)}`);
   regionEnd(region);
 }
 

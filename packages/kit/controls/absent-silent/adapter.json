@@ -1,0 +1,66 @@
+{
+  "kit": 1,
+  "name": "absent-silent",
+  "state": "active",
+  "language": "sh",
+  "version_oldest": 5,
+  "version_command": "echo v7",
+  "number_types": 2,
+  "endings": [
+    ".sh"
+  ],
+  "hand_off": "core",
+  "built": [],
+  "commands": {
+    "serve": "true",
+    "replay": "true",
+    "worker": "",
+    "benchmark": "echo 'sample_take = 100 ns'"
+  },
+  "app": {
+    "folder": "",
+    "build": "",
+    "replay": ""
+  },
+  "absent": {
+    "app": "a control of the rules that need no app"
+  },
+  "vectors": {
+    "frames.json": "cmp -s \"$KIT_VECTORS/frames.json\" ../../../vectors/frames.json",
+    "primitives.json": "cmp -s \"$KIT_VECTORS/primitives.json\" ../../../vectors/primitives.json",
+    "row_sets.bin": "cmp -s \"$KIT_VECTORS/row_sets.bin\" ../../../vectors/row_sets.bin",
+    "param_vectors.json": "cmp -s \"$KIT_VECTORS/param_vectors.json\" ../../../vectors/param_vectors.json",
+    "json_vectors.json": "cmp -s \"$KIT_VECTORS/json_vectors.json\" ../../../vectors/json_vectors.json",
+    "random_vectors.json": "cmp -s \"$KIT_VECTORS/random_vectors.json\" ../../../vectors/random_vectors.json",
+    "registry_checksum.json": "cmp -s \"$KIT_VECTORS/registry_checksum.json\" ../../../vectors/registry_checksum.json",
+    "route_match_vectors.json": "cmp -s \"$KIT_VECTORS/route_match_vectors.json\" ../../../vectors/route_match_vectors.json",
+    "route_table_vectors.json": "cmp -s \"$KIT_VECTORS/route_table_vectors.json\" ../../../vectors/route_table_vectors.json",
+    "method_vectors.json": "cmp -s \"$KIT_VECTORS/method_vectors.json\" ../../../vectors/method_vectors.json",
+    "query_param_vectors.json": "cmp -s \"$KIT_VECTORS/query_param_vectors.json\" ../../../vectors/query_param_vectors.json",
+    "pack_name_vectors.json": "cmp -s \"$KIT_VECTORS/pack_name_vectors.json\" ../../../vectors/pack_name_vectors.json",
+    "worker_result_vectors.json": "cmp -s \"$KIT_VECTORS/worker_result_vectors.json\" ../../../vectors/worker_result_vectors.json"
+  },
+  "declared": {
+    "clock": {
+      "answer": "no"
+    },
+    "randomness": {
+      "answer": "no"
+    },
+    "outside": {
+      "answer": "no"
+    },
+    "state": {
+      "answer": "no"
+    },
+    "one-core": {
+      "answer": "no"
+    },
+    "nothing-added": {
+      "answer": "no"
+    },
+    "idiomatic": {
+      "answer": "no"
+    }
+  }
+}

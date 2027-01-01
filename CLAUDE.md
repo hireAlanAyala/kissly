@@ -177,6 +177,7 @@ kissly replay kept/             # every text in a folder, by name; 1 when any di
 # test — prove the code is correct
 ./zig/zig build unit-test    # unit tests (message, state_machine, http, marks, codec)
 ./zig/zig build test-project # scaffold a project with the CLI, compile its server, run it end to end
+./zig/zig build test-kit     # the adapter kit: an adapter held to packages/kit/rules.json, its report compared with the kept one
 ./zig/zig build test-client  # the browser engine: its arrival model, then headless Chromium, then headless Firefox, then built pages in parse5
 ./zig/zig build test-rust    # the Rust SDK on the pinned toolchain: cargo fmt --check, clippy -D warnings, cargo test,
                              # cargo doc -D warnings (offline, locked); refuses another rustc.

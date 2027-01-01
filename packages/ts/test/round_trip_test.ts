@@ -17,9 +17,10 @@ import {
   buildCallFrame, buildResultFrame, buildReadyFrame, registryChecksum,
   parseCallFrame, parseResultFrame,
 } from "../src/protocol_generated.ts";
+import { vectorsFolder } from "./vectors_folder.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const vectorsDir = resolve(__dirname, "../../vectors");
+const vectorsDir = vectorsFolder;
 
 function assert(condition: boolean, msg: string) {
   if (!condition) { console.error(`FAIL: ${msg}`); process.exit(1); }

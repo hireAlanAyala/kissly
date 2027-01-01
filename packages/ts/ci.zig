@@ -36,6 +36,14 @@ pub fn run(shell: *Shell) !void {
         try shell.exec("npx tsx packages/ts/test/round_trip_test.ts", .{});
     }
 
+    // A CALL cut at each byte, or with a byte left over, cannot be read.
+    {
+        var section = try shell.open_section("packages/ts cut CALLs");
+        defer section.close();
+
+        try shell.exec("npx tsx packages/ts/test/call_cut_test.ts", .{});
+    }
+
     // Fuzz test — random bytes, assert no crash.
     {
         var section = try shell.open_section("packages/ts fuzz");

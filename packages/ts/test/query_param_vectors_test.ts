@@ -21,8 +21,9 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { queryValues } from "../src/route_request.ts";
+import { vectorPath } from "./vectors_folder.ts";
 
-const vectorsPath = new URL("../../vectors/query_param_vectors.json", import.meta.url);
+const vectorsPath = vectorPath("query_param_vectors.json");
 
 interface Vector {
   /** The bytes after the target's first `?`, in hex. */

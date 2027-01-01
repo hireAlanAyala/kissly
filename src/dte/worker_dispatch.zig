@@ -1013,7 +1013,7 @@ pub fn WorkerDispatchOrderedType(
                 if (frame.tag != .query) break :why "not a QUERY";
                 if (frame.request_id != entry.request_id) break :why "another request's";
                 if (protocol.parse_query_payload(frame.payload)) |query| return query;
-                break :why "cut short, or of an unknown mode";
+                break :why "cut short, longer than its fields say, or of an unknown mode";
             };
             log.mark.warn("ref={x:0>32}: worker .{s}: its turn handed over with no QUERY " ++
                 "of its own ({s}): taken as a failure", .{ entry.reference, entry.name(), why });

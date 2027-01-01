@@ -27,9 +27,10 @@ import type { CapturedQuery } from "../src/prefetch_capture.ts";
 import type { Dispatch } from "../src/worker.ts";
 import type { RenderItem } from "../src/items.ts";
 import { packNamesRead, packsOf } from "../src/packs.ts";
+import { vectorsFolder } from "./vectors_folder.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const vectorsDir = resolve(__dirname, "../../vectors");
+const vectorsDir = vectorsFolder;
 
 let passed = 0;
 
@@ -437,6 +438,16 @@ function assertEq(actual: unknown, expected: unknown, msg: string): void {
   assertEq(TypeTag.text, p.type_tags.text, "TypeTag.text");
   assertEq(TypeTag.blob, p.type_tags.blob, "TypeTag.blob");
   assertEq(TypeTag.null, p.type_tags.null, "TypeTag.null");
+
+  // Every limit and size the server states is the generated number of the
+  // same name: the adapter kit changes one at a time and wants it noticed.
+  const generated = await import("../src/protocol_generated.ts") as Record<string, unknown>;
+  let constants = 0;
+  for (const [name, value] of Object.entries(p.constants)) {
+    assertEq(generated[name], value, `constants.${name}`);
+    constants++;
+  }
+  assert(constants >= 30, "primitives.json states the constants");
 
   passed++;
   console.log("  Type tags match primitives.json: OK");

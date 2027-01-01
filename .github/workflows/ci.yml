@@ -260,6 +260,20 @@ jobs:
       # Harmless where not needed (see test-arm64).
       - run: sudo sysctl -w vm.mmap_rnd_bits=28
       - run: bash src/scripts/handoff_checks.sh models ruleh litmus
+      # The adapter kit, no part of the hand-off: the TypeScript adapter held
+      # to the kit's rules, and its report compared with the one kept in
+      # packages/kit/reports/. Here because this job is short. On the oldest
+      # Node, the version the adapter names as its oldest. Run when the
+      # hand-off's checks failed too: neither says anything about the other.
+      - if: ${{ !cancelled() }}
+        run: bash src/scripts/retry.sh sh zig/download.sh
+      - if: ${{ !cancelled() }}
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with: { node-version: '22' }
+      - if: ${{ !cancelled() }}
+        run: bash src/scripts/retry.sh npm ci
+      - if: ${{ !cancelled() }}
+        run: ./zig/zig build test-kit
 
   # `ci -- clients` but for test-project, which is the next job; and
   # test-production, which a part of test-project does not have.
