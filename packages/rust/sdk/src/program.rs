@@ -1,0 +1,295 @@
+//! The program that runs a project's Rust actions beside its server:
+//! what the `main` the build writes calls. `serve` answers a running
+//! server's CALLs, taken through the core (`binding.rs`); `replay` answers
+//! the CALLs of a pipe, which `kissly replay`, `kissly check` and the
+//! adapter kit use (`replay.rs`). Both answer a CALL with the one
+//! function, `Process::answer`.
+//!
+//! `serve` is one process and answers one CALL at a time: one call of
+//! the core's takes it and one finishes it. With nothing to do it sleeps
+//! as long as the core says, and it ends, with 1, when the server closes
+//! its socket. The server starts the same program again for workers
+//! (`FRAMEWORK_ROLE`), where a process runs one worker's run at a time
+//! and its queries wait for the server's answers.
+//!
+//! A failure's reason is not printed by `serve`: the server logs it with
+//! the request's reference, and twice would read as two failures.
+
+use std::io::{self, Write as _};
+use std::process::ExitCode;
+
+use crate::answer::Ready;
+use crate::binding::{Asked, Core, Frame, Role, Stop, Taken, Ticket, answers_file};
+use crate::crc;
+use crate::dispatch::{Process, Table};
+use crate::protocol_generated::ProcessRole;
+use crate::replay::replay;
+use crate::worker_host::{Ended, Stopped, Turns, WorkerProcess, WorkerTable};
+
+/// A project's actions as the build writes them, and what READY says of
+/// them.
+#[derive(Debug)]
+pub struct Program {
+    pub table: &'static Table,
+    pub workers: &'static WorkerTable,
+    /// The fingerprint of the actions' code, which the build computed
+    /// over the files it compiled. Not 0.
+    pub handlers_fingerprint: u128,
+    /// The digest of the build the tables were written in (the
+    /// manifest's): the server refuses a process of another build.
+    pub build_digest: u128,
+}
+
+/// The environment variable that names the descriptor replay's answers
+/// go to.
+const REPLAY_ANSWERS: &str = "FRAMEWORK_REPLAY_FD";
+
+/// Set to 1 by `kissly check` when it reads what an action printed: it
+/// has said already why the CALL failed.
+const REPLAY_QUIET: &str = "FRAMEWORK_REPLAY_QUIET";
+
+/// The process replay's READY names: never a live one's.
+const REPLAY_PROCESS: u64 = 1;
+
+/// How long a process whose run the server stopped waits for the server
+/// to take the run's place back before it exits anyway.
+const COLLECTED_WAIT_MS_MAX: u32 = 1000;
+
+/// What a process that served exits with: as the TypeScript adapter's.
+/// A process with no server to serve has not done what it was started
+/// for, whoever closed.
+const SERVED: u8 = 1;
+
+/// The program: `serve`, or `replay`.
+pub fn main(program: &Program) -> ExitCode {
+    assert!(program.handlers_fingerprint != 0);
+    let mut arguments = std::env::args().skip(1);
+    let command = arguments.next().unwrap_or_default();
+    let alone = arguments.next().is_none();
+    let code = match (command.as_str(), alone) {
+        ("serve", true) => serve(program),
+        ("replay", true) => replay_command(program),
+        _ => {
+            eprintln!(
+                "usage: <this program> serve | replay\n\
+                 serve answers the server that started it, replay the CALLs of a pipe."
+            );
+            2
+        }
+    };
+    ExitCode::from(code)
+}
+
+/// READY's registry checksum: the plain CRC of `[value: u16 BE][name_len:
+/// u8][name]` for each action, by ascending value.
+fn registry_checksum(registry: &[(&str, u16)]) -> u32 {
+    assert!(registry.is_sorted_by(|a, b| a.1 < b.1));
+    let mut canonical = Vec::new();
+    for (name, value) in registry {
+        canonical.extend_from_slice(&value.to_be_bytes());
+        canonical.push(u8::try_from(name.len()).expect("an action's name is short"));
+        canonical.extend_from_slice(name.as_bytes());
+    }
+    crc::checksum(&canonical)
+}
+
+fn replay_command(program: &Program) -> u8 {
+    let named = std::env::var(REPLAY_ANSWERS).unwrap_or_default();
+    // Below 3 are the input and the two the developer reads.
+    let Some(descriptor) = named.parse::<i32>().ok().filter(|number| *number >= 3) else {
+        eprintln!(
+            "replay: {REPLAY_ANSWERS} is `{named}`: it names the file descriptor answers go to"
+        );
+        return 2;
+    };
+    let mut process = match Process::new(program.table) {
+        Ok(process) => process,
+        Err(why) => {
+            eprintln!("replay: {why}");
+            return 1;
+        }
+    };
+    let ready = Ready {
+        registry_checksum: registry_checksum(program.workers.registry),
+        process: REPLAY_PROCESS,
+        handlers_fingerprint: program.handlers_fingerprint,
+        build_digest: program.build_digest,
+        role: ProcessRole::Requests,
+    };
+    let quiet = std::env::var(REPLAY_QUIET).is_ok_and(|value| value == "1");
+    let mut answers = answers_file(descriptor);
+    match replay(
+        &mut process,
+        &ready,
+        &mut io::stdin().lock(),
+        &mut answers,
+        quiet,
+    ) {
+        Ok(()) => 0,
+        Err(error) => {
+            eprintln!("replay: {error}");
+            1
+        }
+    }
+}
+
+fn serve(program: &Program) -> u8 {
+    // Before the tables are checked: the core finds the server first.
+    let core = match Core::open() {
+        Ok(core) => core,
+        Err(why) => {
+            eprintln!("serve: {why}");
+            return SERVED;
+        }
+    };
+    let served = match core.role() {
+        Role::Requests => serve_requests(&core, program),
+        Role::Worker => serve_workers(&core, program),
+    };
+    match served {
+        Ok(code) => code,
+        Err(why) => {
+            eprintln!("serve: {why}");
+            SERVED
+        }
+    }
+}
+
+/// READY, said only when the tables are checked and the process can
+/// answer the next CALL. False: the server closed its socket first.
+fn ready(core: &Core, program: &Program) -> bool {
+    core.ready(
+        registry_checksum(program.workers.registry),
+        program.handlers_fingerprint,
+        program.build_digest,
+    )
+}
+
+fn serve_requests(core: &Core, program: &Program) -> Result<u8, String> {
+    let mut process = Process::new(program.table)?;
+    let mut frame = core.frame();
+    if !ready(core, program) {
+        return Ok(SERVED);
+    }
+    // For the life of the process: each turn takes one CALL, or sleeps.
+    loop {
+        match core.take(&mut frame) {
+            Taken::Call(ticket) => core.finish(ticket, process.answer(frame.bytes())),
+            // How long is the core's to say: 0 for a while after a CALL,
+            // when the next look is at once, and never for ever.
+            Taken::Idle(0) => {}
+            Taken::Idle(ms) => {
+                if !core.wait(ms) {
+                    return Ok(SERVED);
+                }
+            }
+            Taken::Ended => return Ok(SERVED),
+        }
+    }
+}
+
+/// A run's slot, as the run sees it.
+struct Slot<'c> {
+    core: &'c Core,
+    ticket: &'c Ticket,
+    stop: Stop,
+    reply: &'c mut Frame,
+    /// The server is gone, or its answer was not the query's: the run is
+    /// told it was stopped, and the process ends when it returns.
+    ended: bool,
+}
+
+impl Turns for Slot<'_> {
+    fn signal(&self) -> Box<dyn Fn() -> bool + Send + Sync> {
+        let stop = self.stop;
+        Box::new(move || stop.stopped())
+    }
+
+    fn query(&mut self, query: &[u8], reply: &mut Vec<u8>) -> Result<(), Stopped> {
+        if self.ended {
+            return Err(Stopped);
+        }
+        match self.core.ask(self.ticket, query, self.reply) {
+            Asked::Answered => {
+                reply.clear();
+                reply.extend_from_slice(self.reply.bytes());
+                Ok(())
+            }
+            Asked::Stopped => Err(Stopped),
+            Asked::Ended => {
+                self.ended = true;
+                Err(Stopped)
+            }
+        }
+    }
+}
+
+fn serve_workers(core: &Core, program: &Program) -> Result<u8, String> {
+    if program.workers.workers.is_empty() {
+        return Err(
+            "this project has no [worker], and this process was started as one of workers \
+             (FRAMEWORK_ROLE)"
+                .to_owned(),
+        );
+    }
+    let mut process = WorkerProcess::new(program.workers)?;
+    let mut frame = core.frame();
+    // A run's CALL is read until the run ends, so the answers to its
+    // queries have a frame of their own.
+    let mut reply = core.frame();
+    if !ready(core, program) {
+        return Ok(SERVED);
+    }
+    loop {
+        let ticket = match core.take(&mut frame) {
+            Taken::Call(ticket) => ticket,
+            Taken::Idle(0) => continue,
+            Taken::Idle(ms) => {
+                if !core.wait(ms) {
+                    return Ok(SERVED);
+                }
+                continue;
+            }
+            Taken::Ended => return Ok(SERVED),
+        };
+        let stop = core.stop(&ticket);
+        // Taken only after the server gave it up: nothing of it runs.
+        let mut ended = Ended::Stopped;
+        if !stop.stopped() {
+            let mut slot = Slot {
+                core,
+                ticket: &ticket,
+                stop,
+                reply: &mut reply,
+                ended: false,
+            };
+            ended = process.run(frame.bytes(), &mut slot);
+            if slot.ended {
+                // As the loop ends when the server does: nothing is
+                // finished.
+                return Ok(SERVED);
+            }
+        }
+        if ended == Ended::Stopped || stop.stopped() {
+            // Not a failure of the process: the server starts another.
+            core.finish_stopped(ticket, COLLECTED_WAIT_MS_MAX);
+            _ = writeln!(
+                io::stderr(),
+                "serve: exiting after a run the server stopped"
+            );
+            return Ok(0);
+        }
+        core.finish(ticket, process.answer());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::registry_checksum;
+
+    #[test]
+    fn registry_checksum_of_the_root_alone() {
+        // [0, 0][4]["root"]: the canonical form's first entry.
+        assert!(registry_checksum(&[("root", 0)]) == crate::crc::checksum(b"\x00\x00\x04root"));
+    }
+}

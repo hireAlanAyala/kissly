@@ -687,6 +687,7 @@ fn replay_answers_each_recorded_call_after_its_ready() {
         &ready(),
         &mut Cursor::new(framed(&calls)),
         &mut output,
+        false,
     )
     .unwrap();
     let frames = unframed(&output);
@@ -703,6 +704,7 @@ fn replay_answers_each_recorded_call_after_its_ready() {
         &ready(),
         &mut Cursor::new(cut),
         &mut Vec::new(),
+        false,
     );
     assert!(
         error
@@ -716,6 +718,7 @@ fn replay_answers_each_recorded_call_after_its_ready() {
         &ready(),
         &mut Cursor::new(long),
         &mut Vec::new(),
+        false,
     );
     assert!(error.unwrap_err().to_string().contains("(frame_max)"));
     let mut output = Vec::new();
@@ -724,6 +727,7 @@ fn replay_answers_each_recorded_call_after_its_ready() {
         &ready(),
         &mut Cursor::new(vec![1, 0]),
         &mut output,
+        false,
     )
     .unwrap_err();
 }
@@ -795,7 +799,7 @@ fn replay_flushes_each_answer_before_the_next_call() {
     };
     let mut output = std::io::BufWriter::new(Received(Rc::clone(&received)));
     let mut process = process(&project::TABLE);
-    replay(&mut process, &ready(), &mut input, &mut output).unwrap();
+    replay(&mut process, &ready(), &mut input, &mut output, false).unwrap();
     drop(output);
     let frames = unframed(&received.borrow());
     assert!(frames.len() == 1 + calls.len());
@@ -940,6 +944,7 @@ fn child_process() {
         &ready(),
         &mut stdin,
         &mut Unbuffered(&mut output),
+        false,
     )
     .unwrap();
     std::process::exit(0);

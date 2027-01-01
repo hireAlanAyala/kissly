@@ -27,6 +27,10 @@
 //! (`dispatch`: the capture and its check, the one-trip check, handle
 //! and render), a worker's runs (`worker_host`), replay's (`replay`),
 //! each phase inside the failure boundary (`boundary`).
+//!
+//! And the program: what the `main` the build writes calls (`program`),
+//! which serves a running server through the core under every sidecar
+//! (`binding`, the one file with `unsafe`) or answers a pipe's CALLs.
 
 // `unsafe` is refused, but in the modules tidy names
 // (`rust_unsafe_files`, src/tidy.zig), each of which lifts this itself;
@@ -48,6 +52,12 @@ compile_error!(
 );
 
 pub mod answer;
+mod binding;
+// Written by src/sidecar_core_rust.zig: its form is the generator's,
+// and it has every status the core has, of which a process meets some.
+#[rustfmt::skip]
+#[allow(dead_code)]
+mod binding_generated;
 mod boundary;
 pub mod call;
 pub mod context;
@@ -62,6 +72,7 @@ pub mod id;
 pub mod items;
 pub mod json;
 pub mod outcome;
+mod program;
 // Written by src/dte/rust_constants.zig: its form is the generator's,
 // held to tidy's rules for every `.rs` file, and not rustfmt's.
 #[rustfmt::skip]
@@ -116,6 +127,7 @@ pub mod __sdk_glue {
         no_data_read, no_data_write, one, request, submitted, worker, worker_name,
     };
     pub use crate::json::Value as JsonValue;
+    pub use crate::program::{Program, main};
     pub use crate::protocol_generated::QueryMode;
     pub use crate::replay::replay;
     pub use crate::route::Route;

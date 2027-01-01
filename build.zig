@@ -1051,7 +1051,11 @@ pub fn build(b: *std.Build) void {
             "For zig-adapter-app: the folder the scan wrote its files in, a whole path.",
         ),
     });
-    build_rust_tests(b, .{ .test_rust = steps.test_rust });
+    build_rust_tests(b, .{ .test_rust = steps.test_rust }, .{
+        .target = target,
+        .stdx_module = stdx_module,
+        .build_options = main_options,
+    });
     build_install_tests(b, .{ .test_install = steps.test_install });
     build_surface_check(b, .{ .test_surface = steps.test_surface });
     build_client_tests(b, .{
@@ -3287,8 +3291,29 @@ fn build_adapter_tests(
 /// `cargo fmt --check`, clippy with every warning an error, and its tests,
 /// offline and locked (`src/scripts/test_rust.sh`). Its vector tests read
 /// the committed `packages/vectors/`; their freshness is `ci -- scan`'s.
-fn build_rust_tests(b: *std.Build, steps: struct { test_rust: *std.Build.Step }) void {
+/// The script is given the folder of the core's library, compiled here
+/// from this tree's source: the crate's programs link it
+/// (`packages/rust/sdk/build.rs`).
+fn build_rust_tests(
+    b: *std.Build,
+    steps: struct { test_rust: *std.Build.Step },
+    options: struct {
+        target: std.Build.ResolvedTarget,
+        stdx_module: *std.Build.Module,
+        build_options: *std.Build.Step.Options,
+    },
+) void {
     const run = b.addSystemCommand(&.{ "bash", "src/scripts/test_rust.sh" });
+    // The library is Linux's alone: elsewhere the script has no folder,
+    // and says so.
+    if (options.target.result.os.tag == .linux) {
+        const core = build_project.core_add(b, "sidecar_core", .{
+            .target = options.target,
+            .stdx_module = options.stdx_module,
+            .build_options = options.build_options,
+        });
+        run.addDirectoryArg(core.getEmittedBinDirectory());
+    }
     run.setName("test_rust.sh");
     run.has_side_effects = true;
     steps.test_rust.dependOn(&run.step);
@@ -3637,7 +3662,8 @@ fn build_ci(
         // on a stale file too, but only this names every file that is.
         // The Rust SDK's constants are written by the same run
         // (`dte/rust_constants.zig`), and the core's C header
-        // (`sidecar_core.zig`).
+        // (`sidecar_core.zig`) with its structures for the Rust SDK
+        // (`sidecar_core_rust.zig`).
         const vectors = b.addSystemCommand(&.{ b.graph.zig_exe, "build", "vectors" });
         vectors.setName("vectors");
         vectors.has_side_effects = true;
@@ -3647,10 +3673,11 @@ fn build_ci(
             "--exit-code",
             "packages/vectors",
             "packages/rust/sdk/src/protocol_generated.rs",
+            "packages/rust/sdk/src/binding_generated.rs",
             "packages/core/sidecar_core.h",
         });
         vectors_freshness.setName(
-            "freshness check: packages/vectors, protocol_generated.rs, sidecar_core.h",
+            "freshness check: packages/vectors, the Rust SDK's generated files, sidecar_core.h",
         );
         vectors_freshness.step.dependOn(&vectors.step);
         step_ci.dependOn(&vectors_freshness.step);

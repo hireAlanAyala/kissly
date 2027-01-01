@@ -345,6 +345,8 @@ comptime {
         _ = @import("zig_sidecar.zig");
         // The core as a library: its header, and the one process it opens.
         _ = @import("sidecar_core.zig");
+        // Its structures for the Rust SDK, from the same types.
+        _ = @import("sidecar_core_rust.zig");
     }
 }
 

@@ -23,6 +23,10 @@
 #   5. cargo doc of the crate, every rustdoc warning an error (a broken
 #      or private intra-doc link among them)
 #
+# The script's one argument is the folder of the core's library
+# (libsidecar_core.a), which `zig build test-rust` compiles from this
+# tree and the crate's programs link (packages/rust/sdk/build.rs).
+#
 # Offline and locked: the crate has no dependency, so nothing is
 # fetched, and a lockfile that is not the committed one fails. The
 # developer's RUSTFLAGS and compiler wrappers are shut out, so that what
@@ -38,6 +42,13 @@ if [ -z "$channel" ]; then
     echo "test_rust.sh: no channel in packages/rust/rust-toolchain.toml"
     exit 1
 fi
+
+if [ $# -ne 1 ] || [ ! -f "$1/libsidecar_core.a" ]; then
+    echo "test_rust.sh: give the folder of libsidecar_core.a, as zig build test-rust does"
+    exit 1
+fi
+SIDECAR_CORE_LIB=$(cd "$1" && pwd)
+export SIDECAR_CORE_LIB
 
 unset RUSTFLAGS RUSTDOCFLAGS CARGO_BUILD_RUSTFLAGS CARGO_TARGET_DIR CARGO_BUILD_TARGET
 export CARGO_ENCODED_RUSTFLAGS=
