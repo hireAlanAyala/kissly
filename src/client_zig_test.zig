@@ -618,6 +618,26 @@ test "client_zig: no word of a Zig page's errors is TypeScript's" {
     }
 }
 
+test "client_zig: a worker's errors in a Zig file show Zig's calls" {
+    for ([_]struct { Kind, []const u8 }{
+        .{ .worker_sql_not_literal, "`db.query(Row, \"SELECT ... WHERE id = ?1\", .{ctx.id})`" },
+        .{ .worker_used_outside_handle, "`t.worker.charge_payment(ctx.id, data);`" },
+        .{ .action_used_outside_worker, "`t.action.payment_done(ctx.id, data);`" },
+        .{ .worker_calls_failure_action, "to fail, return an error" },
+        .{ .worker_names_worker, "`t.worker.{name}(id, data)`" },
+        .{ .worker_has_phase, "`t.action.<name>(id, data)`" },
+        .{ .action_without_route, "`t.action.{name}(ctx.id, .{});`" },
+    }) |case| {
+        const kind, const shown = case;
+        errdefer std.debug.print("{s}\n", .{@tagName(kind)});
+        const help = diagnostic.text_of_zig(kind).help;
+        try testing.expect(std.mem.indexOf(u8, help, shown) != null);
+        for ([_][]const u8{ "throw", "[ctx.id]", " worker.", "`action." }) |foreign| {
+            try testing.expect(std.mem.indexOf(u8, help, foreign) == null);
+        }
+    }
+}
+
 test "client_zig: an error in a Zig page is said in Zig's words" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
