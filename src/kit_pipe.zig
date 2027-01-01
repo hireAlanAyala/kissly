@@ -480,24 +480,83 @@ const Pipe = struct {
     /// itself. It names no file and no language, so two copies that are
     /// the same app give the same bytes; the kit keeps them once
     /// (`kept_project`) and every adapter is held to them.
+    ///
+    /// An adapter whose language cannot write the action that leaves a text
+    /// behind is held to what the build reads of the same app without it
+    /// (`kept_project_without`), byte for byte too. That file is made from a
+    /// copy that has the action, by taking its file away, and never from one
+    /// that lacks it: so it is another language's word, not its own.
     fn tree(pipe: *Pipe) !forms.Finding {
+        if (pipe.leaves_absent() != null) {
+            return pipe.tree_compare(kept_project_without, .compare);
+        }
+        const whole = try pipe.tree_compare(kept_project, .keep);
+        if (whole.verdict != .met) return whole;
+        const less = try pipe.tree_without_leaves();
+        return if (less.verdict == .met) whole else less;
+    }
+
+    /// The copy once more, with no file of the action that leaves a text
+    /// behind, and read by the build's scanner; nothing of it is built.
+    fn tree_without_leaves(pipe: *Pipe) !forms.Finding {
+        const arena = pipe.arena;
+        const Manifest = struct {
+            annotations: []const struct { operation: []const u8, file: []const u8 },
+        };
+        const manifest = try json_file(Manifest, arena, try std.fs.path.join(arena, &.{
+            pipe.copy, build_folder, "manifest.json",
+        }));
+        const whole_copy = pipe.copy;
+        defer pipe.copy = whole_copy;
+
+        pipe.copy = try std.fs.path.join(arena, &.{ pipe.options.tmp, "app-without-leaves" });
+        try tree_copy(
+            arena,
+            try std.fs.path.join(arena, &.{ whole_copy, actions_folder }),
+            try std.fs.path.join(arena, &.{ pipe.copy, actions_folder }),
+        );
+        var taken: u32 = 0;
+        for (manifest.annotations) |annotation| {
+            if (!std.mem.eql(u8, annotation.operation, pipe.app.leaves)) continue;
+            // Once for each of its lifecycles, and the file goes once.
+            const path = try std.fs.path.join(arena, &.{ pipe.copy, annotation.file });
+            std.fs.cwd().deleteFile(path) catch |err| switch (err) {
+                error.FileNotFound => if (taken == 0) return err,
+                else => return err,
+            };
+            taken += 1;
+        }
+        // `manifest_refusal` had the action in the copy.
+        assert(taken > 0);
+        if (try pipe.copy_scan("without-leaves-") != null) {
+            return .{ .verdict = .not_met, .words = pipe.build_words };
+        }
+        return pipe.tree_compare(kept_project_without, .keep);
+    }
+
+    /// What the scanner wrote of `pipe.copy`, held to a file the kit keeps.
+    fn tree_compare(
+        pipe: *Pipe,
+        comptime kept_name: []const u8,
+        write: KeptWrite,
+    ) !forms.Finding {
         const arena = pipe.arena;
         const made = try std.fs.cwd().readFileAlloc(arena, try std.fs.path.join(arena, &.{
             pipe.copy, build_folder, "project.generated.zig",
         }), forms.file_size_max);
         // A build that wrote nothing would equal nothing.
         assert(made.len > 0);
-        const kept = try pipe.kept_read(kept_project, made);
+        const kept = try pipe.kept_read(kept_name, made, write);
         const line = line_differs(made, kept) orelse return .{
             .verdict = .met,
             .words = "what the build reads out of its copy of the app (operations, statuses, " ++
-                "routes, the server's queries) is what the kit keeps, app/" ++ kept_project,
+                "routes, the server's queries) is what the kit keeps, app/" ++ kept_name,
         };
         return .{ .verdict = .not_met, .words = print(
             arena,
             "what the build reads out of its copy of the app is not what the kit keeps: line " ++
                 "{d} of app/{s} is `{s}`, and its own `{s}`",
-            .{ line.number, kept_project, line.b, line.a },
+            .{ line.number, kept_name, line.b, line.a },
         ) };
     }
 
@@ -507,7 +566,10 @@ const Pipe = struct {
     /// byte for byte: the status, what is saved and the page. The kept
     /// answers are text a person reads, and are the same for every
     /// language. Of a request that failed only its class is kept: the rest
-    /// is the language's own words.
+    /// is the language's own words. Of the action that throws not even that:
+    /// what a lifecycle that fails is differs by language (one that returns
+    /// no error fails by a call that is refused), and `says_error` alone
+    /// judges the class of an error that escapes.
     fn behaviour(pipe: *Pipe) !forms.Finding {
         const arena = pipe.arena;
         var prng = stdx.PRNG.from_seed(behaviour_seed);
@@ -536,14 +598,16 @@ const Pipe = struct {
                 )) };
             };
             try text.writer().print("request {d} .{s}\n", .{ index + 1, name });
-            try answer_text(&text, "first", answered.first);
-            if (answered.second) |second| try answer_text(&text, "second", second);
+            const class: FailureKept =
+                if (std.mem.eql(u8, name, pipe.app.throws)) .unsaid else .said;
+            try answer_text(&text, "first", answered.first, class);
+            if (answered.second) |second| try answer_text(&text, "second", second, class);
         }
         if (try process.end()) |words| return .{ .verdict = .not_met, .words = words };
         // Tests that left an action out would pass whatever it did.
         for (asked, 0..) |was, index| assert(was == pipe.action_drawn(index));
 
-        const kept = try pipe.kept_read(kept_answers, text.items);
+        const kept = try pipe.kept_read(kept_answers, text.items, .keep);
         const line = line_differs(text.items, kept) orelse return .{
             .verdict = .met,
             .words = print(arena, "{d} requests of the kit's own seed get the answers the kit " ++
@@ -568,9 +632,14 @@ const Pipe = struct {
     /// A file the kit keeps of its app, in `app/`: written from this run
     /// when the run is one that keeps (`keep_write`), then read. A kit that
     /// keeps none has nothing to hold an adapter to, and is the kit's fault.
-    fn kept_read(pipe: *Pipe, name: []const u8, made: []const u8) ![]const u8 {
+    fn kept_read(
+        pipe: *Pipe,
+        name: []const u8,
+        made: []const u8,
+        write: KeptWrite,
+    ) ![]const u8 {
         const path = try std.fs.path.join(pipe.arena, &.{ pipe.options.kit, "app", name });
-        if (pipe.options.keep_write) {
+        if (pipe.options.keep_write and write == .keep) {
             try std.fs.cwd().writeFile(.{ .sub_path = path, .data = made });
         }
         const kept = std.fs.cwd().readFileAlloc(pipe.arena, path, forms.file_size_max) catch |err| {
@@ -1185,6 +1254,27 @@ const Pipe = struct {
     fn copy_build(pipe: *Pipe, log_prefix: []const u8) !?[]const u8 {
         const options = pipe.options;
         const arena = pipe.arena;
+        const build = try std.fs.path.join(arena, &.{ pipe.copy, build_folder });
+        if (try pipe.copy_scan(log_prefix)) |scan_log| return scan_log;
+        if (try pipe.manifest_refusal(build)) |words| {
+            pipe.build_words = words;
+            return print(arena, "{s}scan", .{log_prefix});
+        }
+        if (options.adapter.app.build.len > 0) {
+            const build_log = print(arena, "{s}build", .{log_prefix});
+            if (try pipe.command(options.adapter.app.build, build_log, build_limit_s)) |words| {
+                pipe.build_words = print(arena, "the app's build command failed: {s}", .{words});
+                return build_log;
+            }
+        }
+        return null;
+    }
+
+    /// The first step of `copy_build`: `pipe.copy` read by the scanner. Null,
+    /// or the name of its log and the words, as there.
+    fn copy_scan(pipe: *Pipe, log_prefix: []const u8) !?[]const u8 {
+        const options = pipe.options;
+        const arena = pipe.arena;
         const shared = try std.fs.path.join(arena, &.{ options.kit, "app" });
         const build = try std.fs.path.join(arena, &.{ pipe.copy, build_folder });
         try std.fs.cwd().makePath(build);
@@ -1210,17 +1300,6 @@ const Pipe = struct {
             pipe.build_words = print(arena, "the build refuses the adapter's copy of the " ++
                 "app: {s}", .{words});
             return scan_log;
-        }
-        if (try pipe.manifest_refusal(build)) |words| {
-            pipe.build_words = words;
-            return scan_log;
-        }
-        if (options.adapter.app.build.len > 0) {
-            const build_log = print(arena, "{s}build", .{log_prefix});
-            if (try pipe.command(options.adapter.app.build, build_log, build_limit_s)) |words| {
-                pipe.build_words = print(arena, "the app's build command failed: {s}", .{words});
-                return build_log;
-            }
         }
         return null;
     }
@@ -2656,13 +2735,28 @@ const behaviour_seed = 0x6b69_7473;
 const behaviour_requests = 64;
 const kept_answers = "answers.txt";
 const kept_project = "project.txt";
+const kept_project_without = "project_without_leave_behind.txt";
+
+/// Whether a run that keeps (`Options.keep_write`) writes this file too.
+const KeptWrite = enum { keep, compare };
+
+/// Whether a failure is kept with its class.
+const FailureKept = enum { said, unsaid };
 
 /// One answer as the kit keeps it: a line of text, each byte that is not
 /// a printable character written `\xNN`, and a backslash doubled.
-fn answer_text(text: *std.ArrayList(u8), which: []const u8, answer: []const u8) !void {
+fn answer_text(
+    text: *std.ArrayList(u8),
+    which: []const u8,
+    answer: []const u8,
+    class: FailureKept,
+) !void {
     try text.writer().print("  {s}: ", .{which});
     if (answer.len >= 2 and answer[0] == flag_failure) {
-        try text.writer().print("failed, class {d}\n", .{answer[1]});
+        switch (class) {
+            .said => try text.writer().print("failed, class {d}\n", .{answer[1]}),
+            .unsaid => try text.appendSlice("failed\n"),
+        }
         return;
     }
     for (answer) |byte| {
@@ -2715,10 +2809,12 @@ test "kit: an answer is kept as text, and a difference names its line" {
     defer arena_state.deinit();
 
     var text = std.ArrayList(u8).init(arena_state.allocator());
-    try answer_text(&text, "first", "\x00ok\\<p>\xff");
-    try answer_text(&text, "second", &.{ flag_failure, 2, 'w', 'h', 'y' });
+    try answer_text(&text, "first", "\x00ok\\<p>\xff", .unsaid);
+    try answer_text(&text, "second", &.{ flag_failure, 2, 'w', 'h', 'y' }, .said);
+    try answer_text(&text, "second", &.{ flag_failure, 2, 'w', 'h', 'y' }, .unsaid);
     try std.testing.expectEqualStrings(
-        "  first: \\x00ok\\\\<p>\\xff\n  second: failed, class 2\n",
+        "  first: \\x00ok\\\\<p>\\xff\n  second: failed, class 2\n" ++
+            "  second: failed\n",
         text.items,
     );
 

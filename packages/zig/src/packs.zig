@@ -40,7 +40,7 @@ const prefix = "/engine-pack/";
 pub fn shape(name: []const u8, kind_digits: bool) ?Pack {
     const kind_at = prefix.len + 1 + 12 + 1 + 32 + 1 + 8 + 1 + 32 + 1;
     if (name.len < kind_at + 3 or name.len > kind_at + 4) return null;
-    comptime assert(kind_at + 4 == protocol.pack_name_max);
+    comptime assert(kind_at + 4 == protocol.pack_limits.name_max);
     if (!std.mem.startsWith(u8, name, prefix)) return null;
     var at: usize = prefix.len;
     if (name[at] != 'p' and name[at] != 'v') return null;
@@ -78,7 +78,7 @@ pub fn section_check(section: []const u8) bool {
     while (names.pos < section.len) : (count += 1) {
         const size = section[names.pos];
         const left = section.len - names.pos - 1;
-        if (size == 0 or size > protocol.pack_name_max or size > left) {
+        if (size == 0 or size > protocol.pack_limits.name_max or size > left) {
             memory.refuse(.call_unreadable, "the CALL's packed files: a name of {d} bytes, " ++
                 "{d} left", .{ size, left });
             return false;
@@ -90,9 +90,9 @@ pub fn section_check(section: []const u8) bool {
             return false;
         }
     }
-    if (count > protocol.pack_fields_max) {
+    if (count > protocol.pack_limits.fields_max) {
         memory.refuse(.call_unreadable, "the CALL's packed files: {d} names; the most is {d}", .{
-            count, protocol.pack_fields_max,
+            count, protocol.pack_limits.fields_max,
         });
         return false;
     }
@@ -189,10 +189,11 @@ pub const pack = struct {
         while (names.next()) |before| {
             if (std.mem.eql(u8, before, name)) return;
         }
-        if (memory.deletes_count == protocol.pack_deletes_max) {
+        const most = protocol.pack_limits.deletes_max;
+        if (memory.deletes_count == most) {
             return memory.refuse(.limit, "t.pack.delete: a handle deletes at most {d} files " ++
                 "(pack_deletes_max). Delete the rest in further runs: a cron that takes {d} " ++
-                "rows at a time", .{ protocol.pack_deletes_max, protocol.pack_deletes_max });
+                "rows at a time", .{ most, most });
         }
         memory.deletes[memory.deletes_used] = @intCast(name.len);
         const target = memory.deletes[memory.deletes_used + 1 ..][0..name.len];

@@ -70,10 +70,10 @@ pub fn failure(frame: *Frame, class: wire.FailureClass, place: []const u8, text:
 
 /// `[decline: u8][operation: u16 BE][id_len: u16 BE][id]`: which route
 /// turned the request away, or zero when no route is for it, and the id
-/// it gave when that is none. A Zig route returns a message or null, so
-/// `returned_nothing` never happens.
+/// it gave when that is none. `returned_nothing` is written like the
+/// others and is no Zig route's: one with a path that returns nothing does
+/// not compile.
 pub fn route_declined(frame: *Frame, declined: wire.RouteDeclined) void {
-    assert(declined.decline != .returned_nothing);
     assert((declined.operation == 0) == (declined.decline == .no_match));
     assert((declined.text.len > 0) == (declined.decline == .id_malformed));
     assert(declined.text.len <= wire.declined_id_max);

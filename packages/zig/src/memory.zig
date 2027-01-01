@@ -59,7 +59,7 @@ pub const dispatches_size = wire.dispatches_per_handle_max *
 
 /// The bytes for the names of the files one handle deletes, as its
 /// answer carries them: `[name_len: u8][name]` each.
-pub const deletes_size = protocol.pack_deletes_max * (1 + protocol.pack_name_max);
+pub const deletes_size = protocol.pack_limits.deletes_max * (1 + protocol.pack_limits.name_max);
 
 /// The most bytes the values of one worker's run take of the machine:
 /// its data, and the rows of every query it asked, which live until it

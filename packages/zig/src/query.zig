@@ -29,6 +29,15 @@ pub fn text_utf8(bytes: []const u8) []const u8 {
     return std.fmt.bufPrint(text, "{}", .{std.unicode.fmtUtf8(bytes)}) catch unreachable;
 }
 
+/// A request's target: its path, and what is after its first `?`, empty
+/// when there is none.
+pub fn target_split(target: []const u8) struct { path: []const u8, query: []const u8 } {
+    const at = std.mem.indexOfScalar(u8, target, '?') orelse {
+        return .{ .path = target, .query = "" };
+    };
+    return .{ .path = target[0..at], .query = target[at + 1 ..] };
+}
+
 /// The value of the first part of `query` (what is after the target's
 /// first `?`) named `name`, decoded; null when there is none, or when it
 /// was refused.

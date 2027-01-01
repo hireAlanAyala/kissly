@@ -7,6 +7,7 @@
 //! its own, held to `packages/vectors`: one that wrote them with the
 //! server's functions would agree with the server whatever either said.
 
+const pack_fields = @import("dte/pack_fields.zig");
 const http_response = @import("dte/http_response.zig");
 const project = @import("dte/project.zig");
 
@@ -23,12 +24,15 @@ pub const RouteType = project.RouteType;
 
 /// The most bytes of markup one answer carries.
 pub const page_max = http_response.answer_page_max;
-/// Packed files: the most of them a call's data names, the most a handle
-/// deletes, and the most bytes of a name and of the name one is saved
-/// under.
-pub const pack_fields_max = @import("dte/pack_fields.zig").fields_max;
-pub const pack_deletes_max = @import("dte/pack_fields.zig").deletes_max;
-pub const pack_name_max = @import("dte/pack_name.zig").name_size_max;
-pub const pack_download_max = @import("dte/pack_store.zig").download_size_max;
+/// The limits of packed files: the most fields of an action's data that are
+/// one, the most bytes of one's name, the most a handle deletes, and the
+/// most bytes of the name one is saved under.
+pub const pack_limits = struct {
+    pub const fields_max = pack_fields.fields_max;
+    pub const deletes_max = pack_fields.deletes_max;
+    pub const name_max = @import("dte/pack_name.zig").name_size_max;
+    pub const download_max = @import("dte/pack_store.zig").download_size_max;
+};
+
 /// The deepest the JSON of a render's item may nest.
 pub const json_depth_max = @import("dte/json_validate.zig").depth_max;

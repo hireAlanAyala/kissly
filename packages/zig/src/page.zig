@@ -209,9 +209,9 @@ fn download_read(shown: anytype) ?[]const u8 {
     if (download.len == 0) {
         memory.refuse(.threw, "page.pack: download is empty; it is the name the file is " ++
             "saved under, or left out for a file that is shown", .{});
-    } else if (download.len > protocol.pack_download_max) {
+    } else if (download.len > protocol.pack_limits.download_max) {
         memory.refuse(.limit, "page.pack: download is {d} bytes; the most is {d} " ++
-            "(pack_download_max)", .{ download.len, protocol.pack_download_max });
+            "(pack_download_max)", .{ download.len, protocol.pack_limits.download_max });
     } else if (!std.unicode.utf8ValidateSlice(download)) {
         memory.refuse(.threw, "page.pack: download is not UTF-8", .{});
     } else for (download) |byte| switch (byte) {

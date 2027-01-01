@@ -22,6 +22,7 @@ const project = @import("project");
 const protocol = @import("protocol");
 
 const action_check = @import("action_check.zig");
+const call_args = @import("call.zig");
 const context = @import("context.zig");
 const encode = @import("encode.zig");
 const json = @import("json.zig");
@@ -34,6 +35,7 @@ const storage = @import("storage.zig");
 
 const wire = protocol.wire;
 const Frame = encode.Frame;
+const Taker = call_args.Taker;
 
 const routes = project.routes(protocol.RouteType(project.Operation));
 
@@ -250,7 +252,6 @@ pub fn AdapterType(comptime actions: type) type {
         /// reads, and their rows.
         const Whole = struct { operation: u16, params: []const u8, rows: Rows };
 
-        /// `[method: u8][path_len: u16 BE][path][body_len: u16 BE][body]`.
         fn route_prefetch(
             request_id: u64,
             asked: *const wire.OperationContext,
@@ -258,11 +259,13 @@ pub fn AdapterType(comptime actions: type) type {
             frame: *Frame,
             running: *?Running,
         ) void {
-            const method = taker.take(1)[0];
-            const target = taker.sized();
-            const body = taker.sized();
+            const args = call_args.RoutePrefetch.read(taker);
             if (!taker.finished("route_prefetch")) return;
-            const request: Request = .{ .method = method, .target = target, .body = body };
+            const request: Request = .{
+                .method = args.method,
+                .target = args.target,
+                .body = args.body,
+            };
             route_run("route_prefetch", request_id, asked, &request, null, frame, running);
         }
 
@@ -283,13 +286,12 @@ pub fn AdapterType(comptime actions: type) type {
                     call, request.method,
                 });
             };
-            const target = query_reader.text_utf8(request.target);
+            const whole_target = query_reader.text_utf8(request.target);
             const body = query_reader.text_utf8(request.body);
             if (memory.refused() != null) return;
 
-            const query_at = std.mem.indexOfScalar(u8, target, '?');
-            const path = target[0 .. query_at orelse target.len];
-            const query = if (query_at) |at| target[at + 1 ..] else "";
+            const target = query_reader.target_split(whole_target);
+            const path, const query = .{ target.path, target.query };
             @setEvalBranchQuota(branches_max);
             const found = protocol.route_table.find(routes, method, path) orelse {
                 // The server found the action by the address: a table that
@@ -455,9 +457,8 @@ pub fn AdapterType(comptime actions: type) type {
         // The handle and the render, given the rows
         // -------------------------------------------------------------
 
-        /// `[operation: u16 BE][id: 16 LE][route_len: u16 BE][method: u8,
-        /// path][params_len: u16 BE][params][body_len: u16 BE][body]
-        /// [packs_len: u16 BE][packs][row_set_count: u8][row_sets]`.
+        /// What `call_args.HandleRender` reads, then
+        /// `[row_set_count: u8][row_sets]`.
         fn handle_render(
             request_id: u64,
             asked: *const wire.OperationContext,
@@ -465,12 +466,10 @@ pub fn AdapterType(comptime actions: type) type {
             frame: *Frame,
             running: *?Running,
         ) void {
-            const operation = std.mem.readInt(u16, taker.take(2)[0..2], .big);
-            const id = std.mem.readInt(u128, taker.take(16)[0..16], .little);
-            const route = taker.sized();
-            const params = taker.sized();
-            const body = taker.sized();
-            const packs = taker.sized();
+            const args = call_args.HandleRender.read(taker);
+            const operation, const id = .{ args.operation, args.id };
+            const route, const params, const body = .{ args.route, args.params, args.body };
+            const packs = args.packs;
             if (taker.short) {
                 return memory.refuse(.call_unreadable, "handle_render: the CALL ends inside " ++
                     "its args", .{});
@@ -790,48 +789,3 @@ comptime {
         }
     }
 }
-
-/// Takes a CALL's args apart, in order. Past their end it gives zeros and
-/// remembers it, and the caller refuses the CALL once.
-const Taker = struct {
-    bytes: []const u8,
-    pos: usize,
-    short: bool = false,
-
-    /// The longest `take` of a fixed size: an id's.
-    const zeros: [16]u8 = @splat(0);
-
-    fn take(taker: *Taker, comptime size: usize) []const u8 {
-        comptime assert(size <= zeros.len);
-        assert(taker.pos <= taker.bytes.len);
-        if (taker.short or taker.bytes.len - taker.pos < size) {
-            taker.short = true;
-            return zeros[0..size];
-        }
-        const taken = taker.bytes[taker.pos..][0..size];
-        taker.pos += size;
-        return taken;
-    }
-
-    /// `[len: u16 BE][bytes]`.
-    fn sized(taker: *Taker) []const u8 {
-        const size = std.mem.readInt(u16, taker.take(2)[0..2], .big);
-        if (taker.short or taker.bytes.len - taker.pos < size) {
-            taker.short = true;
-            return "";
-        }
-        const taken = taker.bytes[taker.pos..][0..size];
-        taker.pos += size;
-        return taken;
-    }
-
-    /// Whether the args were all there and nothing is after them; refused
-    /// when not.
-    fn finished(taker: *const Taker, call: []const u8) bool {
-        if (!taker.short and taker.pos == taker.bytes.len) return true;
-        memory.refuse(.call_unreadable, "{s}: its args of {d} bytes are not one request's", .{
-            call, taker.bytes.len,
-        });
-        return false;
-    }
-};
