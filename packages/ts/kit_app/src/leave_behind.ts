@@ -52,6 +52,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   db.execute(
     "INSERT INTO notes (id, visitor, name, pinned, parent, added_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
     [ctx.random.id("found"), ctx.visitor, before, false, null, ctx.now],
+    {},
   );
   return "ok";
 }

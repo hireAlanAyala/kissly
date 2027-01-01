@@ -94,7 +94,7 @@ const archive_item_source =
     \\
     \\// [handle] .archive_item
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
-    \\  db.execute("DELETE FROM items WHERE id = ?1", [ctx.data.id]).expectRows(1);
+    \\  db.execute("DELETE FROM items WHERE id = ?1", [ctx.data.id], { rows: 1 });
     \\  return { status: "archived", keep: true };
     \\}
     \\
@@ -274,7 +274,7 @@ const clock_item_source =
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
     \\  const clock = ctx.prefetched.clock as { now: number };
     \\  const name = `clock-${clock.now}-${ctx.now}`;
-    \\  db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", [ctx.id, name]);
+    \\  db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", [ctx.id, name], {});
     \\  return "ok";
     \\}
     \\
@@ -437,12 +437,12 @@ const stamp_item_source =
     \\  if (ctx.data.types) {
     \\    db.execute(
     \\      "UPDATE items SET name = 'types:' || ?1 || ':' || ?2 || ':' || ?3 WHERE id = ?4",
-    \\      [2.5, true, ctx.data.name, ctx.id],
-    \\    ).expectRows(1);
+    \\      [2.5, true, ctx.data.name, ctx.id], { rows: 1 },
+    \\    );
     \\    return "ok";
     \\  }
     \\  const seen = `done:${JSON.stringify(ctx.data)}`;
-    \\  db.execute("UPDATE items SET name = ?1 WHERE id = ?2", [seen, ctx.id]).expectRows(1);
+    \\  db.execute("UPDATE items SET name = ?1 WHERE id = ?2", [seen, ctx.id], { rows: 1 });
     \\  return "ok";
     \\}
     \\
@@ -454,7 +454,7 @@ const stamp_item_source =
     \\  const failure = ctx.data as WorkerFailure<{ mode?: string }>;
     \\  const name = failure.data.mode === "query" ? `reason:${failure.reason}`
     \\    : `failed:${failure.ended}:${failure.data.mode || "stamp"}`;
-    \\  db.execute("UPDATE items SET name = ?1 WHERE id = ?2", [name, ctx.id]).expectRows(1);
+    \\  db.execute("UPDATE items SET name = ?1 WHERE id = ?2", [name, ctx.id], { rows: 1 });
     \\  return "ok";
     \\}
     \\
@@ -538,7 +538,7 @@ const stamp_late_source =
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
     \\  const failure = ctx.data as WorkerFailure;
     \\  const name = `late:${failure.ended}`;
-    \\  db.execute("UPDATE items SET name = ?1 WHERE id = ?2", [name, ctx.id]).expectRows(1);
+    \\  db.execute("UPDATE items SET name = ?1 WHERE id = ?2", [name, ctx.id], { rows: 1 });
     \\  return "ok";
     \\}
     \\
@@ -578,7 +578,7 @@ const big_page_source =
     \\// [handle] .big_page
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
     \\  db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", [ctx.data.id,
-    \\    "big-page-" + ctx.data.size]);
+    \\    "big-page-" + ctx.data.size], {});
     \\  return "ok";
     \\}
     \\
@@ -610,7 +610,7 @@ const store_long_source =
     \\// [handle] .store_long
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
     \\  const name = "t".repeat(ctx.data.size);
-    \\  db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", [ctx.data.id, name]);
+    \\  db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", [ctx.data.id, name], {});
     \\  return "ok";
     \\}
     \\
@@ -729,7 +729,7 @@ const tick_items_source =
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
     \\  const id = ctx.now.toString(16).padStart(32, "0");
     \\  const name = `tick-${ctx.prefetched.clock.before + 1000}-${ctx.now}`;
-    \\  db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", [id, name]);
+    \\  db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", [id, name], {});
     \\  worker.stamp_item(id, { suffix: "-cron" });
     \\  return "ok";
     \\}
@@ -756,7 +756,8 @@ const tick_items_refusal_refused_source = tick_items_refusal_refused: {
 /// The cron's write an UPDATE that does not say its rows: it can change
 /// none, so the build refuses it at the call.
 const tick_items_rows_refused_source = tick_items_rows_refused: {
-    const accepted = "db.execute(\"INSERT INTO items (id, name) VALUES (?1, ?2)\", [id, name]);";
+    const accepted = "db.execute(\"INSERT INTO items (id, name) VALUES (?1, ?2)\", " ++
+        "[id, name], {});";
     const at = std.mem.indexOf(u8, tick_items_source, accepted).?;
     break :tick_items_rows_refused tick_items_source[0..at] ++
         "db.execute(\"UPDATE items SET name = ?2 WHERE id = ?1\", [id, name]);" ++
@@ -766,10 +767,12 @@ const tick_items_rows_refused_source = tick_items_rows_refused: {
 /// The cron's write with its SQL joined from two strings: not written
 /// out at the call, so the build refuses it at the SQL.
 const tick_items_sql_refused_source = tick_items_sql_refused: {
-    const accepted = "db.execute(\"INSERT INTO items (id, name) VALUES (?1, ?2)\", [id, name]);";
+    const accepted = "db.execute(\"INSERT INTO items (id, name) VALUES (?1, ?2)\", " ++
+        "[id, name], {});";
     const at = std.mem.indexOf(u8, tick_items_source, accepted).?;
     break :tick_items_sql_refused tick_items_source[0..at] ++
-        "db.execute(\"INSERT INTO items (id, name) \" + \"VALUES (?1, ?2)\", [id, name]);" ++
+        "db.execute(\"INSERT INTO items (id, name) \" + \"VALUES (?1, ?2)\", " ++
+        "[id, name], {});" ++
         tick_items_source[at + accepted.len ..];
 };
 
@@ -2726,9 +2729,12 @@ test "example shop: an order is checked before it is placed" {
             answer.response.body,
         );
     }
-    // Not JSON: `route` throws, and the request fails with nothing applied.
+    // Not JSON: `route` turns it away as it does the wrong shape.
     const malformed = try dev.request_with_cookie(.POST, "/orders", "{\"id\":", cookie);
-    try malformed.response.expect_failure(.failed);
+    try std.testing.expectEqualStrings(
+        "invalid request\ncreate_order: " ++ declined ++ "\n",
+        malformed.response.body,
+    );
     try dev.wait_until_body(.GET, inventory_path, "<div class=\"inventory\">2</div>");
 
     // Eleven products: more than one handle may write. Said, not failed.

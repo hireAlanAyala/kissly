@@ -23,5 +23,5 @@ export const {
   pageMake,
   pagePushUnchecked,
   pageSeal,
-  value,
+  signalValue,
 } = await import('../../ts/src/items.ts')

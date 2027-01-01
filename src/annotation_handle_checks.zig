@@ -896,6 +896,9 @@ pub const Branch = union(enum) {
         keep: ?Span = null,
         /// The object's own `session`, when it has one (`get_writes`).
         session: ?Span = null,
+        /// The first of the object's own fields that is none of
+        /// `status`, `keep` and `session` (`handle_statuses` refuses it).
+        unknown: ?Span = null,
     },
     refused: struct { kind: Kind, at: Span },
 };
@@ -1023,6 +1026,15 @@ fn top_level_find(content: []const u8, part: Span, char: u8, other: u8) ?usize {
             pos = skip_string_literal(content[0..part.end], pos);
             continue;
         }
+        // An apostrophe or a comma in a comment is neither. The files of
+        // a sidecar's language alone are read here.
+        if (at == '/') {
+            const past = sql.space_skip(content, pos, part.end, "//");
+            if (past > pos) {
+                pos = past;
+                continue;
+            }
+        }
         if (at == '(' or at == '[' or at == '{') depth += 1;
         if ((at == ')' or at == ']' or at == '}') and depth > 0) depth -= 1;
         if (at == '?' and pos + 1 < part.end and
@@ -1072,13 +1084,17 @@ fn string_status(content: []const u8, part: Span) Branch {
 
 /// An object literal that is all of `part`: its own `status:`, which is
 /// a string literal, and its own `keep: true` and `session`, if it has
-/// them.
+/// them, and the first field it names that is none of the three. A
+/// field it does not name where the build reads (a spread, a key in
+/// quotes or in brackets) is the SDK's to refuse, when the handle
+/// returns (`answerFieldsCheck`, answer.ts).
 fn object_status(content: []const u8, part: Span) Branch {
     assert(content[part.start] == '{');
     assert(content[part.end - 1] == '}');
     var status: ?Span = null;
     var keep: ?Span = null;
     var session: ?Span = null;
+    var unknown: ?Span = null;
     var entries = EntryIterator{ .content = content, .pos = part.start + 1, .end = part.end - 1 };
     while (entries.next()) |entry| {
         const key = entry.key orelse continue;
@@ -1090,6 +1106,8 @@ fn object_status(content: []const u8, part: Span) Branch {
             if (std.mem.eql(u8, value.text(content), "true")) keep = key;
         } else if (std.mem.eql(u8, key_text, "session")) {
             session = key;
+        } else if (unknown == null) {
+            unknown = key;
         }
     }
     const value = expression_trim(content, status orelse
@@ -1100,6 +1118,7 @@ fn object_status(content: []const u8, part: Span) Branch {
         if (branch == .status) {
             branch.status.keep = keep;
             branch.status.session = session;
+            branch.status.unknown = unknown;
         }
         return branch;
     }
@@ -1161,7 +1180,9 @@ const EntryIterator = struct {
 /// The statuses a sidecar handle returns, read from its own returns,
 /// with `ok`, which every handle may return (an annotation with no
 /// function answers it). Each return that is not a literal status, or
-/// is one spelled wrong, is refused in `diagnostics`, under `handle`.
+/// is one spelled wrong, is refused in `diagnostics`, under `handle`;
+/// and so is a field of a returned object that is not the answer's
+/// (`handle_answer_field_unknown`), whose status counts all the same.
 pub fn handle_statuses(
     diagnostics: *Diagnostics,
     handle: Annotation,
@@ -1173,7 +1194,15 @@ pub fn handle_statuses(
     for (code.returns.items) |returned| {
         var branches = BranchIterator.init(content, returned);
         while (branches.next()) |branch| switch (branch) {
-            .status => |status| statuses.add(status.name.text(content)),
+            .status => |status| {
+                statuses.add(status.name.text(content));
+                if (status.unknown) |unknown| diagnostics.add(diagnostic.make(
+                    .handle_answer_field_unknown,
+                    handle.file_index,
+                    unknown,
+                    .{ .annotation = handle.span, .name = unknown.text(content) },
+                ));
+            },
             .refused => |refused| diagnostics.add(diagnostic.make(
                 refused.kind,
                 handle.file_index,
@@ -1314,20 +1343,23 @@ pub fn return_missing_check(
 // Every write that can miss says its rows
 //
 // A write whose SQL can change no row, or more than one, says how many
-// it expects: it ends with `.expectRows(n)`, `n` a whole number written
-// out, or `.expectRows("any")`. Only an INSERT of one row with no
-// conflict clause makes exactly one row or fails, and needs none; which
-// forms need one, from SQLite's own counts, is `annotation_sql.rows_form`.
-// The server compares SQLite's count of the rows the statement changed
-// (`storage.zig`, `execute_raw`). The SQL is read as the SDK sends it,
-// in any quote (`annotation_sql.literal_read`). A write whose SQL is not
-// written out at the call is refused for that (`sql_not_literal`), and
-// a REPLACE for what it deletes (`write_replace`), not here.
+// it expects in its options, the third argument: `{ rows: n }`, `n` a
+// whole number written out, or `{ rows: "any" }`. Only an INSERT of one
+// row with no conflict clause makes exactly one row or fails, and needs
+// none; which forms need one, from SQLite's own counts, is
+// `annotation_sql.rows_form`. The server compares SQLite's count of the
+// rows the statement changed (`storage.zig`, `execute_raw`). The SQL is
+// read as the SDK sends it, in any quote (`annotation_sql.literal_read`).
+// A write whose SQL is not written out at the call is refused for that
+// (`sql_not_literal`), and a REPLACE for what it deletes
+// (`write_replace`), not here; one whose options are left out, or whose
+// rows are said after the call, by the check of a call's shape
+// (`annotation_call_shape.zig`).
 // =====================================================================
 
-/// Each `db.execute` whose SQL can miss and that does not say its rows,
-/// refused at the call, naming the statement's form; and each
-/// `.expectRows` whose count is not written out, refused at the count.
+/// Each `db.execute` whose SQL can miss and whose options do not say
+/// its rows, refused at the options, naming the statement's form; and
+/// each `rows` whose count is not written out, refused at the count.
 pub fn write_rows_check(
     diagnostics: *Diagnostics,
     handle: Annotation,
@@ -1342,10 +1374,8 @@ pub fn write_rows_check(
         const call = write_call_read(content, write.call, body.end, line_comment, &buffer) orelse
             continue;
         const form = sql.rows_form(sql.statement_read(call.sql)) orelse continue;
-        const at: Span = if (call.rows) |rows|
-            rows_refused(content, rows) orelse continue
-        else
-            write.call;
+        const options = call.options orelse continue;
+        const at = rows_refused(content, options, line_comment) orelse continue;
         assert(form.len > 0);
         diagnostics.add(diagnostic.make(.write_rows_unstated, handle.file_index, at, .{
             .annotation = handle.span,
@@ -1355,9 +1385,9 @@ pub fn write_rows_check(
 }
 
 /// A write call as the check reads it: its SQL, when one literal is its
-/// first argument, and the count of `.expectRows(...)` after its
-/// closing parenthesis.
-const WriteCall = struct { sql: []const u8, rows: ?Span };
+/// first argument, and its options, the third; null when it has two
+/// arguments, or one.
+const WriteCall = struct { sql: []const u8, options: ?Span };
 
 fn write_call_read(
     content: []const u8,
@@ -1377,31 +1407,72 @@ fn write_call_read(
     // SQL that is not one literal is refused as that (`sql_not_literal`).
     const literal = sql.literal_read(content, pos, end, buffer) catch return null;
     const close = skip_balanced(content[0..end], open, '(', ')') orelse return null;
-    const after = sql.space_skip(content, close, end, line_comment);
-    const method = ".expectRows";
-    if (!std.mem.startsWith(u8, content[after..end], method)) {
-        return .{ .sql = literal.text, .rows = null };
-    }
-    const rows_open = sql.space_skip(content, after + method.len, end, line_comment);
-    if (rows_open == end or content[rows_open] != '(') {
-        return .{ .sql = literal.text, .rows = null };
-    }
-    const rows_close = skip_balanced(content[0..end], rows_open, '(', ')') orelse
-        return .{ .sql = literal.text, .rows = null };
-    return .{ .sql = literal.text, .rows = expression_trim(content, .{
-        .start = @intCast(rows_open + 1),
-        .end = @intCast(rows_close - 1),
-    }) };
+    const inside: Span = .{ .start = @intCast(open + 1), .end = @intCast(close - 1) };
+    const none: WriteCall = .{ .sql = literal.text, .options = null };
+    const first = top_level_find(content, inside, ',', 0) orelse return none;
+    const after_first: Span = .{ .start = @intCast(first + 1), .end = inside.end };
+    const second = top_level_find(content, after_first, ',', 0) orelse return none;
+    const options = value_read(content, second + 1, inside.end, line_comment);
+    // `db.execute(sql, [id],)`: a comma with nothing after it.
+    if (options.start == options.end) return none;
+    return .{ .sql = literal.text, .options = options };
 }
 
-/// The count `.expectRows` was given, when it is not a whole number
-/// written out or `"any"`: where to refuse it. Null when it is one.
-fn rows_refused(content: []const u8, rows: Span) ?Span {
-    const text = rows.text(content);
-    if (text.len == 0) return rows;
-    if (std.mem.eql(u8, text, "\"any\"") or std.mem.eql(u8, text, "'any'")) return null;
-    if (text.len > 10) return rows;
-    for (text) |char| if (!std.ascii.isDigit(char)) return rows;
-    _ = std.fmt.parseInt(u32, text, 10) catch return rows;
+/// The value from `from` to the next comma or `end`, without the
+/// comments before and after it. One with a comment inside, but in an
+/// object or a string, is given whole.
+fn value_read(content: []const u8, from: usize, end: usize, line_comment: []const u8) Span {
+    const start = sql.space_skip(content, from, end, line_comment);
+    const rest: Span = .{ .start = @intCast(start), .end = @intCast(end) };
+    const stop = top_level_find(content, rest, ',', 0) orelse end;
+    if (start == stop) return .{ .start = rest.start, .end = rest.start };
+    const past = switch (content[start]) {
+        '{' => skip_balanced(content[0..stop], start, '{', '}') orelse stop,
+        '"', '\'', '`' => skip_string_literal(content[0..stop], start),
+        else => past: {
+            var pos = start;
+            while (pos < stop and std.ascii.isAlphanumeric(content[pos])) pos += 1;
+            break :past pos;
+        },
+    };
+    if (sql.space_skip(content, past, stop, line_comment) == stop) {
+        return .{ .start = rest.start, .end = @intCast(past) };
+    }
+    return expression_trim(content, .{ .start = rest.start, .end = @intCast(stop) });
+}
+
+/// Where the options of a write that can miss are refused: at the
+/// options when they do not say `rows` first (`{}`, another word, a
+/// name the build cannot read), at the count when it is not a whole
+/// number written out or `"any"`. Null when they say it.
+fn rows_refused(content: []const u8, options: Span, line_comment: []const u8) ?Span {
+    const text = options.text(content);
+    assert(text.len > 0);
+    if (text[0] != '{' or text[text.len - 1] != '}') return options;
+    const end = options.end - 1;
+    const start = sql.space_skip(content, options.start + 1, end, line_comment);
+    const inside: Span = .{ .start = @intCast(start), .end = end };
+    const colon = top_level_find(content, inside, ':', 0) orelse return options;
+    const word = std.mem.trim(u8, content[inside.start..colon], " \t\r\n\"'");
+    if (!std.mem.eql(u8, word, "rows")) return options;
+    const rows = value_read(content, colon + 1, end, line_comment);
+    const count = rows.text(content);
+    if (count.len == 0) return rows_at(rows, options);
+    // `rows` is a write's one option: what follows it (`...given`, a
+    // second `rows`) could say another count than the one read here.
+    var after = sql.space_skip(content, rows.end, end, line_comment);
+    if (after < end and content[after] == ',') {
+        after = sql.space_skip(content, after + 1, end, line_comment);
+    }
+    if (after < end) return options;
+    if (std.mem.eql(u8, count, "\"any\"") or std.mem.eql(u8, count, "'any'")) return null;
+    if (count.len > 10) return rows;
+    for (count) |char| if (!std.ascii.isDigit(char)) return rows;
+    _ = std.fmt.parseInt(u32, count, 10) catch return rows;
     return null;
+}
+
+/// A count with nothing in it has no place of its own.
+fn rows_at(rows: Span, options: Span) Span {
+    return if (rows.start < rows.end) rows else options;
 }

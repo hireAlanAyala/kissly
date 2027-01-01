@@ -118,7 +118,6 @@ test "render: a switch on the status covers its cases" {
         \\    case "ok": page.html("<p>Yes</p>", {}); return;
         \\    case 'not_found': { page.html("<p>No</p>", {}); return; }
         \\  }
-        \\  throw new Error("unreachable: " + ctx.status);
     , &.{});
     // Cases that fall through, a comment between, a type after the status.
     try test_body(

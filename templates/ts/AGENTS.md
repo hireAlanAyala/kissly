@@ -96,7 +96,7 @@ first, then speed, then ease of writing.
 // Never more goes back than was paid.
 assert(refund_cents >= 0);
 assert(refund_cents <= booking.paid_cents - booking.refunded_cents);
-db.execute("INSERT INTO refunds ...", [ctx.id, refund_cents]);
+db.execute("INSERT INTO refunds ...", [ctx.id, refund_cents], {});
 ```
 
 - Assert the rows you were given before you rely on them, and each amount,

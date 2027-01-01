@@ -10,6 +10,6 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 // [handle] .mail_failed
 export function handle(ctx: HandleContext, db: WriteDb): string {
   if (ctx.prefetched.mail?.state !== "sending") return "ok";
-  db.execute("UPDATE mails SET state = 'due' WHERE id = ?1", [ctx.id]).expectRows(1);
+  db.execute("UPDATE mails SET state = 'due' WHERE id = ?1", [ctx.id], { rows: 1 });
   return "ok";
 }

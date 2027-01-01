@@ -411,11 +411,18 @@ pub fn example_script(kind: Kind) ?Example {
             .at = "n;",
             .name = "n",
         },
-        .client_sig_encoder_required => .{
+        .client_sig_value_call => .{
             .path = ts,
-            .source = script("sig body = ${note.body};"),
-            .at = "${note.body}",
+            .source = script("sig body = ${value(note.body)};"),
+            .at = "${value(note.body)}",
             .name = "body",
+            .help_code = "sig body = ${note.body};",
+        },
+        .client_sig_value_type => .{
+            .path = ts,
+            .source = script("sig title = ${null};"),
+            .at = "null",
+            .name = "title",
         },
         .client_sig_not_a_value => .{
             .path = ts,

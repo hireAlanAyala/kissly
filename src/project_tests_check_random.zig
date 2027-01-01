@@ -44,7 +44,7 @@ const take_item =
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
     \\  if (!ctx.prefetched.item) return "not_found";
     \\  assert(ctx.prefetched.item.name !== "taken");
-    \\  db.execute("UPDATE items SET name = 'taken' WHERE id = ?1", [ctx.id]).expectRows(1);
+    \\  db.execute("UPDATE items SET name = 'taken' WHERE id = ?1", [ctx.id], { rows: 1 });
     \\  return "ok";
     \\}
     \\
@@ -164,8 +164,8 @@ const send_note =
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
     \\  db.execute(
     \\    "INSERT OR IGNORE INTO items (id, name, created_at) VALUES (?1, 'noting', ?2)",
-    \\    [ctx.id, ctx.now],
-    \\  ).expectRows("any");
+    \\    [ctx.id, ctx.now], { rows: "any" },
+    \\  );
     \\  worker.note(ctx.id, { text: String(ctx.data.text) });
     \\  return "ok";
     \\}
@@ -190,7 +190,7 @@ const send_note =
     \\
     \\// [handle] .noted
     \\export function noted(ctx: HandleContext, db: WriteDb): string {
-    \\  db.execute("UPDATE items SET name = 'noted' WHERE id = ?1", [ctx.id]).expectRows("any");
+    \\  db.execute("UPDATE items SET name = 'noted' WHERE id = ?1", [ctx.id], { rows: "any" });
     \\  return "ok";
     \\}
     \\
@@ -201,7 +201,7 @@ const send_note =
     \\
     \\// [handle] .note_lost
     \\export function note_lost(ctx: HandleContext, db: WriteDb): string {
-    \\  db.execute("UPDATE items SET name = 'lost' WHERE id = ?1", [ctx.id]).expectRows("any");
+    \\  db.execute("UPDATE items SET name = 'lost' WHERE id = ?1", [ctx.id], { rows: "any" });
     \\  return "ok";
     \\}
     \\
@@ -213,7 +213,7 @@ const send_note =
     \\// [handle] .note_failed
     \\export function note_failed(ctx: HandleContext, db: WriteDb): string {
     \\  assert(ctx.data.reason === "");
-    \\  db.execute("UPDATE items SET name = 'unsent' WHERE id = ?1", [ctx.id]).expectRows("any");
+    \\  db.execute("UPDATE items SET name = 'unsent' WHERE id = ?1", [ctx.id], { rows: "any" });
     \\  return "ok";
     \\}
     \\
@@ -616,8 +616,8 @@ const hold_source =
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
     \\  db.execute(
     \\    "INSERT OR IGNORE INTO items (id, name, created_at) VALUES (?1, 'asked', ?2)",
-    \\    [ctx.id, ctx.now],
-    \\  ).expectRows("any");
+    \\    [ctx.id, ctx.now], { rows: "any" },
+    \\  );
     \\  return "ok";
     \\}
     \\
@@ -643,7 +643,7 @@ const hold_source =
     \\  if (!item) return "not_found";
     \\  assert(item.name !== "held" || ctx.now < item.created_at);
     \\  if (item.name !== "held" || ctx.now >= item.created_at) return "over";
-    \\  db.execute("UPDATE items SET name = 'taken' WHERE id = ?1", [ctx.id]).expectRows(1);
+    \\  db.execute("UPDATE items SET name = 'taken' WHERE id = ?1", [ctx.id], { rows: 1 });
     \\  return "ok";
     \\}
     \\
@@ -654,7 +654,6 @@ const hold_source =
     \\    case "over": page.html("<p>Not held</p>", {}); return;
     \\    case "not_found": page.html("<p>Not asked for</p>", {}); return;
     \\  }
-    \\  throw new Error("unreachable: " + ctx.status);
     \\}
     \\
 ;
@@ -676,8 +675,8 @@ const hold_crons =
     \\export function give_holds(ctx: HandleContext, db: WriteDb): string {
     \\  db.execute(
     \\    "UPDATE items SET name = 'held', created_at = ?1 WHERE name = 'asked'",
-    \\    [ctx.now + 60_000],
-    \\  ).expectRows("any");
+    \\    [ctx.now + 60_000], { rows: "any" },
+    \\  );
     \\  return "ok";
     \\}
     \\
@@ -693,8 +692,8 @@ const hold_crons =
     \\export function end_holds(ctx: HandleContext, db: WriteDb): string {
     \\  db.execute(
     \\    "UPDATE items SET name = 'over' WHERE name = 'held' AND created_at <= ?1",
-    \\    [ctx.now],
-    \\  ).expectRows("any");
+    \\    [ctx.now], { rows: "any" },
+    \\  );
     \\  return "ok";
     \\}
     \\

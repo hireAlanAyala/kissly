@@ -151,7 +151,7 @@ branches that change these files are in (`../plans/database-guarantees.md`).
 
 | # | Guarantee | Take care elsewhere |
 |---|---|---|
-| 22 | `.expectRows(n)` counts the rows the statement matched | MySQL counts by default only those whose value changed |
+| 22 | A write's `{ rows: n }` counts the rows the statement matched | MySQL counts by default only those whose value changed |
 | 23 | A write that replaces a row in silence is refused | Each dialect has its own |
 | 24 | `UNIQUE`, `CHECK`, `NOT NULL` and `REFERENCES` are enforced, and the one broken is named | Checked at each statement and not put off to COMMIT |
 | 25 | A handler cannot end the transaction, change a table or a setting, or touch the framework's tables | Permissions, and the build |

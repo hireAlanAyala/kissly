@@ -9,7 +9,8 @@ function problems_of(collection: any) {
 // [route] .create_collection
 // match POST /collections
 export function route(req: RouteRequest): RouteResult | null {
-  const parsed = JSON.parse(req.body || "{}");
+  let parsed;
+  try { parsed = JSON.parse(req.body || "{}"); } catch { return null; }
   if (parsed === null || typeof parsed !== "object") return null;
   // The page names it: 32 lowercase hex digits (create_order.ts).
   const id = String(parsed.id || "");
@@ -31,6 +32,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   db.execute(
     "INSERT INTO collections (id, name, active) VALUES (?1, ?2, ?3)",
     [ctx.data.id, ctx.data.name, true],
+    {},
   );
   return "ok";
 }
@@ -44,5 +46,4 @@ export function render(ctx: RenderContext, page: Page): void {
     case "invalid": answer(ctx, page, { ...problems, message: "" }, problem_list(problems)); return;
     case "version_conflict": refuse(ctx, page, problems, "Collection already exists"); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

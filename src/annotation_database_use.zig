@@ -161,7 +161,7 @@ const Phase = struct {
 pub const shape_prefetch =
     "return { order: db.query(\"SELECT * FROM orders WHERE id = ?1\", [order_id(ctx)]) };";
 pub const shape_handle =
-    "db.execute(\"INSERT INTO orders (id, note) VALUES (?1, ?2)\", [ctx.id, note_of(ctx)]);";
+    "db.execute(\"INSERT INTO orders (id, note) VALUES (?1, ?2)\", [ctx.id, note_of(ctx)], {});";
 
 fn phase_check(phase: *const Phase) error{OutOfMemory}!void {
     const parameter = switch (try parameter_read(phase)) {

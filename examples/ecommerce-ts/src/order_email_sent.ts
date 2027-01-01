@@ -15,6 +15,6 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   // An order is never deleted.
   assert(order !== null);
   if (order.email_status !== "sending") return "ignored";
-  db.execute("UPDATE orders SET email_status = 'sent' WHERE id = ?1", [ctx.id]).expectRows(1);
+  db.execute("UPDATE orders SET email_status = 'sent' WHERE id = ?1", [ctx.id], { rows: 1 });
   return "ok";
 }

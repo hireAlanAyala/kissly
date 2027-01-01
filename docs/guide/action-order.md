@@ -33,7 +33,8 @@ export function handle(ctx, db) {
   db.execute(
     "UPDATE cards SET col = ?2, moved_page = ?3, moved_order = ?4 WHERE id = ?1",
     [ctx.id, ctx.data.to, call?.page ?? null, call?.order ?? null],
-  ).expectRows(1);
+    { rows: 1 },
+  );
   return "ok";
 }
 ```

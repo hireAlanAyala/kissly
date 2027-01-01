@@ -10,7 +10,8 @@ function problems_of(transfer: any) {
 // [route] .transfer_inventory
 // match POST /products/:id/transfer-inventory/:sub_id
 export function route(req: RouteRequest): RouteResult | null {
-  const parsed = JSON.parse(req.body || "{}");
+  let parsed;
+  try { parsed = JSON.parse(req.body || "{}"); } catch { return null; }
   if (parsed === null || typeof parsed !== "object") return null;
   return {
     id: req.params.id,
@@ -46,11 +47,13 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   db.execute(
     "UPDATE products SET inventory = inventory - ?2, version = version + 1 WHERE id = ?1",
     [ctx.id, qty],
-  ).expectRows(1);
+    { rows: 1 },
+  );
   db.execute(
     "UPDATE products SET inventory = inventory + ?2, version = version + 1 WHERE id = ?1",
     [ctx.data.target_id, qty],
-  ).expectRows(1);
+    { rows: 1 },
+  );
   return "ok";
 }
 
@@ -63,5 +66,4 @@ export function render(ctx: RenderContext, page: Page): void {
     case "not_found": refuse(ctx, page, problems, "Product not found"); return;
     case "insufficient_inventory": refuse(ctx, page, problems, "Insufficient inventory"); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

@@ -73,6 +73,7 @@ const actions = [_]Action{
         \\export function prefetch() { return {}; }
         \\
         \\// [handle] .show_public
+        \\export function handle(): string { return "ok"; }
         \\
         \\// [render] .show_public
         \\export function render(_ctx: RenderContext, page: Page): void {

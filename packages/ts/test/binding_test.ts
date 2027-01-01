@@ -87,7 +87,8 @@ async function projectImport(project: string, path: string): Promise<any> {
 }
 
 /** A manifest annotation as the scanner writes one: a function under it
- *  is named; a `[cron]` or a skipped `[handle]` names none. */
+ *  is named; a `[cron]` names none, nor does an annotation the codegen
+ *  is to refuse. */
 function annotation(
   phase: string, operation: string, file: string, fn: string | null,
   extra: Record<string, unknown> = {},
@@ -284,7 +285,7 @@ export function reads(ctx, db) { return {}; }
 
 // [handle] .save_item
 export function save(ctx, db) {
-  db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", [ctx.id, ctx.data.name]);
+  db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", [ctx.id, ctx.data.name], {});
   return "ok";
 }
 
@@ -347,7 +348,7 @@ export function ${prefix}Reads(ctx, db) { return {}; }
     [file]: unroutedSource("pair_left", "left") + unroutedSource("pair_right", "right") + `
 // [handle] .pair_left
 export function leftSave(ctx, db) {
-  db.execute("INSERT INTO notes (id) VALUES (?1)", [ctx.id]);
+  db.execute("INSERT INTO notes (id) VALUES (?1)", [ctx.id], {});
   return "ok";
 }
 
@@ -356,8 +357,8 @@ export function leftPage(ctx, page) { page.html("<p>left</p>", {}); }
 
 // [handle] .pair_right
 export function rightSave(ctx, db) {
-  db.execute("INSERT INTO notes (id) VALUES (?1)", [ctx.id]);
-  db.execute("INSERT INTO notes (id) VALUES (?1)", [ctx.id]);
+  db.execute("INSERT INTO notes (id) VALUES (?1)", [ctx.id], {});
+  db.execute("INSERT INTO notes (id) VALUES (?1)", [ctx.id], {});
   return "ok";
 }
 
@@ -400,7 +401,7 @@ export function reads(ctx, db) {
     "src/split_b.ts": `
 // [handle] .split_note
 export function save(ctx, db) {
-  db.execute("INSERT INTO notes (id) VALUES (?1)", [ctx.id]);
+  db.execute("INSERT INTO notes (id) VALUES (?1)", [ctx.id], {});
   return "ok";
 }
 
@@ -476,7 +477,7 @@ export function page(ctx, page) { page.html("ok", {}); }
     ]),
     "src/one.ts": unroutedSource("one", "one") + `
 // [handle] .one
-export function handle(ctx, db) { db.execute("INSERT INTO t (id) VALUES (?1)", [ctx.id]); return "ok"; }
+export function handle(ctx, db) { db.execute("INSERT INTO t (id) VALUES (?1)", [ctx.id], {}); return "ok"; }
 // [render] .one
 export function render(ctx, page) { page.html("<p>one</p>", {}); }
 `,
@@ -536,9 +537,10 @@ export function page(ctx, page) { page.html("<p>" + ctx.status + "</p>", {}); }
     result.text.endsWith("<p>ok</p>"), `${result.status} ${result.text}`);
 }
 
-// --- A skipped handle: `handle: null`, "ok", nothing written, the page rendered.
+// --- A request's handle with no function under it: refused, and no
+// module is written. Its other three phases are right.
 {
-  console.log("a skipped handle:");
+  console.log("a request's handle with no function:");
   const file = "src/show_page.ts";
   const project = projectMake({
     ...manifestFiles([
@@ -552,17 +554,12 @@ export function page(ctx, page) { page.html("<p>" + ctx.status + "</p>", {}); }
 export function page(ctx, page) { page.html("<p>" + ctx.status + "</p>", {}); }
 `,
   });
-  const generated = await generate(project);
-  const answer = sidecarDispatch(registryFrom(generated), report);
-  const result = answerRead(replayAnswer(answer, handleRenderFrame(8n, 1, "")));
+  const error = await thrown(() => codegen(project));
+  const written = existsSync(join(project, "framework/handlers.generated.ts"));
   rmSync(project, { recursive: true });
-  check("the phases table has its handle, null",
-    "handle" in generated.phases.show_page && generated.phases.show_page.handle === null &&
-      Object.keys(generated.phases.show_page).join() === "route,prefetch,handle,render",
-    Object.keys(generated.phases.show_page).join());
-  check("answered ok, nothing written, its page rendered", result.flag === ResultFlag.success &&
-    result.status === "ok" && result.writeCount === 0 && result.text.endsWith("<p>ok</p>"),
-    `${result.status} ${result.writeCount} ${result.text}`);
+  check("the codegen refuses it, naming the action and the phase",
+    error === "manifest.json: show_page: its handle has no function", error);
+  check("no module is written", !written);
 }
 
 // --- A worker under another name, and the operations it submits.
@@ -591,7 +588,7 @@ export function sentReads(ctx, db) {
 
 // [handle] .note_sent
 export function sentSave(ctx, db) {
-  db.execute("UPDATE notes SET sent = 1 WHERE id = ?1", [ctx.id]);
+  db.execute("UPDATE notes SET sent = 1 WHERE id = ?1", [ctx.id], { rows: 1 });
   return "ok";
 }
 
@@ -600,7 +597,7 @@ export function failedReads(ctx, db) { return {}; }
 
 // [handle] .note_failed
 export function failedSave(ctx, db) {
-  db.execute("UPDATE notes SET failed = ?2 WHERE id = ?1", [ctx.id, ctx.data.ended]);
+  db.execute("UPDATE notes SET failed = ?2 WHERE id = ?1", [ctx.id, ctx.data.ended], { rows: 1 });
   return "ok";
 }
 `,
@@ -657,7 +654,7 @@ export function failedSave(ctx, db) {
     [file]: unroutedSource("refund", "refund") + `
 // [handle] .refund
 export function save(ctx, db) {
-  db.execute("UPDATE r SET done = 1 WHERE id = ?1", [ctx.id]);
+  db.execute("UPDATE r SET done = 1 WHERE id = ?1", [ctx.id], { rows: 1 });
   return "ok";
 }
 // [render] .refund
@@ -702,7 +699,7 @@ export function failedSave(ctx, db) { return "ok"; }
 export function gather(ctx, db) { return {}; }
 
 // [handle] .sweep
-export function sweepAll(ctx, db) { db.execute("DELETE FROM codes WHERE expires < ?1", [ctx.now]); return "ok"; }
+export function sweepAll(ctx, db) { db.execute("DELETE FROM codes WHERE expires < ?1", [ctx.now], { rows: "any" }); return "ok"; }
 `,
   });
   const generated = await generate(project);
@@ -728,7 +725,7 @@ export function sweepAll(ctx, db) { db.execute("DELETE FROM codes WHERE expires 
   const project = projectMake({
     "framework/manifest.json": JSON.stringify({ build_digest: buildDigestText, annotations: [
       ...unrouted("here", file, "here"),
-      annotation("execute", "here", file, null),
+      annotation("execute", "here", file, "save"),
       annotation("render", "here", file, "page"),
       // A native operation: the server's, not imported here.
       { ...annotation("execute", "native_op", "handlers/native.zig", "handle"), runtime: "native" },
@@ -736,6 +733,8 @@ export function sweepAll(ctx, db) { db.execute("DELETE FROM codes WHERE expires 
     "operations.json": JSON.stringify({ root: 0, here: 1, native_op: 2, constructor: 3 }),
     [file]: unroutedSource("here", "here") + `
 // [handle] .here
+export function save(ctx, db) { return "ok"; }
+
 // [render] .here
 export function page(ctx, page) { page.html("<p>here</p>", {}); }
 `,
@@ -829,15 +828,15 @@ export function page(ctx, page) { page.html("<p>here</p>", {}); }
     ["a submitted operation with no prefetch", [workerAnnotation("x", file, "run", "y"),
       annotation("execute", "y", file, "ySave")],
       "manifest.json: y: its phases are handle, and a submitted has exactly prefetch, handle"],
-    ["a submitted operation's skipped handle", [workerAnnotation("x", file, "run", "y"),
+    ["a submitted operation's handle with no function", [workerAnnotation("x", file, "run", "y"),
       annotation("prefetch", "y", file, "yReads"), annotation("execute", "y", file, null)],
-      "manifest.json: y: its handle is skipped, and only a request's handle may be"],
-    ["a cron's skipped handle", [annotation("cron", "x", file, null, { every_ms: 1000 }),
+      "manifest.json: y: its handle has no function"],
+    ["a cron's handle with no function", [annotation("cron", "x", file, null, { every_ms: 1000 }),
       annotation("prefetch", "x", file, "gather"), annotation("execute", "x", file, null)],
-      "manifest.json: x: its handle is skipped, and only a request's handle may be"],
-    ["a request's skipped render", [...unrouted("x", file, "x"),
+      "manifest.json: x: its handle has no function"],
+    ["a request's render with no function", [...unrouted("x", file, "x"),
       annotation("execute", "x", file, "save"), annotation("render", "x", file, null)],
-      "manifest.json: x: its render is skipped, and only a request's handle may be"],
+      "manifest.json: x: its render has no function"],
   ];
   for (const [name, annotations, message] of refusals) {
     const project = projectMake(manifestFiles(annotations as Array<Record<string, unknown>>));
@@ -904,10 +903,11 @@ export function page(ctx, page) { page.html("<p>here</p>", {}); }
   const file = "src/t.ts";
   const valid = manifestFiles([
     ...unrouted("t", file, "t"),
-    annotation("execute", "t", file, null),
+    annotation("execute", "t", file, "save"),
     annotation("render", "t", file, "page"),
   ]);
-  const source = unroutedSource("t", "t") + "// [handle] .t\n// [render] .t\n" +
+  const source = unroutedSource("t", "t") + "// [handle] .t\n" +
+    "export function save() { return \"ok\"; }\n// [render] .t\n" +
     "export function page() { return \"\"; }\n";
   async function failure(
     files: Record<string, string>,
@@ -1040,6 +1040,8 @@ export function page(ctx, page) { page.html("", {}); }
         "handle, render"],
     ["a phase that is not a function", { phases: table({ x: { ...request, handle: 5 } }) },
       "x: its handle is not a function"],
+    ["a request's null handle", { phases: table({ x: { ...request, handle: null } }) },
+      "x: its handle is not a function"],
     ["an entry that is not a table of functions", { phases: table({ x: null }) },
       "x: its phases are not a table of functions"],
     ["a worker that is not a function", workerOf({ fn: "deliver" }),
@@ -1075,14 +1077,14 @@ export function page(ctx, page) { page.html("", {}); }
     ["a submitted operation with a route", workerOf({}, { f: { ...failure, route } }),
       "f: its phases are prefetch, handle, route, and a request has exactly route, prefetch, " +
         "handle, render"],
-    ["a submitted operation's skipped handle", workerOf({}, { f: { prefetch, handle: null } }),
-      "f: its handle is skipped, and only a request's handle may be"],
+    ["a submitted operation's null handle", workerOf({}, { f: { prefetch, handle: null } }),
+      "f: its handle is not a function"],
     ["submitted operations that are not the workers'", { ...workerOf({}), submitted: new Set() },
       "the submitted operations are not the ones the workers name: build the registry with " +
         "`registryFrom`"],
-    ["a cron's skipped handle", {
+    ["a cron's null handle", {
       phases: table({ x: { prefetch, handle: null } }), crons: table({ x: 1000 }),
-    }, "x: its handle is skipped, and only a request's handle may be"],
+    }, "x: its handle is not a function"],
     ["a worker with no phases", { workerFunctions: table({ y: worker }) },
       "y: its worker has no phases"],
     ["a cron with no phases", { crons: table({ y: 1000 }) }, "y: its cron has no phases"],
@@ -1135,7 +1137,7 @@ export function page(ctx, page) { page.html("", {}); }
   check("registryCheck alone, on a table that is right", await thrown(() => registryCheck({
     ...base, OperationValues: table({ x: 1, w: 2, c: 3, f: 4, s: 5 }),
     phases: table({
-      x: { ...request, handle: null }, w: {}, c: { prefetch, handle }, f: failure, s: failure,
+      x: request, w: {}, c: { prefetch, handle }, f: failure, s: failure,
     }),
     workerFunctions: workers, submitted: submittedOf(workers), crons: table({ c: 1000 }),
     statuses: table({ x: ["ok"], c: ["ok"], f: ["ok"], s: ["ok", "late"] }),
@@ -1294,7 +1296,7 @@ export function page(ctx, page) { page.html("", {}); }
       annotation("translate", "a_op", "src/a.ts", "accept",
         { route_match: { method: "get", pattern: "/a" }, live: false }),
       annotation("prefetch", "a_op", "src/a.ts", "load_a"),
-      annotation("execute", "a_op", "src/a.ts", null),
+      annotation("execute", "a_op", "src/a.ts", "save_a"),
       annotation("render", "a_op", "src/a.ts", "page_a"),
     ]),
   });
@@ -1324,10 +1326,11 @@ export function page(ctx, page) { page.html("", {}); }
       `import { page as render__b_op } from "${src}/b.ts";\n` +
       `import { accept as route__a_op } from "${src}/a.ts";\n` +
       `import { load_a as prefetch__a_op } from "${src}/a.ts";\n` +
+      `import { save_a as handle__a_op } from "${src}/a.ts";\n` +
       `import { page_a as render__a_op } from "${src}/a.ts";\n`), text);
-  check("operations by name, every key written, a skipped handle null",
+  check("operations by name, every key written, each its phase's function",
     text.includes("export const phases = table<OperationPhases>({\n" +
-      '  "a_op": { route: route__a_op, prefetch: prefetch__a_op, handle: null, ' +
+      '  "a_op": { route: route__a_op, prefetch: prefetch__a_op, handle: handle__a_op, ' +
       "render: render__a_op },\n" +
       '  "b_op": { route: route__b_op, prefetch: prefetch__b_op, handle: handle__b_op, ' +
       "render: render__b_op },\n});\n"), text);
@@ -1354,10 +1357,11 @@ export function page(ctx, page) { page.html("", {}); }
   const project = projectMake({
     ...manifestFiles([
       ...unrouted("t", file, "t"),
-      annotation("execute", "t", file, null),
+      annotation("execute", "t", file, "save"),
       annotation("render", "t", file, "page"),
     ]),
-    [file]: unroutedSource("t", "t") + "// [handle] .t\n// [render] .t\n" +
+    [file]: unroutedSource("t", "t") + "// [handle] .t\n" +
+      "export function save() { return \"ok\"; }\n// [render] .t\n" +
       "export function page() { return \"\"; }\n",
   });
   const generated = await generate(project);

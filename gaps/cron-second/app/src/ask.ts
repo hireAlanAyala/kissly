@@ -15,7 +15,7 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 export function handle(ctx: HandleContext, db: WriteDb): string {
   if (ctx.prefetched.wait) return "asked_before";
   db.execute("INSERT INTO waits (id, state, asked_at, ends_at) VALUES (?1, 'waiting', ?2, 0)",
-    [ctx.id, ctx.now]).expectRows(1);
+    [ctx.id, ctx.now], { rows: 1 });
   return "ok";
 }
 
@@ -25,5 +25,4 @@ export function render(ctx: RenderContext, page: Page): void {
     case "ok": page.html(`<p id="wait">You will be offered the time.</p>`, {}); return;
     case "asked_before": page.html(`<p id="wait">You asked already.</p>`, {}); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

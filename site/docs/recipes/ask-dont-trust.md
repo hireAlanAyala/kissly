@@ -12,7 +12,9 @@ The message arrives. Find the order, and go and ask:
 // [route] .bank_event
 // match POST /bank
 export function route(req) {
-  return { data: { charge: String(JSON.parse(req.body).charge) } };
+  let sent;
+  try { sent = JSON.parse(req.body); } catch { return null; }
+  return { data: { charge: String(sent?.charge) } };
 }
 
 // [prefetch] .bank_event
@@ -67,7 +69,7 @@ export function handle(ctx, db) {
   const payment = known[ctx.data.status];
   if (!payment) return "still_open";
   db.execute("UPDATE orders SET payment = ?2 WHERE id = ?1",
-    [ctx.id, payment]).expectRows(1);
+    [ctx.id, payment], { rows: 1 });
   return "ok";
 }
 ```
@@ -91,7 +93,7 @@ export function prefetch(ctx, db) {
 export function handle(ctx, db) {
   for (const order of ctx.prefetched.open) {
     db.execute("UPDATE orders SET asked_at = ?2 WHERE id = ?1",
-      [order.id, ctx.now]).expectRows(1);
+      [order.id, ctx.now], { rows: 1 });
     worker.ask_bank(order.id, { charge: order.charge_id });
   }
   return "ok";

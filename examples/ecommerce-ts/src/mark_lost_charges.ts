@@ -40,7 +40,7 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 // [handle] .mark_lost_charges
 export function handle(ctx: HandleContext, db: WriteDb): string {
   for (const order of ctx.prefetched.lost) {
-    db.execute("UPDATE orders SET payment_status = 'unknown' WHERE id = ?1", [order.id]).expectRows(1);
+    db.execute("UPDATE orders SET payment_status = 'unknown' WHERE id = ?1", [order.id], { rows: 1 });
   }
   return "ok";
 }

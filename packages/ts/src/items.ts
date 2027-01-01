@@ -480,27 +480,28 @@ function jsonLine(what: string, value: object): string {
 /// terminators to an older JavaScript), and DEL (no control byte reaches
 /// the server). Each is in a string, the one place JSON holds them, and
 /// the escape reads back as the character. The one escaping of the
-/// SDK's JSON for a page: `value` and the pieces' JSON.
+/// SDK's JSON for a page: `signalValue` and the pieces' JSON.
 function scriptSafe(json: string): string {
   return json.replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028")
     .replace(/\u2029/g, "\\u2029").replace(/\x7f/g, "\\u007f");
 }
 
 /// The encoder for a script: a server value as the first value of a
-/// signal, `sig body = ${value(note.body)};` (client-light-state.md).
+/// signal, `sig body = ${note.body};` (client-light-state.md). No action
+/// calls it: the build writes the call round the value, in the copy of
+/// the file that runs (`src/client_build.zig`, `encode`), with the
+/// signal's name, and imports it from `build.ts`.
 /// A signal is a boolean, a finite number or a string; its first value is
 /// written as JSON on one line, safe inside the signals script, as the
-/// engine reads it (`JSON.parse`). Anything else throws: `null`, an
-/// object or an array is no signal's value. Its type takes null for
-/// `ctx.id`, which is null only in an action with no id: `value(ctx.id)`
-/// needs no more words where there is one.
-export function value(given: boolean | number | string | null): string {
+/// engine reads it (`JSON.parse`). Anything else throws, in the signal's
+/// name: `null`, an object or an array is no signal's value.
+export function signalValue(given: unknown, name: string): string {
   const valid = typeof given === "boolean" || typeof given === "string" ||
     (typeof given === "number" && Number.isFinite(given));
   if (!valid) {
     throw new Error(
-      `value(${describe(given)}): a signal's first value is a boolean, a finite number or a ` +
-      `string`);
+      `sig ${name}: its first value is ${describe(given)}; a signal holds a boolean, a finite ` +
+      `number or a string`);
   }
   return scriptSafe(JSON.stringify(given));
 }

@@ -18,7 +18,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   const { task } = ctx.prefetched;
   if (!task) return "not_found";
   if (task.done_at !== null) return "already_done";
-  db.execute("UPDATE tasks SET done_at = ?2 WHERE id = ?1", [ctx.id, ctx.now]).expectRows(1);
+  db.execute("UPDATE tasks SET done_at = ?2 WHERE id = ?1", [ctx.id, ctx.now], { rows: 1 });
   return "ok";
 }
 
@@ -37,5 +37,4 @@ export function render(ctx: RenderContext, page: Page): void {
       page.sig({ message: "That task is not there any more." });
       return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

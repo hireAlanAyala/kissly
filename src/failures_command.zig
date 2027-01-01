@@ -669,11 +669,11 @@ fn handle_answer_decode(
             .label = try std.fmt.allocPrint(arena, "write {d}", .{index + 1}),
             .value = switch (kind) {
                 .unstated => statement,
-                .exactly => try std.fmt.allocPrint(arena, "{s}  .expectRows({d})", .{
+                .exactly => try std.fmt.allocPrint(arena, "{s}  {{ rows: {d} }}", .{
                     statement,
                     count,
                 }),
-                .any => try std.fmt.allocPrint(arena, "{s}  .expectRows(\"any\")", .{statement}),
+                .any => try std.fmt.allocPrint(arena, "{s}  {{ rows: \"any\" }}", .{statement}),
             },
         });
     }
@@ -1569,7 +1569,7 @@ test "failures command: an answer is decoded, and two are compared by what they 
     try expect_has(output.items, "status=\"ok\"\n");
     try expect_has(output.items, "session=none\n");
     try expect_has(output.items, "write 1=\"INSERT INTO things (id, n) VALUES (?1, ?2)\" " ++
-        "(\"pear\", -3)  .expectRows(1)\n");
+        "(\"pear\", -3)  { rows: 1 }\n");
     try expect_has(output.items, "dispatches=0\n");
     try expect_has(output.items, "deletes=0\n");
     try expect_has(output.items, "items=1\n");

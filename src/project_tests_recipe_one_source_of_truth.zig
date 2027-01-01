@@ -53,7 +53,7 @@ test "recipe: a board the server draws, and a card the browser moves first" {
     try project_tests_types.check(shell, project);
 
     // A move fails after its write, and nothing of it is saved.
-    const saved = "[ctx.id, ctx.data.to]).expectRows(1);\n";
+    const saved = "[ctx.id, ctx.data.to], { rows: 1 });\n";
     try project_tests.handler_edit(
         shell,
         dir,

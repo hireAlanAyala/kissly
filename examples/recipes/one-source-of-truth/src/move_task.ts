@@ -4,7 +4,9 @@ import { board } from "./get_board.js";
 // [route] .move_task
 // match PUT /tasks/:id
 export function route(req: RouteRequest) {
-  const { to } = JSON.parse(req.body);
+  let sent;
+  try { sent = JSON.parse(req.body); } catch { return null; }
+  const { to } = sent ?? {};
   if (!["todo", "doing", "done"].includes(to)) return null;
   return { id: req.params.id, data: { to } };
 }
@@ -26,7 +28,7 @@ export function handle(ctx: HandleContext, db: WriteDb) {
   if (ctx.data.to === "doing" && doing.length >= 3) return "full";
   db.execute(`UPDATE tasks SET col = ?2,
     place = (SELECT max(place) + 1 FROM tasks)
-    WHERE id = ?1`, [ctx.id, ctx.data.to]).expectRows(1);
+    WHERE id = ?1`, [ctx.id, ctx.data.to], { rows: 1 });
   return "ok";
 }
 

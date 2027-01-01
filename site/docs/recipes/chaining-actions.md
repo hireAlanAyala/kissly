@@ -19,7 +19,9 @@ The first saves the note and starts a worker:
 // [route] .save_note
 // match POST /notes/:id
 export function route(req) {
-  const { text } = JSON.parse(req.body);
+  let sent;
+  try { sent = JSON.parse(req.body); } catch { return null; }
+  const { text } = sent ?? {};
   if (typeof text !== "string") return null;
   // Pasted text can hold control characters, which no page may.
   const clean = text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, " ");
@@ -38,7 +40,7 @@ export function handle(ctx, db) {
   if (ctx.prefetched.note) return "ok"; // saved already
   const { text } = ctx.data;
   db.execute(`INSERT INTO notes (id, text, status)
-    VALUES (?1, ?2, 'summarizing')`, [ctx.id, text]).expectRows(1);
+    VALUES (?1, ?2, 'summarizing')`, [ctx.id, text], { rows: 1 });
   worker.summarize(ctx.id, { text });
   return "ok";
 }
@@ -102,7 +104,7 @@ export function prefetch() {
 // [handle] .summary_ready
 export function handle(ctx, db) {
   db.execute(`UPDATE notes SET status = 'ready', summary = ?2
-    WHERE id = ?1`, [ctx.id, ctx.data.summary]).expectRows(1);
+    WHERE id = ?1`, [ctx.id, ctx.data.summary], { rows: 1 });
   return "ok";
 }
 ```

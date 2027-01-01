@@ -27,9 +27,9 @@ import {
   isAsyncFunction, notAsync, settleIgnored, synchronousPhases, thenable,
 } from "./synchronous.js";
 import {
-  declarationsEncode, handleAnswerEncode, idRead, keepRead, operationContextRead, prefetchedRead,
-  routeAnswerEncode, routeBodyCheck, route_body_max, sessionRead, statusRead, status_unknown_max,
-  thrownAt, writeRecord,
+  answerFieldsCheck, declarationsEncode, handleAnswerEncode, idRead, keepRead,
+  operationContextRead, prefetchedRead, routeAnswerEncode, routeBodyCheck, route_body_max,
+  sessionRead, statusRead, status_unknown_max, thrownAt, writeOptionsRefusal, writeRecord,
   type SessionAnswer, Write,
 } from "./answer.js";
 import { HandlerRandom } from "./random.js";
@@ -41,7 +41,7 @@ import {
 } from "./protocol_generated.js";
 import { DispatchScope, runHandle } from "./worker.js";
 import { ambientInstall, phaseRun } from "./ambient.js";
-import { parametersRefusal } from "./arguments.js";
+import { writeRefusal } from "./arguments.js";
 import { loadFailureText } from "./load_failure.js";
 import { actionRuns } from "./left.js";
 import { listMeant } from "./rows.js";
@@ -56,17 +56,16 @@ import { pathToFileURL } from "node:url";
 // codegen.ts can share them without loading the sidecar's runtime.
 import {
   invariant as assert, phaseList, phaseNames, phasesRequired, type OperationKind, type PhaseName,
-  type WriteDb,
+  type WriteDb, type WriteOptions,
 } from "./types.js";
 export { phaseNames, type PhaseName };
 
 /** One operation's functions, by phase, as the generated phases table
- *  holds them: exactly the keys its kind has (`phasesRequired`). A
- *  request's `handle` is null when the project skipped it. */
+ *  holds them: exactly the keys its kind has (`phasesRequired`). */
 export interface OperationEntry {
   route?: (req: any) => any;
   prefetch?: (ctx: any, db: any) => any;
-  handle?: ((ctx: any, db: any) => unknown) | null;
+  handle?: (ctx: any, db: any) => unknown;
   render?: (ctx: any, page: any) => unknown;
 }
 
@@ -159,7 +158,7 @@ function operationKind(registry: SidecarRegistry, operation: string): OperationK
 /** Refuse a registry that is not exactly what `kissly build`
  *  generates for a project whose handlers the build accepted: every
  *  operation of the phases table has exactly the phases of its kind,
- *  each a function (a request's handle may be null, skipped), and
+ *  each a function, and
  *  every other table names only operations of it, as the kind it is.
  *  The generated table binds each annotation's function by its name;
  *  a name bound to something else (`export const handle = 5`) is
@@ -195,12 +194,6 @@ export function registryCheck(registry: SidecarRegistry): void {
     }
     for (const phase of required) {
       const value = entry[phase];
-      if (phase === "handle" && value === null) {
-        if (kind !== "request") {
-          throw new Error(`${operation}: its handle is skipped, and only a request's handle may be`);
-        }
-        continue;
-      }
       if (typeof value !== "function") throw new Error(`${operation}: its ${phase} is not a function`);
     }
     counts[kind] += 1;
@@ -525,10 +518,12 @@ const FRAME_MAX = frame_max;
 // The writes of the handle that is running. A write checks the limits
 // at the call (answer.ts, writeRecord).
 const _writes: Write[] = [];
-function dbExecute(sql: string, parameters: readonly unknown[]): Write {
-  const shape = parametersRefusal("db.execute", arguments.length, parameters);
+function dbExecute(sql: string, parameters: readonly unknown[], options: WriteOptions): void {
+  const shape = writeRefusal("db.execute", arguments.length, parameters);
   if (shape !== null) throw thrownAt(new Error(shape), dbExecute);
-  return writeRecord(_writes, "db.execute", dbExecute, sql, parameters.slice());
+  const refused = writeOptionsRefusal(options);
+  if (refused !== null) throw thrownAt(new Error(`db.execute: ${refused}`), dbExecute);
+  writeRecord(_writes, "db.execute", dbExecute, sql, parameters.slice(), options.rows);
 }
 const _emptyRows: any[] = Object.freeze([]) as any;
 const _emptyParams: Record<string, string> = Object.freeze({});
@@ -1146,38 +1141,37 @@ function handleRender(
   let session: SessionAnswer = { kind: "none" };
   let keep = false;
   let known = true;
-  // Null: a request's handle the project skipped, which writes nothing
-  // and answers "ok". Any other kind's is a function (`registryCheck`).
+  // A function, whatever the kind (`registryCheck`): the build refuses an
+  // action whose handle is left out.
   const handle = entry.handle;
-  assert(handle !== undefined, `${opName} has a handle`);
-  if (handle !== null) {
-    assert(typeof handle === "function", `${opName}: its handle is a function`);
-    let r: unknown;
-    try {
-      // With the clock, randomness, the outside and waiting withheld
-      // (ambient.ts), as every phase is.
-      r = phaseRun("handle", runHandle, scope, handle, ctx, _writeDb);
-    } catch (e: any) {
-      throw phaseError("handle", opName, e, rowMissingNote(e, prefetched) + givenNote(e));
-    }
-    // Not "ok": the request fails as if handle had thrown, and nothing
-    // it wrote is sent.
-    if (thenable(r)) {
-      settleIgnored(r);
-      throw phaseError("handle", opName, new Error(`handle returned a promise; ${notAsync}`));
-    }
-    try {
-      status = statusRead(r);
-    } catch (e: any) {
-      throw phaseError("handle", opName, e);
-    }
-    known = registry.statuses[opName].includes(status);
-    if (known && r !== null && typeof r === "object") {
-      // Only a request has a browser to sign in or out: `render` is
-      // true for a request alone.
-      session = sessionRead(opName, r as Record<string, unknown>, render);
-      keep = keepRead(opName, r as Record<string, unknown>, status);
-    }
+  assert(typeof handle === "function", `${opName}: its handle is a function`);
+  let r: unknown;
+  try {
+    // With the clock, randomness, the outside and waiting withheld
+    // (ambient.ts), as every phase is.
+    r = phaseRun("handle", runHandle, scope, handle, ctx, _writeDb);
+  } catch (e: any) {
+    throw phaseError("handle", opName, e, rowMissingNote(e, prefetched) + givenNote(e));
+  }
+  // Not "ok": the request fails as if handle had thrown, and nothing
+  // it wrote is sent.
+  if (thenable(r)) {
+    settleIgnored(r);
+    throw phaseError("handle", opName, new Error(`handle returned a promise; ${notAsync}`));
+  }
+  try {
+    status = statusRead(r);
+  } catch (e: any) {
+    throw phaseError("handle", opName, e);
+  }
+  // Its fields are the ones Kissly reads, whatever its status is.
+  if (r !== null && typeof r === "object") answerFieldsCheck(opName, r);
+  known = registry.statuses[opName].includes(status);
+  if (known && r !== null && typeof r === "object") {
+    // Only a request has a browser to sign in or out: `render` is
+    // true for a request alone.
+    session = sessionRead(opName, r as Record<string, unknown>, render);
+    keep = keepRead(opName, r as Record<string, unknown>, status);
   }
   // A status the build did not read in the handle: no render was written
   // for it, so none is run, and nothing the handle wrote is sent. The

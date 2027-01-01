@@ -3,12 +3,14 @@
 //!
 //! The build refuses a handle that can end without a status
 //! (`handle_return_missing`) and a GET's that writes (`get_writes`), the
-//! route's match shown beside, and a render that does not cover its
-//! handle's statuses, or tests for one that is none of them. What no
-//! reading of the code sees, here a status or a session spread into the
-//! returned object, is held at run time under `kissly dev`, with the
-//! real sidecar: an answer with no status, one with a status the build
-//! did not read, and a GET that signs the browser out each fail, nothing
+//! route's match shown beside, one that returns a field that is not its
+//! answer's (`handle_answer_field_unknown`), and a render that does not
+//! cover its handle's statuses, or tests for one that is none of them. What no
+//! reading of the code sees, here a status, a session or another field
+//! spread into the returned object, is held at run time under `kissly
+//! dev`, with the real sidecar: an answer with no status, one with a
+//! status the build did not read, one with a field Kissly does not read,
+//! and a GET that signs the browser out each fail, nothing
 //! of them saved, the failure page saying why.
 //!
 //! In a file of its own, imported by `project_tests.zig` (its head).
@@ -43,9 +45,53 @@ const no_status_source = imports ++
     \\// [handle] .save_note
     \\export function handle(ctx: HandleContext, db: WriteDb): any {
     \\  if (ctx.now > 0) {
-    \\    db.execute("INSERT INTO items (id, name) VALUES (?1, 'note')", [ctx.id]);
+    \\    db.execute("INSERT INTO items (id, name) VALUES (?1, 'note')", [ctx.id], {});
     \\    return "ok";
     \\  }
+    \\}
+    \\
+    \\// [render] .save_note
+    \\export function render(_ctx: RenderContext, page: Page): void { page.html("saved", {}); }
+    \\
+;
+
+/// Returns a field that is not its answer's (line 17, column 26).
+const answer_field_source = imports ++
+    \\// [route] .save_note
+    \\// match POST /note
+    \\export function route(req: RouteRequest): RouteResult | null {
+    \\  return { id: req.params.id, data: {} };
+    \\}
+    \\
+    \\// [prefetch] .save_note
+    \\export function prefetch() { return {}; }
+    \\
+    \\// [handle] .save_note
+    \\export function handle(ctx: HandleContext, db: WriteDb): any {
+    \\  db.execute("INSERT INTO items (id, name) VALUES (?1, 'note')", [ctx.id], {});
+    \\  return { status: "ok", note: ctx.id };
+    \\}
+    \\
+    \\// [render] .save_note
+    \\export function render(_ctx: RenderContext, page: Page): void { page.html("saved", {}); }
+    \\
+;
+
+/// Says its write's rows after the call, as it once was (line 16).
+const rows_after_call_source = imports ++
+    \\// [route] .save_note
+    \\// match POST /note
+    \\export function route(req: RouteRequest): RouteResult | null {
+    \\  return { id: req.params.id, data: {} };
+    \\}
+    \\
+    \\// [prefetch] .save_note
+    \\export function prefetch() { return {}; }
+    \\
+    \\// [handle] .save_note
+    \\export function handle(ctx: HandleContext, db: any): string {
+    \\  db.execute("UPDATE items SET name = 'note' WHERE id = ?1", [ctx.id]).expectRows(1);
+    \\  return "ok";
     \\}
     \\
     \\// [render] .save_note
@@ -76,8 +122,8 @@ const get_writes_source = imports ++
 ;
 
 /// A render whose second test is not of a status of its handle: the one
-/// below, which returns `ok` and `gone`, or none, which answers `ok`. The
-/// `[handle]` is on line 14, its function, when it has one, a line more.
+/// below, which returns `ok` and `gone`, or one that returns `ok` alone.
+/// The `[handle]` is on line 14, its function a line more.
 fn render_source(comptime handle: []const u8, comptime status: []const u8) []const u8 {
     return imports ++
         \\// [route] .look
@@ -104,7 +150,11 @@ fn render_source(comptime handle: []const u8, comptime status: []const u8) []con
     ;
 }
 const look_missing_source = render_source(look_handle, "goen");
-const look_unreturned_source = render_source("", "gone");
+const look_unreturned_source = render_source(look_ok_handle, "gone");
+const look_ok_handle =
+    \\export const handle = () => "ok";
+    \\
+;
 const look_handle =
     \\export const handle = (ctx: HandleContext) => ctx.now > 0 ? "ok" : "gone";
     \\
@@ -125,7 +175,7 @@ const answer_source = imports ++
     \\
     \\// [handle] .answer
     \\export function handle(ctx: HandleContext, db: WriteDb): any {
-    \\  db.execute("INSERT INTO items (id, name) VALUES (?1, 'answered')", [ctx.id]);
+    \\  db.execute("INSERT INTO items (id, name) VALUES (?1, 'answered')", [ctx.id], {});
     \\  return { status: "ok", ...ctx.data.said };
     \\}
     \\
@@ -183,12 +233,20 @@ test "scaffolded project: a handle that ends with no status, or a GET that write
         .kind = "handle_return_missing",
         .place = "src/note.ts:20:1",
     });
+    try project_tests.build_refused(shell, project, "src/note.ts", answer_field_source, .{
+        .kind = "handle_answer_field_unknown",
+        .place = "src/note.ts:17:26",
+    });
+    try project_tests.build_refused(shell, project, "src/note.ts", rows_after_call_source, .{
+        .kind = "write_rows_after_call",
+        .place = "src/note.ts:16:72",
+    });
     try project_tests.build_refused(shell, project, "src/peek.ts", get_writes_source, .{
         .kind = "get_writes",
         .place = "src/peek.ts:16:3",
     });
-    // A render held to its handle's statuses, both ways, and to the `ok`
-    // that a handle with no function answers.
+    // A render held to its handle's statuses, both ways, and to the one
+    // `ok` of a handle that decides nothing.
     try project_tests.build_refused(shell, project, "src/look.ts", look_missing_source, .{
         .kind = "render_status_missing",
         .place = "src/look.ts:17:4",
@@ -199,7 +257,7 @@ test "scaffolded project: a handle that ends with no status, or a GET that write
     });
     try project_tests.build_refused(shell, project, "src/look.ts", look_unreturned_source, .{
         .kind = "render_status_unreturned",
-        .place = "src/look.ts:19:22",
+        .place = "src/look.ts:20:22",
     });
 
     var dir = try std.fs.openDirAbsolute(project, .{});
@@ -230,6 +288,16 @@ test "scaffolded project: a handle that ends with no status, or a GET that write
             "&#10;  = saved: " ++
                 "nothing&#10;",
             "[handle] .answer: handle returned an object with no status",
+        },
+    );
+    // A field Kissly does not read, where the build could not see it.
+    try expect_refused(
+        try dev.request(.POST, "/answer", answer_body("4", "{\"order\":7}")),
+        &.{
+            "error[sidecar_failed]: .answer: it threw",
+            "&#10;  = saved: " ++
+                "nothing&#10;",
+            "[handle] .answer: its answer has a field `order`, which Kissly does not read",
         },
     );
     const left = try dev.request(.GET, "/leave", null);

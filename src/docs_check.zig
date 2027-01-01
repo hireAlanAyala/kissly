@@ -235,6 +235,7 @@ const excused = [_]Excused{
     .{ .path = "docs/guide/failures.md", .text = "0 bytes", .why = example },
     .{ .path = "docs/guide/failures.md", .text = "15000 bytes", .why = example },
     .{ .path = "docs/guide/failures.md", .text = "47 bytes", .why = example },
+    .{ .path = "docs/guide/failures.md", .text = "15 bytes", .why = example },
     .{ .path = "docs/guide/live-partial-updates.md", .text = "5 ms", .why = measurement },
     .{ .path = "docs/guide/live-partial-updates.md", .text = "1.3 seconds", .why = measurement },
     .{ .path = "docs/guide/live-partial-updates.md", .text = "72 seconds", .why = derived },

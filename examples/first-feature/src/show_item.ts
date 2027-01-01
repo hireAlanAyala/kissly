@@ -47,5 +47,4 @@ async function vote(button) {
       page.html(`<!DOCTYPE html><title>Not found</title><p>That item is not there.</p>`, {});
       return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

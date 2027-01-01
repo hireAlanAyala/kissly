@@ -45,10 +45,10 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   let key: string = order.charge_key; // unknown: the same attempt again
   if (order.payment_status === "declined") { // declined: a new attempt
     key = ctx.random.id("charge_key");
-    db.execute("UPDATE orders SET charge_key = ?2 WHERE id = ?1", [ctx.id, key]).expectRows(1);
+    db.execute("UPDATE orders SET charge_key = ?2 WHERE id = ?1", [ctx.id, key], { rows: 1 });
   }
   db.execute("UPDATE orders SET payment_status = 'charging', charge_asked_at_ms = ?2 WHERE id = ?1",
-    [ctx.id, ctx.now]).expectRows(1);
+    [ctx.id, ctx.now], { rows: 1 });
   worker.charge_payment(ctx.id, { amount: order.total_cents, key });
   return "ok";
 }
@@ -80,5 +80,4 @@ export function render(ctx: RenderContext, page: Page): void {
         '<div id="retry-payment" class="error">The payment is not one to try again</div>');
       return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

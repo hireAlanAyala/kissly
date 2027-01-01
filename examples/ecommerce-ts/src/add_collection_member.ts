@@ -3,7 +3,8 @@ import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleCont
 // [route] .add_collection_member
 // match POST /collections/:id/members
 export function route(req: RouteRequest): RouteResult | null {
-  const parsed = JSON.parse(req.body || "{}");
+  let parsed;
+  try { parsed = JSON.parse(req.body || "{}"); } catch { return null; }
   if (parsed === null || typeof parsed !== "object") return null;
   const product_id = String(parsed.product_id || "");
   if (product_id.length !== 32) return null;
@@ -27,7 +28,8 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   db.execute(
     "INSERT INTO collection_members (collection_id, product_id, removed) VALUES (?1, ?2, 0) ON CONFLICT(collection_id, product_id) DO UPDATE SET removed = 0",
     [ctx.id, ctx.data.product_id],
-  ).expectRows(1);
+    { rows: 1 },
+  );
   return "ok";
 }
 
@@ -38,5 +40,4 @@ export function render(ctx: RenderContext, page: Page): void {
     case "not_found": page.html('<div class="error">Collection not found</div>', {}); return;
     case "product_not_found": page.html('<div class="error">Product not found</div>', {}); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }

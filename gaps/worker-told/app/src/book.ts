@@ -6,7 +6,9 @@ import { worker } from "kissly";
 // [route] .book
 // match POST /bookings/:id
 export function route(req: RouteRequest): RouteResult | null {
-  const { hours } = JSON.parse(req.body);
+  let sent;
+  try { sent = JSON.parse(req.body); } catch { return null; }
+  const { hours } = sent ?? {};
   if (!Number.isInteger(hours)) return null;
   return { id: req.params.id, data: { hours } };
 }
@@ -22,7 +24,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   if (ctx.data.hours < 1 || ctx.data.hours > 4) return "hours_wrong";
   const total = ctx.data.hours * 1200;
   db.execute("INSERT INTO bookings (id, hours, total_cents, payment) VALUES (?1, ?2, ?3, 'charging')",
-    [ctx.id, ctx.data.hours, total]).expectRows(1);
+    [ctx.id, ctx.data.hours, total], { rows: 1 });
   worker.charge_card(ctx.id, { amount: total });
   return "ok";
 }
@@ -34,5 +36,4 @@ export function render(ctx: RenderContext, page: Page): void {
     case "booked_before": page.html(`<p id="booking">This booking was made already.</p>`, {}); return;
     case "hours_wrong": page.html(`<p id="booking">Book one to four hours.</p>`, {}); return;
   }
-  throw new Error("unreachable: " + ctx.status);
 }
