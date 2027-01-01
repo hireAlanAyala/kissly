@@ -13,6 +13,7 @@ const project_tests_first_app = @import("project_tests_first_app.zig");
 const Shell = @import("shell.zig");
 
 const ProjectServer = project_tests.ProjectServer;
+const exited = std.process.Child.Term{ .Exited = 0 };
 
 const page_path = "src/list_items.zig";
 
@@ -95,7 +96,7 @@ fn replayed(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
     try dir.makeDir("calls");
     const text = "--export-text=calls/page.json";
     const exported = try run(shell, project, &.{ "failures", "--call=2", text, reference });
-    try std.testing.expectEqual(std.process.Child.Term{ .Exited = 0 }, exported.term);
+    try std.testing.expectEqual(exited, exported.term);
     const folder = try run(shell, project, &.{ "replay", "calls" });
     try project_tests.replay_expect(folder, 1, &changed, &.{});
 
@@ -115,5 +116,136 @@ fn replayed(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
         "panic: planted",
         page_path ++ ":",
         "the handlers' process ended without answering",
+    }, &.{});
+}
+
+const vote_path = "src/add_vote.zig";
+
+/// A person types and presses, in the page's own code.
+const page_test =
+    \\test: the form adds an item
+    \\
+    \\ann opens /
+    \\    -> list_items ok
+    \\ann types "Milk" in "Name"
+    \\ann clicks "Add"
+    \\    -> create_item ok
+    \\    shows "Added Milk."
+    \\expect SELECT count(*) FROM items
+    \\    -> 1
+    \\
+;
+
+/// A plain function and its test, which `zig test` runs.
+const price_source =
+    \\const std = @import("std");
+    \\pub fn total_cents(cents: u32, count: u32) u32 {
+    \\    return cents * count;
+    \\}
+    \\test "a price times how many" {
+    \\    try std.testing.expectEqual(6, total_cents(2, 3));
+    \\}
+    \\
+;
+
+/// What the build reads of the actions' SQL, and what the tests reached.
+const audit_lines = [_][]const u8{
+    "\nrule     add_vote already_voted  src/add_vote.zig                       reached by " ++
+        "one_vote.test, once\n",
+    "\nwrites   votes.visitor add_vote  src/add_vote.zig                       in a new row\n",
+    "\nreads    items.name list_items  src/list_items.zig                      in its SQL\n",
+    "\nquery    add_vote vote  src/add_vote.zig                                finds by " ++
+        "votes.item_id, votes.visitor\n",
+};
+
+test "zig project: check plays its tests, and repl its steps" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const arena = shell.arena.allocator();
+    const project = try project_make(shell, &tmp);
+    try tmp.dir.writeFile(.{ .sub_path = "tests/page.test", .data = page_test });
+    try tmp.dir.writeFile(.{ .sub_path = "src/price.zig", .data = price_source });
+    try tmp.dir.writeFile(.{
+        .sub_path = ".framework",
+        .data = "version = 0.1.0\nunit_tests = zig test src/price.zig\n",
+    });
+
+    const all = try run(shell, project, &.{"check"});
+    try project_tests.replay_expect(all, 0, &.{
+        "3 tests passed, 11 steps\n",
+        " random requests in 32 runs: nothing went wrong\n",
+        "\n1 unit test passed\n",
+    }, &.{});
+    const audit = try tmp.dir.readFileAlloc(arena, "audit.txt", 1 << 20);
+    for (audit_lines) |line| {
+        errdefer std.debug.print("{s}not in:\n{s}", .{ line, audit });
+        try std.testing.expect(std.mem.indexOf(u8, audit, line) != null);
+    }
+    // The compiler keeps its files in the machine's cache, and not here.
+    try std.testing.expectError(error.FileNotFound, tmp.dir.access(".zig-cache", .{}));
+
+    try rule_broken(shell, project, tmp.dir);
+    try repl_played(shell, project);
+}
+
+/// The rule's query forgets whose vote it asks for; then an action panics.
+fn rule_broken(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
+    const arena = shell.arena.allocator();
+    const source = try dir.readFileAlloc(arena, vote_path, 64 * 1024);
+    const voted = "    if (ctx.prefetched.vote != null) return";
+    const one_vote = [_][]const u8{ "check", "tests/one_vote.test" };
+
+    try project_tests.handler_edit(shell, dir, vote_path, "AND visitor = ?2", "AND ?2 = ?2");
+    try project_tests.handler_edit(shell, dir, vote_path, voted, "    std.debug.print(" ++
+        "\"voted: {}\\n\", .{ctx.prefetched.vote != null});\n" ++ voted);
+    const forgotten = try run(shell, project, &one_vote);
+    try project_tests.replay_expect(forgotten, 1, &.{
+        "^^ it answered `already_voted`\n",
+        "= printed: voted: true\n",
+    }, &.{});
+
+    try dir.writeFile(.{ .sub_path = vote_path, .data = source });
+    try project_tests.handler_edit(shell, dir, vote_path, voted, "    if (ctx.prefetched.vote " ++
+        "!= null) @panic(\"a second vote\");\n" ++ voted);
+    const panicked = try run(shell, project, &one_vote);
+    try project_tests.replay_expect(panicked, 1, &.{
+        "^^^^^^^^ a handler ended the process it runs in\n",
+        "`add_vote` ran: its code panicked",
+    }, &.{});
+    // The command it gives plays the same call, which says where.
+    const before = "= again: ";
+    const command = command: {
+        const start = std.mem.indexOf(u8, panicked.stdout, before).? + before.len;
+        const end = std.mem.indexOfScalarPos(u8, panicked.stdout, start, '\n').?;
+        break :command panicked.stdout[start..end];
+    };
+    var words = std.mem.tokenizeScalar(u8, command, ' ');
+    try std.testing.expectEqualStrings("kissly", words.next().?);
+    const again = try run(shell, project, &.{ words.next().?, words.next().?, words.next().? });
+    try project_tests.replay_expect(again, 2, &.{
+        "panic: a second vote",
+        vote_path ++ ":",
+    }, &.{});
+    try dir.writeFile(.{ .sub_path = vote_path, .data = source });
+}
+
+fn repl_played(shell: *Shell, project: []const u8) !void {
+    try shell.pushd(project);
+    defer shell.popd();
+
+    const steps = "ann POST /items/$milk {\"name\": \"Milk\"}\nann POST /items/$milk/votes\n";
+    try shell.cwd.writeFile(.{ .sub_path = "steps.txt", .data = steps });
+    const played = try shell.exec_raw("sh -c {script}", .{
+        .script = try shell.fmt("{s} repl empty < steps.txt", .{project_tests.cli_exe}),
+    });
+    try project_tests.replay_expect(played, 0, &.{
+        "    -> add_vote ok\n    prefetch  item  1 row  name Milk\n",
+        "{ message : You voted for Milk. }\n2 steps played\n",
     }, &.{});
 }

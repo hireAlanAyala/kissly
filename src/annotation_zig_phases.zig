@@ -299,6 +299,97 @@ fn text_read(
 }
 
 // =====================================================================
+// For the list an auditor reads
+// =====================================================================
+
+/// The SQL one lifecycle of a Zig action gives its database.
+pub const Statements = struct {
+    found: []const Found = &.{},
+    /// There is more than `found`, which the build does not read: SQL that is
+    /// not written out in the file, or a database handed to a function.
+    more: bool = false,
+
+    pub const Found = struct {
+        sql: []const u8,
+        /// What the code calls what it gives: the field of the prefetch's
+        /// answer, or the constant it is kept in.
+        name: ?[]const u8,
+    };
+};
+
+/// The calls of a database, and the place of the SQL in each
+/// (`packages/zig/src/storage.zig`).
+const sql_calls = [_]struct { name: []const u8, argument: u8 }{
+    .{ .name = "query", .argument = 1 },
+    .{ .name = "query_all", .argument = 2 },
+    .{ .name = "execute", .argument = 0 },
+};
+
+/// What `phase`, a prefetch or a handle of the file `source`, asks of the
+/// database it is given, in the order it is written.
+pub fn statements_read(
+    arena: std.mem.Allocator,
+    phase: *const Annotation,
+    source: []const u8,
+) error{OutOfMemory}!Statements {
+    const tree = try Ast.parse(arena, try arena.dupeZ(u8, source), .zig);
+    if (tree.errors.len > 0) return .{ .more = true };
+    const declaration = function_find(&tree, phase.binding.function.body.start) orelse
+        return .{ .more = true };
+    // One with no name is given to nobody: `_: *t.Db`.
+    const db = parameter_named(&tree, declaration, 1) orelse return .{};
+    if (std.mem.eql(u8, db, "_")) return .{};
+
+    const body = tree.nodes.items(.data)[declaration].rhs;
+    var found: std.ArrayListUnmanaged(Statements.Found) = .empty;
+    var places: std.ArrayListUnmanaged(Ast.TokenIndex) = .empty;
+    var calls: u32 = 0;
+    for (tree.nodes.items(.tag), 0..) |tag, index| {
+        switch (tag) {
+            .call, .call_comma, .call_one, .call_one_comma => {},
+            else => continue,
+        }
+        const node: Node.Index = @intCast(index);
+        const first = tree.firstToken(node);
+        if (!token_within(&tree, first, body)) continue;
+        var buffer: [1]Node.Index = undefined;
+        const call = tree.fullCall(&buffer, node).?;
+        const argument = for (sql_calls) |known| {
+            if (method_is(&tree, call.ast.fn_expr, db, known.name)) break known.argument;
+        } else continue;
+        calls += 1;
+        // Of another shape: the compiler says so.
+        if (call.ast.params.len <= argument) continue;
+        const text = try text_read(arena, &tree, call.ast.params[argument], 0) orelse continue;
+        // The parser's nodes are not in the file's order.
+        const at = for (places.items, 0..) |other, place| {
+            if (other > first) break place;
+        } else places.items.len;
+        try places.insert(arena, at, first);
+        try found.insert(arena, at, .{ .sql = text, .name = name_given(&tree, first) });
+    }
+    // Each call names it once, and so does whatever else is done with it.
+    var named: u32 = 0;
+    for (tree.nodes.items(.tag), 0..) |tag, index| {
+        if (tag != .identifier) continue;
+        const token = tree.nodes.items(.main_token)[index];
+        if (!token_within(&tree, token, body)) continue;
+        if (std.mem.eql(u8, tree.tokenSlice(token), db)) named += 1;
+    }
+    assert(named >= calls);
+    return .{ .found = found.items, .more = named > found.items.len };
+}
+
+/// `.item = db.query(...)`, `const item = db.query(...)`: the name before the
+/// call's first token.
+fn name_given(tree: *const Ast, first: Ast.TokenIndex) ?[]const u8 {
+    if (first < 2) return null;
+    const tags = tree.tokens.items(.tag);
+    if (tags[first - 1] != .equal or tags[first - 2] != .identifier) return null;
+    return tree.tokenSlice(first - 2);
+}
+
+// =====================================================================
 // Tests
 // =====================================================================
 
@@ -420,4 +511,45 @@ test "route parameters: a name that is not in the match line is refused where it
             "const unknown = \"other\";\n";
         try refusals_expect(source, &.{.{ .route_parameter_unknown, text, name }});
     }
+}
+
+test "statements: a lifecycle's SQL in order, its names, and what is not read" {
+    const source =
+        \\const named = "SELECT 3";
+        \\// [prefetch] .get_a
+        \\pub fn prefetch(ctx: R, storage: *t.Storage) t.Queries(P) {
+        \\    const first = storage.query(A, "SELECT 1", .{});
+        \\    return .{ .b = first, .c = storage.query_all(A, 5,
+        \\        \\SELECT 2
+        \\        \\  LIMIT 5
+        \\    , .{}), .d = storage.query(A, named, .{ctx.id}) };
+        \\}
+        \\// [handle] .get_a
+        \\pub fn handle(ctx: C, db: *t.Db) t.HandleResult {
+        \\    db.execute("DELETE FROM a", .{}, .{ .rows = .any });
+        \\    save(db, ctx);
+        \\}
+        \\// [render] .get_a
+        \\pub fn render(_: C, _: *t.Page) void {}
+    ;
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    var diagnostics: Diagnostics = .{};
+    var phases = std.ArrayList(Annotation).init(arena);
+    _ = try scanner.file_scan(arena, &diagnostics, 0, source, "src/a.zig", &phases);
+
+    const prefetch = try statements_read(arena, &phases.items[0], source);
+    try testing.expect(!prefetch.more);
+    try testing.expectEqualDeep(@as([]const Statements.Found, &.{
+        .{ .sql = "SELECT 1", .name = "first" },
+        .{ .sql = "SELECT 2\n  LIMIT 5", .name = "c" },
+        .{ .sql = "SELECT 3", .name = "d" },
+    }), prefetch.found);
+
+    const handle = try statements_read(arena, &phases.items[1], source);
+    try testing.expect(handle.more);
+    try testing.expectEqual(1, handle.found.len);
+    try testing.expectEqual(null, handle.found[0].name);
 }

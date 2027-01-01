@@ -22,6 +22,10 @@ const wire = protocol.wire;
 /// The environment variable that names the descriptor answers go to.
 pub const answers_variable = "FRAMEWORK_REPLAY_FD";
 
+/// Set to 1 by `kissly check` when it reads what an action printed: it has
+/// said already why the CALL failed (`packages/ts/src/bin/framework-replay.ts`).
+const quiet_variable = "FRAMEWORK_REPLAY_QUIET";
+
 /// The process READY names: never a live sidecar's, so no server gives it
 /// work by this number.
 const replay_process = 1;
@@ -54,6 +58,7 @@ pub fn serve(comptime Adapter: type, input: std.fs.File, output: std.fs.File) Er
     });
     try frame_write(output, &hello);
 
+    const quiet = std.mem.eql(u8, std.posix.getenv(quiet_variable) orelse "", "1");
     // Each turn answers one CALL.
     while (try frame_read(input)) |frame| {
         const call = call_read(frame) orelse {
@@ -61,7 +66,7 @@ pub fn serve(comptime Adapter: type, input: std.fs.File, output: std.fs.File) Er
             return error.InputMalformed;
         };
         const answer = Adapter.answer(call.name, call.request_id, call.args, &answer_frame);
-        failure_say(answer);
+        if (!quiet) failure_say(answer);
         try frame_write(output, answer);
         @memset(answer_frame[0..answer.len], 0);
         @memset(call_frame[0..frame.len], 0);

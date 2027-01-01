@@ -248,7 +248,7 @@ fn project_enter() void {
 
 /// The commands that run a project's actions in a way its Zig program does
 /// not do yet.
-const commands_zig_unready = [_][]const u8{ "check", "repl", "benchmark" };
+const commands_zig_unready = [_][]const u8{"benchmark"};
 
 /// Whether the command is one of those, in a project of Zig: then that is
 /// said. Its help is printed as for any project.
@@ -393,6 +393,10 @@ const check_handlers_typescript =
 /// Zig leaves no promise behind.
 const replay_handlers_zig =
     "exec \"$" ++ build_lock.copy_variable ++ "/" ++ build_lock.actions_name ++ "\" replay";
+
+/// The copy `check` and `repl` run, as the processes that load it are told.
+const check_copy_export = "export " ++ build_lock.copy_variable ++ "=" ++
+    build_lock.check_copy_path ++ "; ";
 
 /// How `check` runs a TypeScript project's workers on their own code
 /// (`packages/ts/src/bin/framework-worker-run.ts`), from the project's
@@ -1339,6 +1343,8 @@ fn cmd_check(
     // so that a `check` that waits holds up no `dev`.
     try project_there();
     const check_lock = try build_lock_take(build_lock.check_path, null);
+    const zig = actions_zig(gpa);
+    if (zig) try compiler_give(gpa);
     // A test that opens a page runs the page's own script: only then is
     // anything of it written, installed or started.
     const pages = try pages_ready(gpa, tests);
@@ -1366,7 +1372,7 @@ fn cmd_check(
             break :compiled true;
         }
         try server_compile(gpa, .check, .Debug, .baseline);
-        if (!try build_lock.copy(gpa, build_lock.check_copy_path)) unreachable; // Just built.
+        try check_build_copy(gpa, zig);
         // The project's files as the command before left them: a server
         // `build` made is refused a client that is not its own.
         if (pages and !development) _ = try project_generate_quiet(gpa, null, false, lock);
@@ -1375,7 +1381,7 @@ fn cmd_check(
     if (nothing_written) {
         // The build's lock is let go: they may take minutes. Refused
         // however they end: no written test is a refusal already.
-        _ = check_units.run_say(gpa, true);
+        _ = check_units.run_say(gpa, true, if (zig) .zig else .typescript);
         return error.NothingChecked;
     }
     var argv: std.ArrayListUnmanaged([]const u8) = .empty;
@@ -1383,13 +1389,11 @@ fn cmd_check(
 
     try argv.appendSlice(gpa, &.{
         check_program_path,
-        "--handlers=export " ++ build_lock.copy_variable ++ "=" ++
-            build_lock.check_copy_path ++ "; " ++ check_handlers_typescript,
+        check_handlers_flag(zig),
         "--runs=" ++ check_runs_path,
         "--facts=" ++ check_facts_path,
-        "--workers=export " ++ build_lock.copy_variable ++ "=" ++
-            build_lock.check_copy_path ++ "; " ++ check_workers_typescript,
     });
+    if (!zig) try argv.append(gpa, "--workers=" ++ check_copy_export ++ check_workers_typescript);
     if (pages) try argv.append(gpa, "--pages=" ++ check_pages_install.command);
     if (keep) |flag| try argv.append(gpa, flag);
     try argv.append(gpa, "--");
@@ -1404,6 +1408,45 @@ fn cmd_check(
         check_program_path, @errorName(err),
     }) catch {};
     return error.CommandFailed;
+}
+
+/// Have `zig`, in the command of a project's own tests (`unit_tests`), be the
+/// compiler its actions are compiled with, and what it keeps in the same
+/// cache: none has to be installed, and no folder of its own is left in the
+/// project.
+fn compiler_give(gpa: std.mem.Allocator) !void {
+    var arena_instance = std.heap.ArenaAllocator.init(gpa);
+    defer arena_instance.deinit();
+
+    const arena = arena_instance.allocator();
+    var cache = try toolchain.cache_open(arena);
+    defer cache.dir.close();
+
+    const compiler = try toolchain.compiler_ensure(arena, cache.dir, cache.path);
+    const path = try std.fmt.allocPrintZ(arena, "{s}:{s}", .{
+        std.fs.path.dirname(compiler).?,
+        std.posix.getenv("PATH") orelse "/usr/bin:/bin",
+    });
+    const kept = try std.fmt.allocPrintZ(arena, "{s}/zig-cache", .{cache.path});
+    if (setenv("PATH", path, 1) != 0) return error.OutOfMemory;
+    // One that the developer chose stays.
+    if (setenv("ZIG_LOCAL_CACHE_DIR", kept, 0) != 0) return error.OutOfMemory;
+}
+
+/// The flag that gives the program of `check` and `repl` its handlers'
+/// command, run from the copy.
+fn check_handlers_flag(zig: bool) []const u8 {
+    return if (zig)
+        "--handlers=" ++ check_copy_export ++ replay_handlers_zig
+    else
+        "--handlers=" ++ check_copy_export ++ check_handlers_typescript;
+}
+
+/// The copy of the build just made, which `check` and `repl` run.
+fn check_build_copy(gpa: std.mem.Allocator, zig: bool) !void {
+    const to = build_lock.check_copy_path;
+    if (zig) return build_lock.copy_actions(check_dir ++ "/bin", to);
+    if (!try build_lock.copy(gpa, to)) unreachable; // Just built.
 }
 
 // =============================================================
@@ -1772,6 +1815,7 @@ fn cmd_repl(gpa: std.mem.Allocator, start: [:0]const u8) !void {
     try repl_input_take();
     // The program and its folder are `check`'s: one of the two at a time.
     const check_lock = try build_lock_take(build_lock.check_path, null);
+    const zig = actions_zig(gpa);
     {
         const development = client_development(gpa);
         const lock = project_generate_quiet(gpa, check_facts_path, development, null) catch |err| {
@@ -1787,13 +1831,12 @@ fn cmd_repl(gpa: std.mem.Allocator, start: [:0]const u8) !void {
             error.ServerBuildFailed => error.ReplRefused,
             else => err,
         };
-        if (!try build_lock.copy(gpa, build_lock.check_copy_path)) unreachable; // Just built.
+        try check_build_copy(gpa, zig);
     }
     const argv = [_][]const u8{
         check_program_path,
         "repl",
-        "--handlers=export " ++ build_lock.copy_variable ++ "=" ++
-            build_lock.check_copy_path ++ "; " ++ check_handlers_typescript,
+        check_handlers_flag(zig),
         "--data=" ++ repl_data_path,
         "--",
         start,

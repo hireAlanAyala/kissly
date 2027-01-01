@@ -28,7 +28,7 @@ const help_whole_page = "answer with the whole page, `page.html(markup, {})`, wh
     "is " ++
     "null: no call of the page's script asked";
 const help_process = "the server's log has what the process said last: a callback that threw, " ++
-    "`process.exit`, or no memory left";
+    "`process.exit`, a panic in Zig, or no memory left";
 const help_route = "return the action's id and data in every path that is meant for it; one " ++
     "that " ++
     "is refused on purpose is no mistake";
