@@ -863,11 +863,14 @@ async function sectionT() {
   section = 'T'
   control.reset()
   await open('/markers')
-  // All three images' events, not the first alone: a handler that ran for
-  // the others would run with them.
-  await until(`['error:own', 'error:other-handler', 'load:other-event'].every((mark) => window.__marked.includes(mark))`, 'the browser\'s dispatch of the three images\' events')
-  await until(`kissly.ready && document.getElementById('seen').textContent.includes('img-error:own')`, 'the image\'s own handler')
+  // The events are the test's: the images load nothing. Firefox once
+  // dispatched the error of one of two broken images and never the
+  // other's (2026-12-31). The browser's own are section R's. The one that
+  // has a handler comes last: another's would have run before it.
+  await until('kissly.ready', 'the engine')
+  await js(`for (const [id, type] of [['other-handler', 'error'], ['other-event', 'load'], ['own', 'error']]) document.getElementById(id).dispatchEvent(new Event(type))`)
   await js(`document.getElementById('other-element').click()`)
+  await until(`document.getElementById('seen').textContent.includes('img-error:own')`, 'the image\'s own handler')
   const seen = (await text('#seen')).trim().split(' ').filter((x) => x !== '').sort()
   check('a handler runs for a marker on the element and event the build wrote it for, and for no other: not another handler\'s marker on an image that fails, not the image\'s handler for another event, not a link\'s handler on a button',
     seen, ['img-error:own'])

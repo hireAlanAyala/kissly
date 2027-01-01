@@ -146,7 +146,10 @@ fn actions_text(
         const found = for (annotations) |ann| {
             if (std.mem.eql(u8, ann.operation, entry.name)) break ann;
         } else continue;
-        assert(found.zig_in_process);
+        // Another language's: a project has one in a process (`place`), so
+        // the table of one in TypeScript is empty. The adapter kit asks for
+        // the table of every language's copy of its app alike.
+        if (!found.zig_in_process) continue;
         if (count == 0) try w.writeAll("pub const actions = struct {\n");
         count += 1;
         try w.print("    pub const {} = struct {{\n", .{std.zig.fmtId(entry.name)});
@@ -701,6 +704,20 @@ test "placement: the table of actions, its paths from the folder that was scanne
     try testing.expectEqual(@as(usize, 0), tree.errors.len);
     try testing.expectEqualStrings(text, try tree.render(arena));
 
+    const empty = actions_header ++ "pub const actions = struct {};\n";
     const none = try actions_text(arena, "app/src/", &.{}, &registry_test);
-    try testing.expectEqualStrings(actions_header ++ "pub const actions = struct {};\n", none);
+    try testing.expectEqualStrings(empty, none);
+
+    // A project in TypeScript has none.
+    var other: Scanned = .{ .annotations = std.ArrayList(Annotation).init(arena) };
+    try other.add(arena, "app/src/orders/get_order.ts", action_ts);
+    const others = other.annotations.items;
+    try place(arena, &other.diagnostics, .process, others, other.files[0..1]);
+    try testing.expectEqual(@as(u32, 0), other.diagnostics.errors_total);
+    try testing.expect(others.len > 0);
+    const registry = [_]scanner.OperationEntry{
+        .{ .name = "get_stock", .value = 0, .mutation = false },
+    };
+    const skipped = try actions_text(arena, "app/src/", others, &registry);
+    try testing.expectEqualStrings(empty, skipped);
 }

@@ -196,6 +196,22 @@ commit_of three code && pull 3
 commit_of four b/four && pull 4
 git checkout --quiet --detach "$first"
 
+# Main's own last run: the newest that was not cancelled.
+main_runs() { # its conclusion
+    jq -n --arg o "$1" '{workflow_runs: [["cancelled", 9], [$o, 8], ["success", 6]]
+        | map({conclusion: .[0], run_number: .[1], id: .[1], html_url: "main/\(.[1])"})}' |
+        answer "repos/$repository/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=20"
+}
+echo '{"jobs": [{"name": "smoke", "conclusion": "success"}, {"name": "coverage",
+    "conclusion": "failure"}, {"name": "pages", "conclusion": "skipped"}]}' |
+    answer "repos/$repository/actions/runs/8/jobs?per_page=100"
+refused "main's runs were not listed: said" "last run could not be read" land prepare 9
+main_runs failure
+refused "main's own job failed: said" "LAST RUN FAILED: coverage: main/8" land prepare 9
+main_runs success
+equal "main passed: nothing said of it" "land: refused: #9 could not be read" \
+    "$(land prepare 9 2>&1 | grep '^land')"
+
 refused "finish before prepare" "nothing was prepared" land finish
 refused "five at once" "more than four" land prepare 1 2 3 4 5
 refused "one twice" "named twice" land prepare 1 1

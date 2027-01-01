@@ -2418,7 +2418,21 @@ pub const TestHarness = struct {
             const call = frames[0..header.call_len];
             _ = CallText.export_text(arena, call, answer, &diagnostic) catch |err| switch (err) {
                 error.OutOfMemory => unreachable,
-                error.Refused => continue,
+                error.Refused => {
+                    // A CALL is exactly as long as its fields say
+                    // (docs/internal/sidecar-protocol.md): every CALL this
+                    // server sent in a sim test with a record, of a request
+                    // in one trip and in two, a submitted operation and a
+                    // cron's run, is read here to its last byte.
+                    const words = diagnostic.message;
+                    if (std.mem.indexOf(u8, words, "cut short") != null or
+                        std.mem.indexOf(u8, words, "bytes after") != null)
+                    {
+                        std.debug.panic("the server sent a CALL that is not exactly as long " ++
+                            "as its fields say: {s}", .{words});
+                    }
+                    continue;
+                },
             };
         }
     }
@@ -3834,6 +3848,8 @@ pub const WorkerAsk = struct {
     sql: []const u8 = "",
     mode: protocol.WorkerQueryMode = .query_all,
     params: []const protocol.Value = &.{},
+    /// Bytes past the QUERY's last parameter: no field says they are there.
+    bytes_after: []const u8 = "",
 };
 
 /// `worker_query` for any question: the answer, until the next one, or null
@@ -3909,6 +3925,8 @@ fn worker_query_hand(h: *TestHarness, index: u8, query_id: u16, ask: *const Work
     frame[14 + sql.len] = @intCast(ask.params.len);
     var len = 15 + sql.len;
     for (ask.params) |value| len = protocol.write_value(frame, len, value).?;
+    stdx.copy_disjoint(.exact, u8, frame[len..][0..ask.bytes_after.len], ask.bytes_after);
+    len += ask.bytes_after.len;
     const core = h.worker_core(index);
     switch (core.stopped(ticket)) {
         .ok => {

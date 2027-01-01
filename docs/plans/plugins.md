@@ -93,6 +93,13 @@ copy is the project's code: an AI rewrites its SQL.
 Turned down: a layer that hides which database it is, and a rule that authors
 write only SQL that other databases take too. Nothing could check such a rule.
 
+## What they are for (owner, 2026-12-31)
+
+**"Need a function? Use a package. Need a service? Use its API. Want a whole feature you
+can change? Copy a plugin."** Plugins are optional: people always have their language's
+packages and any API. A feature that needs its own tables and its own pages, such as
+comments or a blog, is what a plugin is for.
+
 ## The order it is built in
 
 Each waits for the one above.
@@ -110,7 +117,8 @@ Each waits for the one above.
 - [ ] Sign-in with a mailed code: the first official plugin.
 - [ ] Sign-in with a passkey, and with Google.
 - [ ] Checkout, as designed below.
-- [ ] A guide page for people who write plugins, made from this one.
+- [x] The guide's page, for whoever copies one in and whoever writes one
+  (`../guide/plugins.md`). It grows with the first official plugin.
 
 **When the Zig process starts.** Proposed: only when the project has an action
 written in Zig. It is light enough for everybody to have (0.7 MB of its own when
@@ -147,11 +155,10 @@ list of faults, and warn.
 ## Checkout: the design of the first version
 
 One payment for one order, on Stripe's own page. Written down 2026-12-31, not
-built. Lines marked **[open]** are the owner's to decide.
+built.
 
-**What the person fills in:** the site's address, the currency, and the query that
-reads what an order costs from their own tables. The key is `STRIPE_KEY` in the
-environment. Stripe's check of a business takes the longest; a test key works
+**What the person fills in:** the currency, and a view that says what an order costs,
+read from their own tables. The key and the site's address are given to the server. Stripe's check of a business takes the longest; a test key works
 before it.
 
 **What happens:**
@@ -177,15 +184,26 @@ before it.
 **Not in it:** subscriptions, which are a plugin of their own, and refunds, which
 the staff make at Stripe.
 
-**[open] Is a webhook optional?** Recommended: yes. The cron finds every payment
-without one, only later. A webhook would be a reason to go and ask, and since
-nothing in it is believed, it needs no signature (`webhooks.md`; the recipe
-"Ask, don't trust"). Against it: Stripe's own guide says that webhooks are
-required, and Kissly answers 200 even when an action failed, so Stripe would not
-send again. The cron covers that.
+**The webhook follows our recipe "Ask, don't trust"** (owner, 2026-12-31;
+`site/docs/recipes/ask-dont-trust.md`). The plugin brings the action that receives
+Stripe's message. The message is only a reason to ask Stripe, so it needs no
+signature. Connecting it at Stripe is optional: the cron finds every payment
+without it, only later. Stripe's own guide says webhooks are required, and
+`PLUGIN.md` says why this one works without. Kissly answers 200 even when an action
+failed, so Stripe would not send again; the cron covers that too.
+
+**What Stripe asks of a plugin** (read 2026-12-31, in their
+[page on plugins](https://docs.stripe.com/stripe-apps/plugins/decide-migration)):
+
+- [ ] It may not ask for the account's secret key. Ours takes a restricted key
+  (`rk_`), which the person makes with only the rights it needs, and refuses `sk_`.
+- [ ] Stripe would rather have such a key come from an app of its own, a "Stripe
+  App", and allows one made by hand where an app does not fit. Which one a copied
+  plugin needs is to be asked of Stripe before it is official.
+- [ ] Its name does not hold the word Stripe.
 
 **A gap it shows:** an action cannot know its own site's address, so the person
-types it in.
+gives it to the server beside the key.
 
 **Others imagined, to try the shape on:** comments, team invites, an activity
 log.

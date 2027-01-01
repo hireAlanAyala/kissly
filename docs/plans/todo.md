@@ -685,6 +685,18 @@ refused to judge, as it should; the failures themselves are not explained.
   find the cause. A failure of the server's under load would matter far more
   than the benchmark.
 
+## The scanner stopped once in `test-kit`, and nobody knows why (2026-12-31)
+
+One run of `test-kit`, on a computer under heavy load, failed because the
+scanner ended with an internal error. Alone it passed, and 6,000 more tries
+did not bring it back. The cause is not known. The message did not quote the
+scanner's own words, so nothing was left to read.
+
+- **Next time:** the kit's second part quotes the error and keeps the run's
+  files for a day in `.zig-cache/tmp/kit/_kept`. Read those first.
+- **Done when** the cause is found, or the kept files show it was the
+  computer and not the scanner.
+
 ## Two places built ahead of need (2026-12-24)
 
 Noted with the owner the day escaping was caught running ahead of what

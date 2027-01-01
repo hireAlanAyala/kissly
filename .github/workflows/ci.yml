@@ -27,10 +27,9 @@ concurrency:
 #                      Otherwise, and in any doubt, everything
 #   words only         smoke alone, on any of them
 #
-# 21 machines on `landing`, and GitHub gives a public repository 20 at
-# once: the last waits a minute, for smoke or rust to end, and then 18 go
-# on. Two long suites are divided: `test` in two by build.zig's modes,
-# test-project in four by its list of tests. src/tidy.zig ("tidy
+# 20 machines on `landing`, as many as GitHub gives a public repository at
+# once. Two long suites are divided: `test` in two by build.zig's modes,
+# test-project in eight by its list of tests. src/tidy.zig ("tidy
 # ci workflow", in smoke) fails when a part is not started, when
 # `core-pipeline` does not wait for a job, or when a version of Node is
 # not tested, when an event starts other jobs than these, and when a step
@@ -44,7 +43,7 @@ concurrency:
 # (out since 2026-05-05, long-term since 2026-10-28; 27 is due on
 # 2027-04-22: https://github.com/nodejs/Release). The newest runs the
 # adapter's own tests, the example's build and the whole of
-# test-project, on five machines more.
+# test-project.
 jobs:
   # Which of the jobs below run: src/scripts/ci_suite.sh says how it is
   # decided. `actions: read` is for its question whether this commit's run
@@ -159,33 +158,6 @@ jobs:
       - run: sudo sysctl -w vm.mmap_rnd_bits=28
       - run: ./zig/zig build ci -- ${{ matrix.half }}
 
-  # More on aarch64, on a machine of its own: what takes 4 minutes, 5 and
-  # 2, and needs nothing the two halves above did.
-  test-arm64-core:
-    needs: changes
-    if: needs.changes.outputs.suite == 'full'
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - run: bash src/scripts/retry.sh sh zig/download.sh
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        with: { node-version: '22' }
-      - run: bash src/scripts/retry.sh npm ci
-      # For ThreadSanitizer (see test-arm64).
-      - run: sudo sysctl -w vm.mmap_rnd_bits=28
-      # The server itself: that it starts, answers, and stops at a fault.
-      - run: ./zig/zig build test-integration
-      # The core's transfer test at its full count, on aarch64, where
-      # the order of two processes' stores is not the processor's gift.
-      - run: ./zig/zig build test-transfer-full
-      # Rule H on aarch64 (src/scripts/handoff_checks.sh): the rule as
-      # C11 threads, natively and under ThreadSanitizer, the controls of
-      # the core's own test under it, and every sequentially consistent
-      # load and store of the core's and the servers' words compiled to
-      # ldar and stlr, counted exactly.
-      - run: bash src/scripts/handoff_checks.sh ruleh tsan disasm
-
   # The Rust SDK (packages/rust/sdk/) on the toolchain
   # packages/rust/rust-toolchain.toml pins: rustfmt, clippy with every
   # warning an error, and its tests against packages/vectors/
@@ -197,10 +169,18 @@ jobs:
   # once, because what an SDK declares is no machine's. The toolchain is
   # installed by name from the pin, so CI runs what the pin says; the
   # scripts then refuse any other rustc.
-  rust:
+  #
+  # And the core those calls go to, as a library between separate processes
+  # (src/transfer_driver.zig): five million messages, every byte compared,
+  # then every planted fault, 5 to 12 minutes. The everyday count is in
+  # `ci -- test-unit`, which a pull request runs. On arm64 too, where the
+  # order of two processes' stores is not the processor's gift.
+  core:
     needs: changes
     if: needs.changes.outputs.suite == 'full'
+    timeout-minutes: 30
     strategy:
+      fail-fast: false
       matrix:
         os: ['ubuntu-latest', 'ubuntu-24.04-arm']
     runs-on: ${{ matrix.os }}
@@ -219,17 +199,32 @@ jobs:
           channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' packages/rust/rust-toolchain.toml)
           bash src/scripts/retry.sh rustup toolchain install "$channel" --profile minimal --component clippy,rustfmt
       - run: bash src/scripts/test_rust.sh
+      - run: bash src/scripts/retry.sh sh zig/download.sh
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        if: matrix.os == 'ubuntu-latest'
         with: { node-version: '22' }
+      - run: bash src/scripts/retry.sh npm ci
       # The TypeScript compiler this lockfile pins reads TypeScript's.
       - name: each SDK's calls are the list's
         if: matrix.os == 'ubuntu-latest'
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"
-          bash src/scripts/retry.sh npm ci
           npx --no -- tsx src/scripts/surface_check.ts
           npx --no -- tsx src/scripts/surface_check_test.ts
+      - run: ./zig/zig build test-transfer-full
+      # The server itself on aarch64: that it starts, answers, and stops
+      # at a fault. Here and not in test-arm64: this machine has the time.
+      - if: matrix.os == 'ubuntu-24.04-arm'
+        run: ./zig/zig build test-integration
+      # Rule H on aarch64 (src/scripts/handoff_checks.sh): the rule as
+      # C11 threads, natively and under ThreadSanitizer (which needs the
+      # `sysctl`, see test-arm64), the controls of the core's own test
+      # under it, and every sequentially consistent load and store of the
+      # core's and the servers' words compiled to ldar and stlr, counted
+      # exactly.
+      - if: matrix.os == 'ubuntu-24.04-arm'
+        run: |
+          sudo sysctl -w vm.mmap_rnd_bits=28
+          bash src/scripts/handoff_checks.sh ruleh tsan disasm
 
   # Rule H, the shared-memory hand-off: what is not a Zig test
   # (src/scripts/handoff_checks.sh). The two models' output compared
@@ -265,12 +260,20 @@ jobs:
       # Harmless where not needed (see test-arm64).
       - run: sudo sysctl -w vm.mmap_rnd_bits=28
       - run: bash src/scripts/handoff_checks.sh models ruleh litmus
-      # The core as a library between separate processes
-      # (src/transfer_driver.zig): five million messages, every byte
-      # compared, then every planted fault, 7 to 12 minutes. The everyday
-      # count is in `ci -- test-unit`, which a pull request runs.
-      - run: bash src/scripts/retry.sh sh zig/download.sh
-      - run: ./zig/zig build test-transfer-full
+      # The adapter kit, no part of the hand-off: the TypeScript adapter held
+      # to the kit's rules, and its report compared with the one kept in
+      # packages/kit/reports/. Here because this job is short. On the oldest
+      # Node, the version the adapter names as its oldest. Run when the
+      # hand-off's checks failed too: neither says anything about the other.
+      - if: ${{ !cancelled() }}
+        run: bash src/scripts/retry.sh sh zig/download.sh
+      - if: ${{ !cancelled() }}
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with: { node-version: '22' }
+      - if: ${{ !cancelled() }}
+        run: bash src/scripts/retry.sh npm ci
+      - if: ${{ !cancelled() }}
+        run: ./zig/zig build test-kit
 
   # `ci -- clients` but for test-project, which is the next job; and
   # test-production, which a part of test-project does not have.
@@ -298,39 +301,44 @@ jobs:
       - if: matrix.node != '22'
         run: ./zig/zig build test-adapter
 
-  # The tests that scaffold a project and run it end to end, on four
-  # machines. A part is every fourth test of the list compiled into the
-  # test program, so a new test is in one; the build fails a part that did
-  # not run each of its tests once, or that has none (`SharedCheck`,
-  # build.zig). Two processes, which the build gives four cores by itself
-  # (`project_processes_for_machine`). With three, on the slower half of
-  # GitHub's machines, the longest tests ran past the ten minutes a test
-  # may have (2026-12-31).
+  # The tests that scaffold a project and run it end to end, on eight
+  # machines. The tests compiled into the test program are dealt to the
+  # parts, the longest first (src/project_tests_longest.txt), so a new test
+  # is in one; the build fails a part that did not run each of its tests
+  # once, or that has none (`SharedCheck`, build.zig). Two processes, which
+  # the build gives four cores by itself (`project_processes_for_machine`).
+  # With three, on the slower half of GitHub's machines, the longest tests
+  # ran past the ten minutes a test may have (2026-12-31).
+  #
+  # Each part runs its tests twice on its machine, on the oldest Node and
+  # then on the newest. Half of the first run's time compiles the
+  # projects' servers, in which Node has no part: the second finds them
+  # compiled (`toolchain_cache`, src/project_tests.zig).
   test-project:
     needs: changes
     if: needs.changes.outputs.suite == 'full'
     strategy:
       fail-fast: false
       matrix:
-        part: ['1/4', '2/4', '3/4', '4/4']
-        node: ['22', '26']
-    # The oldest Node's jobs are named as before there were two:
-    # `test-project (1/4)`. The newest's say so: `test-project (1/4, node 26)`.
-    name: test-project (${{ matrix.part }}${{ matrix.node != '22' && format(', node {0}', matrix.node) || '' }})
+        part: ['1/8', '2/8', '3/8', '4/8', '5/8', '6/8', '7/8', '8/8']
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - run: bash src/scripts/retry.sh sh zig/download.sh
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        with: { node-version: '${{ matrix.node }}' }
-      - run: bash src/scripts/retry.sh npm ci
       # `kissly check` runs a worker's own code in a network of its own
       # (src/check_worker_sandbox.zig), which Ubuntu 24.04 refuses a plain
       # user until this is set. Without it `check` says so and runs no
       # worker, and the tests of project_tests_check_workers.zig hold only
       # that.
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with: { node-version: '22' }
+      - run: bash src/scripts/retry.sh npm ci
+      - run: ./zig/zig build test-project -Dtest-project-part=${{ matrix.part }}
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with: { node-version: '26' }
+      - run: bash src/scripts/retry.sh npm ci
       - run: ./zig/zig build test-project -Dtest-project-part=${{ matrix.part }}
 
   # What `devhub` and `coverage` would refuse, found before main has the
@@ -342,8 +350,8 @@ jobs:
   #     runs, the server answers the load benchmark, and every figure the
   #     dashboard is sent is reported.
   # The figures are printed and go nowhere: no secret is given here. What
-  # only reports stays with main: kcov's report, and the bridge compared
-  # with the commit before. A machine for each half: together they took up
+  # only reports stays with main: kcov's report,
+  # and the bridge compared with the commit before. A machine for each half: together they took up
   # to 18 minutes, and 7 more when the package mirror was slow.
   dry-run:
     needs: changes
@@ -544,7 +552,7 @@ jobs:
   core-pipeline:
     if: always() && (github.event_name == 'merge_group' || github.ref == 'refs/heads/landing')
     runs-on: ubuntu-latest
-    needs: [changes, smoke, test, test-arm64, test-arm64-core, rust, handoff, clients, test-project, dry-run]
+    needs: [changes, smoke, test, test-arm64, core, handoff, clients, test-project, dry-run]
     steps:
       - if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
         run: exit 1

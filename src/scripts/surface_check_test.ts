@@ -299,11 +299,11 @@ async function main(): Promise<void> {
 /** What is refused with no SDK read. */
 function others(): void {
   expect("the packages as they are",
-    directoriesCheck(["client", "core", "pages", "vectors", "zig", "ts", "rust"]), []);
+    directoriesCheck(["client", "core", "kit", "pages", "vectors", "zig", "ts", "rust"]), []);
   expect("a new SDK nothing compares",
-    directoriesCheck(["client", "core", "pages", "vectors", "zig", "ts", "rust", "python"]),
+    directoriesCheck(["client", "core", "kit", "pages", "vectors", "zig", "ts", "rust", "python"]),
     ["packages/python: an SDK whose calls nothing compares"]);
-  expect("an SDK gone", directoriesCheck(["client", "core", "pages", "vectors", "zig", "ts"]),
+  expect("an SDK gone", directoriesCheck(["client", "core", "kit", "pages", "vectors", "zig", "ts"]),
     ["packages/rust: src/scripts/surface_check.ts names it, and it is gone"]);
   expect("an exception that no longer applies",
     unexcepted("ts", [], [{ kind: "extra", calls: ["page.title(text)"], reason: "once" }]),

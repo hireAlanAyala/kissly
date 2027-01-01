@@ -9,6 +9,7 @@
 import { readFileSync } from "node:fs";
 import { writeParams, writeText16, readRowSet, cell_value_max } from "../src/serde.ts";
 import { statementRefusal } from "../src/answer.ts";
+import { vectorPath } from "./vectors_folder.ts";
 
 let failed = 0;
 function check(name: string, ok: boolean, detail = ""): void {
@@ -271,19 +272,33 @@ check("parameters follow one another",
     return { value: value.boolean };
   }
   const vectors = JSON.parse(readFileSync(
-    new URL("../../vectors/param_vectors.json", import.meta.url), "utf-8"));
+    vectorPath("param_vectors.json"), "utf-8"));
+  // A row is passed over only when the vectors mark it, never by this
+  // file's choice: a number is one type here, so "one number type" rows
+  // are; "not the one writing" rows are any language's to pass over.
+  const skips = ["one number type", "not the one writing"];
   let rows = 0;
+  let skipped = 0;
+  for (const row of [...vectors.values, ...vectors.sources, ...vectors.lists]) {
+    if (row.skip !== undefined && !skips.includes(row.skip)) {
+      check(`vector: ${row.name}: a skip this file knows`, false, String(row.skip));
+    }
+  }
   for (const row of [...vectors.values, ...vectors.sources]) {
+    if (row.skip !== undefined) { skipped += 1; continue; }
     const value = given(row.value);
+    check(`vector: ${row.name}: a value this language gives`, value !== null);
     if (value === null) continue;
     check(`vector: ${row.name}`, written([value.value], 4096) === row.hex, written([value.value], 4096));
     rows += 1;
   }
   for (const row of vectors.lists) {
+    if (row.skip !== undefined) { skipped += 1; continue; }
     // The list a handler holds, as JSON.stringify writes it, is the
     // vectors' text: then SQLite reads its elements as they say.
     const text = JSON.stringify(JSON.parse(row.json));
-    if (text === row.json) check(`list vector: ${row.name}`, written([text], 4096) === row.hex);
+    check(`list vector: ${row.name}: written as the vectors write it`, text === row.json, text);
+    check(`list vector: ${row.name}`, written([text], 4096) === row.hex);
     rows += 1;
   }
   check("every vector row read", rows >= 30, String(rows));
