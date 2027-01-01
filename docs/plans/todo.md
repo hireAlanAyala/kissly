@@ -723,10 +723,23 @@ pieces up to the root, and the answer must be git's.
 - **Check first:** whether a body carries a file's raw bytes, and whether an
   action may hash.
 
-## An idea, not planned: Kissly builds Kissly (the owner, 2026-12-31)
+## Our own tools as Kissly applications (the owner, 2026-12-31)
 
-What it would take for a Kissly application to run Kissly's own build,
-thought through for fun. Nothing is to be built from this.
+We are our own users (`../internal/mission.md`), so these matter. In order:
+
+1. **The long test whose answer comes from git**, above.
+2. **The program that runs our fuzzers** day and night: a cron picks one, a
+   worker runs it, an action saves what broke. A fuzzer may take 30 minutes
+   today and a worker 10, so its runs become shorter. If it breaks, only the
+   fuzzing stops. It waits for the other two things it needs: round-the-clock
+   fuzzing, which the owner put off, and a first outside person.
+3. **Kissly builds Kissly**, below: the far end, and an idea only.
+
+What was awkward in each is written down as a gap, and mended.
+
+## The idea: Kissly builds Kissly (the owner, 2026-12-31)
+
+What it would take for a Kissly application to run Kissly's own build.
 
 - **Two new primitives:** a file named by its content, kept beside the
   database; and a step, a worker that runs one program in a closed folder

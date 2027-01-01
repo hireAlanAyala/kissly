@@ -48,6 +48,17 @@ server code."
   primitives to state and test them, and never says what an action should
   do.
 
+## We are our own users
+
+The owner, 2026-12-31: "we want to dog food kissly as much as possible to
+get our users perspective and be our users then we make stuff and expose it
+to them."
+
+So when we need a tool of our own, we ask first whether it can be a Kissly
+application. What is awkward on the way is a gap of ours and is written
+down; what we make for ourselves goes to the user next. What must work when
+Kissly is broken (the gates, the first build) stays outside it.
+
 ## Using it to decide
 
 Before anything is added for an application's developer, ask:
