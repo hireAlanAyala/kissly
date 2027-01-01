@@ -426,7 +426,7 @@ pub fn is_live(operation: Operation) bool {
 pub const uses_pack: bool = @hasDecl(project, "uses_pack") and project.uses_pack;
 
 /// Whether a handle of the application deletes packed files
-/// (`pack.delete`): its start is then told how long their bytes are kept
+/// (`packDelete`): its start is then told how long their bytes are kept
 /// (`--pack-delete-days`). Declared by the build, as `uses_pack` is.
 pub const uses_pack_delete: bool = @hasDecl(project, "uses_pack_delete") and
     project.uses_pack_delete;

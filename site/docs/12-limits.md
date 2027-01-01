@@ -6,10 +6,7 @@ Everything in Kissly has a limit, and every limit is known ahead of time. Going 
 
 Some limits are yours to choose, right where the code is.
 
-```rust
-// [worker] .send_welcome
-// timeout 30s
-```
+<!--CODE limits_timeout-->
 
 - **Rows per list:** each list query sets its own `LIMIT`.
 - **Worker time limits:** each worker says how long it may run, with `// timeout`.

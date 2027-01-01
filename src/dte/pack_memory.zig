@@ -3,7 +3,7 @@
 //! `testing/storage.zig` is the model.
 //!
 //! It is seeded, and by default it is slow and unsure, as a provider can
-//! be (`docs/plans/pack-r2.md`). A store that behaved like a folder would
+//! be (`docs/internal/decision-pack.md`). A store that behaved like a folder would
 //! prove nothing about the cloud. What it does:
 //!
 //! - Every call takes time, now and then very long.

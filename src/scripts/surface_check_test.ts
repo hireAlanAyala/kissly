@@ -122,17 +122,19 @@ const ts_plants: Plant[] = [
     ],
   },
   {
-    what: "ts: a default, in the function behind a function's own method",
+    what: "ts: a default, in a function of no object",
     edits: {
       "pack.ts": [["function packDelete(name: string, options: Record<string, never>): void {",
         "function packDelete(name: string, options: Record<string, never> = {}): void {"]],
     },
-    expected: ["pack.delete is declared to take (name, options)"],
+    expected: ["pack_delete(name, options = ...): its argument options has a default"],
   },
   {
-    what: "ts: a function's own method, with nothing behind it",
-    edits: { "pack.ts": [["{ delete: packDelete }", "{} as { delete: Pack[\"delete\"] }"]] },
-    expected: ["pack.delete: no function of packages/ts/src was found to be it"],
+    what: "ts: a call hung on a function, as `pack.delete` was",
+    edits: {
+      "pack.ts": [["type Try<T> =", "pack.delete = (name: string, options: object): void => {};\ntype Try<T> ="]],
+    },
+    expected: ["pack.delete(name, options)"],
   },
   {
     what: "ts: an extra method",

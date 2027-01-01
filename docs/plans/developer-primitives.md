@@ -261,8 +261,8 @@ command. The questions for it:
   are Zig's and run in one process; an application's handlers run in
   another. What must one seed repeat exactly?
 - How a failing sequence is made short, and kept as a test.
-- What it is called and what it replaces: `framework-fuzzer.md`
-  (`kissly fuzz`, 2026-04-30) is an earlier design of part of this.
+- What it is called and what it replaces: `kissly check`. What was designed
+  before it: `../internal/decision-correctness-tools.md`.
 
 - [ ] The framework's seeded simulation runs the application's own
   handlers: random requests, worker completions, timeouts and crashes,
@@ -289,7 +289,7 @@ operation's statuses, so a status never returned is reported
 read as a pass.
 
 **Dropped, 2026-12-29** (owner): what follows was designed in full and turned down;
-why, and what would bring it back, is in `input-limits.md`.
+why, and what would bring it back, is in `../internal/decision-new-primitives.md`.
 
 **Then, declare where inferring falls short.** Some limits are only the
 developer's to know ("a quantity is 1 to 99"). An annotation on the

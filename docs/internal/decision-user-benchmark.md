@@ -4,6 +4,11 @@ The design and the owner's rulings are `DESIGN-3.md` and `RULINGS.md`
 (the designs' folder, `user-benchmark/`). This page says what was built of it,
 what was decided while building, and why.
 
+**A benchmark is a program of the developer's, in the language they write already**
+(owner, 2026-12-28). The first design had a file format of ours for it; that was turned
+down. Kissly runs the program against an earlier version of the application and this one,
+in turn on the same machine, and compares.
+
 ## What is built
 
 All five steps of the design: one version's table by action

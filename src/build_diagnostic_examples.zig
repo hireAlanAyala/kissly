@@ -1103,10 +1103,18 @@ fn example_code_b(kind: Kind) ?Example {
             .path = ts,
             .source = "// [worker] .forget_photo\n" ++
                 "export async function forget_photo(ctx, db) {\n" ++
-                "  pack.delete(ctx.data.photo, {});\n",
-            .at = "pack.delete",
+                "  packDelete(ctx.data.photo, {});\n",
+            .at = "packDelete",
             .in = "[worker] .forget_photo",
-            .help_code = "pack.delete(row.file, {})",
+            .help_code = "packDelete(row.file, {})",
+        },
+        .pack_delete_renamed => .{
+            .path = ts,
+            .source = "// [handle] .forget_photo\nexport function handle(ctx, db) {\n" ++
+                "  pack.delete(ctx.prefetched.user.photo, {});\n",
+            .at = "pack.delete",
+            .in = "[handle] .forget_photo",
+            .help_code = "packDelete(ctx.prefetched.user.photo, {})",
         },
         .prefetch_parameters => .{
             .path = ts,

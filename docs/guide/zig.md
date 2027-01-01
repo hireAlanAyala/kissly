@@ -247,6 +247,12 @@ pub fn count_words(ctx: t.WorkerContext(Work), db: *t.ReadDb) !void {
 - **A read that fails ends the run there, as failed.** `db.query` gives null
   for no row and for nothing else, and so with `t.pack` and `t.unpack`.
 - **A request to the store has no time limit of its own**, only the worker's.
+- **Save `ctx.packs.photo.?.name`, never `ctx.data.photo`.** A visitor can send
+  any text to an action, and a text put into a page unchecked can carry code into
+  it. `ctx.packs.photo` is null unless the text is the name of a file this server
+  gave out. So ask first, since `.?` on null ends the process:
+  `const photo = ctx.packs.photo orelse return .{ .status = .not_a_photo };`,
+  then save `photo.name`.
 - **A packed name inside a list is not in `ctx.packs`**: only one that is the
   whole of a text field of the data.
 

@@ -382,7 +382,9 @@ test "folders: a plugin in an application that is not in Zig is refused, another
     defer arena_state.deinit();
 
     const arena = arena_state.allocator();
-    for ([_][]const u8{ "plugins/login/ask.zig", "plugins/login/ask.ts" }) |path| {
+    for ([_][]const u8{
+        "plugins/login/ask.zig", "plugins/login/ask.ts", "plugins/login/ask.rs",
+    }) |path| {
         const read = try test_read(arena, false, &.{.{ .path = path }});
         try testing.expect(read.refused);
         try testing.expect(std.mem.startsWith(u8, read.said, "error[plugins_application]: "));

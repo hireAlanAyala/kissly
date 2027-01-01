@@ -1,5 +1,5 @@
 import type { RouteRequest, RouteResult, PrefetchContext, PrefetchDb, HandleContext, WriteDb, RenderContext, Page } from "kissly";
-import { pack } from "kissly";
+import { packDelete } from "kissly";
 
 // An item's photo is removed: its row, and the file the row names.
 
@@ -19,7 +19,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   const { kept } = ctx.prefetched;
   if (!kept) return "not_found";
   db.execute("DELETE FROM photos WHERE item_id = ?1", [ctx.id], { rows: 1 });
-  pack.delete(kept.photo, {});
+  packDelete(kept.photo, {});
   return "ok";
 }
 

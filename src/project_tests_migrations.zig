@@ -402,7 +402,7 @@ fn deployed_start(built: *Built, data: []const u8) !ProjectServer {
         .port = 0,
     };
     for (0..1200) |_| {
-        const text = built.dir.readFileAlloc(arena, "port.txt", 64) catch "";
+        const text = built.dir.readFileAlloc(arena, "port.txt", 64 * 1024) catch "";
         if (std.mem.indexOfScalar(u8, text, '\n')) |end| {
             server.port = try std.fmt.parseInt(u16, text[0..end], 10);
             return server;
@@ -566,7 +566,7 @@ test "scaffolded project: the Dockerfile's command serves the database `create` 
     defer server.stop();
 
     for (0..1200) |_| {
-        const text = built.dir.readFileAlloc(arena, "port.txt", 64) catch "";
+        const text = built.dir.readFileAlloc(arena, "port.txt", 64 * 1024) catch "";
         if (std.mem.indexOfScalar(u8, text, '\n')) |end| {
             server.port = try std.fmt.parseInt(u16, text[0..end], 10);
             break;

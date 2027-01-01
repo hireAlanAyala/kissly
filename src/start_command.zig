@@ -12,7 +12,7 @@ pub const StartCommand = struct {
     data: []const u8,
     /// The project keeps files that people add, and starts with a bucket.
     packs: bool,
-    /// And deletes some (`pack.delete`): its start says how long their
+    /// And deletes some (`packDelete`): its start says how long their
     /// bytes are kept.
     deletes: bool,
     /// Beside the site it is a copy of: another port, and never its bucket.

@@ -706,7 +706,7 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
                 // A deleted file is shown no more: one read by its key,
                 // and none on a site where no file ever left.
                 if (!gone_object(server, &object)) return null;
-                break :why "the file was deleted (pack.delete), or only a worker was given it " ++
+                break :why "the file was deleted (packDelete), or only a worker was given it " ++
                     "and no row was. A row that still names it is to be deleted with it";
             };
             // Said once a request: a visitor who asks again is told again.
@@ -770,7 +770,7 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
         /// data alone is held until that worker ends (`hold_all`), and no
         /// longer. A name that was deleted is never taken again.
         ///
-        /// What the handle deletes (`pack.delete`) is judged first and
+        /// What the handle deletes (`packDelete`) is judged first and
         /// applied last, and goes to the log with its entry.
         pub fn claim(
             server: *Server,
@@ -891,7 +891,7 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
         };
 
         /// The names the handle of `slot` deletes, each after its length. A
-        /// handle in Zig has no `pack.delete`.
+        /// handle in Zig has no `packDelete`.
         fn deletes_of(slot: *const PipelineSlot) []const u8 {
             if (slot.channel == null) return "";
             return slot.sidecar.handle_deletes();
@@ -919,7 +919,7 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
                     // Else the start asked for no days, and the bytes
                     // would go at once.
                     if (comptime !App.uses_pack_delete) {
-                        break :why "the build read no `pack.delete(name, {})` in this " ++
+                        break :why "the build read no `packDelete(name, {})` in this " ++
                             "project, so its start was not asked how long the bytes are " ++
                             "kept. Call it by that name, as it is imported, and build again";
                     }
@@ -941,7 +941,7 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
                 };
                 packs.refused_text = std.fmt.bufPrint(
                     &server.failure_text_buf,
-                    "pack.delete {d} cannot delete its file: {s}",
+                    "packDelete {d} cannot delete its file: {s}",
                     .{ number, why },
                 ) catch unreachable; // Under 512 of 1,024 bytes.
                 // The request's own line says it to the developer (`slot_failed`).
@@ -1124,7 +1124,7 @@ pub fn ServerPacksType(comptime App: type, comptime Server: type) type {
                         "nothing when it is there",
                 .pack_deleted => "and it was deleted, or only a worker was given it and no " ++
                     "row was. A deleted file is not kept again: the person has to add it again",
-                .pack_not_deleted => "and this handle deletes it too (pack.delete). A handle " ++
+                .pack_not_deleted => "and this handle deletes it too (packDelete). A handle " ++
                     "saves a name or deletes its file, not both",
                 else => unreachable,
             };

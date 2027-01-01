@@ -4294,7 +4294,7 @@ fn result_check(
 /// of the names is this server's.
 fn deletes_fail_check(env: *Env) void {
     const packs = env.server.packs.?;
-    const said = "pack.delete 1 cannot delete its file: what it was given is no name of a file " ++
+    const said = "packDelete 1 cannot delete its file: what it was given is no name of a file " ++
         "of this server.";
     assert(std.mem.startsWith(u8, packs.refused_text, said));
     // The next answer's own.

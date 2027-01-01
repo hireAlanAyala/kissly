@@ -8,21 +8,19 @@ binary and most documents still say Tiger Web.
 
 ## Where things stand
 
-- **What is in progress, next and loose, as of 2026-12-26:
-  `docs/plans/mvp-2.md`.** Where this page differs, that one holds.
+- **What is open, and in which order: `docs/plans/roadmap.md`.** Where this
+  page differs, that one holds. This page is a record of December 2026.
 - **Every lifecycle of the MVP is built** in the TypeScript SDK:
   request, worker, cron, live page, handler time limits.
 - **The syntax audit is finished**: all 16 pieces are ruled
-  (`docs/plans/syntax-audit.md`). What is not built yet is listed under
-  "Left for the MVP".
+  (`docs/plans/syntax-audit.md`). What is not built yet is in each
+  piece's "Owed" list.
 - **The three mission-critical fixes are built** (2026-12-17, sidecar
   protocol 16): an annotation binds the function under it, a sidecar
   with another build's table is refused, and a worker names an
   ordinary operation.
-- **The next work is building what the audit ruled**, then the order
-  under "Left for the MVP" below.
 - **The design for the first of that work is written and reviewed**:
-  `docs/plans/audit-build-1.md` (the build's errors, silent mistakes,
+  `docs/internal/decision-build-rules.md` (the build's errors, silent mistakes,
   cross-site writes).
 - The one file to leave alone: `src/scripts/cfo_supervisor.sh` shows as
   modified in the owner's checkout. It is the owner's own uncommitted
@@ -33,7 +31,7 @@ binary and most documents still say Tiger Web.
 The project's own client engine is on `main` and the example shop runs
 on it; Datastar, which it replaced, was deleted 2026-12-25. Design and
 its history, with every adviser round and the owner's rulings: `docs/plans/client-light-state.md` and
-`docs/plans/client-light-state-history.md`.
+`docs/internal/decision-client-engine.md`.
 
 ### On `main` (newest first)
 
@@ -105,7 +103,7 @@ the door, the engine refuses its own markers, nothing else):
    found are in `docs/plans/todo.md`, "Two places built ahead of need",
    with a fourth: a live page in a project that uses nothing of the
    client never updates, and the build does not say so.
-2. Then the order under "Left for the MVP". Suggested to the owner and
+2. Then the order of that day (`docs/plans/roadmap.md` has today's). Suggested to the owner and
    not ruled: let an agent build a small project in isolation before
    the rest of the audit's owed refusals, and let what it trips over
    pick which get built. What a first user would have hit soonest is
@@ -160,49 +158,26 @@ Never edit `site/` for accuracy: it states the owner's target.
   owner. `tiger_web-audit-2` is the repository the worktrees hang
   from; `tiger_web-site-clone` is a clone of `main` for documents.
 
-## Left for the MVP
+## Ruled for the version someone else runs
 
-The owner's definition (2026-12-07): every lifecycle in the TypeScript
-SDK, done as designed; Zig handlers need not match. And (2026-12-13):
-"Part of the mvp is getting someone else to run this on their
-machine." The order the owner set, with where each is written down:
+The owner's definition of the MVP (2026-12-07): every lifecycle in the TypeScript
+SDK, done as designed; Zig handlers need not match. And (2026-12-13): "Part of the
+mvp is getting someone else to run this on their machine." What is open and its
+order: `docs/plans/roadmap.md`. What the audit still owes: the "Owed" lists of
+`docs/plans/syntax-audit.md`.
 
-1. **Build what the audit ruled.** Each piece of
-   `docs/plans/syntax-audit.md` ends with an "Owed" list: what the code
-   does not yet do. Pieces 1, 5, 7, 10 and 13 are done; the rest are open:
-
-   | Piece | Owed, in short |
-   |---|---|
-   | 2 Route | the piece's list; of it, two routes on one address are refused (`route_shared`) and `body` is `data`. The rest was not checked again on 2026-12-25 |
-   | 3 Prefetch | a required limit on lists |
-   | 4 Handle | write ownership (literal SQL and the rows a write changes are built) |
-   | 6 Render | the render is rewritten (`page`); escaping is deferred past the alpha (owner, 2026-12-24) |
-   | 8 Time and randomness | rulings 1 to 5 (of 4, UTC is built; the locale is not decided); a way to tell production from development |
-   | 9 Assertions and helpers | rulings 1 to 4 are built (2026-12-25); ruling 5, a crash in development, is not settled |
-   | 11 Crons | a computed prefetch parameter; per-cron statistics |
-   | 12 Live pages | the build's refusal (ruling 2); streams ending with their session or access |
-   | 14 Project files | rulings 1 to 5: the CLI, the template, `handlers/` to `src/` |
-   | 15 CLI | rulings 1 to 5; `benchmark` on a database it can throw away |
-   | 16 A CALL as text | rulings 1 to 6 in `failures` and `replay` |
-2. **The adapters for other languages**
-   (`docs/plans/multi-language-adapters.md`), to prove the adapter's
-   primitives are right for every language, TypeScript included.
-3. **An agent builds a small project in an isolated machine**, its
-   issues written down and worked.
-4. **A real application**, only after those.
-
-**Ruled 2026-12-25 (owner), for the version someone else runs:**
+**Ruled 2026-12-25 (owner):**
 
 - It has the correctness tools for an application
   (`docs/plans/developer-primitives.md`, phase 4), which come before
   the work of releasing. They are "the next most important thing": ahead
-  of what is left of item 1 above, but for the four pieces being built
+  of what the audit still owes, but for the four pieces being built
   that day (assertions, SQL's clock and randomness, the render's
   statuses, a mutation's time).
 - No database without SQL, for now, as the database of record
   (`docs/internal/decision-build-rules.md`).
 - "Multi languages are important": the adapters for other languages
-  keep their place in the order above, before someone else runs it. A
+  come before someone else runs it. (Whether that still holds is open: `roadmap.md`, "The order".) A
   suggestion to move them after the first person was not taken.
 - Linux only. The macOS code stays as it is and gets no new work.
   A person on Windows uses WSL 2, and one on a Mac a Linux virtual
@@ -232,17 +207,13 @@ Also approved by the owner and not built (`docs/plans/todo.md`,
 "Approved, not built"): a conditional prefetch over two trips, and
 protection against a restored copy of the database or its log.
 
-What waits until after the MVP is in `docs/plans/todo.md`, "Deferred
-until after the MVP". `docs/plans/roadmap.md` and its two versions are
-older plans; where they differ from this order, this order holds.
-
 ## What was built (2026-12-17 to 22, all on `main`)
 
 | Built | Commit | Where to read |
 |---|---|---|
 | An annotation binds the function under it, in TypeScript and in Zig | `cb539a6` | `src/annotation_binding.zig`, `packages/ts/test/binding_test.ts` |
 | A sidecar whose generated table is from another build is refused (protocol 15) | `381c2bf` | `build_digest` in `src/annotation_scanner.zig` |
-| A worker is one function that names the operation taking its result; a failed run runs its failure operation once; nothing reruns (protocol 16) | `49b399e` | `docs/guide/workers.md`, `docs/plans/worker-operations.md` |
+| A worker is one function that names the operation taking its result; a failed run runs its failure operation once; nothing reruns (protocol 16) | `49b399e` | `docs/guide/workers.md`, `docs/internal/decision-worker-api.md` |
 | The site: a home page and the docs, served at kissly.dev | `efaa680`, `9c969aa` | `site/` |
 | The site's deploy: a push to `main` that changes a source of the site builds and publishes it | `b54b212`, changed 2026-12-23 | `.github/workflows/site.yml` |
 | CI skips the heavy jobs for a change under `site/` only | `289537a` | `.github/workflows/ci.yml` |
@@ -342,7 +313,7 @@ Two pages were written to hold the reasoning:
 
 ## What is open or unfinished
 
-**Owed from the audit:** see "Left for the MVP" above.
+**Owed from the audit:** the "Owed" lists of `docs/plans/syntax-audit.md`.
 
 **Not ruled as of 2026-12-14; ask the owner, do not decide.** Not
 checked against the rulings of 2026-12-16 and 17: read the piece
@@ -351,7 +322,7 @@ first.
 - What `// query q` means, and the names of the body-reading helpers
   (piece 2).
 
-Ruled on 2026-12-22 (`docs/plans/audit-build-1.md`, "Ruled by the
+Ruled on 2026-12-22 (`docs/internal/decision-build-rules.md`, "Ruled by the
 owner"): a route's returned `params` goes; the build refuses a status
 that is not `ok` after a write unless marked; a write's row
 expectation is required (since 2026-12-31 an option of the write,
@@ -360,7 +331,7 @@ expectation is required (since 2026-12-31 an option of the write,
 **Parked: a write's reference made by the server** when it renders
 the form, one commit per reference (ruled), so a write sent twice by
 a browser is caught and "did this commit" can be answered.
-`docs/plans/draft_client-engine.md`. The owner, 2026-12-22: "park the
+`docs/internal/decision-client-engine.md`. The owner, 2026-12-22: "park the
 full design for this new decision". Its cost is not measured and its
 design is not written.
 

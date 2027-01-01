@@ -879,7 +879,7 @@ fn said_print(result: std.process.Child.RunResult) void {
 /// it listens. When it never does, what it said in its log.
 fn port_wait(arena: std.mem.Allocator, port_path: []const u8, log_path: []const u8) !u16 {
     for (0..500) |_| {
-        const text = std.fs.cwd().readFileAlloc(arena, port_path, 16) catch "";
+        const text = std.fs.cwd().readFileAlloc(arena, port_path, 64 * 1024) catch "";
         if (std.mem.indexOfScalar(u8, text, '\n')) |line_end| {
             return std.fmt.parseInt(u16, text[0..line_end], 10);
         }

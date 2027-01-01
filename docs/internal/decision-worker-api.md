@@ -2,7 +2,7 @@
 
 **Status:** accepted, 2026-12-04. Sections 5, 6, 7, 9 and 10 revised
 on 2026-12-17 by the worker change (sidecar protocol 16), which builds
-the owner's rulings of 2026-12-13 (`docs/plans/worker-operations.md`)
+the owner's rulings of 2026-12-13 (below, and `lifecycles.md`)
 and 2026-12-16 (`docs/plans/syntax-audit.md`, piece 10): a worker is
 one function that names an ordinary operation, and the completion
 handler, `ctx.outcome` and the reruns are gone.
@@ -215,7 +215,7 @@ operation.payment_charged(ctx.id, { charge_id: charge.id });
   the id and data given, then its handle, in two trips to a request
   sidecar (`submitted_prefetch`, then `handle_render` with no route
   section). No route, no visitor, no user, no render
-  (`worker-operations.md`, decisions 4 and 5). It may have an address
+  (`lifecycles.md`, "A worker"). It may have an address
   of its own.
 - **The build checks the names** (`operation_uses_check` in
   `annotation_body_checks.zig`, `worker_targets_check` in the scanner):
@@ -228,7 +228,7 @@ operation.payment_charged(ctx.id, { charge_id: charge.id });
   RESULT that fails is the run's failure, cause `answer_violation`.
 
 How the TypeScript SDK binds the call to its run is the adapter's
-(decision 3 of `worker-operations.md`, ruled by the owner: a global,
+("What was weighed and not taken", below; ruled by the owner: a global,
 not a parameter). It is imported as `worker` is (`import { operation }
 from "kissly"`), and found through one `AsyncLocalStorage` scope
 per run (`packages/ts/src/operation.ts`). A call outside a running
@@ -278,8 +278,7 @@ held: a failure record and an error in the log, and the failure
 operation is sent again only when a request process with other code
 pairs, or the server restarts (since 2026-12-23, `lifecycles.md`).
 Until then the dispatch was resolved by a log entry of its own
-(`dead_dispatch`), and nothing more ran (`worker-operations.md`,
-decision 2).
+(`dead_dispatch`), and nothing more ran (the owner's ruling of 2026-12-13).
 
 What the failure operation may conclude:
 
@@ -288,7 +287,7 @@ What the failure operation may conclude:
   did not answer may have been cut off after it.
 - **A worker runs at most once for a dispatch.** No restart, no process
   death and no failed operation runs it again
-  (`worker-operations.md`, decision 1). A late answer is never read: at
+  (the owner's ruling of 2026-12-13). A late answer is never read: at
   its timeout its slot stops naming its process, `ctx.signal` is
   aborted, and the process is killed after a grace period if the
   function has not settled (`decision-worker-architecture.md`).
@@ -383,7 +382,7 @@ sidecar, by the same code from the log onwards:
   500 and 503. A TypeScript `worker` call the SDK refuses at a limit
   throws in the handler, which reaches the server as the sidecar's
   failure flag and is answered as the native refusal is: nothing was
-  changed, trying again will not help (`docs/plans/limits.md`, (a)).)
+  changed, trying again will not help (`decision-sidecar-fault-model.md`, "What an answer over a limit gets").)
 - The same recovery: a restart reads the dispatch back from the log
   and ends it `"no_answer"`, and a server that died at the COMMIT runs
   nothing for it.
@@ -426,8 +425,8 @@ dispatch comes from the sidecar.
   (section 11).
 - No fire-and-forget workers (owner, 2026-04-09).
 - Worker functions are the only place external IO is allowed. Enforcing
-  that at build time is the handler-purity work in `roadmap_v1.md`
-  Phase 3, not part of this decision.
+  that is the build's and the run-time guard's
+  (`decision-handler-determinism.md`).
 - One worker SHM region, a slot for each process it may have
   (`worker_processes_max`, 16). No separate IO, CPU or memory pools:
   nothing in the workload asks for them, and each pool is another bound
@@ -443,3 +442,44 @@ dispatch comes from the sidecar.
   will remove the automatic retries." Both numbers are gone; a process
   that ends under a run ends it `"no_answer"`, and a retry is a
   person's, a new request and a new dispatch.
+
+## What was weighed and not taken
+
+**How a worker names what handles its failure.** The line `// failed .action` under
+each worker (owner, 2026-12-13: "I like this"). Why for each worker: it fails after
+its request was answered, so the failure reaches a person only as the state of the
+row they look at, and which row and column that is differs for each worker. Several
+workers may name the same action, which is the catch-all for whoever wants one.
+
+| Turned down | Why |
+|---|---|
+| An action found by its name, `charge_payment_failed` | It forbids sharing one |
+| One failure action for the whole project | It knows a name, an id and data, so it cannot set the order's or the product's own state |
+| Naming it where the worker is started | `action` would be reachable from a handle |
+| One action for "threw" and another for "did not answer" | One is told which |
+| Leaving it out | "All workers must handle failure and also all failures must communicate back" (owner) |
+
+**How the worker's code reaches `action`** (written `operation` until the rename).
+The owner chose a name that is simply there, and no extra parameter: "It can tell if
+[we] change it at compile time of the framework. We can transpile it from nice syntax
+to the user into good syntax to the machine." The session had recommended a
+parameter. The contract is the same in every language, used inside a worker's own
+body and nowhere else, and how it is bound is the adapter's. TypeScript binds it with
+Node's `AsyncLocalStorage`; a build step that rewrites the call, with source maps, is
+the owner's expected direction and is not built: it needs a real parser.
+*Known risk of Node's way:* a callback that a library calls can lose its run or carry
+another's, and the second is silent. Closed by giving a run a process to itself: the
+one run that is open is the one meant.
+
+**A prefetch run by the server for an action a worker names.** Planned, with a trace
+and a query table of its own, and not built: the handlers' process is asked once more
+instead. One way for every action, for one more round trip on a road that runs once
+for each worker's run.
+
+**Who checks the data a worker passes.** Nobody: both ends are the project's. Nor
+does a submitted action carry the request that first caused it. The handle that starts
+the worker passes what is needed.
+
+**Waits for the owner's word** (asked 2026-12-17): the third value of `ended`,
+`"operation_failed"`, for a worker that returned and whose named action did not
+commit. Built, since neither `"threw"` nor `"no_answer"` is true of it.
