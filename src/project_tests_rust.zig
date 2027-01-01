@@ -1,0 +1,98 @@
+//! A project whose actions are Rust, as a person meets it: `new --rust`
+//! makes it, the files of `src/testdata/rust_workers` are added (a request
+//! that asks a worker for a price, the worker, the action it names, the
+//! one of a run that failed, and a cron), and it is run under `dev`, its
+//! recorded calls are run again, and `check` plays its test. One project
+//! and one test, so that Rust's package is compiled once.
+//!
+//! It needs `cargo` on the machine (CI: `src/scripts/rust_toolchain.sh`).
+
+const std = @import("std");
+const builtin = @import("builtin");
+const project_tests = @import("project_tests.zig");
+const project_tests_first_app = @import("project_tests_first_app.zig");
+const Shell = @import("shell.zig");
+
+const ProjectServer = project_tests.ProjectServer;
+const exited = std.process.Child.Term{ .Exited = 0 };
+
+fn run(shell: *Shell, folder: []const u8, argv: []const []const u8) !std.process.Child.RunResult {
+    const arena = shell.arena.allocator();
+    return std.process.Child.run(.{
+        .allocator = arena,
+        .argv = try std.mem.concat(arena, []const u8, &.{ &.{project_tests.cli_exe}, argv }),
+        .cwd = folder,
+        .env_map = &shell.env,
+        .max_output_bytes = 4 * 1024 * 1024,
+    });
+}
+
+test "rust project: new, dev with a page, a worker, a failed run and a cron, replay, check" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const arena = shell.arena.allocator();
+    const folder = try tmp.dir.realpathAlloc(arena, ".");
+    try shell.env.put("KISSLY_ZIG", project_tests.zig_exe);
+    try shell.env.put("KISSLY_CACHE", try project_tests.toolchain_cache(shell));
+
+    const made = try run(shell, folder, &.{ "new", "--rust", "app" });
+    try project_tests.replay_expect(made, 0, &.{"  Created app/\n"}, &.{});
+    const project = try shell.fmt("{s}/app", .{folder});
+    try shell.exec("cp -r src/testdata/rust_workers/. {project}", .{ .project = project });
+    {
+        var dev = try ProjectServer.start(shell, project);
+        defer dev.stop();
+
+        // What `new` wrote, in a browser: the page's own script is compiled.
+        try project_tests_first_app.browse(shell, dev.port, "starter");
+
+        // The worker reads the item and names the action that keeps its price.
+        const priced = "/prices/000000000000000000000000000000a1";
+        const asked = try dev.request(.POST, priced, "{\"name\":\"Lamp\"}");
+        try asked.expect_ok();
+        const said = "<p id=\"price\">asked</p>";
+        try std.testing.expect(std.mem.indexOf(u8, asked.body, said) != null);
+        try dev.wait_until_body(.GET, priced, "<p id=\"price\">cents=12 ");
+        // The cron's next run, within a second or two.
+        const swept = "<p id=\"price\">cents=12 swept=yes words=Lamp</p>";
+        try dev.wait_until_body(.GET, priced, swept);
+
+        // The worker panics: its run failed, and the failed action is given why.
+        const broken = "/prices/000000000000000000000000000000a2";
+        try (try dev.request(.POST, broken, "{\"name\":\"broken\"}")).expect_ok();
+        try dev.wait_until_body(.GET, broken, "<p id=\"price\">cents=0 swept=yes words=threw: ");
+        const failed = try dev.request(.GET, broken, null);
+        const why = "no price for broken (at src/price_item.rs:";
+        try std.testing.expect(std.mem.indexOf(u8, failed.body, why) != null);
+
+        // The process of workers went on: the next run has one.
+        const next = "/prices/000000000000000000000000000000a3";
+        try (try dev.request(.POST, next, "{\"name\":\"Desk\"}")).expect_ok();
+        try dev.wait_until_body(.GET, next, "<p id=\"price\">cents=12 ");
+    }
+    // Every recorded CALL, given to the program again, is answered the same.
+    const again = try run(shell, project, &.{ "replay", "--all" });
+    try project_tests.replay_expect(again, 0, &.{" 0 different; skipped "}, &.{});
+
+    const checked = try run(shell, project, &.{"check"});
+    errdefer std.debug.print("{s}\n{s}\n", .{ checked.stdout, checked.stderr });
+    try std.testing.expectEqual(exited, checked.term);
+    try std.testing.expect(std.mem.indexOf(u8, checked.stdout, "1 test passed") != null);
+    // A machine that lets no program make a network of its own runs no
+    // worker's own code, and says so.
+    const refused = "note: no worker's own code was run, and workers.txt is as it was: ";
+    if (std.mem.indexOf(u8, checked.stderr, refused) != null) return;
+    const list = try tmp.dir.readFileAlloc(arena, "app/workers.txt", 1 << 20);
+    errdefer std.debug.print("{s}\n", .{list});
+    for ([_][]const u8{
+        "\nprice_item  ran  as tests/price.test gave it  {\"per_letter\": 3, \"length\": 4}\n",
+        "\nprice_item  read  SELECT name FROM items WHERE id = ?1\n",
+        "-> priced {\"cents\": 12, \"name\": \"Lamp\"}\n",
+    }) |line| try std.testing.expect(std.mem.indexOf(u8, list, line) != null);
+}

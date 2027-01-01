@@ -186,18 +186,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - name: rustup (when the runner has none)
-        run: |
-          if ! command -v rustup >/dev/null 2>&1; then
-            bash src/scripts/retry.sh curl --proto '=https' --tlsv1.2 -sSf -o "$RUNNER_TEMP/rustup.sh" https://sh.rustup.rs
-            bash src/scripts/retry.sh sh "$RUNNER_TEMP/rustup.sh" -y --profile minimal --default-toolchain none
-            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          fi
-      - name: the pinned toolchain
-        run: |
-          export PATH="$HOME/.cargo/bin:$PATH"
-          channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' packages/rust/rust-toolchain.toml)
-          bash src/scripts/retry.sh rustup toolchain install "$channel" --profile minimal --component clippy,rustfmt
+      - run: bash src/scripts/rust_toolchain.sh
       - run: bash src/scripts/retry.sh sh zig/download.sh
       # Builds the core the crate links, then runs src/scripts/test_rust.sh.
       - run: ./zig/zig build test-rust
@@ -337,6 +326,8 @@ jobs:
       # worker, and the tests of project_tests_check_workers.zig hold only
       # that.
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # A project in Rust is built and driven (src/project_tests_rust.zig).
+      - run: bash src/scripts/rust_toolchain.sh
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with: { node-version: '22' }
       - run: bash src/scripts/retry.sh npm ci
