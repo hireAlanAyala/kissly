@@ -578,7 +578,7 @@ not here yet.
   - break: in `src/dte/storage.zig`, caught by "handle answer: a write held to its rows: the count said commits, another fails it all"
 - **held.** The build refuses a write that can miss and does not say its rows.
   - the mistake: "rows: options that do not say them, refused at the options" in `src/annotation_handle_checks_test.zig`
-  - the mistake: "rows: a count not written out, refused at the count" in `src/annotation_handle_checks_test.zig`
+  - the mistake: "rows: what is written out and is no count, refused at the count" in `src/annotation_handle_checks_test.zig`
   - the mistake: "call shape: a write takes its options after its list" in `src/annotation_call_shape_test.zig`
   - correct code: "rows: a write that can miss says its rows, a whole number or "any"" in `src/annotation_handle_checks_test.zig`
   - break: in `src/annotation_handle_checks.zig`, caught by "rows: options that do not say them, refused at the options"

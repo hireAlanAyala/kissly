@@ -66,6 +66,8 @@ test "call shape: the calls as they are written, and what only looks like one" {
         \\  db.execute(`INSERT INTO t VALUES (?1)`, [ctx.id], {}, );
         \\  worker.a(ctx.id, { n: 1 });
         \\  worker.a(...given);
+        \\  ctx.data.people.map((worker) => worker.label("short"));
+        \\  for (const worker of ctx.data.people) worker.greet();
         \\  const said = "db.execute('DELETE FROM t')";
         \\  other.execute("DELETE FROM t");
         \\  ctx.db.query("SELECT 1");

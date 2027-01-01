@@ -1505,12 +1505,20 @@ Fixed in that round: `src/client_build_review_test.zig`. Left:
   - ``// it`s`` in a hole, the same in a line comment:
     `handle_return_missing`.
   - `a: for (;;) break a;`, a label: `handle_return_missing`.
-  - `{ fetch(a) { ... } }`, a method of one's own: `outside_reached`.
-  - `#fetch() { ... }`, a private one: `outside_reached`.
-  - `{ worker(a) { ... } }`, the same: `worker_not_called`.
   - `éfetch(1)`, a letter that is not ASCII before a word they look
     for: `outside_reached`.
   - `édb.execute(s)`, the same: `sql_not_literal`.
+
+  - `new Date()` where the file has a class `Date` of its own:
+    `outside_reached`. A call of an own function is known, a `new` is
+    not.
+  - `db` and its `.query(` on two lines with a comment between them, or
+    with the second indented by less than three columns:
+    `db_call_not_read`.
+  - type parameters that hold a `(`, `<F extends (a: string) => void>`:
+    `function_type_parameters`.
+  - `const jobs = t.worker;` in Zig, `worker` under another name: a
+    writing handle is found by the word. The same name is followed.
 
   Not seen by the build, and stopped at run time, in a handle under
   `kissly check` (the guard, `ambient.ts`, in the build's words):

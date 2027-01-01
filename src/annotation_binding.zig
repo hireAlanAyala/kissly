@@ -138,7 +138,10 @@ pub fn declaration_parse(
     const follows = space_skip(content, name_start + declared.name.len);
     assert(follows < line_end);
     const tail: Tail = switch (content[follows]) {
-        '<' => return .{ .refused = .type_parameters },
+        '<' => if (type_parameters_end(content, follows, adapter)) |open|
+            function_tail(content, open, adapter)
+        else
+            return .{ .refused = .type_parameters },
         '(' => function_tail(content, follows, adapter),
         '=', ':' => constant_tail(content, follows, adapter),
         else => unreachable,
@@ -354,15 +357,53 @@ fn constant_tail(content: []const u8, at: usize, adapter: LanguageAdapter) Tail 
         while (pos < content.len and is_identifier_char(content[pos])) pos += 1;
         pos = blank_skip(content, pos);
         if (pos == content.len) return .{ .refused = .value_not_function };
-        if (content[pos] == '<') return .{ .refused = .type_parameters };
+        if (content[pos] == '<') {
+            pos = type_parameters_end(content, pos, adapter) orelse
+                return .{ .refused = .type_parameters };
+        }
         // `function*`, a generator, is not.
         if (content[pos] != '(') return .{ .refused = .value_not_function };
         return function_tail(content, pos, adapter);
     }
-    if (content[pos] == '<') return .{ .refused = .type_parameters };
+    if (content[pos] == '<') {
+        pos = type_parameters_end(content, pos, adapter) orelse
+            return .{ .refused = .type_parameters };
+    }
     const arrow = arrow_find(content, pos, adapter) orelse
         return .{ .refused = .value_not_function };
     return arrow_tail(content, arrow, adapter);
+}
+
+/// The `(` of a function's parameters after its type parameters, which
+/// begin at `start`, `<T extends Ctx>`: they are gone when it runs. Null
+/// when they hold a `(` of their own, which whoever reads a header would
+/// take for the function's, or when no `(` follows them; and in a language
+/// whose types are not gone.
+fn type_parameters_end(content: []const u8, start: usize, adapter: LanguageAdapter) ?usize {
+    assert(content[start] == '<');
+    if (adapter.type_braces != .after_type_punctuation) return null;
+    var depth: u32 = 0;
+    var pos = start;
+    while (pos < content.len) {
+        if (text_skip(content, pos, adapter.comment_prefix)) |skipped| {
+            assert(skipped > pos);
+            // A comment or a string is not free of a `(` to the others.
+            if (std.mem.indexOfScalar(u8, content[pos..skipped], '(') != null) return null;
+            pos = skipped;
+            continue;
+        }
+        switch (content[pos]) {
+            '(', ';' => return null,
+            '<' => depth += 1,
+            '>' => depth -= 1,
+            else => {},
+        }
+        pos += 1;
+        if (depth > 0) continue;
+        const open = space_skip(content, pos);
+        return if (open < content.len and content[open] == '(') open else null;
+    }
+    return null;
 }
 
 /// The `=>` of an arrow whose parameters begin at `pos`: in parentheses
@@ -665,8 +706,9 @@ pub fn directive_word(directive: Directive) []const u8 {
     };
 }
 
-/// The directives a phase's annotation may have under it. Any other
-/// comment there is refused (`comment_refused`).
+/// The directives a phase's annotation may have under it. Another
+/// comment there is a comment, unless it was meant as one of them
+/// (`annotation_comment.zig`).
 pub fn phase_directives(phase: Phase) []const Directive {
     return switch (phase) {
         .translate => &.{ .match, .query, .live },

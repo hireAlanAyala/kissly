@@ -8,6 +8,24 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 - [#0](https://github.com/hireAlanAyala/kissly/pull/0)
 
+  The build takes ordinary code it refused. Each of these is now yours to write:
+
+  - any comment under an annotation. A misspelt directive (`// mtach POST /orders`) is still
+    an error.
+  - a function of your own called `fetch`, `worker` or `action`, and calls of it.
+  - `import type` and `export type` from `kissly`, in any form.
+  - a prefetch that returns its queries in another order than it makes them. One query returned
+    under two names is still an error, now `prefetch_query_twice` (it was
+    `prefetch_order_differs`).
+  - type parameters on an action's function, unless they hold a `(`.
+  - `while (true)` or `for (;;)` with no `break` as the end of a handle.
+  - `db.query<Item>(...)`, and `db` and `.execute(...)` on two lines.
+  - a count that is computed: `{ rows: ids.length }`, in Zig `.{ .rows = n }`. It must still be
+    said, and a number that can be no count is still an error.
+  - in Zig, `const worker = t.worker;` and `const action = t.action;` at the top of a file.
+
+- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+
   In Zig, SQL is known before an action runs.
 
   - May stop a build that passed, in Zig: SQL made while an action runs, in any call that takes

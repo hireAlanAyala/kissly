@@ -1346,7 +1346,7 @@ pub fn return_missing_check(
 //
 // A write whose SQL can change no row, or more than one, says how many
 // it expects in its options, the third argument: `{ rows: n }`, `n` a
-// whole number written out, or `{ rows: "any" }`. Only an INSERT of one
+// whole number, or `{ rows: "any" }`. Only an INSERT of one
 // row with no conflict clause makes exactly one row or fails, and needs
 // none; which forms need one, from SQLite's own counts, is
 // `annotation_sql.rows_form`. The server compares SQLite's count of the
@@ -1361,7 +1361,7 @@ pub fn return_missing_check(
 
 /// Each `db.execute` whose SQL can miss and whose options do not say
 /// its rows, refused at the options, naming the statement's form; and
-/// each `rows` whose count is not written out, refused at the count.
+/// each `rows` written out as something that is no count, at the count.
 pub fn write_rows_check(
     diagnostics: *Diagnostics,
     arena: std.mem.Allocator,
@@ -1472,8 +1472,10 @@ fn value_read(content: []const u8, from: usize, end: usize, line_comment: []cons
 
 /// Where the options of a write that can miss are refused: at the
 /// options when they do not say `rows` first (`{}`, another word, a
-/// name the build cannot read), at the count when it is not a whole
-/// number written out or `"any"`. Null when they say it.
+/// name the build cannot read), at the count when it is written out and
+/// is neither a whole number nor `"any"`. Null when they say it: a count
+/// that is not written out (`ids.length`) is the server's to compare, and
+/// the SDK's to refuse when it is no count (`answer.ts`).
 fn rows_refused(content: []const u8, options: Span, line_comment: []const u8) ?Span {
     const text = options.text(content);
     assert(text.len > 0);
@@ -1481,7 +1483,11 @@ fn rows_refused(content: []const u8, options: Span, line_comment: []const u8) ?S
     const end = options.end - 1;
     const start = sql.space_skip(content, options.start + 1, end, line_comment);
     const inside: Span = .{ .start = @intCast(start), .end = end };
-    const colon = top_level_find(content, inside, ':', 0) orelse return options;
+    const colon = top_level_find(content, inside, ':', 0) orelse {
+        // `{ rows }`.
+        const only = std.mem.trimRight(u8, inside.text(content), " \t\r\n,");
+        return if (std.mem.eql(u8, only, "rows")) null else options;
+    };
     const word = std.mem.trim(u8, content[inside.start..colon], " \t\r\n\"'");
     if (!std.mem.eql(u8, word, "rows")) return options;
     const rows = value_read(content, colon + 1, end, line_comment);
@@ -1494,10 +1500,17 @@ fn rows_refused(content: []const u8, options: Span, line_comment: []const u8) ?S
         after = sql.space_skip(content, after + 1, end, line_comment);
     }
     if (after < end) return options;
-    if (std.mem.eql(u8, count, "\"any\"") or std.mem.eql(u8, count, "'any'")) return null;
-    if (count.len > 10) return rows;
-    for (count) |char| if (!std.ascii.isDigit(char)) return rows;
-    _ = std.fmt.parseInt(u32, count, 10) catch return rows;
+    if (std.mem.indexOfScalar(u8, "\"'`", count[0]) != null) {
+        if (skip_string_literal(count, 0) < count.len) return null;
+        return if (std.mem.eql(u8, count[1 .. count.len - 1], "any")) null else rows;
+    }
+    const digits = if (count[0] == '-') count[1..] else count;
+    if (digits.len == 0 or !std.ascii.isDigit(digits[0])) return null;
+    for (digits) |char| {
+        const number = std.ascii.isAlphanumeric(char) or char == '.' or char == '_';
+        if (!number) return null;
+    }
+    _ = std.fmt.parseInt(u32, count, 0) catch return rows;
     return null;
 }
 

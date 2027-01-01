@@ -68,7 +68,9 @@ fn write_find(
         }
     }
     const header = handle.binding.function.header.text(content);
-    const word = body_checks.handle_write_word(header, body.text(content), line_comment) orelse
+    const starts = code_maybe == null;
+    const text = body.text(content);
+    const word = body_checks.handle_write_word(header, text, line_comment, starts) orelse
         return null;
     return .{
         .start = @intCast(body.start + word.start),
