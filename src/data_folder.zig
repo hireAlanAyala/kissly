@@ -17,6 +17,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const start_error = @import("dte/start_error.zig");
 const assert = std.debug.assert;
+const stdx = @import("stdx");
 
 const disk = @import("dte/disk.zig");
 const migrations = @import("dte/migrations.zig");
@@ -681,7 +682,11 @@ fn folder_owner_refused(w: anytype, folder: []const u8) !bool {
 /// which it runs from, or the one the command was given in.
 fn project_find(arena: std.mem.Allocator, folder: []const u8) !?[]const u8 {
     const built = "/framework/bin/server";
-    if (std.fs.selfExePathAlloc(arena)) |program| {
+    if (std.fs.selfExePathAlloc(arena)) |program_path| {
+        // A program whose file was replaced since it started, as a build or a deployment does,
+        // is named "/path/to/server (deleted)" by Linux. The path before it is still the one.
+        // As TigerBeetle's `self_exe_path` (`dte/multiversion.zig`) has it.
+        const program = stdx.cut_suffix(program_path, " (deleted)") orelse program_path;
         if (std.mem.endsWith(u8, program, built)) {
             const project = program[0 .. program.len - built.len];
             if (path_inside(folder, project)) return project;

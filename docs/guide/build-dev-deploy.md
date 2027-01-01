@@ -145,10 +145,10 @@ What a saved file causes depends on what changed:
 |---|---|---|
 | The body of a handler | The server replaces the sidecar and the worker processes: it kills each, and starts it again at once with the new code. The server keeps running. A request waiting on the sidecar at that moment gets the failure page (nothing was changed); a worker that was running ends `"no_answer"` and its failure action runs ([workers](workers.md)); nothing is run again | about a second |
 | A file of `assets/` | As the body of a handler: the server keeps running and nothing is compiled | about a second |
-| An action, a route, a status, or the SQL of a `prefetch` | The server is compiled again; server and sidecar are restarted on the same port | a few seconds |
+| An action, a route, a status, or the SQL of a `prefetch` | The server is compiled again; server and sidecar are restarted on the same port | about fifteen seconds, in a small project too |
 | Something that does not scan or compile | The error is printed. What was running keeps running | |
 | A handler file that does not load (a package that is not installed, code outside its functions that throws, a syntax error the scan does not see) | The error is printed once, with your file and line ("When the sidecar cannot load your handlers", below), and `dev` says that your handlers did not start. The server starts the sidecar again, waiting a little longer each time, up to 5 seconds; saving the fix starts it at once | |
-| `schema.sql` or a file of `migrations/`, and the two agree | The server is compiled again and restarted, and applies the new migration as it starts | a few seconds |
+| `schema.sql` or a file of `migrations/`, and the two agree | The server is compiled again and restarted, and applies the new migration as it starts | about fifteen seconds, in a small project too |
 | One of them only | The error says what the other lacks. What was running keeps running, and the database is not touched | |
 | A migration that was applied already | The server refuses to start and says why. `dev` waits for the next save: put the file back, or reset the database | |
 
