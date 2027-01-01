@@ -657,9 +657,10 @@ plan and what is built are in `docs/plans/adapter-kit.md`.
 | `src/scripts/pack_bucket.zig` | The contract test of uploaded files against a real bucket; needs an account, so no gate runs it |
 | `src/scripts/perf.zig` | `perf record` driver for hot-path profiling |
 | `src/scripts/ci_suite.sh` | Which jobs a run of CI starts, for a pull request, a push to `landing` and one to main; any doubt is everything. On main it asks `ci_proven.sh` whether the whole suite passed on that very commit. `ci_suite_test.sh` tests both, `land.sh` and `retry.sh` (CI's downloads, up to three times; never a test) |
-| `src/scripts/land.sh` | For the one session that lands: `prepare <PR>...` makes a commit of each finished pull request on top of main and pushes them to `landing`; `finish` pushes that commit to main when CI passed on it, and closes them |
+| `src/scripts/apt_install.sh` | CI's Ubuntu packages, from the files that `.github/actions/apt` keeps in GitHub's cache, or from the mirror |
+| `src/scripts/land.sh` | For the one session that lands: `prepare <PR>...` makes a commit of each finished pull request on top of main and pushes them to `landing`, and cancels those pull requests' own runs; `finish` pushes that commit to main when CI passed on it, and closes them |
 | `src/scripts/gaps.sh` | Kissly's own gaps tried again (`docs/internal/gap-loop.md`): each case in `gaps/` is a small application, right and wrong, given to `kissly check`; a closed gap that is missed, or an open one that is found, fails it. By hand, not in the gates |
-| `src/scripts/test_rust.sh` | `zig build test-rust` and CI's rust job (x86-64 and arm64): the pinned rustc or a failure, then `cargo fmt --check`, `cargo clippy --all-targets -D warnings` and `cargo test`, offline and locked, with RUSTFLAGS and compiler wrappers shut out, output under `.zig-cache/engine-target` |
+| `src/scripts/test_rust.sh` | `zig build test-rust` and CI's core job (x86-64 and arm64): the pinned rustc or a failure, then `cargo fmt --check`, `cargo clippy --all-targets -D warnings` and `cargo test`, offline and locked, with RUSTFLAGS and compiler wrappers shut out, output under `.zig-cache/engine-target` |
 
 ## Source-level discipline files (`src/`) — TB-style mechanical lints
 
