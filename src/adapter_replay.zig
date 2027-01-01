@@ -30,6 +30,11 @@
 //! list of what one does not have yet: a CALL it does not answer
 //! differs, and fails.
 //!
+//! A worker's own run is not compared: it asks the server its queries
+//! while it runs, which a pipe does not answer. What it leaves is: the
+//! dispatch in its handle's answer, and the prefetch and handle of the
+//! action it named or failed into, which nobody asked for, as a cron's.
+//!
 //! It fails when nothing was compared, when a CALL of any kind differs,
 //! and when an action, or a status one can answer with, was never
 //! recorded: what was not tried is not known to agree.
@@ -93,8 +98,11 @@ const Kind = enum {
     one_trip,
     /// The first of two: route and prefetch.
     first_trip,
-    /// The second of two: handle and render.
+    /// The second of two: handle and render. Also the handle nobody
+    /// asked for: a cron's, and that of an action a worker named.
     second_trip,
+    /// What such a handle is to be given: its prefetch.
+    submitted,
 };
 
 const Recorded = struct {
@@ -137,6 +145,10 @@ test "adapter replay: every CALL the TypeScript application answered, answered t
         try app_tests_play(&people);
         try requests_known_send(&people);
         try requests_random_send(&people);
+        // The runs of the workers and of the cron, which no request
+        // waits for. What did not end by now is not recorded, and fails
+        // below as an action never recorded.
+        std.time.sleep(2 * std.time.ns_per_s);
     }
 
     const names = try names_read(shell, project);
@@ -421,6 +433,12 @@ fn requests_known_send(people: *const People) !void {
     }
     const nothing = "/items/0000000000000000000000000000dead/votes";
     try people.send(.engine, .POST, nothing, "", &cookie);
+    // Nobody has voted yet, so each count fails, its failed action
+    // starts it again, and that one names its action.
+    for ([_]u32{ 1, 2, 3, 0xdead }) |item| {
+        const target = try shell.fmt("/items/{x:0>32}/tally", .{item});
+        try people.send(.engine, .POST, target, "", &cookie);
+    }
 }
 
 fn create_body(shell: *Shell, name: []const u8) ![]const u8 {
@@ -517,6 +535,9 @@ fn records_read(
         if (read != .valid) continue;
         // Each has a CALL and its answer: nothing here ends a process, or
         // is too slow for one.
+        // But a worker's run that failed: no CALL of it is kept, and what
+        // it ended in was recorded as its failed action's CALLs.
+        if (header.dispatch_op != 0 and header.call_len == 0) continue;
         if (header.call_len == 0 or header.answer_len == 0) {
             std.debug.print("a record with no answer: {s}\n", .{header.text()});
             return error.RecordHasNoAnswer;
@@ -575,6 +596,12 @@ fn recorded_of(
         if (result.flag == .success) {
             recorded.outcome = result.data[2..][0..std.mem.readInt(u16, result.data[0..2], .big)];
         }
+        return recorded;
+    }
+    if (std.mem.eql(u8, function, "submitted_prefetch")) {
+        const number = std.mem.readInt(u16, args[0..2], .big);
+        recorded.action = names.get(number) orelse return error.ActionUnknown;
+        recorded.kind = .submitted;
         return recorded;
     }
     if (!std.mem.eql(u8, function, "route_prefetch")) return error.CallOfNoRequest;
