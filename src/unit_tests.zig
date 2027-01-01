@@ -297,10 +297,8 @@ comptime {
     // here. unit_tests.zig has `stdx` wired as a module (via
     // build.zig's `addImport("stdx", ...)`), and Zig rejects
     // importing the same file via both a module path and a direct
-    // filesystem path. Stdx tests run only when a separate test
-    // target is rooted at dte/stdx/stdx.zig — tracked as a
-    // follow-up below; for now stdx regressions would need to
-    // surface via downstream consumers' tests.
+    // filesystem path. Their tests are a program of their own, rooted
+    // at dte/stdx/stdx.zig (`stdx-test`, `build_unit_tests`).
     //
     // Trace engine + event tests (need libc).
     _ = @import("trace_event.zig");
@@ -545,8 +543,7 @@ const excluded_files = [_][]const u8{
     "build.zig",
     // stdx — wired as a module via build.zig's addImport("stdx").
     // Importing stdx files directly here conflicts with the module
-    // path. Stdx tests need their own root test target (tracked
-    // follow-up, not a new gap).
+    // path. Their tests are `stdx-test` (`build_unit_tests`).
     "src/dte/stdx/stdx.zig",
     "src/dte/stdx/bit_set.zig",
     "src/dte/stdx/bounded_array.zig",

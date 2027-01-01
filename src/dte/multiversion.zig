@@ -296,9 +296,9 @@ pub const ReleaseTriple = extern struct {
         const patch = parts.next() orelse return error.InvalidRelease;
         if (parts.next() != null) return error.InvalidRelease;
         return .{
-            .major = std.fmt.parseUnsigned(u16, major, 10) catch return error.InvalidRelease,
-            .minor = std.fmt.parseUnsigned(u8, minor, 10) catch return error.InvalidRelease,
-            .patch = std.fmt.parseUnsigned(u8, patch, 10) catch return error.InvalidRelease,
+            .major = stdx.parse_int(u16, major, .{}) catch return error.InvalidRelease,
+            .minor = stdx.parse_int(u8, minor, .{}) catch return error.InvalidRelease,
+            .patch = stdx.parse_int(u8, patch, .{}) catch return error.InvalidRelease,
         };
     }
 };
@@ -316,6 +316,9 @@ test "ReleaseTriple.parse" {
         // Invalid characters:
         .{ .string = "v0.0.1", .result = error.InvalidRelease },
         .{ .string = "0.0.1v", .result = error.InvalidRelease },
+        // A number has one way to be written:
+        .{ .string = "0.01.0", .result = error.InvalidRelease },
+        .{ .string = "0.1_0.0", .result = error.InvalidRelease },
         // Invalid separators:
         .{ .string = "0.0.0.1", .result = error.InvalidRelease },
         .{ .string = "0..0.1", .result = error.InvalidRelease },

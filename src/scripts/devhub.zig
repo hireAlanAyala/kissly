@@ -129,10 +129,10 @@ fn devhub_metrics(shell: *Shell, cli_args: CLIArgs) !void {
     defer section.close();
 
     // Commit timestamp. Preserves TB's `git show -s --format=%ct` +
-    // parseInt shape (TB lines 101–103).
+    // parse shape (TB lines 101–103).
     const commit_timestamp_str =
         try shell.exec_stdout("git show -s --format=%ct {sha}", .{ .sha = cli_args.sha });
-    const commit_timestamp = try std.fmt.parseInt(u64, commit_timestamp_str, 10);
+    const commit_timestamp = try stdx.parse_int(u64, commit_timestamp_str, .{});
 
     // --- Build-time and binary-size metrics ---
     //
@@ -493,7 +493,7 @@ fn get_measurement(
         return error.BadMeasurement;
     const value_string, _ = stdx.cut(rest, " " ++ unit) orelse return error.BadMeasurement;
 
-    return try std.fmt.parseInt(u64, value_string, 10);
+    return try stdx.parse_int(u64, value_string, .{});
 }
 
 /// Verbatim from TB lines 395–436 — clone, fetch, reset, append,

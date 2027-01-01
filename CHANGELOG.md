@@ -6,6 +6,20 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+
+  The rest of the faults TigerBeetle mended after we copied its files, each taken or refused with
+  its reason (`docs/internal/decision-divergences.md`).
+
+  - `create` and `start` refuse a data folder inside the project also when the server's file was
+    replaced just after it was started, as a build or a deployment does. The data could be made
+    where the next deployment deletes it.
+  - A flag's number with a zero before it is refused and says so: `--port=03000`.
+  - The file of a `trace` can be written by the server's user alone, whatever the umask. Others
+    can still read it.
+  - `check` holds its time limits for a worker's code by a clock nobody sets. The time of day
+    changed during a run could end it early, or have it waited for much longer.
+
 - [#266](https://github.com/hireAlanAyala/kissly/pull/266)
 
   What writing the Rust adapter found missing, for whoever writes the next one.

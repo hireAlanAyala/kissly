@@ -611,12 +611,18 @@ fn parse_value_int(
     comptime assert(@typeInfo(T).int.signedness == .unsigned);
     // Ours: one text for a number that is too large and for what is none: the range is what
     // mends both.
-    return std.fmt.parseUnsigned(T, value, 10) catch |err| switch (err) {
+    return stdx.parse_int(T, value, .{ .allow_separators = true }) catch |err| switch (err) {
         error.Overflow, error.InvalidCharacter => fatal(
             .argument_value,
             "`{s}` is a whole number, 0 to {d}, and `{s}` is not\n" ++
                 "  = help: write one in its place, `{s}`",
             .{ flag, std.math.maxInt(T), value, form },
+        ),
+        error.LeadingZero => fatal(
+            .argument_value,
+            "`{s}` is a number with no zero before it, and `{s}` has one\n" ++
+                "  = help: write it without, `{s}`",
+            .{ flag, value, form },
         ),
     };
 }
@@ -1471,6 +1477,14 @@ test "flags" {
         \\stderr:
         \\error[argument_value]: `--int` is a whole number, 0 to 4294967295, and `-92` is not
         \\  = help: write one in its place, `--int=<value>`
+        \\
+    ));
+
+    try t.check(&.{ "values", "--int=092" }, snap(@src(),
+        \\status: 1
+        \\stderr:
+        \\error[argument_value]: `--int` is a number with no zero before it, and `092` has one
+        \\  = help: write it without, `--int=<value>`
         \\
     ));
 
