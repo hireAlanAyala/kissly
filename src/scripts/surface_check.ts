@@ -3,7 +3,7 @@
 //
 //   npx --no -- tsx src/scripts/surface_check.ts
 //
-// (`zig build test-surface` in the gates; CI's rust job.) It fails, and
+// (`zig build test-surface` in the gates; CI's core job.) It fails, and
 // names the call, when an SDK's public surface and the list differ
 // either way: a call the SDK does not have, one the list does not have,
 // an argument more or fewer, in another order or of another name, and an

@@ -21,7 +21,8 @@
 # when the build cache is over its bound (8 GiB) and nothing else is
 # using it, it is emptied (build_cache_trim, below).
 # --quick (owner, 2026-12-29): the gates that write into the tree, the
-# unit tests, and the one gate CI does not run (ledger). The rest run on
+# unit tests, the SDKs' surface, and the one gate CI does not run
+# (ledger). The rest run on
 # GitHub, some on the branch's pull request and all once when it lands
 # (src/scripts/land.sh), and main gets nothing before they pass there: run
 # here too, they took the machine for twenty minutes a change, and a loaded
@@ -46,19 +47,19 @@
 #                         fixed seed, from the one list of them
 #                         (src/scripts/coverage.zig). The job's unit tests
 #                         are the unit-test gate's
-#   build test-surface    CI's rust job: each SDK's calls held to the one
+#   build test-surface    CI's core job: each SDK's calls held to the one
 #                         list of them, packages/vectors/surface.json,
 #                         both ways (src/scripts/surface_check.ts), and
 #                         the check held to what it must catch. Needs the
 #                         root's node_modules and the Rust toolchain below
-#   build test-rust       CI's rust job: the Rust SDK on its pinned
+#   build test-rust       CI's core job: the Rust SDK on its pinned
 #                         toolchain, refusing any other (rustfmt, clippy,
 #                         its tests; src/scripts/test_rust.sh). Fails,
 #                         never skips, where that toolchain is missing
 #   build test-install    CI's test job: the script a person installs
 #                         `kissly` with, against a server of files here
 #                         (src/scripts/install_test.ts). No network
-#   build test-kit        not in CI yet: the adapter kit on its own broken
+#   build test-kit        CI's handoff job: the adapter kit on its own broken
 #                         adapters (packages/kit/controls/), then on
 #                         TypeScript's, whose report must be the one kept in
 #                         packages/kit/reports/ (src/kit_runner.zig)
@@ -172,10 +173,12 @@ gates_together=(
 )
 # What --quick runs side by side, after gates_first. A gate that CI does
 # not run has to be here: nothing else would run it before a merge.
+# test-surface: seconds, and a new folder under packages/ fails it.
 gates_quick=(
     "build unit-test"
     "build ledger"
     "build test-kit"
+    "build test-surface"
 )
 # One at a time again: these measure time. The benchmarks do nothing
 # else, and the browser tests wait fixed times, of 100 ms and up, for a
