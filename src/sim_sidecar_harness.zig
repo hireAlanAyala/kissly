@@ -2723,15 +2723,15 @@ pub const TestHarness = struct {
     }
 
     /// The worker process `process` says it is leaving (the core's
-    /// `leave`): its socket is shut down, and the server's IO has not
-    /// read that yet. The process lives on, to store its last answer.
+    /// `leave`): its socket stands until its last answer is stored, and
+    /// the process lives on, to store it.
     pub fn worker_process_leave(h: *TestHarness, process: u64) void {
         assert(process != 0);
         const worker: *SimWorkerProcess = for (h.workers) |*worker| {
             if (worker.process == process) break worker;
         } else unreachable;
         assert(worker.connected());
-        worker.disconnect();
+        worker.core.leave();
     }
 
     pub fn worker_process_close(h: *TestHarness, process: u64) void {

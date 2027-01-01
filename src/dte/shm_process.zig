@@ -424,6 +424,9 @@ pub fn CoreType(comptime Plant: type) type {
         ticket_block_end: u64 = 0,
         /// A thread is inside `take`.
         taking: std.atomic.Value(bool) = .init(false),
+        /// The process takes nothing more and exits after the answers it
+        /// still owes (`leave`): each says so (`response_last`).
+        leaving: std.atomic.Value(bool) = .init(false),
         /// The assignments a take finished with nothing and passed over, by
         /// why: for the process's own account, and a simulator's checks.
         refused: std.enums.EnumArray(Refused, u64) = .initFill(0),
@@ -640,6 +643,14 @@ pub fn CoreType(comptime Plant: type) type {
             return status;
         }
 
+        /// The process is leaving: every answer stored from now on says it
+        /// is a last one. Nothing is stored in the region here: a server
+        /// that learned it before the answer would take the process for one
+        /// that ended with its CALL unanswered. Any thread.
+        pub fn leave(core: *ThisCore) void {
+            core.leaving.store(true, .seq_cst);
+        }
+
         /// Whether the server gave the CALL of `ticket` up. One load of the
         /// slot, and no lock: from any thread, at any time, a dead ticket too.
         pub fn stopped(core: *ThisCore, ticket: Ticket) Stopped {
@@ -853,6 +864,7 @@ pub fn CoreType(comptime Plant: type) type {
                     Plant.pause(.answer_copied, slot);
                     const past: u32 = @intCast(slot.response.len + 1);
                     slot.header.response_len = if (Plant.planted(.length_past_end)) past else len;
+                    slot.header.response_last = @intFromBool(core.leaving.load(.acquire));
                     if (Plant.planted(.done_before_bytes)) return;
                     // The ticket is dead before the slot can be another's.
                     ticket_end(holder, assignment);
@@ -1978,9 +1990,10 @@ const Transport = struct {
         t.steps += 1;
         try writer.print("\n      {{" ++ fields, args);
         const header = &slot.header;
-        // The CRCs of protocol 31 and before: neither side stores them.
+        // The CRC of protocol 31 and before, which neither side stores, and
+        // a process that stays.
         try std.testing.expectEqual(@as(u32, 0), header._request_reserved);
-        try std.testing.expectEqual(@as(u32, 0), header._response_reserved);
+        try std.testing.expectEqual(@as(u32, 0), header.response_last);
         // A length past the area is a fault's, and the area is as it was.
         if (t.request_changed(slot) and header.request_len <= slot.request.len) {
             const request = slot.request[0..header.request_len];
@@ -2541,8 +2554,8 @@ fn slot_unchanged_expect(
     area: u64,
 ) !void {
     inline for (.{
-        "assignment",  "owner",             "cancel",       "reply",              "done", "turn",
-        "request_len", "_request_reserved", "response_len", "_response_reserved",
+        "assignment",  "owner",             "cancel",       "reply",         "done", "turn",
+        "request_len", "_request_reserved", "response_len", "response_last",
     }) |word| {
         try std.testing.expectEqual(@field(header, word), @field(slot.header, word));
     }
