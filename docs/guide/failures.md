@@ -435,6 +435,23 @@ A file that is not of this server's shape (another version, or another
 `failures_max`) is moved aside to `site.db.failures.aside-...`, never
 deleted. `kissly failures <that file>` reads it.
 
+## A wrong answer that did not fail
+
+A live server makes no record of a request that did not fail. If a customer
+is given $40 back where it should have been $60, and nothing stopped, the
+database holds the 40, and nothing says what your action was given when it
+chose it. Two things help, and both are written before it happens:
+
+- **An `assert` on what must be true.** `assert(refund === paid - kept)` turns a
+  wrong answer into a failure: nothing is saved, and there is a record. Add
+  `--failures=inputs` to keep what the action was given.
+- **A row that says why**, saved with the change: the amounts it was worked out
+  from, beside the refund.
+
+`--failures=calls` does keep every request, and works on a live server. Know what
+it does there: it holds your users' data, it writes over old failures sooner, and
+it keeps a number of requests and not a number of days.
+
 ## What `kissly dev` keeps
 
 `dev` passes `--failures=calls` and `--development`: on your machine,
