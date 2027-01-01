@@ -106,6 +106,14 @@ What each is, and what is left of it:
    for ways of signing in that did not exist when it was made. What passes and
    what fails is in `../internal/experiments.md`, "What to try next", 13.
 
+10. **Plugins, after Zig in the sidecar** (owner, 2026-12-31): the steps in their
+    order, with the design of a checkout, are in `plugins.md`, "The order it is
+    built in".
+
+11. **"Lifecycle", not "phase"** (owner, 2026-12-31): the word for route, prefetch,
+    handle and render. New text uses it already. The rest is renamed in one change
+    (`todo.md`, "Lifecycle, not phase").
+
 Done of this list: a trial copy that sends nothing (#199), a worker's own code
 in `check` (#202), and what a page shows by CSS selector and count
 (`page-content-tests.md`).
