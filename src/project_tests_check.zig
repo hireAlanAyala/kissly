@@ -478,7 +478,7 @@ fn handlers_changed(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
         \\  |
         \\5 | ann GET /
         \\6 |     -> list_items ok
-        \\  |                   ^^ `list_items` gave no status: it threw
+        \\  |                   ^^ `list_items` gave no status: it stopped with an error
         \\  |
         \\  = list_items: [handle] .list_items: planted (at src/list_items.ts:20:27)
         \\
@@ -502,7 +502,7 @@ fn handlers_changed(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
             "  |\n" ++
             "3 | ann POST /items/$item {\"name\": \"Lamp\"}\n" ++
             "4 |     -> create_item ok\n" ++
-            "  |                    ^^ `create_item` gave no status: it threw\n" ++
+            "  |                    ^^ `create_item` gave no status: it stopped with an error\n" ++
             "  |\n" ++
             "  = create_item: [route] .create_item: id is undefined: this path's parameters are " ++
             "`id`, and a field the body does not have is undefined; the action did not run. " ++
@@ -1682,7 +1682,7 @@ const failing = [_]Failing{
         \\  |
         \\3 | ann POST /kept/$item {"sure": true, "left": true}
         \\4 |     -> keep_item ok
-        \\  |                  ^^ `keep_item` gave no status: it threw
+        \\  |                  ^^ `keep_item` gave no status: it stopped with an error
         \\  |
         \\
     ++
@@ -2439,12 +2439,12 @@ const failing_workers = [_]Failing{
         \\  |
         \\5 | answer $one ends answered {"text": "boom"}
         \\6 |     -> ok
-        \\  |        ^^ `answered` gave no status: it threw
+        \\  |        ^^ `answered` gave no status: it stopped with an error
         \\  |
         \\  = answered: [handle] .answered: boom (at src/answer.ts:18:39)
         \\  = this step wrote:
         \\      UPDATE items SET name = 'operation_failed' WHERE id = $one
-        \\  = ran: answered (it threw), then answer_failed (ok)
+        \\  = ran: answered (it stopped with an error), then answer_failed (ok)
         \\
         ,
     },
@@ -2551,7 +2551,7 @@ const failing_workers = [_]Failing{
         \\ --> {file}:4:1
         \\  |
         \\4 | after 10m
-        \\  | ^^^^^^^^^ `count` gave no status: it threw
+        \\  | ^^^^^^^^^ `count` gave no status: it stopped with an error
         \\  |
         \\  = count: [handle] .count: not at one (at src/count.ts:13:53)
         \\  = this step wrote:
@@ -2559,7 +2559,7 @@ const failing_workers = [_]Failing{
     ++
         "      INSERT INTO items (id, name, created_at) VALUES ('8247a8d218ad88" ++
         "327984f5dc49ec6f08', 'counted', 1798289940000)\n" ++
-        \\  = ran: count (ok), then count (it threw) 4 times
+        \\  = ran: count (ok), then count (it stopped with an error) 4 times
         \\
         ,
     },

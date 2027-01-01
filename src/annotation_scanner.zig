@@ -2312,8 +2312,9 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
                     adapter.comment_prefix,
                 );
                 handle_checks.refusal_after_write_check(&diagnostics, ann, content, &code);
-                handle_checks.write_rows_check(
+                try handle_checks.write_rows_check(
                     &diagnostics,
+                    allocator,
                     ann,
                     content,
                     &code,
@@ -2635,7 +2636,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
         codes.items,
         files.items,
     );
-    annotation_query_limit.check(&diagnostics, annotations.items, codes.items);
+    try annotation_query_limit.check(allocator, &diagnostics, annotations.items, codes.items);
     // What the server can run of a cron's prefetch: known only once
     // the queries are extracted, above.
     cron_prefetch_check(&diagnostics, annotations.items);
@@ -3097,7 +3098,7 @@ pub fn sql_first_keyword(sql: []const u8) ?[]const u8 {
 }
 
 /// Check if a word is a known SQL keyword (case-insensitive).
-fn is_sql_keyword(word: []const u8) bool {
+pub fn is_sql_keyword(word: []const u8) bool {
     const keywords = [_][]const u8{
         "SELECT", "INSERT", "UPDATE", "DELETE",
         "select", "insert", "update", "delete",

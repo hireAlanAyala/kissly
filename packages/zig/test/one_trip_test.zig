@@ -19,10 +19,9 @@ const add_note = @intFromEnum(project.Operation.add_note);
 const note_path = "/notes?pinned=yes";
 const note_body = "{\"name\":\"A \\u00e9 <b>\"}";
 
-/// What the server gave `add_note`'s read: `[1 read][2 parameters]`, who
-/// asks and the most notes there may be, and one.
-const note_params = [_]u8{ 1, 2, 3, 0, 32 } ++ "2122232425262728292a2b2c2d2e2f30".* ++
-    [_]u8{ 1, 4, 0, 0, 0, 0, 0, 0, 0 };
+/// What the server gave `add_note`'s read: `[1 read][1 parameter]`, who
+/// asks.
+const note_params = [_]u8{ 1, 1, 3, 0, 32 } ++ "2122232425262728292a2b2c2d2e2f30".*;
 
 fn note_rows(call: *Bytes) void {
     call.raw(&.{1});

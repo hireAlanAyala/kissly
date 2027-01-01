@@ -1669,8 +1669,8 @@ test "failure page: in development, the page shows the record and the commands" 
     const shown = test_shown("[handle] .create_order: boom");
     development.shown_set(shown);
     const parts = [_][]const u8{
-        "error[sidecar_failed]: .create_order: it threw&#10;  = saved: nothing&#10;" ++
-            "  = cause: [handle] .create_order: boom&#10;  = help: ",
+        "error[sidecar_failed]: .create_order: it stopped with an error&#10;" ++
+            "  = saved: nothing&#10;  = cause: [handle] .create_order: boom&#10;  = help: ",
         "&#10;&#10;stage      handle_pending&#10;call took  about 30 ms (3 ticks)</pre>",
         "kissly failures --data=shop 3f9a0c51d27e4b8890a1c6d2e5f70b13</pre>",
         "kissly replay --data=shop 3f9a0c51d27e4b8890a1c6d2e5f70b13</pre>",
@@ -2090,7 +2090,7 @@ test "failure page: the engine's notice in development holds its record, on one 
             if (reference) |value| {
                 try testing.expectEqual(@as(?u128, value), reference_of(body));
                 const parts = [_][]const u8{
-                    "error[sidecar_failed]: .create_order: it threw&#10;",
+                    "error[sidecar_failed]: .create_order: it stopped with an error&#10;",
                     "kissly failures --data=shop 3f9a0c51d27e4b8890a1c6d2e5f70b13</pre>",
                     "kissly replay --data=shop 3f9a0c51d27e4b8890a1c6d2e5f70b13</pre>",
                     "&lt;/pre&gt;&lt;/section&gt;&lt;/div&gt;&lt;script&gt;alert(&#39;x&#39;)" ++

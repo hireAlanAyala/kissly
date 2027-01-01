@@ -1880,9 +1880,8 @@ const texts_status = .{
             "a trigger or a foreign key's action changed), and fails the action, " ++
             "nothing saved, when they differ; the count is a whole number written out, " ++
             "or \"any\"",
-        "{name} says its rows in its options: `db.execute(\"UPDATE orders SET paid = 1 " ++
-            "WHERE id = ?1\", [ctx.id], { rows: 1 });`, or `{ rows: \"any\" }` for a " ++
-            "write that may rightly change any number",
+        "end the call with `{ rows: 1 }`, or with `{ rows: \"any\" }` when it may rightly " ++
+            "change any number:",
     ),
     .write_rows_after_call = error_text(
         "a write says its rows after the call",
@@ -2418,8 +2417,8 @@ const texts_sql = .{
     ),
 };
 
-const query_limit_why = "a table grows, and a list with no fixed length grows with it until its " ++
-    "rows are more than an action may read: it works for a year, and then fails for everybody";
+pub const query_limit_why = "a table grows, and a list with no fixed length grows with it until " ++
+    "its rows are more than an action may read: it works for a year, and then fails for everybody";
 
 const queries_why = "the server runs this SQL on the tables `schema.sql` makes, where SQLite " ++
     "refuses it: whatever runs it would fail, each time";

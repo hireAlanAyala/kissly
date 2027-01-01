@@ -60,38 +60,39 @@ Rules distilled from concrete incidents. Each one cost hours or a commit to reve
 
 ## How we write an essay
 
-The owner's recipe (2026-12-30), for every new essay on the site. Where the files live and which essays there are: `site/docs/STRUCTURE.md`, "Essays".
+The owner's recipe (2026-12-30; shorter, in rounds, 2027-01-01). Where the files live: `site/docs/STRUCTURE.md`, "Essays".
 
-We are not trying to convince anyone. We are looking for the person who already thinks like us, and we want to set off a part of their mind they hadn't noticed yet.
+We aren't convincing anyone. We're looking for the person who already thinks like us, and we want to set off a part of their mind they hadn't noticed yet.
 
-1. **Name the one idea.** The title is a claim.
-2. **Brainstorm the points together.** Use what the owner has said before and what he says now, in his words.
-3. **Write one raw draft in a single go.** Take the points we missed, then set it aside.
-4. **Write down the points that hit.** One line each, in the order they land.
-5. **Cut the rest.** If a point explains more than it hits, it goes.
-6. **Connect them gently.** One short paragraph for each point, and no headings.
-7. **Say it with authority.** State it and move on.
-8. **Admit our own cost once.** One sentence.
-9. **End on the line they'll repeat.** Then stop.
+Four rounds. Each ends with a question to the owner: ask it and wait. Repeat the round until they say it's right.
 
-Two things we never do (owner, 2026-12-31):
+**1. The points**
+- Look up what the owner has said about it, and what the other essays already say.
+- Name the one idea. Write a raw draft fast, only to find points in it. Don't show it.
+- List the points that hit, one line each, in the owner's words.
+- Ask what belief is under each. Same belief, one point. Cut the rest and say what went.
+- *Ask: "Which of these are yours, and what is missing?"*
 
-- **Never write in a cryptic or technical way.** Use words anyone would say out loud. If a line sounds clever but has to be worked out, say it plainly.
-- **Never leave the reader to arrive at their own conclusion.** Say what each point means for them, in the same paragraph. Don't hint, and don't put two facts side by side and hope.
+**2. The order**
+- Put them in a line where each makes the next one necessary.
+- Say it for everybody. What it means for agents is one sentence at the end.
+- Write ten titles.
+- *Ask: "Is this the order, and which title would you say out loud?"*
 
-Leave out examples, code, named tools, Kissly and proof.
+**3. The essay**
+- Write from the points, not the draft. One short paragraph for each point.
+- Dictate, don't narrate. Short sentences, plain words. If a line sounds clever but has to be worked out, say it plainly.
+- Say what each point means for the reader. Never leave them to work it out.
+- Admit our own cost once. End on the line they'll repeat.
+- Check: the first lines alone make the argument, and every line is true.
+- *Ask: "Which line do you like most, and which doesn't sound like you?"* Wrong line: fix it. Wrong tone: start again. Three tries and no closer: the points are wrong, go back to 1.
 
-Before it goes out, read only the first line of each paragraph. It should still make the argument, and every line should be true.
+**4. Out**
+- Publish only when the owner says "publish". Read the live page and give its address.
 
-### The title
+**Leave out:** headings, examples, code, named tools, Kissly, proof.
 
-1. **Say what's wrong, not what it's about.** A subject alone ("Determinism") is a chapter, not a title.
-2. **Make it something a person could disagree with, or wants answered.**
-3. **Five words or fewer, all of them plain.** Longer only when it's a person talking.
-4. **Name the reader's world.** Never Kissly, never a feature.
-5. **Give the point, hold back the reason.** The reason is why they read on.
-
-Write ten, and keep the one you'd say out loud. "Safe database, unsafe server" and "Agents should decide less" pass all five.
+**The title:** five plain words or fewer. Say what's wrong, not what it's about. Someone could disagree with it. Name the reader's world, never Kissly or a feature. Give the point, hold back the reason.
 
 ## Design Principles (from TigerBeetle)
 

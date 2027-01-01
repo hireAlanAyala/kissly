@@ -91,6 +91,24 @@ test "plugin: the build says which file to write, and where a mistake is" {
     try said(lines, "\nplugins/hello/see.zig:30:");
 
     try project_tests.handler_edit(shell, tmp.dir, path, ".{guest.name}", ".{guest.id}");
+    // What the build itself refuses, and the place a help names.
+    const leave = "plugins/hello/leave.zig";
+    const misspelt = [_][]const u8{ "= .name_missing }", "= .name_mising }" };
+    try project_tests.handler_edit(shell, tmp.dir, path, " LIMIT 8", "");
+    try project_tests.handler_edit(shell, tmp.dir, leave, misspelt[0], misspelt[1]);
+    const refused = try run(shell, project, &.{"build"});
+    try std.testing.expectEqual(std.process.Child.Term{ .Exited = 1 }, refused.term);
+    for ([_]struct { []const u8, []const u8 }{
+        .{ "query_all_without_limit", "plugins/hello/see.zig:22:9" },
+        .{ "render_status_missing", "plugins/hello/leave.zig:46:54" },
+    }) |wanted| {
+        errdefer std.debug.print("{s}\n", .{refused.stderr});
+        try std.testing.expect(project_tests.build_said(refused.stderr, wanted[0], wanted[1]));
+    }
+    try said(refused.stderr, "as the render writes it at plugins/hello/leave.zig:63?");
+
+    try project_tests.handler_edit(shell, tmp.dir, path, "BY id\"", "BY id LIMIT 8\"");
+    try project_tests.handler_edit(shell, tmp.dir, leave, misspelt[1], misspelt[0]);
     const built = try run(shell, project, &.{"build"});
     errdefer std.debug.print("{s}{s}\n", .{ built.stdout, built.stderr });
     try std.testing.expectEqual(exited, built.term);

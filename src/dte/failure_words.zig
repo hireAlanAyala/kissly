@@ -5,8 +5,8 @@
 //! `kissly failures`, `check` (`src/check_failure.zig`) and the guide
 //! (docs/guide/failures.md, whose list is held to it by `docs_check.zig`).
 //!
-//! `what` is of an action, a worker or a cron, said before it: "it threw".
-//! It is a fact. `help` alone may guess
+//! `what` is of an action, a worker or a cron, said before it: "it stopped
+//! with an error". It is a fact. `help` alone may guess
 //! (`docs/internal/decision-error-messages.md`).
 //!
 //! The words are for a project of any language: they name a thing of
@@ -39,7 +39,7 @@ const help_route = "return the action's id and data in every path that is meant 
 pub fn of(cause: Cause) Words {
     return switch (cause) {
         .sidecar_failed => .{
-            .what = "it threw",
+            .what = "it stopped with an error",
             .help = "correct your code there",
         },
         .answer_over_limit => .{ .what = "its answer is over a limit", .help = help_page },
@@ -90,7 +90,7 @@ pub fn of(cause: Cause) Words {
                 "one action at a time, so it may have been another's",
         },
         .worker_failed => .{
-            .what = "it threw",
+            .what = "it stopped with an error",
             .help = "correct your code there. The run is not made again",
         },
         .worker_result_too_large => .{
@@ -370,7 +370,8 @@ comptime {
 
 test "failure words: a line of the log has the facts in the order every error has" {
     try std.testing.expectFmt(
-        "it threw, at src/pay.ts:31:11; saved: nothing; cause: [handle] .pay: no\\ncard; help: " ++
+        "it stopped with an error, at src/pay.ts:31:11; saved: nothing; " ++
+            "cause: [handle] .pay: no\\ncard; help: " ++
             comptime of(.sidecar_failed).help,
         "{}",
         .{Line{

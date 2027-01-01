@@ -605,11 +605,11 @@ fn steps_failed(shell: *Shell, dir: std.fs.Dir) !void {
         // The action that threw made no write: the one shown is the
         // failure action's, under its name.
         try std.testing.expect(std.mem.indexOf(u8, threw.stdout, "    (`answered` gave no " ++
-            "status)\n    handle    it threw\n    ran       answer_failed (ok)\n" ++
+            "status)\n    handle    it stopped with an error\n    ran       answer_failed (ok)\n" ++
             "      answer_failed: write   UPDATE items SET name = 'operation_failed' WHERE " ++
             "id = $one\n") != null);
         try std.testing.expect(std.mem.indexOf(u8, threw.stdout, "`answered` gave no status: " ++
-            "it threw\n") != null);
+            "it stopped with an error\n") != null);
         try std.testing.expect(std.mem.endsWith(u8, threw.stdout, "\n00:00:00 > expect SELECT " ++
             "name FROM items\n    -> operation_failed\n3 steps played, 1 failed\n"));
     }
