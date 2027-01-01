@@ -1,0 +1,29 @@
+# TEMPORARY: the packages of ci.yml's jobs, to see them kept. Not merged.
+name: try
+permissions: {}
+on:
+  push:
+    branches: [ci-faster-3-try]
+
+jobs:
+  apt:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, packages: valgrind, says: valgrind --version }
+          - { os: ubuntu-22.04, packages: kcov, says: kcov --version }
+          - { os: ubuntu-latest, packages: ocaml-dune menhir libmenhir-ocaml-dev libzarith-ocaml-dev, says: dune --version }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - timeout-minutes: 15
+        uses: ./.github/actions/apt
+        with: { packages: '${{ matrix.packages }}' }
+      - run: ${{ matrix.says }}
+  broken:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - run: shellcheck src/scripts/apt_install.sh src/scripts/land.sh src/scripts/ci_suite_test.sh
+      - run: mkdir ~/apt-kept && echo no >~/apt-kept/x.deb && bash src/scripts/apt_install.sh ~/apt-kept valgrind && valgrind --version
