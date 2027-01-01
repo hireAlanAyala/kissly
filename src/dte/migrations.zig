@@ -1483,6 +1483,9 @@ pub fn migrate_kept(
 /// words: SQLite's own are "not authorized".
 threadlocal var rows_denied: Message = .{};
 
+/// The statement of kept rows that is being prepared, with what follows it.
+threadlocal var rows_statement: []const u8 = "";
+
 /// SQLite's authorizer while kept rows are put in. The file is a
 /// person's to edit, and holds rows as they were and nothing else: an
 /// INSERT into a table of the project's, of values that are written
@@ -1515,8 +1518,13 @@ pub fn authorize_rows(
             "not an INSERT"
         else
             return c.SQLITE_OK,
-        c.SQLITE_FUNCTION => std.fmt.bufPrint(&words, "calls `{s}`: a kept row holds its " ++
-            "values written out", .{other}) catch "calls a function",
+        // Of the statement; or, since SQLite 3.54, of the default of a
+        // column it leaves out, which is watched as it runs (`rows_run`).
+        c.SQLITE_FUNCTION => if (!statement_calls(rows_statement, other))
+            return c.SQLITE_OK
+        else
+            std.fmt.bufPrint(&words, "calls `{s}`: a kept row holds its " ++
+                "values written out", .{other}) catch "calls a function",
         c.SQLITE_READ => std.fmt.bufPrint(&words, "reads `{s}.{s}`: a kept row holds its " ++
             "values written out", .{ name, other }) catch "reads a column",
         else => "not an INSERT",
@@ -1591,6 +1599,9 @@ fn rows_run(db: *c.sqlite3, sql: []const u8) ?ScriptFailure {
         var stmt: ?*c.sqlite3_stmt = null;
         var tail: [*c]const u8 = null;
         rows_denied = .{};
+        rows_statement = sql[offset..];
+        defer rows_statement = "";
+
         const prepared = c.sqlite3_prepare_v2(
             db,
             sql.ptr + offset,
@@ -1637,8 +1648,8 @@ fn rows_run(db: *c.sqlite3, sql: []const u8) ?ScriptFailure {
                 .message = Message.init(words),
             };
         }
-        // The authorizer is not told of a column's default: the clock
-        // and the random source are watched as for a handler's write.
+        // The clock and the random source of a column's default are
+        // watched as for a handler's write.
         authorizer.statement_begin(.handler);
         while (c.sqlite3_step(statement) == c.SQLITE_ROW) {}
         authorizer.statement_end();
@@ -2077,6 +2088,38 @@ pub fn blank_size(sql: []const u8) usize {
     }
     assert(position <= sql.len);
     return position;
+}
+
+/// Whether the first statement of `sql` writes the function or operator
+/// `name`, outside its strings and comments. A name in quotes counts.
+fn statement_calls(sql: []const u8, name: []const u8) bool {
+    assert(name.len > 0);
+    const word = identifier_byte(name[0]);
+    var position: usize = 0;
+    while (position < sql.len) {
+        position += blank_size(sql[position..]);
+        const rest = sql[position..];
+        if (rest.len == 0 or rest[0] == ';') return false;
+        if (rest[0] == '\'') {
+            // A quote written twice ends one string and begins another.
+            const end = std.mem.indexOfScalarPos(u8, rest, 1, '\'') orelse return false;
+            position += end + 1;
+            continue;
+        }
+        var size: usize = 0;
+        while (size < rest.len and identifier_byte(rest[size])) size += 1;
+        if (word) {
+            if (std.ascii.eqlIgnoreCase(rest[0..size], name)) return true;
+        } else {
+            if (std.mem.startsWith(u8, rest, name)) return true;
+        }
+        position += @max(size, 1);
+    }
+    return false;
+}
+
+fn identifier_byte(byte: u8) bool {
+    return std.ascii.isAlphanumeric(byte) or byte == '_' or byte == '$' or byte >= 0x80;
 }
 
 fn line_of(sql: []const u8, offset: usize) u32 {

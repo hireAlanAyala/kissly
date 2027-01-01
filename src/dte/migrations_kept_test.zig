@@ -24,6 +24,7 @@ const bookings_1 =
     \\);
     \\CREATE TABLE seen (booking TEXT NOT NULL, times INTEGER NOT NULL);
     \\CREATE TABLE draws (id INTEGER PRIMARY KEY, drawn INTEGER NOT NULL DEFAULT (random()));
+    \\CREATE TABLE tagged (id INTEGER PRIMARY KEY, tags TEXT NOT NULL DEFAULT (lower('NONE')));
     \\CREATE TRIGGER booking_seen AFTER INSERT ON bookings BEGIN
     \\  INSERT INTO seen VALUES (new.id, 1);
     \\END;
@@ -134,6 +135,19 @@ test "kept rows: every value SQLite can hold may be written" {
     try expect(&storage, "9223372036854775807", "SELECT made_at FROM bookings;");
 }
 
+test "kept rows: a default that gives one value each time may be left to SQLite" {
+    var storage = try open();
+    defer storage.deinit();
+
+    // Its function is the table's and not the file's, whatever a string,
+    // a comment or the next statement holds.
+    const rows = ann ++ "INSERT INTO tagged (id) VALUES (1);\n" ++
+        "INSERT INTO tagged (id) VALUES (2 /* lower( */);\n" ++
+        "INSERT INTO tagged VALUES (3, 'it''s lower()');\n";
+    try testing.expect(load(&storage, 1, rows) == null);
+    try expect(&storage, "none|none|it's lower()", "SELECT tags FROM tagged ORDER BY id;");
+}
+
 test "kept rows: only INSERTs of written values, each other statement refused by its line" {
     const cases = [_]struct { []const u8, []const u8 }{
         .{ "UPDATE people SET email = 'x';", "not an INSERT" },
@@ -153,6 +167,10 @@ test "kept rows: only INSERTs of written values, each other statement refused by
         .{ "INSERT INTO seen VALUES ('b01', unixepoch());", "calls `unixepoch`" },
         .{ "INSERT INTO seen VALUES (datetime('now'), 1);", "calls `datetime`" },
         .{ "INSERT INTO seen VALUES (CURRENT_TIMESTAMP, 1);", "calls `current_timestamp`" },
+        .{ "INSERT INTO tagged VALUES (1, lower('NONE'));", "calls `lower`" },
+        .{ "INSERT INTO tagged VALUES (1, 'a''b' || \"Lower\"('NONE'));", "calls `lower`" },
+        .{ "INSERT INTO seen VALUES ('{}'->'a', 1);", "calls `->`" },
+        .{ "INSERT INTO seen VALUES ('a' LIKE 'b', 1);", "calls `like`" },
         .{ "INSERT INTO seen VALUES (?, 1);", "has a parameter" },
         .{ "INSERT INTO seen VALUES ($booking, 1);", "has a parameter" },
         .{ "INSERT INTO seen VALUES ('b01', 1) RETURNING times;", "reads `seen.times`" },

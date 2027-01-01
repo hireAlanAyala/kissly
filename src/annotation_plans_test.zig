@@ -185,10 +185,16 @@ const cases = [_]Case{
     .{
         .sql = "SELECT words FROM notes UNION SELECT name FROM users",
         .steps = &.{
-            "COMPOUND QUERY",          "LEFT-MOST SUBQUERY", "SCAN notes",
-            "UNION USING TEMP B-TREE", "SCAN users",
+            "MERGE (UNION)",                "LEFT",
+            "SCAN notes",                   "USE TEMP B-TREE FOR ORDER BY",
+            "RIGHT",                        "SCAN users",
+            "USE TEMP B-TREE FOR ORDER BY",
         },
         .lines = "reads all of notes; sorts for UNION; reads all of users",
+    },
+    .{
+        .sql = "SELECT words FROM notes EXCEPT SELECT name FROM users ORDER BY 1",
+        .lines = "reads all of notes; sorts for ORDER BY; reads all of users",
     },
     // Joins, and what a query makes for itself.
     .{
@@ -202,6 +208,7 @@ const cases = [_]Case{
         .sql = "SELECT * FROM notes a JOIN notes b ON a.words = b.words",
         .steps = &.{
             "SCAN a",
+            "BLOOM FILTER ON b (words=?)",
             "SEARCH b USING AUTOMATIC COVERING INDEX (words=?)",
         },
         .lines = "reads all of notes; " ++
@@ -221,9 +228,17 @@ const cases = [_]Case{
         .sql = "SELECT * FROM users WHERE id IN (SELECT value FROM json_each(?1))",
         .steps = &.{
             "SEARCH users USING INTEGER PRIMARY KEY (rowid=?)", "LIST SUBQUERY 1",
-            "SCAN json_each VIRTUAL TABLE INDEX 1:",            "CREATE BLOOM FILTER",
+            "SCAN json_each VIRTUAL TABLE INDEX 1:",
         },
         .lines = "finds by users.id",
+    },
+    .{
+        .sql = "SELECT * FROM notes WHERE words IN (SELECT value FROM json_each(?1))",
+        .steps = &.{
+            "SCAN notes",                            "LIST SUBQUERY 1",
+            "SCAN json_each VIRTUAL TABLE INDEX 1:", "CREATE BLOOM FILTER",
+        },
+        .lines = "reads all of notes",
     },
     .{
         .sql = "SELECT * FROM notes, json_each(?1) AS given WHERE words = given.value",
@@ -371,6 +386,7 @@ test "plans: a step that is not one known here whole claims nothing" {
         "USE TEMP B-TREE FOR SOMETHING",
         "USE TEMP B-TREE FOR LAST x TERMS OF ORDER BY",
         "WINDOW USING TEMP B-TREE",
+        "UNION USING TEMP B-TREE",
         "SCALAR SUBQUERY one",
         "PARALLEL SCAN",
     }) |step| {
@@ -436,6 +452,32 @@ test "plans: two indexes that serve a query alike, in whichever order they were 
     const one = "SELECT * FROM t WHERE a = ?1";
     const alike = try lines_text(arena, table ++ a ++ longer, one);
     try testing.expectEqualStrings("finds by t.a", alike);
+}
+
+test "plans: whether a value is 0 or 1 can change the plan" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const schema =
+        \\CREATE TABLE notes (id INTEGER PRIMARY KEY, flag INTEGER);
+        \\CREATE TABLE tags (id INTEGER PRIMARY KEY, kind INTEGER);
+    ;
+    // SQLite takes 0 and 1 to be in more rows than another value, and
+    // begins with the table it thinks fewer are found in.
+    const join = "SELECT * FROM notes JOIN tags ON notes.id = tags.id WHERE notes.flag = ";
+    const notes_first = "reads all of notes; finds by tags.id";
+    const tags_first = "reads all of tags; finds by notes.id";
+    for ([_][2][]const u8{
+        .{ join ++ "5 AND tags.kind = 5", notes_first },
+        .{ join ++ "1 AND tags.kind = 5", tags_first },
+        .{ join ++ "?1 AND tags.kind = ?2", "NOT KNOWN: it is planned by the values it is given" },
+        // With one table there is no other to begin with.
+        .{ "SELECT * FROM notes WHERE flag = ?1", "reads all of notes" },
+    }) |case| {
+        errdefer std.debug.print("{s}\n", .{case[0]});
+        try testing.expectEqualStrings(case[1], try lines_text(arena, schema, case[0]));
+    }
 }
 
 test "plans: a value that changes the plan, and one that cannot" {

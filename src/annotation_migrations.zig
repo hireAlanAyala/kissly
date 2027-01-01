@@ -363,8 +363,9 @@ fn databases_check(checker: *Checker) !?Database {
 
 /// Every column whose default reads the clock or draws randomness: the
 /// server refuses a handler's INSERT that takes it, and SQLite's
-/// authorizer, which the check of the handlers' SQL asks, is not told of
-/// a default's functions. The refusal's own function runs each.
+/// authorizer, which the check of the handlers' SQL asks, is told a
+/// default's functions and not what they are given (`unixepoch('now')`).
+/// The refusal's own function runs each.
 fn defaults_check(checker: *Checker, made: Database) !void {
     const arena = checker.arena;
     var watched: ?*c.sqlite3 = null;

@@ -771,6 +771,7 @@ test "migrations: what a script may not hold, and what it may" {
         .{ .sql = "SELEC 1;", .refused = .statement },
         .{ .sql = "SELECT 1;\x00", .refused = .statement },
         .{ .sql = "PRAGMA quick_check;", .refused = null },
+        .{ .sql = "CREATE INDEX i ON items (id || ''); REINDEX i;", .refused = null },
         // SQLite runs quick_check itself for these two.
         .{ .sql = "ALTER TABLE items ADD COLUMN n INTEGER CHECK (n > 0);", .refused = null },
         .{ .sql = "ALTER TABLE exact ADD COLUMN n INTEGER NOT NULL DEFAULT 0;", .refused = null },

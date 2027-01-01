@@ -22,8 +22,10 @@
 //!   made in two databases, the second with its indexes made the other
 //!   way round.
 //! - The value of a parameter, for `LIKE ?1`, `LIMIT ?1` and one compared
-//!   as an index's own SQL compares it. SQLite says which (`dependents`),
-//!   and the plan is made with values of each kind (`values_of`).
+//!   as an index's own SQL compares it; and, of any other compared with
+//!   `=`, whether it is 0 or 1, which SQLite takes to find more rows.
+//!   SQLite says which (`dependents`), and the plan is made with values of
+//!   each kind (`values_of`).
 //! - What ANALYZE counted. Somebody who runs it in a site's database may
 //!   get other plans there: the list says that it speaks of none.
 //!
@@ -60,7 +62,8 @@ const Token = annotation_migrations.Token;
 /// bounds: the build's time, at some tens of microseconds a plan. Why this
 /// number: three parameters the plan may depend on, each with one of eight
 /// values, which are the four every one is tried with and four of the
-/// project's own. A statement that needs more is `NOT KNOWN`.
+/// project's own; or nine of which it matters only whether they are 0 or
+/// 1. A statement that needs more is `NOT KNOWN`.
 const trials_max = 512;
 
 const unknown_prefix = "NOT KNOWN: ";
@@ -320,6 +323,14 @@ const Text = struct {
         }
         return false;
     }
+
+    fn orders(text: *const Text) bool {
+        for (text.tokens, 0..) |token, index| {
+            if (index == 0 or !token.is(text.sql, "BY")) continue;
+            if (text.tokens[index - 1].is(text.sql, "ORDER")) return true;
+        }
+        return false;
+    }
 };
 
 /// The SQL that made something, by the name a statement has for it.
@@ -327,6 +338,22 @@ const Made = struct { name: []const u8, text: Text };
 
 /// A value a parameter is tried with.
 const Value = union(enum) { null, integer: i64, real: f64, text: []const u8 };
+
+/// A parameter whose value SQLite plans by.
+const Dependent = struct {
+    number: u32,
+    by: enum { any_value, zero_or_one },
+
+    /// Nothing given stands for every value that is not 0 or 1.
+    const values_zero_or_one = [_]Value{ .null, .{ .integer = 1 } };
+
+    fn values(dependent: Dependent, values_any: []const Value) []const Value {
+        return switch (dependent.by) {
+            .any_value => values_any,
+            .zero_or_one => &values_zero_or_one,
+        };
+    }
+};
 
 pub const Planner = struct {
     arena: std.mem.Allocator,
@@ -427,26 +454,29 @@ pub const Planner = struct {
         database: Database,
         explain: []const u8,
         texts: []const Text,
-        dependents: []const u32,
+        dependents: []const Dependent,
         expected: []const []const u8,
     ) !bool {
         if (dependents.len == 0) return true;
         const arena = planner.arena;
-        const values = try planner.values_of(texts);
+        const values_any = try planner.values_of(texts);
+        const numbers = try arena.alloc(u32, dependents.len);
         var trials: usize = 1;
-        for (dependents) |_| {
-            trials *= values.len;
+        for (dependents, numbers) |dependent, *number| {
+            number.* = dependent.number;
+            trials *= dependent.values(values_any).len;
             if (trials > trials_max) return false;
         }
         const given = try arena.alloc(Value, dependents.len);
         for (0..trials) |trial| {
             var rest = trial;
-            for (given) |*value| {
+            for (dependents, given) |dependent, *value| {
+                const values = dependent.values(values_any);
                 value.* = values[rest % values.len];
                 rest /= values.len;
             }
             assert(rest == 0);
-            const steps = steps_of(arena, database, explain, dependents, given) catch |err|
+            const steps = steps_of(arena, database, explain, numbers, given) catch |err|
                 switch (err) {
                     error.PlanRefused => return false,
                     else => return err,
@@ -485,8 +515,15 @@ pub const Planner = struct {
     ) ![]const []const u8 {
         const arena = planner.arena;
         var lines: std.ArrayListUnmanaged([]const u8) = .empty;
+        // `UNION`, `EXCEPT` and `INTERSECT` sort the rows of each side, and
+        // SQLite calls that an ORDER BY where nobody wrote one.
+        const ordered = for (texts) |*text| {
+            if (text.orders()) break true;
+        } else false;
+        var merged: ?[]const u8 = null;
         for (steps) |step| {
-            const line = planner.step_read(texts, step) catch |err| switch (err) {
+            if (merge_operator(step)) |operator| merged = operator;
+            const line_said = planner.step_read(texts, step) catch |err| switch (err) {
                 error.StepUnknown => return one_line(arena, try std.fmt.allocPrint(
                     arena,
                     unknown_prefix ++ "SQLite says `{s}` of it, which is not read here",
@@ -494,6 +531,11 @@ pub const Planner = struct {
                 )),
                 else => return err,
             } orelse continue;
+            const sorts_side = merged != null and !ordered and eql(line_said, sorts_order_by);
+            const line = if (sorts_side)
+                try line_make(arena, "sorts for {s}", .{merged.?})
+            else
+                line_said;
             const said = for (lines.items) |other| {
                 if (eql(other, line)) break true;
             } else false;
@@ -926,14 +968,16 @@ fn prepare(database: Database, explain: []const u8) PlanError!*c.sqlite3_stmt {
 
 /// The parameters whose values SQLite plans by. It plans such a statement
 /// again when one is given, and says so before: the statement is expired.
-/// It keeps one mark for every parameter from the 32nd on, so of those it
-/// may say one too many.
+/// By a NULL when any value matters; by a 1, and not by a NULL, when it
+/// matters only whether the value is 0 or 1 (`smimask` in SQLite's source,
+/// since 3.54). It keeps one mark for every parameter from the 32nd on, so
+/// of those it may say one too many.
 fn dependents_of(
     arena: std.mem.Allocator,
     database: Database,
     explain: []const u8,
-) PlanError![]const u32 {
-    var found: std.ArrayListUnmanaged(u32) = .empty;
+) PlanError![]const Dependent {
+    var found: std.ArrayListUnmanaged(Dependent) = .empty;
     var number: u32 = 1;
     while (true) : (number += 1) {
         const stmt = try prepare(database, explain);
@@ -942,7 +986,14 @@ fn dependents_of(
         if (number > c.sqlite3_bind_parameter_count(stmt)) return found.items;
         assert(c.sqlite3_expired(stmt) == 0);
         assert(c.sqlite3_bind_null(stmt, @intCast(number)) == c.SQLITE_OK);
-        if (c.sqlite3_expired(stmt) != 0) try found.append(arena, number);
+        if (c.sqlite3_expired(stmt) != 0) {
+            try found.append(arena, .{ .number = number, .by = .any_value });
+            continue;
+        }
+        assert(c.sqlite3_bind_int64(stmt, @intCast(number), 1) == c.SQLITE_OK);
+        if (c.sqlite3_expired(stmt) != 0) {
+            try found.append(arena, .{ .number = number, .by = .zero_or_one });
+        }
     }
 }
 
@@ -991,17 +1042,21 @@ fn step_heading(step: []const u8) bool {
     return false;
 }
 
+const sorts_order_by = "sorts for ORDER BY";
+
+/// The operator of `MERGE (UNION)`: two sorted sides read as one.
+fn merge_operator(step: []const u8) ?[]const u8 {
+    for ([_][]const u8{ "UNION", "EXCEPT", "INTERSECT" }) |operator| {
+        if (std.mem.startsWith(u8, step, "MERGE (") and
+            std.mem.endsWith(u8, step, ")") and
+            eql(step["MERGE (".len .. step.len - 1], operator)) return operator;
+    }
+    return null;
+}
+
 /// `USE TEMP B-TREE FOR ORDER BY`: the rows found are kept and sorted
 /// before the first is answered. Null for a step that sorts nothing.
 fn sort_read(arena: std.mem.Allocator, step: []const u8) !?[]const u8 {
-    const compound = " USING TEMP B-TREE";
-    if (std.mem.endsWith(u8, step, compound)) {
-        const operator = step[0 .. step.len - compound.len];
-        for ([_][]const u8{ "UNION", "EXCEPT", "INTERSECT" }) |known| {
-            if (eql(operator, known)) return try line_make(arena, "sorts for {s}", .{known});
-        }
-        return error.StepUnknown;
-    }
     const start = "USE TEMP B-TREE FOR ";
     if (!std.mem.startsWith(u8, step, start)) return null;
     const what = step[start.len..];

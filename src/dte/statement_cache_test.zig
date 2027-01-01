@@ -391,7 +391,7 @@ test "statement cache: a worker's statement is not a handler's of the same text"
 test "statement cache: a refusal holds on a kept statement" {
     var storage = try storage_open(
         \\CREATE TABLE a (x INTEGER);
-        \\CREATE TABLE stamped (id INTEGER, at TEXT DEFAULT CURRENT_TIMESTAMP);
+        \\CREATE TABLE stamped (id INTEGER, at TEXT DEFAULT (datetime('now')));
         \\CREATE TABLE things (id INTEGER);
     );
     defer storage.deinit();

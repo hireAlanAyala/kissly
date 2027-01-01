@@ -149,7 +149,7 @@ pub fn authorize(
 /// lookaside, the connection's small store (30 slots of 1200 bytes, 93
 /// of 128) that makes a statement's preparation cheap. Prepared without
 /// it, the three revocations' statements took enough of that store that
-/// a project statement SQLite prepares again at every run (`LIMIT ?1`:
+/// a project statement SQLite prepares again in its runs (`LIMIT ?1`:
 /// `Capture`) went to malloc for its parse: `list_products` in the
 /// pipeline benchmark cost 2.5% more. A project's own statements are
 /// not prepared this way: a statement prepared persistent is prepared
@@ -280,7 +280,8 @@ pub const Commits = struct {
 /// last step (`run_begin`, `run_end`). SQLite prepares a statement
 /// again inside a step when the schema changed since it was prepared,
 /// and also when a value bound to it may change its plan: a statement
-/// with `LIMIT ?1` is prepared again at every run. What it reads and
+/// with `LIMIT ?1` is prepared again when it is given another value than
+/// at its last run. What it reads and
 /// writes after is joined to its sets, so they only grow: a table it
 /// read before a schema change stays in them (more is sent, never
 /// less).
@@ -948,6 +949,7 @@ pub fn SqliteStorageType(comptime project_schema: ?migrations.Schema) type {
             path: [*:0]const u8,
             file: authorizer.OpenFile,
         ) error{SqliteOpenFailed}!Storage {
+            sqlite.version_check();
             sqlite_memory.keep_freed();
             var db: ?*c.sqlite3 = null;
             const rc = authorizer.open(path, &db, file);
@@ -5189,9 +5191,10 @@ test "tables: a statement SQLite prepares again after a schema change is capture
     try std.testing.expectEqual(1, c.sqlite3_stmt_status(typed_stmt, reprepare, 0));
 }
 
-test "tables: a statement SQLite prepares again at every run keeps its sets" {
+test "tables: a statement SQLite prepares again for the value it is given keeps its sets" {
     // A value bound to LIMIT may change the plan: SQLite prepares the
-    // statement again at each run that binds it, with no schema change.
+    // statement again at each run that binds another than the last, with
+    // no schema change.
     var s = try test_storage(
         \\CREATE TABLE a (x INTEGER);
         \\CREATE TABLE b (y INTEGER);
@@ -5204,7 +5207,8 @@ test "tables: a statement SQLite prepares again at every run keeps its sets" {
     const a = s.table_names.bit("a");
     for (1..4) |run| {
         s.collected = .{};
-        try std.testing.expectEqual(@as(i64, 1), s.query(Row, sql, .{@as(u32, 1)}).?.x);
+        const limit: u32 = @intCast(run);
+        try std.testing.expectEqual(@as(i64, 1), s.query(Row, sql, .{limit}).?.x);
         try std.testing.expectEqual(a, s.collected.reads);
         const stmt = s.stmt_cache[comptime stmt_cache_slot(sql)].?;
         const reprepares = c.sqlite3_stmt_status(stmt, c.SQLITE_STMTSTATUS_REPREPARE, 0);

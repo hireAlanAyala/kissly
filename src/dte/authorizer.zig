@@ -87,7 +87,9 @@ const functions_refused = [_]struct { name: []const u8, effect: SideEffect }{
 ///   see: the read of such a table is refused, so both refuse the
 ///   prepare;
 /// - a function that reads the clock or draws randomness
-///   (`functions_refused`), but for a worker. `refused` then says which.
+///   (`functions_refused`), of a handler's: in the statement, or in the
+///   default of a column it reads, or that an INSERT leaves out.
+///   `refused` then says which.
 ///
 /// Everything else is allowed: the authorizer adds refusals, it gives no
 /// statement anything SQLite would not.
@@ -131,7 +133,9 @@ pub fn denied(
         // The database's name first, the table's next.
         c.SQLITE_ALTER_TABLE => by != .script or name_reserved(argument_second),
         // The function's name is the second; the first is none.
-        c.SQLITE_FUNCTION => by != .worker and function_denied(argument_second),
+        // A script's CREATE TABLE names the functions of its columns'
+        // defaults and runs none: what it does run is watched.
+        c.SQLITE_FUNCTION => by == .handler and function_denied(argument_second),
         else => false,
     };
 }
@@ -168,9 +172,10 @@ fn name_pragma(name: [*c]const u8) bool {
 // What a statement asked for while it ran
 // =====================================================================
 //
-// The authorizer is told a function's name and never its arguments, and
-// is not told of the functions in a column's default at all. So the two
-// sources themselves are watched on a connection of the server's:
+// The authorizer is told a function's name and never its arguments, so
+// not that `datetime` in a column's default, or anywhere, was given
+// 'now'. So the two sources themselves are watched on a connection of
+// the server's:
 //
 // - the clock is the VFS's (`open`). Every date function reads it there
 //   and nowhere else, whatever made it: `'now'` written, bound or read

@@ -6,6 +6,23 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+
+  Kissly's database code is SQLite 3.55.0. It was 3.49.2, built with the header of 3.53.0.
+
+  - A rare fault that could damage your database is gone. It needed another program to write to,
+    or checkpoint, the database file at the same instant as your server. A server alone could not
+    meet it, and `kissly backup` could not cause it. SQLite's makers fixed it in March 2026
+    (https://sqlite.org/wal.html, "The WAL-Reset Bug").
+  - A server whose SQLite is not the version it was written for no longer starts.
+  - May change what you see: a number with a fraction that SQL turns into text
+    (`0.1 + 0.2 || ''`) has up to 17 digits, not 15. Numbers that stay numbers are the same. An
+    index on such a text was filled with the old digits: if you have one, run `REINDEX <index>` in a
+    migration.
+  - `audit.txt` says `NOT KNOWN` of some joins it named a plan for. SQLite now plans a query by
+    whether a value compared with `=` is 0 or 1, and the list names only a plan that holds for
+    every value.
+
 - [#279](https://github.com/hireAlanAyala/kissly/pull/279)
 
   What a handler or a worker answered is kept when its process ends right after. On a busy
