@@ -27,6 +27,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
 const forms = @import("kit_forms.zig");
+const serve = @import("kit_serve.zig");
 
 /// Time is counted in polls, each a short wait apart: no clock is read.
 const polls_per_s = 200;
@@ -35,6 +36,43 @@ const build_limit_s = 240;
 /// A READY or an answer. A process starts in under a second and answers in
 /// under a millisecond; this is for a machine that is busy with other work.
 const answer_limit_s = 60;
+
+/// The rule that an adapter with nothing to do sleeps. After its last
+/// answer it is left alone `settle_ms`, in which it may still look for
+/// work: how long it looks before it rests is its own matter. Then, over
+/// `rest_ms`, the processor time its processes use is at most a fifth of
+/// one processor. It is their own time, as the kernel counts it, so a
+/// busy machine adds little to it.
+///
+/// The number, as processor time at rest on a desktop with other work
+/// (2026-12-31), a lower bound for nobody's speed: a
+/// loop that waits by looking used 3000 ms of the 3000, all of a
+/// processor; TypeScript's, which looks once a millisecond while it has
+/// nothing to do, used 60 to 120 ms in twelve runs, and 160 ms once with
+/// a wrapper around its addon. A twentieth (150 ms) was the first bound
+/// and is too near that: a fifth is five times what the one does and a
+/// fifth of what the other does. What the rule holds is that the waiting
+/// is not a loop of looks; what a millisecond's look costs is not judged.
+const settle_ms = 1000;
+const rest_ms = 3000;
+const rest_processor_ms_max = rest_ms / 5;
+/// The CALL after the rest: a process that sleeps wakes in milliseconds.
+const wake_limit_ms = 10_000;
+
+/// The rule `hand-off`: how many requests pass through the adapter's own
+/// loop with a CALL out in every slot. Enough that each slot carries
+/// hundreds, each action is asked beside each other one, and the largest
+/// frames are among them; a language that answers one in a millisecond is
+/// done in a few seconds.
+const hand_off_requests = 2000;
+
+/// The rule `after-bug`. How long the process has to be gone once its
+/// handle with the bug was given its CALL: a process that ends does so at
+/// once, and one that is still there after this is taken as staying.
+const bug_limit_ms = 10_000;
+/// How many requests the process started after it is asked: enough that
+/// every action of the app is among them, whatever the seed.
+const bug_after_requests = 120;
 
 const tag_call = 0x10;
 const tag_result = 0x11;
@@ -66,6 +104,17 @@ pub const Rule = enum {
     limits,
     malformed,
     route_id,
+    says_route,
+    says_handle,
+    says_status,
+    says_render,
+    says_error,
+    served,
+    sleeps,
+    wakes,
+    hand_off,
+    after_bug,
+    failure,
 };
 
 pub const rule_ids = std.EnumArray(Rule, []const u8).init(.{
@@ -76,6 +125,17 @@ pub const rule_ids = std.EnumArray(Rule, []const u8).init(.{
     .limits = "limits",
     .malformed = "malformed",
     .route_id = "route-id",
+    .says_route = "says-route",
+    .says_handle = "says-handle",
+    .says_status = "says-status",
+    .says_render = "says-render",
+    .says_error = "says-error",
+    .served = "served",
+    .sleeps = "sleeps",
+    .wakes = "wakes",
+    .hand_off = "hand-off",
+    .after_bug = "after-bug",
+    .failure = "failure",
 });
 
 pub const Options = struct {
@@ -95,6 +155,9 @@ pub const Options = struct {
     protocol: u32,
     frame_max: u32,
     limits: Limits,
+    /// Whether the app is served over shared memory too: one of the rules
+    /// asked that way is in this run. It takes some seconds of waiting.
+    serve: bool,
     /// A control's planted fault: changes to the copy of the app.
     fault: []const forms.Replace = &.{},
     /// How many requests the long-lived process is asked.
@@ -135,7 +198,7 @@ const Action = struct {
     body: std.json.ArrayHashMap(BodyKind),
     rows: []const RowSet,
 
-    const BodyKind = enum { text, code, phase, place, limit, count, id };
+    const BodyKind = enum { text, code, phase, place, limit, count, id, silence };
     const CellKind = enum { text, integer, float_or_null, boolean, id };
     const RowSet = struct {
         key: []const u8,
@@ -150,6 +213,9 @@ const App = struct {
     leaves: []const u8,
     limits: []const u8,
     ids: []const u8,
+    silent: []const u8,
+    /// The action whose handle has a bug that ends the process.
+    ends: []const u8,
     actions: []const Action,
 };
 
@@ -163,8 +229,28 @@ const Ask = union(enum) {
     limit: struct { what: usize, n: u32 },
     /// The text the route returns as its id.
     id: []const u8,
+    /// Of the action that says nothing: where, an index of `silences`.
+    silent: usize,
+    ends,
 };
 const flag_route_declined = 2;
+const decline_returned_nothing = 2;
+const failure_class_threw = 1;
+
+/// Where the action that says nothing is asked to say nothing, as its
+/// request names it: a route with no return, a handle with no return, a
+/// handle that returns a status of no characters, a render that writes
+/// nothing on its page. The last is none of them: it says everything, and
+/// is the good request beside the four.
+const silences = [_][]const u8{ "route", "handle", "status", "render", "none" };
+const silence_none = silences.len - 1;
+const silence_rules = [silence_none]Rule{ .says_route, .says_handle, .says_status, .says_render };
+const silence_words = [silence_none][]const u8{
+    "a route that gives back nothing",
+    "a handle that gives back nothing",
+    "a handle that gives back a status of no characters",
+    "a render that writes nothing",
+};
 const decline_id_malformed = 3;
 const declined_id_max = 64;
 
@@ -283,6 +369,8 @@ const Pipe = struct {
     visitors: []Visitor = &.{},
     processes: u32 = 0,
     findings: Findings = Findings.initUndefined(),
+    /// Why the last build of a copy failed (`copy_build`).
+    build_words: []const u8 = "",
 
     /// Null when every rule has its finding; else why no question was asked.
     fn questions_ask(pipe: *Pipe) !?[]const u8 {
@@ -327,8 +415,505 @@ const Pipe = struct {
         try pipe.limits(&prng);
         try pipe.malformed(&prng, questions, answers);
         try pipe.route_id(&prng);
+        try pipe.says(&prng);
+        if (options.serve) try pipe.served(&prng, &long, questions, answers);
         if (try long.end()) |words| return words;
         return null;
+    }
+
+    /// The rules asked of the adapter's own loop: the app started by its
+    /// serve command, the kit its server over shared memory. A share of
+    /// the requests the pipe answered get the same bytes; left alone, its
+    /// processes use next to no processor; the request after that rest is
+    /// answered as before; and it ends when its socket closes.
+    fn served(
+        pipe: *Pipe,
+        prng: *stdx.PRNG,
+        long: *Process,
+        questions: []const Question,
+        answers: []const Answered,
+    ) !void {
+        const arena = pipe.arena;
+        const rules = [_]Rule{ .served, .sleeps, .wakes, .hand_off, .after_bug, .failure };
+        if (pipe.options.adapter.app.serve.len == 0) {
+            for (rules) |rule| pipe.findings.set(rule, .{
+                .verdict = .not_met,
+                .words = "the adapter has no serve command for the kit's app",
+            });
+            return;
+        }
+        var process = Process.start_served(pipe) catch |err| {
+            for (rules) |rule| pipe.findings.set(rule, .{
+                .verdict = .not_met,
+                .words = print(arena, "the app's serve command could not be started: {s}", .{
+                    @errorName(err),
+                }),
+            });
+            return;
+        };
+        if (try process.ready_refusal()) |words| {
+            process.kill();
+            for (rules) |rule| pipe.findings.set(rule, .{
+                .verdict = .not_met,
+                .words = print(arena, "served over shared memory: {s}", .{words}),
+            });
+            return;
+        }
+
+        const probes = @min(pipe.options.probes, questions.len);
+        assert(probes > 0);
+        var differing: u32 = 0;
+        var first_words: []const u8 = "";
+        for (0..probes) |_| {
+            const index = prng.index(questions);
+            const what: ?[]const u8 = if (process.ask(&questions[index])) |answered|
+                (if (answered.same(&answers[index])) null else "had another answer")
+            else |err|
+                print(arena, "had no answer: {s}", .{process.why(err)});
+            if (what) |words| {
+                if (differing == 0) first_words = print(arena, "request {d} (.{s}) {s}", .{
+                    index + 1, pipe.app.actions[questions[index].action].name, words,
+                });
+                differing += 1;
+            }
+            if (process.ended) break;
+        }
+        const rested = !process.ended;
+        if (rested) try pipe.rests(prng, &process, questions, answers);
+        if (process.ended) {
+            pipe.findings.set(.hand_off, .{
+                .verdict = .not_met,
+                .words = "the served process stopped answering before the hand-off was asked",
+            });
+        } else {
+            try pipe.hand_off(prng, long, &process, questions, answers);
+        }
+        if (try process.end()) |words| {
+            if (differing == 0) first_words = words;
+            differing += 1;
+        }
+        pipe.findings.set(.after_bug, try pipe.after_bug(prng, questions, answers));
+        pipe.findings.set(.failure, try pipe.failure_kinds(prng, questions, answers));
+        pipe.findings.set(.served, if (differing > 0) .{
+            .verdict = .not_met,
+            .words = print(arena, "served over shared memory: {s} ({d} of {d}; seed {d})", .{
+                first_words, differing, probes, pipe.options.seed,
+            }),
+        } else .{
+            .verdict = .met,
+            .words = print(arena, "{d} of the requests, asked over shared memory of the app " ++
+                "as its serve command starts it: the same bytes as over the pipe, and it " ++
+                "ended when its socket closed", .{probes}),
+        });
+        if (!rested) {
+            for ([_]Rule{ .sleeps, .wakes }) |rule| pipe.findings.set(rule, .{
+                .verdict = .not_met,
+                .words = "the served process stopped answering before it could be left alone",
+            });
+        }
+    }
+
+    /// A CALL in every slot, given at once, and each answered with the
+    /// first answer the pipe gave. Null, or what happened instead.
+    fn burst(
+        pipe: *Pipe,
+        prng: *stdx.PRNG,
+        process: *Process,
+        questions: []const Question,
+        answers: []const Answered,
+    ) !?[]const u8 {
+        const arena = pipe.arena;
+        const served_process = process.served.?;
+        var given: [serve.bus_slots]usize = undefined;
+        for (&given, 0..) |*index, slot| {
+            index.* = prng.index(questions);
+            process.numbered_publish(@intCast(slot), questions[index.*].first) catch |err| {
+                return process.why(err);
+            };
+        }
+        for (0..serve.bus_slots) |_| {
+            const finished = served_process.event(wake_limit_ms) catch |err| {
+                const why = process.why(err);
+                process.kill();
+                return switch (err) {
+                    error.Late => print(arena, "had no answer in {d} s", .{
+                        wake_limit_ms / std.time.ms_per_s,
+                    }),
+                    else => print(arena, "had no answer: {s}", .{why}),
+                };
+            };
+            const frame = finished.answer orelse return print(
+                arena,
+                "was finished with what is not an answer: {s}",
+                .{served_process.broken[finished.slot].?},
+            );
+            const expected = answers[given[finished.slot]].first;
+            if (frame.len < 10 or !std.mem.eql(u8, frame[9..], expected)) {
+                return "had another answer than over the pipe";
+            }
+        }
+        return null;
+    }
+
+    /// How a process fails and is replaced. The CALLs a server gives it
+    /// the moment it says READY are answered: it is ready when it says
+    /// so. Killed from outside with CALLs out, the next one starts and
+    /// answers as before: nothing it held keeps its successor out. And
+    /// when its socket closes it ends, with no process of its own left.
+    fn failure_kinds(
+        pipe: *Pipe,
+        prng: *stdx.PRNG,
+        questions: []const Question,
+        answers: []const Answered,
+    ) !forms.Finding {
+        const arena = pipe.arena;
+        var first = Process.start_served(pipe) catch |err| return .{
+            .verdict = .not_met,
+            .words = print(arena, "the app's serve command could not be started: {s}", .{
+                @errorName(err),
+            }),
+        };
+        if (try first.ready_refusal()) |words| {
+            first.kill();
+            return .{ .verdict = .not_met, .words = words };
+        }
+        if (try pipe.burst(prng, &first, questions, answers)) |words| {
+            first.kill();
+            return .{ .verdict = .not_met, .words = print(arena, "a CALL given the moment " ++
+                "it said READY {s}", .{words}) };
+        }
+        // Killed with a CALL out in every slot, as a server kills a process
+        // it gave up on: nothing of it runs after this.
+        for (0..serve.bus_slots) |slot| {
+            const call = questions[prng.index(questions)].first;
+            first.numbered_publish(@intCast(slot), call) catch break;
+        }
+        first.kill();
+
+        var next = Process.start_served(pipe) catch |err| return .{
+            .verdict = .not_met,
+            .words = print(arena, "the process after a kill could not be started: {s}", .{
+                @errorName(err),
+            }),
+        };
+        if (try next.ready_refusal()) |words| {
+            next.kill();
+            return .{ .verdict = .not_met, .words = print(arena, "the process started " ++
+                "after one was killed: {s}", .{words}) };
+        }
+        if (try pipe.burst(prng, &next, questions, answers)) |words| {
+            next.kill();
+            return .{ .verdict = .not_met, .words = print(arena, "the process started " ++
+                "after one was killed: a CALL {s}", .{words}) };
+        }
+        if (try next.end()) |words| return .{ .verdict = .not_met, .words = words };
+        return .{
+            .verdict = .met,
+            .words = print(arena, "the {d} CALLs given the moment it said READY were " ++
+                "answered; killed with a CALL out in every slot, the next one started and " ++
+                "answered as before; its socket closed, it ended and left no process", .{
+                serve.bus_slots,
+            }),
+        };
+    }
+
+    /// A bug that ends the process, in a handle, while other CALLs are
+    /// out. Its request has no answer. Each CALL beside it is finished
+    /// with its whole answer or not at all: nothing half written is read
+    /// as an answer. The process is gone, and the one started after it
+    /// answers as the pipe's did: the bug left nothing behind.
+    fn after_bug(
+        pipe: *Pipe,
+        prng: *stdx.PRNG,
+        questions: []const Question,
+        answers: []const Answered,
+    ) !forms.Finding {
+        const arena = pipe.arena;
+        var process = Process.start_served(pipe) catch |err| return .{
+            .verdict = .not_met,
+            .words = print(arena, "the app's serve command could not be started: {s}", .{
+                @errorName(err),
+            }),
+        };
+        if (try process.ready_refusal()) |words| {
+            process.kill();
+            return .{ .verdict = .not_met, .words = words };
+        }
+        const served_process = process.served.?;
+        const bug = try pipe.question_make(prng, .ends);
+        const words: ?[]const u8 = words: {
+            // Its first trip is an ordinary one: the bug is in its handle.
+            process.send(bug.first) catch |err| break :words process.why(err);
+            const first = process.result() catch |err| {
+                break :words print(arena, "the request with the bug had no answer to its " ++
+                    "first CALL: {s}", .{process.why(err)});
+            };
+            if (first[0] != flag_success) {
+                break :words "the request with the bug did not reach its handle";
+            }
+            const second = try second_call(arena, &bug, first);
+            // Beside it, a CALL in each other slot.
+            var beside: [serve.bus_slots]usize = undefined;
+            for (1..serve.bus_slots) |slot| {
+                beside[slot] = prng.index(questions);
+                const call = questions[beside[slot]].first;
+                process.numbered_publish(@intCast(slot), call) catch |err| {
+                    break :words process.why(err);
+                };
+            }
+            process.numbered_publish(0, second) catch |err| break :words process.why(err);
+            while (true) {
+                const finished = served_process.event(bug_limit_ms) catch |err| switch (err) {
+                    error.Ended => break,
+                    error.Late => break :words print(arena, "the process was still there " ++
+                        "{d} s after its handle with the bug was given its CALL", .{
+                        bug_limit_ms / std.time.ms_per_s,
+                    }),
+                    else => return err,
+                };
+                if (finished.slot == 0) {
+                    // Finished with nothing is no answer; with bytes, one.
+                    if (finished.answer == null) continue;
+                    break :words "the request whose handle ends the process was answered";
+                }
+                const frame = finished.answer orelse break :words print(
+                    arena,
+                    "a CALL beside the one that ended the process was finished with what " ++
+                        "is not an answer: {s}",
+                    .{served_process.broken[finished.slot].?},
+                );
+                const expected = answers[beside[finished.slot]].first;
+                if (frame.len < 10 or !std.mem.eql(u8, frame[9..], expected)) {
+                    break :words "a CALL beside the one that ended the process had another " ++
+                        "answer than over the pipe";
+                }
+            }
+            break :words null;
+        };
+        process.kill();
+        if (words) |said| return .{ .verdict = .not_met, .words = said };
+
+        var after = Process.start_served(pipe) catch |err| return .{
+            .verdict = .not_met,
+            .words = print(arena, "the process after the bug could not be started: {s}", .{
+                @errorName(err),
+            }),
+        };
+        if (try after.ready_refusal()) |said| {
+            after.kill();
+            return .{
+                .verdict = .not_met,
+                .words = print(arena, "the process started after the bug: {s}", .{said}),
+            };
+        }
+        const count = @min(bug_after_requests, questions.len);
+        for (questions[0..count], answers[0..count], 0..) |*question, *expected, index| {
+            const name = pipe.app.actions[question.action].name;
+            const answered = after.ask(question) catch |err| {
+                const why = after.why(err);
+                after.kill();
+                return .{ .verdict = .not_met, .words = print(arena, "the process started " ++
+                    "after the bug gave request {d} (.{s}) no answer: {s}", .{
+                    index + 1, name, why,
+                }) };
+            };
+            if (answered.same(expected)) continue;
+            after.kill();
+            return .{ .verdict = .not_met, .words = print(arena, "the process started after " ++
+                "the bug gave request {d} (.{s}) another answer than before it", .{
+                index + 1, name,
+            }) };
+        }
+        if (try after.end()) |said| return .{ .verdict = .not_met, .words = said };
+        return .{
+            .verdict = .met,
+            .words = print(arena, "a handle with a bug that ends the process, a CALL out in " ++
+                "each of {d} slots: its request had no answer, the others a whole answer or " ++
+                "none, and the process started after it answered {d} requests as before", .{
+                serve.bus_slots, count,
+            }),
+        };
+    }
+
+    /// Requests through the served process with a CALL out in every slot
+    /// at once, as a busy server gives them: the pipe's requests and, with
+    /// them, one that makes exactly each limit, the largest frames there
+    /// are. Each answer is the bytes the pipe's process gave. What a loop
+    /// of its own can do wrong shows here and nowhere else: an answer
+    /// stored for another CALL, bytes of one CALL given to the next, a
+    /// large frame cut.
+    fn hand_off(
+        pipe: *Pipe,
+        prng: *stdx.PRNG,
+        long: *Process,
+        process: *Process,
+        questions: []const Question,
+        answers: []const Answered,
+    ) !void {
+        const arena = pipe.arena;
+        const finding = &pipe.findings;
+        const served_process = process.served.?;
+        const slots = serve.bus_slots;
+
+        // The pipe's requests, and after them the ones at each limit, asked
+        // of the pipe's process first: what it answers is what is expected.
+        var asked = std.ArrayList(Question).init(arena);
+        var expected = std.ArrayList(Answered).init(arena);
+        try asked.appendSlice(questions);
+        try expected.appendSlice(answers);
+        for (0..limit_whats.len) |index| {
+            const question = try pipe.question_make(prng, .{ .limit = .{
+                .what = index,
+                .n = pipe.options.limits.of(index),
+            } });
+            const answer = long.ask(&question) catch |err| {
+                finding.set(.hand_off, .{
+                    .verdict = .not_met,
+                    .words = print(arena, "over the pipe, the request at a limit had no " ++
+                        "answer: {s}", .{long.why(err)}),
+                });
+                return;
+            };
+            try asked.append(question);
+            try expected.append(answer);
+        }
+
+        const Out = struct { index: usize, first: ?[]const u8 };
+        var out: [slots]?Out = @splat(null);
+        var begun: u32 = 0;
+        var done: u32 = 0;
+        var differing: u32 = 0;
+        var words: ?[]const u8 = null;
+        while (done < hand_off_requests and words == null) {
+            for (&out, 0..) |*one, slot| {
+                if (one.* != null or begun == hand_off_requests) continue;
+                // The requests at a limit are few among hundreds: each is
+                // begun in turn as well, so that none is left to chance.
+                const index = if (begun < limit_whats.len)
+                    questions.len + begun
+                else
+                    prng.index(asked.items);
+                process.numbered_publish(@intCast(slot), asked.items[index].first) catch |err| {
+                    words = print(arena, "a CALL could not be given: {s}", .{process.why(err)});
+                    break;
+                };
+                one.* = .{ .index = index, .first = null };
+                begun += 1;
+            }
+            if (words != null) break;
+            const finished = served_process.event(answer_limit_s * std.time.ms_per_s) catch |err| {
+                process.kill();
+                words = print(arena, "with {d} of {d} requests answered, no CALL that was out " ++
+                    "was finished: {s}", .{ done, hand_off_requests, process.why(err) });
+                break;
+            };
+            const one = out[finished.slot].?;
+            const question = &asked.items[one.index];
+            const name = pipe.app.actions[question.action].name;
+            const frame = finished.answer orelse {
+                words = print(arena, "request {d} (.{s}) was finished with what is not an " ++
+                    "answer: {s}", .{ done + 1, name, served_process.broken[finished.slot].? });
+                break;
+            };
+            // The bus checked the request id; the tag is the kit's to check.
+            if (frame.len < 10 or frame[0] != tag_result) {
+                words = print(arena, "request {d} (.{s}) was answered with what is not a " ++
+                    "RESULT", .{ done + 1, name });
+                break;
+            }
+            const data = frame[9..];
+            if (one.first == null and data[0] == flag_success) {
+                const second = second_call(arena, question, data) catch {
+                    words = print(arena, "request {d} (.{s}): its first answer cannot be " ++
+                        "read", .{ done + 1, name });
+                    break;
+                };
+                process.numbered_publish(finished.slot, second) catch |err| {
+                    words = print(arena, "a CALL could not be given: {s}", .{process.why(err)});
+                    break;
+                };
+                out[finished.slot] = .{ .index = one.index, .first = data };
+                continue;
+            }
+            const answered: Answered = if (one.first) |first|
+                .{ .first = first, .second = data }
+            else
+                .{ .first = data, .second = null };
+            out[finished.slot] = null;
+            done += 1;
+            if (answered.same(&expected.items[one.index])) continue;
+            differing += 1;
+            if (differing == 1) words = print(arena, "request {d} (.{s}), answered while " ++
+                "other CALLs were out, had another answer than over the pipe", .{ done, name });
+        }
+        if (words != null and !process.ended) process.kill();
+        finding.set(.hand_off, if (words) |said| .{
+            .verdict = .not_met,
+            .words = print(arena, "{s} (seed {d})", .{ said, pipe.options.seed }),
+        } else .{
+            .verdict = .met,
+            .words = print(arena, "{d} requests through its own loop, a CALL out in each of " ++
+                "{d} slots at once, the ones at each limit among them: every answer the " ++
+                "bytes the pipe gave", .{ hand_off_requests, slots }),
+        });
+    }
+
+    /// The served process has answered and is left alone: what its
+    /// processes use while they have nothing to do, and the request after.
+    fn rests(
+        pipe: *Pipe,
+        prng: *stdx.PRNG,
+        process: *Process,
+        questions: []const Question,
+        answers: []const Answered,
+    ) !void {
+        const arena = pipe.arena;
+        const served_process = process.served.?;
+        std.time.sleep(settle_ms * std.time.ns_per_ms);
+        const before = served_process.processor_ms();
+        std.time.sleep(rest_ms * std.time.ns_per_ms);
+        const after = served_process.processor_ms();
+        if (before == null or after == null) {
+            pipe.findings.set(.sleeps, .{
+                .verdict = .not_met,
+                .words = "its processes were not there to be measured after its last answer",
+            });
+        } else {
+            const used_ms = after.? - before.?;
+            pipe.findings.set(.sleeps, if (used_ms > rest_processor_ms_max) .{
+                .verdict = .not_met,
+                .words = print(arena, "with nothing to do for {d} s its processes used {d} ms " ++
+                    "of processor time: the most is {d} ms, a fifth of one processor", .{
+                    rest_ms / std.time.ms_per_s, used_ms, rest_processor_ms_max,
+                }),
+            } else .{
+                .verdict = .met,
+                .words = print(arena, "with nothing to do for {d} s, a second after its last " ++
+                    "answer, its processes used under a fifth of one processor", .{
+                    rest_ms / std.time.ms_per_s,
+                }),
+            });
+        }
+
+        const index = prng.index(questions);
+        process.served_limit_ms = wake_limit_ms;
+        const what: ?[]const u8 = if (process.ask(&questions[index])) |answered|
+            (if (answered.same(&answers[index])) null else "had another answer than before it")
+        else |err| switch (err) {
+            error.Late => print(arena, "had no answer in {d} s", .{
+                wake_limit_ms / std.time.ms_per_s,
+            }),
+            else => print(arena, "had no answer: {s}", .{process.why(err)}),
+        };
+        pipe.findings.set(.wakes, if (what) |words| .{
+            .verdict = .not_met,
+            .words = print(arena, "the request after the rest (.{s}) {s}", .{
+                pipe.app.actions[questions[index].action].name, words,
+            }),
+        } else .{
+            .verdict = .met,
+            .words = "the request after the rest was answered, with the same bytes as before it",
+        });
     }
 
     fn stopped(pipe: *Pipe, process: *Process, words: []const u8) []const u8 {
@@ -362,7 +947,17 @@ const Pipe = struct {
             });
         };
         for (options.fault) |change| try pipe.fault_plant(&change);
+        _ = try pipe.copy_build("") orelse return null;
+        return pipe.build_words;
+    }
 
+    /// Build `pipe.copy`: the scanner, then the adapter's own command. Null
+    /// when it built; else the name of the log of the step that failed,
+    /// with what to say of it in `build_words`.
+    fn copy_build(pipe: *Pipe, log_prefix: []const u8) !?[]const u8 {
+        const options = pipe.options;
+        const arena = pipe.arena;
+        const shared = try std.fs.path.join(arena, &.{ options.kit, "app" });
         const build = try std.fs.path.join(arena, &.{ pipe.copy, build_folder });
         try std.fs.cwd().makePath(build);
         try std.fs.cwd().copyFile(
@@ -382,13 +977,21 @@ const Pipe = struct {
             options.scanner, actions_folder, build_folder, build_folder, build_folder,
             build_folder,    shared,
         });
-        if (try pipe.command(scan, "scan", build_limit_s)) |words| {
-            return print(arena, "the build refuses the adapter's copy of the app: {s}", .{words});
+        const scan_log = print(arena, "{s}scan", .{log_prefix});
+        if (try pipe.command(scan, scan_log, build_limit_s)) |words| {
+            pipe.build_words = print(arena, "the build refuses the adapter's copy of the " ++
+                "app: {s}", .{words});
+            return scan_log;
         }
-        if (try pipe.manifest_refusal(build)) |words| return words;
+        if (try pipe.manifest_refusal(build)) |words| {
+            pipe.build_words = words;
+            return scan_log;
+        }
         if (options.adapter.app.build.len > 0) {
-            if (try pipe.command(options.adapter.app.build, "build", build_limit_s)) |words| {
-                return print(arena, "the app's build command failed: {s}", .{words});
+            const build_log = print(arena, "{s}build", .{log_prefix});
+            if (try pipe.command(options.adapter.app.build, build_log, build_limit_s)) |words| {
+                pipe.build_words = print(arena, "the app's build command failed: {s}", .{words});
+                return build_log;
             }
         }
         return null;
@@ -573,6 +1176,8 @@ const Pipe = struct {
             .leaves => pipe.action_named(pipe.app.leaves),
             .limit => pipe.action_named(pipe.app.limits),
             .id => pipe.action_named(pipe.app.ids),
+            .silent => pipe.action_named(pipe.app.silent),
+            .ends => pipe.action_named(pipe.app.ends),
         };
         const action = &pipe.app.actions[action_index];
         const visitor_index: u32 = @intCast(prng.index(pipe.visitors));
@@ -642,6 +1247,7 @@ const Pipe = struct {
                     .limit => try body.appendSlice(limit_whats[ask.limit.what]),
                     .count => try body.writer().print("{d}", .{ask.limit.n}),
                     .id => try body.appendSlice(ask.id),
+                    .silence => try body.appendSlice(silences[ask.silent]),
                 }
                 try body.append('"');
             }
@@ -707,6 +1313,9 @@ const Pipe = struct {
             // Asked by its own rule only: what it makes is its request's.
             if (std.mem.eql(u8, pipe.app.actions[index].name, pipe.app.limits)) continue;
             if (std.mem.eql(u8, pipe.app.actions[index].name, pipe.app.ids)) continue;
+            if (std.mem.eql(u8, pipe.app.actions[index].name, pipe.app.silent)) continue;
+            // Asked of a served process only, which it ends.
+            if (std.mem.eql(u8, pipe.app.actions[index].name, pipe.app.ends)) continue;
             const throws = std.mem.eql(u8, pipe.app.actions[index].name, pipe.app.throws);
             if (!throws or prng.int_inclusive(u8, 3) == 0) return index;
         }
@@ -890,8 +1499,9 @@ const Pipe = struct {
         }
         var thrown: u32 = 0;
         // The class of each failure is said and not judged here: what a
-        // language has for "a phase fails" (a throw, a call the adapter
-        // refuses) is the rule `failure`'s to hold.
+        // language has for a request that fails (a throw, a call the
+        // adapter refuses) differs. The class of an error that escapes is
+        // the rule `says-error`'s to hold.
         var classes: [phases.len]u8 = @splat(0);
         for (phases, 0..) |phase, phase_index| {
             if (words != null) break;
@@ -1281,7 +1891,224 @@ const Pipe = struct {
             }),
         });
     }
+
+    /// Every lifecycle says what happens next, and one that says nothing
+    /// is never read as one that said something. The action that says
+    /// nothing is asked to in each of four ways, each a rule of its own,
+    /// with the request that says everything asked before and after. A
+    /// way the language's compiler refuses is not asked: the adapter's
+    /// proof of that is run instead (`refused_finding`).
+    fn says(pipe: *Pipe, prng: *stdx.PRNG) !void {
+        const finding = &pipe.findings;
+        var asked: [silence_none]bool = @splat(true);
+        for (silence_rules, 0..) |rule, index| {
+            if (try refused_finding(pipe, rule)) |found| {
+                finding.set(rule, found);
+                asked[index] = false;
+            }
+        }
+        const error_refused = try refused_finding(pipe, .says_error);
+        if (error_refused) |found| finding.set(.says_error, found);
+        var process = Process.start(pipe) catch |err| {
+            const words = pipe.start_words(err);
+            for (silence_rules, asked) |rule, ask| {
+                if (ask) finding.set(rule, .{ .verdict = .not_met, .words = words });
+            }
+            if (error_refused == null) {
+                finding.set(.says_error, .{ .verdict = .not_met, .words = words });
+            }
+            return;
+        };
+        if (try process.ready_refusal()) |words| {
+            process.kill();
+            for (silence_rules, asked) |rule, ask| {
+                if (ask) finding.set(rule, .{ .verdict = .not_met, .words = words });
+            }
+            if (error_refused == null) {
+                finding.set(.says_error, .{ .verdict = .not_met, .words = words });
+            }
+            return;
+        }
+        const number = pipe.numbers[pipe.action_named(pipe.app.silent)];
+        var said: [silence_none]?[]const u8 = @splat(null);
+        for (silence_rules, 0..) |_, index| {
+            if (!asked[index]) continue;
+            said[index] = try pipe.says_one(prng, &process, index, number);
+        }
+        const escaped: ?forms.Finding =
+            if (error_refused == null) try pipe.says_error(prng, &process) else null;
+        const ended = try process.end();
+        if (escaped) |found| {
+            const cut = found.verdict == .met and ended != null;
+            finding.set(.says_error, if (cut) .{
+                .verdict = .not_met,
+                .words = ended.?,
+            } else found);
+        }
+        for (silence_rules, 0..) |rule, index| {
+            if (!asked[index]) continue;
+            finding.set(rule, if (said[index] orelse ended) |words| .{
+                .verdict = .not_met,
+                .words = print(pipe.arena, "{s} (seed {d})", .{ words, pipe.options.seed }),
+            } else .{
+                .verdict = .met,
+                .words = print(pipe.arena, "{s} {s}; the same action, saying everything, was " ++
+                    "answered with its page before and after", .{
+                    silence_words[index], switch (index) {
+                        0 => "was declined as a route that returned nothing",
+                        else => "failed the request, and nothing of it was saved or shown",
+                    },
+                }),
+            });
+        }
+    }
+
+    /// An error that escapes a lifecycle fails its request as thrown, in
+    /// each of the four: the protocol's class `threw`. Asked of the action
+    /// that throws. A language whose lifecycles can pass no error up has
+    /// its proof run instead.
+    fn says_error(pipe: *Pipe, prng: *stdx.PRNG, process: *Process) !forms.Finding {
+        for (phases, 0..) |phase, phase_index| {
+            const throws = try pipe.question_make(prng, .{ .throws = phase_index });
+            const failed = process.ask(&throws) catch |err| return .{
+                .verdict = .not_met,
+                .words = print(pipe.arena, "the request whose error escapes its {s} had no " ++
+                    "answer: {s} (seed {d})", .{ phase, process.why(err), pipe.options.seed }),
+            };
+            const class = failed.failure_class() orelse return .{
+                .verdict = .not_met,
+                .words = print(pipe.arena, "an error that escaped a {s} did not fail the " ++
+                    "request (seed {d})", .{ phase, pipe.options.seed }),
+            };
+            if (class != failure_class_threw) return .{
+                .verdict = .not_met,
+                .words = print(pipe.arena, "an error that escaped a {s} failed the request " ++
+                    "with class {d}, and the class of one that escapes is {d}, threw (seed {d})", .{
+                    phase, class, failure_class_threw, pipe.options.seed,
+                }),
+            };
+        }
+        return .{ .verdict = .met, .words = print(pipe.arena, "an error that escaped each of " ++
+            "{d} lifecycles failed its request as thrown (class {d}), and nothing was saved", .{
+            phases.len, failure_class_threw,
+        }) };
+    }
+
+    /// One way of saying nothing, asked of `process`: null when it was
+    /// answered as the rule says, else what was wrong.
+    fn says_one(
+        pipe: *Pipe,
+        prng: *stdx.PRNG,
+        process: *Process,
+        index: usize,
+        number: u16,
+    ) !?[]const u8 {
+        const what = silence_words[index];
+        // Before and after: the action is there, and says everything.
+        for (0..2) |turn| {
+            const whole = try pipe.question_make(prng, .{ .silent = silence_none });
+            const answer = process.ask(&whole) catch |err| {
+                return print(pipe.arena, "the action that says everything had no answer {s} " ++
+                    "{s}: {s}", .{ if (turn == 0) "before" else "after", what, process.why(err) });
+            };
+            const last = answer.second orelse answer.first;
+            // The body's text is made before the rows' texts.
+            assert(whole.marks.len >= 1);
+            if (answer.second == null or last.len == 0 or last[0] != flag_success or
+                !answer.holds(whole.marks[0]))
+            {
+                return print(pipe.arena, "the action that says everything was not answered " ++
+                    "with its page {s} {s}", .{ if (turn == 0) "before" else "after", what });
+            }
+            if (turn == 1) break;
+
+            const silent = try pipe.question_make(prng, .{ .silent = index });
+            const quiet = process.ask(&silent) catch |err| {
+                return print(pipe.arena, "{s} had no answer: {s}", .{ what, process.why(err) });
+            };
+            assert(silent.marks.len >= 1);
+            if (index == 0) {
+                // [flag][decline][operation: u16 BE][id_len: u16 BE]
+                const first = quiet.first;
+                const declined = first.len == 6 and first[0] == flag_route_declined and
+                    first[1] == decline_returned_nothing and
+                    std.mem.readInt(u16, first[2..4], .big) == number and
+                    std.mem.readInt(u16, first[4..6], .big) == 0;
+                if (!declined) {
+                    return print(pipe.arena, "{s} {s}", .{
+                        what, if (first.len > 0 and first[0] == flag_route_declined)
+                            "was declined, and not as a route that returned nothing, with " ++
+                                "its action"
+                        else if (first.len > 0 and first[0] == flag_success)
+                            "was taken as a route that matched"
+                        else
+                            "was not declined",
+                    });
+                }
+                continue;
+            }
+            if (quiet.failure_class() == null) {
+                return print(pipe.arena, "{s} did not fail the request", .{what});
+            }
+            // A failure carries no write and no page by its shape; one that
+            // held the request's text would carry something of it. The
+            // first trip's answer holds it rightly: the route's data.
+            const failure = quiet.second orelse quiet.first;
+            if (std.mem.indexOf(u8, failure, silent.marks[0]) != null) {
+                return print(pipe.arena, "{s} failed the request, and the answer holds what " ++
+                    "the request asked to save", .{what});
+            }
+        }
+        return null;
+    }
 };
+
+/// What the kit finds for `rule` when the adapter says the action its test
+/// needs cannot be written: the kit writes it, in a copy of the adapter's
+/// app made for this, and builds the copy. Null when the adapter says no
+/// such thing, and the rule is asked.
+fn refused_finding(pipe: *Pipe, rule: Rule) !?forms.Finding {
+    const arena = pipe.arena;
+    const options = pipe.options;
+    const id = rule_ids.get(rule);
+    const proof = options.adapter.refused.map.get(id) orelse return null;
+
+    const origin = try std.fs.path.join(arena, &.{ options.folder, options.adapter.app.folder });
+    const copy = try std.fs.path.join(arena, &.{ options.tmp, print(arena, "refused-{s}", .{id}) });
+    try tree_copy(arena, origin, copy);
+    const path = try std.fs.path.join(arena, &.{ copy, proof.file });
+    const before = std.fs.cwd().readFileAlloc(arena, path, forms.file_size_max) catch "";
+    if (std.mem.count(u8, before, proof.find) != 1) {
+        return .{ .verdict = .not_met, .words = print(arena, "the adapter says it cannot be " ++
+            "written, and the text it would change is not once in {s}", .{proof.file}) };
+    }
+    const after = try std.mem.replaceOwned(u8, arena, before, proof.find, proof.replace);
+    try std.fs.cwd().writeFile(.{ .sub_path = path, .data = after });
+
+    // The copy the questions are asked of is built already: this one is
+    // built in its place, and the place given back.
+    const asked_copy = pipe.copy;
+    pipe.copy = copy;
+    defer pipe.copy = asked_copy;
+
+    const step = try pipe.copy_build(print(arena, "refused-{s}-", .{id})) orelse {
+        return .{ .verdict = .not_met, .words = print(arena, "the adapter says it cannot be " ++
+            "written, and the build took the action the kit wrote as it says ({s})", .{
+            proof.file,
+        }) };
+    };
+    const log = try std.fs.path.join(arena, &.{ options.tmp, step });
+    const said = std.fs.cwd().readFileAlloc(arena, log, forms.file_size_max) catch "";
+    if (std.mem.indexOf(u8, said, proof.message) == null) {
+        return .{ .verdict = .not_met, .words = print(arena, "the adapter says it cannot be " ++
+            "written; the build of the action the kit wrote failed, and not with the message " ++
+            "given: {s}", .{proof.message}) };
+    }
+    return .{ .verdict = .refused, .words = print(arena, "it cannot be written: the kit wrote " ++
+        "such an action in a copy ({s}), and the build refused it: {s}", .{
+        proof.file, proof.message,
+    }) };
+}
 
 /// The adapter's replay command, running: CALLs in, answers out.
 const Process = struct {
@@ -1293,6 +2120,16 @@ const Process = struct {
     ended: bool = false,
     /// It was waited for, and its descriptors are closed.
     reaped: bool = false,
+    /// Started by the app's serve command and asked over shared memory
+    /// (`kit_serve.zig`), not by its replay command over pipes.
+    served: ?*serve.Served = null,
+    /// The request id of the CALL sent last. Over the pipe it is one id
+    /// for every CALL. A served process is given a new one with each
+    /// CALL, as a server gives it: the shared core does not run a CALL
+    /// that has the id of the one it ran last.
+    sent_id: u64 = request_id,
+    /// How long an answer over shared memory is waited for.
+    served_limit_ms: u32 = answer_limit_s * std.time.ms_per_s,
 
     fn start(pipe: *Pipe) !Process {
         pipe.processes += 1;
@@ -1321,11 +2158,35 @@ const Process = struct {
         return .{ .pipe = pipe, .child = child, .answers = fds[0], .log = log };
     }
 
+    /// As `start`, by the app's serve command: the kit is its server.
+    fn start_served(pipe: *Pipe) !Process {
+        pipe.processes += 1;
+        const log = try std.fs.path.join(pipe.arena, &.{
+            pipe.options.tmp, print(pipe.arena, "serve-{d}", .{pipe.processes}),
+        });
+        const env = try pipe.arena.create(std.process.EnvMap);
+        env.* = try pipe.env_make(log);
+        const served = try serve.Served.start(&.{
+            .arena = pipe.arena,
+            .command = pipe.options.adapter.app.serve,
+            .folder = pipe.copy,
+            .env = env,
+        });
+        return .{
+            .pipe = pipe,
+            .child = served.child,
+            .answers = -1,
+            .log = log,
+            .served = served,
+        };
+    }
+
     /// The first frame is a READY, of this protocol, this registry and this
     /// build, for requests. Null, or what it is instead.
     fn ready_refusal(process: *Process) !?[]const u8 {
         const pipe = process.pipe;
-        const frame = process.receive() catch |err| {
+        const received = if (process.served) |served| served.ready() else process.receive();
+        const frame = received catch |err| {
             return print(pipe.arena, "no READY: {s}", .{process.why(err)});
         };
         if (frame.len < 3 or frame[0] != tag_ready) return "the first frame is not a READY";
@@ -1376,20 +2237,7 @@ const Process = struct {
         try process.send(question.first);
         const first = try process.result();
         if (first.len == 0 or first[0] != flag_success) return .{ .first = first, .second = null };
-        // [flag][operation u16][id 16][body_len u16][body]...
-        if (first.len < 1 + 2 + 16 + 2) return error.Unreadable;
-        const body_len = std.mem.readInt(u16, first[19..21], .big);
-        if (first.len < 21 + body_len) return error.Unreadable;
-        var second = std.ArrayList(u8).init(arena);
-        try call_header(&second, "handle_render");
-        try second.appendSlice(&question.context);
-        try second.appendSlice(first[1..19]);
-        try second.writer().writeInt(u16, 0, .big); // No route section.
-        try second.writer().writeInt(u16, 0, .big); // No parameters.
-        try sized(&second, first[21..][0..body_len]);
-        try second.writer().writeInt(u16, 0, .big); // No packed files.
-        try second.appendSlice(question.rows);
-        var sent: []u8 = second.items;
+        var sent = try second_call(arena, question, first);
         if (damage) |kind| switch (kind) {
             .first_cut, .first_more => unreachable,
             .second_more => sent = try more(arena, sent, prng.?),
@@ -1411,15 +2259,28 @@ const Process = struct {
     fn result(process: *Process) ![]const u8 {
         const frame = try process.receive();
         if (frame.len < 10 or frame[0] != tag_result) return error.Unreadable;
-        if (std.mem.readInt(u64, frame[1..9], .big) != request_id) return error.Unreadable;
+        if (std.mem.readInt(u64, frame[1..9], .big) != process.sent_id) return error.Unreadable;
         return frame[9..];
     }
 
     /// A CALL is far smaller than a pipe holds, and one is sent only when
     /// the last is answered: the write does not wait on a process that
     /// reads nothing.
+    /// A CALL given to the served process in a slot, with a request id of
+    /// its own in place of the kit's one id.
+    fn numbered_publish(process: *Process, slot: u8, frame: []const u8) !void {
+        if (process.ended) return error.Ended;
+        assert(frame.len >= 9);
+        assert(std.mem.readInt(u64, frame[1..9], .big) == request_id);
+        process.sent_id += 1;
+        const numbered = try process.pipe.arena.dupe(u8, frame);
+        std.mem.writeInt(u64, numbered[1..9], process.sent_id, .big);
+        return process.served.?.publish_in(slot, numbered) catch process.gone();
+    }
+
     fn send(process: *Process, frame: []const u8) !void {
         if (process.ended) return error.Ended;
+        if (process.served != null) return process.numbered_publish(0, frame);
         assert(frame.len < 32 * 1024);
         var length: [4]u8 = undefined;
         std.mem.writeInt(u32, &length, @intCast(frame.len), .little);
@@ -1435,6 +2296,12 @@ const Process = struct {
 
     fn receive(process: *Process) ![]const u8 {
         if (process.ended) return error.Ended;
+        if (process.served) |served| {
+            return served.answered(process.served_limit_ms) catch |err| {
+                process.kill();
+                return err;
+            };
+        }
         var length: [4]u8 = undefined;
         try process.bytes(&length);
         const len = std.mem.readInt(u32, &length, .little);
@@ -1474,6 +2341,13 @@ const Process = struct {
                 answer_limit_s,
             }),
             error.Unreadable => "what it wrote is not a RESULT of the CALL it was sent",
+            error.Broken => print(arena, "it finished the CALL with what is not an answer: {s}", .{
+                process.served.?.broken[0].?,
+            }),
+            error.ReadyFraming => "its READY is not framed as the socket's frames are: a " ++
+                "length, a checksum, 48 bytes",
+            error.ReadyProcess => "its READY does not name the process id it was started with " ++
+                "(FRAMEWORK_PROCESS)",
             else => @errorName(err),
         };
     }
@@ -1486,6 +2360,7 @@ const Process = struct {
         process.ended = true;
         if (process.reaped) return;
         process.reaped = true;
+        if (process.served) |served| return served.kill();
         if (process.child.stdin) |stdin| stdin.close();
         process.child.stdin = null;
         std.posix.close(process.answers);
@@ -1499,6 +2374,12 @@ const Process = struct {
         if (process.ended) {
             process.kill();
             return null;
+        }
+        if (process.served) |served| {
+            process.reaped = true;
+            process.ended = true;
+            const words = served.end() orelse return null;
+            return print(arena, "{s}{s}", .{ words, process.log_last() });
         }
         process.reaped = true;
         process.child.stdin.?.close();
@@ -1609,6 +2490,28 @@ fn json_file(comptime T: type, arena: std.mem.Allocator, path: []const u8) !T {
     return std.json.parseFromSliceLeaky(T, arena, text, options) catch |err| {
         std.debug.panic("kit: {s}: {s}", .{ path, @errorName(err) });
     };
+}
+
+/// The second CALL of a request whose first answer, `first`, goes on to
+/// one: made of that answer's operation, id and data, and the rows the
+/// question gives its prefetch.
+fn second_call(arena: std.mem.Allocator, question: *const Question, first: []const u8) ![]u8 {
+    assert(first.len > 0);
+    assert(first[0] == flag_success);
+    // [flag][operation u16][id 16][body_len u16][body]...
+    if (first.len < 1 + 2 + 16 + 2) return error.Unreadable;
+    const body_len = std.mem.readInt(u16, first[19..21], .big);
+    if (first.len < 21 + body_len) return error.Unreadable;
+    var second = std.ArrayList(u8).init(arena);
+    try call_header(&second, "handle_render");
+    try second.appendSlice(&question.context);
+    try second.appendSlice(first[1..19]);
+    try second.writer().writeInt(u16, 0, .big); // No route section.
+    try second.writer().writeInt(u16, 0, .big); // No parameters.
+    try sized(&second, first[21..][0..body_len]);
+    try second.writer().writeInt(u16, 0, .big); // No packed files.
+    try second.appendSlice(question.rows);
+    return second.items;
 }
 
 /// A folder's plain files and folders copied; a link is refused.

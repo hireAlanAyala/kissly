@@ -639,6 +639,7 @@ plan and what is built are in `docs/plans/adapter-kit.md`.
 | `src/kit_runner.zig` | The program `test-kit` runs: reads the rules and an adapter's `adapter.json`, runs each rule's test, runs the controls, prints the report and compares it with the kept one |
 | `src/kit_forms.zig` | The forms the kit reads (`rules.json`, `adapter.json`, `controls.json`), their refusals, the report's text, and the damage done to one case of a vector file by seed (`damage`) |
 | `src/kit_pipe.zig` | The rules judged by answers over replay's pipe: builds an adapter's copy of the app, plays the server (requests made up by seed, both CALLs of each, rows it invents), and judges `same-answer`, `no-leak`, `after-throw`, `nothing-left`, `limits` and `malformed` |
+| `src/kit_serve.zig` | The kit as the app's server over shared memory: the server's own bus on a real region, a control socket and its READY, a CALL alone or one in every slot, the processor time and the processes of the app's group from `/proc`. `kit_pipe.zig` asks through it the rules of an adapter's own loop: `served`, `sleeps`, `wakes`, `hand-off`, `after-bug`, `failure` |
 | `src/protocol_page_test.zig` | Holds the constants table of `docs/internal/sidecar-protocol.md` to `packages/vectors/primitives.json` |
 
 ## Scripts (`src/scripts/`) — CI gates, devhub uploader, perf

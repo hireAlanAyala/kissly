@@ -22,9 +22,24 @@
   "app": {
     "folder": "kit_app",
     "build": "node --import \"$KIT_ORIGIN/../../node_modules/tsx/dist/loader.mjs\" \"$KIT_ORIGIN/src/bin/framework-codegen.ts\" \"$KIT_BUILD/manifest.json\" \"$KIT_BUILD/handlers.generated.ts\" \"$KIT_BUILD/operations.json\" \"$KIT_BUILD/operations.ts\"",
-    "replay": "FRAMEWORK_BUILD=\"$KIT_BUILD\" FRAMEWORK_LEFT_PROMISE_FAILS=1 exec node --import \"$KIT_ORIGIN/../../node_modules/tsx/dist/loader.mjs\" \"$KIT_ORIGIN/src/bin/framework-replay.ts\""
+    "replay": "FRAMEWORK_BUILD=\"$KIT_BUILD\" FRAMEWORK_LEFT_PROMISE_FAILS=1 exec node --import \"$KIT_ORIGIN/../../node_modules/tsx/dist/loader.mjs\" \"$KIT_ORIGIN/src/bin/framework-replay.ts\"",
+    "serve": "FRAMEWORK_BUILD=\"$KIT_BUILD\" FRAMEWORK_LEFT_PROMISE_FAILS=1 exec node --import \"$KIT_ORIGIN/../../node_modules/tsx/dist/loader.mjs\" \"$KIT_ORIGIN/src/bin/framework-sidecar.ts\" \"$SHM\" \"$SOCK\""
   },
   "absent": {},
+  "refused": {
+    "says-handle": {
+      "file": "src/say_nothing.ts",
+      "find": "  return \"ok\";\n}\n\n// [render] .say_nothing",
+      "replace": "  if (ctx.data.at !== \"handle\") return \"ok\";\n}\n\n// [render] .say_nothing",
+      "message": "a [handle] can end without returning a status"
+    },
+    "says-status": {
+      "file": "src/say_nothing.ts",
+      "find": "  return \"ok\";\n}\n\n// [render] .say_nothing",
+      "replace": "  if (ctx.data.at === \"status\") return \"\";\n  return \"ok\";\n}\n\n// [render] .say_nothing",
+      "message": "a [handle] returns a status that is not lowercase letters, digits and `_`"
+    }
+  },
   "vectors": {
     "frames.json": "npx --no -- tsx test/protocol_test.ts",
     "primitives.json": "npx --no -- tsx test/protocol_test.ts",

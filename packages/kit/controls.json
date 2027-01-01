@@ -449,5 +449,351 @@
     ],
     "expect": "fails",
     "says": "an empty text as an id did not fail the request: the action ran with no id"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "says-route"
+    ],
+    "expect": "passes",
+    "says": "says-route      met"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "says-route"
+    ],
+    "fault": [
+      {
+        "file": "src/say_nothing.ts",
+        "find": "if (at === \"route\") return undefined as unknown as RouteResult;",
+        "replace": "if (at === \"route\") return null;"
+      }
+    ],
+    "expect": "fails",
+    "says": "was declined, and not as a route that returned nothing"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "says-route"
+    ],
+    "fault": [
+      {
+        "file": "src/say_nothing.ts",
+        "find": "if (at === \"route\") return undefined as unknown as RouteResult;",
+        "replace": ""
+      }
+    ],
+    "expect": "fails",
+    "says": "was taken as a route that matched"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "says-render"
+    ],
+    "expect": "passes",
+    "says": "says-render     met"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "says-render"
+    ],
+    "fault": [
+      {
+        "file": "src/say_nothing.ts",
+        "find": "if (ctx.data.at === \"render\") return;",
+        "replace": ""
+      }
+    ],
+    "expect": "fails",
+    "says": "a render that writes nothing did not fail the request"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "says-error"
+    ],
+    "expect": "passes",
+    "says": "says-error      met"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "says-error"
+    ],
+    "fault": [
+      {
+        "file": "src/throw_at.ts",
+        "find": "if (ctx.data.at === \"handle\") fail(\"handle\");",
+        "replace": "if (ctx.data.at === \"handle\") return \"ok\";"
+      }
+    ],
+    "expect": "fails",
+    "says": "an error that escaped a handle did not fail the request"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "says-error"
+    ],
+    "fault": [
+      {
+        "file": "src/throw_at.ts",
+        "find": "if (at === \"route\") fail(\"route\");",
+        "replace": "if (at === \"route\") return null;"
+      }
+    ],
+    "expect": "fails",
+    "says": "an error that escaped a route did not fail the request"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "says-handle"
+    ],
+    "expect": "fails",
+    "says": "a handle that gives back nothing did not fail the request"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "says-status"
+    ],
+    "expect": "fails",
+    "says": "a handle that gives back a status of no characters did not fail the request"
+  },
+  {
+    "folder": "controls/refused-taken",
+    "rules": [
+      "says-handle"
+    ],
+    "expect": "fails",
+    "says": "the build took the action the kit wrote as it says"
+  },
+  {
+    "folder": "controls/refused-other",
+    "rules": [
+      "says-handle"
+    ],
+    "expect": "fails",
+    "says": "failed, and not with the message given"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "served",
+      "sleeps",
+      "wakes"
+    ],
+    "expect": "passes",
+    "says": "served          met",
+    "also": [
+      "sleeps          met",
+      "wakes           met"
+    ]
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "served",
+      "sleeps",
+      "wakes"
+    ],
+    "fault": [
+      {
+        "file": "src/items.ts",
+        "find": "  if (!ctx.prefetched.item) return \"not_found\";",
+        "replace": "  if (!ctx.prefetched.item || process.env.SHM) return \"not_found\";"
+      }
+    ],
+    "expect": "fails",
+    "says": "served          NOT MET      served over shared memory: request",
+    "also": [
+      "had another answer"
+    ]
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "served",
+      "sleeps",
+      "wakes"
+    ],
+    "fault": [
+      {
+        "file": "src/items.ts",
+        "find": "// [route] .get_item\n",
+        "replace": "if (process.env.SHM) {\n  setInterval(() => { let sum = 0; for (let i = 0; i < 3e7; i++) sum += i; }, 1).unref();\n}\n\n// [route] .get_item\n"
+      }
+    ],
+    "expect": "fails",
+    "says": "ms of processor time: the most is 600 ms, a fifth of one processor"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "served",
+      "sleeps",
+      "wakes"
+    ],
+    "fault": [
+      {
+        "file": "src/items.ts",
+        "find": "// [route] .get_item\n",
+        "replace": "let called = false;\nlet lastCall = Date.now();\nif (process.env.SHM) {\n  setInterval(() => {\n    if (called) {\n      called = false;\n      lastCall = Date.now();\n    } else if (Date.now() - lastCall > 2500) {\n      process.kill(process.pid, \"SIGSTOP\");\n    }\n  }, 100).unref();\n}\n\n// [route] .get_item\n"
+      },
+      {
+        "file": "src/items.ts",
+        "find": "  return { id: req.params.id };",
+        "replace": "  called = true;\n  return { id: req.params.id };"
+      }
+    ],
+    "expect": "fails",
+    "says": "the request after the rest (",
+    "also": [
+      "had no answer in 10 s",
+      "sleeps          met"
+    ]
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "hand-off",
+      "after-bug",
+      "failure"
+    ],
+    "expect": "passes",
+    "says": "hand-off        met",
+    "also": [
+      "after-bug       met",
+      "failure         met"
+    ]
+  },
+  {
+    "folder": "controls/hand-off-reuse",
+    "rules": [
+      "hand-off"
+    ],
+    "expect": "fails",
+    "says": "answered while other CALLs were out, had another answer than over the pipe"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "after-bug"
+    ],
+    "fault": [
+      {
+        "file": "src/end_process.ts",
+        "find": "  process.exit(70);\n",
+        "replace": ""
+      }
+    ],
+    "expect": "fails",
+    "says": "the request whose handle ends the process was answered"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "after-bug"
+    ],
+    "fault": [
+      {
+        "file": "src/end_process.ts",
+        "find": "  process.exit(70);\n",
+        "replace": "  for (;;) {}\n"
+      }
+    ],
+    "expect": "fails",
+    "says": "the process was still there 10 s after its handle with the bug was given its CALL"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "after-bug"
+    ],
+    "fault": [
+      {
+        "file": "src/end_process.ts",
+        "find": "// [route] .end_process\n",
+        "replace": "import { writeFileSync } from \"node:fs\";\n\n// [route] .end_process\n"
+      },
+      {
+        "file": "src/end_process.ts",
+        "find": "  process.exit(70);\n",
+        "replace": "  writeFileSync(\"kit_left\", \"1\");\n  process.exit(70);\n"
+      },
+      {
+        "file": "src/items.ts",
+        "find": "// [route] .get_item\n",
+        "replace": "import { existsSync } from \"node:fs\";\nconst left = existsSync(\"kit_left\");\n\n// [route] .get_item\n"
+      },
+      {
+        "file": "src/items.ts",
+        "find": "  return { id: req.params.id };",
+        "replace": "  if (left) return null;\n  return { id: req.params.id };"
+      }
+    ],
+    "expect": "fails",
+    "says": "the process started after the bug gave request",
+    "also": [
+      "another answer than before it"
+    ]
+  },
+  {
+    "folder": "controls/failure-early",
+    "rules": [
+      "failure"
+    ],
+    "expect": "fails",
+    "says": "a CALL given the moment it said READY was finished with what is not an answer"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "failure"
+    ],
+    "fault": [
+      {
+        "file": "src/items.ts",
+        "find": "// [route] .get_item\n",
+        "replace": "if (process.env.SHM) process.exit = (() => {}) as never;\n\n// [route] .get_item\n"
+      }
+    ],
+    "expect": "fails",
+    "says": "the process was still there 10 s after its socket closed"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "failure"
+    ],
+    "fault": [
+      {
+        "file": "src/items.ts",
+        "find": "// [route] .get_item\n",
+        "replace": "import { spawn } from \"node:child_process\";\nif (process.env.SHM) spawn(\"sleep\", [\"300\"], { stdio: \"ignore\" });\n\n// [route] .get_item\n"
+      }
+    ],
+    "expect": "fails",
+    "says": "it ended when its socket closed and left 1 of its processes running"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "failure"
+    ],
+    "fault": [
+      {
+        "file": "src/items.ts",
+        "find": "// [route] .get_item\n",
+        "replace": "import { existsSync, rmSync, writeFileSync } from \"node:fs\";\nif (process.env.SHM) {\n  if (existsSync(\"kit_lock\")) process.exit(9);\n  writeFileSync(\"kit_lock\", \"\");\n  process.on(\"exit\", () => rmSync(\"kit_lock\"));\n}\n\n// [route] .get_item\n"
+      }
+    ],
+    "expect": "fails",
+    "says": "the process started after one was killed: no READY"
   }
 ]

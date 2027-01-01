@@ -6,6 +6,29 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#252](https://github.com/hireAlanAyala/kissly/pull/252)
+
+  The adapter kit, second part: the kit asks an adapter's own loop. It starts the kit's app
+  as a server starts it and is its server over shared memory, so what only a real process
+  can get wrong is asked of every language (`packages/kit/ADAPTER.md`).
+
+  - Every lifecycle says what happens next, asked by a run: a route, a handle or a render
+    that says nothing, a status of no characters, an error that escapes. Where a language
+    cannot write such an action the report says "refused", and only when the kit wrote it in
+    a copy and saw the build refuse it with the message the adapter names.
+  - Over shared memory: the same answers as over the replay pipe; with nothing to do, under
+    a fifth of a processor, and an answer to the request after; 2000 requests with a CALL
+    out in every slot at once; a bug that ends the process fails only its own request; the
+    CALLs given at READY are answered, a killed process's successor starts, and a process
+    ends with its socket and leaves none of its own behind.
+  - An adapter names a `serve` command for the kit's app in `adapter.json`, beside `build`
+    and `replay`. The app has two more actions, `say_nothing` and `end_process`.
+  - When a build command of the kit's fails, its words quote the first error it wrote and
+    name a file with all of it, kept a day.
+  - Still NOT CHECKED, and deferred: memory over a long run, the app's shared tests, two
+    languages' builds compared, workers and live pages in the app, the one list of names.
+
+
 - [#251](https://github.com/hireAlanAyala/kissly/pull/251)
 
   A submission Linux refuses for now no longer stops the server for good. When

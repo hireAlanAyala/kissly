@@ -147,22 +147,52 @@
       "tested": true
     },
     {
-      "id": "phase-says",
+      "id": "says-route",
       "kind": "checked",
       "class": "correctness",
-      "rule": "every phase says what happens next, by its return or through db and page; a phase that says nothing, or passes an error up, fails its request and nothing is saved",
-      "planted": "by the kit's controls",
-      "tested": false,
-      "owed": "the kit's app has no action whose helper fails and whose phase settles it yet"
+      "rule": "a route that gives back nothing has declined the request as one that returned nothing, and is never taken as one that matched",
+      "planted": "by the kit: a copy of the app whose route gives back null there instead",
+      "tested": true
+    },
+    {
+      "id": "says-handle",
+      "kind": "checked",
+      "class": "correctness",
+      "rule": "a handle that gives back nothing fails its request, and nothing it asked to save is saved",
+      "planted": "by the kit: a copy of the app whose handle gives back a status there instead",
+      "tested": true
+    },
+    {
+      "id": "says-status",
+      "kind": "checked",
+      "class": "correctness",
+      "rule": "a handle that gives back a status of no characters fails its request, and nothing it asked to save is saved; asked of every language",
+      "planted": "by the kit: a copy of the app whose handle gives back a status there instead",
+      "tested": true
+    },
+    {
+      "id": "says-render",
+      "kind": "checked",
+      "class": "correctness",
+      "rule": "a render that writes nothing on its page fails its request, and nothing its handle asked to save is saved",
+      "planted": "by the kit: a copy of the app whose render writes its page there instead",
+      "tested": true
+    },
+    {
+      "id": "says-error",
+      "kind": "checked",
+      "class": "correctness",
+      "rule": "an error that escapes a lifecycle fails its request as thrown, and nothing is saved",
+      "planted": "by the kit: a copy of the app that turns the request away instead of letting the error escape",
+      "tested": true
     },
     {
       "id": "after-bug",
       "kind": "checked",
       "class": "correctness",
-      "rule": "where a bug ends the process, only the request it was answering fails: no half answer is written, and the process that takes its place answers the next as before",
-      "planted": "by the kit's controls",
-      "tested": false,
-      "owed": "it is built with the share through a real server"
+      "rule": "where a bug ends the process, only the request it was answering fails: no half answer is written, the process is gone, and the one that takes its place answers the next as before",
+      "planted": "by the kit: copies of the app whose bug answers instead, whose bug stays for ever, and whose bug leaves a file that changes the next process's answers",
+      "tested": true
     },
     {
       "id": "limits",
@@ -210,28 +240,41 @@
       "id": "failure",
       "kind": "checked",
       "class": "correctness",
-      "rule": "READY only when it can answer; it ends when its socket closes; it leaves nothing behind; killed, the next one starts",
-      "planted": "the author's faults ready-early, stays-after-close, promise-not-awaited",
-      "tested": false,
-      "owed": "the failure kinds are not built yet"
+      "rule": "READY only when it can answer: the CALLs given the moment it says so are answered; killed with CALLs out, the next one starts and answers as before; when its socket closes it ends, and leaves no process behind",
+      "planted": "control failure-early, a loop that drops the CALLs of its first moments; and by the kit: copies of the app that stay after the socket closes, that leave a child process, and that keep a lock a killed process never gives back",
+      "tested": true
     },
     {
       "id": "hand-off",
       "kind": "checked",
       "class": "correctness",
-      "rule": "every byte that passes through its own loop arrives whole",
-      "planted": "the transfer test's scenarios",
-      "tested": false,
-      "owed": "the transfer test does not take an adapter's loop yet"
+      "rule": "every byte that passes through its own loop arrives whole: with a CALL out in every slot at once, the largest frames among them, each answer is the bytes the pipe gave",
+      "planted": "control hand-off-reuse: a loop that gives a CALL the bytes of the one it took just before, when two wait at once",
+      "tested": true
     },
     {
       "id": "served",
       "kind": "checked",
       "class": "correctness",
-      "rule": "a share of the same CALLs, sent through a real server, gets the same answers as over the pipe",
-      "planted": "by the kit's controls",
-      "tested": false,
-      "owed": "the share through a real server is not built yet"
+      "rule": "a share of the same CALLs, given over shared memory to the app as its serve command starts it, gets the same answers as over the pipe, and the process ends when its socket closes",
+      "planted": "by the kit: a copy of the app whose answers change when it is served",
+      "tested": true
+    },
+    {
+      "id": "sleeps",
+      "kind": "checked",
+      "class": "correctness",
+      "rule": "with nothing to do it sleeps: a second after its last answer, its processes use under a fifth of one processor, by their own processor time; it catches a loop that never rests, and does not judge what a look every millisecond costs",
+      "planted": "by the kit: a copy of the app that keeps a processor busy with nothing to do",
+      "tested": true
+    },
+    {
+      "id": "wakes",
+      "kind": "checked",
+      "class": "correctness",
+      "rule": "the request that comes after it has rested is answered, with the same bytes as before",
+      "planted": "by the kit: a copy of the app that stops for good once it has had nothing to do",
+      "tested": true
     },
     {
       "id": "tree",

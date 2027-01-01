@@ -1,0 +1,58 @@
+{
+  "kit": 1,
+  "name": "refused-other",
+  "state": "active",
+  "language": "sh",
+  "version_oldest": 5,
+  "version_command": "echo v7",
+  "number_types": 2,
+  "endings": [
+    ".sh"
+  ],
+  "hand_off": "core",
+  "built": [],
+  "commands": {
+    "serve": "true",
+    "replay": "true",
+    "worker": "true",
+    "benchmark": "echo 'sample_take = 100 ns'"
+  },
+  "app": {
+    "folder": "../../../ts/kit_app",
+    "build": "node --import \"$KIT_ORIGIN/../../../../node_modules/tsx/dist/loader.mjs\" \"$KIT_ORIGIN/../../../ts/src/bin/framework-codegen.ts\" \"$KIT_BUILD/manifest.json\" \"$KIT_BUILD/handlers.generated.ts\" \"$KIT_BUILD/operations.json\" \"$KIT_BUILD/operations.ts\"",
+    "replay": "FRAMEWORK_BUILD=\"$KIT_BUILD\" FRAMEWORK_LEFT_PROMISE_FAILS=1 exec node --import \"$KIT_ORIGIN/../../../../node_modules/tsx/dist/loader.mjs\" \"$KIT_ORIGIN/../../../ts/src/bin/framework-replay.ts\""
+  },
+  "absent": {},
+  "refused": {
+    "says-handle": {
+      "file": "src/say_nothing.ts",
+      "find": "  return \"ok\";\n}\n\n// [render] .say_nothing",
+      "replace": "  return ok;\n}\n\n// [render] .say_nothing",
+      "message": "a [handle] can end without returning a status"
+    }
+  },
+  "vectors": {},
+  "declared": {
+    "clock": {
+      "answer": "no"
+    },
+    "randomness": {
+      "answer": "no"
+    },
+    "outside": {
+      "answer": "no"
+    },
+    "state": {
+      "answer": "no"
+    },
+    "one-core": {
+      "answer": "no"
+    },
+    "nothing-added": {
+      "answer": "no"
+    },
+    "idiomatic": {
+      "answer": "no"
+    }
+  }
+}
