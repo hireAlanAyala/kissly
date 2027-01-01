@@ -252,6 +252,14 @@ How one runs and how it is read: `../internal/decision-grading-tools.md`. What e
 | **The long test whose right answer comes from git**, and actions that cheat (todo.md) | owner, 2026-12-31 | not designed |
 | Specialist agents compared again with one agent (specialist-agents.md) | owner, 2026-12-28 | part done |
 
+## Far ahead
+
+Wanted, and after everything above.
+
+| What a user gets | Asked | Now | Page |
+|---|---|---|---|
+| Every request kept in a bucket and not on the server, with copies of the database: any past moment is brought back, and one request run again in it. First settled: a person who asks to be deleted, and data that must be private | owner, 2027-01-01 | an idea, saved | requests-in-a-bucket.md |
+
 ## Small things
 
 Found on the way. None has a place in the order; each is ours unless said.
