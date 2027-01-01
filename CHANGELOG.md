@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+- [#277](https://github.com/hireAlanAyala/kissly/pull/277)
 
   In Zig, SQL is known before an action runs.
 
