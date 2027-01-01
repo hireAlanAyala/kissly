@@ -979,8 +979,8 @@ would break a promise.
   handler is written. Found: 38 that are too wide, nearly always because the build reads
   only one way of writing. TypeScript is refused most.
 - **What should be refused and is not comes first:**
-  - [ ] **Zig: a handle can build SQL from what a visitor typed, and the build passes it.**
-    Being mended: SQL is text the compiler knows.
+  - [x] **Zig: a handle could build SQL from what a visitor typed.** Such code no longer
+    compiles (#277).
   - [ ] Zig and Rust: SQL in a helper is not checked against the tables.
   - [ ] Rust: a handler may read the clock or a file, or sleep, so a request replayed may
     answer something else. Nothing refuses it and no page says so.
