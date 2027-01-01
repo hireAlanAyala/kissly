@@ -1,5 +1,7 @@
 # Mission
 
+**Our business mission is to sell reliability.** (The owner, 2027-01-01.)
+
 **Kissly takes the decisions about architecture away, so that people and
 their agents spend their effort writing, testing and auditing business
 code.**
