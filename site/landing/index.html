@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-language="{{LANGUAGE}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Kissly lets agents focus purely on writing and validating business logic. It runs in a specialized engine that provides all the architecture for debugging, scaling and staying correct as the business grows, with little boilerplate.">
 <title>Kissly — Agents should work on business rules, not coding problems.</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <div class="page">
@@ -13,7 +13,7 @@
   <a class="wordmark" href="#top" aria-label="Kissly home">kissly<span>.</span></a>
   <nav aria-label="Main navigation">
     <a class="concepts-link" href="#framework">How it works</a>
-    <a href="https://kissly.dev/docs/">Docs</a>
+    <a href="{{DOCS}}">Docs</a>
     <span class="alpha">Private alpha</span>
   </nav>
 </header>
@@ -23,7 +23,7 @@
     <div>
       <h1>Agents should work on business rules, not coding problems.</h1>
       <p class="hl-lead">Kissly lets agents focus purely on writing and validating business logic. It runs in a specialized engine that provides all the architecture for debugging, scaling and staying correct as the business grows, with little boilerplate.</p>
-      <a class="button primary" href="https://kissly.dev/docs/">Read the docs</a>
+      <a class="button primary" href="{{DOCS}}">Read the docs</a>
     </div>
     <div class="hl-pies">
       <figure>
@@ -228,7 +228,7 @@ cancel_booking   Saturday 18:00, for Sunday 18:00
         <div class="cr-command"><span>$</span><code>kissly replay 4f2a9c</code></div>
         <div class="cr-output cr-details">
           <div>.order_mugs&nbsp;&nbsp; stock 2, wanted 3</div>
-          <div class="cr-wrap"><span class="cr-error">✗ assert!(left - wanted &gt;= 0)</span><span class="cr-source">src/shop.rs:14</span></div>
+          <div class="cr-wrap"><!--CODE home_assert--></div>
         </div>
       </div>
     </div>
@@ -236,8 +236,8 @@ cancel_booking   Saturday 18:00, for Sunday 18:00
 </div></article>
 </section>
 </main>
-<footer><span>Kissly is in private alpha. Architected and built by Alan Marks.</span><a href="https://kissly.dev/docs/">Read the docs</a></footer>
+<footer><span>Kissly is in private alpha. Architected and built by Alan Marks.</span><a href="{{DOCS}}">Read the docs</a></footer>
 </div>
-<script src="main.js" defer></script>
+<script src="/main.js" defer></script>
 </body>
 </html>

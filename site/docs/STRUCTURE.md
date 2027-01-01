@@ -2,6 +2,18 @@
 
 The docs have four families written by hand, and a fifth written from the code. `site/build.py`'s GROUPS list sets which page goes where.
 
+## Addresses and languages
+Each language has a home page, `/typescript`, and its docs, `/typescript/docs/<page>`. A page that shows no code of one language is the same in all of them, so it is kept once, at `/docs/<page>`: the list `SHARED` in `site/build.py`. The build refuses a page on the wrong side of it. The plan and its reasons: `docs/plans/languages-and-addresses.md`.
+
+- **Under the language:** Actions, The page, Constraints, Replay, Don't fail, Testing, Workers, Small workers, Crons, Limits, Dev tools, and every recipe.
+- **Shared:** Why Kissly, Any language (it shows them all), Speed, Promises, Credits, every essay, and the reference.
+- **The code is not in the chapter.** A chapter says `<!--CODE crons_clear-->` and the build puts in the language's own file, `snippets/crons_clear/typescript.ts`. A `.txt` there is what a command prints, and an `.html` is put in as it is. The home page does the same.
+- **A recipe holds its code**, because its page is held to its app word for word. So another language has its own copy of it: `site/docs/<language>/recipes/<name>.md`.
+- **A link to another page** is written `#name`, and the build gives it its address.
+- **`/` opens on `LANGUAGE_OPENING`** in `site/build.py`: that one line decides it, and moves nothing else. It is to be Rust once the Rust adapter is done (owner, 2027-01-01). Its snippets were drawn before its SDK (`packages/rust/`) and call things that are not in it, so they are written again before it is published.
+- **To add a language:** its row in `LANGS`, its key in `LANGUAGES`, its snippets and its recipes. The build names each file that is missing. With two, the docs show a choice of language, and a reader who changes it stays on the page.
+- **An address is never taken away.** `site/addresses_old.txt` is every address from before the languages, and `python3 site/build_test.py` holds that each leads to its text. A page that moves over the line between shared and not leaves a redirect behind (`redirects` in `site/build.py`).
+
 ## Fast track
 High level. Hooks the reader and gives them enough value to stay. Short pages, read in order, the why and a gist of the how.
 Pages: Why Kissly, Actions, The page, Constraints, Any language, Replay, Speed, Promises.
@@ -70,11 +82,11 @@ Looked up, not read: every command and flag, every limit. Nobody writes these pa
 Pages: Every command and flag, Every limit.
 
 ## How the site is built
-`python3 site/build.py` builds the whole of `site/out`: the home page from `site/landing/`, the docs page from the chapters here, and the reference pages. It needs the two packages of `site/requirements.txt`. `site/out` is not committed: the deploy (`.github/workflows/site.yml`) builds it on every push to main that changes a source, and a pull request builds it without deploying.
+`python3 site/build.py` builds the whole of `site/out`: the home pages from `site/landing/`, the docs from the chapters here, and the reference pages. `python3 site/build_test.py` tests it, and the deploy runs that first. To see it as the host serves it: `npx wrangler pages dev site/out`. It needs the two packages of `site/requirements.txt`. `site/out` is not committed: the deploy (`.github/workflows/site.yml`) builds it on every push to main that changes a source, and a pull request builds it without deploying.
 
 What a chapter says is checked against the code by `./zig/zig build tidy` (`src/docs_check.zig`): a flag of the command line, a build error's name in square brackets after `error`, and a number with its unit (`5 seconds`, `64 KB`) must exist in the reference, or the check names the file and line. A number that is not a limit (a measurement, an example) is listed there with what it is.
 
-The code of a recipe is held to its app by the same check: a block that is not in the app, word for word, is refused. The code in the chapters and in `snippets/` is not compiled or run by anything: it shows SDKs that do not exist yet (Rust in the chapters, five languages in `snippets/`), and its TypeScript is not today's SDK either (`PrefetchCtx`, `req.param`). When a chapter shows code of an SDK that exists, take it from a file the tests build.
+The code of a recipe is held to its app by the same check: a block that is not in the app, word for word, is refused. The code in `snippets/` is not compiled or run by anything. Its Go, Python and C show SDKs that do not exist yet, and its Rust is not that of `packages/rust/`. Its TypeScript is today's SDK, built once by hand as one project when it was written (2027-01-01), and nothing holds it there since. The way to hold it, not built: one app a language whose files hold every snippet, built by `test-project`, and `src/docs_check.zig` refusing a snippet that is not in it word for word, as it does for a recipe.
 
 ## Where new content goes
 - Would it hook a new reader in a few minutes? Fast track.
