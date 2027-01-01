@@ -184,7 +184,7 @@ In the order I would mend them:
 | 1 | One slow query must not stop the site (19) | open: nothing stops a query |
 | 2 | A power cut loses seconds and breaks nothing (4, 7) | no test cuts the power under a save. The tool for it exists (`src/dte/testing/power_cut.zig`) and tests `reset` only |
 | 3 | Another program cannot write beside the server (2) | open: it can |
-| 4 | A file you kept stays as long as a row names it | built, not on main yet (#188) |
+| 4 | A file you kept stays as long as a row names it | built (#188) |
 
 `database-guarantees.md` still calls 22 and 23 open (its 32 and 31): they were
 built after it was written. Its list is to be brought up to date.

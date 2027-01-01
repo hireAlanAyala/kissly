@@ -3,6 +3,12 @@
 From the owner's question, 2026-12-28. A number before the first outside
 person promises something to nobody, so there is none until then.
 
+**The aim is an API that does not churn** (owner, the same day: "I do plan to be like
+SQLite on API churn"). Until the first outside person the experiments may still change
+words. From then on an application, its database, its tests and its start command go on
+working with every later version. What holds it: applications of each earlier version are
+kept, built and checked with every new one.
+
 | Moment | Version | What it promises |
 |---|---|---|
 | Now, during the experiments | none | Anything can change |

@@ -1,11 +1,13 @@
 # Plan: `kissly check`, the application's own simulator
 
-Where it stands in the whole: `mvp-2.md`.
+**Built, 2026-12-27 to 28**, but for what "The order" still has open: a step that
+`audit.txt` does not have, `maybe`, and runs that go on until stopped. What is open in
+the whole: `roadmap.md`. For a developer: `../guide/testing-check.md`.
 
 What a developer gets to test their business rules without writing test
 code: the framework plays users against their handlers, and their rules
 are SQL queries that must return no rows. Why it is owed:
-`docs/internal/decision-correctness-tools.md`. Not built.
+`docs/internal/decision-correctness-tools.md`.
 
 Designed 2026-12-25 in a session of its own, reviewed by TigerBeetle's
 reader and by the architecture chat; both said build, with changes.
@@ -390,7 +392,7 @@ Taken from the advisers, the owner's to change:
       comparison with production found".
 - [x] A harness that knows no project (`src/sim_project.zig`), carried
       by the CLI.
-- [x] Written tests (`action-tests.md`).
+- [x] Written tests (`../internal/decision-test-format.md`).
 - [x] The list an auditor reads, from the written tests.
 - [x] The first version: the driver, the framework's own findings, the
       report of what was reached, shortening, kept runs. See "What the
@@ -786,7 +788,7 @@ be done:
 ## Beside it
 
 - **Written tests** come first, on the same simulated server and with the
-  same steps: `action-tests.md` (the owner, 2026-12-26).
+  same steps: `../internal/decision-test-format.md` (the owner, 2026-12-26).
 - **A refusal that says why** needs nothing new (the owner, 2026-12-26).
   A route returns null only for a request no page of the project sends.
   What a person typed is judged in the handle, by a function of the

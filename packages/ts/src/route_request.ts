@@ -211,7 +211,7 @@ function dataCheck(operation: string, data: unknown): void {
 
 /** The keys of a route's result the framework reads: the id and the
  *  data the later phases are given (`params`, once spread into a
- *  two-trip prefetch, is gone: docs/plans/audit-build-1.md, section 2).
+ *  two-trip prefetch, is gone: docs/internal/decision-build-rules.md).
  *  Any other key would be dropped without a word: refused. */
 const outcomeKeys = ["id", "data"] as const;
 

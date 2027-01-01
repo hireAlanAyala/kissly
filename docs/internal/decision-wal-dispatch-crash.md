@@ -44,8 +44,7 @@ in-memory pending index (`transaction_end` in
   the same way, leaves the dispatch unresolved.
 - Every dispatch unresolved at the restart (at most
   `worker_dispatches_max` of each worker) is ended `no_answer` at the start, and its
-  failure operation runs. No worker runs again (`worker-operations.md`,
-  decision 1; until 2026-12-17 each ran again).
+  failure operation runs. No worker runs again (the owner, 2026-12-13; until 2026-12-17 each ran again).
 
 **The machine dies** (power, kernel, VM host):
 
@@ -80,8 +79,8 @@ was rejected on 2026-03-30 because a table is mutable state a user can
 edit with `sqlite3`. That is a tamper argument, not a durability one,
 and the WAL file is just as deletable. It stays rejected (owner, 2026-12-04);
 revisit it when dispatch reliability is the thing blocking a user, or
-when the input log in `roadmap_v1.md` is designed, whichever comes
-first.
+when workers become rows (`../plans/one-durable-thing.md`), whichever
+comes first.
 
 **Why this is acceptable now:** a process crash, the common failure,
 loses nothing. Failure operations must already write only when the
@@ -358,7 +357,7 @@ entry resolves is ended `no_answer`, with a failure record (cause
 `worker_server_restarted`), and its failure operation is submitted
 once the server runs (`recovered_end`). Its worker is not run, whether
 it had not started, was running, or had ended and the operation it
-named had not committed (`worker-operations.md`, decision 1, ruled
+named had not committed (ruled
 2026-12-13). Until 2026-12-17 the start ran each such worker again.
 
 **Why the marker alone is not enough.** After a process dies between

@@ -4,7 +4,7 @@
 processor is built: on two processors no way of sleeping was found that loses nothing
 (`../internal/experiments.md`). What follows is as it was on 29 December.**
 
-**Status, 29 December 2026: being built (owner, after the comparison behind Caddy). Until then it was deferred until after the first outside users. The cause is shown; the design is prototyped and measured only roughly. Each claim below is marked SHOWN (measured here) or REASONED (not measured).**
+**How it stood on 29 December 2026:** taken up again after the comparison behind Caddy; before that it was put off until after the first outside people. The line above is the newer one. **The cause is shown; the design is prototyped and measured only roughly. Each claim below is marked SHOWN (measured here) or REASONED (not measured).**
 
 One small part does not wait: on a machine of one processor alone, each process
 gives it up after a look that found nothing (the "yield" row below). Built

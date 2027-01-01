@@ -1,5 +1,5 @@
 //! The packed files that are fields of a call's data
-//! (`docs/plans/files-for-good-design.md`, "`ctx.packs`"): what the server
+//! (`docs/internal/decision-pack.md`): what the server
 //! vouches for in a handle's CALL, so that a handle need not judge a name by
 //! its letters.
 //!

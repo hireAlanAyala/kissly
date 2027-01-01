@@ -6,7 +6,9 @@ This project follows TigerBeetle conventions closely. This document records wher
 
 TigerBeetle gives every request a unique checksum and caches replies per client session. If a response is lost, the client retries the exact same request and the replica returns the cached reply without re-executing.
 
-We don't need this. HTTP clients (browsers, frontend code) already handle retries — if a connection drops mid-request, the client retries. PUT is naturally idempotent (same key+value → same result regardless of how many times it's applied). There's no replication log where the same operation could be committed twice by different replicas. A single-node KV store has no ambiguity about whether a write executed — the client just reconnects and retries.
+We keep no such cache, because our client never sends a save again by itself (`decision-order-and-repeats.md`). TigerBeetle's must be there: its library retries until it is answered.
+
+What this does not claim: that a lost answer leaves no doubt. It does. The person cannot tell whether the save was made, and some browsers send a POST again by themselves when a connection closes before the reply (Chromium once; Firefox up to ten times, measured 2026-12-23). What must not happen twice is a rule of the application: an id made before the call, a `UNIQUE`, a check of the row. A design in which the server itself knows a save again is parked (`decision-client-engine.md`, "Parked").
 
 **Consequence for testing:** Our fault injection fuzzer can't use an oracle to verify per-operation correctness under faults, because we can't distinguish "executed but response lost" from "never executed." TigerBeetle's StateChecker can, because it watches the commit log directly. Our fault tests verify liveness and structural integrity instead.
 
@@ -153,3 +155,11 @@ With multiple writers against a shared remote DB, the stale-read risk is the sam
 TigerBeetle batches IO submissions and completions through io_uring, processing multiple operations per syscall. The IO layer is designed for high-throughput concurrent replication traffic.
 
 We use epoll with one-at-a-time completions. Each connection has at most one pending recv or send. This is sufficient for an HTTP server where each connection processes one request at a time. No batching needed.
+
+## Testing tools taken over, and those left there
+
+Ported: `parse_seed` (a commit's hash as a seed, so a failure is repeated from the commit alone), `random_int_exponential`, `random_id`, `DeclEnumExcludingType` (`src/dte/testing/fuzz.zig`), `error_uniform` (`stdx/prng.zig`), and `snaptest`, which writes a new snapshot into the source when told to (`stdx/testing/snaptest.zig`).
+
+Not ported: `exhaustigen`, which goes through every combination of a small state space without keeping them. It is brought in when a part is small enough that random tries could miss a corner and all of them can be tried. Nothing is ported ahead of its use.
+
+Also not taken: TigerBeetle's different exit codes for a wrong answer, a hang and a crash. Nothing of ours sorts failures by them.

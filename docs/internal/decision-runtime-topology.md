@@ -103,3 +103,18 @@ trip is the mutation turn (`decision-mutation-turn.md`).
 - **Handler-to-handler calls across runtimes.** Trigger: demand.
 - **Resource limits per runtime** (memory, CPU). Trigger: a production
   failure they would have contained.
+- **Many requests in one CALL to a sidecar.** Designed in May 2026 on
+  TigerBeetle's `multi_batch.zig`, with 2.6 times the throughput
+  projected (29,000 to 75,000 a second in TypeScript), and never built.
+  The projection took the trip over shared memory for the cost: 27 µs a
+  request in Zig over the bridge against 10 µs without it. Measured on
+  2026-12-31, Node finds just one call ready in 96% of its looks, so
+  there is nothing to group (`experiments.md`). The earlier sign that it
+  would pay, 98% of dispatches finding no free slot, showed requests
+  waiting for a slot and not for the bridge. What the design had settled,
+  if it is taken up: one queue, and a slot that comes free takes what
+  waits, never a wait to fill a group; one request that fails does not
+  fail those beside it; each is answered on its own, as HTTP needs; the
+  lengths stand at the end of the frame, as TigerBeetle's do, but four
+  bytes each, since a frame here can pass 64 KiB. Trigger: several calls
+  wait for Node at once, in production's own shape.

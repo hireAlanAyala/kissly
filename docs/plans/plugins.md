@@ -14,7 +14,11 @@ and a page of words, and no command.** The build already told of a missing table
 a missing file, and an action, address or table whose name is taken. Five rules
 for the author do the rest:
 
-1. Every file begins with the plugin's name, so that a copy writes over nothing.
+1. ~~Every file begins with the plugin's name~~, so that a copy writes over nothing.
+   **Since 2027-01-01 (owner): a plugin is a folder, `plugins/<name>/`, and its actions
+   begin with its name, which the build holds.** The files inside need no prefix, and
+   its actions are written as the application's are (`plugins-in-zig.md`). What is
+   below about files in `src/` is how it was before.
 2. What is the application's is one file that the plugin asks for and does not
    bring, so that the build refuses until it is written.
 3. A choice that matters has no value until the person writes one.
@@ -102,18 +106,20 @@ comments or a blog, is what a plugin is for.
 
 ## The order it is built in
 
-Each waits for the one above.
+Each waits for the one above. **Where it stands in the whole: `roadmap.md`** (owner,
+2027-01-01: after Rust, the foundation, for applications in Zig only; then Blood).
 
 - [x] Actions written in Zig make pages and save.
-- [ ] They run in a live server, and the process that runs them **sleeps when it
-  has nothing to do**. Today's trial process uses a whole core while idle.
-  Nobody is given it before that is mended and measured.
+- [x] They run in a live server, in a process of their own that **sleeps when it
+  has nothing to do** (#256).
 - [x] Workers and crons in Zig.
-- [ ] The adapter kit passes on Zig. Every adapter is held to the same rule about
+- [ ] A plugin is a folder the build finds: the foundation (`plugins-in-zig.md`).
+- [ ] The adapter kit passes on Zig. All but the benchmark rule and "everything". Every adapter is held to the same rule about
   sleeping: with no work it uses next to no processor, and still answers the
   next call.
 - [ ] **A Zig plugin inside a TypeScript application**, tried from end to end. It
-  should work, as said below, and nobody has done it.
+  waits for many languages in one project, which is on hold
+  (`many-languages.md`).
 - [ ] Sign-in with a mailed code: the first official plugin.
 - [ ] Sign-in with a passkey, and with Google.
 - [ ] Checkout, as designed below.
@@ -250,3 +256,33 @@ log.
 One by hand before anything is designed: sign-in with a mailed code, which the
 example shop has, copied into two other applications. What hurts says what a
 command has to do.
+
+## The plugins we want
+
+The owner, 2027-01-01: "Make a list of plugins. Health page, code tree,", then "Add live", and the
+list is open. All come after the foundation.
+
+**Asked for by the owner**
+
+- [ ] **Sign-in with a mailed code.** The first; written by hand once as the example.
+- [ ] **Sign-in with Google**, and **with a passkey**: with nothing changed in Kissly.
+- [ ] **Checkout with Stripe.** Designed in plugins.md.
+- [ ] **Health page.** What the site is doing now, and an address a monitor can ask.
+      Needs something from Kissly: a plugin's action reads the database only, and not
+      the server's requests, failures or waiting workers.
+- [ ] **Code tree**: the map of an application's code (code-map.md). Needs something
+      from Kissly: it shows source, so it must exist while developing and never on a
+      live site.
+- [ ] **Live.** The owner's word, 2027-01-01. What it is to do is to be asked:
+      Kissly has live pages already, so this is something on top of them.
+
+**Suggested, not asked for**
+
+- [ ] Sending mail: one place for the mail company's key, one worker, a page of what was
+      sent and what failed. Sign-in needs the same, and email is in every application.
+- [ ] Failures page: the recorded failures, for whoever runs the site.
+- [ ] Admin tables: look at and correct rows, each change through an action.
+- [ ] File upload with previews, on packed files.
+- [ ] Export as a spreadsheet: an answer today is a page and nothing else, so it needs
+      Kissly to change first.
+- [ ] Activity log, and teams: they touch every action, which a plugin may not do yet.

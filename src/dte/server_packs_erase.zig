@@ -47,7 +47,7 @@
 //!
 //! Which files are older is read off their names, and nothing is written
 //! for it. A file added after the restore is this database's alone, and
-//! is erased as any other. `docs/plans/files-for-good-design.md`, "A
+//! is erased as any other. `docs/internal/decision-pack.md`, "A
 //! database that was put back".
 //!
 //! A site that deletes nothing and gives no worker a file has an empty

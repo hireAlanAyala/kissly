@@ -1,5 +1,5 @@
 //! Whether a running server takes saves: a server that cannot keep its
-//! word stops giving it (`docs/plans/keep-the-data.md`). A pure state
+//! word stops giving it (`docs/internal/decision-database.md`). A pure state
 //! machine: no IO, no clock, no text. The server tells it what the disk
 //! and the clock are once a second and what a save that failed met, and
 //! asks it before each save whether to try (`server_saves.zig`).

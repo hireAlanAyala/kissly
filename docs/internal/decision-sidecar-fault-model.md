@@ -33,7 +33,7 @@ sidecar cannot fail between commit and page. The framework's
 `saved_not_shown` page ("your changes were saved, this page could not
 be shown", `src/dte/failure_page.zig`) is sent today only for a
 Zig handler's Datastar page that fits its render buffer and not the
-response, when the commit kept something (`docs/plans/limits.md`).
+response, when the commit kept something (`decision-bounded-work.md`, "Limits").
 
 Never retry the pipeline after writes are committed.
 
@@ -71,7 +71,7 @@ closes that process's connection and has the process killed (see
 waiting on it get the failure page, nothing applied. The condition is that no client can cause a
 close: an answer the SDK lets through is never a violation, so a
 refusal the SDK does not make at the call fails its request and keeps
-the sidecar (the gaps are listed in `docs/plans/limits.md`, (b)). An
+the sidecar ("What an answer over a limit gets", below). An
 answer that names another request, or none, or whose length is past its
 area, is a violation at once: the process said it had finished, so
 nothing else can come. A READY that is refused (malformed, another protocol
@@ -94,6 +94,27 @@ is held until it is reaped.
 A GC pause does NOT cause a protocol violation. It causes a
 response timeout (separate concern). These have different kill
 triggers: violation = broken code, timeout = degraded environment.
+
+### What an answer over a limit gets
+
+Decided with the limits, built 2026-12-10.
+
+- **A failure the sidecar says itself is answered "trying again will not help".** It is
+  alive and ran the request: a handler threw, or the SDK refused a limit at the call,
+  and the same request fails the same way. What a second try can mend (no process, one
+  that died, no answer in time) is never said by the sidecar: the server sees it.
+- **An answer over a limit that the SDK refuses at the call is a violation**, since
+  only a broken process can send it: the process is killed.
+- **Where the SDK lets through what the server refuses, the request fails and the
+  process stays**, or a client could have it killed. Those places:
+  - a worker's name the build could not read, which is no worker's;
+  - writes or workers from a read: the SDK does not know which actions write;
+  - a page within the SDK's limit that no longer fits once it is framed (many lines,
+    each a data line of its own, or a live page's event);
+  - a two-trip route's data over `body_max`, if the server's number is another one:
+    READY does not compare the two.
+- **An action submitted for a worker and refused is not sent again as it is**: the same
+  handler would answer the same way (`lifecycles.md`, "A worker").
 
 ### Why SIGKILL is always correct
 

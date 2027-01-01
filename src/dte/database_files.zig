@@ -5,7 +5,7 @@
 //! A server that lost its files goes on without noticing: Linux keeps a
 //! deleted file for whoever has it open, so every save succeeds, in a
 //! file that is gone when the process is. 150 of 150 saves answered were
-//! lost so (`docs/plans/keep-the-data.md`). What is found here ends the
+//! lost so (`docs/internal/decision-database.md`). What is found here ends the
 //! server; `src/rescue.zig` says how.
 //!
 //! What it costs: three stat(2) calls and one read of 32 bytes a tick,

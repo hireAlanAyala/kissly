@@ -47,7 +47,7 @@ pub const folder_suffix = ".packs";
 /// that an upload has to begin. The address is good for ten minutes from
 /// this server's time (`pack_store.pass_ms`): with a clock 10 minutes slow
 /// it has ended when it is given, and the provider refuses one that is 15
-/// minutes fast (tried: `docs/plans/pack-r2.md`). Why 5 minutes: half of
+/// minutes fast (tried: `docs/internal/decision-pack.md`). Why 5 minutes: half of
 /// the first, and a machine whose clock is set by the network is within a
 /// second. An excess: the start is refused.
 const clock_off_s_max = 5 * std.time.s_per_min;

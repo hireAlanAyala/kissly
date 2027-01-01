@@ -35,7 +35,15 @@ Steps:
 - [ ] `/` opens on Rust once the Rust adapter is done (owner, 2027-01-01). First
   its snippets and recipes are written for that adapter, and proved by it.
 
-## An adapter for Blood or Rattle
+## An adapter for Blood
+
+**Owner, 2027-01-01: Blood, after Rust and the foundation for plugins**
+(`roadmap.md`). The day before it was one of two, both to be tried and one chosen;
+that is the text below. Blood was tried the same
+day, 0.0.30, and can do it: its program links the real core, and a handle that reads
+the clock by `std.sys.Clock.now()` is refused by its compiler. What stands against it:
+it is pre-alpha, needs Clang on the machine, has no 128-bit number and no formatter,
+and `std.perf.now_ns()` reads the clock unseen.
 
 Owner, 2026-12-31: one of the two, with a home page of its own that `/` can send
 to. It comes after Zig in the sidecar, whose adapter kit it has to pass
@@ -64,5 +72,6 @@ More on Blood: `../internal/ideas-from-blood.md`.
 - [ ] The adapter, until the kit passes.
 - [ ] Its home page and docs, at its own address.
 
-Decided (owner, 2027-01-01): `/` sends to TypeScript, and to Rust once its adapter
-is done.
+Ruled by the owner, 2027-01-01: `/` sends to Rust once the Rust adapter is done.
+Until then it sends to TypeScript. Docs in each language: `todo.md`, "Docs for each
+language, with code that is right".

@@ -83,9 +83,9 @@ one-trip threshold).
 
 The worker as the worker change of December 2026 builds it (sidecar
 protocol 16), from the owner's rulings of 2026-12-13
-(`docs/plans/worker-operations.md`) and 2026-12-16 (audit, piece 10).
-This section was written before the code, and the code is checked
-against it (the plan's order, step 2).
+and 2026-12-16 (audit, piece 10). This section was written before the
+code, and the code is checked against it. What was weighed and turned
+down: `decision-worker-api.md`.
 
 A handle records `worker.name(id, data)`. After the handle's commit the
 worker runs: one async function, outside the rules, the only place the
@@ -203,7 +203,7 @@ Why:
   run: a second call fails the run, and so does a throw after the
   call (audit, piece 10, ruling 3). "A run has one outcome."
 - **It has no visitor and no user, and nothing renders it**
-  (`worker-operations.md`, decisions 4 and 5): the handle that
+  (the owner, 2026-12-13): the handle that
   dispatches passes what is needed in the data, and a live page shows
   the change.
 - **Dispatch returns nothing** and is recorded in the handle's log
@@ -230,7 +230,7 @@ Why:
   written into the application's state, the person's page shows it,
   and trying again is a new request and a new dispatch. A restart that
   finds a dispatch unresolved ends it as a failure for the same reason
-  (`worker-operations.md`, decision 1): running it again would be a
+  (the owner, 2026-12-13): running it again would be a
   retry by another road.
 - **The idempotency key of an attempt outlives a person's retry**
   (audit, piece 10, ruling 6). A retry after an outcome that is not

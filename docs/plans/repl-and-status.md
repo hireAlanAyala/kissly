@@ -55,5 +55,6 @@ is built from the same facts.
 
 ## Order
 
-`repl` in stage 3 of the map; `status` after the first outside person
-(`mvp-map.md`). The times in the records can come with either.
+The first part of `repl` is built and the rest is paused
+(`../internal/decision-repl-paused.md`); `status` after the first outside person
+(`roadmap.md`). The times in the records can come with either.

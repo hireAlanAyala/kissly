@@ -22,7 +22,7 @@
 //! each `Kind` says is one table (`text_of`): a title, the label under
 //! the caret, why the rule exists and what to write instead. A kind
 //! without all of them does not compile, and its wording is changed in
-//! that one place. The design: `docs/plans/audit-build-1.md`, section 1.
+//! that one place. The design: `docs/internal/decision-build-rules.md`.
 //! Every kind, rendered, is `docs/guide/build-errors.md`, written from
 //! `build_diagnostic_examples.zig`.
 //!
@@ -31,7 +31,7 @@
 //! scanner prints them as one plain line.
 //!
 //! Every kind is an error: the build has no warnings, as Zig has none
-//! (owner, 2026-12-22, `docs/plans/audit-build-1.md`, "No warnings").
+//! (owner, 2026-12-22, `docs/internal/decision-build-rules.md`).
 
 const std = @import("std");
 const stdx = @import("stdx");

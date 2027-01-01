@@ -873,7 +873,7 @@ step 6 removes it.
 - A page of another build is told so and reloads nothing by itself.
 - A project's own files: the `assets/` directory and the plain path,
   rewritten by the build (section 4). The advisers split three ways
-  (`client-light-state-history.md`, the sixth round); the owner:
+  (an `asset()` call, a file of declarations, the plain path); the owner:
   "Use your own judgment".
 
 ## The owner's choices
