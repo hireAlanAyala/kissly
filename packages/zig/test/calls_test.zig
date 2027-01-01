@@ -64,8 +64,8 @@ test "route_prefetch: data from a body and a query; a list; no id" {
     try testing.expectEqual(1, reader.int(u8, .big));
     try testing.expectEqual(@intFromEnum(wire.QueryMode.query_all), reader.int(u8, .big));
     try reader.statement_expect(
-        "SELECT id, name FROM notes WHERE visitor = ?1 ORDER BY added_at LIMIT ?2",
-        &.{ .{ .text = visitor_text }, .{ .integer = 4 } },
+        "SELECT id, name FROM notes WHERE visitor = ?1 ORDER BY added_at LIMIT 4",
+        &.{.{ .text = visitor_text }},
     );
     try testing.expectEqual(1, reader.int(u8, .big));
     try testing.expectEqualStrings("notes", reader.take(reader.int(u8, .big)));

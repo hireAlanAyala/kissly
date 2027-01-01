@@ -73,8 +73,8 @@ pub fn count_words(ctx: t.WorkerContext(Work), db: *t.ReadDb) !void {
     const others = db.query_all(
         OtherRow,
         others_max,
-        "SELECT id FROM jobs WHERE state = 'counting' AND id <> ?1 LIMIT ?2",
-        .{ ctx.id, others_max },
+        "SELECT id FROM jobs WHERE state = 'counting' AND id <> ?1 LIMIT 3",
+        .{ctx.id},
     );
     var words: u32 = 0;
     var each = std.mem.tokenizeScalar(u8, ctx.data.text, ' ');
