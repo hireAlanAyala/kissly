@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+- [#273](https://github.com/hireAlanAyala/kissly/pull/273)
 
   A Zig project of more than about 35 actions builds. It stopped in the compiler, with an
   error from inside Kissly (`evaluation exceeded 1000 backwards branches`), though a project
