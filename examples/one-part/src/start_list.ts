@@ -31,7 +31,8 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
     `INSERT INTO tasks (id, list_id, place, name)
      SELECT value ->> 'id', ?1, key, value ->> 'name' FROM json_each(?2)`,
     [ctx.id, JSON.stringify(tasks)],
-  ).expectRows("any");
+    { rows: "any" },
+  );
   return "ok";
 }
 

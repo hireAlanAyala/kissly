@@ -349,7 +349,7 @@ test "action uses: outside a worker's body, renamed, passed on, indexed, in a te
         \\
         \\// [handle] .create
         \\export function handle(ctx, db) {
-        \\  db.execute("INSERT INTO t (id) VALUES (?1)", [ctx.id]);
+        \\  db.execute("INSERT INTO t (id) VALUES (?1)", [ctx.id], {});
         \\  action.charged(ctx.id, {});
         \\  return "ok";
         \\}

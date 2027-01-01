@@ -19,7 +19,7 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 export function handle(ctx: HandleContext, db: WriteDb): string {
   if (ctx.prefetched.room) return "saved_before";
   if (ctx.data.name === "" || ctx.data.name.length > 60) return "name_wrong";
-  db.execute("INSERT INTO rooms (id, name) VALUES (?1, ?2)", [ctx.id, ctx.data.name]).expectRows(1);
+  db.execute("INSERT INTO rooms (id, name) VALUES (?1, ?2)", [ctx.id, ctx.data.name], { rows: 1 });
   return "ok";
 }
 

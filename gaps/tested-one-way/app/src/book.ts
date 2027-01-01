@@ -22,7 +22,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   if (ctx.prefetched.booking) return "booked_before";
   db.execute(`INSERT INTO bookings (id, starts_at, paid_cents, back_cents, state, refund)
     VALUES (?1, ?2, 2400, 0, 'paid', 'none')`,
-    [ctx.id, ctx.now + ctx.data.hours_ahead * 3600000]).expectRows(1);
+    [ctx.id, ctx.now + ctx.data.hours_ahead * 3600000], { rows: 1 });
   return "ok";
 }
 

@@ -25,7 +25,7 @@ export function handle(ctx: HandleContext, db: WriteDb) {
   if (ctx.prefetched.note) return "ok"; // saved already
   const { text } = ctx.data;
   db.execute(`INSERT INTO notes (id, text, status)
-    VALUES (?1, ?2, 'summarizing')`, [ctx.id, text]).expectRows(1);
+    VALUES (?1, ?2, 'summarizing')`, [ctx.id, text], { rows: 1 });
   worker.summarize(ctx.id, { text });
   return "ok";
 }

@@ -8,6 +8,6 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 // [handle] .refund_done
 export function handle(ctx: HandleContext, db: WriteDb): string {
   if (ctx.prefetched.booking?.refund !== "asking") return "ok";
-  db.execute("UPDATE bookings SET refund = 'done' WHERE id = ?1", [ctx.id]).expectRows(1);
+  db.execute("UPDATE bookings SET refund = 'done' WHERE id = ?1", [ctx.id], { rows: 1 });
   return "ok";
 }

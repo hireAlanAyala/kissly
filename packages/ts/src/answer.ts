@@ -23,7 +23,7 @@ import {
 import type { RenderItem } from "./items.js";
 import { checkedMake, checkedPrototype } from "./rows.js";
 import { readRowSet, valueRefusal, wholeUnsafe, writeParams, writeText16 } from "./serde.js";
-import { invariant as assert, type CallOrder, type WriteRows } from "./types.js";
+import { invariant as assert, type CallOrder } from "./types.js";
 import { random_seed_size } from "./random.js";
 import type { Dispatch } from "./worker.js";
 import type { CapturedQuery } from "./prefetch_capture.js";
@@ -143,37 +143,46 @@ export function thrownAt<E extends Error>(error: E, call: Function): E {
   return error;
 }
 
-/// The rows a write said it changes (`.expectRows`, protocol 18): a
+/// The rows a write said it changes (`{ rows }`, protocol 18): a
 /// whole number, "any", or unstated (a plain INSERT needs none).
 export type Rows = number | "any" | undefined;
 
-/// The most rows `.expectRows` can name: the wire's u32.
+/// The most rows a write can say: the wire's u32.
 export const rows_max = 0xFFFF_FFFF;
 
-/// One write a handle made: `db.execute(sql, parameters)`, returned to
-/// the handle so that it can say how many rows the write changes:
-/// `.expectRows(n)` or `.expectRows("any")`. The server compares the
-/// count SQLite gives for the statement, in the transaction, and fails
-/// the operation on a difference, nothing of it applied. The build
-/// requires it on an UPDATE, a DELETE and an upsert
-/// (`write_rows_unstated`).
-export class Write implements WriteRows {
-  rows: Rows = undefined;
-  constructor(readonly sql: string, readonly params: unknown[], private readonly name: string) {}
+/// One write a handle made: `db.execute(sql, parameters, options)`. Its
+/// options say how many rows the write changes: `{ rows: n }` or
+/// `{ rows: "any" }`. The server compares the count SQLite gives for the
+/// statement, in the transaction, and fails the operation on a
+/// difference, nothing of it applied. The build requires it on an
+/// UPDATE, a DELETE and an upsert (`write_rows_unstated`).
+export class Write {
+  constructor(readonly sql: string, readonly params: unknown[], readonly rows: Rows) {}
+}
 
-  expectRows(rows: unknown): void {
-    if (this.rows !== undefined) {
-      throw thrownAt(new Error(`${this.name}(...).expectRows: said twice`), this.expectRows);
-    }
-    const whole = typeof rows === "number" && Number.isInteger(rows) && rows >= 0 &&
-      rows <= rows_max;
-    if (!whole && rows !== "any") {
-      throw thrownAt(new Error(
-        `${this.name}(...).expectRows(${JSON.stringify(rows)}): it is a whole number ` +
-        `from 0 to ${rows_max}, or "any"`), this.expectRows);
-    }
-    this.rows = rows as number | "any";
+/// Why the options of a write are refused, or null: they are an object
+/// written for this call, `{}` or `{ rows }`, `rows` a whole number or
+/// "any". A word that is not an option is refused out loud: `{ row: 1 }`
+/// would say nothing, and the write would go unchecked.
+export function writeOptionsRefusal(options: unknown): string | null {
+  if (options === null || typeof options !== "object" || Array.isArray(options)) {
+    return "its options are an object: {} when there is nothing to say, or { rows: 1 }";
   }
+  for (const word in options) {
+    if (word !== "rows") return `its options have \`${word}\`, and the one option is \`rows\``;
+  }
+  if (!("rows" in options)) return null;
+  const rows = (options as { rows?: unknown }).rows;
+  if (rows === "any") return null;
+  const whole = typeof rows === "number" && Number.isInteger(rows) && rows >= 0 &&
+    rows <= rows_max;
+  if (whole) return null;
+  // `undefined` is what a misspelt name gives: a write that says its
+  // rows would go unchecked. A write that says nothing leaves the word
+  // out.
+  const said = typeof rows === "string" ? JSON.stringify(rows)
+    : typeof rows === "object" && rows !== null ? "an object" : String(rows);
+  return `rows is ${said}; it is a whole number from 0 to ${rows_max}, or "any"`;
 }
 
 /// Record a write of a handle, or refuse it: more than `writes_max`
@@ -182,7 +191,7 @@ export class Write implements WriteRows {
 /// in the error ("db.execute"), and `call` is the function the developer
 /// called, left off the error's stack.
 export function writeRecord(
-  writes: Write[], name: string, call: Function, sql: unknown, params: unknown[],
+  writes: Write[], name: string, call: Function, sql: unknown, params: unknown[], rows: Rows,
 ): Write {
   if (writes.length >= writes_max) {
     throw limitError(thrownAt(new Error(
@@ -193,7 +202,7 @@ export function writeRecord(
   const text = String(sql);
   const refusal = statementRefusal(text, params);
   if (refusal !== null) throw statementRefused(name, refusal, call);
-  const write = new Write(text, params, name);
+  const write = new Write(text, params, rows);
   writes.push(write);
   return write;
 }

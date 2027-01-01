@@ -24,7 +24,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   const cents = ctx.data.hour_cents;
   if (!Number.isInteger(cents) || cents < 1 || cents > 100000) return "price_wrong";
   db.execute("INSERT INTO rooms (id, name, hour_cents) VALUES (?1, ?2, ?3)",
-    [ctx.id, ctx.data.name, cents]).expectRows(1);
+    [ctx.id, ctx.data.name, cents], { rows: 1 });
   return "ok";
 }
 

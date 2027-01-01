@@ -22,7 +22,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   if (ctx.now >= booking.starts_at) return "started";
   const minutes_left = Math.floor((booking.starts_at - ctx.now) / 60000);
   assert(minutes_left >= 0);
-  db.execute("UPDATE bookings SET state = 'cancelled' WHERE id = ?1", [ctx.id]).expectRows(1);
+  db.execute("UPDATE bookings SET state = 'cancelled' WHERE id = ?1", [ctx.id], { rows: 1 });
   return "ok";
 }
 

@@ -63,9 +63,11 @@ const whoSeen: Record<string, unknown> = {};
 const randomSeen: Record<string, unknown> = {};
 // What `session_answer`'s handle returns.
 let sessionReturned: unknown = "ok";
-// What `rows_answer`'s handle gives `.expectRows`, one call per entry
-// on its one write: none, one, or two (said twice).
-let rowsSaid: unknown[] = [];
+// What `write_answer`'s handle gives its one `db.execute` after the SQL:
+// the parameters and the options, or what a wrong call gives.
+let writeGiven: unknown[] = [];
+// What that `db.execute` returned.
+let writeReturned: unknown = null;
 // What the cron's handle was given, and the session it answers.
 let cronSaw: any = null;
 let cronSession: unknown = null;
@@ -77,7 +79,7 @@ const insert = "INSERT INTO items (id, name) VALUES (?1, ?2)";
 const page = (bytes: number) => "x".repeat(bytes);
 const writesThen = (count: number, pageBytes: number) => ({
   handle: (_ctx: any, db: any) => {
-    for (let i = 0; i < count; i++) db.execute(insert, [id, `item ${i}`]);
+    for (let i = 0; i < count; i++) db.execute(insert, [id, `item ${i}`], {});
     return "ok";
   },
   render: (_ctx: any, p: any) => p.html(page(pageBytes), {}),
@@ -143,18 +145,15 @@ const handlers: Record<string, any> = {
     render: (_ctx: any, p: any) => p.html("a", {}),
   },
   db_writes_at_limit: writesThen(writes_max, 10),
-  sql_empty: { handle: (_ctx: any, db: any) => { db.execute("", []); return "ok"; } },
-  sql_over: { handle: (_ctx: any, db: any) => { db.execute("x".repeat(sql_max + 1), []); return "ok"; } },
-  parameters_old_form: {
-    handle: (_ctx: any, db: any) => { db.execute(insert, id, "a"); return "ok"; },
-  },
+  sql_empty: { handle: (_ctx: any, db: any) => { db.execute("", [], {}); return "ok"; } },
+  sql_over: { handle: (_ctx: any, db: any) => { db.execute("x".repeat(sql_max + 1), [], {}); return "ok"; } },
   // Under the limit in characters, over it in bytes: two bytes each.
   sql_over_in_bytes: {
-    handle: (_ctx: any, db: any) => { db.execute("é".repeat(sql_max / 2 + 1), []); return "ok"; },
+    handle: (_ctx: any, db: any) => { db.execute("é".repeat(sql_max / 2 + 1), [], {}); return "ok"; },
   },
   // A misspelt name, given to SQL: undefined.
   value_undefined: {
-    handle: (ctx: any, db: any) => { db.execute(insert, [id, ctx.data.nmae]); return "ok"; },
+    handle: (ctx: any, db: any) => { db.execute(insert, [id, ctx.data.nmae], {}); return "ok"; },
   },
   // Names a row and `ctx.prefetched` do not have.
   row_misspelt: {
@@ -170,10 +169,10 @@ const handlers: Record<string, any> = {
     handle: (ctx: any) => { if (!ctx.prefetched.ordr) return "ok"; return "ok"; },
   },
   value_nan: {
-    handle: (_ctx: any, db: any) => { db.execute(insert, [id, Number("x")]); return "ok"; },
+    handle: (_ctx: any, db: any) => { db.execute(insert, [id, Number("x")], {}); return "ok"; },
   },
   value_null: {
-    handle: (_ctx: any, db: any) => { db.execute(insert, [id, null]); return "ok"; },
+    handle: (_ctx: any, db: any) => { db.execute(insert, [id, null], {}); return "ok"; },
   },
   prefetch_undefined: {
     route: () => ({ id, data: { name: "a" } }),
@@ -184,19 +183,19 @@ const handlers: Record<string, any> = {
     handle: () => { handleRan = true; return "ok"; },
   },
   params_over: {
-    handle: (_ctx: any, db: any) => { db.execute(insert, new Array(256).fill(1)); return "ok"; },
+    handle: (_ctx: any, db: any) => { db.execute(insert, new Array(256).fill(1), {}); return "ok"; },
   },
   value_over: {
     handle: (_ctx: any, db: any) => {
-      db.execute(insert, [id, "v".repeat(cell_value_max + 1)]);
+      db.execute(insert, [id, "v".repeat(cell_value_max + 1)], {});
       return "ok";
     },
   },
   value_at_limit: {
-    handle: (_ctx: any, db: any) => { db.execute(insert, [id, "v".repeat(cell_value_max)]); return "ok"; },
+    handle: (_ctx: any, db: any) => { db.execute(insert, [id, "v".repeat(cell_value_max)], {}); return "ok"; },
   },
   params_at_limit: {
-    handle: (_ctx: any, db: any) => { db.execute(insert, new Array(255).fill(1)); return "ok"; },
+    handle: (_ctx: any, db: any) => { db.execute(insert, new Array(255).fill(1), {}); return "ok"; },
   },
   page_fits: writesThen(0, page_max),
   page_over: writesThen(0, page_max + 1),
@@ -204,7 +203,7 @@ const handlers: Record<string, any> = {
   // Three writes of the largest value leave less than a page's limit.
   page_after_writes: {
     handle: (_ctx: any, db: any) => {
-      for (let i = 0; i < 3; i++) db.execute(insert, [`${id}${i}`, "v".repeat(cell_value_max)]);
+      for (let i = 0; i < 3; i++) db.execute(insert, [`${id}${i}`, "v".repeat(cell_value_max)], {});
       return "ok";
     },
     render: (_ctx: any, p: any) => p.html(page(100_000), {}),
@@ -258,7 +257,7 @@ const handlers: Record<string, any> = {
   // its first wait, when the request has been answered.
   handle_promise: {
     handle: (_ctx: any, db: any) => Promise.resolve().then(() => {
-      db.execute(insert, [id, "late"]);
+      db.execute(insert, [id, "late"], {});
       return "ok";
     }),
     render: (_ctx: any, p: any) => p.html("page", {}),
@@ -268,7 +267,7 @@ const handlers: Record<string, any> = {
   ambient_handle: { handle: () => (stampedAt() > 0 ? "ok" : "ok"), render: (_ctx: any, p: any) => p.html("page", {}) },
   ambient_caught: {
     handle: (_ctx: any, db: any) => {
-      db.execute(insert, [id, "caught"]);
+      db.execute(insert, [id, "caught"], {});
       try { Math.random(); } catch { /* goes on */ }
       return "ok";
     },
@@ -336,11 +335,10 @@ const handlers: Record<string, any> = {
     handle: () => sessionReturned,
     render: (_ctx: any, p: any) => p.html("s", {}),
   },
-  // A handle of one write, held to the rows the test sets.
-  rows_answer: {
+  // A handle of one write, given what the test sets.
+  write_answer: {
     handle: (_ctx: any, db: any) => {
-      const write = db.execute(insert, [id, "v"]);
-      for (const rows of rowsSaid) write.expectRows(rows);
+      writeReturned = db.execute(insert, ...writeGiven);
       return "ok";
     },
     render: (_ctx: any, p: any) => p.html("r", {}),
@@ -809,12 +807,6 @@ function writeCount(answer: { flag: number; data: Uint8Array }): number {
   check("SQL over the limit fails the request",
     over.includes(`db.execute: the SQL is ${sql_max + 1} bytes; it is 1 to ${sql_max}`), over);
   check("from the handler's own line", over.includes(thisFile), over);
-  const old = failure(await handle("parameters_old_form"));
-  check("parameters that are not one list fail the request, with the call to write",
-    old.includes("db.execute(sql, parameters): given 3 arguments; it takes 2. The parameters are " +
-      "one list, ?1 its first value: db.execute(sql, [value]), or db.execute(sql, []) with none"),
-    old);
-  check("from the handler's own line", old.includes(thisFile), old);
   const overBytes = failure(await handle("sql_over_in_bytes"));
   check("SQL is measured in bytes, not characters",
     overBytes.includes(`the SQL is ${sql_max + 2} bytes`), overBytes);
@@ -1549,45 +1541,77 @@ function writeCount(answer: { flag: number; data: Uint8Array }): number {
     submittedSession.includes("has no browser"), submittedSession);
 }
 
-// --- The rows a write expects (protocol 18): after the write count,
-// each write's kind (unstated 0, exactly 1, any 2) and count, u32 BE.
+// --- A write's options (protocol 18): `{ rows }` is each write's kind
+// (unstated 0, exactly 1, any 2) and count, u32 BE, after the write
+// count. Any other call is refused, at the handler's line.
 {
   const rowsAt = 2 + 2 + 1 + 1 + 1; // after ["ok"][session][keep][write_count]
-  const answerFor = async (said: unknown[]) => {
-    rowsSaid = said;
-    return await call("handle_render", handleRenderArgs("rows_answer", 0, []));
+  const answerFor = async (given: unknown[]) => {
+    writeGiven = given;
+    return await call("handle_render", handleRenderArgs("write_answer", 0, []));
   };
   const expectation = (data: Uint8Array) => [
     data[rowsAt],
     new DataView(data.buffer, data.byteOffset + rowsAt + 1, 4).getUint32(0, false),
   ];
-  const cases: Array<[string, unknown[], number[]]> = [
-    ["unstated", [], [0, 0]],
-    ["exactly 1", [1], [1, 1]],
-    ["exactly 0", [0], [1, 0]],
-    ["the most a u32 holds", [0xFFFF_FFFF], [1, 0xFFFF_FFFF]],
-    ["any", ["any"], [2, 0]],
+  const parameters = [id, "v"];
+  const cases: Array<[string, unknown, number[]]> = [
+    ["unstated", {}, [0, 0]],
+    ["exactly 1", { rows: 1 }, [1, 1]],
+    ["exactly 0", { rows: 0 }, [1, 0]],
+    ["the most a u32 holds", { rows: 0xFFFF_FFFF }, [1, 0xFFFF_FFFF]],
+    ["any", { rows: "any" }, [2, 0]],
   ];
-  for (const [what, said, bytes] of cases) {
-    const answer = await answerFor(said);
+  for (const [what, options, bytes] of cases) {
+    writeReturned = null;
+    const answer = await answerFor([parameters, options]);
     check(`rows ${what}: kind and count after the write count`,
       answer.flag === ResultFlag.success && answer.data[rowsAt - 1] === 1 &&
       JSON.stringify(expectation(answer.data)) === JSON.stringify(bytes),
       `${failure(answer)} ${expectation(answer.data)}`);
+    check(`rows ${what}: db.execute returns nothing`, writeReturned === undefined,
+      `${writeReturned}`);
   }
-  const rowsRefusals: Array<[string, unknown[], string]> = [
-    ["said twice", [1, 1], "db.execute(...).expectRows: said twice"],
-    ["a negative count", [-1], "expectRows(-1): it is a whole number"],
-    ["a fraction", [1.5], "expectRows(1.5): it is a whole number"],
-    ["past a u32", [0x1_0000_0000], "expectRows(4294967296): it is a whole number"],
-    ["another word", ["all"], "expectRows(\"all\"): it is a whole number"],
-    ["a number as text", ["1"], "expectRows(\"1\"): it is a whole number"],
+
+  const shape = "db.execute(sql, parameters, options): ";
+  const lines = "db.execute(sql, [value], {}), or db.execute(sql, [value], { rows: 1 }) for a " +
+    "write that says its rows (in place of `.expectRows(1)`)";
+  const counted = (given: number) =>
+    `${shape}given ${given} arguments; it takes 3, the options always given: ${lines}`;
+  const notObject = "db.execute: its options are an object: {} when there is nothing to say, " +
+    "or { rows: 1 }";
+  const notRows = (rows: string) =>
+    `db.execute: rows is ${rows}; it is a whole number from 0 to 4294967295, or "any"`;
+  const refusals: Array<[string, unknown[], string]> = [
+    ["its options left out", [parameters], counted(2)],
+    ["a fourth argument", [parameters, {}, 1], counted(4)],
+    ["parameters that are not a list", [id, {}],
+      `${shape}its parameters are a string. The parameters are one list, ?1 its first value: ${lines}`],
+    ["options null", [parameters, null], notObject],
+    ["options undefined", [parameters, undefined], notObject],
+    ["options a list", [parameters, [1]], notObject],
+    ["options a text", [parameters, "any"], notObject],
+    ["options a number", [parameters, 1], notObject],
+    ["a word that is no option", [parameters, { row: 1 }],
+      "db.execute: its options have `row`, and the one option is `rows`"],
+    ["a word beside rows", [parameters, { rows: 1, row: 1 }],
+      "db.execute: its options have `row`, and the one option is `rows`"],
+    ["a negative count", [parameters, { rows: -1 }], notRows("-1")],
+    ["a fraction", [parameters, { rows: 1.5 }], notRows("1.5")],
+    ["past a u32", [parameters, { rows: 0x1_0000_0000 }], notRows("4294967296")],
+    ["another word", [parameters, { rows: "all" }], notRows("\"all\"")],
+    ["a number as text", [parameters, { rows: "1" }], notRows("\"1\"")],
+    ["a name that is not there", [parameters, { rows: undefined }], notRows("undefined")],
+    ["a bigint", [parameters, { rows: 1n }], notRows("1")],
+    ["no number", [parameters, { rows: NaN }], notRows("NaN")],
+    ["a list", [parameters, { rows: [1] }], notRows("an object")],
   ];
-  for (const [what, said, text] of rowsRefusals) {
-    const refused = failure(await answerFor(said));
-    check(`rows refused: ${what}`, refused.includes(text), refused);
+  for (const [what, given, text] of refusals) {
+    const refused = failure(await answerFor(given));
+    check(`a write refused: ${what}`,
+      refused.startsWith(`[handle] .write_answer: ${text}`) && refused.includes(thisFile), refused);
   }
-  rowsSaid = [];
+  writeGiven = [];
 }
 
 // --- A cron: a handle_render with no route. Its handle is given the

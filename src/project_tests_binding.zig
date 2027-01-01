@@ -44,8 +44,8 @@ const save_note_source =
     \\
     \\// [handle] .save_note
     \\export function save(ctx: HandleContext, db: WriteDb): string {
-    \\  db.execute("INSERT OR IGNORE INTO items (id, name) VALUES (?1, ?2)", [ctx.id, "by-save"])
-    \\    .expectRows("any");
+    \\  db.execute("INSERT OR IGNORE INTO items (id, name) VALUES (?1, ?2)",
+    \\      [ctx.id, "by-save"], { rows: "any" });
     \\  return "ok";
     \\}
     \\
@@ -76,8 +76,8 @@ const pair_source =
     \\
     \\// [handle] .pair_first
     \\export function first_save(ctx: HandleContext, db: WriteDb): string {
-    \\  db.execute("INSERT OR IGNORE INTO items (id, name) VALUES (?1, ?2)", [ctx.id, "by-first"])
-    \\    .expectRows("any");
+    \\  db.execute("INSERT OR IGNORE INTO items (id, name) VALUES (?1, ?2)",
+    \\      [ctx.id, "by-first"], { rows: "any" });
     \\  return "ok";
     \\}
     \\
@@ -99,8 +99,8 @@ const pair_source =
     \\
     \\// [handle] .pair_second
     \\export function second_save(ctx: HandleContext, db: WriteDb): string {
-    \\  db.execute("INSERT OR IGNORE INTO items (id, name) VALUES (?1, ?2)", [ctx.id, "by-second"])
-    \\    .expectRows("any");
+    \\  db.execute("INSERT OR IGNORE INTO items (id, name) VALUES (?1, ?2)",
+    \\      [ctx.id, "by-second"], { rows: "any" });
     \\  return "ok";
     \\}
     \\
@@ -136,8 +136,8 @@ const split_b_source =
     \\
     \\// [handle] .split_item
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
-    \\  db.execute("INSERT OR IGNORE INTO items (id, name) VALUES (?1, ?2)", [ctx.id, "by-split"])
-    \\    .expectRows("any");
+    \\  db.execute("INSERT OR IGNORE INTO items (id, name) VALUES (?1, ?2)",
+    \\      [ctx.id, "by-split"], { rows: "any" });
     \\  return "ok";
     \\}
     \\

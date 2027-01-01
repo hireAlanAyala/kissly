@@ -32,6 +32,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   db.execute(
     "INSERT INTO collections (id, name, active) VALUES (?1, ?2, ?3)",
     [ctx.data.id, ctx.data.name, true],
+    {},
   );
   return "ok";
 }

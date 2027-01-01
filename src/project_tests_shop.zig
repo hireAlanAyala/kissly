@@ -329,7 +329,7 @@ const purge_product_source =
     \\
     \\// [handle] .purge_product
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
-    \\  db.execute("DELETE FROM products WHERE id = ?1", [ctx.id]).expectRows(1);
+    \\  db.execute("DELETE FROM products WHERE id = ?1", [ctx.id], { rows: 1 });
     \\  return "ok";
     \\}
     \\

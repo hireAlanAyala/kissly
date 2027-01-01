@@ -37,6 +37,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   db.execute(
     "INSERT INTO products (id, name, description, price_cents, inventory, version, active) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
     [ctx.data.id, ctx.data.name, ctx.data.description, ctx.data.price_cents, ctx.data.inventory, 1, true],
+    {},
   );
   return "ok";
 }

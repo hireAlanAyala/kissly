@@ -358,20 +358,21 @@ export interface ReadDb {
 /** Write-only database — handle calls db.execute() to queue SQL writes. */
 export interface WriteDb {
   /** Queue one write. `parameters` is one list, always given: `?1` is
-   *  its first value, and `[]` is a statement that takes none. */
-  execute(sql: string, parameters: readonly unknown[]): WriteRows;
+   *  its first value, and `[]` is a statement that takes none.
+   *  `options` is always given too, `{}` when there is nothing to say. */
+  execute(sql: string, parameters: readonly unknown[], options: WriteOptions): void;
 }
 
-/** What `db.execute` returns: say how many rows the write changes.
- *  Required (the build refuses without it) on an UPDATE, a DELETE and an
- *  `INSERT ... ON CONFLICT`, which can change none or many:
- *  `.expectRows(1)`, or `.expectRows("any")` for a write that may
+/** The options of `db.execute`. `rows` says how many rows the write
+ *  changes: required (the build refuses without it) on an UPDATE, a
+ *  DELETE and an `INSERT ... ON CONFLICT`, which can change none or
+ *  many: `{ rows: 1 }`, or `{ rows: "any" }` for a write that may
  *  rightly change any number. The server compares SQLite's count of the
  *  rows the statement changed (rows a trigger changes are not counted),
  *  in the transaction; a difference fails the action and
  *  nothing of it is saved. */
-export interface WriteRows {
-  expectRows(rows: number | "any"): void;
+export interface WriteOptions {
+  rows?: number | "any";
 }
 
 /** Render context — status + prefetched data for producing HTML.

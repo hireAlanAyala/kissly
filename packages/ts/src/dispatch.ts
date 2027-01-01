@@ -29,7 +29,7 @@ import {
 import {
   answerFieldsCheck, declarationsEncode, handleAnswerEncode, idRead, keepRead,
   operationContextRead, prefetchedRead, routeAnswerEncode, routeBodyCheck, route_body_max,
-  sessionRead, statusRead, status_unknown_max, thrownAt, writeRecord,
+  sessionRead, statusRead, status_unknown_max, thrownAt, writeOptionsRefusal, writeRecord,
   type SessionAnswer, Write,
 } from "./answer.js";
 import { HandlerRandom } from "./random.js";
@@ -41,7 +41,7 @@ import {
 } from "./protocol_generated.js";
 import { DispatchScope, runHandle } from "./worker.js";
 import { ambientInstall, phaseRun } from "./ambient.js";
-import { parametersRefusal } from "./arguments.js";
+import { writeRefusal } from "./arguments.js";
 import { loadFailureText } from "./load_failure.js";
 import { actionRuns } from "./left.js";
 import { listMeant } from "./rows.js";
@@ -56,7 +56,7 @@ import { pathToFileURL } from "node:url";
 // codegen.ts can share them without loading the sidecar's runtime.
 import {
   invariant as assert, phaseList, phaseNames, phasesRequired, type OperationKind, type PhaseName,
-  type WriteDb,
+  type WriteDb, type WriteOptions,
 } from "./types.js";
 export { phaseNames, type PhaseName };
 
@@ -518,10 +518,12 @@ const FRAME_MAX = frame_max;
 // The writes of the handle that is running. A write checks the limits
 // at the call (answer.ts, writeRecord).
 const _writes: Write[] = [];
-function dbExecute(sql: string, parameters: readonly unknown[]): Write {
-  const shape = parametersRefusal("db.execute", arguments.length, parameters);
+function dbExecute(sql: string, parameters: readonly unknown[], options: WriteOptions): void {
+  const shape = writeRefusal("db.execute", arguments.length, parameters);
   if (shape !== null) throw thrownAt(new Error(shape), dbExecute);
-  return writeRecord(_writes, "db.execute", dbExecute, sql, parameters.slice());
+  const refused = writeOptionsRefusal(options);
+  if (refused !== null) throw thrownAt(new Error(`db.execute: ${refused}`), dbExecute);
+  writeRecord(_writes, "db.execute", dbExecute, sql, parameters.slice(), options.rows);
 }
 const _emptyRows: any[] = [];
 const _emptyParams: Record<string, string> = {};

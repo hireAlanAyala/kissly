@@ -20,7 +20,8 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   db.execute(
     "UPDATE collection_members SET removed = 1 WHERE collection_id = ?1 AND product_id = ?2 AND removed = 0",
     [ctx.id, ctx.data.product_id],
-  ).expectRows("any");
+    { rows: "any" },
+  );
   return "ok";
 }
 

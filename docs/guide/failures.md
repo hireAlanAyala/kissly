@@ -142,7 +142,7 @@ it is:
 |---|---|---|
 | `write_constraint` | a rule of the table refused the row (`CHECK`, `UNIQUE`, `NOT NULL`, a foreign key) | refuse it in the handle first ([rules](rules.md)), or change the rule in a migration |
 | `write_refused` | it cannot run this SQL: a table or column it does not have, a mistake in it | compare the names with your migrations |
-| `write_rows_unexpected` | it changed another number of rows than `.expectRows` said | read the rows first, and refuse |
+| `write_rows_unexpected` | it changed another number of rows than its `rows` said | read the rows first, and refuse |
 | `database_locked` | another program held the database for longer than the server waits (1 second) | end what that program does there. The browser is told that trying again can work |
 | `disk_full` | there is no room left on the disk, or under 64 MB of it | free some. The browser is told that trying again can work, and it does once 128 MB are free |
 | `database_not_writable` | the server may not write the file | its files are another user's, or its disk is read-only |

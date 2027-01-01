@@ -20,7 +20,7 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 export function handle(ctx: HandleContext, db: WriteDb): string {
   if (ctx.prefetched.payment) return "asked_before";
   db.execute("INSERT INTO payments (id, card, state) VALUES (?1, ?2, 'asking')",
-    [ctx.id, ctx.data.card]).expectRows(1);
+    [ctx.id, ctx.data.card], { rows: 1 });
   worker.charge_card(ctx.id, { card: ctx.data.card });
   return "ok";
 }

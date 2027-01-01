@@ -40,7 +40,7 @@ export function handle(ctx, db) {
   if (ctx.prefetched.note) return "ok"; // saved already
   const { text } = ctx.data;
   db.execute(`INSERT INTO notes (id, text, status)
-    VALUES (?1, ?2, 'summarizing')`, [ctx.id, text]).expectRows(1);
+    VALUES (?1, ?2, 'summarizing')`, [ctx.id, text], { rows: 1 });
   worker.summarize(ctx.id, { text });
   return "ok";
 }
@@ -104,7 +104,7 @@ export function prefetch() {
 // [handle] .summary_ready
 export function handle(ctx, db) {
   db.execute(`UPDATE notes SET status = 'ready', summary = ?2
-    WHERE id = ?1`, [ctx.id, ctx.data.summary]).expectRows(1);
+    WHERE id = ?1`, [ctx.id, ctx.data.summary], { rows: 1 });
   return "ok";
 }
 ```

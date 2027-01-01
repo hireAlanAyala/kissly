@@ -116,8 +116,8 @@ const ledger_source =
     \\    for (let step = 0; step < 3_000_000_000; step++) sum = (sum + step) % 1_000_003;
     \\    if (sum < 0) return "no_name";
     \\  }
-    \\  db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", [ctx.id, ctx.data.name])
-    \\    .expectRows(1);
+    \\  db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)",
+    \\      [ctx.id, ctx.data.name], { rows: 1 });
     \\  return "ok";
     \\}
     \\
@@ -141,7 +141,7 @@ const ledger_source =
     \\
     \\// [handle] .add_big
     \\export function big_handle(ctx: HandleContext, db: WriteDb): string {
-    \\  db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", [ctx.id, "big"]).expectRows(1);
+    \\  db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", [ctx.id, "big"], { rows: 1 });
     \\  return "ok";
     \\}
     \\

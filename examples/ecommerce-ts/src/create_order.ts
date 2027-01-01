@@ -119,7 +119,8 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
     db.execute(
       "UPDATE products SET inventory = inventory - ?2, version = version + 1 WHERE id = ?1",
       [item.product_id, item.quantity],
-    ).expectRows(1);
+      { rows: 1 },
+    );
   }
 
   // Create order, as whoever placed it (get_order.ts). Its first
@@ -129,6 +130,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   db.execute(
     "INSERT INTO orders (id, total_cents, items_len, status, timeout_at, payment_status, charge_key, visitor, user_id, charge_asked_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?1, ?7, ?8, ?9)",
     [ctx.id, total, items.length, "pending", 0, "charging", ctx.visitor, ctx.user, ctx.now],
+    {},
   );
 
   // Create order items.
@@ -137,6 +139,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
     db.execute(
       "INSERT INTO order_items (order_id, product_id, name, quantity, price_cents, line_total_cents) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
       [ctx.id, item.product_id, product.name, item.quantity, product.price_cents, product.price_cents * item.quantity],
+      {},
     );
   }
 

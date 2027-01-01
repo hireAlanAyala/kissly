@@ -28,7 +28,7 @@ export function handle(ctx: HandleContext, db: WriteDb) {
   if (starts_at <= ctx.now) return "day_over";
   db.execute(`INSERT INTO bookings (id, starts_at, paid_cents, terms)
     VALUES (?1, ?2, ?3, ?4)`,
-    [ctx.id, starts_at, PRICE, TERMS_TODAY]).expectRows(1);
+    [ctx.id, starts_at, PRICE, TERMS_TODAY], { rows: 1 });
   return "ok";
 }
 

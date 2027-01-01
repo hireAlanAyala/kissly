@@ -18,7 +18,7 @@ export function handle(ctx: HandleContext, db: WriteDb) {
   const file = ctx.packs.file;
   if (!file || file.public || file.kind !== "pdf") return "not_a_pdf";
   if (ctx.prefetched.before) return "ok"; // The same call, arriving twice.
-  db.execute("INSERT INTO contracts (id, visitor, file) VALUES (?1, ?2, ?3)", [ctx.id, ctx.visitor, file.name]).expectRows(1);
+  db.execute("INSERT INTO contracts (id, visitor, file) VALUES (?1, ?2, ?3)", [ctx.id, ctx.visitor, file.name], { rows: 1 });
   return "ok";
 }
 

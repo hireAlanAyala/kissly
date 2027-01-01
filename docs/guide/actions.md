@@ -122,9 +122,10 @@ db.query("SELECT CAST(balance AS TEXT) AS balance FROM accounts WHERE id = ?1", 
   as a wrong try that is counted: `return { status: "code_wrong", keep: true };`.
 - **It does not see its own writes.** They run after it returns, in order. Work
   the new value out from the row you read.
-- **Each write says how many rows it changes**, `.expectRows(1)` or
-  `.expectRows("any")`, but for an `INSERT` of one row. Another number fails the
-  action. Rows that a trigger or `ON DELETE CASCADE` changes are not counted.
+- **Each write says how many rows it changes**, `{ rows: 1 }` or
+  `{ rows: "any" }`, in its options. An `INSERT` of one row gives `{}`. Another
+  number fails the action. Rows that a trigger or `ON DELETE CASCADE` changes
+  are not counted.
 - **For "insert or change", write `ON CONFLICT (id) DO UPDATE`.** `REPLACE` is
   refused.
 - `"ok"` after `worker.<name>(...)` means asked for, not done.

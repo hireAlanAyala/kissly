@@ -774,6 +774,7 @@ pub const Kind = enum(u16) {
     keep_without_write,
     handle_answer_field_unknown,
     write_rows_unstated,
+    write_rows_after_call,
     status_name_invalid,
     statuses_too_many,
     action_statuses_too_many,
@@ -1737,9 +1738,16 @@ const texts_status = .{
             "a trigger or a foreign key's action changed), and fails the action, " ++
             "nothing saved, when they differ; the count is a whole number written out, " ++
             "or \"any\"",
-        "{name} says its rows after the call: `db.execute(\"UPDATE orders SET paid = 1 " ++
-            "WHERE id = ?1\", [ctx.id]).expectRows(1);`, or `.expectRows(\"any\")` for a " ++
+        "{name} says its rows in its options: `db.execute(\"UPDATE orders SET paid = 1 " ++
+            "WHERE id = ?1\", [ctx.id], { rows: 1 });`, or `{ rows: \"any\" }` for a " ++
             "write that may rightly change any number",
+    ),
+    .write_rows_after_call = error_text(
+        "a write says its rows after the call",
+        "`.expectRows` is no call of the SDK's",
+        "the rows a write changes are an option of the write, as in every language: " ++
+            "`db.execute` returns nothing to call",
+        "say them in the options:",
     ),
     .status_name_invalid = error_text(
         "a [handle] returns a status whose name is not snake_case",
@@ -2201,7 +2209,8 @@ const texts_sql = .{
             "with `+` or a template with `${}` hide it from both",
         "write the SQL at the call, as one string in any quotes, in backticks when it " ++
             "spans lines; a value is a parameter: " ++
-            "`db.execute(\"UPDATE orders SET paid = 1 WHERE id = ?1\", [ctx.id])`",
+            "`db.execute(\"UPDATE orders SET paid = 1 WHERE id = ?1\", [ctx.id], " ++
+            "{ rows: 1 })`",
     ),
     .sql_too_long = error_text(
         "SQL is longer than the server runs",
@@ -2217,10 +2226,10 @@ const texts_sql = .{
         "deletes the rows it collides with",
         "REPLACE, INSERT OR REPLACE and UPDATE OR REPLACE delete every row the new one " ++
             "collides with, and SQLite counts none of the rows they delete, so neither " ++
-            "`.expectRows` nor the server can see them",
+            "`{ rows }` nor the server can see them",
         "write an upsert, which changes the one row it names, and say its row: " ++
             "`db.execute(\"INSERT INTO stock (id, n) VALUES (?1, ?2) ON CONFLICT (id) " ++
-            "DO UPDATE SET n = excluded.n\", [ctx.id, n]).expectRows(1);`",
+            "DO UPDATE SET n = excluded.n\", [ctx.id, n], { rows: 1 });`",
     ),
     .query_all_without_limit = error_text(
         "a `db.queryAll` has no `LIMIT`",
@@ -2298,8 +2307,8 @@ const texts_queries = .{
         "{name}",
         sql_effect_why,
         "draw it with `ctx.random` and pass it as a parameter: `db.execute(\"INSERT INTO " ++
-            "codes (code) VALUES (?1)\", [ctx.random.int(\"code\", 1000000)])`. For rows in a " ++
-            "random order, read them and choose with `ctx.random` in the [handle]",
+            "codes (code) VALUES (?1)\", [ctx.random.int(\"code\", 1000000)], {})`. For rows in " ++
+            "a random order, read them and choose with `ctx.random` in the [handle]",
     ),
     .sql_values_count = error_text(
         "a call gives its SQL more or fewer values than the SQL has parameters",

@@ -17,7 +17,7 @@ what a row can be**, whoever writes it:
 |---|---|
 | Nothing twice (`UNIQUE`, `PRIMARY KEY`) | Everything else: who may, when, in what order, how much |
 | What a row points to exists (`REFERENCES`) | A person's mistake: a status of its own, with its answer |
-| What one value may be (`NOT NULL`, a range, a list) | What only a bug can cause: `assert`, `.expectRows(n)` |
+| What one value may be (`NOT NULL`, a range, a list) | What only a bug can cause: `assert`, a write's `{ rows: n }` |
 
 So a developer does not choose where a rule goes. "Stock is never below
 zero" is what one value may be; "a paid order cannot be cancelled" and
@@ -50,7 +50,7 @@ about what may happen next.
 
 **What it does not cover.** A change made by hand with the `sqlite3` tool
 passes no handler. A handler sees the rows it read, from before its own
-writes; `.expectRows` is the check on what a write did.
+writes; a write's `rows` is the check on what it did.
 
 ## The question
 

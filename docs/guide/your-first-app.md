@@ -208,7 +208,8 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   db.execute(
     "INSERT OR IGNORE INTO items (id, name, created_at) VALUES (?1, ?2, ?3)",
     [ctx.id, ctx.data.name, ctx.now],
-  ).expectRows("any");
+    { rows: "any" },
+  );
   return "ok";
 }
 ```
@@ -216,7 +217,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
 - What a person can get wrong gets a **status** of its own, with a name
   you choose. A status other than `"ok"` saves nothing.
 - `ctx.now` is the time. Handlers do not read the clock themselves.
-- `.expectRows("any")` says how many rows the write may change. Here
+- `{ rows: "any" }` says how many rows the write may change. Here
   the same item sent twice is added once, so none or one.
 
 Its `render` puts each status in words:
@@ -337,7 +338,7 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 export function handle(ctx: HandleContext, db: WriteDb): string {
   if (!ctx.prefetched.item) return "not_found";
   if (ctx.prefetched.vote) return "already_voted";
-  db.execute("INSERT INTO votes (item_id, visitor) VALUES (?1, ?2)", [ctx.id, ctx.visitor]);
+  db.execute("INSERT INTO votes (item_id, visitor) VALUES (?1, ?2)", [ctx.id, ctx.visitor], {});
   return "ok";
 }
 

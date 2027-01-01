@@ -20,7 +20,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   if (!wait) return "not_found";
   if (wait.state !== "offered") return "not_offered";
   if (ctx.now >= wait.ends_at) return "offer_over";
-  db.execute("UPDATE waits SET state = 'accepted' WHERE id = ?1", [ctx.id]).expectRows(1);
+  db.execute("UPDATE waits SET state = 'accepted' WHERE id = ?1", [ctx.id], { rows: 1 });
   return "ok";
 }
 

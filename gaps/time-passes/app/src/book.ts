@@ -19,7 +19,7 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 export function handle(ctx: HandleContext, db: WriteDb): string {
   if (ctx.prefetched.booking) return "booked_before";
   db.execute("INSERT INTO bookings (id, starts_at, state) VALUES (?1, ?2, 'booked')",
-    [ctx.id, ctx.now + ctx.data.minutes_ahead * 60000]).expectRows(1);
+    [ctx.id, ctx.now + ctx.data.minutes_ahead * 60000], { rows: 1 });
   return "ok";
 }
 

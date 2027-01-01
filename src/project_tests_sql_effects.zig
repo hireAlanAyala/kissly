@@ -41,8 +41,8 @@ const restock_source =
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
     \\  db.execute(
     \\    "UPDATE products SET inventory = unixepoch(?2) WHERE id = ?1",
-    \\    [ctx.id, ctx.data.write],
-    \\  ).expectRows(1);
+    \\    [ctx.id, ctx.data.write], { rows: 1 },
+    \\  );
     \\  return "ok";
     \\}
     \\

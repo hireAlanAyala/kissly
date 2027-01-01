@@ -69,7 +69,7 @@ export function handle(ctx, db) {
   const payment = known[ctx.data.status];
   if (!payment) return "still_open";
   db.execute("UPDATE orders SET payment = ?2 WHERE id = ?1",
-    [ctx.id, payment]).expectRows(1);
+    [ctx.id, payment], { rows: 1 });
   return "ok";
 }
 ```
@@ -93,7 +93,7 @@ export function prefetch(ctx, db) {
 export function handle(ctx, db) {
   for (const order of ctx.prefetched.open) {
     db.execute("UPDATE orders SET asked_at = ?2 WHERE id = ?1",
-      [order.id, ctx.now]).expectRows(1);
+      [order.id, ctx.now], { rows: 1 });
     worker.ask_bank(order.id, { charge: order.charge_id });
   }
   return "ok";

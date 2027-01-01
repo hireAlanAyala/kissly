@@ -87,7 +87,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   if (!Number.isInteger(seats) || seats < 1 || seats > 10) return "seats_wrong";
   if (ctx.prefetched.existing) return "ok";
   db.execute("INSERT INTO guests (id, name, meal, seats, child, note, way) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-    [ctx.id, name, meal, seats, child ? 1 : 0, note, way]);
+    [ctx.id, name, meal, seats, child ? 1 : 0, note, way], {});
   return "ok";
 }
 
@@ -151,7 +151,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   if (any_problem(product_problems(ctx.data))) return "invalid";
   if (ctx.prefetched.existing) return "version_conflict";
   db.execute("INSERT INTO products (id, name, price_cents) VALUES (?1, ?2, ?3)",
-    [ctx.id, ctx.data.name, ctx.data.price_cents]);
+    [ctx.id, ctx.data.name, ctx.data.price_cents], {});
   return "ok";
 }
 

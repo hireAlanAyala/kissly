@@ -96,7 +96,7 @@ export function prefetch(ctx, db) {
 
 // [handle] .clear_done
 export function handle(ctx, db) {
-  db.execute("DELETE FROM tasks WHERE col = 'done'", []).expectRows("any");
+  db.execute("DELETE FROM tasks WHERE col = 'done'", [], { rows: "any" });
   return "ok";
 }
 
@@ -136,7 +136,7 @@ export function handle(ctx, db) {
   if (ctx.data.to === "doing" && doing.length >= 3) return "full";
   db.execute(`UPDATE tasks SET col = ?2,
     place = (SELECT max(place) + 1 FROM tasks)
-    WHERE id = ?1`, [ctx.id, ctx.data.to]).expectRows(1);
+    WHERE id = ?1`, [ctx.id, ctx.data.to], { rows: 1 });
   return "ok";
 }
 

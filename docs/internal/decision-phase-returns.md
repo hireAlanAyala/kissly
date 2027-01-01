@@ -48,8 +48,10 @@ that something went wrong.
   a sidecar's `[handle]` with no function under it (`handle_left_out`,
   `binding_need_check`), and the SDK's tables hold no null handle. A native
   Zig request's may still be left out.
-- [ ] `db.execute(sql, [...], { rows: 1 })` in place of `.expectRows(1)`, as in
-  every language.
+- [x] The rows a write changes are its option, `db.execute(sql, [...],
+  { rows: 1 })`, `{}` when it has nothing to say. Held by the build
+  (`write_rows_unstated`, `write_rows_after_call`, `call_argument_left_out`) and
+  by the SDK at the call (`writeRefusal`, `writeOptionsRefusal`). Rust owes it.
 - [x] A field of `handle`'s answer that Kissly does not know is refused: by the
   build where the handle writes it out (`handle_answer_field_unknown`), by the
   SDK when the handle returns for a spread or a key in quotes

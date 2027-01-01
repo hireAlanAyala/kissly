@@ -1098,9 +1098,9 @@ run's dispatch, which its commit resolves.
 An adapter should refuse the same at the handler's call, so that the
 developer sees the limit where their code met it.
 
-Each write's rows are what its handle said with `.expectRows`: kind 1
-and the count, kind 2 for `"any"`, kind 0 when it said nothing (a plain
-`INSERT`). The server compares a count of kind 1 with SQLite's count of
+Each write's rows are what its handle said in the write's options
+(`{ rows: 1 }` in TypeScript): kind 1 and the count, kind 2 for `"any"`,
+kind 0 when it said nothing (a plain `INSERT`). The server compares a count of kind 1 with SQLite's count of
 the rows the statement changed, in the transaction; a difference fails
 the operation, nothing applied, like a write SQLite refuses (cause
 `write_rows_unexpected`, its text the count expected and the count found). A

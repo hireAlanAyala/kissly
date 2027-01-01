@@ -1397,7 +1397,7 @@ a [handle] can end without returning a status.
 error[handle_return_missing]: a [handle] can end without returning a status
  --> src/orders.ts:5:1
   |
-4 |   db.execute("INSERT INTO orders (id) VALUES (?1)", [ctx.id]);
+4 |   db.execute("INSERT INTO orders (id) VALUES (?1)", [ctx.id], {});
 5 | }
   | ^ reached with no status returned
   |
@@ -1436,13 +1436,13 @@ a [handle] writes, then answers with a status that is not `ok`.
 error[write_before_refusal]: a [handle] writes, then answers with a status that is not `ok`
  --> src/orders.ts:4:30
   |
-3 |   db.execute("UPDATE stock SET held = 1 WHERE id = ?1", [ctx.id]).expectRows(1);
+3 |   db.execute("UPDATE stock SET held = 1 WHERE id = ?1", [ctx.id], { rows: 1 });
 4 |   if (!ctx.data.paid) return "unpaid";
   |                              ^^^^^^^^ `unpaid` is a refusal, so the write is not saved
  --> src/orders.ts:3:3
   |
 2 | export function handle(ctx, db) {
-3 |   db.execute("UPDATE stock SET held = 1 WHERE id = ?1", [ctx.id]).expectRows(1);
+3 |   db.execute("UPDATE stock SET held = 1 WHERE id = ?1", [ctx.id], { rows: 1 });
   |   ^^^^^^^^^^ the write it follows
   |
   = in: [handle] .place_order
@@ -1498,7 +1498,26 @@ error[write_rows_unstated]: a write that can miss does not say how many rows it 
   |
   = in: [handle] .pay_order
   = why: only an INSERT of one row with no conflict clause makes exactly one row or fails; any other write can change no row, or more than one; the server compares the rows the write says with the rows SQLite changed (not those a trigger or a foreign key's action changed), and fails the action, nothing saved, when they differ; the count is a whole number written out, or "any"
-  = help: an UPDATE says its rows after the call: `db.execute("UPDATE orders SET paid = 1 WHERE id = ?1", [ctx.id]).expectRows(1);`, or `.expectRows("any")` for a write that may rightly change any number
+  = help: an UPDATE says its rows in its options: `db.execute("UPDATE orders SET paid = 1 WHERE id = ?1", [ctx.id], { rows: 1 });`, or `{ rows: "any" }` for a write that may rightly change any number
+          db.execute("UPDATE orders SET paid = 1 WHERE id = ?1", [ctx.id], { rows: 1 })
+```
+
+## `write_rows_after_call`
+
+a write says its rows after the call.
+
+```
+error[write_rows_after_call]: a write says its rows after the call
+ --> src/orders.ts:3:68
+  |
+2 | export function handle(ctx, db) {
+3 |   db.execute("UPDATE orders SET paid = 1 WHERE id = ?1", [ctx.id]).expectRows(1);
+  |                                                                    ^^^^^^^^^^ `.expectRows` is no call of the SDK's
+  |
+  = in: [handle] .pay_order
+  = why: the rows a write changes are an option of the write, as in every language: `db.execute` returns nothing to call
+  = help: say them in the options:
+          db.execute("UPDATE orders SET paid = 1 WHERE id = ?1", [ctx.id], { rows: 1 })
 ```
 
 ## `status_name_invalid`
@@ -2560,7 +2579,7 @@ error[handle_sql_not_write]: a [handle]'s SQL is not an INSERT, UPDATE or DELETE
  --> src/orders.ts:3:15
   |
 2 | export function handle(ctx, db) {
-3 |   db.execute("SELECT * FROM orders WHERE id = ?1", [ctx.id]);
+3 |   db.execute("SELECT * FROM orders WHERE id = ?1", [ctx.id], {});
   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ not a write
   |
   = in: [handle] .place_order
@@ -2594,12 +2613,12 @@ error[sql_not_literal]: SQL is not written out where it is run
  --> src/orders.ts:3:14
   |
 2 | export function handle(ctx, db) {
-3 |   db.execute(statements.paid, [ctx.id]);
+3 |   db.execute(statements.paid, [ctx.id], {});
   |              ^^^^^^^^^^^^^^^ not written out here
   |
   = in: [handle] .place_order
   = why: the build checks a phase's SQL, and the server runs a prefetch's queries itself, only by reading the SQL at the call; a constant, strings joined with `+` or a template with `${}` hide it from both
-  = help: write the SQL at the call, as one string in any quotes, in backticks when it spans lines; a value is a parameter: `db.execute("UPDATE orders SET paid = 1 WHERE id = ?1", [ctx.id])`
+  = help: write the SQL at the call, as one string in any quotes, in backticks when it spans lines; a value is a parameter: `db.execute("UPDATE orders SET paid = 1 WHERE id = ?1", [ctx.id], { rows: 1 })`
 ```
 
 ## `sql_too_long`
@@ -2628,12 +2647,12 @@ error[write_replace]: a write replaces rows (REPLACE)
  --> src/orders.ts:3:15
   |
 2 | export function handle(ctx, db) {
-3 |   db.execute("REPLACE INTO stock (id, n) VALUES (?1, ?2)", [ctx.id, 5]);
+3 |   db.execute("REPLACE INTO stock (id, n) VALUES (?1, ?2)", [ctx.id, 5], {});
   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ deletes the rows it collides with
   |
   = in: [handle] .place_order
-  = why: REPLACE, INSERT OR REPLACE and UPDATE OR REPLACE delete every row the new one collides with, and SQLite counts none of the rows they delete, so neither `.expectRows` nor the server can see them
-  = help: write an upsert, which changes the one row it names, and say its row: `db.execute("INSERT INTO stock (id, n) VALUES (?1, ?2) ON CONFLICT (id) DO UPDATE SET n = excluded.n", [ctx.id, n]).expectRows(1);`
+  = why: REPLACE, INSERT OR REPLACE and UPDATE OR REPLACE delete every row the new one collides with, and SQLite counts none of the rows they delete, so neither `{ rows }` nor the server can see them
+  = help: write an upsert, which changes the one row it names, and say its row: `db.execute("INSERT INTO stock (id, n) VALUES (?1, ?2) ON CONFLICT (id) DO UPDATE SET n = excluded.n", [ctx.id, n], { rows: 1 });`
 ```
 
 ## `query_all_without_limit`
@@ -2776,7 +2795,7 @@ error[sql_randomness_drawn]: a handler's SQL draws randomness
   |
   = in: [prefetch] .get_order
   = why: a handler run again on the same action (a live page, a replay, a test) must give the same answer, and a write run again from the log must write the same row; the server refuses this SQL too
-  = help: draw it with `ctx.random` and pass it as a parameter: `db.execute("INSERT INTO codes (code) VALUES (?1)", [ctx.random.int("code", 1000000)])`. For rows in a random order, read them and choose with `ctx.random` in the [handle]
+  = help: draw it with `ctx.random` and pass it as a parameter: `db.execute("INSERT INTO codes (code) VALUES (?1)", [ctx.random.int("code", 1000000)], {})`. For rows in a random order, read them and choose with `ctx.random` in the [handle]
 ```
 
 ## `sql_values_count`
@@ -4942,7 +4961,7 @@ error[db_method_unknown]: `db` has no call of this name here
   |
   = in: [prefetch] .get_order
   = why: the action would throw the first time it reached this line
-  = help: a [prefetch] and a [worker] read, `db.query(sql, values)` for one row and `db.queryAll(sql, values)` for a list; a [handle] writes, `db.execute(sql, values)`
+  = help: a [prefetch] and a [worker] read, `db.query(sql, values)` for one row and `db.queryAll(sql, values)` for a list; a [handle] writes, `db.execute(sql, values, options)`
 ```
 
 ## `db_not_called`
@@ -4960,7 +4979,7 @@ error[db_not_called]: `db` is used for something other than running SQL here
   = in: [handle] .add_order
   = why: the build checks SQL only where this function itself calls `db`: a function given `db` could paste a visitor's text into SQL, and nothing would say so
   = help: have the other function return values, and run the SQL here with them:
-          db.execute("INSERT INTO orders (id, note) VALUES (?1, ?2)", [ctx.id, note_of(ctx)]);
+          db.execute("INSERT INTO orders (id, note) VALUES (?1, ?2)", [ctx.id, note_of(ctx)], {});
 ```
 
 ## `db_not_named`
@@ -4989,7 +5008,7 @@ error[db_call_not_read]: a call of `db` is written so that the build cannot read
  --> src/orders.ts:3:3
   |
 2 | export function handle(ctx: HandleContext, db: WriteDb): string {
-3 |   db?.execute("DELETE FROM orders WHERE id = ?1", [ctx.id]);
+3 |   db?.execute("DELETE FROM orders WHERE id = ?1", [ctx.id], { rows: 1 });
   |   ^^ its SQL is not found
   |
   = in: [handle] .add_order
@@ -5108,7 +5127,7 @@ error[sql_two_statements]: one call holds two SQL statements
  --> src/orders.ts:3:52
   |
 2 | export function handle(ctx: HandleContext, db: WriteDb): string {
-3 |   db.execute("INSERT INTO orders (id) VALUES (?1); DELETE FROM drafts", [ctx.id]);
+3 |   db.execute("INSERT INTO orders (id) VALUES (?1); DELETE FROM drafts", [ctx.id], {});
   |                                                    ^^^^^^^^^^^^^^^^^^ this one would never run
   |
   = in: [handle] .add_order
@@ -5125,7 +5144,7 @@ error[handle_sql_returns_rows]: a [handle]'s write returns rows
  --> src/orders.ts:3:51
   |
 2 | export function handle(ctx: HandleContext, db: WriteDb): string {
-3 |   db.execute("INSERT INTO orders (id) VALUES (?1) RETURNING id", [ctx.id]);
+3 |   db.execute("INSERT INTO orders (id) VALUES (?1) RETURNING id", [ctx.id], {});
   |                                                   ^^^^^^^^^^^^ there is nobody to give the rows to
   |
   = in: [handle] .add_order
@@ -5142,7 +5161,7 @@ error[sql_column_required]: an INSERT leaves out a column that must have a value
  --> src/orders.ts:3:27
   |
 2 | export function handle(ctx: HandleContext, db: WriteDb): string {
-3 |   db.execute("INSERT INTO orders (id) VALUES (?1)", [ctx.id]);
+3 |   db.execute("INSERT INTO orders (id) VALUES (?1)", [ctx.id], {});
   |                           ^^^^^^ no value for `orders.created_at`
   |
   = in: [handle] .add_order

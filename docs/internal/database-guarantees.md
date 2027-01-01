@@ -88,7 +88,7 @@ The nine are 1, 3, 4, 5, 8, 10, 18, 20, 25. They are first in each part below.
 **Two functions whose answer depends on what ran before, `total_changes()` and `last_insert_rowid()`, and a row number SQLite draws at random when the numbers run out, are refused.**
 
 - Today: They are not refused. A handler that uses them can give another answer when it is run again.
-- Until then: Do not use them in a handler: count with `.expectRows`, and give your rows ids of your own.
+- Until then: Do not use them in a handler: count with `{ rows: n }`, and give your rows ids of your own.
 - Waits for: both on the list of refused functions, and a rule for row numbers.
 
 ### 15. A handler's SQL does not depend on the machine's time zone or language
@@ -111,7 +111,7 @@ The nine are 1, 3, 4, 5, 8, 10, 18, 20, 25. They are first in each part below.
 
 **The server refuses it too, for what the build does not read: SQL that a Zig handler keeps in a constant or in a function.**
 
-- Today: It runs. The row it meets is deleted with its other columns, and `.expectRows(1)` counts one row, as if nothing had been lost.
+- Today: It runs. The row it meets is deleted with its other columns, and `{ rows: 1 }` counts one row, as if nothing had been lost.
 - Until then: In a TypeScript handler, nothing: the build reads every SQL. In a Zig handler, write the SQL at the call.
 - Waits for: the build and the server asking one reader of SQL (step 5b of the plan).
 
@@ -560,16 +560,18 @@ not here yet.
   - correct code: "query_raw: single row round trip" in `src/dte/storage.zig`
   - break: in `src/dte/storage.zig`, caught by "query_raw: columns the row format cannot carry fail the query"
 
-### 22. `.expectRows(n)` counts the rows the write matched: held
+### 22. `{ rows: n }` counts the rows the write matched: held
 
 - **held.** A write that says a count and matches another number of rows fails the action, and nothing is saved.
   - the mistake: "handle answer: a write held to its rows: the count said commits, another fails it all" in `src/sim_sidecar_answers.zig`
-  - correct code: "statement cache: expectRows counts a kept write's own rows" in `src/dte/statement_cache_test.zig`
+  - correct code: "statement cache: a write's rows count a kept write's own rows" in `src/dte/statement_cache_test.zig`
   - break: in `src/dte/storage.zig`, caught by "handle answer: a write held to its rows: the count said commits, another fails it all"
 - **held.** The build refuses a write that can miss and does not say its rows.
-  - the mistake: "rows: unsaid, refused at the call; a count not written out, at the count" in `src/annotation_handle_checks_test.zig`
+  - the mistake: "rows: options that do not say them, refused at the options" in `src/annotation_handle_checks_test.zig`
+  - the mistake: "rows: a count not written out, refused at the count" in `src/annotation_handle_checks_test.zig`
+  - the mistake: "call shape: a write takes its options after its list" in `src/annotation_call_shape_test.zig`
   - correct code: "rows: a write that can miss says its rows, a whole number or "any"" in `src/annotation_handle_checks_test.zig`
-  - break: in `src/annotation_handle_checks.zig`, caught by "rows: unsaid, refused at the call; a count not written out, at the count"
+  - break: in `src/annotation_handle_checks.zig`, caught by "rows: options that do not say them, refused at the options"
 - **held.** A write that sets the value a row already has counts that row.
   - the mistake: "guarantees: a write that sets the value a row has already counts the row" in `src/database_guarantees_test.zig`
   - correct code: "execute_raw: the rows SQLite counts, for each form of write" in `src/dte/storage.zig`

@@ -37,7 +37,7 @@ const back = refund(booking, ctx.now);
 Booking saves `TERMS_TODAY` in the row:
 
 ```ts
-[ctx.id, starts_at, PRICE, TERMS_TODAY]).expectRows(1);
+[ctx.id, starts_at, PRICE, TERMS_TODAY], { rows: 1 });
 ```
 
 ## Cancelling, whole
@@ -66,7 +66,7 @@ export function handle(ctx, db) {
   if (booking.refund_cents !== null) return "closed";
   const back = refund(booking, ctx.now);
   db.execute(`UPDATE bookings SET refund_cents = ?2
-    WHERE id = ?1`, [ctx.id, back]).expectRows(1);
+    WHERE id = ?1`, [ctx.id, back], { rows: 1 });
   return "ok";
 }
 

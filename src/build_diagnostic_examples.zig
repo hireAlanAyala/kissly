@@ -638,9 +638,9 @@ fn example_names_a(kind: Kind) ?Example {
             .path = ts,
             .source = "// [handle] .place_order\nexport function handle(ctx, db) {\n" ++
                 "  if (!ctx.prefetched.stock) return \"sold_out\";\n" ++
-                "  db.execute(\"INSERT INTO orders (id) VALUES (?1)\", [ctx.id]);\n}\n",
+                "  db.execute(\"INSERT INTO orders (id) VALUES (?1)\", [ctx.id], {});\n}\n",
             .at = "}",
-            .after = "ctx.id]);\n",
+            .after = "{});\n",
             .in = "[handle] .place_order",
         },
         .get_writes => .{
@@ -656,8 +656,8 @@ fn example_names_a(kind: Kind) ?Example {
         .write_before_refusal => .{
             .path = ts,
             .source = "// [handle] .place_order\nexport function handle(ctx, db) {\n" ++
-                "  db.execute(\"UPDATE stock SET held = 1 WHERE id = ?1\", [ctx.id])" ++
-                ".expectRows(1);\n" ++
+                "  db.execute(\"UPDATE stock SET held = 1 WHERE id = ?1\", " ++
+                "[ctx.id], { rows: 1 });\n" ++
                 "  if (!ctx.data.paid) return \"unpaid\";\n",
             .at = "\"unpaid\"",
             .name = "unpaid",
@@ -679,6 +679,16 @@ fn example_names_a(kind: Kind) ?Example {
             .in = "[handle] .place_order",
             .name = "order_id",
         },
+        .write_rows_after_call => .{
+            .path = ts,
+            .source = "// [handle] .pay_order\nexport function handle(ctx, db) {\n" ++
+                "  db.execute(\"UPDATE orders SET paid = 1 WHERE id = ?1\", [ctx.id])" ++
+                ".expectRows(1);\n",
+            .at = "expectRows",
+            .in = "[handle] .pay_order",
+            .help_code = "db.execute(\"UPDATE orders SET paid = 1 WHERE id = ?1\", [ctx.id], " ++
+                "{ rows: 1 })",
+        },
         .write_rows_unstated => .{
             .path = ts,
             .source = "// [handle] .pay_order\nexport function handle(ctx, db) {\n" ++
@@ -686,6 +696,8 @@ fn example_names_a(kind: Kind) ?Example {
             .at = "db.execute",
             .in = "[handle] .pay_order",
             .name = "an UPDATE",
+            .help_code = "db.execute(\"UPDATE orders SET paid = 1 WHERE id = ?1\", [ctx.id], " ++
+                "{ rows: 1 })",
         },
         .status_name_invalid => .{
             .path = ts,
@@ -1076,7 +1088,8 @@ fn example_code_b(kind: Kind) ?Example {
         },
         .handle_sql_not_write => .{
             .path = ts,
-            .source = handle ++ "  db.execute(\"SELECT * FROM orders WHERE id = ?1\", [ctx.id]);\n",
+            .source = handle ++ "  db.execute(\"SELECT * FROM orders WHERE id = ?1\", " ++
+                "[ctx.id], {});\n",
             .at = "SELECT * FROM orders WHERE id = ?1",
             .in = "[handle] .place_order",
         },
@@ -1089,7 +1102,7 @@ fn example_code_b(kind: Kind) ?Example {
         },
         .sql_not_literal => .{
             .path = ts,
-            .source = handle ++ "  db.execute(statements.paid, [ctx.id]);\n",
+            .source = handle ++ "  db.execute(statements.paid, [ctx.id], {});\n",
             .at = "statements.paid",
             .in = "[handle] .place_order",
         },
@@ -1104,7 +1117,8 @@ fn example_code_b(kind: Kind) ?Example {
         .write_replace => .{
             .path = ts,
             .source = handle ++
-                "  db.execute(\"REPLACE INTO stock (id, n) VALUES (?1, ?2)\", [ctx.id, 5]);\n",
+                "  db.execute(\"REPLACE INTO stock (id, n) VALUES (?1, ?2)\", " ++
+                "[ctx.id, 5], {});\n",
             .at = "REPLACE INTO stock (id, n) VALUES (?1, ?2)",
             .in = "[handle] .place_order",
         },

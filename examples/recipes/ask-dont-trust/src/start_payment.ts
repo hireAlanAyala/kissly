@@ -25,7 +25,7 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 export function handle(ctx: HandleContext, db: WriteDb) {
   if (ctx.prefetched.known.orders > 0) return "started_before";
   db.execute(`INSERT INTO orders (id, charge_id, payment, asked_at)
-    VALUES (?1, ?2, 'charging', ?3)`, [ctx.id, ctx.data.charge, ctx.now]).expectRows(1);
+    VALUES (?1, ?2, 'charging', ?3)`, [ctx.id, ctx.data.charge, ctx.now], { rows: 1 });
   return "ok";
 }
 

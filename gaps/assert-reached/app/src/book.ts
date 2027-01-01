@@ -43,7 +43,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   if (mine.count >= bookings_max) return "three_already";
   db.execute(`INSERT INTO bookings (id, visitor, room_id, day, hour, people, total_cents)
     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`, [ctx.id, ctx.visitor, ctx.data.room, ctx.data.day,
-    ctx.data.hour, ctx.data.people, ctx.data.total_cents]).expectRows(1);
+    ctx.data.hour, ctx.data.people, ctx.data.total_cents], { rows: 1 });
   return "ok";
 }
 

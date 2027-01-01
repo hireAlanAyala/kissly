@@ -558,7 +558,7 @@ test "body_uses_identifier: read as code is accepted" {
     try std.testing.expect(test_handle_reads_worker_failed(
         \\export function handle(ctx: HandleContext, db: WriteDb): string {
         \\  if (ctx.worker_failed) {
-        \\    db.execute("UPDATE orders SET payment_status = 'failed' WHERE id = ?", [ctx.id]);
+        \\    db.execute("UPDATE orders SET payment_status = 'failed' WHERE id = ?", [ctx.id], { rows: 1 });
         \\    return "failed";
         \\  }
         \\  return "ok";
@@ -580,7 +580,7 @@ test "body_uses_identifier: mention in a comment is rejected" {
     try std.testing.expect(!test_handle_reads_worker_failed(
         \\export function handle(ctx: HandleContext, db: WriteDb): string {
         \\  // TODO: check ctx.worker_failed
-        \\  db.execute("UPDATE orders SET payment_status = 'paid' WHERE id = ?", [ctx.id]);
+        \\  db.execute("UPDATE orders SET payment_status = 'paid' WHERE id = ?", [ctx.id], { rows: 1 });
         \\  return "ok";
         \\}
     ));
@@ -698,7 +698,7 @@ test "function body: braces in the signature are not the body" {
     const returned = test_body(
         \\// [handle] .a
         \\export function handle({ id, body }: HandleContext, db: WriteDb): { status: string } {
-        \\  db.execute("UPDATE t SET a = 1 WHERE id = ?1", [id]);
+        \\  db.execute("UPDATE t SET a = 1 WHERE id = ?1", [id], { rows: 1 });
         \\  return { status: "ok" };
         \\}
     );
@@ -776,7 +776,7 @@ test "function body: comments around and inside it do not move its ends" {
     const string = test_body(
         \\// [handle] .a
         \\export function handle(ctx, db) {
-        \\  db.execute("UPDATE t SET doc = '{' WHERE id = ?1", [ctx.id]);
+        \\  db.execute("UPDATE t SET doc = '{' WHERE id = ?1", [ctx.id], { rows: 1 });
         \\  return "ok";
         \\}
         \\function after() {}
@@ -808,7 +808,7 @@ test "worker calls: each call in a handle body is found, in order" {
     var buffer: [256]u8 = undefined;
     try std.testing.expectEqualStrings("charge_payment,send_order_email", test_worker_calls(
         \\export function handle(ctx: HandleContext, db: WriteDb, worker: Workers): string {
-        \\  db.execute("INSERT INTO orders (id) VALUES (?1)", [ctx.id]);
+        \\  db.execute("INSERT INTO orders (id) VALUES (?1)", [ctx.id], {});
         \\  worker.charge_payment(ctx.id, { amount: 5 });
         \\  if (ctx.data.email) worker.send_order_email (ctx.id, { email: ctx.data.email });
         \\  return "ok";
@@ -1788,7 +1788,7 @@ test "sql: SqlStringIterator extracts SQL from TS prefetch" {
 test "sql: SqlStringIterator extracts SQL from TS handle" {
     const content =
         \\export function handle(ctx, db) {
-        \\  db.execute("INSERT INTO products VALUES (?1, ?2)", [ctx.id, ctx.name]);
+        \\  db.execute("INSERT INTO products VALUES (?1, ?2)", [ctx.id, ctx.name], {});
         \\  return "ok";
         \\}
     ;
@@ -1818,7 +1818,7 @@ test "sql: SqlStringIterator scoped to function body" {
         \\  return { x: { sql: "SELECT 1", params: [], mode: "one" } };
         \\}
         \\export function handle(ctx, db) {
-        \\  db.execute("INSERT INTO t VALUES (?1)", [1]);
+        \\  db.execute("INSERT INTO t VALUES (?1)", [1], {});
         \\  return "ok";
         \\}
     ;
@@ -1861,7 +1861,7 @@ test "sql: braces inside strings don't break body scoping" {
         \\  return { x: { sql: "SELECT json_col FROM t WHERE data = '{}'", params: [], mode: "one" } };
         \\}
         \\export function handle(ctx, db) {
-        \\  db.execute("INSERT INTO t VALUES (?1)", [1]);
+        \\  db.execute("INSERT INTO t VALUES (?1)", [1], {});
         \\  return "ok";
         \\}
     ;
@@ -2129,7 +2129,7 @@ test "handle_may_write: a body that names neither db nor worker is a read" {
     // Only in a comment, only in a string, only as part of a longer name.
     try std.testing.expect(!test_handle_may_write(
         \\export function handle(ctx) {
-        \\  // db.execute("DELETE FROM items", []) was here; worker too; revoke
+        \\  // db.execute("DELETE FROM items", [], {}) was here; worker too; revoke
         \\  const dbname = "db"; const coworker = `worker`; const revoked = "revoke";
         \\  return dbname + coworker + revoked;
         \\}
@@ -2139,7 +2139,7 @@ test "handle_may_write: a body that names neither db nor worker is a read" {
 test "handle_may_write: naming db or worker is a write" {
     try std.testing.expect(test_handle_may_write(
         \\export function handle(ctx: HandleContext, db: WriteDb): string {
-        \\  db.execute("INSERT INTO items (id) VALUES (?1)", [ctx.id]);
+        \\  db.execute("INSERT INTO items (id) VALUES (?1)", [ctx.id], {});
         \\  return "ok";
         \\}
     , "//"));
@@ -2192,7 +2192,7 @@ test "registry_derive_mutations: root, body-less, worker, submitted and unscanne
         .{ .path = "list.ts", .code = "export function handle(_ctx) { return \"ok\"; }" },
         .{
             .path = "create.ts",
-            .code = "export function handle(ctx, db) { db.execute(\"X\", []); }",
+            .code = "export function handle(ctx, db) { db.execute(\"X\", [], {}); }",
         },
         // A submitted operation that happens not to write.
         .{ .path = "sent.ts", .code = "export function handle(ctx) { return \"ok\"; }" },
@@ -2366,7 +2366,7 @@ test "ts handle: a status returned as a bare string is extracted" {
         \\export function handle(ctx: HandleContext, db: WriteDb): string {
         \\  if (ctx.outcome !== "returned") return "failed";
         \\  if (!ctx.prefetched.item) return { status: "not_found" };
-        \\  db.execute("DELETE FROM items WHERE id = ?1", [ctx.id]);
+        \\  db.execute("DELETE FROM items WHERE id = ?1", [ctx.id], { rows: 1 });
         \\  return "archived";
         \\}
     ;

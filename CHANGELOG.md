@@ -38,6 +38,15 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     (`handle_left_out`) and shows the line: `export function handle(): string { return
     "ok"; }`. The generated table has no `handle: null` any more, and the SDK refuses one. A
     request whose handle was left out now runs one function that returns a word.
+  - Breaking: the rows a write changes are an option of the write,
+    `db.execute(sql, [...], { rows: 1 })`, or `{ rows: "any" }`. Before, they were said
+    after it, `.expectRows(1)`. Every write gives its options, last, `{}` when it has
+    nothing to say, as an `INSERT` of one row; `db.execute` returns nothing. The build
+    refuses `.expectRows` (`write_rows_after_call`) and options left out
+    (`write_rows_unstated` when the write can miss, `call_argument_left_out` when it
+    cannot), each with the line to write. The SDK refuses the same at the call, and an
+    option it does not know: `{ row: 1 }` would have checked nothing. What is sent to the
+    server is unchanged. A request pays one look at the options' words per write.
 
 - [#241](https://github.com/hireAlanAyala/kissly/pull/241)
 

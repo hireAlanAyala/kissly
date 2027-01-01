@@ -17,7 +17,7 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 export function handle(ctx: HandleContext, db: WriteDb): string {
   if (!ctx.prefetched.collection) return "not_found";
   if (!ctx.prefetched.collection.active) return "not_found";
-  db.execute("UPDATE collections SET active = ?2 WHERE id = ?1", [ctx.id, false]).expectRows(1);
+  db.execute("UPDATE collections SET active = ?2 WHERE id = ?1", [ctx.id, false], { rows: 1 });
   return "ok";
 }
 

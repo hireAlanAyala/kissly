@@ -82,7 +82,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   const id = ctx.random.id("code");
   const code = String(ctx.random.int("digits", 100_000_000)).padStart(8, "0");
   db.execute("INSERT INTO login_codes (id, email, visitor, code, sent_at, sent_us, mail) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'sending')",
-    [id, ctx.data.email, ctx.visitor, code, ctx.now, ctx.now_us]);
+    [id, ctx.data.email, ctx.visitor, code, ctx.now, ctx.now_us], {});
   worker.send_code(id, { email: ctx.data.email, code });
   return "ok";
 }
@@ -136,7 +136,7 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 
 // [handle] .code_sent
 export function handle(ctx: HandleContext, db: WriteDb): string {
-  db.execute("UPDATE login_codes SET mail = 'sent' WHERE id = ?1", [ctx.id]).expectRows("any");
+  db.execute("UPDATE login_codes SET mail = 'sent' WHERE id = ?1", [ctx.id], { rows: "any" });
   return "ok";
 }
 ```
@@ -175,14 +175,14 @@ export function handle(ctx: HandleContext, db: WriteDb) {
   if (!sent) return "code_wrong";
   if (ctx.now >= sent.sent_at + code_lasts_ms || sent.wrong >= wrong_max) return "code_over";
   if (ctx.data.code !== sent.code) {
-    db.execute("UPDATE login_codes SET wrong = wrong + 1 WHERE id = ?1", [sent.id]).expectRows(1);
+    db.execute("UPDATE login_codes SET wrong = wrong + 1 WHERE id = ?1", [sent.id], { rows: 1 });
     return { status: "code_wrong", keep: true };
   }
   // Used, and the ones before it with it.
-  db.execute("DELETE FROM login_codes WHERE email = ?1 AND visitor = ?2", [ctx.data.email, ctx.visitor]).expectRows("any");
+  db.execute("DELETE FROM login_codes WHERE email = ?1 AND visitor = ?2", [ctx.data.email, ctx.visitor], { rows: "any" });
   if (user) return { status: "ok", session: { signIn: user.user_id } };
   const user_id = ctx.random.id("user");
-  db.execute("INSERT INTO users (user_id, email) VALUES (?1, ?2)", [user_id, ctx.data.email]);
+  db.execute("INSERT INTO users (user_id, email) VALUES (?1, ?2)", [user_id, ctx.data.email], {});
   return { status: "ok", session: { signIn: user_id } };
 }
 
@@ -236,7 +236,7 @@ A row is needed for its code, and for the hour it is counted in. A
 ```ts
 // [handle] .purge_codes
 export function handle(ctx: HandleContext, db: WriteDb): string {
-  db.execute("DELETE FROM login_codes WHERE sent_at <= ?1", [ctx.now - 3_600_000]).expectRows("any");
+  db.execute("DELETE FROM login_codes WHERE sent_at <= ?1", [ctx.now - 3_600_000], { rows: "any" });
   return "ok";
 }
 ```

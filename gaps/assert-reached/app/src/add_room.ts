@@ -24,7 +24,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   if (hour_cents < 1 || hour_cents > 100000) return "price_wrong";
   if (capacity < 1 || capacity > 100) return "capacity_wrong";
   db.execute("INSERT INTO rooms (id, name, hour_cents, capacity) VALUES (?1, ?2, ?3, ?4)",
-    [ctx.id, name, hour_cents, capacity]).expectRows(1);
+    [ctx.id, name, hour_cents, capacity], { rows: 1 });
   return "ok";
 }
 

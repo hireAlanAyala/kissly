@@ -25,7 +25,7 @@ export function handle(ctx: HandleContext, db: WriteDb) {
   if (booking.refund_cents !== null) return "closed";
   const back = refund(booking, ctx.now);
   db.execute(`UPDATE bookings SET refund_cents = ?2
-    WHERE id = ?1`, [ctx.id, back]).expectRows(1);
+    WHERE id = ?1`, [ctx.id, back], { rows: 1 });
   return "ok";
 }
 

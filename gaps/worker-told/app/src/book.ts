@@ -24,7 +24,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   if (ctx.data.hours < 1 || ctx.data.hours > 4) return "hours_wrong";
   const total = ctx.data.hours * 1200;
   db.execute("INSERT INTO bookings (id, hours, total_cents, payment) VALUES (?1, ?2, ?3, 'charging')",
-    [ctx.id, ctx.data.hours, total]).expectRows(1);
+    [ctx.id, ctx.data.hours, total], { rows: 1 });
   worker.charge_card(ctx.id, { amount: total });
   return "ok";
 }

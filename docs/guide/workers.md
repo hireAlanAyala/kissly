@@ -19,7 +19,7 @@ import { worker } from "kissly";
 // [handle] .create_order
 export function handle(ctx: HandleContext, db: WriteDb): string {
   db.execute(`INSERT INTO orders (id, total_cents, payment_status, charge_key, asked_at)
-    VALUES (?1, ?2, 'charging', ?1, ?3)`, [ctx.id, total, ctx.now]);
+    VALUES (?1, ?2, 'charging', ?1, ?3)`, [ctx.id, total, ctx.now], {});
   worker.charge_payment(ctx.id, { amount: total, key: ctx.id });
   return "ok";
 }
@@ -56,7 +56,7 @@ export function handle(ctx: HandleContext, db: WriteDb) {
   // An answer nobody thought of is not a no.
   const payment = known[ctx.data.status] ?? "unknown";
   db.execute("UPDATE orders SET payment_status = ?2, charge_id = ?3 WHERE id = ?1",
-    [ctx.id, payment, ctx.data.charge_id]).expectRows(1);
+    [ctx.id, payment, ctx.data.charge_id], { rows: 1 });
   return payment === "unknown" ? { status: "not_known", keep: true } : "ok";
 }
 ```
@@ -71,7 +71,7 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 // [handle] .payment_failed
 export function handle(ctx: HandleContext, db: WriteDb): string {
   if (ctx.prefetched.order?.payment_status !== "charging") return "ignored";
-  db.execute("UPDATE orders SET payment_status = 'unknown' WHERE id = ?1", [ctx.id]).expectRows(1);
+  db.execute("UPDATE orders SET payment_status = 'unknown' WHERE id = ?1", [ctx.id], { rows: 1 });
   return "ok";
 }
 ```

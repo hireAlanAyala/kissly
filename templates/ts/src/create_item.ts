@@ -33,7 +33,8 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   db.execute(
     "INSERT OR IGNORE INTO items (id, name, created_at) VALUES (?1, ?2, ?3)",
     [ctx.id, ctx.data.name, ctx.now],
-  ).expectRows("any");
+    { rows: "any" },
+  );
   return "ok";
 }
 

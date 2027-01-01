@@ -109,7 +109,7 @@ const say_handlers =
     \\// [handle] .say
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
     \\  if (ctx.data.mode === "exit") process.kill(process.pid, "SIGKILL");
-    \\  db.execute("UPDATE items SET name = 'said' WHERE id = ?1", [ctx.id]).expectRows("any");
+    \\  db.execute("UPDATE items SET name = 'said' WHERE id = ?1", [ctx.id], { rows: "any" });
     \\  if (ctx.data.mode === "echo") worker.echo(ctx.id, {});
     \\  return "ok";
     \\}
@@ -154,7 +154,7 @@ const echo_handlers =
     \\// [handle] .echo_failed
     \\export function echo_failed(ctx: HandleContext, db: WriteDb): string {
     \\  if (!ctx.prefetched.item) return "missing";
-    \\  db.execute("UPDATE items SET name = 'late' WHERE id = ?1", [ctx.id]).expectRows(1);
+    \\  db.execute("UPDATE items SET name = 'late' WHERE id = ?1", [ctx.id], { rows: 1 });
     \\  return "ok";
     \\}
     \\

@@ -285,7 +285,7 @@ export function reads(ctx, db) { return {}; }
 
 // [handle] .save_item
 export function save(ctx, db) {
-  db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", [ctx.id, ctx.data.name]);
+  db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", [ctx.id, ctx.data.name], {});
   return "ok";
 }
 
@@ -348,7 +348,7 @@ export function ${prefix}Reads(ctx, db) { return {}; }
     [file]: unroutedSource("pair_left", "left") + unroutedSource("pair_right", "right") + `
 // [handle] .pair_left
 export function leftSave(ctx, db) {
-  db.execute("INSERT INTO notes (id) VALUES (?1)", [ctx.id]);
+  db.execute("INSERT INTO notes (id) VALUES (?1)", [ctx.id], {});
   return "ok";
 }
 
@@ -357,8 +357,8 @@ export function leftPage(ctx, page) { page.html("<p>left</p>", {}); }
 
 // [handle] .pair_right
 export function rightSave(ctx, db) {
-  db.execute("INSERT INTO notes (id) VALUES (?1)", [ctx.id]);
-  db.execute("INSERT INTO notes (id) VALUES (?1)", [ctx.id]);
+  db.execute("INSERT INTO notes (id) VALUES (?1)", [ctx.id], {});
+  db.execute("INSERT INTO notes (id) VALUES (?1)", [ctx.id], {});
   return "ok";
 }
 
@@ -401,7 +401,7 @@ export function reads(ctx, db) {
     "src/split_b.ts": `
 // [handle] .split_note
 export function save(ctx, db) {
-  db.execute("INSERT INTO notes (id) VALUES (?1)", [ctx.id]);
+  db.execute("INSERT INTO notes (id) VALUES (?1)", [ctx.id], {});
   return "ok";
 }
 
@@ -477,7 +477,7 @@ export function page(ctx, page) { page.html("ok", {}); }
     ]),
     "src/one.ts": unroutedSource("one", "one") + `
 // [handle] .one
-export function handle(ctx, db) { db.execute("INSERT INTO t (id) VALUES (?1)", [ctx.id]); return "ok"; }
+export function handle(ctx, db) { db.execute("INSERT INTO t (id) VALUES (?1)", [ctx.id], {}); return "ok"; }
 // [render] .one
 export function render(ctx, page) { page.html("<p>one</p>", {}); }
 `,
@@ -588,7 +588,7 @@ export function sentReads(ctx, db) {
 
 // [handle] .note_sent
 export function sentSave(ctx, db) {
-  db.execute("UPDATE notes SET sent = 1 WHERE id = ?1", [ctx.id]);
+  db.execute("UPDATE notes SET sent = 1 WHERE id = ?1", [ctx.id], { rows: 1 });
   return "ok";
 }
 
@@ -597,7 +597,7 @@ export function failedReads(ctx, db) { return {}; }
 
 // [handle] .note_failed
 export function failedSave(ctx, db) {
-  db.execute("UPDATE notes SET failed = ?2 WHERE id = ?1", [ctx.id, ctx.data.ended]);
+  db.execute("UPDATE notes SET failed = ?2 WHERE id = ?1", [ctx.id, ctx.data.ended], { rows: 1 });
   return "ok";
 }
 `,
@@ -654,7 +654,7 @@ export function failedSave(ctx, db) {
     [file]: unroutedSource("refund", "refund") + `
 // [handle] .refund
 export function save(ctx, db) {
-  db.execute("UPDATE r SET done = 1 WHERE id = ?1", [ctx.id]);
+  db.execute("UPDATE r SET done = 1 WHERE id = ?1", [ctx.id], { rows: 1 });
   return "ok";
 }
 // [render] .refund
@@ -699,7 +699,7 @@ export function failedSave(ctx, db) { return "ok"; }
 export function gather(ctx, db) { return {}; }
 
 // [handle] .sweep
-export function sweepAll(ctx, db) { db.execute("DELETE FROM codes WHERE expires < ?1", [ctx.now]); return "ok"; }
+export function sweepAll(ctx, db) { db.execute("DELETE FROM codes WHERE expires < ?1", [ctx.now], { rows: "any" }); return "ok"; }
 `,
   });
   const generated = await generate(project);

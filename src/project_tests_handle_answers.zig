@@ -45,7 +45,7 @@ const no_status_source = imports ++
     \\// [handle] .save_note
     \\export function handle(ctx: HandleContext, db: WriteDb): any {
     \\  if (ctx.now > 0) {
-    \\    db.execute("INSERT INTO items (id, name) VALUES (?1, 'note')", [ctx.id]);
+    \\    db.execute("INSERT INTO items (id, name) VALUES (?1, 'note')", [ctx.id], {});
     \\    return "ok";
     \\  }
     \\}
@@ -68,8 +68,30 @@ const answer_field_source = imports ++
     \\
     \\// [handle] .save_note
     \\export function handle(ctx: HandleContext, db: WriteDb): any {
-    \\  db.execute("INSERT INTO items (id, name) VALUES (?1, 'note')", [ctx.id]);
+    \\  db.execute("INSERT INTO items (id, name) VALUES (?1, 'note')", [ctx.id], {});
     \\  return { status: "ok", note: ctx.id };
+    \\}
+    \\
+    \\// [render] .save_note
+    \\export function render(_ctx: RenderContext, page: Page): void { page.html("saved", {}); }
+    \\
+;
+
+/// Says its write's rows after the call, as it once was (line 16).
+const rows_after_call_source = imports ++
+    \\// [route] .save_note
+    \\// match POST /note
+    \\export function route(req: RouteRequest): RouteResult | null {
+    \\  return { id: req.params.id, data: {} };
+    \\}
+    \\
+    \\// [prefetch] .save_note
+    \\export function prefetch() { return {}; }
+    \\
+    \\// [handle] .save_note
+    \\export function handle(ctx: HandleContext, db: any): string {
+    \\  db.execute("UPDATE items SET name = 'note' WHERE id = ?1", [ctx.id]).expectRows(1);
+    \\  return "ok";
     \\}
     \\
     \\// [render] .save_note
@@ -153,7 +175,7 @@ const answer_source = imports ++
     \\
     \\// [handle] .answer
     \\export function handle(ctx: HandleContext, db: WriteDb): any {
-    \\  db.execute("INSERT INTO items (id, name) VALUES (?1, 'answered')", [ctx.id]);
+    \\  db.execute("INSERT INTO items (id, name) VALUES (?1, 'answered')", [ctx.id], {});
     \\  return { status: "ok", ...ctx.data.said };
     \\}
     \\
@@ -214,6 +236,10 @@ test "scaffolded project: a handle that ends with no status, or a GET that write
     try project_tests.build_refused(shell, project, "src/note.ts", answer_field_source, .{
         .kind = "handle_answer_field_unknown",
         .place = "src/note.ts:17:26",
+    });
+    try project_tests.build_refused(shell, project, "src/note.ts", rows_after_call_source, .{
+        .kind = "write_rows_after_call",
+        .place = "src/note.ts:16:72",
     });
     try project_tests.build_refused(shell, project, "src/peek.ts", get_writes_source, .{
         .kind = "get_writes",

@@ -1323,8 +1323,9 @@ test "client_build cases: [edge] SQL with `<` in a project that writes the clien
     const source = signals_n ++ "export function render(ctx, db) {\n" ++
         "  const a = db.query(\"SELECT * FROM t WHERE a <\" + \" ?1\", [ctx.n]);\n" ++
         "  const b = db.queryAll(`SELECT * FROM t WHERE a <${ctx.limit} AND b<c`, []);\n" ++
-        "  db.execute(\"DELETE FROM t WHERE price<max\", [\"<\"]);\n" ++
-        "  db.execute(`UPDATE t SET a = 1 WHERE b <${ctx.n ? \"1\" : \"<\"}`, [1]);\n" ++
+        "  db.execute(\"DELETE FROM t WHERE price<max\", [\"<\"], { rows: 1 });\n" ++
+        "  db.execute(`UPDATE t SET a = 1 WHERE b <${ctx.n ? \"1\" : \"<\"}`, [1], " ++
+        "{ rows: 1 });\n" ++
         "  return `<p>{{n}}</p>`;\n" ++
         "}";
     const result = try built(&.{.{ .path = "handlers/x.ts", .content = source }}, &.{});

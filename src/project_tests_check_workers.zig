@@ -48,8 +48,8 @@ const pay =
     \\export function handle(ctx: HandleContext, db: WriteDb): string {
     \\  db.execute(
     \\    "INSERT OR IGNORE INTO items (id, name, created_at) VALUES (?1, 'paying', ?2)",
-    \\    [ctx.id, ctx.now],
-    \\  ).expectRows("any");
+    \\    [ctx.id, ctx.now], { rows: "any" },
+    \\  );
     \\  worker.charge(ctx.id, { cents: Number(ctx.data.cents) || 0 });
     \\  return "ok";
     \\}
@@ -82,7 +82,7 @@ const pay =
     \\
     \\// [handle] .charged
     \\export function charged(ctx: HandleContext, db: WriteDb): string {
-    \\  db.execute("UPDATE items SET name = 'paid' WHERE id = ?1", [ctx.id]).expectRows("any");
+    \\  db.execute("UPDATE items SET name = 'paid' WHERE id = ?1", [ctx.id], { rows: "any" });
     \\  return "ok";
     \\}
     \\
@@ -93,7 +93,7 @@ const pay =
     \\
     \\// [handle] .refused
     \\export function refused(ctx: HandleContext, db: WriteDb): string {
-    \\  db.execute("UPDATE items SET name = 'refused' WHERE id = ?1", [ctx.id]).expectRows("any");
+    \\  db.execute("UPDATE items SET name = 'refused' WHERE id = ?1", [ctx.id], { rows: "any" });
     \\  return "ok";
     \\}
     \\
@@ -104,7 +104,7 @@ const pay =
     \\
     \\// [handle] .charge_failed
     \\export function charge_failed(ctx: HandleContext, db: WriteDb): string {
-    \\  db.execute("UPDATE items SET name = 'unpaid' WHERE id = ?1", [ctx.id]).expectRows("any");
+    \\  db.execute("UPDATE items SET name = 'unpaid' WHERE id = ?1", [ctx.id], { rows: "any" });
     \\  return "ok";
     \\}
     \\

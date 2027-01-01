@@ -19,7 +19,7 @@ export function handle(ctx: HandleContext, db: WriteDb) {
   const photo = ctx.packs.photo;
   if (!photo || !photo.public || !["jpg", "png", "webp"].includes(photo.kind)) return "not_a_photo";
   if (ctx.prefetched.before) return "ok"; // The same call, arriving twice.
-  db.execute("INSERT INTO photos (id, photo, status) VALUES (?1, ?2, 'shrinking')", [ctx.id, photo.name]).expectRows(1);
+  db.execute("INSERT INTO photos (id, photo, status) VALUES (?1, ?2, 'shrinking')", [ctx.id, photo.name], { rows: 1 });
   worker.shrink_photo(ctx.id, { photo: photo.name });
   return "ok";
 }

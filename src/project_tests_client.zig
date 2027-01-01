@@ -256,8 +256,8 @@ const tally_source =
     \\
     \\// [handle] .add_tally
     \\export function add_handle(ctx: HandleContext, db: WriteDb): string {
-    \\  db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", [ctx.id, ctx.data.name])
-    \\    .expectRows(1);
+    \\  db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)",
+    \\      [ctx.id, ctx.data.name], { rows: 1 });
     \\  return "ok";
     \\}
     \\

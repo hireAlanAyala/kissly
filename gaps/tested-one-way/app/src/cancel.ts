@@ -29,7 +29,7 @@ export function handle(ctx: HandleContext, db: WriteDb): string {
   if (ctx.now >= booking.starts_at) return "started";
   const back = owed(booking, ctx.now);
   db.execute("UPDATE bookings SET state = 'cancelled', refund = 'asking', back_cents = ?2 WHERE id = ?1",
-    [ctx.id, back]).expectRows(1);
+    [ctx.id, back], { rows: 1 });
   worker.refund_card(ctx.id, { amount: back });
   return "ok";
 }

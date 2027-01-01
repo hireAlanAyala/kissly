@@ -17,7 +17,7 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 
 // [handle] .clear_done
 export function handle(ctx: HandleContext, db: WriteDb) {
-  db.execute("DELETE FROM tasks WHERE col = 'done'", []).expectRows("any");
+  db.execute("DELETE FROM tasks WHERE col = 'done'", [], { rows: "any" });
   return "ok";
 }
 

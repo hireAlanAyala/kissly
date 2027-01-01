@@ -26,8 +26,7 @@ export function handle(ctx: HandleContext, db: WriteDb) {
   if (ctx.prefetched.tasks.some((task: any) => task.id === ctx.id)) return "added_before";
   if (ctx.prefetched.tasks.length >= 100) return "too_many";
   db.execute(`INSERT INTO tasks (id, name, col, place) VALUES (?1, ?2, 'todo',
-    (SELECT coalesce(max(place), 0) + 1 FROM tasks))`, [ctx.id, ctx.data.name])
-    .expectRows(1);
+    (SELECT coalesce(max(place), 0) + 1 FROM tasks))`, [ctx.id, ctx.data.name], { rows: 1 });
   return "ok";
 }
 

@@ -17,6 +17,7 @@ export type {
   PrefetchDb,
   HandleContext,
   WriteDb,
+  WriteOptions,
   Workers,
   Actions,
   WorkerContext,

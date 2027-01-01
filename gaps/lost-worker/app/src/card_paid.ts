@@ -8,6 +8,6 @@ export function prefetch(ctx: PrefetchContext, db: PrefetchDb) {
 // [handle] .card_paid
 export function handle(ctx: HandleContext, db: WriteDb): string {
   if (!ctx.prefetched.payment || ctx.prefetched.payment.state === "paid") return "ok";
-  db.execute("UPDATE payments SET state = 'paid' WHERE id = ?1", [ctx.id]).expectRows(1);
+  db.execute("UPDATE payments SET state = 'paid' WHERE id = ?1", [ctx.id], { rows: 1 });
   return "ok";
 }

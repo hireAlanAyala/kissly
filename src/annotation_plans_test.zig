@@ -487,10 +487,10 @@ const handlers =
     \\}
     \\// [handle] .buy
     \\export function handle(ctx, db) {
-    \\  db.execute("INSERT INTO notes VALUES (?1, 'bought')", [ctx.id]).expectRows(1);
+    \\  db.execute("INSERT INTO notes VALUES (?1, 'bought')", [ctx.id], { rows: 1 });
     \\  if (/"/.test(ctx.id)) {
-    \\    db.execute("UPDATE orders SET total = 1 WHERE id = ?1", [ctx.id]).expectRows(1);
-    \\    db.execute("UPDATE orders SET total = 2 WHERE user_id = ?1", [ctx.user]);
+    \\    db.execute("UPDATE orders SET total = 1 WHERE id = ?1", [ctx.id], { rows: 1 });
+    \\    db.execute("UPDATE orders SET total = 2 WHERE user_id = ?1", [ctx.user], { rows: "any" });
     \\  }
     \\  return "ok";
     \\}
