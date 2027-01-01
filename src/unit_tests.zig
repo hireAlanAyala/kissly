@@ -265,6 +265,7 @@ comptime {
     _ = @import("check_before.zig");
     _ = @import("check_play.zig");
     _ = @import("check_kept.zig");
+    _ = @import("check_made.zig");
     _ = @import("check_refusal_examples.zig");
     _ = @import("check_packs.zig");
     _ = @import("check_page.zig");

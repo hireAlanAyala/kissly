@@ -6,6 +6,14 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#276](https://github.com/hireAlanAyala/kissly/pull/276)
+
+  `kissly check` and `kissly repl` make a project's database once, and begin each test with a
+  copy of it. Each test made it anew before, and once more for `audit.txt`, and a schema of twice
+  the tables took four times as long to make. What a server's start reads to see that nobody
+  changed the tables now takes one look at them, not one for each table. Tests that begin from
+  kept rows are given copies too: the later migrations run on a kept file's rows once.
+
 - [#274](https://github.com/hireAlanAyala/kissly/pull/274)
 
   Two statements in one call are refused when they run too, and not only by the build. SQLite

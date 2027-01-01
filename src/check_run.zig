@@ -32,6 +32,7 @@ const App = @import("app.zig");
 const auth = @import("dte/auth.zig");
 const authorizer = @import("dte/authorizer.zig");
 const check_failure = @import("check_failure.zig");
+const check_made = @import("check_made.zig");
 const check_packs = @import("check_packs.zig");
 const check_page = @import("check_page.zig");
 const check_pages = @import("check_pages.zig");
@@ -43,7 +44,6 @@ const checksum = @import("dte/checksum.zig").checksum;
 const constants = @import("dte/constants.zig");
 const failure_record = @import("dte/failure_record.zig");
 const failures_command = @import("failures_command.zig");
-const migrations = @import("dte/migrations.zig");
 const pack_name = @import("dte/pack_name.zig");
 const protocol = @import("dte/protocol.zig");
 const replay = @import("replay_command.zig");
@@ -190,10 +190,9 @@ pub const Setup = struct {
     /// The process of the pages a test opens (`check_pages.zig`); none,
     /// and no test here opens one.
     pages: ?*check_pages.Process = null,
-    /// The rows the test begins from (`from`), held to the project
-    /// before (`check_kept.zig`); none, and it begins with what the
-    /// migrations make.
-    kept: ?*const migrations.Kept = null,
+    /// What the database begins as: what the migrations make, or with
+    /// the kept rows the test begins from (`from`, `check_kept.zig`).
+    made: *const check_made.Made,
     /// `repl` (`repl.zig`), which goes on after a step whose
     /// expectation does not hold: an end of a worker whose `given` is not
     /// what the worker was told is played all the same, so that the step
@@ -278,7 +277,7 @@ pub const Play = struct {
         if (setup.expects) assert(written.steps.len > 0);
         assert(setup.handlers_started != null or setup.handlers_kept != null);
         // Pair: a test's `from` and the rows its run is given.
-        assert((written.from != null) == (setup.kept != null));
+        assert((written.from != null) == setup.made.kept);
         const sim = setup.sim;
         play.setup = setup;
         play.driver = .{ .calls = setup.calls };
@@ -296,7 +295,7 @@ pub const Play = struct {
             .handlers = setup.handlers,
             .workers = if (App.has_workers) constants.worker_processes_max else 0,
             .ticks_stand = true,
-            .kept = setup.kept,
+            .made = setup.made,
         });
         sim.handlers_started = setup.handlers_started;
         sim.handlers_kept = setup.handlers_kept;
