@@ -23,7 +23,8 @@
       "cases": [
         "values/[]/hex",
         "sources/[]/hex",
-        "lists/[]/hex"
+        "lists/[]/hex",
+        "booleans/[]/hex"
       ]
     },
     {
