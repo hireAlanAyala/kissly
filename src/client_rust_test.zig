@@ -369,7 +369,7 @@ test "client_rust: no word of a Rust page's errors is another language's" {
         const client = std.mem.startsWith(u8, name, "client_") or
             std.mem.startsWith(u8, name, "asset_");
         if (!client or another_language(kind)) continue;
-        const text = diagnostic.text_of_rust(kind);
+        const text = diagnostic.text_in(.rust, kind);
         for ([_][]const u8{ text.title, text.label, text.why, text.help }) |words| {
             for ([_][]const u8{
                 "${",       "TypeScript",       "npx",  "value(...)", "allocPrint",

@@ -62,7 +62,7 @@ pub mod todos {
             Status::Ok => html!["<p>Added ", ctx.data.title, ".</p>"],
             Status::Taken => html!["<p>Already on your list.</p>"],
         };
-        page.html(said, Place::default());
+        page.html(said, Place::Ids);
     }
 
     #[doc(hidden)]
@@ -345,7 +345,7 @@ pub mod stock {
     // [render] .stock
     pub fn render(ctx: &LiveRenderCtx<NoData, Prefetched, Status>, page: &mut Page) {
         let count = ctx.prefetched.item.as_ref().map_or(0, |item| item.count);
-        page.html(html!["<p id=\"stock\">", count, " left</p>"], Place::default());
+        page.html(html!["<p id=\"stock\">", count, " left</p>"], Place::Ids);
     }
 
     #[doc(hidden)]

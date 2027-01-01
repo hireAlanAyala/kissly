@@ -301,7 +301,17 @@ check("parameters follow one another",
     check(`list vector: ${row.name}`, written([text], 4096) === row.hex);
     rows += 1;
   }
-  check("every vector row read", rows >= 30, String(rows));
+  // A row gives a boolean column's integer, which is JavaScript's own to
+  // test: the cell's value is what is held here, and not `boolean`.
+  for (const row of vectors.booleans) {
+    const bytes = new Uint8Array(Buffer.from("000100017600000001" + row.hex, "hex"));
+    const { result, offset } = readRowSet(new DataView(bytes.buffer), 0);
+    check(`boolean vector: ${row.name}`,
+      offset === bytes.length && result.rows[0].v === given(row.value)?.value,
+      String(result.rows[0].v));
+    rows += 1;
+  }
+  check("every vector row read", rows >= 38, String(rows));
 }
 
 if (failed > 0) {

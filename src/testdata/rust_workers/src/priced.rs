@@ -18,6 +18,7 @@ pub struct Prefetched {
 pub enum Status {
     Ok,
     AlreadyPriced,
+    ItemGone,
 }
 
 // [prefetch] .priced
@@ -29,13 +30,17 @@ pub fn prefetch(ctx: &PrefetchCtx<Priced>, db: &mut PrefetchDb) -> Prefetched {
 
 // [handle] .priced
 pub fn handle(ctx: &HandleCtx<Priced, Prefetched>, db: &mut WriteDb) -> Submitted<Status> {
+    if ctx.data.name.is_empty() {
+        return Submitted::new(Status::ItemGone);
+    }
     if let Some(existing) = &ctx.prefetched.existing {
         assert!(existing.cents > 0);
         return Submitted::new(Status::AlreadyPriced);
     }
+    let id = ctx.id.expect("the worker names an id");
     db.execute(
         "INSERT INTO prices (id, cents, words) VALUES (?1, ?2, ?3)",
-        params![ctx.id, ctx.data.cents, ctx.data.name],
+        params![id, ctx.data.cents, ctx.data.name],
         Written::default(),
     );
     Submitted::new(Status::Ok)

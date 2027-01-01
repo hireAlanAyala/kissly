@@ -322,6 +322,7 @@ test "copied path: the compiler's and a stack's, as the developer has them" {
             "  b: src/b/c.zig:1:1\nsrc/d.zig",
         },
         .{ "/cache//////o/" ++ hash ++ "/src/a.zig:1:2", "src/a.zig:1:2" },
+        .{ copy ++ "plugins/login/a.zig:3:7: error: x", "plugins/login/a.zig:3:7: error: x" },
         // Not an action's: as they are.
         .{ copy ++ "options.zig", copy ++ "options.zig" },
         .{ "/o/src/a.zig /o/" ++ hash, "/o/src/a.zig /o/" ++ hash },

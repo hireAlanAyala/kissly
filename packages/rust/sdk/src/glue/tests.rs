@@ -82,7 +82,7 @@ fn render(ctx: &RenderCtx<AddTodo, Prefetched, Status>, page: &mut Page) {
         Status::Ok => html!["<p>Added ", ctx.data.title, ".</p>"],
         Status::Taken => html!["<p>Already on your list.</p>"],
     };
-    page.html(said, Place::default());
+    page.html(said, Place::Ids);
 }
 
 // Its glue, as the build writes it.
@@ -333,7 +333,7 @@ fn answers_render(ctx: &RenderCtx<AddTodo, Prefetched, Status>, page: &mut Page)
         !["write_refuse", "ok_keep"].contains(&title),
         "{title}: rendered"
     );
-    page.html(html!["<p>", title, "</p>"], Place::default());
+    page.html(html!["<p>", title, "</p>"], Place::Ids);
 }
 
 fn answers(call: &mut Call<'_>) {
@@ -432,7 +432,7 @@ fn live_render(ctx: &LiveRenderCtx<NoData, Counted, Status>, page: &mut Page) {
         .count
         .as_ref()
         .map_or(-1, |count| count.count);
-    page.html(html!["<p id=\"n\">", count, "</p>"], Place::default());
+    page.html(html!["<p id=\"n\">", count, "</p>"], Place::Ids);
 }
 impl Row for Count {
     fn read(c: &mut Cells<'_, '_>) -> Result<Count, ReadError> {

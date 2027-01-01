@@ -23,7 +23,13 @@ pub fn price_item(ctx: &WorkerCtx<Price>, db: &mut WorkerDb) -> Named {
     let found = db.query::<ItemRow>("SELECT name FROM items WHERE id = ?1", params![ctx.id]);
     let item = match found {
         Ok(Some(item)) => item,
-        Ok(None) | Err(QueryError::Stopped) => return Named::none(),
+        // The item is gone: the action is told so, by a price of no name.
+        Ok(None) => {
+            let gone = Priced { cents: 0, name: String::new() };
+            return Named::action(action::priced, ctx.id, gone);
+        }
+        // The server stopped the run: nothing it names is taken.
+        Err(QueryError::Stopped) => return Named::none(),
         Err(QueryError::Failed(why)) => panic!("{why}"),
     };
     assert!(item.name.len() as i64 == ctx.data.length);

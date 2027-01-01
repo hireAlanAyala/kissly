@@ -124,6 +124,7 @@ const agents_words = [_]struct { text: []const u8, file: []const u8, code: []con
     .{ .text = "`.test`", .file = "src/cli_arguments.zig", .code = ".test" },
     .{ .text = "`src/<name>.ts`", .file = "cli.zig", .code = "actions_dir = \"src\"" },
     .{ .text = "`src/<name>.zig`", .file = "cli.zig", .code = "actions_dir = \"src\"" },
+    .{ .text = "`plugins/<name>/`", .file = "cli.zig", .code = "plugins_dir = \"plugins\"" },
     .{ .text = "`framework/`", .file = "templates/ts/dot-gitignore", .code = "\n/framework/\n" },
     .{
         .text = "`framework/guide/`",

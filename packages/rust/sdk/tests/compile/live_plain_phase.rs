@@ -9,7 +9,7 @@ pub fn route(_: &Request) -> Option<NoData> {
 pub fn prefetch(_: &LivePrefetchCtx<NoData>, _: &mut PrefetchDb) {}
 pub fn handle(_: &LiveHandleCtx<NoData, ()>) {}
 pub fn render(ctx: &RenderCtx<NoData, (), ()>, page: &mut Page) {
-    page.html(html!["<p>", ctx.now, "</p>"], Place::default());
+    page.html(html!["<p>", ctx.now, "</p>"], Place::Ids);
 }
 
 pub fn run(call: &mut Call, glue: &Glue<NoData, (), ()>) {

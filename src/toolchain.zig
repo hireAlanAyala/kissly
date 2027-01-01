@@ -25,10 +25,10 @@ const builtin = @import("builtin");
 const product = @import("product.zig");
 const command_error = @import("command_error.zig");
 const assert = std.debug.assert;
+const compiler_said = @import("compiler_said.zig");
+const compiler_said_rust = @import("compiler_said_rust.zig");
 
 const XzStreamType = @import("xz_stream.zig").XzStreamType;
-
-const stdx = @import("stdx");
 
 const log = std.log.scoped(.toolchain);
 
@@ -544,18 +544,27 @@ pub fn server_build(arena: std.mem.Allocator, options: struct {
     if (options.actions) |folder| {
         assert(std.fs.path.isAbsolute(folder));
         try argv.append(arena, try std.fmt.allocPrint(arena, "-Dactions={s}", .{folder}));
-        // What it says goes through this process, so it sees no terminal.
-        if (std.io.getStdErr().isTty()) try argv.appendSlice(arena, &.{ "--color", "on" });
     }
     if (options.actions_rust) |package| {
         assert(std.fs.path.isAbsolute(package));
         try argv.append(arena, try std.fmt.allocPrint(arena, "-Dactions-rust={s}", .{package}));
     }
+    // What the compiler of the actions says goes through this process, so
+    // it sees no terminal.
+    const filtered = options.actions != null or options.actions_rust != null;
+    const coloured = filtered and std.io.getStdErr().isTty();
+    if (coloured) try argv.appendSlice(arena, &.{ "--color", "on" });
     var child = std.process.Child.init(argv.items, arena);
+    var environment: std.process.EnvMap = undefined;
+    if (coloured and options.actions_rust != null) {
+        environment = try std.process.getEnvMap(arena);
+        try environment.put("CARGO_TERM_COLOR", "always");
+        child.env_map = &environment;
+    }
     child.stdin_behavior = .Ignore;
     child.stdout_behavior = .Inherit;
-    child.stderr_behavior = if (options.actions == null) .Inherit else .Pipe;
-    const term = compiler_wait(arena, &child) catch |err| {
+    child.stderr_behavior = if (filtered) .Pipe else .Inherit;
+    const term = compiler_wait(arena, &child, options.actions_rust) catch |err| {
         log.err("could not run the compiler {s}: {s}", .{ options.zig_exe, @errorName(err) });
         return error.CompilerDidNotRun;
     };
@@ -565,30 +574,54 @@ pub fn server_build(arena: std.mem.Allocator, options: struct {
     }
 }
 
-/// Run it to its end. What it says of an action names the developer's own
-/// file, and not the copy that was compiled.
-fn compiler_wait(arena: std.mem.Allocator, child: *std.process.Child) !std.process.Child.Term {
+/// Run it to its end. What it says of an action is the developer's to read
+/// (`compiler_said.zig`; `compiler_said_rust.zig` for the package of a
+/// project in Rust).
+fn compiler_wait(
+    arena: std.mem.Allocator,
+    child: *std.process.Child,
+    actions_rust: ?[]const u8,
+) !std.process.Child.Term {
+    if (child.stderr_behavior != .Pipe) return child.spawnAndWait();
+    const package = actions_rust orelse {
+        var filter: compiler_said.Filter = .{ .arena = arena };
+        return compiler_filtered_wait(arena, child, &filter);
+    };
+    var folder = try std.fs.openDirAbsolute(package, .{});
+    defer folder.close();
+
+    var filter: compiler_said_rust.Filter = .init(arena, folder);
+    return compiler_filtered_wait(arena, child, &filter);
+}
+
+fn compiler_filtered_wait(
+    arena: std.mem.Allocator,
+    child: *std.process.Child,
+    filter: anytype,
+) !std.process.Child.Term {
     try child.spawn();
-    if (child.stderr) |said| {
-        const stderr = std.io.getStdErr().writer();
-        var line: std.ArrayListUnmanaged(u8) = .empty;
-        var buffer: [16 * 1024]u8 = undefined;
-        while (true) {
-            const size = said.read(&buffer) catch break;
-            try line.appendSlice(arena, buffer[0..size]);
-            // Whole lines, as they come, and at the end what is left.
-            const end = if (size == 0)
-                line.items.len
-            else if (std.mem.lastIndexOfScalar(u8, line.items, '\n')) |last|
-                last + 1
-            else
-                continue;
-            stdx.copied_path.write(stderr, line.items[0..end]) catch {};
-            line.replaceRangeAssumeCapacity(0, end, "");
-            if (size == 0) break;
-        }
+    const said = child.stderr.?;
+    const stderr = std.io.getStdErr().writer();
+    var line: std.ArrayListUnmanaged(u8) = .empty;
+    var buffer: [16 * 1024]u8 = undefined;
+    while (true) {
+        const size = said.read(&buffer) catch break;
+        try line.appendSlice(arena, buffer[0..size]);
+        // Whole lines, as they come, and at the end what is left.
+        const end = if (size == 0)
+            line.items.len
+        else if (std.mem.lastIndexOfScalar(u8, line.items, '\n')) |last|
+            last + 1
+        else
+            continue;
+        filter.lines(stderr, line.items[0..end]) catch {};
+        line.replaceRangeAssumeCapacity(0, end, "");
+        if (size == 0) break;
     }
-    return child.wait();
+    const term = try child.wait();
+    const failed = term != .Exited or term.Exited != 0;
+    filter.end(stderr, failed) catch {};
+    return term;
 }
 
 // =====================================================================

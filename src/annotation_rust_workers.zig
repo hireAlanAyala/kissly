@@ -40,14 +40,6 @@ const Error = error{OutOfMemory};
 pub const worker_module = body_checks.primitive_worker;
 pub const action_module = body_checks.primitive_operation;
 
-fn span_of(file: *const File, range: Range) Span {
-    assert(range.start < range.end);
-    return .{
-        .start = file.tokens[range.start].start,
-        .end = file.tokens[range.end - 1].end,
-    };
-}
-
 /// Whether the token at `at` names the module `module` of the program's
 /// root in a path, `worker::` or `crate::worker::`, and not a member of
 /// something else.
@@ -115,7 +107,7 @@ pub fn uses_check(
             continue;
         const unknown = kind == .worker_not_declared;
         const whole: Range = .{ .start = at, .end = if (named) at + 3 else at + 2 };
-        const span = span_of(&file, if (unknown) .{ .start = at + 2, .end = at + 3 } else whole);
+        const span = file.span_of(if (unknown) .{ .start = at + 2, .end = at + 3 } else whole);
         diagnostics.add(diagnostic.make(kind, file_index, span, .{
             .annotation = body_checks.annotation_around(code.path, annotations, span.start),
             .name = if (unknown) name else "",
@@ -149,7 +141,7 @@ fn use_check(
             end = if (file.is(end, "{")) file.close_of(end, item) else end + 1;
         }
         const kind: diagnostic.Kind = if (starts) .worker_not_called else .action_not_called;
-        const span = span_of(file, .{ .start = at, .end = end });
+        const span = file.span_of(.{ .start = at, .end = end });
         diagnostics.add(diagnostic.make(kind, file_index, span, .{ .annotation = null }));
     }
 }
@@ -203,7 +195,7 @@ pub fn actions_named(
         const at: u32 = @intCast(index);
         if (!module_named(&file, at, action_module)) continue;
         if (at + 2 >= body.end or file.tokens[at + 2].tag != .name) continue;
-        const name = span_of(&file, .{ .start = at + 2, .end = at + 3 });
+        const name = file.span_of(.{ .start = at + 2, .end = at + 3 });
         for (names.items) |known| {
             if (std.mem.eql(u8, known.text(source), name.text(source))) break;
         } else try names.append(name);
@@ -285,7 +277,7 @@ pub fn reads_check(
             if (sql.statement_read(text).verb == .select) continue else .worker_sql_not_select
         else
             .worker_sql_not_literal;
-        diagnostics.add(diagnostic.make(kind, worker.file_index, span_of(&file, argument), .{
+        diagnostics.add(diagnostic.make(kind, worker.file_index, file.span_of(argument), .{
             .annotation = worker.span,
         }));
     }

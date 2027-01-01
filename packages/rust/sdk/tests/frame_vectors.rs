@@ -489,7 +489,7 @@ fn page_write(frame: &Fields, page: &mut Page) {
         let (selector, markup) = text.split_once('\n').unwrap_or((&text, ""));
         let place = match kind.expect("a kind") {
             ItemKind::Html => {
-                page.html(Html::trusted(text), Place::default());
+                page.html(Html::trusted(text), Place::Ids);
                 continue;
             }
             ItemKind::Append => Place::Append(selector),
@@ -561,7 +561,7 @@ fn items_of(frame: &Fields) -> Vec<(ItemKind, String)> {
     page_read(|page| page_write(frame, page)).unwrap()
 }
 
-/// Owed: the SDK has no `pack.delete` yet, and writes that it deletes
+/// Owed: the SDK has no `packDelete` yet, and writes that it deletes
 /// none. The frame's deletes, from its fields, in the place of that.
 fn deletes_splice(frame: &Fields, out: &mut Vec<u8>) {
     let count = u8::try_from(frame.int("handle.delete_count")).unwrap();

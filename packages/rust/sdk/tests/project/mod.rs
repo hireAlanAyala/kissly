@@ -205,7 +205,7 @@ fn place_render(ctx: &RenderCtx<PlaceOrder, Prefetched, Status>, page: &mut Page
         ],
         Status::Taken => html!["<p>Taken.</p>"],
     };
-    page.html(said, Place::default());
+    page.html(said, Place::Ids);
 }
 
 fn line_read(o: &mut Object) -> Result<Line, ReadError> {
@@ -344,7 +344,7 @@ fn quote_handle(_: &HandleCtx<NoData, NoRows>, _: &mut WriteDb) -> Status {
     Status::Ok
 }
 fn quote_render(_: &RenderCtx<NoData, NoRows, Status>, page: &mut Page) {
-    page.html(html!["<p>A quote.</p>"], Place::default());
+    page.html(html!["<p>A quote.</p>"], Place::Ids);
 }
 pub struct NoRows;
 fn no_rows(_: &mut Sets) -> Result<NoRows, ReadError> {

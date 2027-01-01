@@ -45,7 +45,7 @@ error[folder_unmade]: the folder {s} could not be made
   = help: give a name in a folder that you may write in
 
 error[language_missing]: `new` needs the one language that the project is written in
-  = help: write `kissly new --ts {s}`, or `kissly new --zig {s}` or `kissly new --rust {s}`, which are working and not official
+  = help: write `kissly new --ts {s}`, or with another of <NewArgs.languages_named>: `kissly new --help` says what each is
 
 error[folder_not_writable]: the build cannot write in framework/, or operations.json
   = cause: {s}
@@ -167,6 +167,44 @@ error[src_outside]: the folder of actions, {s}, is not one of the project's
   = why: the build copies it to {s}/ to rewrite its pages, and runs the copy
   = help: give the folder that holds the actions, such as `src/`: inside the project, and not in framework/
 
+# src/annotation_folders.zig
+
+error[src_is_file]: {s} is a file, and the folder of actions is asked for
+  = help: give the folder it is in
+
+error[plugins_application]: {s}/{s}:{d}: a plugin in an application that is not written in Zig
+  = why: a plugin's actions run in the program of the application's own, which is one language's: only an application in Zig can hold one so far
+  = help: take {s}/ out, and write what it does in src/, in your application's language
+
+error[file_name]: {s}/{}: a file's name has the character `{}` in it
+  = help: letters, digits, `.`, `_` and `-`
+
+error[folder_unread]: the folder {s}/{s} cannot be read
+  = cause: {s}
+  = help: `ls -ld` says whose it is: let your user read it
+
+error[annotation_unread]: {s}/{s}:{d}: an annotation in a file the build does not read
+  = help: name the file `{s}.ts`; a page is text in backticks, not JSX
+
+error[plugin_language]: {s}/{s}:{d}: an action of a plugin that is not written in Zig
+  = why: plugins are written in one language, so that people can pass them on
+  = help: write it in Zig
+
+error[file_large]: {s} is larger than {d} KiB, the most a file under {s} may be
+  = help: move some of its actions to a file of their own, and data to the database, or read it in a [worker]
+
+error[file_unread]: {s} cannot be read
+  = cause: {s}
+  = help: `ls -l` says whose it is: let your user read it
+
+error[files_many]: there are more than {d} files of actions, up to those in {s}
+  = why: the build reads each of them, and no more than that
+  = help: put several actions of one subject into a file
+
+error[folder_unread]: the folder {s} cannot be opened
+  = cause: {s}
+  = help: `ls -ld` says whose it is: let your user read it
+
 # src/annotation_scanner.zig
 
 error[flags_apart]: --project-zig and --manifest are written together
@@ -176,34 +214,6 @@ error[flags_apart]: --project-zig and --manifest are written together
 error[flags_apart]: --actions-zig needs --project-zig and --zig=process
   = why: it is the table of a Zig sidecar, of one build with its server
   = help: give the three, or not this one
-
-error[src_is_file]: {s} is a file, and the folder of actions is asked for
-  = help: give the folder it is in
-
-error[folder_unread]: the folder {s} cannot be opened
-  = cause: {s}
-  = help: `ls -ld` says whose it is: let your user read it
-
-error[folder_unread]: the folder {s}/{s} cannot be read
-  = cause: {s}
-  = help: `ls -ld` says whose it is: let your user read it
-
-error[annotation_unread]: {s}/{s}:{d}: an annotation in a file the build does not read
-  = help: name the file `{s}.ts`; a page is text in backticks, not JSX
-
-error[file_name]: {s}/{}: a file's name has the character `{}` in it
-  = help: letters, digits, `.`, `_` and `-`
-
-error[file_large]: {s} is larger than {d} KiB, the most a file under {s} may be
-  = help: move some of its actions to a file of their own, and data to the database, or read it in a [worker]
-
-error[file_unread]: {s} cannot be read
-  = cause: {s}
-  = help: `ls -l` says whose it is: let your user read it
-
-error[files_many]: there are more than {d} files of actions in {s}
-  = why: the build reads each of them, and no more than that
-  = help: put several actions of one subject into a file
 
 error[flags_apart]: --project-zig needs --registry
   = why: the actions' numbers in it are the registry's
@@ -503,6 +513,12 @@ error[pages_uninstalled]: <title>  = cause: there is no `npm` here
 <rest>
 error[pages_uninstalled]: <title>  = cause: `npm ci` ended with code {d}, and said why above
 <rest>
+# src/check_play.zig
+
+error[list_twice]: {s} and {s} have one name
+  = why: a test plays a list by its name, `ann plays {s}`, and it would play either
+  = help: name a plugin's list with the plugin's name first, `{s}_{s}.steps`, there and in the tests that play it
+
 # src/check_random.zig
 
 error[random_failed]: the random requests could not be sent
@@ -1234,6 +1250,14 @@ error[setting_form]: a line is not `key = value`: `{s}`
   = help: begin it with the key, in the first column, or with `#` for a comment
 
 # src/project_tools.zig
+
+error[rust_missing]: there is no `{s}` here to compile the project's actions with
+  = why: a Rust project's actions are compiled by Rust's own compiler, which `kissly` does not bring
+  = help: install Rust 1.{d} or later (https://rustup.rs), or open the terminal where it is installed
+
+error[rust_old]: Rust {s} is too old
+  = why: the project's actions are compiled by Rust 1.{d} or later
+  = help: `rustup update stable`, or switch to a newer one: `rustc --version` says which one this terminal has
 
 error[node_missing]: there is no `node` here to run the handlers with
   = why: a TypeScript project's handlers run in Node.js

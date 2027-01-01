@@ -90,5 +90,5 @@ async function add() {
         item_list(&items),
         "\n</body>\n</html>"
     ];
-    page.html(document, Place::default());
+    page.html(document, Place::Ids);
 }

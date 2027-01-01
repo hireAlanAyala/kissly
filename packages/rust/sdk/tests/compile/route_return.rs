@@ -11,7 +11,7 @@ pub fn route(_: &Request) -> Option<String> {
 pub fn prefetch(_: &PrefetchCtx<AddTodo>, _: &mut PrefetchDb) {}
 pub fn handle(_: &HandleCtx<AddTodo, ()>, _: &mut WriteDb) {}
 pub fn render(_: &RenderCtx<AddTodo, (), ()>, page: &mut Page) {
-    page.html(html!["<p>x</p>"], Place::default());
+    page.html(html!["<p>x</p>"], Place::Ids);
 }
 
 pub fn run(call: &mut Call, glue: &Glue<AddTodo, (), ()>) {

@@ -9,7 +9,7 @@ struct ItemRow {
     price_cents: u32,
     #[allow(dead_code)]
     weight: Option<f64>,
-    sold_out: i64,
+    sold_out: bool,
 }
 
 pub struct Prefetched {
@@ -48,9 +48,9 @@ pub fn handle(ctx: &HandleCtx<NoData, Prefetched>, _: &mut WriteDb) -> Status {
 // [render] .get_item
 pub fn render(ctx: &RenderCtx<NoData, Prefetched, Status>, page: &mut Page) {
     let markup = match (&ctx.status, &ctx.prefetched.item) {
-        (Status::Ok, Some(item)) if item.sold_out != 0 => html!["<p>Sold out</p>"],
+        (Status::Ok, Some(item)) if item.sold_out => html!["<p>Sold out</p>"],
         (Status::Ok, _) => html!["<p>For sale</p>"],
         (Status::NotFound, _) => html!["<p>That item is not there.</p>"],
     };
-    page.html(markup, Place::default());
+    page.html(markup, Place::Ids);
 }

@@ -55,5 +55,5 @@ pub fn render(ctx: &RenderCtx<NoData, Prefetched, Status>, page: &mut Page) {
         ],
         None => html!["<p id=\"price\">none swept=", swept, "</p>"],
     };
-    page.html(markup, Place::default());
+    page.html(markup, Place::Ids);
 }

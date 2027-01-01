@@ -54,7 +54,7 @@ pub fn handle(ctx: &HandleCtx<Silence, Prefetched>, db: &mut WriteDb) -> Status 
     db.execute(
         "INSERT INTO notes (id, visitor, name, pinned, parent, added_at) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![ctx.random.id("note"), ctx.visitor, ctx.data.text, 0, None::<Id>, ctx.now],
+        params![ctx.random.id("note"), ctx.visitor, ctx.data.text, false, None::<Id>, ctx.now],
         Written::default(),
     );
     // No path through this handle ends with no status, and none gives back
@@ -71,7 +71,7 @@ pub fn render(ctx: &RenderCtx<Silence, Prefetched, Status>, page: &mut Page) {
             if ctx.data.at == "render" {
                 return;
             }
-            page.html(html!["<p>", ctx.data.text, "</p>"], Place::default());
+            page.html(html!["<p>", ctx.data.text, "</p>"], Place::Ids);
         }
     }
 }

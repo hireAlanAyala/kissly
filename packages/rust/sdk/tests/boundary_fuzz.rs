@@ -539,7 +539,7 @@ impl PageCall {
     fn write(&self, page: &mut Page) {
         match self {
             PageCall::Html(markup) => {
-                page.html(Html::trusted(markup.clone()), Place::default());
+                page.html(Html::trusted(markup.clone()), Place::Ids);
             }
             PageCall::Placed(kind, selector, markup) => {
                 let place = match kind {

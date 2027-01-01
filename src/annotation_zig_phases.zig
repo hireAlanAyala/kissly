@@ -116,6 +116,8 @@ pub fn uses_check(
             if (starts) .execute else .worker,
             node,
         );
+        const start = node_span(&tree, node).start;
+        if (!inside and body_checks.function_refused_above(file.path, annotations, start)) continue;
         const named = member_called(&tree, node);
         const kind: diagnostic.Kind = if (!inside)
             if (starts) .worker_used_outside_handle else .action_used_outside_worker

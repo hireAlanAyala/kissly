@@ -52,6 +52,7 @@ const check_audit = @import("check_audit.zig");
 const check_audit_list = @import("check_audit_list.zig");
 const check_kept = @import("check_kept.zig");
 const check_lists = @import("check_lists.zig");
+const check_folders = @import("check_folders.zig");
 const check_none = @import("check_none.zig");
 const check_notes = @import("check_notes.zig");
 const check_play = @import("check_play.zig");
@@ -244,12 +245,17 @@ fn error_text(err: anyerror) []const u8 {
         error.FoundTestRefused => "a test made of a random run was refused: that is Kissly's " ++
             "mistake, and not yours",
         error.TestsTooMany => std.fmt.comptimePrint(
-            "tests/ holds more than {d} tests",
+            "tests/, with the plugins', holds more than {d} tests",
             .{check_steps.tests_max},
         ),
         error.ListsTooMany => std.fmt.comptimePrint(
-            "tests/ holds more than {d} lists of steps, files that end in .steps",
+            "tests/, with the plugins', holds more than {d} lists of steps, files that end in " ++
+                ".steps",
             .{check_steps.lists_max},
+        ),
+        error.PluginsTooMany => std.fmt.comptimePrint(
+            "plugins/ holds more than {d} folders",
+            .{check_folders.plugins_max},
         ),
         error.KeptRowsNotRead => "the rows `--keep` wrote are not read back as they were, so " ++
             "no file was kept. This is a fault of Kissly, not of the project",
@@ -289,7 +295,9 @@ fn run(
     } else null;
     defer if (pages) |*process| process.end();
 
-    const read = try tests_read(arena, &named, if (pages) |*process| process else null);
+    const read = try tests_read(arena, &named, if (pages) |*process| process else null) orelse {
+        return .refused;
+    };
     const files = read.files;
     const refused: u32 = @intCast(paths.len + named.misspelt - files.len);
     if (files.len == 0) {
@@ -526,7 +534,7 @@ const Suite = struct {
         suite.audit.kept = if (kept) |*found| found else null;
         defer suite.audit.kept = null;
 
-        const name = std.fs.path.stem(file.path);
+        const name = try check_folders.name_run(arena, file.path);
         // Each run's data is in a folder of its own, as a server's is.
         const data = try std.fs.path.join(arena, &.{ suite.runs, name });
         try std.fs.cwd().makePath(data);
@@ -551,7 +559,7 @@ const Suite = struct {
         // Of a test that failed too, or the next would be given them.
         try suite.audit.asserts_take(
             arena,
-            std.fs.path.basename(file.path),
+            try check_folders.name_short(suite.audit.arena, file.path),
             suite.runs,
             try suite.ahead.numbers(arena),
         );
@@ -756,7 +764,8 @@ fn tests_named(arena: std.mem.Allocator, names: *std.process.ArgIterator) !?Name
         for (paths.items) |other| {
             if (std.mem.eql(u8, other, path)) continue :next;
             // The files of a run are named by its test.
-            if (!std.mem.eql(u8, std.fs.path.stem(other), std.fs.path.stem(path))) continue;
+            const name_run = try check_folders.name_run(arena, path);
+            if (!std.mem.eql(u8, try check_folders.name_run(arena, other), name_run)) continue;
             try command_error.write(stderr, .test_twice, "{s} and {s} have one name\n" ++
                 "  = why: the files a test's run leaves are named by the test\n" ++
                 "  = help: play them one after the other, or name one of them anew\n", .{
@@ -805,12 +814,13 @@ const Read = struct {
 };
 
 /// Read every test and check it against the project, and first the lists
-/// of steps they play. What is refused is said on standard error.
+/// of steps they play. What is refused is said on standard error. Null
+/// when two lists have one name: which one a test plays is not known.
 fn tests_read(
     arena: std.mem.Allocator,
     named: *const Named,
     pages: ?*check_pages.Process,
-) !Read {
+) !?Read {
     const paths = named.paths;
     assert(paths.len > 0);
     assert(paths.len <= check_steps.tests_max);
@@ -818,7 +828,7 @@ fn tests_read(
     var storage = try App.Storage.init(":memory:");
     defer storage.deinit();
 
-    const lists = try check_play.lists_read(arena, &storage);
+    const lists = try check_play.lists_read(arena, &storage) orelse return null;
     const shown = try check_play.shown_read(arena, paths, lists);
     if (pages) |process| for (lists) |*list| {
         if (list.refusals.total > 0) continue;

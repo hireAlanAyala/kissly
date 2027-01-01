@@ -20,7 +20,6 @@ pub struct Prefetched {
 
 pub enum Status {
     Ok,
-    NoId,
     NameRefused,
     Already,
 }
@@ -47,9 +46,6 @@ pub fn prefetch(ctx: &PrefetchCtx<Asked>, db: &mut PrefetchDb) -> Prefetched {
 
 // [handle] .ask_price
 pub fn handle(ctx: &HandleCtx<Asked, Prefetched>, db: &mut WriteDb) -> Status {
-    let Some(id) = ctx.id else {
-        return Status::NoId;
-    };
     // The schema's rule counts characters.
     let count = ctx.data.name.chars().count();
     if count == 0 || count > 100 {
@@ -58,6 +54,7 @@ pub fn handle(ctx: &HandleCtx<Asked, Prefetched>, db: &mut WriteDb) -> Status {
     if ctx.prefetched.existing.is_some() {
         return Status::Already;
     }
+    let id = ctx.id.expect("the route gives an id");
     db.execute(
         "INSERT INTO items (id, name, created_at) VALUES (?1, ?2, ?3)",
         params![id, ctx.data.name, ctx.now],
@@ -72,9 +69,8 @@ pub fn handle(ctx: &HandleCtx<Asked, Prefetched>, db: &mut WriteDb) -> Status {
 pub fn render(ctx: &RenderCtx<Asked, Prefetched, Status>, page: &mut Page) {
     let markup = match ctx.status {
         Status::Ok => html!["<p id=\"price\">asked</p>"],
-        Status::NoId => html!["<p id=\"price\">no id</p>"],
         Status::NameRefused => html!["<p id=\"price\">a name has 1 to 100 characters</p>"],
         Status::Already => html!["<p id=\"price\">asked before</p>"],
     };
-    page.html(markup, Place::default());
+    page.html(markup, Place::Ids);
 }

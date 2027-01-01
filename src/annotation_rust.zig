@@ -365,6 +365,15 @@ pub const File = struct {
         return @intCast(std.mem.count(u8, before, "\n") + 1);
     }
 
+    /// Where the tokens of `range` are in the source.
+    pub fn span_of(file: *const File, range: Range) Span {
+        assert(range.start < range.end);
+        return .{
+            .start = file.tokens[range.start].start,
+            .end = file.tokens[range.end - 1].end,
+        };
+    }
+
     /// The tokens that lie in a span of the source.
     pub fn range_of(file: *const File, span: Span) Range {
         var start: u32 = 0;
@@ -653,6 +662,7 @@ pub fn place(
     annotations: []Annotation,
     files: []const scanner.CodeRecord,
 ) Error!void {
+    beside_check(diagnostics, annotations);
     for (annotations) |*ann| {
         if (!rust_file(ann.file)) continue;
         assert(!ann.zig_in_process);
@@ -682,10 +692,11 @@ pub fn place(
             const one = file.wrapped(field.type, "Option") != null;
             const many = file.wrapped(field.type, "Vec") != null;
             if (!one and !many) {
-                diagnostics.add(diagnostic.make(.prefetch_field_unread, ann.file_index, .{
-                    .start = file.tokens[field.type.start].start,
-                    .end = file.tokens[field.type.end - 1].end,
-                }, .{ .annotation = ann.span, .name = field.name }));
+                const span = file.span_of(field.type);
+                diagnostics.add(diagnostic.make(.prefetch_field_unread, ann.file_index, span, .{
+                    .annotation = ann.span,
+                    .name = field.name,
+                }));
                 break;
             }
             key.* = .{ .key = field.name, .mode = if (one) .query else .query_all };
@@ -698,10 +709,28 @@ pub fn place(
     }
 }
 
+/// One program beside the server is started, not two: a project with Rust
+/// has nothing in another language. Said once, at the first of each.
+fn beside_check(diagnostics: *diagnostic.List, annotations: []const Annotation) void {
+    var rust_first: ?Annotation = null;
+    var other_first: ?Annotation = null;
+    for (annotations) |ann| {
+        const first = if (rust_file(ann.file)) &rust_first else &other_first;
+        if (first.* == null) first.* = ann;
+    }
+    const ann = rust_first orelse return;
+    const other = other_first orelse return;
+    assert(ann.file_index != other.file_index);
+    diagnostics.add(diagnostic.make(.rust_beside_language, ann.file_index, ann.span, .{
+        .annotation = ann.span,
+        .related = scanner.annotation_place(other),
+    }));
+}
+
 /// The statuses of a Rust handle: the variants of the enum it returns,
 /// those its body names first, in the order it names them, then the
 /// others, and `ok`. Nothing is changed when the enum cannot be read: the
-/// glue then names what the compiler refuses.
+/// build then refuses it in words (`annotation_rust_reads.zig`).
 pub fn statuses_chosen(
     arena: std.mem.Allocator,
     source: []const u8,
@@ -762,7 +791,7 @@ pub fn plans_set(
 
 /// The tokens of a function's body, between its braces: the span is from
 /// past its `{` through its `}` (`annotation_binding.zig`, `Function`).
-fn body_range(file: *const File, body: Span) Range {
+pub fn body_range(file: *const File, body: Span) Range {
     var range = file.range_of(body);
     if (range.len() > 0 and file.is(range.end - 1, "}")) range.end -= 1;
     return range;
@@ -777,6 +806,8 @@ pub const Read = struct {
     parameters: ?[]const Range,
     /// The token that names the call, `query` or `query_all`.
     call: u32,
+    /// The call's two arguments, as they are written.
+    arguments: [2]Range,
 };
 
 /// The reads of a prefetch, one for each field of the struct it returns,
@@ -870,6 +901,7 @@ fn read_of(
         else
             null,
         .call = at + 2,
+        .arguments = .{ arguments[0], given },
     };
 }
 

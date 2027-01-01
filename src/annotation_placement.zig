@@ -64,6 +64,8 @@ pub fn place(
     var other_first: ?Annotation = null;
     for (annotations) |*ann| {
         if (!zig_file(ann.file)) {
+            // Beside Rust: said of the Rust (`annotation_rust.place`).
+            if (annotation_rust.rust_file(ann.file)) continue;
             if (other_first == null) other_first = ann.*;
             continue;
         }

@@ -3,5 +3,5 @@
 use kissly::prelude::*;
 
 pub fn render(_: &RenderCtx<NoData, (), ()>, page: &mut Page) {
-    page.html(String::from("<p>x</p>"), Place::default());
+    page.html(String::from("<p>x</p>"), Place::Ids);
 }

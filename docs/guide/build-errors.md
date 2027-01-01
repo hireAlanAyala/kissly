@@ -68,7 +68,9 @@ error[annotation_without_function]: an annotation has no function under it
   |
   = in: [render] .get_order
   = why: the build checks and imports the function an annotation is written above
-  = help: write an exported function on the first line under the annotation and its directives: `export function name(` or `export const name = (` in TypeScript, `pub fn name(` in Zig
+  = help: write an exported function on the first line under the annotation and its directives: `export function name(` or `export const name = (`
+In a Zig file the help is: write the function on the first line under the annotation and its directives, with its `pub`: `pub fn name(`
+In a Rust file the help is: write the function on the first line under the annotation and its directives, with its `pub`: `pub fn name(`
 ```
 
 ## `annotation_inside_function`
@@ -123,7 +125,9 @@ error[declaration_not_a_function]: the code under an annotation is not a functio
   |
   = in: [handle] .place_order
   = why: the build imports the function by the name on its first line
-  = help: write an exported function on the first line under the annotation and its directives: `export function name(` or `export const name = (` in TypeScript, `pub fn name(` in Zig
+  = help: write an exported function on the first line under the annotation and its directives: `export function name(` or `export const name = (`
+In a Zig file the help is: write the function on the first line under the annotation and its directives, with its `pub`: `pub fn name(`
+In a Rust file the help is: write the function on the first line under the annotation and its directives, with its `pub`: `pub fn name(`; an attribute, such as `#[allow(unused)]`, goes above the annotation
 ```
 
 ## `function_not_exported`
@@ -140,7 +144,9 @@ error[function_not_exported]: the function under an annotation is not exported
   |
   = in: [handle] .place_order
   = why: the framework imports the function by its name from its file
-  = help: export it: `export function handle(` in TypeScript, `pub fn handle(` in Zig
+  = help: export it: `export function handle(`
+In a Zig file the help is: write `pub fn handle(`
+In a Rust file the help is: write `pub fn handle(`
 ```
 
 ## `function_type_parameters`
@@ -175,6 +181,8 @@ error[function_without_body]: the declaration under an annotation has no body
   = in: [handle] .place_order
   = why: the build checks a phase's body, so it binds the declaration that has one, not an overload signature
   = help: write the annotation above the declaration of `handle` that has the body
+In a Zig file the help is: write its body, `pub fn handle(...) ... {`, under the annotation
+In a Rust file the help is: write its body under the annotation, in `{` and `}` after `pub fn handle(...)`
 ```
 
 ## `constant_not_a_function`
@@ -192,6 +200,8 @@ error[constant_not_a_function]: the constant under an annotation is not a functi
   = in: [handle] .place_order
   = why: the build checks the function's body, so the body must be in the declaration
   = help: write it as a function: `export function handle(...) { ... }` or `export const handle = (...) => { ... };`
+In a Zig file the help is: move `handle` above the annotation, so that the `pub fn` comes first
+In a Rust file the help is: move `handle` above the annotation, so that the `pub fn` comes first
 ```
 
 ## `arrow_without_semicolon`
@@ -284,6 +294,7 @@ error[action_in_two_languages]: an action's phases are written in two languages
   = in: [render] .get_order
   = why: an action runs in one place, the server for Zig or the sidecar for TypeScript, from its route to its render
   = help: write every phase of the action in one language
+In a Rust file the help is: write every lifecycle of the action in one language
 ```
 
 ## `zig_beside_typescript`
@@ -306,6 +317,54 @@ error[zig_beside_typescript]: a project's actions are written in Zig and in Type
   = help: write the project's actions in one language
 ```
 
+## `plugin_action_name`
+
+an action of a plugin does not begin with the plugin's name.
+
+```
+error[plugin_action_name]: an action of a plugin does not begin with the plugin's name
+ --> plugins/login/ask.zig:1:4
+  |
+1 | // [route] .ask
+  |    ^^^^^^^^^^^^ does not begin with `login_`
+  |
+  = in: [route] .ask
+  = why: the names of a plugin's actions begin with its folder's, so that a plugin copied in takes no name of yours, or of another plugin
+  = help: begin the name with `login_`, here and wherever the action is called; an action that is no part of the plugin goes in src/
+```
+
+## `plugin_folder_name`
+
+the folder of a plugin has a name that no action can begin with.
+
+```
+error[plugin_folder_name]: the folder of a plugin has a name that no action can begin with
+ --> plugins/sign-in/ask.zig:1:4
+  |
+1 | // [route] .sign_in_ask
+  |    ^^^^^^^^^^^^^^^^^^^^ in the folder `sign-in`
+  |
+  = in: [route] .sign_in_ask
+  = why: the names of a plugin's actions begin with its folder's, and an action's name is small letters, digits and `_`, with no digit first
+  = help: rename the folder, as `sign_in` for `sign-in`
+```
+
+## `plugin_apart`
+
+an action is in plugins/ itself, and in no plugin.
+
+```
+error[plugin_apart]: an action is in plugins/ itself, and in no plugin
+ --> plugins/ask.zig:1:4
+  |
+1 | // [route] .login_ask
+  |    ^^^^^^^^^^^^^^^^^^ of no plugin
+  |
+  = in: [route] .login_ask
+  = why: each plugin is a folder in plugins/, which the names of its actions begin with
+  = help: move the file into its plugin's folder, as plugins/login/ask.zig; an action of your own goes in src/
+```
+
 ## `prefetch_struct_unread`
 
 a Zig [prefetch] returns no struct that the build can read.
@@ -320,6 +379,7 @@ error[prefetch_struct_unread]: a Zig [prefetch] returns no struct that the build
   = in: [prefetch] .get_order
   = why: the fields of that struct are the names of the prefetch's reads, and the build writes them down for the server, which names a CALL's rows by them
   = help: declare the struct in the action's file, public, with a field for each read
+In a Rust file the help is: declare the struct in the action's file, with a named field for each read: `pub struct Prefetched { order: Option<Row> }`
 ```
 
 ## `prefetch_field_unread`
@@ -337,6 +397,7 @@ error[prefetch_field_unread]: a field of a Zig [prefetch]'s struct is no read
   = in: [prefetch] .get_order
   = why: each field of that struct is filled by a read of its own: one row, or a list of them that no phase can write on
   = help: write `?Row` for one row, or `[]const Row` for a list, `Row` a struct with a field for each column; a value that is no row belongs in the route's data
+In a Rust file the help is: write `Option<Row>` for one row, or `Vec<Row>` for a list, `Row` a struct with a field for each column; a value that is no row belongs in the route's data
 ```
 
 ## `zig_handle_left_out`
@@ -353,6 +414,7 @@ error[zig_handle_left_out]: a Zig action leaves its [handle] out
   = in: [handle] .get_order
   = why: every phase says what happens next, and Kissly makes it happen; saying nothing is illegal
   = help: a [handle] that decides nothing says so: `pub fn handle(_: Context, _: *t.Db) t.HandleResult { return .{ .status = .ok }; }`
+In a Rust file the help is: a [handle] that decides nothing says so: `pub fn handle(_: &HandleCtx<NoData, Prefetched>, _: &mut WriteDb) -> Status { Status::Ok }`
 ```
 
 ## `action_name_uppercase`
@@ -433,6 +495,201 @@ error[actions_too_many]: a project has more than 1000 actions
   = in: [route] .place_order
   = why: every action has a number of its own in `operations.json`, kept for good because saved work names it, so an action that was deleted or renamed counts too; the server matches a request against every route, and is compiled with all of them
   = help: let one action serve several cases, told apart by what the request holds, or move a part of the project to a server of its own
+```
+
+## `rust_beside_language`
+
+a project's actions are written in Rust and in another language.
+
+```
+error[rust_beside_language]: a project's actions are written in Rust and in another language
+ --> src/orders.rs:1:4
+  |
+1 | // [route] .get_stock
+  |    ^^^^^^^^^^^^^^^^^^ written in Rust
+ --> src/list.ts:1:4
+  |
+1 | // [route] .get_order
+  |    ^^^^^^^^^^^^^^^^^^ an action is written here, in the other language
+  |
+  = in: [route] .get_stock
+  = why: Rust actions run in a program of their own beside the server, and a project has one such program: two are not started yet
+  = help: write the project's actions in one language
+```
+
+## `rust_file_name`
+
+a file's name cannot be the name of a Rust module.
+
+```
+error[rust_file_name]: a file's name cannot be the name of a Rust module
+ --> src/charge-card.rs:1:1
+  |
+1 | use kissly::prelude::*;
+  | ^^^^^^^^^^^^^^^^^^^^^^^ its module would be `charge-card`
+  |
+  = why: each file is a module of one program, by the file's name: a word in small letters, digits and `_`, no word of Rust's own, and not one that is taken at the top of that program (`main`, `std`, the SDK's, a folder's beside it, and `worker` and `action` in a project that has workers)
+  = help: rename the file or its folder, as `charge_card.rs` for `charge-card.rs`
+```
+
+## `rust_lifecycles_apart`
+
+an action's lifecycles are in two files.
+
+```
+error[rust_lifecycles_apart]: an action's lifecycles are in two files
+ --> src/order_page.rs:1:4
+  |
+1 | // [render] .place_order
+  |    ^^^^^^^^^^^^^^^^^^^^^ not in the file of its [handle]
+ --> src/orders.rs:1:4
+  |
+1 | // [handle] .place_order
+  |    ^^^^^^^^^^^^^^^^^^^^^ its [handle] is here
+  |
+  = in: [render] .place_order
+  = why: the types an action's lifecycles hand on are of one file: the build reads them there and nowhere else
+  = help: move this lifecycle into the file of the action's [handle]
+```
+
+## `rust_context_unread`
+
+a function does not name its context's types as the build reads them.
+
+```
+error[rust_context_unread]: a function does not name its context's types as the build reads them
+ --> src/orders.rs:2:20
+  |
+1 | // [handle] .place_order
+2 | pub fn handle(ctx: &Ctx, db: &mut WriteDb) -> Status {
+  |                    ^^^^ takes no `ctx: &HandleCtx<Data, Prefetched>`
+  |
+  = in: [handle] .place_order
+  = why: the build reads from that type what the action's data is, and what its prefetch gives, and writes their readers from it
+  = help: write its first parameter so, `Data` the struct the route gives (`NoData` for none) and `Prefetched` the one the [prefetch] returns: `ctx: &HandleCtx<Data, Prefetched>`
+```
+
+## `rust_data_unread`
+
+an action's data is no struct that the build can read.
+
+```
+error[rust_data_unread]: an action's data is no struct that the build can read
+ --> src/orders.rs:2:31
+  |
+1 | // [handle] .place_order
+2 | pub fn handle(ctx: &HandleCtx<(String, i64), Prefetched>, db: &mut WriteDb) -> Status {
+  |                               ^^^^^^^^^^^^^ not a struct of this file with named fields
+  |
+  = in: [handle] .place_order
+  = why: the data crosses between the server and this program by its fields' names, which the build reads in the action's file
+  = help: declare it in this file, `pub struct NewOrder { name: String }`, and so each struct its fields hold; an action with no data has `NoData`
+```
+
+## `rust_cron_data`
+
+a cron's context names data.
+
+```
+error[rust_cron_data]: a cron's context names data
+ --> src/orders.rs:5:31
+  |
+4 | // [handle] .send_reminders
+5 | pub fn handle(ctx: &HandleCtx<Due, Prefetched>, db: &mut WriteDb) -> Status {
+  |                               ^^^ a cron has no data
+  |
+  = in: [handle] .send_reminders
+  = why: the server runs a cron at its interval: nobody asks for it, so nothing is given to it
+  = help: write `NoData`: `ctx: &HandleCtx<NoData, Prefetched>`
+```
+
+## `rust_prefetched_other`
+
+a [handle]'s context names another struct than its [prefetch] returns.
+
+```
+error[rust_prefetched_other]: a [handle]'s context names another struct than its [prefetch] returns
+ --> src/orders.rs:6:41
+  |
+5 | // [handle] .place_order
+6 | pub fn handle(ctx: &HandleCtx<NewOrder, Rows>, db: &mut WriteDb) -> Status {
+  |                                         ^^^^ not what the [prefetch] returns
+ --> src/orders.rs:1:4
+  |
+1 | // [prefetch] .place_order
+  |    ^^^^^^^^^^^^^^^^^^^^^^^ the [prefetch]
+  |
+  = in: [handle] .place_order
+  = why: what the [handle] is given in `ctx.prefetched` is what the [prefetch] returned
+  = help: name the struct the [prefetch] returns: `ctx: &HandleCtx<Data, Prefetched>`
+```
+
+## `rust_status_unread`
+
+a [handle] returns no statuses that the build can read.
+
+```
+error[rust_status_unread]: a [handle] returns no statuses that the build can read
+ --> src/orders.rs:4:75
+  |
+3 | // [handle] .place_order
+4 | pub fn handle(ctx: &HandleCtx<NewOrder, Prefetched>, db: &mut WriteDb) -> Status {
+  |                                                                           ^^^^^^ not an enum of this file whose variants are names alone
+  |
+  = in: [handle] .place_order
+  = why: the variants are the action's statuses, which the build and the server know by their names, so a variant holds no value
+  = help: declare them in this file, `pub enum Status { Ok, SoldOut }`, and return it, or an `Outcome<Status>`; what the page shows, its render reads from `ctx.data` and `ctx.prefetched`
+```
+
+## `rust_prefetch_body`
+
+a [prefetch] is written so that the build cannot read its reads.
+
+```
+error[rust_prefetch_body]: a [prefetch] is written so that the build cannot read its reads
+ --> src/orders.rs:3:5
+  |
+2 | pub fn prefetch(ctx: &PrefetchCtx<NewOrder>, db: &mut PrefetchDb) -> Prefetched {
+3 |     orders_read(ctx, db)
+  |     ^^^^^^^^^^^^^^^^^^^^ does not end with its struct, each field one read
+  |
+  = in: [prefetch] .place_order
+  = why: the server makes an action's reads itself, and knows them by what is written: nothing is read or returned before the struct, and nothing is done to a read there
+  = help: end with the struct written out, each field one `db.query("SELECT ... WHERE id = ?1", params![ctx.id])` or `db.query_all("SELECT ... LIMIT 50", params![])`: `Prefetched { order: db.query("SELECT ... WHERE id = ?1", params![ctx.id]) }`; what is worked out from the rows goes in the [handle] or the [render]
+```
+
+## `rust_row_unread`
+
+a read gives rows of no struct that the build can read.
+
+```
+error[rust_row_unread]: a read gives rows of no struct that the build can read
+ --> src/orders.rs:3:32
+  |
+2 |
+3 | pub struct Prefetched { order: Option<Row> }
+  |                                ^^^^^^^^^^^ no struct of this file with named fields
+  |
+  = in: [prefetch] .place_order
+  = why: a row is read into its struct by the names of its fields, which the build reads in the action's file
+  = help: declare the row in this file, with a field for each column of the SELECT: `struct Row { id: Id, name: String }`; a worker names it in the call: `db.query::<Row>("SELECT ... WHERE id = ?1", params![ctx.id])`
+```
+
+## `rust_parameters_unread`
+
+a read's parameters are not written out in its call.
+
+```
+error[rust_parameters_unread]: a read's parameters are not written out in its call
+ --> src/orders.rs:3:73
+  |
+2 | pub fn prefetch(ctx: &PrefetchCtx<NewOrder>, db: &mut PrefetchDb) -> Prefetched {
+3 |     Prefetched { order: db.query("SELECT id FROM orders WHERE id = ?1", &given) }
+  |                                                                         ^^^^^^ not a `params![..]`
+  |
+  = in: [prefetch] .place_order
+  = why: the build counts them, and the server gives the ones it has itself
+  = help: write them in the call: `db.query("SELECT ... WHERE id = ?1", params![ctx.id])`
 ```
 
 ## `match_without_route`
@@ -843,6 +1100,8 @@ error[request_phase_missing]: a request is missing a phase
   = in: [route] .get_order
   = why: a request is routed, read, written and rendered: it has a [route], a [prefetch], a [handle] and a [render]
   = help: write the action's `// [render]` above an exported function that does it
+In a Zig file the help is: write the action's `// [render]` above a `pub fn` that does it
+In a Rust file the help is: write the action's `// [render]` above a `pub fn` that does it
 ```
 
 ## `worker_in_zig`
@@ -876,6 +1135,8 @@ error[worker_has_phase]: a worker has a phase a worker cannot have
   = in: [render] .charge_payment
   = why: a worker is one function, run for a dispatch: the action it names has the [prefetch] and [handle] that record its run
   = help: remove the [render], or give it to an action of its own that the worker names with `action.<name>(id, data)`
+In a Zig file the help is: remove the [render], or give it to an action of its own that the worker names with `t.action.<name>(id, data)`
+In a Rust file the help is: remove the [render], or give it to an action of its own that the worker names: `Named::action(action::payment_done, ctx.id, data)`
 ```
 
 ## `cron_in_zig`
@@ -961,7 +1222,9 @@ error[cron_handle_without_function]: a cron's [handle] has no function under it
   |
   = in: [handle] .purge_carts
   = why: a cron's [handle] is what the cron does, so it cannot be left out
-  = help: write an exported function on the first line under the annotation and its directives: `export function name(` or `export const name = (` in TypeScript, `pub fn name(` in Zig
+  = help: write an exported function on the first line under the annotation and its directives: `export function name(` or `export const name = (`
+In a Zig file the help is: write the function on the first line under the annotation and its directives, with its `pub`: `pub fn name(`
+In a Rust file the help is: write the function on the first line under the annotation and its directives, with its `pub`: `pub fn name(`
 ```
 
 ## `handle_left_out`
@@ -1093,6 +1356,8 @@ error[submitted_phase_missing]: an action a worker submits is missing a phase
   = in: [handle] .payment_done
   = why: the framework records a worker's run by running the action it names, which reads in its [prefetch] and writes in its [handle]
   = help: write the action's `// [prefetch]` above an exported function that does it
+In a Zig file the help is: write the action's `// [prefetch]` above a `pub fn` that does it
+In a Rust file the help is: write the action's `// [prefetch]` above a `pub fn` that does it
 ```
 
 ## `submitted_handle_without_function`
@@ -1109,7 +1374,9 @@ error[submitted_handle_without_function]: the [handle] of an action a worker sub
   |
   = in: [handle] .purge_carts
   = why: the framework records a worker's run with what that [handle] writes
-  = help: write an exported function on the first line under the annotation and its directives: `export function name(` or `export const name = (` in TypeScript, `pub fn name(` in Zig
+  = help: write an exported function on the first line under the annotation and its directives: `export function name(` or `export const name = (`
+In a Zig file the help is: write the function on the first line under the annotation and its directives, with its `pub`: `pub fn name(`
+In a Rust file the help is: write the function on the first line under the annotation and its directives, with its `pub`: `pub fn name(`
 ```
 
 ## `worker_timeout_missing`
@@ -1401,6 +1668,7 @@ error[render_status_missing]: a [render] does not show a status its [handle] ret
   = in: [render] .place_order
   = why: the build checks that every outcome of a handle has a branch, by the render's own tests of `ctx.status`; a copy of it, a `default` and another function's tests are not read
   = help: add a branch for it: `case "sold_out":` in a `switch (ctx.status)`, or `if (ctx.status === "sold_out")`
+In a Zig file the help is: add a branch for it, `.sold_out => ...,` in a `switch (ctx.status)`
 ```
 
 ## `render_status_unreturned`
@@ -1439,6 +1707,7 @@ error[status_not_literal]: a [handle] returns a status the build cannot read
   = in: [handle] .place_order
   = why: an action's statuses are collected from its handle's own returns, and its render is checked against each, so every return writes its status out
   = help: return the status itself: `return "sold_out";`, `return full ? "sold_out" : "ok";` or `return { status: "ok", session: "signOut" };`
+In a Zig file the help is: write the status itself: `return .{ .status = .sold_out };`, or choose between statuses written out: `return .{ .status = if (full) .sold_out else .ok };`
 ```
 
 ## `status_spelling`
@@ -1517,6 +1786,8 @@ error[write_before_refusal]: a [handle] writes, then answers with a status that 
   = in: [handle] .place_order
   = why: `ok` is the one status that says an action was done: every other refuses, and a refusal changes nothing, neither a write nor a dispatch
   = help: if this is the success, `return "ok";` and say the rest on the page; if it is a refusal, decide it above the write; if it is one whose writes are to stay, `return { status: "unpaid", keep: true };`
+In a Zig file the help is: if this is the success, answer `.ok` and say the rest on the page; if it is a refusal, decide it above the write; if it is one whose writes are to stay, `return .{ .status = .unpaid, .keep = true };`
+In a Rust file the help is: if this is the success, answer `Status::Ok` and say the rest on the page; if it is a refusal, decide it above the write; if it is one whose writes are to stay, answer `Outcome::new(Status::SoldOut).keep()`
 ```
 
 ## `keep_without_write`
@@ -1534,6 +1805,8 @@ error[keep_without_write]: a [handle] returns `keep: true` that keeps nothing
   = in: [handle] .place_order
   = why: `keep: true` says that a refusal's writes stay, so it is written only on a status that is not `ok` and that a write comes before
   = help: remove it: `return { status: "invalid_password" };`, or `return "ok";`
+In a Zig file the help is: remove it: `return .{ .status = .ok };`
+In a Rust file the help is: remove it: `Status::Ok`
 ```
 
 ## `handle_answer_field_unknown`
@@ -1567,8 +1840,10 @@ error[write_rows_unstated]: a write that can miss does not say how many rows it 
   |
   = in: [handle] .pay_order
   = why: only an INSERT of one row with no conflict clause makes exactly one row or fails; any other write can change no row, or more than one; the server compares the rows the write says with the rows SQLite changed (not those a trigger or a foreign key's action changed), and fails the action, nothing saved, when they differ; the count is a whole number written out, or "any"
-  = help: an UPDATE says its rows in its options: `db.execute("UPDATE orders SET paid = 1 WHERE id = ?1", [ctx.id], { rows: 1 });`, or `{ rows: "any" }` for a write that may rightly change any number; in Zig they are its last argument, `.{ .rows = 1 }` or `.{ .rows = .any }`
+  = help: an UPDATE says its rows in its options: `db.execute("UPDATE orders SET paid = 1 WHERE id = ?1", [ctx.id], { rows: 1 });`, or `{ rows: "any" }` for a write that may rightly change any number
           db.execute("UPDATE orders SET paid = 1 WHERE id = ?1", [ctx.id], { rows: 1 })
+In a Zig file the help is: an UPDATE says its rows in its last argument: `db.execute("UPDATE orders SET paid = 1 WHERE id = ?1", .{ctx.id}, .{ .rows = 1 });`, or `.{ .rows = .any }` for a write that may rightly change any number
+In a Rust file the help is: an UPDATE says its rows in its last argument: `db.execute("UPDATE orders SET paid = 1 WHERE id = ?1", params![ctx.id], Written { rows: Rows::Count(1) });`, or `Written { rows: Rows::Any }` for a write that may rightly change any number
 ```
 
 ## `write_rows_after_call`
@@ -1604,6 +1879,8 @@ error[status_name_invalid]: a [handle] returns a status whose name is not snake_
   = in: [handle] .place_order
   = why: a status crosses to every language by its name, which each writes as an identifier
   = help: rename the status in snake_case, lowercase letters, digits and `_`, beginning with a letter: `return "sold_out";`
+In a Zig file the help is: rename the status in snake_case, lowercase letters, digits and `_`, beginning with a letter: `return .{ .status = .sold_out };`
+In a Rust file the help is: name the variant in letters and digits, each word beginning with a capital: `Status::SoldOut`
 ```
 
 ## `statuses_too_many`
@@ -1689,6 +1966,8 @@ error[worker_names_worker]: a worker names another worker as the action that rec
   = in: [worker] .charge_payment
   = why: the action that records a run has a [prefetch] and a [handle], and a worker has neither
   = help: name an action with a [prefetch] and a [handle]; to start `.send_receipt`, dispatch it from a [handle] with `worker.send_receipt(id, data)`
+In a Zig file the help is: name an action with a [prefetch] and a [handle]; to start `.send_receipt`, dispatch it from a [handle] with `t.worker.send_receipt(id, data)`
+In a Rust file the help is: name an action with a [prefetch] and a [handle]; to start `.send_receipt`, dispatch it from a [handle]: `db.dispatch(worker::send_receipt, id, &data);`
 ```
 
 ## `worker_names_cron`
@@ -1779,6 +2058,8 @@ error[worker_calls_failure_action]: a worker calls an action that runs when a wo
   = in: [worker] .charge_payment
   = why: the framework submits a worker's failure action itself, when a run of that worker fails
   = help: to fail, throw: the framework then submits the action this worker's `// failed` names
+In a Zig file the help is: to fail, return an error: the framework then submits the action this worker's `// failed` names
+In a Rust file the help is: to fail, panic: the framework then submits the action this worker's `// failed` names
 ```
 
 ## `sdk_imported_as_namespace`
@@ -1915,6 +2196,8 @@ error[worker_used_outside_handle]: `worker` is used outside the body of a [handl
   |
   = why: a dispatch is committed with its handle's writes, so only a [handle] dispatches, itself
   = help: dispatch from the [handle]'s own body: `worker.charge_payment(ctx.id, data);`
+In a Zig file the help is: dispatch from the [handle]'s own body: `t.worker.charge_payment(ctx.id, data);`
+In a Rust file the help is: dispatch from the [handle]'s own body: `db.dispatch(worker::charge_payment, id, &data);`
 ```
 
 ## `worker_not_called`
@@ -1932,6 +2215,8 @@ error[worker_not_called]: `worker` is used other than as a call
   = in: [handle] .place_order
   = why: the build reads every dispatch as `worker.<name>(...)` with the name written out
   = help: call it where you dispatch: `worker.charge_payment(ctx.id, data);`; it cannot be renamed, passed on, stored or indexed
+In a Zig file the help is: call it where you dispatch: `t.worker.charge_payment(ctx.id, data);`; it cannot be renamed, passed on or stored
+In a Rust file the help is: bring the module in, `use crate::worker;`, and write the two names where you dispatch: `db.dispatch(worker::charge_payment, id, &data);`
 ```
 
 ## `worker_call_in_template`
@@ -1965,6 +2250,8 @@ error[action_used_outside_worker]: `action` is used outside the body of a [worke
   |
   = why: only a worker names the action that records its run, and it does so itself
   = help: name it in the [worker]'s own body: `action.payment_done(ctx.id, data);`
+In a Zig file the help is: name it in the [worker]'s own body: `t.action.payment_done(ctx.id, data);`
+In a Rust file the help is: name it in the [worker]'s own body: `Named::action(action::payment_done, ctx.id, data)`
 ```
 
 ## `action_not_called`
@@ -1982,6 +2269,8 @@ error[action_not_called]: `action` is used other than as a call
   = in: [worker] .charge_payment
   = why: the build reads every action a worker names as `action.<name>(...)`
   = help: call it: `action.payment_done(ctx.id, data);`; it cannot be renamed, passed on or stored
+In a Zig file the help is: call it: `t.action.payment_done(ctx.id, data);`; it cannot be renamed, passed on or stored
+In a Rust file the help is: bring the module in, `use crate::action;`, and write the two names in the worker: `Named::action(action::payment_done, ctx.id, data)`
 ```
 
 ## `action_indexed`
@@ -2222,6 +2511,8 @@ error[worker_sql_not_literal]: a worker reads with SQL that is not written out
   = in: [worker] .charge_payment
   = why: the build reads every statement a worker can run, so its SQL is one string literal
   = help: write the SQL out and pass values as parameters: `db.query("SELECT ... WHERE id = ?1", [ctx.id])`
+In a Zig file the help is: write the SQL out and pass values as parameters: `db.query(Row, "SELECT ... WHERE id = ?1", .{ctx.id})`
+In a Rust file the help is: write the SQL out and pass values as parameters: `db.query::<Row>("SELECT ... WHERE id = ?1", params![ctx.id])`
 ```
 
 ## `worker_sql_not_select`
@@ -2723,6 +3014,7 @@ error[sql_not_literal]: SQL is not written out where it is run
   = in: [handle] .place_order
   = why: the build checks a phase's SQL, and the server runs a prefetch's queries itself, only by reading the SQL at the call; a constant, strings joined with `+` or a template with `${}` hide it from both
   = help: write the SQL at the call, as one string in any quotes, in backticks when it spans lines; a value is a parameter: `db.execute("UPDATE orders SET paid = 1 WHERE id = ?1", [ctx.id], { rows: 1 })`
+In a Rust file the help is: write the SQL at the call, as one string, and pass values as parameters: `db.query("SELECT ... WHERE id = ?1", params![ctx.id])`
 ```
 
 ## `sql_too_long`
@@ -2883,6 +3175,8 @@ error[sql_clock_read]: a handler's SQL reads the clock
   = in: [prefetch] .get_order
   = why: a handler run again on the same action (a live page, a replay, a test) must give the same answer, and a write run again from the log must write the same row; the server refuses this SQL too
   = help: pass the action's time, `ctx.now`, as a parameter: `db.query("SELECT id FROM orders WHERE due_at < ?1", [ctx.now])`. It is in milliseconds; as SQLite writes a time it is `datetime(?1 / 1000, 'unixepoch')`
+In a Zig file the help is: pass the action's time, `ctx.now`, as a parameter: `"SELECT id FROM orders WHERE due_at < ?1 LIMIT 50", .{ctx.now}`. It is in milliseconds; as SQLite writes a time it is `datetime(?1 / 1000, 'unixepoch')`
+In a Rust file the help is: pass the action's time, `ctx.now`, as a parameter: `db.query_all("SELECT id FROM orders WHERE due_at < ?1 LIMIT 50", params![ctx.now])`. It is in milliseconds; as SQLite writes a time it is `datetime(?1 / 1000, 'unixepoch')`
 ```
 
 ## `sql_randomness_drawn`
@@ -2900,6 +3194,8 @@ error[sql_randomness_drawn]: a handler's SQL draws randomness
   = in: [prefetch] .get_order
   = why: a handler run again on the same action (a live page, a replay, a test) must give the same answer, and a write run again from the log must write the same row; the server refuses this SQL too
   = help: draw it with `ctx.random` and pass it as a parameter: `db.execute("INSERT INTO codes (code) VALUES (?1)", [ctx.random.int("code", 1000000)], {})`. For rows in a random order, read them and choose with `ctx.random` in the [handle]
+In a Zig file the help is: draw it with `ctx.random` and pass it as a parameter: `db.execute("INSERT INTO codes (code) VALUES (?1)", .{ctx.random.int("code", 1000000)}, .{})`. For rows in a random order, read them and choose with `ctx.random` in the [handle]
+In a Rust file the help is: draw it with `ctx.random` and pass it as a parameter: `db.execute("INSERT INTO codes (code) VALUES (?1)", params![ctx.random.int("code", 1000000)], Written::default());` For rows in a random order, read them and choose with `ctx.random` in the [handle]
 ```
 
 ## `sql_values_count`
@@ -2947,6 +3243,8 @@ error[client_literal_starts_in_tag]: a literal starts inside a tag the build can
   |
   = why: a literal that is not inside another's `${}` is read as starting in text; this one has a `>` before any `<`, so it starts inside a tag glued on from outside, and the build cannot tell whether this is in text or in an attribute
   = help: write the whole tag in one literal; glue pages between elements, not inside a tag
+In a Zig file the help is: write the whole tag in one string; join pages between elements, not inside a tag
+In a Rust file the help is: write the whole tag in one `html!`; join pages between elements, not inside a tag
 ```
 
 ## `client_literal_ends_in_tag`
@@ -2962,6 +3260,8 @@ error[client_literal_ends_in_tag]: a literal ends inside a tag
   |
   = why: what follows it (glued on with `+` or by a function) is read by the browser inside the tag, where HTML escaping leaves a space, `=` and letters as they are: a value there can add attributes of its own, a `data-k-` marker among them
   = help: end the literal after the tag's `>` and write the tag whole; put a server value in a quoted attribute with `${}`
+In a Zig file the help is: end the string after the tag's `>` and write the tag whole; print a server value into a quoted attribute, `title="{s}"`
+In a Rust file the help is: write the tag whole in one `html!`, and put a server value in a quoted attribute: `html!["<p title=\"", title, "\">"]`
 ```
 
 ## `client_literal_ends_open`
@@ -2977,6 +3277,8 @@ error[client_literal_ends_open]: a literal ends inside a value or an element it 
   |
   = why: the build reads every literal that is not inside another's `${}` as starting in text; what follows this one (glued on with `+` or by a function) is read by the browser where this one ends, so a server value glued on there, or a hole of the next literal, lands where the build did not check it: past the value's quote, or as markup where the build reads text
   = help: write the value, the element or the svg whole in one literal, and put the server's value in it with a `${}` hole
+In a Zig file the help is: write the value, the element or the svg whole in one string, and print the server's value into it with `{s}`
+In a Rust file the help is: write the value, the element or the svg whole in one `html!`, with the server's value a part of it
 ```
 
 ## `client_text_lt_starts_tag`
@@ -2992,6 +3294,8 @@ error[client_text_lt_starts_tag]: a `<` in a string the build cannot tell is not
   |
   = why: the build reads every string as a piece of a page unless the code shows it is not (compared with `===`, a `case`, searched or split by): glued before more text (with `+`, by a function, in an array that is joined), a `<` here is the start of a tag to the browser, and the letters, spaces and `=` after it, a server value's among them, which HTML escaping leaves as they are, are its name and attributes
   = help: if it is text on the page, write `&lt;` (`a &lt; b`); if it is data, compare or search with it where you write it (`c === "<"`, `s.split("<")`), however the character is written (`"\x3c"` is the same `<`); a server value never goes right after a `<`: put it in text or a quoted attribute
+In a Zig file the help is: if it is text on the page, write `&lt;` (`a &lt; b`); if it is data, compare or search with it where you write it (`std.mem.eql(u8, sign, "<")`), however the character is written (`"\x3c"` is the same `<`); a server value never goes right after a `<`: put it in text or a quoted attribute
+In a Rust file the help is: if it is text on the page, write `&lt;` (`a &lt; b`); if it is data, compare or search with it where you write it (`sign == "<"`), however the character is written (`"\x3c"` is the same `<`); a server value never goes right after a `<`: put it in text or a quoted attribute
 ```
 
 ## `client_nested_literal_changes_context`
@@ -3008,6 +3312,8 @@ error[client_nested_literal_changes_context]: a literal in a `${}` leaves the ou
   |
   = why: the outer literal goes on after the `${}` as if this one ended where it began, so the build would read the rest of the page wrong
   = help: close in this literal what it opens (a quote, a tag, a comment), or move the whole element into it
+In a Zig file the help is: close in this string what it opens (a quote, a tag, a comment), or move the whole element into it
+In a Rust file the help is: close in this one what it opens (a quote, a tag, a comment), or move the whole element into it
 ```
 
 ## `client_hole_in_script_attribute`
@@ -3024,6 +3330,8 @@ error[client_hole_in_script_attribute]: a server value in an attribute of a `<sc
   |
   = why: a script's type and address decide what runs; the build reads them, so they are written in the literal
   = help: write the attribute without `${}`
+In a Zig file the help is: write the attribute without a placeholder
+In a Rust file the help is: write the attribute whole in the string
 ```
 
 ## `client_hole_in_plain_script`
@@ -3040,6 +3348,8 @@ error[client_hole_in_plain_script]: a server value in a script that is not a sig
   |
   = why: a script's text is code, or data its reader parses, and HTML escaping makes a value safe in neither: in a plain script the value runs as code, and in a data script (`application/json`) a quote in it ends the string
   = help: send it as a signal's first value, `sig name = ${...};` in a `<script type="kissly">`, or in a quoted `data-` attribute
+In a Zig file the help is: print it into a quoted `data-` attribute, which the code reads
+In a Rust file the help is: put it in a quoted `data-` attribute, which the code reads
 ```
 
 ## `client_hole_unquoted`
@@ -3056,6 +3366,8 @@ error[client_hole_unquoted]: a server value in an unquoted attribute value
   |
   = why: HTML escaping leaves a space, `=` and letters as they are, so a visitor's text there becomes attributes or a tag of its own, a `data-k-` marker among them, and the build cannot know what the browser will read
   = help: quote the value: `name="${...}"`
+In a Zig file the help is: quote the value: `name="{s}"`
+In a Rust file the help is: quote the value: `html!["<p title=\"", title, "\">"]`
 ```
 
 ## `client_hole_in_tag`
@@ -3072,6 +3384,8 @@ error[client_hole_in_tag]: a server value inside a tag
   |
   = why: HTML escaping leaves a space, `=` and letters as they are, so a visitor's text there becomes attributes or a tag of its own, a `data-k-` marker among them, and the build cannot know what the browser will read
   = help: write the tag and its attributes in the literal and put the value in a quoted attribute; to choose attributes, choose between whole literals: `${cond ? ` hidden` : ""}`
+In a Zig file the help is: write the tag and its attributes in the string and put the value in a quoted attribute; to choose attributes, choose between whole strings at the print: `.{if (hidden) " hidden" else ""}`
+In a Rust file the help is: write the tag and its attributes in the string and put the value in a quoted attribute; to choose attributes, choose between whole strings in the tag: `if hidden { html![" hidden"] } else { html![] }`
 ```
 
 ## `client_hole_in_comment`
@@ -3216,6 +3530,8 @@ error[client_answer_script]: a script of type engine-answer
   |
   = why: the server appends the one answer script of a document
   = help: remove it; send `js` and `signals` items from the render
+In a Zig file the help is: remove it; call `page.run` and `page.sig` from the render
+In a Rust file the help is: remove it; call `page.run` and `page.sig` from the render
 ```
 
 ## `client_engine_script`
@@ -3296,6 +3612,8 @@ error[client_script_not_closed]: a signals script is not closed in its literal
   |
   = why: the build compiles a signals script from one literal; the rest is glued on with `+` or comes from another function, so the build cannot take the script out of the page
   = help: open and close the script in one string or template literal; glue the page around it, not through it
+In a Zig file the help is: open and close the script in one string; join the page around it, not through it
+In a Rust file the help is: open and close the script in one `html!`; join the page around it, not through it
 ```
 
 ## `client_value_outside_sig`
@@ -3376,6 +3694,7 @@ error[client_print_name_left]: an expression in one pair of braces, where a prin
   |
   = why: a print writes `{{` as one `{`, and `}}` as one `}`: a `{{ }}` in its text is one pair of braces on the page, which shows no signal
   = help: to show a signal in a print, write each brace twice, `{{{{count}}}}`, or write this part of the page in a plain string, where `{{count}}` is as it is. If the braces are meant to be seen, print them as a value: `{s}` here, and `"{count}"` among the print's values
+In a Rust file the help is: write the page with `html![..]`, where a brace is a brace and a binding is `{{ }}`; braces that are meant to be read go in by a value
 ```
 
 ## `client_placeholder_not_printed`
@@ -3406,6 +3725,7 @@ error[client_import_leaves_project]: an import of a file that is not the project
   |
   = why: the build reads every file the handlers import, and the handlers that run are a copy under `framework/run/` of exactly the files it read; a file outside the project's directory, in `node_modules/` or in `framework/` is not one of them, and the import would fail when the server starts
   = help: import it by a package's name (`node_modules` is found from the copy), or keep the file inside the project's directory
+In a Zig file the help is: keep the file inside the project's directory
 ```
 
 ## `client_import_alias`
@@ -3421,6 +3741,7 @@ error[client_import_alias]: an import the build cannot follow
   |
   = why: the build follows each import to the file and reads it, so that every page's code is code it checked; this name is resolved from configuration (a `package.json`'s `imports`, a URL, the file system's root), which the build does not read
   = help: import the project's own file by its relative path (`./lib/layout.ts`), and a package by its name
+In a Zig file the help is: import the project's own file by its path from this one, `@import("layout.zig")`
 ```
 
 ## `client_import_not_found`
@@ -3436,6 +3757,7 @@ error[client_import_not_found]: an import of a file that is not there
   |
   = why: the build tried the names the loader tries (the path as written, `x.ts` for `x.js`, `.ts` and `.js` added to a path without one, a directory's `index`) and none is a file
   = help: check the path against the file's name; an import is relative to the file it is written in
+In a Zig file the help is: write that file, or check the path against the file's name; a file that a plugin asks for and does not bring, its `yours.zig`, is yours to write, and the plugin's `PLUGIN.md` says what goes in it
 ```
 
 ## `client_import_no_grammar`
@@ -3451,6 +3773,7 @@ error[client_import_no_grammar]: an import of a file the build does not read
   |
   = why: the build reads TypeScript and JavaScript (`.ts`, `.mts`, `.cts`, `.js`, `.mjs`, `.cjs`) and copies what it read to where the handlers run; a `.tsx`, a `.jsx`, a `.json` or any other file it does not read, and code or text from it would reach a page unchecked
   = help: write the file as `.ts` (markup is written in template literals, not JSX); data goes in a `.ts` file as `export const`, or is read from the database
+In a Zig file the help is: write what it holds as a `pub const` of a `.zig` file, or read it from the database
 ```
 
 ## `client_import_not_literal`
@@ -3499,6 +3822,8 @@ error[client_attribute_duplicate]: an attribute twice on one tag
   |
   = why: the browser keeps the first and drops the rest; the build would mark both. Across literals too: an attribute in a `${...}` of a tag is on that tag
   = help: write `onclick` once; choose between two values inside the one attribute, or between two literals in one `${...}`
+In a Zig file the help is: write `onclick` once; choose between two values inside the one attribute, or between two strings for one placeholder
+In a Rust file the help is: write `onclick` once; choose between two values inside the one attribute, or between two `html!` in one place
 ```
 
 ## `client_handler_unquoted`
@@ -3546,6 +3871,8 @@ error[client_hole_in_handler]: a server value inside a handler
   |
   = why: a piece is compiled once for every request and found in the page by its text; with a server value in it, its text changes per request and no compiled function has it. In TypeScript a `${` of the client code's own opens such a value in the string
   = help: put it in a `sig` (`sig x = ${x};`) or in a `data-` attribute and read `this.dataset`; for the client code's own `${` write `\${`, and use `onclick` with fixed text
+In a Zig file the help is: print it into a quoted `data-` attribute and read `this.dataset`; the client code's own braces are written twice in a print. Use `onclick` with fixed text
+In a Rust file the help is: put it in a quoted `data-` attribute and read `this.dataset`; write `onclick` with fixed text
 ```
 
 ## `client_hole_in_binding`
@@ -3562,6 +3889,8 @@ error[client_hole_in_binding]: a server value inside `{{ }}`
   |
   = why: a piece is compiled once for every request and found in the page by its text; with a server value in it, its text changes per request and no compiled function has it
   = help: put it in a `sig` (`sig x = ${x};`) or in a `data-` attribute and read `this.dataset`
+In a Zig file the help is: print it into a quoted `data-` attribute and read `this.dataset`
+In a Rust file the help is: put it in a quoted `data-` attribute and read `this.dataset`
 ```
 
 ## `client_hole_in_script`
@@ -3578,6 +3907,8 @@ error[client_hole_in_script]: a server value inside a signals script's code
   |
   = why: a piece is compiled once for every request and found in the page by its text; with a server value in it, its text changes per request and no compiled function has it. In TypeScript a backtick or `${` of the client code's own ends the string or opens such a value
   = help: put it in a `sig` (`sig x = ${x};`) or in a `data-` attribute and read `this.dataset`; for the client code's own write \` and `\${`, or build that string with `+`
+In a Zig file the help is: print it into a quoted `data-` attribute and read `this.dataset`; the client code's own braces are written twice in a print
+In a Rust file the help is: put it in a quoted `data-` attribute and read `this.dataset`, or make it a signal's first value: `html!["<script type=\"kissly\">sig name = ", name, ";</script>"]`
 ```
 
 ## `client_hole_beside_binding`
@@ -3594,6 +3925,8 @@ error[client_hole_beside_binding]: a server value beside `{{ }}` in one value
   |
   = why: the engine works a bound value out whole from what the build read; the server's part changes per request and is not in it, so the engine would write over it
   = help: make the whole value one `{{ }}` and give it the server's part through a `data-` attribute: `title="{{greeting + this.dataset.name}}" data-name="${person}"`
+In a Zig file the help is: make the whole value one `{{ }}` and give it the server's part through a `data-` attribute: `title="{{greeting + this.dataset.name}}" data-name="..."`
+In a Rust file the help is: make the whole value one `{{ }}` and give it the server's part through a `data-` attribute: `title="{{greeting + this.dataset.name}}" data-name="..."`
 ```
 
 ## `client_binding_not_closed`
@@ -3816,6 +4149,8 @@ error[client_binding_reads_no_signal]: a `{{ }}` that reads no signal
   |
   = why: a `{{ }}` is worked out again when a signal it reads changes, and the build replaces it with a marker for the engine: one that reads no signal and no function of a signals script never changes, and braces meant for another program (a mail merge, a template shown as text) would be erased
   = help: declare the signal in this file (`sig name = ...;` in a `<script type="kissly">`). A page that is not for a browser (a mail a worker sends) belongs in a file no render imports, which the build does not read as a page. For braces a browser is to show as text, write `&#123;&#123;` and `&#125;&#125;`. Braces another program must find as they are (a mail's merge tag) cannot be written that way: keep them in a string of their own with no tag in it, which the build leaves as it is, and join it to the markup (`${merge}` where `const merge = "{{first_name}}"`)
+In a Zig file the help is: declare the signal in this file (`sig name = ...;` in a `<script type="kissly">`). For braces a browser is to show as text, write `&#123;&#123;` and `&#125;&#125;`. Braces another program must find as they are (a mail's merge tag) cannot be written that way: keep them in a string of their own with no tag in it, which the build leaves as it is, and print it into the markup (`const merge = "{{first_name}}"`)
+In a Rust file the help is: declare the signal in this file (`sig name = ...;` in a `<script type="kissly">`). For braces a browser is to show as text, write `&#123;&#123;` and `&#125;&#125;`. Braces another program must find as they are (a mail's merge tag) cannot be written that way: keep them in a string of their own with no tag in it, which the build leaves as it is, and put it in the page as a value (`const MERGE: &str = "{{first_name}}"`)
 ```
 
 ## `client_binding_text_moved`
@@ -3977,6 +4312,7 @@ error[client_sig_value_unfollowed]: the build does not see which value is a sign
   |
   = why: the build writes the encoding of a signal's first value round the value itself, so that no text of the server's ends the script it travels in; it has to see the value where the print is
   = help: give the print its values in place and in order, one for each placeholder: `print("... sig title = {s}; ...", .{note.title})`
+In a Rust file the help is: write the page with `html![..]` and the value as one part: `html!["<script type=\"kissly\">sig name = ", name, ";</script>"]`; a value with a comma outside brackets goes in a `let` first
 ```
 
 ## `client_sig_not_a_value`
@@ -3993,6 +4329,8 @@ error[client_sig_not_a_value]: a signal's first value is neither a literal nor t
   |
   = why: a first value travels in the page as data and no code is run to make it; a signal holds a boolean, a number or a string
   = help: write a literal, or the server's value: `sig t = ${...};`, and work the rest out in a function
+In a Zig file the help is: write a literal, or the server's value in a print, `sig t = {s};`, and work the rest out in a function
+In a Rust file the help is: write a literal, or the server's value as a part of the `html!`, `"sig t = ", value, ";"`, and work the rest out in a function
 ```
 
 ## `client_sig_not_json`
@@ -4200,6 +4538,8 @@ error[client_file_not_parsed]: the build cannot read this file
   |
   = why: a syntax error stops the build at the first place that makes no sense, which may be a little after the mistake
   = help: look here and just above for a `)`, `]`, `}` or quote that is missing or too many, or a backtick inside a text in backticks; `npx tsc --noEmit` says more; if it finds nothing, write this in older syntax
+In a Zig file the help is: look here and just above for a `;`, `)`, `}` or quote that is missing or too many
+In a Rust file the help is: look here for a `)`, `]`, `}` or quote that is missing or too many
 ```
 
 ## `client_literals_unreadable`
@@ -4216,6 +4556,8 @@ error[client_literals_unreadable]: the build cannot read this literal
   |
   = why: it has an escape the language refuses (`\u{110000}`, `\x4`), so its value is not known to the build
   = help: fix the escape; the TypeScript compiler says what is wrong with it
+In a Zig file the help is: correct the escape: `\n`, `\"`, `\x41` and `\u{e9}` are some Zig knows, and a backslash that is to be one is written twice
+In a Rust file the help is: fix the escape, or write the string as it is between `r#"` and `"#`
 ```
 
 ## `client_action_computed`
@@ -4268,17 +4610,17 @@ error[client_function_unknown]: a page calls a function that nothing defines
 
 ## `client_signal_unknown`
 
-`page.sig` gives a signal that no page has.
+a value is given to a signal that no page has.
 
 ```
-error[client_signal_unknown]: `page.sig` gives a signal that no page has
+error[client_signal_unknown]: a value is given to a signal that no page has
  --> src/notes.ts:5:14
   |
 4 | export function render(_ctx: RenderContext, page: Page) {
 5 |   page.sig({ mesage: "Saved" });
   |              ^^^^^^^ nothing declares `mesage`
   |
-  = why: no signals script of the project declares a signal of this name: the browser has nothing to set, and the page would not change
+  = why: no signals script of the project declares a signal of this name, and nothing else reads it: the page would not change
   = help: write the signal's name as in its `sig`, or declare it in the page's signals script, `sig mesage = "";`
           did you mean `message`?
 ```
@@ -4465,6 +4807,7 @@ error[client_render_returns_value]: a [render] returns a value
   |
   = why: a render writes its answer on its second parameter, `page`, and returns nothing: the browser applies what it wrote, in the order written, and what it returns would be lost
   = help: write it on the page: `page.html(markup, {})` for markup, `page.sig({ ... })` for signals, `page.run(code, { ... })` for code; a list of `html(...)`, `signals(...)` and `js(...)` is those calls, in its order
+In a Zig file the help is: write it on the page: `page.html(markup, .{})` for markup, `page.sig(.{ ... })` for signals, `page.run(code, .{ ... })` for code
 ```
 
 ## `client_js_code_not_literal`
@@ -4480,6 +4823,8 @@ error[client_js_code_not_literal]: the code of `page.run(code, values)` is not w
   |
   = why: the build compiles the code of every `page.run` a render writes; a server value goes in `values`
   = help: write the code as one string literal: `page.run("location.assign(url)", { url })`
+In a Zig file the help is: write the code as one string: `page.run("location.assign(url)", .{ .url = url })`
+In a Rust file the help is: write the code as one string: `page.run("location.assign(url)", &[("url", url.into())])`
 ```
 
 ## `client_js_values_not_object`
@@ -4495,6 +4840,8 @@ error[client_js_values_not_object]: the values of `page.run(code, values)` are n
   |
   = why: the build compiles the code with the names of the values as its parameters
   = help: write the values in place, with bare names for keys: `{ url }` or `{ url: next }`
+In a Zig file the help is: write the values in place, each with its name: `.{ .url = next }`
+In a Rust file the help is: write the values in place, each with a name the code can read: `&[("url", next.into())]`
 ```
 
 ## `client_js_code_syntax`
@@ -4641,6 +4988,8 @@ error[asset_path_built]: a path under /assets/ put together when the page is mad
   |
   = why: the build gives each file of `assets/` an address that holds the digest of its bytes, which a browser keeps for good, and rewrites the plain path to it; a path with a `${}` in it or beside it, or a string that is a part of one, names no file the build can find, and the server serves nothing at the plain path it becomes
   = help: write each file's path whole, as a string of its own, and choose among the strings: `${dark ? "/assets/dark.css" : "/assets/light.css"}`; a string that is a whole path is rewritten wherever it is used
+In a Zig file the help is: write each file's path whole, as a string of its own, and choose among the strings: `if (dark) "/assets/dark.css" else "/assets/light.css"`; a string that is a whole path is rewritten wherever it is used
+In a Rust file the help is: write each file's path whole, as a string of its own, and choose among the strings: `if dark { "/assets/dark.css" } else { "/assets/light.css" }`; a string that is a whole path is rewritten wherever it is used
 ```
 
 ## `asset_path_in_code`
@@ -4956,6 +5305,8 @@ error[action_without_route]: an action that nothing calls
   = in: [prefetch] .mail_sent
   = why: an action is called by a page, a form or a link, which its [route] says, or by a worker, which names it
   = help: for a page, write its `// [route]` and `// [render]`; for a worker, name it in the worker: `action.mail_sent(ctx.id, {});`
+In a Zig file the help is: for a page, write its `// [route]` and `// [render]`; for a worker, name it in the worker: `t.action.mail_sent(ctx.id, .{});`
+In a Rust file the help is: for a page, write its `// [route]` and `// [render]`; for a worker, name it in the worker: `Named::action(action::mail_sent, ctx.id, data)`
 ```
 
 ## `code_under_annotation`
@@ -5383,6 +5734,8 @@ error[client_string_cut]: a string in a page's script is cut in two by a new lin
   |
   = why: the page is a text in backticks, in which `\n` is a new line, and a string in quotes may not have one in it
   = help: write two backslashes, `\\n`
+In a Zig file the help is: write the page in `\\` lines, where `\n` reaches the browser as it is written, or `\\n` here
+In a Rust file the help is: write the script in a raw string, `r#"..."#`, where `\n` reaches the browser as it is written, or `\\n` here
 ```
 
 ## `file_holds_jsx`

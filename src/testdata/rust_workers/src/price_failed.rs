@@ -40,9 +40,10 @@ pub fn prefetch(_: &PrefetchCtx<Failed>, _: &mut PrefetchDb) -> Prefetched {
 
 // [handle] .price_failed
 pub fn handle(ctx: &HandleCtx<Failed, Prefetched>, db: &mut WriteDb) -> Status {
+    let id = ctx.id.expect("the worker was given an id");
     db.execute(
         "INSERT INTO prices (id, cents, words) VALUES (?1, 0, ?2)",
-        params![ctx.id, format!("{}: {}", ctx.data.ended, ctx.data.reason)],
+        params![id, format!("{}: {}", ctx.data.ended, ctx.data.reason)],
         Written::default(),
     );
     Status::Ok

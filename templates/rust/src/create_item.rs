@@ -71,9 +71,10 @@ pub fn handle(ctx: &HandleCtx<NewItem, Prefetched>, db: &mut WriteDb) -> Status 
     if ctx.data.name.encode_utf16().count() > NAME_MAX {
         return Status::NameTooLong;
     }
+    let id = ctx.id.expect("the route gives an id");
     db.execute(
         "INSERT OR IGNORE INTO items (id, name, created_at) VALUES (?1, ?2, ?3)",
-        params![ctx.id, ctx.data.name, ctx.now],
+        params![id, ctx.data.name, ctx.now],
         Written { rows: Rows::Any },
     );
     Status::Ok
@@ -88,11 +89,12 @@ pub fn render(ctx: &RenderCtx<NewItem, Prefetched, Status>, page: &mut Page) {
     match ctx.status {
         Status::Ok => {
             let mut items = Vec::new();
-            if let (None, Some(id)) = (&ctx.prefetched.existing, &ctx.id) {
-                items.push(item(id, &ctx.data.name));
+            if ctx.prefetched.existing.is_none() {
+                let id = ctx.id.expect("the route gives an id");
+                items.push(item(&id, &ctx.data.name));
             }
             items.extend(ctx.prefetched.items.iter().map(|row| item(&row.id, &row.name)));
-            page.html(item_list(&items), Place::default());
+            page.html(item_list(&items), Place::Ids);
             let message = format!("Added {}.", ctx.data.name);
             page.sig(&[("name", "".into()), ("message", (&message).into())]);
         }

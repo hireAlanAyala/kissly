@@ -68,7 +68,7 @@ pub fn handle(ctx: &HandleCtx<Asked, Prefetched>, db: &mut WriteDb) -> Status {
                 ctx.random.id(&format!("note {index}")),
                 ctx.visitor,
                 name,
-                0,
+                false,
                 None::<Id>,
                 ctx.now
             ],
@@ -82,13 +82,13 @@ pub fn handle(ctx: &HandleCtx<Asked, Prefetched>, db: &mut WriteDb) -> Status {
 pub fn render(ctx: &RenderCtx<Asked, Prefetched, Status>, page: &mut Page) {
     match ctx.status {
         Status::Ok => match ctx.data.what.as_str() {
-            "page" => page.html(Html::trusted("p".repeat(ctx.data.n as usize)), Place::default()),
+            "page" => page.html(Html::trusted("p".repeat(ctx.data.n as usize)), Place::Ids),
             "items" => {
                 for _ in 0..ctx.data.n {
                     page.html(html!["<li>", ctx.data.text, "</li>"], Place::Append("#list"));
                 }
             }
-            _ => page.html(html!["<p>Done.</p>"], Place::default()),
+            _ => page.html(html!["<p>Done.</p>"], Place::Ids),
         },
     }
 }

@@ -336,6 +336,9 @@ pub const Failure = struct {
         unreadable,
     },
     offset: u32,
+    /// A line for under the help: what the language's own parser said of it,
+    /// where the build reads the file with one. Else empty.
+    said: []const u8 = "",
 };
 
 /// A call of `page.run(...)` or `page.sig(...)`, the methods of a

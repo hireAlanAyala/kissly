@@ -39,12 +39,10 @@ pub(crate) struct Item {
 }
 
 /// Where markup goes (`page.html`): in place by its elements' ids, which
-/// is `Place::default()`, or beside the one element a selector names.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// is `Place::Ids`, or beside the one element a selector names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Place<'a> {
     /// Each element in the place of the page's element with its id.
-    /// Written `Place::default()`.
-    #[default]
     Ids,
     /// Inside the element, last.
     Append(&'a str),
@@ -180,7 +178,7 @@ impl Page {
 
     /// Markup, put at `place`. A whole document (it begins with
     /// `<!doctype` or `<html`) is the only markup of its page, and goes
-    /// at `Place::default()`.
+    /// at `Place::Ids`.
     ///
     /// ```
     /// # use kissly::prelude::*;
@@ -189,11 +187,11 @@ impl Page {
     /// pub fn render(ctx: &RenderCtx<AddTodo, (), Status>, page: &mut Page) {
     ///     match ctx.status {
     ///         Status::Ok => {
-    ///             page.html(html!["<p id=\"said\">Added.</p>"], Place::default());
+    ///             page.html(html!["<p id=\"said\">Added.</p>"], Place::Ids);
     ///             page.html(html!["<li>", ctx.data.title, "</li>"], Place::Append("#todos"));
     ///         }
     ///         Status::Taken => {
-    ///             page.html(html!["<p id=\"said\">It is there.</p>"], Place::default());
+    ///             page.html(html!["<p id=\"said\">It is there.</p>"], Place::Ids);
     ///         }
     ///     }
     /// }
@@ -472,13 +470,12 @@ mod tests {
     #[test]
     fn each_place() {
         let places = [
-            (Place::default(), ItemKind::Html, "<p>a</p>"),
+            (Place::Ids, ItemKind::Html, "<p>a</p>"),
             (Place::Append("#l"), ItemKind::Append, "#l\n<p>a</p>"),
             (Place::Prepend("#l"), ItemKind::Prepend, "#l\n<p>a</p>"),
             (Place::Before("#l"), ItemKind::Before, "#l\n<p>a</p>"),
             (Place::After("#l"), ItemKind::After, "#l\n<p>a</p>"),
         ];
-        assert!(Place::default() == Place::Ids);
         for (place, kind, text) in places {
             let written = item(|page| page.html(Html::trusted("<p>a</p>"), place));
             assert!(written == (kind, text.to_owned()), "{place:?}");
@@ -488,7 +485,7 @@ mod tests {
     #[test]
     fn items_in_order() {
         let mut page = Page::new();
-        page.html(Html::trusted("<p>a</p>"), Place::default());
+        page.html(Html::trusted("<p>a</p>"), Place::Ids);
         page.remove(".old");
         page.sig(&[
             ("count", 3.into()),
@@ -599,7 +596,7 @@ mod tests {
 
         let mut page = Page::new();
         let most = Html::trusted("x".repeat(PAGE_MAX as usize));
-        page.html(most, Place::default());
+        page.html(most, Place::Ids);
         let refusal = refused(|| page.html(Html::trusted("y"), Place::After("#a")));
         assert!(refusal.class == FailureClass::Limit && refusal.text.contains("page_max"));
 
@@ -621,18 +618,18 @@ mod tests {
         threw(&|page| page.remove(""));
         threw(&|page| page.remove("a\nb"));
         threw(&|page| page.html(Html::trusted("x"), Place::Append("")));
-        threw(&|page| page.html(Html::trusted("a\u{7}b"), Place::default()));
-        item(|page| page.html(Html::trusted("a\tb\r\n"), Place::default()));
+        threw(&|page| page.html(Html::trusted("a\u{7}b"), Place::Ids));
+        item(|page| page.html(Html::trusted("a\tb\r\n"), Place::Ids));
         // A document is not placed, and is its page's only markup.
         let document = || Html::trusted("  <!DOCTYPE html><p>");
         threw(&|page| page.html(document(), Place::After("#a")));
         threw(&|page| {
-            page.html(document(), Place::default());
-            page.html(Html::trusted("<p>"), Place::default());
+            page.html(document(), Place::Ids);
+            page.html(Html::trusted("<p>"), Place::Ids);
         });
         threw(&|page| {
             page.html(Html::trusted("<p>"), Place::Append("#a"));
-            page.html(document(), Place::default());
+            page.html(document(), Place::Ids);
         });
         // A page with nothing on it is no answer.
         let nothing = Page::new().into_items().unwrap_err();

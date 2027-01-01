@@ -87,17 +87,13 @@ fn bytes_encode(out: &mut Vec<u8>, tag: TypeTag, bytes: &[u8]) {
 
 /// What a statement's parameter can be given from. Only the SDK
 /// implements it, on the types that become a parameter exactly: no
-/// conversion that can lose (`bool`, `u64`, `usize`) is written for the
-/// developer.
+/// conversion that can lose (`u64`, `usize`) is written for the
+/// developer. A `bool` is the integer 1 or 0, as in every language.
 ///
 /// ```
 /// let title = String::from("a");
-/// let parameters = kissly::params![1i64, title, Some(2u8), None::<&str>];
-/// assert!(parameters.len() == 4);
-/// ```
-///
-/// ```compile_fail
-/// let parameters = kissly::params![true]; // `i64::from(true)` is the developer's.
+/// let parameters = kissly::params![1i64, title, Some(2u8), None::<&str>, true];
+/// assert!(parameters.len() == 5);
 /// ```
 ///
 /// ```compile_fail
@@ -105,8 +101,8 @@ fn bytes_encode(out: &mut Vec<u8>, tag: TypeTag, bytes: &[u8]) {
 /// ```
 #[diagnostic::on_unimplemented(
     message = "a statement's parameter cannot be `{Self}`",
-    note = "a parameter is an i64 (or i32, i16, i8, u32, u16, u8), an f64, a str, a String, \
-            bytes ([u8], Vec<u8>), an Id, or an Option of one"
+    note = "a parameter is an i64 (or i32, i16, i8, u32, u16, u8), an f64, a bool, a str, a \
+            String, bytes ([u8], Vec<u8>), an Id, or an Option of one"
 )]
 pub trait ToValue: sealed::Sealed {
     fn to_value(&self) -> Value<'_>;
@@ -128,7 +124,7 @@ macro_rules! integer_to_value {
     )*};
 }
 
-integer_to_value!(i64, i32, i16, i8, u32, u16, u8);
+integer_to_value!(i64, i32, i16, i8, u32, u16, u8, bool);
 
 impl sealed::Sealed for f64 {}
 
@@ -224,9 +220,9 @@ macro_rules! params {
 
 /// A list as one parameter: the JSON array of its values, as text, for
 /// `json_each(?1)` (`param_vectors.json`, `lists`). An integer is a JSON
-/// integer, a float the shortest text that reads back as it and never
-/// of integer syntax, text a string, NULL `null`. A blob has no JSON,
-/// nor do NaN and the infinities: refused.
+/// integer, a `bool` 1 or 0, a float the shortest text that reads back as
+/// it and never of integer syntax, text a string, NULL `null`. A blob has
+/// no JSON, nor do NaN and the infinities: refused.
 pub fn list<T: ToValue>(values: &[T]) -> Result<Value<'static>, Refusal> {
     let mut writer = Writer::new(Place::Data);
     writer.begin_array().expect("an array is one deep");

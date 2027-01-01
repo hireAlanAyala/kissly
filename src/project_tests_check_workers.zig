@@ -298,6 +298,26 @@ test "scaffolded project: check runs a worker's own code against a service that 
     try holds(fourth.stderr, note_changed);
     const sent = "charge  sent    {\"cents\": 990, \"seen\": \"none\"}\n";
     try holds(try list_read(shell, dir), sent);
+
+    // What it prints is in a file that a note names, each line under the
+    // case it was printed in, and is neither shown nor in the list.
+    try dir.writeFile(.{ .sub_path = "src/pay.ts", .data = try replaced(
+        shell.arena.allocator(),
+        pay,
+        "if (answer.status === 402)",
+        "console.log(\"it answered\", answer.status);\n  if (answer.status === 402)",
+    ) });
+    const fifth = try check(shell);
+    try std.testing.expectEqual(@as(u8, 0), fifth.exit);
+    const printed = "framework/check/workers/charge.printed";
+    try holds(
+        fifth.stderr,
+        "note: charge printed 8 lines when its own code was run: " ++ printed ++ "\n",
+    );
+    try holds_not(fifth.stderr, "it answered");
+    try holds_not(try list_read(shell, dir), "it answered");
+    const lines = try dir.readFileAlloc(shell.arena.allocator(), printed, 1 << 20);
+    try holds(lines, "-- 402, try 2 --\nit answered 402\n");
 }
 
 test "scaffolded project: a worker that does not stop, or sends a new key, fails check" {

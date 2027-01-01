@@ -19,6 +19,9 @@
   },
   "app": {
     "folder": "kit_app",
+    "scan": [
+      "--actions-rust=$KIT_BUILD/rust"
+    ],
     "build": "scan=\"$PWD/$KIT_BUILD\" && cd \"$KIT_ORIGIN/../..\" && ./zig/zig build rust-adapter-app -Drust-app=\"$scan\"",
     "replay": "exec \"$KIT_BUILD/bin/actions\" replay",
     "serve": "exec \"$KIT_BUILD/bin/actions\" serve"

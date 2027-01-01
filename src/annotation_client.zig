@@ -14,7 +14,8 @@
 //!   and the closure of their relative imports, in or out of the
 //!   scanned directory), from the bytes it read; a file a render
 //!   reaches with its literals rewritten on their own lines;
-//! - every file of the scanned directory that is not code (a `.sql`, a
+//! - every file of the scanned directory, and of a Zig project's
+//!   plugins but for their tests, that is not code (a `.sql`, a
 //!   `.json` a handler reads at run time), as it is now;
 //! - the `package.json` of each directory a copied file is in, which
 //!   tells the loader what kind of module a `.js` is;
@@ -75,6 +76,7 @@ const annotation_rust = @import("annotation_rust.zig");
 const annotation_write_places = @import("annotation_write_places.zig");
 const scanner = @import("annotation_scanner.zig");
 const client_build = @import("client_build.zig");
+const check_folders = @import("check_folders.zig");
 const closure_reader = @import("client_closure.zig");
 const client_assets = @import("client_assets.zig");
 const diagnostic = @import("build_diagnostic.zig");
@@ -306,6 +308,10 @@ fn next_path_of(arena: std.mem.Allocator, path: []const u8) ![]const u8 {
     return std.fmt.allocPrint(arena, "{s}.next", .{path});
 }
 
+/// The folders that were scanned, as the scan was given them: the
+/// project's actions, and its plugins when it has any.
+pub const Folders = struct { actions: []const u8, plugins: ?[]const u8 = null };
+
 /// Writes the copy, with the list of where each write is written
 /// (`dte/write_places.zig`), and the client file beside the ones that run
 /// (`<run_dir>.next`, `<table_path>.next`); leaves neither when the
@@ -313,7 +319,7 @@ fn next_path_of(arena: std.mem.Allocator, path: []const u8) ![]const u8 {
 /// place.
 pub fn write(
     arena: std.mem.Allocator,
-    scan_dir: []const u8,
+    folders: Folders,
     annotations: []const Annotation,
     /// The handler files' code, at the files' indexes.
     codes: []const scanner.CodeRecord,
@@ -331,7 +337,7 @@ pub fn write(
     var next = try cwd.openDir(next_path, .{});
     defer next.close();
 
-    try copy_write(arena, next, scan_dir, scan_path, files, result);
+    try copy_write(arena, next, folders, scan_path, files, result);
     try next.writeFile(.{
         .sub_path = write_places.file_name,
         .data = try annotation_write_places.text(arena, annotations, codes, files, result.members),
@@ -441,7 +447,7 @@ fn scan_path_of(arena: std.mem.Allocator, scan_dir: []const u8) ![]const u8 {
 fn copy_write(
     arena: std.mem.Allocator,
     next: std.fs.Dir,
-    scan_dir: []const u8,
+    folders: Folders,
     scan_path: []const u8,
     files: []const FileRecord,
     result: Result,
@@ -459,33 +465,20 @@ fn copy_write(
         try written.putNoClobber(arena, destination, {});
     }
 
-    var source_dir = try std.fs.cwd().openDir(scan_dir, .{ .iterate = true });
+    var source_dir = try std.fs.cwd().openDir(folders.actions, .{ .iterate = true });
     defer source_dir.close();
 
-    var walker = try source_dir.walk(arena);
-    defer walker.deinit();
+    try rest_copy(arena, next, source_dir, .actions, scan_path, &written);
+    if (folders.plugins) |path| {
+        if (std.fs.cwd().openDir(path, .{ .iterate = true })) |opened| {
+            var plugins = opened;
+            defer plugins.close();
 
-    while (try walker.next()) |entry| {
-        const destination = try path_join(arena, scan_path, entry.path);
-        switch (entry.kind) {
-            .directory => try next.makePath(destination),
-            .file, .sym_link => {
-                // Code: written above if the build read it, and
-                // otherwise not in the copy.
-                if (closure_reader.code_name(entry.basename)) continue;
-                if (scanner.find_adapter(entry.basename) != null) continue;
-                if (entry.kind == .sym_link) {
-                    const stat = source_dir.statFile(entry.path) catch continue;
-                    if (stat.kind != .file) continue;
-                }
-                assert(!written.contains(destination));
-                if (std.fs.path.dirname(destination)) |directory| try next.makePath(directory);
-                source_dir.copyFile(entry.path, next, destination, .{}) catch |err| switch (err) {
-                    error.FileNotFound => {},
-                    else => return err,
-                };
-            },
-            else => {},
+            try rest_copy(arena, next, plugins, .plugins, scan_dir_trimmed(path), &written);
+        } else |err| switch (err) {
+            // A project with no plugin.
+            error.FileNotFound, error.NotDir => {},
+            else => return err,
         }
     }
 
@@ -502,6 +495,46 @@ fn copy_write(
                 error.FileNotFound, error.IsDir => {},
                 else => return err,
             };
+        }
+    }
+}
+
+/// What is not code of one folder, under `project_path` in the copy. A
+/// plugin's `tests/` is left out: nothing the actions run is in it, and
+/// a test that changed would change what the actions are compiled from.
+fn rest_copy(
+    arena: std.mem.Allocator,
+    next: std.fs.Dir,
+    source_dir: std.fs.Dir,
+    folder: std.meta.FieldEnum(Folders),
+    project_path: []const u8,
+    written: *const std.StringHashMapUnmanaged(void),
+) !void {
+    var walker = try source_dir.walk(arena);
+    defer walker.deinit();
+
+    while (try walker.next()) |entry| {
+        if (folder == .plugins and check_folders.in_tests(entry.path)) continue;
+        const destination = try path_join(arena, project_path, entry.path);
+        switch (entry.kind) {
+            .directory => try next.makePath(destination),
+            .file, .sym_link => {
+                // Code: written already if the build read it, and
+                // otherwise not in the copy.
+                if (closure_reader.code_name(entry.basename)) continue;
+                if (scanner.find_adapter(entry.basename) != null) continue;
+                if (entry.kind == .sym_link) {
+                    const stat = source_dir.statFile(entry.path) catch continue;
+                    if (stat.kind != .file) continue;
+                }
+                assert(!written.contains(destination));
+                if (std.fs.path.dirname(destination)) |directory| try next.makePath(directory);
+                source_dir.copyFile(entry.path, next, destination, .{}) catch |err| switch (err) {
+                    error.FileNotFound => {},
+                    else => return err,
+                };
+            },
+            else => {},
         }
     }
 }
@@ -572,6 +605,7 @@ fn test_codes(
 }
 
 test "annotation_client: the copy is what the scan read, and changes places after the hook" {
+    const handlers: Folders = .{ .actions = "handlers" };
     var arena_instance = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_instance.deinit();
 
@@ -636,7 +670,7 @@ test "annotation_client: the copy is what the scan read, and changes places afte
     try cwd.deleteFile("handlers/deep/gone.ts");
     try cwd.writeFile(.{ .sub_path = "handlers/new.ts", .data = "export const late = 1;\n" });
     try cwd.symLink("walker@host.1234", "handlers/.#page.ts", .{});
-    try write(arena, "handlers/", &render, codes_first, files, first, options);
+    try write(arena, handlers, &render, codes_first, files, first, options);
 
     // Nothing runs from it yet.
     try testing.expectError(error.FileNotFound, cwd.access("framework/run", .{}));
@@ -689,7 +723,7 @@ test "annotation_client: the copy is what the scan read, and changes places afte
     const second =
         try check(arena, &list, &render, codes_second, &files_second, "handlers", options);
     try testing.expectEqual(@as(u32, 0), list.errors_total);
-    try write(arena, "handlers", &render, codes_second, files_second.items, second, options);
+    try write(arena, handlers, &render, codes_second, files_second.items, second, options);
     const still = try cwd.readFileAlloc(arena, "framework/run/handlers/page.ts", 1 << 20);
     try testing.expectEqualStrings(copied, still);
     try testing.expectEqualStrings(
@@ -723,7 +757,7 @@ test "annotation_client: the copy is what the scan read, and changes places afte
     const third = try check(arena, &list, &render, codes_third, &files_third, "handlers", options);
     try testing.expectEqual(@as(u32, 0), list.errors_total);
     try testing.expectEqual(@as(usize, 0), third.output.pieces.len);
-    try write(arena, "handlers", &render, codes_third, files_third.items, third, options);
+    try write(arena, handlers, &render, codes_third, files_third.items, third, options);
     try swap(arena, options);
     try testing.expectEqualStrings(
         page_plain,
@@ -738,7 +772,7 @@ test "annotation_client: the copy is what the scan read, and changes places afte
     var files_none = std.ArrayList(FileRecord).init(arena);
     const none = try check(arena, &list, &.{}, &.{}, &files_none, "handlers", options);
     try testing.expect(none.scan_path == null);
-    try write(arena, "handlers", &.{}, &.{}, files_none.items, none, options);
+    try write(arena, handlers, &.{}, &.{}, files_none.items, none, options);
     try swap(arena, options);
     try testing.expectError(error.FileNotFound, cwd.access("framework/run", .{}));
     try testing.expectError(error.FileNotFound, cwd.access(table_path_default, .{}));
@@ -790,8 +824,18 @@ test "annotation_client: a Zig project's copy is whole, each file on its lines" 
     const options: Options = .{ .development = true, .zig = true };
     const result = try check(arena, &list, &renders, codes, &files, "src", options);
     try testing.expectEqual(0, list.errors_total);
-    try write(arena, "src", &renders, codes, files.items, result, options);
+    // A plugin's words come too, and its tests do not.
+    try cwd.makePath("plugins/hello/tests");
+    try cwd.writeFile(.{ .sub_path = "plugins/hello/words.txt", .data = "hello" });
+    try cwd.writeFile(.{ .sub_path = "plugins/hello/tests/card.test", .data = "test: a" });
+    const folders: Folders = .{ .actions = "src", .plugins = "plugins" };
+    try write(arena, folders, &renders, codes, files.items, result, options);
     try swap(arena, options);
+    try cwd.access("framework/run/plugins/hello/words.txt", .{});
+    try testing.expectError(
+        error.FileNotFound,
+        cwd.access("framework/run/plugins/hello/tests", .{}),
+    );
 
     const tag = try client_build.engine_tag(arena, result.output.digest);
     for (written) |file| {

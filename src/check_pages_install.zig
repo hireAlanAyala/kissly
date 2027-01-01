@@ -12,15 +12,17 @@
 //! another: a new `kissly`.
 
 const std = @import("std");
+const check_folders = @import("check_folders.zig");
 const command_error = @import("command_error.zig");
 const assert = std.debug.assert;
-
-/// Where a project's written tests are (`check_main.zig`).
-const tests_path = "tests";
 
 /// The most bytes read of one test's file, to see whether it opens a
 /// page: as much as `check` reads of one (`check_steps.zig`).
 const test_size_max = 2 * 1024 * 1024;
+
+/// The most files of tests and lists that are read: more than `check`
+/// plays of both (`check_steps.zig`, `tests_max`, `lists_max`).
+const files_max = 4096;
 
 pub const dir = "framework/pages";
 
@@ -60,16 +62,18 @@ pub fn wanted(arena: std.mem.Allocator, named: []const []const u8) !bool {
         const text = cwd.readFileAlloc(arena, path, test_size_max) catch continue;
         if (text_wants(text)) return true;
     }
-    var tests = cwd.openDir(tests_path, .{ .iterate = true }) catch return false;
-    defer tests.close();
-
-    var entries = tests.iterate();
-    while (try entries.next()) |entry| {
-        if (entry.kind != .file) continue;
-        const list = std.mem.endsWith(u8, entry.name, ".steps");
-        const written = named.len == 0 and std.mem.endsWith(u8, entry.name, ".test");
-        if (!list and !written) continue;
-        const text = tests.readFileAlloc(arena, entry.name, test_size_max) catch continue;
+    // What cannot be read, and is too many, is the program's to say that
+    // plays them.
+    var paths: std.ArrayListUnmanaged([]const u8) = .empty;
+    for (check_folders.list(arena) catch return false) |folder| {
+        for ([_][]const u8{ ".steps", ".test" }) |ending| {
+            const written = std.mem.eql(u8, ending, ".test");
+            if (written and named.len > 0) continue;
+            check_folders.files_add(arena, &paths, folder, ending, files_max) catch return false;
+        }
+    }
+    for (paths.items) |path| {
+        const text = cwd.readFileAlloc(arena, path, test_size_max) catch continue;
         if (text_wants(text)) return true;
     }
     return false;

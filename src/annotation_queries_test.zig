@@ -613,6 +613,9 @@ test "queries: the words of the guide are the build's" {
         try examples.example_write(shown.writer(), kind);
         const text = try built.text(arena);
         errdefer std.debug.print("{s}\n{s}", .{ shown.items, text });
-        try testing.expect(std.mem.startsWith(u8, text, shown.items));
+        // What the help is in another language is the guide's alone.
+        const elsewhere = std.mem.indexOf(u8, shown.items, "\nIn a Zig file the help is:");
+        const said = shown.items[0 .. elsewhere orelse shown.items.len];
+        try testing.expect(std.mem.startsWith(u8, text, said));
     }
 }

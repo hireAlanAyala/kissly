@@ -2,8 +2,14 @@
 # The Rust toolchain a job of CI needs: rustup when the runner has none,
 # then the pinned toolchain (packages/rust/rust-toolchain.toml), made the
 # default so that a project outside this repository is compiled with it
-# too. Run from the repository's root.
+# too. Run from the repository's root, by CI: it refuses anywhere else.
 set -euo pipefail
+
+# It changes the default toolchain of whoever runs it: CI's machine alone.
+if [ -z "${CI:-}" ] || [ -z "${RUNNER_TEMP:-}" ]; then
+    echo "rust_toolchain.sh: for CI only: it makes the pinned Rust the default of the user" >&2
+    exit 1
+fi
 
 if ! command -v rustup >/dev/null 2>&1; then
     bash src/scripts/retry.sh curl --proto '=https' --tlsv1.2 -sSf \

@@ -27,6 +27,58 @@ fn run(shell: *Shell, folder: []const u8, argv: []const []const u8) !std.process
     });
 }
 
+/// What a mistake in `src/priced.rs` is answered with: the build's own
+/// words, then the Rust compiler's, each at the file's own line, and nothing
+/// of what was compiled in its place.
+fn mistakes_expect(shell: *Shell, project: []const u8) !void {
+    const arena = shell.arena.allocator();
+    const path = try shell.fmt("{s}/src/priced.rs", .{project});
+    const source = try std.fs.cwd().readFileAlloc(arena, path, 1 << 20);
+    const one_error = "error: the build stopped: 1 error, in the words of Rust's compiler\n";
+    for ([_]struct { from: []const u8, to: []const u8, place: []const u8, says: []const u8 }{
+        .{
+            .from = "ctx: &HandleCtx<Priced, Prefetched>",
+            .to = "ctx: &HandleCtx<Priced, ExistingRow>",
+            .place = "HandleCtx<Priced, ExistingRow>",
+            .says = "error[rust_prefetched_other]: ",
+        },
+        .{
+            .from = "if ctx.data.name.is_empty()",
+            .to = "if ctx.data.nme.is_empty()",
+            .place = "ctx.data.nme",
+            .says = one_error,
+        },
+        // Refused in the glue, which reads the column into the field.
+        .{
+            .from = "struct ExistingRow {\n    cents: i64,",
+            .to = "struct ExistingRow {\n    #[allow(dead_code)]\n    cents_all: char,\n" ++
+                "    cents: i64,",
+            .place = "cents_all: char",
+            .says = one_error,
+        },
+    }) |mistake| {
+        const at = std.mem.indexOf(u8, source, mistake.from).?;
+        const wrong = try std.mem.concat(arena, u8, &.{
+            source[0..at], mistake.to, source[at + mistake.from.len ..],
+        });
+        try std.fs.cwd().writeFile(.{ .sub_path = path, .data = wrong });
+        const built = try run(shell, project, &.{"build"});
+        errdefer std.debug.print("{s}\n{s}\n", .{ built.stdout, built.stderr });
+        try std.testing.expectEqual(std.process.Child.Term{ .Exited = 1 }, built.term);
+        const before = wrong[0..std.mem.indexOf(u8, wrong, mistake.place).?];
+        const place = try shell.fmt("--> src/priced.rs:{d}", .{
+            std.mem.count(u8, before, "\n") + 1,
+        });
+        for ([_][]const u8{ mistake.says, place }) |said| {
+            try std.testing.expect(std.mem.indexOf(u8, built.stderr, said) != null);
+        }
+        for ([_][]const u8{ ".glue.rs", "__sdk", "cargo", "framework/rust", "sh -c" }) |ours| {
+            try std.testing.expect(std.mem.indexOf(u8, built.stderr, ours) == null);
+        }
+    }
+    try std.fs.cwd().writeFile(.{ .sub_path = path, .data = source });
+}
+
 test "rust project: new, dev with a page, a worker, a failed run and a cron, replay, check" {
     if (builtin.os.tag != .linux) return error.SkipZigTest;
 
@@ -79,6 +131,8 @@ test "rust project: new, dev with a page, a worker, a failed run and a cron, rep
     // Every recorded CALL, given to the program again, is answered the same.
     const again = try run(shell, project, &.{ "replay", "--all" });
     try project_tests.replay_expect(again, 0, &.{" 0 different; skipped "}, &.{});
+
+    try mistakes_expect(shell, project);
 
     const checked = try run(shell, project, &.{"check"});
     errdefer std.debug.print("{s}\n{s}\n", .{ checked.stdout, checked.stderr });

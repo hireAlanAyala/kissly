@@ -64,5 +64,5 @@ pub fn render(ctx: &RenderCtx<ThrowAt, Prefetched, Status>, page: &mut Page) {
     if ctx.data.at == "render" {
         fail("render");
     }
-    page.html(html!["<p>Nothing was thrown.</p>"], Place::default());
+    page.html(html!["<p>Nothing was thrown.</p>"], Place::Ids);
 }

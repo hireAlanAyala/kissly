@@ -18,9 +18,12 @@
 //! - `Cargo.toml`, which names the SDK as the folder `sdk` beside it: who
 //!   runs the compiler puts it there.
 //!
-//! What the build cannot read of an action is written in the glue as a
-//! `compile_error!` that names the developer's file and line, so the Rust
-//! compiler says it with its own refusals.
+//! What the build cannot read of an action was refused before this is
+//! written (`annotation_rust_reads.zig`). What the Rust compiler then
+//! refuses of a type the glue uses, it says at a line of the glue: such a
+//! line ends with the place in the developer's file it was written for
+//! (`Mark`), which is what the developer is shown
+//! (`compiler_said_rust.zig`).
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -30,13 +33,13 @@ const binding = @import("annotation_binding.zig");
 const http = @import("dte/http.zig");
 const product = @import("product.zig");
 const rust = @import("annotation_rust.zig");
+const rust_reads = @import("annotation_rust_reads.zig");
 const route_table = @import("dte/route_table.zig");
 const rust_workers = @import("annotation_rust_workers.zig");
 const scanner = @import("annotation_scanner.zig");
 
 const Annotation = scanner.Annotation;
 const File = rust.File;
-const Range = rust.Range;
 
 pub const Options = struct {
     /// The folder the package is written in.
@@ -86,8 +89,8 @@ pub fn write(
     for (codes, files[0..codes.len], 0..) |code, source, index| {
         assert(std.mem.eql(u8, code.path, source.path));
         if (!rust.rust_file(code.path)) continue;
-        const relative = relative_path(options.scan_dir, code.path);
-        const module = relative[0 .. relative.len - ".rs".len];
+        const relative = rust_reads.relative_path(options.scan_dir, code.path);
+        const module = rust_reads.module_of(options.scan_dir, code.path);
         try modules.append(module);
         const compiled = if (options.client) |client|
             annotation_client.copy_of(client, @intCast(index))
@@ -179,13 +182,6 @@ const manifest =
 
 const glue_path = product.package ++ "::__sdk_glue";
 
-fn relative_path(scan_dir: []const u8, path: []const u8) []const u8 {
-    const folder = std.mem.trimRight(u8, scan_dir, "/");
-    if (std.mem.startsWith(u8, path, folder) and path.len > folder.len and
-        path[folder.len] == '/') return path[folder.len + 1 ..];
-    return path;
-}
-
 /// `pub const build_digest: u128 = 0x...;` of the project file.
 fn build_digest_read(arena: std.mem.Allocator, project_path: []const u8) !u128 {
     const text = try std.fs.cwd().readFileAlloc(arena, project_path, 64 * 1024 * 1024);
@@ -235,8 +231,7 @@ const GlueOptions = struct {
 };
 
 /// What `main.rs` has of every file: each action and each worker adds its
-/// own as its glue is written, so that one the build could not read has
-/// no entry that names glue there is none of.
+/// own as its glue is written.
 const Program = struct {
     /// The table's operations.
     operations: std.ArrayList(u8),
@@ -245,6 +240,23 @@ const Program = struct {
     /// What the module `worker` holds, and the module `action`.
     worker_names: std.ArrayList(u8),
     action_names: std.ArrayList(u8),
+};
+
+/// The place in the developer's file that a line of the glue is about, as
+/// the line's last words: ` // src/orders.rs:12`.
+const Mark = struct {
+    relative: []const u8,
+    line: u32,
+
+    pub fn format(
+        mark: Mark,
+        comptime _: []const u8,
+        _: std.fmt.FormatOptions,
+        writer: anytype,
+    ) !void {
+        assert(mark.line > 0);
+        try writer.print(" // src/{s}:{d}", .{ mark.relative, mark.line });
+    }
 };
 
 const Glue = struct {
@@ -259,22 +271,15 @@ const Glue = struct {
         try glue.text.writer().print(format, arguments);
     }
 
-    fn phase(glue: *const Glue, operation: []const u8, which: scanner.Phase) ?*const Annotation {
-        for (glue.options.annotations) |*ann| {
-            if (ann.phase != which or ann.file_index != glue.options.file_index) continue;
-            if (std.mem.eql(u8, ann.operation, operation)) return ann;
-        }
-        return null;
+    /// The place a line of the glue was written for: what its end says.
+    fn mark(glue: *const Glue, line: u32) Mark {
+        return .{ .relative = glue.options.relative, .line = line };
     }
 
-    /// What the build could not read, as the compiler says it.
-    fn refuse(glue: *Glue, ann: *const Annotation, comptime why: []const u8) !void {
-        try glue.print("compile_error!(\"src/{s}:{d}: [{s}] .{s}: " ++ why ++ "\");\n", .{
-            glue.options.relative,
-            ann.line,
-            scanner.user_phase_name(ann.phase),
-            ann.operation,
-        });
+    fn mark_of(glue: *const Glue, ann: *const Annotation) Mark {
+        const file = glue.options.file;
+        const header = file.range_of(ann.binding.function.header);
+        return glue.mark(file.line_of(header.start));
     }
 
     fn written(list: *std.ArrayList([]const u8), name: []const u8) !bool {
@@ -283,35 +288,15 @@ const Glue = struct {
         return false;
     }
 
-    /// How a field of a struct of data is read and written: as the SDK
-    /// reads its type, or, for a struct of the file (alone, in an `Option`
-    /// or in a `Vec`), by that struct's own reader.
-    const Nested = struct { wrap: enum { none, option, vec }, name: []const u8 };
-
-    fn nested(glue: *const Glue, field_type: Range) ?Nested {
-        const file = glue.options.file;
-        if (file.named(field_type)) |name| {
-            if (file.struct_find(name) != null) return .{ .wrap = .none, .name = name };
-        }
-        if (file.wrapped(field_type, "Option")) |name| {
-            if (file.struct_find(name) != null) return .{ .wrap = .option, .name = name };
-        }
-        if (file.wrapped(field_type, "Vec")) |name| {
-            if (file.struct_find(name) != null) return .{ .wrap = .vec, .name = name };
-        }
-        return null;
-    }
-
     /// The reader and the writer of a struct of data, and of the structs
-    /// of the file its fields hold. False when it is not one the build
-    /// reads.
-    fn data_write(glue: *Glue, name: []const u8) !bool {
-        const found = glue.options.file.struct_find(name) orelse return false;
-        const fields = found.fields orelse return false;
-        if (try written(&glue.data_written, name)) return true;
+    /// of the file its fields hold.
+    fn data_write(glue: *Glue, name: []const u8) !void {
+        if (try written(&glue.data_written, name)) return;
+        const file = glue.options.file;
+        const fields = file.struct_find(name).?.fields.?;
         for (fields) |field| {
-            const inner = glue.nested(field.type) orelse continue;
-            if (!try glue.data_write(inner.name)) return false;
+            const inner = rust_reads.nested(file, field.type) orelse continue;
+            try glue.data_write(inner.name);
         }
 
         try glue.print(
@@ -321,55 +306,57 @@ const Glue = struct {
         );
         for (fields) |field| {
             const n = field.name;
-            if (glue.nested(field.type)) |inner| switch (inner.wrap) {
-                .none => try glue.print(
-                    "        {s}: glue::field_with(o, \"{s}\", |v| glue::object(v, read_{s}))?,\n",
-                    .{ n, n, inner.name },
-                ),
+            const place = glue.mark(file.line_of(field.type.start));
+            if (rust_reads.nested(file, field.type)) |inner| switch (inner.wrap) {
+                .none => try glue.print("        {s}: glue::field_with(o, \"{s}\", " ++
+                    "|v| glue::object(v, read_{s}))?,{}\n", .{ n, n, inner.name, place }),
                 .option => try glue.print("        {s}: glue::field_option_with(o, \"{s}\", " ++
-                    "|v| glue::object(v, read_{s}))?,\n", .{ n, n, inner.name }),
+                    "|v| glue::object(v, read_{s}))?,{}\n", .{ n, n, inner.name, place }),
                 .vec => try glue.print("        {s}: glue::field_with(o, \"{s}\", " ++
-                    "|v| glue::vec(v, |v| glue::object(v, read_{s})))?,\n", .{ n, n, inner.name }),
-            } else try glue.print("        {s}: glue::field(o, \"{s}\")?,\n", .{ n, n });
+                    "|v| glue::vec(v, |v| glue::object(v, read_{s})))?,{}\n", .{
+                    n, n, inner.name, place,
+                }),
+            } else try glue.print("        {s}: glue::field(o, \"{s}\")?,{}\n", .{ n, n, place });
         }
         try glue.print("    }})\n}}\n" ++
             "fn write_{s}(d: &super::{s}, out: &mut glue::Out) {{\n", .{ name, name });
         for (fields) |field| {
             const n = field.name;
             const object = "glue::object_write(out, |out| write_";
-            if (glue.nested(field.type)) |inner| switch (inner.wrap) {
+            const place = glue.mark(file.line_of(field.type.start));
+            if (rust_reads.nested(file, field.type)) |inner| switch (inner.wrap) {
                 .none => try glue.print("    glue::field_write_with(out, \"{s}\", |out| " ++
-                    object ++ "{s}(&d.{s}, out)));\n", .{ n, inner.name, n }),
+                    object ++ "{s}(&d.{s}, out)));{}\n", .{ n, inner.name, n, place }),
                 .option => try glue.print("    glue::field_write_with(out, \"{s}\", |out| " ++
                     "glue::option_write(out, &d.{s}, |item, out| " ++ object ++
-                    "{s}(item, out))));\n", .{ n, n, inner.name }),
+                    "{s}(item, out))));{}\n", .{ n, n, inner.name, place }),
                 .vec => try glue.print("    glue::field_write_with(out, \"{s}\", |out| " ++
                     "glue::vec_write(out, &d.{s}, |item, out| " ++ object ++
-                    "{s}(item, out))));\n", .{ n, n, inner.name }),
-            } else try glue.print("    glue::field_write(out, \"{s}\", &d.{s});\n", .{ n, n });
+                    "{s}(item, out))));{}\n", .{ n, n, inner.name, place }),
+            } else try glue.print("    glue::field_write(out, \"{s}\", &d.{s});{}\n", .{
+                n, n, place,
+            });
         }
         try glue.print("}}\n", .{});
-        return true;
     }
 
-    /// `impl Row` for a struct of the file a read gives. False when it is
-    /// not one the build reads.
-    fn row_write(glue: *Glue, name: []const u8) !bool {
-        const found = glue.options.file.struct_find(name) orelse return false;
-        const fields = found.fields orelse return false;
-        if (try written(&glue.rows_written, name)) return true;
+    /// `impl Row` for a struct of the file a read gives.
+    fn row_write(glue: *Glue, name: []const u8) !void {
+        if (try written(&glue.rows_written, name)) return;
+        const file = glue.options.file;
         try glue.print(
             "impl glue::Row for super::{s} {{\n" ++
                 "    fn read(c: &mut glue::Cells) -> Result<super::{s}, glue::ReadError> {{\n" ++
                 "        Ok(super::{s} {{\n",
             .{ name, name, name },
         );
-        for (fields) |field| {
+        for (file.struct_find(name).?.fields.?) |field| {
             const n = field.name;
-            try glue.print("            {s}: glue::cell(c, \"{s}\")?,\n", .{ n, n });
+            try glue.print("            {s}: glue::cell(c, \"{s}\")?,{}\n", .{
+                n, n, glue.mark(file.line_of(field.type.start)),
+            });
         }
         try glue.print("        }})\n    }}\n}}\n", .{});
-        return true;
     }
 
     /// The file as a path of modules of the program: `crate::orders::list`.
@@ -409,42 +396,14 @@ const Glue = struct {
         );
     }
 
-    /// The struct of the file a context names as its data; the outer null
-    /// when it is none the build reads, the inner one for `NoData`.
-    fn data_named(glue: *Glue, context: Range) !??[]const u8 {
-        const file = glue.options.file;
-        const name = file.named(context) orelse return null;
-        if (std.mem.eql(u8, name, "NoData") and file.struct_find(name) == null) {
-            return @as(?[]const u8, null);
-        }
-        if (!try glue.data_write(name)) return null;
-        return name;
-    }
-
     /// One worker's glue, and its entry in the workers' table.
-    fn worker_write(glue: *Glue, worker: *const Annotation) !void {
-        const file = glue.options.file;
+    fn worker_write(glue: *Glue, read: rust_reads.Worker) !void {
         const arena = glue.arena;
-        // Refused where it was bound.
-        if (worker.binding != .function) return;
+        const worker = read.worker;
+        const data = read.data;
         const function = worker.binding.function;
-        const header = try rust.header_read(arena, file, function.header) orelse
-            return glue.refuse(worker, "its declaration cannot be read");
-        const types = if (header.parameters.len == 2)
-            try rust.type_arguments(arena, file, header.parameters[0].type)
-        else
-            &[_]Range{};
-        if (types.len != 1) return glue.refuse(worker, "a worker is given two things, `ctx: " ++
-            "&WorkerCtx<Data>`, which names the worker's data, and `db: &mut WorkerDb`");
-        const data = try glue.data_named(types[0]) orelse return glue.refuse(worker, "the data " ++
-            "its context names is a struct of this file with named fields, or `NoData`");
-        for (try rust_workers.reads_of(arena, file, worker)) |read| {
-            const row = read.row orelse return glue.refuse(worker, "a read names its row's " ++
-                "struct in the call: `db.query::<Row>(..)`, `db.query_all::<Row>(..)`");
-            const name = file.named(row) orelse "";
-            if (!try glue.row_write(name)) return glue.refuse(worker, "a read gives rows of a " ++
-                "struct of this file with named fields");
-        }
+        if (data) |name| try glue.data_write(name);
+        for (read.rows) |row| try glue.row_write(row);
 
         const operation = worker.operation;
         const timeout_ms = scanner.worker_timeout_ms(worker.*);
@@ -456,10 +415,11 @@ const Glue = struct {
             "static GLUE_{s}: glue::WorkerGlue<{s}> = glue::WorkerGlue {{\n" ++
                 "    worker: \"{s}\",\n    timeout_ms: {d},\n    data_read: {s},\n}};\n" ++
                 "pub fn {s}(call: &mut glue::Call) {{\n" ++
-                "    glue::worker(call, &GLUE_{s}, super::{s})\n}}\n",
+                "    glue::worker(call, &GLUE_{s}, super::{s}){}\n}}\n",
             .{
-                operation, try glue.data_type(data), operation, timeout_ms,
-                reader,    operation,                operation, function.name,
+                operation,            try glue.data_type(data), operation, timeout_ms,
+                reader,               operation,                operation, function.name,
+                glue.mark_of(worker),
             },
         );
         try glue.name_write(operation, data, .worker);
@@ -483,58 +443,56 @@ const Glue = struct {
         return .{ .any = any, .code = code };
     }
 
+    /// What is written of an operation of the registry whose [worker] or
+    /// [handle] is in this file.
+    fn operation_write(glue: *Glue, entry: scanner.OperationEntry) !void {
+        const options = glue.options;
+        const scan: rust_reads.Scan = .{
+            .annotations = options.annotations,
+            .targets = options.targets,
+        };
+        for (options.annotations) |*ann| {
+            if (ann.file_index != options.file_index) continue;
+            if (!std.mem.eql(u8, ann.operation, entry.name)) continue;
+            switch (ann.phase) {
+                .worker => switch (try rust_reads.worker_read(glue.arena, options.file, ann)) {
+                    .read => |read| return glue.worker_write(read),
+                    // The build stopped there (`rust_reads.check`).
+                    .refused, .said => unreachable,
+                },
+                .execute => {
+                    const found = try rust_reads.action_read(glue.arena, options.file, scan, ann);
+                    switch (found) {
+                        .read => |read| return glue.action_write(entry, read),
+                        .refused, .said => unreachable,
+                    }
+                },
+                .translate, .prefetch, .render, .cron => {},
+            }
+        }
+    }
+
     /// One action's glue, and its entry in the table.
-    fn action_write(glue: *Glue, entry: scanner.OperationEntry) !void {
+    fn action_write(glue: *Glue, entry: scanner.OperationEntry, read: rust_reads.Action) !void {
         const file = glue.options.file;
         const arena = glue.arena;
         const operation = entry.name;
-        if (glue.phase(operation, .worker)) |worker| return glue.worker_write(worker);
-        const handle = glue.phase(operation, .execute) orelse return;
         const options = glue.options;
-        const kind = binding.operation_kind(options.annotations, options.targets, operation);
+        const kind = read.kind;
         assert(kind != .worker);
-        const route = glue.phase(operation, .translate);
-        const prefetch = glue.phase(operation, .prefetch);
-        const render = glue.phase(operation, .render);
-        if (prefetch == null or (kind == .request and (route == null or render == null))) {
-            return glue.refuse(handle, "its lifecycles are read in one file");
-        }
-        for ([_]?*const Annotation{ route, prefetch, handle, render }) |found| {
-            // Refused where it was bound: the build stops before this is compiled.
-            if (found) |ann| if (ann.binding != .function) return;
-        }
-
-        const header = try rust.header_read(arena, file, handle.binding.function.header) orelse
-            return glue.refuse(handle, "its declaration cannot be read");
-        const types = if (header.parameters.len > 0)
-            try rust.type_arguments(arena, file, header.parameters[0].type)
-        else
-            &[_]Range{};
-        if (types.len != 2) return glue.refuse(handle, "its first parameter is " ++
-            "`&HandleCtx<Data, Prefetched>`, which names the action's data and its " ++
-            "prefetch's struct");
-        const prefetched = file.named(types[1]) orelse return glue.refuse(handle, "the " ++
-            "prefetch's struct its context names is a struct of this file");
-        const status = rust.status_enum(file, header) orelse return glue.refuse(handle, "it " ++
-            "returns an enum of this file, its statuses");
-        const variants = status.variants orelse return glue.refuse(handle, "a variant of " ++
-            "its statuses' enum holds a value: a status is a name alone");
-
-        const data = try glue.data_named(types[0]) orelse return glue.refuse(handle, "the data " ++
-            "its context names is a struct of this file with named fields, or `NoData`");
-        if (kind == .cron and data != null) return glue.refuse(handle, "nobody asks for a " ++
-            "cron's run, so its data is `NoData`");
-
-        const reads = try rust.prefetch_reads(arena, file, prefetch.?) orelse
-            return glue.refuse(prefetch.?, "a prefetch's body is the struct it returns, " ++
-                "written out, each field one `db.query(..)` or `db.query_all(..)`");
-        const keys = prefetch.?.prefetch_keys;
+        const route = read.route;
+        const data = read.data;
+        const prefetched = read.prefetched;
+        const status = read.status;
+        const variants = status.variants.?;
+        const keys = read.prefetch.prefetch_keys;
         const fields = file.struct_find(prefetched).?.fields.?;
         assert(fields.len == keys.len);
+        assert(read.reads.len == keys.len);
+        if (data) |name| try glue.data_write(name);
         for (fields) |field| {
             const row = file.wrapped(field.type, "Option") orelse file.wrapped(field.type, "Vec").?;
-            if (!try glue.row_write(row)) return glue.refuse(prefetch.?, "a read gives rows " ++
-                "of a struct of this file with named fields");
+            try glue.row_write(row);
         }
 
         try glue.print(
@@ -565,19 +523,15 @@ const Glue = struct {
                 "    data_write: glue::no_data_write,\n", .{});
         }
         try glue.print("    keys: &[\n", .{});
-        for (keys, reads) |key, read| {
-            const sql = read.sql orelse return glue.refuse(prefetch.?, "a read's SQL is one " ++
-                "text written in its call");
-            const parameters = read.parameters orelse return glue.refuse(prefetch.?, "a " ++
-                "read's parameters are a `params![..]` written in its call");
+        for (keys, read.reads) |key, key_read| {
             try glue.print("        glue::Key {{\n            name: \"{s}\",\n" ++
                 "            mode: glue::QueryMode::{s},\n            sql: \"{}\",\n" ++
                 "            parameters: {d},\n            line: {d},\n        }},\n", .{
                 key.key,
                 if (key.mode == .query) "Query" else "QueryAll",
-                escaped(sql),
-                parameters.len,
-                file.line_of(read.call),
+                escaped(key_read.sql.?),
+                key_read.parameters.?.len,
+                file.line_of(key_read.call),
             });
         }
         try glue.print("    ],\n    rows: {s}_rows,\n    status: {s}_status,\n    statuses: &[", .{
@@ -593,13 +547,18 @@ const Glue = struct {
             .worker => unreachable,
         };
         try glue.print("],\n}};\n" ++
-            "pub fn {s}(call: &mut glue::Call) {{\n    glue::{s}(call, &GLUE_{s}", .{
+            "pub fn {s}(call: &mut glue::Call) {{\n    glue::{s}(\n" ++
+            "        call,\n        &GLUE_{s},\n", .{
             operation, run, operation,
         });
-        for ([_]?*const Annotation{ route, prefetch, handle, render }) |found| {
-            if (found) |ann| try glue.print(", super::{s}", .{ann.binding.function.name});
+        // Each on its own line: what the compiler says of one is its own.
+        for ([_]?*const Annotation{ route, read.prefetch, read.handle, read.render }) |found| {
+            const ann = found orelse continue;
+            try glue.print("        super::{s},{}\n", .{
+                ann.binding.function.name, glue.mark_of(ann),
+            });
         }
-        try glue.print(")\n}}\n", .{});
+        try glue.print("    )\n}}\n", .{});
 
         const named = glue.named_by_workers(operation);
         if (named.code) try glue.name_write(operation, data, .action);
@@ -643,7 +602,7 @@ fn glue_text(arena: std.mem.Allocator, options: GlueOptions) ![]const u8 {
             "use " ++ glue_path ++ " as glue;\n\n",
         .{options.relative},
     );
-    for (options.registry) |entry| try glue.action_write(entry);
+    for (options.registry) |entry| try glue.operation_write(entry);
     return glue.text.items;
 }
 
@@ -747,11 +706,8 @@ fn names_write(
     if (names.items.len == 0) return;
     for (modules) |module| {
         const first = module[0 .. std.mem.indexOfScalar(u8, module, '/') orelse module.len];
-        if (!std.mem.eql(u8, first, name)) continue;
-        return w.print("\ncompile_error!(\"src/{s}: `crate::" ++ name ++ "` is where the build " ++
-            "puts the project's " ++ name ++ "s by name: give it another name\");\n", .{
-            if (first.len == module.len) name ++ ".rs" else name ++ "/",
-        });
+        // Refused by `rust_reads.check`.
+        assert(!std.mem.eql(u8, first, name));
     }
     try w.print("\n#[allow(unused_imports)]\npub mod " ++ name ++ " {{\n{s}}}\n", .{names.items});
 }
