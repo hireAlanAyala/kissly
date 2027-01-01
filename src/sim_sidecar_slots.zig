@@ -1,10 +1,14 @@
-//! Sidecar simulation with as many pipeline slots as a project's server
-//! has (four): a one-trip mutation waits for the mutation turn in a slot,
+//! Sidecar simulation with four pipeline slots: a one-trip mutation
+//! waits for the mutation turn in a slot,
 //! its time given, so that the first trip of a two-trip one behind it can
 //! run (`Mutations.waiting_may_start`). It takes two free slots beside a
 //! mutation in flight, and the simulation's own server
 //! (`sim_sidecar.zig`) has two in all. A binary of its own under
-//! `test-sidecar`, for that one option.
+//! `test-sidecar`, for that one option. A project's server has eight
+//! (`build_project.pipeline_slots_default`); these tests fill every slot
+//! but one with the simulated IO's six clients, so they keep four. The
+//! rule they hold counts the slots that are free and knows no total,
+//! and the fuzzers run it with eight (`fuzz-sidecar`).
 //!
 //! What is held: the order of the times, that no wait is without an end,
 //! and that the slots so held are not kept from reads.

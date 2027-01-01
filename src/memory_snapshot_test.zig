@@ -119,7 +119,7 @@ test "memory snapshot" {
         \\     82848 a connection (request_body_max, send_buf_max)
         \\    131072 a large response buffer (response_large_max)
         \\    262152 a message of the control socket (frame_max)
-        \\    639008 the server's struct (wal entry_max)
+        \\    639216 the server's struct (wal entry_max)
         \\    807952 the dispatches not resolved (worker_dispatches_max)
         \\    269317   of each worker (worker_dispatches_max)
         \\  10604544 the connections (connections_max)
@@ -127,9 +127,9 @@ test "memory snapshot" {
         \\  13631904 the control socket (sidecar_count, worker_processes_max)
         \\   9764864 the workers' shared memory (worker_processes_max, frame_max)
         \\    242276 the rows of the CALL being built (frame_max)
-        \\  41828148 in all, 4 slots (pipeline_slots_max)
-        \\  46851636 in all, 8 slots (pipeline_slots_max)
-        \\  76992564 in all, 32 slots (pipeline_slots_max)
+        \\  41828356 in all, 4 slots (pipeline_slots_max)
+        \\  46851844 in all, 8 slots (pipeline_slots_max)
+        \\  76992772 in all, 32 slots (pipeline_slots_max)
         \\
     ).diff(stream.getWritten());
 }
@@ -138,8 +138,8 @@ const answer_max = @sizeOf(@FieldType(@FieldType(Slot.Memory, "sidecar"), "handl
 
 comptime {
     // The options of the server a project gets (`build_project.zig`), so
-    // that the first of the totals is what one holds.
-    assert(constants.pipeline_slots_max == 4);
+    // that the second of the totals is what one holds.
+    assert(constants.pipeline_slots_max == 8);
     // The parts said are the whole of a slot's memory.
     assert(@sizeOf(Slot.Memory) - (@sizeOf(App.Message) + protocol.declarations_max + answer_max) <
         @alignOf(Slot.Memory));

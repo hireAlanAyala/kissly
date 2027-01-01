@@ -6,6 +6,62 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#251](https://github.com/hireAlanAyala/kissly/pull/251)
+
+  A submission Linux refuses for now no longer stops the server for good. When
+  `io_uring_enter` answers EAGAIN (no memory for the request) or EBUSY (completions it could
+  not post), TigerBeetle's IO, which is ours, waits for one completion and tries again. With
+  every client waiting for an answer whose send is in the refused submission, none comes: the
+  server answered nobody and read no signal until it was killed (seen with the errors
+  injected, before and after "answers leave together"). It now takes the completions that are
+  there and tries again, after 1 ms when there were none, and panics after 5 s of that, so
+  that it is started again (`flush_submissions`, `src/dte/io/linux.zig`).
+
+- [#251](https://github.com/hireAlanAyala/kissly/pull/251)
+
+  Answers that are ready together leave together. An answer is no longer sent by a call of its
+  own: its send is queued on the ring, and the server gives Linux what it queued when a look or
+  a tick ends, in one entry (`IO.submit_queued`). On a rented machine with two processors and
+  64 connections: pages 21,500 to 26,300 a second, saves 14,200 to 15,900, nine pages to a
+  save +17%; one connection alone the same.
+
+  - An answer's and a stream's first send is always the ring's (`Connection.send_queue`), and
+    its end is told only by its completion. `set_response` returns nothing; the branches for an
+    answer sent within the call are gone, for streams too (`Connection.Sent`).
+  - A lone answer is not held back: every look, tick and wait ends by submitting, and nothing
+    is entered when nothing is queued. The simulated IO stops a test in which an operation is
+    queued and the IO runs again before it was submitted.
+  - A full submission queue loses nothing: `submit_queued` goes round until the ring's list of
+    operations that found it full is empty.
+  - A request written behind another on one connection is read when the answer before it is
+    sent, no longer inside the pass that answered. `dispatch_request` asserts it is not entered
+    from inside itself, and the drain's bound is tighter for it.
+  - Files and the refusal of a request over a limit are sent as before. macOS is unchanged: it
+    always sent this way.
+  - Why, the rules for a send in flight, and what was measured:
+    `docs/internal/decision-answers-together.md`.
+  - 8 requests are in flight at once, where 4 were (`pipeline_slots_default`,
+    `build_project.zig`; the repository's own build takes the same). With answers leaving
+    together more in flight means larger groups: pages 26,300 to 28,200 a second, nine pages
+    to a save +8%, saves and their slowest 1% the same. What ships, both changes against
+    neither: pages 21,538 to 28,221 a second, saves 14,175 to 15,410, nine pages to a save
+    18,720 and 2,079 to 23,747 and 2,639; a server holds 52.3 MB where it held 47.5. 16 was
+    measured and not taken: a save among pages then waits 15 ms, not 2
+    (`docs/internal/decision-runtime-topology.md`).
+  - Keep-alive or close is decided once, when an answer's header is written
+    (`Connection.after_decide`), files included, and only read when its send ends. Asked again
+    there, a stop begun in between closed a connection just told keep-alive, and the request
+    its client had already written was read by nobody (17 stops of 20 under full load). Such a
+    connection is now read for the stop's 100 ms from its own last answer
+    (`Bounds.stop_let_go`).
+  - A large page is not refused while a buffer is on its way back. A send holds its large
+    buffer until its completion is run, so the answers of one look could hold all 8 though
+    every client read at once, and the next was refused (16 of 145,215 pages of 129 KB). The
+    look for answers now stops when none is free and one is with a send the IO has not run on,
+    and goes on after the IO, the answer that waited first. The IO runs at once and the wait
+    is that one pass (`IO.passes`): a buffer whose send is not over after it is a slow
+    reader's and is waited for by nobody, so a send that never completes ends one look early,
+    once, and holds no answer back. No memory.
 - [#250](https://github.com/hireAlanAyala/kissly/pull/250)
 
   A TypeScript action says everything it means, in the words every language has

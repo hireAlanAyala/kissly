@@ -1583,11 +1583,12 @@ and `docs/internal/decision-runtime-topology.md`.
   its `input_valid`, and `src/fuzz.zig` refuses at compile time a
   native operation with no entry. Only the fuzzer and the benchmark
   read it, so a project with no `fuzz_messages` compiles without one.
-- **`pipeline_slots_max` is 4, measured.** Measured with the
-  TypeScript sidecar across 1 to 32 slots on 2026-12-05 and 2026-12-06
-  (`docs/internal/concurrency-findings.md`): the knee is 2; 4 and 8 are
-  within 2% of it; 16 and more raise the mixed tail. What stays open is
-  the decision below ("Reads stop gaining at 2 slots").
+- **`pipeline_slots_max` is 8, measured** on 2026-12-31, once the
+  answers of a look left together
+  (`docs/internal/decision-runtime-topology.md`). Before that, on
+  2026-12-05 and 2026-12-06, 2, 4 and 8 were within 2% of each other
+  (`docs/internal/concurrency-findings.md`); 16 and more raise the
+  mixed tail.
 - **The per-project compile has not been run on macOS.**
 - **Shipping SQLite precompiled per platform** would take about 9 s off
   a machine's first build. Not proposed; recorded.
@@ -1724,11 +1725,10 @@ and histories that part".
   worker's query and result only when something else wakes it, up to
   a 10 ms tick later (`Server.wait_next` polls only while a request is
   with the sidecar).
-- [ ] Reads stop gaining at 2 slots; 16 and 32 slots raise the slowest
-  percentile of mixed traffic from 2 ms to 17 ms. Decide the default
-  (4 today) and an upper bound. Rechecked 2026-12-06 over four workloads
-  on a RAM disk: 2, 4 and 8 within 2% of each other, 16 raises the
-  mixed tail again. One machine only: other hardware not measured.
+- [x] The default number of requests in flight: 8, decided 2026-12-31
+  (`docs/internal/decision-runtime-topology.md`). 16 and 32 raise a
+  save's wait among pages from 2 ms to 15 ms. Open still: an upper
+  bound below the build's 32, and other hardware.
 - [ ] More sidecar processes add no throughput. Say so in the guide.
   (Each no longer takes a core when idle, since 2026-12-06.)
 
@@ -2130,8 +2130,8 @@ Reported by the same checks and not yet looked at again:
 
 Documents that contradict the code: `docs/guide/live-partial-updates.md`
 (a builder deleted in March; rewritten 2026-12-11), `docs/guide/pagination.md`,
-`docs/guide/scaling.md`, `docs/internal/sidecar-protocol.md` (8 slots; the
-code has 4), and the inbox, tick and outbox loop that CLAUDE.md still
+`docs/guide/scaling.md`, `docs/internal/sidecar-protocol.md` (its 8 slots
+are the code's again since 2026-12-31), and the inbox, tick and outbox loop that CLAUDE.md still
 describes, removed 2026-04-04. Seen 2026-12-09: CLAUDE.md's logging
 section names `timeout_idle` in `server.zig` and a "timed out" mark;
 neither exists (the idle timeout is `connection_bounds.zig`'s, since

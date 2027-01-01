@@ -1305,10 +1305,10 @@ test "requests together: three to a Zig operation, among requests that wait for 
     try std.testing.expect(h.server.suspended_head == null);
 }
 
-test "requests together: a hundred to a Zig operation, answered by one drain's loop" {
-    // Each is answered within its dispatch, and the next is found by
-    // that answer's send: the drain after the first dispatch takes
-    // them one a pass, never one dispatch nested in another.
+test "requests together: a hundred to a Zig operation, each read when the last is sent" {
+    // Each is answered within its dispatch, and the next is found when
+    // that answer's send completes, never within the dispatch: one
+    // dispatch a completion, none nested in another, in order.
     var h: TestHarness = undefined;
     try h.init_options(.{ .wal = true });
     defer h.deinit();
@@ -1327,12 +1327,18 @@ test "requests together: a hundred to a Zig operation, answered by one drain's l
     h.io.recv_whole = true;
     for (0..count) |_| h.io.inject_bytes(TestHarness.http_slot, native);
     const ticks_before = h.server.tick_count;
+    var answers_before: u32 = 0;
     for (0..TestHarness.max_wait_ticks) |_| {
-        if (answers_count(&h, TestHarness.http_slot) == count) break;
+        const answers = answers_count(&h, TestHarness.http_slot);
+        // No answer's send ends inside the dispatch that made it, so
+        // no run of the IO answers two.
+        try std.testing.expect(answers - answers_before <= 1);
+        answers_before = answers;
+        if (answers == count) break;
         h.tick_server();
     } else return error.TestUnexpectedResult;
-    // One receive, one drain: all within the IO of one tick.
-    try std.testing.expect(h.server.tick_count - ticks_before <= 2);
+    // One receive, and a completion an answer.
+    try std.testing.expect(h.server.tick_count - ticks_before <= count + 2);
     try std.testing.expect(!h.server.draining);
     try std.testing.expect(h.pipeline_idle());
     try std.testing.expect(h.server.suspended_head == null);

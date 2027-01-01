@@ -53,7 +53,7 @@ comptime {
 /// multiplexing, one TS process handles many concurrent requests.
 /// Native handlers use every slot too: one staged commit_dispatch
 /// loop serves both (`docs/internal/decision-runtime-topology.md`).
-/// The default of 4 is reasoned, not measured: see todo.md.
+/// The default, 8, is measured (`build_project.pipeline_slots_default`).
 pub const pipeline_slots_max: u8 = build_options.pipeline_slots;
 
 comptime {
@@ -70,9 +70,14 @@ comptime {
 /// many responses with a page over a connection's own send buffer can
 /// be in flight at once.
 ///
-/// Why 8: measured 2026-12-09 (`docs/plans/limits.md`). Fast clients
-/// never hold a buffer long: no large page was refused at any count
-/// from 1 to 32. A client that reads slowly holds its buffer until its
+/// Why 8: measured 2026-12-09 (`docs/plans/limits.md`), with 4 slots
+/// and the send within the call. Fast clients never hold a buffer
+/// long: no large page was refused at any count from 1 to 32. Since
+/// 2026-12-31 a send holds its buffer until its completion is run and
+/// 8 slots may ask: an answer then waits, for one pass of the IO, for
+/// a fast client's buffer (`ResponsePool.returns_soon`) and is not
+/// refused. A client that
+/// reads slowly holds its buffer until its
 /// response is sent, and 8 covers about 4 of them mid-page at once;
 /// with 16 slow clients on a 20 ms link 71% of large pages were
 /// refused (43% at 16 buffers, none at 32).

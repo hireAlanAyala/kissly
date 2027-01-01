@@ -65,17 +65,19 @@ machine.
 ## What lowers it
 
 Requests and answers that travel in groups: one interrupt, and one trip into
-Linux, then serve several. Prototypes, not merged, each on top of the one
-before:
+Linux, then serve several.
 
-| | Pages a second | Against the line above |
-|---|---|---|
-| With the held read | about 21,500 | |
-| Answers that are ready together are sent together | about 26,400 | +23% |
-| 8 requests in flight in place of 4 | about 28,300 | +9% |
+**Answers that are ready together leave together** (built,
+`decision-answers-together.md`): an answer's send is queued on the ring and
+the answers one look found are given to Linux in one entry. Pages went from
+about 21,500 to about 26,300 a second (+22%), saves from 14,200 to 15,900,
+and interrupts from 56,400 to 39,800 a second. One connection alone is the
+same.
 
-Saves were no slower with either. 16 or 32 in flight gives more pages, but
-with every connection busy a save then waits five times longer: not taken.
+**8 requests in flight in place of 4** (built, on top of it,
+`decision-runtime-topology.md`): about 28,200 pages (+7%), saves the same.
+16 adds little more (2% among nine pages to a save), and with every
+connection busy a save then waits 15 ms, not 2: not taken.
 
 After these the limit moves towards Node.
 
@@ -83,8 +85,9 @@ After these the limit moves towards Node.
 
 - Linux's share of half or more on small pages is expected. It is no reason
   to look for a fault in our loop.
-- What would be a fault: many more than 2.5 interrupts or more than one send
-  call a page, or a share like this on a page that is slow by itself.
+- What would be a fault: many more than 2.5 interrupts a page, a send call
+  for each page (answers leave through the ring, with no call of their
+  own), or a share like this on a page that is slow by itself.
 - Compare with a bare program at the **same rate**. At its own limit it is
   sent requests in bunches, and looks far cheaper than it is.
 

@@ -56,8 +56,8 @@ otherwise, and reach the TypeScript SDK through `packages/vectors`.
 Memory: the slots are on the heap, allocated at startup. A slot is
 about 398 KB for the TypeScript example (397,664 bytes when the
 declarations buffer was added), most of it the answer buffer and the
-declarations buffer: about 1.6 MB at the default 4 slots and 12.7 MB
-at 32. The response pool adds its count × 128 KiB (1 MiB at 8).
+declarations buffer: about 3.2 MB at the default 8 slots (1.6 MB at
+the 4 it was until 2026-12-31) and 12.7 MB at 32. The response pool adds its count × 128 KiB (1 MiB at 8).
 Nothing is allocated during a request.
 
 Since 2026-12-17 (workers, sidecar protocol 16) the numbers of a
