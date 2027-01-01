@@ -175,7 +175,7 @@ trigger that writes a second table.
 A write the framework provides whose shape keeps a rule: a transfer
 that moves a quantity between two rows (the sum cannot change), a
 guarded status change that must change exactly one row
-(`db.execute(...).expectRows(1)`, from the architecture chat), declared
+(`db.execute(..., { rows: 1 })`, from the architecture chat), declared
 status transitions (refused by both earlier reviews).
 
 - **Buys:** global properties that hold whatever the handler computes,
