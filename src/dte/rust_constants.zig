@@ -433,6 +433,8 @@ fn handoff_write(writer: anytype) !void {
     );
     inline for (@typeInfo(Slot).@"struct".fields) |field| {
         if (comptime field.name[0] == '_') continue;
+        // The core stores it, and no adapter reads it.
+        if (comptime std.mem.eql(u8, field.name, "response_last")) continue;
         try field_write(writer, Slot, field.name, "    ");
     }
     try writer.writeAll("}\n");

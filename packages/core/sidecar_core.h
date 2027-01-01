@@ -266,13 +266,14 @@ sidecar_status sidecar_reply(sidecar_core *core, uint64_t ticket, sidecar_frame 
 sidecar_status sidecar_collected(sidecar_core *core, uint64_t ticket);
 
 /* Say that this process is leaving, before its last sidecar_finish: the
-   server's socket is shut down, and the server gives the process no
-   CALL after the one it holds. A worker process that will exit after
-   a run that failed calls this, then sidecar_finish with the failure,
-   then exits: without it the server may give it the next run in the
-   look that takes the failure, and that run ends with the process,
-   not started. If the server reads the close before the finish, the
-   run held is said as one whose process ended, without its words.
+   answer it then finishes with says it is the last, and the server
+   gives the process no CALL after it. A worker process that will exit
+   after a run that failed calls this, then sidecar_finish with the
+   failure, then exits: without it the server may give it the next run
+   in the look that takes the failure, and that run ends with the
+   process, not started. The server's socket is shut down once every
+   CALL held is finished, and the server may kill the process from then
+   on.
    From here on sidecar_take and the waits answer ENDED; the calls that
    take a ticket are as before. The owning thread.
    OK; ENDED: the server closed the socket first; OUT_OF_ORDER: before

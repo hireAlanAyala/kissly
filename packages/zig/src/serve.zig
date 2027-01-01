@@ -166,8 +166,8 @@ const Asking = struct {
     /// its failure first, and the process ends at once after: the server
     /// reads a RESULT that is whole whether or not its process is still
     /// there. Before the finish the process says it is leaving
-    /// (`sidecar_leave`): the server then gives it no run in the look
-    /// that takes the failure, which would be lost with the process.
+    /// (`sidecar_leave`), which the failure then carries: the server gives
+    /// it no run after this one, which would be lost with the process.
     fn end(context: *anyopaque, result: ?[]const u8) noreturn {
         const asking: *Asking = @ptrCast(@alignCast(context));
         // As the loop ends when the server does: nothing is finished.

@@ -6,6 +6,13 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#279](https://github.com/hireAlanAyala/kissly/pull/279)
+
+  What a handler or a worker answered is kept when its process ends right after. On a busy
+  machine a request whose answer was ready could be told that it failed, with nothing saved; now
+  it is saved and shown, once. And a Zig worker whose read failed is always told why
+  (`db.query: ...`): at times its failed action was given only that the process had ended.
+
 - [#277](https://github.com/hireAlanAyala/kissly/pull/277)
 
   In Zig, SQL is known before an action runs.

@@ -25,7 +25,8 @@
         "request_len": { "offset": 48, "size": 4, "type": "u32 LE", "stored_by": "server", "description": "Byte length of the CALL in the request area. Stored while the server holds the slot." },
         "response_len": { "offset": 56, "size": 4, "type": "u32 LE", "stored_by": "process", "description": "Byte length of the answer in the answer area; 0: finished with nothing. Stored while the process holds the slot." }
       },
-      "reserved": { "description": "Zero, stored by neither side and read by neither: the frames' CRCs until protocol 32.", "offsets": [52, 60], "size": 4 }
+      "reserved": { "description": "Zero, stored by neither side and read by neither: the CALL's CRC until protocol 32.", "offsets": [52], "size": 4 },
+      "response_last": { "offset": 60, "size": 4, "type": "u32 LE", "stored_by": "process", "description": "1 when the process takes no CALL after this one and exits, else 0. Stored by the core with each answer, before done." }
     },
     "request_area_offset": 65536,
     "response_area_offset_formula": "block_size + frame_max",
