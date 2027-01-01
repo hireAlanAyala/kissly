@@ -36,6 +36,7 @@ sig votes_first = ${first};
 sig votes_any = ${count > 0};
 sig votes_count = ${count};
 </script><p>{{votes_first}}</p><p>{{votes_count}}</p></div>`, {});
+  page.run("votesFrom(action, call)", { action: ctx.action, call: ctx.call });
   switch (ctx.status) {
     case "ok": {
       const votes = ctx.prefetched.votes.slice(0, ctx.data.most);
