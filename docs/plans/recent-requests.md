@@ -1,7 +1,8 @@
 # Plan: a wrong answer on a live site can be played back
 
 **State, 2027-01-01: the gap is written down (the owner: "Document the request
-saving gap"). Nothing is designed in full, and nothing is built.**
+saving gap"). TigerBeetle's adviser was asked the same day; what came of it is below.
+Nothing is built.**
 
 ## The gap
 
@@ -32,38 +33,61 @@ site that is not true without this setting.
 
 ## Beside TigerBeetle
 
-TigerBeetle writes each request in its log before it runs it, whether it goes well or
-not. The newest 1,024 are always there, and `--aof-file` keeps every one. It must: its
-other machines run the same requests to come to the same data, by code that is
-TigerBeetle's own.
+TigerBeetle writes each request in its log before it runs it, reads too, whether it goes
+well or not. The log holds the newest 1,024 batches, for its other machines and for
+recovery, and not for asking why. `--aof-file`, off by default, keeps every one.
 
-We keep what was saved and not what was asked, because an application's code changes
-with each deploy: old requests given to new code could come to other data. That
-stays. This plan is about being able to ask why, and never about getting data back.
+Their code changes too: each entry names the release that wrote it, and an upgrade
+waits until the old release has run its own. We cannot run every past version of a
+developer's code, and SQLite recovers without it. So we keep what was saved, and that
+stays. **Not keeping the request costs us no correctness and no recovery.** It costs the
+answer to "why", and the check, on a live site, that the same input gives the same
+answer.
 
 ## What it should be
 
-- **Off, until the developer turns it on.** It is a choice about their customers' data.
-- **For a time the developer writes**, in hours or days, and the time is kept: a record
-  past it is gone from the disk, and not only left out of a list.
-- **Apart from the failures**, so that neither pushes the other out.
-- **It has a limit in size too**, and says so when that comes before the time.
-- **It is found from what the customer knows**: who, which action, about when. A
-  failure has a reference on its page; an answer that looked right has none.
-- **Saving is not slower** by more than a figure that is measured first.
+After TigerBeetle's adviser (2027-01-01); its claims about both sources were looked up.
 
-## To settle, with both advisers, before the owner sees one proposal
+- **Off, until the developer turns it on**, and the start says which: `requests kept:
+  none`, or for how long.
+- **Saves and refusals, not pages.** Kept: what the action was given, its status, what it
+  wrote, the request's reference and the fingerprint of the code that answered. Not the
+  page it sent, which is most of the size.
+- **Files of its own, one for each hour**, in records of their real size. The time the
+  developer writes, 30 days at most, is kept by deleting whole files. A limit in
+  bytes beside it: when that comes first the oldest hour goes, and the server says so.
+- **Written after the save, not waited for on the disk, and no part of it.** A full disk
+  is counted and said, and the site runs on. Nothing is ever recovered from it.
+- **An action is kept or not, never part of it.** An action that is given a password says
+  that it is not kept: its record has who, when and the status, and `replay` says "not
+  kept". Taking a field out would leave a record that looks as if it could be replayed.
+- **The random seed is not in it.** The server works it out again from the reference and
+  its key.
+- **A customer who asks to be deleted** is covered by the time limit. No tool for one
+  person.
 
-- [ ] What must never be kept: a password or a card's number in a body. Does the
-  developer name the fields, and what happens to one they forgot? A record
-  without a field cannot be replayed exactly: what does `replay` say then?
-- [ ] The random seed: kept, so that replay is exact, or left out, so that a sign-in
-  code cannot be worked out from the file.
-- [ ] Deleting one customer's data when they ask for it.
-- [ ] Pages too, or only actions that save or refuse? Pages are most of the requests.
-- [ ] After a deploy, an old request meets new code. `replay` says so for a failure
-  today; is that enough here?
-- [ ] The cost: requests a second, disk for a day of a real site, and a full disk.
+Turned down: writing requests before they run and waiting for the disk (0.1 ms to
+several for each save, and our own log is not waited for either); an index; rebuilding
+data from requests.
+
+Cost, worked out and not measured: 1 to 4 microseconds for a usual save, and 1.7 GB a day
+at ten saves a second. What to look at is the slowest save, when the disk stalls.
+
+## Still to settle
+
+- [ ] **Replay on the developer's own machine has no key of the live server**, so it cannot
+  work the seed out. Either the server gives the seed when a request is taken off it
+  by hand, or only actions that draw no random value replay there. Never: the live
+  key on a laptop.
+- [ ] **The log of writes is to go** (`one-durable-thing.md`), and holds customers' data for
+  ever today. The adviser would first put the reference and the fingerprint in each of
+  its entries: a wrong row then leads to its request and its deploy, with nothing new
+  kept about a customer. Worth it only if the log stays a good while yet.
+- [ ] How a developer says "this action is not kept", and what the build says of an action
+  that is given a field named `password` and does not.
+- [ ] The second adviser, on customers' data.
+- [ ] Copies of the files: exports and backups outlive the time limit.
+- [ ] The cost, measured by our rules: saves a second and the slowest 1%.
 
 ## Until then
 
