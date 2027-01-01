@@ -814,9 +814,10 @@ Found by reading every message of the owner's since 25 December.
   Next.js comparison, count both: how much of an agent's work is business rules; and, for
   the same faults in both applications, how many were made to happen again, the time
   to a tested mend, and how many came back.
-- [ ] OWNER: **may a live site keep its recent successful requests, for a limited time?** A
-  wrong answer that was no failure cannot be replayed today, and the landing page's
-  own example is one. It is customers' data, so both advisers look at that first.
+- [ ] **A wrong answer on a live site can be played back.** Today a live site keeps what
+  failed, and of what went well only what was saved. The gap, what it should be and what
+  to settle with both advisers: [recent requests](recent-requests.md). Then one
+  proposal for the owner.
 - [ ] **Does the compiler keep its facts in one SQLite file and read again only the files
   that changed?** The owner, 2027-01-01: wait for the experiment and the advisers, then
   settle it without asking. The result goes in `../internal/experiments.md`.
