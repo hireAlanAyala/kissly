@@ -314,9 +314,9 @@ fn failure_said(
 } {
     const end = @min(failure.offset + 1, @as(u32, @intCast(content.len)));
     const start = @min(failure.offset, end);
-    // Zig's own parser says where the file is wrong, and the two mistakes
-    // are TypeScript's.
-    if (failure.reason == .syntax and language != .zig) {
+    // The two mistakes are TypeScript's.
+    const typescript = language == .typescript or language == .javascript;
+    if (failure.reason == .syntax and typescript) {
         if (mistakes.markup_outside_string(content, start)) |at| {
             return .{ .kind = .file_holds_jsx, .span = .{ .start = at, .end = at + 1 } };
         }
@@ -874,6 +874,10 @@ const FileBuild = struct {
         assert(format_safe(literal, text));
         assert(start <= end);
         assert(std.mem.count(u8, literal.line_break, "\n") == 1);
+        if (literal.parts.len > 0) {
+            try file.replace_parts(literal, start, end, text);
+            return 0;
+        }
         const lines: u32 = @intCast(std.mem.count(u8, file.content[start..end], "\n"));
         var padded: std.ArrayListUnmanaged(u8) = .{};
         try padded.appendSlice(file.project.arena, text);
@@ -889,6 +893,42 @@ const FileBuild = struct {
             .{ .start = start, .end = end, .text = padded.items },
         );
         return if (literal.raw) lines else 0;
+    }
+
+    /// The same in a literal of several strings (`Literal.parts`): `text` is
+    /// written in the first that holds some of it, and the code between two
+    /// strings stays. No hole is in what is replaced.
+    fn replace_parts(
+        file: *FileBuild,
+        literal: *const Literal,
+        start: u32,
+        end: u32,
+        text: []const u8,
+    ) !void {
+        for (literal.holes) |hole| assert(hole.span.end <= start or hole.span.start >= end);
+        const arena = file.project.arena;
+        var written = false;
+        for (literal.parts) |part| {
+            assert(part.text.end < part.after);
+            if (part.text.end < start) continue;
+            if (written and part.text.start >= end) break;
+            const from = @max(start, part.text.start);
+            const to = @min(end, part.text.end);
+            assert(from <= to);
+            // The first is the string the replaced text begins in.
+            assert(written or from == start);
+            const edit: Edit = .{ .start = from, .end = to, .text = if (written) "" else text };
+            try file.edits.append(arena, edit);
+            written = true;
+            const lines = std.mem.count(u8, file.content[from..to], "\n");
+            if (lines == 0) continue;
+            assert(std.mem.eql(u8, literal.line_break, "\n"));
+            const breaks = try arena.alloc(u8, lines);
+            @memset(breaks, '\n');
+            const after: Edit = .{ .start = part.after, .end = part.after, .text = breaks };
+            try file.edits.append(arena, after);
+        }
+        assert(written);
     }
 
     /// The brackets round a literal a rewrite made a sum of: once each.
@@ -1546,7 +1586,7 @@ const FileBuild = struct {
             if (first != null) continue;
             const hole = read.sent[sent];
             sent += 1;
-            const span = hole_span(hole);
+            const span = hole.span;
             assert(span.start >= at);
             lines += try file.replace_offsets(literal, at, span.start, text);
             at = span.end;

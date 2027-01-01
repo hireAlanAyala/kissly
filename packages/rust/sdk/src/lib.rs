@@ -82,6 +82,7 @@ mod replay;
 pub mod route;
 pub mod rows;
 pub mod sha256;
+mod signal;
 pub mod value;
 pub mod worker;
 mod worker_host;
@@ -141,5 +142,6 @@ pub mod __sdk_glue {
     pub use crate::replay::replay;
     pub use crate::route::Route;
     pub use crate::rows::{CellType, Cells};
+    pub use crate::signal::signal_value;
     pub use crate::worker_host::{Ended, Stopped, Turns, WorkerEntry, WorkerProcess, WorkerTable};
 }

@@ -48,6 +48,10 @@
 //! is on the literal too: that a brace of it is two in the file
 //! (`Literal.format`), and what is given for each hole (`Hole.arguments`).
 //!
+//! A file in Rust is read by another, `client_literals_rust.zig`. There one
+//! literal may be several of the file's strings, with a hole between two of
+//! them (`Literal.parts`, `Hole.said`).
+//!
 //! A signal's first value the server gives is encoded by the build: it
 //! writes the adapter's encoder round the value, in the copy that runs.
 //! How the language writes that call is the literal's (`Literal.encoder`),
@@ -65,6 +69,7 @@ const assert = std.debug.assert;
 const sql = @import("annotation_sql.zig");
 const diagnostic = @import("build_diagnostic.zig");
 const product = @import("product.zig");
+const rust_reader = @import("client_literals_rust.zig");
 const ts = @import("tree_sitter.zig");
 const zig_reader = @import("client_literals_zig.zig");
 const Span = diagnostic.Span;
@@ -114,10 +119,13 @@ pub const Language = enum {
     javascript,
     /// Read by the language's own parser (`client_literals_zig.zig`).
     zig,
+    /// Read by its tokens (`client_literals_rust.zig`).
+    rust,
 
     /// By the file's extension: the sidecar adapter's (`.ts`, `.js`,
-    /// `.zig`).
+    /// `.zig`, `.rs`).
     pub fn of_path(path: []const u8) Language {
+        if (std.mem.endsWith(u8, path, ".rs")) return .rust;
         if (std.mem.endsWith(u8, path, ".zig")) return .zig;
         if (std.mem.endsWith(u8, path, ".js")) return .javascript;
         return .typescript;
@@ -141,6 +149,9 @@ pub const Hole = struct {
     /// SDK's encoder once had: refused in a signal's first value and in
     /// an attribute, with the line to write.
     value: Value = .none,
+    /// What an error shows of the hole, where its delimiters are the quotes
+    /// of the strings beside it. Null: the span.
+    said: ?Span = null,
     /// The expressions the hole is given, each of which the build encodes
     /// when the hole is a signal's first value (`Literal.encoder`). In
     /// TypeScript one, the hole's own, and none when it has none; in a
@@ -237,6 +248,13 @@ pub const Literal = struct {
     /// literal, so that what is written round it is of all of it: `(` at
     /// the start, `)` at the end.
     brackets: ?Span = null,
+    /// The strings the literal is put together from, in the order they
+    /// stand, in a language where one text may be several and where a line
+    /// break between two words of code says nothing: a rewrite of what is in
+    /// two of them is written in each, and the line breaks it took out of
+    /// one are written after it (`line_break` is then that break). Empty:
+    /// the literal is the one string, and its line breaks stay in it.
+    parts: []const Part = &.{},
     /// The characters a backslash may stand before in client code in the
     /// literal, each of which the client code gets as it is. Before any
     /// other the server's language would read an escape and the browser
@@ -289,6 +307,12 @@ pub const Literal = struct {
     fn offset_order(offset: u32, other: u32) std.math.Order {
         return std.math.order(offset, other);
     }
+};
+
+/// A string of a literal: what is between its quotes, and after them.
+pub const Part = struct {
+    text: Span,
+    after: u32,
 };
 
 /// `start..end` of a literal's value.
@@ -410,6 +434,10 @@ pub const Literals = struct {
     /// What the language writes before the name of a function it
     /// declares, the space included. Null in a file that was not read.
     function_word: ?[]const u8 = null,
+    /// In a language whose files name one another as modules: every name the
+    /// file writes where a module's may stand, in no order. A file that
+    /// reaches another writes its name (`client_closure.zig`).
+    modules: []const []const u8 = &.{},
     /// Null in a file that was not read, and in a language whose encoder
     /// needs nothing brought in.
     prelude: ?Prelude = null,
@@ -433,6 +461,7 @@ pub fn read(arena: std.mem.Allocator, content: []const u8, language: Language) !
         .typescript => ts.typescript(),
         .javascript => ts.javascript(),
         .zig => return zig_reader.read(arena, content),
+        .rust => return rust_reader.read(arena, content),
     }, content) orelse return error.OutOfMemory;
     defer tree.deinit();
 

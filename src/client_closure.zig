@@ -61,6 +61,15 @@
 //! another file. A file named to `@embedFile` is not followed: one in the
 //! scanned directory is in the copy, as every file there that is no code.
 //!
+//! A Rust file (working, not official) imports nothing here: the program
+//! holds every `.rs` file of the scanned directory as a module, whether
+//! another names it or not (`annotation_rust_glue.zig`), so each is a root.
+//! What a page's file reaches is read off the names it writes: code of
+//! another module is named by that module's name (`crate::parts::row`, `use
+//! super::parts`), so a file whose name stands where a module's may is
+//! reached (`Literals.modules`). One that is no module's makes a file a
+//! page's that need not be, never the other way.
+//!
 //! Limits, each with what an excess gets (a refusal on `stderr` and no
 //! build; checked here):
 //!
@@ -173,8 +182,20 @@ fn zig_name(path: []const u8) bool {
     return std.mem.endsWith(u8, path, ".zig");
 }
 
+fn rust_name(path: []const u8) bool {
+    return std.mem.endsWith(u8, path, ".rs");
+}
+
+/// The name a Rust file's module has: its own, without the ending.
+fn rust_module(path: []const u8) []const u8 {
+    assert(rust_name(path));
+    const name = std.fs.path.basename(path);
+    return name[0 .. name.len - ".rs".len];
+}
+
 /// The languages the build reads a file in by a grammar, by its name: what
-/// the loader runs. Zig has none here, its own parser reads it.
+/// the loader runs. Zig has none here, its own parser reads it, and Rust
+/// none, read by its tokens.
 pub fn grammar_of(path: []const u8) ?literals_reader.Language {
     const typescript = [_][]const u8{ ".ts", ".mts", ".cts" };
     const javascript = [_][]const u8{ ".js", ".mjs", ".cjs" };
@@ -466,9 +487,9 @@ pub fn close(
     pages_mark(arena, members.items, &member_of, &paths, roots, tree) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
     };
-    // No loader reads one for a project of Zig alone.
+    // No loader reads one for a project whose actions are all compiled.
     const loaded = roots.len == 0 or for (members.items) |member| {
-        if (!zig_name(member.project_path)) break true;
+        if (grammar_of(member.project_path) != null) break true;
     } else false;
     if (loaded) try configuration_check(arena, list, files, &paths, tree, stderr);
     return .{ .members = members.items };
@@ -669,6 +690,14 @@ fn pages_mark(
     while (next < queue.items.len) : (next += 1) {
         assert(queue.items.len <= members.len);
         const member = members[queue.items[next]];
+        for (member.read.modules) |module| {
+            for (members, 0..) |*other, index| {
+                if (other.page or !rust_name(other.project_path)) continue;
+                if (!std.mem.eql(u8, rust_module(other.project_path), module)) continue;
+                other.page = true;
+                try queue.append(arena, @intCast(index));
+            }
+        }
         for (imports_of(member.read)) |import| {
             const text = import.text orelse continue;
             const found = switch (try resolve(arena, tree, member.project_path, text)) {
@@ -719,7 +748,8 @@ fn member_read(
     }
     // A handler file is in a language the build reads, and so is every
     // file an import resolves to.
-    const language = grammar_of(files[file].path).?;
+    const path = files[file].path;
+    const language = if (rust_name(path)) .rust else grammar_of(path).?;
     return .{
         .file = file,
         .project_path = project_path,

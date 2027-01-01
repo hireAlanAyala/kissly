@@ -20,10 +20,18 @@
 //! compares them. The rule is a guardrail, the build's own reading of
 //! HTML, and no more is claimed: a `String` does not become markup or a
 //! script in silence in the places a handler ordinarily writes.
+//!
+//! One value does go in a script: a signal's first value
+//! (`sig name = ` of a `<script type="kissly">`), which the build writes
+//! the encoder round (`crate::signal`) in the copy that is compiled. What
+//! the encoder gives is taken in a `<script>`'s contents alone, and a
+//! source that is not built with the client's code, a unit test of a
+//! render for one, meets the refusal above there.
 
 use std::fmt::Write as _;
 
 use crate::id::Id;
+use crate::signal::Encoded;
 
 /// Markup.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -123,6 +131,17 @@ impl Builder {
         self.reader.interpolated();
     }
 
+    /// A signal's first value, encoded, where it is code: in a script.
+    #[track_caller]
+    fn signal(&mut self, encoded: &Encoded) {
+        assert!(
+            self.reader.state == State::Raw && self.reader.tag.is("script"),
+            "html!: a signal's first value goes inside a <script>"
+        );
+        self.markup(encoded.as_str());
+        assert!(self.reader.state == State::Raw);
+    }
+
     pub fn finish(self) -> Html {
         Html(self.out)
     }
@@ -211,6 +230,13 @@ impl Interpolate for Id {
     #[track_caller]
     fn put(&self, builder: &mut Builder) {
         builder.text(&self.to_string());
+    }
+}
+
+impl Interpolate for Encoded {
+    #[track_caller]
+    fn put(&self, builder: &mut Builder) {
+        builder.signal(self);
     }
 }
 

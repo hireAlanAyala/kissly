@@ -56,6 +56,11 @@ fn refused(build: impl FnOnce() -> Html + panic::UnwindSafe) -> Option<String> {
             payload
                 .downcast_ref::<String>()
                 .cloned()
+                .or_else(|| {
+                    payload
+                        .downcast_ref::<&str>()
+                        .map(|text| (*text).to_owned())
+                })
                 .unwrap_or_default(),
         ),
     }
@@ -139,4 +144,35 @@ fn ends_and_starts_again() {
     assert!(refused(|| html!["\"<p>", 1]).is_none());
     assert!(refused(|| html!["<p a=\"\" b=\"", 1, "\">", 2]).is_none());
     assert!(refused(|| html!["<p a=\"/\" href=\"", 1, "\">"]).is_some());
+}
+
+/// What the build writes round a signal's first value is taken in a
+/// script, as the code it is, and nowhere else.
+#[test]
+fn a_signals_first_value_goes_in_a_script() {
+    use kissly::__sdk_glue::signal_value;
+
+    let name = "a</script>\"";
+    let page = html![
+        "<script type=\"k\">sig name = ",
+        signal_value(&(name), "name"),
+        ";</script><p>",
+        name,
+        "</p>"
+    ];
+    assert!(
+        page.as_str()
+            == "<script type=\"k\">sig name = \"a\\u003c/script>\\\"\";</script>\
+                <p>a&lt;/script&gt;&quot;</p>"
+    );
+    let places: [Build; 4] = [
+        |t| html!["<p>", signal_value(t, "a"), "</p>"],
+        |t| html!["<p title=\"", signal_value(t, "a"), "\">"],
+        |t| html!["<style>", signal_value(t, "a"), "</style>"],
+        |t| html!["<script ", signal_value(t, "a"), "></script>"],
+    ];
+    for build in places {
+        let message = refused(|| build("x")).expect("refused");
+        assert!(message.contains("inside a <script>"), "{message}");
+    }
 }

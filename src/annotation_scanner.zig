@@ -2960,6 +2960,7 @@ pub fn scan(allocator: std.mem.Allocator, opts: ScanOptions) !void {
             .scan_dir = scan_dir,
             .project_path = out_path,
             .body_max = opts.body_max,
+            .client = client,
         }, annotations.items, codes.items, files.items, registry.items, targets);
         if (says) try stdout.print("Project: {s}\nManifest: {s}\n", .{
             out_path, manifest_path.?,

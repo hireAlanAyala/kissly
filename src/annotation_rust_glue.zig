@@ -4,10 +4,10 @@
 //! No macro reads an action. The build reads it (`annotation_rust.zig`) and
 //! writes plain files a person can open:
 //!
-//! - `src/<file>.rs`: a copy of each file of the project's, every line
-//!   where it was, with one line after its last that declares the glue as
-//!   a module inside it, which is how the glue reaches the file's private
-//!   types;
+//! - `src/<file>.rs`: a copy of each file of the project's as it runs (its
+//!   pages compiled, `annotation_client.zig`), all code on its line, with
+//!   one line after its last that declares the glue as a module inside it,
+//!   which is how the glue reaches the file's private types;
 //! - `src/<file>.glue.rs`: the glue of that file's actions: the readers and
 //!   writers of their types, the reads the build found in each prefetch,
 //!   and a function that hands the lifecycles to the SDK;
@@ -22,6 +22,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 
+const annotation_client = @import("annotation_client.zig");
 const binding = @import("annotation_binding.zig");
 const http = @import("dte/http.zig");
 const product = @import("product.zig");
@@ -42,6 +43,9 @@ pub const Options = struct {
     project_path: []const u8,
     /// Null: the framework's own.
     body_max: ?u32,
+    /// The compiled pages. Null: the scan compiles none, and each file is
+    /// copied as it is written.
+    client: ?annotation_client.Result,
 };
 
 /// Write the package. Nothing is written for a project with no Rust.
@@ -76,10 +80,15 @@ pub fn write(
         const relative = relative_path(options.scan_dir, code.path);
         const module = relative[0 .. relative.len - ".rs".len];
         try modules.append(module);
+        const compiled = if (options.client) |client|
+            annotation_client.copy_of(client, @intCast(index))
+        else
+            null;
+        const content = compiled orelse source.content;
         hash.update(std.mem.asBytes(&std.mem.nativeToLittle(u64, relative.len)));
         hash.update(relative);
-        hash.update(std.mem.asBytes(&std.mem.nativeToLittle(u64, source.content.len)));
-        hash.update(source.content);
+        hash.update(std.mem.asBytes(&std.mem.nativeToLittle(u64, content.len)));
+        hash.update(content);
 
         const file = try rust.file_read(arena, code.code);
         try assertions_write(arena, &assertions, &file, relative);
@@ -98,8 +107,8 @@ pub fn write(
         });
         const added = "{s}{s}#[path = \"{s}\"]\npub(crate) mod __sdk;\n";
         const copy = try std.fmt.allocPrint(arena, added, .{
-            source.content,
-            if (std.mem.endsWith(u8, source.content, "\n")) "" else "\n",
+            content,
+            if (std.mem.endsWith(u8, content, "\n")) "" else "\n",
             glue_name,
         });
         const copy_path = try std.fs.path.join(arena, &.{ "src", relative });

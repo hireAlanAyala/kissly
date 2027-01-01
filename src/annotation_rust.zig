@@ -188,40 +188,111 @@ fn quote_end(source: []const u8, start: usize) usize {
 /// with, or a raw one. Null for any other: a byte or C string, or an escape
 /// by number.
 pub fn text_value(arena: std.mem.Allocator, literal: []const u8) Error!?[]const u8 {
-    assert(literal.len >= 2);
-    if (literal[0] == 'r') {
-        const open = std.mem.indexOfScalar(u8, literal, '"').?;
-        const hashes = open - 1;
-        if (literal.len < 2 * hashes + 3) return null;
-        return literal[open + 1 .. literal.len - 1 - hashes];
-    }
-    if (literal[0] != '"' or literal[literal.len - 1] != '"') return null;
-    const inner = literal[1 .. literal.len - 1];
-    if (std.mem.indexOfScalar(u8, inner, '\\') == null) return inner;
+    return switch (try text_read(arena, literal)) {
+        .text => |text| if (text.numbered) null else text.value,
+        .other, .escape_refused => null,
+    };
+}
+
+pub const Text = struct {
+    value: []const u8,
+    /// For each byte of `value`, where what it is written as begins in the
+    /// literal.
+    offsets: []const u32,
+    /// Where the value is written, between the quotes.
+    start: u32,
+    end: u32,
+    /// It has an escape by number, `\x41` or `\u{41}`.
+    numbered: bool,
+};
+
+pub const TextRead = union(enum) {
+    text: Text,
+    /// A byte or C string, or one that nothing closes.
+    other,
+    /// At this byte of the literal.
+    escape_refused: u32,
+};
+
+/// A text literal's value, and where each byte of it is written.
+pub fn text_read(arena: std.mem.Allocator, literal: []const u8) Error!TextRead {
+    assert(literal.len <= std.math.maxInt(u32));
+    const raw = literal.len > 0 and literal[0] == 'r';
+    if (!raw and (literal.len == 0 or literal[0] != '"')) return .other;
+    const open = std.mem.indexOfScalar(u8, literal, '"') orelse return .other;
+    const hashes = if (raw) open - 1 else 0;
+    if (literal.len < 2 * hashes + @as(usize, if (raw) 3 else 2)) return .other;
+    const start = open + 1;
+    const end = literal.len - 1 - hashes;
+    if (end < start or literal[end] != '"') return .other;
+
     var value = std.ArrayList(u8).init(arena);
-    var at: usize = 0;
-    while (at < inner.len) : (at += 1) {
-        if (inner[at] != '\\') {
-            try value.append(inner[at]);
-            continue;
+    var offsets = std.ArrayList(u32).init(arena);
+    var numbered = false;
+    var at = start;
+    while (at < end) {
+        const from = at;
+        if (raw or literal[at] != '\\') {
+            try value.append(literal[at]);
+            at += 1;
+        } else {
+            at = try escape_read(literal[0..end], from, &value) orelse
+                return .{ .escape_refused = @intCast(from) };
+            numbered = numbered or literal[from + 1] == 'x' or literal[from + 1] == 'u';
         }
-        at += 1;
-        if (at == inner.len) return null;
-        switch (inner[at]) {
-            'n' => try value.append('\n'),
-            't' => try value.append('\t'),
-            'r' => try value.append('\r'),
-            '0' => try value.append(0),
-            '\\', '"', '\'' => try value.append(inner[at]),
-            // The line goes on: the break and the next line's indent are
-            // not in the text.
-            '\n' => while (at + 1 < inner.len and std.ascii.isWhitespace(inner[at + 1])) {
-                at += 1;
-            },
-            else => return null,
-        }
+        assert(at > from);
+        try offsets.appendNTimes(@intCast(from), value.items.len - offsets.items.len);
     }
-    return value.items;
+    assert(at == end);
+    return .{ .text = .{
+        .value = value.items,
+        .offsets = offsets.items,
+        .start = @intCast(start),
+        .end = @intCast(end),
+        .numbered = numbered,
+    } };
+}
+
+/// The escape at `start`, its value added to `value`: after it. Null: the
+/// language has no such escape.
+fn escape_read(text: []const u8, start: usize, value: *std.ArrayList(u8)) Error!?usize {
+    assert(text[start] == '\\');
+    var at = start + 1;
+    if (at == text.len) return null;
+    switch (text[at]) {
+        'n' => try value.append('\n'),
+        't' => try value.append('\t'),
+        'r' => try value.append('\r'),
+        '0' => try value.append(0),
+        '\\', '"', '\'' => try value.append(text[at]),
+        // The line goes on: the break and the next line's indent are not in
+        // the text.
+        '\r', '\n' => {
+            if (text[at] == '\r' and (at + 1 == text.len or text[at + 1] != '\n')) return null;
+            while (at < text.len and std.mem.indexOfScalar(u8, " \t\r\n", text[at]) != null) {
+                at += 1;
+            }
+            return at;
+        },
+        'x' => {
+            if (at + 3 > text.len) return null;
+            const byte = std.fmt.parseInt(u8, text[at + 1 ..][0..2], 16) catch return null;
+            if (byte > 0x7f) return null;
+            try value.append(byte);
+            at += 2;
+        },
+        'u' => {
+            const close = std.mem.indexOfScalarPos(u8, text, at, '}') orelse return null;
+            if (close < at + 3 or text[at + 1] != '{') return null;
+            const point = std.fmt.parseInt(u21, text[at + 2 .. close], 16) catch return null;
+            var encoded: [4]u8 = undefined;
+            const size = std.unicode.utf8Encode(point, &encoded) catch return null;
+            try value.appendSlice(encoded[0..size]);
+            at = close;
+        },
+        else => return null,
+    }
+    return at + 1;
 }
 
 // =====================================================================
@@ -942,6 +1013,33 @@ test "tokens: texts, lifetimes, characters and comments" {
     try testing.expectEqualStrings("a\"b\n", (try text_value(arena, "\"a\\\"b\\n\"")).?);
     try testing.expectEqualStrings("a b", (try text_value(arena, "\"a \\\n    b\"")).?);
     try testing.expectEqual(@as(?[]const u8, null), try text_value(arena, "\"\\x41\""));
+}
+
+test "text_read: each byte of a text is at its place in the literal" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    for ([_]struct { []const u8, []const u8, []const u32 }{
+        .{ "\"a\\\"b\"", "a\"b", &.{ 1, 2, 4 } },
+        .{ "\"a\\\n   b\"", "ab", &.{ 1, 7 } },
+        .{ "\"\\x41\\u{e9}!\"", "A\u{e9}!", &.{ 1, 5, 5, 11 } },
+        .{ "r#\"a\"\\n\"#", "a\"\\n", &.{ 3, 4, 5, 6 } },
+        .{ "\"\"", "", &.{} },
+    }) |case| {
+        const literal, const value, const offsets = case;
+        const read = (try text_read(arena, literal)).text;
+        try testing.expectEqualStrings(value, read.value);
+        try testing.expectEqualSlices(u32, offsets, read.offsets);
+        try testing.expectEqual('"', literal[read.end]);
+        try testing.expectEqual('"', literal[read.start - 1]);
+    }
+    for ([_][]const u8{ "\"a\\q\"", "\"a\\x80\"", "\"a\\u{d800}\"" }) |literal| {
+        try testing.expectEqual(2, (try text_read(arena, literal)).escape_refused);
+    }
+    for ([_][]const u8{ "b\"a\"", "\"a", "r#\"a\"" }) |literal| {
+        try testing.expect(try text_read(arena, literal) == .other);
+    }
 }
 
 test "file: structs, enums and a header" {

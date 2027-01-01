@@ -38,6 +38,7 @@ const stdx = @import("stdx");
 const assert = std.debug.assert;
 const protocol = @import("dte/protocol.zig");
 const client = @import("build_diagnostic_client.zig");
+const client_rust = @import("build_diagnostic_client_rust.zig");
 const client_zig = @import("build_diagnostic_client_zig.zig");
 const assets = @import("build_diagnostic_assets.zig");
 const schema = @import("build_diagnostic_schema.zig");
@@ -428,7 +429,12 @@ pub fn diagnostic_write(writer: anytype, files: []const File, diagnostic: *const
     assert(diagnostic.file < files.len);
     const file = files[diagnostic.file];
     const zig = std.mem.endsWith(u8, file.path, ".zig");
-    const text = if (zig) text_of_zig(diagnostic.kind) else text_of(diagnostic.kind);
+    const text = if (zig)
+        text_of_zig(diagnostic.kind)
+    else if (std.mem.endsWith(u8, file.path, ".rs"))
+        text_of_rust(diagnostic.kind)
+    else
+        text_of(diagnostic.kind);
     assert(diagnostic.span.end <= file.content.len);
 
     var gutter = line_number_width(location(file.content, diagnostic.span.start).line);
@@ -1075,21 +1081,30 @@ pub fn text_of_zig(kind: Kind) Text {
     return texts_zig[@intFromEnum(kind)];
 }
 
-/// `texts`, with the words of `build_diagnostic_client_zig.zig` for the
-/// kinds it has: as many names filled in as the kind is given.
-const texts_zig: [kinds_count]Text = texts: {
+/// The same for a file in Rust.
+pub fn text_of_rust(kind: Kind) Text {
+    return texts_rust[@intFromEnum(kind)];
+}
+
+const texts_zig = texts_with(client_zig.texts);
+const texts_rust = texts_with(client_rust.texts);
+
+/// `texts`, with a language's own words for the kinds it has
+/// (`build_diagnostic_client_zig.zig`, `build_diagnostic_client_rust.zig`):
+/// as many names filled in as the kind is given.
+fn texts_with(comptime words: anytype) [kinds_count]Text {
     @setEvalBranchQuota(10_000_000);
     var all = texts;
-    for (@typeInfo(@TypeOf(client_zig.texts)).@"struct".fields) |field| {
+    for (@typeInfo(@TypeOf(words)).@"struct".fields) |field| {
         const text = &all[@intFromEnum(@field(Kind, field.name))];
-        const replaced: Text = @field(client_zig.texts, field.name);
+        const replaced: Text = @field(words, field.name);
         text_check(replaced);
         assert(text_uses_name(replaced) == text_uses_name(text.*));
         assert((replaced.related.len > 0) == (text.related.len > 0));
         text.* = replaced;
     }
-    break :texts all;
-};
+    return all;
+}
 
 /// Every kind's words, gathered from the groups below by name: a group's
 /// field that names no kind does not compile, nor does a kind named
