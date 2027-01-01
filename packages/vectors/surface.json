@@ -16,8 +16,7 @@
     "is in surface_exceptions.json, each with its reason.",
     "Names are in snake_case, and each SDK writes them in its language's",
     "own case. `<name>` is any name of the project's own: a worker's, an",
-    "action's. `functions` are those of no object, imported by name;",
-    "`pack` is one of them, and an object too, for `pack.delete`.",
+    "action's. `functions` are those of no object, imported by name.",
     "`options` are the words inside an argument that is options."
   ],
   "objects": {
@@ -50,12 +49,10 @@
       "int": ["name", "n"],
       "bytes": ["name", "n"]
     },
-    "pack": {
-      "delete": ["name", "options"]
-    },
     "functions": {
       "assert": ["condition"],
       "pack": ["bytes", "packed"],
+      "pack_delete": ["name", "options"],
       "unpack": ["name", "options"]
     }
   },

@@ -181,7 +181,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
             /// of `protocol.rows_expectation_size`, before the writes.
             handle_rows_offset: u32 = 0,
             handle_dispatch_count: u8 = 0,
-            /// The packed files the handle deletes (`pack.delete`;
+            /// The packed files the handle deletes (`packDelete`;
             /// protocol 31), at most `pack_fields.deletes_max`.
             handle_delete_count: u8 = 0,
             /// The items of the render's list (protocol 19), at most

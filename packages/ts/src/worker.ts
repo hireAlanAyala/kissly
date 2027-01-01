@@ -49,7 +49,7 @@ export class DispatchScope {
    *  `submitted_dispatches_max`. */
   readonly submitted: boolean;
   readonly dispatches: Dispatch[] = [];
-  /** The names of the packed files it deletes (`pack.delete`, pack.ts),
+  /** The names of the packed files it deletes (`packDelete`, pack.ts),
    *  each once, in the order of the calls. */
   readonly deletes: string[] = [];
   /** False once the handle has returned or thrown. */
@@ -90,7 +90,7 @@ export function runHandle<C, D, R>(
 }
 
 /** The scope of the handle that is running where this is called, or
- *  undefined when none is. For `pack.delete` (pack.ts), which is a
+ *  undefined when none is. For `packDelete` (pack.ts), which is a
  *  handle's as a dispatch is. */
 export function handleScope(): DispatchScope | undefined {
   return scopes.getStore();

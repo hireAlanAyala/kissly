@@ -99,6 +99,29 @@ const rows_after_call_source = imports ++
     \\
 ;
 
+/// Deletes a file as it once was, `pack.delete` (line 16).
+const pack_delete_source = imports ++
+    \\// [route] .save_note
+    \\// match POST /note
+    \\export function route(req: RouteRequest): RouteResult | null {
+    \\  return { id: req.params.id, data: {} };
+    \\}
+    \\
+    \\// [prefetch] .save_note
+    \\export function prefetch() { return {}; }
+    \\
+    \\// [handle] .save_note
+    \\export function handle(ctx: any, db: any): string {
+    \\  pack.delete(ctx.prefetched.note.file, {});
+    \\  return "ok";
+    \\}
+    \\import { pack } from "kissly";
+    \\
+    \\// [render] .save_note
+    \\export function render(_ctx: RenderContext, page: Page): void { page.html("saved", {}); }
+    \\
+;
+
 /// A page whose GET dispatches a worker (line 16).
 const get_writes_source = imports ++
     \\// [route] .peek
@@ -240,6 +263,10 @@ test "scaffolded project: a handle that ends with no status, or a GET that write
     try project_tests.build_refused(shell, project, "src/note.ts", rows_after_call_source, .{
         .kind = "write_rows_after_call",
         .place = "src/note.ts:16:72",
+    });
+    try project_tests.build_refused(shell, project, "src/note.ts", pack_delete_source, .{
+        .kind = "pack_delete_renamed",
+        .place = "src/note.ts:16:3",
     });
     try project_tests.build_refused(shell, project, "src/peek.ts", get_writes_source, .{
         .kind = "get_writes",

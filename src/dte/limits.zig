@@ -561,7 +561,7 @@ pub const met = [_]Limit{
         .name = "pack_fields.deletes_max",
         .value = pack_fields.deletes_max,
         .unit = .count,
-        .what = "Files one handle deletes (`pack.delete`)",
+        .what = "Files one handle deletes (`packDelete`)",
         .why = "Fewer than a handle's writes, so one that deletes the files of its rows still " ++
             "writes the rows; more are several actions.",
     },

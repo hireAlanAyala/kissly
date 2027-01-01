@@ -368,7 +368,7 @@ test "packs: a start without a bucket is refused, and says what to set" {
     for ([_][]const u8{
         "error[pack_missing]: this application keeps files that people add, and no bucket is set",
         "--pack=https://<endpoint>/<bucket>",
-        "error[pack_delete_days_missing]: this application deletes files (pack.delete), and " ++
+        "error[pack_delete_days_missing]: this application deletes files (packDelete), and " ++
             "nothing says how long",
         "--pack-delete-days=<days>",
         "error[pack_hour_missing]: this application keeps files, and nothing says how much may " ++

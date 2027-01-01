@@ -6,6 +6,18 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#259](https://github.com/hireAlanAyala/kissly/pull/259)
+
+  Breaking for TypeScript projects: `pack.delete` is now `packDelete(name, options)`, a
+  function of its own, imported from `kissly`.
+
+  - What it does and its arguments are as they were: `packDelete(contract.file, {})` in the
+    handle that deletes the row. `pack` is a function and nothing else.
+  - There is no alias. The build names the change (`pack_delete_renamed`) and shows the import
+    and the call to write.
+  - Zig's `t.pack_delete` is unchanged. The list every SDK is held to
+    (`packages/vectors/surface.json`) has one name for both, `pack_delete`.
+
 - [#256](https://github.com/hireAlanAyala/kissly/pull/256)
 
   A whole project can be written in Zig (`docs/guide/zig.md`): `kissly new --zig`. Its actions

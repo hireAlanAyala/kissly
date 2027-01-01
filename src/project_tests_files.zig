@@ -120,7 +120,7 @@ fn deletes_wrong(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
     const source = try dir.readFileAlloc(arena, path, 1 << 20);
     const row_goes = "DELETE FROM contracts WHERE id = ?1";
     const row_stays = "UPDATE contracts SET visitor = visitor WHERE id = ?1";
-    const file_goes = "  pack.delete(contract.file, {});\n";
+    const file_goes = "  packDelete(contract.file, {});\n";
     const written = "tests/removed.test";
     const tests = [_][]const u8{written};
     try dir.writeFile(.{ .sub_path = written, .data = removed_test });
@@ -158,7 +158,7 @@ fn deletes_wrong(shell: *Shell, project: []const u8, dir: std.fs.Dir) !void {
             "  = note:\n" ++
             "      name it in a row to keep it (a row of its own for an old photo), " ++
             "or delete it:\n" ++
-            "      `pack.delete(name, {})`, in the handle that removes the row\n" ++
+            "      `packDelete(name, {})`, in the handle that removes the row\n" ++
             "  = this step wrote:\n" ++
             "      INSERT INTO contracts (id, visitor, file) VALUES ($contract, " ++
             "'7eca04ebaf4a5eea02eebf8c3bbe5e1a', $contract_file)\n" ++

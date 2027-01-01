@@ -93,7 +93,7 @@ pub fn delete_days_read(writer: anytype, given: *const DeleteDays) !?u32 {
     const days = given.days orelse {
         if (given.development) return 0;
         try start_error.write(writer, .pack_delete_days_missing, "this application deletes " ++
-            "files (pack.delete), and nothing says how long their bytes are kept\n" ++
+            "files (packDelete), and nothing says how long their bytes are kept\n" ++
             "  = saved: nothing was changed\n" ++
             "  = why: a deleted file is shown no more at once. Its bytes stay in the bucket " ++
             "for the days said here, so that a database put back from a backup still finds " ++
@@ -108,7 +108,7 @@ pub fn delete_days_read(writer: anytype, given: *const DeleteDays) !?u32 {
             "be at most {d}\n" ++
             "  = saved: nothing was changed\n" ++
             "  = help: give the age of the oldest backup you would put back, in days\n" ++
-            "  = help: to keep every file for good, take pack.delete out of your handles\n", .{
+            "  = help: to keep every file for good, take packDelete out of your handles\n", .{
             days,
             delete_days_max,
         });

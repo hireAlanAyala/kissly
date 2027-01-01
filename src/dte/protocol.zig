@@ -854,7 +854,7 @@ pub const CallTag = enum(u8) {
 /// CALL carries, after its body, the names of the files that fields of
 /// the body are (`[packs_len: u16 BE]` then `[name_len: u8][name]` each;
 /// `pack_fields.zig`), which the SDK gives a handle as `ctx.packs`.
-/// Version 31 is the packed files a handle deletes (`pack.delete`): a
+/// Version 31 is the packed files a handle deletes (`packDelete`): a
 /// handle's answer carries, after its dispatches and before its items,
 /// `[delete_count: u8]` then `[name_len: u8][name]` each
 /// (`pack_fields.deletes_max`).
@@ -2734,7 +2734,7 @@ test "cross-language primitives vector: type tags, constants, CRC spec, as commi
     // The most files that a call's data is vouched for (`ctx.packs`),
     // and the most bytes of one's name.
     w.print("\"pack_fields_max\":{d},\"pack_name_max\":{d}," ++
-        // The most files one handle deletes (`pack.delete`).
+        // The most files one handle deletes (`packDelete`).
         "\"pack_deletes_max\":{d}," ++
         // The largest buffer the server writes an answer from: what
         // bounds one event the browser's engine holds
