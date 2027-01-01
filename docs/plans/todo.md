@@ -764,6 +764,33 @@ this is the writing and the proof.
   - `ctx.prefetched` becomes `ctx.rows`: proposed, and not ruled.
   - An old name is refused by the build, which says the new one.
 
+## The seam between Kissly and a language: each check on its right side (owner, 2027-01-01)
+
+The owner asked for it: checks "on the right side of the responsibility", and "as light or
+strong as they need to be". Two sections below hold what was found so far: "Written again for
+each language" (a check is on the wrong side) and "Refusals held against the adapter rule" (a
+check is too strong, or missing). All of it before Blood, so that it starts with the least to
+write.
+
+| What can show the mistake | Who catches it | How strong |
+|---|---|---|
+| The answer's bytes | The server, once | It refuses the whole answer. No adapter can get round it |
+| The source | The build, by one rule for every language; or the language's compiler | It refuses only what breaks a promise, and says which |
+| Only the run of the code (the clock, something kept between requests) | The language's own guard | As strong as the language allows. The kit's report says what it does not hold |
+| Nothing: a habit, a style | Nobody | No check |
+
+- [ ] **Walk every check once, and write for each: where it is, where it belongs, and whether it
+  is too strong, right, too weak or missing.** Over the server (`src/dte/sidecar_answer.zig`), the
+  build (`src/annotation_*.zig`), the core, the kit's rules (`packages/kit/rules.json`) and the
+  three adapters. A check that is in two places has one that decides; the other only says it
+  sooner, at the developer's line.
+- [ ] Move them, the ones that guard a promise first: an empty page, and a worker that names
+  nothing, to the server. Then SQL in a helper (Zig, Rust) and the clock (Rust).
+- [ ] Take each moved check out of `packages/kit/rules.json` and the adapters' duties in
+  `ADAPTER.md`, where the server now holds it. The kit then asks less of a new language.
+- [ ] It is done when an adapter that leaves out every check of its own cannot make the server
+  save or show something wrong. That is a test: such an adapter, in the simulation.
+
 ## Written again for each language, and belongs to Kissly (owner, 2027-01-01)
 
 Kissly works out some things again in every language's adapter. Each belongs on
