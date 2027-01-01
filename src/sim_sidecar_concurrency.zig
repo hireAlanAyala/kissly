@@ -869,8 +869,10 @@ test "2-RT: a single request succeeds" {
 test "concurrent: throughput scales with slot count" {
     // Verify that pipeline_slots_max > 1 enables overlapping IO.
     // One sidecar processing N SHM slots should complete N requests
-    // faster than N sequential requests on 1 slot.
-    const request_count = 6;
+    // faster than N sequential requests on 1 slot. Of six requests the two
+    // were 46 and 42 ticks by one seed in some hundreds: of more, the
+    // pace of the simulated reads and writes evens out.
+    const request_count = 24;
 
     var h: TestHarness = undefined;
     try h.init();
@@ -910,13 +912,10 @@ test "concurrent: throughput scales with slot count" {
     }
     const dual_ticks = h.server.tick_count - dual_start;
 
-    const single_tpr = single_ticks / request_count;
-    const dual_tpr = dual_ticks / request_count;
-
-    if (dual_tpr >= single_tpr) {
+    if (dual_ticks >= single_ticks) {
         std.debug.panic(
-            "concurrent pipeline not faster: single={d} tpr, dual={d} tpr",
-            .{ single_tpr, dual_tpr },
+            "concurrent pipeline not faster: {d} requests took {d} ticks alone, {d} by two",
+            .{ request_count, single_ticks, dual_ticks },
         );
     }
 }

@@ -672,6 +672,19 @@ this is the writing and the proof.
   about a thousand places, so it waits until the open branches have landed. What
   older pages call lifecycles (a request, a worker, a cron) become kinds of
   action. The site's words are the owner's and are asked about first.
+- [ ] **With it, the names themselves** (owner, 2027-01-01): `route`, `read`, `decide`,
+  `render`; `worker` and `cron` stay. To be done before the first outside developer,
+  and not begun before the owner says so.
+  - Why: `prefetch` on the web is a browser fetching the next page early, and a
+    handler is the whole request. `decide` and not `save`: of 200 actions in nine of
+    our applications (counted by a script, roughly) 76% write, 7% decide and write
+    nothing, and 17% answer "ok" alone.
+  - Every action still writes its `decide`, one of `return "ok"` too.
+  - Only what a developer of an application meets is renamed, in every language: the
+    annotations, the functions, the types (`PrefetchDb`), the errors, the guide, the
+    templates and the examples. Inside the server TigerBeetle's words stay.
+  - `ctx.prefetched` becomes `ctx.rows`: proposed, and not ruled.
+  - An old name is refused by the build, which says the new one.
 
 ## Languages in the scanner: a rename, when no branch is open (2027-01-01)
 

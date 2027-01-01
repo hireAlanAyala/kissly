@@ -146,7 +146,8 @@ const Phase = struct {
     fn refuse(phase: *const Phase, kind: Kind, at: ts.Node, name: []const u8) void {
         const annotation = phase.annotation;
         const span: Span = .{ .start = at.start(), .end = at.end() };
-        consequences_remove(phase.diagnostics, annotation, span.start);
+        const at_error: ?u32 = if (kind == .db_not_named) null else span.start;
+        consequences_remove(phase.diagnostics, annotation, at_error);
         var made = diagnostic.make(kind, annotation.file_index, span, .{
             .annotation = annotation.span,
             .name = name,
@@ -480,11 +481,12 @@ fn binds(phase: *const Phase, pattern: ts.Node, name: []const u8) bool {
 
 /// One error for one mistake: what the prefetch then returns is not one
 /// of its queries, and a GET's handle given `db` away was taken to
-/// write. Neither is said beside it.
+/// write. Neither is said beside it. No place: the handle's `db` has
+/// another name, and whether it writes is asked once it has its own.
 fn consequences_remove(
     diagnostics: *diagnostic.List,
     annotation: *const Annotation,
-    at: u32,
+    at_maybe: ?u32,
 ) void {
     // A list that is full does not hold every error it has counted.
     if (diagnostics.errors_total > diagnostics.errors_count) return;
@@ -494,7 +496,10 @@ fn consequences_remove(
             std.meta.eql(said.annotation, @as(?Span, annotation.span));
         const follows = same and switch (said.kind) {
             .prefetch_value_not_query, .prefetch_returns_no_object => true,
-            .get_writes => said.span.start <= at and at < said.span.end,
+            .get_writes => if (at_maybe) |at|
+                said.span.start <= at and at < said.span.end
+            else
+                true,
             else => false,
         };
         if (follows) continue;
