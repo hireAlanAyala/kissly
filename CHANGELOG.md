@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+- [#274](https://github.com/hireAlanAyala/kissly/pull/274)
 
   Two statements in one call are refused when they run too, and not only by the build. SQLite
   runs the first and says nothing of the second, so a write after a `;` was lost in silence
