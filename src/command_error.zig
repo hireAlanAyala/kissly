@@ -83,6 +83,7 @@ pub const Name = enum {
     test_missing,
     test_ending,
     test_twice,
+    list_twice,
     test_damaged,
     check_failed,
     random_failed,

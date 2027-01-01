@@ -24,10 +24,16 @@ const name_max = 40;
 pub fn route(params: t.RouteParams, body: []const u8) ?t.Message {
     var buffer: [4096]u8 = undefined;
     var memory = std.heap.FixedBufferAllocator.init(&buffer);
-    const read = std.json.parseFromSliceLeaky(Data, memory.allocator(), body, .{
+    const Body = struct { name: []u8 };
+    const sent = std.json.parseFromSliceLeaky(Body, memory.allocator(), body, .{
+        .allocate = .alloc_always,
         .ignore_unknown_fields = true,
     }) catch return null;
-    return t.Message.init(.hello_leave, params.get("id"), read);
+    // Pasted text can carry a control character, which no page may hold.
+    for (sent.name) |*char| {
+        if (std.ascii.isControl(char.*)) char.* = ' ';
+    }
+    return t.Message.init(.hello_leave, params.get("id"), Data{ .name = sent.name });
 }
 
 // [prefetch] .hello_leave

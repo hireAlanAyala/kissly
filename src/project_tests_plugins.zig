@@ -93,3 +93,66 @@ test "plugin: the build says which file to write, and where a mistake is" {
     try std.testing.expectEqual(exited, built.term);
     try said(built.stdout, "1 worker, 1 cron)");
 }
+
+// A plugin's tests are played after the project's, one of them by its
+// path, and a run of it is a step of `repl` as any test's is.
+test "plugin: check plays the plugin's tests after the project's, and one by its path" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const project = try project_make(shell, &tmp);
+    try yours_write(tmp.dir);
+    const card = "plugins/hello/tests/card.test";
+
+    const one = try run(shell, project, &.{ "check", card });
+    try project_tests.replay_expect(one, 0, &.{"1 test passed"}, &.{});
+    const all = try run(shell, project, &.{"check"});
+    try project_tests.replay_expect(all, 0, &.{"3 tests passed"}, &.{});
+    const audit = try tmp.dir.readFileAlloc(shell.arena.allocator(), "audit.txt", 1 << 20);
+    try said(audit, "hello/card.test");
+
+    const steps = try run(shell, project, &.{ "repl", card });
+    try project_tests.replay_expect(steps, 0, &.{"hello_card_made"}, &.{});
+
+    // One that looks like a test and is not played is said, and refused.
+    const misspelt = "plugins/hello/tests/late.tset";
+    try tmp.dir.writeFile(.{ .sub_path = misspelt, .data = "test: late\n" });
+    const late = try run(shell, project, &.{"check"});
+    try project_tests.replay_expect(late, 2, &.{"  --> " ++ misspelt}, &.{});
+    try tmp.dir.deleteFile(misspelt);
+
+    // A name in both folders: each has a run of its own.
+    try tmp.dir.rename(card, "plugins/hello/tests/one_vote.test");
+    const same = try run(shell, project, &.{
+        "check", "tests/one_vote.test", "plugins/hello/tests/one_vote.test",
+    });
+    try project_tests.replay_expect(same, 0, &.{"2 tests passed"}, &.{});
+
+    // Broken, it is the plugin's file that is named.
+    try project_tests.handler_edit(
+        shell,
+        tmp.dir,
+        "plugins/hello/page.zig",
+        "<li>{s} seen",
+        "<li>{s}. seen",
+    );
+    try project_tests.handler_edit(
+        shell,
+        tmp.dir,
+        "plugins/hello/tests/one_vote.test",
+        "shows \"Ann\"",
+        "shows \"Ann seen\"",
+    );
+    const broken = try run(shell, project, &.{"check"});
+    try project_tests.replay_expect(
+        broken,
+        1,
+        &.{"plugins/hello/tests/one_vote.test:"},
+        &.{},
+    );
+}

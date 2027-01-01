@@ -1403,10 +1403,10 @@ fn cmd_check(
         defer lock.release();
 
         // After what is wrong with the project itself, such as no action.
-        if (tests.len == 0 and check_none.none()) {
-            var arena_state = std.heap.ArenaAllocator.init(gpa);
-            defer arena_state.deinit();
+        var arena_state = std.heap.ArenaAllocator.init(gpa);
+        defer arena_state.deinit();
 
+        if (tests.len == 0 and check_none.none(arena_state.allocator())) {
             const misspelt = try check_none.left_out_say(arena_state.allocator(), stderr);
             if (misspelt == 0) try check_none.none_write(stderr);
             break :compiled true;

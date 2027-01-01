@@ -513,6 +513,12 @@ error[pages_uninstalled]: <title>  = cause: there is no `npm` here
 <rest>
 error[pages_uninstalled]: <title>  = cause: `npm ci` ended with code {d}, and said why above
 <rest>
+# src/check_play.zig
+
+error[list_twice]: {s} and {s} have one name
+  = why: a test plays a list by its name, `ann plays {s}`, and it would play either
+  = help: name a plugin's list with the plugin's name first, `{s}_{s}.steps`, there and in the tests that play it
+
 # src/check_random.zig
 
 error[random_failed]: the random requests could not be sent
