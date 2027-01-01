@@ -6,6 +6,13 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+
+  Under `kissly dev`, a save of a page's own code (`on…`, `{{ }}`, a `<script type="kissly">`)
+  compiles no server: it takes what a save of a page's text takes. Each such save compiled the
+  whole server, for two numbers in it. A deployed server is as it was: what it serves is compiled
+  into it.
+
 - [#276](https://github.com/hireAlanAyala/kissly/pull/276)
 
   `kissly check` and `kissly repl` make a project's database once, and begin each test with a

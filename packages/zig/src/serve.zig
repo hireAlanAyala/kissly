@@ -85,7 +85,7 @@ pub fn serve(comptime Adapter: type, comptime Runner: type) u8 {
         .registry_checksum = comptime wire.registry_checksum(project.Operation),
     };
     std.mem.writeInt(u128, &hello.handlers_fingerprint, adapter.handlers_fingerprint, .big);
-    std.mem.writeInt(u128, &hello.build_digest, project.build_digest, .big);
+    std.mem.writeInt(u128, &hello.build_digest, @import("actions").build_digest, .big);
     switch (c.sidecar_ready(core, &hello)) {
         c.SIDECAR_OK => {},
         c.SIDECAR_ENDED => return 1,

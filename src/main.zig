@@ -40,6 +40,7 @@ const rescue = @import("rescue.zig");
 const restore_command = @import("restore_command.zig");
 const project_root = @import("project_root.zig");
 const project_settings = @import("project_settings.zig");
+const server_dev_files = @import("dte/server_dev_files.zig");
 const server_processes = @import("dte/server_processes.zig");
 const first_start = @import("dte/first_start.zig");
 const FirstStart = first_start.FirstStart;
@@ -422,6 +423,12 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
         build_differs(name);
         return error.InvalidConfig;
     }
+    // `kissly dev`'s server alone: which build it serves is beside it, and
+    // not in it (`App.build_learned`).
+    const build_first = if (App.build_learned) Server.Changes.build_read() orelse {
+        build_differs("framework/" ++ server_dev_files.Build.file_name);
+        return error.InvalidConfig;
+    } else {};
 
     // The order from here to the first request is what a crash or a
     // refusal rests on (`docs/internal/decision-database.md`, "A start",
@@ -592,6 +599,7 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
         pending_index,
     );
     server.wire_connections();
+    if (App.build_learned) Server.Changes.build_set(&server, &build_first);
     // Before its sidecar is wired and before its first tick: until here it
     // is a server that runs nothing.
     Server.Workers.runs_set(&server, runs);

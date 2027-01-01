@@ -180,13 +180,31 @@ again.
 ## The dev loop
 
 `dev` runs the built server as a child process. After every rescan the
-generated project file is compared byte for byte with the last one:
+digest of what its server is compiled from is compared with the last one's:
 
 | Result | What happens |
 |---|---|
-| The same (a handler body changed) | restart the sidecar; the server keeps running |
+| The same (a handler body changed, or a page's own code, or a file of `assets/`) | restart the sidecar; the server keeps running |
 | Different (operation, route, status, prefetch SQL) | compile; restart server and sidecar on the same port |
 | Scan or compile failed | print it; restart nothing |
+
+**What a save changes and the server need not be compiled for is not in the
+server of `dev`** (owner, 2027-01-01). Each save of a page's own code makes
+another engine's file, at another address. In the project file of every other
+build both are compiled in; in the one `dev` compiles they are left out
+(`annotation_files.project_text_learned`), and the build leaves beside them
+which build it is (`framework/development_build`: the digest of what the server
+is compiled from, the digest its handlers state in READY, and the engine's).
+The server reads that as it starts, and again before it pairs a process while
+none is paired (`Server.Changes.build_learn`). So:
+
+- handlers of another build than that are refused, as in a deployed server, and
+  so is a build whose tables are not the server's;
+- the answers are stamped with the engine that the paired handlers' pages name,
+  and a call of a page of the build before is told that it is out of date;
+- a deployed server has none of it: what it serves is fixed when it is compiled.
+
+`check`, `replay` and `repl` compile the whole project file, beside a `dev` too.
 
 The scanner is deterministic, so there is no second notion of "did the
 annotations change". `dev` stops when the server stops on its own: a

@@ -4,9 +4,9 @@
 //!
 //! The first saves files under a real `dev`, with a page open in a real
 //! browser (`packages/client/test/dev_repaint_page.js`), and holds the
-//! server to one process throughout: neither a handler's body nor a
-//! stylesheet compiles it. Then a save that does compile it, while pages of
-//! the server before are asked for.
+//! server to one process throughout: neither a handler's body, nor a
+//! stylesheet, nor the page's own code compiles it. Then a save that does
+//! compile it, while pages of the server before are asked for.
 //!
 //! The second looks for all of it in a built site and must find nothing: in
 //! its files, and in what its server answers, started as a deployment
@@ -118,6 +118,8 @@ const traces = [_][]const u8{
     "page_places",
     // As it is declared: a server's debug names have the bare word.
     "pub const development_assets",
+    "pub const development_engine",
+    "development_build",
     "framework/assets",
 };
 

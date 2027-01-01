@@ -233,6 +233,11 @@ pub fn SidecarProcessesType(comptime options: struct {
         channels: [connections_max]SidecarChannel =
             .{@as(SidecarChannel, .{})} ** connections_max,
 
+        /// The build a READY must state: the one the server was compiled
+        /// from, for its whole life; but under `kissly dev`
+        /// (`Server.Changes.build_learn`). All that are paired are of it.
+        build_digest: u128 = options.build_digest,
+
         /// The sidecar processes the server gave up on for cause (no
         /// answer in time, an answer that breaks the protocol, a worker
         /// process that did not stop a run: `Processes.sidecar_kill_ask`),
@@ -368,14 +373,14 @@ pub fn SidecarProcessesType(comptime options: struct {
             // The same operations, another build: the routes, the queries the
             // server runs itself, the prefetch names or the functions bound may
             // differ, and nothing later would say so.
-            if (ready.build_digest != options.build_digest) {
+            if (ready.build_digest != processes.build_digest) {
                 log.mark.warn("sidecar: build mismatch on slot {d}: this server is of " ++
                     "build {x:0>32}, the sidecar's generated table of build {x:0>32}. " ++
                     "Refusing to pair; requests are answered that nothing was " ++
                     "applied. Build the project again (kissly build) and start " ++
                     "the server it builds.", .{
                     connection_index,
-                    options.build_digest,
+                    processes.build_digest,
                     ready.build_digest,
                 });
                 return true;
@@ -846,6 +851,7 @@ pub fn ServerProcessesType(comptime Server: type) type {
                 server.sidecar_bus.terminate_connection(connection_index);
                 return;
             }
+            Server.Changes.build_learn(server);
             const connection = &server.sidecar_bus.connections[connection_index];
             const peer: Peer = .{ .group = connection.peer_group, .pid = connection.peer_pid };
             switch (server.processes.sidecar_ready_take(connection_index, ready, peer)) {

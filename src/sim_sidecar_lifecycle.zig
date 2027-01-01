@@ -598,6 +598,33 @@ test "sidecar: READY from another build of the same operations is refused → no
     try std.testing.expectEqual(@as(u32, 0), h.sidecar.calls_processed);
 }
 
+test "sidecar: a server told of another build takes its handlers, and refuses those before" {
+    // `kissly dev` alone tells it so (`Server.Changes.build_learn`).
+    var h: TestHarness = undefined;
+    try h.init();
+    defer h.deinit();
+
+    const learned = sidecar_harness.build_digest_compiled ^ 1;
+    h.server.processes.build_digest = learned;
+    const mark = marks.check("sidecar: build mismatch");
+
+    h.sidecar.connect();
+    h.run_until(TestHarness.sidecar_accepted);
+    h.sidecar.inject_ready_with(.{ .build_digest = sidecar_harness.build_digest_compiled });
+    h.run_server_until(TestHarness.all_bus_connections_closed);
+
+    try mark.expect_hit();
+    try std.testing.expect(!h.server.sidecar_any_ready());
+
+    h.sidecar.disconnect();
+    h.sidecar_restart_as_new_process(&h.sidecar);
+    h.sidecar.connect();
+    h.run_until(TestHarness.sidecar_accepted);
+    h.sidecar.inject_ready_with(.{ .build_digest = learned });
+    h.run_server_until(TestHarness.sidecar_connected);
+    try std.testing.expect(h.server.sidecar_any_ready());
+}
+
 test "sidecar: READY from a sidecar of the previous protocol version is refused → nothing applied" {
     // Version 9 lowered `queries_max` and added `declarations_max`: a
     // sidecar of version 8 would declare what the server refuses.
