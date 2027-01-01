@@ -719,8 +719,10 @@ random values, limits, replay.
   answer, and never one for a field, a row or a query. The core checks the
   message once and says where each part is; the adapter reads the bytes there
   itself. What would need more calls is generated in each language instead.
-- **First:** reading the CALL only, in TypeScript, measured on a rented
-  machine against today's. Slower means it is not done.
+- **First:** reading the CALL only, in TypeScript, where a call into native
+  code costs most. Measured alone first: one message read the old way and the
+  new, the same recorded messages from small to large. Slower means it is not
+  done. Then the whole server on a rented machine, before it lands.
 - **The kit** then replaces what each adapter's own tests repeat.
 
 **Problems found on the way, not mended:**
