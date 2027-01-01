@@ -730,6 +730,8 @@ pub fn worker_uses_check(
             const use = worker_use(file, annotations, adapter, token, seen);
             break :use if (use == .call and !imported) .not_imported else use;
         };
+        if (use == .outside_phase and
+            function_refused_above(file.path, annotations, token.start)) continue;
         const kind: diagnostic.Kind = switch (use) {
             .import, .call => continue,
             .import_other => .name_imported_from_other_module,
@@ -882,6 +884,8 @@ pub fn operation_uses_check(
             const use = operation_use(file, annotations, adapter, token, seen);
             break :use if (use == .call and !imported) .not_imported else use;
         };
+        if (use == .outside_phase and
+            function_refused_above(file.path, annotations, token.start)) continue;
         const kind: diagnostic.Kind = switch (use) {
             .import, .call => continue,
             .import_other => .name_imported_from_other_module,
@@ -1055,6 +1059,20 @@ pub fn annotation_around(path: []const u8, annotations: []const Annotation, at: 
         if (at >= declaration.start and at < declaration.end) return ann.span;
     }
     return null;
+}
+
+/// Whether the function that holds `at` in the file `path` may be one the
+/// build refused to read, and said so: the last annotation above `at` is
+/// such a one's. A use there "outside a [handle]" is in the handle all the
+/// same, and a second error about it would be about the first.
+pub fn function_refused_above(path: []const u8, annotations: []const Annotation, at: usize) bool {
+    var last: ?*const Annotation = null;
+    for (annotations) |*ann| {
+        if (ann.span.start >= at or !std.mem.eql(u8, ann.file, path)) continue;
+        if (last == null or last.?.span.start < ann.span.start) last = ann;
+    }
+    const above = last orelse return false;
+    return above.binding == .refused;
 }
 
 /// A header that ends `=> (`: the function is an arrow whose body is

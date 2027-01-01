@@ -78,6 +78,8 @@ pub const Sample = struct {
     /// What it read of the database, in the order it asked: SQL.
     queries: []const []const u8,
     folders: Folders = .{},
+    /// The file that holds what it printed.
+    printed: []const u8 = "",
 };
 
 pub const Section = struct {
@@ -253,6 +255,17 @@ pub fn section_make(
     try sent.tries_write(out);
     try sent.say(&failures, &notes);
     try hung_say(arena, sample, outcome.cases, &failures);
+    // Where it is and not the lines: a worker that prints what it sends
+    // would put a secret on the terminal.
+    if (outcome.printed_lines > 0) try notes.writer(arena).print(
+        "note: {s} printed {d} {s} when its own code was run: {s}\n",
+        .{
+            worker,
+            outcome.printed_lines,
+            if (outcome.printed_lines == 1) "line" else "lines",
+            sample.printed,
+        },
+    );
     return finished(arena, sample, lines.items, failures.items, notes.items);
 }
 
@@ -1865,11 +1878,22 @@ test "section_make: a worker that asks nothing, one that asks https, one that di
         .cases = &.{.{ .case = .cut, .tries = &.{ named, named } }},
     });
     try testing.expectEqualStrings("", nothing.failures);
+    try testing.expectEqualStrings("", nothing.notes);
     try testing.expect(std.mem.endsWith(u8, nothing.lines,
         \\take_payment  sent  nothing
         \\take_payment  asked nothing  -> payment_charged {"charge_id": "ch_<id>"}
         \\
     ));
+
+    var sample = test_sample;
+    sample.printed = "framework/check/workers/take_payment.printed";
+    const printed = try section_make(arena, &sample, &.{
+        .cases = &.{.{ .case = .cut, .tries = &.{ named, named } }},
+        .printed_lines = 1,
+    });
+    try testing.expectEqualStrings("note: take_payment printed 1 line when its own code was " ++
+        "run: framework/check/workers/take_payment.printed\n", printed.notes);
+    try testing.expectEqualStrings(nothing.lines, printed.lines);
 
     const secret: Request = .{
         .kind = .tls,

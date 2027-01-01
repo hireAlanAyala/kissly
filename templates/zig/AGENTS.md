@@ -70,6 +70,7 @@ part, and no other.
 | Action: one thing a person does, or one page. How to cut a feature | `src/<name>.zig` | `actions.md` |
 | Worker: one call to an outside service. It decides nothing | `src/<name>.zig` | `workers.md` |
 | Cron: work that is owed | `src/<name>.zig` | `cron.md` |
+| Plugin: a whole feature, copied in. Its code is the project's: read and change it as the rest | `plugins/<name>/` | `plugins.md` |
 | Rules: in the handler, an `assert` or the schema | `src/<name>.zig`, `schema.sql` | `rules.md` |
 | Tables that change, on a site in use | `schema.sql`, `migrations/` | `changing-a-live-site.md` |
 | From Growing: business rules in plain words, numbered | `RULES.md` | `level-growing.md` |

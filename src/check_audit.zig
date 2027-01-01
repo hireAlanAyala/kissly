@@ -24,6 +24,7 @@ const App = @import("app.zig");
 const audit_facts = @import("audit_facts.zig");
 const check_audit_list = @import("check_audit_list.zig");
 const check_failure = @import("check_failure.zig");
+const check_folders = @import("check_folders.zig");
 const check_kept = @import("check_kept.zig");
 const check_notes = @import("check_notes.zig");
 const check_run = @import("check_run.zig");
@@ -118,7 +119,7 @@ pub const Audit = struct {
         assert(result.steps.len == file.written.steps.len);
         assert((file.written.from != null) == (audit.kept != null));
         for (file.written.steps, result.steps) |*step, *played| {
-            const name = name_of(file, step);
+            const name = try audit.name_of(file, step);
             for (played.operations) |*operation| {
                 if (operation.answer != .status) continue;
                 try audit.reached(&audit.seen.statuses, name, step, &.{
@@ -139,7 +140,7 @@ pub const Audit = struct {
             const entry = try audit.seen.left.getOrPut(audit.arena, worker);
             if (!entry.found_existing) entry.value_ptr.* = .{};
             // The end of the test is no step.
-            entry.value_ptr.add(std.fs.path.basename(file.path), null);
+            entry.value_ptr.add(try check_folders.name_short(audit.arena, file.path), null);
         }
         try audit.steps_replay(scratch, file, db, result);
     }
@@ -148,9 +149,13 @@ pub const Audit = struct {
     /// a step of. A rule that every test passes on its way in is then
     /// said to be reached by the list, once, beside the tests that wrote
     /// its steps out; and one that only a list reaches is seen to be.
-    fn name_of(file: *const check_notes.File, step: *const check_steps.Step) []const u8 {
-        const played = step.played orelse return std.fs.path.basename(file.path);
-        return std.fs.path.basename(played.path);
+    fn name_of(
+        audit: *const Audit,
+        file: *const check_notes.File,
+        step: *const check_steps.Step,
+    ) ![]const u8 {
+        const path = if (step.played) |played| played.path else file.path;
+        return check_folders.name_short(audit.arena, path);
     }
 
     fn reached(
@@ -283,7 +288,7 @@ pub const Audit = struct {
             }
             const commits = storage.commits.counter;
             try entry_replay(&storage, &entry);
-            const name = name_of(file, &file.written.steps[step]);
+            const name = try audit.name_of(file, &file.written.steps[step]);
             const action = action_name(entry.header.operation) orelse return error.LogNotReplayed;
             for (tables) |*table| {
                 // Only what the commit wrote is read again.

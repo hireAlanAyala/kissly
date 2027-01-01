@@ -48,6 +48,7 @@ const data_folder = @import("src/data_folder.zig");
 const pack_start = @import("src/pack_start.zig");
 const dev_machine = @import("src/dev_machine.zig");
 const build_lock = @import("src/build_lock.zig");
+const check_folders = @import("src/check_folders.zig");
 const check_none = @import("src/check_none.zig");
 const check_units = @import("src/check_units.zig");
 const repl = @import("src/repl_command.zig");
@@ -87,6 +88,9 @@ const manifest_path = "framework/manifest.json";
 
 /// The project's actions, and what they import: always here.
 const actions_dir = "src";
+
+/// The project's plugins, each a folder in it: there when it has one.
+const plugins_dir = "plugins";
 
 /// The number each action has in the write-ahead log. The one file the
 /// build writes that is the project's to commit, so it is not in
@@ -249,14 +253,17 @@ fn project_enter() void {
 /// Whether the project's actions are Zig: a `.zig` file is in src/. With
 /// TypeScript beside it the scan refuses the project
 /// (`annotation_placement.zig`). A folder that cannot be read is the
-/// scan's to say.
+/// scan's to say. Of a project that has no action of its own yet, its
+/// plugins' language is the one it has.
 fn actions_zig(gpa: std.mem.Allocator) bool {
-    return actions_of(gpa, ".zig");
+    if (actions_of(gpa, actions_dir, ".zig")) return true;
+    if (actions_of(gpa, actions_dir, ".ts") or actions_rust(gpa)) return false;
+    return actions_of(gpa, plugins_dir, ".zig");
 }
 
 /// Whether the project has actions in Rust: a `.rs` file is in src/.
 fn actions_rust(gpa: std.mem.Allocator) bool {
-    return actions_of(gpa, ".rs");
+    return actions_of(gpa, actions_dir, ".rs");
 }
 
 /// Whether the project's actions are compiled into a program of their own,
@@ -267,8 +274,8 @@ fn actions_program(gpa: std.mem.Allocator) bool {
     return actions_zig(gpa) or actions_rust(gpa);
 }
 
-fn actions_of(gpa: std.mem.Allocator, ending: []const u8) bool {
-    var dir = std.fs.cwd().openDir(actions_dir, .{ .iterate = true }) catch return false;
+fn actions_of(gpa: std.mem.Allocator, folder: []const u8, ending: []const u8) bool {
+    var dir = std.fs.cwd().openDir(folder, .{ .iterate = true }) catch return false;
     defer dir.close();
 
     var walker = dir.walk(gpa) catch return false;
@@ -1002,6 +1009,7 @@ fn project_generate(
     // Step 1: Run the annotation scanner (linked in-process — no subprocess).
     scanner.scan(allocator, .{
         .scan_dir = actions_dir ++ "/",
+        .plugins_dir = plugins_dir,
         .zig = if (zig) .process else .server,
         .actions_zig_path = if (zig) generated.actions_table else null,
         .actions_rust_path = if (rust) generated.actions_rust else null,
@@ -1408,10 +1416,10 @@ fn cmd_check(
         defer lock.release();
 
         // After what is wrong with the project itself, such as no action.
-        if (tests.len == 0 and check_none.none()) {
-            var arena_state = std.heap.ArenaAllocator.init(gpa);
-            defer arena_state.deinit();
+        var arena_state = std.heap.ArenaAllocator.init(gpa);
+        defer arena_state.deinit();
 
+        if (tests.len == 0 and check_none.none(arena_state.allocator())) {
             const misspelt = try check_none.left_out_say(arena_state.allocator(), stderr);
             if (misspelt == 0) try check_none.none_write(stderr);
             break :compiled true;
@@ -2368,10 +2376,14 @@ const DevProcesses = struct {
                     \\
                     \\  listening on {}
                     \\  {}
-                    \\  watching src/
+                    \\  watching {s}
                     \\
                     \\
-                , .{ dev.url(), start_address.DevReached{ .address = dev.address } });
+                , .{
+                    dev.url(),
+                    start_address.DevReached{ .address = dev.address },
+                    if (directory_exists(plugins_dir)) "src/ and plugins/" else "src/",
+                });
             },
             .failed => {
                 if (starting.failed_said) return;
@@ -2379,9 +2391,12 @@ const DevProcesses = struct {
                 try stdout_say(
                     \\[sidecar] your handlers did not start: the process that runs them ended,
                     \\          and what it said is above. Until they start, every page of
-                    \\          {} is "Something went wrong". Save a fix in src/.
+                    \\          {} is "Something went wrong". Save a fix in {s}.
                     \\
-                , .{dev.url()});
+                , .{
+                    dev.url(),
+                    if (directory_exists(plugins_dir)) "src/ or plugins/" else "src/",
+                });
             },
             .starting => {
                 const waited_ns = std.time.nanoTimestamp() - starting.since_ns;
@@ -3149,13 +3164,15 @@ else
 /// The project's own files (`src/annotation_files.zig`): the build
 /// compiles them in, so a change to one is a change.
 const watch_assets = "assets";
+/// Its plugins, each folder but their tests, which are not built.
+const watch_plugins = plugins_dir;
 /// The project's tables (`src/annotation_migrations.zig`), as well.
 const watch_migrations = annotation_migrations.migrations_dir;
 const watch_schema = annotation_migrations.schema_name;
 
 const FileWatcher = struct {
     inotify_fd: if (builtin.os.tag == .linux) i32 else void,
-    /// The project's directory itself: watched for `assets`,
+    /// The project's directory itself: watched for `assets`, `plugins`,
     /// `migrations` and `schema.sql` being made, renamed or removed, and
     /// for nothing else (the server writes its database and its logs
     /// there). `schema.sql` has a watch of its own for a save in place.
@@ -3194,8 +3211,8 @@ const FileWatcher = struct {
         }
     }
 
-    /// Watch every directory of the source tree and of `assets/` as
-    /// they are now. Asked again whenever a directory comes or goes: a
+    /// Watch every directory of the source tree, of `plugins/` and of
+    /// `assets/` as they are now. Asked again whenever a directory comes or goes: a
     /// watch of a directory already watched is the same watch.
     fn watch_trees(self: *FileWatcher, first: bool) !void {
         if (builtin.os.tag != .linux) return;
@@ -3203,7 +3220,7 @@ const FileWatcher = struct {
             // The source directory is there when `dev` starts.
             if (first) return err;
         };
-        for ([_][]const u8{ watch_assets, watch_migrations }) |tree| {
+        for ([_][]const u8{ watch_plugins, watch_assets, watch_migrations }) |tree| {
             add_watches_recursive(self.inotify_fd, self.gpa, tree) catch |err| switch (err) {
                 error.FileNotFound => {},
                 else => if (first) return err,
@@ -3277,7 +3294,8 @@ const FileWatcher = struct {
                     // Of the project's directory, only what the build
                     // reads there.
                     const name = event.getName() orelse continue;
-                    const watched = std.mem.eql(u8, name, watch_assets) or
+                    const watched = std.mem.eql(u8, name, watch_plugins) or
+                        std.mem.eql(u8, name, watch_assets) or
                         std.mem.eql(u8, name, watch_migrations) or
                         std.mem.eql(u8, name, watch_schema);
                     if (!watched) continue;
@@ -3320,6 +3338,8 @@ fn add_watches_recursive(fd: i32, gpa: std.mem.Allocator, root: []const u8) !voi
 
     while (walker.next() catch null) |entry| {
         if (entry.kind != .directory) continue;
+        // `check` plays them, and the build reads none of them.
+        if (std.mem.eql(u8, root, watch_plugins) and check_folders.in_tests(entry.path)) continue;
         const sub_path = std.fmt.allocPrintZ(gpa, "{s}/{s}", .{ root, entry.path }) catch continue;
         defer gpa.free(sub_path);
 
@@ -3345,10 +3365,15 @@ fn get_dir_mtime(path: []const u8) !i128 {
     return max_mtime;
 }
 
-/// The latest change of the source tree and of the project's tables.
+/// The latest change of the source tree, of the plugins and of the
+/// project's tables.
 fn project_mtime(path: []const u8) !i128 {
-    const migrations_mtime = get_dir_mtime(watch_migrations) catch 0;
-    return @max(try get_dir_mtime(path), migrations_mtime, get_file_mtime(watch_schema));
+    return @max(
+        try get_dir_mtime(path),
+        get_dir_mtime(watch_plugins) catch 0,
+        get_dir_mtime(watch_migrations) catch 0,
+        get_file_mtime(watch_schema),
+    );
 }
 
 /// Get mtime of a single file (0 if not found).

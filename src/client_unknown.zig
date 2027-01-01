@@ -20,6 +20,10 @@
 //!   of the project says `dispatchEvent`, no event is refused; and
 //!   elsewhere only one that is a slip of a browser's own, as a browser
 //!   may get events that this list does not have.
+//! - A page may make a name for all its scripts by putting a value into it
+//!   (`last = this.value`). Refused is a name that nothing declares and
+//!   nothing says again, in client code or in a file of `assets/`: the
+//!   value goes where nobody looks, whatever was meant.
 //! - A browser may get a function too. `window.name()` is not looked at,
 //!   and the help says so.
 
@@ -32,7 +36,8 @@ const mistakes = @import("annotation_mistakes.zig");
 
 const Span = diagnostic.Span;
 
-/// A handler's event, or a function client code calls, that may be none.
+/// A handler's event, a function client code calls or a name it puts a
+/// value into, that may be none.
 pub const Found = struct { name: []const u8, file: u16, span: Span };
 
 /// What the project's client code says, gathered piece by piece.
@@ -41,6 +46,11 @@ pub const Unknowns = struct {
     calls: std.ArrayListUnmanaged(Found) = .{},
     /// Each handler's event that no browser has.
     events: std.ArrayListUnmanaged(Found) = .{},
+    /// Each name client code puts a value into that is no signal of its
+    /// file's.
+    assigned: std.ArrayListUnmanaged(Found) = .{},
+    /// Every name client code says, but where it puts a value into it.
+    read: std.StringHashMapUnmanaged(void) = .{},
     /// The names client code says other than to call or declare them.
     named: std.StringHashMapUnmanaged(void) = .{},
     /// The strings of client code, whole.
@@ -66,12 +76,21 @@ pub const Unknowns = struct {
             },
             else => {},
         };
-        for (tree.nodes, passed, 0..) |node, pass, index| switch (node.kind) {
+        const given = try arena.alloc(bool, tree.nodes.len);
+        @memset(given, false);
+        for (tree.nodes, 0..) |_, index| {
+            if (assigned_of(tree, @intCast(index))) |name| given[name] = true;
+        }
+        for (tree.nodes, passed, given, 0..) |node, pass, gives, index| switch (node.kind) {
             .identifier,
             .property_identifier,
             .shorthand_property_identifier,
             .shorthand_property_identifier_pattern,
-            => if (!pass) try unknowns.named.put(arena, tree.text(@intCast(index)), {}),
+            => {
+                const name = tree.text(@intCast(index));
+                if (!pass) try unknowns.named.put(arena, name, {});
+                if (!gives) try unknowns.read.put(arena, name, {});
+            },
             .string, .template_string => {
                 try unknowns.strings.append(arena, tree.text(@intCast(index)));
             },
@@ -85,7 +104,27 @@ pub const Unknowns = struct {
         for (unknowns.strings.items) |string| if (word_in(string, name)) return true;
         return false;
     }
+
+    /// Whether client code says `name` other than to put a value into it,
+    /// or declares it.
+    pub fn may_read(unknowns: *const Unknowns, name: []const u8) bool {
+        if (unknowns.read.contains(name)) return true;
+        for (unknowns.strings.items) |string| if (word_in(string, name)) return true;
+        return false;
+    }
 };
+
+/// The bare name node `at` puts a value into, by its node: `n` of
+/// `n = 1`, `n += 1` and `n++`.
+pub fn assigned_of(tree: *const js.Tree, at: u32) ?u32 {
+    const target = switch (tree.node(at).kind) {
+        .assignment_expression, .augmented_assignment_expression => tree.field_child(at, .left),
+        .update_expression => tree.field_child(at, .argument),
+        else => null,
+    } orelse return null;
+    const name = js.unparenthesized(tree, target);
+    return if (tree.node(name).kind == .identifier) name else null;
+}
 
 /// The bare name `call` calls, `save` of `save(1)`, by its node.
 pub fn callee_of(tree: *const js.Tree, call: u32) ?u32 {
@@ -145,6 +184,12 @@ pub fn function_known(name: []const u8) bool {
     // that begin so.
     if (std.ascii.isUpper(name[0])) return true;
     return functions.has(name);
+}
+
+/// Whether a value put into `name` may do something though no code says
+/// the name again: the window has it (`location = "/"`, `onresize = f`).
+pub fn window_takes(name: []const u8) bool {
+    return std.mem.startsWith(u8, name, "on") or window_names.has(name) or function_known(name);
 }
 
 fn set_of(comptime text: []const u8) type {
@@ -237,6 +282,21 @@ const functions = set_of(
     \\webkitCancelRequestAnimationFrame webkitConvertPointFromNodeToPage
     \\webkitConvertPointFromPageToNode webkitRequestAnimationFrame webkitRequestFileSystem
     \\webkitResolveLocalFileSystemURL when
+);
+
+/// The names of a browser's window that begin with a small letter and are
+/// no function of it.
+const window_names = set_of(
+    \\applicationCache caches chrome clientInformation closed controllers cookieStore credentialless
+    \\crossOriginIsolated crypto customElements defaultStatus defaultstatus devicePixelRatio
+    \\document documentPictureInPicture event external frameElement frames fullScreen globalThis
+    \\history indexedDB innerHeight innerWidth isSecureContext launchQueue length localStorage
+    \\location locationbar menubar mozInnerScreenX mozInnerScreenY name navigation navigator
+    \\offscreenBuffering opener origin originAgentCluster outerHeight outerWidth pageXOffset
+    \\pageYOffset parent performance personalbar scheduler screen screenLeft screenTop screenX
+    \\screenY scrollMaxX scrollMaxY scrollX scrollY scrollbars self sessionStorage
+    \\sharedStorage sidebar speechSynthesis status statusbar styleMedia toolbar top trustedTypes
+    \\viewport visualViewport window
 );
 
 // =====================================================================

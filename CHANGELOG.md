@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+- [#266](https://github.com/hireAlanAyala/kissly/pull/266)
 
   What writing the Rust adapter found missing, for whoever writes the next one.
 
@@ -22,6 +22,42 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
     TypeScript's spelling.
   - A handle in Zig or Rust that calls its `db` by another name is built as the write it is. It
     was built as a read, in silence, and its saves were refused when it ran.
+
+- [#265](https://github.com/hireAlanAyala/kissly/pull/265)
+
+  A project in Zig can take in a plugin: a whole feature, its actions, tables and tests,
+  copied into `plugins/<name>/` (`docs/guide/plugins.md`). There is nothing to register and
+  no new command. To take it out, delete the folder.
+
+  - `build`, `start`, `create` and `dev` read `plugins/` as they read `src/`. Workers, crons
+    and packed files of a plugin work as the project's own, and an error names the plugin's
+    file and line.
+  - `check` plays each plugin's tests after the project's, and plays one of them by its path.
+    A project's test can play a plugin's list of steps.
+  - Refused: an action, worker or cron that does not begin with its plugin's name; a folder's
+    name that cannot begin one; an action in `plugins/` outside a plugin's folder; an action
+    of a plugin in another language than Zig; any plugin in a project that is not in Zig; two
+    lists of steps of one name.
+  - A plugin asks for what is the project's in a file `yours.zig`. Until it is written, the
+    build stops and says which file to write.
+  - Work of a worker that was taken out is named at the next start only when it never ended.
+    The start used to name runs that were done too.
+
+- [#264](https://github.com/hireAlanAyala/kissly/pull/264)
+
+  The build's errors speak the language of the file they are about, and a newcomer's commonest
+  mistakes say what was meant.
+
+  - In a Zig project, help shows Zig and not TypeScript. What Zig's compiler says of your code
+    comes without the steps and commands of our build.
+  - New refusals, each of something that did nothing or failed at the first visit: client code
+    that puts a value into a name nothing declares and nothing reads; an action's name with a
+    space in it; one row used as a list after it is taken out of `ctx.prefetched`.
+  - A misspelt signal or status says "did you mean".
+  - Under `kissly dev`, an address that no action takes is answered with the action that takes
+    it by another method, or the addresses there are. A server users reach says no more than
+    before.
+  - `kissly check` keeps what a worker's own code prints, in a file that the run names.
 
 - [#263](https://github.com/hireAlanAyala/kissly/pull/263)
 

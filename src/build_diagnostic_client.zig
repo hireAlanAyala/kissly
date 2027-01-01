@@ -728,10 +728,10 @@ pub const texts_code = .{
             "element is `this.{name}()`; what the build cannot see is `window.{name}()`",
     ),
     .client_signal_unknown = error_text(
-        "`page.sig` gives a signal that no page has",
+        "a value is given to a signal that no page has",
         "nothing declares `{name}`",
-        "no signals script of the project declares a signal of this name: the browser has " ++
-            "nothing to set, and the page would not change",
+        "no signals script of the project declares a signal of this name, and nothing else " ++
+            "reads it: the page would not change",
         "write the signal's name as in its `sig`, or declare it in the page's signals " ++
             "script, `sig {name} = \"\";`",
     ),
