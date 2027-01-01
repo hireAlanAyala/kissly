@@ -685,22 +685,24 @@ refused to judge, as it should; the failures themselves are not explained.
   find the cause. A failure of the server's under load would matter far more
   than the benchmark.
 
-## Sidecars: put off so that one can be used first (owner, 2026-12-31)
+## Sidecars: one that can be used first, then finished (owner, 2026-12-31)
 
-"Can we get some MVP and defer the thorough." The MVP: `kissly dev` on the
+"Can we get some MVP and defer the thorough", and then: "Finish the kit and
+Zig. Just go easier on the attackers." So each part gets its tests and one or
+two planted faults, and no attacker until someone uses a sidecar. The MVP: `kissly dev` on the
 first app in Zig; its pages, a form and a button work in a browser; the
 process sleeps when idle; the kit is run on it once.
 
-**Put off, Zig:**
+**Next, Zig,** in this order:
 
-- [ ] Workers (their shape goes to the owner first), crons, live pages.
+- [ ] Live pages; workers (their shape goes to the owner first); crons.
 - [ ] An action's file that refuses the start when a setting is missing.
 - [ ] Compiler messages and stacks that name the developer's own file, in
   this repository's builds too.
 - [ ] `.zon` imports, `@embedFile` outside `src/`, and a print whose text is
   in another file.
 
-**Put off, the kit.** Its report says NOT CHECKED for each:
+**Next, the kit.** Its report says NOT CHECKED for each until then:
 
 - [ ] `memory`: 60,000 requests, and the process's own memory and swap must
   settle; counted in requests and not in time; two apps that leak must fail.
