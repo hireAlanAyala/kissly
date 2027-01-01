@@ -786,6 +786,17 @@ decided in `../internal/decision-adapter-core.md`; this is what is left of it.
 - [ ] **SHA-256 and HMAC are offered by the core** to a language that has none.
   Rust keeps its own.
 
+- [ ] **What can be judged from an answer's bytes is judged by the server, once.** An
+  adapter may say it sooner, at the developer's line, and is never the only check. The kit
+  tests that an adapter carries faithfully, and not how a handler is written. Against it
+  today, from reading the code:
+  - a render that writes nothing, and a worker that names no action, are found only by each
+    adapter: the server takes an answer of no items;
+  - a query with a raw byte over 0x7F is read by the adapter (`sidecar-protocol.md`).
+- [ ] What no byte shows (the clock, something kept between requests) each language guards
+  itself, and the kit's report says plainly which does not. Rust does not.
+- [ ] OWNER: this rule in `packages/kit/ADAPTER.md` too?
+
 What stays with the language: how `db`, `page`, `worker` and an action are
 written in it, its types, its own compiler's errors, and its packaging.
 
