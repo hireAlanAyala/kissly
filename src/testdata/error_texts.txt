@@ -44,8 +44,8 @@ error[folder_unmade]: the folder {s} could not be made
   = cause: {s}
   = help: give a name in a folder that you may write in
 
-error[language_missing]: `new` is not told which language the project is written in
-  = help: write `kissly new --ts {s}`: TypeScript is the one there is
+error[language_missing]: `new` needs the one language that the project is written in
+  = help: write `kissly new --ts {s}`, or `kissly new --zig {s}`, which is working and not official
 
 error[folder_not_writable]: the build cannot write in framework/, or operations.json
   = cause: {s}

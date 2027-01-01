@@ -70,6 +70,36 @@ test "zig project: the guide's app under dev, in a browser, a saved change, and 
     try replayed(shell, project, tmp.dir);
 }
 
+// What `new` writes, untouched, in a browser.
+test "zig project: kissly new --zig, its page under dev" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const folder = try tmp.dir.realpathAlloc(shell.arena.allocator(), ".");
+    const made = try run(shell, folder, &.{ "new", "--zig", "app" });
+    try project_tests.replay_expect(made, 0, &.{"  Created app/\n"}, &.{});
+    const project = try shell.fmt("{s}/app", .{folder});
+    {
+        var dev = try ProjectServer.start(shell, project);
+        defer dev.stop();
+
+        try project_tests_first_app.browse(shell, dev.port, "starter");
+    }
+    // No language, and both: nothing is made.
+    for ([_][]const []const u8{ &.{ "new", "b" }, &.{ "new", "--ts", "--zig", "b" } }) |argv| {
+        const refused = try run(shell, folder, argv);
+        try std.testing.expectEqual(std.process.Child.Term{ .Exited = 1 }, refused.term);
+        const said = "error[language_missing]";
+        try std.testing.expect(std.mem.indexOf(u8, refused.stderr, said) != null);
+    }
+    try std.testing.expectError(error.FileNotFound, tmp.dir.access("b", .{}));
+}
+
 /// What was recorded while the page said "Items" differs now that it says
 /// "Things", whatever was built since: of one reference, and of a folder of
 /// texts. An action that panics is said, with its line.

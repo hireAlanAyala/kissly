@@ -7,6 +7,7 @@
 //!
 //! Subcommands:
 //!   new --ts <name>    Scaffold a TypeScript project
+//!   new --zig <name>   Scaffold a Zig project: working, not official
 //!   build              Scan annotations, generate dispatch, compile the server
 //!   dev                Build + server + sidecar + watch + reload
 //!   check [<test> ...] Build, then try the handlers in the simulated server
@@ -384,8 +385,12 @@ comptime {
     // One version: this program's, its package's, and the one `new` has
     // a project expect.
     assert(std.mem.indexOf(u8, package, "\"version\": \"" ++ version ++ "\"") != null);
-    const settings = @embedFile("templates/ts/dot-framework");
-    assert(std.mem.indexOf(u8, settings, "\nversion = " ++ version ++ "\n") != null);
+    for (.{
+        @embedFile("templates/ts/dot-framework"),
+        @embedFile("templates/zig/dot-framework"),
+    }) |settings| {
+        assert(std.mem.indexOf(u8, settings, "\nversion = " ++ version ++ "\n") != null);
+    }
 }
 
 comptime {
@@ -738,14 +743,49 @@ fn project_folder_make(name: []const u8) !void {
     };
 }
 
+/// The files of a new project, by its language. No framework code: an
+/// action of TypeScript has it from the "kissly" package, and one of Zig
+/// from this program.
+const templates_ts = .{
+    // For the agent that builds the project. From here on it is the
+    // project's, as `src/` is: no build reads, writes or adds it.
+    .{ "AGENTS.md", @embedFile("templates/ts/AGENTS.md") },
+    .{ "schema.sql", @embedFile("templates/ts/schema.sql") },
+    // The first migration is the first schema: the same bytes.
+    .{ "migrations/0001_initial.sql", @embedFile("templates/ts/schema.sql") },
+    .{ ".framework", @embedFile("templates/ts/dot-framework") },
+    .{ ".gitignore", @embedFile("templates/ts/dot-gitignore") },
+    .{ "Dockerfile", @embedFile("templates/ts/Dockerfile") },
+    .{ ".dockerignore", @embedFile("templates/ts/dot-dockerignore") },
+    .{ "package.json", @embedFile("templates/ts/package.json") },
+    // The lockfile, so that a new project's first `npm install`
+    // installs the packages this repository's gates passed with,
+    // down to esbuild, which tsx asks for as a range: exact
+    // versions in package.json pin only the packages it names.
+    .{ "package-lock.json", @embedFile("templates/ts/package-lock.json") },
+    .{ "tsconfig.json", @embedFile("templates/ts/tsconfig.json") },
+    .{ "src/list_items.ts", @embedFile("templates/ts/src/list_items.ts") },
+    .{ "src/create_item.ts", @embedFile("templates/ts/src/create_item.ts") },
+};
+const templates_zig = .{
+    .{ "AGENTS.md", @embedFile("templates/zig/AGENTS.md") },
+    .{ "schema.sql", @embedFile("templates/zig/schema.sql") },
+    .{ "migrations/0001_initial.sql", @embedFile("templates/zig/schema.sql") },
+    .{ ".framework", @embedFile("templates/zig/dot-framework") },
+    .{ ".gitignore", @embedFile("templates/zig/dot-gitignore") },
+    .{ "Dockerfile", @embedFile("templates/zig/Dockerfile") },
+    .{ ".dockerignore", @embedFile("templates/zig/dot-dockerignore") },
+    .{ "src/list_items.zig", @embedFile("templates/zig/src/list_items.zig") },
+    .{ "src/create_item.zig", @embedFile("templates/zig/src/create_item.zig") },
+};
+
 fn cmd_new(args: NewArgs) !void {
     const name = args.name;
-    if (!args.ts) {
-        command_error.write(stderr, .language_missing, "`new` is not told which language the " ++
-            "project is written in\n" ++
-            "  = help: write `kissly new --ts {s}`: TypeScript is the one there is\n", .{
-            name,
-        }) catch {};
+    if (args.ts == args.zig) {
+        command_error.write(stderr, .language_missing, "`new` needs the one language that " ++
+            "the project is written in\n" ++
+            "  = help: write `kissly new --ts {s}`, or `kissly new --zig {s}`, which is " ++
+            "working and not official\n", .{ name, name }) catch {};
         std.process.exit(1);
     }
 
@@ -753,36 +793,43 @@ fn cmd_new(args: NewArgs) !void {
 
     try project_folder_make(name);
 
-    // Write template files. No framework code — that lives in the "kissly" npm package.
-    const templates = .{
-        // For the agent that builds the project. From here on it is the
-        // project's, as `src/` is: no build reads, writes or adds it.
-        .{ "AGENTS.md", @embedFile("templates/ts/AGENTS.md") },
-        .{ "schema.sql", @embedFile("templates/ts/schema.sql") },
-        // The first migration is the first schema: the same bytes.
-        .{ "migrations/0001_initial.sql", @embedFile("templates/ts/schema.sql") },
-        .{ ".framework", @embedFile("templates/ts/dot-framework") },
-        .{ ".gitignore", @embedFile("templates/ts/dot-gitignore") },
-        .{ "Dockerfile", @embedFile("templates/ts/Dockerfile") },
-        .{ ".dockerignore", @embedFile("templates/ts/dot-dockerignore") },
-        .{ "package.json", @embedFile("templates/ts/package.json") },
-        // The lockfile, so that a new project's first `npm install`
-        // installs the packages this repository's gates passed with,
-        // down to esbuild, which tsx asks for as a range: exact
-        // versions in package.json pin only the packages it names.
-        .{ "package-lock.json", @embedFile("templates/ts/package-lock.json") },
-        .{ "tsconfig.json", @embedFile("templates/ts/tsconfig.json") },
-        .{ "src/list_items.ts", @embedFile("templates/ts/src/list_items.ts") },
-        .{ "src/create_item.ts", @embedFile("templates/ts/src/create_item.ts") },
-    };
-
     const dir = try std.fs.cwd().openDir(name, .{});
     dir.makeDir("src") catch {};
     dir.makeDir(annotation_migrations.migrations_dir) catch {};
     // Of framework/, only the guide: the rest is generated by `kissly build`.
 
+    if (args.zig) {
+        try templates_write(dir, name, templates_zig);
+    } else {
+        try templates_write(dir, name, templates_ts);
+    }
+    try ensure_guide(dir);
+
+    try stdout.print(
+        \\
+        \\  Created {s}/
+        \\
+        \\  Next steps:
+        \\    cd {s}
+        \\    kissly dev
+        \\
+        \\  How careful your agent should be is not chosen yet. It will ask you.
+        \\
+        \\  The guide: {s}/{s}/start.md{s}
+        \\
+        \\
+    , .{
+        name,
+        name,
+        name,
+        project_guide.guide_dir,
+        if (args.zig) ", then zig.md" else "",
+    });
+}
+
+fn templates_write(dir: std.fs.Dir, name: []const u8, comptime files: anytype) !void {
     var name_buffer: [std.fs.max_name_bytes + 16]u8 = undefined;
-    inline for (templates) |t| {
+    inline for (files) |t| {
         const path = t[0];
         // The project's name, which npm wants in both (`npm_name`).
         const named = comptime std.mem.startsWith(u8, path, "package");
@@ -801,22 +848,6 @@ fn cmd_new(args: NewArgs) !void {
 
         try file.writeAll(content);
     }
-    try ensure_guide(dir);
-
-    try stdout.print(
-        \\
-        \\  Created {s}/
-        \\
-        \\  Next steps:
-        \\    cd {s}
-        \\    kissly dev
-        \\
-        \\  How careful your agent should be is not chosen yet. It will ask you.
-        \\
-        \\  The guide: {s}/{s}/start.md
-        \\
-        \\
-    , .{ name, name, name, project_guide.guide_dir });
 }
 
 /// The name a new project's package.json and its lockfile are given: its
@@ -2998,6 +3029,7 @@ const guide_pages = pages: {
         "update-one-part.md",
         "workers.md",
         "your-first-app.md",
+        "zig.md",
     };
     var pages: [names.len]project_guide.Page = undefined;
     for (names, &pages) |name, *page| {

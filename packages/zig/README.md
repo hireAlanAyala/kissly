@@ -11,11 +11,12 @@ request of two trips (`route_prefetch`, then `handle_render`), and the one CALL 
 request of one trip, with `rerouted` when the rows it was sent were read for other
 parameters.
 
+Every command of `kissly` works for a project of Zig, which `kissly new --zig` makes
+(`docs/guide/zig.md`).
+
 What is missing, each answered with a failure that says so, or not offered by the
 types:
 
-- `kissly new` for a project of Zig (the other commands work: `examples/first-app-zig` with a
-  `.framework` beside its `src/`);
 - in `audit.txt`, the list `kissly check` writes: the asserts of an action, and whether a test
   ran them. They are the language's own, and nobody is told when one runs. SQL that is in a
   helper, or made of more than texts of the file, is not in it either, which it says;

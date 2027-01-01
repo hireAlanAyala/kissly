@@ -6,7 +6,7 @@
 //   node packages/client/test/first_app_page.js first-app-empty <base url>
 //   node packages/client/test/first_app_page.js first-feature <base url>
 //
-// `starter` is what `kissly new` writes (templates/ts), on an empty
+// `starter` is what `kissly new` writes (templates/ts, templates/zig), on an empty
 // database: its form, what it says of a name it refuses, and the items it
 // adds, which a second page shows when it is loaded again. `first-app` is
 // the app of docs/guide/your-first-app.md (examples/first-app), on the

@@ -22,7 +22,7 @@ kissly: a web application from actions you write, on a server built for it.
 Usage: kissly <command> [--option=value]
 
 Write it
-  new --ts <name>       Make a project
+  new --ts <name>       Make a project, in TypeScript, or Zig with --zig
   dev                   Run it while you write: it builds at each save
   check [tests/a.test]  Test it: every tests/*.test and requests of its own,
                         or only the tests named
@@ -58,12 +58,14 @@ kissly new: make a project
 
 Usage:
   kissly new --ts <name>
+  kissly new --zig <name>
 
 Example:
   kissly new --ts my-app
 
 Always given:
   --ts                The language of its actions: TypeScript
+  --zig               Or Zig: working, not official (framework/guide/zig.md)
   <name>              The folder to make, and the project's name
 
 The files are the project's own from then on: nothing writes them again.
@@ -75,6 +77,7 @@ Guide: framework/guide/start.md, in the project
 | Flag | Takes | When not given |
 |---|---|---|
 | `--ts` | nothing | off |
+| `--zig` | nothing | off |
 
 Arguments, in order: `<name>`.
 
