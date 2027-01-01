@@ -6,7 +6,7 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
-- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+- [#259](https://github.com/hireAlanAyala/kissly/pull/259)
 
   Breaking for TypeScript projects: `pack.delete` is now `packDelete(name, options)`, a
   function of its own, imported from `kissly`.
