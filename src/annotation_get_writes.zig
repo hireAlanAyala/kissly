@@ -67,7 +67,8 @@ fn write_find(
             if (handle_checks.session_returned(content, returned)) |session| return session;
         }
     }
-    const word = body_checks.handle_write_word(body.text(content), line_comment) orelse
+    const header = handle.binding.function.header.text(content);
+    const word = body_checks.handle_write_word(header, body.text(content), line_comment) orelse
         return null;
     return .{
         .start = @intCast(body.start + word.start),

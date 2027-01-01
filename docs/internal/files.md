@@ -394,6 +394,7 @@ An application's own business rules go in its schema (CHECK, UNIQUE: a write tha
 | `src/archive_names.zig` | Reads the symbols of `libsidecar_core.a` (`zig build test-transfer`) and, with `--addon`, of each `shm.node` (`zig build native-addon`), and fails on a name shown or needed that is not expected |
 | `src/sidecar_core_planted.zig` | The same library with one fault planted at a time (`sidecar_planted_set`, `shm_process.Planted`), linked only into the transfer test's second client |
 | `src/adapter_protocol.zig` | What an adapter written in Zig takes from the server, as the root of a module of its own (`protocol`): the readers of a CALL, the limits and the shared types. Nothing here writes: an adapter's answers are its own code, held to `packages/vectors/` |
+| `packages/core/serve.c` | An adapter's whole loop over the header, in C, for requests and for a worker: what the author of an adapter copies or writes again in a language. Compiled into the transfer test's client and run there as it is (`loop-shown`, `loop-stopped`) |
 | `src/transfer_driver.zig` | The transfer test, `zig build test-transfer` (`test-transfer-full`: five million messages): the server's bus and worker dispatch against processes in C over the header (`packages/core/test/transfer_client.c`), every byte computed from the request id on both sides and compared; then every fault, one at a time, each caught the way its scenario names (`scenarios`), and `open`'s refusals |
 | `src/data_folder.zig` | A site's data folder: the names of the files in it, and why a start or a `create` refuses it, asked before SQLite is opened: not there, no database, what is left of a deleted one, inside the project, in memory or on a network, another user's, an empty file, not writable, under 64 MB free. `files_private`: 0600 |
 | `src/start_command.zig` | The command that runs a site, whole, as `create` and `restore` say it: the program by the name it was run by, the folder as one word of a shell's; a trial's on a port and with a bucket of its own |
@@ -672,7 +673,7 @@ plan and what is built are in `docs/plans/adapter-kit.md`.
 | File | Role |
 |---|---|
 | `packages/kit/rules.json` | The one list of rules: each with its words, who checks it (the kit, or the author's declaration), whether the kit has its test yet and, if not, what is missing |
-| `packages/kit/ADAPTER.md` | The rules for an adapter's author. Its table of rules is held to `rules.json` by a test in `kit_forms.zig` |
+| `packages/kit/ADAPTER.md` | For an adapter's author: where to begin, what `adapter.json` and the kit's environment are, the copy of the app, and the rules. Its table of rules is held to `rules.json` by a test in `kit_forms.zig` |
 | `packages/kit/app/` | What every language's copy of the kit's app shares: the tables, the operations' numbers, and `app.json` (each action's request and the rows the kit gives its prefetch). TypeScript's copy is `packages/ts/kit_app/` |
 | `packages/kit/controls.json`, `packages/kit/controls/` | Broken adapters and faults planted in a copy of the app, each of which the kit must find NOT MET in the words given: the kit's own test |
 | `packages/kit/reports/` | The kept report of each adapter, without digests; `test-kit` makes it again and fails when it differs (`-Dkit-report=write` keeps the new one) |

@@ -1370,8 +1370,11 @@ const header_functions =
     \\/* Finish the CALL of ticket with answer, which begins
     \\   [tag][the CALL's request id, 8 bytes big-endian]. answer_len 0 is
     \\   "finished with nothing". Any thread.
-    \\   OK; NOT_HELD: nothing was loaded or stored; QUERY_STANDS: nothing was
-    \\   stored, the ticket is good; TOO_LONG, NOT_THIS_CALL: finished with
+    \\   A run whose QUERY stands is finished only after the server stopped
+    \\   it: then every finish is OK, with nothing too, whatever stands.
+    \\   OK; NOT_HELD: nothing was loaded or stored; QUERY_STANDS: a QUERY
+    \\   stands and the run was not stopped, nothing was stored, with nothing
+    \\   too, the ticket is good; TOO_LONG, NOT_THIS_CALL: finished with
     \\   nothing, the ticket is dead; OUT_OF_ORDER; INVALID. */
     \\sidecar_status sidecar_finish(sidecar_core *core, uint64_t ticket,
     \\                            const uint8_t *answer, uint32_t answer_len);
@@ -1529,11 +1532,26 @@ pub fn header_write(writer: anytype) !void {
         \\   kept from a core that was closed reaches nothing, NOT_HELD.
         \\
         \\   Every function returns a status, and stores nothing when it
-        \\   refuses. An argument that cannot be right is INVALID. The library
+        \\   refuses. Read it as an int: it is one, its values are sidecar_status,
+        \\   and a later library may have one more, which an adapter stops at
+        \\   as at any status it does not expect. A language whose enum may hold
+        \\   no other value than its own (Rust's) declares the functions to
+        \\   return an int. An argument that cannot be right is INVALID. The library
         \\   is built with its checks of the shared memory on: if the server
         \\   breaks the protocol (a slot taken from this process before it
         \\   finished), the core writes one line to standard error and aborts
-        \\   the process. */
+        \\   the process.
+        \\
+        \\   An adapter's whole loop over these functions, for requests and for
+        \\   workers, is serve.c beside this file. In short:
+        \\     sidecar_about_read, sidecar_open, sidecar_frame_open (and one more
+        \\     for a worker's replies), the handlers loaded, sidecar_ready; then
+        \\     again and again sidecar_take, and with a CALL sidecar_finish, with
+        \\     NONE sidecar_wait, with ENDED the process's exit.
+        \\     A worker's run, between its take and its finish: for each query
+        \\     sidecar_query, then sidecar_reply until it is not WAITING, and
+        \\     while it is, sidecar_wait_arm and a sleep. STOPPED: sidecar_finish
+        \\     with nothing, sidecar_collected until it is not WAITING, exit. */
         \\#ifndef SIDECAR_CORE_H
         \\#define SIDECAR_CORE_H
         \\

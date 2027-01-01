@@ -68,7 +68,7 @@ pub fn handle(ctx: &HandleCtx<Asked, Prefetched>, db: &mut WriteDb) -> Status {
                 ctx.random.id(&format!("note {index}")),
                 ctx.visitor,
                 name,
-                0,
+                false,
                 None::<Id>,
                 ctx.now
             ],

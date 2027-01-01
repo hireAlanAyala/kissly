@@ -1,7 +1,7 @@
 //! The SDK's values and routes against the server's vectors:
 //! `param_vectors.json` (every value's bytes; every source of a one-trip
 //! parameter, taken from the request as a handler's prefetch takes it;
-//! every list as one JSON parameter), `method_vectors.json`,
+//! every list as one JSON parameter; every cell read as a boolean), `method_vectors.json`,
 //! `route_match_vectors.json`, `route_table_vectors.json` and
 //! `query_param_vectors.json`.
 
@@ -13,6 +13,7 @@ use kissly::Method;
 use kissly::call;
 use kissly::json::{Place, read};
 use kissly::route::{Route, query_value, route_find, route_match};
+use kissly::rows::{Cell, CellType};
 use kissly::value::{ToValue, Value, list};
 
 fn encoded(value: &Value<'_>) -> Vec<u8> {
@@ -35,9 +36,7 @@ fn value_of(value: Json) -> Value<'static> {
         )),
         "text" => Value::Text(given.str().to_owned().into()),
         "blob" => Value::Blob(given.hex().into()),
-        // No `ToValue` for a bool, a conversion: the developer writes the
-        // integer, which is what the other SDKs send for it.
-        "boolean" => Value::Integer(i64::from(given.bool())),
+        "boolean" => given.bool().to_value().into_owned(),
         other => panic!("a value of kind {other}"),
     }
 }
@@ -62,6 +61,28 @@ fn values() {
             Value::Null => encoded(&None::<i64>.to_value()),
         };
         assert!(through == each.get("hex").hex());
+    }
+}
+
+/// A cell read as a `bool` is 0 or 1, and any other is refused.
+#[test]
+fn booleans() {
+    let cells = vector("param_vectors.json").get("booleans").items();
+    assert!(cells.len() == 8);
+    for each in cells {
+        let name = each.get("name").str();
+        let value = value_of(each.get("value"));
+        // Of two refused ones, a wrong byte in one would not show below.
+        assert!(encoded(&value) == each.get("hex").hex(), "{name}");
+        let cell = match &value {
+            Value::Null => Cell::Null,
+            Value::Integer(integer) => Cell::Integer(*integer),
+            Value::Float(float) => Cell::Float(*float),
+            Value::Text(text) => Cell::Text(text.as_bytes()),
+            Value::Blob(blob) => Cell::Blob(blob),
+        };
+        let read = bool::from_cell(cell).ok();
+        assert!(read == each.get("boolean").value().bool(), "{name}");
     }
 }
 

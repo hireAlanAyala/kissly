@@ -693,7 +693,7 @@ pub fn SidecarAnswerType(comptime App: type) type {
             log.mark.warn("ref={x:0>32}: sidecar: .{s} answered {d} js or signals items to a " ++
                 "request the page's script (the engine) did not send: only its call can carry " ++
                 "them. Failed, nothing applied. To serve such a request, return markup alone " ++
-                "when ctx.call is null.", .{
+                "when ctx.call holds nothing.", .{
                 reference,
                 @tagName(slot.operation),
                 slot.handle_item_scripts,

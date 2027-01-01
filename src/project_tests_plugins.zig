@@ -86,7 +86,9 @@ test "plugin: the build says which file to write, and where a mistake is" {
     try project_tests.handler_edit(shell, tmp.dir, path, ".{guest.id}", ".{guest.name}");
     const mistaken = try run(shell, project, &.{"build"});
     try std.testing.expectEqual(std.process.Child.Term{ .Exited = 1 }, mistaken.term);
-    try said(mistaken.stderr, "\nplugins/hello/see.zig:30:");
+    // At the start of a line: no folder before it.
+    const lines = try shell.fmt("\n{s}", .{mistaken.stderr});
+    try said(lines, "\nplugins/hello/see.zig:30:");
 
     try project_tests.handler_edit(shell, tmp.dir, path, ".{guest.name}", ".{guest.id}");
     const built = try run(shell, project, &.{"build"});

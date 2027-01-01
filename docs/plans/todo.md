@@ -673,6 +673,28 @@ this is the writing and the proof.
   older pages call lifecycles (a request, a worker, a cron) become kinds of
   action. The site's words are the owner's and are asked about first.
 
+## Languages in the scanner: a rename, when no branch is open (2027-01-01)
+
+Found while Rust was added. Two words of the scanner's table of languages
+(`LanguageAdapter`, `src/annotation_scanner.zig`) say something else than
+they are used for. It is about 85 places, so it waits until no branch is
+open, and is then one change with nothing else in it.
+
+- **`runtime` says how a file's text is read, not where its code runs**:
+  `native` is "read by patterns", `sidecar` is "read as TypeScript's
+  statements". A third language is neither. Rust is entered as `native`
+  with the flag `Annotation.zig_in_process`, whose name is wrong for it.
+  `runtime` should say where code runs and nothing else, the flag be named
+  for what it asks (`beside_server`), and each language name its readers in
+  the table. About 60 places read the one and 25 the other.
+- **A `native` language must give patterns for handle and render** (an
+  assert when the scanner is compiled), and Rust's are used by nothing: its
+  statuses are read from its enum, and its compiler holds its render. With
+  readers named by the table the assert goes.
+
+The scanner's file is within a kilobyte of tidy's limit for a file: move
+the table out of it in the same change.
+
 ## Two small ones (2026-12-31)
 
 - [ ] **"File not found" says which file.** The command's error does not name the

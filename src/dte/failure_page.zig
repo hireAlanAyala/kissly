@@ -828,7 +828,8 @@ const unplaced_help = "<p>More requests came at once than the handlers could tak
     "were sent, an action that takes seconds keeps the others waiting.</p>";
 
 /// What a developer can do about `items_undeliverable`: what happened,
-/// why nothing was saved, and the two ways on. Words alone, so that the
+/// why nothing was saved, and the two ways on. For a project of any
+/// language (`failure_words.spelling_find`). Words alone, so that the
 /// section's bound (`section_words_max`) holds it.
 const items_undeliverable_help = "<p>Its render wrote <code>page.sig</code>, " ++
     "<code>page.run</code>, a placement or <code>page.remove</code>. Only the " ++
@@ -838,20 +839,21 @@ const items_undeliverable_help = "<p>Its render wrote <code>page.sig</code>, " +
     "such as curl. The answer was checked before the commit, " ++
     "so nothing was saved, and the reader was told so. If the action is only ever " ++
     "called by the page&#39;s script, nothing needs to change. If it should work " ++
-    "without it too, write its markup alone (<code>page.html(markup, {})</code>) " ++
-    "when <code>ctx.call</code> is null: it is for every request no call of the " ++
-    "page&#39;s script made.</p>";
+    "without it too, write its markup alone (<code>page.html</code> with no place " ++
+    "named) when <code>ctx.call</code> holds nothing: it is for every request no call " ++
+    "of the page&#39;s script made.</p>";
 
 /// What a developer can do about `items_unplaceable`, in the same
 /// bound.
 const items_unplaceable_help = "<p>Its render placed or removed an element " ++
-    "(<code>page.html(markup, { append: selector })</code> and its kin, " ++
-    "<code>page.remove(selector)</code>) in the answer to a navigation. A " ++
+    "(<code>page.html</code> with <code>append</code> or its kin, " ++
+    "<code>page.remove</code>) in the answer to a navigation. A " ++
     "navigation&#39;s answer is the whole page, put in place at once, so there is no " ++
     "page yet to place into; only a call&#39;s answer or a live page&#39;s event places " ++
     "or removes. The answer was checked before the commit, so nothing was saved. Write " ++
-    "the whole page with <code>page.html(markup, {})</code> when <code>ctx.call</code> " ++
-    "is null: it is for every request no call of the page&#39;s script made.</p>";
+    "the whole page, <code>page.html</code> with no place named, when " ++
+    "<code>ctx.call</code> holds nothing: it is for every request no call of the " ++
+    "page&#39;s script made.</p>";
 
 /// `failure_record.Duration.write`, for `Out.print`.
 const DurationText = struct {
@@ -1885,6 +1887,9 @@ test "failure page: the record's section: the worst case fits" {
     words = Out{ .buffer = &section_buffer };
     section_write(&words, .failed, &development.shown.?, &development);
     try testing.expect(std.mem.indexOf(u8, words.written(), items_undeliverable_help) != null);
+    for ([_][]const u8{ items_undeliverable_help, items_unplaceable_help }) |help| {
+        try testing.expectEqual(null, failure_words.spelling_find(help));
+    }
     try testing.expect(words.written().len <= section_words_max);
     for (std.enums.values(failure_record.Cause)) |cause| {
         if (cause.declined()) continue;

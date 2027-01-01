@@ -6,6 +6,23 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#266](https://github.com/hireAlanAyala/kissly/pull/266)
+
+  What writing the Rust adapter found missing, for whoever writes the next one.
+
+  - `packages/kit/ADAPTER.md` says where to begin, what each field of `adapter.json` is for and
+    what the kit gives a command.
+  - `packages/core/serve.c` is an adapter's whole loop in C, for requests and for a worker. The
+    transfer test runs it as it is.
+  - The kit names no language any more: an adapter lists the flags its language's build needs of
+    the scanner (`app.scan`).
+  - A `bool` is a value in Rust too: a parameter is 1 or 0, and a column read as a `bool` takes 0
+    or 1 and refuses the rest. Shared vectors hold every language to it.
+  - What to do about a failed request is said in words for any language. It showed every project
+    TypeScript's spelling.
+  - A handle in Zig or Rust that calls its `db` by another name is built as the write it is. It
+    was built as a read, in silence, and its saves were refused when it ran.
+
 - [#265](https://github.com/hireAlanAyala/kissly/pull/265)
 
   A project in Zig can take in a plugin: a whole feature, its actions, tables and tests,
