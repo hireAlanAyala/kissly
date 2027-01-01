@@ -198,9 +198,9 @@ test "worker: a run asks its queries in turn and names its action" {
     try server.asked_expect(0, job_sql, .query, &.{.{ .text = bytes.id_text }});
     try server.asked_expect(
         1,
-        "SELECT id FROM jobs WHERE state = 'counting' AND id <> ?1 LIMIT ?2",
+        "SELECT id FROM jobs WHERE state = 'counting' AND id <> ?1 LIMIT 3",
         .query_all,
-        &.{ .{ .text = bytes.id_text }, .{ .integer = 3 } },
+        &.{.{ .text = bytes.id_text }},
     );
     const named = result.?.named;
     try testing.expectEqual(operation("job_counted"), named.operation);
@@ -311,7 +311,7 @@ test "worker: rows that are not the row's type fail the run" {
     try failed_expect(
         try run(&server, "{\"text\":\"a\"}"),
         .limit,
-        "`SELECT id FROM jobs WHERE state = 'counting' AND id <> ?1 LIMIT ?2`: 4 rows, and " ++
+        "`SELECT id FROM jobs WHERE state = 'counting' AND id <> ?1 LIMIT 3`: 4 rows, and " ++
             "its db.query_all gives at most 3: give the SQL a LIMIT of no more",
     );
 }
@@ -510,7 +510,7 @@ test "refused: who asks is not who the action is for" {
 // =====================================================================
 
 const stuck_sql =
-    "SELECT id FROM jobs WHERE state = 'counting' AND started_at < ?1 ORDER BY id LIMIT ?2";
+    "SELECT id FROM jobs WHERE state = 'counting' AND started_at < ?1 ORDER BY id LIMIT 4";
 
 test "cron: its prefetch is asked with no id and no data, and reads by the run's time" {
     var call: Bytes = .{};
@@ -527,7 +527,6 @@ test "cron: its prefetch is asked with no id and no data, and reads by the run's
     const hour_ms = 60 * 60 * 1000;
     try reader.statement_expect(stuck_sql, &.{
         .{ .integer = @divFloor(bytes.now_us, 1000) - hour_ms },
-        .{ .integer = 4 },
     });
     try testing.expectEqual(1, reader.int(u8, .big));
     try testing.expectEqualStrings("stuck", reader.take(reader.int(u8, .big)));

@@ -39,7 +39,7 @@ For the developer. This server was started with --development
 (kissly dev starts it so): its failure pages show their record.
 Without it, a page ends above.
 
-error[sidecar_failed]: .create_order: it threw
+error[sidecar_failed]: .create_order: it stopped with an error
   --> src/pay.ts:31:11
   = saved: nothing
   = cause: [handle] .create_order: card number missing
@@ -89,7 +89,7 @@ Every line the server writes about a failed action begins with its
 reference. Each failure has one summary line:
 
 ```
-ref=3f9a0c51d27e4b8890a1c6d2e5f70b13: error[sidecar_failed]: request .create_order (application, handle_pending): it threw, at src/pay.ts:31:11; saved: nothing; cause: [handle] .create_order: card number missing; help: correct your code there
+ref=3f9a0c51d27e4b8890a1c6d2e5f70b13: error[sidecar_failed]: request .create_order (application, handle_pending): it stopped with an error, at src/pay.ts:31:11; saved: nothing; cause: [handle] .create_order: card number missing; help: correct your code there
 ```
 
 It holds what every error of Kissly does, in the order they all have
@@ -100,7 +100,7 @@ A worker's run that failed has a line of its own, with its dispatch
 and why:
 
 ```
-ref=8c04...: error[worker_failed]: worker .charge_order (dispatch op=412 index=0): it threw, at src/charge_order.ts:18:9; saved: nothing; cause: [worker] .charge_order: card declined; help: correct your code there. The run is not made again. Its failure action .charge_failed is submitted
+ref=8c04...: error[worker_failed]: worker .charge_order (dispatch op=412 index=0): it stopped with an error, at src/charge_order.ts:18:9; saved: nothing; cause: [worker] .charge_order: card declined; help: correct your code there. The run is not made again. Its failure action .charge_failed is submitted
 ```
 
 The first word in brackets says whose problem it is:
@@ -230,7 +230,7 @@ sentence is about the action, the worker or the cron it names.
 
 | Cause | What happened | What to do |
 |---|---|---|
-| `sidecar_failed` | it threw | correct your code there |
+| `sidecar_failed` | it stopped with an error | correct your code there |
 | `answer_over_limit` | its answer is over a limit | show less at once: a part of the rows, with a link to the next |
 | `answer_violation` | the server cannot read what its handlers answered | build the project again, and start it. If it comes again, it is a fault of Kissly, not of your project: report it, with these lines |
 | `query_failed` | a query of its prefetch failed | compare the names in it with your migrations |
@@ -243,7 +243,7 @@ sentence is about the action, the worker or the cron it names.
 | `send_failed` | it could not be given to its handlers | wait until they run again: the server's log says what stopped them |
 | `sidecar_closed` | the process that runs its handlers ended before it answered | the server's log has what the process said last: a callback that threw, an exit, a panic, or no memory left |
 | `time_limit` | it gave no answer in 5 s | look for a loop that does not end, or work for a worker. One process runs one action at a time, so it may have been another's |
-| `worker_failed` | it threw | correct your code there. The run is not made again |
+| `worker_failed` | it stopped with an error | correct your code there. The run is not made again |
 | `worker_result_too_large` | its result was larger than a worker's may be | name less in it, and save the rest |
 | `worker_queries_too_many` | it asked more queries than a worker may | ask for several rows in one query |
 | `worker_deadline` | it was not done in the time it has | give what it calls a time limit of its own, or the worker longer, with `// timeout` |

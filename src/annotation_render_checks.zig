@@ -30,6 +30,7 @@ const body_checks = @import("annotation_body_checks.zig");
 const handle_checks = @import("annotation_handle_checks.zig");
 const annotation_queries = @import("annotation_queries.zig");
 const diagnostic = @import("build_diagnostic.zig");
+const Span = diagnostic.Span;
 
 const Annotation = scanner.Annotation;
 const Diagnostics = diagnostic.List;
@@ -108,6 +109,8 @@ pub fn check(
     defer code.deinit();
 
     const tests = code.status_tests.items;
+    // Those a status was held to be a misspelling of: one mistake, said once.
+    var misspelt: StatusSet = .{};
     for (0..returned.len) |index| {
         const status = returned.get(index);
         const covered = for (tests) |status_test| {
@@ -119,12 +122,13 @@ pub fn check(
         for (tests) |status_test| {
             if (status_test.covers) meant.offer(status_test.name(content));
         }
+        if (meant.one()) |name| misspelt.add(name);
         try missing_say(allocator, diagnostics, handle, render, files, status, meant.one());
     }
     if (!read.read_whole) return;
     for (tests) |status_test| {
         const name = status_test.name(content);
-        if (scanner.has_name(&returned, name)) continue;
+        if (scanner.has_name(&returned, name) or scanner.has_name(&misspelt, name)) continue;
         var words_buf: [diagnostic.name_size_max]u8 = undefined;
         diagnostics.add(diagnostic.make(
             .render_status_unreturned,
@@ -173,19 +177,32 @@ fn missing_say(
     status: []const u8,
     meant: ?[]const u8,
 ) !void {
-    const related = switch (handle.binding) {
+    const returned: ?diagnostic.Related = switch (handle.binding) {
         .function => scanner.status_returned(handle, files[handle.file_index].code, status),
         .none, .skipped, .refused => null,
     };
-    var said = diagnostic.make(.render_status_missing, render.file_index, render.span, .{
-        .annotation = render.span,
+    const name = meant orelse {
+        return diagnostics.add(diagnostic.make(
+            .render_status_missing,
+            render.file_index,
+            render.span,
+            .{ .annotation = render.span, .name = status, .related = returned },
+        ));
+    };
+    // Said at the handle's word, and the render's place is in the help:
+    // either may be the one misspelt.
+    const ann = if (returned == null) render else handle;
+    const at = if (returned) |place| place.span else render.span;
+    const content = files[render.file_index].code;
+    const place = Span.of(content, name);
+    var said = diagnostic.make(.render_status_missing, ann.file_index, at, .{
+        .annotation = ann.span,
         .name = status,
-        .related = related,
     });
-    if (meant) |name| said.help_code = try std.fmt.allocPrint(
+    said.help_code = try std.fmt.allocPrint(
         allocator,
-        "did you mean `{s}`? the render has a branch for it",
-        .{name},
+        "did you mean `{s}`, as the render writes it at {s}:{d}? Make the two the same",
+        .{ name, render.file, diagnostic.location(content, place.start).line },
     );
     diagnostics.add(said);
 }

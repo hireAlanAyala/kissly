@@ -15,7 +15,8 @@ const Diagnostics = build_diagnostic.List;
 const Kind = build_diagnostic.Kind;
 
 /// A refusal: of the render whole (`at` empty), naming the status it
-/// does not cover; or at the literal `at`, saying what to write.
+/// does not cover; or at the literal `at`, saying what to write; or, with
+/// `meant`, at the handle's word.
 const Refusal = struct {
     at: []const u8 = "",
     name: []const u8,
@@ -37,7 +38,7 @@ const missing_ok: Refusal = .{ .name = "ok" };
 const missing_not_found: Refusal = .{ .name = "not_found" };
 const missing_misspelt: Refusal = .{
     .name = "not_found",
-    .meant = "did you mean `not_fuond`? the render has a branch for it",
+    .meant = "not_fuond",
 };
 const missing_both = [_]Refusal{ missing_not_found, missing_ok };
 
@@ -93,12 +94,29 @@ fn test_check(content: []const u8, path: []const u8, expected: []const Refusal) 
         const kind: Kind = if (missing) .render_status_missing else .render_status_unreturned;
         try std.testing.expectEqual(kind, diagnostic.kind);
         try std.testing.expectEqualStrings(want.name, diagnostic.name.slice());
+        if (want.meant) |meant| {
+            // At the handle's word, with the place of the render's.
+            try std.testing.expectEqualStrings(want.name, diagnostic.span.text(content));
+            const annotation = diagnostic.annotation.?.text(content);
+            try std.testing.expectEqualStrings("[handle] .t", annotation);
+            try std.testing.expect(diagnostic.related == null);
+            const line = 1 + std.mem.count(u8, content[0..std.mem.lastIndexOf(
+                u8,
+                content,
+                meant,
+            ).?], "\n");
+            const help = try std.fmt.allocPrint(
+                arena,
+                "did you mean `{s}`, as the render writes it at {s}:{d}? Make the two the same",
+                .{ meant, path, line },
+            );
+            try std.testing.expectEqualStrings(help, diagnostic.help_code orelse "");
+            continue;
+        }
         const at = if (missing) "[render] .t" else want.at;
         try std.testing.expectEqualStrings(at, diagnostic.span.text(content));
         try std.testing.expectEqualStrings("[render] .t", diagnostic.annotation.?.text(content));
-        if (want.meant) |meant| {
-            try std.testing.expectEqualStrings(meant, diagnostic.help_code orelse "");
-        } else try std.testing.expect(diagnostic.help_code == null);
+        try std.testing.expect(diagnostic.help_code == null);
         if (missing) {
             // The return it does not cover, unless no code returns it.
             const related = diagnostic.related orelse {
@@ -321,7 +339,6 @@ test "render: a status the handle does not return is refused, where it is named"
         \\  }
     , &.{
         missing_misspelt,
-        .{ .at = "\"not_fuond\"", .name = "`not_found`, which the handle returns" },
     });
     // A dead branch, near none: which there are.
     const there_are = "a status the handle returns (`not_found`, `ok`)";
@@ -437,6 +454,6 @@ test "render: a Zig render is held to the first rule alone, by its switch's arms
         "    if (ctx.b) return .{ .status = .not_fuond };\n    return .{};\n}\n";
     try test_check(twice ++ head ++ "        .not_found => \"no\",\n    };\n}\n", "src/t.zig", &.{.{
         .name = "not_fuond",
-        .meant = "did you mean `not_found`? the render has a branch for it",
+        .meant = "not_found",
     }});
 }

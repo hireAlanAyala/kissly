@@ -73,8 +73,8 @@ test "worker-run: a run's queries are lines, and its end names its action" {
         id_bound ++ "\"}}", each.next().?);
     const second = each.next().?;
     try testing.expect(std.mem.startsWith(u8, second, "{\"query\":{\"mode\":\"queryAll\"," ++
-        "\"sql\":\"SELECT id FROM jobs WHERE state = 'counting' AND id <> ?1 LIMIT ?2\"," ++
-        "\"count\":2,\"params\":\"" ++ id_bound));
+        "\"sql\":\"SELECT id FROM jobs WHERE state = 'counting' AND id <> ?1 LIMIT 3\"," ++
+        "\"count\":1,\"params\":\"" ++ id_bound ++ "\"}}"));
     try testing.expectEqualStrings("{\"end\":{\"kind\":\"named\",\"action\":\"job_counted\"," ++
         "\"data\":\"{\\\"words\\\":3,\\\"beside\\\":0}\"}}", each.next().?);
     try testing.expectEqualStrings("{\"settled\":true}", each.next().?);

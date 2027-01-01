@@ -2177,11 +2177,10 @@ pub const guarantees = [_]Guarantee{
                 .breaks = &.{
                     .{
                         .file = "src/annotation_handle_checks.zig",
-                        .text = "diagnostics.add(diagnostic.make(.write_rows_unstated, " ++
-                            "handle.file_index, at, .{",
-                        .wrong = "if (false) " ++
-                            "diagnostics.add(diagnostic.make(.write_rows_unstated, " ++
-                            "handle.file_index, at, .{",
+                        .text = "const at = rows_refused(content, options, line_comment) " ++
+                            "orelse continue;",
+                        .wrong = "const at = rows_refused(content, options, line_comment) " ++
+                            "orelse continue;\nif (true) continue;",
                         .fails = .{
                             .file = build_handles,
                             .name = "rows: options that do not say them, refused at the options",
