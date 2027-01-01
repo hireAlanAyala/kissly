@@ -27,6 +27,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 const stdx = @import("stdx");
 const forms = @import("kit_forms.zig");
+const serve = @import("kit_serve.zig");
 
 /// Time is counted in polls, each a short wait apart: no clock is read.
 const polls_per_s = 200;
@@ -35,6 +36,20 @@ const build_limit_s = 240;
 /// A READY or an answer. A process starts in under a second and answers in
 /// under a millisecond; this is for a machine that is busy with other work.
 const answer_limit_s = 60;
+
+/// The rule that an adapter with nothing to do sleeps. After its last
+/// answer it is left alone `settle_ms`, in which it may still look for
+/// work: how long it looks before it rests is its own matter. Then, over
+/// `rest_ms`, the processor time its processes use is at most a twentieth
+/// of one processor. It is their own time, as the kernel counts it, so a
+/// busy machine does not add to it. A loop that waits by looking uses all
+/// of a processor, twenty times the limit; one that sleeps a millisecond
+/// between looks uses about a hundredth.
+const settle_ms = 1000;
+const rest_ms = 3000;
+const rest_processor_ms_max = rest_ms / 20;
+/// The CALL after the rest: a process that sleeps wakes in milliseconds.
+const wake_limit_ms = 10_000;
 
 const tag_call = 0x10;
 const tag_result = 0x11;
@@ -71,6 +86,9 @@ pub const Rule = enum {
     says_status,
     says_render,
     says_error,
+    served,
+    sleeps,
+    wakes,
 };
 
 pub const rule_ids = std.EnumArray(Rule, []const u8).init(.{
@@ -86,6 +104,9 @@ pub const rule_ids = std.EnumArray(Rule, []const u8).init(.{
     .says_status = "says-status",
     .says_render = "says-render",
     .says_error = "says-error",
+    .served = "served",
+    .sleeps = "sleeps",
+    .wakes = "wakes",
 });
 
 pub const Options = struct {
@@ -105,6 +126,9 @@ pub const Options = struct {
     protocol: u32,
     frame_max: u32,
     limits: Limits,
+    /// Whether the app is served over shared memory too: one of the rules
+    /// asked that way is in this run. It takes some seconds of waiting.
+    serve: bool,
     /// A control's planted fault: changes to the copy of the app.
     fault: []const forms.Replace = &.{},
     /// How many requests the long-lived process is asked.
@@ -360,8 +384,148 @@ const Pipe = struct {
         try pipe.malformed(&prng, questions, answers);
         try pipe.route_id(&prng);
         try pipe.says(&prng);
+        if (options.serve) try pipe.served(&prng, questions, answers);
         if (try long.end()) |words| return words;
         return null;
+    }
+
+    /// The rules asked of the adapter's own loop: the app started by its
+    /// serve command, the kit its server over shared memory. A share of
+    /// the requests the pipe answered get the same bytes; left alone, its
+    /// processes use next to no processor; the request after that rest is
+    /// answered as before; and it ends when its socket closes.
+    fn served(
+        pipe: *Pipe,
+        prng: *stdx.PRNG,
+        questions: []const Question,
+        answers: []const Answered,
+    ) !void {
+        const arena = pipe.arena;
+        const rules = [_]Rule{ .served, .sleeps, .wakes };
+        if (pipe.options.adapter.app.serve.len == 0) {
+            for (rules) |rule| pipe.findings.set(rule, .{
+                .verdict = .not_met,
+                .words = "the adapter has no serve command for the kit's app",
+            });
+            return;
+        }
+        var process = Process.start_served(pipe) catch |err| {
+            for (rules) |rule| pipe.findings.set(rule, .{
+                .verdict = .not_met,
+                .words = print(arena, "the app's serve command could not be started: {s}", .{
+                    @errorName(err),
+                }),
+            });
+            return;
+        };
+        if (try process.ready_refusal()) |words| {
+            process.kill();
+            for (rules) |rule| pipe.findings.set(rule, .{
+                .verdict = .not_met,
+                .words = print(arena, "served over shared memory: {s}", .{words}),
+            });
+            return;
+        }
+
+        const probes = @min(pipe.options.probes, questions.len);
+        assert(probes > 0);
+        var differing: u32 = 0;
+        var first_words: []const u8 = "";
+        for (0..probes) |_| {
+            const index = prng.index(questions);
+            const what: ?[]const u8 = if (process.ask(&questions[index])) |answered|
+                (if (answered.same(&answers[index])) null else "had another answer")
+            else |err|
+                print(arena, "had no answer: {s}", .{process.why(err)});
+            if (what) |words| {
+                if (differing == 0) first_words = print(arena, "request {d} (.{s}) {s}", .{
+                    index + 1, pipe.app.actions[questions[index].action].name, words,
+                });
+                differing += 1;
+            }
+            if (process.ended) break;
+        }
+        const rested = !process.ended;
+        if (rested) try pipe.rests(prng, &process, questions, answers);
+        if (try process.end()) |words| {
+            if (differing == 0) first_words = words;
+            differing += 1;
+        }
+        pipe.findings.set(.served, if (differing > 0) .{
+            .verdict = .not_met,
+            .words = print(arena, "served over shared memory: {s} ({d} of {d}; seed {d})", .{
+                first_words, differing, probes, pipe.options.seed,
+            }),
+        } else .{
+            .verdict = .met,
+            .words = print(arena, "{d} of the requests, asked over shared memory of the app " ++
+                "as its serve command starts it: the same bytes as over the pipe, and it " ++
+                "ended when its socket closed", .{probes}),
+        });
+        if (!rested) {
+            for ([_]Rule{ .sleeps, .wakes }) |rule| pipe.findings.set(rule, .{
+                .verdict = .not_met,
+                .words = "the served process stopped answering before it could be left alone",
+            });
+        }
+    }
+
+    /// The served process has answered and is left alone: what its
+    /// processes use while they have nothing to do, and the request after.
+    fn rests(
+        pipe: *Pipe,
+        prng: *stdx.PRNG,
+        process: *Process,
+        questions: []const Question,
+        answers: []const Answered,
+    ) !void {
+        const arena = pipe.arena;
+        const served_process = process.served.?;
+        std.time.sleep(settle_ms * std.time.ns_per_ms);
+        const before = served_process.processor_ms();
+        std.time.sleep(rest_ms * std.time.ns_per_ms);
+        const after = served_process.processor_ms();
+        if (before == null or after == null) {
+            pipe.findings.set(.sleeps, .{
+                .verdict = .not_met,
+                .words = "its processes were not there to be measured after its last answer",
+            });
+        } else {
+            const used_ms = after.? - before.?;
+            pipe.findings.set(.sleeps, if (used_ms > rest_processor_ms_max) .{
+                .verdict = .not_met,
+                .words = print(arena, "with nothing to do for {d} s its processes used {d} ms " ++
+                    "of processor time: the most is {d} ms, a twentieth of one processor", .{
+                    rest_ms / std.time.ms_per_s, used_ms, rest_processor_ms_max,
+                }),
+            } else .{
+                .verdict = .met,
+                .words = print(arena, "with nothing to do for {d} s, a second after its last " ++
+                    "answer, its processes used under a twentieth of one processor", .{
+                    rest_ms / std.time.ms_per_s,
+                }),
+            });
+        }
+
+        const index = prng.index(questions);
+        process.served_limit_ms = wake_limit_ms;
+        const what: ?[]const u8 = if (process.ask(&questions[index])) |answered|
+            (if (answered.same(&answers[index])) null else "had another answer than before it")
+        else |err| switch (err) {
+            error.Late => print(arena, "had no answer in {d} s", .{
+                wake_limit_ms / std.time.ms_per_s,
+            }),
+            else => print(arena, "had no answer: {s}", .{process.why(err)}),
+        };
+        pipe.findings.set(.wakes, if (what) |words| .{
+            .verdict = .not_met,
+            .words = print(arena, "the request after the rest (.{s}) {s}", .{
+                pipe.app.actions[questions[index].action].name, words,
+            }),
+        } else .{
+            .verdict = .met,
+            .words = "the request after the rest was answered, with the same bytes as before it",
+        });
     }
 
     fn stopped(pipe: *Pipe, process: *Process, words: []const u8) []const u8 {
@@ -1565,6 +1729,16 @@ const Process = struct {
     ended: bool = false,
     /// It was waited for, and its descriptors are closed.
     reaped: bool = false,
+    /// Started by the app's serve command and asked over shared memory
+    /// (`kit_serve.zig`), not by its replay command over pipes.
+    served: ?*serve.Served = null,
+    /// The request id of the CALL sent last. Over the pipe it is one id
+    /// for every CALL. A served process is given a new one with each
+    /// CALL, as a server gives it: the shared core does not run a CALL
+    /// that has the id of the one it ran last.
+    sent_id: u64 = request_id,
+    /// How long an answer over shared memory is waited for.
+    served_limit_ms: u32 = answer_limit_s * std.time.ms_per_s,
 
     fn start(pipe: *Pipe) !Process {
         pipe.processes += 1;
@@ -1593,11 +1767,35 @@ const Process = struct {
         return .{ .pipe = pipe, .child = child, .answers = fds[0], .log = log };
     }
 
+    /// As `start`, by the app's serve command: the kit is its server.
+    fn start_served(pipe: *Pipe) !Process {
+        pipe.processes += 1;
+        const log = try std.fs.path.join(pipe.arena, &.{
+            pipe.options.tmp, print(pipe.arena, "serve-{d}", .{pipe.processes}),
+        });
+        const env = try pipe.arena.create(std.process.EnvMap);
+        env.* = try pipe.env_make(log);
+        const served = try serve.Served.start(&.{
+            .arena = pipe.arena,
+            .command = pipe.options.adapter.app.serve,
+            .folder = pipe.copy,
+            .env = env,
+        });
+        return .{
+            .pipe = pipe,
+            .child = served.child,
+            .answers = -1,
+            .log = log,
+            .served = served,
+        };
+    }
+
     /// The first frame is a READY, of this protocol, this registry and this
     /// build, for requests. Null, or what it is instead.
     fn ready_refusal(process: *Process) !?[]const u8 {
         const pipe = process.pipe;
-        const frame = process.receive() catch |err| {
+        const received = if (process.served) |served| served.ready() else process.receive();
+        const frame = received catch |err| {
             return print(pipe.arena, "no READY: {s}", .{process.why(err)});
         };
         if (frame.len < 3 or frame[0] != tag_ready) return "the first frame is not a READY";
@@ -1683,7 +1881,7 @@ const Process = struct {
     fn result(process: *Process) ![]const u8 {
         const frame = try process.receive();
         if (frame.len < 10 or frame[0] != tag_result) return error.Unreadable;
-        if (std.mem.readInt(u64, frame[1..9], .big) != request_id) return error.Unreadable;
+        if (std.mem.readInt(u64, frame[1..9], .big) != process.sent_id) return error.Unreadable;
         return frame[9..];
     }
 
@@ -1692,6 +1890,14 @@ const Process = struct {
     /// reads nothing.
     fn send(process: *Process, frame: []const u8) !void {
         if (process.ended) return error.Ended;
+        if (process.served) |served| {
+            assert(frame.len >= 9);
+            assert(std.mem.readInt(u64, frame[1..9], .big) == request_id);
+            process.sent_id += 1;
+            const numbered = try process.pipe.arena.dupe(u8, frame);
+            std.mem.writeInt(u64, numbered[1..9], process.sent_id, .big);
+            return served.publish(numbered) catch process.gone();
+        }
         assert(frame.len < 32 * 1024);
         var length: [4]u8 = undefined;
         std.mem.writeInt(u32, &length, @intCast(frame.len), .little);
@@ -1707,6 +1913,12 @@ const Process = struct {
 
     fn receive(process: *Process) ![]const u8 {
         if (process.ended) return error.Ended;
+        if (process.served) |served| {
+            return served.answered(process.served_limit_ms) catch |err| {
+                process.kill();
+                return err;
+            };
+        }
         var length: [4]u8 = undefined;
         try process.bytes(&length);
         const len = std.mem.readInt(u32, &length, .little);
@@ -1746,6 +1958,13 @@ const Process = struct {
                 answer_limit_s,
             }),
             error.Unreadable => "what it wrote is not a RESULT of the CALL it was sent",
+            error.Broken => print(arena, "it finished the CALL with what is not an answer: {s}", .{
+                process.served.?.broken.?,
+            }),
+            error.ReadyFraming => "its READY is not framed as the socket's frames are: a " ++
+                "length, a checksum, 48 bytes",
+            error.ReadyProcess => "its READY does not name the process id it was started with " ++
+                "(FRAMEWORK_PROCESS)",
             else => @errorName(err),
         };
     }
@@ -1758,6 +1977,7 @@ const Process = struct {
         process.ended = true;
         if (process.reaped) return;
         process.reaped = true;
+        if (process.served) |served| return served.kill();
         if (process.child.stdin) |stdin| stdin.close();
         process.child.stdin = null;
         std.posix.close(process.answers);
@@ -1771,6 +1991,12 @@ const Process = struct {
         if (process.ended) {
             process.kill();
             return null;
+        }
+        if (process.served) |served| {
+            process.reaped = true;
+            process.ended = true;
+            const words = served.end() orelse return null;
+            return print(arena, "{s}{s}", .{ words, process.log_last() });
         }
         process.reaped = true;
         process.child.stdin.?.close();

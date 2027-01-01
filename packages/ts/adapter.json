@@ -22,7 +22,8 @@
   "app": {
     "folder": "kit_app",
     "build": "node --import \"$KIT_ORIGIN/../../node_modules/tsx/dist/loader.mjs\" \"$KIT_ORIGIN/src/bin/framework-codegen.ts\" \"$KIT_BUILD/manifest.json\" \"$KIT_BUILD/handlers.generated.ts\" \"$KIT_BUILD/operations.json\" \"$KIT_BUILD/operations.ts\"",
-    "replay": "FRAMEWORK_BUILD=\"$KIT_BUILD\" FRAMEWORK_LEFT_PROMISE_FAILS=1 exec node --import \"$KIT_ORIGIN/../../node_modules/tsx/dist/loader.mjs\" \"$KIT_ORIGIN/src/bin/framework-replay.ts\""
+    "replay": "FRAMEWORK_BUILD=\"$KIT_BUILD\" FRAMEWORK_LEFT_PROMISE_FAILS=1 exec node --import \"$KIT_ORIGIN/../../node_modules/tsx/dist/loader.mjs\" \"$KIT_ORIGIN/src/bin/framework-replay.ts\"",
+    "serve": "FRAMEWORK_BUILD=\"$KIT_BUILD\" FRAMEWORK_LEFT_PROMISE_FAILS=1 exec node --import \"$KIT_ORIGIN/../../node_modules/tsx/dist/loader.mjs\" \"$KIT_ORIGIN/src/bin/framework-sidecar.ts\" \"$SHM\" \"$SOCK\""
   },
   "absent": {},
   "refused": {

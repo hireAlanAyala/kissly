@@ -190,22 +190,28 @@ differ, this section holds.
     fails by a call the adapter refuses, with class 3 in prefetch and
     handle: the reason `after-throw` does not judge the class.
 
-- **Next: an adapter with nothing to do sleeps** (the owner; ruled
-  2026-12-31). Asked by a run, not declared. The adapter is started,
-  given a few CALLs, then left alone: the processor time of its own
-  processes (user and system, read from `/proc`) over a few seconds is
-  under a loose limit, a twentieth of one processor, so that a loaded
-  machine cannot fail it. Its pair: after that rest the next CALL is
-  answered, and rightly, so nobody passes by sleeping through one. A
-  control for each: one that never rests, one that never wakes. How long
-  an adapter looks before it rests is its own matter and is not asked:
-  that is what speed is made of. An adapter built on the core gets both
-  from the core's wait, and is asked all the same. The replay pipe cannot
-  show it: a process that waits on a pipe sleeps by itself, so an adapter
-  whose real loop never rests would pass there. It belongs with the rules
-  served over shared memory, and prints NOT CHECKED until the kit runs an
-  adapter's own loop. The rule and its reason go in
-  `packages/kit/ADAPTER.md` when it is built.
+- **Served over shared memory, and the sleep rule (built).** The kit is
+  the app's server (`src/kit_serve.zig`): the server's own bus on a real
+  region, a control socket, the READY read from it, one CALL out at a
+  time. The app block of `adapter.json` has a `serve` command beside
+  `build` and `replay`, given `SHM`, `SOCK`, `FRAMEWORK_ROLE` and
+  `FRAMEWORK_PROCESS`. Three rules, judged in one served run: `served`
+  (60 of the pipe's requests get the same bytes; the process ends when
+  its socket closes, with any code: TypeScript's ends with 1 and the
+  protocol's page names none), `sleeps` (a second after its last answer,
+  over three seconds, its processes' own processor time from `/proc` is
+  at most a twentieth of one processor) and `wakes` (the request after
+  is answered in ten seconds, with the same bytes). Controls, each a
+  change to a copy of the app that acts only when served: answers that
+  change, a timer that keeps a processor busy, a process that stops for
+  good after 2.5 s with no request.
+  - Found while building it: the shared core does not run a CALL whose
+    request id is the one it ran last, so a served process is given a new
+    id with each CALL, as a server gives it. Over the pipe every CALL
+    keeps the one id.
+  - Not asked yet this way: an unreadable CALL, a bug that ends the
+    process (`after-bug`), a worker's process, more than one CALL out at
+    a time (`hand-off`).
 
 Built: the rule `bytes` and the rule `benchmark`. Everything else on the list
 prints NOT CHECKED.

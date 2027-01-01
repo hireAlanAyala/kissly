@@ -1886,6 +1886,9 @@ fn build_kit(
         .optimize = .Debug,
     });
     runner.root_module.addImport("stdx", options.stdx_module);
+    // The kit is the app's server over shared memory (`src/kit_serve.zig`):
+    // the region is opened by libc's calls, as the server opens it.
+    runner.linkLibC();
     const tmp = b.cache_root.join(b.allocator, &.{ "tmp", "kit" }) catch @panic("OOM");
     const run = b.addRunArtifact(runner);
     run.setCwd(b.path("."));

@@ -95,6 +95,9 @@ const Control = struct {
     fault: []const forms.Replace = &.{},
     expect: enum { passes, fails, refused, skipped },
     says: []const u8,
+    /// What the report says as well, each of them: one run judged by
+    /// several lines, where a run for each would be the same run again.
+    also: []const []const u8 = &.{},
 };
 
 /// What one run of an adapter is narrowed to: a control's.
@@ -320,7 +323,10 @@ fn controls_run(arena: std.mem.Allocator, options: *const Options, rules: *const
             .refused => outcome.end == .refused,
             .skipped => outcome.end == .skipped,
         };
-        const said = std.mem.indexOf(u8, outcome.text, control.says) != null;
+        var said = std.mem.indexOf(u8, outcome.text, control.says) != null;
+        for (control.also) |words| {
+            said = said and std.mem.indexOf(u8, outcome.text, words) != null;
+        }
         kinds.getPtr(control.expect).* += 1;
         if (as_expected and said) {
             try stdout.print("control {s}{s}: {s}, as it must: {s}\n", .{
@@ -384,6 +390,7 @@ fn adapter_run(
         .tmp = try tmp_make(arena, options.tmp, adapter.name),
         .limit_s = limit_s,
         .fault = narrowed.fault,
+        .narrowed = narrowed,
     };
     const protocol = try constant_read(arena, options.vectors, "protocol_version");
     run.protocol = protocol;
@@ -561,8 +568,14 @@ const Run = struct {
     logs: u32 = 0,
     protocol: u32 = 0,
     fault: []const forms.Replace = &.{},
+    /// What a control narrows the run to.
+    narrowed: Narrowed = .{},
     /// The rules asked over the pipe are judged in one run of the app.
     piped: ?pipe.Findings = null,
+
+    fn asks(run: *const Run, id: []const u8) bool {
+        return !run.options.skips(id) and !run.narrowed.leaves_out(id);
+    }
 
     fn pipe_finding(run: *Run, rule: pipe.Rule) !forms.Finding {
         if (run.piped == null) {
@@ -588,6 +601,7 @@ const Run = struct {
                     .items_max = try constant_read(run.arena, run.options.vectors, "items_max"),
                 },
                 .fault = run.fault,
+                .serve = run.asks("served") or run.asks("sleeps") or run.asks("wakes"),
             });
         }
         return run.piped.?.get(rule);

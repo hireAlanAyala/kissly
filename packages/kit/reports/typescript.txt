@@ -13,7 +13,7 @@ says-handle     refused      it cannot be written: the kit wrote such an action 
 says-status     refused      it cannot be written: the kit wrote such an action in a copy (src/say_nothing.ts), and the build refused it: a [handle] returns a status that is not lowercase letters, digits and `_`
 says-render     met          a render that writes nothing failed the request, and nothing of it was saved or shown; the same action, saying everything, was answered with its page before and after
 says-error      met          an error that escaped each of 4 lifecycles failed its request as thrown (class 1), and nothing was saved
-after-bug       NOT CHECKED  it is built with the share through a real server
+after-bug       NOT CHECKED  the kit serves the app over shared memory now; the bug that ends a served process is not planted yet
 limits          met          21 writes, a value of 65535 bytes, a page of 130320 bytes and 16 items are carried whole, and one more of each is refused as over a limit; not asked yet: the other limits
 malformed       met          60 CALLs made unreadable (bytes missing from a first CALL or a second, bytes left over after either, a value with no type's tag): each was refused as a CALL that cannot be read, and the request asked after it was answered as before; not asked yet: a damaged frame
 memory          NOT CHECKED  the long run that measures memory is not written yet
@@ -21,7 +21,9 @@ route-id        met          8 texts that are no id (too short, too long, upper 
 behaviour       NOT CHECKED  the shared tests of the kit's app are not written yet
 failure         NOT CHECKED  the failure kinds are not built yet
 hand-off        NOT CHECKED  the transfer test does not take an adapter's loop yet
-served          NOT CHECKED  the share through a real server is not built yet
+served          met          60 of the requests, asked over shared memory of the app as its serve command starts it: the same bytes as over the pipe, and it ended when its socket closed
+sleeps          met          with nothing to do for 3 s, a second after its last answer, its processes used under a twentieth of one processor
+wakes           met          the request after the rest was answered, with the same bytes as before it
 tree            NOT CHECKED  no second language has built the kit's app yet, and nothing compares two builds
 everything      NOT CHECKED  the kit's app has requests, reads, saves, random and a sign-in; no worker, cron, live page or packed file yet
 one-list        NOT CHECKED  the list does not cover every name yet, and no adapter prints its names
@@ -39,7 +41,7 @@ one-core        partly: the adapter links the core once; a native package an app
 nothing-added   partly: one call is its own, match_route, kept with its reason in packages/vectors/surface_exceptions.json; the calls are held to the one list by test-surface
 idiomatic       partly: nothing checks it: the kit's app as written in TypeScript (packages/ts/kit_app) is what we read to judge it
 
-correctness: 11 met, 0 NOT MET, 9 NOT CHECKED (the kit has no test yet), 0 declared, 0 not run
+correctness: 14 met, 0 NOT MET, 8 NOT CHECKED (the kit has no test yet), 0 declared, 0 not run
 quality: 1 met, 0 NOT MET, 1 NOT CHECKED (the kit has no test yet), 0 declared, 0 not run
 the build or the compiler refuses, as the kit saw: 2
 declared by the author: 0 enforced, 6 partly, 1 no

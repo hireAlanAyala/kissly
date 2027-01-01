@@ -580,5 +580,82 @@
     ],
     "expect": "fails",
     "says": "failed, and not with the message given"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "served",
+      "sleeps",
+      "wakes"
+    ],
+    "expect": "passes",
+    "says": "served          met",
+    "also": [
+      "sleeps          met",
+      "wakes           met"
+    ]
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "served",
+      "sleeps",
+      "wakes"
+    ],
+    "fault": [
+      {
+        "file": "src/items.ts",
+        "find": "  if (!ctx.prefetched.item) return \"not_found\";",
+        "replace": "  if (!ctx.prefetched.item || process.env.SHM) return \"not_found\";"
+      }
+    ],
+    "expect": "fails",
+    "says": "served          NOT MET      served over shared memory: request",
+    "also": [
+      "had another answer"
+    ]
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "served",
+      "sleeps",
+      "wakes"
+    ],
+    "fault": [
+      {
+        "file": "src/items.ts",
+        "find": "// [route] .get_item\n",
+        "replace": "if (process.env.SHM) {\n  setInterval(() => { let sum = 0; for (let i = 0; i < 3e7; i++) sum += i; }, 1).unref();\n}\n\n// [route] .get_item\n"
+      }
+    ],
+    "expect": "fails",
+    "says": "ms of processor time: the most is 150 ms, a twentieth of one processor"
+  },
+  {
+    "folder": "controls/app",
+    "rules": [
+      "served",
+      "sleeps",
+      "wakes"
+    ],
+    "fault": [
+      {
+        "file": "src/items.ts",
+        "find": "// [route] .get_item\n",
+        "replace": "let called = false;\nlet lastCall = Date.now();\nif (process.env.SHM) {\n  setInterval(() => {\n    if (called) {\n      called = false;\n      lastCall = Date.now();\n    } else if (Date.now() - lastCall > 2500) {\n      process.kill(process.pid, \"SIGSTOP\");\n    }\n  }, 100).unref();\n}\n\n// [route] .get_item\n"
+      },
+      {
+        "file": "src/items.ts",
+        "find": "  return { id: req.params.id };",
+        "replace": "  called = true;\n  return { id: req.params.id };"
+      }
+    ],
+    "expect": "fails",
+    "says": "the request after the rest (",
+    "also": [
+      "had no answer in 10 s",
+      "sleeps          met"
+    ]
   }
 ]

@@ -193,7 +193,7 @@
       "rule": "where a bug ends the process, only the request it was answering fails: no half answer is written, and the process that takes its place answers the next as before",
       "planted": "by the kit's controls",
       "tested": false,
-      "owed": "it is built with the share through a real server"
+      "owed": "the kit serves the app over shared memory now; the bug that ends a served process is not planted yet"
     },
     {
       "id": "limits",
@@ -259,10 +259,25 @@
       "id": "served",
       "kind": "checked",
       "class": "correctness",
-      "rule": "a share of the same CALLs, sent through a real server, gets the same answers as over the pipe",
-      "planted": "by the kit's controls",
-      "tested": false,
-      "owed": "the share through a real server is not built yet"
+      "rule": "a share of the same CALLs, given over shared memory to the app as its serve command starts it, gets the same answers as over the pipe, and the process ends when its socket closes",
+      "planted": "by the kit: a copy of the app whose answers change when it is served",
+      "tested": true
+    },
+    {
+      "id": "sleeps",
+      "kind": "checked",
+      "class": "correctness",
+      "rule": "with nothing to do it sleeps: a second after its last answer, its processes use under a twentieth of one processor, by their own processor time",
+      "planted": "by the kit: a copy of the app that keeps a processor busy with nothing to do",
+      "tested": true
+    },
+    {
+      "id": "wakes",
+      "kind": "checked",
+      "class": "correctness",
+      "rule": "the request that comes after it has rested is answered, with the same bytes as before",
+      "planted": "by the kit: a copy of the app that stops for good once it has had nothing to do",
+      "tested": true
     },
     {
       "id": "tree",

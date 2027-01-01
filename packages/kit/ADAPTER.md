@@ -98,6 +98,34 @@ an adapter does not meet. A report that arrives with an adapter does not
 count. "Official" is our word: we read the code and ran the checks
 ourselves.
 
+## An adapter with nothing to do sleeps
+
+A server gives a process work now and then, and a machine runs other
+things beside it. A process that waits for work by looking, again and
+again, takes a whole processor for nothing, on every machine it runs on,
+and an adapter whose tests all pass would still do it. So the kit asks it
+of your own loop, by a run, and not of your word.
+
+The kit starts the app with your `serve` command, as a server starts it:
+it gives `SHM`, `SOCK`, `FRAMEWORK_ROLE` and `FRAMEWORK_PROCESS`, reads the
+READY from the socket, and gives CALLs through the shared memory. Then:
+
+- `served`: a share of the requests it asked over the pipe get the same
+  bytes this way, and the process ends when its socket closes.
+- `sleeps`: after its last answer the process is left alone. One second is
+  its own, to go on looking if it likes: how long it looks before it rests
+  is what its speed is made of, and is not asked. Over the three seconds
+  after that, the processor time of its processes (their own time, as the
+  kernel counts it in `/proc`, so a busy machine adds nothing) is at most
+  a twentieth of one processor. A loop that only looks uses twenty times
+  that.
+- `wakes`: the request after that rest is answered within ten seconds,
+  with the same bytes as before. Nobody passes by sleeping through it.
+
+An adapter built on the shared core gets both from the core's wait, and is
+asked all the same. The app block of `adapter.json` names the command
+beside `build` and `replay`; without it the three rules are NOT MET.
+
 ## Every other rule
 
 Made from `packages/kit/rules.json`, the list the kit runs. A test fails
@@ -116,7 +144,7 @@ when the two differ.
 | `says-status` | a handle that gives back a status of no characters fails its request, and nothing it asked to save is saved; asked of every language | the kit checks it |
 | `says-render` | a render that writes nothing on its page fails its request, and nothing its handle asked to save is saved | the kit checks it |
 | `says-error` | an error that escapes a lifecycle fails its request as thrown, and nothing is saved | the kit checks it |
-| `after-bug` | where a bug ends the process, only the request it was answering fails: no half answer is written, and the process that takes its place answers the next as before | the kit will check it; not yet: it is built with the share through a real server |
+| `after-bug` | where a bug ends the process, only the request it was answering fails: no half answer is written, and the process that takes its place answers the next as before | the kit will check it; not yet: the kit serves the app over shared memory now; the bug that ends a served process is not planted yet |
 | `limits` | what an action makes exactly at a limit is carried whole, and one past it is refused as over a limit | the kit checks it |
 | `malformed` | a CALL that cannot be read is refused as one, never answered as if it were good, and the request after it is answered as before | the kit checks it |
 | `memory` | its memory stays flat over a long run of CALLs | the kit will check it; not yet: the long run that measures memory is not written yet |
@@ -124,7 +152,9 @@ when the two differ.
 | `behaviour` | the kit's app, written in it, passes the shared tests | the kit will check it; not yet: the shared tests of the kit's app are not written yet |
 | `failure` | READY only when it can answer; it ends when its socket closes; it leaves nothing behind; killed, the next one starts | the kit will check it; not yet: the failure kinds are not built yet |
 | `hand-off` | every byte that passes through its own loop arrives whole | the kit will check it; not yet: the transfer test does not take an adapter's loop yet |
-| `served` | a share of the same CALLs, sent through a real server, gets the same answers as over the pipe | the kit will check it; not yet: the share through a real server is not built yet |
+| `served` | a share of the same CALLs, given over shared memory to the app as its serve command starts it, gets the same answers as over the pipe, and the process ends when its socket closes | the kit checks it |
+| `sleeps` | with nothing to do it sleeps: a second after its last answer, its processes use under a twentieth of one processor, by their own processor time | the kit checks it |
+| `wakes` | the request that comes after it has rested is answered, with the same bytes as before | the kit checks it |
 | `tree` | the build's output for the kit's app equals every other adapter's | the kit will check it; not yet: no second language has built the kit's app yet, and nothing compares two builds |
 | `everything` | it gives a developer everything the framework offers, in their own language: the kit's app uses each thing, and what an adapter lacks is refused in words | the kit will check it; not yet: the kit's app has requests, reads, saves, random and a sign-in; no worker, cron, live page or packed file yet |
 | `one-list` | every name a developer can use is on the one list of all languages (packages/vectors/surface.json); a name on no row is not met | the kit will check it; not yet: the list does not cover every name yet, and no adapter prints its names |

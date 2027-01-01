@@ -106,6 +106,10 @@ pub const App = struct {
     folder: []const u8,
     build: []const u8,
     replay: []const u8,
+    /// The app started as a server starts it, which gives it `SHM`,
+    /// `SOCK`, `FRAMEWORK_ROLE` and `FRAMEWORK_PROCESS`. Empty: not
+    /// written yet, and the rules asked that way are NOT MET.
+    serve: []const u8 = "",
 };
 
 /// One text of one file, changed: a fault planted in a copy.

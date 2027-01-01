@@ -1,6 +1,6 @@
 # Start here: how do I build a first feature?
 
-This page is enough; its last list says when to open another.
+This page is enough; its last list names the others.
 
 You need Linux, Node.js 22 or later, 2 GB of memory (1 GB with swap), and,
 once, `kissly` ([from 0.1.0 on](build-dev-deploy.md#get-kissly)):
@@ -16,7 +16,7 @@ kissly dev
 ```
 
 The first time on a computer takes a few minutes: it downloads a compiler and
-builds the framework. It prints little. After that, changes take seconds. Leave
+builds the framework. After that, changes take seconds. Leave
 `dev` running: it builds at each save.
 
 | File | What it is |
@@ -133,7 +133,7 @@ async function vote(button) {
 
 **An action's own `render` sends back what it changed**: `page.html` a piece,
 put in place by its `id`, and `page.sig` a word. It works the new count out
-from its row. Keep to this. Add `// live` to a page only when other
+from its row. Add `// live` to a page only when other
 people's changes must appear by themselves; `page.html` cannot draw in such a
 page, and `page.sig` can.
 
@@ -207,6 +207,7 @@ signed in, until you write it.
 | Change a site in use | `changing-a-live-site.md` 1,050 |
 | Put a site online, or run it | `on-the-internet.md` 3,300, `scaling.md` 450, `build-dev-deploy.md` 10,100: search |
 | Show a long list; take files; add a style sheet | `pagination.md` 500, `files.md` 3,500, `assets.md` 1,450 |
+| Copy in a plugin | `plugins.md` 700 |
 | Look up a flag, a limit, an error | `reference-cli.md`, `reference-limits.md`, `build-errors.md`, `testing-errors.md`: search, never read |
 
 New here? `your-first-app.md` 3,000.
