@@ -203,7 +203,7 @@ pub const worker_failures = [10]?Operation{
 
 /// The operations each worker's body names, `action.<name>(`, in
 /// operation value order: the ones a run of it may submit. Indexed
-/// by operation value. Empty: not a worker, or one that names none.
+/// by operation value. Empty: not a worker.
 pub const worker_operations = [10][]const Operation{
     &.{}, // not a worker: .root
     &.{}, // not a worker: .get_item

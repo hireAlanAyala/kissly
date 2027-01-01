@@ -1484,7 +1484,7 @@ test "worker tables: each worker's failure action, and what it names in value or
         \\
         \\/// The operations each worker's body names, `action.<name>(`, in
         \\/// operation value order: the ones a run of it may submit. Indexed
-        \\/// by operation value. Empty: not a worker, or one that names none.
+        \\/// by operation value. Empty: not a worker.
         \\pub const worker_operations = [7][]const Operation{
         \\    &.{}, // not a worker: .root
         \\    &.{ .charged, .audited }, // .charge

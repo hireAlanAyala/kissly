@@ -189,8 +189,9 @@ What the worker is given there:
   or tries again then is killed 5 seconds later.
 - **Each of the two tries is a new process**: a key made when the code is loaded
   is new at the second.
-- **Files are read-only**, but a temporary folder (`TMPDIR`, `/tmp`). The project's `.env` is empty, and of your environment the worker
-  gets `PATH`, `HOME` and `TMPDIR`.
+- **Files are read-only**, but a temporary folder (`TMPDIR`, `/tmp`). The
+  project's `.env` is empty, and of your environment the worker gets `PATH`,
+  `HOME` and `TMPDIR`.
 - **`<kept out>`** stands for a value that may be a secret: every header but a
   few plain ones, and a field whose name says key, token, secret or password.
 
