@@ -28,6 +28,7 @@ const json = @import("json.zig");
 const memory = @import("memory.zig");
 const Rows = @import("rows.zig").Rows;
 const statement = @import("statement.zig");
+const store = @import("store.zig");
 const storage = @import("storage.zig");
 
 const wire = protocol.wire;
@@ -174,6 +175,9 @@ pub const Asker = struct {
     /// Hand one QUERY over and wait for its answer, which is read before
     /// the next is asked.
     ask: *const fn (context: *anyopaque, query: []const u8) Reply,
+    /// Send one request to the store of packed files. Null where there is
+    /// no store to reach.
+    fetch: ?*const fn (context: *anyopaque, request: *const store.Request) store.Answer = null,
 };
 
 pub const Reply = union(enum) {
@@ -247,7 +251,7 @@ pub const ReadDb = struct {
 /// run was stopped.
 fn ask(
     call: []const u8,
-    mode: wire.QueryMode,
+    mode: wire.WorkerQueryMode,
     sql: []const u8,
     encoded: ?statement.Statement,
 ) ?Rows {
@@ -305,9 +309,12 @@ fn ask(
         return null;
     }
     if (reply[reply_prefix_size - 1] != 0) {
-        memory.refuse(.threw, "{s}: {s}: {s}", .{
-            call, failure_text(reply[reply_prefix_size..]), statement.sql_shown(sql),
-        });
+        const why = failure_text(reply[reply_prefix_size..]);
+        if (sql.len == 0) {
+            memory.refuse(.threw, "{s}: {s}", .{ call, why });
+        } else {
+            memory.refuse(.threw, "{s}: {s}: {s}", .{ call, why, statement.sql_shown(sql) });
+        }
         return null;
     }
     // The answer's own bytes are the core's, and the next answer's: the
@@ -327,6 +334,119 @@ fn failure_text(bytes: []const u8) []const u8 {
     const size = std.mem.readInt(u16, bytes[0..2], .big);
     if (size == 0 or size != bytes.len - 2) return unsaid;
     return wire.text_cut(bytes[2..], wire.query_failure_text_max);
+}
+
+// =====================================================================
+// A run's files
+// =====================================================================
+
+/// How long to wait before each further try of the store. Two: a store
+/// that could not answer three times in a second and a half is down, and
+/// the run's own failure says so sooner than its timeout would. That is
+/// safe, for a name means the same bytes for ever: nothing is replaced.
+const again_ms = [_]u32{ 250, 1000 };
+
+const Sent = struct { address: []const u8, type: []const u8, name: []const u8 };
+const Kept = struct { address: []const u8, type: []const u8, size: u32 };
+
+/// Keep `bytes` in the store, and give the name to save in a row: once
+/// the store has said that it holds them, and not before. Empty when it
+/// was refused, and the run has failed when the worker returns.
+pub fn pack(
+    call: []const u8,
+    bytes: []const u8,
+    content_type: []const u8,
+    public: bool,
+) []const u8 {
+    if (!files_run(call)) return "";
+    const size: u64 = bytes.len;
+    const asked = statement.question(call, .{ size, content_type, public });
+    var rows = ask(call, .pack, "", asked) orelse return "";
+    const to = rows.one(Sent, call);
+    rows.end(call);
+    if (memory.refused() != null) return "";
+    _ = tried(call, .{
+        .method = .put,
+        .address = to.?.address,
+        .content_type = to.?.type,
+        .body = bytes,
+    }, 0) orelse return "";
+    return to.?.name;
+}
+
+/// The file of `name`, whole, in the run's memory. Empty when it was
+/// refused.
+pub fn unpack(call: []const u8, name: []const u8) []const u8 {
+    if (!files_run(call)) return "";
+    var rows = ask(call, .unpack, "", statement.question(call, .{name})) orelse return "";
+    const at = rows.one(Kept, call);
+    rows.end(call);
+    if (memory.refused() != null) return "";
+    return tried(call, .{ .method = .get, .address = at.?.address }, at.?.size) orelse "";
+}
+
+fn files_run(call: []const u8) bool {
+    if (memory.refused() != null) return false;
+    if (run != null) return true;
+    memory.refuse(.threw, "{s}: only a worker packs and unpacks a file, and this call is not " ++
+        "inside one. A handle asks a worker to, t.worker.<name>(id, data), and a page packs " ++
+        "its own", .{call});
+    return false;
+}
+
+/// Until the store has done it, or cannot, or the tries are used up: what
+/// it sent, of `size` bytes for a file that is fetched. The address is in
+/// no message: for some minutes it opens the file to who has it.
+fn tried(call: []const u8, request: store.Request, size: u32) ?[]const u8 {
+    const running = &run.?;
+    if (running.stopped) return null;
+    const fetch = running.asker.fetch orelse {
+        memory.refuse(.threw, "{s}: this process has no way to the store", .{call});
+        return null;
+    };
+    var why_buffer: [96]u8 = undefined;
+    var why: []const u8 = "";
+    var sending = request;
+    for (0..again_ms.len + 1) |index| {
+        sending.after_ms = if (index == 0) 0 else again_ms[index - 1];
+        switch (fetch(running.asker.context, &sending)) {
+            .stopped => {
+                running.stopped = true;
+                return null;
+            },
+            .unanswered => |word| why = std.fmt.bufPrint(
+                &why_buffer,
+                "the store did not answer ({s})",
+                .{word[0..@min(word.len, 48)]},
+            ) catch unreachable,
+            .answered => |answer| {
+                const status = answer.status;
+                const put = request.method == .put;
+                // 412: it is there already, from a try whose answer was
+                // lost. Its name is this call's alone, so the bytes are.
+                if (put and (status == 200 or status == 412)) return "";
+                if (!put and status == 200 and answer.body.len == size) return answer.body;
+                if (!put and status == 200) {
+                    why = std.fmt.bufPrint(&why_buffer, "the store sent {d} of its {d} bytes", .{
+                        answer.body.len, size,
+                    }) catch unreachable;
+                } else if (!put and status == 404) {
+                    memory.refuse(.threw, "{s}: the store has no such file. One that no " ++
+                        "action saved within an hour of its upload is deleted", .{call});
+                    return null;
+                } else if (status >= 500 or status == 408 or status == 409 or status == 429) {
+                    // 409 is a bucket's for two uploads of one file at once.
+                    why = std.fmt.bufPrint(&why_buffer, "the store answered {d}", .{status}) catch
+                        unreachable;
+                } else {
+                    memory.refuse(.threw, "{s}: the store answered {d}", .{ call, status });
+                    return null;
+                }
+            },
+        }
+    }
+    memory.refuse(.threw, "{s}: {s}, asked {d} times", .{ call, why, again_ms.len + 1 });
+    return null;
 }
 
 /// Keep the action the run names, for its RESULT.

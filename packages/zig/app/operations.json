@@ -10,5 +10,8 @@
   "job_counted": 8,
   "job_failed": 9,
   "sweep_jobs": 10,
-  "keep_file": 11
+  "keep_file": 11,
+  "shrink_file": 12,
+  "file_shrunk": 13,
+  "file_failed": 14
 }

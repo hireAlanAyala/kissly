@@ -43,9 +43,9 @@ pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
     const file = ctx.packs.file orelse return .{ .status = .not_a_file };
     if (file.public or !std.mem.eql(u8, file.kind, "pdf")) return .{ .status = .not_a_file };
     if (ctx.prefetched.before) |before| {
-        t.pack.delete(before.file, .{});
+        t.pack_delete(before.file, .{});
         // Once more changes nothing.
-        t.pack.delete(before.file, .{});
+        t.pack_delete(before.file, .{});
         db.execute(
             "UPDATE files SET file = ?2 WHERE id = ?1",
             .{ ctx.id, file.name },
@@ -54,6 +54,57 @@ pub fn handle(ctx: Context, db: *t.Db) t.HandleResult {
     } else {
         db.execute("INSERT INTO files (id, file) VALUES (?1, ?2)", .{ ctx.id, file.name }, .{});
     }
+    return .{ .status = .ok };
+}
+
+/// What the worker is given: the name of the file to make smaller.
+pub const Work = struct { file: []const u8 };
+
+// [worker] .shrink_file
+// timeout 30s
+// failed .file_failed
+pub fn shrink_file(ctx: t.WorkerContext(Work), _: *t.ReadDb) !void {
+    const whole = t.unpack(ctx.data.file, .{});
+    const small = t.pack(whole[0 .. whole.len / 2], .{ .type = "text/plain", .public = true });
+    t.action.file_shrunk(ctx.id, .{ .small = small });
+}
+
+pub const Shrunk = struct { small: []const u8 };
+pub const ShrunkRequest = t.RequestContext(Shrunk);
+pub const ShrunkContext = t.HandlerContext(Prefetch, Shrunk, Status);
+
+// [prefetch] .file_shrunk
+pub fn shrunk_prefetch(ctx: ShrunkRequest, storage: *t.Storage) t.Queries(Prefetch) {
+    return .{ .before = storage.query(FileRow, "SELECT file FROM files WHERE id = ?1", .{ctx.id}) };
+}
+
+// [handle] .file_shrunk
+pub fn shrunk_handle(ctx: ShrunkContext, db: *t.Db) t.HandleResult {
+    const small = ctx.packs.small orelse return .{ .status = .not_a_file };
+    db.execute(
+        "UPDATE files SET small = ?2 WHERE id = ?1",
+        .{ ctx.id, small.name },
+        .{ .rows = 1 },
+    );
+    return .{ .status = .ok };
+}
+
+pub const Failed = struct { reason: []const u8 };
+pub const FailedRequest = t.RequestContext(Failed);
+pub const FailedContext = t.HandlerContext(Prefetch, Failed, Status);
+
+// [prefetch] .file_failed
+pub fn failed_prefetch(ctx: FailedRequest, storage: *t.Storage) t.Queries(Prefetch) {
+    return .{ .before = storage.query(FileRow, "SELECT file FROM files WHERE id = ?1", .{ctx.id}) };
+}
+
+// [handle] .file_failed
+pub fn failed_handle(ctx: FailedContext, db: *t.Db) t.HandleResult {
+    db.execute(
+        "UPDATE files SET failed = ?2 WHERE id = ?1",
+        .{ ctx.id, ctx.data.reason },
+        .{ .rows = 1 },
+    );
     return .{ .status = .ok };
 }
 

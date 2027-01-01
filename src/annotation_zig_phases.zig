@@ -140,16 +140,18 @@ pub fn uses_check(
 /// a project that takes or shows them has a server with a store, and one
 /// that deletes them is started with the days they are kept.
 pub const PacksUse = struct {
-    /// `ctx.packs`, `page.pack` or the SDK's `pack`: written anywhere.
+    /// `ctx.packs`, `page.pack`, or the SDK's `pack`, `unpack` or
+    /// `pack_delete`: written anywhere.
     used: bool = false,
-    /// `t.pack.delete(...)`, each with the action whose handle it is in,
+    /// `t.pack_delete(...)`, each with the action whose handle it is in,
     /// null in a helper.
     deletes: []const ?[]const u8 = &.{},
 };
 
 const packs_word = "packs";
 const pack_word = "pack";
-const pack_delete_word = "delete";
+const unpack_word = "unpack";
+const pack_delete_word = "pack_delete";
 
 pub fn packs_use(
     arena: std.mem.Allocator,
@@ -170,11 +172,10 @@ pub fn packs_use(
         const node: Node.Index = @intCast(index);
         const member = tree.tokenSlice(tree.nodes.items(.data)[node].rhs);
         if (std.mem.eql(u8, member, packs_word)) use.used = true;
-        if (!std.mem.eql(u8, member, pack_word)) continue;
+        if (std.mem.eql(u8, member, pack_word)) use.used = true;
+        if (sdk_member_is(&tree, node, unpack_word)) use.used = true;
+        if (!sdk_member_is(&tree, node, pack_delete_word)) continue;
         use.used = true;
-        if (!sdk_member_is(&tree, node, pack_word)) continue;
-        const called = member_called(&tree, node) orelse continue;
-        if (!std.mem.eql(u8, called.text(source), pack_delete_word)) continue;
         try deletes.append(for (annotations) |*ann| {
             if (ann.phase != .execute or ann.file_index != file_index) continue;
             if (ann.binding != .function) continue;
@@ -197,9 +198,9 @@ test "packs_use: what a Zig file does with packed files" {
     const taken = sdk ++ comptime handle_source("    _ = ctx.packs.photo;");
     const shown = sdk ++ comptime handle_source("    page.pack(name, .{});");
     // In no handle of the scan: a helper's.
-    const deleted = sdk ++ comptime handle_source("    t.pack.delete(name, .{});");
-    // Another `pack`'s `delete` is not the SDK's.
-    const other = sdk ++ comptime handle_source("    ctx.pack.delete(name, .{});");
+    const deleted = sdk ++ comptime handle_source("    t.pack_delete(name, .{});");
+    // Another thing's `pack_delete` is not the SDK's.
+    const other = sdk ++ comptime handle_source("    ctx.pack.pack_delete(name, .{});");
     inline for (.{ none, taken, shown, deleted, other }, 0..) |source, index| {
         const use = try packs_use(arena, 0, source, &.{});
         try std.testing.expectEqual(index > 0, use.used);

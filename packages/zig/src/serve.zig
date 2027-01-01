@@ -22,6 +22,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const adapter = @import("adapter");
+const store = adapter.store;
 const project = @import("project");
 const protocol = @import("protocol");
 
@@ -52,6 +53,9 @@ var reply_bytes: [wire.frame_max]u8 = @splat(0);
 /// it at its next look, a few milliseconds away, and what the process
 /// stored is read whether or not it is still there.
 const collected_wait_ms_max = 1000;
+/// How long a run that waits to try the store again sleeps between two
+/// looks for the server's stop.
+const store_wait_step_ms = 50;
 
 /// The most bytes of the core's words for an open it refused: a line with
 /// a path of at most 108 bytes in it, and room for twice that.
@@ -156,6 +160,32 @@ const Asking = struct {
     /// told it was stopped, and the process ends when its function returns.
     ended: bool = false,
 
+    /// A further try of the store waits first, by the core's wait, which
+    /// the server's end cuts short, and looks for the server's stop as it
+    /// does.
+    fn fetch(context: *anyopaque, request: *const store.Request) store.Answer {
+        const asking: *Asking = @ptrCast(@alignCast(context));
+        if (asking.ended) return .stopped;
+        var waited_ms: u32 = 0;
+        while (true) : (waited_ms += store_wait_step_ms) {
+            switch (c.sidecar_stopped(asking.core, asking.ticket)) {
+                c.SIDECAR_OK => {},
+                c.SIDECAR_STOPPED => return .stopped,
+                else => unreachable,
+            }
+            if (waited_ms >= request.after_ms) break;
+            switch (c.sidecar_wait(asking.core, store_wait_step_ms)) {
+                c.SIDECAR_OK => {},
+                c.SIDECAR_ENDED => {
+                    asking.ended = true;
+                    return .stopped;
+                },
+                else => unreachable,
+            }
+        }
+        return store.send(request);
+    }
+
     fn ask(context: *anyopaque, query: []const u8) adapter.worker.Reply {
         const asking: *Asking = @ptrCast(@alignCast(context));
         if (asking.ended) return .stopped;
@@ -219,7 +249,7 @@ fn run_serve(
         call_bytes[call.name_offset..][0..call.name_len],
         call.request_id,
         call_bytes[call.args_offset..call.frame_len],
-        .{ .context = &asking, .ask = Asking.ask },
+        .{ .context = &asking, .ask = Asking.ask, .fetch = Asking.fetch },
         &answer_bytes,
     );
     // As the loop ends when the server does: nothing is finished.
@@ -240,11 +270,17 @@ fn run_serve(
 /// process, and the server starts another.
 fn stopped_finish(core: *c.sidecar_core, ticket: u64) u8 {
     expect_ok(c.sidecar_finish(core, ticket, null, 0));
+    // By the core's wait, a millisecond at a time: a server that has
+    // ended is waited for no longer.
     var waited_ms: u32 = 0;
     while (waited_ms < collected_wait_ms_max) : (waited_ms += 1) {
         switch (c.sidecar_collected(core, ticket)) {
             c.SIDECAR_OK => break,
-            c.SIDECAR_WAITING => std.Thread.sleep(std.time.ns_per_ms),
+            c.SIDECAR_WAITING => switch (c.sidecar_wait(core, 1)) {
+                c.SIDECAR_OK => {},
+                c.SIDECAR_ENDED => break,
+                else => unreachable,
+            },
             else => unreachable,
         }
     }

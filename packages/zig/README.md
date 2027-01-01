@@ -22,8 +22,6 @@ types:
   helper, or made of more than texts of the file, is not in it either, which it says;
 - for a worker: `kissly check` runs none, a worker's SQL is not held to the schema by
   the build, and `db` given on to a helper is not refused as TypeScript's is;
-- a worker's own files, `pack(bytes, options)` and `unpack(name, options)`: see "Packed
-  files";
 - the place of a failure, the line to open: it is always empty.
 
 ## Workers
@@ -60,7 +58,7 @@ and its data a struct of no fields. Its handle dispatches as a request's does.
 
 ## Packed files
 
-What a request does with files is built; what a worker does is not.
+The three names after `t.` are in one place, `src/sdk.zig`.
 
 - `ctx.packs` has a field for each text of the action's data, `?[]const u8` too: the file
   it names, with `name`, `size`, `kind` and `public`, or null when the server does not
@@ -69,13 +67,19 @@ What a request does with files is built; what a worker does is not.
 - `page.pack(name, .{})` answers with the file, and `page.pack(name, .{ .download =
   "contract.pdf" })` has it saved under that name. It is the whole answer: a piece before
   it or after it fails the render.
-- `t.pack.delete(name, .{})` in a handle deletes the file with the handle's save. The
-  build reads each use, as it reads TypeScript's, so the server of a project that takes,
-  shows or deletes files has its store.
-- Not built: a worker's `pack(bytes, options)` and `unpack(name, options)`. `t.pack` is
-  the namespace that holds `delete`, and a namespace is not called in Zig, so
-  `t.pack(bytes, options)` cannot be written beside `t.pack.delete`: the name is to be
-  decided. Neither has the client that sends a file's bytes to the store.
+- `t.pack_delete(name, .{})` in a handle deletes the file with the handle's save.
+- In a worker, `t.pack(bytes, .{ .type = "image/jpeg", .public = false })` keeps the bytes
+  in the store and gives the name to save in a row, and `t.unpack(name, .{})` gives a
+  file's bytes, in the run's memory. Who may see the file is always said: without
+  `.public` the worker does not compile. Each asks the server for an address, as one of
+  the run's queries, and sends or fetches the bytes itself (`src/store.zig`); a store that
+  could not answer is asked twice more. Refused, each gives an empty text, what follows
+  does nothing, and the run has failed when the function returns.
+- The build reads each use in a Zig file, as it reads TypeScript's, so the server of a
+  project that takes, shows, packs or deletes files has its store.
+- Not as TypeScript yet: a request to the store has no time limit of its own (the
+  worker's `// timeout` ends a run that hangs there), and a packed file's name inside a
+  list of the action's data is not refused by the adapter.
 
 A route is given at most four parameters, its path's and its query's together. That is
 the framework's limit and not this adapter's (`max_route_params` in

@@ -1,5 +1,6 @@
-//! Packed files, as a request has them: `ctx.packs`, what the server
-//! knows of the files its data names, and `t.pack.delete`, a handle's.
+//! Packed files: `ctx.packs`, what the server knows of the files an
+//! action's data names; `t.pack_delete`, a handle's; and a worker's own
+//! `t.pack` and `t.unpack`, whose bytes go to the store (`store.zig`).
 //! (`page.pack` is the page's, `page.zig`.) The rules are the TypeScript
 //! SDK's (`packages/ts/src/packs.ts`, `pack.ts`).
 //!
@@ -9,8 +10,6 @@
 //! of the same name, and every other one is null there:
 //!
 //!     const photo = ctx.packs.photo orelse return .{ .status = .not_a_photo };
-//!
-//! A worker's own `pack` and `unpack` are not built.
 
 const std = @import("std");
 const assert = std.debug.assert;
@@ -18,6 +17,7 @@ const stdx = @import("stdx");
 const protocol = @import("protocol");
 
 const memory = @import("memory.zig");
+const worker = @import("worker.zig");
 
 /// What the server knows of a packed file, all of it from its name.
 pub const Pack = struct {
@@ -159,46 +159,80 @@ pub fn of(comptime Data: type, data: Data, section: []const u8) PacksType(Data) 
     return packs;
 }
 
-/// `t.pack`: what a handle does with a file.
-pub const pack = struct {
-    /// In a handle: the file of `name` is deleted with this action's save,
-    /// or not at all. `name` is the whole of a column of a row that the
-    /// action's prefetch read. A name that was deleted before changes
-    /// nothing.
-    pub fn delete(name: []const u8, options: anytype) void {
-        comptime {
-            const info = @typeInfo(@TypeOf(options));
-            if (info != .@"struct" or info.@"struct".fields.len > 0) {
-                @compileError("t.pack.delete(name, options): options is `.{}`; this is " ++
-                    @typeName(@TypeOf(options)));
-            }
+/// In a handle: the file of `name` is deleted with this action's save, or
+/// not at all. `name` is the whole of a column of a row that the action's
+/// prefetch read. A name that was deleted before changes nothing.
+pub fn pack_delete(name: []const u8, options: anytype) void {
+    comptime {
+        const info = @typeInfo(@TypeOf(options));
+        if (info != .@"struct" or info.@"struct".fields.len > 0) {
+            @compileError("t.pack_delete(name, options): options is `.{}`; this is " ++
+                @typeName(@TypeOf(options)));
         }
-        if (memory.refused() != null) return;
-        if (memory.dispatching == .closed) {
-            return memory.refuse(.threw, "t.pack.delete: only a [handle] can delete a file, " ++
-                "with what it saves. This call is not inside one: a worker names an action, " ++
-                "and that action's handle deletes", .{});
-        }
-        if (shape(name, true) == null) {
-            return memory.refuse(.threw, "t.pack.delete: name is \"{s}\"; it is a file's name " ++
-                "as a row holds it (/engine-pack/...), read by this action's prefetch. For a " ++
-                "row with no file, ask first: `if (row.photo) |photo| t.pack.delete(photo, " ++
-                ".{{}})`", .{name[0..@min(name.len, 120)]});
-        }
-        var names = Names{ .section = memory.deletes[0..memory.deletes_used] };
-        while (names.next()) |before| {
-            if (std.mem.eql(u8, before, name)) return;
-        }
-        const most = protocol.pack_limits.deletes_max;
-        if (memory.deletes_count == most) {
-            return memory.refuse(.limit, "t.pack.delete: a handle deletes at most {d} files " ++
-                "(pack_deletes_max). Delete the rest in further runs: a cron that takes {d} " ++
-                "rows at a time", .{ most, most });
-        }
-        memory.deletes[memory.deletes_used] = @intCast(name.len);
-        const target = memory.deletes[memory.deletes_used + 1 ..][0..name.len];
-        stdx.copy_disjoint(.exact, u8, target, name);
-        memory.deletes_used += @intCast(1 + name.len);
-        memory.deletes_count += 1;
     }
-};
+    if (memory.refused() != null) return;
+    if (memory.dispatching == .closed) {
+        return memory.refuse(.threw, "t.pack_delete: only a [handle] can delete a file, " ++
+            "with what it saves. This call is not inside one: a worker names an action, " ++
+            "and that action's handle deletes", .{});
+    }
+    if (shape(name, true) == null) {
+        return memory.refuse(.threw, "t.pack_delete: name is \"{s}\"; it is a file's name " ++
+            "as a row holds it (/engine-pack/...), read by this action's prefetch. For a " ++
+            "row with no file, ask first: `if (row.photo) |photo| t.pack_delete(photo, " ++
+            ".{{}})`", .{name[0..@min(name.len, 120)]});
+    }
+    var names = Names{ .section = memory.deletes[0..memory.deletes_used] };
+    while (names.next()) |before| {
+        if (std.mem.eql(u8, before, name)) return;
+    }
+    const most = protocol.pack_limits.deletes_max;
+    if (memory.deletes_count == most) {
+        return memory.refuse(.limit, "t.pack_delete: a handle deletes at most {d} files " ++
+            "(pack_deletes_max). Delete the rest in further runs: a cron that takes {d} " ++
+            "rows at a time", .{ most, most });
+    }
+    memory.deletes[memory.deletes_used] = @intCast(name.len);
+    const target = memory.deletes[memory.deletes_used + 1 ..][0..name.len];
+    stdx.copy_disjoint(.exact, u8, target, name);
+    memory.deletes_used += @intCast(1 + name.len);
+    memory.deletes_count += 1;
+}
+
+/// In a worker: keep `bytes` in the store, and give the name to save in a
+/// row. Who may see the file is always said: `.public = false` for one
+/// that only an action shows (`page.pack`), `.public = true` for one that
+/// anybody who has its name may see. Empty when it was refused, and the
+/// run has failed when the worker returns.
+pub fn pack_bytes(bytes: []const u8, options: anytype) []const u8 {
+    comptime {
+        const words = "t.pack(bytes, options): options is `.{ .type = \"image/jpeg\", " ++
+            ".public = false }`";
+        const info = @typeInfo(@TypeOf(options));
+        if (info != .@"struct") @compileError(words);
+        if (!@hasField(@TypeOf(options), "type")) @compileError(words);
+        if (!@hasField(@TypeOf(options), "public")) {
+            @compileError("t.pack(bytes, options): it is not said who may see the file. " ++
+                "Write `.public = false`, for one that only an action of yours shows, or " ++
+                "`.public = true`, for one that anybody who has its address may see");
+        }
+        if (info.@"struct".fields.len != 2) @compileError(words);
+    }
+    const content_type: []const u8 = options.type;
+    const public: bool = options.public;
+    return worker.pack("t.pack", bytes, content_type, public);
+}
+
+/// In a worker: the file of `name`, whole, at most 16 MiB, in the run's
+/// memory. Empty when it was refused.
+pub fn unpack(name: []const u8, options: anytype) []const u8 {
+    comptime options_none("t.unpack(name, options)", @TypeOf(options));
+    return worker.unpack("t.unpack", name);
+}
+
+fn options_none(comptime call: []const u8, comptime Options: type) void {
+    const info = @typeInfo(Options);
+    if (info != .@"struct" or info.@"struct".fields.len > 0) {
+        @compileError(call ++ ": options is `.{}`; this is " ++ @typeName(Options));
+    }
+}
