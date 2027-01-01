@@ -30,6 +30,7 @@ pub const NewArgs = struct {
         \\Usage:
         \\  kissly new --ts <name>
         \\  kissly new --zig <name>
+        \\  kissly new --rust <name>
         \\
         \\Example:
         \\  kissly new --ts my-app
@@ -37,6 +38,7 @@ pub const NewArgs = struct {
         \\Always given:
         \\  --ts                The language of its actions: TypeScript
         \\  --zig               Or Zig: working, not official (framework/guide/zig.md)
+        \\  --rust              Or Rust: working, not official (needs cargo)
         \\  <name>              The folder to make, and the project's name
         \\
         \\The files are the project's own from then on: nothing writes them again.
@@ -48,6 +50,7 @@ pub const NewArgs = struct {
 
     ts: bool = false,
     zig: bool = false,
+    rust: bool = false,
     // go: bool = false,  // future
     // py: bool = false,  // future
     /// Positional: project name

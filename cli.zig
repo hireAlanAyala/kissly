@@ -8,6 +8,7 @@
 //! Subcommands:
 //!   new --ts <name>    Scaffold a TypeScript project
 //!   new --zig <name>   Scaffold a Zig project: working, not official
+//!   new --rust <name>  Scaffold a Rust project: working, not official
 //!   build              Scan annotations, generate dispatch, compile the server
 //!   dev                Build + server + sidecar + watch + reload
 //!   check [<test> ...] Build, then try the handlers in the simulated server
@@ -410,6 +411,7 @@ comptime {
     for (.{
         @embedFile("templates/ts/dot-framework"),
         @embedFile("templates/zig/dot-framework"),
+        @embedFile("templates/rust/dot-framework"),
     }) |settings| {
         assert(std.mem.indexOf(u8, settings, "\nversion = " ++ version ++ "\n") != null);
     }
@@ -800,14 +802,29 @@ const templates_zig = .{
     .{ "src/list_items.zig", @embedFile("templates/zig/src/list_items.zig") },
     .{ "src/create_item.zig", @embedFile("templates/zig/src/create_item.zig") },
 };
+const templates_rust = .{
+    .{ "AGENTS.md", @embedFile("templates/rust/AGENTS.md") },
+    .{ "schema.sql", @embedFile("templates/rust/schema.sql") },
+    .{ "migrations/0001_initial.sql", @embedFile("templates/rust/schema.sql") },
+    .{ ".framework", @embedFile("templates/rust/dot-framework") },
+    .{ ".gitignore", @embedFile("templates/rust/dot-gitignore") },
+    .{ "Dockerfile", @embedFile("templates/rust/Dockerfile") },
+    .{ ".dockerignore", @embedFile("templates/rust/dot-dockerignore") },
+    .{ "src/list_items.rs", @embedFile("templates/rust/src/list_items.rs") },
+    .{ "src/create_item.rs", @embedFile("templates/rust/src/create_item.rs") },
+};
 
 fn cmd_new(args: NewArgs) !void {
     const name = args.name;
-    if (args.ts == args.zig) {
+    const languages = @as(u8, @intFromBool(args.ts)) + @intFromBool(args.zig) +
+        @intFromBool(args.rust);
+    if (languages != 1) {
         command_error.write(stderr, .language_missing, "`new` needs the one language that " ++
             "the project is written in\n" ++
-            "  = help: write `kissly new --ts {s}`, or `kissly new --zig {s}`, which is " ++
-            "working and not official\n", .{ name, name }) catch {};
+            "  = help: write `kissly new --ts {s}`, or `kissly new --zig {s}` or " ++
+            "`kissly new --rust {s}`, which are working and not official\n", .{
+            name, name, name,
+        }) catch {};
         std.process.exit(1);
     }
 
@@ -822,6 +839,8 @@ fn cmd_new(args: NewArgs) !void {
 
     if (args.zig) {
         try templates_write(dir, name, templates_zig);
+    } else if (args.rust) {
+        try templates_write(dir, name, templates_rust);
     } else {
         try templates_write(dir, name, templates_ts);
     }
