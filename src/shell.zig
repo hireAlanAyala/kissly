@@ -253,7 +253,7 @@ pub fn file_make_executable(shell: *Shell, path: []const u8) !void {
         const fd = try shell.cwd.openFile(path, .{ .mode = .read_write });
         defer fd.close();
 
-        try fd.chmod(0o777);
+        try fd.chmod(0o755);
     }
 }
 
@@ -551,11 +551,13 @@ fn exec_inner(
             assert(poller.?.fifo(stream).head == 0);
         };
 
-        const deadline: i128 = std.time.nanoTimestamp() + options.timeout.ns;
+        var timer = try std.time.Timer.start();
         for (0..1_000_000) |_| {
-            const timeout: i128 = deadline - std.time.nanoTimestamp();
-            if (timeout <= 0) return error.ExecTimeout;
-            if (!try poller.?.pollTimeout(@intCast(timeout))) break;
+            const timeout_remaining = options.timeout.ns -| timer.read();
+            if (timeout_remaining == 0) {
+                return error.ExecTimeout;
+            }
+            if (!try poller.?.pollTimeout(@intCast(timeout_remaining))) break;
             inline for (comptime std.enums.values(Streams)) |stream| {
                 if (poller.?.fifo(stream).count > options.output_limit_bytes) {
                     return error.StdoutStreamTooLong;
@@ -935,6 +937,69 @@ test "shell: expand_argv" {
     );
 }
 
+test "shell: file_make_executable" {
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    try tmp.dir.writeFile(.{ .sub_path = "program", .data = "" });
+    const path = try tmp.dir.realpathAlloc(shell.arena.allocator(), "program");
+    try shell.file_make_executable(path);
+    // chmod is not held back by the umask: what is asked for is what the file has.
+    const stat = try tmp.dir.statFile("program");
+    try std.testing.expectEqual(@as(std.fs.File.Mode, 0o755), stat.mode & 0o777);
+}
+
+// Ours: TigerBeetle's mend (ccf00b19c) has no test.
+test "shell: http_get of an answer that is compressed, and of one that is not" {
+    const text = "the same words, many times: " ++ "words " ** 40;
+    // `printf ... | gzip -9n | xxd -p` of the text.
+    const text_gzip_hex = "1f8b08000000000002032bc94855284ecc4d5528cf2f4a29d651c84dccab5428" ++
+        "c9cc4d2db682088d2012006bb272d90c010000";
+    var text_gzip: [text_gzip_hex.len / 2]u8 = undefined;
+    _ = try std.fmt.hexToBytes(&text_gzip, text_gzip_hex);
+    comptime assert(text_gzip.len < text.len);
+
+    const Server = struct {
+        fn serve(listener: *std.net.Server, encoding: []const u8, body: []const u8) !void {
+            const connection = try listener.accept();
+            defer connection.stream.close();
+
+            var request: [4 * stdx.KiB]u8 = undefined;
+            var request_size: usize = 0;
+            while (std.mem.indexOf(u8, request[0..request_size], "\r\n\r\n") == null) {
+                const size = try connection.stream.read(request[request_size..]);
+                if (size == 0) return error.RequestUnfinished;
+                request_size += size;
+            }
+            try connection.stream.writer().print("HTTP/1.1 200 OK\r\n{s}" ++
+                "Content-Length: {d}\r\nConnection: close\r\n\r\n", .{ encoding, body.len });
+            try connection.stream.writeAll(body);
+        }
+    };
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    for (
+        [_][]const u8{ "", "Content-Encoding: gzip\r\n" },
+        [_][]const u8{ text, &text_gzip },
+    ) |encoding, body| {
+        const address = try std.net.Address.parseIp4("127.0.0.1", 0);
+        var listener = try address.listen(.{});
+        defer listener.deinit();
+
+        const url = try shell.fmt("http://127.0.0.1:{d}/", .{listener.listen_address.getPort()});
+        const server = try std.Thread.spawn(.{}, Server.serve, .{ &listener, encoding, body });
+        defer server.join();
+
+        try std.testing.expectEqualStrings(text, try shell.http_get(url, .{}));
+    }
+}
+
 /// Finds the project root by walking up from cwd looking for build.zig.
 ///
 /// Caller is responsible for closing the dir.
@@ -1038,8 +1103,16 @@ fn http_request(
     try request.finish();
     try request.wait();
 
-    const response_body_buffer_size = request.response.content_length orelse
-        options.response_body_size_max;
+    // If the response is compressed, content_length is the compressed size, not the decoded size.
+    const compressed = request.response.transfer_compression != .identity;
+    const response_body_buffer_size: usize = blk: {
+        if (!compressed) {
+            if (request.response.content_length) |response_content_length| {
+                break :blk response_content_length;
+            }
+        }
+        break :blk options.response_body_size_max;
+    };
 
     if (response_body_buffer_size > options.response_body_size_max) {
         return error.ResponseTooLarge;
@@ -1053,8 +1126,10 @@ fn http_request(
     assert(response_body_size <= options.response_body_size_max);
     const response_body = response_body_buffer[0..response_body_size];
 
-    if (request.response.content_length) |response_content_length| {
-        assert(response_content_length == response_body_size);
+    if (!compressed) {
+        if (request.response.content_length) |response_content_length| {
+            assert(response_content_length == response_body_size);
+        }
     }
 
     if (request.response.status != std.http.Status.ok) {
