@@ -633,8 +633,20 @@ how often it is met, times how long it is.
   | The compiler, without what a debugger reads | 9.2 s | 9.7 s | 11.1 s | 16.9 s |
   | The project's tables compiled apart, and linked with a framework compiled once | 0.95 s | 1.05 s | 1.74 s | 4.41 s |
 
-  Linked tables are the way, if a server that reads them answers as many requests a second:
-  one read is built so first, and measured. It stays one program, the same here and where it
+  Then one read was built so for real, on a rented machine: as many requests a second as today
+  (33,400 and 33,300 at 50 actions, 19,800 both at 900, no wrong answer in 16 million), and a
+  query saved to its page in 2.8 s in place of 14.0 at 50 actions, 7.9 in place of 22.8 at
+  900. Linked tables are the way. Not proved: writes, reads in two trips, and a load where the
+  server and not the handlers' process is the limit. In order:
+
+  - [ ] The tables compile without the server's whole binding: that is 3.9 of the 7.9 s, and
+    why it is not yet the stand-in's second. The aim is a save under 1 s at 50 actions.
+  - [ ] Writes and reads in two trips, measured the same way.
+  - [ ] A load where the server is the limit, before anything is said in public.
+  - [ ] The rest: workers, crons, live pages, packs, Zig's actions, the other commands, the
+    simulations and the fuzzers. Three to five times the work of the one read.
+
+  It stays one program, the same here and where it
   is deployed. A server of `dev`'s own is not built: it ends 0.2 s sooner and is another
   program. The compiler's setting for building only what changed loses every second save on
   Zig 0.14.1 while it says the build succeeded: never use it there.
@@ -1020,7 +1032,10 @@ server at any size.
   one, three times a request (`src/dte/route_table.zig`, `find`). Look a route up by its
   first part, and once.
   Seen again the same day on another machine: 33,300 requests a second in a project of 50
-  actions, 19,800 in one of 900. With it, a test that holds the two near each other.
+  actions, 19,800 in one of 900. But a trial server that looks the address up directly gave
+  the same 19,800, so that is not proved to be the cause: the handlers' process was the limit
+  there. Which process the time is in is measured first. With it, a test that holds the two
+  near each other.
 - [ ] **`check` makes up 6,400 requests whatever the project's size**: about 6 an action at
   1,000. Let the number grow with the actions, and say what it costs in time.
 - [ ] Not measured: Rust, Zig's `dev` and `check` at 1,000, the rate of writes.
