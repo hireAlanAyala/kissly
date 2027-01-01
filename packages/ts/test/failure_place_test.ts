@@ -14,7 +14,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { projectPath, routeIdPlace } from "../src/place.ts";
+import { projectPath, routeIdPlace, workerPlace } from "../src/place.ts";
 import { left_fails_variable, replay_fd_variable } from "../src/replay.ts";
 import {
   buildCallFrame, failure_text_max, operation_context_size, ResultFlag,
@@ -200,7 +200,15 @@ console.log("the line a route returns its id at:");
     const here = "." + "/";
     writeFileSync(join(project, "framework/handlers.generated.ts"), ["one", "several", "gone"]
       .map((name) => `import { route as route__${name} } from "${here}run/src/${name}.ts";\n`)
-      .join(""));
+      .join("") + `import { mail as worker__mail } from "${here}run/src/mail.ts";\n`);
+    writeFileSync(join(project, "src/mail.ts"), `// [worker] .mail_all
+export async function all() {}
+
+// [worker] .mail
+// timeout 30s
+// failed .mail_failed
+export async function mail(ctx: any) { if (ctx.data.to !== "") action.mailed(ctx.id, {}); }
+`);
     writeFileSync(join(project, "src/one.ts"), `// [route] .one_more
 export function other(req: any) { return { id: 1 }; }
 
@@ -229,6 +237,9 @@ export function route(req: any) {
     check("of several, the function", several === "src/several.ts:2:1", several);
     check("a file that is gone says none", routeIdPlace("gone") === "", routeIdPlace("gone"));
     check("an action that is not there says none", routeIdPlace("nosuch") === "");
+    const unnamed = workerPlace("mail");
+    check("a worker that named none: its function", unnamed === "src/mail.ts:7:1", unnamed);
+    check("a worker that is not there says none", workerPlace("nosuch") === "");
   } finally {
     process.chdir(back);
     rmSync(project, { recursive: true });

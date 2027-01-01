@@ -55,6 +55,9 @@ const reason_restarted = "the server stopped before the worker's run ended: whet
 const reason_deadline = "it is stopped: it did not end within its `// timeout`, 30000 ms";
 const reason_deadline_long = "it is stopped: it did not end within its `// timeout`, 120000 ms";
 const reason_process_ended = "its process ended while it ran";
+/// What the server says of it, and every SDK before it does: written here
+/// once more, as the words are a promise (`docs/guide/workers.md`).
+const reason_named_none = "returned without naming an action";
 
 /// The run's end is taken and what it submitted has run: nothing is
 /// pending and no pipeline slot is busy. Its worker slot may still be
@@ -682,34 +685,66 @@ test "worker: the operation a run names reads the rows as they are, and its entr
     try std.testing.expectEqual(@as(u8, 0), h.server.pending_index.len);
 }
 
-test "worker: a run that names none is resolved by entry 3, in no pipeline slot" {
-    var h: TestHarness = undefined;
-    try h.init_options(.{ .wal = true });
-    defer h.deinit();
+test "worker: a run that returned and named none has failed, and a restart keeps its end" {
+    // Every run of a worker ends by naming an action. One that returned
+    // without has failed as one that threw has: its failure operation
+    // is told so, in the server's words, which are in its record too.
+    // Its end is in the log before that operation runs (entry 5): the
+    // server that starts again submits the operation with the same
+    // words, and never runs the worker again.
+    for ([_]bool{ false, true }) |restarts| {
+        var h: TestHarness = undefined;
+        try h.init_options(.{ .wal = true });
+        defer h.deinit();
 
-    h.connect_sidecar();
-    h.connect_http();
-    const op_dispatched = (try h.dispatch_worker()) - 1;
-    const calls_before = h.sidecar.calls_processed;
+        try h.failures_record(8, false);
+        h.connect_sidecar();
+        h.connect_http();
+        const op_dispatched = (try h.dispatch_worker()) - 1;
+        const index = h.worker_in_flight_index().?;
+        const id = h.server.worker_dispatch.entries[index].dispatch_id();
+        const calls_before = h.worker_calls_of(id);
 
-    h.worker_answer(.none);
-    for (0..TestHarness.max_wait_ticks) |_| {
-        h.tick_all();
-        try std.testing.expect(h.pipeline_idle());
-        if (h.worker_lifecycle_settled()) break;
-    } else return error.TestUnexpectedResult;
+        const failed = marks.check("error[{s}]: worker .{s} (dispatch");
+        // The request process says nothing: what the run came to waits.
+        if (restarts) h.sidecar.enabled = false;
+        h.worker_answer(.none);
+        if (restarts) {
+            for (0..TestHarness.max_wait_ticks) |_| {
+                if (h.server.pending_index.entries[0].state == .ended) break;
+                h.tick_all();
+            } else return error.TestUnexpectedResult;
+            const ended = try h.wal_entry_last();
+            try std.testing.expectEqual(wal.EntryFlags.run_ended, ended.entry_flags);
+            try std.testing.expectEqual(@as(u32, 0), h.sidecar.submitted_handle_calls);
+        } else h.run_until(TestHarness.worker_lifecycle_settled);
+        try failed.expect_hit();
 
-    try std.testing.expectEqual(calls_before, h.sidecar.calls_processed);
-    try std.testing.expectEqual(@as(u32, 0), h.sidecar.submitted_prefetch_calls);
-    try std.testing.expectEqual(@as(u32, 0), h.sidecar.submitted_handle_calls);
-    const entry = try h.wal_entry_last();
-    try std.testing.expectEqual(wal.EntryFlags.run_named_none, entry.entry_flags);
-    try std.testing.expectEqual(op_dispatched, entry.completes_op);
-    try std.testing.expectEqual(@as(u8, 0), entry.write_count);
-    try std.testing.expectEqual(op_dispatched + 2, h.wal.?.op);
+        // One record, as any failed run's.
+        const record = h.failure_newest().?;
+        const cause: failure_record.Cause = .worker_failed;
+        try std.testing.expectEqual(@intFromEnum(cause), record.cause);
+        try std.testing.expectEqualStrings(reason_named_none, record.text());
+        try std.testing.expectEqual(op_dispatched, record.dispatch_op);
+        // Its process is not replaced: it ran the function to its end.
+        try std.testing.expectEqual(@as(usize, 0), h.kills().len);
 
-    try h.restart();
-    try std.testing.expectEqual(@as(u8, 0), h.server.pending_index.len);
+        if (restarts) {
+            try h.restart();
+            try std.testing.expectEqual(@as(u8, 1), h.server.pending_index.len);
+            h.connect_sidecar();
+            h.run_until(TestHarness.worker_lifecycle_settled);
+        }
+        try std.testing.expectEqual(@as(u32, 1), h.sidecar.submitted_handle_calls);
+        try expect_failure_operation_committed(
+            &h,
+            worker_operation,
+            .threw,
+            reason_named_none,
+            op_dispatched,
+        );
+        try std.testing.expectEqual(calls_before, h.worker_calls_of(id));
+    }
 }
 
 test "worker: a run that finished just before its process's close was read keeps its answer" {
@@ -717,8 +752,8 @@ test "worker: a run that finished just before its process's close was read keeps
     // closed, and the server read the close before it polled the slot
     // again. The run finished: it is taken as the poll would take it,
     // and ends as it answered, not as a run whose process went with no
-    // answer. Its failure operation does not run, and nothing is
-    // recorded as a failure.
+    // answer: one that named an operation has it run and nothing
+    // recorded as a failure, and one that named none failed for that.
     var h: TestHarness = undefined;
     try h.init_options(.{ .wal = true });
     defer h.deinit();
@@ -726,7 +761,7 @@ test "worker: a run that finished just before its process's close was read keeps
     try h.failures_record(8, false);
     h.connect_sidecar();
     h.connect_http();
-    for ([_]bool{ false, true }) |named| {
+    for ([_]bool{ true, false }) |named| {
         const op_dispatched = (try h.dispatch_worker()) - 1;
         const index = h.worker_in_flight_index().?;
         const process = worker_process_of(&h, index);
@@ -746,21 +781,26 @@ test "worker: a run that finished just before its process's close was read keeps
         try std.testing.expect(h.server.worker_dispatch.entries[index].state == .free);
         const reclaimed = @atomicLoad(u64, &slot.header.assignment, .seq_cst);
         try std.testing.expectEqual(@as(u64, 0), reclaimed);
-        try ended.expect_not_hit();
+        if (named) try ended.expect_not_hit() else try ended.expect_hit();
 
         h.run_until(submitted_settled);
-        const entry = try h.wal_entry_last();
+        try std.testing.expectEqual(handled_before + 1, h.sidecar.submitted_handle_calls);
         if (named) {
             // The operation it named ran, and nothing of its failure.
-            try std.testing.expectEqual(handled_before + 1, h.sidecar.submitted_handle_calls);
+            const entry = try h.wal_entry_last();
             try std.testing.expectEqual(wal.EntryFlags.completion, entry.entry_flags);
             try std.testing.expectEqual(@intFromEnum(worker_named), entry.operation);
+            try std.testing.expectEqual(op_dispatched, entry.completes_op);
+            try std.testing.expect(h.failure_newest() == null);
         } else {
-            try std.testing.expectEqual(handled_before, h.sidecar.submitted_handle_calls);
-            try std.testing.expectEqual(wal.EntryFlags.run_named_none, entry.entry_flags);
+            try expect_failure_operation_committed(
+                &h,
+                worker_operation,
+                .threw,
+                reason_named_none,
+                op_dispatched,
+            );
         }
-        try std.testing.expectEqual(op_dispatched, entry.completes_op);
-        try std.testing.expect(h.failure_newest() == null);
         h.connect_workers();
         h.run_until(TestHarness.worker_lifecycle_settled);
         h.prepare_next_request();

@@ -105,7 +105,7 @@ const workerFunctions: Record<string, any> = Object.assign(Object.create(null), 
     fn: async () => ({ sent: true }), timeout_ms: 30_000, failed: "note_failed", operations: [],
   },
   reads: {
-    fn: async (_ctx: any, db: any) => {
+    fn: async (ctx: any, db: any) => {
       seen.row = await db.query("SELECT n FROM t WHERE id = ?1", [5]);
       seen.rows = await db.queryAll("SELECT n FROM t", []);
       try {
@@ -113,8 +113,9 @@ const workerFunctions: Record<string, any> = Object.assign(Object.create(null), 
       } catch (e: any) {
         seen.refused = e.message;
       }
+      action.note_sent(ctx.id, {});
     },
-    timeout_ms: 30_000, failed: "note_failed", operations: [],
+    timeout_ms: 30_000, failed: "note_failed", operations: ["note_sent"],
   },
   misspelt: {
     fn: async (ctx: any, db: any) => {
@@ -455,9 +456,10 @@ function resultOf(region: Region, slot: number, requestId: bigint): Buffer | nul
   dispatch(region, 0, mine, 42n, "quiet", "{}");
   await pump(host, () => !host.running && answerOf(region, 0) !== null);
   const none = resultOf(region, 0, 42n);
-  check("named nothing: success, operation 0, nothing after",
-    none !== null && none.length === 3 && none[0] === ResultFlag.success &&
-    none.readUInt16BE(1) === 0, String(none?.toString("hex")));
+  const none_read = none === null ? null : failureRead(none.subarray(1));
+  check("named nothing: failed, as one that threw", none !== null &&
+    none[0] === ResultFlag.failure && none_read!.class === "threw" &&
+    none_read!.text === "returned without naming an action", String(none?.toString("hex")));
   check("named nothing: the process runs the next run", !host.spent);
   dispatch(region, 0, mine, 47n, "send_note", "{\"at\":8}");
   await pump(host, () => !host.running && resultOf(region, 0, 47n) !== null);
@@ -602,8 +604,8 @@ function resultOf(region: Region, slot: number, requestId: bigint): Buffer | nul
   const ended = await pump(host, () => !host.running && resultOf(region, 1, 50n) !== null,
     { region, slot: 1, queries });
   const result = resultOf(region, 1, 50n);
-  check("the run ended, named nothing", ended && result !== null &&
-    result[0] === ResultFlag.success && result.readUInt16BE(1) === 0,
+  check("the run ended, and named its action", ended && result !== null &&
+    result[0] === ResultFlag.success && result.readUInt16BE(1) === 3,
     String(result && decoder.decode(result)));
   check("three QUERYs, in order", queries.join("|") ===
     "SELECT n FROM t WHERE id = ?1|SELECT n FROM t|SELECT n FROM t WHERE x", queries.join("|"));
@@ -680,7 +682,7 @@ function resultOf(region: Region, slot: number, requestId: bigint): Buffer | nul
   const { region, host } = regionWithHost();
   const queries: string[] = [];
   workerFunctions.at_once = {
-    fn: async (_ctx: any, db: any) => {
+    fn: async (ctx: any, db: any) => {
       const refused = db.query("", [1]).then(
         () => "answered", (e: any) => e.message);
       seen.atOnce = await Promise.all([
@@ -691,8 +693,9 @@ function resultOf(region: Region, slot: number, requestId: bigint): Buffer | nul
       ]);
       seen.oldForm = await db.query("SELECT n FROM t WHERE id = ?1", 7).then(
         () => "answered", (e: any) => String(e.stack));
+      action.note_sent(ctx.id, {});
     },
-    timeout_ms: 30_000, failed: "note_failed", operations: [],
+    timeout_ms: 30_000, failed: "note_failed", operations: ["note_sent"],
   };
   // The server, checked at each of its turns: the k-th QUERY's id is
   // k - 1, and no QUERY is handed over before the last one's answer was
@@ -701,7 +704,7 @@ function resultOf(region: Region, slot: number, requestId: bigint): Buffer | nul
   const ended = await pump(host, () => !host.running && resultOf(region, 0, 52n) !== null,
     { region, slot: 0, queries });
   const result = resultOf(region, 0, 52n);
-  check("the run ended, named nothing", ended && result !== null &&
+  check("the run ended, and named its action", ended && result !== null &&
     result[0] === ResultFlag.success, String(result && decoder.decode(result)));
   check("three QUERYs handed over, in the order asked", queries.length === 3 &&
     queries.every((sql) => sql === "SELECT n FROM t WHERE id = ?1"), queries.join("|"));
@@ -730,13 +733,14 @@ function resultOf(region: Region, slot: number, requestId: bigint): Buffer | nul
   const { region, host } = regionWithHost();
   const queries: string[] = [];
   workerFunctions.forgets = {
-    fn: async (_ctx: any, db: any) => {
+    fn: async (ctx: any, db: any) => {
       seen.forgotten = [
         db.queryAll("SELECT 1", []).then(() => "answered", (e: any) => e.message),
         db.queryAll("SELECT 2", []).then(() => "answered", (e: any) => e.message),
       ];
+      action.note_sent(ctx.id, {});
     },
-    timeout_ms: 30_000, failed: "note_failed", operations: [],
+    timeout_ms: 30_000, failed: "note_failed", operations: ["note_sent"],
   };
   let after = 0;
   const g = dispatch(region, 1, mine, 53n, "forgets", "{}");

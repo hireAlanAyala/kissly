@@ -222,7 +222,7 @@ function assertEq(actual: unknown, expected: unknown, msg: string): void {
     }
     if (frame.answers === "worker") {
       const operation = named.get("worker_result.operation")!.value;
-      return workerResultEncode(out, 0, operation === 0 ? { kind: "none" } : {
+      return workerResultEncode(out, 0, {
         kind: "named", operation, id: idBytes(named, "worker_result.id"),
         data: bytesOf(named, "worker_result.data"),
       });

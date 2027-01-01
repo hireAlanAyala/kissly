@@ -28,17 +28,13 @@ fn big_write(d: &Big, out: &mut Out) {
 fn a_worker_names_one_action_its_data_at_most_a_result() {
     let action = action_name("paid", big_write);
     let id = Id::new(9).unwrap();
-    assert!(Named::none().action.is_none());
     let named = Named::action(action, id, Big { text: "x".into() });
-    let named = named.action.unwrap();
+    let named = named.action;
     assert!(named.name == "paid" && named.id == id && named.data == "{\"text\":\"x\"}");
     // {"text":"..."} is 11 bytes and the text.
     let fits = "x".repeat(WORKER_RESULT_MAX - 11);
-    assert!(
-        Named::action(action, id, Big { text: fits.clone() })
-            .action
-            .is_some()
-    );
+    let most = Named::action(action, id, Big { text: fits.clone() });
+    assert!(most.action.data.len() == WORKER_RESULT_MAX);
     let refusal = refused(|| _ = Named::action(action, id, Big { text: fits + "x" }));
     assert!(refusal.class == FailureClass::Limit && refusal.text.contains("worker_result_max"));
 }
@@ -195,9 +191,7 @@ impl Row for Payer {
 }
 
 fn refund(ctx: &WorkerCtx<Refund>, db: &mut WorkerDb<'_>) -> Named {
-    if ctx.signal.stopped() {
-        return Named::none();
-    }
+    assert!(!ctx.signal.stopped(), "stopped");
     let customer = db.query::<Payer>("SELECT name FROM customers", params![]);
     let paid = action_name("payment_refunded", refunded_write);
     match customer {
@@ -208,7 +202,7 @@ fn refund(ctx: &WorkerCtx<Refund>, db: &mut WorkerDb<'_>) -> Named {
                 amount: -ctx.data.amount,
             },
         ),
-        _ => Named::none(),
+        _ => panic!("no payer"),
     }
 }
 
@@ -269,15 +263,16 @@ fn a_worker_through_its_run() {
         let named = run
             .run(id, "{\"amount\":3}", signal, &mut Customers)
             .unwrap();
-        let named = named.action.unwrap();
+        let named = named.action;
         assert!(named.name == "payment_refunded" && Some(named.id) == id);
         assert!(named.data == "{\"amount\":-3}");
+        // The signal says the server stopped it, and the run ends.
         stopped.store(true, Ordering::Relaxed);
         let signal = Signal::new(Box::new(move || stopped.load(Ordering::Relaxed)));
-        let stop = run
-            .run(id, "{\"amount\":3}", signal, &mut Customers)
-            .unwrap();
-        assert!(stop.action.is_none());
+        let stop = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            run.run(id, "{\"amount\":3}", signal, &mut Customers)
+        }));
+        assert!(stop.is_err());
         let none = Signal::new(Box::new(|| false));
         let refusal = run
             .run(None, "{\"amount\":3}", none, &mut Customers)

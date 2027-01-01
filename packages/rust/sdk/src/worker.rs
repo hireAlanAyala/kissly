@@ -67,6 +67,8 @@ impl<D> WorkerCtx<D> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum QueryError {
     /// The run was stopped (`ctx.signal`); every query after is refused.
+    /// The run is over for the server, which reads nothing it ends with:
+    /// `panic!` leaves it.
     Stopped,
     /// The query did not run (a name no table has, a write, a locked
     /// database): why, in the database's own words.
@@ -114,6 +116,16 @@ impl<'q> WorkerDb<'q> {
     /// # use kissly::prelude::*;
     /// # use kissly::__sdk_glue::{self as glue, Cells, ReadError};
     /// # pub struct Refund { order: Id }
+    /// # pub struct Sent { to: String }
+    /// # #[allow(non_upper_case_globals)]
+    /// # mod action {
+    /// #     fn write(_: &super::Sent, _: &mut kissly::__sdk_glue::Out) {}
+    /// #     pub const refund_sent: kissly::Action<super::Sent> =
+    /// #         kissly::__sdk_glue::action_name("refund_sent", write);
+    /// #     pub const nobody_to_tell: kissly::Action<super::Sent> =
+    /// #         kissly::__sdk_glue::action_name("nobody_to_tell", write);
+    /// # }
+    /// # fn main() {}
     /// # struct Customer { email: String }
     /// # impl glue::Row for Customer {
     /// #     fn read(c: &mut Cells) -> Result<Self, ReadError> {
@@ -126,11 +138,16 @@ impl<'q> WorkerDb<'q> {
     ///         params![ctx.data.order],
     ///     );
     ///     match customer {
-    ///         Ok(Some(customer)) => assert!(!customer.email.is_empty()),
-    ///         Ok(None) | Err(QueryError::Stopped) => return Named::none(),
+    ///         Ok(Some(Customer { email })) => {
+    ///             Named::action(action::refund_sent, ctx.id, Sent { to: email })
+    ///         }
+    ///         Ok(None) => {
+    ///             Named::action(action::nobody_to_tell, ctx.id, Sent { to: String::new() })
+    ///         }
+    ///         // Nothing a stopped run ends with is sent.
+    ///         Err(QueryError::Stopped) => panic!("stopped"),
     ///         Err(QueryError::Failed(why)) => panic!("{why}"),
     ///     }
-    ///     Named::none()
     /// }
     /// ```
     #[track_caller]
@@ -236,11 +253,12 @@ impl<D> Clone for Action<D> {
 impl<D> Copy for Action<D> {}
 
 /// What a worker's run did: the one action it names, which the server
-/// then runs, or none. It is the run's return value, so a second name,
-/// or a failure after one, cannot be written.
+/// then runs. It is the run's return value, so a run that names none, a
+/// second name, or a failure after one, cannot be written. "Nothing
+/// found" and "already done" are answers: name an action for them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Named {
-    pub(crate) action: Option<NamedAction>,
+    pub(crate) action: NamedAction,
 }
 
 /// The action a run named, its data written.
@@ -252,11 +270,6 @@ pub(crate) struct NamedAction {
 }
 
 impl Named {
-    /// The run did what it was for, and nothing runs after it.
-    pub fn none() -> Named {
-        Named { action: None }
-    }
-
     /// The server runs `action` (its prefetch and its handle) with `id`
     /// and `data`: at most `WORKER_RESULT_MAX` bytes of JSON. `action` is
     /// the build's `action::<name>`, whose type is the action's data
@@ -293,11 +306,11 @@ impl Named {
             )));
         }
         Named {
-            action: Some(NamedAction {
+            action: NamedAction {
                 name: action.name,
                 id,
                 data,
-            }),
+            },
         }
     }
 }

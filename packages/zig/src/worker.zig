@@ -617,11 +617,10 @@ pub fn args_read(args: []const u8) ?Args {
 /// The action a run named, as its RESULT says it.
 pub const Ended = struct { operation: u16, id: u128, data: []const u8 };
 
-/// The RESULT of a run that did not fail: `[operation: u16 BE]`, zero for
-/// a run that named none, and after an action's `[id: 16 LE][data: JSON]`.
-pub fn result_write(frame: *Frame, request_id: u64, ended: ?Ended) void {
+/// The RESULT of a run that did not fail: `[operation: u16 BE]`, then the
+/// action's `[id: 16 LE][data: JSON]`.
+pub fn result_write(frame: *Frame, request_id: u64, action: Ended) void {
     encode.result_begin(frame, request_id, .success);
-    const action = ended orelse return frame.int(u16, 0);
     assert(action.operation != 0);
     assert(action.id != 0);
     frame.int(u16, action.operation);
@@ -663,13 +662,17 @@ pub fn RunnerType(comptime table: type) type {
             if (run) |*ended| {
                 // A read that saw the stop ended the run there.
                 assert(!ended.stopped);
+                // Every run ends by naming an action, on every path: one
+                // that returned without has failed.
+                if (ended.action == null) memory.refuse(.threw, wire.worker_named_none_text, .{});
                 if (memory.refused() == null) {
                     var frame: Frame = .{ .buffer = out };
-                    result_write(&frame, request_id, if (ended.action) |action| .{
+                    const action = ended.action.?;
+                    result_write(&frame, request_id, .{
                         .operation = @intFromEnum(action.operation),
                         .id = action.id,
                         .data = action.data,
-                    } else null);
+                    });
                     assert(memory.refused() == null);
                     return out[0..frame.used];
                 }

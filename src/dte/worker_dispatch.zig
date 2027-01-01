@@ -838,7 +838,17 @@ pub fn WorkerDispatchOrderedType(
                 return;
             };
             switch (result) {
-                .none => entry.result_kind = .none,
+                // A worker ends by naming an action, on every path: one
+                // that named none has failed, as if it threw. Its SDK
+                // says so first; the server holds whoever does not.
+                .none => {
+                    entry.result_kind = .failed;
+                    entry.run_failure = .failed;
+                    entry.result_class = .threw;
+                    const said = protocol.worker_named_none_text;
+                    stdx.copy_disjoint(.exact, u8, entry.result_data[0..said.len], said);
+                    entry.result_len = said.len;
+                },
                 .named => |named| {
                     // `parse_worker_result` refuses data over the limit.
                     assert(named.data.len <= constants.worker_result_max);
@@ -1281,7 +1291,11 @@ pub fn WorkerDispatchOrderedType(
                             assert(entry.result_operation != 0);
                             assert(entry.result_len > 0);
                         }
-                        if (entry.result_kind == .none) assert(entry.result_len == 0);
+                        // No run that answered is none of the two.
+                        if (entry.result_kind == .none) {
+                            assert(entry.result_len == 0);
+                            assert(entry.run_failure == .answer_malformed);
+                        }
                         if (entry.result_kind == .failed) assert(entry.run_failure == .failed);
                         assert((entry.result_kind == .failed) == (entry.result_class != null));
                     },
@@ -1483,9 +1497,15 @@ test "WorkerDispatch: a RESULT naming none, one that threw, and one that is no w
     wd.invariants();
 
     try testing.expectEqual(EntryState.completed, wd.entries[0].state);
-    try testing.expectEqual(TestDispatch.Entry.ResultKind.none, wd.entries[0].result_kind);
-    try testing.expectEqual(TestDispatch.Entry.RunFailure.none, wd.entries[0].run_failure);
-    try testing.expectEqual(@as(usize, 0), wd.entries[0].result_data_slice().len);
+    // It named none: failed, as if it threw, in the server's words.
+    try testing.expectEqual(TestDispatch.Entry.ResultKind.failed, wd.entries[0].result_kind);
+    try testing.expectEqual(TestDispatch.Entry.RunFailure.failed, wd.entries[0].run_failure);
+    try testing.expectEqual(protocol.FailureClass.threw, wd.entries[0].result_class.?);
+    try testing.expectEqualSlices(
+        u8,
+        "returned without naming an action",
+        wd.entries[0].result_data_slice(),
+    );
 
     try testing.expectEqual(TestDispatch.Entry.ResultKind.failed, wd.entries[1].result_kind);
     try testing.expectEqual(TestDispatch.Entry.RunFailure.failed, wd.entries[1].run_failure);

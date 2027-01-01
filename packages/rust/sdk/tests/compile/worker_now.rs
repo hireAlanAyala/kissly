@@ -6,5 +6,5 @@ use kissly::prelude::*;
 pub fn refund(ctx: &WorkerCtx<NoData>, _: &mut WorkerDb) -> Named {
     let _ = ctx.random.id("x");
     let _ = ctx.now;
-    Named::none()
+    unreachable!()
 }

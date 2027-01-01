@@ -151,15 +151,14 @@ const Fixture = struct {
             );
             assert(wal.commit_prepared(&f.marker, &f.scratch) == .written);
             wal.transaction_committed();
-        } else if (flags == .dead_dispatch) {
-            // No longer written: as a server of version 4 left it.
-            wt.append_dead_dispatch(wal, .charge_payment, 1, completes);
         } else {
-            const end: wal_mod.DispatchEnd = switch (flags) {
+            // No longer written: as an older server left it.
+            const end: wt.DispatchEnd = switch (flags) {
+                .dead_dispatch => .dead_dispatch,
                 .run_named_none => .run_named_none,
                 else => unreachable,
             };
-            assert(wal.append_dispatch_end(.charge_payment, 1, completes, end, &f.scratch));
+            wt.append_dispatch_end(wal, end, .charge_payment, 1, completes);
         }
     }
 
@@ -400,14 +399,11 @@ test "mutation time: the latest of the mutations' entries the log holds, no othe
         const op = f.dispatch(&wal);
         plain_at(&f, &wal, 50);
         try testing.expectEqual(@as(i64, 50), wal.mutation_timestamp_s);
-        // The run named none, says the server at its clock's 90.
-        try testing.expect(wal.append_dispatch_end(
-            .charge_payment,
-            90,
-            .{ .op = op, .index = 0 },
-            .run_named_none,
-            &f.scratch,
-        ));
+        // The run named none, said an older server at its clock's 90.
+        wt.append_dispatch_end(&wal, .run_named_none, .charge_payment, 90, .{
+            .op = op,
+            .index = 0,
+        });
         try testing.expectEqual(@as(i64, 50), wal.mutation_timestamp_s);
     }
     const size_kept = try f.size();

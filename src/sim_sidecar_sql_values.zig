@@ -297,14 +297,15 @@ test "worker: a query whose SQL cannot be run as given is answered as a failed q
     // The worker's next query runs.
     try std.testing.expect(worker_query(&h, cases.len, "SELECT 1"));
 
-    // It ends as any run does, naming nothing (`worker_answer` writes
-    // its RESULT whatever the request area holds now: the last
-    // QUERY_RESULT), and the server serves the next request.
+    // It ends as any run does (`worker_answer` writes its RESULT
+    // whatever the request area holds now: the last QUERY_RESULT): its
+    // end and what it submitted are in the log, and the server serves
+    // the next request.
     const op_before = h.wal.?.op;
     h.worker_answer(.none);
     h.run_until(TestHarness.worker_lifecycle_settled);
-    try std.testing.expectEqual(op_before + 1, h.wal.?.op);
-    try std.testing.expectEqual(@as(u32, 0), h.sidecar.submitted_handle_calls);
+    try std.testing.expectEqual(op_before + 2, h.wal.?.op);
+    try std.testing.expectEqual(@as(u32, 1), h.sidecar.submitted_handle_calls);
     h.prepare_next_request();
     h.inject_post();
     const next = h.wait_response() orelse return error.TestUnexpectedResult;

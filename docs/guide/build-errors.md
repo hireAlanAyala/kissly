@@ -1781,6 +1781,22 @@ error[worker_calls_failure_action]: a worker calls an action that runs when a wo
   = help: to fail, throw: the framework then submits the action this worker's `// failed` names
 ```
 
+## `worker_names_no_action`
+
+a worker names no action.
+
+```
+error[worker_names_no_action]: a worker names no action
+ --> src/orders.ts:1:4
+  |
+1 | // [worker] .send_mail
+  |    ^^^^^^^^^^^^^^^^^^^ a run of `.send_mail` can only end without one
+  |
+  = in: [worker] .send_mail
+  = why: every run of a worker ends by naming one action, on every path: the action tells the person how it went and writes down that it finished; a run that returns without naming one has failed
+  = help: name one where the work is done, `action.send_mail_done(ctx.id, {});`, and one for each other way it can end, such as nothing to do; each is an action of yours, with a `// [prefetch]` and a `// [handle]`
+```
+
 ## `sdk_imported_as_namespace`
 
 the SDK is imported as a namespace.

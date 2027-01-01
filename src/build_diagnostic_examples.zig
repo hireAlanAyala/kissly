@@ -797,6 +797,15 @@ fn example_names_b(kind: Kind) ?Example {
             .in = "[worker] .charge_payment",
             .name = "payment_failed",
         },
+        .worker_names_no_action => .{
+            .path = ts,
+            .source = "// [worker] .send_mail\n// timeout 30s\n// failed .mail_failed\n" ++
+                "export async function send_mail(ctx: WorkerContext) {\n" ++
+                "  await mail.send(ctx.data.to, { signal: ctx.signal });\n}\n",
+            .at = "[worker] .send_mail",
+            .in = "[worker] .send_mail",
+            .name = "send_mail",
+        },
         .worker_calls_failure_action => .{
             .path = ts,
             .source = charge ++ ".charge_failed\n" ++ call ++ "refund_failed(ctx.id, {});\n",

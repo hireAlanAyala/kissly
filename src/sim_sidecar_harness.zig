@@ -3722,7 +3722,7 @@ pub const TestHarness = struct {
     /// One full lifecycle: a request whose handler dispatches the
     /// worker, the run's answer, then what its end submits: the named
     /// operation or the failure operation, whose commit resolves the
-    /// dispatch; for a run that named none, entry 3 and no operation.
+    /// dispatch.
     pub fn run_worker_lifecycle(h: *TestHarness, answer: WorkerAnswer) !void {
         const submitted_before = h.sidecar.submitted_prefetch_calls;
         const handled_before = h.sidecar.submitted_handle_calls;
@@ -3746,15 +3746,10 @@ pub const TestHarness = struct {
         h.run_until(worker_lifecycle_settled);
 
         // One terminal entry resolved it: the submitted operation's
-        // commit, or entry 3 for a run that named none; a run that named
-        // one or failed has its end recorded before (entry 5).
-        const submitted: u32 = if (answer == .none) 0 else 1;
-        try std.testing.expectEqual(
-            submitted_before + submitted,
-            h.sidecar.submitted_prefetch_calls,
-        );
-        try std.testing.expectEqual(handled_before + submitted, h.sidecar.submitted_handle_calls);
-        try std.testing.expectEqual(wal_op_dispatched + 1 + submitted, h.wal.?.op);
+        // commit. The run's end is recorded before (entry 5).
+        try std.testing.expectEqual(submitted_before + 1, h.sidecar.submitted_prefetch_calls);
+        try std.testing.expectEqual(handled_before + 1, h.sidecar.submitted_handle_calls);
+        try std.testing.expectEqual(wal_op_dispatched + 2, h.wal.?.op);
         h.prepare_next_request();
     }
 
@@ -3810,7 +3805,7 @@ pub const TestHarness = struct {
 
 /// What the test, playing a worker process, answers a run with.
 pub const WorkerAnswer = union(enum) {
-    /// It returned having named no operation.
+    /// It returned having named no operation: a failed run.
     none,
     /// It returned after `operation.<operation>(id, data)`.
     named: struct { operation: App.Operation, id: u128, data: []const u8 },

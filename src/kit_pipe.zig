@@ -28,6 +28,7 @@ const assert = std.debug.assert;
 const stdx = @import("stdx");
 const forms = @import("kit_forms.zig");
 const serve = @import("kit_serve.zig");
+const worker = @import("kit_worker.zig");
 
 /// Time is counted in polls, each a short wait apart: no clock is read.
 const polls_per_s = 200;
@@ -134,6 +135,11 @@ const actions_folder = "src";
 /// commands are given as `KIT_BUILD`.
 const build_folder = "kit_build";
 
+/// Which of the two apps in the adapter's folder a copy is of: the one
+/// whose actions are requests, or the one with the worker, in its folder
+/// `worker`.
+const CopyOf = enum { requests, worker };
+
 pub const Rule = enum {
     same_answer,
     no_leak,
@@ -147,6 +153,7 @@ pub const Rule = enum {
     says_status,
     says_render,
     says_error,
+    says_worker,
     served,
     sleeps,
     wakes,
@@ -171,6 +178,7 @@ pub const rule_ids = std.EnumArray(Rule, []const u8).init(.{
     .says_status = "says-status",
     .says_render = "says-render",
     .says_error = "says-error",
+    .says_worker = "says-worker",
     .served = "served",
     .sleeps = "sleeps",
     .wakes = "wakes",
@@ -202,6 +210,9 @@ pub const Options = struct {
     /// Whether the app is served over shared memory too: one of the rules
     /// asked that way is in this run. It takes some seconds of waiting.
     serve: bool,
+    /// Whether the app's worker is built and run: the rule is in this run.
+    /// It is a build of its own.
+    worker: bool,
     /// Whether the long run that reads the served app's memory is made:
     /// the rule is in this run, and the run is a long one.
     memory: bool,
@@ -466,6 +477,7 @@ const Pipe = struct {
         try pipe.malformed(&prng, questions, answers);
         try pipe.route_id(&prng);
         try pipe.says(&prng);
+        if (options.worker) pipe.findings.set(.says_worker, try pipe.says_worker());
         pipe.findings.set(.behaviour, try pipe.behaviour());
         if (options.serve) try pipe.served(&prng, &long, questions, answers);
         if (options.memory) pipe.findings.set(.memory, try pipe.memory(questions));
@@ -529,7 +541,7 @@ const Pipe = struct {
         }
         // `manifest_refusal` had the action in the copy.
         assert(taken > 0);
-        if (try pipe.copy_scan("without-leaves-") != null) {
+        if (try pipe.copy_scan(.requests, "without-leaves-") != null) {
             return .{ .verdict = .not_met, .words = pipe.build_words };
         }
         return pipe.tree_compare(kept_project_without, .keep);
@@ -1244,7 +1256,7 @@ const Pipe = struct {
             });
         };
         for (options.fault) |change| try pipe.fault_plant(&change);
-        if (try pipe.copy_build("") != null) return pipe.build_words;
+        if (try pipe.copy_build(.requests, "") != null) return pipe.build_words;
         pipe.findings.set(.tree, try pipe.tree());
         return null;
     }
@@ -1252,12 +1264,16 @@ const Pipe = struct {
     /// Build `pipe.copy`: the scanner, then the adapter's own command. Null
     /// when it built; else the name of the log of the step that failed,
     /// with what to say of it in `build_words`.
-    fn copy_build(pipe: *Pipe, log_prefix: []const u8) !?[]const u8 {
+    fn copy_build(pipe: *Pipe, app: CopyOf, log_prefix: []const u8) !?[]const u8 {
         const options = pipe.options;
         const arena = pipe.arena;
         const build = try std.fs.path.join(arena, &.{ pipe.copy, build_folder });
-        if (try pipe.copy_scan(log_prefix)) |scan_log| return scan_log;
-        if (try pipe.manifest_refusal(build)) |words| {
+        if (try pipe.copy_scan(app, log_prefix)) |scan_log| return scan_log;
+        const refusal = switch (app) {
+            .requests => try pipe.manifest_refusal(build),
+            .worker => null,
+        };
+        if (refusal) |words| {
             pipe.build_words = words;
             return print(arena, "{s}scan", .{log_prefix});
         }
@@ -1273,13 +1289,13 @@ const Pipe = struct {
 
     /// The first step of `copy_build`: `pipe.copy` read by the scanner. Null,
     /// or the name of its log and the words, as there.
-    fn copy_scan(pipe: *Pipe, log_prefix: []const u8) !?[]const u8 {
+    fn copy_scan(pipe: *Pipe, app: CopyOf, log_prefix: []const u8) !?[]const u8 {
         const options = pipe.options;
         const arena = pipe.arena;
         const shared = try std.fs.path.join(arena, &.{ options.kit, "app" });
         const build = try std.fs.path.join(arena, &.{ pipe.copy, build_folder });
         try std.fs.cwd().makePath(build);
-        try std.fs.cwd().copyFile(
+        if (app == .requests) try std.fs.cwd().copyFile(
             try std.fs.path.join(arena, &.{ shared, "operations.json" }),
             std.fs.cwd(),
             try std.fs.path.join(arena, &.{ build, "operations.json" }),
@@ -1288,13 +1304,24 @@ const Pipe = struct {
 
         // The build's own reading of the actions: the registry may not
         // change (the numbers are the kit's), and what the build refuses in
-        // a project it refuses here.
-        const scan = print(arena, "'{s}' {s}/ --registry={s}/operations.json --registry-check " ++
+        // a project it refuses here. The worker's app is asked by name, and
+        // its numbers are the scanner's own.
+        const scan = print(arena, "'{s}' {s}/ --registry={s}/operations.json {s} " ++
             "--manifest={s}/manifest.json --project-zig={s}/project.generated.zig " ++
             "--actions-zig={s}/actions.generated.zig --actions-rust={s}/rust " ++
             "--schema='{s}' --zig=process", .{
-            options.scanner, actions_folder, build_folder, build_folder, build_folder,
-            build_folder,    build_folder,   shared,
+            options.scanner,
+            actions_folder,
+            build_folder,
+            switch (app) {
+                .requests => "--registry-check",
+                .worker => "",
+            },
+            build_folder,
+            build_folder,
+            build_folder,
+            build_folder,
+            shared,
         });
         const scan_log = print(arena, "{s}scan", .{log_prefix});
         if (try pipe.command(scan, scan_log, build_limit_s)) |words| {
@@ -2309,6 +2336,45 @@ const Pipe = struct {
         }) };
     }
 
+    /// A worker's run that returned and named no action has failed, and
+    /// says why in the server's words; one that names an action is carried.
+    /// The worker and its actions are an app of their own, built in the
+    /// copy's folder `worker`.
+    fn says_worker(pipe: *Pipe) !forms.Finding {
+        const arena = pipe.arena;
+        const adapter = pipe.options.adapter;
+        if (adapter.commands.worker.len == 0) {
+            return worker.absent(arena, adapter.absent.map.get("worker").?);
+        }
+        if (try refused_finding(pipe, .says_worker)) |found| return found;
+        if (adapter.app.worker.len == 0) return .{
+            .verdict = .not_met,
+            .words = "the adapter runs workers, and has no worker command for the kit's app",
+        };
+        const requests_copy = pipe.copy;
+        defer pipe.copy = requests_copy;
+
+        pipe.copy = try std.fs.path.join(arena, &.{ requests_copy, worker.folder });
+        if (try pipe.copy_build(.worker, "worker-") != null) {
+            return .{ .verdict = .not_met, .words = pipe.build_words };
+        }
+        const log = try std.fs.path.join(arena, &.{ pipe.options.tmp, "worker-run" });
+        var env = try pipe.env_make(log);
+        const words = try worker.ask(&.{
+            .arena = arena,
+            .command = adapter.app.worker,
+            .cwd = pipe.copy,
+            .env = &env,
+        }) orelse return .{
+            .verdict = .met,
+            .words = "a run that returned and named no action failed as thrown, and says so; " ++
+                "the runs before and after it, which named one, were carried",
+        };
+        return .{ .verdict = .not_met, .words = print(arena, "{s}{s}", .{
+            words, log_last_of(arena, log),
+        }) };
+    }
+
     /// One way of saying nothing, asked of `process`: null when it was
     /// answered as the rule says, else what was wrong.
     fn says_one(
@@ -2403,10 +2469,14 @@ fn refused_finding(pipe: *Pipe, rule: Rule) !?forms.Finding {
     // The copy the questions are asked of is built already: this one is
     // built in its place, and the place given back.
     const asked_copy = pipe.copy;
-    pipe.copy = copy;
+    const app: CopyOf = if (rule == .says_worker) .worker else .requests;
+    pipe.copy = switch (app) {
+        .requests => copy,
+        .worker => try std.fs.path.join(arena, &.{ copy, worker.folder }),
+    };
     defer pipe.copy = asked_copy;
 
-    const step = try pipe.copy_build(print(arena, "refused-{s}-", .{id})) orelse {
+    const step = try pipe.copy_build(app, print(arena, "refused-{s}-", .{id})) orelse {
         return .{ .verdict = .not_met, .words = print(arena, "the adapter says it cannot be " ++
             "written, and the build took the action the kit wrote as it says ({s})", .{
             proof.file,

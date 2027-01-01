@@ -199,7 +199,7 @@ signed in, until you write it.
 | Show others' changes, page or part | `live-partial-updates.md` 2,300; `update-one-part.md` 950 |
 | Refuse the older of two saves | `action-order.md` 300 |
 | Sign people in, or say who may do what | `sessions.md` 1,400, `sign-in-with-a-code.md` 1,600 |
-| Call an outside service | `workers.md` 1,400; then `outside-services.md` 1,450 |
+| Call an outside service | `workers.md` 1,500; then `outside-services.md` 1,450 |
 | Do work that is owed, or try again | `cron.md` 1,150 |
 | Test more than this | `testing.md` 1,350; it says when to open `testing-pages.md` 1,200, `testing-workers-and-time.md` 850, `testing-check.md` 950, `testing-kept-rows.md` 850, `testing-repl.md` 1,150 |
 | Why a request failed, or is slow | `failures.md` 8,394: search, `benchmark.md` 1,300 |

@@ -801,6 +801,7 @@ pub const Kind = enum(u16) {
     worker_names_handle_without_function,
     worker_names_zig_action,
     worker_calls_failure_action,
+    worker_names_no_action,
     // The SDK's names.
     sdk_imported_as_namespace,
     sdk_imported_by_default,
@@ -1833,6 +1834,14 @@ const texts_status = .{
     ),
 };
 
+/// Why a worker names an action, and for which of its ends: the same in
+/// a Zig file's words (`build_diagnostic_client_zig.zig`).
+pub const worker_ends_why = "every run of a worker ends by naming one action, on every " ++
+    "path: the action tells the person how it went and writes down that it finished; a run " ++
+    "that returns without naming one has failed";
+pub const worker_ends_help = "each other way it can end, such as nothing to do; each is an " ++
+    "action of yours, with a `// [prefetch]` and a `// [handle]`";
+
 const texts_names = .{
     .worker_not_declared = related_text(
         "a [handle] dispatches a worker that does not exist",
@@ -1893,6 +1902,13 @@ const texts_names = .{
             "worker fails",
         "to fail, throw: the framework then submits the action this worker's " ++
             "`// failed` names",
+    ),
+    .worker_names_no_action = error_text(
+        "a worker names no action",
+        "a run of `.{name}` can only end without one",
+        worker_ends_why,
+        "name one where the work is done, `action.{name}_done(ctx.id, {});`, and one for " ++
+            worker_ends_help,
     ),
 };
 

@@ -157,7 +157,7 @@ line says it.
 | A wrong amount | shown: `"pence": 200000` | shown: ends `payment_declined` |
 | A new key at each try, as a header | caught | (asks no service) |
 | A new key at each try, as a field `key` | shown, with a note | shown: `"charge_id": "<varies>"` |
-| A refusal dropped | shown: `ended, and named no action` | caught by the build |
+| A refusal dropped | shown: `ended, and named no action` (since 2027-01-01 `threw`) | caught by the build |
 | An empty 200 taken as paid | shown: `-> payment_taken` | (asks no service) |
 | It hangs | caught | shown: `did not end in 10 seconds` |
 | A check before sending that is wrong | shown: `sent nothing` | shown: `threw` |

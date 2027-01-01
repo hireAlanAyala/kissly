@@ -56,7 +56,7 @@ import { debugSay } from "./shm_client.js";
 import { workerSlotsOpen, type WorkerCall, type WorkerSlots } from "./worker_slot.js";
 import { actionRuns } from "./left.js";
 import { placeSaid, thrownPlace, thrownWords } from "./place.js";
-import { runWorker, RunScope } from "./action.js";
+import { runWorker, RunScope, worker_named_none_text } from "./action.js";
 import { controlConnect, readyPayload } from "./sidecar.js";
 import type { SidecarRegistry } from "./dispatch.js";
 import { invariant as assert, type ReadDb } from "./types.js";
@@ -68,7 +68,6 @@ import {
 
 /** What a run did, as its RESULT says it. */
 export type WorkerResult =
-  | { kind: "none" }
   | { kind: "named"; operation: number; id: Uint8Array; data: Uint8Array }
   | { kind: "failed"; failureClass: FailureClassName; place: string; text: string };
 
@@ -82,10 +81,6 @@ export function workerResultEncode(buf: Uint8Array, start: number, result: Worke
   const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   let pos = start;
   switch (result.kind) {
-    case "none":
-      dv.setUint8(pos, ResultFlag.success); pos += 1;
-      dv.setUint16(pos, 0, false); pos += 2;
-      return pos;
     case "named":
       assert(result.operation > 0 && result.operation <= 0xffff, "a named operation is not root");
       assert(result.id.length === 16, "an id is 16 bytes");
@@ -278,11 +273,9 @@ export class WorkerHost {
   ): Promise<void> {
     let result: WorkerResult;
     try {
-      await runWorker(scope, fn, workerContext(run.worker, args, run.controller.signal), db);
-      const call = scope.call;
-      result = call === null
-        ? { kind: "none" }
-        : { kind: "named", operation: call.operation, id: call.id, data: call.data };
+      const call = await runWorker(
+        scope, fn, workerContext(run.worker, args, run.controller.signal), db);
+      result = { kind: "named", operation: call.operation, id: call.id, data: call.data };
     } catch (e: any) {
       const failureClass = failureClassOf(e);
       const place = thrownPlace(e);
@@ -310,20 +303,23 @@ export class WorkerHost {
   }
 
   private slotFinish(run: Run, result: WorkerResult): void {
+    const named_none = result.kind === "failed" && result.text === worker_named_none_text;
     if (!this.slots.cancelled(run.call)) {
       // A failure, of any class, is the server's to log, and the process
       // takes its next run (the header says why).
       this.slots.finish(run.call, this.resultEncode(run.call.requestId, result));
-      // One that caught a failed query and went on: the server has no
-      // failure to log, and SQL with a mistake in it would pass unseen.
-      if (result.kind !== "failed" && run.queryFailed !== null) {
+      // One that caught a failed query and went on: the failure the
+      // server logs, if any, is not that one, and SQL with a mistake in
+      // it would pass unseen.
+      if ((result.kind !== "failed" || named_none) && run.queryFailed !== null) {
         this.report(`[worker] .${run.worker} went on after a query failed: ${run.queryFailed}`);
       }
       return;
     }
     this.ended = run.call;
-    // Not sent to the server, so nothing else says it.
-    if (result.kind === "failed") {
+    // Not sent to the server, so nothing else says it. That it named no
+    // action is no fault of a run that was told to stop.
+    if (result.kind === "failed" && !named_none) {
       this.report(`[worker] .${run.worker} failed (${result.failureClass}): ${result.text}` +
         placeSaid(result.place));
     }

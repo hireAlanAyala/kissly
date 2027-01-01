@@ -105,12 +105,9 @@ export function thrownPlace(error: unknown): string {
 export function routeIdPlace(operation: string): string {
   try {
     const project = projectDirectory();
-    const registry = readFileSync(join(project, build_directory, "handlers.generated.ts"), "utf8");
-    // The registry names each function's file (codegen.ts).
-    const bound = registry.split("\n").find((line) => line.includes(` as route__${operation} }`));
-    const file = bound === undefined ? null : /from "\.\/run\/([^"]+)"/.exec(bound);
+    const file = boundFile(project, `route__${operation}`);
     if (file === null) return "";
-    const lines = readFileSync(join(project, file[1]), "utf8").split("\n");
+    const lines = readFileSync(join(project, file), "utf8").split("\n");
     const annotation = lines.findIndex((line) =>
       /^\s*\/\/ \[route\] \.(\w+)/.exec(line)?.[1] === operation);
     const start = lines.findIndex((line, at) => at > annotation && /\bfunction\b/.test(line));
@@ -126,7 +123,37 @@ export function routeIdPlace(operation: string): string {
     }
     const place = found.length === 1 ? found[0]
       : `${start + 1}:${lines[start].search(/\S/) + 1}`;
-    return `${file[1]}:${place}`;
+    return `${file}:${place}`;
+  } catch {
+    return "";
+  }
+}
+
+/** The file of the function that the registry imports as `alias`
+ *  (codegen.ts), or null. */
+function boundFile(project: string, alias: string): string | null {
+  const registry = readFileSync(join(project, build_directory, "handlers.generated.ts"), "utf8");
+  const bound = registry.split("\n").find((line) => line.includes(` as ${alias} }`));
+  const file = bound === undefined ? null : /from "\.\/run\/([^"]+)"/.exec(bound);
+  return file === null ? null : file[1];
+}
+
+/** `src/send_mail.ts:9:1`, the function of `worker`: for a run that
+ *  returned and named no action, whose stack holds no line of the
+ *  project's. Which of its paths it took is not known: only that one of
+ *  them names nothing. Read from the files only when a run has failed so;
+ *  empty when they do not say. */
+export function workerPlace(worker: string): string {
+  try {
+    const project = projectDirectory();
+    const file = boundFile(project, `worker__${worker}`);
+    if (file === null) return "";
+    const lines = readFileSync(join(project, file), "utf8").split("\n");
+    const annotation = lines.findIndex((line) =>
+      /^\s*\/\/ \[worker\] \.(\w+)/.exec(line)?.[1] === worker);
+    const start = lines.findIndex((line, at) => at > annotation && /\bfunction\b/.test(line));
+    if (annotation < 0 || start < 0) return "";
+    return `${file}:${start + 1}:${lines[start].search(/\S/) + 1}`;
   } catch {
     return "";
   }

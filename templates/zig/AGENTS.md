@@ -162,6 +162,8 @@ Memory is a buffer of a size you chose, in the function that needs it.
   rule changes, change `RULES.md` first, if there is one, and say which
   tests changed with it.
 - Do not add a queue, a cache, a lock or a state library.
+- A worker names an action on every path, "nothing to do" among them: that
+  is where you tell the person and write down that it finished.
 - Nothing is retried for you. A worker that failed is asked for again by a
   person, or by a cron, with the same key, so nobody pays twice.
 - Do not edit `framework/`: it is generated.

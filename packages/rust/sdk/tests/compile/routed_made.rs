@@ -11,7 +11,7 @@ pub fn route(_: &Request) -> Option<Routed<NoData>> {
 }
 
 pub fn refund(_: &WorkerCtx<NoData>, _: &mut WorkerDb) -> Named {
-    Named { action: None }
+    Named { action: unreachable!() }
 }
 
 pub const PAID: Action<NoData> = Action { name: "paid", write: |_, _| {} };

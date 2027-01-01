@@ -6,9 +6,19 @@ picture.
 
 **A worker carries, an action decides.** Settle the amount and the key in the
 action that asks. Hand the answer on as it came, and read it in the action that
-comes after. `kissly check` tests what an action decides. A worker's code it
-runs against a service that fails, and writes down what the worker sent
-([`workers.txt`](testing-check.md#workerstxt)).
+comes after. `kissly check` tests both, the worker against
+[a service that fails](testing-check.md#workerstxt).
+
+## A worker names an action when it is done
+
+**Every run of a worker ends by naming one action, on every path.** There you
+tell the person that it worked or did not, and write in the database that it
+finished. Without one nobody can tell a worker that is done from one that is
+lost. "Nothing found" and "already done" are answers too:
+`if (!person) return action.reminder_not_wanted(ctx.id, {});`.
+
+The build refuses a worker that names none. A run that returns without naming
+one has failed.
 
 ## The four parts
 
@@ -94,7 +104,7 @@ again by itself.**
 | The run | What the server runs |
 |---|---|
 | Returned after `action.x(...)` | `x` |
-| Returned, and named no action | Nothing. It is done |
+| Returned, and named no action | The failure action, `ended: "threw"`, "returned without naming an action" |
 | Threw, or passed a limit | The failure action, `ended: "threw"` |
 | Its time was up, its process died, the server or `dev` restarted | The failure action, `ended: "no_answer"` |
 | Named `x`, and `x` threw or its write was refused | The failure action, `ended: "operation_failed"`, with what was named |
@@ -103,9 +113,9 @@ again by itself.**
 been charged a moment before. So the failure action writes `unknown`, never "not
 paid".
 
-On a database put back with `restore --as=trial`, no worker is run until a start
-names it (`--run`). Its failure action is told `no_answer` at once, and `reason`
-says why: [what a trial does not run](build-dev-deploy.md#what-a-trial-does-not-run).
+After `restore --as=trial` no worker runs until a start names it, and its failure
+action is told `no_answer` at once:
+[what a trial does not run](build-dev-deploy.md#what-a-trial-does-not-run).
 
 Its `ctx.data`:
 
@@ -146,18 +156,21 @@ Never make the key in the worker: it would be new each time.
 - **Nobody waits**: a [cron](cron.md#ask-again-when-no-answer-came), with the same
   key.
 
+**A failure action that asks for the worker again can send a second mail.**
+Keep the key, and limit the tries by a count in the row.
+
 Let a cron look for rows that hang as well, long after the timeout: a machine
 that loses its power can lose the end of a run.
 
 ## The worker's own rules
 
-- **`// timeout`**, required: `1s` to `10m`. Set what the job needs. A worker holds
-  a process while it waits, and a short limit is what frees it.
+- **`// timeout`**, required: `1s` to `10m`. Set what the job needs: a worker
+  holds a process while it waits.
 - **`ctx.signal`** is aborted when the time is up. Give it to what you wait on.
   5 seconds later the process is killed.
-- **`action.<name>(...)` once, written out in the worker's own function**, as
-  `worker.<name>(...)` is in the `handle`. The build must be able to read both. A
-  second call, or a throw after it, is a failed run.
+- **`action.<name>(...)` once on every path, written out in the worker's own
+  function**, where the build reads it. No call, a second call, or a throw after
+  it, is a failed run.
 - **It may read**: `await db.query(...)`, up to 64 times. Each sees the database
   at that moment. Decide nothing on two reads that must agree: the action after
   reads them together.
@@ -168,23 +181,18 @@ that loses its power can lose the end of a run.
 
 ## Under `kissly check`
 
-`check` runs the worker's own code against a service of its own that fails
-([`workers.txt`](testing-check.md#workerstxt)). There:
+What the worker is given there:
 
 - **Time is the test's.** While the worker only waits, `setTimeout`,
   `AbortSignal.timeout` and `Date` jump to its next timer, up to its `// timeout`.
-  Once `ctx.signal` is aborted the clock is the machine's, as on a server: a
-  worker that waits or tries again then is killed 5 seconds later, and fails.
-- **Each of the two tries is a process of its own**, as after a restart: a key
-  made when the code is loaded is new at the second try.
-- **Files are read-only**, but a temporary folder (`TMPDIR`, `/tmp`) that is
-  gone after. A `.env` of the project is an empty file, and of your environment
-  the worker gets `PATH`, `HOME` and `TMPDIR`.
+  Once `ctx.signal` is aborted the clock is the machine's: a worker that waits
+  or tries again then is killed 5 seconds later.
+- **Each of the two tries is a new process**: a key made when the code is loaded
+  is new at the second.
+- **Files are read-only**, but a temporary folder (`TMPDIR`, `/tmp`). The project's `.env` is empty, and of your environment the worker
+  gets `PATH`, `HOME` and `TMPDIR`.
 - **`<kept out>`** stands for a value that may be a secret: every header but a
   few plain ones, and a field whose name says key, token, secret or password.
-- **`https` cannot be answered**: such a request is said, and no more.
-- Where the machine lets no program hold a network and files of its own, a note
-  says so and no worker is run.
 
 ## When there is no room
 

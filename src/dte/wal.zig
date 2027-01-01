@@ -28,7 +28,10 @@
 //!                          failure operation committed. Read in logs of
 //!                          format 4; no longer written (held instead,
 //!                          `docs/internal/lifecycles.md`)
-//!   - run_named_none     — the run returned having named no operation
+//!   - run_named_none     — the run returned having named no operation.
+//!                          Read in logs written before a worker had to
+//!                          name one; no longer written (such a run has
+//!                          failed, and has a `run_ended` entry)
 //!   - completion_failure — the worker's failure operation committed: as
 //!                          `completion`, for the failure operation
 //!   - run_ended          — how a run ended (named, or failed), so that a
@@ -159,10 +162,8 @@ const log = marks.wrap_log(std.log.scoped(.wal));
 /// their count: the RESULT pays for them as it does for the writes and
 /// the dispatches.
 /// The operation submitted for a worker's run answers with a RESULT of
-/// the same layout. An entry that ends a dispatch outside a transaction
-/// (`run_named_none`) has no body, the root entry 16 bytes, and an
-/// entry that says how a run ended (`run_ended`) at most
-/// `RunEnded.size_max`, 4,134.
+/// the same layout. The root entry has 16 bytes, and an entry that says
+/// how a run ended (`run_ended`) at most `RunEnded.size_max`, 4,134.
 ///
 /// A native handler is held to the same bound: its writes, as they
 /// are recorded (`WriteView.writes_size_max`, this size), and its
@@ -188,9 +189,9 @@ pub const entry_max = @sizeOf(EntryHeader) + body_max;
 /// log says which way each dispatch ended, explicitly. `completion` and
 /// `completion_failure` are written in the transaction of the
 /// operation's writes (`prepare_completion`) and move the marker;
-/// `run_named_none` and `run_ended` belong to no transaction
-/// (`append_dispatch_end`, `append_run_ended`), and `dead_dispatch` is
-/// read, and no longer written.
+/// `run_ended` belongs to no transaction (`append_run_ended`), and
+/// `dead_dispatch` and `run_named_none`, which belong to none either,
+/// are read, and no longer written.
 pub const EntryFlags = enum(u8) {
     /// A mutation: writes only, or writes and dispatches.
     normal = 0,
@@ -198,7 +199,9 @@ pub const EntryFlags = enum(u8) {
     completion = 1,
     /// Neither the named operation nor the failure operation committed.
     dead_dispatch = 2,
-    /// The run returned having named no operation.
+    /// The run returned having named no operation: in logs written
+    /// before a worker had to name one. Its dispatch ended then, so a
+    /// start resolves it, and its failure operation is not made up for.
     run_named_none = 3,
     /// The worker's failure operation committed.
     completion_failure = 4,
@@ -211,18 +214,6 @@ pub const EntryFlags = enum(u8) {
     /// Written in the transaction of an operation's writes.
     pub fn in_transaction(flags: EntryFlags) bool {
         return flags == .completion or flags == .completion_failure;
-    }
-};
-
-/// The kinds `append_dispatch_end` writes: a dispatch resolved outside
-/// any transaction. `dead_dispatch` is not one: no server of this
-/// version writes it (a failure operation that does not commit is held,
-/// `PendingDispatch.held`), so the type cannot say it.
-pub const DispatchEnd = enum(u8) {
-    run_named_none = @intFromEnum(EntryFlags.run_named_none),
-
-    pub fn flags(end: DispatchEnd) EntryFlags {
-        return @enumFromInt(@intFromEnum(end));
     }
 };
 
@@ -2072,42 +2063,6 @@ pub fn WalType(comptime Operation: type) type {
             assert(wal.prepared == null);
             assert(wal.op_uncommitted == 0);
             wal.pack_deletes_next = "";
-        }
-
-        /// Append the entry that ends a dispatch outside a transaction:
-        /// its run named no operation (`run_named_none`). It belongs to
-        /// no transaction and does not move the marker: the database
-        /// knows nothing of it. False when the disk has no room for it:
-        /// it is nowhere.
-        pub fn append_dispatch_end(
-            wal: *Wal,
-            operation: Operation,
-            timestamp: i64,
-            completes: pd.DispatchId,
-            end: DispatchEnd,
-            buf: []u8,
-        ) bool {
-            const flags = end.flags();
-            assert(flags == .run_named_none);
-            assert(!flags.in_transaction());
-            assert(completes.valid());
-            assert(completes.op < wal.op);
-            var hdr = EntryHeader{
-                .entry_len = undefined,
-                .checksum = 0,
-                .parent = wal.parent,
-                .op = wal.op,
-                .timestamp = timestamp,
-                .completes_op = completes.op,
-                .completes_index = completes.index,
-                .operation = @intFromEnum(operation),
-                .write_count = 0,
-                .dispatch_count = 0,
-                .entry_flags = flags,
-            };
-            wal.entry_prepare(&hdr, "", "", null, buf);
-            assert(!wal.prepared.?.worker);
-            return wal.entry_write(buf);
         }
 
         /// Append the entry that says how the run of a dispatch ended

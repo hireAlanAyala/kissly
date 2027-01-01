@@ -118,7 +118,7 @@ const Tx = struct {
         /// 2: neither the operation the run named nor its failure
         /// operation committed.
         dead_dispatch,
-        /// 3: the run named nothing.
+        /// 3: the run named nothing. Of an older server's log, as 2 is.
         run_named_none,
         /// 4: the worker's failure operation committed.
         completion_failure,
@@ -563,25 +563,18 @@ fn dispatch_end(env: *Env, kind: Tx.Kind) !void {
     if (env.wal.disabled) return;
     const completes = env.pending[env.prng.index(env.pending[0..env.pending_len])];
     const op = env.wal.op;
-    // As a server of version 4 wrote it, which this log's writes no
-    // longer do: on a file that takes writes.
-    if (kind == .dead_dispatch and env.log_broken) return;
-    switch (kind) {
-        .dead_dispatch => wt.append_dead_dispatch(
-            &env.wal,
-            .fuzz_worker,
-            env.clock_s,
-            .{ .op = completes, .index = 0 },
-        ),
-        .run_named_none => assert(env.wal.append_dispatch_end(
-            .fuzz_worker,
-            env.clock_s,
-            .{ .op = completes, .index = 0 },
-            .run_named_none,
-            &env.scratch,
-        )),
+    // As an older server wrote it, which this log's writes no longer
+    // do: on a file that takes writes.
+    if (env.log_broken) return;
+    const end: wt.DispatchEnd = switch (kind) {
+        .dead_dispatch => .dead_dispatch,
+        .run_named_none => .run_named_none,
         else => unreachable,
-    }
+    };
+    wt.append_dispatch_end(&env.wal, end, .fuzz_worker, env.clock_s, .{
+        .op = completes,
+        .index = 0,
+    });
     try env.txs.append(.{
         .txid = 0,
         .op = op,

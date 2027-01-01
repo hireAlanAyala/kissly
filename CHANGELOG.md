@@ -6,6 +6,42 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+
+  **Breaking: a worker must name an action when it is done.** That action is where you tell the
+  person that it worked or did not, and where you write in the database that it finished.
+
+  - The build refuses a worker that names no action (`worker_names_no_action`).
+  - A run that returns without naming one has failed. Its `// failed` action runs, with
+    `ended: "threw"` and the reason "returned without naming an action". It used to count as
+    done, and nothing ran. The outside work may have been done all the same.
+  - What to add: an action for each way the worker can end, "nothing to do" among them, and its
+    call before that `return`.
+
+    ```ts
+    if (!person) return action.reminder_not_wanted(ctx.id, {});
+    await mail.send({ to: person.email, key: ctx.data.key, signal: ctx.signal });
+    action.reminder_sent(ctx.id, {});
+    ```
+
+    ```ts
+    // [prefetch] .reminder_sent
+    export function prefetch(ctx: PrefetchContext, db: PrefetchDb) { return {}; }
+
+    // [handle] .reminder_sent
+    export function handle(ctx: HandleContext, db: WriteDb) {
+      db.execute("UPDATE reminders SET state = 'sent' WHERE id = ?1", [ctx.id], { rows: 1 });
+      return "ok";
+    }
+    ```
+
+    In Zig the call is `t.action.reminder_sent(ctx.id, .{});`.
+  - A failure action that asks for the worker again by itself can send a second mail. Save the
+    key in the row, and count the tries (`docs/guide/workers.md`).
+  - In Rust `Named::none()` is gone: a worker returns what an action makes.
+  - The adapter kit holds every language to it (`says-worker`).
+  - Log entries of runs that named none, written before this, are still read.
+
 - [#263](https://github.com/hireAlanAyala/kissly/pull/263)
 
   A project whose actions are all in Rust builds and is served: `kissly build`, `create`,

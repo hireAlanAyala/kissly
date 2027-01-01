@@ -24,9 +24,9 @@ index is rebuilt from WAL on recovery.
 hidden state and hide failures (the owner, 2026-12-13: "We will remove
 the automatic retries"). A dispatch in the pending index is `pending`,
 then `running`, then `ended` with exactly one end: it named an
-operation, it named none, or it failed (`threw`, `no_answer`,
-`operation_failed`). The end is never set back to `pending`
-(`PendingDispatch.end_set`; `run_again` is gone), and is written to
+operation, or it failed (`threw`, `no_answer`, `operation_failed`). A
+run that returned and named none has failed (`threw`). The end is never
+set back to `pending` (`PendingDispatch.end_set`; `run_again` is gone), and is written to
 the log as it is set (entry 5, `run_ended`). The server submits the
 one operation the end calls for, and, when a named operation does not
 commit, the failure operation after it, given what was named. Only
@@ -267,12 +267,13 @@ runs after a named one whose record a machine failure lost.
 orphans via schema-level checks. See `decision-wal-dispatch-crash.md`.
 
 **`entry_flags` as parallel discriminator.** The WAL header uses
-`entry_flags` alongside `operation`: `normal`; three kinds that
-resolve a dispatch, `completion` (the named operation committed),
-`run_named_none` (the run named none) and `completion_failure` (the
-failure operation committed); and `run_ended`, which resolves none and
-says how a run ended. `dead_dispatch` (neither the named nor the
-failure operation committed) is read, and no longer written. One
+`entry_flags` alongside `operation`: `normal`; two kinds that
+resolve a dispatch, `completion` (the named operation committed) and
+`completion_failure` (the failure operation committed); and
+`run_ended`, which resolves none and says how a run ended. Two more
+resolve a dispatch, and are read and no longer written: `dead_dispatch`
+(neither the named nor the failure operation committed) and
+`run_named_none` (the run named none, a failure since 2027-01-01). One
 operation can be a request, a named result and a failure operation,
 and the log is the one record of who caused what, so the entry says
 which road it came by. The kinds are part of the log's format: kinds 3

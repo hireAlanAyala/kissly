@@ -2024,6 +2024,7 @@ pub fn operations_check(
     // cron's phases are written, and how many crons, is `cron_check`'s;
     // what a worker may name, `worker_targets_check`'s.
     annotation_binding.phases_check(diagnostics, annotations, targets);
+    annotation_binding.worker_names_check(diagnostics, annotations, targets);
     annotation_binding.worker_targets_check(diagnostics, annotations, targets);
     cron_check(diagnostics, annotations);
     annotation_size.workers_check(diagnostics, annotations, targets);
