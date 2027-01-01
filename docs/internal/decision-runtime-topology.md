@@ -78,12 +78,23 @@ trip is the mutation turn (`decision-mutation-turn.md`).
 
 ## Not done, each with its trigger
 
-- **`pipeline_slots_max` (4) was measured on 2026-12-05 and 2026-12-06**
-  with the TypeScript sidecar across 1 to 32 slots
-  (`concurrency-findings.md`): two slots reach the ceiling, four and
-  eight are within 2% of two, sixteen and more raise the slowest
-  percentile of mixed traffic. Nothing there argues for changing the
-  default. Open: the upper bound, and other hardware (`docs/plans/todo.md`).
+- **More than 8 requests in flight.** The default went from 4 to 8 on
+  2026-12-31 (`build_project.pipeline_slots_default`). On 2026-12-05 and
+  2026-12-06 two, four and eight slots were within 2% of each other
+  (`concurrency-findings.md`), because every answer then cost a call
+  into Linux of its own. With the answers of a look leaving together
+  (`decision-answers-together.md`) more in flight means larger groups:
+  measured on a rented machine with two processors, 64 connections, five
+  rounds in turn, 4 against 8: pages 26,287 to 28,221 a second (+7%),
+  nine pages to a save 21,948 and 2,439 to 23,747 and 2,639 (+8%), the
+  slowest 1% of those saves 8.6 ms with both. Saves alone do not change
+  with the count, since a save that waits holds no slot: 2, 4, 8 and 16
+  in flight gave 15,169, 15,506, 15,194 and 15,423 a second, the spread
+  of four builds. Memory: 47.5 to 52.3 MB.
+  16 adds 2% to the pages of that mix (26,258 against 25,768 in the same
+  rounds), and a save among them then waits 15 ms, not 2: its CALL
+  stands behind the pages' at Node. Trigger: a save's CALL goes before
+  the pages waiting there.
 - **More than one sidecar runtime at once** (a supervisor for several
   runtime configurations, a version handshake per runtime). Trigger: a
   second language adapter that is used.

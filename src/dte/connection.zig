@@ -52,13 +52,18 @@ pub fn ConnectionType(
             pack,
         };
 
-        /// What became of a response within the call that started its
-        /// send (`set_response`). The server is never called back from
-        /// inside its own call: when the send ended at once, the call
-        /// says what a callback would have, and the server acts on it
-        /// when the call returns. The callbacks (`on_ready_fn`,
+        /// What became of a file's response within the call that started
+        /// its send (`file.respond`). The server is never called back
+        /// from inside its own call: when the send ended at once, the
+        /// call says what a callback would have, and the server acts on
+        /// it when the call returns. The callbacks (`on_ready_fn`,
         /// `on_close_fn`, `on_stream_sent_fn`) are called only from the
         /// completion of a receive or a send.
+        ///
+        /// A file's alone. An answer (`set_response`) and a stream's
+        /// part are never sent within the call: their send is queued on
+        /// the ring, and its completion says how it ended
+        /// (`send_queue`).
         pub const Responded = enum {
             /// Not all sent yet: the send's completion calls back.
             pending,
@@ -71,11 +76,6 @@ pub fn ConnectionType(
             /// Sent, and the connection is receiving again.
             receiving,
         };
-
-        /// As `Responded`, for a stream's part: `sent` when all of it
-        /// was sent within the call, and `on_stream_sent_fn` is not
-        /// called for it.
-        pub const Sent = enum { pending, sent };
 
         /// Who is told what a send's end did: the caller of the call
         /// that started it, by its result, or the server by a callback,
@@ -175,8 +175,8 @@ pub fn ConnectionType(
         /// `Streams.send_end`). Not called for a send a stream's end
         /// cut short: the stream is closed then, and `on_close_fn` says
         /// so when the connection is free. Called from the send's
-        /// completion only: a send that ended within the call that
-        /// started it is that call's result (`Sent`).
+        /// completion, and no send of a stream ends any other way
+        /// (`send_queue`).
         on_stream_sent_fn: *const fn (*anyopaque, *Connection) void,
         context: *anyopaque,
 
@@ -241,9 +241,12 @@ pub fn ConnectionType(
         // Used to shift leftover bytes for keep-alive pipelining.
         request_consumed: u32,
 
-        /// What the response being sent asks of the connection
-        /// (`set_response`): its own wish, read with the request's
-        /// (`closes_after_response`). Of no meaning outside `.sending`.
+        /// What becomes of the connection once the response being sent
+        /// is: decided once, when its header is written
+        /// (`after_decide`), and only read when its send ends
+        /// (`send_complete`). The header said it, so nothing that
+        /// changes in between (a stop asked) may change it. Of no
+        /// meaning outside `.sending` and `.sending_file`.
         response_after: http_response.After,
 
         /// The request read, parsed once (`try_parse_request`): which
@@ -387,6 +390,10 @@ pub fn ConnectionType(
                     assert(conn.send_start + conn.send_len <= conn.send_buffer().len);
                     assert(conn.send_pos <= conn.send_len);
                     assert(conn.recv_completion.operation == .none);
+                    // Its send is the ring's from the call that placed
+                    // the answer to the completion that ends it
+                    // (`send_queue`): never answered and idle.
+                    assert(conn.send_completion.operation == .send);
                 },
                 .sending_file => file.invariants(conn),
                 .refusing => refusal_of.invariants(conn),
@@ -423,6 +430,8 @@ pub fn ConnectionType(
             assert(conn.send_start + conn.send_len <= conn.send_buf.len);
             if (conn.send_len > 0) {
                 assert(conn.send_pos < conn.send_len);
+                // As an answer's (`send_queue`).
+                assert(conn.send_completion.operation == .send);
             } else {
                 assert(conn.send_len == 0);
                 assert(conn.send_pos == 0);
@@ -543,16 +552,20 @@ pub fn ConnectionType(
             return conn.request.?.client;
         }
 
-        /// Place an encoded HTTP response and send immediately.
-        /// TB pattern: don't wait for tick to flush — send now. What
-        /// became of it within this call is the result (`Responded`):
-        /// no callback is called from here.
+        /// Place an encoded HTTP response and queue its send on the
+        /// ring (`send_queue`). Nothing of it is sent within this call,
+        /// and no callback is called from here: the send's completion
+        /// says how it ended (`send_callback`), to the server by
+        /// `on_ready_fn` or `on_close_fn`. Ours, not TigerBeetle's,
+        /// which sends at once: the answers found in one look leave in
+        /// one entry into the kernel
+        /// (`docs/internal/decision-answers-together.md`).
         ///
         /// `after` is the response's own wish for the
-        /// connection; the request has one too (`http.Request.close`).
-        /// They are combined here and nowhere else
-        /// (`closes_after_response`): the connection is closed after the
-        /// response when either asks, and a response written to be kept
+        /// connection; the request has one too (`http.Request.close`),
+        /// and so has a server that stops. They are combined once
+        /// (`after_decide`): the connection is closed after the
+        /// response when any asks, and a response written to be kept
         /// is made to say `Connection: close` first, so that the header
         /// sent is what the server does.
         pub fn set_response(
@@ -560,26 +573,25 @@ pub fn ConnectionType(
             offset: u32,
             len: u32,
             after: http_response.After,
-        ) Responded {
+        ) void {
             assert(conn.state == .ready);
             assert(len > 0);
-            conn.response_after = after;
             const response: http_response.Response = .{
                 .offset = offset,
                 .len = len,
                 .after = after,
             };
-            const sent = if (after == .keep and conn.closes_after_response())
+            const decided = conn.after_decide(after);
+            const sent = if (after == .keep and decided == .close)
                 http_response.close_instead(conn.send_buffer_own(), response)
             else
                 response;
+            conn.response_after = decided;
             conn.send_start = sent.offset;
             conn.send_len = sent.len;
             conn.send_pos = 0;
             conn.state = .sending;
-            if (conn.send_now_all()) return conn.send_complete(.caller);
-            conn.send_rest();
-            return .pending;
+            conn.send_queue();
         }
 
         /// Place a response encoded into a large buffer the connection
@@ -591,22 +603,38 @@ pub fn ConnectionType(
             offset: u32,
             len: u32,
             after: http_response.After,
-        ) Responded {
+        ) void {
             assert(conn.state == .ready);
             assert(conn.send_buf_large == null);
             assert(conn.response_pool.held(buffer));
             conn.send_buf_large = buffer;
-            return conn.set_response(offset, len, after);
+            conn.set_response(offset, len, after);
+            // It comes back when the IO next runs, if the client reads
+            // at once: an answer that finds no buffer waits that long.
+            conn.response_pool.send_queued(buffer, conn.io.passes);
         }
 
-        /// Whether the connection is closed once the response being
-        /// sent is: the response asks it (an event, a failure page), or
-        /// the request did (`Connection: close`, or HTTP/1.0 without
-        /// `Connection: keep-alive`). The one place the two are
-        /// combined.
-        fn closes_after_response(conn: *const Connection) bool {
-            if (conn.bounds.stopping) return true;
-            return conn.response_after == .close or conn.request.?.close;
+        /// What becomes of the connection once the response about to
+        /// be written is sent: closed when the response asks it (an
+        /// event, a failure page), when the request did
+        /// (`Connection: close`, or HTTP/1.0 without
+        /// `Connection: keep-alive`), or when the server stops. The one
+        /// place the three are combined, and it is asked once for a
+        /// response, by whoever writes its `Connection` header: the
+        /// answer is that header and `response_after`, the same. A
+        /// client told keep-alive may write its next request the moment
+        /// it has the answer. Were this asked again when the send ends,
+        /// a stop begun in between would close on that request, which
+        /// nobody read: a proxy answers 502 for it.
+        pub fn after_decide(
+            conn: *const Connection,
+            wish: http_response.After,
+        ) http_response.After {
+            assert(conn.state == .ready);
+            if (wish == .close) return .close;
+            if (conn.request.?.close) return .close;
+            if (conn.bounds.stopping) return .close;
+            return .keep;
         }
 
         /// As `send_buffer`, to write: the response's headers, before
@@ -634,16 +662,17 @@ pub fn ConnectionType(
             conn.response_pool.release(buffer);
         }
 
-        /// The fast path of a send. TB pattern: try a synchronous,
-        /// non-blocking send first, and fall back to an asynchronous
-        /// one (`send_rest`) only if the socket would block: no kernel
-        /// round trip for a response that fits the socket's buffer.
-        /// Whether every byte was sent.
+        /// What the socket takes at once of a send the ring gave back
+        /// in part (`send_callback`): a synchronous, non-blocking send,
+        /// TigerBeetle's fast path. Never an answer's first bytes
+        /// (`send_queue`). Whether every byte was sent.
         fn send_now_all(conn: *Connection) bool {
             assert(conn.state == .sending or conn.state == .streaming or
                 conn.state == .ending);
             assert(conn.send_pos < conn.send_len);
             assert(conn.send_completion.operation == .none);
+            // Pair with `send_queue`: the first bytes went by the ring.
+            assert(conn.send_pos > 0);
 
             const send_buf = conn.send_buffer();
             while (conn.send_pos < conn.send_len) {
@@ -657,8 +686,24 @@ pub fn ConnectionType(
             return conn.send_pos == conn.send_len;
         }
 
-        /// The slow path: an asynchronous send of the bytes not sent
-        /// yet. Its completion is `send_callback`.
+        /// Queue the first send of an answer or of a stream's part on
+        /// the ring. The connection owns it until `send_callback`: its
+        /// buffer is not written, its large buffer not given back, and
+        /// it is neither closed nor answered again before then (`close`
+        /// and `send_buffer_release` assert it). The loop submits what
+        /// a look or a tick queued when the server returns to it
+        /// (`IO.submit_queued`), so the sends queued together enter the kernel
+        /// together and none waits for another.
+        fn send_queue(conn: *Connection) void {
+            assert(conn.state == .sending or conn.state == .streaming or
+                conn.state == .ending);
+            assert(conn.send_pos == 0);
+            conn.send_rest();
+            assert(conn.send_completion.operation == .send);
+        }
+
+        /// An asynchronous send of the bytes not sent yet. Its
+        /// completion is `send_callback`.
         fn send_rest(conn: *Connection) void {
             assert(conn.send_pos < conn.send_len);
             assert(conn.send_completion.operation == .none);
@@ -671,7 +716,7 @@ pub fn ConnectionType(
 
         /// Every byte of a stream's part is sent (a stream's, or an
         /// ending connection's).
-        fn stream_send_done(conn: *Connection, told: Told) void {
+        fn stream_send_done(conn: *Connection) void {
             assert(conn.send_pos == conn.send_len);
             assert(conn.send_completion.operation == .none);
             conn.send_start = 0;
@@ -679,10 +724,7 @@ pub fn ConnectionType(
             conn.send_pos = 0;
             switch (conn.state) {
                 // No send in progress: the stream's next may start.
-                .streaming => switch (told) {
-                    .callback => conn.on_stream_sent_fn(conn.context, conn),
-                    .caller => {},
-                },
+                .streaming => conn.on_stream_sent_fn(conn.context, conn),
                 // The send it was ended during is over: the chunk now.
                 // Or the chunk is sent: the stream ended cleanly.
                 .ending => {
@@ -691,10 +733,6 @@ pub fn ConnectionType(
                         conn.ending_chunk_send();
                     } else {
                         log.debug("stream: ended with its terminating chunk fd={d}", .{conn.fd});
-                        // Told to its caller: nothing is freed within
-                        // the call, the receive being in the kernel's
-                        // hands (`terminate`).
-                        if (told == .caller) assert(conn.recv_completion.operation == .recv);
                         conn.terminate();
                     }
                 },
@@ -711,10 +749,11 @@ pub fn ConnectionType(
         }
 
         /// A response is fully sent: close, or go on to the next
-        /// request. Shared by the fast path (`told` the caller, by the
-        /// result) and the send's completion (`told` the server, by a
-        /// callback). A file's too (`connection_files.zig`), which is
-        /// why it and `Told` are `pub`.
+        /// request. An answer's ends in its send's completion alone
+        /// (`told` the server, by a callback). A file's may end within
+        /// the call that started it (`told` the caller, by the result:
+        /// `connection_files.zig`), which is why it and `Told` are
+        /// `pub`.
         pub fn send_complete(conn: *Connection, told: Told) Responded {
             assert(conn.state == .sending or conn.state == .sending_file);
             assert(conn.send_pos == conn.send_len);
@@ -722,7 +761,8 @@ pub fn ConnectionType(
             // Before either branch: the next pipelined request may be
             // dispatched below, and its large page may want this one.
             conn.send_buffer_release();
-            if (conn.closes_after_response()) {
+            // Decided when the header was written, not now.
+            if (conn.response_after == .close) {
                 conn.close(told);
                 return .closed;
             }
@@ -777,6 +817,9 @@ pub fn ConnectionType(
             assert(conn.fd > 0);
             assert(conn.send_completion.operation == .none);
             defer if (constants.verify) conn.invariants();
+            // The IO has run on this send: whoever waited for its large
+            // buffer to come back has it next, or waits no more.
+            if (conn.send_buf_large) |buffer| conn.response_pool.send_returned(buffer);
 
             switch (conn.state) {
                 .sending, .streaming, .ending => {},
@@ -813,7 +856,7 @@ pub fn ConnectionType(
             }
             switch (conn.state) {
                 .sending => _ = conn.send_complete(.callback),
-                .streaming, .ending => conn.stream_send_done(.callback),
+                .streaming, .ending => conn.stream_send_done(),
                 else => unreachable,
             }
         }
@@ -842,15 +885,15 @@ pub fn ConnectionType(
         /// the connection open: `.streaming`. The request's bytes stay in
         /// the receive buffer for the stream's whole life.
         /// `set_cookie_header` is the cookie the server gives, if any.
-        /// The result, or `on_stream_sent_fn`, says when the answer is
-        /// sent. Nothing came after the request: the server closed one
-        /// that did (`close_unanswered`). The server writes before it
+        /// `on_stream_sent_fn` says when the answer is sent. Nothing
+        /// came after the request: the server closed one that did
+        /// (`close_unanswered`). The server writes before it
         /// lets go of the slot the page is in, and sends after.
         pub fn stream_open_written(
             conn: *Connection,
             event_len: usize,
             set_cookie_header: ?[]const u8,
-        ) Sent {
+        ) void {
             assert(conn.state == .ready);
             assert(conn.request.?.client == .engine_stream);
             assert(event_len <= http_response.stream_event_max);
@@ -876,26 +919,26 @@ pub fn ConnectionType(
                 @ptrCast(conn),
                 recv_callback,
             );
-            return conn.stream_send(encoded);
+            conn.stream_send(encoded);
         }
 
         /// Send the event the server wrote at `sse.stream_event_offset`
         /// (`stream_open_written`) as the stream's next.
-        pub fn stream_event_written(conn: *Connection, event_len: usize) Sent {
+        pub fn stream_event_written(conn: *Connection, event_len: usize) void {
             assert(conn.state == .streaming);
             assert(!conn.stream_sending());
             assert(event_len <= http_response.stream_event_max);
-            return conn.stream_send(sse.stream_event_frame(&conn.send_buf, event_len));
+            conn.stream_send(sse.stream_event_frame(&conn.send_buf, event_len));
         }
 
         /// Send the stream a heartbeat: an SSE comment, which the
         /// browser ignores, so that a quiet stream is not cut by a proxy
         /// and a reader that went away is found by the kernel's send
         /// timeout.
-        pub fn stream_heartbeat(conn: *Connection) Sent {
+        pub fn stream_heartbeat(conn: *Connection) void {
             assert(conn.state == .streaming);
             assert(!conn.stream_sending());
-            return conn.stream_send(sse.encode_stream_heartbeat(&conn.send_buf));
+            conn.stream_send(sse.encode_stream_heartbeat(&conn.send_buf));
         }
 
         /// Cut the stream from the server's side, without the terminating
@@ -939,7 +982,7 @@ pub fn ConnectionType(
             assert(!conn.ending_chunk_pending);
             const chunk = sse.stream_end_chunk;
             stdx.copy_disjoint(.exact, u8, conn.send_buf[0..chunk.len], chunk);
-            _ = conn.stream_send(.{ .offset = 0, .len = chunk.len });
+            conn.stream_send(.{ .offset = 0, .len = chunk.len });
         }
 
         /// Refuse the ready stream request, for no place or because its
@@ -1012,7 +1055,7 @@ pub fn ConnectionType(
                 @ptrCast(conn),
                 recv_callback,
             );
-            _ = conn.stream_send(encoded);
+            conn.stream_send(encoded);
         }
 
         /// Whether a send of the stream is in progress.
@@ -1021,11 +1064,9 @@ pub fn ConnectionType(
             return conn.send_len > 0;
         }
 
-        /// Start the send of a stream's part. `.sent`: all of it was
-        /// sent within this call, and what its end does was done
-        /// (`stream_send_done`) but for telling the server, which the
-        /// result does.
-        fn stream_send(conn: *Connection, encoded: sse.StreamBytes) Sent {
+        /// Start the send of a stream's part, through the ring as an
+        /// answer's (`send_queue`): `stream_send_done` is its end.
+        fn stream_send(conn: *Connection, encoded: sse.StreamBytes) void {
             assert(conn.state == .streaming or conn.state == .ending);
             assert(conn.send_len == 0);
             assert(encoded.len > 0);
@@ -1033,12 +1074,7 @@ pub fn ConnectionType(
             conn.send_start = encoded.offset;
             conn.send_len = encoded.len;
             conn.send_pos = 0;
-            if (conn.send_now_all()) {
-                conn.stream_send_done(.caller);
-                return .sent;
-            }
-            conn.send_rest();
-            return .pending;
+            conn.send_queue();
         }
 
         /// End a stream: shut its socket down, both ways, and free the

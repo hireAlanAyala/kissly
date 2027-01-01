@@ -753,6 +753,8 @@ pub fn ServerProcessesType(comptime Server: type) type {
             assert(server.sidecar_bus_wired);
             assert(!server.accepting);
             assert(server.stop == null);
+            // As `tick`: what it queues is the kernel's when it ends.
+            defer server.io.submit_queued();
             // Pair with `sidecar_kill_take`, as in `tick`.
             assert(!server.processes.sidecar_kill_waits());
             // Nothing was dispatched: no slot is in use.

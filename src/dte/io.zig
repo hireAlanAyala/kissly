@@ -51,6 +51,14 @@ pub const IO = struct {
     pub const CallbackFn = *const fn (*anyopaque, i32) void;
 
     inner: InnerIO,
+    /// How often the IO has run: counted when a run begins (`run`,
+    /// `run_for_ns`, `run_once_for_ns`), each of which submits what is
+    /// queued and runs the completions that are there. 64 bits, so
+    /// that it never comes round to an old value. Who queued an
+    /// operation after pass n knows that the kernel had it, and its
+    /// completion ran if it was done at once, when the count is no
+    /// longer n (`ResponsePool.returns_soon`).
+    passes: u64 = 0,
 
     pub fn init() !IO {
         return .{
@@ -621,6 +629,7 @@ pub const IO = struct {
     /// one io_uring_enter() waits for recv/send completions and timeouts
     /// simultaneously. No epoll, no busy-polling.
     pub fn run_for_ns(self: *IO, ns: u64) void {
+        self.passes += 1;
         self.inner.run_for_ns(@intCast(@min(ns, std.math.maxInt(u63)))) catch |err| {
             log.err("io_uring run_for_ns error: {}", .{err});
         };
@@ -629,16 +638,46 @@ pub const IO = struct {
     /// Submit what is queued and run the completions that are ready,
     /// without waiting.
     pub fn run(self: *IO) void {
+        self.passes += 1;
         self.inner.run() catch |err| {
             log.err("io_uring run error: {}", .{err});
         };
     }
 
     /// Wait until completions have run, or for `ns`, whichever is first.
+    /// What their callbacks queued is submitted before it returns, as
+    /// `run` does: an answer made in one is not left for the next wait.
     pub fn run_once_for_ns(self: *IO, ns: u64) void {
         assert(ns > 0);
+        self.passes += 1;
         self.inner.run_once_for_ns(@intCast(@min(ns, std.math.maxInt(u63)))) catch |err| {
             log.err("io_uring run_once_for_ns error: {}", .{err});
+        };
+        self.submit_queued();
+    }
+
+    /// Give the kernel every operation queued since the last entry into
+    /// it, now, in one entry, and run no callback. Nothing when nothing
+    /// is queued.
+    ///
+    /// An answer is not sent by a call of its own: its send is queued
+    /// (`Connection.send_queue`). The server calls this when a tick or
+    /// a look ends (`Server.tick`, `Server.poll`), so the answers found
+    /// together leave together, a lone answer leaves at once, and a
+    /// server that stops right after has given its last answers over.
+    ///
+    /// What a full submission queue gets: the queue has 256 entries and
+    /// each entry into the kernel empties it; an operation that found it
+    /// full waits in a list of the ring's (`unqueued`) and is given an
+    /// entry here, in a second pass. What bounds it: an operation is a
+    /// completion some owner holds, a connection's receive or send
+    /// (`constants.connections_max` of each), a sidecar socket's, so
+    /// no more can wait than there are. Nothing is dropped.
+    ///
+    /// On kqueue, nothing: its operations are tried in the next `run`.
+    pub fn submit_queued(self: *IO) void {
+        self.inner.submit_queued() catch |err| {
+            log.err("io_uring submit error: {}", .{err});
         };
     }
 };
@@ -750,6 +789,338 @@ test "io: a shutdown completes a receive and a send in flight" {
     // End of file, and the send refused (EPIPE): neither waits on.
     try std.testing.expectEqual(@as(?i32, 0), receive.result);
     try std.testing.expectEqual(@as(?i32, -1), send.result);
+}
+
+test "io: submit_queued gives the kernel the sends queued, and runs no completion" {
+    if (builtin.target.os.tag != .linux) return error.SkipZigTest;
+    var test_case: InFlightTest = undefined;
+    try test_case.init();
+    defer test_case.io.deinit();
+    defer posix.close(test_case.client);
+    defer posix.close(test_case.server);
+
+    var send: InFlightTest.Result = .{};
+    var bytes: [8]u8 = undefined;
+    const callback = InFlightTest.Result.callback;
+    test_case.io.send(test_case.server, "answer", &send.completion, &send, callback);
+    // Queued, and not the kernel's: the client has nothing to read.
+    std.time.sleep(20 * std.time.ns_per_ms);
+    try std.testing.expectError(
+        error.WouldBlock,
+        posix.recv(test_case.client, &bytes, posix.MSG.DONTWAIT),
+    );
+
+    test_case.io.submit_queued();
+    // Sent within that entry, the socket having room, and nobody told:
+    // the completion is the next run's.
+    try std.testing.expectEqual(@as(?i32, null), send.result);
+    try std.testing.expectEqual(.send, send.completion.operation);
+    try std.testing.expectEqual(6, try posix.recv(test_case.client, &bytes, 0));
+    try std.testing.expectEqualStrings("answer", bytes[0..6]);
+    // Nothing is queued: it enters nothing, and tells nobody.
+    test_case.io.submit_queued();
+    try std.testing.expectEqual(@as(?i32, null), send.result);
+
+    try test_case.run_until_done(&.{&send});
+    try std.testing.expectEqual(@as(?i32, 6), send.result);
+}
+
+test "io: a submission refused while completions are owed takes them and goes through" {
+    // Linux refuses with EBUSY until the completions it could not post
+    // are taken. Trying again without taking them would be refused
+    // for ever; taking them is what the retry is for, and needs no pause.
+    if (builtin.target.os.tag != .linux) return error.SkipZigTest;
+    var test_case: InFlightTest = undefined;
+    try test_case.init();
+    defer test_case.io.deinit();
+    defer posix.close(test_case.client);
+    defer posix.close(test_case.server);
+
+    const inner = &test_case.io.inner;
+    const callback = InFlightTest.Result.callback;
+    var first: InFlightTest.Result = .{};
+    test_case.io.send(test_case.server, "first.", &first.completion, &first, callback);
+    test_case.io.submit_queued();
+    // Sent, and its completion in the queue, taken by nobody.
+    try std.testing.expectEqual(@as(u32, 1), inner.ring.cq_ready());
+    try std.testing.expectEqual(@as(u32, 1), inner.ios_in_kernel);
+
+    var second: InFlightTest.Result = .{};
+    test_case.io.send(test_case.server, "second", &second.completion, &second, callback);
+    inner.submit_refused_undrained_test = true;
+    inner.submit_retries_max = 3;
+    try inner.submit_queued();
+    inner.submit_refused_undrained_test = false;
+    // The first's completion was taken (not run), the second sent.
+    try std.testing.expectEqual(@as(?i32, null), first.result);
+    try std.testing.expectEqual(@as(u32, 0), inner.ios_queued);
+    try std.testing.expectEqual(@as(u32, 1), inner.ios_in_kernel);
+    var bytes: [12]u8 = undefined;
+    var received: usize = 0;
+    while (received < 12) received += try posix.recv(test_case.client, bytes[received..], 0);
+    try std.testing.expectEqualStrings("first.second", &bytes);
+
+    try test_case.run_until_done(&.{ &first, &second });
+    try std.testing.expectEqual(@as(?i32, 6), first.result);
+    try std.testing.expectEqual(@as(?i32, 6), second.result);
+}
+
+test "io: a submission refused without end stops at the limit, and not before it" {
+    // The limit is the count of pauses (`submit_retries_max`, 5 s of
+    // them on a server; 3 here). At the limit the submission still
+    // goes; one refusal more and the IO gives up, where a server stops.
+    if (builtin.target.os.tag != .linux) return error.SkipZigTest;
+    var test_case: InFlightTest = undefined;
+    try test_case.init();
+    defer test_case.io.deinit();
+    defer posix.close(test_case.client);
+    defer posix.close(test_case.server);
+
+    const inner = &test_case.io.inner;
+    const callback = InFlightTest.Result.callback;
+    var send: InFlightTest.Result = .{};
+    var bytes: [8]u8 = undefined;
+    inner.submit_retries_max = 3;
+
+    test_case.io.send(test_case.server, "answer", &send.completion, &send, callback);
+    inner.submit_faults_test = 100;
+    try std.testing.expectError(error.SubmissionRefused, inner.submit_queued());
+    // Three pauses, and the fourth refusal ended it.
+    try std.testing.expectEqual(@as(u32, 96), inner.submit_faults_test);
+    try std.testing.expectEqual(@as(u32, 1), inner.ios_queued);
+    try std.testing.expectError(
+        error.WouldBlock,
+        posix.recv(test_case.client, &bytes, posix.MSG.DONTWAIT),
+    );
+
+    // Exactly as many refusals as the limit: it goes.
+    inner.submit_faults_test = 3;
+    try inner.submit_queued();
+    try std.testing.expectEqual(@as(u32, 0), inner.submit_faults_test);
+    try std.testing.expectEqual(@as(u32, 0), inner.ios_queued);
+    try std.testing.expectEqual(6, try posix.recv(test_case.client, &bytes, 0));
+    try test_case.run_until_done(&.{&send});
+    try std.testing.expectEqual(@as(?i32, 6), send.result);
+}
+
+test "io: a send to a client that reads is over after one pass, whichever run it is" {
+    // What a wait for a large buffer rests on (`passes`,
+    // `ResponsePool.returns_soon`): a send given to the kernel with
+    // room in the socket is done in that entry, and the one run that
+    // follows, of any kind, counts one pass and runs its completion.
+    if (builtin.target.os.tag != .linux) return error.SkipZigTest;
+    var test_case: InFlightTest = undefined;
+    try test_case.init();
+    defer test_case.io.deinit();
+    defer posix.close(test_case.client);
+    defer posix.close(test_case.server);
+
+    const io = &test_case.io;
+    const callback = InFlightTest.Result.callback;
+    const Run = enum { run, run_for_ns, run_once_for_ns };
+    for ([_]Run{ .run, .run_for_ns, .run_once_for_ns }) |kind| {
+        var send: InFlightTest.Result = .{};
+        const pass = io.passes;
+        io.send(test_case.server, "answer", &send.completion, &send, callback);
+        io.submit_queued();
+        // Giving it over is no pass, and runs no completion.
+        try std.testing.expectEqual(pass, io.passes);
+        try std.testing.expectEqual(@as(?i32, null), send.result);
+        switch (kind) {
+            .run => io.run(),
+            .run_for_ns => io.run_for_ns(1),
+            .run_once_for_ns => io.run_once_for_ns(1),
+        }
+        try std.testing.expectEqual(pass + 1, io.passes);
+        try std.testing.expectEqual(@as(?i32, 6), send.result);
+        var bytes: [8]u8 = undefined;
+        try std.testing.expectEqual(6, try posix.recv(test_case.client, &bytes, 0));
+    }
+}
+
+test "io: a submission Linux refuses for now is tried again, with nothing in the kernel" {
+    // Nothing is with the kernel: no receive, no timeout. A wait for a
+    // completion would have no end, and the answer would never leave.
+    if (builtin.target.os.tag != .linux) return error.SkipZigTest;
+    var test_case: InFlightTest = undefined;
+    try test_case.init();
+    defer test_case.io.deinit();
+    defer posix.close(test_case.client);
+    defer posix.close(test_case.server);
+
+    var send: InFlightTest.Result = .{};
+    var bytes: [8]u8 = undefined;
+    const callback = InFlightTest.Result.callback;
+    test_case.io.send(test_case.server, "answer", &send.completion, &send, callback);
+    try std.testing.expectEqual(@as(u32, 0), test_case.io.inner.ios_in_kernel);
+    test_case.io.inner.submit_faults_test = 3;
+    test_case.io.submit_queued();
+    try std.testing.expectEqual(@as(u32, 0), test_case.io.inner.submit_faults_test);
+    try std.testing.expectEqual(6, try posix.recv(test_case.client, &bytes, 0));
+    try std.testing.expectEqualStrings("answer", bytes[0..6]);
+
+    // And in a run that waits: its timeout is in the refused submission.
+    var second: InFlightTest.Result = .{};
+    test_case.io.send(test_case.server, "second", &second.completion, &second, callback);
+    test_case.io.inner.submit_faults_test = 3;
+    test_case.io.run_for_ns(1 * std.time.ns_per_ms);
+    try std.testing.expectEqual(@as(u32, 0), test_case.io.inner.submit_faults_test);
+    try test_case.run_until_done(&.{ &send, &second });
+    try std.testing.expectEqual(@as(?i32, 6), send.result);
+    try std.testing.expectEqual(@as(?i32, 6), second.result);
+    try std.testing.expectEqual(6, try posix.recv(test_case.client, &bytes, 0));
+    try std.testing.expectEqualStrings("second", bytes[0..6]);
+}
+
+test "io: submit_queued gives the answer over with many operations in the kernel" {
+    // A busy server: more connections with a receive out than its
+    // slots, its sidecars and any small number a rule could hide
+    // behind. The answer queued then leaves in that entry all the same.
+    if (builtin.target.os.tag != .linux) return error.SkipZigTest;
+    const connections = 128;
+    var test_case: InFlightTest = undefined;
+    try test_case.init();
+    defer test_case.io.deinit();
+    defer posix.close(test_case.client);
+    defer posix.close(test_case.server);
+
+    var pairs: [connections][2]posix.fd_t = undefined;
+    var receives: [connections]InFlightTest.Result = @splat(.{});
+    var received: [connections][8]u8 = undefined;
+    const callback = InFlightTest.Result.callback;
+    for (&pairs, &receives, &received) |*pair, *receive, *bytes| {
+        const made = std.c.socketpair(posix.AF.UNIX, posix.SOCK.STREAM, 0, pair);
+        try std.testing.expectEqual(@as(c_int, 0), made);
+        test_case.io.recv(pair[0], bytes, &receive.completion, receive, callback);
+    }
+    defer for (pairs) |pair| posix.close(pair[0]);
+
+    test_case.io.run();
+    try std.testing.expectEqual(@as(u32, connections), test_case.io.inner.ios_in_kernel);
+
+    var send: InFlightTest.Result = .{};
+    var bytes: [8]u8 = undefined;
+    test_case.io.send(test_case.server, "answer", &send.completion, &send, callback);
+    test_case.io.submit_queued();
+    try std.testing.expectEqual(@as(u32, connections + 1), test_case.io.inner.ios_in_kernel);
+    try std.testing.expectEqual(6, try posix.recv(test_case.client, &bytes, posix.MSG.DONTWAIT));
+    try std.testing.expectEqualStrings("answer", bytes[0..6]);
+
+    // The other ends close: every receive comes back, and none is left.
+    for (pairs) |pair| posix.close(pair[1]);
+    var results: [connections + 1]*const InFlightTest.Result = undefined;
+    for (results[0..connections], &receives) |*result, *receive| result.* = receive;
+    results[connections] = &send;
+    try test_case.run_until_done(&results);
+    try std.testing.expectEqual(@as(?i32, 6), send.result);
+}
+
+test "io: run_once_for_ns leaves nothing its callbacks queued unsubmitted" {
+    if (builtin.target.os.tag != .linux) return error.SkipZigTest;
+    var test_case: InFlightTest = undefined;
+    try test_case.init();
+    defer test_case.io.deinit();
+    defer posix.close(test_case.client);
+    defer posix.close(test_case.server);
+
+    // A connection in small: a request is answered in the callback of
+    // its receive, as a Zig handler's is, and the callback of that
+    // send arms the next receive.
+    const Answerer = struct {
+        io: *IO,
+        fd: posix.fd_t,
+        byte: [1]u8 = undefined,
+        receive: IO.Completion = .{},
+        send: IO.Completion = .{},
+        received: u32 = 0,
+        sent: u32 = 0,
+
+        fn receive_arm(self: *@This()) void {
+            self.io.recv(self.fd, &self.byte, &self.receive, self, on_receive);
+        }
+
+        fn on_receive(context: *anyopaque, result: i32) void {
+            const self: *@This() = @ptrCast(@alignCast(context));
+            assert(result == 1);
+            self.received += 1;
+            self.io.send(self.fd, "answer", &self.send, self, on_send);
+        }
+
+        fn on_send(context: *anyopaque, result: i32) void {
+            const self: *@This() = @ptrCast(@alignCast(context));
+            assert(result == 6);
+            self.sent += 1;
+            self.receive_arm();
+        }
+    };
+    var answerer: Answerer = .{ .io = &test_case.io, .fd = test_case.server };
+    answerer.receive_arm();
+    test_case.io.submit_queued();
+
+    // The request is there before the wait begins. The wait runs the
+    // receive's callback, and the entry that takes its own timeout
+    // back sends the answer and runs that callback too: the receive
+    // armed there is the last thing queued, after the wait's last
+    // entry for itself. It is the kernel's all the same when the wait
+    // returns, and so is anything a callback queues at any point.
+    try std.testing.expectEqual(1, try posix.sendto(test_case.client, "?", 0, null, 0));
+    test_case.io.run_once_for_ns(std.time.ns_per_ms);
+    try std.testing.expectEqual(1, answerer.received);
+    try std.testing.expectEqual(1, answerer.sent);
+    try std.testing.expectEqual(.recv, answerer.receive.operation);
+    const ring = &test_case.io.inner.ring;
+    try std.testing.expectEqual(0, ring.sq.sqe_tail -% ring.sq.sqe_head);
+    try std.testing.expect(test_case.io.inner.unqueued.empty());
+
+    var bytes: [8]u8 = undefined;
+    try std.testing.expectEqual(6, try posix.recv(test_case.client, &bytes, posix.MSG.DONTWAIT));
+    try std.testing.expectEqualStrings("answer", bytes[0..6]);
+
+    // The receive is with the kernel: the next request completes it
+    // with no entry in between to submit it.
+    try std.testing.expectEqual(0, ring.cq_ready());
+    try std.testing.expectEqual(1, try posix.sendto(test_case.client, "?", 0, null, 0));
+    try std.testing.expectEqual(1, ring.cq_ready());
+}
+
+test "io: submit_queued leaves nothing behind a full submission queue" {
+    if (builtin.target.os.tag != .linux) return error.SkipZigTest;
+    // A ring of 2 entries, and 8 sends queued at once: 6 find it full.
+    var io: IO = .{ .inner = try InnerIO.init(2, 0) };
+    defer io.deinit();
+
+    const sends_count = 8;
+    var pairs: [sends_count][2]posix.fd_t = undefined;
+    var results: [sends_count]InFlightTest.Result = undefined;
+    for (&pairs, &results) |*pair, *result| {
+        try std.testing.expectEqual(
+            @as(c_int, 0),
+            std.c.socketpair(posix.AF.UNIX, posix.SOCK.STREAM, 0, pair),
+        );
+        result.* = .{};
+    }
+    defer for (pairs) |pair| for (pair) |fd| posix.close(fd);
+
+    const callback = InFlightTest.Result.callback;
+    for (&pairs, &results, 0..) |*pair, *result, index| {
+        const text: []const u8 = "01234567"[index..][0..1];
+        io.send(pair[0], text, &result.completion, result, callback);
+    }
+    io.submit_queued();
+    // Every one was sent, in the order queued, and nobody told yet.
+    for (&pairs, &results, 0..) |*pair, *result, index| {
+        var byte: [1]u8 = undefined;
+        try std.testing.expectEqual(1, try posix.recv(pair[1], &byte, posix.MSG.DONTWAIT));
+        try std.testing.expectEqual("01234567"[index], byte[0]);
+        try std.testing.expectEqual(@as(?i32, null), result.result);
+    }
+    for (0..200) |_| {
+        for (&results) |*result| {
+            if (result.result == null) break;
+        } else break;
+        io.run_for_ns(std.time.ns_per_ms);
+    } else return error.TestUnexpectedResult;
+    for (&results) |*result| try std.testing.expectEqual(@as(?i32, 1), result.result);
 }
 
 test "io: the receiving side shut down: a receive in flight ends, and the peer is still sent to" {

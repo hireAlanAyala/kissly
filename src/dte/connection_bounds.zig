@@ -203,15 +203,23 @@ pub const Bounds = struct {
     }
 
     /// The server waits to stop (`stop_wait.zig`): every connection that
-    /// holds no byte of a request is let go, once. One with a part of a
-    /// request receives on, within its own bounds.
-    pub fn stop_let_go(bounds: *Bounds, connections: anytype) void {
+    /// holds no byte of a request, and has held none for `grace_ticks`,
+    /// is let go, once. One with a part of a request receives on,
+    /// within its own bounds. The grace is each connection's own, from
+    /// its last answer (or its accept): one told keep-alive before the
+    /// stop, whose answer a slow reader took long after it began, is
+    /// read for as long as any other was.
+    pub fn stop_let_go(bounds: *Bounds, connections: anytype, grace_ticks: u32) void {
         assert(bounds.stopping);
+        assert(grace_ticks > 0);
         for (connections) |*conn| {
             assert(conn.bounds == bounds);
             if (conn.state != .receiving) continue;
             if (conn.bound.ending != .none) continue;
             if (conn.recv_pos > 0) continue;
+            const idle_ticks = bounds.tick -% conn.bound.since_tick;
+            assert(idle_ticks < 1 << 31);
+            if (idle_ticks < grace_ticks) continue;
             let_go(conn, "the server stops");
         }
     }

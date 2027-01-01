@@ -23,6 +23,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 
 const http = @import("http.zig");
+const http_response = @import("http_response.zig");
 const marks = @import("marks.zig");
 const pack_name = @import("pack_name.zig");
 const pack_store = @import("pack_store.zig");
@@ -92,6 +93,7 @@ pub fn ServerPacksFilesType(comptime App: type, comptime Server: type) type {
             assert(object.kind == .public);
             var address_buffer: [pack_store.link_size_max]u8 = undefined;
             const address = server.packs.?.store.link(object, "", &address_buffer);
+            const after = conn.after_decide(.keep);
             const headers = std.fmt.bufPrint(conn.send_buf[0..header_size_max], "HTTP/1.1 " ++
                 "302 Found\r\n" ++
                 "Location: {s}\r\n" ++
@@ -99,13 +101,14 @@ pub fn ServerPacksFilesType(comptime App: type, comptime Server: type) type {
                     redirect_keep_s,
                 }) ++
                 "Content-Length: 0\r\n" ++
-                "{s}\r\n", .{ address, close_line(conn) }) catch unreachable;
-            return Connection.file.respond(conn, @intCast(headers.len), &.{}, .binary);
+                "{s}\r\n", .{ address, close_line(after) }) catch unreachable;
+            return Connection.file.respond(conn, @intCast(headers.len), &.{}, .binary, after);
         }
 
-        /// The connection is kept unless its request asked otherwise.
-        fn close_line(conn: *const Connection) []const u8 {
-            return if (conn.request.?.close) "Connection: close\r\n" else "";
+        /// The header's line for what was decided of the connection
+        /// (`Connection.after_decide`): kept says nothing.
+        fn close_line(after: http_response.After) []const u8 {
+            return if (after == .close) "Connection: close\r\n" else "";
         }
 
         /// A file of the folder, at an address that the folder signed.
@@ -121,6 +124,7 @@ pub fn ServerPacksFilesType(comptime App: type, comptime Server: type) type {
                 });
                 return null;
             };
+            const after = conn.after_decide(.keep);
             var stream = std.io.fixedBufferStream(conn.send_buf[0..header_size_max]);
             const writer = stream.writer();
             writer.print("HTTP/1.1 200 OK\r\n" ++
@@ -135,7 +139,7 @@ pub fn ServerPacksFilesType(comptime App: type, comptime Server: type) type {
                     .public => "public, max-age=604800, immutable",
                     .private => "private, no-store",
                 },
-                close_line(conn),
+                close_line(after),
             }) catch unreachable;
             const download = opened.download();
             if (download.len > 0) {
@@ -147,9 +151,9 @@ pub fn ServerPacksFilesType(comptime App: type, comptime Server: type) type {
             const header_len: u32 = @intCast(stream.pos);
             if (bytes.len == 0 or request.head) {
                 if (bytes.len > 0) std.posix.munmap(bytes);
-                return Connection.file.respond(conn, header_len, &.{}, .binary);
+                return Connection.file.respond(conn, header_len, &.{}, .binary, after);
             }
-            return Connection.file.respond(conn, header_len, bytes, .mapped);
+            return Connection.file.respond(conn, header_len, bytes, .mapped, after);
         }
 
         /// In development, why the picture is not there: the page that says

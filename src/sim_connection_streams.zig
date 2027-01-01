@@ -55,6 +55,8 @@ const Harness = struct {
         const h = try std.testing.allocator.create(Harness);
         errdefer std.testing.allocator.destroy(h);
         h.io = SimIO.init(seed);
+        // No server: the test is the loop, and runs the IO itself.
+        h.io.submit_required = false;
         h.pool = try ResponsePool.init(std.testing.allocator);
         h.conn = Connection.init(
             &h.io,
@@ -101,12 +103,6 @@ const Harness = struct {
         h.sent += 1;
     }
 
-    /// A part sent within the call that started it: the caller is told
-    /// by the result, where a later end is told by `on_stream_sent`.
-    fn told(h: *Harness, sent: Connection.Sent) void {
-        if (sent == .sent) on_stream_sent(@ptrCast(h), &h.conn);
-    }
-
     fn tick(h: *Harness) void {
         h.io.run_for_ns(10 * std.time.ns_per_ms);
         h.conn.invariants();
@@ -136,8 +132,16 @@ const Harness = struct {
         try h.request();
         h.sent = 0;
         h.closed = 0;
-        h.told(h.conn.stream_open_written(h.event_write(page), null));
+        const received_before = h.io.clients[client].recv_len;
+        h.conn.stream_open_written(h.event_write(page), null);
         try std.testing.expectEqual(.streaming, h.conn.state);
+        // Nothing of it is sent within the call: its send is queued,
+        // and nobody is told before its completion
+        // (`Connection.send_queue`).
+        try std.testing.expect(h.conn.stream_sending());
+        try std.testing.expectEqual(.send, h.conn.send_completion.operation);
+        try std.testing.expectEqual(received_before, h.io.clients[client].recv_len);
+        try std.testing.expectEqual(@as(u32, 0), h.sent);
     }
 
     /// Write `page`'s event where the server writes a stream's
@@ -147,7 +151,7 @@ const Harness = struct {
     }
 
     fn event_send(h: *Harness, page: []const u8) void {
-        h.told(h.conn.stream_event_written(h.event_write(page)));
+        h.conn.stream_event_written(h.event_write(page));
     }
 
     fn tick_until_sent(h: *Harness, sent: u32) !void {
@@ -276,7 +280,7 @@ test "stream: the headers, with a cookie, and no length or close" {
 
     try h.request();
     const cookie = "Set-Cookie: __Host-visit_id=abc; Path=/; HttpOnly\r\n";
-    h.told(h.conn.stream_open_written(h.event_write("<p>a</p>"), cookie));
+    h.conn.stream_open_written(h.event_write("<p>a</p>"), cookie);
     try h.tick_until_sent(1);
     const received = h.received();
     const header_end = std.mem.indexOf(u8, received, "\r\n\r\n").? + 4;
@@ -328,7 +332,7 @@ test "stream: a heartbeat is one chunk holding an SSE comment" {
     try h.open("<p>a</p>");
     try h.tick_until_sent(1);
     const before = h.received().len;
-    h.told(h.conn.stream_heartbeat());
+    h.conn.stream_heartbeat();
     try h.tick_until_sent(2);
     const heartbeat = h.received()[before..];
     try expect_one_chunk(heartbeat, ":\n\n");
@@ -660,7 +664,7 @@ fn random_stream(h: *Harness, prng: *PRNG, expected: []u8) !void {
                     h.event_send(page);
                 } else {
                     expected_len = append_stream_bytes(expected, expected_len, "3\r\n:\n\n\r\n");
-                    h.told(h.conn.stream_heartbeat());
+                    h.conn.stream_heartbeat();
                 }
                 sends += 1;
             },
