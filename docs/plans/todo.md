@@ -925,8 +925,11 @@ would break a promise.
 - [ ] The middle ones: `db` by its place and not its name, a list of values in a constant,
   Rust's file layout, `render` in a file of its own, markup that is joined.
 - [ ] The messages that stay each say which promise is at stake.
-- [ ] OWNER: SQL in a constant of the same file, or joined from written-out pieces. Refused
-  in TypeScript since 2026-12-22, taken in Zig. It is still known to the build.
+- SQL in a constant stays refused in TypeScript (as ruled 2026-12-22). The owner, 2027-01-01:
+  "I'm afraid of allowing the constant because that would create extra work on all the
+  scanning ... Are we opening ourselves up to bugs from our compiler?" The build would have
+  to trace a name back, and one traced wrongly checks another SQL than the one that runs.
+  Looked at again only if the server itself refuses SQL the build did not read.
 - [ ] To settle with the advisers: whether a catch-all in `render` answers a status (Rust
   says yes, the others no), and whether `db` may be handed to a helper in every language.
 - [ ] Rust: a row's type from another file, signals lent with `&`, a list in `html!`, any
