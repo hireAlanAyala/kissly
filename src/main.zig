@@ -386,7 +386,9 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     if (sidecar_supervised(opts)) {
         // Before anything is opened: it changes nothing, and is said once.
         const words = std.io.getStdErr().writer();
-        if (start_refusal.handlers_write(words) catch true) return error.StartRefused;
+        var actions_buffer: [std.fs.max_path_bytes]u8 = undefined;
+        const actions = actions_program_path(&actions_buffer) catch return error.StartRefused;
+        if (start_refusal.handlers_write(words, actions) catch true) return error.StartRefused;
     }
     const secret_key = auth.Key.init(try validate_config_opts(opts));
     const failures_max = try failures_max_of(&opts);
@@ -637,10 +639,16 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
     var os: supervisor.OS = .{};
     if (sidecar_supervised(opts)) {
         const shm_bus = &server.shm_bus;
-        const argv = server_processes.command_typescript ++ [_][]const u8{
+        const argv_typescript = server_processes.command_typescript ++ [_][]const u8{
             shm_bus.shm_name[0..shm_bus.shm_name_len],
             sidecar_path.?,
         };
+        // The project's Zig actions: a program that reads where the server
+        // is from its environment alone.
+        var actions_buffer: [std.fs.max_path_bytes]u8 = undefined;
+        const actions = try actions_program_path(&actions_buffer);
+        const argv_zig = [_][]const u8{ actions orelse "", "serve" };
+        const argv: []const []const u8 = if (actions != null) &argv_zig else &argv_typescript;
         var env_requests = try sidecar_env_init(allocator, &server, sidecar_path.?, .requests);
         defer env_requests.deinit();
 
@@ -650,7 +658,7 @@ pub fn server_run(allocator: std.mem.Allocator, opts: ServerOptions) !void {
         var sup = try Supervisor.init(
             allocator,
             &os,
-            &argv,
+            argv,
             &env_requests,
             &env_workers,
             App.sidecar_count,
@@ -992,6 +1000,16 @@ fn sidecar_env_init(
     // (`debugSay`, shm_client.ts).
     if (log_level_runtime == .debug) try env.put("FRAMEWORK_LOG", "debug");
     return env;
+}
+
+/// The program of the project's actions, when they are Zig: built beside
+/// this one (`build_actions.zig`), and looked for there, so that a copy of
+/// the two works wherever it is put. Null for a project in TypeScript.
+fn actions_program_path(buffer: *[std.fs.max_path_bytes]u8) !?[]const u8 {
+    if (!build_options.actions_program) return null;
+    var folder_buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const folder = try std.fs.selfExeDirPath(&folder_buffer);
+    return try std.fmt.bufPrint(buffer, "{s}/actions", .{folder});
 }
 
 /// Whether the server starts the processes that run the project's

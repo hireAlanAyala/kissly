@@ -25,6 +25,8 @@ pub const Name = enum {
     /// Two flags that are given together, or not at all.
     flags_apart,
     language_missing,
+    /// A command that does not work yet for a project in this language.
+    language_unready,
 
     // The project, and the machine it is built on.
     project_missing,

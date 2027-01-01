@@ -165,6 +165,7 @@ pub fn main() !u8 {
     }
     try command_check(gpa);
     project_enter();
+    if (command_zig_unready(gpa)) return 1;
     try server_forward(gpa);
     if (try check_arguments(gpa)) |check| {
         defer gpa.free(check.tests);
@@ -243,6 +244,51 @@ fn project_enter() void {
     assert(argv.len >= 2); // `command_check`.
     if (std.mem.eql(u8, std.mem.span(argv[1]), "new")) return;
     _ = project_root.enter();
+}
+
+/// The commands that run a project's actions in a way its Zig program does
+/// not do yet.
+const commands_zig_unready = [_][]const u8{ "check", "repl", "replay", "benchmark" };
+
+/// Whether the command is one of those, in a project of Zig: then that is
+/// said. Its help is printed as for any project.
+fn command_zig_unready(gpa: std.mem.Allocator) bool {
+    const argv = std.os.argv;
+    const name = std.mem.span(argv[1]);
+    for (commands_zig_unready) |command| {
+        if (std.mem.eql(u8, name, command)) break;
+    } else return false;
+    for (argv[2..]) |argument| {
+        if (std.mem.eql(u8, std.mem.span(argument), "--help")) return false;
+        if (std.mem.eql(u8, std.mem.span(argument), "-h")) return false;
+    }
+    if (!path_exists(project_root.settings_name)) return false;
+    if (!actions_zig(gpa)) return false;
+    command_error.write(stderr, .language_unready, "`kissly {s}` does not work for actions " ++
+        "written in Zig yet\n" ++
+        "  = why: Zig is new here, and not official: `kissly dev`, `build` and `start` are " ++
+        "what it has\n" ++
+        "  = help: a project in TypeScript has every command: `kissly new --ts my-app`\n", .{
+        name,
+    }) catch {};
+    return true;
+}
+
+/// Whether the project's actions are Zig: a `.zig` file is in src/. With
+/// TypeScript beside it the scan refuses the project
+/// (`annotation_placement.zig`). A folder that cannot be read is the
+/// scan's to say.
+fn actions_zig(gpa: std.mem.Allocator) bool {
+    var dir = std.fs.cwd().openDir(actions_dir, .{ .iterate = true }) catch return false;
+    defer dir.close();
+
+    var walker = dir.walk(gpa) catch return false;
+    defer walker.deinit();
+
+    while (walker.next() catch return false) |entry| {
+        if (entry.kind == .file and std.mem.endsWith(u8, entry.basename, ".zig")) return true;
+    }
+    return false;
 }
 
 /// What is asked before a command is read: `help`, a command that does
@@ -832,6 +878,7 @@ fn cmd_build(gpa: std.mem.Allocator, args: BuildArgs) !void {
     const digest = manifest_digest() orelse return error.ManifestInvalid;
     try std.fs.cwd().writeFile(.{ .sub_path = server_digest_path, .data = &digest });
     try stdout.print("built {s} ({})\n", .{ server_release_path, try manifest_counts(gpa) });
+    if (actions_zig(gpa)) return;
     stderr.writeAll("note: the build does not check types: `npx tsc --noEmit` does\n") catch {};
 }
 
@@ -878,18 +925,22 @@ fn project_generate(
     errdefer if (options.held == null) lock.release();
 
     try ensure_guide(std.fs.cwd());
-    try packages_ready(gpa);
+    // Zig actions need no Node.js, and no package of npm's.
+    const zig = actions_zig(gpa);
+    if (!zig) try packages_ready(gpa);
     if (options.audit_path) |audit_path| {
         try std.fs.cwd().makePath(std.fs.path.dirname(audit_path).?);
     }
 
-    const generated = try Generated.init(allocator, options.into, options.development);
+    const generated = try Generated.init(allocator, options.into, .{
+        .development = options.development,
+        .zig = zig,
+    });
     // Step 1: Run the annotation scanner (linked in-process — no subprocess).
     scanner.scan(allocator, .{
         .scan_dir = actions_dir ++ "/",
-        // Until the server starts the program of a project's Zig actions,
-        // what Zig a project holds is compiled into its server, as before.
-        .zig = .server,
+        .zig = if (zig) .process else .server,
+        .actions_zig_path = if (zig) generated.actions_table else null,
         .manifest_path = generated.manifest,
         .registry_path = registry_path,
         .registry_check = options.registry_check,
@@ -906,8 +957,9 @@ fn project_generate(
         else => return err,
     };
 
-    // Step 2: the module that binds the handlers.
-    try codegen_run(allocator, &generated);
+    // Step 2: the module that binds the handlers. Zig's is the table the
+    // scan wrote.
+    if (!zig) try codegen_run(allocator, &generated);
 
     // Step 3: the copy of the handlers the scan made, put in place of
     // the one that ran, now that the module importing it is written.
@@ -922,11 +974,17 @@ const Generated = struct {
     project_file: []const u8,
     handlers: []const u8,
     operations: []const u8,
+    /// Of a project of Zig alone: the table its program is compiled with.
+    actions_table: []const u8,
     client: ClientOptions,
 
     const ClientOptions = @typeInfo(@FieldType(scanner.ScanOptions, "client")).optional.child;
 
-    fn init(arena: std.mem.Allocator, into: []const u8, development: bool) !Generated {
+    fn init(
+        arena: std.mem.Allocator,
+        into: []const u8,
+        options: struct { development: bool, zig: bool },
+    ) !Generated {
         assert(!std.fs.path.isAbsolute(into));
         assert(std.mem.startsWith(u8, into, build_dir));
         const join = std.fs.path.join;
@@ -935,10 +993,12 @@ const Generated = struct {
             .project_file = try join(arena, &.{ into, "project.generated.zig" }),
             .handlers = try join(arena, &.{ into, "handlers.generated.ts" }),
             .operations = try join(arena, &.{ into, "operations.ts" }),
+            .actions_table = try join(arena, &.{ into, "actions.generated.zig" }),
             .client = .{
                 .run_dir = try join(arena, &.{ into, "run" }),
                 .table_path = try join(arena, &.{ into, "project.generated.js" }),
-                .development = development,
+                .development = options.development,
+                .zig = options.zig,
             },
         };
         if (std.mem.eql(u8, into, build_dir)) {
@@ -1158,11 +1218,16 @@ fn server_compile_into(
         framework_source_id,
     );
     try std.fs.cwd().makePath(prefix);
+    const actions: ?[]const u8 = if (kind.program == .server and actions_zig(gpa))
+        try std.fs.cwd().realpathAlloc(arena, std.fs.path.dirname(project_file).?)
+    else
+        null;
     try toolchain.server_build(arena, .{
         .zig_exe = zig_exe,
         .source_path = source_path,
         .cache_dir_path = cache.path,
         .project_file = try std.fs.cwd().realpathAlloc(arena, project_file),
+        .actions = actions,
         .prefix = try std.fs.cwd().realpathAlloc(arena, prefix),
         .kind = kind,
         .git_commit = &git_commit,
@@ -1444,7 +1509,10 @@ fn benchmark_build(gpa: std.mem.Allocator, into: []const u8) !void {
     });
     // The compiler reads `into` alone: a `dev` builds beside it.
     lock.release();
-    const generated = try Generated.init(arena_state.allocator(), into, false);
+    const generated = try Generated.init(arena_state.allocator(), into, .{
+        .development = false,
+        .zig = false,
+    });
     const kind: toolchain.Kind = .{
         .program = .server,
         .optimize = .ReleaseSafe,
@@ -2551,7 +2619,7 @@ fn assertion_say(gpa: std.mem.Allocator, data: []const u8) void {
 /// compiled with, and the manifest:
 ///
 /// - the same: only handler bodies changed, which live in the
-///   sidecar. Restart the sidecar.
+///   sidecar. Restart the sidecar; Zig's is compiled first.
 /// - another: an operation, status, route or prefetch query
 ///   changed, which are compiled into the server. Compile it, then
 ///   restart both. A change the server does not read (a bound
@@ -2579,6 +2647,9 @@ fn dev_reload(gpa: std.mem.Allocator, dev: *DevProcesses) !void {
     const build = manifest_digest() orelse return error.ManifestInvalid;
 
     if (std.mem.eql(u8, &dev.build, &build) and dev.server != null) {
+        // Zig's bodies are compiled too: their program, beside a server that
+        // stays as it is.
+        if (actions_zig(gpa)) try server_compile(gpa, .server, .Debug, .baseline);
         try dev.sidecars_restart();
         dev.starting = .{ .since_ns = std.time.nanoTimestamp(), .rebuilt = true };
         return;

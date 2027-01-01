@@ -502,6 +502,9 @@ pub fn server_build(arena: std.mem.Allocator, options: struct {
     source_path: []const u8,
     cache_dir_path: []const u8,
     project_file: []const u8,
+    /// For a project whose actions are Zig, the folder of the files the
+    /// scan wrote, absolute: their program is built beside the server.
+    actions: ?[]const u8 = null,
     /// Absolute.
     prefix: []const u8,
     kind: Kind,
@@ -514,7 +517,8 @@ pub fn server_build(arena: std.mem.Allocator, options: struct {
     assert(std.fs.path.isAbsolute(options.project_file));
     assert(std.fs.path.isAbsolute(options.prefix));
 
-    const argv = [_][]const u8{
+    var argv: std.ArrayListUnmanaged([]const u8) = .empty;
+    try argv.appendSlice(arena, &.{
         options.zig_exe,
         "build",
         "--build-file",
@@ -531,8 +535,12 @@ pub fn server_build(arena: std.mem.Allocator, options: struct {
         try std.fs.path.join(arena, &.{ options.cache_dir_path, "zig-global-cache" }),
         "--prefix",
         options.prefix,
-    };
-    var child = std.process.Child.init(&argv, arena);
+    });
+    if (options.actions) |folder| {
+        assert(std.fs.path.isAbsolute(folder));
+        try argv.append(arena, try std.fmt.allocPrint(arena, "-Dactions={s}", .{folder}));
+    }
+    var child = std.process.Child.init(argv.items, arena);
     child.stdin_behavior = .Ignore;
     child.stdout_behavior = .Inherit;
     child.stderr_behavior = .Inherit;

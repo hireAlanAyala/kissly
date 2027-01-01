@@ -5,6 +5,7 @@ const builtin = @import("builtin");
 /// What every server build shares, and the build file a user's machine
 /// runs for their own project. The pinned-compiler check is in there,
 /// so it holds for both.
+const build_actions = @import("build_actions.zig");
 const build_project = @import("build_project.zig");
 const link_sqlite = build_project.sqlite_link;
 const Part = @import("src/dte/stdx/part.zig").Part;
@@ -2614,7 +2615,7 @@ fn build_zig_adapter(
     options: AdapterOptions,
 ) void {
     const directory = "packages/zig";
-    const app = adapter_app(b, directory, .{
+    const app = adapter_app(b, .{
         .actions = &.{directory ++ "/app/src"},
         .operations = directory ++ "/app/operations.json",
     }, options);
@@ -2622,10 +2623,10 @@ fn build_zig_adapter(
     // an action has on its stack must fit in both.
     var options_release = options;
     options_release.optimize = .ReleaseSafe;
-    const program = adapter_program(b, directory, &app, options_release);
+    const program = build_actions.program_add(b, &app, options_release.actions());
     var options_debug = options;
     options_debug.optimize = .Debug;
-    const program_debug = adapter_program(b, directory, &app, options_debug);
+    const program_debug = build_actions.program_add(b, &app, options_debug.actions());
 
     // The program of an app that is not in this repository, as the kit
     // builds its app's copy: `packages/zig/adapter.json`, `app`. The kit
@@ -2633,16 +2634,18 @@ fn build_zig_adapter(
     if (options.app != null and options.app_scan != null) {
         const folder = options.app.?;
         const scan_folder = options.app_scan.?;
-        const app_given = adapter_modules(b, directory, .{
-            .actions = copied_folder(b, .{ .cwd_relative = b.pathJoin(&.{ folder, "src" }) }),
+        const app_given = build_actions.modules_add(b, .{
+            .actions = build_actions.copied_folder(b, .{
+                .cwd_relative = b.pathJoin(&.{ folder, "src" }),
+            }),
             .project = .{
                 .cwd_relative = b.pathJoin(&.{ scan_folder, "project.generated.zig" }),
             },
             .table = .{
                 .cwd_relative = b.pathJoin(&.{ scan_folder, "actions.generated.zig" }),
             },
-        }, options);
-        const program_given = adapter_program(b, directory, &app_given, options_release);
+        }, options.actions());
+        const program_given = build_actions.program_add(b, &app_given, options_release.actions());
         steps.zig_adapter_app.dependOn(&b.addInstallArtifact(program_given, .{}).step);
     } else {
         steps.zig_adapter_app.dependOn(&b.addFail(
@@ -2653,13 +2656,13 @@ fn build_zig_adapter(
 
     // The first app, written in Zig, and what the replay adds to it, its
     // pages compiled. Its folder is what the adapter's commands are run in.
-    const first_app = adapter_app_pages(b, directory, .{
+    const first_app = adapter_app_pages(b, .{
         .actions = &.{ "examples/first-app-zig/src", directory ++ "/test/replay/src" },
         .operations = "src/testdata/adapter_replay/operations.json",
     }, options);
     const first_app_folder = b.addWriteFiles();
     _ = first_app_folder.addCopyFile(
-        adapter_program(b, directory, &first_app, options).getEmittedBin(),
+        build_actions.program_add(b, &first_app, options.actions()).getEmittedBin(),
         "framework/bin/actions",
     );
     build_adapter_replay(b, .{
@@ -2731,7 +2734,7 @@ fn build_zig_adapter(
     // The kit's app, asked what the kit asks of it. Its registry is the
     // kit's own, copied here until `packages/kit/app` is in this branch:
     // then this names that file, and the copy goes.
-    const kit_app = adapter_app(b, directory, .{
+    const kit_app = adapter_app(b, .{
         .actions = &.{directory ++ "/kit_app/src"},
         .operations = directory ++ "/test/kit_operations.json",
     }, options);
@@ -3053,58 +3056,16 @@ const AdapterOptions = struct {
     /// whole path, and the one the scan wrote in (`-Dadapter-app-scan`).
     app: ?[]const u8,
     app_scan: ?[]const u8,
-};
 
-/// The modules an adapter's program is compiled of.
-const AdapterApp = struct {
-    /// What the adapter reads the server's bytes with.
-    protocol: *std.Build.Module,
-    /// The project file the scan wrote, as the server has it.
-    project: *std.Build.Module,
-    /// The adapter's own parts, which an action is not given.
-    adapter: *std.Build.Module,
-    /// What an action imports.
-    sdk: *std.Build.Module,
-    /// The project's actions, and the table of them.
-    actions: *std.Build.Module,
-    /// What all of it hashes to, for READY.
-    fingerprint: *std.Build.Module,
-
-    fn imports_add(
-        app: *const AdapterApp,
-        module: *std.Build.Module,
-        stdx_module: *std.Build.Module,
-    ) void {
-        module.addImport("stdx", stdx_module);
-        module.addImport("protocol", app.protocol);
-        module.addImport("project", app.project);
-        module.addImport("adapter", app.adapter);
-        module.addImport("kissly", app.sdk);
-        module.addImport("actions", app.actions);
+    fn actions(options: AdapterOptions) build_actions.Options {
+        return .{
+            .target = options.target,
+            .optimize = options.optimize,
+            .stdx_module = options.stdx_module,
+            .build_options = options.build_options,
+        };
     }
 };
-
-/// The program of an app's actions.
-fn adapter_program(
-    b: *std.Build,
-    comptime directory: []const u8,
-    app: *const AdapterApp,
-    options: AdapterOptions,
-) *std.Build.Step.Compile {
-    const program = b.addExecutable(.{
-        .name = "actions",
-        .root_source_file = b.path(directory ++ "/src/main.zig"),
-        .target = options.target,
-        .optimize = options.optimize,
-    });
-    app.imports_add(program.root_module, options.stdx_module);
-    build_project.core_link(b, program, .{
-        .target = options.target,
-        .stdx_module = options.stdx_module,
-        .build_options = options.build_options,
-    });
-    return program;
-}
 
 /// Scan an app and make its modules. Its actions are copied into one
 /// folder of the build's cache, and the table of them beside the copies:
@@ -3112,14 +3073,13 @@ fn adapter_program(
 /// all is the root of one module with them.
 fn adapter_app(
     b: *std.Build,
-    comptime directory: []const u8,
     source: struct {
         /// The folders of its actions, together one.
         actions: []const []const u8,
         operations: []const u8,
     },
     options: AdapterOptions,
-) AdapterApp {
+) build_actions.App {
     const copied = b.addWriteFiles();
     for (source.actions) |path| _ = copied.addCopyDirectory(b.path(path), "", .{});
     const actions = copied.getDirectory();
@@ -3133,11 +3093,11 @@ fn adapter_app(
     _ = scan.addPrefixedOutputFileArg("--manifest=", "manifest.json");
     const table = scan.addPrefixedOutputFileArg("--actions-zig=", "actions.generated.zig");
 
-    return adapter_modules(b, directory, .{
+    return build_actions.modules_add(b, .{
         .actions = actions,
         .project = project_file,
         .table = table,
-    }, options);
+    }, options.actions());
 }
 
 /// The same, with the page step: the actions are scanned and their pages
@@ -3146,10 +3106,9 @@ fn adapter_app(
 /// never from the actions as they are written.
 fn adapter_app_pages(
     b: *std.Build,
-    comptime directory: []const u8,
     source: struct { actions: []const []const u8, operations: []const u8 },
     options: AdapterOptions,
-) AdapterApp {
+) build_actions.App {
     const project = b.addWriteFiles();
     for (source.actions) |path| _ = project.addCopyDirectory(b.path(path), "src", .{});
     _ = project.addCopyFile(b.path(source.operations), "operations.json");
@@ -3168,104 +3127,12 @@ fn adapter_app_pages(
     scan.addDirectoryArg(project.getDirectory());
     const built = scan.addOutputDirectoryArg("project");
 
-    return adapter_modules(b, directory, .{
+    return build_actions.modules_add(b, .{
         .actions = built.path(b, "framework/run"),
         .project = built.path(b, "framework/project.generated.zig"),
         .table = built.path(b, "framework/actions.generated.zig"),
         .folder = "src",
-    }, options);
-}
-
-/// A folder's copy in the build's cache, named by what is in it, so what
-/// reads it is run again when a file of it is another, or there is one
-/// more.
-fn copied_folder(b: *std.Build, folder: std.Build.LazyPath) std.Build.LazyPath {
-    const copied = b.addWriteFiles();
-    _ = copied.addCopyDirectory(folder, "", .{});
-    return copied.getDirectory();
-}
-
-/// The modules of an app that is scanned: the folder of its actions, a
-/// copy in the build's cache, and what the scan wrote.
-fn adapter_modules(
-    b: *std.Build,
-    comptime directory: []const u8,
-    scanned: struct {
-        actions: std.Build.LazyPath,
-        project: std.Build.LazyPath,
-        table: std.Build.LazyPath,
-        /// Where in `actions` the folder that was scanned is, whose files
-        /// the table names: empty, it is that folder.
-        folder: []const u8 = "",
-    },
-    options: AdapterOptions,
-) AdapterApp {
-    const table_name = "actions.generated.zig";
-    const module = b.addWriteFiles();
-    _ = module.addCopyDirectory(scanned.actions, "", .{});
-    const actions_root = if (scanned.folder.len == 0)
-        module.addCopyFile(scanned.table, table_name)
-    else root: {
-        const table = b.pathJoin(&.{ scanned.folder, table_name });
-        _ = module.addCopyFile(scanned.table, table);
-        // At the top of the project's files: a module holds no file above
-        // its root's folder, and an action may import `../lib/page.zig`.
-        break :root module.add(table_name, b.fmt(
-            "pub const actions = @import(\"{s}\").actions;\n",
-            .{table},
-        ));
-    };
-
-    const fingerprint = b.addRunArtifact(b.addExecutable(.{
-        .name = "actions-fingerprint",
-        .root_source_file = b.path(directory ++ "/fingerprint.zig"),
-        .target = b.graph.host,
-    }));
-    fingerprint.setCwd(b.path("."));
-    fingerprint.addFileArg(scanned.project);
-    fingerprint.addFileArg(scanned.table);
-    fingerprint.addDirectoryArg(scanned.actions);
-    fingerprint.addArg(directory ++ "/src");
-    files_input_add(b, fingerprint, directory ++ "/src");
-    const fingerprint_file = fingerprint.addOutputFileArg("fingerprint.generated.zig");
-
-    const app: AdapterApp = .{
-        .protocol = b.createModule(.{ .root_source_file = b.path("src/adapter_protocol.zig") }),
-        .project = b.createModule(.{ .root_source_file = scanned.project }),
-        .adapter = b.createModule(.{ .root_source_file = b.path(directory ++ "/src/root.zig") }),
-        .sdk = b.createModule(.{ .root_source_file = b.path(directory ++ "/src/sdk.zig") }),
-        .actions = b.createModule(.{ .root_source_file = actions_root }),
-        .fingerprint = b.createModule(.{ .root_source_file = fingerprint_file }),
-    };
-    app.protocol.addImport("stdx", options.stdx_module);
-    app.protocol.addOptions("build_options", options.build_options);
-    app.adapter.addImport("stdx", options.stdx_module);
-    app.adapter.addImport("protocol", app.protocol);
-    app.adapter.addImport("project", app.project);
-    app.adapter.addImport("fingerprint", app.fingerprint);
-    app.sdk.addImport("stdx", options.stdx_module);
-    app.sdk.addImport("protocol", app.protocol);
-    app.sdk.addImport("project", app.project);
-    app.sdk.addImport("adapter", app.adapter);
-    app.actions.addImport("kissly", app.sdk);
-    return app;
-}
-
-/// Every file under `path` as an input of `run`.
-fn files_input_add(b: *std.Build, run: *std.Build.Step.Run, path: []const u8) void {
-    var dir = b.build_root.handle.openDir(path, .{ .iterate = true }) catch |err|
-        std.debug.panic("{s}: {s}", .{ path, @errorName(err) });
-    defer dir.close();
-
-    var walker = dir.walk(b.allocator) catch @panic("OOM");
-    defer walker.deinit();
-
-    while (walker.next() catch |err|
-        std.debug.panic("{s}: {s}", .{ path, @errorName(err) })) |entry|
-    {
-        if (entry.kind != .file) continue;
-        run.addFileInput(b.path(b.pathJoin(&.{ path, entry.path })));
-    }
+    }, options.actions());
 }
 
 /// Cross-language adapter tests. Protocol vectors + round-trip tests

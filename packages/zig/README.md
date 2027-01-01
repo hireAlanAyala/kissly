@@ -14,7 +14,8 @@ parameters.
 What is missing, each answered with a failure that says so, or not offered by the
 types:
 
-- `kissly new`, `build` and `dev` for a project of Zig;
+- `kissly new`, `check`, `repl`, `replay` and `benchmark` for a project of Zig (`build`, `dev`
+  and `start` work: `examples/first-app-zig` with a `.framework` beside its `src/`);
 - workers, crons, and the actions a worker submits (`submitted_prefetch`);
 - packed files, `ctx.call`, `ctx.action`, `keep` beside a refusal, and revoking a user;
 - the visitor of a cron's run, which has none: `ctx.visitor` will be `?u128` there, and

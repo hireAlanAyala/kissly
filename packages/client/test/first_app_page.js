@@ -3,6 +3,7 @@
 //
 //   node packages/client/test/first_app_page.js starter <base url>
 //   node packages/client/test/first_app_page.js first-app <base url>
+//   node packages/client/test/first_app_page.js first-app-empty <base url>
 //   node packages/client/test/first_app_page.js first-feature <base url>
 //
 // `starter` is what `kissly new` writes (templates/ts), on an empty
@@ -20,8 +21,8 @@
 import { launch } from './chromium.js'
 
 const [which, base] = process.argv.slice(2)
-if (process.argv.length !== 4 || !['starter', 'first-app', 'first-feature'].includes(which)) {
-  console.error('usage: node packages/client/test/first_app_page.js starter|first-app|first-feature <base url>')
+if (process.argv.length !== 4 || !['starter', 'first-app', 'first-app-empty', 'first-feature'].includes(which)) {
+  console.error('usage: node packages/client/test/first_app_page.js starter|first-app|first-app-empty|first-feature <base url>')
   process.exit(2)
 }
 const { browser, cdp, js, logs, newPage, close } = await launch()
@@ -122,6 +123,16 @@ async function firstApp() {
   check('every item once, newest first', seen, [...expected, 'Bread', 'Pears', 'Apples'])
 }
 
+// The same app with nothing in it yet: what `starter` leaves is added first.
+async function firstAppEmpty() {
+  await open('/')
+  for (const name of ['Apples', 'Pears']) {
+    await add(name)
+    await shows(`${name} is added`, message, `Added ${name}.`)
+  }
+  await firstApp()
+}
+
 async function firstFeature() {
   const votes = `document.getElementById('votes').textContent`
   const vote = `document.querySelector('button').click()`
@@ -149,6 +160,7 @@ async function firstFeature() {
 try {
   if (which === 'starter') await starter()
   else if (which === 'first-feature') await firstFeature()
+  else if (which === 'first-app-empty') await firstAppEmpty()
   else await firstApp()
   check('nothing in the console', logs.filter((line) => /error|EXCEPTION|violat/i.test(line)), [])
 } catch (error) {

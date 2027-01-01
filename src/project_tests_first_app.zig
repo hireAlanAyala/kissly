@@ -250,6 +250,49 @@ fn browse(shell: *Shell, port: u16, page: []const u8) !void {
     });
 }
 
+// What the guide's app is in Zig (`examples/first-app-zig`), which has no
+// scaffold yet: a folder of its files and a `.framework`. No Node.js and
+// no package is asked for.
+test "zig project: the guide's app under dev, in a browser, and a saved change" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+
+    const shell = try Shell.create(std.testing.allocator);
+    defer shell.destroy();
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const arena = shell.arena.allocator();
+    const project = try tmp.dir.realpathAlloc(arena, ".");
+    try shell.exec("cp -r examples/first-app-zig/. {project}", .{ .project = project });
+    try tmp.dir.writeFile(.{ .sub_path = ".framework", .data = "version = 0.1.0\n" });
+
+    var dev = try ProjectServer.start(shell, project);
+    defer dev.stop();
+
+    try browse(shell, dev.port, "first-app-empty");
+
+    // Only a body: the server stays, and the program is compiled again.
+    const path = "src/list_items.zig";
+    const source = try tmp.dir.readFileAlloc(arena, path, 64 * 1024);
+    const changed = try std.mem.replaceOwned(u8, arena, source, "<h1>Items", "<h1>Things");
+    try std.testing.expect(!std.mem.eql(u8, source, changed));
+    try tmp.dir.writeFile(.{ .sub_path = path, .data = changed });
+    try dev.wait_until_log_count("\nrebuilt\n", 1);
+    const page = try dev.request(.GET, "/", null);
+    try page.expect_ok();
+    try std.testing.expect(std.mem.indexOf(u8, page.body, "<h1>Things") != null);
+
+    // What is not built for Zig yet says so, and starts nothing.
+    const refused = try std.process.Child.run(.{
+        .allocator = arena,
+        .argv = &.{ project_tests.cli_exe, "check" },
+        .cwd = project,
+    });
+    try std.testing.expectEqual(std.process.Child.Term{ .Exited = 1 }, refused.term);
+    try std.testing.expect(std.mem.startsWith(u8, refused.stderr, "error[language_unready]: "));
+}
+
 test "scaffolded project: dev says it serves only when it does, and when it does not" {
     if (builtin.os.tag != .linux) return error.SkipZigTest;
 
