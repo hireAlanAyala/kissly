@@ -6,6 +6,14 @@ Breaking-change tracking: see GitHub issues labeled `breaking-change`.
 
 ### Safety And Performance
 
+- [#0](https://github.com/hireAlanAyala/kissly/pull/0)
+
+  `kissly check` and `kissly repl` make a project's database once, and begin each test with a
+  copy of it. Each test made it anew before, and once more for `audit.txt`, and a schema of twice
+  the tables took four times as long to make. What a server's start reads to see that nobody
+  changed the tables now takes one look at them, not one for each table. Tests that begin from
+  kept rows are given copies too: the later migrations run on a kept file's rows once.
+
 - [#266](https://github.com/hireAlanAyala/kissly/pull/266)
 
   What writing the Rust adapter found missing, for whoever writes the next one.
