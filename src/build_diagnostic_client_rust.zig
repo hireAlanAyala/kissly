@@ -232,14 +232,14 @@ pub const texts = .{
         "the build compiles the code of every `page.run` a render writes; a server " ++
             "value goes in `values`",
         "write the code as one string: " ++
-            "`page.run(\"location.assign(url)\", &[(\"url\", url.into())])`",
+            "`page.run(\"location.assign(url)\", &[(\"url\", &url)])`",
     ),
     .client_js_values_not_object = error_text(
         "the values of `page.run(code, values)` are not written in place",
         "not `&[(\"name\", ...)]`",
         "the build compiles the code with the names of the values as its parameters",
         "write the values in place, each with a name the code can read: " ++
-            "`&[(\"url\", next.into())]`",
+            "`&[(\"url\", &next)]`",
     ),
     .client_string_cut = error_text(
         "a `\\n` cuts a string of the page's script in two",

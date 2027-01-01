@@ -20,7 +20,7 @@ use kissly::answer::{
 use kissly::call::{self, Call, QueryAnswered};
 use kissly::failure::Refusal;
 use kissly::html::Html;
-use kissly::items::{Given, Page, Place, page_read};
+use kissly::items::{Given, Page, Place, ToGiven, page_read};
 use kissly::protocol_generated::{
     FAILURE_PLACE_MAX, FAILURE_TEXT_MAX, FailureClass, ItemKind, ProcessRole, QueryMode,
     ResultFlag, RouteDecline,
@@ -526,7 +526,11 @@ fn signals_write(page: &mut Page, text: &str) {
         };
         values.push((name.str().unwrap(), given));
     }
-    page.sig(&values);
+    let lent: Vec<(&str, &dyn ToGiven)> = values
+        .iter()
+        .map(|(name, value)| (*name, value as _))
+        .collect();
+    page.sig(&lent);
 }
 
 fn js_write(page: &mut Page, text: &str) {
@@ -539,7 +543,11 @@ fn js_write(page: &mut Page, text: &str) {
         .unwrap()
         .map(|(name, value)| (name.str().unwrap(), value.into()))
         .collect();
-    page.run(root.text("code").unwrap(), &values);
+    let lent: Vec<(&str, &dyn ToGiven)> = values
+        .iter()
+        .map(|(name, value)| (*name, value as _))
+        .collect();
+    page.run(root.text("code").unwrap(), &lent);
 }
 
 /// The items of a frame as the SDK writes them.

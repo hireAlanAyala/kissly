@@ -186,7 +186,7 @@ fn place_render(ctx: &RenderCtx<PlaceOrder, Prefetched, Status>, page: &mut Page
             let selector = "s".repeat(257);
             _ = std::panic::catch_unwind(AssertUnwindSafe(|| page.remove(&selector)));
         }
-        case::RENDER_SIGNAL => page.sig(&[("kept", None::<i64>.into())]),
+        case::RENDER_SIGNAL => page.sig(&[("kept", &None::<i64>)]),
         _ => {}
     }
     let names: Vec<&str> = ctx

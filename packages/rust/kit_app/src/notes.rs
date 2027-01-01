@@ -83,9 +83,9 @@ pub fn render(ctx: &RenderCtx<NewNote, Prefetched, Status>, page: &mut Page) {
         Status::Ok => {
             page.html(html!["<li>New</li>"], Place::Append("#notes"));
             let kept = ctx.prefetched.notes.len() + 1;
-            page.sig(&[("message", (&ctx.data.name).into()), ("kept", kept.into())]);
+            page.sig(&[("message", &ctx.data.name), ("kept", &kept)]);
         }
-        Status::NameMissing => page.sig(&[("message", "A note needs a name.".into())]),
-        Status::TooMany => page.sig(&[("message", "There is no room for another note.".into())]),
+        Status::NameMissing => page.sig(&[("message", &"A note needs a name.")]),
+        Status::TooMany => page.sig(&[("message", &"There is no room for another note.")]),
     }
 }

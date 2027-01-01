@@ -210,8 +210,8 @@ pub mod orders {
             Status::TooLate => "Too late to cancel.",
         };
         page.html(html!["<p>", text, "</p>"], Place::Append("#orders"));
-        page.sig(&[("lines", ctx.prefetched.lines.len().into()), ("said", text.into())]);
-        page.run("show(id, note)", &[("id", ctx.id.into()), ("note", None::<&str>.into())]);
+        page.sig(&[("lines", &ctx.prefetched.lines.len()), ("said", &text)]);
+        page.run("show(id, note)", &[("id", &ctx.id), ("note", &None::<&str>)]);
     }
 
     #[doc(hidden)]

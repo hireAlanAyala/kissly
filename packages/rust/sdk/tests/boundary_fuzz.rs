@@ -553,10 +553,10 @@ impl PageCall {
             }
             PageCall::Remove(selector) => page.remove(selector),
             PageCall::Sig(name, value, number) => {
-                page.sig(&[(name, value.into()), ("n", (*number).into())]);
+                page.sig(&[(name, value), ("n", number)]);
             }
             PageCall::Run(code, name, value) => {
-                page.run(code, &[(name, value.into()), ("z", None::<&str>.into())]);
+                page.run(code, &[(name, value), ("z", &None::<&str>)]);
             }
         }
     }

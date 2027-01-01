@@ -4849,7 +4849,7 @@ error[client_js_code_not_literal]: the code of `page.run(code, values)` is not w
   = why: the build compiles the code of every `page.run` a render writes; a server value goes in `values`
   = help: write the code as one string literal: `page.run("location.assign(url)", { url })`
 In a Zig file the help is: write the code as one string: `page.run("location.assign(url)", .{ .url = url })`
-In a Rust file the help is: write the code as one string: `page.run("location.assign(url)", &[("url", url.into())])`
+In a Rust file the help is: write the code as one string: `page.run("location.assign(url)", &[("url", &url)])`
 ```
 
 ## `client_js_values_not_object`
@@ -4866,7 +4866,7 @@ error[client_js_values_not_object]: the values of `page.run(code, values)` are n
   = why: the build compiles the code with the names of the values as its parameters
   = help: write the values in place, with bare names for keys: `{ url }` or `{ url: next }`
 In a Zig file the help is: write the values in place, each with its name: `.{ .url = next }`
-In a Rust file the help is: write the values in place, each with a name the code can read: `&[("url", next.into())]`
+In a Rust file the help is: write the values in place, each with a name the code can read: `&[("url", &next)]`
 ```
 
 ## `client_js_code_syntax`

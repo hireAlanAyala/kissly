@@ -54,9 +54,10 @@ pub enum Place<'a> {
     After(&'a str),
 }
 
-/// A value given to the browser by name (`page.sig`, `page.run`),
-/// written with `.into()`. An `Option` is its value, or null for `None`;
-/// an `Id` is its 32 hex digits as text.
+/// A value given to the browser by name (`page.sig`, `page.run`), as
+/// the SDK holds it. A render lends its values with `&`, as `params!`
+/// borrows (`ToGiven`). An `Option` is its value, or null for `None`; an
+/// `Id` is its 32 hex digits as text.
 ///
 /// ```
 /// # use kissly::prelude::*;
@@ -64,8 +65,8 @@ pub enum Place<'a> {
 /// # pub enum Status { Ok }
 /// pub fn render(ctx: &RenderCtx<NoData, Prefetched, Status>, page: &mut Page) {
 ///     let Prefetched { title, note } = &ctx.prefetched;
-///     page.sig(&[("message", title.into()), ("kept", 4.into())]);
-///     page.run("show(id, note)", &[("id", ctx.id.into()), ("note", note.clone().into())]);
+///     page.sig(&[("message", title), ("kept", &4)]);
+///     page.run("show(id, note)", &[("id", &ctx.id), ("note", note)]);
 /// }
 /// ```
 #[derive(Clone, Debug, PartialEq)]
@@ -82,6 +83,109 @@ pub enum Given<'a> {
     /// JSON that was read (a request's body), whole: at most 14 deep in
     /// `page.run`, and a boolean, a number or a string in `page.sig`.
     Json(Value<'a>),
+}
+
+/// What a value given to the browser by name can be lent from: a
+/// boolean, a whole number, an `f64`, text, an `Id`, JSON that was read,
+/// an `Option` of one, or a reference to one. Only the SDK implements it.
+///
+/// ```
+/// # use kissly::prelude::*;
+/// # fn written(page: &mut Page, message: &String, id: Option<Id>) {
+/// page.sig(&[("name", &""), ("message", message), ("count", &(message.len() + 1))]);
+/// page.run("show(id)", &[("id", &id)]);
+/// # }
+/// ```
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` cannot be given to the browser by name",
+    note = "a value of page.sig or page.run is lent with `&`: a bool, a whole number, an \
+            f64, a str or String, an Id, JSON that was read, or an Option of one"
+)]
+pub trait ToGiven: sealed::Sealed {
+    #[doc(hidden)]
+    fn given(&self) -> Given<'_>;
+}
+
+mod sealed {
+    pub trait Sealed {}
+}
+
+macro_rules! copied_given {
+    ($($Type:ty),*) => {$(
+        impl sealed::Sealed for $Type {}
+
+        impl ToGiven for $Type {
+            fn given(&self) -> Given<'_> {
+                (*self).into()
+            }
+        }
+    )*};
+}
+
+copied_given!(bool, i64, i32, u32, usize, f64, Id);
+
+/// The other integer types: each is of an `i128`'s range, and the call it
+/// is given to refuses one outside an `i64`'s.
+macro_rules! integer_given {
+    ($($Integer:ty),*) => {$(
+        impl sealed::Sealed for $Integer {}
+
+        impl ToGiven for $Integer {
+            fn given(&self) -> Given<'_> {
+                Given::Int(i128::try_from(*self).expect("an integer of at most 64 bits"))
+            }
+        }
+    )*};
+}
+
+integer_given!(i8, i16, isize, u8, u16, u64);
+
+impl sealed::Sealed for str {}
+
+impl ToGiven for str {
+    fn given(&self) -> Given<'_> {
+        self.into()
+    }
+}
+
+impl sealed::Sealed for String {}
+
+impl ToGiven for String {
+    fn given(&self) -> Given<'_> {
+        self.into()
+    }
+}
+
+impl sealed::Sealed for Value<'_> {}
+
+impl ToGiven for Value<'_> {
+    fn given(&self) -> Given<'_> {
+        Given::Json(*self)
+    }
+}
+
+impl sealed::Sealed for Given<'_> {}
+
+impl ToGiven for Given<'_> {
+    fn given(&self) -> Given<'_> {
+        self.clone()
+    }
+}
+
+impl<T: ToGiven> sealed::Sealed for Option<T> {}
+
+impl<T: ToGiven> ToGiven for Option<T> {
+    fn given(&self) -> Given<'_> {
+        self.as_ref().map_or(Given::Null, ToGiven::given)
+    }
+}
+
+impl<T: ToGiven + ?Sized> sealed::Sealed for &T {}
+
+impl<T: ToGiven + ?Sized> ToGiven for &T {
+    fn given(&self) -> Given<'_> {
+        (**self).given()
+    }
 }
 
 impl From<bool> for Given<'_> {
@@ -215,8 +319,9 @@ impl Page {
     /// New values for signals, by name: each a boolean, a finite number
     /// or a text.
     #[track_caller]
-    pub fn sig(&mut self, values: &[(&str, Given<'_>)]) {
-        let written = signals_json(values);
+    pub fn sig(&mut self, values: &[(&str, &dyn ToGiven)]) {
+        let values = lent(values);
+        let written = signals_json(&values);
         if let Err(refusal) = written.and_then(|json| self.push(ItemKind::Signals, json)) {
             refuse(refusal);
         }
@@ -225,8 +330,9 @@ impl Page {
     /// Code the browser runs at its turn, fixed in the source, with the
     /// values beside it by name, each a name the code reads.
     #[track_caller]
-    pub fn run(&mut self, code: &str, values: &[(&str, Given<'_>)]) {
-        let written = js_json(code, values);
+    pub fn run(&mut self, code: &str, values: &[(&str, &dyn ToGiven)]) {
+        let values = lent(values);
+        let written = js_json(code, &values);
         if let Err(refusal) = written.and_then(|json| self.push(ItemKind::Js, json)) {
             refuse(refusal);
         }
@@ -364,6 +470,14 @@ fn selector_check(selector: &str) -> Result<(), Refusal> {
 }
 
 /// A `signals` item: names to a boolean, a finite number or a string.
+/// The values as the SDK holds them, each read from what lent it.
+fn lent<'a>(values: &'a [(&'a str, &'a dyn ToGiven)]) -> Vec<(&'a str, Given<'a>)> {
+    values
+        .iter()
+        .map(|(name, value)| (*name, value.given()))
+        .collect()
+}
+
 fn signals_json(values: &[(&str, Given<'_>)]) -> Result<String, Refusal> {
     let mut writer = Writer::new(JsonPlace::Item(Shape::Signals));
     writer.begin_object().expect("an object is one deep");
@@ -487,12 +601,8 @@ mod tests {
         let mut page = Page::new();
         page.html(Html::trusted("<p>a</p>"), Place::Ids);
         page.remove(".old");
-        page.sig(&[
-            ("count", 3.into()),
-            ("ok", true.into()),
-            ("label", "<x>".into()),
-        ]);
-        page.run("f(n)", &[("n", 1.into()), ("s", "</b>".into())]);
+        page.sig(&[("count", &3), ("ok", &true), ("label", &"<x>")]);
+        page.run("f(n)", &[("n", &1), ("s", &"</b>")]);
         page.sig(&[]);
         page.run("g()", &[]);
         let items = page.into_items().unwrap();
@@ -542,9 +652,9 @@ mod tests {
             ),
         ];
         for (value, json) in scalars {
-            let (_, signals) = item(|page| page.sig(&[("v", value.clone())]));
+            let (_, signals) = item(|page| page.sig(&[("v", &value)]));
             assert!(signals == format!("{{\"v\":{json}}}"), "{signals}");
-            let (_, js) = item(|page| page.run("f", &[("v", value.clone())]));
+            let (_, js) = item(|page| page.run("f", &[("v", &value)]));
             assert!(js == format!("{{\"code\":\"f\",\"values\":{{\"v\":{json}}}}}"));
         }
         // What `run` takes and no signal is.
@@ -554,9 +664,9 @@ mod tests {
             (document.root().into(), "[1,2.50,{\"a\":null}]", "an array"),
         ];
         for (value, json, kind) in others {
-            let (_, js) = item(|page| page.run("f", &[("v", value.clone())]));
+            let (_, js) = item(|page| page.run("f", &[("v", &value)]));
             assert!(js == format!("{{\"code\":\"f\",\"values\":{{\"v\":{json}}}}}"));
-            let refusal = refused(|| Page::new().sig(&[("a", 1.into()), ("v", value)]));
+            let refusal = refused(|| Page::new().sig(&[("a", &1), ("v", &value)]));
             assert!(refusal.class == FailureClass::Threw);
             assert!(
                 refusal
@@ -567,20 +677,55 @@ mod tests {
         }
     }
 
+    /// A value is lent as it stands: a literal, a field, a sum, an
+    /// `Option`, a reference to any of them.
+    #[test]
+    fn values_are_lent() {
+        let message = String::from("Added a.");
+        let id = Id::new(0xab);
+        let count = message.len();
+        let (_, signals) = item(|page| {
+            page.sig(&[
+                ("name", &""),
+                ("message", &message),
+                ("again", &&message),
+                ("count", &(count + 1)),
+                ("small", &7u8),
+                ("id", &id),
+                ("ratio", &0.5),
+            ]);
+        });
+        assert!(
+            signals
+                == "{\"name\":\"\",\"message\":\"Added a.\",\"again\":\"Added a.\",\
+                    \"count\":9,\"small\":7,\
+                    \"id\":\"000000000000000000000000000000ab\",\"ratio\":0.5}",
+            "{signals}"
+        );
+        let (_, js) = item(|page| page.run("f(a, b)", &[("a", &None::<Id>), ("b", &7u64)]));
+        assert!(
+            js == "{\"code\":\"f(a, b)\",\"values\":{\"a\":null,\"b\":7}}",
+            "{js}"
+        );
+        // An integer past an `i64` is refused where it is given.
+        let refusal = refused(|| Page::new().run("f(b)", &[("b", &u64::MAX)]));
+        assert!(refusal.text.starts_with("\"b\" is "), "{refusal}");
+    }
+
     #[test]
     fn a_number_json_cannot_carry() {
         let large = usize::MAX;
         for value in [Given::from(large), f64::NAN.into(), f64::INFINITY.into()] {
             for refusal in [
-                refused(|| Page::new().sig(&[("n", value.clone())])),
-                refused(|| Page::new().run("f(n)", &[("n", value.clone())])),
+                refused(|| Page::new().sig(&[("n", &value)])),
+                refused(|| Page::new().run("f(n)", &[("n", &value)])),
             ] {
                 assert!(refusal.class == FailureClass::Threw, "{refusal}");
                 assert!(refusal.text.starts_with("\"n\" is "), "{refusal}");
             }
         }
         let most = usize::try_from(i64::MAX).unwrap();
-        let (_, json) = item(|page| page.sig(&[("n", most.into())]));
+        let (_, json) = item(|page| page.sig(&[("n", &most)]));
         assert!(json == "{\"n\":9223372036854775807}");
     }
 
@@ -642,8 +787,8 @@ mod tests {
         let deep = |levels: usize| format!("{}{}", "[".repeat(levels), "]".repeat(levels));
         let fits = json::read(deep(14).as_bytes(), JsonPlace::Data).unwrap();
         let over = json::read(deep(15).as_bytes(), JsonPlace::Data).unwrap();
-        item(|page| page.run("g()", &[("v", fits.root().into())]));
-        let refusal = refused(|| Page::new().run("g()", &[("v", over.root().into())]));
+        item(|page| page.run("g()", &[("v", &fits.root())]));
+        let refusal = refused(|| Page::new().run("g()", &[("v", &over.root())]));
         assert!(refusal.class == FailureClass::Limit);
         assert!(refusal.text.contains("json_depth_max"));
     }

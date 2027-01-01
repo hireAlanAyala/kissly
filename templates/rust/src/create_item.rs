@@ -96,11 +96,11 @@ pub fn render(ctx: &RenderCtx<NewItem, Prefetched, Status>, page: &mut Page) {
             items.extend(ctx.prefetched.items.iter().map(|row| item(&row.id, &row.name)));
             page.html(item_list(&items), Place::Ids);
             let message = format!("Added {}.", ctx.data.name);
-            page.sig(&[("name", "".into()), ("message", (&message).into())]);
+            page.sig(&[("name", &""), ("message", &message)]);
         }
-        Status::NameMissing => page.sig(&[("message", "Give the item a name.".into())]),
+        Status::NameMissing => page.sig(&[("message", &"Give the item a name.")]),
         Status::NameTooLong => {
-            page.sig(&[("message", "A name is at most 100 characters.".into())]);
+            page.sig(&[("message", &"A name is at most 100 characters.")]);
         }
     }
 }

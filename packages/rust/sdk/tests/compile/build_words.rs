@@ -132,9 +132,9 @@ pub mod pages {
     }
 
     pub fn code(page: &mut Page, url: &str, next: &str, other: &str) {
-        page.run("location.assign(url)", &[("url", url.into())]);
-        page.run("location.assign(url)", &[("url", next.into())]);
-        page.run("say(name)", &[("name", other.into())]);
+        page.run("location.assign(url)", &[("url", &url)]);
+        page.run("location.assign(url)", &[("url", &next)]);
+        page.run("say(name)", &[("name", &other)]);
     }
 }
 
